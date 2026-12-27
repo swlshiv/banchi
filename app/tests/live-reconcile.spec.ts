@@ -93,7 +93,7 @@ async function open(
   })
   /* THE REST OF THE SCREEN, ANSWERED EMPTY. This file is about one sheet; a box list is what
      the run picker draws and neither reaches nor is reached by it. */
-  await page.route(/\/boxes$/, async (route) =>
+  await page.route(/\/boxes(\?.*)?$/, async (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '{"boxes":[]}' }),
   )
   await page.route(/\/pipeline\/runs$/, async (route) =>
@@ -156,7 +156,7 @@ test('the store-wide reconcile is reachable from the pipeline screen', async ({ 
 })
 
 test('the sheet is not open until it is asked for, and Escape puts it away', async ({ page }) => {
-  await page.route(/\/boxes$/, async (route) =>
+  await page.route(/\/boxes(\?.*)?$/, async (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '{"boxes":[]}' }),
   )
   await page.route(/\/pipeline\/runs$/, async (route) =>
@@ -463,6 +463,25 @@ test('the reconcile sheet dims the Runs sheet it was opened from, and a press th
   await page.mouse.click(x, y)
   await expect(panel(page)).toBeHidden()
   await expect(page.locator('.review-runs-sheet')).toBeVisible()
+})
+
+/* The sheet's notice has no title, so a read the server gave no words for still needs a sentence. */
+test('a fetch that fails with no words from the server still says the read failed', async ({ page }) => {
+  await open(page)
+  await page.route(/\/pipeline\/live-export$/, async (route) =>
+    route.fulfill({ status: 202, contentType: 'application/json', body: '{"state":"running","step":"listings","done":0,"total":1,"note":null}' }),
+  )
+  await page.route(/\/pipeline\/prices\/refresh$/, async (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: '{"state":"failed","step":null,"done":1,"total":1,"note":{"steps":{"listings":{"ok":false,"code":"live_read_failed"}}}}',
+    }),
+  )
+  await panel(page).getByRole('button', { name: 'Fetch your live listings', exact: true }).click()
+  const notice = panel(page).locator('.bn-notice', { hasText: 'The live listings could not be read.' })
+  await expect(notice).toBeVisible()
+  await expect(notice, 'a code the app made up is not drawn as the server\u2019s').not.toContainText('live_read_failed')
 })
 
 /* THE FETCH PRESS KEEPS ITS WORDS AND ITS BOX WHILE IT RUNS (D313, the busy-press list from

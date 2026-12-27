@@ -33,7 +33,7 @@ from unittest import mock
 from harness.tests import Checks
 from cli import cmd_emit, cmd_reconcile, cmd_reprice, resolve, runs
 from identify import cost, prompt
-from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, tcgcsv
+from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, suggest, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import db as store_db
 from store import files, master
@@ -3477,6 +3477,16 @@ def check_pipeline_routes(checks: Checks) -> None:
                     "own drawer. It has nothing in flight to be double-billed for, and the guard "
                     "that refused this could not see a run over two drawers at all",
                 )
+                # A READ THAT HAS STARTED AND HOLDS NO CLAIM YET: the spend refuses its cards, so the list holds them.
+                live.set(pressed=["3/1"])
+                status, body, _ = request(port, "POST", "/pipeline/waiting", payload={"box": 3})
+                waiting = json.loads(body)
+                checks.equal(
+                    (status, "3/1" in waiting["keys"], waiting["claimed"], waiting.get("held")),
+                    (200, False, 1, ["3/1"]),
+                    "POST /pipeline/waiting names the card of a starting read in `held`, not in `keys`",
+                )
+                live.set(pressed=[])
             with Store().write() as claiming:
                 held, conflicts = claiming.submissions.claim_or_refuse(
                     {"3/1": "a" * 64}, claiming.cache
@@ -5003,8 +5013,8 @@ class _ToolchainMissing(Exception):
     """`app/node_modules` is absent: a read that could not run, never a failure."""
 
 
-def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
-    """Home's line, tile and run chips for each worklist, off `app/src/standing.ts` itself."""
+def _ask_standing(cases: Dict[str, dict], asks: str) -> Dict[str, dict]:
+    """`asks`, run by node over `cases` with `app/src/standing.ts` itself as `s`. It fills `out`."""
     root = REPO_ROOT
     esbuild = root / "app" / "node_modules" / ".bin" / "esbuild"
     if not esbuild.exists() or shutil.which("node") is None:
@@ -5016,42 +5026,14 @@ def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
              "--platform=node", "--log-level=warning", f"--outfile={bundle}"],
             check=True,
         )
-        cases = Path(tmp) / "cases.json"
-        cases.write_text(json.dumps(worklists))
+        cases_file = Path(tmp) / "cases.json"
+        cases_file.write_text(json.dumps(cases))
         script = (
             f"import * as s from {json.dumps(bundle.as_uri())};"
             "import {readFileSync} from 'node:fs';"
-            f"const cases = JSON.parse(readFileSync({json.dumps(str(cases))}, 'utf8'));"
-            "const status = {cards: 3, queues: {review: 0, parked: 0}, states: {}, problem: null};"
-            "const orders = {orders: [], resolution: {orders: [], counts: {}}};"
+            f"const cases = JSON.parse(readFileSync({json.dumps(str(cases_file))}, 'utf8'));"
             "const out = {};"
-            "for (const [name, c] of Object.entries(cases)) {"
-            "  const read = (book, failed) => {"
-            "    const say = s.standing({status, statusFailed: false, orders, ordersFailed: false,"
-            "      pricing: c.pricing, pricingFailed: false, runs: [], runsFailed: false, unconfirmed: 0,"
-            "      book, bookFailed: failed});"
-            "    return say === null ? null : {lead: say.lead, text: say.say.map((x) => x.text).join(''),"
-            "      behind: say.behind.slice()};"
-            "  };"
-            "  const ready = s.sendCounts(c.pricing, c.book).ready;"
-            "  out[name] = {line: read(c.book, false), failed: read(null, true),"
-            "    title: c.empty ? s.emptySendTitle(c.empty) : null,"
-            "    tile: s.pricingTileNote(s.runsOwingPrice(c.pricing.roster), ready),"
-            "    chips: c.pricing.roster.map((r) => s.runChip(r))};"
-            "}"
-            # RANKS 5 AND 6 ON A FAILED READ (R8 review, LOW note a), off a worklist that owes
-            # nothing: a live run, then photographed cards. Each keeps the typed-prices note.
-            "const calm = cases['suball/one/listed-sent'];"
-            "if (calm) {"
-            "  const at = (st, rs) => {"
-            "    const say = s.standing({status: st, statusFailed: false, orders, ordersFailed: false,"
-            "      pricing: calm.pricing, pricingFailed: false, runs: rs, runsFailed: false, unconfirmed: 0,"
-            "      book: null, bookFailed: true});"
-            "    return say === null ? null : {key: say.key, lead: say.lead, behind: say.behind.slice()};"
-            "  };"
-            "  out['rank:working'] = at(status, [{live: true, box: 3}]);"
-            "  out['rank:captured'] = at({...status, states: {captured: 2}}, []);"
-            "}"
+            f"{asks}"
             "process.stdout.write(JSON.stringify(out));"
         )
         done = subprocess.run(
@@ -5060,6 +5042,294 @@ def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
         if done.returncode != 0:
             raise RuntimeError(f"node could not read Home: {done.stderr.strip()[:900]}")
         return json.loads(done.stdout)
+
+
+def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
+    """Home's line, tile and run chips for each worklist, off `app/src/standing.ts` itself."""
+    return _ask_standing(worklists, (
+        "const status = {cards: 3, queues: {review: 0, parked: 0}, states: {}, problem: null};"
+        "const orders = {orders: [], resolution: {orders: [], counts: {}}};"
+        "for (const [name, c] of Object.entries(cases)) {"
+        "  const read = (book, failed) => {"
+        "    const say = s.standing({status, statusFailed: false, orders, ordersFailed: false,"
+        "      pricing: c.pricing, pricingFailed: false, runs: [], runsFailed: false, unconfirmed: 0,"
+        "      book, bookFailed: failed});"
+        "    return say === null ? null : {lead: say.lead, text: say.say.map((x) => x.text).join(''),"
+        "      behind: say.behind.slice()};"
+        "  };"
+        "  const ready = s.sendCounts(c.pricing, c.book).ready;"
+        "  out[name] = {line: read(c.book, false), failed: read(null, true),"
+        "    title: c.empty ? s.emptySendTitle(c.empty) : null,"
+        "    tile: s.pricingTileNote(s.runsOwingPrice(c.pricing.roster), ready),"
+        "    chips: c.pricing.roster.map((r) => s.runChip(r))};"
+        "}"
+        # RANKS 5 AND 6 ON A FAILED READ (R8 review, LOW note a), off a worklist that owes
+        # nothing: a live run, then photographed cards. Each keeps the typed-prices note.
+        "const calm = cases['suball/one/listed-sent'];"
+        "if (calm) {"
+        "  const at = (st, rs) => {"
+        "    const say = s.standing({status: st, statusFailed: false, orders, ordersFailed: false,"
+        "      pricing: calm.pricing, pricingFailed: false, runs: rs, runsFailed: false, unconfirmed: 0,"
+        "      book: null, bookFailed: true});"
+        "    return say === null ? null : {key: say.key, lead: say.lead, behind: say.behind.slice()};"
+        "  };"
+        "  out['rank:working'] = at(status, [{live: true, box: 3}]);"
+        "  out['rank:captured'] = at({...status, states: {captured: 2}}, []);"
+        "}"
+    ))
+
+
+_RULE_CARDS = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Articuno", "161", None)]
+
+
+def _set_policy(**policy) -> None:
+    """Change the stored pricing policy, as a press on the Pricing screen saves it."""
+    path = files.prices_path()
+    book = json.loads(path.read_text())
+    book["policy"].update(policy)
+    path.write_text(json.dumps(book))
+
+
+def check_rule_saved_after_join_is_the_worklist_price(checks: Checks) -> None:
+    """A custom rule saved after the join gives one price: the worklist's `rule_price`, which the
+    screen shows for a rule no preset names, is the price the file carries."""
+    checks.note("")
+    checks.note("A CUSTOM RULE — the worklist's figure and the file's price are one")
+    with isolated_home():
+        run_dir, _ = seam_run(checks, _RULE_CARDS)
+        _set_policy(rule="markup:15", basis="market", sub_threshold="floor")
+        work = pipeline_routes.do_pipeline_worklist([])
+        shown = {row["sku"]: row["rule_price"] for row in work["skus"]}
+        command(checks, "emit", str(run_dir.directory))
+        written = {row[tcgcsv.SKU_COLUMN]: row[tcgcsv.PRICE_COLUMN]
+                   for row in tcgcsv.read_export(run_dir.path(runs.IMPORT_MERGED)).rows}
+        checks.equal(len(written), 2, "precondition: both cards are in the file")
+        checks.equal(shown, written, "the screen's figure for each card is the price written for it")
+
+
+def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
+    """A rule on TCG Low cannot price a card whose Low is blank. That card stays behind and is named,
+    and the other card goes. The roster then owes its price, so Home's tile and line name the same card. A typed
+    price, a hold, a kept tick or a send before the rule changed leaves nothing owed."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A RULE THAT CANNOT PRICE ONE CARD — it stays behind, the rest go")
+    with isolated_home():
+        run_dir, _ = seam_run(checks, _RULE_CARDS, low={DUNSPARCE_SKU: ""})
+        _set_policy(rule="markup:15", basis="low", sub_threshold="floor")
+        try:
+            with quiet() as said:
+                code = entry.main(["emit", str(run_dir.directory)])
+        except Exception as caught:  # noqa: BLE001 - any raise is the defect
+            checks.ok(False, "one card the rule cannot price never stops the send", f"raised {type(caught).__name__}: {caught}")
+            return
+        console = said.getvalue()
+        path = run_dir.path(runs.IMPORT_MERGED)
+        rows = tcgcsv.read_export(path).rows if path.exists() else []
+        checks.equal((code, sorted(row[tcgcsv.SKU_COLUMN] for row in rows)), (0, [ARTICUNO_SKU]),
+                     "the card the rule can price goes, and the other has no row")
+        checks.ok("Dunsparce" in console, "the card left behind is named", console[-800:])
+
+        work = pipeline_routes.do_pipeline_worklist([])
+        left = work["roster"][0]
+        checks.equal(left["owed"], [{"code": "needs_price", "count": 1}],
+                     "the others gone, the roster owes a price for the card the rule cannot price")
+        checks.equal(left["owes"], ["1 card needs a price"], "and never says that card has no market price")
+        try:
+            home = _m_home({"left": {"pricing": work, "book": pipeline_routes.do_pricing_corpus().get("corpus") or {}}})
+        except _ToolchainMissing:
+            checks.skip("t7-rule-cannot-price-no-node-modules", "app/node_modules missing, run make worktree-setup")
+        else:
+            checks.equal(home["left"]["tile"], "run to price", "Home's Pricing tile names a run to price")
+            checks.ok("price 1 card" in home["left"]["line"]["text"], "as Home's line does", str(home["left"]["line"]))
+
+        for label, value in (("a typed price", "3.00"), ("a hold", {"withheld": "keeping"})):
+            book = corpus.Corpus.read()
+            book.answers[DUNSPARCE_SKU] = corpus.Answer(value=value)
+            book.write()
+            checks.equal(pipeline_routes.do_pipeline_worklist([])["roster"][0]["owed"], [], f"{label}: nothing is owed")
+        book = corpus.Corpus.read()
+        del book.answers[DUNSPARCE_SKU]
+        book.write()
+
+        # The listing's suggestion is scripted: a kept tick needs one, and which trigger made it is not this case.
+        pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you", "asking": "2.50"}}})
+        suggested = {"sku": DUNSPARCE_SKU, "group": "needs_you", "source": suggest.SOURCE, "price": "2.06", "asking": "2.50"}
+        with mock.patch.object(pipeline_routes, "_live_wire", return_value=[suggested]):
+            ticked = pipeline_routes.do_pipeline_worklist([])
+        checks.equal([one["ticked"] for one in ticked["live"]], [True], "precondition: the kept tick holds")
+        checks.equal(ticked["roster"][0]["owed"], [], "a kept tick: nothing is owed")
+        with mock.patch.object(pipeline_routes, "_live_wire", return_value=[{**suggested, "asking": "2.75"}]):
+            moved = pipeline_routes.do_pipeline_worklist([])
+        checks.equal([one["ticked"] for one in moved["live"]], [None], "the asking price moved: the tick no longer holds")
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, _RULE_CARDS, low={DUNSPARCE_SKU: ""})
+        _set_policy(rule="markup:15", basis="market", sub_threshold="floor")
+        command(checks, "emit", str(run_dir.directory))
+        _set_policy(basis="low")
+        checks.equal(len(tcgcsv.read_export(run_dir.path(runs.IMPORT_MERGED)).rows), 2,
+                     "precondition: both cards went before the rule changed")
+        work = pipeline_routes.do_pipeline_worklist([])
+        checks.equal(work["roster"][0]["owed"], [], "sent before the rule changed to TCG Low: nothing is owed")
+
+
+def check_one_run_refusal_says_its_own_cause(checks: Checks) -> None:
+    """A send over one batch that cannot build its file says its own cause on the screen. A report with unmatched
+    cards says they are not in Review, and any other failure says the file could not be built. Only an undecided price
+    says a price decision is owed. Each failure is injected, because the resolve step puts a real card in Review."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A ONE-BATCH REFUSAL — the screen says the cause it has")
+    owed = "still needs a price decision"
+    for label, injected, words in (
+        ("an unmatched report", mock.patch.object(join.JoinReport, "ok", new_callable=mock.PropertyMock, return_value=False),
+         "match nothing and are not in Review yet"),
+        ("a file that cannot be built",
+         mock.patch.object(cmd_emit, "_write_merged", side_effect=tcgcsv.ReadOnlyColumn("the column is read-only")),
+         "Banchi could not build the file for TCGplayer"),
+        ("an undecided price", mock.patch.object(cmd_emit, "_write_merged", side_effect=join.Undecided("no price")), owed),
+    ):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+            with injected, quiet() as said:
+                code = entry.main(["emit", str(run_dir.directory)])
+            console = said.getvalue()
+            checks.equal(code, 1, f"{label}: precondition: the send is refused")
+            sentence = str(send_routes._empty_send_refusal(console, [], "sent", code))
+            checks.ok(words in sentence, f"{label}: the screen says {words!r}", sentence)
+            if words != owed:
+                checks.ok(owed not in sentence, f"{label}: and asks for no price decision", sentence)
+
+
+def check_batch_floor_refusal_says_why(checks: Checks) -> None:
+    """A send over two batches priced at different floors is refused. The screen's sentence names the
+    floor and the batch that differs, never only the console's last line. It says to send a batch on
+    its own only where that works: every other batch takes the store's floor. Two batches in one box
+    are named apart, by the time each was made, and numbered where the minute is the same."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A REFUSAL BY THE PRICING STEP — the reason reaches the screen")
+    with isolated_home():
+        first, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+        second, _ = seam_run(checks, [(4, 1, "Articuno", "161", None)])
+        _set_policy(threshold="0.49", sub_threshold="floor",
+                    per_run={second.directory.name: {"threshold": "3.00"}})
+        with quiet() as said:
+            code = entry.main(["emit", str(first.directory), str(second.directory)])
+        console = said.getvalue()
+        checks.equal(code, 1, "precondition: the two floors refuse the send")
+        sentence = str(send_routes._empty_send_refusal(console, [], "sent", code))
+        checks.ok("floor" in sentence.lower(), "the sentence names the setting that differs", sentence)
+        place = join.said_place(Store().read().inventory, 4)
+        checks.ok(f"The floor for {place} differs" in sentence,
+                  "the sentence names the batch whose floor differs, by its shown name", sentence)
+        checks.ok("nothing was sent" in sentence.lower(), "the sentence says nothing was sent", sentence)
+        for never in ("REFUSING", "emit them separately", "no longer in the store", "`threshold`"):
+            checks.ok(never not in sentence, f"the sentence never says {never!r}", sentence)
+
+    def refused(floors, made_at: Tuple[str, ...] = ()) -> Tuple[str, Dict[int, str]]:
+        """One batch for each (box, floor) pair of `floors`, with its own floor where one is named, made at
+        `made_at` where given: the sentence, and each box's shown name."""
+        floors = list(floors.items()) if isinstance(floors, dict) else floors
+        with isolated_home():
+            made = []
+            for at, (box, _floor) in enumerate(floors):
+                index = 1 + sum(other == box for other, _ in floors[:at])
+                made.append(seam_run(checks, [(box, index, "Dunsparce", "120", "normal")])[0])
+            for one, stamp in zip(made, made_at):
+                one.manifest["created_at"] = stamp
+                one.save()
+            _set_policy(threshold="0.49", sub_threshold="floor",
+                        per_run={one.directory.name: {"threshold": floor}
+                                 for one, (_box, floor) in zip(made, floors) if floor})
+            with quiet() as said:
+                code = entry.main(["emit", *(str(one.directory) for one in made)])
+            checks.equal(code, 1, f"precondition: floors {floors} refuse the send")
+            names = {box: join.said_place(Store().read().inventory, box) for box, _floor in floors}
+            return str(send_routes._empty_send_refusal(said.getvalue(), [], "sent", code)), names
+
+    sentence, names = refused({3: "1.00", 4: "3.00"})
+    checks.ok("on its own" not in sentence,
+              "two batches with their own floors: neither is offered to go on its own", sentence)
+    checks.ok(f"$1.00 for {names[3]}" in sentence and f"$3.00 for {names[4]}" in sentence,
+              "two batches with their own floors: each floor is named with its batch", sentence)
+    checks.ok("do one batch at a time" in sentence,
+              "two batches with their own floors: the next step is one batch at a time, and names no send", sentence)
+
+    sentence, names = refused({3: "0.49", 4: "3.00", 5: ""})
+    checks.ok(names[3] not in sentence,
+              "a batch whose own floor is the store's is not named as differing", sentence)
+    checks.ok(f"do {names[4]} on its own" in sentence,
+              "the one batch that differs is offered to go on its own, and names no send", sentence)
+
+    # Noon UTC, so each date is the same in every US zone; the clock time is not asserted.
+    apart = ("2026-03-10T12:00:00.000+00:00", "2026-03-20T12:00:00.000+00:00")
+    sentence, names = refused([(3, "1.00"), (3, "3.00")], apart)
+    checks.ok(f"$1.00 for the {names[3]} batch from Mar 10, 2026 at " in sentence
+              and f"$3.00 for the {names[3]} batch from Mar 20, 2026 at " in sentence,
+              "two batches in one box: each floor is named with the time its batch was made", sentence)
+
+    sentence, names = refused([(3, ""), (3, "3.00")], apart)
+    checks.ok(f"do the {names[3]} batch from Mar 20, 2026 at " in sentence,
+              "one of two batches in a box differs: the sentence says which one to do on its own", sentence)
+
+    sentence, names = refused([(3, "1.00"), (3, "3.00")], (apart[0], apart[0]))
+    checks.ok("(number 1)" in sentence and "(number 2)" in sentence,
+              "two batches in one box, made in the same minute: they are numbered apart", sentence)
+
+
+def check_next_send_word_agrees_with_the_screen(checks: Checks) -> None:
+    """The word Join Again says of a listed card is the screen's own count of that card's row: every mix of the row's
+    facts, the answer saved for it and a tick, asked of `_next_send_word` and of `app/src/standing.ts` `sendCounts`."""
+    answers = {
+        "no answer": None,
+        "a typed price": ("2.50", "price"),
+        "a price typed for no market": ("2.50", "unknown"),
+        "a blank answer": (None, "price"),
+        "a hold": ({"withheld": "bullish"}, "price"),
+        "unlisted": ("unlisted", "price"),
+    }
+    cases, said = {}, {}
+    for bucket, rule_price, group, add, answer, ticked in itertools.product(
+        ("listable", "sub_threshold", "no_market_data"), ("1.00", None), ("needs_you", "ready", None), (1, 0),
+        answers, (False, True),
+    ):
+        name = f"{bucket}, rule price {rule_price}, group {group}, {add} to add, {answer}, ticked {ticked}"
+        row = {"sku": _M_D, "bucket": bucket, "rule_price": rule_price, "group": group, "add_to_quantity": add,
+               "at_cap": False}
+        saved = answers[answer]
+        book = {} if saved is None else {_M_D: {"value": saved[0], "channel": saved[1]}}
+        live = [{"sku": _M_D, "ticked": True}] if ticked else []
+        cases[name] = {"pricing": {"skus": [row], "live": live}, "book": {"skus": book}}
+        typed = None if saved is None else corpus.Answer(value=saved[0], channel=saved[1])
+        said[name] = (add, pipeline_routes._next_send_word(row, typed, ticked))
+    checks.equal(len(cases), 432, "every mix is asked (control)")
+    try:
+        screen = _ask_standing(
+            cases,
+            "for (const [name, c] of Object.entries(cases)) out[name] = s.sendCounts(c.pricing, c.book);",
+        )
+    except _ToolchainMissing:
+        checks.skip("t7-next-send-word-no-node-modules", "app/node_modules missing, run make worktree-setup")
+        return
+
+    def agrees(name: str) -> bool:
+        add, word = said[name]
+        got = screen[name]
+        if not add:  # no new copy: nothing to send, whatever the row still owes
+            return word in ("listed", "kept_off") and got["ready"] == 0 and got["waiting"] == 0
+        if got["ready"]:
+            return word == "matched"
+        if got["waiting"]:  # it has a price, and waits for a tick or another one
+            return word == "unticked"
+        return word == ("unpriced" if got["needsPrice"] else "kept_off")
+
+    apart = [f"{name}: join says {said[name][1]}, screen {screen[name]}" for name in cases if not agrees(name)]
+    checks.equal(apart[:5], [], f"the join's word and the screen's count differ on {len(apart)} of the mixes")
 
 
 def check_send_matrix(checks: Checks) -> None:
@@ -5688,6 +5958,58 @@ def check_hold_take_reads(checks: Checks) -> None:
                     f"F: A READ {label.upper()} OLD IS REFUSED for a size, nothing written. "
                     f"Got: {said[-300:]!r}",
                 )
+                answer = send_routes._empty_send_refusal(said, [], "sent", code)
+                checks.equal(answer.code, "not_sendable", "F: the press answers that nothing can go")
+                checks.ok(
+                    f"Articuno - 161/159 ({ARTICUNO_SKU}) is kept off TCGplayer" in str(answer),
+                    "F: the press's answer names the card as kept off TCGplayer", str(answer),
+                )
+                checks.ok(
+                    "no fresh read of what is live at TCGplayer" in str(answer),
+                    "F: the press's answer names the cause", str(answer),
+                )
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, [*cards, (3, 4, "Dunsparce", "120", "normal")])
+        command(checks, "emit", str(run_dir.directory))
+        hold(ARTICUNO_SKU)
+        hold(DUNSPARCE_SKU)
+        code, said, rows = emit(run_dir)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        detail = str((answer.data or {}).get("detail"))
+        checks.ok(
+            "2 cards you keep off TCGplayer have copies sent" in str(answer) and "no fresh read" in str(answer),
+            "two kept-off cards with no fresh read: the press's answer counts them and names the cause", str(answer),
+        )
+        checks.ok("Articuno" in detail and "Dunsparce" in detail, "and names both cards behind it", detail)
+
+    # ------------------------------------- a held card that is live with no price: its own refusal
+    with isolated_home():
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "normal")])
+        hold(ARTICUNO_SKU)
+        guard = other.path("live-read.csv")
+        guard.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 0}, unpriced=(ARTICUNO_SKU,)))
+        code, said, rows = emit(other, guard)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        checks.ok(code != 0 and not rows, "a held card live with no price refuses the press, nothing written", said[-300:])
+        checks.ok(
+            f"({ARTICUNO_SKU}) is on TCGplayer with no price" in str(answer),
+            "the press's answer names the card and says it has no price, not that it was not read", str(answer),
+        )
+
+    # NEITHER CARD IS IN THE SELECTED RUN, so neither has a join price to write its row with.
+    with isolated_home():
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "reverse_holo")])
+        hold(ARTICUNO_SKU)
+        hold(DUNSPARCE_SKU)
+        guard = other.path("live-read.csv")
+        guard.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2}, unpriced=(ARTICUNO_SKU, DUNSPARCE_SKU)))
+        code, said, rows = emit(other, guard)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        checks.ok(
+            "2 cards you keep off TCGplayer are still for sale there with no price" in str(answer),
+            "two cards live with no price: the press's answer counts them as kept off TCGplayer", str(answer),
+        )
 
     # ------------------------------------- a held SKU in no selected run (the store-wide worklist)
     def two_runs():
@@ -6354,17 +6676,61 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
             sent = len(portal["rows"])
             try:
                 send_routes.do_send({"runs": [run_dir.directory.name], "confirm": True})
-                code, said = None, ""
+                code, said, behind = None, "", ""
             except pipeline_routes.PipelineRefusal as refused:
-                code, said = refused.code, str(refused)
+                code, said, behind = refused.code, str(refused), str((refused.data or {}).get("detail"))
             if state == "lost":
                 checks.equal(code, "prices_lost", f"{label}: the next send is refused as the lost file")
             else:
-                checks.ok(
-                    code is not None and "prices.json" in said,
-                    f"{label}: the next send is refused for the file", f"{code} {said}",
+                checks.equal(
+                    (code, "prices.json" in behind, "prices.json" in said),
+                    ("not_sendable", True, False),
+                    f"{label}: the next send is refused for the file, named behind the fold. Said: {said}",
                 )
             checks.equal(len(portal["rows"]), sent, f"{label}: that send puts nothing on TCGplayer")
+
+
+def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> None:
+    """A game corrected after a join stops the whole send. The refusal is read on the screen, so it names
+    the card, the run and Join Again, and never a command."""
+    cards = [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")]
+    with send_markdown.send_portal() as portal, send_markdown.synced_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        payload = run_dir.read_identifications()
+        for record in payload["cards"].values():
+            record["game"] = "pokemon"
+        run_dir.write_identifications(payload)
+        command(checks, "join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        capture_server.do_put_card(3, 2, {"game": "riftbound", "cid": cid_at(3, 2)})
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            said, code, data = "", None, None
+        except pipeline_routes.PipelineRefusal as refused:
+            said, code, data = str(refused), refused.code, refused.data
+        checks.ok(bool(said) and not portal["rows"], "the send is refused and nothing reaches TCGplayer (control)", said)
+        place = join.said_place(Store().read().inventory, 3, 2)
+        checks.equal(code, "join_first", "the refusal's code says that a join ends it")
+        owed = (data or {}).get("join") or {}
+        checks.equal(
+            (owed.get("run"), owed.get("places"), owed.get("more"), owed.get("created_at"), owed.get("waiting")),
+            (run_dir.name, [place], 0, run_dir.manifest.get("created_at"), True),
+            "and it carries the run, the card's place, when the run was made and that the card already waits in Review",
+        )
+        checks.equal(owed.get("keys"), ["3/2"], "and the card's key, which the join press names")
+        checks.ok(place in said, "the refusal names the card", said)
+        checks.ok(run_dir.name in said, "it names the run", said)
+        checks.ok("Join Again" in said, "it names the Join Again press as the button spells it", said)
+        checks.ok("banchi" not in said.lower() and "`" not in said, "and never a command", said)
+        # The same card with no open question: the join is what puts it in Review.
+        with Store().write() as snapshot:
+            del snapshot.review.entries["3/2"]
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            owed = {}
+        except pipeline_routes.PipelineRefusal as refused:
+            owed = (refused.data or {}).get("join") or {}
+        checks.equal(owed.get("waiting"), False, "a card that waits in no queue is not said to wait in Review")
 
 
 def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
@@ -6552,6 +6918,7 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
 
 CHECKS = (
     check_a_lost_prices_file_releases_no_held_card,
+    check_a_send_stopped_by_a_changed_game_names_the_card,
     check_prices_from_today_names_another_refresh,
     check_pipeline_routes,
     check_run_names_the_boxes_its_cards_stand_in,
@@ -6559,6 +6926,11 @@ CHECKS = (
     check_emit_claim_decides,
     check_emit_unpriced_left_out,
     check_send_matrix,
+    check_next_send_word_agrees_with_the_screen,
+    check_rule_saved_after_join_is_the_worklist_price,
+    check_rule_cannot_price_one_card_and_the_rest_go,
+    check_batch_floor_refusal_says_why,
+    check_one_run_refusal_says_its_own_cause,
     check_emit_identity_stamp,
     check_pricing_authority,
     check_prices_adopt,

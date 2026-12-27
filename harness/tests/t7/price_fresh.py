@@ -24,6 +24,7 @@ import json
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,7 @@ from unittest import mock
 from urllib.parse import parse_qs
 
 import envfile
-from cli import resolve, runs as run_files
+from cli import cmd_reprice, resolve, runs as run_files
 from harness.tests import Checks
 from harness.tests.t7.common import (
     DUNSPARCE_REVERSE_SKU,
@@ -52,6 +53,7 @@ from harness.tests.t7.common import (
     QuietHandler,
     _live_export_bytes,
     _spawn_server,
+    cid_at,
     command,
     hermetic,
     isolated_home,
@@ -59,8 +61,9 @@ from harness.tests.t7.common import (
     seam_run,
     write_export,
 )
-from harness.tests.t7.send_markdown import _markdown_dir, send_portal, synced_home
-from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
+from harness.tests.t7.one_list_wire import _write_live
+from harness.tests.t7.send_markdown import _live_export_priced, _markdown_dir, send_portal, synced_home
+from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, routing, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import clock, files, master
 from store.readings import KIND_RUN, Reading, Source, _source_key
@@ -101,11 +104,12 @@ def second_of(value):
 
 
 @contextmanager
-def world(checks: Checks, *, extra_runs: int = 0, disjoint: bool = False):
+def world(checks: Checks, *, extra_runs: int = 0, disjoint: bool = False, joined_live=None):
     """A store with open Pokemon runs holding a stale Market, and a portal that serves a new one.
 
     Run one holds Dunsparce at the batch Market `THEN` and Articuno. `extra_runs` more runs of
     the same game follow, each in its own box. The portal's catalog answer has Dunsparce at `NOW`.
+    `joined_live` is the live count run one's join reads, by SKU.
     The capture server listens on its own port; the portal on another. Both are torn down.
     """
     keys = ("BANCHI_TCG_EXPORT_URL", "TCGPLAYER_STORE_COOKIE", "BANCHI_TCG_USER_AGENT", envfile.FROM_FILE_ENV)
@@ -189,7 +193,7 @@ def world(checks: Checks, *, extra_runs: int = 0, disjoint: bool = False):
             cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno", "161", None)]
             if disjoint:
                 cards = cards[:1]
-            first, _ = seam_run(checks, cards, market={DUNSPARCE_SKU: THEN})
+            first, _ = seam_run(checks, cards, market={DUNSPARCE_SKU: THEN}, live=joined_live)
             made.append(first)
             for at in range(extra_runs):
                 more, _ = seam_run(checks, [(4 + at, 1, "Dunsparce", "120/159", "normal")], market={DUNSPARCE_SKU: THEN})
@@ -627,7 +631,25 @@ def check_refresh_route(checks: Checks) -> None:
                 checks.ok(400 <= again < 500, "11. a press inside `REFRESH_DEBOUNCE_S` of a finished run is refused", str(again))
                 forced, _raw, _ = request(w.port, "POST", "/pipeline/prices/refresh", payload={"force": True})
                 checks.equal(forced, 202, "11. and `force` presses anyway")
-                time.sleep(0.2)
+
+                def idle() -> None:
+                    end = time.time() + 60
+                    while time.time() < end:
+                        state, body, _ = request(w.port, "GET", "/pipeline/prices/refresh")
+                        if state != 200 or json.loads(body or b"{}").get("state") not in ("running", "starting"):
+                            return
+                        time.sleep(0.1)
+
+                # The saved trends note is what decides, so each press follows the end of the run before it.
+                for unread, want in ((False, 409), (True, 202)):
+                    idle()
+                    pricerefresh.preload(lambda unread=unread: {"asked": 1, "skus": {}, "live_unread": unread})
+                    pressed, body, _ = request(w.port, "POST", "/pipeline/prices/refresh", payload={})
+                    checks.equal(
+                        pressed, want,
+                        "11. a press inside the hold is taken where the trends note marks the live listings unread" if unread
+                        else "11. and is refused where the note does not",
+                    )
         finally:
             w.stub["gate"].set()
             try:
@@ -729,11 +751,77 @@ def check_series_window(checks: Checks) -> None:
         )
 
 
+def _live_price_reads(checks: Checks, w) -> None:
+    """Item 13, the live price. `price-facts` names one only off a live export that can show it."""
+
+    def said(sku: str) -> dict:
+        status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={sku}")
+        return json.loads(raw or b"{}") if status == 200 else {}
+
+    def live_and_row(sku: str) -> tuple:
+        body = said(sku)
+        shelf = body.get("shelf") or {}
+        return body.get("live_price"), shelf.get("listed_now"), shelf.get("asking")
+
+    joined = table_row(w.runs[0], DUNSPARCE_SKU)["snap"]["now"]
+    checks.ok(joined != "16.50", "13. precondition: the join's price is not the one the live export will hold", f"{joined!r}")
+    checks.equal(
+        live_and_row(DUNSPARCE_SKU), (None, "0", joined),
+        "13. with no live export, no live price is named and the row's count and asking are the join's",
+    )
+
+    stamp, read_at = "20260301-000000", 1_700_000_000
+    export = files.inventory_dir() / pipeline_routes.LIVE_DIR / f"{pipeline_routes.LIVE_PREFIX}{stamp}.csv"
+    body = _live_export_priced(
+        {DUNSPARCE_SKU: 2, DUNSPARCE_REVERSE_SKU: 1, ARTICUNO_SKU: 0},
+        {DUNSPARCE_SKU: "16.50", DUNSPARCE_REVERSE_SKU: "3.25", ARTICUNO_SKU: "25.00"},
+    )
+    _write_live(stamp, body)
+    os.utime(export, (read_at, read_at))
+    checks.equal(
+        live_and_row(DUNSPARCE_SKU), ("16.50", "2", "16.50"),
+        "13. `live_price`, `listed_now` and `asking` follow the newest live export, older than the join too",
+    )
+    unlisted = "20260302-000000"
+    _write_live(unlisted, _live_export_priced({ARTICUNO_SKU: 0}, {}))
+    checks.equal(
+        live_and_row(DUNSPARCE_SKU), (None, "0", None),
+        "13. a card the newest export does not list has 0 copies and no asking price, never the join's",
+    )
+    (export.parent / f"{pipeline_routes.LIVE_PREFIX}{unlisted}.csv").unlink()
+    off_run = said(DUNSPARCE_REVERSE_SKU)
+    checks.ok("shelf" in off_run and off_run["shelf"] is None, "13. scope: the second card is on no run", f"{off_run.get('shelf')!r}")
+    checks.equal(off_run.get("live_price"), "3.25", "13. a card on no run has a live price too")
+    checks.equal(said(ARTICUNO_SKU).get("live_price"), None, "13. a card with no copy listed has no live price")
+
+    send = files.inventory_dir() / cmd_reprice.SENDS / stamp
+    send.mkdir(parents=True)
+    (send / "sent.csv").write_bytes(_live_export_priced({DUNSPARCE_SKU: 2}, {DUNSPARCE_SKU: "17.25"}))
+    published = datetime.fromtimestamp(read_at + 30, timezone.utc).isoformat()
+    (send / cmd_reprice.SEND_RECEIPT).write_text(json.dumps({"published_at": published, "files": ["sent.csv"]}), "utf-8")
+    checks.equal(
+        said(DUNSPARCE_SKU).get("live_price"), None,
+        "13. a price sent after the export was read leaves no live price, never the old one",
+    )
+    os.utime(export, (read_at + 90, read_at + 90))
+    checks.equal(
+        said(DUNSPARCE_SKU).get("live_price"), None,
+        "13. an export read a minute after the publish cannot show it yet, so no live price is named",
+    )
+    os.utime(export, (read_at + 3600, read_at + 3600))
+    checks.equal(
+        said(DUNSPARCE_SKU).get("live_price"), "16.50",
+        "13. an export read an hour after the publish names the live price again",
+    )
+    export.unlink()
+    shutil.rmtree(send)
+
+
 def check_saved_file_and_routes(checks: Checks) -> None:
     """Item 13. The preload writes `facts`, `days` and `through`; `trends-saved` omits `days`; `price-facts` serves them."""
     checks.note("")
     checks.note("SAVED FILE — facts, days and through; the first paint stays small")
-    with world(checks) as w:
+    with world(checks, joined_live={DUNSPARCE_SKU: 0}) as w:
         series = _series([(1, "9.00", "11.00", "10.00"), (0, None, None, "10.00"), (3, "10.00", "14.00", "12.00")])
         first_range = pricehistory.DEFAULT_RANGES[0]
 
@@ -779,6 +867,7 @@ def check_saved_file_and_routes(checks: Checks) -> None:
             (body.get("sales_read"), other.get("sales_read")), (True, False),
             "13. `sales_read` says whether the card's sales history was read, so no days can mean none sold",
         )
+        _live_price_reads(checks, w)
         table = w.runs[0].directory / pipeline_routes.run_files.PRICING
         kept = table.read_bytes()
         checks.ok(body.get("shelf") is not None, "13. the card is on the waiting list of the first run", f"{body.get('shelf')!r}")
@@ -1058,7 +1147,10 @@ def _wait_idle(port, seconds=60):
 
 def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
     """Re-review defect 1. While another process holds the refresh lock, the Live press and Refresh now
-    end in a recorded "skipped: another refresh is running" state, and never read as a finished run."""
+    end in a recorded "skipped: another refresh is running" state, and never read as a finished run.
+
+    The other side of the lock: a run that held it turned the other caller away itself, so the route
+    answers no skip for that run, even where a later step of it failed."""
     checks.note("")
     checks.note("PRICES REFRESH — the lock is held by another process")
     with world(checks) as w:
@@ -1076,6 +1168,16 @@ def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
                 checks.ok(held, f"{press}: the probe holds the lock")
                 status, _raw, _ = request(w.port, "POST", path, payload=payload)
                 ended = _wait_idle(w.port)
+                again = pipeline_routes.do_prices_refresh_state()
+                checks.ok(
+                    "another refresh is running" in str(again.get("skipped")),
+                    f"{press}: while the holder runs, a later read still says the press was turned away", str(again)[:300],
+                )
+            after = pipeline_routes.do_prices_refresh_state()
+            checks.equal(
+                (after.get("state"), after.get("skipped")), ("idle", None),
+                f"{press}: once the holder has ended, a read says no refresh is running",
+            )
             noted = json.dumps(pricerefresh.read_status() or {})
             checks.ok(status in (200, 202, 409), f"{press}: the press is answered", str(status))
             checks.ok(
@@ -1094,6 +1196,46 @@ def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
                 or "skipped" in noted.lower(),
                 f"{press}: no listings file is offered as this press's own",
             )
+            checks.ok(
+                "another refresh is running" in str((ended.get("note") or {}).get("skipped")).lower(),
+                f"{press}: the route answers the skip of the run that was turned away",
+                json.dumps(ended.get("note"))[:300],
+            )
+
+        # THE SCREEN'S OWN RUN HOLDS THE LOCK. While it runs, another caller notes a skip, and then its join fails.
+        for label, busy in (("turned away by this run", True), ("skipped for another reason", False)):
+            w.stub["catalog_gate"] = threading.Event()
+            w.stub["catalog_reached"].clear()
+            try:
+                with mock.patch.object(pipeline_routes, "do_pipeline_step", return_value={"ok": False, "console": "no join"}):
+                    request(w.port, "POST", "/pipeline/live-export", payload={})
+                    checks.ok(w.stub["catalog_reached"].wait(30), f"a job {label}: the screen's run is in progress")
+                    pricerefresh.note_skip(f"A job was {label}.", busy=busy)
+                    w.stub["catalog_gate"].set()
+                    ended = _wait_idle(w.port)
+            finally:
+                w.stub["catalog_gate"].set()
+                w.stub["catalog_gate"] = None
+            checks.equal(ended.get("state"), "failed", f"a job {label}: a later step of the screen's run failed")
+            checks.equal(
+                ((ended.get("note") or {}).get("skipped") or {}).get("message"),
+                None,
+                f"a job {label}: the run drops the skip noted while it worked, so it is not read as this run's end",
+            )
+
+        # THE HOLDER MAY END BEFORE THE PRESS HAS READ ITS ANSWER, so the first read still says it was turned away.
+        with pricerefresh.refresh_lock():
+            pipeline_routes._refresh_worker(None)
+        first = pipeline_routes.do_prices_refresh_state()
+        checks.ok(
+            "another refresh is running" in str(first.get("skipped")),
+            "a press whose holder ended before any read is still told once", str(first)[:300],
+        )
+        second = pipeline_routes.do_prices_refresh_state()
+        checks.equal(
+            (second.get("state"), second.get("skipped")), ("idle", None),
+            "and the read after that says no refresh is running",
+        )
 
 
 def check_single_game_wrong_rows_keep_no_file(checks: Checks) -> None:
@@ -1415,6 +1557,156 @@ def check_refused_refresh_sends_nothing(checks: Checks) -> None:
         checks.equal(_pushed(portal), [], "2b. and no pricing upload reached TCGplayer")
         checks.equal(_receipt_dirs(), [], "2b. and no receipt was written")
 
+    # THE REFRESH JOINS, and a join matches a card whose claim was emptied: the send is refused first.
+    with send_portal() as portal, synced_home() as home:
+        run = _stale_run(checks, portal, home, [(3, 1, "Dunsparce", "120/159", "normal")])
+        for variant in ("normal", None):
+            capture_server.do_put_card(3, 1, {"variant": variant, "cid": cid_at(3, 1)})
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2c. the emptied claim took the listing off (control)")
+        with _refresh_spy() as calls:
+            outcome = _send_now(run)
+        code, text = _refused(outcome)
+        checks.equal(code, "join_first", "2c. a stale export and an emptied claim: the send is refused for the join")
+        checks.equal(len(calls), 0, "2c. before the refresh, which would join the run")
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2c. so the card is not matched unseen")
+        checks.equal(_pushed(portal), [], "2c. and no pricing upload reached TCGplayer")
+
+    _join_answers_a_cleared_claim(checks)
+
+
+def _claim(body: dict) -> None:
+    capture_server.do_put_card(3, 1, {**body, "cid": cid_at(3, 1)})
+
+
+def _waits() -> bool:
+    return "3/1" in resolve.emptied_waiting(Store().read())
+
+
+def _two_sets(path: Path) -> None:
+    """Dunsparce 120/159 in SV08 too, so its number alone names two sets."""
+    source = tcgcsv.read_export(path)
+    copies = [
+        {**row, tcgcsv.SKU_COLUMN: f"9{row[tcgcsv.SKU_COLUMN]}", "Set Name": "SV08: Surging Sparks"}
+        for row in source.rows if row["Number"] == "120/159"
+    ]
+    tcgcsv.write_csv(path, source.header, [*source.rows, *copies])
+
+
+def _number_gone(path: Path) -> None:
+    """The export with no row of the card's number, so a join finds no listing for it."""
+    source = tcgcsv.read_export(path)
+    tcgcsv.write_csv(path, source.header, [row for row in source.rows if row["Number"] != "120/159"])
+
+
+def _join_answers_a_cleared_claim(checks: Checks) -> None:
+    """Case 2d. A join that reads the card answers its cleared claim, whatever it queues the card for.
+
+    The newer export holds the card's number in two sets, or in none, so the join cannot bind it again. A card
+    that never held a set hint keeps the run record's, so two sets queue only the card whose hint was cleared."""
+    cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno", "161", None)]
+    for label, claim, warned, newest, reason in (
+        ("a set hint", {"set_hint": "SV09"}, None, _two_sets, "set_ambiguous"),
+        ("a finish", {"variant": "normal"}, None, _number_gone, "no_catalog_row"),
+        ("a rarity", {"rarity_claim": ["Common"]}, None, _number_gone, "no_catalog_row"),
+        ("a set hint under a standing warning", {"set_hint": "SV09"}, routing.LISTING_DISPUTED, _two_sets, None),
+    ):
+        label = f"2d. {label}"
+        field = next(iter(claim))
+        with send_portal() as portal, synced_home() as home:
+            run = _stale_run(checks, portal, home, cards)
+            _claim(claim)
+            checks.ok(Store().read().inventory.cards["3/1"].sku is not None, f"{label}: the card is bound (control)")
+            if warned is not None:
+                with Store().write() as snapshot:
+                    warning = resolve.claim_changed_entry(snapshot.inventory.cards["3/1"])
+                    warning.reason = warned
+                    warning.read = {"name": "Pikachu", "number": "025", "printed_total": "159"}
+                    snapshot.review.upsert(warning)
+            _claim({field: None})
+            checks.ok(_waits(), f"{label}: the cleared claim waits for a join (control)")
+            table = run.directory / "export.csv"
+            newest(table)
+            command(checks, "join", str(run.directory), "--export", str(table))
+            entry = Store().read().review.entries.get("3/1")
+            checks.equal(
+                None if entry is None else (entry.reason, (entry.claim_off or {}).get("joined")),
+                (warned or reason, True), f"{label}: the question after the join says the claim is answered",
+            )
+            checks.ok(not _waits(), f"{label}: the card waits for no other join")
+            newer = home / "catalog-now.csv"
+            newest(newer)
+            portal["catalog"] = newer.read_bytes()
+            _age(table, 1)
+            with _refresh_spy() as calls:
+                outcome = _send_now(run)
+            checks.ok(outcome[0] == "answer", f"{label}: a send with prices a day old goes", repr(outcome[1:])[:400])
+            checks.equal(len(calls), 1, f"{label}: after it refreshes them")
+            checks.equal(set(_uploaded(portal)), {ARTICUNO_SKU}, f"{label}: with the other card alone")
+            entry = Store().read().review.entries.get("3/1")
+            checks.ok(
+                Store().read().inventory.cards["3/1"].sku is None and entry is not None and not entry.cleared_by_human,
+                f"{label}: and the card is left in Review", repr(entry),
+            )
+
+    # A JOIN THAT DID NOT BIND THE CARD HAS NAMED NO PRODUCT, so a send of the same day binds none either,
+    # also where the export it reads now would match the card.
+    with send_portal() as portal, synced_home():
+        run, _ = seam_run(checks, cards, market={DUNSPARCE_SKU: THEN, ARTICUNO_SKU: ARTICUNO_THEN})
+        _name_sets(run)
+        _claim({"variant": "normal"})
+        _claim({"variant": None})
+        table = run.directory / "export.csv"
+        matching = table.read_bytes()
+        _number_gone(table)
+        command(checks, "join", str(run.directory), "--export", str(table))
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2g. the join did not bind the card (control)")
+        table.write_bytes(matching)
+        outcome = _send_now(run)
+        checks.ok(outcome[0] == "answer", "2g. the send goes (control)", repr(outcome[1:])[:400])
+        checks.equal(set(_uploaded(portal)), {ARTICUNO_SKU}, "2g. with the other card alone")
+        entry = Store().read().review.entries.get("3/1")
+        checks.ok(
+            Store().read().inventory.cards["3/1"].sku is None and entry is not None and not entry.cleared_by_human,
+            "2g. and the card stays in Review with no listing", repr(entry),
+        )
+
+    # CLEARED AGAIN AFTER THAT JOIN, THE CARD WAITS AGAIN.
+    with send_portal() as portal, synced_home() as home:
+        run = _stale_run(checks, portal, home, cards)
+        _claim({"set_hint": "SV09"})
+        _claim({"set_hint": None})
+        table = run.directory / "export.csv"
+        _two_sets(table)
+        command(checks, "join", str(run.directory), "--export", str(table))
+        checks.ok(not _waits(), "2e. the join answered the cleared claim (control)")
+        _claim({"set_hint": "SV09"})
+        _claim({"set_hint": None})
+        checks.ok(_waits(), "2e. a claim cleared again after the join waits again")
+        _age(table, 1)
+        checks.equal(_refused(_send_now(run))[0], "join_first", "2e. and a send is refused for the join")
+
+    # A CLAIM CHANGED WHILE A JOIN WAS AT WORK IS NOT ANSWERED BY IT.
+    with send_portal() as portal, synced_home() as home:
+        run = _stale_run(checks, portal, home, cards)
+        _claim({"set_hint": "SV09"})
+        _claim({"set_hint": None})
+        table = run.directory / "export.csv"
+        _two_sets(table)
+        real_load = resolve.load
+
+        def load_then_claim(*args, **kwargs):
+            read = real_load(*args, **kwargs)
+            _claim({"rarity_claim": ["Common"]})
+            return read
+
+        with mock.patch.object(resolve, "load", load_then_claim):
+            command(checks, "join", str(run.directory), "--export", str(table))
+        checks.equal(
+            list(Store().read().inventory.cards["3/1"].rarity_claim or []), ["Common"],
+            "2f. the claim changed after the join read the card (control)",
+        )
+        checks.ok(_waits(), "2f. that join does not mark the newer claim as answered")
+
 
 def check_same_day_export_asks_no_refresh(checks: Checks) -> None:
     """Case 3. An export from today asks no refresh, and the send goes as before."""
@@ -1451,8 +1743,11 @@ def check_waiting_run_is_joined_and_send_stays_narrow(checks: Checks) -> None:
                   json.dumps([r.get("sku") for r in (worklist or {}).get("skus", [])])[:300])
         steps = (calls[0]["answer"] or {}).get("steps") or {} if calls else {}
         join_said = (steps.get("join") or {}).get("message") or ""
-        checks.ok(broken.directory.name in join_said, "4. the run that cannot join is named by the refresh's join step",
-                  repr(steps.get("join"))[:300])
+        kept = (pipeline_routes._read_match(broken.directory) or {}).get("problem") or {}
+        checks.ok(bool(kept.get("message")), "4. the run that cannot join keeps its problem in its own record",
+                  repr(kept)[:300])
+        checks.equal(join_said, kept.get("message"),
+                     "4. the refresh's join step says that problem, with no run folder in front")
         checks.ok(outcome[0] == "answer", "4. a failed join does not block the send", repr(outcome[1:])[:300])
         checks.equal(set(_uploaded(portal)), {DUNSPARCE_SKU},
                      "4. the pressed send is not widened: only its own SKU is uploaded")
@@ -1551,8 +1846,8 @@ def _central(*parts) -> datetime:
 def check_standing_problem_is_not_refetched(checks: Checks) -> None:
     """Round 2, item 1. A waiting run whose last join left a problem is not fetched again by the refresh.
 
-    `do_run_match` answers `problem_stands` before it fetches anything. The refresh names the standing
-    sentence in its join step, and the run's own problem record is left as it was. The spy records every
+    `do_run_match` answers `problem_stands` before it fetches anything. The refresh says the standing
+    sentence in its join step and names no run folder, and the run's own problem record is left as it was. The spy records every
     export the refresh asks for, by run name.
     """
     checks.note("")
@@ -1587,9 +1882,10 @@ def check_standing_problem_is_not_refetched(checks: Checks) -> None:
             [name for name in fetched if name == stuck.directory.name], [],
             "1. the refresh asks TCGplayer for nothing for the run with a standing problem",
         )
+        checks.ok(problem in join_said, "1. the refresh's join step says the standing sentence", repr(steps.get("join"))[:300])
         checks.ok(
-            stuck.directory.name in join_said and problem in join_said,
-            "1. the refresh's join step names that run and its standing sentence",
+            stuck.directory.name not in join_said,
+            "1. and the join step names no run folder",
             repr(steps.get("join"))[:300],
         )
         checks.ok(outcome[0] == "answer", "1. and the send of the pressed run still goes", repr(outcome[1:])[:300])

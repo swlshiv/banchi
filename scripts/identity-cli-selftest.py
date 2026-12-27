@@ -495,6 +495,44 @@ def _case_5_dispute_withheld_before_write() -> None:
             ok(entry.read.get("name") == "Charizard",
                "carrying the fresh, disputing read", entry.read)
 
+    # A PERSON'S OWN CHOICE OF THE LISTING SETTLES THE DISPUTE: the card bound by `answer` and the
+    # one bound by `confirm` are sent, and the one `join` bound beside them is still held.
+    with _isolated_home():
+        _capture(3, box=BOX)
+        run = runs.create("identity-cli-dispute-chosen")
+        run.write_identifications(_identifications(3, DUNSPARCE_NAME, DUNSPARCE_NUMBER))
+        export_path = run.path("export.csv")
+        export = tcgcsv.read_export(SOURCE_FIXTURE)
+        tcgcsv.write_csv(export_path, export.header, export.rows)
+
+        _command("join", str(run.directory), "--export", str(export_path))
+
+        keys = [master.position_key(BOX, i) for i in (1, 2, 3)]
+        with Store().write() as writable:
+            for key, act in zip(keys[1:], ("answer", "confirm")):
+                writable.inventory.bind_sku(
+                    key, DUNSPARCE_SKU, bound_by=act, skus=writable.skus,
+                    number_strategy=games.get("pokemon")["join_key"],
+                )
+            for key in keys:
+                writable.inventory.record_identification(
+                    key, name="Charizard", number="4", printed_total="102", confidence="high",
+                )
+        bound = [Store().read().inventory.cards[key].bound_by for key in keys]
+        ok(bound == ["join", "answer", "confirm"],
+           "precondition: the new read leaves each binding's act in place", bound)
+
+        output = _command("emit", str(run.directory))
+
+        import_path = run.path(runs.IMPORT_MERGED)
+        sent = [(row[tcgcsv.SKU_COLUMN], row[tcgcsv.QUANTITY_COLUMN])
+                for row in tcgcsv.read_export(import_path).rows] if import_path.exists() else []
+        ok(sent == [(DUNSPARCE_SKU, "2")],
+           "the two cards a person chose the listing for go in the send", (sent, output))
+        ok("1 card(s) withheld" in output, "and only the join-bound card is held", output)
+        queued = [key for key in keys if Store().read().review.entries.get(key) is not None]
+        ok(queued == keys[:1], "only the join-bound card is routed to review", queued)
+
 
 # --------------------------------------------------------------------------------- case 6
 

@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from harness.tests import Checks
+from harness.tests.t7 import server_routes
 from harness.tests.t7.common import (
     CANDIDATES,
     QuietHandler,
@@ -131,6 +132,20 @@ def _refused(checks: Checks, home: Path, port: int, verb: str, path: str, payloa
     checks.ok(tree_digest(home) == before, f"{label} writes nothing")
 
 
+def _digest(box: int):
+    """The box's `content_digest`, as a screen reads it with `GET /boxes?with_digest=1`."""
+    rows = capture_server.do_boxes(with_digest=True)["boxes"]
+    return next((row["content_digest"] for row in rows if row["box"] == box), None)
+
+
+def _unnamed(checks: Checks, home: Path, port: int, verb: str, path: str, payload, label: str) -> None:
+    """A write that does not say what the screen read: refused, under any code, and nothing moved."""
+    before = tree_digest(home)
+    status, _, _ = request(port, verb, path, payload=payload)
+    checks.ok(400 <= status < 500, f"{label} is refused", f"it answered {status}")
+    checks.ok(tree_digest(home) == before, f"{label} writes nothing")
+
+
 def _accepted(checks: Checks, port: int, verb: str, path: str, payload, label: str):
     """One write the aim lets through. Returns the parsed answer, or None when it was not 200."""
     status, body, _ = request(port, verb, path, payload=payload)
@@ -147,29 +162,13 @@ def _position_writes() -> set:
     Read from `server/capture_server.py` with `ast`, so a route the table does not name is found
     without anyone listing it here first.
     """
-    tree = ast.parse(Path(capture_server.__file__).read_text(encoding="utf-8"))
-    patterns = {}
-    for node in tree.body:
-        if (
-            isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Call)
-            and getattr(node.value.func, "attr", "") == "compile"
-            and node.value.args
-            and isinstance(node.value.args[0], ast.Constant)
-            and isinstance(node.value.args[0].value, str)
-        ):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id.endswith("_RE"):
-                    patterns[target.id] = node.value.args[0].value
-    handler = next(
-        node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "CaptureHandler"
-    )
+    server = server_routes.Server(Path(capture_server.__file__).parent)
+    patterns = server.patterns()
     writes = set()
-    for method in handler.body:
-        if isinstance(method, ast.FunctionDef) and method.name in ("do_POST", "do_PUT", "do_DELETE"):
-            for node in ast.walk(method):
-                if isinstance(node, ast.Name) and node.id in patterns and patterns[node.id].count(r"(\d+)") == 2:
-                    writes.add((method.name[len("do_"):], node.id))
+    for verb in server_routes.VERBS[1:]:
+        for node in ast.walk(server.method(verb)):
+            if isinstance(node, ast.Name) and node.id in patterns and patterns[node.id].count(r"(\d+)") == 2:
+                writes.add((verb, node.id))
     return writes
 
 
@@ -342,7 +341,7 @@ def check_aim_box_number_reuse(checks: Checks) -> None:
         _capture(checks, 7, 1)
         old_cid = cid_at(7, 1)
         _accepted(checks, port, "DELETE", f"/inventory/7/1?cid={old_cid}", None, "the undo of 7/1, aimed by its cid,")
-        _accepted(checks, port, "DELETE", "/boxes/7", None, "the delete of the empty box 7,")
+        _accepted(checks, port, "DELETE", f"/boxes/7?content_digest={_digest(7)}", None, "the delete of the empty box 7,")
         capture_server.do_create_box({"box": 7})
         _capture(checks, 7, 1)
         new_cid = cid_at(7, 1)

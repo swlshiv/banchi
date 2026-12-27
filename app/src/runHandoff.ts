@@ -63,6 +63,8 @@ export type CarriedScope = {
   readonly keys: readonly string[]
   /** Set where a run's Identify Again named these cards. Nobody ticked them, and nothing is stored. */
   readonly fromRun?: boolean
+  /** Set where Review named the waiting cards that no read holds. Nobody ticked them, and nothing is stored. */
+  readonly unheld?: boolean
 }
 
 /** One key, parsed, or null. A key is two positive integers and nothing else; anything that is

@@ -102,6 +102,7 @@ import type {
   PullResult,
   PullRefresh,
   PullTarget,
+  SaleAim,
   ShippingBatch,
   ShippingForgotten,
   SlabDetail,
@@ -131,6 +132,7 @@ import type {
   SessionSaved,
   SessionStatus,
 } from './types'
+import { holdUnload } from './useLeaveWarning'
 
 /* The only module in this app that talks to the capture server.
  *
@@ -265,8 +267,8 @@ let demoModule: Promise<typeof import('./demoServer')> | null = null
 export class ServerError extends Error {
   /** The server's own code (`box_invalid`, `store_busy`, `card_not_found`, …), or one this
    *  client invents when there is no server code to quote: `unreachable`, `origin_blocked`,
-   *  `bad_response` and `no_server_address`, and the live read's `refresh_skipped`, `live_read_failed`
-   *  and `live_read_slow`. Codes are stable strings and are worth branching on; messages are worth showing.
+   *  `bad_response` and `no_server_address`, and the live read's `refresh_skipped`, `live_read_failed`,
+   *  `live_read_slow` and `live_read_restarted`. Codes are stable strings and are worth branching on; messages are worth showing.
    *
    *  `origin_blocked` is the newest and the only one that is a CLAIM ABOUT THE SERVER rather
    *  than about this client: it is raised when a request was refused by the browser before it
@@ -391,6 +393,44 @@ export function unconfirmedLine(said: Unconfirmed): string {
  *  `section` is the label the person saw, never a divider key. */
 export function sectionGoneLine(section: string): string {
   return `${section} is gone. Choose another, then press Move.`
+}
+
+/** A whole-box press from a screen that another device has passed: the box is not as `content_digest` named it. */
+export const BOX_CHANGED = 'box_changed'
+/** An Undo of a sale when the card was sold again since: it named another `state_at`. */
+export const SALE_CHANGED = 'sale_changed'
+
+/** Which whole-box press was refused. */
+export type BoxPress = 'delete' | 'move' | 'claims' | 'names' | 'sections'
+const BOX_PRESS_UNDONE: Readonly<Record<BoxPress, string>> = {
+  delete: 'Nothing was deleted.',
+  move: 'Nothing was moved.',
+  claims: 'Nothing was changed.',
+  names: 'Nothing was saved.',
+  sections: 'Nothing was saved.',
+}
+
+/** What a refused whole-box press says (`BOX_CHANGED`): what was not done, then what changed. `read` is the box as the
+ *  press named it. `now` is the box as read after the refusal: null when it is gone, undefined when that read failed.
+ *  `name` is for an answer that can stand away from the box's own sheet, where "This box" would name whatever is in view. */
+export function boxChangedSaid(press: BoxPress, read: BoxRecord, now: BoxRecord | null | undefined, name = 'This box'): { title: string; body: string } {
+  const title = BOX_PRESS_UNDONE[press]
+  if (now === null) return { title, body: `${name} was deleted in another window.` }
+  const opened = `${name} changed since you opened it.`
+  if (now === undefined) return { title, body: opened }
+  const [was, is, noun] =
+    press === 'names' || press === 'sections'
+      ? [read.sections_detail.length, now.sections_detail.length, 'section']
+      : press === 'move'
+        ? [read.on_hand ?? 0, now.on_hand ?? 0, 'card']
+        : [read.cards, now.cards, 'card']
+  const counted = was === is ? 'Its cards or sections are not the same.' : `It had ${was} ${noun}${was === 1 ? '' : 's'}. It has ${is} now.`
+  return { title, body: `${opened} ${counted}` }
+}
+
+/** What a refused Undo says (`SALE_CHANGED`). `place` is already said (`sayPlace`). */
+export function saleChangedSaid(name: string, place: string): { title: string; body: string } {
+  return { title: 'The card was not put back', body: `${name}, ${place}. It was sold again in another window, and that sale stands.` }
 }
 
 /** THE WRITE ON A NAMED COPY, WHERE THE ROW HAS ONE BUTTON FOR IT (a sale, an undo, a retirement, a move). The body names the card and
@@ -975,6 +1015,33 @@ export function onServerBoot(listener: BootListener): () => void {
   }
 }
 
+/* WHICH BUILD IS SERVED, beside the boot header (D138). A built page carries the name it was made from
+ * (`scripts/serve.py` `name_page`), and the server names the one it serves now. They differ once the app was
+ * rebuilt under an open tab, with or without a restart. A dev page, the public demo and an older server
+ * name nothing, and then nothing is said. Nothing here reloads. */
+type BuildListener = (served: string) => void
+const buildListeners = new Set<BuildListener>()
+/** The newest served name that is not this page's own. */
+let newerBuild: string | null = null
+
+/** Hears each newer build once, and at once the one already seen. */
+export function onNewerBuild(listener: BuildListener): () => void {
+  buildListeners.add(listener)
+  if (newerBuild !== null) listener(newerBuild)
+  return () => {
+    buildListeners.delete(listener)
+  }
+}
+
+function noteBuild(response: Response): void {
+  const served = response.headers.get('X-Banchi-Build')
+  if (served === null || served === '' || served === newerBuild || typeof document === 'undefined') return
+  const own = document.querySelector<HTMLMetaElement>('meta[name="banchi-build"]')?.content
+  if (own === undefined || own === '' || own === served) return
+  newerBuild = served
+  for (const listener of buildListeners) listener(served)
+}
+
 function noteBoot(response: Response): void {
   const seen = response.headers.get('X-Banchi-Boot')
   /* A server that does not send it says nothing. Absent means either a server predating the header
@@ -1099,8 +1166,8 @@ export function writeMark(): number | null {
   return writesOut > 0 ? null : writeGen
 }
 
-/** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, and it
- *  is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
+/** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, holds
+ *  no unload, and is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
 function request(path: string, init?: RequestInit, reads = false, asFile = false): Promise<unknown> {
   if (DEMO) return send(path, init)
   const method = init?.method?.toUpperCase() ?? 'GET'
@@ -1117,7 +1184,10 @@ function request(path: string, init?: RequestInit, reads = false, asFile = false
     }
     ended()
     writesOut += 1
+    /* The page asks before it unloads while a write is out: a reload would drop the request. */
+    const release = holdUnload()
     return send(path, init).finally(() => {
+      release()
       writesOut -= 1
       ended()
     })
@@ -1166,6 +1236,7 @@ async function send(path: string, init?: RequestInit, asFile = false): Promise<u
   try {
     response = await fetch(url, init)
     noteBoot(response)
+    noteBuild(response)
     noteReachable(true)
   } catch {
     /* A READ THE APP ITSELF ABORTED (the screen was left) IS NOT A SERVER FAULT: no probe, no
@@ -1358,11 +1429,15 @@ export async function getInventoryCopies(
   skus: readonly string[],
   captures: readonly string[] = [],
 ): Promise<Pick<Inventory, 'cards' | 'listings'>> {
-  return (await request('/inventory/copies', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
-  })) as Pick<Inventory, 'cards' | 'listings'>
+  return (await request(
+    '/inventory/copies',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
+    },
+    true,
+  )) as Pick<Inventory, 'cards' | 'listings'>
 }
 
 /**
@@ -1923,8 +1998,11 @@ export async function answerReviewGroup(
  * `restores_to` COMES BACK WITH THE ANSWER AND IS THE CALLER'S TO ACT ON. See `SaleResult` in
  * types.ts for what it means and for the two casts that used to discard it.
  */
-async function sale(at: CardAim, undo: boolean, stillHere = false): Promise<SaleResult> {
-  const body = stillHere ? { still_here: true } : undo ? { undo: true } : {}
+/** The sale an undo takes back, as its wire field. A card with no `state_at` names none. */
+const saleNamed = (at: SaleAim) => (typeof at.state_at === 'string' ? { state_at: at.state_at } : {})
+
+async function sale(at: SaleAim, undo: boolean, stillHere = false): Promise<SaleResult> {
+  const body = stillHere ? { still_here: true, ...saleNamed(at) } : undo ? { undo: true, ...saleNamed(at) } : {}
   return (await cardWrite('inventory', at, '/sold', body)) as SaleResult
 }
 
@@ -1960,7 +2038,7 @@ export function markSold(at: CardAim): Promise<SaleResult> {
  * `restores_to` on THIS answer is always null, and means nothing beyond "there is nothing left
  * to reverse". Do not read it as a second undo being available.
  */
-export function undoSale(at: CardAim): Promise<SaleResult> {
+export function undoSale(at: SaleAim): Promise<SaleResult> {
   return sale(at, true)
 }
 
@@ -1970,7 +2048,7 @@ export function undoSale(at: CardAim): Promise<SaleResult> {
  * shipped or closed, and this puts the card back anyway. A shipped order keeps its count:
  * the card's id comes off the line as a hand-fill, so `order_released` stays null.
  */
-export function saleStillHere(at: CardAim): Promise<SaleResult> {
+export function saleStillHere(at: SaleAim): Promise<SaleResult> {
   return sale(at, true, true)
 }
 
@@ -2248,6 +2326,8 @@ export async function updateBox(
     sections?: number[]
     /** Section names by ORDINAL, as the screen numbers them (D132). A blank clears one. */
     section_names?: Record<number, string>
+    /** The box as the screen read it, sent with a layout or names (`BOX_CHANGED`). A rename needs none. */
+    content_digest?: string
   },
 ): Promise<BoxRecord> {
   /* Built key by key rather than spread, so an `undefined` cannot reach `JSON.stringify` and
@@ -2258,6 +2338,9 @@ export async function updateBox(
   if (patch.name !== undefined) payload.name = patch.name
   if (patch.sections !== undefined) payload.sections = patch.sections
   if (patch.section_names !== undefined) payload.section_names = patch.section_names
+  if (patch.content_digest !== undefined && (patch.sections !== undefined || patch.section_names !== undefined)) {
+    payload.content_digest = patch.content_digest
+  }
 
   return (await request(`/boxes/${box}`, {
     method: 'PUT',
@@ -2413,6 +2496,8 @@ export async function applyBoxClaims(
     note?: string | null
   },
   cards?: readonly CardAim[],
+  /** The box as the screen read it, for a write over the whole box (no `cards`). */
+  contentDigest?: string,
 ): Promise<BoxClaimResult> {
   const payload: Record<string, string | readonly string[] | readonly number[] | null> = {}
   if ('setHint' in fields) payload.set_hint = fields.setHint ?? null
@@ -2422,6 +2507,7 @@ export async function applyBoxClaims(
   if ('product' in fields) payload.product = fields.product ?? null
   if ('note' in fields) payload.note = fields.note ?? null
   if (cards !== undefined) Object.assign(payload, aimedList(cards))
+  else if (contentDigest !== undefined) payload.content_digest = contentDigest
 
   return (await request(`/inventory/${box}`, {
     method: 'PUT',
@@ -2522,12 +2608,14 @@ export async function moveCards(
   cards: readonly CardAim[] | null,
   toBox: number,
   section?: MoveSection,
+  /** The box as the screen read it, for a move of the whole box (`cards` null). */
+  contentDigest?: string,
 ): Promise<MoveCardsResult> {
   return (await request(`/inventory/${box}/move`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      ...(cards === null ? { indices: null } : aimedList(cards)),
+      ...(cards === null ? { indices: null, ...(contentDigest === undefined ? {} : { content_digest: contentDigest }) } : aimedList(cards)),
       to_box: toBox,
       ...(section === undefined ? {} : { section: section.div, layout_token: section.layoutToken }),
     }),
@@ -2598,8 +2686,10 @@ export async function undoSectionMove(move: string): Promise<SectionUndoResult> 
  * `cards` that left through a departure door rather than as ordinary on-hand junk.
  * `directory_removed: false` is not a failure; see `BoxDeleteResult`.
  */
-export async function deleteBox(box: number): Promise<BoxDeleteResult> {
-  return (await request(`/boxes/${box}`, { method: 'DELETE' })) as BoxDeleteResult
+export async function deleteBox(box: number, contentDigest?: string): Promise<BoxDeleteResult> {
+  /* The box as the screen read it, in the query: a DELETE carries no body. */
+  const named = contentDigest === undefined ? '' : `?content_digest=${encodeURIComponent(contentDigest)}`
+  return (await request(`/boxes/${box}${named}`, { method: 'DELETE' })) as BoxDeleteResult
 }
 
 /**
@@ -2656,8 +2746,9 @@ export async function getBoxPhotos(box: number): Promise<BoxPhotoPlan> {
 }
 
 /**
- * Delete the photographs of every sold card in this box. The records stay, sold, each keeping
- * the digest of the photograph it had (D89).
+ * Delete the photographs of the sold cards in this box that the count on screen named (`cids`,
+ * from `getBoxPhotos`). The records stay, sold, each keeping the digest of the photograph it had
+ * (D89). A card sold since that count keeps its photograph.
  *
  * THERE IS NO UNDO — the bytes are gone and the card is not in your hand — so this sits with
  * `deleteBox` under docs/DESIGN.md's "genuinely destructive actions may still gate" clause.
@@ -2667,11 +2758,11 @@ export async function getBoxPhotos(box: number): Promise<BoxPhotoPlan> {
  * THE WAY BACK IS THE BOX ROW AND THE WALK, both of which the caller re-reads: `has_photo`
  * flips on every copy row and the card band draws "reclaimed" off `photo_reclaimed_at`.
  */
-export async function reclaimBoxPhotos(box: number): Promise<PhotoReclaimResult> {
+export async function reclaimBoxPhotos(box: number, cids: string[]): Promise<PhotoReclaimResult> {
   return (await request(`/boxes/${box}/photos/reclaim`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true }),
+    body: JSON.stringify({ confirm: true, cids }),
   })) as PhotoReclaimResult
 }
 
@@ -2731,22 +2822,22 @@ export async function releaseBoxListings(box: number): Promise<ListingReleaseRes
  * screen and the figure in the run's log are the same string produced by the same code.
  */
 export async function preflightRun(send: RunSend): Promise<RunPreflight> {
-  return (await request('/pipeline/preflight', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(onTheWire(send)),
-  })) as RunPreflight
+  return (await request(
+    '/pipeline/preflight',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(onTheWire(send)) },
+    true,
+  )) as RunPreflight
 }
 
 /** The cards a spend over this selection would buy (`keys`): photographed, and held by no live claim.
  *  `held` names the ones a claim holds, and is there only when one does. FREE: it decodes nothing and
  *  writes nothing. Review's band asks about both lists and its press sends none of the held ones (D291). */
 export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number; held?: string[] }> {
-  return (await request('/pipeline/waiting', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(onTheWire({ selection })),
-  })) as { keys: string[]; claimed: number; held?: string[] }
+  return (await request(
+    '/pipeline/waiting',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(onTheWire({ selection })) },
+    true,
+  )) as { keys: string[]; claimed: number; held?: string[] }
 }
 
 /** ONE PRESS IN THE SHAPE THE ROUTE READS, and the selection is the payload rather than a field
@@ -3201,6 +3292,15 @@ export async function sendSuggestions(prices: readonly PriceChange[], revision?:
   return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
 }
 
+/** The owner has read what the check after the wait found of one mark-down. */
+export async function dismissMarkdownCheck(stamp: string): Promise<void> {
+  await request(`/pipeline/markdowns/${encodeURIComponent(stamp)}/dismiss`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+}
+
 /** Every send's receipt, what is written and not confirmed, and whether the live check is due. */
 export async function sendsStatus(): Promise<SendsStatus> {
   return (await request('/pipeline/sends')) as SendsStatus
@@ -3309,6 +3409,8 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     await new Promise((resolve) => setTimeout(resolve, LIVE_READ_POLL_MS))
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
+    /* AN `idle` SERVER RESTARTED and holds no run of this press: its whole note is an earlier run's. */
+    if (now.state === 'idle') throw liveReadFailure('live_read_restarted', 'The server restarted during the read.')
     /* Whether this press's run wrote the note: its stamp changed since the read above (two server stamps,
        never this device's clock), or the press joined a run already under way (`started: false`). */
     const ours = (at: number | undefined, was: number | undefined): boolean =>
@@ -3351,13 +3453,19 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
 
 /** The codes the live read makes up. No server sent them, so a screen draws such a failure with no
  *  "What the server said". */
-export const LIVE_READ_CODES: ReadonlySet<string> = new Set(['refresh_skipped', 'live_read_failed', 'live_read_slow'])
+export const LIVE_READ_CODES: ReadonlySet<string> = new Set([
+  'refresh_skipped',
+  'live_read_failed',
+  'live_read_slow',
+  'live_read_restarted',
+])
 
 /* A refused read keeps the server's own code, so a screen can answer an expired sign-in with its press.
  * The status is 200: the refusal came inside an answer. Always a `ServerError`: `describeFailure` reads a
- * plain Error as a bug in the app, and the sentence would be lost. */
+ * plain Error as a bug in the app, and the sentence would be lost. The message is empty where nothing says
+ * why, and each screen words that case itself. */
 function liveReadFailure(code: string | undefined, message: string | undefined): ServerError {
-  return new ServerError(code ?? 'live_read_failed', message || 'The live listings could not be read.', 200)
+  return new ServerError(code ?? 'live_read_failed', message ?? '', 200)
 }
 
 const LIVE_READ_POLL_MS = 1000
@@ -4173,6 +4281,8 @@ export async function runStep(
     cap?: number | null
     /* THE PER-CARD FIGURES, for the same reason — one card or three runs, one control. */
     quantities?: Record<string, number>
+    /* The cards a join is asked about: its answer says what the next send does with each. */
+    cards?: readonly string[]
   } = {},
 ): Promise<RunStepResult> {
   if (step === 'join') pricingTables.delete(name)
@@ -4195,6 +4305,7 @@ export async function runStep(
          the ordinary press into a refusal. */
       ...(typeof options.cap === 'number' ? { cap: options.cap } : {}),
       ...quantitiesClaim(options.quantities),
+      cards: options.cards,
     }),
   })) as RunStepResult
   /* AGAIN AFTER THE ANSWER: a table read while the join ran is the old join's. */
@@ -4394,11 +4505,11 @@ export async function getStockMix(): Promise<StockMixPayload> {
  * number may legally carry a colon, `fetchOrders`'s own reason for its shape.
  */
 export async function fetchOrderPicks(keys: readonly string[]): Promise<OrderPicksPayload> {
-  return (await request('/orders/picks', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ keys }),
-  })) as OrderPicksPayload
+  return (await request(
+    '/orders/picks',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys }) },
+    true,
+  )) as OrderPicksPayload
 }
 
 /**
@@ -4413,11 +4524,15 @@ export async function fetchOrderPicks(keys: readonly string[]): Promise<OrderPic
  * WRITE-SHAPED BUT WRITES NOTHING, no lock, one snapshot — `fetchOrderPicks`'s own reason.
  */
 export async function walkPlan(keys: readonly string[], cost?: string): Promise<WalkPlan> {
-  const plan = (await request('/orders/walk-plan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cost === undefined ? { keys } : { keys, cost }),
-  })) as WalkPlan
+  const plan = (await request(
+    '/orders/walk-plan',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cost === undefined ? { keys } : { keys, cost }),
+    },
+    true,
+  )) as WalkPlan
   /* A take lists every copy on hand, so one may stand in a box whose place will not render (`unreadPlace`). */
   for (const stop of plan.stops ?? []) for (const take of stop.takes) for (const copy of take.copies) copy.place ??= unreadPlace(copy.key)
   return plan
@@ -4562,11 +4677,15 @@ export async function nameOrders(names: readonly OrderName[]): Promise<NamesResu
  * `fetchOrders` takes is drawn from this and from nothing in this file.
  */
 export async function previewOrders(range?: string): Promise<OrdersPreview> {
-  return (await request('/orders/fetch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(range === undefined ? { preview: true } : { preview: true, range }),
-  })) as OrdersPreview
+  return (await request(
+    '/orders/fetch',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(range === undefined ? { preview: true } : { preview: true, range }),
+    },
+    true,
+  )) as OrdersPreview
 }
 
 /* One route in both directions — `POST /orders/pull`, with `{"undo": true}` to reverse — and
@@ -4803,7 +4922,7 @@ export async function undoPull(
 ): Promise<PullResult> {
   return pull({
     undo: true,
-    targets: targets.map(({ box, index, cid }) => ({ box, index, cid })),
+    targets: targets.map((at) => ({ box: at.box, index: at.index, cid: at.cid, ...saleNamed(at) })),
     /* AN UNDO PUTS THE DESCRIPTION BACK TOO. The copy returns to the drawer, so every card
      * behind it takes its old number again (D58) — the same list, the same answer, the
      * other way round. */

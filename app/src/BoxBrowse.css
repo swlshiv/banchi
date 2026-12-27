@@ -536,6 +536,12 @@
 .browse-hero-fig[data-read='false'] .browse-hero-fig-value { color: var(--bn-ink-3); }
 .browse-hero-fig-value .bn-money { font-size: inherit; font-weight: 800; color: inherit; }
 .browse-hero-fig-value .bn-datalink { display: inline-flex; align-items: center; min-width: var(--bn-control-h-lg); min-height: var(--bn-control-h-lg); color: inherit; text-decoration: none; }
+/* A failed price read stands in the figure's own box, two small lines in the link's height, so the band keeps its height (D313).
+   It adds nothing to the box's width, so the figures beside it stay where they are. */
+.browse-hero-fig-value .bn-unread { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: 0; min-width: 100%; height: var(--bn-control-h-lg); font-family: var(--bn-font-ui); font-weight: 400; line-height: var(--bn-4); letter-spacing: normal; white-space: nowrap; }
+/* The press sits under the words on the label's left edge: the thumb floor's height and the side padding would part them.
+   The kit's pseudo-element keeps the 40px thumb target. */
+.browse-hero-fig-value .bn-unread .bn-filtercount-clear { min-height: 0; padding-inline: 0; }
 .browse-hero-age { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; }
 .browse-hero-fig .bn-meter { margin-top: var(--bn-1-5); }
 /* THE LIVE FIGURE IS ONE WIDTH FOR EVERY CAP (D313). Its meter drew one 14px cell per unit of cap
@@ -788,11 +794,12 @@
 .browse-absent .bn-icon { color: var(--bn-ink-4); }
 .browse-absent p { font-size: var(--bn-fs-md); color: var(--bn-ink-2); max-width: 26ch; }
 .browse-absent .browse-machine { max-width: 100%; }
-/* A moved record's sentence holds three lines and its press one width, so the press stays put when the read of the
-   card's place lands. */
-.browse-absent .absent-photo.is-moved p { min-block-size: 3lh; display: grid; align-content: center; }
+/* A moved record's sentence holds four lines, the length of the one for a read that failed, and its press one width,
+   so the press stays put when the read of the card's place lands or fails. */
+.browse-absent .absent-photo.is-moved p { min-block-size: 4lh; display: grid; align-content: center; text-wrap: balance; }
 .browse-absent .absent-photo.is-moved .bn-btn { min-inline-size: 18ch; justify-content: center; }
-.browse-reshoot { display: flex; flex-direction: column; gap: var(--bn-2); align-items: center; }
+/* At the start edge, so a refusal notice widening the column leaves the press where it was. */
+.browse-reshoot { display: flex; flex-direction: column; gap: var(--bn-2); align-items: flex-start; }
 .browse-machine {
   font-family: var(--bn-font-mono);
   font-size: var(--bn-fs-xs);

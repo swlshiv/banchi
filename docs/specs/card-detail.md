@@ -116,6 +116,7 @@ PNGs.
      pulse, and do not change `bn-dot-live` itself.
    - A reading 3 days old or more: `bn-dot-warn`. **Provisional:** the owner may drop the amber state.
    - An unread figure is a quiet dash, with no dot.
+   - A failed price read is not a dash. The Market figure's box says "Could not be read" with Try Again, at the same height.
 5. `app/src/PositionBar.tsx` and `app/src/PositionBar.css`:
    - Center `.position-bar-chip` on the pin, and clamp it inside the ruler.
    - Delete `data-flip`.

@@ -43,7 +43,8 @@ import { usePhotoWidth } from './cardCrop'
 import { ReadingAge } from './CardLocations'
 import { collectorNumber } from './cardNumber'
 import { figureWrittenAt, forSale, IDENTIFIED, readingAgo, readingExact, stateLabel, stateTone, staleReading } from './cardState'
-import { Button, Icon, IconButton, Meter, Money, Pill, ProductLink, Skeleton } from './kit'
+import { Button, Icon, IconButton, Meter, Money, Pill, ProductLink, Skeleton, UnreadLine } from './kit'
+import { useRead } from './useRead'
 import { afterWrite } from './afterWrite'
 import { toast } from './kit/toast'
 import { money } from './money'
@@ -139,11 +140,12 @@ export function claimList(claim: string | string[] | null): string[] {
   )
 }
 
-/** The head's finish pill. A card with a SKU is the printing its SKU names, and a plain SKU draws
- *  no pill. A card with no SKU draws the claim made at the shutter. Details' Claims row always says
- *  the claim. `printing` is for a screen whose card route sends no listing facts (the `#/orders` walk). */
-function finishWords(card: InventoryCard, printing: string | null | undefined = card.listing?.printing): string[] {
-  if (card.sku) return printing ? [printing] : []
+/** The head's finish pill, and the finish on Home's deck. A card with a SKU is the finish its SKU
+ *  names, and a plain SKU draws none. A card with no SKU draws the claim made at the shutter. Details'
+ *  Claims row always says the claim. `finish` is for a screen whose card route sends no listing facts
+ *  (the `#/orders` walk). */
+export function finishWords(card: InventoryCard, finish: string | null | undefined = card.listing?.finish): string[] {
+  if (card.sku) return finish ? [finish] : []
   return claimList(card.metadata_finish).map((member) => titleCase(member, true))
 }
 
@@ -370,22 +372,26 @@ export type HeroFigures = {
   readonly rerank?: { readonly say: string | null; readonly onRerank: () => void }
 }
 
+/** A figure whose read failed: the press that reads it again, and whether that press is still out. */
+export type UnreadFigure = { readonly retry: () => void; readonly busy: boolean }
+
 /** THE MARKET PRICE OF ONE CARD, the band's Market figure: the store's latest reading for
  *  `card.sku` out of the pricing payload's `held_market_readings`, else the snapshot the card's own
  *  run was priced with (`marketTable`). The latest reading comes first because copies of one SKU
  *  from different runs hold different snapshots, and the band must draw one figure per SKU. Details'
  *  At last match row is the run's snapshot and its age, not this. One home, called by `CardPane`, so
- *  `#/inventory` and the `#/orders` walk draw the same figure from the same read. Null while it
- *  loads, on a failed read, and where neither a reading nor a run row exists for this card: the
- *  band draws a quiet dash and never a made-up figure. */
-export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[] = []): number | null {
-  const table = useMarketTable(card, boxRows)
-  if (table === null) return null
+ *  `#/inventory` and the `#/orders` walk draw the same figure from the same read. `price` is null while
+ *  it loads and where neither a reading nor a run row exists for this card: the band draws a quiet dash
+ *  and never a made-up figure. A failed read is not "no price": it comes back as `unread`. A pane that
+ *  draws no band figures passes `drawn` false, and nothing is read. */
+export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[], drawn: boolean): { price: number | null; unread: UnreadFigure | null } {
+  const { table, unread } = useMarketTable(card, boxRows, drawn)
+  if (table === null) return { price: null, unread }
   const latest = card.sku ? table.readings[card.sku] : undefined
   // A reading that is not a positive number (a fixture's 0, a blank) is no reading: the snapshot is drawn instead.
   const raw = latest !== undefined && latest !== '' && Number(latest) > 0 ? latest : table.rows[`${card.box}/${card.index}`]
   const price = raw === null || raw === undefined ? NaN : Number(raw)
-  return Number.isNaN(price) ? null : price
+  return { price: Number.isNaN(price) ? null : price, unread }
 }
 
 /** THE GLINT'S TWO FIGURES, BOTH OUT OF THE READINGS TABLE: the card's price by `card.sku` and the
@@ -395,7 +401,7 @@ export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[] = []
  *  has no fallback, so a card with no SKU or no reading has a null price. A card with no run has no
  *  cutoff to rank against, so this reads nothing for it. Null while loading and on a failed read. */
 export function useMarketRead(card: InventoryCard): { price: number | null; cutoff: number | null } {
-  const table = useMarketTable(card, null)
+  const { table } = useMarketTable(card, null)
   if (table === null) return { price: null, cutoff: null }
   const raw = card.sku ? table.readings[card.sku] : undefined
   const price = raw === undefined ? NaN : Number(raw)
@@ -403,47 +409,38 @@ export function useMarketRead(card: InventoryCard): { price: number | null; cuto
   return { price: Number.isNaN(price) ? null : price, cutoff: Number.isNaN(cut) ? null : cut }
 }
 
-/** The run's pricing read for one card, once per run; null until it lands and on a failed read. A card
- *  with a SKU and no run has no run table, so the store's held reading for that SKU is read alone:
- *  no snapshot and no cutoff. That read asks at once for every such card of the same box in `boxRows`,
+/** The run's pricing read for one card, once per run; `table` is null until it lands and on a failed read,
+ *  which `unread` then names. A card with a SKU and no run has no run table, so the store's held reading for that SKU is read
+ *  alone: no snapshot and no cutoff. That read asks at once for every such card of the same box in `boxRows`,
  *  so a walk through the box sends one. `boxRows` is null for a caller that draws nothing without a run. */
-function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null): Extract<MarketRead, { kind: 'table' }> | null {
+function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null, drawn = true): { table: Extract<MarketRead, { kind: 'table' }> | null; unread: UnreadFigure | null } {
   const run = card.run ?? null
   const sku = boxRows !== null && run === null && card.sku ? card.sku : null
   const key = run ?? (sku === null ? null : `sku:${sku}`)
-  const [read, setRead] = useState<{ key: string; table: MarketRead } | null>(null)
-  const rows = useRef(boxRows)
-  rows.current = boxRows
-  const box = card.box
-  useEffect(() => {
-    if (key === null) return
-    let live = true
-    const table: Promise<MarketRead> =
+  const read = useRead<MarketRead>(
+    () =>
       run !== null
         ? getPricing(run).then(marketTable)
         : getHeldPrice(
             sku!,
-            (rows.current ?? []).flatMap(({ card: one }) => (one.box === box && !one.run && one.sku ? [one.sku] : [])),
+            (boxRows ?? []).flatMap(({ card: one }) => (one.box === card.box && !one.run && one.sku ? [one.sku] : [])),
           ).then((price): MarketRead => ({
             kind: 'table',
             at: null,
             rows: {},
             cutoff: null,
             readings: price ? { [sku!]: price } : {},
-          }))
-    table
-      .then((answer) => {
-        if (live) setRead({ key, table: answer })
-      })
-      .catch(() => {
-        if (live) setRead({ key, table: { kind: 'absent', why: 'could not be read' } })
-      })
-    return () => {
-      live = false
-    }
-  }, [key, run, sku, box])
-  if (key === null || read === null || read.key !== key || read.table.kind !== 'table') return null
-  return read.table
+          })),
+    key ?? '',
+    drawn && key !== null,
+  )
+  /* A run with no prices file, and a run the public demo did not record, are answers. A read the app dropped has none to give. */
+  const code = read.failure?.code
+  const failed = code !== undefined && code !== 'pricing_not_written' && code !== 'demo_not_recorded' && code !== 'aborted'
+  return {
+    table: read.data?.kind === 'table' ? read.data : null,
+    unread: failed ? { retry: read.retry, busy: read.busy } : null,
+  }
 }
 
 /** Whether the card is in the top tenth of the store by market price: at or above the cutoff, ties in.
@@ -454,7 +451,7 @@ export function inTopTenth({ price, cutoff }: { price: number | null; cutoff: nu
 
 /** On Hand and Live, the two lead figures. A group with no SKU has no listing, so it draws no Live
  *  figure and no ceiling: the store has nothing to report and the band must not invent it (D119). */
-function HeroLead({ figures, market }: { readonly figures: HeroFigures; readonly market: number | null }) {
+function HeroLead({ figures, market, marketUnread }: { readonly figures: HeroFigures; readonly market: number | null; readonly marketUnread: UnreadFigure | null }) {
   const { group, listedAt, cap } = figures
   const listing = group.sku !== null
   const live = forSale(group.listed.live, group.sold_here)
@@ -506,16 +503,20 @@ function HeroLead({ figures, market }: { readonly figures: HeroFigures; readonly
         </div>
       ) : null}
       {/* MARKET, beside Live: the price this card last read at, opening the product by SKU. A dash
-          where nothing has read one. */}
+          where nothing has read one. A failed read says so in the figure's place and offers it again. */}
       {listing && group.sku !== null ? (
         <div className="browse-hero-fig">
           <span className="browse-hero-fig-label">
             <span className="bn-label">Market</span>
           </span>
           <span className="browse-hero-fig-value">
-            <ProductLink sku={group.sku} name={group.names[0]}>
-              <Money value={market} />
-            </ProductLink>
+            {marketUnread !== null ? (
+              <UnreadLine words="Could not be read" onRetry={marketUnread.retry} busy={marketUnread.busy} />
+            ) : (
+              <ProductLink sku={group.sku} name={group.names[0]}>
+                <Money value={market} />
+              </ProductLink>
+            )}
           </span>
         </div>
       ) : null}
@@ -601,11 +602,12 @@ export function CardHeroHead({
   figuresEmpty = false,
   figuresNote = null,
   market = null,
+  marketUnread = null,
   standDown,
-  printing,
+  finish,
 }: {
-  /** The SKU's printing, where the card's own route sends none (`finishWords`). */
-  readonly printing?: string | null
+  /** The SKU's finish, where the card's own route sends none (`finishWords`). */
+  readonly finish?: string | null
   /** What a Bring Back press learned (`useStandDown`). It takes the "Closed on Review" pill down before the next read. */
   readonly standDown?: StandDown
   readonly card: InventoryCard
@@ -624,6 +626,8 @@ export function CardHeroHead({
   readonly figuresNote?: ReactNode
   /** The Market figure's price (`useMarketPrice`). */
   readonly market?: number | null
+  /** Set when that price's read failed (`useMarketPrice`). */
+  readonly marketUnread?: UnreadFigure | null
 }) {
   const name = nameOf(card)
   const number = numberCell(card)
@@ -659,9 +663,9 @@ export function CardHeroHead({
               ))}
           </span>
           {preChips}
-          {finishWords(card, printing).map((finish) => (
-            <Pill key={`f-${finish}`} icon="sparkles" outline title={finish}>
-              {finish}
+          {finishWords(card, finish).map((word) => (
+            <Pill key={`f-${word}`} icon="sparkles" outline title={word}>
+              {word}
             </Pill>
           ))}
           {/* THE CATALOG'S RARITY, NEVER THE SHUTTER CLAIM (D023).
@@ -716,7 +720,7 @@ export function CardHeroHead({
         )}
       </div>
       {figures != null ? (
-        <HeroLead figures={figures} market={market} />
+        <HeroLead figures={figures} market={market} marketUnread={marketUnread} />
       ) : figuresPending || figuresEmpty ? (
         <HeroLeadPending listing={card.sku !== null} empty={figuresEmpty && !figuresPending} note={figuresNote} />
       ) : null}
@@ -753,12 +757,27 @@ export type CardPaneProps = {
   readonly detail?: ReactNode
   /** Inventory only: the same value `CardDetailsSection` takes. */
   readonly standDown?: StandDown
-  /** The `#/orders` walk's own: the SKU's printing, off the walk plan's take. */
-  readonly printing?: string | null
+  /** The band's Try Again was pressed, for a caller that draws the same run's price read beside the pane. */
+  readonly onMarketRetry?: () => void
+  /** The `#/orders` walk's own: the SKU's finish, off the walk plan's take. */
+  readonly finish?: string | null
 }
 
-export function CardPane({ row, boxRows, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, printing }: CardPaneProps) {
-  const market = useMarketPrice(row.card, boxRows)
+export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, finish }: CardPaneProps) {
+  /* A PANE THAT DRAWS NO BAND FIGURES READS NO PRICE: its caller passes neither `figures` nor `figuresPending`
+     (the deleted boxes). Inventory passes `figures` from the first paint, null until its search lands, so the
+     read starts with the card. */
+  const { price: market, unread } = useMarketPrice(row.card, boxRows, figures !== undefined || figuresPending === true)
+  const marketUnread: UnreadFigure | null =
+    unread === null
+      ? null
+      : {
+          busy: unread.busy,
+          retry: () => {
+            unread.retry()
+            onMarketRetry?.()
+          },
+        }
   return (
     <section
       className="bn-panel browse-card"
@@ -766,7 +785,7 @@ export function CardPane({ row, boxRows, game, dimmed = false, preChips, postChi
       data-dimmed={dimmed ? 'true' : undefined}
       inert={dimmed}
     >
-      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} standDown={standDown} printing={printing} />
+      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} marketUnread={marketUnread} standDown={standDown} finish={finish} />
       {queued}
       {/* `detail` IS THE COPIES COLUMN. `#/inventory` and the `#/orders` walk both pass it (the walk
           hands in its copy rows). A caller that omits it gets the head, the band and the photograph
@@ -833,13 +852,17 @@ export function noPhotoSentence(
   where?: MovedWhere,
 ): string {
   if (where === undefined && !isMovedCid(cid)) return 'This card was never photographed.'
-  if (where?.at === 'reading') return 'This card moved.'
-  if (where?.at === 'unread') return 'This card moved. Where it is now could not be read.'
   if (where?.at === 'deleted' || (where === undefined && movedTo === null)) return 'This card moved, and was deleted afterwards.'
   if (where?.at === 'lost') return CANNOT_FOLLOW
-  const boxN = Number((where === undefined ? movedTo : where.key)?.split('/')[0])
+  const boxN = Number((where !== undefined && 'key' in where ? where.key : movedTo)?.split('/')[0])
   const name = Number.isFinite(boxN) ? boxes.find((b) => b.box === boxN)?.name : undefined
-  const to = typeof name === 'string' && name.trim() !== '' ? name : 'another box'
+  const named = typeof name === 'string' && name.trim() !== ''
+  const to = named ? name : 'another box'
+  /* `movedTo` already names the box while the card there is being read, or could not be. */
+  if (where?.at === 'reading' || where?.at === 'unread') {
+    const went = named ? `This card moved to ${name}.` : 'This card moved.'
+    return where.at === 'reading' ? went : `${went} The card there could not be read.`
+  }
   if (where?.at === 'sold' || where?.at === 'retired') return `This card moved to ${to}. It was ${where.at} there.`
   /* The photo is named only where the card at the destination is known to have one. */
   return `This card${where !== undefined && where.card.photo !== null ? ' and its photo' : ''} moved to ${to}.`
@@ -870,8 +893,8 @@ function MovedPress({ where }: { readonly where: MovedWhere }) {
   )
 }
 
-/** What every screen says when the file is gone. */
-export const ABSENT_SENTENCE = "This card's photo is missing."
+/** What every screen says when the file did not load. An image error gives no reason, so it never says the file is gone. */
+export const ABSENT_SENTENCE = "This card's photo did not load."
 
 /** THE ONE PANEL FOR A PHOTOGRAPH THAT IS NOT THERE — a plain sentence and, where the card can
  *  be re-shot, one action. `#/inventory` and `#/orders` draw it through `PhotoPanel`, `#/review`
@@ -969,7 +992,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
      where there is no CSS to draw the ` · ' with, so `sayPlace` reads it as a sentence
      instead. Shared by `#/inventory` (`BoxBrowse.tsx`) and `#/orders`
      (`OrdersWalkPane.tsx`), so fixing it here fixes both callers at once. */
-  const where = label === null ? `store key ${row.key}` : sayPlace(label)
+  const where = label === null ? 'place unknown' : sayPlace(label)
   /* The card column is 180 px in one layout and past 240 in another, so the frame is read. */
   const [frame, setFrame] = useState<HTMLButtonElement | null>(null)
   const width = usePhotoWidth(frame)
@@ -1348,7 +1371,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
           kind: result.restores_to ? 'receipt' : 'status',
           icon: 'wand',
           title: 'Card corrected',
-          body: `${result.card.name ?? row.name} — SKU ${result.previous_sku ?? '?'} → ${result.sku}`,
+          body: withPlace(result.card, `${result.card.name ?? row.name}, SKU ${result.previous_sku ?? '?'} → ${result.sku}`),
           action: result.restores_to ? { label: 'Undo', onPress: () => runUndo(cardAim(card)) } : undefined,
         })
       })

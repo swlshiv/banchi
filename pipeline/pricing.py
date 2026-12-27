@@ -293,6 +293,14 @@ def list_price(
     return clamp_floor(round_money(Rule.parse(rule).apply(Decimal(price))), floor)
 
 
+def rule_price(market: Optional[Decimal], basis: Optional[Decimal], rule, floor: Decimal) -> Optional[Decimal]:
+    """The price the rule makes for one card, or None where it has nothing to make it from: a blank or $0.00
+    Market (D9), or a blank or $0.00 basis. The one figure the screen draws and a send writes."""
+    if not has_market_data(market) or not has_market_data(basis):
+        return None
+    return list_price(basis, rule, floor)
+
+
 # The answer a `no_market_data` SKU gets when the decision is to not list it. A real
 # decision with a name, so that "left out of the file" is distinguishable in the record
 # from "nobody has looked at it yet" — which is the only reason `emit` can refuse on one

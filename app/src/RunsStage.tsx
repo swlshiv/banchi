@@ -1,5 +1,5 @@
 import { Icon, Pill, type PillTone } from './kit'
-import { relativeDate, toDate } from './dates'
+import { absoluteDate, calendarDays, centralDay, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
 import { matchFailure } from './autoMatch'
 import type { RunSummary } from './types'
 import './Runs.css'
@@ -44,6 +44,10 @@ export type Stage = {
   readonly live: boolean
   /** Index of the command the run is waiting for; 4 when it is done. */
   readonly step: 0 | 1 | 2 | 3 | 4
+  /** The bar's whole sentence, for a run whose full bar does not mean that the stages ran. */
+  readonly says?: string
+  /** Wider words this run's pill can also show. The pill holds their room, so a change of label moves nothing. */
+  readonly holds?: string
 }
 
 /** The counts `identify` writes on a run it leaves open: cards read and saved, cards sent with no answer
@@ -55,6 +59,12 @@ export function openCounts(row: RunSummary): { read: number; out: number; unsent
     unsent: row.counts?.cards_unsent ?? 0,
     failed: row.counts?.cards_failed ?? 0,
   }
+}
+
+/** The cards a run read: those with an answer in it, whatever the last match did with them, so a card whose
+ *  answer a changed game sets aside still counts. The match's own count where the run keeps no answers. */
+export function cardsRead(row: RunSummary): number | undefined {
+  return row.answered == null ? row.counts.cards_in : row.answered - (row.no_answer?.length ?? 0)
 }
 
 /** How many of a run's cards were really sent to be paid for: the cards its batches hold. Where the run
@@ -89,7 +99,9 @@ export function stageOf(row: RunSummary): Stage {
   }
   if (row.nothing_to_join === true) {
     /* FINISHED, NOT ON THE WAY: a full bar and the done tone, because there is no join, file or compare left. */
-    return { label: 'Empty slots', tone: 'ok', filled: 6, live: false, step: 4 }
+    return row.nothing_written === true
+      ? { label: 'No card written', tone: 'warn', filled: 6, live: false, step: 4, says: 'Finished with no card written' }
+      : { label: 'Empty slots', tone: 'ok', filled: 6, live: false, step: 4 }
   }
   if (row.unconfirmed && (row.phase === 'ready' || row.phase === 'identify')) {
     return { label: 'Not confirmed', tone: 'warn', filled: 0, live: false, step: 0 }
@@ -118,16 +130,23 @@ export function stageOf(row: RunSummary): Stage {
       }
       return { label: 'Matching…', tone: 'accent', filled: 1, live: false, step: 1 }
     case 'emit': {
-      const review = row.counts.queued_main ?? 0
+      /* `in_review` IS WHAT WAITS NOW. A row of the list carries no such count, so it says what its last match
+         did, which stays true, in the neutral tone: the cards may all be answered since. Opening the row swaps
+         the words, and the pill holds the wider ones. */
+      const sent = row.counts.queued_main ?? 0
+      const told = `${sent} sent to Review`
+      const review = row.in_review ?? sent
+      const holds = sent > 0 ? told : 'Next: Pricing'
       if (review > 0) {
-        return { label: `${review} to review`, tone: 'warn', filled: 2, live: false, step: 2 }
+        const label = row.in_review === undefined ? told : `${review} to review`
+        return { label, holds, tone: row.in_review === undefined ? 'default' : 'warn', filled: 2, live: false, step: 2 }
       }
       /* THE REAL NEXT STEP, NOT A GUESS ABOUT PRICES (UX-006). This row cannot see whether a
          price is owed — that is Pricing's worklist, too heavy for the polled list — so it names
          the screen the step is on, which is one screen and one press whatever the prices say.
          Two words, the same as the label it replaced: Inventory draws this pill too, and its
          word ceiling holds (D284). Home's line reads the worklist and says which. */
-      return { label: 'Next: Pricing', tone: 'accent', filled: 3, live: false, step: 2 }
+      return { label: 'Next: Pricing', holds, tone: 'accent', filled: 3, live: false, step: 2 }
     }
     case 'reconcile':
       return { label: 'Written', tone: 'ok', filled: 5, live: false, step: 3 }
@@ -178,16 +197,42 @@ export function whenLabel(iso: string | null | undefined): string {
   return at === null ? '' : relativeDate(at)
 }
 
+/** The day a person reads for a run, as `YYYY-MM-DD`: the US Central day of its own stamp. The day in its name
+ *  only where no stamp reads, since a name may hold the UTC day. '' where neither does. THE one day of a run;
+ *  a refused answer in Review names the same one. */
+export function runDay(run: string, iso: string | null | undefined): string {
+  const at = toDate(iso)
+  return at === null ? (/^(\d{4}-\d{2}-\d{2})-/.exec(run)?.[1] ?? '') : centralDay(at)
+}
+
+/** A run's age beside its day (`runDay`). Past a week the age is a date already, so the day stands alone. A
+ *  browser in another zone can count another local day than the Central one. The age is then counted from
+ *  the day said, so the two agree. */
+export function runWhen(run: string, iso: string | null | undefined): string {
+  const age = whenLabel(iso)
+  const day = runDay(run, iso)
+  if (day === '') return age
+  const noon = `${day}T12:00:00`
+  const said = monthDay(noon)
+  if (age === '') return said
+  if (stampDay(iso) === day) return age === absoluteDate(iso) ? dayDate(day) : `${said}, ${age}`
+  const days = calendarDays(new Date(noon), new Date())
+  if (days >= 7) return dayDate(day)
+  return days > 0 ? `${said}, ${daysAgo(days)}` : said
+}
+
 /** The six-segment stage bar. */
 export function StageBar({ stage, className }: { readonly stage: Stage; readonly className?: string }) {
   const done = stage.filled >= STAGES.length
-  const says = `${stage.label} (${Math.min(stage.filled, STAGES.length)} of ${STAGES.length} stages done)`
+  const says = stage.says ?? `${stage.label} (${Math.min(stage.filled, STAGES.length)} of ${STAGES.length} stages done)`
+  /* A full bar in the warn tone: the run is over, and it did not do what it was for. */
+  const finish = !done ? '' : stage.tone === 'warn' ? 'runs-stagebar-warn' : 'runs-stagebar-done'
   return (
     <span
-      className={['runs-stagebar', done ? 'runs-stagebar-done' : '', className ?? ''].filter(Boolean).join(' ')}
+      className={['runs-stagebar', finish, className ?? ''].filter(Boolean).join(' ')}
       role="img"
       aria-label={says}
-      title={`${says}. Stages: ${STAGE_WORDS}.`}
+      title={stage.says === undefined ? `${says}. Stages: ${STAGE_WORDS}.` : `${says}.`}
     >
       {STAGES.map((name, i) => (
         <span
@@ -204,7 +249,13 @@ export function StagePill({ stage }: { readonly stage: Stage }) {
   return (
     <Pill tone={stage.tone} className={stage.live ? 'runs-pill-live' : ''}>
       {stage.live ? <span className="bn-dot bn-dot-live" /> : stage.tone === 'ok' ? <Icon name="check" size={12} /> : null}
-      {stage.label}
+      {stage.holds === undefined ? (
+        stage.label
+      ) : (
+        <span className="runs-pill-words" data-holds={stage.holds}>
+          {stage.label}
+        </span>
+      )}
     </Pill>
   )
 }

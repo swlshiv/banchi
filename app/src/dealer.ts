@@ -404,8 +404,9 @@ export function createDealer({
     },
     /** The photo is taken (frame grabbed). Runs `save` at once and returns its outcome. While
      *  dealing it retries once, and a second failure stops the dealer: the card is never lost
-     *  silently. The next START does not wait for the save, only for an earlier one. */
-    photoTaken(save: () => Promise<unknown>): Promise<unknown> {
+     *  silently. The next START does not wait for the save, only for an earlier one. `neverSaves` names a
+     *  refusal that no second send can pass: nothing is retried, and the card counts as not photographed. */
+    photoTaken(save: () => Promise<unknown>, neverSaves: (err: unknown) => boolean = () => false): Promise<unknown> {
       const owedPhoto = owed // this photo is the stopped run's card, not the one now dealing
       if (owed) {
         owed = false
@@ -430,11 +431,15 @@ export function createDealer({
       }
       const done = (async () => {
         try {
-          const v = await save().catch(() => save())
+          const v = await save().catch((e: unknown) => {
+            if (neverSaves(e)) throw e
+            return save()
+          })
           onMark?.('save-answered', ticket.card)
           return v
         } catch (e) {
-          void stop(SAID_NOT_SAVED, 'not-saved')
+          if (neverSaves(e)) void stop(SAID_DROPPED, 'dropped')
+          else void stop(SAID_NOT_SAVED, 'not-saved')
           throw e
         } finally {
           out.delete(ticket)

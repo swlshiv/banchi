@@ -163,7 +163,7 @@ this change. A run record's `photo_sha256` is the photograph's filename, so noth
 position.
 
 They are kept. A `cid` cannot reach backwards into an immutable run file written before it existed.
-`#/pricing?run=<n>` and "Join again" re-read an OLD receipt against today's store. For those records, the
+`#/pricing?run=<n>` and "Join Again" re-read an OLD receipt against today's store. For those records, the
 repair layer is the only thing that makes the answer right. It can go when no run directory that predates
 the change is still readable.
 

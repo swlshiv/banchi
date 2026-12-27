@@ -195,9 +195,10 @@ A card that passes is recorded, or the screen says why not:
 
 - In motion mode a camera track that ends or mutes raises a halt. It names the last card
   recorded.
-- A press that takes no photo while the last one is still saving, with the camera off or not
-  sending video, or with the section pick gone, says so under the dispenser button. A held
-  photo, a halt and a missing box or game already stand on screen in their own words.
+- A press that takes no photo while the last one or an undo is still saving, with the camera off or
+  not sending video, or with the section pick gone, says so under the dispenser button. A held
+  photo, a halt, a missing box or game and a remove that is saving already stand on screen in their
+  own words.
 - A motion fire that takes no photo leaves a warning on the viewfinder until `Set aside`. A
   fire under a halt is counted on the halt instead, or on that warning where the halt draws no
   banner. While a photo is held, the motion chip says `Paused`, and the notice and the Setup block
@@ -212,6 +213,10 @@ A card that passes is recorded, or the screen says why not:
   over such a photo offers `Close`, not `Resume captures`: nothing can resume.
 - A held photo whose section moved is refused again until a section is chosen. So while a
   section stop is up, the words ask for the section first, and `Retry saving` is off until then.
+  A full disk is still named there.
+- While a section stop asks about the box on screen, the Section row reads `Choose a section`,
+  and every next card number for that box reads `?`.
+- A restored card does not read `Already recorded`. Only a replayed capture does.
 - A failed read of the box list, the set list, the sitting or the newest card says so and
   offers `Ask again`. A held section pick whose box could not be read says `Box not read yet`
   on the Section row and offers `Ask again` there. A pick pressed while the list lags moves
@@ -228,6 +233,27 @@ A card that passes is recorded, or the screen says why not:
   one total for its own cards and the viewfinder's, and the viewfinder warning is not drawn.
   When the banner goes, its cards join that warning's count. A section stop banner that says
   to feed cards from before the `S` first also says to choose a section before that.
+- A card that stalled behind such an `S` stays counted behind it after `Set aside`. A card
+  refused at a section stop in key mode is asked for in front of an `S` pressed under that stop.
+- With another box on screen, the viewfinder warning and a stop banner name the box that the
+  counted cards passed in, and say to pick it before those cards are fed. In a box of several
+  sections they name the card's section too, because a box opens on its newest pick. Back on that
+  box, a card from before an `S` that landed keeps its step, with each section by its number. Where
+  leaving the box took the empty new section out, no step names it, and its cards count in the
+  section before. A card that a section stop refused passed in the box of that stop, and no section
+  of it is named.
+- Where such a line also counts a card of the box on screen, that card's steps come first and the
+  other box comes last: a person acts in reading order, and a box change drops an `S` owed on the
+  box left.
+- While an `S` is still to be pressed with no card behind it, a line that names another box first
+  says to press `S` again, or to do what the note says, before another box is picked.
+- Where the line leads to a reload, it opens by saying to keep the cards of the other box apart,
+  because the reload drops the line.
+- An `S` on the box on screen asks nothing of a card counted in another box. No line, and no
+  kept step, counts that card as before or after that `S`. The other steps, such as to set it
+  aside, what to feed first and what was fed already, stay.
+- Where a line counts cards of the box on screen and of another box, its words to feed name the
+  cards of the box on screen alone. Where those words also say to press `S`, they name that box.
 - An `S` with no answer may have written its divider. While a counted card from before it is
   not set aside, the viewfinder, a stop banner and the note say to reload the page, pick the
   old section, feed that card there, and then pick the new section, or press `S` if it is not
@@ -243,9 +269,17 @@ A card that passes is recorded, or the screen says why not:
   from before the `S`, and one that passed after it, if it is not fed yet. The viewfinder does
   not call a later miss `before S` for them. After a later `S`, the note names each section by
   its number and ends on the newest one. The question about a new section covers the note, so
-  while that step stands it comes only in the newest section, where the step ends.
-- A box change, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
-  later divider keeps it, and the cards from before the earlier `S` are still asked for.
+  it waits while that step stands.
+- The step has its own `Done` press, because the screen cannot tell which saved card was the one
+  it asks for. `Done`, a box change, a reload or `U` on the divider of the first such `S` drops
+  that step. `U` on a later divider keeps it, and the cards from before the earlier `S` are still
+  asked for.
+- While the kept step stands, a card counted behind an `S` may be the one that step asks for.
+  So the viewfinder and a stop banner send the person to the note, and the note asks for any
+  card that passed after `S`, not for the cards that it counts.
+- While an `S` is still to be pressed, the kept step is read ahead of the note that asks for
+  that `S`. After `Done` the note keeps its room until the box changes, so `Review` does not
+  move up under the pointer. The `Done` row is under the question's answers.
 
 ### 5.6 — New section
 
@@ -262,9 +296,18 @@ it shares their trigger primitive.
   a control prints a reason code (D196, no user-visible string may name a decision). Only a
   halt's "What the server said" does.
 - `S` and a capture wait for each other, so the divider goes where it was pressed.
-- A card pressed behind an `S` that the server did not confirm is not sent, and the viewfinder
-  says to feed it again, after the `S`. An empty section is the one exception, and takes the card. Where the
-  `S` was refused because the section had moved, the section stop goes up too.
+- A card pressed behind an `S`, in that box and with no other section picked since, is not sent if the
+  server then does not confirm that `S`, and the viewfinder says to feed it again, after the `S`. An empty
+  section is the one exception, and takes the card. Where the `S` was refused because the section had
+  moved, the section stop goes up too.
+- An `S` that got no answer may have written its divider. The cards that the dispenser deals behind it
+  wait until an `S` lands, another section is picked, the box changes or the page reloads. A card fed by
+  hand after it, or fired by motion with the dispenser not dealing, is sent, and the note says that it
+  may be in the old section.
+- A later `S` that then refuses `section_empty` shows that the section was started. The note says that
+  it was started already, and the wait ends.
+- After an `S` that got no answer, the strip and Last capture read `Place not read` for the cards of
+  that box until a read of the sitting gives their places. A failed read offers `Ask again`.
 - `U` takes the divider back out while it is the last one and no card is behind it (UN-15,
   `DELETE /boxes/<box>/sections?div=<key>`). The tab keeps that undo across a reload. After that, the remedy is the dividers editor on
   `#/inventory`. A `resectioned` history line carries the layout it moved from.

@@ -236,3 +236,23 @@ export function usePhotoWidth(box: Element | null, zoom = 1): PhotoWidth | undef
   }, [box, zoom])
   return width
 }
+
+/* A turn of the tablet asks for a picture at another width. When that request fails, the file that loaded stays on
+ * screen, and `lost` is called only when none has loaded. `whole` names the picture, so the file of another picture is
+ * never kept for it. `sized` is the file the layout asks for, null until its width is read. */
+export function useKeptPhoto(whole: string | null, sized: string | null, lost: () => void) {
+  const [loaded, setLoaded] = useState<{ readonly whole: string; readonly src: string } | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const kept = loaded !== null && loaded.whole === whole ? loaded.src : null
+  const src = kept !== null && sized === failed ? kept : sized
+  return {
+    src: src ?? undefined,
+    onLoad: () => {
+      if (whole !== null && src !== null) setLoaded({ whole, src })
+    },
+    onError: () => {
+      if (kept === null || kept === src) lost()
+      else setFailed(src)
+    },
+  }
+}

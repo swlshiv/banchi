@@ -51,11 +51,21 @@ from harness.tests.t7.common import (
     fake_cid,
     isolated_home,
     photo_of,
+    reclaim_press,
     refusal,
     sent_image,
     stored_label,
     stored_payloads, cid_at,
 )
+
+def error_message_of(press) -> str:
+    """The sentence of the refusal `press` raises, or "" where it did not refuse."""
+    try:
+        press()
+    except capture_server.BadRequest as refused:
+        return str(refused)
+    return ""
+
 
 # --------------------------------------------------------------------------- the queue's day
 
@@ -1496,14 +1506,15 @@ def check_photo_reclaim(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_reclaim_box_photos(99, {"confirm": True}),
+            lambda: capture_server.do_reclaim_box_photos(99, {"confirm": True, "cids": []}),
             "box_not_found",
             "a box nothing names refuses",
         )
 
+        press = reclaim_press(3, plan)
         receipt = answers(
             checks,
-            lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+            lambda: capture_server.do_reclaim_box_photos(3, press),
             "the reclaim answers",
         )
         if receipt is not None:
@@ -1558,7 +1569,7 @@ def check_photo_reclaim(checks: Checks) -> None:
         # The second press.
         refusal(
             checks,
-            lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+            lambda: capture_server.do_reclaim_box_photos(3, press),
             "nothing_to_reclaim",
             "a second press finds nothing left and says so — the operation is idempotent by "
             "refusal rather than by a silent zero",
@@ -1603,6 +1614,54 @@ def check_photo_reclaim(checks: Checks) -> None:
             "still comparable, and the box's other photographs are still there to check",
         )
 
+    # A SHEET THAT STOOD OPEN deletes no photograph that its count did not name.
+    with isolated_home():
+        for at in range(1, 6):
+            capture_server.do_capture(capture_payload(
+                3, capture_id=f"old{at}", image=base64.b64encode(b"\xff\xd8\xff" + bytes([at]) * 64).decode("ascii"),
+            ))
+        for at in (1, 3):
+            capture_server.do_mark_sold(3, at, {"cid": cid_at(3, at)})
+        counted = capture_server.do_box_photos(3)
+        checks.equal(
+            sorted(counted["reclaimable"].get("cids") or []),
+            sorted([cid_at(3, 1), cid_at(3, 3)]),
+            "the free count names each card that it counted, by cid",
+        )
+        # Since the count: one sale is undone, and two other cards are sold.
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1), "undo": True})
+        for at in (4, 5):
+            capture_server.do_mark_sold(3, at, {"cid": cid_at(3, at)})
+        receipt = answers(
+            checks,
+            lambda: capture_server.do_reclaim_box_photos(3, reclaim_press(3, counted)),
+            "the press with the old count answers",
+        )
+        checks.ok(
+            photo_of(3, 4).is_file() and photo_of(3, 5).is_file(),
+            "a card sold after the count keeps its photograph",
+        )
+        checks.ok(photo_of(3, 1).is_file(), "a counted card that is back on hand keeps its photograph")
+        checks.ok(not photo_of(3, 3).is_file(), "control: a counted card that is still sold gives up its photograph")
+        if receipt is not None:
+            checks.equal(
+                (receipt["reclaimed"], receipt["keys"], receipt.get("left_sold_since")),
+                (1, ["3/3"], 2),
+                "the receipt names what went, and how many were left because they sold after the count",
+            )
+
+        # A press that does not say which cards were counted.
+        try:
+            capture_server.do_reclaim_box_photos(3, {"confirm": True})
+            refused = False
+        except capture_server.BadRequest:
+            refused = True
+        checks.ok(refused, "a press that names no counted card is refused")
+        checks.ok(
+            photo_of(3, 4).is_file() and photo_of(3, 5).is_file(),
+            "and a press that names no counted card deletes no photograph",
+        )
+
     def _sold_box() -> list:
         """Box 3 with three sold cards, each with a photograph on disk; their keys."""
         for at in range(1, 4):
@@ -1636,7 +1695,7 @@ def check_photo_reclaim(checks: Checks) -> None:
             real_unlink(path, *args, **kwargs)
 
         with suppress(_Stopped), mock.patch.object(os, "unlink", stop):
-            capture_server.do_reclaim_box_photos(3, {"confirm": True})
+            capture_server.do_reclaim_box_photos(3, reclaim_press(3))
         left = [at for at in (1, 2, 3) if photo_of(3, at).is_file()]
         checks.equal(len(left), 2, "the fixture: the reclaim stopped after one photograph")
         checks.equal(_unrecorded(keys), [], "every photograph gone after a stopped reclaim is recorded as reclaimed")
@@ -1647,7 +1706,7 @@ def check_photo_reclaim(checks: Checks) -> None:
         )
         answers(
             checks,
-            lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+            lambda: capture_server.do_reclaim_box_photos(3, reclaim_press(3)),
             "a second press answers after a stopped reclaim",
         )
         checks.equal([at for at in (1, 2, 3) if photo_of(3, at).is_file()], [], "and it finishes the box")
@@ -1662,7 +1721,7 @@ def check_photo_reclaim(checks: Checks) -> None:
             checks.ok(not os.access(stuck, os.R_OK), "the fixture: the third photograph cannot be read")
             receipt = answers(
                 checks,
-                lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+                lambda: capture_server.do_reclaim_box_photos(3, reclaim_press(3)),
                 "a reclaim with one unreadable photograph answers",
             )
             if receipt is not None:
@@ -1883,6 +1942,12 @@ def check_server_routes(checks: Checks) -> None:
             ),
             "image_not_jpeg",
             "a PNG is REFUSED, never silently converted",
+        )
+        said = error_message_of(lambda: capture_server.do_capture({"box": 3, "image": base64.b64encode(b"\x89PNG\r\n\x1a\n").decode("ascii")}))
+        checks.ok("JPEG" in said, "the refusal says the file must be a JPEG photo", said)
+        checks.ok(
+            not any(word in said.lower() for word in ("bytes", "server", "converts")),
+            "and it is said in plain words, with no word of how the server works", said,
         )
         refusal(
             checks,

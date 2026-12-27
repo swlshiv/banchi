@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test'
 import type { BoxRecord, SectionDetail, SectionMoveBatchResult } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, stubStore } from './shell'
+import { offerKeptUp, offerReload, openScreen, pageBuiltFrom, pageLoads, sealEveryTest, stubStore, unloadPrevented } from './shell'
 import { setViewport } from './phoneSwitch'
 
 /* THE SHELF (D264), horizontal, edit-mode ruling (owner, 2026-09-26): read-only until "Edit
@@ -141,12 +141,54 @@ for (const [width, scheme] of [[1440, 'light'], [820, 'light'], [1440, 'dark'], 
   })
 }
 
+/** How many of the elements at `under` the box of `over` lies on. */
+async function covered(page: Page, over: string, under: string): Promise<number> {
+  return page.evaluate(
+    ([top, below]) => {
+      const a = document.querySelector(top!)!.getBoundingClientRect()
+      return [...document.querySelectorAll(below!)].filter((el) => {
+        const b = el.getBoundingClientRect()
+        return b.width > 0 && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
+      }).length
+    },
+    [over, under] as const,
+  )
+}
+
 async function draftOneMove(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Layout' }).click()
   await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
   await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
   await page.getByRole('button', { name: /Put Uncommons just on the far side of Promos/ }).click()
 }
+
+test('a queued move holds the page: Reload of a newer build asks first and keeps the draft', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  const loads = pageLoads(page)
+  await stubStore(page) // the offer comes on the Gallery, which reads the store
+  const sent = await openShelf(page)
+  await offerKeptUp(page)
+  await openScreen(page, ROUTE.slice(1))
+  await expect(page.locator('.shelf-box')).toHaveCount(BOXES.length)
+  expect(await unloadPrevented(page), 'nothing is queued, so nothing asks').toBe(false)
+  await draftOneMove(page)
+  const confirm = page.getByRole('button', { name: 'Confirm' })
+  await expect(confirm).toBeEnabled()
+  await expect.poll(() => unloadPrevented(page), { message: 'a queued move does not hold the page' }).toBe(true)
+
+  let asked = 0
+  page.on('dialog', (dialog) => {
+    asked += 1
+    void dialog.dismiss()
+  })
+  const before = loads.count
+  await offerReload(page).click()
+  await afterPaint(page)
+  expect(asked, 'the press did not ask before it dropped the draft').toBe(1)
+  expect(loads.count, 'Reload dropped the queued move').toBe(before)
+  await expect(confirm, 'the queued move is gone').toBeEnabled()
+  expect(sent, 'the draft was written without Confirm').toEqual([])
+})
 
 test('a failed Undo moves nothing: the receipt and its Undo stay where they were', async ({ page }) => {
   await openShelf(page)
@@ -223,7 +265,7 @@ test('a failed map Undo says the map is current only after the re-read', async (
   release()
   /* The boxes read as before the move, so it was undone: no work list is left to carry out, no Undo, and no answer
      names a second press. */
-  await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
+  await expect(page.locator('.shelf-receipt')).toContainText(/put (them )?back/i)
   await expect(page.locator('.shelf-receipt-steps')).toHaveCount(0)
   await expect(undo).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
@@ -253,7 +295,7 @@ test('a map Undo with no answer, whose read fails too, offers to read the boxes 
   await undo.click()
   const again = page.getByRole('button', { name: /^try again$/i })
   await expect(page.locator('.shelf-receipt')).toContainText('did not confirm the undo')
-  await expect(page.getByText('this map may be out of date', { exact: false }), 'the old map is not named as old in view').toBeInViewport()
+  await expect(page.getByText('This map may be out of date.', { exact: false }), 'the old map is not named as old in view').toBeInViewport()
   await expect(again, 'the failed read is said at two places').toHaveCount(1)
   await expect(again, 'the press that reads the boxes is out of view').toBeInViewport()
 
@@ -264,13 +306,20 @@ test('a map Undo with no answer, whose read fails too, offers to read the boxes 
   await expect(undo, 'the page left the press that was made').toBeInViewport()
   await expect(again).toBeInViewport()
   release()
+  /* Undo takes a press again only when the failed read is over. Before that, the two lines below describe the screen as
+     it was, and Try Again would join the read that is still out. */
+  await expect(undo).toBeEnabled()
+  await afterPaint(page)
   await expect(page.locator('.shelf-receipt')).toContainText('did not confirm the undo')
   await expect(again, 'the second refusal pushed the notice out of view').toBeInViewport()
 
   /* The boxes read as before the move, so it was undone, and no step for the hands is left. */
   down = false
   await again.click()
-  await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
+  await expect(page.locator('.shelf-receipt')).toContainText(/put (them )?back/i)
+  /* The reply was lost and he may have moved the cards by hand already, so they must go back. */
+  await expect(page.locator('.shelf-receipt'), 'it says nothing needs to move after he may have moved cards').not.toContainText(/nothing needs to move/i)
+  await expect(page.locator('.shelf-receipt')).toContainText(/if you (have )?moved any( cards)?, put them back/i)
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
@@ -332,7 +381,10 @@ for (const press of ['the button', 'the U key'] as const) {
     await reread
     await expect.poll(() => sends, { message: 'the second press sent nothing' }).toBe(2)
 
-    await expect(receipt.locator('.shelf-receipt-head'), 'the receipt does not say the move is already undone').toHaveText('Already undone. Nothing needs to move.')
+    const head = receipt.locator('.shelf-receipt-head')
+    await expect(head, 'the receipt does not say the move is already undone').toContainText(/already undone/i)
+    await expect(head, 'it says nothing needs to move after he may have moved cards').not.toContainText(/nothing needs to move/i)
+    await expect(head, 'it does not say what to do with cards he moved').toContainText(/if you (have )?moved any( cards)?, put them back/i)
     await expect(receipt.locator('.shelf-receipt-steps'), 'the steps for moving real cards still stand').toHaveCount(0)
     await expect(undo, 'Undo is still offered for a move that is already back').toHaveCount(0)
     await expect(receipt.locator('.bn-notice'), 'a move that is already back is said to have failed').toHaveCount(0)
@@ -376,7 +428,7 @@ test('Layout enters edit mode; a queued drop writes nothing until Confirm, which
   })
   await expect(page.locator('.shelf-receipt')).toContainText('1 change to make.')
   await page.keyboard.press('u')
-  await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
+  await expect(page.locator('.shelf-receipt')).toContainText(/put (them )?back/i)
   expect(sent[1]).toEqual({ path: '/boxes/sections/undo', body: { move: 'm1' } })
 })
 
@@ -436,13 +488,13 @@ test('a Confirm the server fails with a 5xx still re-reads the shelf', async ({ 
   release()
   /* The answer box by its class: the failed read's own notice is an alert inside it. */
   const answer = page.locator('.shelf-answer')
-  await expect(answer).toContainText('this map may be out of date')
+  await expect(answer).toContainText('This map may be out of date.')
   await expect(answer).toContainText('did not confirm the layout')
   await expect(current, 'a map that was not read again is called current').toHaveCount(0)
 
   down = false
   await answer.getByRole('button', { name: /^try again$/i }).click()
-  await expect(answer).not.toContainText('this map may be out of date')
+  await expect(answer).not.toContainText('This map may be out of date.')
   await expect(answer, 'the steps for the hands are missing once the map is read').toContainText('open each box you changed')
 })
 
@@ -529,10 +581,12 @@ test('a Confirm with no answer, where the boxes read unchanged, keeps the draft 
   await expect(confirm).toBeEnabled()
   await expect(cancel).toBeEnabled()
 
-  /* The same, where the read shows that the boxes changed: the draft goes. */
+  /* The same, where the read shows that the boxes changed: the draft goes. The server comes back only once the read that
+     follows the Confirm has failed too: let through, that read would show the change itself, and Try Again would never come. */
   down = true
   await confirm.click()
   await expect(confirm).toBeDisabled()
+  await expect(again).toBeVisible()
   down = false
   moved = true
   await again.click()
@@ -598,7 +652,7 @@ for (const [width, height] of [[1440, 600], [820, 700]] as const) {
     await page.route(/\/boxes(\?.*)?$/, (route) => route.abort('connectionfailed'))
     await undo.click()
     await expect(page.locator('.shelf-receipt')).toContainText('did not confirm the undo')
-    await expect(page.locator('.shelf-receipt')).toContainText('this map may be out of date')
+    await expect(page.locator('.shelf-receipt')).toContainText('This map may be out of date.')
     await settleMotion(page)
     expect(await sideTop(), 'the sidebar went up with the notices').toBe(0)
   })
@@ -622,7 +676,7 @@ test('a second press of Undo keeps the old sentence until the answer comes, so U
   await page.route(/\/boxes(\?.*)?$/, (route) => route.abort('connectionfailed'))
   await undo.click()
   const receipt = page.locator('.shelf-receipt')
-  await expect(receipt).toContainText('this map may be out of date')
+  await expect(receipt).toContainText('This map may be out of date.')
   await settleMotion(page)
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   await afterPaint(page)
@@ -706,7 +760,7 @@ test('grip drag: a drop queues and writes nothing; Confirm sends once; u sends t
   await expect(page.locator('.shelf-receipt')).toContainText('1 change to make.')
   expect(sent.filter((s) => s.path === '/boxes/sections/move-batch')).toHaveLength(1)
   await page.keyboard.press('u')
-  await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
+  await expect(page.locator('.shelf-receipt')).toContainText(/put (them )?back/i)
   expect(sent.at(-1)).toEqual({ path: '/boxes/sections/undo', body: { move: 'm1' } })
 })
 
@@ -853,7 +907,7 @@ test('the receipt names the cards owed to open orders and the section the next c
   /* D313: the receipt sits below the map, so Undo drops the notes without moving the map. */
   const before = await top()
   await page.keyboard.press('u')
-  await expect(receipt).toContainText('Put back.')
+  await expect(receipt).toContainText(/put (them )?back/i)
   await expect(receipt.locator('.shelf-receipt-note')).toHaveCount(0)
   expect(await top()).toBe(before)
 })
@@ -1279,4 +1333,111 @@ test('a stale draft on the card path is refused whole, the same way a section dr
     page.getByText("A box's cards changed since Edit layout was pressed, so nothing in the draft was applied. The map shows it as it is now."),
   ).toBeVisible()
   await expect.poll(() => reads).toBeGreaterThan(before)
+})
+
+test('the notice of a failed re-read covers neither a box name nor its sections', async ({ page }) => {
+  await openShelf(page)
+  let down = false
+  await page.route(/\/boxes(\?.*)?$/, (route) => (down ? route.fulfill(failed) : route.fallback()))
+  await draftOneMove(page)
+  down = true
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.locator('.shelf-mode-bar .shelf-answer')).toBeVisible()
+  await settleMotion(page)
+  expect(await covered(page, '.shelf-mode-bar .shelf-answer', '.shelf-box-name, .shelf-block'), 'the notice lies over the map').toBe(0)
+})
+
+/** Where the bar's press and the first box stand under the page's head, so a scroll is not read as a move. */
+async function barAndMap(page: Page, press: string): Promise<{ press: number; map: number }> {
+  return page.evaluate((name) => {
+    const top = (el: Element) => el.getBoundingClientRect().top
+    const head = top(document.querySelector('.bn-page-head')!)
+    const button = [...document.querySelectorAll('.shelf-mode-bar .bn-btn')].find((el) => el.textContent?.trim() === name)!
+    return { press: top(button) - head, map: top(document.querySelector('.shelf-box')!) - head }
+  }, press)
+}
+
+/** The rows that the sentence, "What the server said" and Try Again stand on; whether the notice keeps inside the bar;
+ *  and whether the bar is at most 8 pixels taller than its own press. */
+async function oneLine(page: Page): Promise<{ rows: number; inBar: boolean; barGrowth: boolean }> {
+  return page.evaluate(() => {
+    const bar = document.querySelector('.shelf-mode-bar')!
+    const notice = bar.querySelector('.bn-notice')!
+    const parts = ['.bn-notice-text', '.bn-notice-said', '.bn-notice-action'].map((part) => notice.querySelector(part)!.getBoundingClientRect())
+    const rows = parts.reduce<number[]>((mids, box) => {
+      const mid = (box.top + box.bottom) / 2
+      return mids.some((seen) => Math.abs(seen - mid) < 8) ? mids : [...mids, mid]
+    }, []).length
+    const outer = bar.getBoundingClientRect()
+    const inner = notice.getBoundingClientRect()
+    const press = bar.querySelector('.bn-btn')!.getBoundingClientRect()
+    return { rows, inBar: inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5, barGrowth: outer.height - press.height <= 8.5 }
+  })
+}
+
+/** Layout and the map stand where they stood, to half a pixel. */
+async function heldStill(page: Page, rest: { press: number; map: number }, when: string): Promise<void> {
+  const now = await barAndMap(page, 'Layout')
+  expect(now.press, `Layout moved ${when}`).toBeCloseTo(rest.press, 0)
+  expect(now.map, `the map moved ${when}`).toBeCloseTo(rest.map, 0)
+}
+
+/* `narrow`: the page is held under 560 pixels, the width the container query reads. No shipped window that is not a
+   phone's gives the page so little, so the case narrows the page itself. */
+for (const [width, touch, narrow] of [[1440, false, false], [820, true, false], [820, true, true]] as const) {
+  test.describe(`the bar over the map at ${width}${touch ? ', touch' : ''}${narrow ? ', a page under 560' : ''}`, () => {
+    test.use({ hasTouch: touch })
+
+    test('the notice of a failed re-read moves neither Layout nor the map, coming or going', async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      await openShelf(page)
+      if (narrow) {
+        await page.addStyleTag({ content: '.bn-page[data-bn-page] { max-width: 540px !important; }' })
+        await settleMotion(page)
+        const pageWidth = await page.locator('.bn-page[data-bn-page]').evaluate((el) => el.clientWidth)
+        expect(pageWidth, 'scope: the page is not under 560').toBeLessThan(560)
+      }
+      let down = false
+      await page.route(/\/boxes(\?.*)?$/, (route) => (down ? route.fulfill(failed) : route.fallback()))
+      const rest = await barAndMap(page, 'Layout')
+      await draftOneMove(page)
+      down = true
+      await page.getByRole('button', { name: 'Confirm' }).click()
+      const notice = page.locator('.shelf-mode-bar .bn-notice')
+      await expect(notice).toContainText(/may be out of date/i)
+      await settleMotion(page)
+      await heldStill(page, rest, 'when the notice came')
+      await expect(notice).toContainText('This map may be out of date.')
+      if (!narrow) expect(await oneLine(page), 'the notice is not one line inside the bar').toEqual({ rows: 1, inBar: true, barGrowth: true })
+
+      down = false
+      await notice.getByRole('button', { name: /^try again$/i }).click()
+      await expect(notice).toHaveCount(0)
+      await heldStill(page, rest, 'when the notice went')
+    })
+  })
+}
+
+test('a refused Confirm answers beside its presses, and they stay where they were', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await openShelf(page)
+  await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.fulfill({ status: 503, json: { error: { code: 'store_busy', message: BUSY } } }))
+  await draftOneMove(page)
+  const before = await barAndMap(page, 'Confirm')
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.locator('.shelf-mode-bar .bn-notice')).toBeVisible()
+  await settleMotion(page)
+  expect((await barAndMap(page, 'Confirm')).press, 'Confirm moved under the pointer').toBeCloseTo(before.press, 0)
+})
+
+test('an empty section’s name and card count each keep to one line', async ({ page }) => {
+  await openShelf(page, RESULT, [box(1, 'RB Origins', [section(1, null, 20), section(10, null, 0)])])
+  const empty = page.locator('.shelf-block[data-empty="true"]')
+  await expect(empty).toHaveCount(1)
+  await settleFonts(page)
+  const wrapped = await empty.locator('.shelf-block-text > *').evaluateAll((els) =>
+    els.filter((el) => el.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(el).lineHeight)).map((el) => el.textContent),
+  )
+  await expect(empty).toContainText('Section 10')
+  expect(wrapped, 'these lines break inside the empty section').toEqual([])
 })

@@ -163,12 +163,12 @@ defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 
-# A checkout has no hang stop of its own. Git ends a download that brings under 1000 bytes a second for the 600 seconds of
-# `bin/hang-shell`, and the checkout then tries again, three times in all. NEVER A LIMIT OF 1: a server that is stuck still sends
-# a 5-byte keepalive every 5 seconds, which is 1 byte a second and not less, so that limit never ends the fetch. This is no cap
-# on the time: a download goes on for as long as it brings 1000 bytes a second.
+# A checkout has no hang stop of its own. Git ends a download that brings under 1 byte a second for the 600 seconds of
+# `bin/hang-shell`, and the checkout then tries again, three times in all. The value is claude-settings' own. A KNOWN GAP: a
+# stuck server that still sends a 5-byte keepalive every 5 seconds brings 1 byte a second and not less, so this does not end
+# that fetch. This is no cap on the time: a slow download goes on.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
   GIT_HTTP_LOW_SPEED_TIME: '600'
 
 jobs:
@@ -952,8 +952,11 @@ jobs:
       # Every full-suite run keeps each shard's per-file seconds, for `browser-scope.py shard-refresh` (a narrowed run times only some specs, so it keeps none).
       - name: Keep the shard's timings
         if: ${{ always() && steps.gate.outputs.run == 'true' && (github.event_name == 'merge_group' || needs.browser-scope.outputs.specs == 'all') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        continue-on-error: true # a lost measurement must not turn a green shard red
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          # overwrite: a re-run of a failed shard uploads the same name, and the refusal would be silent.
+          overwrite: true
           name: design-check-times-${{ matrix.shard }}
           path: .serve/design-check.json
           include-hidden-files: true
@@ -968,10 +971,12 @@ jobs:
       # it has never reproduced on the rig. Open one with `npx playwright show-trace <zip>`.
       - name: Keep the failing cases' traces
         if: ${{ failure() && steps.gate.outputs.run == 'true' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # Per shard, or the second red shard's upload collides with the first's.
           name: design-check-failures-${{ matrix.shard }}
+          overwrite: true # as for the timings
           path: app/test-results
           if-no-files-found: ignore
           retention-days: 30
@@ -1031,10 +1036,10 @@ jobs:
             "${tree}" "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}" "${GITHUB_EVENT_NAME}" \
             > design-check-pass.txt
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.gate.outputs.record == 'true'
         with:
-          # overwrite: v4 refuses a same-name upload, so "Re-run all jobs" on a green run would turn this job, and the rollup, red.
+          # overwrite: the action refuses a same-name upload, so "Re-run all jobs" on a green run would turn this job, and the rollup, red.
           overwrite: true
           name: design-check-pass-${{ steps.tree.outputs.tree }}
           path: design-check-pass.txt
@@ -1051,7 +1056,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: Download claude-settings stable for the hang stop
+      - name: Download claude-settings stable for the hang stop and the script
         if: false
         uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
@@ -1065,13 +1070,9 @@ jobs:
           title="Nightly check failing"
           failed="$(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "- \(.key) (\(.value.result))"' <<<"$NEEDS")"
           body="$(printf 'Failed jobs at %s:\n\n%s\n\nRun: %s' "${SHA:0:12}" "$failed" "$RUN_URL")"
-          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
-            --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")"
-          if [ -n "$open" ]; then
-            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi
+          said="$(bash "$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings/stable/actions/ci-alarm/issue.sh" "$title" "$body")"
+          echo "$said"
+          if grep -qx unknown <<<"$said"; then exit 1; fi  # a failed read or write stays red
 
   # THE LAST JOB. A run with a red job sends no "all checks done" wake to the session that waits
   # on the pull request. This job posts one comment when any job ended red or cancelled, and that

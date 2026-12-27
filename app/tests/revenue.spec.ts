@@ -951,6 +951,18 @@ test('a sold row with no photo of either kind still draws the plain tile', async
   await expect(thumb).not.toHaveText(/^\s*None\s*$/i)
 })
 
+test('a sold row whose picture did not load says so, never that there is no photo', async ({ page }) => {
+  const STOCK_URL = 'https://tcgplayer-cdn.tcgplayer.com/product/705996_200w.jpg'
+  await page.route(STOCK_URL, (route) => route.fulfill({ status: 404, body: '' }))
+  await stub(page, generalOrders())
+  await page.route(/\/skus\/photos\?/, (route) => json(route, { photos: {}, stock_photos: { '9100001': STOCK_URL } }))
+  await open(page)
+  const thumb = page.locator('.revenue-podium .revenue-tile').first().locator('.bn-thumb')
+  await expect(thumb).toHaveAttribute('data-missing', 'true')
+  await expect(thumb, 'a picture that did not load is called missing').toContainText('Photo did not load')
+  await expect(thumb).toHaveAttribute('aria-label', /: photo did not load$/)
+})
+
 const SLOT_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"><rect width="63" height="88" fill="#ccc"/></svg>'
 
 test('a pending SKU holds its slot, draws no no-photo state, then draws its photo', async ({ page }) => {

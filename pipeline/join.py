@@ -914,6 +914,10 @@ class IdentifiedCard:
     # None, and the substitution happens where the record is READ, never where it is written.
     game: str = games.DEFAULT_GAME
 
+    # Set where a corrected claim took this card's listing off: True for a row those claims disagree with,
+    # and `join_batch` then gives the card no row (`cli/resolve.py` `claim_refusals`).
+    refuses: Optional[Callable[[tcgcsv.Row], bool]] = field(default=None, compare=False)
+
 
 def number_index_key(text) -> str:
     """The one fold the number index and every number lookup pass through.
@@ -1114,6 +1118,16 @@ def name_corroborates(read_name, rows: Sequence[tcgcsv.Row]) -> bool:
         if short in long and len(short) >= NAME_CORROBORATION_COVERAGE * len(long):
             return True
     return False
+
+
+def read_holds_back(card, carries: bool, closed: Callable[[], bool], row: tcgcsv.Row) -> bool:
+    """Whether a card stays out of a send because its read disputes `row`. A person's act settles the dispute for a
+    card that `carries` the row's SKU: they chose the row (`master.PERSON_BOUND_BY`), or `closed` its question in
+    Review. Nothing would ask about such a card again. The send and the worklist's ready count both ask here.
+    `closed` reads the queues, so it is asked only for a disputed card that carries the SKU."""
+    if not name_disputes(card.read_name, [row]):
+        return False
+    return not (carries and (card.bound_by in master.PERSON_BOUND_BY or closed()))
 
 
 def claim_splits_one_name(
@@ -2581,7 +2595,7 @@ class SkuMatch:
 
     @property
     def list_price(self) -> Optional[Decimal]:
-        """`clamp_floor(round(rule(basis)))`. None when the basis cell is blank.
+        """`clamp_floor(round(rule(basis)))`. None when the basis cell is blank or $0.00.
 
         THE FLOOR IS THIS MATCH'S OWN CUT-OFF AND NOT `pricing.FLOOR` (D9, amended
         2026-09-09). One figure, carried once: `threshold` above is the operator's stored
@@ -2592,9 +2606,15 @@ class SkuMatch:
         clamped to $0.40 — while the sub-threshold half of the same box went out at $0.29.
         """
         basis = self.basis_price
-        if basis is None:
+        if not pricing.has_market_data(basis):
             return None
         return pricing.list_price(basis, rule=self.rule, floor=self.threshold)
+
+    @property
+    def needs_price(self) -> bool:
+        """The pipeline has no price of its own for this card: no market price, or a card the rule lists
+        with a blank basis. A typed price is the only way it goes."""
+        return not self.has_market_data or (self.listable and self.list_price is None)
 
     @property
     def listable(self) -> bool:
@@ -2977,6 +2997,11 @@ def default_router(
         found: Candidates,
         resolution: variant.Resolution,
     ) -> routing.Destination:
+        if resolution.reason == routing.CLAIM_CHANGED:
+            # Never parked: the person's own correction asks for them.
+            return routing.Destination(
+                queue=routing.MAIN, reason=resolution.reason, price=routing.cheapest(found.market_prices)
+            )
         resolved = not resolution.needs_review and resolution.row is not None
         # A human answer also outranks the confidence gate: low confidence measures how
         # legible the MODEL found the card, and the review screen exists so a person looks
@@ -3174,6 +3199,17 @@ def join_batch(
                 condition=resolution.condition,
                 market_price=resolution.market_price,
             )
+
+        # A LISTING THAT A CLAIM TOOK OFF IS NOT GIVEN BACK, whichever rung found it: one set holds
+        # the number so the hint was not read, or the name released the rarity claim.
+        if (
+            card.refuses is not None
+            and resolution.stage != variant.HUMAN_ANSWERED
+            and not resolution.needs_review
+            and resolution.row is not None
+            and card.refuses(resolution.row)
+        ):
+            resolution = variant.Resolution(stage=variant.REVIEW, reason=routing.CLAIM_CHANGED)
 
         # THE SAME COMPARISON, RUN THE OTHER WAY — and the half that makes the rarity
         # release safe rather than merely quieter (`routing.NAME_DISPUTED`).
@@ -3566,7 +3602,14 @@ def prices_for(
             prices[match.sku] = pricing.round_money(Decimal(str(answer)))
             continue
         if match.listable:
-            prices[match.sku] = match.list_price
+            price = match.list_price
+            if price is None:
+                # THE RULE HAS NOTHING TO START FROM (a rule on TCG Low, and no Low). It stays behind as a card with
+                # no market price does, and never reaches the writer as an empty price.
+                if not leave_unanswered:
+                    unanswered.append(match)
+                continue
+            prices[match.sku] = price
             continue
         if sub_threshold is None:
             undecided.append(match)
@@ -3582,7 +3625,7 @@ def prices_for(
 
     if unanswered:
         raise Undecided(
-            f"{len(unanswered)} SKU(s) have no market price in the catalogue and no price typed by hand. "
+            f"{len(unanswered)} SKU(s) have no price in the catalogue for the rule to start from and none typed by hand. "
             f"A missing price is an unknown price: give each a price or {pricing.UNLISTED!r}, never the floor by default.\n"
             + "\n".join(
                 f"    {m.sku} {m.row[tcgcsv.NAME_COLUMN]} {m.condition} x{m.copies}"

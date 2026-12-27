@@ -1132,7 +1132,8 @@
   .ff .card-locations-copy > * { grid-column: 2; }
   /* The place is the card's first line, across both columns: beside a 340px photograph the
      text column is ~308px, which never fits a 32px place on one line. */
-  .ff .card-locations-copy > .card-locations-place-large {
+  .ff .card-locations-copy > .card-locations-place-large,
+  .ff .card-locations-copy > .card-locations-unplaced {
     grid-column: 1 / -1;
     grid-row: 1;
     margin: 0 0 var(--bn-1);

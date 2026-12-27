@@ -29,7 +29,7 @@ import urllib.request
 from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 from unittest import mock
 from harness.tests import Checks
 from harness.tests.home import isolated_home, no_env_file  # noqa: F401  (isolated_home re-exported)
@@ -110,6 +110,14 @@ NEVER_BOUND_IDENTITY_SNAPSHOT = {
     "bound_at": None,
     "read_disputes": False,
 }
+
+
+def reclaim_press(box: int, counted: Optional[dict] = None) -> dict:
+    """What the app sends to the reclaim: the confirm, and the cards that the free count named (`counted`,
+    or a count made now). A count that names no card sends the confirm alone."""
+    counted = counted if counted is not None else capture_server.do_box_photos(box)
+    cids = counted["reclaimable"].get("cids")
+    return {"confirm": True} if cids is None else {"confirm": True, "cids": cids}
 
 
 def stored_label(box: int, index: int) -> str:
@@ -937,14 +945,14 @@ RIFTBOUND_EXPORT = (
 )
 
 
-def _live_export_bytes(quantities: Dict[str, int]) -> bytes:
+def _live_export_bytes(quantities: Dict[str, int], unpriced: Sequence[str] = ()) -> bytes:
     """A live export (My Pricing shape) holding the seam rows at these `Total Quantity`s.
 
     EACH ROW ASKS ITS OWN MARKET PRICE (round 8). The fixture's catalogue row carries
     Articuno at 25.9900, the join's own figure, and a live row at a price the plan does not list
     at is a move of live copies the button must name (`pipeline/sendguard.py:live_moves`). A
     blank price is a move too (R7-4). The seam run lists at market, so a case about quantities
-    moves nothing; a case about prices uses `_live_export_priced`."""
+    moves nothing; a case about prices uses `_live_export_priced`. A SKU in `unpriced` asks no price."""
     source = tcgcsv.read_export(FIXTURE_EXPORT)
     by_sku = source.by_sku()
     if any(sku not in by_sku for sku in quantities):
@@ -955,7 +963,7 @@ def _live_export_bytes(quantities: Dict[str, int]) -> bytes:
             by_sku[sku],
             **{
                 tcgcsv.LIVE_QUANTITY_COLUMN: str(quantity),
-                tcgcsv.PRICE_COLUMN: str(by_sku[sku].get(tcgcsv.MARKET_PRICE_COLUMN) or ""),
+                tcgcsv.PRICE_COLUMN: "" if sku in unpriced else str(by_sku[sku].get(tcgcsv.MARKET_PRICE_COLUMN) or ""),
             },
         )
         for sku, quantity in quantities.items()

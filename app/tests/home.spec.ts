@@ -4,6 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { sealEveryTest } from './shell'
 import { pick, runRow } from './routeFixtures'
 import { setViewport } from './phoneSwitch'
+import { afterPaint } from './motionSettled'
 
 import type { OrderRow, OrdersPayload, ResolvedLine, ResolvedOrder } from '../src/types'
 
@@ -42,14 +43,14 @@ function json(route: Route, body: unknown) {
   return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
 }
 
-/** `/status` for four identified cards with `review` of them waiting. */
-const statusWith = (review: number) => ({
+/** `/status` for four identified cards with `review` of them waiting and `parked` of them set aside. */
+const statusWith = (review: number, parked = 0) => ({
   captures_root: 'captures',
   store: 'inventory/store.sqlite',
   store_exists: true,
   cards: 4,
   states: { identified: 4 },
-  queues: { review, parked: 0 },
+  queues: { review, parked },
   next_index: {},
 })
 
@@ -363,20 +364,28 @@ for (const asker of ['#/', '#/runs']) {
 }
 
 /* A read run with no match is counted by no queue, so it may never read as Clear. */
-for (const [what, run, want] of [
-  ['with no match', { match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' } }, /1 run could not be matched to TCGplayer\./],
-  ['that is matched', { phase: 'emit', joined: true }, /Clear/],
+const STOPPED = { match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' } }
+for (const [what, runs, want] of [
+  ['with no match', [STOPPED], /1 run could not be matched to TCGplayer\./],
+  ['with no match beside one that is reading', [STOPPED, { run: '2026-09-10-box9-01', live: true, pid: 1, collected: false }], /identifying/],
+  ['that is matched', [{ phase: 'emit', joined: true }], /Clear/],
 ] as const) {
   test(`an empty store with a run ${what} says so on the standing line`, async ({ page }) => {
     await page.route(/\/orders$/, (route) => json(route, emptyOrders))
     await page.route(/\/status$/, (route) => json(route, statusWith(0)))
-    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [runRow(run)] }))
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: runs.map((run) => runRow(run)) }))
     await page.goto('/#/')
     const line = page.locator('.home-standing-say')
     await expect(line).toContainText(want)
+    const behind = page.locator('.home-standing-behind')
     if (what === 'with no match') {
       await expect(line).not.toContainText('Clear')
       await expect(page.locator('a.home-standing-row')).toHaveAttribute('href', `#/runs?run=${runRow().run}`)
+      await expect(behind, 'the line does not say where the reason is').toContainText('Open the run to see why.')
+    }
+    if (what === 'with no match beside one that is reading') {
+      await expect(behind, 'the stopped run is not named').toContainText('1 run could not be matched to TCGplayer.')
+      await expect(behind, 'the line says nothing waits beside a run that stopped').not.toContainText('Nothing is waiting on you.')
     }
   })
 }
@@ -627,6 +636,40 @@ test('a typed price on a card whose market went blank counts as ready on Home', 
   await expect(page.locator('.home-standing')).not.toContainText('needs a price')
 })
 
+/* A ROW THE RULE CANNOT PRICE (a rule on TCG Low, and no Low) has a market price and no `rule_price`, and the server files it under
+ * Needs You (`worklist.new_copy_groups`). It stays behind a send, and no tick changes that. So Home calls its copies neither ready nor
+ * waiting for a tick. */
+test('a card the rule cannot price: Home counts its copies as neither ready nor waiting for a tick', async ({ page }) => {
+  await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
+    json(route, {
+      runs: [],
+      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['never emitted'], owed: [{ code: 'never_emitted', count: null }], open: true, unsent: 3 }],
+      skus: [
+        { ...mixedSku('7001', 'listable', 1), rule_price: '1.50' },
+        { ...mixedSku('7005', 'listable', 2, 'needs_you'), rule_price: null, snap: { market: '10.00', direct_low: null, low: null, low_with_shipping: null, now: null } },
+      ],
+      written_at: {},
+      skipped: [],
+      asked: [],
+      threshold: '0.49',
+      floor: '0.49',
+    }),
+  )
+  await page.route(
+    (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+    (route) =>
+      route.request().method() === 'GET'
+        ? json(route, { corpus: { version: 1, policy: { rule: 'markup:15', basis: 'low', sub_threshold: { flat: '0.49' } }, skus: {} }, path: '/tmp/prices.json', revision: 'rev-1' })
+        : route.fallback(),
+  )
+  await page.goto('/#/')
+  await expect(page.locator('main.home')).toBeVisible()
+  await expect(page.locator('.home-standing .home-standing-say'), 'only the priced copy goes').toContainText('send 1 copy to TCGplayer')
+  await expect(page.locator('.home-standing'), 'no tick would send the other').not.toContainText(/waits? for a tick/i)
+  await expect(page.locator('a.home-stage[href="#/pricing"]')).not.toContainText('3 ready')
+})
+
 /* A HELD ROW OWES NOTHING AND SENDS NOTHING (`standing.ts:rowShare`). A hold sits on the
  * `price` channel on every row, one with a market price and one without, because `join` reads
  * it there first. So Home counts only the one unheld copy as ready and names no card that needs
@@ -729,8 +772,20 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
           updated_at: at,
           created_at: at,
           joined: true,
-          counts: { cards_in: 12, skus: 9, queued_main: 0, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
+          phase: 'emit',
+          counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
           scope: { box: 9, whole_box: true, cards: null },
+        }),
+        /* A run that keeps its answers: 15 saved, one with no answer, and the last match took 12. */
+        runRow({
+          run: '2026-09-18-box9-02',
+          updated_at: at,
+          created_at: at,
+          joined: true,
+          phase: 'emit',
+          counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
+          answered: 15,
+          no_answer: ['9/14'],
         }),
         /* A run over no single box, whose cards stand in two boxes now. */
         runRow({ run: '2026-09-18-two-boxes-01', updated_at: at, created_at: at, box: null, scope: null, boxes: 2 }),
@@ -745,12 +800,17 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
   ).toHaveText('2 boxes')
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the run row').toBeVisible()
+  await expect(row.locator('.bn-pill'), 'the pill says what the last match did, as a closed row of Past Runs does').toHaveText('3 sent to Review')
   const text = await row.innerText()
   /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC on Sep 18 reads 9:05 AM on Sep 18.
      The expected words are literal: a formatter in this process would follow the machine's zone, not the page's. */
   expect(text, 'the row names the date').toContain('Sep 18, 2026')
   expect(text, 'the row names the clock time').toContain('9:05 AM')
   expect(text, 'the row names the quantity the run holds (counts.cards_in)').toMatch(/\b12\s+(cards?|copies)\b/)
+  await expect(
+    page.locator('a.home-run[title="2026-09-18-box9-02"]'),
+    'a run that keeps its answers says the cards it read, as its own page does',
+  ).toContainText(/\b14\s+cards/)
 })
 
 /* ux-wave1 R3, before the join. A run not yet joined has no `counts`, so its card count is the one
@@ -1242,6 +1302,31 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
   })
 }
 
+/* A button that turns off while it is busy drops the keyboard's focus to the page, and the next Enter goes nowhere. */
+test('Try Again pressed by keyboard keeps the focus while it reads and after it fails, and sends once', async ({ page }) => {
+  let asked = 0
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/boxes$/, async (route) => {
+    asked += 1
+    if (asked === 2) await held
+    await route.fulfill(REFUSED)
+  })
+  await page.goto('/#/')
+  const retry = panel(page, '.home-boxes').getByRole('button', { name: 'Try Again' })
+  await retry.focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => asked).toBe(2)
+  await expect(retry).toHaveAttribute('aria-busy', 'true')
+  await expect.soft(retry, 'the busy press dropped the focus').toBeFocused()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  release()
+  await expect(retry).not.toHaveAttribute('aria-busy', 'true')
+  expect(asked, 'a second Enter on the busy press read again').toBe(2)
+  await expect(retry, 'the failed read left the focus on the page').toBeFocused()
+})
+
 for (const ended of ['already matched', 'waiting for its match'] as const) {
   test(`a run that finishes while Home is open, ${ended}, is not read as done before its counts are in`, async ({ page }) => {
     await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
@@ -1374,6 +1459,12 @@ for (const [which, lead, prices] of [
     if (lead === 'copies to send') await expect(said).toContainText('send 2 copies')
     await expect(said, 'the failed read of the run list is not said').toContainText(/run list could not be read/i)
     if (prices === 'unread') await expect(said, 'the failed read of the typed prices is not said').toContainText(/typed prices could not be read/i)
+    if (lead === 'copies to send') {
+      /* Each note is drawn as a line of its own, above other sentences. */
+      const notes = said.locator('.home-standing-behind-lab[data-unread="true"]')
+      await expect(notes).toHaveCount(prices === 'unread' ? 2 : 1)
+      for (const note of await notes.allTextContents()) expect(note.trim(), 'a note about a failed read stops with no period').toMatch(/\.$/)
+    }
     for (const width of [820, 1440]) {
       await setViewport(page, { width, height: 1000 })
       await expect.poll(() => cutLines(page), { message: `at ${width} wide a line behind the standing line is cut` }).toEqual([])
@@ -1384,6 +1475,25 @@ for (const [which, lead, prices] of [
     await expect(said, 'Try Again did not read the run list again').not.toContainText(/run list/i)
     await expect(said, 'Try Again left a read unread').not.toContainText(/could not be read/i)
     await expect(said).toContainText(lead === 'copies to send' ? 'send 2 copies' : 'Clear')
+  })
+}
+
+/* PARKED CARDS LEAVE THE STORE CLEAR, since parking is the operator's choice, but not every card is then identified. */
+for (const parked of [3, 0]) {
+  test(`the clear line says every card is sent only when none is parked: ${parked} parked`, async ({ page }) => {
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/status$/, (route) => json(route, statusWith(0, parked)))
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [] }))
+    await page.goto('/#/')
+    await expect(page.locator('.home-standing-say')).toContainText('Clear')
+    const standing = page.locator('.home-standing')
+    const behind = page.locator('.home-standing-behind')
+    if (parked === 0) {
+      await expect(behind).toContainText('Every card photographed has been identified, priced and sent.')
+      return
+    }
+    await expect(standing, 'the line says every card is identified and sent while cards are parked').not.toContainText(/identified, priced and sent/i)
+    await expect(behind, 'the line behind does not say how many cards are parked').toContainText(/\b3\b[^.]*parked|parked[^.]*\b3\b/i)
   })
 }
 
@@ -1403,5 +1513,96 @@ for (const [what, live, captured] of [['a run that is reading', true, 0], ['card
     const row = page.locator('a.home-standing-row')
     await expect(row).toHaveAttribute('href', /^#\/runs/)
     await expect(row.locator('kbd'), 'the line names a chord that does nothing').toHaveCount(0)
+  })
+}
+
+/* THE DECK SAYS THE FINISH THE CARD IS SOLD AS, by the card page's own rule: a card with a SKU is its SKU's finish, a
+   plain SKU has none, and the capture claim speaks only where there is no SKU. */
+for (const [what, sku, finish, says] of [
+  ['a Foil SKU claimed Normal says Foil', '8937370', 'Foil', 'Foil'],
+  ['a plain SKU claimed Normal says no finish', '8937370', null, null],
+  ['a card with no SKU says its claim', null, null, 'Normal'],
+] as const) {
+  test(`Home’s front card: ${what}`, async ({ page }) => {
+    await page.route(/\/inventory\/recent(\?|$)/, (route) =>
+      json(route, {
+        cards: {
+          '2/1': {
+            box: 2, index: 1, state: 'identified', name: 'Volcanion', number: '025', number_display: '025', sku,
+            metadata_finish: 'normal', photo: 'photos/2/1.jpg', captured_at: '2026-09-01T10:00:00+00:00', place: { label: 'Box 2, Section 1, Card 1', box_name: 'SV commons' },
+            ...(sku === null ? {} : { listing: { name: 'Volcanion', number: '025', printed_total: null, ...(finish === null ? {} : { finish }) }, listing_differs: false, reading_differs: false }),
+          },
+        },
+      }),
+    )
+    await page.goto('/#/')
+    await expect(page.locator('.home-deck-name')).toHaveText('Volcanion')
+    const meta = page.locator('.home-deck-meta')
+    await expect(meta).toContainText('025')
+    if (says !== null) await expect(meta, 'the deck does not say the finish the card is sold as').toContainText(says)
+    if (says !== 'Normal') await expect(meta, 'the deck says the capture claim as the finish').not.toContainText('Normal')
+  })
+}
+
+/* A DELETED BOX KEEPS ITS SOLD RECORDS. The total either counts them or says that it counts the standing boxes alone. */
+test('Home’s sold figure does not drop the sales of a deleted box without saying so', async ({ page }) => {
+  const standing = (await (async () => {
+    const answered = page.waitForResponse((r) => new URL(r.url()).pathname === '/boxes')
+    await page.route(/\/graveyard(\?.*)?$/, (route) =>
+      json(route, {
+        departed: [1, 2].map((index) => ({ how: 'sold', box: 9, index, box_name: 'Deleted', name: 'Eiscue', buried: true, buried_at: '2026-09-26T00:00:00+00:00', left_at: '2026-09-24T10:00:00+00:00' })),
+      }),
+    )
+    await page.goto('/#/')
+    return (await (await answered).json()) as { boxes: { sold: number }[] }
+  })()).boxes.reduce((n, b) => n + b.sold, 0)
+  expect(standing, 'the fixture sold nothing from a standing box').toBeGreaterThan(0)
+  const figure = page.locator('.home-foot-sold')
+  await expect(figure).toContainText('sold')
+  await expect(figure.locator('xpath=..'), 'the total leaves out the deleted box’s 2 sales and does not say so').toContainText(
+    new RegExp(`\\b${standing + 2} sold\\b|[\\d,]+ box(es)?: [\\d,]+ on hand, ${standing.toLocaleString('en-US')} sold\\b`, 'i'),
+  )
+})
+
+/* THE SUM IS ONE LINE AT 1440 in a store of nine thousand cards, and its Sales link never breaks over two lines. */
+for (const width of [1440, 820]) {
+  test(`Home’s sum keeps its Sales link whole in a store of nine thousand cards, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await page.route(/\/status$/, (route) => json(route, { ...statusWith(0), cards: 8986, states: { identified: 7187, sold: 1771, retired: 28 } }))
+    await page.route(/\/boxes$/, (route) =>
+      json(route, {
+        boxes: Array.from({ length: 11 }, (_, at) => ({
+          box: at + 1, bid: at + 1, name: `WB${at + 1}`, sections: [], state: 'open', capacity: null, fill: 700, next_index: 900,
+          cards: 800, on_hand: 650, sold: at === 0 ? 1771 : 0, retired: 0, moved: 0, listed: 0, sections_detail: [],
+        })),
+      }),
+    )
+    /* Twenty sittings, a day apart, from August 23: the longest words the sum takes in his store. */
+    await page.route(/\/inventory\/history$/, (route) =>
+      json(route, {
+        cards: Object.fromEntries(
+          Array.from({ length: 40 }, (_, n) => [
+            `1/${n + 1}`,
+            { box: 1, state: 'identified', captured_at: new Date(Date.UTC(2026, 7, 23 + Math.floor(n / 2), 18, n % 2)).toISOString() },
+          ]),
+        ),
+      }),
+    )
+    await page.goto('/#/')
+    const sum = page.locator('.home-foot-sum')
+    const link = sum.locator('.home-foot-sold')
+    await expect(link).toContainText('1,771 sold')
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    const lines = (part: Locator) => part.evaluate((el) => new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size)
+    expect(await lines(link), 'the link breaks over two lines').toBe(1)
+    if (width === 1440) {
+      const [high, line] = await sum.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return [range.getBoundingClientRect().height, parseFloat(getComputedStyle(el).lineHeight)]
+      })
+      expect(high, 'the sum takes more than one line').toBeLessThan(1.5 * line!)
+    }
+    await expect(sum).toHaveText(/^8,986 photographed over 20 sittings since August 23\s*11 boxes: 7,187 on hand, 1,771 sold$/)
   })
 }

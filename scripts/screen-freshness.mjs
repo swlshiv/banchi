@@ -298,6 +298,7 @@ const RECORDED = {
     'liveCheck',                                  // press, its way back, and the check after it
     'matchRun',                                   // flow interview Q4: the match runs by itself
     'dismissSendWarning',                         // the round-3 review's H2: a taken-back warning read
+    'dismissMarkdownCheck',                       // what a mark-down's check found, read and put away
     'unholdCopies', 'reholdCopies',               // D273 R-S4: Unhold of hand-removed copies, and its Undo
     'confirmIdentity', 'undoConfirmIdentity', // identity-follows-sku.md §8.1, the confirm
                                                // press beside D252's correction — its own
@@ -338,6 +339,8 @@ const RECORDED = {
     // D207: listener-shaped exactly like `onServerBoot` above — it registers a
     // callback and returns an unsubscribe function, and makes no request of its own.
     'onServerReachable',
+    // The same shape again: it registers for a newer build's name and makes no request.
+    'onNewerBuild',
     // Read scoping (lane E1): who owns a read, and the client's kept price tables. State in this module, no request.
     'enterReadScope', 'leaveReadScope', 'setSheetOpen', 'forgetPricing',
     // The count of this window's writes, for the return read (`changedElsewhere.tsx`). No request.
@@ -359,6 +362,8 @@ const RECORDED = {
     // The words a write says when the server gave no answer (`failureGotNoAnswer`, `unconfirmed*`,
     // `noAnswerFailure`, `noAnswerToast`, `failureParts`): pure string and failure builders in app/src/server.ts, no request.
     'failureGotNoAnswer', 'unconfirmedWrite', 'unconfirmedLine', 'unconfirmedCopyWrite',
+    // The sentences for a press on an old screen (`box_changed`, `sale_changed`). Pure strings, no request.
+    'boxChangedSaid', 'saleChangedSaid',
     'unconfirmedCopyMove', 'unconfirmedMoveUndo', 'unconfirmedSale', 'unconfirmedSaleUndo', 'unconfirmedButtonSays',
     'unconfirmedStillThere', 'unconfirmedStandDown', 'unconfirmedListUndo', 'unconfirmedPressUndo',
     'unconfirmedListRead', 'unconfirmedPriceSave', 'unconfirmedPriceSaveAtSend', 'unconfirmedClear',

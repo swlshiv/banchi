@@ -233,7 +233,7 @@ own row. "Names with two meanings", after the tables, tells you which is which.
 | Match | code | `JoinReport`, `NotJoined`, `not_joined`, `PreJoinFailure`, `GameJoin`, `game_join` | `MatchReport`, `NotMatched`, `not_matched`, `PreMatchFailure`, `GameMatch`, `game_match` | join, cmd_join, resolve | 170 |
 | Match | wire | `nothing_to_join` | `nothing_to_match` | cmd_join | 24 |
 | Match | code | `str.join`, `os.path.join`, `JoinedStr`, `JoinLiteral`, `CommaJoin` | cannot move: Python's and the scanners' own names, not the Match step | everywhere | 1233 |
-| Match | screen | "Join again" | "Match again" | RunPanel | 17 |
+| Match | screen | "Join Again" | "Match again" | RunPanel | 17 |
 | Match | screen | "Join with an export" | "Match with a Product List" | RunPanel | 1 |
 | Matched | stored | `matched` (run manifest: the Free Reader's accepted count) | `read_free`, migrates | cmd_identify, RunPanel.matchReceipt | 18 |
 | Matched | wire | `matched_here`, `matched_keys` (the Free Reader's accepted cards) | `read_free_here`, `read_free_keys` | pipeline_routes.do_pipeline_match_sweep, types.MatchSweep | 42 |

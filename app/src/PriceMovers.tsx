@@ -12,7 +12,7 @@
 
 import { count } from './kit/dataRules'
 import { useEffect, useState } from 'react'
-import { Button, Icon, Money, ProductLink } from './kit'
+import { Button, Icon, Money, ProductLink, ServerSaid } from './kit'
 import { getPriceMovers } from './server'
 import { relativeDate } from './dates'
 import type { PriceMover, PriceMoversPayload, TrendsPreloadNote } from './types'
@@ -30,32 +30,41 @@ function summary(read: PriceMoversPayload | null | 'failed'): string {
   const gone = read.movers.length
   const cut = Math.round(Number(read.threshold) * 100)
   if (gone === 0) {
-    return read.listed === 0
-      ? 'No live listings have been read yet.'
-      : `No live price has moved more than ${cut}% since it was first seen.`
+    if (read.listed > 0) return `No live price has moved more than ${cut}% since it was first seen.`
+    return read.live_unread ? 'Your live listings could not be read.' : 'No live listings have been read yet.'
   }
   return `${count(gone, 'live item')} moved more than ${cut}% since ${gone === 1 ? 'it was' : 'they were'} first seen.`
 }
 
-/** ONE LINE, always: the unchecked count comes before the free-form message so a clamp never
- *  cuts it, and the full text is on the title. */
-function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; failed: boolean } {
+/** ONE LINE, always, with the full text on the title. A failed read's own message is the server's text, so it
+ *  waits behind "What the server said". That press takes room at the end of the line, so the words of a failed read
+ *  are short enough to stand whole beside it on the iPad, which has no hover to read a title with. */
+function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; failed: boolean; said?: string } {
   if (read === null || read === 'failed') return { text: '\u00a0', failed: false }
   const unchecked =
     read.unmeasured === 0 ? '' : ` ${read.unmeasured} could not be checked for want of an earlier price.`
+  const unpriced = read.unmeasured === 0 ? '' : ` ${count(read.unmeasured, 'has', 'have')} no earlier price.`
   const note = read.refresh
   if (note === null) return { text: `No daily price read has run yet.${unchecked}`, failed: false }
   const when = relativeDate(note.at * 1000)
   if (!note.ok) {
-    return { text: `The daily price read failed ${when}, so these prices are older.${unchecked} ${note.message}`, failed: true }
+    return { text: `The daily read failed ${when}, so these are older.${unpriced}`, failed: true, said: note.message }
   }
   return { text: `Prices were read ${when}.${unchecked}`, failed: false }
 }
 
-/** How the overnight Trends read ended, in one clamped line. A partial read says how many of how
- *  many, a failed one carries its sentence, and the date is relative. Empty while loading and on
- *  the live lens, so the line holds its height in every state. */
-function trendsLine(note: TrendsPreloadNote | null, loading: boolean, failed: boolean, narrow: boolean): { text: string; failed: boolean } {
+/** How the overnight Trends read ended, clamped to one line. A partial read says how many of how many,
+ *  and a failed step's own message waits behind "What the server said". The date is relative. Empty
+ *  while loading, on the live lens and after a read that asked about no card, so the line holds its
+ *  height in every state. `saidAbove` is that the line over this one already says that the live
+ *  listings could not be read. */
+function trendsLine(
+  note: TrendsPreloadNote | null,
+  loading: boolean,
+  failed: boolean,
+  narrow: boolean,
+  saidAbove: boolean,
+): { text: string; failed: boolean; said?: string } {
   if (failed) return { text: 'Could not read the saved trend strips. Reload the page to try again.', failed: true }
   if (loading) return { text: '\u00a0', failed: false }
   /* A PAGE TOO NARROW FOR THE TREND COLUMN SAYS WHERE THE STRIP IS NOW, unless the read itself failed. */
@@ -63,17 +72,30 @@ function trendsLine(note: TrendsPreloadNote | null, loading: boolean, failed: bo
     return { text: "Press T on a card to see its trend strip.", failed: false }
   }
   if (note === null) return { text: 'No overnight trends read has run yet. Press Refresh now to read them.', failed: false }
+  /* THE LIVE LISTINGS THAT COULD NOT BE READ ARE SAID ALONE, in one short sentence. It is one of `failed`, and the
+     note's message is another step's only where one failed too. It says "some": a listed card that a run reads has
+     its trends read all the same. */
+  if (note.live_unread) {
+    const text = saidAbove
+      ? 'Trends of some live listings were not read. Press Refresh Now.'
+      : 'Your live listings could not be read, so some trends were not read. Press Refresh Now.'
+    return { text, failed: true, said: note.failed > 1 ? note.message : undefined }
+  }
   const when = relativeDate((note.read_at ?? note.at) * 1000)
   const partial = !note.ok || note.unreadable > 0
+  /* A FAILED STEP'S LINE SHARES ITS ROOM WITH "What the server said", so it leaves out the cards with no history. */
   const counts = [
     note.unreadable > 0 ? `${note.unreadable} could not be read.` : '',
-    note.no_history > 0 ? `${count(note.no_history, 'has', 'have')} no history.` : '',
+    note.no_history > 0 && note.failed === 0 ? `${count(note.no_history, 'has', 'have')} no history.` : '',
   ].filter(Boolean).join(' ')
   if (!partial) {
+    /* "Read for 0 cards" says nothing a person can use. */
+    if (note.asked === 0) return { text: '\u00a0', failed: false }
     return { text: `Trends were read ${when} for ${count(note.read, 'card')}. ${counts}`.trim(), failed: false }
   }
-  const failure = note.failed > 0 ? ` ${count(note.failed, 'step')} failed: ${note.message}` : ''
-  return { text: `Trends were read ${when} for ${note.read} of ${note.asked} cards. ${counts}${failure}`, failed: true }
+  const failure = note.failed > 0 ? ` ${count(note.failed, 'step')} failed.` : ''
+  const text = `Trends were read ${when} for ${note.read} of ${note.asked} cards. ${counts}${failure}`
+  return { text, failed: true, said: note.failed > 0 ? note.message : undefined }
 }
 
 function MoverRow({ row }: { row: PriceMover }) {
@@ -105,6 +127,7 @@ export function PriceMovers({
   trendsLoading,
   trendsFailed,
   narrow,
+  refreshed,
   bare = false,
 }: {
   readonly bare?: boolean
@@ -112,10 +135,13 @@ export function PriceMovers({
   readonly trendsLoading: boolean
   readonly trendsFailed: boolean
   readonly narrow: boolean
+  /** How many refreshes have ended on this visit. Each one is read again, so these lines do not say what it mended. */
+  readonly refreshed: number
 }) {
   const [read, setRead] = useState<PriceMoversPayload | null | 'failed'>(null)
   const [open, setOpen] = useState(false)
 
+  /* A READ AGAIN THAT FAILS KEEPS THE ONE ON HAND, so a drawn list does not turn into an error. */
   useEffect(() => {
     let alive = true
     getPriceMovers()
@@ -123,16 +149,17 @@ export function PriceMovers({
         if (alive) setRead(payload)
       })
       .catch(() => {
-        if (alive) setRead('failed')
+        if (alive) setRead((held) => held ?? 'failed')
       })
     return () => {
       alive = false
     }
-  }, [])
+  }, [refreshed])
 
   const moved = read !== null && read !== 'failed' ? read.movers : []
   const line = readLine(read)
-  const trends = trendsLine(trendsNote, trendsLoading, trendsFailed, narrow)
+  const saidAbove = read !== null && read !== 'failed' && read.listed === 0 && read.live_unread === true
+  const trends = trendsLine(trendsNote, trendsLoading, trendsFailed, narrow, saidAbove)
   return (
     <section className={bare ? 'pricemovers pricemovers-bare' : 'pricemovers'} aria-label="Price moves since first seen">
       <div className="pricemovers-head">
@@ -143,14 +170,16 @@ export function PriceMovers({
           </Button>
         )}
       </div>
-      <p className="pricemovers-read" data-failed={line.failed ? 'true' : undefined} title={line.text.trim() === '' ? undefined : line.text}>
+      <div className="pricemovers-read" data-failed={line.failed ? 'true' : undefined} title={line.text.trim() === '' ? undefined : line.text}>
         {line.failed ? <Icon name="alert" size={14} /> : null}
         <span className="pricemovers-read-text">{line.text}</span>
-      </p>
-      <p className="pricemovers-read" data-failed={trends.failed ? 'true' : undefined} title={trends.text.trim() === '' ? undefined : trends.text}>
+        <ServerSaid className="bn-said-alone" detail={line.said} />
+      </div>
+      <div className="pricemovers-read" data-failed={trends.failed ? 'true' : undefined} title={trends.text.trim() === '' ? undefined : trends.text}>
         {trends.failed ? <Icon name="alert" size={14} /> : null}
         <span className="pricemovers-read-text">{trends.text}</span>
-      </p>
+        <ServerSaid className="bn-said-alone" detail={trends.said} />
+      </div>
       {open && moved.length > 0 ? (
         <ul className="pricemovers-list">
           {moved.map((row) => (

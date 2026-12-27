@@ -12,7 +12,6 @@ import type {
   QueueSnapshot,
   RetireReason,
   RetireResult,
-  ServerStatus,
   StandDownReason,
   StandDownResult,
   CardAim,
@@ -78,18 +77,22 @@ import {
   useReturnFocus,
   useUndoHotkey,
   useScreenKeys,
+  PHONE_WIDTH,
 } from './kit'
 import { toast } from './kit/toast'
 import { isQueued, queueWrite, sayQueued, writeOut, type LineJob } from './writeLine'
 import { LogWell } from './RunsLog'
+import { useRereadOnWrite } from './afterWrite'
+import { usePoll } from './usePoll'
 import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './Runs'
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
 import { usePhotoWidth } from './cardCrop'
+import { useRead } from './useRead'
 import { money } from './money'
 import { count as nounCount } from './kit/dataRules'
 import { clockTime, sinceText } from './dates'
-import { runBoxLabel } from './runScope'
+import { runPlaceLabel } from './runScope'
 import { whenLabel } from './RunsStage'
 import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
@@ -202,6 +205,16 @@ function shownReason(entry: QueueEntryWire): string {
   const same = key(pick.number) !== '' && key(pick.number) === key(entry.read.number) &&
     (text(pick.name) ?? '').toLowerCase() === (text(entry.read.name) ?? '').toLowerCase()
   return same ? 'second_look_unsure' : 'readers_disagree'
+}
+
+/* The listing a claim took off, after its colon. Rarity too: a search can offer the same one again. */
+function listingNamed(off: NonNullable<QueueEntryWire['listing_off']>): Segment[] {
+  return [
+    say(': '),
+    cardName(off.name),
+    ...(off.number === '' ? [] : [say(' '), value(off.number)]),
+    say(`, ${[off.set, off.rarity, off.condition].filter((part) => part !== '').join(', ')}. `),
+  ]
 }
 
 /* One sentence per reason. A claim is drawn as a word; its pipeline spelling is kept on the
@@ -326,6 +339,22 @@ function sentence(entry: QueueEntryWire): Segment[] {
     case 'no_position':
       return [say('This card has no box or index recorded — this screen can\'t say where it is.')]
 
+    case 'claim_changed': {
+      const off = entry.listing_off
+      const head = say('A claim on this card changed, so its listing came off')
+      if (off === undefined) return [head, say('. Pick the listing here.')]
+      return [head, ...listingNamed(off), say('Pick the listing here.')]
+    }
+
+    case 'game_changed': {
+      const off = entry.listing_off
+      const head = say('The game on this card changed after it was read, so that answer is not used')
+      if (off === undefined) return [head, say('. Search for its listing here.')]
+      /* The game is this card's own question, so only another claim is said to have changed too. */
+      const also = entry.claim_beside_game === true ? 'A claim on this card also changed. ' : ''
+      return [head, say(' and its listing came off'), ...listingNamed(off), say(`${also}Search for its listing here.`)]
+    }
+
     case 'identification_failed':
       return [say('Identification returned nothing at all for this photograph.')]
 
@@ -436,6 +465,10 @@ const QUESTIONS: Readonly<Record<string, string>> = {
   second_look_unsure: 'Is this the card?',
   /* `pipeline/routing.py:CLEARED_ANSWER_UNREADABLE`: a saved answer for this card cannot be used. */
   cleared_answer_unreadable: 'Which card is this?',
+  /* `pipeline/routing.py:CLAIM_CHANGED`: a corrected claim took the card's listing off. */
+  claim_changed: 'Which listing is this card?',
+  /* `pipeline/routing.py:GAME_CHANGED`: its read was for another game, so it offers no row. */
+  game_changed: 'What is this card?',
 }
 
 const RETIRED_HEADLINE = 'This question was retired.'
@@ -566,15 +599,81 @@ function gradeOf(condition: string): string {
   return /^near\s+mint\b/i.test(condition.trim()) ? 'near mint' : condition
 }
 
-/** When every candidate is one card in several finishes, the card is named once and the
- *  rows carry only what differs. Null when the rows differ in name, set or number. */
-function sharedHead(candidates: CandidateRow[]): { name: string; set: string; number: string } | null {
+/** The listing name without the row's own collector number, which TCGplayer adds where one set lists two cards of one
+ *  name: ` - 032/159`, or ` (41)`. Any other word in the name stays. */
+function bareName({ name, number }: CandidateRow): string {
+  const tail = ` - ${number}`
+  if (name.endsWith(tail)) return name.slice(0, -tail.length)
+  const short = / \((\d+)\)$/.exec(name)
+  const own = /\d+(?=$|\/)/.exec(number)
+  return short !== null && own !== null && Number(short[1]) === Number(own[0]) ? name.slice(0, -short[0].length) : name
+}
+
+/** Which facts differ between answers that share a name. */
+type Differs = { set: boolean; number: boolean; condition: boolean; rarity: boolean }
+
+function differsAmong(rows: CandidateRow[]): Differs {
+  const vary = (of: (row: CandidateRow) => string) => new Set(rows.map(of)).size > 1
+  return {
+    set: vary((row) => row.set),
+    number: vary((row) => row.number),
+    condition: vary((row) => row.condition),
+    rarity: vary((row) => row.rarity ?? ''),
+  }
+}
+
+/** True where no card fact tells the rows apart. */
+function alike({ set, number, condition, rarity }: Differs): boolean {
+  return !set && !number && !condition && !rarity
+}
+
+const priceDiffers = (rows: CandidateRow[]) => new Set(rows.map((row) => priceText(row.market))).size > 1
+
+type SharedHead = {
+  name: string
+  set: string
+  number: string
+  condition: string
+  differs: Differs
+  /** Words for answers that no card fact tells apart. Null when one does. */
+  note: string | null
+}
+
+/** When every candidate has one card name, the name and each shared fact are said once above the answers, and each
+ *  answer carries only what differs. Null when the names differ. */
+function sharedHead(candidates: CandidateRow[]): SharedHead | null {
   const first = candidates[0]
   if (first === undefined || candidates.length < 2) return null
-  for (const row of candidates) {
-    if (row.name !== first.name || row.set !== first.set || row.number !== first.number) return null
-  }
-  return { name: first.name, set: first.set, number: first.number }
+  const name = bareName(first)
+  if (candidates.some((row) => bareName(row) !== name)) return null
+  const differs = differsAmong(candidates)
+  const note = !alike(differs) ? null : priceDiffers(candidates) ? 'Only the price differs.' : 'Nothing on file tells these apart.'
+  return { name, set: first.set, number: first.number, condition: first.condition, differs, note }
+}
+
+/** What one answer that shares a card name draws. */
+type Shared = {
+  differs: Differs
+  /** True where the line above the answers says the name and each shared fact, so the answer does not. */
+  said: boolean
+  /** Words the answer itself carries when no card fact tells it apart. */
+  note: string | null
+}
+
+/** An answer whose card name some of the other answers have, but not all. It leads with what differs among those, and
+ *  says its name itself, because one line above the list cannot name two cards. Null where no other answer has the
+ *  name. */
+function namesake(candidates: CandidateRow[], row: CandidateRow): Shared | null {
+  const name = bareName(row)
+  const rows = candidates.filter((other) => bareName(other) === name)
+  if (rows.length < 2) return null
+  const differs = differsAmong(rows)
+  const note = !alike(differs)
+    ? null
+    : priceDiffers(rows)
+      ? `Only the price differs between the ${name} answers.`
+      : `Nothing on file tells the ${name} answers apart.`
+  return { differs, said: false, note }
 }
 
 // -------------------------------------------------------------------------------- money
@@ -697,6 +796,12 @@ function rowsOf(snapshot: QueueSnapshot): Row[] {
   const open = (entries: QueueEntryWire[], queue: QueueName): Row[] =>
     entries.filter((entry) => !entry.cleared_by_human).map((entry) => ({ key: `${queue}:${entry.position}`, queue, entry }))
   return [...open(snapshot.review, 'review'), ...open(snapshot.parked, 'parked')]
+}
+
+/** The card a link asks for, `#/review?position=7/2`: a notice that names a card lands on it. Null where the
+ *  link names none. */
+function placeInHash(): string | null {
+  return new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('position')
 }
 
 /** One row per POSITION, review before parked — the row the answer route validates against. */
@@ -835,10 +940,9 @@ type Tally = { answered: number; closed: number; skipped: number }
 
 /** Whether the viewport is a phone, for the one control that changes shape there. */
 function usePhone(): boolean {
-  const query = '(max-width: 767px)'
-  const [phone, setPhone] = useState(() => (typeof window === 'undefined' ? false : window.matchMedia(query).matches))
+  const [phone, setPhone] = useState(() => (typeof window === 'undefined' ? false : window.matchMedia(PHONE_WIDTH).matches))
   useEffect(() => {
-    const media = window.matchMedia(query)
+    const media = window.matchMedia(PHONE_WIDTH)
     const onChange = () => setPhone(media.matches)
     media.addEventListener('change', onChange)
     return () => media.removeEventListener('change', onChange)
@@ -853,6 +957,7 @@ export function ReviewQueue() {
   const [reloads, setReloads] = useState(0)
   const [deferred, setDeferred] = useState<readonly string[]>([])
   const [reasonFilter, setReasonFilter] = useState<string | null>(null)
+  const [linked] = useState(placeInHash)
   const [grouping, setGrouping] = useState(false)
   const [closing, setClosing] = useState(false)
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
@@ -906,9 +1011,12 @@ export function ReviewQueue() {
   const [runsCompose, setRunsCompose] = useState(false)
   /** The run "Identify now" just started, opened in the sheet so its progress shows. */
   const [runsRun, setRunsRun] = useState<string | null>(null)
-  const openRuns = useCallback((compose: boolean, run: string | null = null) => {
+  /** The only cards the composer opens over, where a read holds some of the waiting ones. */
+  const [runsKeys, setRunsKeys] = useState<readonly string[] | null>(null)
+  const openRuns = useCallback((compose: boolean, run: string | null = null, keys: readonly string[] | null = null) => {
     setRunsCompose(compose)
     setRunsRun(run)
+    setRunsKeys(keys)
     setRunsOpen(true)
   }, [])
   const closeRuns = useCallback(() => setRunsOpen(false), [])
@@ -921,31 +1029,20 @@ export function ReviewQueue() {
    * read or wait for a release. The band's press sends none of the held ones. `/status`'s `captured`
    * is only the cheap gate on whether to ask at all. Nothing here is the composer's preflight, which
    * decodes every waiting photograph and takes about a minute over five hundred cards. */
-  const [status, setStatus] = useState<ServerStatus | null>(null)
-  const [pending, setPending] = useState<readonly string[]>([])
+  /* The shell's last answer on a visit; a read after this screen's own write is fresh. A re-read that fails keeps the
+     answer before it. */
+  const statusRead = useRead(() => (reloads === 0 ? getRecentStatus() : getStatus()))
+  const status = statusRead.data
+  /** `/status` has answered, either way: a failed read must not hold the strip's frame forever. */
+  const statusDone = !statusRead.loading
+  const [split, setSplit] = useState<WaitingSplit>(NO_WAITING)
+  const pending = useMemo(() => [...split.keys, ...split.held].sort(), [split])
   /* A REFUSAL TO COUNT IS SAID IN THE STRIP'S OWN PLACE, never a silent empty list. */
   const [pendingFailure, setPendingFailure] = useState<Failure | null>(null)
-  /* THE COUNT HAS BEEN ANSWERED (D313): until it is, the strip's frame is held, hidden, at its
-     loaded size, so the answer fills it and moves nothing. */
-  /** `/status` has answered, either way: a failed read must not hold the strip's frame forever. */
-  const [statusDone, setStatusDone] = useState(false)
-  /** The per-card rate has answered, either way: the estimate is the last thing to land in the strip. */
-  const [rate, setRate] = useState<number | null>(null)
-  useEffect(() => {
-    let live = true
-    /* The shell's last answer on a visit; a read after this screen's own write is fresh. */
-    void (reloads === 0 ? getRecentStatus() : getStatus())
-      .then((answer) => {
-        if (live) setStatus(answer)
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (live) setStatusDone(true)
-      })
-    return () => {
-      live = false
-    }
-  }, [reloads])
+  /** The list above was asked for and answered. An empty `pending` before that is no count. */
+  const [counted, setCounted] = useState(false)
+  /** Try Again presses on the waiting list. */
+  const [countTry, setCountTry] = useState(0)
   /* THE HANDOFF IS READ AGAIN EVERY TIME THE STRIP COULD HAVE GONE STALE, not only on a reload:
      `sessionStorage` fires no event inside its own tab, and the Runs sheet is where the handoff
      changes (picking another start drops it). So it is read on each reload, and again whenever
@@ -959,28 +1056,56 @@ export function ReviewQueue() {
   const ask = carried !== null || (status?.states.captured ?? 0) > 0
   useEffect(() => {
     if (!ask) {
-      setPending([])
+      setSplit(NO_WAITING)
       setPendingFailure(null)
+      setCounted(false)
       return
     }
     let live = true
     void waitingCards(openingSelection(carried))
       .then((answer) => {
         if (!live) return
-        /* Sorted as one list, so a card moving between held and free asks the band nothing new. */
-        setPending([...answer.keys, ...(answer.held ?? [])].sort())
+        setSplit({ keys: answer.keys, held: answer.held ?? [] })
         setPendingFailure(null)
+        setCounted(true)
       })
       .catch((err: unknown) => {
         if (!live) return
-        setPending([])
+        setSplit(NO_WAITING)
         setPendingFailure(describeFailure(err))
+        setCounted(true)
       })
     return () => {
       live = false
     }
-  }, [ask, carried, reloads, statusDone])
+  }, [ask, carried, reloads, statusDone, countTry])
   const captured = pending.length
+
+  /* A READ STARTS AND ENDS WITH NO PRESS ON THIS SCREEN, so the list is asked again while the empty screen draws its count.
+     A moved list brings the queues and the status with it, as one change, since a read that ends can leave a card in doubt.
+     A write made elsewhere in the app asks at once. */
+  const recount = usePoll({
+    fn: async () => {
+      const answer = await waitingCards(openingSelection(carried))
+      const next: WaitingSplit = { keys: answer.keys, held: answer.held ?? [] }
+      if (JSON.stringify(next) === JSON.stringify(split)) return null
+      const queues = await getQueues()
+      return { next, queues, status: await getStatus() }
+    },
+    onData: (moved) => {
+      /* A write or a reload that is out reads for itself. This answer may be older than it. */
+      if (moved === null || busyRef.current || loadingRef.current) return
+      setSplit(moved.next)
+      statusRead.put(moved.status)
+      setRows((prev) => (prev === null || prev.length > 0 ? prev : rowsOf(moved.queues)))
+    },
+    liveMs: 3_000,
+    idleMs: 20_000,
+    isLive: (moved) => (moved?.next ?? split).held.length > 0,
+    enabled: rows !== null && rows.length === 0 && ask && counted && pendingFailure === null,
+    restartKey: handoffKey,
+  })
+  useRereadOnWrite(async () => recount.refresh())
 
   /* "IDENTIFY NOW" (the owner's ruling, 2026-09-25): the paid run at once, with no pre-check and
    * no confirm screen, over EXACTLY the keys the band names, sent as a `keys` selection (`sendOfKeys`,
@@ -1031,20 +1156,45 @@ export function ReviewQueue() {
   }, [openRuns])
 
   /* The run list is read only when there is a strip to price: a store with nothing waiting
-     pays for no second read. */
-  const waiting = captured > 0
+     pays for no second read. A count that failed does not say that nothing waits, since a sitting
+     or a handoff names its own cards. */
+  const statusUnread = statusRead.failure !== null && status === null
+  /* HOW MANY CARDS ARE STILL TO BE READ, for the header and the empty state: null while the count is on its way. Empty
+     queues are not the end of the work while this is not zero. A handoff's list names its own cards only, so the store's
+     own figure stands beside it. */
+  const toRead: ToRead =
+    statusUnread || pendingFailure !== null
+      ? 'unread'
+      : status === null || (ask && !counted)
+        ? null
+        : Math.max(captured, carried === null ? 0 : (status.states.captured ?? 0))
+  const priced = captured > 0 || statusUnread || pendingFailure !== null
+  const runsRead = useRead(getRuns, '', priced)
+  /* The per-card rate. `undefined` until the run list answers, so the band prices nothing before then. A list that
+     cannot be read gives no rate: the band then takes the free check's figure. */
+  const rate = useMemo(
+    () => (runsRead.data !== null ? perCardRate(runsRead.data) : runsRead.failure === null ? undefined : null),
+    [runsRead.data, runsRead.failure],
+  )
+  const retryStatus = statusRead.retry
+  const retryRuns = runsRead.retry
   useEffect(() => {
-    if (!waiting) return
-    let live = true
-    void getRuns()
-      .then((runs) => {
-        if (live) setRate(perCardRate(runs))
-      })
-      .catch(() => undefined)
-    return () => {
-      live = false
-    }
-  }, [waiting, reloads])
+    if (reloads === 0) return
+    retryStatus()
+    retryRuns()
+  }, [reloads, retryStatus, retryRuns])
+
+  /* What this screen could not read for the band. The band says it, since only the band knows its scope. */
+  const bandUnread = {
+    count: statusUnread || pendingFailure !== null,
+    cost: priced && runsRead.failure !== null && runsRead.data === null,
+    busy: statusRead.busy || runsRead.busy,
+    onRetry: () => {
+      if (statusRead.failure !== null) retryStatus()
+      if (runsRead.failure !== null) retryRuns()
+      if (pendingFailure !== null) setCountTry((n) => n + 1)
+    },
+  }
 
   useEffect(() => {
     let live = true
@@ -1080,7 +1230,10 @@ export function ReviewQueue() {
     if (rows === null) return { everyone: [] as Row[], worklist: [] as Row[], allSkipped: false }
     const cards = oneCardPerPosition(rows)
     const skipped = new Set(deferred)
-    const held = cards.filter((row) => !skipped.has(row.key))
+    /* The card a link asked for stands first until it is answered or skipped. */
+    const held = cards
+      .filter((row) => !skipped.has(row.key))
+      .sort((a, b) => Number(b.entry.position === linked) - Number(a.entry.position === linked))
     const byKey = new Map(cards.map((row) => [row.key, row]))
     const pushed = deferred.flatMap((key) => {
       const row = byKey.get(key)
@@ -1091,7 +1244,7 @@ export function ReviewQueue() {
     const heldIn = held.filter(match)
     const pushedIn = pushed.filter(match)
     return { everyone, worklist: [...heldIn, ...pushedIn], allSkipped: heldIn.length === 0 && pushedIn.length > 0 }
-  }, [rows, deferred, reasonFilter])
+  }, [rows, deferred, reasonFilter, linked])
 
   const current = worklist[0] ?? null
 
@@ -1760,7 +1913,10 @@ export function ReviewQueue() {
     for (const row of everyone) tallies.set(row.entry.reason, (tallies.get(row.entry.reason) ?? 0) + 1)
     return [...tallies].sort((a, b) => reasonLabel(a[0]).localeCompare(reasonLabel(b[0])) || a[0].localeCompare(b[0]))
   }, [everyone])
-  const lens = shape.length > 1 || reasonFilter !== null
+  /* THE LENS KEEPS ITS ROOM (D313): once two reasons drew it, an answer that leaves one reason moves no row up. */
+  const [lensStood, setLensStood] = useState(false)
+  if (shape.length > 1 && !lensStood) setLensStood(true)
+  const lens = shape.length > 1 || reasonFilter !== null || (lensStood && everyone.length > 0)
   /* The reason lens is the kit's one filter control (filters-are-one-kit-control): one facet, one pick. */
   const reasonFacets = useMemo<FilterFacet[]>(
     () => [{ key: 'reason', label: 'Reason', multiple: false, options: shape.map(([reason, n]) => ({ value: reason, label: reasonLabel(reason), text: reasonLabel(reason), count: n })) }],
@@ -1822,16 +1978,26 @@ export function ReviewQueue() {
                 'The queues did not load.'
               )
             ) : total === 0 ? (
-              'Nothing is waiting.'
+              toRead === null ? (
+                'Counting the cards to read…'
+              ) : toRead === 'unread' ? (
+                'The cards to be read were not counted.'
+              ) : toRead > 0 ? (
+                stillToRead(toRead)
+              ) : (
+                'Nothing is waiting.'
+              )
             ) : (
-              /* UX-256: one count, not two that can differ by one. "to go" is
-                 `everyone.length`, the same number the Queue button's own badge shows
-                 (D164's counter), so the two never disagree again. */
+              /* UX-256: one count of the sitting. The total is what still waits (`everyone.length`, the Queue
+                 button's own badge) plus what this sitting has answered or closed. */
               <>
                 Progress <strong>{done}</strong> of <strong>{total}</strong>
               </>
             )}
             {counts !== null && counts.parked > 0 ? <span className="review-progress-parked">{counts.parked} parked</span> : null}
+            {total > 0 && rows !== null && everyone.length === 0 && typeof toRead === 'number' && toRead > 0 ? (
+              <span className="review-progress-parked">{toRead.toLocaleString('en-US')} to be read</span>
+            ) : null}
           </span>
           {total === 0 ? null : (
             <span className="bn-progress review-progress-bar" aria-hidden="true">
@@ -1891,6 +2057,7 @@ export function ReviewQueue() {
         waiting={pending}
         reviewKeys={rows === null ? null : rows.filter((row) => row.queue === 'review').map((row) => `${row.entry.box}/${row.entry.index}`)}
         rate={rate}
+        unread={bandUnread}
         busy={spendBusy}
         carried={carried === null ? null : carried.keys}
         onRead={identifyNow}
@@ -1921,7 +2088,17 @@ export function ReviewQueue() {
 
       {rows !== null && worklist.length === 0 ? (
         everyone.length === 0 ? (
-          <Done tally={tally} startedAt={startedAt.current} receipts={receipts} onUndo={undo} disabled={disabled} onOpenRuns={() => openRuns(false)} />
+          <Done
+            toRead={toRead}
+            waiting={split}
+            tally={tally}
+            startedAt={startedAt.current}
+            receipts={receipts}
+            onUndo={undo}
+            disabled={disabled}
+            onRead={(keys) => openRuns(true, null, keys)}
+            onOpenRuns={() => openRuns(false)}
+          />
         ) : (
           <EmptyFrame as="section" className="review-lone bn-panel">
             <EmptyState
@@ -1995,7 +2172,7 @@ export function ReviewQueue() {
           while open (`Sheet`'s own `useLeave`), so its GET /boxes and GET /pipeline/runs
           reads happen only when the operator is looking at it. */}
       <Sheet open={runsOpen} onClose={closeRuns} title="Runs" icon="history" className="review-runs-sheet">
-        <RunsContent compose={runsCompose} run={runsRun} onLeave={closeRuns} />
+        <RunsContent compose={runsCompose} run={runsRun} keys={runsKeys} onLeave={closeRuns} />
       </Sheet>
     </Page>
   )
@@ -2146,47 +2323,105 @@ function SessionList({ receipts, onUndo, disabled, limit }: { receipts: readonly
 
 // ------------------------------------------------------------------------- the empty state
 
+/** The cards still to be read: a count, `unread` where it was not read, null while it is on its way. */
+type ToRead = number | 'unread' | null
+
+/** The waiting cards as the server splits them: `keys` are free to read, and a read holds `held`. */
+type WaitingSplit = { readonly keys: readonly string[]; readonly held: readonly string[] }
+const NO_WAITING: WaitingSplit = { keys: [], held: [] }
+
+function stillToRead(cards: number): string {
+  return `${nounCount(cards, 'card')} ${cards === 1 ? 'is' : 'are'} still to be read.`
+}
+
+/* EMPTY QUEUES ARE NOT THE END OF THE WORK. "All caught up." stands only when no card is still to be read. While some
+ * are, the primary press opens the place that quotes the read, and buys nothing itself (D291). A card a read holds is
+ * not quoted, since the start refuses it: the quote is over the free ones, and with none free the press opens the runs. */
 function Done({
+  toRead,
+  waiting,
   tally,
   startedAt,
   receipts,
   onUndo,
   disabled,
+  onRead,
   onOpenRuns,
 }: {
+  toRead: ToRead
+  waiting: WaitingSplit
   tally: Tally
   startedAt: number
   receipts: readonly Receipt[]
   onUndo: (receipt: Receipt) => void
   disabled: boolean
+  /** Opens the composer, over `keys` alone, or over its own opening cards when null. */
+  onRead: (keys: readonly string[] | null) => void
+  /** Opens the runs sheet. */
   onOpenRuns: () => void
 }) {
   const done = tally.answered + tally.closed
-  const body =
-    done === 0 ? (
-      'When a run leaves a card in doubt, it lands here for one answer.'
-    ) : (
+  const clear = toRead === 0
+  const waits = typeof toRead === 'number' && toRead > 0
+  const tallied =
+    done === 0 ? null : (
       <>
         {`You answered ${tally.answered} ${tally.answered === 1 ? 'card' : 'cards'} in ${durationText(Date.now() - startedAt)}`}
         {tally.closed > 0 ? <span className="review-done-tally">{tally.closed} closed</span> : null}
         {tally.skipped > 0 ? <span className="review-done-tally">{tally.skipped} skipped</span> : null}.
       </>
     )
+  const held = waits ? waiting.held.length : 0
+  const allHeld = held > 0 && waiting.keys.length === 0
+  const holds =
+    held === 0
+      ? ''
+      : `${allHeld ? (held === 1 ? 'It is' : 'They are') : `${held.toLocaleString('en-US')} of them ${held === 1 ? 'is' : 'are'}`} in a read that has not ended. Past Runs shows whether it is still reading or has stopped. `
+  const said = waits
+    ? `${holds}${allHeld ? '' : 'A card has no price until it is read. A paid read starts only when you press it.'}`.trim()
+    : toRead === 'unread'
+      ? 'The cards to be read were not counted, so some may be waiting.'
+      : done === 0
+        ? 'When a run leaves a card in doubt, it lands here for one answer.'
+        : null
   return (
-    <EmptyFrame as="section" className="review-done bn-panel">
+    <EmptyFrame as="section" className={['review-done bn-panel', clear ? '' : 'is-waiting', toRead === null ? 'is-counting' : ''].filter(Boolean).join(' ')}>
       <EmptyState
-        icon="check"
+        icon={clear ? 'check' : allHeld ? 'history' : waits ? 'zap' : 'info'}
         className="review-done-empty"
-        title="All caught up."
-        body={body}
+        title={clear ? 'All caught up.' : waits ? stillToRead(toRead) : toRead === 'unread' ? 'No card needs your answer.' : 'Counting the cards to read…'}
+        body={
+          <>
+            {tallied}
+            {tallied === null || said === null ? null : ' '}
+            {said}
+          </>
+        }
         actions={
           <>
-            <Button variant="primary" size="lg" icon="tag" iconRight="arrowRight" onClick={() => (window.location.hash = '#/pricing')}>
+            {!waits ? null : allHeld ? (
+              <Button variant="primary" size="lg" icon="history" iconRight="arrowRight" onClick={onOpenRuns}>
+                Past Runs
+              </Button>
+            ) : (
+              <Button variant="primary" size="lg" icon="zap" iconRight="arrowRight" onClick={() => onRead(held > 0 ? waiting.keys : null)}>
+                Check the Cost to Read
+              </Button>
+            )}
+            <Button variant={clear ? 'primary' : 'default'} size="lg" icon="tag" iconRight="arrowRight" onClick={() => (window.location.hash = '#/pricing')}>
               Price the Answers
             </Button>
-            <Button size="lg" icon="play" onClick={onOpenRuns}>
-              Run Another Box
-            </Button>
+            {/* The card has one press to the runs sheet. While a read holds cards it is named as the body names it:
+                the primary above when all are held, this one when some are. */}
+            {!waits ? (
+              <Button size="lg" icon="play" onClick={onOpenRuns}>
+                Run Another Box
+              </Button>
+            ) : held > 0 && !allHeld ? (
+              <Button size="lg" icon="history" onClick={onOpenRuns}>
+                Past Runs
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -2211,7 +2446,13 @@ function LoadingCard() {
           <Skeleton height={26} width="52%" />
           <Skeleton height={14} width="34%" style={{ marginTop: 8 }} />
           <Skeleton height={22} width="60%" style={{ marginTop: 18 }} />
-          <div className="review-candidates" style={{ marginTop: 20 }}>
+          {/* The line above the answers keeps its room, so they do not move when the card lands. */}
+          <div className="review-shared" style={{ marginTop: 20 }}>
+            <div className="review-shared-card">
+              <Skeleton height="var(--bn-fs-xl)" width="40%" />
+            </div>
+          </div>
+          <div className="review-candidates">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="review-candidate-skeleton" />
             ))}
@@ -2298,7 +2539,7 @@ function GroupConfirm({
             absent.has(row.key) ? (
               <span className="review-group-absent">
                 <Icon name="image" size={18} />
-                no photo
+                {absent.has(row.key) ? 'photo did not load' : 'no photo'}
               </span>
             ) : (
               <img
@@ -2404,7 +2645,12 @@ function Card({
   tray,
 }: CardProps) {
   const { entry } = row
-  const parts = sentence(entry)
+  /* A claim can take the listing off a card that already waits for another reason, and that question stays.
+     The two questions a claim raises say it in their own sentence. */
+  const parts =
+    entry.listing_off !== undefined && entry.reason !== 'claim_changed' && entry.reason !== 'game_changed'
+      ? [...sentence(entry), say(' A claim on this card also changed, so its listing came off.')]
+      : sentence(entry)
   const busy = activity !== null
   const claims = claimsOf(entry)
   /* THE LOOKUP'S ROWS ARE A READ, AND THE CANDIDATES STAND UNTIL THEY LAND (D313, class B). `Search`
@@ -2484,22 +2730,43 @@ function Card({
         </p>
 
         {catalogDrawn ? (
-          <CatalogPanel lookup={lookup} failed={lookupFailed} typed={typed} onTyped={onTyped} onSearch={onSearch} onChoose={onChooseCatalog} overruling={looking} busy={busy} />
+          <CatalogPanel lookup={lookup} failed={lookupFailed} typed={typed} onTyped={onTyped} onSearch={onSearch} onChoose={onChooseCatalog} overruling={looking} busy={busy} unoffered={entry.reason === 'claim_changed' || entry.reason === 'game_changed'} />
         ) : (
           <>
-            {head === null ? null : (
-              <div className="review-shared">
-                <span className="review-shared-name">{head.name}</span>
-                <span className="review-shared-meta">
-                  <span>{head.set}</span>
-                  <span>{head.number}</span>
-                </span>
+            {/* Drawn above every card's listed answers, empty where the names differ, so this room is the same on each
+                (D313). */}
+            <div className="review-shared">
+              <div className="review-shared-card" id="review-shared-card">
+                {head === null ? null : (
+                  <>
+                    <span className="review-shared-name">{head.name}</span>
+                    <span className="review-shared-meta">
+                      {head.differs.set ? null : <span>{head.set}</span>}
+                      {head.differs.number ? null : <span>{head.number}</span>}
+                      {head.differs.condition ? null : <span className="review-shared-word">{head.condition}</span>}
+                      {head.note === null ? null : <span className="review-shared-note">{head.note}</span>}
+                    </span>
+                  </>
+                )}
               </div>
-            )}
-            <ul className="review-candidates" aria-busy={lookupHeld ? 'true' : undefined} inert={lookupHeld}>
+              <span className="review-price-word">Market</span>
+            </div>
+            <ul
+              className="review-candidates"
+              aria-busy={lookupHeld ? 'true' : undefined}
+              aria-describedby={head === null ? undefined : 'review-shared-card'}
+              inert={lookupHeld}
+            >
               {entry.candidates.map((candidate, at) => (
                 <li key={`${candidate.sku}:${at}`} className="bn-stagger-item" style={{ '--i': at } as CSSProperties}>
-                  <CandidateButton candidate={candidate} at={at} shared={head !== null} tags={tagsFor(entry, claims, candidate)} onChoose={() => onChoose(candidate)} disabled={busy} />
+                  <CandidateButton
+                    candidate={candidate}
+                    at={at}
+                    shared={head === null ? namesake(entry.candidates, candidate) : { differs: head.differs, said: true, note: null }}
+                    tags={tagsFor(entry, claims, candidate)}
+                    onChoose={() => onChoose(candidate)}
+                    disabled={busy}
+                  />
                 </li>
               ))}
             </ul>
@@ -2630,6 +2897,58 @@ function Claims({ entry, claims }: { entry: QueueEntryWire; claims: Claims }) {
   return <div className="review-claims">{chips}</div>
 }
 
+/** The words of one answer. An answer that shares a card name leads with the set and number where they differ, and the
+ *  finish and rarity follow. Where set and number are shared, the finish leads. Every other answer leads with its
+ *  name. */
+function AnswerWords({ candidate, shared }: { candidate: CandidateRow; shared: Shared | null }) {
+  const differs = shared?.differs
+  const said = shared?.said ?? false
+  const placed = differs !== undefined && (differs.set || differs.number)
+  const printing = [differs?.condition ? candidate.condition : '', differs?.rarity ? (candidate.rarity ?? '') : ''].filter((word) => word !== '')
+  /* A row that only its missing rarity sets apart would have no words. It says what the file lacks: a blank cell does
+     not say that the card has no rarity. */
+  if (differs?.rarity && !placed && printing.length === 0) printing.push('No rarity on file')
+  const first = placed ? undefined : printing.shift()
+  if (differs === undefined || (!said && !placed && first === undefined)) {
+    return (
+      <>
+        <span className="review-candidate-name">{candidate.name}</span>
+        <span className="review-candidate-meta">
+          <span className="review-candidate-condition">{candidate.condition}</span>
+          <span>{candidate.set}</span>
+          <span className="review-candidate-number">{candidate.number}</span>
+        </span>
+        {shared?.note ? <span className="review-candidate-meta">{shared.note}</span> : null}
+      </>
+    )
+  }
+  return (
+    <>
+      {placed || first !== undefined ? (
+        <span className="review-candidate-name review-candidate-lead">
+          {differs.set ? <span>{candidate.set}</span> : null}
+          {differs.number ? <span className="review-candidate-number">{candidate.number}</span> : null}
+          {first === undefined ? null : <span>{first}</span>}
+        </span>
+      ) : null}
+      {said && printing.length === 0 ? null : (
+        <span className="review-candidate-meta">
+          {/* Not said above: the name follows what differs, with the facts it shares with its namesakes. */}
+          {said ? null : <span>{bareName(candidate)}</span>}
+          {printing.map((word) => (
+            <span key={word}>{word}</span>
+          ))}
+          {said || differs.condition ? null : <span className="review-candidate-condition">{candidate.condition}</span>}
+          {said || differs.set ? null : <span>{candidate.set}</span>}
+          {said || differs.number ? null : <span className="review-candidate-number">{candidate.number}</span>}
+        </span>
+      )}
+      {/* The card is named once above the rows; it stays in each row's accessible name. */}
+      {said ? <span className="bn-sr"> {candidate.name}</span> : null}
+    </>
+  )
+}
+
 /** Exported for `CardHero.tsx`'s listing-correction control, which reuses this row rather
  *  than forking one (D252, on this file's own header: "if reusing the
  *  pane needs a component lifted out... do that — that is added to inventory... not a
@@ -2645,7 +2964,8 @@ export function CandidateButton({
 }: {
   candidate: CandidateRow
   at: number
-  shared: boolean
+  /** Null where no other answer has this card's name. */
+  shared: Shared | null
   tags: Evidence[]
   onChoose: () => void
   disabled: boolean
@@ -2671,22 +2991,7 @@ export function CandidateButton({
         </span>
       )}
       <span className="review-candidate-main">
-        {shared ? (
-          <span className="review-candidate-name review-candidate-condition">
-            {/* The card is named once above the rows; it stays in each row's accessible name. */}
-            <span className="bn-sr">{candidate.name} </span>
-            {candidate.condition}
-          </span>
-        ) : (
-          <>
-            <span className="review-candidate-name">{candidate.name}</span>
-            <span className="review-candidate-meta">
-              <span className="review-candidate-condition">{candidate.condition}</span>
-              <span>{candidate.set}</span>
-              <span className="review-candidate-number">{candidate.number}</span>
-            </span>
-          </>
-        )}
+        <AnswerWords candidate={candidate} shared={shared} />
       </span>
       {tags.length === 0 ? null : (
         <span className="review-candidate-tags">
@@ -2759,6 +3064,8 @@ export type CatalogPanelProps = {
   onChoose: (row: CandidateRow) => void
   overruling: boolean
   busy: boolean
+  /** The card came with no rows by design, so the panel does not say that none matched. */
+  unoffered?: boolean
 }
 
 /* D77 — rows out of the export, drawn through the same row and answered on the same digits.
@@ -2769,7 +3076,7 @@ export type CatalogPanelProps = {
  * that caller — there is no candidate list to have looked away from — so it always passes
  * `true`, which draws the plain "Rows from the export, matched by name" copy. That caller
  * binds `Escape` on its own panel, so "Esc goes back" is true there too. */
-export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoose, overruling, busy }: CatalogPanelProps): ReactNode {
+export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoose, overruling, busy, unoffered }: CatalogPanelProps): ReactNode {
   const rows = lookup?.rows ?? []
   // NO CUTOFF, THEN A KEYBOARD LIMIT (owner's ruling, 2026-09-24: "the search shouldn't
   // cut off i should see all rows that matched unless it's an egregious amount ... or a
@@ -2782,17 +3089,23 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
   useEffect(() => setRevealed(MAX_KEYED_CANDIDATES), [lookup?.query])
   const shown = rows.slice(0, revealed)
   const more = rows.length - shown.length
+  const listed = failed === null && rows.length > 0
   return (
     <div className="review-catalog">
       <div className="review-catalog-head">
-        <span className="review-catalog-mode">
+        {/* The line speaks of rows, so a card with none by design draws it only over rows, and keeps its room. */}
+        <span className="review-catalog-mode" data-bare={unoffered && !overruling && !listed ? '' : undefined}>
           <Icon name="search" size={14} />
           {overruling ? (
             <>
               Rows from the export, matched by name. <Kbd>Esc</Kbd> goes back.
             </>
+          ) : unoffered ? (
+            'Export rows matched on what was read.'
+          ) : lookup === null || listed ? (
+            'No matching row. These are export rows matched on what was read.'
           ) : (
-            <>No matching row. These are export rows matched on what was read.</>
+            'No matching row.'
           )}
         </span>
         {/* R2-search: the kit's own SearchField, not a hand-built input/icon/label. `onSubmit`
@@ -2830,13 +3143,14 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
         </div>
       ) : rows.length === 0 ? (
         <p className="review-catalog-empty">
-          Nothing in that export matches {lookup.query ? `“${lookup.query}”` : 'this card'}. Search by name, collector number or SKU, or close the card.
+          {/* "That export" only under the head line that speaks of its rows, which a press of Search draws. */}
+          Nothing in {overruling ? 'that' : 'the'} export matches {lookup.query ? `“${lookup.query}”` : 'this card'}. Search by name, collector number or SKU, or close the card.
         </p>
       ) : (
         <ul className="review-candidates">
           {shown.map((row, at) => (
             <li key={`${row.sku}:${at}`} className="bn-stagger-item" style={{ '--i': at } as CSSProperties}>
-              <CandidateButton candidate={row} at={at} shared={false} tags={[]} onChoose={() => onChoose(row)} disabled={busy} fromCatalog />
+              <CandidateButton candidate={row} at={at} shared={null} tags={[]} onChoose={() => onChoose(row)} disabled={busy} fromCatalog />
             </li>
           ))}
         </ul>
@@ -3299,7 +3613,7 @@ function Waiting({
 function runName(row: RunSummary): string {
   const at = row.created_at ?? row.updated_at
   const when = whenLabel(at)
-  return `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}, ${clockTime(at)}`}`
+  return `${runPlaceLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}, ${clockTime(at)}`}`
 }
 
 /* What the last written re-check moved out of Review: how many cards, and the runs that hold them. Held outside

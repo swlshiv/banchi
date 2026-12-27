@@ -10,7 +10,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D16`, `D18`
 - `scripts/backup-daily.py` — The restore (`make restore`, `--restore`: refuses while the store is in use, moves the live store and its `-wal` and `-shm` aside, copies the named snapshot and what else the backup holds back) and the one-time copy to iCloud Drive on the owner's Mac, run by hand (first copy of DEBT67; the launchd agent is not installed): `photos/` and `captures/` as files, never overwritten and never deleted in the destination, a checked store snapshot, and the typed prices, codes, send receipts, markdowns and runs, each replaced copy kept under `earlier/`.
   - Decisions: `D26`, `D43`, `D88`, `D89`, `D172`
-- `scripts/browser-scope-shard-selftest.py` — `make browser-scope-shard-selftest` — proves the browser shard plan on a narrowed run (never slower, never more runners than whole-file packing). It proves that a one-test spec is never cut, and that the `shard` line ends in `--shard=I/N` for a half only. It proves that `shard-refresh` keeps a whole file's time across a run that cut it and one that did not.
+- `scripts/browser-scope-shard-selftest.py` — `make browser-scope-shard-selftest` — proves the browser shard plan on a narrowed run (never slower, never more runners than whole-file packing). It proves that a one-test spec is never cut, and that the `shard` line ends in `--shard=I/N` for a half only. It proves that `shard-refresh` keeps a whole file's time across a run that cut it and one that did not, and takes no time from a lost shard or half.
   - Decisions: `D136`, `D328`
 - `scripts/browser-scope.py` — Does a change reach what a browser draws?
   - Decisions: `D215`, `D141`, `D16`, `D18`, `D136`, `D196`, `D261`, `D275`, `D284`, `D305`, `D328`
@@ -96,13 +96,13 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/gates_corpus.py` — The gates corpus, read as one text — decisions_corpus.py's twin.
   - Decisions: `D16`, `D18`, `D80`, `D160`
 - `scripts/githooks-selftest.sh` — Builds an origin and a clone in a temp directory, points core.hooksPath at the real hook files, and runs the gestures against them. Its cases cover what is refused, what stays open, the legitimate pull, the escape hatch and a fresh clone. One section runs `make hooks` in a tiny repo and reads the armed config back.
-  - Decisions: `D18`, `D42`, `D303`, `D312`
+  - Decisions: `D17`, `D18`, `D42`, `D303`, `D312`
 - `scripts/githooks/code_layout.py` — The printed code-card layout, the one pattern the commit hook reads over the staged diff and the write hook reads over a write.
   - Decisions: `D16`, `D24`
 - `scripts/githooks/post-checkout` — Sets up a worktree that `git worktree add` just made, by calling `scripts/worktree-guard.sh`; it runs only when the previous HEAD is all zeros, and fails open.
   - Decisions: `D18`
 - `scripts/githooks/pre-commit` — The commit gate: fixtures read-only, every staged image decoded for a QR, no printed code-card layout, no symlink that leaves the repository, then the docs audit, whose exit code it maps.
-  - Debts: `002-the-maps-reach`, `008-recorded-and-correctly-unfixed`, `118-commit-hook-skips-map-check`
+  - Debts: `002-the-maps-reach`, `008-recorded-and-correctly-unfixed`
   - Decisions: `D11`, `D14`, `D16`, `D18`, `D24`, `D47`, `D58`, `D70`, `D92`, `D295`, `D303`, `D312`, `D141`, `D171`, `D178`, `D182`, `D304`
 - `scripts/githooks/pre-push` — Refuses any push whose remote ref is main, and runs `scripts/revert-audit.py branch` on a branch push so a stale copy of a file main has moved on is refused.
   - Decisions: `D42`, `D133`, `D176`
@@ -160,6 +160,8 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D18`, `D60`
 - `scripts/map-check.py` — `make map-check` — finds claude-settings' shared plain-english-map skill and runs its check over `docs/map/` and `map.config.json`, and fails when it finds no skill.
   - Decisions: `D17`, `D18`
+- `scripts/map-added.py` — Names each staged new code file with no map line, as a note in the commit hook. It never stops a commit.
+  - Decisions: `D17`
 - `scripts/map-check-selftest.py` — `make map-check-selftest` — proves `scripts/map-check.py` fails closed against stub skills built in a run folder: no skill, a named dir with none, no `map-check.mjs`, no node, and the skill's exit code, with a mutant of the script for each.
   - Decisions: `D18`
 - `scripts/map-tool.py` — `make map` and `make map-fix` — finds claude-settings' plain-english-map skill through `scripts/map-check.py` and runs its show, stale or fix tool over `docs/map/`.
@@ -309,7 +311,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/sync-selftest.py` — The self-sync, PROVED BY VIOLATING IT in throwaway clones with real bare origins and real linked worktrees.
   - Decisions: `D158`, `D43`, `D42`, `D127`, `D18`, `D176`
 - `scripts/tests-for-selftest.py` — `make tests-for-selftest` — proves tests-for.py on the real tree and on fixture trees (a direct import, a package import, a subprocess run, `importlib`, the T7 group rules, `--root`), plus one planted break per language: the selected suite goes red and an unselected one stays green.
-- `scripts/tests-for.py` — `make tests-for ARGS=<path>` — prints the harness modules, unit tests, browser specs and script self-tests that reach one file, one per line, so a mutation run need not run every suite. An `app/` path the spec map does not hold names every spec. A T7 group is reached only by itself, the aggregator and a suite that names it. It reuses the readers of guard-scope.py and browser-scope.py (D247).
+- `scripts/tests-for.py` — `make tests-for ARGS=<path>` — prints the harness modules, unit tests, browser specs and script self-tests that reach one file, one per line, so a mutation run need not run every suite. An `app/` path the spec map does not hold names every spec. A T7 group is reached only by itself, the aggregator and a suite that names it. When every group is printed, the box map takes the aggregator's place. It reuses the readers of guard-scope.py and browser-scope.py (D247).
 - `scripts/tests_page.py` — `make tests-page` — writes `docs/TESTS.md`, one page of what each test file protects.
   - Decisions: `D18`, `D173`
 - `scripts/text-density/density.mjs` — `make text-density` — the third piece of `D284`, a REPEATABLE, ON-DEMAND density pass that prints a CUT TABLE, never a gate (D18: it writes one receipt, `.serve/text-density.json`, gitignored).

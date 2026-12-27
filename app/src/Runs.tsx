@@ -62,6 +62,13 @@ export function runInHash(): string | null {
   return new URLSearchParams(query).get('run')
 }
 
+/** `?step=join` beside `run=` opens that run with its Match step open, where Join Again is. Answers the
+ *  run's name. */
+export function matchInHash(): string | null {
+  const query = window.location.hash.split('?')[1] ?? ''
+  return new URLSearchParams(query).get('step') === 'join' ? runInHash() : null
+}
+
 /** `?state=captured` — `standing.ts`'s own link — asks for the composer to be open on
  *  arrival. The value is not otherwise read: `captured` is the only state this composer can
  *  act on and it is already the default draft's start. */
@@ -83,13 +90,13 @@ export function boxInHash(): number | null {
 }
 
 /** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS OF THE MODEL A PRESS NOW USES:
- *  their recorded spend divided by the cards they sent to be read. The "~$X" on Review's Identify strip
- *  (D291) is this times the waiting count. It is not a quote, and nothing is gated on it: the composer's
- *  free preflight is still the one figure the spend press is confirmed against. A store with no run
- *  that recorded a spend and what it sent has no rate, and the strip then says no figure at all rather
- *  than a guess. All figures are the server's (`usage.cost_usd`, and the counts `cardsSent` reads); this
- *  only divides them, and multiplies no token count by any rate. Never `counts.cards_in`: it also holds
- *  cards answered without being sent. */
+ *  their recorded spend divided by the cards they sent to be read. The "about $X" on Review's paid press
+ *  (D291) is this times the waiting count. It is not a quote: the composer's free preflight is still the
+ *  one figure that its spend press is confirmed against. A store with no run that recorded a spend and
+ *  what it sent, as after a change of model, has no rate, and Review's press then takes the free check's
+ *  figure (`ReviewBand.tsx`). All figures are the server's (`usage.cost_usd`, and the counts `cardsSent`
+ *  reads); this only divides them, and multiplies no token count by any rate. Never `counts.cards_in`: it
+ *  also holds cards answered without being sent. */
 export function perCardRate(runs: readonly RunSummary[]): number | null {
   let usd = 0
   let cards = 0
@@ -117,6 +124,7 @@ export function perCardRate(runs: readonly RunSummary[]): number | null {
 export function RunsContent({
   compose = false,
   run = null,
+  keys = null,
   onLeave,
 }: {
   /** A run to open on arrival: the one Review's "Identify now" just started, so its progress
@@ -125,6 +133,8 @@ export function RunsContent({
   /** Open straight onto the composer: Review's Identify strip pressed through to the money
    *  gate (D291), rather than the past-runs link. */
   readonly compose?: boolean
+  /** The only cards that composer opens over: Review's waiting cards that no read holds. */
+  readonly keys?: readonly string[] | null
   /** Called when a composer opened by `compose` closes with no run started, so the press
    *  leaves nothing behind it: the operator is back on Review, not in the run list. */
   readonly onLeave?: () => void
@@ -142,9 +152,9 @@ export function RunsContent({
 
   /** The cards handed over from `#/inventory`'s mass-select, as position keys. */
   const [carried, setCarried] = useState<CarriedScope | null>(null)
-  /** The cards a run's Identify Again named. They stand in for the ticked cards while that composer is open,
-   *  and are never stored, so the inventory's own handoff is left as it was. */
-  const [named, setNamed] = useState<CarriedScope | null>(null)
+  /** The cards a run's Identify Again named, or the free ones Review named. They stand in for the ticked cards while
+   *  that composer is open, and are never stored, so the inventory's own handoff is left as it was. */
+  const [named, setNamed] = useState<CarriedScope | null>(() => (keys === null || keys.length === 0 ? null : { keys, unheld: true }))
   const shownCarried = named ?? carried
   const shownDraft = useMemo<SelectionDraft>(() => (named === null ? draft : { ...draft, start: 'ticked' }), [named, draft])
 
@@ -152,6 +162,7 @@ export function RunsContent({
   const started = useRef(false)
   const [syncOpen, setSyncOpen] = useState(false)
   const [openRun, setOpenRun] = useState<string | null>(() => run ?? runInHash())
+  const [matchRun] = useState(matchInHash)
 
   useEffect(() => {
     const fromHash = () => {
@@ -250,7 +261,7 @@ export function RunsContent({
     (patch: Partial<SelectionDraft>) => {
       setDraft((held) => ({ ...held, ...patch }))
       if (patch.start === undefined || patch.start === 'ticked') return
-      /* Leaving a run's named cards lets those go, and leaves the inventory's handoff alone. */
+      /* Leaving the named cards lets those go, and leaves the inventory's handoff alone. */
       if (named !== null) setNamed(null)
       else dropCarried()
     },
@@ -322,7 +333,7 @@ export function RunsContent({
       {/* WHAT A LIVE SEND IS HOLDING, AND THE WAY OUT OF A STUCK CLAIM
           (D174). Above the run list rather than inside it, because it is a
           fact about the PRESS and not about any one run: a claim can outlive the run that made
-          it, and the refusal an operator meets — "watch that run, or release its cards" —
+          it, and the refusal an operator meets — "watch that run, or unlock its cards" —
           points at both halves of this screen. It draws NOTHING when nothing is claimed,
           which on a healthy store is always, so it costs the page no height at rest. */}
       <SubmissionClaims />
@@ -333,6 +344,7 @@ export function RunsContent({
         drawers={selection.box ?? []}
         pageFailure={failure}
         openRun={openRun}
+        matchRun={matchRun}
         onOpenRun={setOpenRun}
         reloadTick={reloads}
         onIdentify={openComposer}

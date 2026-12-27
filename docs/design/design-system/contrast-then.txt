@@ -1,0 +1,17 @@
+What each word and edge measures, and what it must be, when a selected row and a tag each stand on an opaque ground of their own (spec.md, section 5). Measured on December 26, 2026, tokens at origin/main 077cc7628.
+
+--- selected tint in the bloom looks: as today
+light: ink-3 #666c76 4.55 on surface-2; link #3d5af1 4.60 on surface-2; edge #7f8791 3.13 on surface-2; ok #11733a 5.11 on surface-2; warn #a14b09 5.13 on surface-2; danger #b3123e 5.85 on its tag; live #a53f12 5.43 on its tag
+dark: ink-3 #838b98 4.25 on selected -> #88909d; link #7f90ff 5.10 on selected; edge #707886 3.28 on selected; ok #3ddc84 7.62 on its tag; warn #f5a524 6.84 on its tag; danger #f6799c 5.65 on selected; live #ffab70 7.74 on its tag
+abyssal: ink-3 #8bb3c4 5.25 on selected; link #35e4ff 7.70 on selected; edge #6d95a8 3.66 on selected; ok #4dffb8 8.81 on its tag; warn #ffb020 6.45 on selected; danger #ff2e6d 3.30 on selected -> #ff728d; live #ff5a36 3.80 on selected -> #ff785a
+carnival: ink-3 #ad95c6 4.83 on selected; link #ffcc33 8.54 on selected; edge #8c76a8 3.23 on selected; ok #4dff9e 9.74 on its tag; warn #ffab2e 6.81 on selected; danger #ff1a63 3.42 on selected -> #ff6480; live #ff3b3b 3.64 on selected -> #ff6960
+--- selected tint in the bloom looks: 0.1
+light: ink-3 #666c76 4.55 on surface-2; link #3d5af1 4.60 on surface-2; edge #7f8791 3.13 on surface-2; ok #11733a 5.11 on surface-2; warn #a14b09 5.13 on surface-2; danger #b3123e 5.85 on its tag; live #a53f12 5.43 on its tag
+dark: ink-3 #838b98 4.25 on selected -> #88909d; link #7f90ff 5.10 on selected; edge #707886 3.28 on selected; ok #3ddc84 7.62 on its tag; warn #f5a524 6.84 on its tag; danger #f6799c 5.65 on selected; live #ffab70 7.74 on its tag
+abyssal: ink-3 #8bb3c4 5.89 on hover on surface-3; link #35e4ff 8.63 on hover on surface-3; edge #6d95a8 4.10 on hover on surface-3; ok #4dffb8 8.81 on its tag; warn #ffb020 6.96 on its tag; danger #ff2e6d 3.69 on hover on surface-3 -> #ff5f81; live #ff5a36 4.26 on hover on surface-3 -> #fe6644
+carnival: ink-3 #ad95c6 5.54 on hover on surface-3; link #ffcc33 9.79 on hover on surface-3; edge #8c76a8 3.70 on hover on surface-3; ok #4dff9e 9.74 on its tag; warn #ffab2e 7.15 on its tag; danger #ff1a63 3.92 on hover on surface-3 -> #ff4a72; live #ff3b3b 4.17 on hover on surface-3 -> #fe514b
+--- selected tint in the bloom looks: 0.08
+light: ink-3 #666c76 4.55 on surface-2; link #3d5af1 4.60 on surface-2; edge #7f8791 3.13 on surface-2; ok #11733a 5.11 on surface-2; warn #a14b09 5.13 on surface-2; danger #b3123e 5.85 on its tag; live #a53f12 5.43 on its tag
+dark: ink-3 #838b98 4.25 on selected -> #88909d; link #7f90ff 5.10 on selected; edge #707886 3.28 on selected; ok #3ddc84 7.62 on its tag; warn #f5a524 6.84 on its tag; danger #f6799c 5.65 on selected; live #ffab70 7.74 on its tag
+abyssal: ink-3 #8bb3c4 5.89 on hover on surface-3; link #35e4ff 8.63 on hover on surface-3; edge #6d95a8 4.10 on hover on surface-3; ok #4dffb8 8.81 on its tag; warn #ffb020 6.96 on its tag; danger #ff2e6d 3.69 on hover on surface-3 -> #ff5f81; live #ff5a36 4.26 on hover on surface-3 -> #fe6644
+carnival: ink-3 #ad95c6 5.54 on hover on surface-3; link #ffcc33 9.79 on hover on surface-3; edge #8c76a8 3.70 on hover on surface-3; ok #4dff9e 9.74 on its tag; warn #ffab2e 7.15 on its tag; danger #ff1a63 3.92 on hover on surface-3 -> #ff4a72; live #ff3b3b 4.17 on hover on surface-3 -> #fe514b

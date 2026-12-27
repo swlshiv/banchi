@@ -2,8 +2,8 @@
 // Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
-import { sealEveryTest } from './shell'
-import type { Page } from '@playwright/test'
+import { offerKeptUp, openScreen, pageBuiltFrom, sealEveryTest, unloadPrevented } from './shell'
+import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { linesSaying } from './canvasCamera'
@@ -143,6 +143,8 @@ async function open(
     /** The card a reload's head read answers with (`GET /inventory/<box>`, the blind U's aim). A case
      *  that wants the undo drawn with no capture response behind it names that card here. */
     head?: { box: number; index: number; cid: string; state?: string }
+    /** Runs after the stubs, before this function's own load. */
+    before?: () => Promise<void>
   } = {},
 ): Promise<Wire> {
   const wire: Wire = {
@@ -188,7 +190,7 @@ async function open(
       body: JSON.stringify({ cards: 0, next_index: options.nextIndex ?? {} }),
     }),
   )
-  await page.route(/\/boxes$/, (route) =>
+  await page.route(/\/boxes(\?.*)?$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -430,6 +432,7 @@ async function open(
     }),
   )
 
+  await options.before?.()
   await page.goto('/#/capture')
   await expect(page.locator('.capture-row').filter({ hasText: /Finish/ })).toBeVisible()
 
@@ -679,7 +682,7 @@ test('a capture behind the divider is built on it, and U reaches the capture ins
 
   await page.keyboard.press('u')
 
-  expect(wire.deletes).toEqual(['/inventory/3/3'])
+  await expect.poll(() => wire.deletes).toEqual(['/inventory/3/3'])
   expect(wire.sections).toEqual([])
 })
 
@@ -697,7 +700,8 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
     section: 1,
     card: index,
     new_box: index === 1,
-    created: true,
+    // As `GET /capture/sitting` sends every row, a card that this browser never took among them.
+    created: false,
     photo: `/tmp/3-${index}.jpg`,
     capture_id: null,
     place: { box_total: index },
@@ -725,10 +729,23 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
   )
   const wire = await open(page)
 
+  // A photo that decodes, registered after `open()`'s own `/photo` stub so it wins, then read again.
+  const card = '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>'
+  await page.route(/\/photo\//, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: card }))
+  await page.reload()
+
+  // The last-shot frame is small on screen: it asks for a scaled photo, never the whole file.
+  await expect.soft(page.locator('.capture-frame-last img'), 'the last-shot frame loads the whole photo').toHaveAttribute(
+    'src',
+    /\/photo\/.*[?&]width=(480|960)\b/,
+  )
+
   // Two rows, newest first — never card 3, whatever state it moved to.
   await expect(rows(page)).toHaveCount(2)
   await expect(rows(page).first()).toHaveAttribute('aria-label', /Card 2$/)
   await expect(rows(page).last()).toHaveAttribute('aria-label', /Card 1$/)
+  // He has pressed nothing, so no card was recorded twice.
+  await expect(page.locator('.capture-last'), 'a restored card reads as a replay').not.toContainText('Already recorded')
 
   // And the undo reaches the hydrated identified card — a hydrated row is not a read-only picture.
   await page.keyboard.press('u')
@@ -920,7 +937,7 @@ for (const read of ['shows the divider', 'fails', 'shows it gone'] as const) {
       read === 'fails' ? asked.abort() : asked.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }),
     )
     const spans = (read === 'shows it gone' ? ['1'] : ['1', '3']).map((div, at) => ({ section: at + 1, start: Number(div), end: Number(div), count: 1, name: null, div }))
-    await page.route(/\/boxes$/, (asked) => asked.fulfill({ json: { boxes: [{ ...BOX, sections_detail: spans }, BOX4] } }))
+    await page.route(/\/boxes(\?.*)?$/, (asked) => asked.fulfill({ json: { boxes: [{ ...BOX, sections_detail: spans }, BOX4] } }))
 
     await page.keyboard.press('u')
     const note = page.locator('.capture-undo-note')
@@ -988,7 +1005,7 @@ for (const [width, height] of [[1440, 700], [820, 900]] as const) {
 }
 
 /* A note that is not done and offers no press answers a press too, so its words come into view. */
-for (const answer of ['a refused remove', 'a damaged store after U'] as const) {
+for (const answer of ['a refused remove', 'a damaged store after U', 'a remove that renumbers cards'] as const) {
   test(`with a long stack of recent cards, the note of ${answer} comes into view`, async ({ page }) => {
     await setViewport(page, { width: 1440, height: 1000 })
     await open(page, { blockRemoveOf: 12 })
@@ -996,8 +1013,8 @@ for (const answer of ['a refused remove', 'a damaged store after U'] as const) {
     await page.evaluate(() => window.scrollTo(0, 0))
     const strip = await page.locator('.capture-undo').boundingBox()
     expect(strip!.y + strip!.height, 'scope: the end of the strip, where the note stands, is below the fold').toBeGreaterThan(1000)
-    if (answer === 'a refused remove') {
-      await drops(page).nth(0).click()
+    if (answer !== 'a damaged store after U') {
+      await drops(page).nth(answer === 'a refused remove' ? 0 : 2).click()
       await page.getByRole('button', { name: 'Remove this card' }).click()
     } else {
       const error = { code: 'store_damaged', message: "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup." }
@@ -1008,10 +1025,74 @@ for (const answer of ['a refused remove', 'a damaged store after U'] as const) {
       await page.keyboard.press('u')
     }
     const note = page.locator('.capture-undo-note p')
-    await expect(note).toContainText(answer === 'a refused remove' ? 'Card 6 is sold' : 'store on the Mac is damaged')
+    const said = { 'a refused remove': 'Card 6 is sold', 'a damaged store after U': 'store on the Mac is damaged', 'a remove that renumbers cards': '2 cards' }
+    await expect(note).toContainText(said[answer])
     await expect(note, 'the answer to the press is below the fold').toBeInViewport({ ratio: 1 })
+    if (answer !== 'a remove that renumbers cards') return
+    // A plain U's own note renumbers nothing, so it moves nothing on screen.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.keyboard.press('u')
+    await expect(note).not.toContainText('2 cards')
+    await afterPaint(page)
+    expect(await page.evaluate(() => window.scrollY), 'a plain U scrolled the page').toBe(0)
   })
 }
+
+test('under a refusal that says to press Undo Move first, Undo Move stands above Open on Inventory', async ({ page }) => {
+  // The card read back off the store has a cid, so "Open on Inventory" can name it.
+  await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } })
+  await expect(rows(page)).toHaveCount(1)
+  await page.route(/\/inventory\/3\/1(\?.*)?$/, (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    const data = { undo_move: { box: 3, index: 3, cid: 'moved:three' } }
+    const message =
+      'Box 3, Section 1, Card 1 is not the newest capture, and a position is never reused once it is passed. ' +
+      'A later card, Box 3, Section 1, Card 4, was moved here after this card, and Undo does not delete a moved card. ' +
+      'The card after it, Card 2, now at Box 4, Section 1, Card 1, was moved: press Undo Move to undo that move first, then delete Box 3, Section 1, Card 1 on Inventory.'
+    return route.fulfill({ status: 409, json: { error: { code: 'capture_built_on', message, data } } })
+  })
+  // The first Undo Move gets no answer, the second undoes the move.
+  let moveUndos = 0
+  await page.route(/\/inventory\/3\/3\/move$/, (route) => (++moveUndos === 1 ? route.abort() : route.fulfill({ json: {} })))
+  await page.route(/\/capture\/sitting$/, (route) => route.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }))
+  await page.keyboard.press('u')
+  const move = page.getByRole('button', { name: 'Undo Move' })
+  const open_ = page.locator('.capture-undo').getByRole('button', { name: 'Open on Inventory' })
+  await expect(move).toBeVisible()
+  await expect(open_).toBeVisible()
+  expect((await move.boundingBox())!.y, 'the press to make first stands below the other one').toBeLessThan(
+    (await open_.boundingBox())!.y,
+  )
+
+  /* The refusal says to delete the card on Inventory after that press, so the way to the card stays through
+   * each answer to it. */
+  await move.click()
+  await expect(page.locator('.capture-undo-note'), 'scope: the press got no answer').toContainText('press Undo Move again')
+  await expect(open_, 'Open on Inventory is gone after Undo Move got no answer').toBeVisible()
+  await move.click()
+  await expect(page.getByText('Move undone')).toBeVisible()
+  await expect(open_, 'Open on Inventory is gone after the move was undone').toBeVisible()
+
+  // Inventory mounts on the press: its own reads are answered here.
+  await page.route(/\/graveyard(\?.*)?$/, (route) => route.fulfill({ json: { departed: [] } }))
+  await page.route(/\/queues$/, (route) => route.fulfill({ json: { review: [], parked: [] } }))
+  await page.route(/\/orders$/, (route) =>
+    route.fulfill({
+      json: {
+        summary: '0 orders',
+        orders: [],
+        resolution: { orders: [], counts: { resolved: 0, short: 0, no_copies_on_hand: 0, sku_unknown: 0, sku_unseen: 0, not_a_single: 0 } },
+      },
+    }),
+  )
+  await page.route(/\/inventory\/\d+(\?.*)?$/, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { version: 2, cards: {} } }) : route.fallback(),
+  )
+  await open_.click()
+  await expect
+    .poll(() => page.evaluate(() => window.location.hash), { message: 'Inventory does not open at the refused card' })
+    .toBe('#/inventory?box=3&card=read-cid-1')
+})
 
 /* UN-2's fix-after: once the sitting has ended, the ordinary
  * undo route refuses `capture_built_on` (undo.md 11.1's own table row for Capture), and the
@@ -1108,6 +1189,74 @@ test('U undoes the most recent one, and only that one', async ({ page }) => {
   expect(wire.deletes).toEqual(['/inventory/3/4'])
   await expect(rows(page).first()).toHaveAttribute('aria-label', /Card 3$/)
   await expect(page.locator('.capture-undo .capture-quiet').last()).toContainText('Undone')
+})
+
+/** `PUT /inventory/<box>/<index>`, the Save note. Each answer waits on `answer`. */
+async function answerNotes(page: Page, answer: Promise<void> = Promise.resolve()): Promise<void> {
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    await answer
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 3, index: 1 }) })
+  })
+}
+
+async function saveNoteOnNewest(page: Page, text: string): Promise<void> {
+  const note = page.locator('input[name="capture-note"]')
+  await note.fill(text)
+  await note.press('Enter')
+}
+
+test('U back to a card with a saved note, and a re-shot on its place, ask nothing before unload', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  /* Capture takes no offer of its own, so it comes on another screen before the sitting starts. */
+  await open(page, {
+    before: async () => {
+      await page.goto('/#/capture')
+      await offerKeptUp(page, { cards: 1, next_index: {} })
+      await openScreen(page, '#/capture')
+    },
+  })
+  await answerNotes(page)
+  const note = page.locator('input[name="capture-note"]')
+  await shoot(page, 1)
+  await saveNoteOnNewest(page, 'water damage')
+  await expect(page.getByText(/^Note saved on/)).toBeVisible()
+  await expect.poll(() => unloadPrevented(page), 'a saved note still holds the page').toBe(false)
+
+  await shootInto(page, 3, 2, 1)
+  await page.keyboard.press('u')
+  await expect(rows(page)).toHaveCount(1)
+  await expect(note).toHaveValue('')
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'nothing is typed after U, and the page still asks').toBe(false)
+
+  const shown = page.locator('.build-offer .bn-toast-line-state:not([data-off])')
+  await expect(shown, 'the offer says that something is not saved').toContainText('This page still runs the old one.')
+
+  await page.keyboard.press('u')
+  await expect(rows(page)).toHaveCount(0)
+  await shoot(page, 1)
+  await expect(note).toHaveValue('')
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'nothing is typed on the re-shot card, and the page still asks').toBe(false)
+})
+
+test('a note saved after the next card landed leaves the new field holding nothing', async ({ page }) => {
+  await open(page)
+  let release = (): void => {}
+  await answerNotes(page, new Promise<void>((done) => (release = done)))
+  await shoot(page, 1)
+  await saveNoteOnNewest(page, 'water damage')
+  await shootInto(page, 3, 2, 1)
+  release()
+  await expect(page.getByText(/^Note saved on/)).toBeVisible()
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'the late answer made the empty field count as not saved').toBe(false)
+
+  await page.keyboard.press('u')
+  await expect(rows(page)).toHaveCount(1)
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'nothing is typed after U, and the page still asks').toBe(false)
 })
 
 test('a row undoes that card and everything after it, newest first', async ({ page }) => {
@@ -1333,6 +1482,42 @@ test('the odometer counts the sitting and says which drawers it went to', async 
     'Where this sitting went: S key 3Next drawer 2',
   )
 
+  /* THE DOT STANDS MIDWAY between the left drawer's figure and the right drawer's name, read off the pixels:
+     the blank before its ink and the blank after it are the same, within the glyphs' own bearings. */
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const gap = await page.locator('.capture-odo-drawer').evaluateAll(([left, right]) => {
+    const box = (node: Node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return range.getBoundingClientRect()
+    }
+    const from = box(left!.querySelector('b')!)
+    const to = box(right!.querySelector('[data-typed]')!)
+    return { x: from.right + 1, y: from.top, width: to.left - from.right - 1, height: from.height, sameLine: Math.abs(from.top - to.top) < 4 }
+  })
+  expect(gap.sameLine, 'scope: both drawers are on one line').toBe(true)
+  const shot = await page.screenshot({ clip: gap, scale: 'css' })
+  const blanks = await page.evaluate(async (png) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob())
+    const canvas = new OffscreenCanvas(image.width, image.height)
+    const ink = canvas.getContext('2d')!
+    ink.drawImage(image, 0, 0)
+    const { data } = ink.getImageData(0, 0, image.width, image.height)
+    const inked: number[] = []
+    for (let x = 0; x < image.width; x += 1) {
+      for (let y = 0; y < image.height; y += 1) {
+        const at = (y * image.width + x) * 4
+        if ([0, 1, 2].some((c) => Math.abs(data[at + c]! - data[c]!) > 12)) {
+          inked.push(x)
+          break
+        }
+      }
+    }
+    return inked.length === 0 ? null : { before: inked[0]!, after: image.width - 1 - inked[inked.length - 1]! }
+  }, shot.toString('base64'))
+  expect(blanks, 'scope: the dot is drawn between the two drawers').not.toBeNull()
+  expect(Math.abs(blanks!.before - blanks!.after), `the dot is off center: ${JSON.stringify(blanks)}`).toBeLessThanOrEqual(3)
+
   /* THE "INDEX SPAN" STAT IS GONE (UX-052, density): it duplicated the drawer split line a
      few pixels below it, in "index" language the owner called wasted space (D153), and this
      odometer now has exactly two stats — captured, and the next card. */
@@ -1556,7 +1741,7 @@ test('the one confirm this screen keeps says plainly that the removal is permane
   const body = page.locator('.inv-dialog-body')
   await expect(body).toContainText('permanently deletes')
   await expect(body).toContainText('photograph')
-  await expect(body).toContainText('Refused if a card after it was sold, retired or moved.')
+  await expect(body).toContainText('Refused if a later card of this box was sold, retired or moved.')
 })
 
 test('removing a middle row deletes that card alone, and the later ones survive shifted', async ({
@@ -1594,6 +1779,375 @@ test('removing a middle row deletes that card alone, and the later ones survive 
   // The receipt says how many labels just changed — the honesty `BoxBrowse.tsx`'s own remove
   // toast already carries, matched rather than reworded.
   await expect(page.locator('.capture-undo .capture-quiet').last()).toContainText('2 cards')
+})
+
+/* A SITTING OVER TWO SECTIONS. The routes below answer as the store does: a card number is counted inside its
+ * own section, so a remove moves down only the cards behind the removed one in that section. Registered after
+ * `open`, so they win over its one-section answers. `down` fails `GET /capture/sitting`. */
+async function twoSections(page: Page): Promise<{
+  down: boolean
+  /** The next S writes its divider and its answer is lost. */
+  loseNextS: boolean
+  removes: string[]
+  divideElsewhere: (behind: number) => void
+  /** Keeps the next sitting read back, with the answer it had when it was asked. */
+  holdNextRead: () => { asked: () => boolean; release: () => void }
+}> {
+  let held: { gate: Promise<void>; asked: boolean } | null = null
+  const wire = {
+    down: false,
+    loseNextS: false,
+    removes: [] as string[],
+    divideElsewhere: (_behind: number) => {},
+    holdNextRead: () => {
+      let release: () => void = () => undefined
+      const next = { gate: new Promise<void>((resolve) => (release = resolve)), asked: false }
+      held = next
+      return { asked: () => next.asked, release: () => release() }
+    },
+  }
+  const sections = ['1']
+  let cards: { index: number; section: string; captureId: string | null }[] = []
+  // Another screen puts a divider behind the card at this index, so the cards after it in that section count from 1.
+  wire.divideElsewhere = (behind) => {
+    const from = cards.find((card) => card.index === behind)!.section
+    const div = `d${sections.length}`
+    sections.splice(sections.indexOf(from) + 1, 0, div)
+    cards = cards.map((card) => (card.section === from && card.index > behind ? { ...card, section: div } : card))
+  }
+  const answer = (route: Route, body: unknown, status = 200) =>
+    route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  const summary = (card: (typeof cards)[number]) => {
+    const section = sections.indexOf(card.section) + 1
+    const number = cards.filter((c) => c.section === card.section && c.index <= card.index).length
+    const label = `Box 3, Section ${section}, Card ${number}`
+    return {
+      box: 3, index: card.index, key: `3/${card.index}`, label, section, card: number,
+      new_box: false, created: true, photo: `/tmp/3-${card.index}.jpg`, capture_id: card.captureId, cid: null,
+      place: { box_total: cards.length, located: true, label, section, section_name: null, slot: number },
+    }
+  }
+  const boxRow = () => {
+    let start = 1
+    const detail = sections.map((div, at) => {
+      const count = cards.filter((c) => c.section === div).length
+      const span = { section: at + 1, start, end: at === sections.length - 1 ? null : start + count - 1, count, name: null, div }
+      start += count
+      return span
+    })
+    return {
+      ...BOX, sections: detail.map((s) => s.start), sections_detail: detail, layout_token: 'tok1',
+      cards: cards.length, on_hand: cards.length, fill: cards.length, next_index: cards.length + 1,
+    }
+  }
+  await page.route(/\/boxes$/, (route) => answer(route, { boxes: [boxRow(), BOX4] }))
+  await page.route(/\/boxes\/3\/sections(\?.*)?$/, (route) => {
+    if (route.request().method() === 'DELETE') {
+      // U takes out an empty divider, so no card changes section.
+      sections.splice(sections.indexOf(new URL(route.request().url()).searchParams.get('div')!), 1)
+      return answer(route, boxRow())
+    }
+    const { after } = route.request().postDataJSON() as { after?: string }
+    sections.splice(after === undefined ? sections.length : sections.indexOf(after) + 1, 0, `d${sections.length}`)
+    if (wire.loseNextS) {
+      wire.loseNextS = false
+      return route.abort('connectionreset')
+    }
+    return answer(route, boxRow())
+  })
+  await page.route(/\/capture$/, (route) => {
+    const asked = route.request().postDataJSON() as { section?: string; capture_id?: string }
+    const card = { index: cards.length + 1, section: asked.section ?? sections[sections.length - 1]!, captureId: asked.capture_id ?? null }
+    cards.push(card)
+    return answer(route, { ...summary(card), section_div: card.section }, 201)
+  })
+  await page.route(/\/capture\/sitting$/, async (route) => {
+    if (wire.down) return answer(route, { error: { code: 'server_error', message: 'The server failed.' } }, 500)
+    const body = {
+      open: true,
+      gap_minutes: 30,
+      cards: cards.map((card) => ({
+        ...summary(card), created: false, captured_at: new Date().toISOString(),
+        set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
+      })),
+    }
+    const kept = held
+    held = null
+    if (kept !== null) {
+      kept.asked = true
+      await kept.gate
+    }
+    return answer(route, body)
+  })
+  await page.route(/\/inventory\/3\/\d+\/remove$/, (route) => {
+    const path = new URL(route.request().url()).pathname
+    wire.removes.push(path)
+    const index = Number(path.split('/')[3])
+    const behind = cards.filter((c) => c.index > index).length
+    cards = cards.filter((c) => c.index !== index).map((c) => (c.index > index ? { ...c, index: c.index - 1 } : c))
+    return answer(route, {
+      deleted: `3/${index}`, box: 3, index, photo_deleted: true, sidecar_deleted: true, review_deleted: false,
+      parked_deleted: false, cache_deleted: true, shifted: behind, next_index: cards.length + 1, on_hand: cards.length,
+    })
+  })
+  return wire
+}
+
+/** Three cards in section 1, S, three in section 2: newest first, rows 0-2 are section 2 and rows 3-5 section 1. */
+async function shootTwoSections(page: Page): Promise<void> {
+  await shoot(page, 3)
+  await page.keyboard.press('s')
+  await expect(page.locator('.capture-section-note')).toContainText('from card 4')
+  for (const card of [1, 2, 3]) {
+    await page.keyboard.press('c')
+    await expect(rows(page).first()).toHaveAttribute('aria-label', new RegExp(`Section 2, Card ${card}$`))
+  }
+}
+
+/** Presses the trash on row `at` and confirms it. */
+async function removeRow(page: Page, at: number): Promise<void> {
+  await drops(page).nth(at).click()
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+}
+
+/** Each row, newest first, names this section and card, under the figure that goes with it. */
+async function expectPlaces(page: Page, places: readonly (readonly [section: number, card: number])[]): Promise<void> {
+  await expect(rows(page)).toHaveCount(places.length)
+  for (const [at, [section, card]] of places.entries()) {
+    await expect(rows(page).nth(at), `row ${at} names another place`).toHaveAttribute(
+      'aria-label',
+      new RegExp(`Section ${section}, Card ${card}$`),
+    )
+    await expect(rows(page).nth(at).locator('.capture-undo-pos'), `row ${at} draws another number`).toHaveText(`#${card}`)
+  }
+}
+
+test('removing a card in one section keeps the numbers of a later section, on the strip and in the confirm', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  await removeRow(page, 4) // section 1, card 2
+  await expectPlaces(page, [[2, 3], [2, 2], [2, 1], [1, 2], [1, 1]])
+
+  // Four cards slid down an index and one number changed, so the note claims no box-wide count.
+  // Each text is read once, after it is drawn, so every wrong sentence is reported without a wait apiece.
+  const note = page.locator('.capture-undo .capture-quiet').last()
+  await expect(note).toContainText('Removed.')
+  const said = await note.innerText()
+  expect.soft(said, 'the note does not limit the move to the section').toContain('in its section moved down one place')
+  expect.soft(said, 'the note is silent on other sections').toContain('Other sections keep their card numbers')
+  expect.soft(said, 'the note says four labels changed').not.toContain('4 cards')
+
+  // The confirm for a card of the later section names it, and the press aims at the slot it slid to.
+  await drops(page).nth(2).click()
+  const confirm = page.getByRole('dialog')
+  await expect(confirm).toContainText('Section 2, Card 1')
+  const asked = await confirm.innerText()
+  expect.soft(asked, 'the confirm does not limit the move to the section').toContain('in its section moves down one place')
+  expect.soft(asked, 'the confirm is silent on other sections').toContain('Other sections keep their card numbers')
+  expect.soft(asked, 'the confirm does not say the refusal covers the box').toContain('a later card of this box')
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await expect.poll(() => wire.removes).toEqual(['/inventory/3/2/remove', '/inventory/3/3/remove'])
+})
+
+test('when the read after a remove fails, no row is drawn with a number that is not its card\'s', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  wire.down = true
+  await removeRow(page, 4)
+  await expect(rows(page)).toHaveCount(5)
+  for (const [at, card] of [3, 2, 1, 2, 1].entries()) {
+    // The box's name alone is fine. Another card's number is not.
+    await expect(rows(page).nth(at), `row ${at} names another card`).not.toHaveAttribute(
+      'aria-label',
+      new RegExp(`Card (?!${card}\\b)\\d`),
+    )
+    await expect(rows(page).nth(at).locator('.capture-undo-pos'), `row ${at} draws another number`).not.toHaveText(
+      new RegExp(`#(?!${card}\\b)\\d`),
+    )
+  }
+})
+
+test('a new section after a remove gives every row the place the store holds now', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  wire.down = true
+  await removeRow(page, 4)
+  await expect(rows(page)).toHaveCount(5)
+  wire.down = false
+  await page.keyboard.press('[')
+  await page.keyboard.press('s')
+  await expectPlaces(page, [[3, 3], [3, 2], [3, 1], [1, 2], [1, 1]])
+
+  // A card that lost a place to the remove now counts from another divider: the read's number wins.
+  wire.divideElsewhere(1)
+  await page.keyboard.press('u')
+  await expectPlaces(page, [[3, 3], [3, 2], [3, 1], [2, 1], [1, 1]])
+})
+
+test('a label read that a remove started, answering after the strip was drawn again, changes no tile', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  const early = wire.holdNextRead()
+  await removeRow(page, 4)
+  await expect.poll(early.asked).toBe(true)
+
+  // Another screen moves a card, and a remove with no answer draws the strip from a fresh read.
+  wire.divideElsewhere(1)
+  await page.route(/\/inventory\/3\/\d+\/remove$/, (route) => route.abort('connectionreset'))
+  await removeRow(page, 4)
+  const now = [[3, 3], [3, 2], [3, 1], [2, 1], [1, 1]] as const
+  await expectPlaces(page, now)
+
+  const answered = page.waitForResponse(/\/capture\/sitting$/)
+  early.release()
+  await (await answered).finished()
+  await afterPaint(page)
+  await expectPlaces(page, now)
+})
+
+/** Row `at` draws no section and no card number but these. The box's name alone, or no place, is fine. */
+async function expectNoOtherPlace(page: Page, at: number, section: number, card: number): Promise<void> {
+  const row = rows(page).nth(at)
+  await expect.soft(row, `row ${at} names another section`).not.toHaveAttribute('aria-label', new RegExp(`Section (?!${section}\\b)\\d`))
+  await expect.soft(row, `row ${at} names another card`).not.toHaveAttribute('aria-label', new RegExp(`Card (?!${card}\\b)\\d`))
+  await expect.soft(row.locator('.capture-undo-pos'), `row ${at} draws another number`).not.toHaveText(new RegExp(`#(?!${card}\\b)\\d`))
+}
+
+/** The words of the remove confirm for row `at`, which is then closed. */
+async function confirmWords(page: Page, at: number): Promise<string> {
+  await drops(page).nth(at).click()
+  const confirm = page.getByRole('dialog')
+  await expect(confirm).toContainText('Remove just this card?')
+  const said = await confirm.innerText()
+  await page.keyboard.press('Escape')
+  await expect(confirm).toHaveCount(0)
+  return said
+}
+
+test('after an S whose answer is lost and a failed read, no tile and no confirm names a place the store does not hold', async ({
+  page,
+}) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  // S after section 1 is written, so the old section 2 is section 3 now.
+  await page.keyboard.press('[')
+  wire.down = true
+  wire.loseNextS = true
+  await page.keyboard.press('s')
+  await expect(page.locator('.capture-section-note')).toContainText('did not confirm')
+  await page.keyboard.press(']') // back to the last section
+  await page.keyboard.press('c')
+  await expect(rows(page)).toHaveCount(7)
+
+  const older = await confirmWords(page, 2)
+  expect.soft(older, 'the confirm names the section from before S').not.toMatch(/Section 2\b/i)
+
+  await removeRow(page, 2) // an older card of the last section
+  await expect(rows(page)).toHaveCount(6)
+  const places = [[3, 3], [3, 2], [3, 1], [1, 3], [1, 2], [1, 1]] as const
+  for (const [at, [section, card]] of places.entries()) await expectNoOtherPlace(page, at, section, card)
+  const last = page.locator('.capture-last .capture-label')
+  await expect.soft(last, 'Last capture names card 4, and the store holds card 3').not.toContainText('4')
+  expect.soft(await confirmWords(page, 0), 'the confirm of the newest card names another place').not.toMatch(
+    /Card 4\b|Section 2\b/i,
+  )
+
+  wire.down = false
+  await page.getByRole('button', { name: 'Ask again' }).click()
+  await expectPlaces(page, places)
+  await expect(last, 'Last capture does not name the store\'s card').toContainText('3')
+  expect(await confirmWords(page, 0), 'the confirm does not name the store\'s place').toMatch(/Section 3, Card 3\b/i)
+})
+
+/** Presses `key` and waits for the sitting read that follows it, whatever it answers. */
+async function pressAndAwaitSitting(page: Page, key: string): Promise<void> {
+  const read = page.waitForResponse(/\/capture\/sitting$/)
+  await page.keyboard.press(key)
+  await read
+  await afterPaint(page)
+}
+
+/** Each row, newest first, draws this figure. */
+async function expectFigures(page: Page, cards: readonly number[]): Promise<void> {
+  await expect(rows(page)).toHaveCount(cards.length)
+  await expect(rows(page).locator('.capture-undo-pos')).toHaveText(cards.map((card) => `#${card}`))
+}
+
+/** These rows, cards of the section behind the new divider, do not name `section`. */
+async function expectNoSection(page: Page, behind: readonly number[], section: number): Promise<void> {
+  for (const at of behind) {
+    await expect(rows(page).nth(at), `row ${at} names section ${section}, where its card is not`).not.toHaveAttribute(
+      'aria-label',
+      new RegExp(`Section ${section}\\b`),
+    )
+  }
+}
+
+/** The three rows of section 1, in front of the divider, keep their whole place. */
+async function expectFirstSection(page: Page, from: number): Promise<void> {
+  for (const card of [3, 2, 1]) {
+    await expect(rows(page).nth(from + 3 - card), 'a card in front of the divider lost its place').toHaveAttribute(
+      'aria-label',
+      new RegExp(`Section 1, Card ${card}$`),
+    )
+  }
+}
+
+test('after S in the middle with a failed read, a remove keeps the new card\'s number and names no old section', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  wire.down = true
+  await page.keyboard.press('[')
+  await pressAndAwaitSitting(page, 's') // the new section 2: the old one is section 3 now
+  await page.keyboard.press('c')
+  await expect(rows(page).first()).toHaveAttribute('aria-label', /Section 2, Card 1$/)
+  await expectFigures(page, [1, 3, 2, 1, 3, 2, 1])
+  await expectFirstSection(page, 4)
+
+  await drops(page).nth(2).click() // card 2 of the old section
+  const confirm = page.getByRole('dialog')
+  await expect(confirm).toContainText('Card 2')
+  const asked = await confirm.innerText()
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await expect.poll(() => wire.removes).toEqual(['/inventory/3/5/remove'])
+
+  // The new card keeps its number: it is not in the removed card's section.
+  await expectFigures(page, [1, 2, 1, 3, 2, 1])
+  expect.soft(asked, 'the confirm names the section the card was in before S').not.toMatch(/Section 2\b/)
+  await expectNoSection(page, [1, 2], 2)
+  await expect(rows(page).first(), 'the new card lost its place').toHaveAttribute('aria-label', /Section 2, Card 1$/)
+  await expect(page.locator('.capture-last .capture-label .position-parts'), 'the Last capture panel shows no place').toHaveAttribute(
+    'aria-label',
+    /Section 2, Card 1$/,
+  )
+})
+
+test('U after S in the middle with a failed read leaves no row naming the section the divider made', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  await page.keyboard.press('[')
+  await pressAndAwaitSitting(page, 's')
+  await expect(rows(page).first()).toHaveAttribute('aria-label', /Section 3, Card 3$/)
+
+  wire.down = true
+  await pressAndAwaitSitting(page, 'u')
+  await expectFigures(page, [3, 2, 1, 3, 2, 1])
+  await expectNoSection(page, [0, 1, 2], 3)
+  await expectFirstSection(page, 3)
 })
 
 test('removing the newest row costs nothing else — no shift, and the note says so', async ({
@@ -2110,6 +2664,31 @@ for (const save of ['lands', 'fails'] as const) test(`C pressed while a photo is
   }
   await expect(rows(page)).toHaveCount(1)
   expect(wire.captures).toBe(1)
+})
+
+/* An undo holds the camera too, and the card at the lens is not photographed. A remove keeps its dialog over the screen. */
+test('C pressed while the undo of a card is still saving says why it took no photo', async ({ page }) => {
+  const wire = await open(page)
+  await shoot(page, 2)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, async (route) => {
+    if (route.request().method() === 'DELETE') await gate
+    return route.fallback()
+  })
+  const sent = page.waitForRequest((r) => r.method() === 'DELETE' && /\/inventory\/3\/\d+/.test(r.url()))
+  await page.keyboard.press('u')
+  await sent
+  const line = page.getByText('No photo taken: the last change was still saving. Press Capture again.', { exact: true })
+  await page.keyboard.press('c')
+  await expect(line, 'the press was swallowed in silence').toBeVisible()
+  release()
+  await expect(rows(page)).toHaveCount(1)
+  expect(wire.captures, 'the press took a photo once the change was saved').toBe(2)
+  await expect(shutter(page)).toBeEnabled()
+  await page.keyboard.press('c')
+  await expect(rows(page)).toHaveCount(2)
+  await expect(line, 'the line outlives the next photo').toHaveCount(0)
 })
 
 const READ_FAILED = /could ?n[o\u2019']t (be )?(read|load)|not (be )?(read|loaded)|(read|load)[a-z]* failed|did ?n[o\u2019']t (answer|load)/i

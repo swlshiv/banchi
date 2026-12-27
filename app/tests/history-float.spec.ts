@@ -1035,18 +1035,22 @@ function quarterOf(days: readonly string[]): ProductHistoryPayload {
 type MarketFrom = { at: string; source: 'archive' | 'live' } | null
 
 /* One `price-facts` answer. */
-const factsBody = (readingAt: string | null, marketNow: string | null, from: MarketFrom, through: string | null = null) =>
+const factsBody = (readingAt: string | null, marketNow: string | null, from: MarketFrom, through: string | null = null, live: string | null = null, asking: string | null = null) =>
   JSON.stringify({
     sku: 'GALLERY-1', name: 'Gardevoir ex', at: readingAt === null ? null : Date.parse(readingAt) / 1000, through,
     prices: readingAt === null ? null : { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null },
     market_now: marketNow, market_now_at: from === null ? null : Date.parse(from.at) / 1000, market_now_source: from?.source ?? null,
-    shelf: null, days: [], facts: {},
+    /* `live_price` is the price the card may call live. `shelf.asking` is the Pricing row's figure, which the
+       join can leave old, and a card on no run has no `shelf` at all. */
+    live_price: live,
+    shelf: asking === null ? null : { on_hand: 1, can_be_sent: 0, listed_now: '1', asking }, days: [], facts: {},
   })
 
-/** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
+/** `rowAt` puts the card's row that far from the top before it opens, so the card has room above whatever font
+ *  draws it. `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
  *  `from` dates it. With no `readingAt` the card has no saved reading. `fails` answers the price read
  *  with a 503. `whileHeld` runs with the history drawn and the price read still out. */
-async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date } = {}) {
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON, live = null, asking = null, rowAt }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date; live?: string | null; asking?: string | null; rowAt?: number } = {}) {
   let release!: () => void
   const held = new Promise<void>((done) => (release = done))
   if (whileHeld === undefined) release()
@@ -1058,10 +1062,11 @@ async function openOver(page: Page, history: ProductHistoryPayload, readingAt: s
     if (fails) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_busy', message: 'The server is busy.' } }) })
     return route.fulfill({
       contentType: 'application/json',
-      body: factsBody(readingAt, marketNow, from),
+      body: factsBody(readingAt, marketNow, from, null, live, asking),
     })
   })
   await page.goto(GALLERY)
+  if (rowAt !== undefined) await placeRow(page, rowAt)
   await openByFocus(page)
   if (whileHeld !== undefined) {
     await expect(card(page)).toHaveAttribute('data-state', 'ready')
@@ -1250,6 +1255,7 @@ const LATER = new Date('2026-11-01T18:00:00Z')
 for (const [what, days, never, says, on, repriced] of [
   ['that begins ten days ago', ['2026-08-26', '2026-08-29', '2026-09-01'], /90/, /\w/, ON, null],
   ['that ended two months ago', ['2026-08-10', '2026-08-20', '2026-08-30'], /\blast\b/i, 'Aug 10 to Sep 1, 2026', LATER, null],
+  ['that ended before the newest sale', ['2026-08-05', '2026-08-12', '2026-08-19'], /\blast\b/i, 'Aug 5 to Aug 27, 2026', LATER, null],
   ['that ended and was priced again since', ['2026-08-10', '2026-08-20', '2026-08-30'], /\blast\b/i, 'Aug 10 to Oct 7, 2026', LATER, { day: '2026-10-07', price: '19.00', right: 'Oct 7, 2026' }],
 ] as const) {
   test(`the heading names the drawn span of a history ${what}`, async ({ page }) => {
@@ -1266,6 +1272,19 @@ for (const [what, days, never, says, on, repriced] of [
     expect(Math.abs((await lastAskingHeight(chart)) - y(Number(repriced.price))), 'the asking line does not reach the new price').toBeLessThanOrEqual(1)
   })
 }
+
+/* The card draws the 3-day range, whose last bucket is Aug 29 to 31. A daily range ends on Aug 30, so no date over
+ * the chart, at its edge or under Market is later than that. */
+test('a finer range that ends inside the drawn coarse bucket ends the heading, the right edge and the Market day', async ({ page }) => {
+  const history = quarterOf(['2026-08-26', '2026-08-29'])
+  const points = ['2026-08-29', '2026-08-30'].map((at) => ({ at, market: '11.00', quantity: 1, low: '1.00', high: '30.00' }))
+  history.ranges.push({ range: 'month', width_days: 1, buckets: points.length, from: points[0]!.at, to: points[1]!.at, latest_market: '11.00', points })
+  await openOver(page, history, '2026-09-04T12:00:00Z', null, null, { on: LATER })
+  await expect(card(page).locator('.producthistory-spread'), 'the card draws the 3-day range, not the daily one').toHaveCount(2)
+  await expect.soft(card(page).locator('.hfloat-h'), 'the heading ends past the newest day of the history').toContainText('Aug 26 to Aug 30, 2026')
+  await expect.soft(rightDateOf(page), "the chart's right edge is dated past the newest day of the history").toHaveText('Aug 30, 2026')
+  await expect.soft(marketDayOf(page), 'Market is dated past the newest day of the history').toHaveText('Aug 30, 2026')
+})
 
 /* With no begin day stated, the history begins at the first day drawn. */
 test('a history with no begin day is headed from its first drawn day, not as 90 days', async ({ page }) => {
@@ -1288,12 +1307,62 @@ for (const c of [
 ]) {
   test(`a history whose last price is older than 90 days keeps the asking line, and gives ${c.what}`, async ({ page }) => {
     await openOver(page, { ...quarterOf(['2026-04-01', c.last]), asking_postings: payloadWithAsking().asking_postings }, '2026-09-04T12:00:00Z')
-    await expect(card(page).locator('.hfloat-legend'), 'the legend names his asking line').toContainText('Your price')
+    await expect(card(page).locator('.hfloat-legend'), 'the legend names his asking line').toContainText('Price you set')
     await expect(card(page).locator('[data-float="asking"]'), 'the asking line the legend names is not drawn').toHaveCount(1)
     const words = card(page).locator('.hfloat-chart .hfloat-none')
     await expect(words, 'the card does not say its window holds no price').toContainText('No price history in the last 90 days.')
     await expect(words, 'the card does not give the day of the newest price').toContainText(`The newest price in the history is from ${c.day}.`)
     await expect(marketDayOf(page), 'Market is dated another day than the words give').toHaveText(c.day)
+  })
+}
+
+/** How many lines these boxes draw on: a box that starts under every box before it starts a new one. */
+const linesOf = (boxes: Locator) =>
+  boxes.evaluateAll((els) => {
+    let lines = 0
+    let bottom = -Infinity
+    for (const box of els.map((el) => el.getBoundingClientRect()).sort((a, b) => a.top - b.top)) {
+      if (box.top >= bottom) lines += 1
+      bottom = Math.max(bottom, box.bottom)
+    }
+    return lines
+  })
+
+/* The line draws every price he set, which need not be the price that is live. */
+for (const c of [
+  { what: 'names the live price beside it when the two differ', live: '2.00', asking: '14.00', says: /Price you set, live \$2\.00/ },
+  { what: 'names no second price when the live one is the same', live: '16.50', asking: '14.00', says: null },
+  { what: 'names the live price of a card on no run', live: '2.00', asking: null, says: /Price you set, live \$2\.00/ },
+  { what: 'names no live price where no read can say one', live: null, asking: '14.00', says: null },
+]) {
+  test(`the card calls its asking line the price you set, and ${c.what}`, async ({ page }) => {
+    const history = { ...quarterOf(['2026-08-26', '2026-08-29']), asking_postings: [askingAt('2026-08-20', '14.00'), askingAt('2026-08-28', '16.50')] }
+    /* With the price read still out no live price is named, and the card stands above its row. */
+    let unnamed = 0
+    const whileHeld = async () => {
+      await expect(card(page), 'the card does not open above its row').toHaveAttribute('data-placement', 'above')
+      unnamed = (await boxOf(card(page))).height
+    }
+    /* Row 1 low in the window: the card stands above it with either font, so a second legend line grows toward the row. */
+    await openOver(page, history, '2026-09-04T12:00:00Z', null, null, { rowAt: 700, live: c.live, asking: c.asking, ...(c.says === null ? {} : { whileHeld }) })
+    await expect(askingFigure(page), 'the line no longer ends on the last price he set').toHaveText('$16.50')
+    const legend = card(page).locator('.hfloat-legend')
+    await expect(legend, 'the legend does not call the line the price he set').toContainText('Price you set')
+    await expect(legend, 'the legend still calls a price that may not be live "Your price"').not.toContainText('Your price')
+    if (c.says === null) {
+      await expect(legend, 'the legend names a second price where it has none to name').not.toContainText(/live \$/i)
+      /* At 1440, the size `openOver` draws: no room is held for a price that is not named. */
+      expect(await linesOf(legend.locator(':scope > span')), 'the legend wraps with no live price to name').toBe(1)
+      /* The Mac draws these words narrower than CI does, so the room it leaves is what keeps the line whole there. */
+      if (process.platform === 'darwin') {
+        const room = await legend.evaluate((el) => el.getBoundingClientRect().right - Math.max(...[...el.querySelectorAll(':scope > span')].map((s) => s.getBoundingClientRect().right)))
+        expect(room, 'the legend items end too near its edge for the wider fonts of another machine').toBeGreaterThanOrEqual(40)
+      }
+    } else {
+      await expect.soft(legend, 'the card tells another price than the live one without a word, or with no space before it').toContainText(c.says)
+      expect((await boxOf(card(page))).height, 'the named live price brings no second line, so nothing here moves the card').toBeGreaterThan(unnamed)
+      await expect.poll(async () => meets(await boxOf(card(page)), await boxOf(row(page, 1))), { message: 'the card grew over its row' }).toBe(false)
+    }
   })
 }
 
@@ -1647,6 +1716,19 @@ test('two end figures that print the same are one', async ({ page }) => {
   const chart = await openPriced(page, weeklyOf('1.00', '9.00', '4.66'), '4.66', SIZES[0])
   await expect(chart.locator('[data-float="asking"]'), 'the asking line is drawn').toHaveCount(1)
   await expect(chart.locator('text.producthistory-tick-end')).toHaveText(['$4.66'])
+})
+
+test('a sale at the suggested price is drawn over the suggestion dot', async ({ page }) => {
+  const chart = await openPriced(page, weeklyOf('1.00', '9.00', '4.66'), '6.00', SIZES[0], { soldAt: '2026-09-05T12:00:00+00:00' })
+  const mark = chart.locator('path.producthistory-fill-mark')
+  await expect(mark, 'the sale is drawn').toHaveCount(1)
+  const sale = await boxOf(mark)
+  const dot = await boxOf(chart.locator('[data-float="suggestion"]'))
+  /* A point of the diamond's right half, which the dot covers too. */
+  const at = { x: sale.x + sale.width * 0.75, y: sale.y + sale.height / 2 }
+  expect(at.x > dot.x && at.x < dot.x + dot.width && at.y > dot.y && at.y < dot.y + dot.height, `the sale and the dot no longer overlap: ${JSON.stringify({ sale, dot })}`).toBe(true)
+  const top = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('class') ?? '', at)
+  expect(top, 'the suggestion dot hides the newest sale').toContain('producthistory-fill-mark')
 })
 
 /* 9 pm in Chicago on Sep 5 is already Sep 6 in UTC, where the window of an empty chart ends with Sep 5. */

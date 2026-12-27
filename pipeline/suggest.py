@@ -133,11 +133,7 @@ def review(listings: list, policy: dict, today: str) -> dict:
         # The triggers and the "no market" test read Market; only the rule's price reads the basis.
         market = listing.get("market")
         base = listing.get("low") if basis == "low" else market
-        priced = (
-            pricing.list_price(base, rule, floor)
-            if pricing.has_market_data(market) and pricing.has_market_data(base)
-            else None
-        )
+        priced = pricing.rule_price(market, base, rule, floor)
 
         if not listing.get("live"):
             if priced is None:
@@ -166,11 +162,17 @@ def review(listings: list, policy: dict, today: str) -> dict:
 
         reason = _reason(listing, triggers, today)
         move = abs(priced - listing["asking"]) / listing["asking"]
+        past_limit = "past your {0}% limit".format(_pct(limit))
+        past_line = "at or above {0}".format(pricing.money(value_line))
+        # THE LONGEST WORDS A NEW RULE CAN GIVE THIS ROW: the triggers stay, and only the ending changes
+        # with the price. The screen keeps their room, so a rule press moves no row.
+        room = "{0}; {1}".format(reason, max(past_limit, past_line, key=len))
         if move > limit:
-            group, reason = "needs_you", "{0}; capped at your {1}%".format(reason, _pct(limit))
+            # THE PRICE STAYS WHOLE: a move past the limit is held for the owner, never cut to it.
+            group, reason = "needs_you", "{0}; {1}".format(reason, past_limit)
         elif priced >= value_line:
-            group, reason = "needs_you", "{0}; at or above {1}".format(reason, pricing.money(value_line))
+            group, reason = "needs_you", "{0}; {1}".format(reason, past_line)
         else:
             group = "suggested"
-        out[group].append(_row(listing, SOURCE, priced, reason))
+        out[group].append({**_row(listing, SOURCE, priced, reason), "reason_room": room})
     return out

@@ -18,15 +18,18 @@ from unittest import mock
 from harness.tests import Checks
 from cli import resolve
 from pipeline import join, setnames
-from server import capture_server
+from server import capture_server, pipeline_routes
 from store import db, files, master
 from store.session import Store
+from harness.tests.t7.card_aim import _accepted, _digest, _home_and_server, _refused, _unnamed
 from harness.tests.t7.common import (
+    _bind,
     _as_http,
     _refusal_text,
     answers,
     back_of,
     cid_at,
+    entry as queued_entry,
     QuietHandler,
     _spawn_server,
     capture_payload,
@@ -1233,6 +1236,17 @@ def check_inventory_recent_route(checks: Checks) -> None:
             "which a `{key, box, index, cid, name}` shape could carry",
         )
 
+        # THE DECK DRAWS THE FINISH THE CARD IS SOLD AS, so a card with a SKU carries its SKU's finish.
+        with Store().write() as snapshot:
+            _bind(snapshot, "1/2", "7000002")
+            snapshot.skus.entries["7000002"] = snapshot.skus.entries["7000002"]._replace(printing="Foil")
+        finished = capture_server.do_inventory_recent(2)["cards"]
+        checks.equal(
+            (finished["1/2"].get("listing") or {}).get("finish"), "Foil",
+            "Home's deck gets the finish of the card's SKU",
+        )
+        checks.ok(not (finished["1/3"].get("listing") or {}).get("finish"), "a card with no SKU gets no listing finish")
+
         # A sold card is skipped even though it is otherwise the newest named candidate.
         capture_server.do_mark_sold(1, 3, {"cid": cid_at(1, 3)})
         after_sale = capture_server.do_inventory_recent(2)
@@ -1626,6 +1640,136 @@ def check_box_claims(checks: Checks) -> None:
             "no card moved state — this route corrects claims and nothing else",
         )
 
+    # A GAME SET TO MISC TAKES THE LISTING OFF AND NO JOIN AGAIN GIVES IT BACK, so the answer says that it came off:
+    # it is not the answer a correction gives where the card had no listing to lose.
+    for route in ("card", "box"):
+        answered = []
+        for joined in (True, False):
+            with isolated_home():
+                capture_server.do_capture(capture_payload(7, capture_id="misc-71", game="pokemon"))
+                if joined:
+                    with Store().write() as snapshot:
+                        card = snapshot.inventory.cards["7/1"]
+                        card.sku, card.bound_by, card.run = "900001", "join", "run-one"
+                        card.state, card.identity_source = master.IDENTIFIED, master.IDENTITY_READ
+                    folder = files.runs_dir() / "run-one"
+                    folder.mkdir(parents=True)
+                    (folder / "manifest.json").write_text(json.dumps({"joined": True}))
+                else:
+                    with Store().write() as snapshot:
+                        snapshot.inventory.set_state("7/1", master.IDENTIFIED)
+                claim = {"game": "misc", "cid": cid_at(7, 1)}
+                body = (
+                    capture_server.do_put_card(7, 1, claim) if route == "card"
+                    else capture_server.do_put_box_claims(7, {"game": "misc", "indices": [1], "cid": [claim["cid"]]})
+                )
+                card = Store().read().inventory.cards["7/1"]
+                checks.equal((card.game, card.sku), ("misc", None), f"scope: {route}, joined {joined}: the card is Misc with no listing")
+                # What names this home or this moment says nothing about the listing.
+                answered.append({k: v for k, v in body.items() if k not in ("sidecar", "cid", "captured_at", "state_at", "photo")})
+        checks.ok(
+            answered[0] != answered[1],
+            f"a {route} correction to Misc that takes a listing off says so: its answer is not that of a card with no listing",
+            f"both answered {answered[0]!r}",
+        )
+
+    # A CLAIM A JOIN READS TAKES THE LISTING OFF A JOINED CARD, and the answer counts those cards.
+    with isolated_home():
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(7, game="pokemon"))
+        with Store().write() as snapshot:
+            for key, sku in (("7/1", "900001"), ("7/2", "900002")):
+                snapshot.inventory.cards[key].sku = sku
+                snapshot.inventory.cards[key].bound_by = "join"
+            # Card 3 loses no listing, so its run is not one that waits.
+            for key, run in (("7/1", "run-one"), ("7/2", "run-two"), ("7/3", "run-three")):
+                snapshot.inventory.cards[key].run = run
+                snapshot.inventory.cards[key].state = master.IDENTIFIED
+                snapshot.inventory.cards[key].identity_source = master.IDENTITY_READ
+        # Join Again is the next press of a run that was matched once.
+        for run in ("run-one", "run-two", "run-three"):
+            folder = files.runs_dir() / run
+            folder.mkdir(parents=True)
+            (folder / "manifest.json").write_text(json.dumps({"joined": True}))
+        body = capture_server.do_put_box_claims(
+            7, {"indices": [1, 3], "set_hint": "sv9", "cid": [cid_at(7, 1), cid_at(7, 3)]}
+        )
+        checks.equal(Store().read().inventory.cards["7/1"].sku, None, "a box claim takes the joined listing off (control)")
+        checks.equal(body.get("join_again"), 1, "and the box receipt counts the one card that waits for Join Again")
+        checks.equal(
+            body.get("join_again_runs"),
+            [{"run": "run-one", "created_at": None, "cards": 1}],
+            "and names the run that holds it, and no other",
+        )
+        body = capture_server.do_put_card(7, 2, {"set_hint": "sv9", "cid": cid_at(7, 2)})
+        checks.equal(Store().read().inventory.cards["7/2"].sku, None, "a card correction takes it off too (control)")
+        checks.equal(body.get("join_again"), 1, "and the card's own answer counts it")
+        checks.equal(body.get("join_again_runs"), [{"run": "run-two", "created_at": None, "cards": 1}], "and names its run")
+
+        # Two runs made on one day: listed made last first, by stamp and not by name, each with its waiting cards.
+        early, late = "2026-09-12-box7-02", "2026-09-12-box7-01"
+        stamps = {early: "2026-09-12T09:00:00+00:00", late: "2026-09-12T15:00:00+00:00"}
+        for run, stamp in stamps.items():
+            folder = files.runs_dir() / run
+            folder.mkdir(parents=True)
+            (folder / "manifest.json").write_text(json.dumps({"created_at": stamp, "joined": True}))
+        with Store().write() as snapshot:
+            for key, sku, run in (("7/1", "900001", late), ("7/2", "900002", early), ("7/3", "900003", late)):
+                snapshot.inventory.cards[key].sku = sku
+                snapshot.inventory.cards[key].bound_by = "join"
+                snapshot.inventory.cards[key].run = run
+                snapshot.inventory.cards[key].state = master.IDENTIFIED
+                snapshot.inventory.cards[key].identity_source = master.IDENTITY_READ
+
+        def rows_wait() -> list:
+            names = pipeline_routes._box_names()
+            return [pipeline_routes._summary(files.runs_dir() / run, names).get("join_again") for run in (late, early)]
+
+        checks.equal(rows_wait(), [0, 0], "a card that still has its product does not wait on its run's row (control)")
+        body = capture_server.do_put_box_claims(
+            7, {"indices": [1, 2, 3], "set_hint": "sv8", "cid": [cid_at(7, 1), cid_at(7, 2), cid_at(7, 3)]}
+        )
+        checks.equal(
+            body.get("join_again_runs"),
+            [{"run": late, "created_at": stamps[late], "cards": 2}, {"run": early, "created_at": stamps[early], "cards": 1}],
+            "two runs are listed made last first, each with its waiting cards",
+        )
+        checks.equal(rows_wait(), [2, 1], "each run's row counts its own cards that wait for Join Again")
+        with Store().write() as snapshot:
+            snapshot.review.upsert(queued_entry(7, 1, photo="one.jpg"))
+            snapshot.parked.upsert(queued_entry(7, 2, photo="two.jpg"))
+            snapshot.review.upsert(queued_entry(7, 3, photo="three.jpg", cleared_by_human=True))
+        checks.equal(rows_wait(), [1, 0], "a card with an open question in either queue is not counted, an answered one is")
+
+        # A CARD THAT JOIN AGAIN WOULD NOT TAKE UP IS NOT COUNTED, on the receipt as on the row: a stood-down card,
+        # and a card of a run that was never matched.
+        with Store().write() as snapshot:
+            for queue in (snapshot.review, snapshot.parked):
+                queue.entries.clear()
+            for key, sku in (("7/1", "900001"), ("7/2", "900002"), ("7/3", "900003")):
+                snapshot.inventory.cards[key].sku = sku
+                snapshot.inventory.cards[key].bound_by = "join"
+            snapshot.review.upsert(queued_entry(7, 1, photo="one.jpg"))
+        (files.runs_dir() / early / "manifest.json").write_text(json.dumps({"created_at": stamps[early]}))
+        capture_server.do_review_stand_down(7, 1, {"reason": "not_listing", "cid": cid_at(7, 1)})
+        body = capture_server.do_put_box_claims(
+            7, {"indices": [1, 2, 3], "set_hint": "sv7", "cid": [cid_at(7, 1), cid_at(7, 2), cid_at(7, 3)]}
+        )
+        checks.equal(
+            [Store().read().inventory.cards[f"7/{i}"].sku for i in (1, 2, 3)], [None, None, None],
+            "all three cards lose their listing (control)",
+        )
+        checks.equal(
+            (rows_wait(), body.get("join_again"), body.get("join_again_runs")),
+            ([1, 0], 1, [{"run": late, "created_at": stamps[late], "cards": 1}]),
+            "a stood-down card and a card of a run never matched count 0, and the receipt says each row's number",
+        )
+        capture_server.do_review_stand_down(7, 1, {"undo": True, "cid": cid_at(7, 1)})
+        checks.equal(
+            (Store().read().review.entries["7/1"].cleared_by_human, rows_wait()), (False, [1, 0]),
+            "brought back, its question is open again, so it waits for an answer and not for Join Again",
+        )
+
     # --- `indices`: the owner's mass-select, 2026-08-23 ------------------------------------
     # ITS OWN HOME, deliberately. The block above counts history lines over a box it built
     # card by card, so a sweep run against that same fixture moves numbers it asserts —
@@ -1766,6 +1910,18 @@ def check_box_claims(checks: Checks) -> None:
                 [f"Scarlet {game}" for game in games_in_box],
                 f"and every card of a box of {label} takes its own game's set",
             )
+
+    # AN OLD SCREEN'S WHOLE-BOX CLAIM never writes a card it did not show.
+    with _home_and_server() as (home, port):
+        capture_server.do_capture(capture_payload(6))
+        read = _digest(6)
+        capture_server.do_capture(capture_payload(6))  # the other device
+        _refused(checks, home, port, "PUT", "/inventory/6", {"note": "blue", "content_digest": read},
+                 (409, "box_changed"), "a whole-box claim naming the box before a card was added")
+        _unnamed(checks, home, port, "PUT", "/inventory/6", {"note": "blue"},
+                 "a whole-box claim that names no box as read")
+        _accepted(checks, port, "PUT", "/inventory/6", {"note": "blue", "content_digest": _digest(6)},
+                  "control: a whole-box claim naming the box as it stands")
 
 
 def check_place_neighbors(checks: Checks) -> None:
@@ -2846,6 +3002,47 @@ def check_section_names(checks: Checks) -> None:
                 f"after {label} {shape}, every divider that stayed keeps its own section's name",
             )
 
+    # AN OLD SCREEN'S SECTION SAVE never moves a divider or a name that another screen changed since.
+    with _home_and_server() as (home, port):
+        for _ in range(6):
+            capture_server.do_capture(capture_payload(3))
+        capture_server.do_put_box(3, {"sections": [1, 4]})
+        read = _digest(3)
+        capture_server.do_put_box(3, {"sections": [1, 3, 4]})  # the other device splits
+        _refused(checks, home, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}, "content_digest": read},
+                 (409, "box_changed"), "a names save from before the split")
+        # A sale moves no divider key, so `layout_token` alone would not see it, and a draft in card counts would.
+        read = _digest(3)
+        token = Store().read().inventory.layout_token(3)
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+        checks.equal(Store().read().inventory.layout_token(3), token, "precondition: the sale keeps the layout token")
+        _refused(checks, home, port, "PUT", "/boxes/3", {"sections": [1, 3, 4], "content_digest": read},
+                 (409, "box_changed"), "a sections save from before a sale")
+        _unnamed(checks, home, port, "PUT", "/boxes/3", {"sections": [1, 4]}, "a sections save that names no box as read")
+        _unnamed(checks, home, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}},
+                 "a names save that names no box as read")
+        _accepted(checks, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}, "content_digest": _digest(3)},
+                  "control: a names save naming the box as it stands")
+        _accepted(checks, port, "PUT", "/boxes/3", {"name": "Bulk"}, "control: a rename, which carries no layout,")
+
+    # A CARD THE FREE READER IDENTIFIED since the screen's read did not move, so the box is as read. A sale is not.
+    with _home_and_server() as (home, port):
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(5))
+        read = _digest(5)
+        capture_server.do_mark_sold(5, 2, {"cid": cid_at(5, 2)})
+        _refused(checks, home, port, "DELETE", f"/boxes/5?content_digest={read}", None,
+                 (409, "box_changed"), "control: a delete naming the box as read before a sale")
+        read = _digest(5)
+        with Store().write() as snapshot:
+            snapshot.inventory.record_identification(
+                "5/1", name="Pikachu", number="1", printed_total="100", confidence="high",
+            )
+        checks.equal(Store().read().inventory.get("5/1").state, master.IDENTIFIED,
+                     "precondition: the identification changed the card's state")
+        _accepted(checks, port, "DELETE", f"/boxes/5?content_digest={read}", None,
+                  "a delete naming the box as read before a card was identified")
+
     # TWO DIVIDERS MOVED IN ONE SAVE KEEP BOTH NAMES, also where one lands exactly on the other's old start.
     for label, edit in (
         ("to new starts", [1, 5, 10]),
@@ -3101,7 +3298,7 @@ def check_card_decoration_one_home(checks: Checks) -> None:
         # "The ratchet"), so they must match on the shared fields and carry no listing facts.
         # `/inventory/copies` also leaves `neighbors` and `section_gaps` null on purpose.
         listing_keys = ("listing", "listing_differs", "reading_differs")
-        listing_routes = ("box", "card_row")
+        listing_routes = ("box", "card_row", "recent")
         shared = ("number_display", "label", "section", "place")
 
         def trim(record, name):
@@ -3152,13 +3349,14 @@ def check_card_decoration_one_home(checks: Checks) -> None:
 
         # A card with a SKU is the printing its SKU names, so the screen needs it beside the listing's name and number.
         checks.ok(
-            not (base_full.get("listing") or {}).get("printing"),
-            "a plain Near Mint SKU carries no printing", str(base_full.get("listing")),
+            not (base_full.get("listing") or {}).get("finish"),
+            "a plain Near Mint SKU carries no finish", str(base_full.get("listing")),
         )
         with Store().write() as snapshot:
             snapshot.skus.entries[sku] = snapshot.skus.entries[sku]._replace(condition="Near Mint Foil", printing="Foil")
         foil = capture_server.do_inventory_box(1)["cards"]["1/1"].get("listing") or {}
-        checks.equal(foil.get("printing"), "Foil", "the box route sends the printing of the card's SKU")
+        checks.equal(foil.get("finish"), "Foil", "the box route sends the finish of the card's SKU")
+        checks.ok("printing" not in foil, "and the finish has that one name on the wire", str(sorted(foil)))
 
 
     # A CARD MOVED TWICE. Its first old place says where it stands now, and a refusal there names that place.

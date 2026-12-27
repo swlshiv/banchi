@@ -248,11 +248,12 @@ class Rows(MutableMapping):
 
     def _picked(self, obj: Any, equals: Dict[str, Any], columns: Sequence[str]):
         """The `columns` values of `obj` when it matches `equals`, else None. One
-        `spec.columns` call per row, where `_matches` then a second read took two."""
+        `spec.columns` call per row, where `_matches` then a second read took two.
+        A name that is no column is a payload field (`store/db.py` `PAYLOAD_FIELDS`), read off `obj`."""
         derived = self.spec.columns(obj)
         if not all(derived.get(name) == value for name, value in equals.items()):
             return None
-        return tuple(derived.get(name) for name in columns)
+        return tuple(derived[name] if name in derived else getattr(obj, name, None) for name in columns)
 
     def where(self, **equals) -> List[Any]:
         """Every record whose indexed columns equal `equals`, in key order.
@@ -362,6 +363,9 @@ class Rows(MutableMapping):
         columns. A source with no column list answers each shape on its own.
         """
         every = getattr(self.source, "columns", None)
+        # A whole-table pass also reads the payload fields, so every whole-table shape still shares one.
+        if every and not equals:
+            every = tuple(every) + tuple(getattr(self.source, "payload_fields", ()))
         if not every or not set(columns) <= set(every):
             return list(self.source.select(columns, equals))
         ask = tuple(sorted(equals.items(), key=lambda pair: pair[0]))

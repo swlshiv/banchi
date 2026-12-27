@@ -33,6 +33,19 @@
   background: var(--bn-surface);
   box-shadow: var(--bn-shadow-1);
 }
+/* A BAR TALLER THAN THE WINDOW LESS 8rem DOES NOT STICK (`Pricing.tsx` `measureBar` marks it). It stays positioned,
+   so the lists it opens still paint over the worklist. A phone's bar is pinned to the bottom (below). */
+@media (min-width: 640px) {
+  .pricing-bar[data-tall] { position: relative; }
+}
+/* WHAT THE SERVER SAID OPENS UNDER THE STUCK BAR, where page scroll never brings its end into view: it takes the height
+   of the Send card's floating lists (`SendCard.css` `.send-moves`) and scrolls inside it. Its lines keep their breaks. */
+.pricing-bar .bn-notice-said-body {
+  max-height: min(40vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-line;
+}
 .pricing-bar-says {
   flex: 0 0 auto;
   min-width: 0;
@@ -84,7 +97,7 @@
 /* A phone's bar is fixed to the bottom, so there the line of an unsent read takes no room. A failure, and what a sent read
    says (`.pricing-bar-next` is drawn on one only), take a row of their own above the Send card, so the card never lies over it. */
 @media (max-width: 639px) {
-  .pricing-says-slot:not(:has(.pricing-send-trouble, .pricing-bar-next)) { display: none; }
+  .pricing-says-slot:not(:has(.pricing-send-trouble, .pricing-line-trouble, .pricing-bar-next)) { display: none; }
   .pricing-bar:has(.pricing-send-trouble, .pricing-bar-next) { flex-wrap: wrap; }
 }
 
@@ -108,6 +121,31 @@
   font-size: var(--bn-fs-sm);
   color: var(--bn-ink-3);
 }
+
+/* ---- what a price change says (`docs/design/markdown-says-what-it-sent/`) ------------------- */
+.pricing-send-trouble.send-moves .send-names { left: 0; right: 0; }
+.pricing-send-trouble .bn-notice-action { display: flex; gap: var(--bn-2); }
+/* The read view's press keeps one width from 0 to 999 prices, so a closed read turning open moves nothing. */
+.send-act > .send-press.pricing-press-read { min-width: 17rem; }
+/* The read line: its words and a failed read share one cell, sized by the words alone (D313). A failure longer than the
+   words wraps inside the cell, never over the presses beside it. */
+.pricing-line-cell { display: grid; align-items: center; min-width: 0; }
+.pricing-line-cell > * { grid-area: 1 / 1; min-width: 0; }
+.pricing-line-cell > [data-off] { visibility: hidden; }
+.pricing-line-trouble { contain: inline-size; display: flex; align-items: center; gap: var(--bn-2); line-height: var(--bn-lh-snug); color: var(--bn-ink); }
+.pricing-line-trouble > .bn-icon { flex: none; color: var(--bn-warn); }
+.pricing-line-trouble .bn-notice-said { flex: 0 0 auto; order: 0; position: relative; padding: 0; margin: 0; }
+.pricing-line-trouble .bn-notice-said-body { position: absolute; z-index: 30; left: 0; top: calc(100% + var(--bn-1)); width: max-content; max-width: 20rem; white-space: normal; padding: var(--bn-2) var(--bn-3); background: var(--bn-surface); border: 1px solid var(--bn-line); border-radius: var(--bn-r); box-shadow: var(--bn-shadow-2); }
+/* The settings sheet: its first line and a failed read share one two-line cell, so no field moves. */
+.pricing-sheet-slot { display: grid; align-items: start; min-height: calc(var(--bn-5) + var(--bn-control-h-sm)); margin-bottom: var(--bn-3); }
+.pricing-sheet-slot > * { grid-area: 1 / 1; min-width: 0; }
+.pricing-sheet-slot > [data-off] { visibility: hidden; }
+.pricing-sheet-slot > .pricing-sheet-says { margin: 0; }
+.pricing-sheet-trouble { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--bn-2); align-items: center; font-size: var(--bn-fs-md); line-height: var(--bn-5); color: var(--bn-ink); }
+.pricing-sheet-trouble > .bn-icon { color: var(--bn-warn); }
+.pricing-sheet-trouble > b { font-weight: 600; }
+.pricing-sheet-trouble .bn-notice-said { grid-column: 2; position: relative; padding: 0; margin: 0; }
+.pricing-sheet-trouble .bn-notice-said-body { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + var(--bn-1)); padding: var(--bn-2) var(--bn-3); background: var(--bn-surface); border: 1px solid var(--bn-line); border-radius: var(--bn-r); box-shadow: var(--bn-shadow-2); }
 
 /* ---- the list ------------------------------------------------------------------------------ */
 .pricing-list {
@@ -204,6 +242,8 @@
 .pricing-group-lede { font-weight: 400; color: var(--bn-ink-3); min-width: 0; }
 /* AN EMPTY GROUP STILL DRAWS, QUIETLY: it takes no more of the column than its words need, so the first row stays in view. */
 .pricing-group-head[data-empty='true'] { padding-block: 0; line-height: var(--bn-lh-tight); font-weight: 600; color: var(--bn-ink-3); }
+/* A SEARCH OR A FILTER EMPTIES GROUPS TOGETHER: their headings then take room, clear of the captions and of each other. */
+.pricing-list[data-filtered='true'] .pricing-group-head[data-empty='true'] { padding-block: var(--bn-1); line-height: var(--bn-lh-base); }
 
 .pricing-row {
   position: relative;
@@ -222,6 +262,10 @@
 .pricing-row[data-cap='full'][data-listed] .pricing-ref { opacity: 1; }
 .pricing-row input,
 .pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
+/* A bar that does not stick covers no row, so no room is left for it. */
+@media (min-width: 640px) {
+  .pricing:has(.pricing-bar[data-tall]) .pricing-row :is(input, button) { scroll-margin-block-start: var(--bn-4); }
+}
 
 .pricing-thumb {
   position: relative;
@@ -261,7 +305,9 @@ span.pricing-thumb { cursor: default; }
    having uniform centering" — inline after the name, its x moved with the name's own length).
    `display: block` puts it under the name rather than beside it, so it always starts at the
    id column's left edge, whatever the row above it says. */
-.pricing-flag { display: block; font-size: var(--bn-fs-sm); font-weight: 600; }
+/* `.pricing-flag-room` is the same line with no words: a flag the load drew that a re-read took away (D313). */
+.pricing-flag,
+.pricing-flag-room { display: block; font-size: var(--bn-fs-sm); font-weight: 600; }
 .pricing-flag[data-tone='warn'] { color: var(--bn-warn); }
 /* EVERY FACT THAT CHANGES A PRICE DECISION READS AT 4.5:1 OR BETTER (UX-026): the meta line is
    `--bn-ink-3`, never the non-text `--bn-ink-4`. */
@@ -349,14 +395,21 @@ span.pricing-thumb { cursor: default; }
   .pricing-list[data-copies='some'] .pricing-row > * { grid-row: 1 / 3; }
   .pricing-list[data-copies='some'] .pricing-row > .pricing-id,
   .pricing-list[data-copies='some'] .pricing-refs > .pricing-ref,
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-col-trend { grid-row: 1; }
+  .pricing-list[data-copies='some'] .pricing-row > :is(.pricing-col-range, .pricing-col-trend) { grid-row: 1; }
   .pricing-list[data-copies='some'] .pricing-row > .pricing-reason { grid-row: 2; grid-column: item / reason-end; }
   /* A row with no reason gives its second line to the name and figures, so the price source under the
      price on a narrow desk adds no height. */
-  .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-trend),
+  .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-range, .pricing-col-trend),
   .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) .pricing-refs > .pricing-ref { grid-row: 1 / 3; }
 }
 .pricing-reason[data-tone='warn'] { color: var(--bn-warn); }
+/* A REASON KEEPS THE BOX THE LOAD DREW (`ReasonLine`, D313): the load's words and the longest words a rule press can bring
+   size it, unseen and stacked, and the current words lie over them. */
+.pricing-reason[data-held] { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
+.pricing-reason-ghost { grid-area: 1 / 1; visibility: hidden; }
+.pricing-reason-ghost > span::before { content: attr(data-words); }
+.pricing-reason[data-held] > .pricing-reason-words { position: absolute; inset: 0; overflow: hidden; }
+.pricing-reason[data-held] > .pricing-reason-words[data-cut] { display: -webkit-box; -webkit-box-orient: vertical; }
 
 /* MARKET AND LOWEST ARE COLUMNS ON A DESK: the wrapper draws no box, so its two cells are the row's own. A narrow desk gives it a line under the facts (below). */
 .pricing-refs { display: contents; }
@@ -479,6 +532,8 @@ span.pricing-thumb { cursor: default; }
 .pricing-state { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pricing-state-ok { color: var(--bn-ok); }
 .pricing-state-warn { color: var(--bn-warn); }
+/* A SEND'S REASON TAKES TWO LINES under the field: the second runs into the row's own foot, so no row grows (D313). */
+.pricing-stayed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; flex: none; margin-top: calc(-1 * var(--bn-0-5)); line-height: var(--bn-lh-tight); white-space: normal; }
 /* ONE LOCK TREATMENT IN EITHER STATE (the owner's review, 2026-09-26: "the lock is a tinted
    square in one state and bare in the other"). `IconButton`'s shared `aria-pressed` style
    (kit.css) tints a toggle's pressed state everywhere else in the app, and that reads fine on
@@ -733,8 +788,17 @@ span.pricing-thumb { cursor: default; }
 /* ---- the one list: send figures, value line, price source, tick on a new copy ---------------------------- */
 .pricing-figures { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--bn-1); }
 .pricing-figures-head { margin: 0; font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; color: var(--bn-ink); }
-.pricing-figures-parts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+/* `align-content: start`: the line is as tall as its longest copy, and its own lines stay together at the top. */
+.pricing-figures-parts, .pricing-figures-most { margin: 0; display: flex; flex-wrap: wrap; align-content: start; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+/* THE UNSEEN COPY holds the room. Generated content stays out of the text. */
+.pricing-figures-most { visibility: hidden; }
+.pricing-figures-most > span::before { content: attr(data-room); }
 .pricing-figures-parts b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pricing-figures-parts [data-tone='warn'] b { color: var(--bn-warn); }
+/* THE PRESS KEEPS ITS BOX AT A COUNT OF 0, so the line never changes its wrap. Its hit area reaches less far down than a tile's:
+   the send press sits under the words and would paint over it. */
+.pricing-figures-parts [data-off] { visibility: hidden; }
+.pricing-figures .pricing-figures-parts .bn-btn.bn-tile-act::after { inset: calc(-1 * var(--bn-4)) calc(-1 * var(--bn-2)) calc(-1 * var(--bn-2)); }
 .pricing-value-line { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 /* WHAT TCGPLAYER HOLDS NOW and an arrow, up to the field, on the field's line. The track is `auto`, and every row draws the same
    hidden ghost of the widest price a row shows ("$9,999.99", mono as `.bn-money`), plus the arrow where it is drawn, so the track is

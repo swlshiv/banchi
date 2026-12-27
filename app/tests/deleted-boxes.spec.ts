@@ -2,7 +2,7 @@
 // Governs: D134, D196, D313
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
-import { settleMotion } from './motionSettled'
+import { afterPaint, settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import { sealEveryTest } from './shell'
 
@@ -115,6 +115,25 @@ test.describe('the Deleted boxes shelf', () => {
     await expect(page.getByText('Mark sold')).toHaveCount(0)
   })
 
+  test('the shelf asks for no price while he walks its records', async ({ page }) => {
+    const skus = ['9191400', '9191486']
+    await openInventory(page, [
+      departed({ how: 'retired', name: 'Thievul', box: 3, index: 1, boxName: 'Old rares', buried: true, sku: skus[0] }),
+      departed({ how: 'sold', name: 'Ambessa, Respected and Feared', box: 3, index: 2, boxName: 'Old rares', buried: true, sku: skus[1] }),
+    ])
+    const asked: string[][] = []
+    await page.route(/\/pipeline\/price-now\?/, (route) => {
+      asked.push(new URL(route.request().url()).searchParams.getAll('sku'))
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: {} }) })
+    })
+    await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
+    await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await page.getByRole('list', { name: 'Records from deleted boxes' }).getByRole('button', { name: /Ambessa/ }).click()
+    await expect(page.getByRole('heading', { name: 'Ambessa, Respected and Feared' })).toBeVisible()
+    await afterPaint(page)
+    expect(asked, 'a pane that draws no Market figure asked for a price').toEqual([])
+  })
+
   test('moves nothing above the shelf when it is pressed (D313)', async ({ page }) => {
     await openInventory(page, DEPARTED)
     const first = page.locator('.browse-boxcell').first()
@@ -172,8 +191,10 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
 
   test('the shelf is reached while the boxes are unread', async ({ page }) => {
     let failing = true
+    /* More boxes than the list above the shelf can show at once. */
+    const many = { boxes: [...BOXES.boxes, ...Array.from({ length: 30 }, (_, at) => ({ ...BOXES.boxes[1]!, box: 100 + at, name: `Shelf ${at + 1}` }))] }
     await openInventory(page, DEPARTED, {
-      boxesRoute: (route) => (failing ? boxesFail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOXES) })),
+      boxesRoute: (route) => (failing ? boxesFail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(many) })),
     })
     await expect(page.getByText('Could not read your boxes')).toBeVisible()
     const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
@@ -195,7 +216,8 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     await page.getByRole('button', { name: 'Try Again', exact: true }).click()
     await expect(page.getByText('Could not read your boxes')).toHaveCount(0)
     const cells = page.locator('.browse-boxcell')
-    await expect(cells, 'no rail after Try Again, so no way on').toHaveCount(3)
+    await expect(cells, 'no rail after Try Again, so no way on').toHaveCount(many.boxes.length + 1)
+    await expect.soft(shelf, 'the chosen Deleted boxes cell fell out of view when the boxes filled the list').toBeInViewport({ ratio: 0.9 })
     await expect(page.locator('.browse-body-loading'), 'the loading shape stands after the boxes were read').toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
     await expect(page.getByRole('searchbox'), 'Try Again did not bring the search back').toHaveAttribute('placeholder', /^Search \d+ box/)
@@ -203,7 +225,7 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     const boxRead = page.waitForRequest(/\/inventory\/1$/)
     await cells.filter({ hasText: 'Common bulk' }).click()
     await boxRead
-    await expect(cells, 'the rail left while the pressed box was being read').toHaveCount(3)
+    await expect(cells, 'the rail left while the pressed box was being read').toHaveCount(many.boxes.length + 1)
     release()
     // "Moved from" is a fact of the box's own card, which no record of a deleted box draws.
     await expect(page.getByText('Moved from', { exact: true })).toBeVisible()
@@ -309,6 +331,18 @@ test.describe('two deleted boxes that had the same number', () => {
       const heads = await list.locator('.browse-secttitle').allTextContents()
       expect(new Set(heads).size, `two groups read the same: ${heads.join(' / ')}`).toBe(2)
       for (const head of heads) expect(head, 'the box’s name is gone from its head').toContain('Box 12')
+    })
+
+    if (trades !== null) test('two boxes of one name deleted in the same minute still read apart', async ({ page }) => {
+      await openInventory(page, [
+        buried('Volcanion', 'Box 12', trades, 1, '2026-09-26T12:00:01.000+00:00'),
+        buried('Eiscue', 'Box 12', bulk, 1, '2026-09-26T12:00:30.000+00:00'),
+      ])
+      await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
+      const heads = page.getByRole('list', { name: 'Records from deleted boxes' }).locator('.browse-secttitle')
+      await expect(heads).toHaveCount(2)
+      const said = await heads.allTextContents()
+      expect(new Set(said).size, `two groups read the same: ${said.join(' / ')}`).toBe(2)
     })
   }
 })
@@ -464,7 +498,7 @@ async function openInventory(
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [] }) }),
   )
   await page.route(
-    /\/boxes$/,
+    /\/boxes(\?.*)?$/,
     options.boxesRoute ??
       ((route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(options.boxes ?? BOXES) })),
   )
@@ -525,3 +559,22 @@ test.describe('#/inventory names where a moved card came from', () => {
     await expect(page.locator('.browse-fact', { hasText: 'Moved from' })).toHaveCount(0)
   })
 })
+
+for (const width of [1440, 820]) {
+  test(`a deleted box’s head with its delete date and time keeps to one line at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const buried = (name: string, at: string) => ({ ...departed({ how: 'sold', name, box: 12, index: 1, boxName: 'Old rares', buried: true }), buried_at: at })
+    await openInventory(page, [buried('Volcanion', '2026-09-26T12:00:00+00:00'), { ...buried('Eiscue', '2026-09-26T18:30:00+00:00'), box: 13 }])
+    await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
+    const heads = page.getByRole('list', { name: 'Records from deleted boxes' }).locator('.browse-secttitle')
+    await expect(heads).toHaveCount(2)
+    await settleMotion(page)
+    for (const head of await heads.all()) {
+      const lines = await head.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return (el.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight)
+      })
+      expect(lines, `the head wraps: ${await head.textContent()}`).toBeLessThan(1.6)
+    }
+  })
+}

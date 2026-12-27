@@ -53,7 +53,7 @@ pass=0
 fail=0
 say() { printf '  %-6s %s\n' "$1" "$2"; }
 ok()  { pass=$((pass + 1)); say "ok" "$1"; }
-bad() { fail=$((fail + 1)); say "FAIL" "$1"; }
+bad() { fail=$((fail + 1)); printf 'FAIL   %s\n' "$1"; }
 
 # One temp root, one run folder per run named <pid>-<hex32>. Teardown removes the run folder.
 TEMP_ROOT="${TMPDIR:-/tmp}/banchi-test-temp"

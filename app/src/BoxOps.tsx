@@ -1,6 +1,6 @@
 import { byteSize } from './kit/dataRules'
 import { titleCase } from './CardHero'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { afterWrite } from './afterWrite'
 
 import type {
@@ -8,6 +8,7 @@ import type {
   BoxDeleteResult,
   BoxRecord,
   GameEntry,
+  JoinAgainRun,
   LeftCard,
   BoxListingPlan,
   BoxListingRow,
@@ -21,9 +22,12 @@ import type {
   ProductEntry,
   SectionDetail,
 } from './types'
-import type { Failure } from './server'
+import type { BoxPress, Failure } from './server'
 import {
+  BOX_CHANGED,
   applyBoxClaims,
+  boxChangedSaid,
+  getBoxes,
   deleteBox,
   describeFailure,
   getBoxListings,
@@ -42,14 +46,17 @@ import {
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
-import { figureWrittenAt, readingAgo, readingBound } from './cardState'
+import { runDay } from './RunsStage'
+import { monthDay } from './dates'
+import { figureWrittenAt, readingAgo, readingBound, staleReading } from './cardState'
 import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
 } from './kit'
-import { UNNAMED_BOX } from './kit/data'
-import { toast } from './kit/toast'
-import { Dialog as Overlay } from './kit/overlay'
+import { boxTitle, UNNAMED_BOX } from './kit/data'
+import { clearToastAction, dismissToast, toast } from './kit/toast'
+import { Dialog as Overlay, Popover } from './kit/overlay'
+import { useHoldUnsavedWork } from './useLeaveWarning'
 import './BoxOps.css'
 
 /* The box operations — D20's object, made visible and editable.
@@ -79,8 +86,8 @@ const NO_LISTINGS: Readonly<Record<string, Listing>> = {}
  * cell said `read 3 hours ago` directly above a release plan whose every line said
  * `read 1 day ago`. The oldest is a BOUND rather than a stamp — nothing in the map is older
  * than it — so it can understate freshness and can never overstate it, and it is worded as a
- * bound (`read within 4 days`) so it is not mistaken for a reading taken then. The per-SKU
- * age, which is exact and box-scoped, is on every line of the plan below. */
+ * bound so it is not mistaken for a reading taken then. The per-SKU age, which is exact and
+ * box-scoped, is on every line of the plan below. */
 /** The oldest `live_as_of` in the store — a BOUND on staleness, not any one SKU's age.
  *
  *  `live_as_of` AND NOT `at` SINCE D115, and the switch matters more than it looks. `at` is
@@ -298,6 +305,32 @@ const NO_CARDS: readonly PickGroup[] = []
 
 type Editing = 'name' | 'sections' | 'section-names' | 'claims' | 'move' | null
 
+/** Run one write over the whole box. A refusal because the box changed answers null and is said at the press. */
+type Guarded = <T,>(press: BoxPress, run: () => Promise<T>) => Promise<T | null>
+
+/** The refusal toast that stands for each box, by box number. It has no clock and it states counts, so it leaves when a
+ *  later answer on that box lands or its sheet opens again. It lives here because the toast outlives the screen. */
+const refusalToasts = new Map<number, number>()
+
+function dismissRefusal(box: number): void {
+  const id = refusalToasts.get(box)
+  if (id !== undefined) dismissToast(id)
+  refusalToasts.delete(box)
+}
+
+/** The typed section names, moved with their dividers from one read of the box to the next. A field the person did not
+ *  type takes the stored name. A typed name whose divider is gone stays on its section number. */
+function rekeyNames(was: BoxRecord, now: BoxRecord, drafts: Readonly<Record<number, string>>): Record<number, string> {
+  const key = (detail: SectionDetail) => detail.div ?? String(detail.section)
+  const typed = was.sections_detail.filter((detail) => (drafts[detail.section] ?? '') !== (detail.name ?? ''))
+  const byDivider = new Map(typed.map((detail) => [key(detail), drafts[detail.section] ?? '']))
+  const stands = new Set(now.sections_detail.map(key))
+  const orphaned = new Map(typed.filter((detail) => !stands.has(key(detail))).map((detail) => [detail.section, drafts[detail.section] ?? '']))
+  return Object.fromEntries(
+    now.sections_detail.map((detail) => [detail.section, byDivider.get(key(detail)) ?? orphaned.get(detail.section) ?? detail.name ?? '']),
+  )
+}
+
 export function BoxOps({
   record,
   cards = NO_CARDS,
@@ -306,6 +339,8 @@ export function BoxOps({
   open,
   onClose,
   onMoved,
+  onStale,
+  onShowAgain,
   onCardLeft,
 }: {
   record: BoxRecord
@@ -323,13 +358,85 @@ export function BoxOps({
   listings?: Readonly<Record<string, Listing>>
   open: boolean
   onClose: () => void
+  /** A press was refused because the box changed: keep handing this sheet `read`, not the newer read. */
+  onStale: (read: BoxRecord) => void
+  /** Show It Again: hand the sheet the box as it is now. */
+  onShowAgain: () => void
 }) {
   const { busy, trouble, write } = useSheetWrite()
-  const onWrite = (patch: {
-    name?: string
-    sections?: number[]
-    section_names?: Record<number, string>
-  }) => write(() => afterWrite(() => updateBox(record.box, patch)))
+  /* A PRESS FROM A SHEET ANOTHER DEVICE HAS PASSED (`box_changed`). Each whole-box write names the box by the
+   * `content_digest` this sheet drew. Refused, the sheet stays as it was read, and the answer stands at the pressed
+   * button (nothing on the sheet moves) until Show It Again. `now` is the box read after the refusal, for the count.
+   * A button the person has closed before the answer lands anchors nothing, so that answer is a toast. */
+  const [stale, setStale] = useState<{ press: BoxPress; read: BoxRecord; now: BoxRecord | null | undefined; open: boolean } | null>(null)
+  const clicked = useRef<HTMLElement | null>(null)
+  const pressed = useRef<HTMLElement | null>(null)
+  /* The opening of the sheet that stands now, null while it is closed. An answer that lands later asks whether the one
+   * its press was made on still stands. `offers` are the toasts whose Show It Again belongs to that opening: the press
+   * goes with it, because a closed sheet holds nothing to show again. */
+  const opening = useRef<{ readonly offers: number[] } | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const standing = { offers: [] as number[] }
+    opening.current = standing
+    return () => {
+      opening.current = null
+      standing.offers.forEach(clearToastAction)
+    }
+  }, [open])
+  useEffect(() => {
+    if (open) dismissRefusal(record.box)
+  }, [open, record.box])
+  const takeNewRead = (gone: boolean) => {
+    setStale(null)
+    onShowAgain()
+    if (gone) onClose()
+  }
+  const guarded: Guarded = async (press, run) => {
+    /* The button that sent this write, read before the request goes out: it takes no pointer while busy, so a second
+       press of it, or one on plain text, lands on no button and would leave the answer with nowhere to stand. */
+    const button = clicked.current
+    const pressedOn = opening.current
+    const sheetStands = () => pressedOn !== null && opening.current === pressedOn
+    setStale(null)
+    try {
+      const done = await run()
+      dismissRefusal(record.box)
+      return done
+    } catch (err) {
+      if (describeFailure(err).code !== BOX_CHANGED) throw err
+      if (sheetStands()) onStale(record)
+      const now = await getBoxes(undefined, { withDigest: true })
+        .then((summary) => summary.boxes.find((one) => one.box === record.box) ?? null)
+        .catch(() => undefined)
+      dismissRefusal(record.box)
+      if (sheetStands() && button?.isConnected === true) {
+        pressed.current = button
+        setStale({ press, read: record, now, open: true })
+        return null
+      }
+      const refusal = { kind: 'refusal', tone: 'warn', ...boxChangedSaid(press, record, now, boxTitle(record.name, record.box)) } as const
+      if (sheetStands()) {
+        const offer = toast({ ...refusal, action: { label: 'Show It Again', onPress: () => takeNewRead(now === null) } })
+        pressedOn?.offers.push(offer)
+        refusalToasts.set(record.box, offer)
+      } else {
+        /* With no sheet up, nothing drawn is the old read, so the box screen takes the new one now. A sheet opened
+           since the press keeps its own read. */
+        if (opening.current === null) onShowAgain()
+        refusalToasts.set(record.box, toast(refusal))
+      }
+      return null
+    }
+  }
+  const onWrite = (
+    press: BoxPress,
+    patch: {
+      name?: string
+      sections?: number[]
+      section_names?: Record<number, string>
+    },
+  ) => write(() => guarded(press, () => afterWrite(() => updateBox(record.box, { ...patch, content_digest: record.content_digest }))))
   /* D132 — one draft per section, keyed by ordinal, seeded from what the wire says now. */
   const [sectionNames, setSectionNames] = useState<Record<number, string>>({})
   const [editing, setEditing] = useState<Editing>(null)
@@ -348,6 +455,14 @@ export function BoxOps({
    * `moveTo`, cleared whenever `moveTo` changes. */
   const [sectionDiv, setSectionDiv] = useState<string | null>(null)
   const [moved, setMoved] = useState<MoveCardsResult | null>(null)
+  /* A refused Move's choices, for the box they were made in. The sheet closes so the card can be shown, and the next
+   * press of Move on that box starts from them. */
+  const kept = useRef<{
+    readonly box: number
+    readonly ticks: ReadonlyMap<number, string> | null
+    readonly moveTo: string
+    readonly sectionDiv: string | null
+  } | null>(null)
   /* S4: MOST RECENT FIRST — the same rule `Inventory.tsx:MovePanel` and the rail sort by.
      `boxes` arrives in the server's own order (box number), which said nothing about which
      box the hand was likeliest to reach for. */
@@ -409,6 +524,15 @@ export function BoxOps({
   /* Every ticked card goes, gone or changed ones too: the server refuses the whole write for a card that is gone or
    * changed. A sold card keeps its `cid`, so Claims takes the write, skips that card and says so. */
   const picked = () => selection.map((index) => cardAim({ box: record.box, index, cid: ticks?.get(index) }))
+  /* The game shared by the cards a Claims write reaches, whose vocabulary its editor offers. Null where they differ,
+   * or name none, which leaves the registry's default. */
+  const reachedGames = new Set(
+    cards
+      .flatMap((section) => section.cards)
+      .filter((card) => (selection.length > 0 ? ticks?.has(card.index) === true : card.departed !== true))
+      .map((card) => card.game ?? null),
+  )
+  const sharedGame = reachedGames.size === 1 ? ([...reachedGames][0] ?? null) : null
   const picker =
     pool.length === 0 ? null : <CardPicker
         whole="Whole Box"
@@ -466,7 +590,9 @@ export function BoxOps({
       return
     }
     const result = await write(() =>
-      afterWrite(() => applyBoxClaims(record.box, patch, selection.length > 0 ? picked() : undefined)),
+      guarded('claims', () =>
+        afterWrite(() => applyBoxClaims(record.box, patch, selection.length > 0 ? picked() : undefined, record.content_digest)),
+      ),
     )
     if (result !== null) {
       setClaimed(result)
@@ -499,20 +625,30 @@ export function BoxOps({
     setRefused(null)
     setSectionTrouble(null)
     const result = await write(() =>
-      afterWrite(async () => {
-        try {
-          return await moveCards(record.box, selection.length > 0 ? picked() : null, toBox, {
-            div: sectionDiv as string,
-            layoutToken: moveTargetToken as string,
-          })
-        } catch (err) {
-          const left = cardThatLeft(err)
-          if (left === null || onCardLeft === undefined) throw err
-          return { left }
-        }
-      }),
+      guarded('move', () =>
+        afterWrite(async () => {
+          try {
+            return await moveCards(
+              record.box,
+              selection.length > 0 ? picked() : null,
+              toBox,
+              { div: sectionDiv as string, layoutToken: moveTargetToken as string },
+              record.content_digest,
+            )
+          } catch (err) {
+            const left = cardThatLeft(err)
+            if (left === null || onCardLeft === undefined) throw err
+            return { left }
+          }
+        }),
+      ),
     )
     if (result !== null && 'left' in result) {
+      /* Only the card that left drops out of a hand pick. A moved card is named at its new place, so its cid finds it. */
+      const { left } = result
+      const stays = ([index, cid]: readonly [number, string]) =>
+        !((left.cid !== '' && cid === left.cid) || (left.box === record.box && index === left.index))
+      kept.current = { box: record.box, ticks: ticks === null ? null : new Map([...ticks].filter(stays)), moveTo, sectionDiv }
       /* The sheet goes, so the toast's press can walk to the card. */
       closeEdit()
       onClose()
@@ -565,26 +701,51 @@ export function BoxOps({
   }, [sectionStillThere])
 
 
+  /* What the open editor was filled with: a field that differs from it is typed and not saved, and the page
+   * asks before it unloads. Read against this and not against the box, which may be another one by now. */
+  const [filled, setFilled] = useState<{ draft: string; names: Record<number, string> }>({ draft: '', names: {} })
+  useHoldUnsavedWork(
+    editing === 'section-names'
+      ? Object.entries(sectionNames).some(([section, name]) => name !== filled.names[Number(section)])
+      : (editing === 'name' || editing === 'sections') && draft !== filled.draft,
+  )
+
+  /* The drafts are keyed by section number, and a newer read may number the dividers anew. A field he did not type takes that
+   * read's name, so it is what the editor was filled with from then on. */
+  const keyedTo = useRef(record)
+  useEffect(() => {
+    const was = keyedTo.current
+    keyedTo.current = record
+    if (was === record || editing !== 'section-names') return
+    setSectionNames((held) => rekeyNames(was, record, held))
+    setFilled((held) => ({ ...held, names: Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])) }))
+  }, [record, editing])
+
   const startEdit = (which: Exclude<Editing, null>) => {
     setRefused(null)
     setProposed(null)
     setClaimed(null)
     setMoved(null)
-    setTicks(null)
+    const held = which === 'move' && kept.current?.box === record.box ? kept.current : null
+    if (which === 'move') kept.current = null
+    setTicks(held?.ticks ?? null)
     setBySection(false)
-    setMoveTo('')
-    setSectionDiv(null)
+    setMoveTo(held?.moveTo ?? '')
+    setSectionDiv(held?.sectionDiv ?? null)
     setEditing(which)
-    setDraft(which === 'name' ? (record.name ?? '') : writeIndices(record))
-    setSectionNames(
-      Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])),
-    )
+    const next = {
+      draft: which === 'name' ? (record.name ?? '') : writeIndices(record),
+      names: Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])),
+    }
+    setFilled(next)
+    setDraft(next.draft)
+    setSectionNames(next.names)
   }
 
   /* Every section's name goes in one PUT, blanks included — a blank CLEARS, which is how a
      name is taken off again, and the server refuses nothing for a section left unnamed. */
   const saveSectionNames = async () => {
-    if (await onWrite({ section_names: sectionNames })) closeEdit()
+    if (await onWrite('names', { section_names: sectionNames })) closeEdit()
   }
 
   const closeEdit = () => {
@@ -594,7 +755,7 @@ export function BoxOps({
   }
 
   const saveName = async () => {
-    if (await onWrite({ name: draft.trim() })) closeEdit()
+    if (await onWrite('names', { name: draft.trim() })) closeEdit()
   }
 
   const proposeSections = () => {
@@ -611,22 +772,35 @@ export function BoxOps({
 
   const saveSections = async () => {
     if (proposed === null) return
-    if (await onWrite({ sections: proposed })) closeEdit()
+    if (await onWrite('sections', { sections: proposed })) closeEdit()
   }
+
+  const close = () => {
+    setStale(null)
+    onClose()
+  }
+  const showAgain = () => takeNewRead(stale?.now === null)
+  const said = stale === null ? null : boxChangedSaid(stale.press, stale.read, stale.now)
 
   if (!open) return null
 
   return (
-    <Overlay kind="sheet" label={`Manage ${record.name ?? UNNAMED_BOX}`} onClose={onClose} className="boxops-sheet">
+    <Overlay kind="sheet" label={`Manage ${record.name ?? UNNAMED_BOX}`} onClose={close} className="boxops-sheet">
       <header className="inv-sheet-head">
         <div className="inv-sheet-head-text">
           <span className="bn-eyebrow">Box</span>
           <h2 className="inv-sheet-title">{record.name ?? UNNAMED_BOX}</h2>
         </div>
-        <IconButton icon="x" label="Close" onClick={onClose} />
+        <IconButton icon="x" label="Close" onClick={close} />
       </header>
 
-      <div className="inv-sheet-body boxops-body">
+      <div
+        className="inv-sheet-body boxops-body"
+        /* Where the answer to a refused press stands. Safari gives a clicked button no focus, so it is read here. */
+        onClickCapture={(event) => {
+          clicked.current = (event.target as Element).closest('button')
+        }}
+      >
         {editing === null ? (
           <>
             <SettingsFigures title="Overview">
@@ -638,15 +812,19 @@ export function BoxOps({
               {/* A LIVE FIGURE NEVER STANDS WITHOUT ITS AGE — and this age is a BOUND, not
                   a stamp, because it is store-wide: a box record carries a count of held
                   cards and no SKUs. The oldest reading can only understate freshness, and
-                  the wording says `within` so it is not read as a moment. The exact,
-                  box-scoped age is on every line of the release plan below. */}
+                  the line says it is a bound (`Recent`, or `Oldest read`), so it is not
+                  read as this box's own. The exact, box-scoped age is on every line of the
+                  release plan below. */}
               <SettingsCensus
                 label="Listing-held"
                 value={record.listed}
                 note={
                   record.listed === 0 || readAt === null ? undefined : (
                     <span className="inv-readage boxops-readbound" title={boundHelp}>
-                      {readingBound(readAt)}
+                      {/* A recent reading says so. Past that, one old SKU anywhere in the store sets this age, so it is
+                          said as the oldest read and never as when this box was read. The words are short so the line
+                          holds one line of the tile and the tile row keeps its height. */}
+                      {staleReading(readAt) ? `Oldest read ${readingBound(readAt)}` : readingBound(readAt)}
                     </span>
                   )
                 }
@@ -722,7 +900,7 @@ export function BoxOps({
               </SettingsGroup>
             ) : null}
 
-            {claimed === null ? null : <ClaimReceipt result={claimed} boxLabel={record.name ?? UNNAMED_BOX} />}
+            {claimed === null ? null : <ClaimReceipt result={claimed} boxLabel={record.name ?? UNNAMED_BOX} cards={cards} />}
 
             {moved === null ? null : (
               <Notice
@@ -744,7 +922,7 @@ export function BoxOps({
             <SettingsGroup title="Danger" danger>
               <ReleaseListings record={record} boxes={boxes} listings={listings} />
               <ReclaimPhotos record={record} />
-              <DeleteBox record={record} onDeleted={onClose} />
+              <DeleteBox record={record} onDeleted={close} guarded={guarded} />
             </SettingsGroup>
           </>
         ) : editing === 'claims' ? (
@@ -771,7 +949,7 @@ export function BoxOps({
                   </>
                 )
               }
-              game={null}
+              game={sharedGame}
               busy={busy}
               onApply={(patch) => void applyClaims(patch)}
               onCancel={closeEdit}
@@ -820,9 +998,12 @@ export function BoxOps({
                   }}
                 />
                 <p className="bn-field-hint">
-                  {selection.length > 0
-                    ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
-                    : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
+                  {/* An empty pick also sends no list, and it is not the whole box. */}
+                  {emptyPick
+                    ? 'No card is picked.'
+                    : selection.length > 0
+                      ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
+                      : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
                 </p>
               </div>
             )}
@@ -928,6 +1109,27 @@ export function BoxOps({
           </SettingsEditor>
         )}
       </div>
+      {stale === null || said === null ? null : (
+        <Popover
+          open={stale.open}
+          onClose={() => setStale((held) => (held === null ? held : { ...held, open: false }))}
+          anchor={pressed}
+          label={said.title}
+          className="boxops-stale"
+        >
+          <Notice
+            tone="warn"
+            title={said.title}
+            action={
+              <Button size="sm" onClick={showAgain} data-autofocus="">
+                Show It Again
+              </Button>
+            }
+          >
+            {said.body}
+          </Notice>
+        </Popover>
+      )}
     </Overlay>
   )
 }
@@ -1093,13 +1295,16 @@ export function ClaimEditor({
   const [productList, setProductList] = useState<readonly ProductEntry[]>([])
   const [productGame, setProductGame] = useState<string | null>(null)
   const [armed, setArmed] = useState<readonly ClaimField[]>([])
-  const [pickedGame, setPickedGame] = useState<string | null>(game)
+  /* The person's own pick, else the game of the cards in scope, which moves as the scope does. */
+  const [chosenGame, setPickedGame] = useState<string | null>(null)
+  const pickedGame = chosenGame ?? game
   const [setHint, setSetHint] = useState('')
   const [variant, setVariant] = useState<readonly string[]>([])
   const [rarity, setRarity] = useState<readonly string[]>([])
   const [product, setProduct] = useState('')
   const [note, setNote] = useState('')
   const [refused, setRefused] = useState<string | null>(null)
+  useHoldUnsavedWork(setHint.trim() !== '' || note.trim() !== '')
 
   /* The registry, once per ask. A failed read says so with Try Again. Meanwhile the two chip rows say they have no
      vocabulary, and the product row is not drawn at all — `productGame` stays null, so nothing equals it. */
@@ -1178,6 +1383,22 @@ export function ClaimEditor({
     if (showsProduct) return
     setArmed((held) => (held.includes('product') ? held.filter((f) => f !== 'product') : held))
   }, [showsProduct])
+
+  /* A PICK IS HELD ONLY WHILE ITS CHIP IS DRAWN, so a pick made under another game never goes out. A row whose whole
+     pick went that way is switched off too: left armed with no chip pressed, it would clear the claim. */
+  useEffect(() => {
+    if (entries === null) return
+    const rows = [
+      { field: 'variant', held: variant, offered: entry?.finishes, set: setVariant },
+      { field: 'rarityClaim', held: rarity, offered: entry?.rarities, set: setRarity },
+    ] as const
+    for (const { field, held, offered, set } of rows) {
+      const drawn = held.filter((name) => (offered ?? []).includes(name))
+      if (drawn.length === held.length) continue
+      set(drawn)
+      if (drawn.length === 0) setArmed((on) => on.filter((f) => f !== field))
+    }
+  }, [entries, entry, variant, rarity])
 
   const submit = () => {
     if (armed.length === 0) {
@@ -1407,9 +1628,52 @@ function PlainInput({
   )
 }
 
+/** What a claim correction's receipt says of the cards that wait for Join Again, and where they are matched
+ *  again. The count is that of the runs it took a listing from, so it is the number their rows say. Nothing
+ *  where it took none. Several runs are not named or counted here: the list of runs marks each run that waits
+ *  and shows them first. */
+export function joinAgainSaid(n: number, runs: readonly JoinAgainRun[] = []): string | null {
+  if (n === 0) return null
+  const waits = `${count(n, 'card waits', 'cards wait')} for Join Again.`
+  if (runs.length > 1) return `${waits} Open Runs shows the waiting runs at the top. Press Join Again under Match in each.`
+  const whose = n === 1 ? 'its run' : runs.length === 1 ? 'their run' : 'each run'
+  return `${waits} Open ${whose} on Runs and press Join Again under Match.`
+}
+
+/** What a claim correction's receipt says of the cards it took off their listing that Join Again cannot give one
+ *  back: a Misc card is never matched. Nothing where it took none. */
+export function listingOffSaid(n: number): string | null {
+  if (n === 0) return null
+  return `${count(n, 'card came off its listing', 'cards came off their listings')}. Misc cards are not listed.`
+}
+
+/** The one press on that receipt. One run opens with its Match step open. More than one opens the list. */
+export function openRunPress(runs: readonly JoinAgainRun[]): { readonly label: string; readonly href: string } | null {
+  const [only, ...rest] = runs
+  if (only === undefined) return null
+  if (rest.length > 0) return { label: 'Open Runs', href: '#/runs' }
+  const day = runDay(only.run, only.created_at)
+  return {
+    label: day === '' ? 'Open Run' : `Open Run of ${monthDay(`${day}T12:00:00`)}`,
+    href: `#/runs?run=${encodeURIComponent(only.run)}&step=join`,
+  }
+}
+
 /** The receipt a box-wide apply leaves: what the scope reached, what actually changed, and
  *  which sold or retired cards the route stepped over. */
-function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: string }) {
+function ClaimReceipt({ result, boxLabel, cards }: { result: BoxClaimResult; boxLabel: string; cards: readonly PickGroup[] }) {
+  /* The route names each card it stepped over by its index alone, so the name is read off the box's own cards. */
+  const names = new Map(cards.flatMap((section) => section.cards).map((card) => [card.index, card.name]))
+  const stepped =
+    result.skipped.length === 0
+      ? null
+      : `Stepped over: ${result.skipped.map((row) => `${names.get(row.index) ?? 'a card with no name'} ${row.state}`).join(', ')}${
+          result.skipped_terminal > result.skipped.length
+            ? `, and ${result.skipped_terminal - result.skipped.length} more`
+            : ''
+        }.`
+  const runs = result.join_again_runs ?? []
+  const press = openRunPress(runs)
   return (
     <div className="boxops-receipt">
       <Notice
@@ -1420,18 +1684,15 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
             : `${count(result.applied, 'card', 'cards')} changed.`
         }
         code={`${boxLabel}: eligible ${result.eligible}, applied ${result.applied}, unchanged ${result.unchanged}, sidecars ${result.sidecars_rewritten}, skipped ${result.skipped_terminal}`}
+        action={
+          press === null ? undefined : (
+            <a className="bn-btn bn-btn-sm" href={press.href}>
+              {press.label}
+            </a>
+          )
+        }
       >
-        {result.skipped.length === 0
-          ? null
-          : /* A bulk write's receipt names the RECORDS it stepped over, by the key it aimed by.
-               These cards were not touched, so none has a slot in the result to count to, and an
-               operator matching this line against the store needs the key it was aimed by. */
-            // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
-            `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}${
-              result.skipped_terminal > result.skipped.length
-                ? `, and ${result.skipped_terminal - result.skipped.length} more`
-                : ''
-            }.`}
+        {[listingOffSaid(result.listing_off ?? 0), joinAgainSaid(result.join_again ?? 0, runs), stepped].filter(Boolean).join(' ') || null}
       </Notice>
     </div>
   )
@@ -1695,11 +1956,12 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
   }, [open, box])
 
   const run = async () => {
-    if (busy) return
+    if (busy || plan === null) return
     setBusy(true)
     setTrouble(null)
     try {
-      const result = await afterWrite(() => reclaimBoxPhotos(box))
+      /* The cards of the count on screen: the sheet may have stood open while another device sold more. */
+      const result = await afterWrite(() => reclaimBoxPhotos(box, plan.reclaimable.cids))
       setReceipt(result)
       setOpen(false)
       setPlan(null)
@@ -1725,10 +1987,11 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
 
   if (receipt !== null) {
     const kept = receipt.unreadable?.length ?? 0
+    const since = receipt.left_sold_since
     return (
       <div className="boxops-receipt">
         <Notice
-          tone={kept > 0 ? 'warn' : 'ok'}
+          tone={kept > 0 || since > 0 ? 'warn' : 'ok'}
           title={`Reclaimed ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`}
           code={receipt.keys.join(', ')}
         >
@@ -1738,6 +2001,9 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
             : ''}
           {kept > 0
             ? ` ${count(kept, 'photograph', 'photographs')} could not be read, so ${kept === 1 ? 'it was' : 'they were'} kept.`
+            : ''}
+          {since > 0
+            ? ` ${count(since, 'photograph', 'photographs')} ${since === 1 ? 'was kept: its card' : 'were kept: their cards'} sold after the count. To delete ${since === 1 ? 'it' : 'them'} too, close this and open Reclaim again.`
             : ''}
         </Notice>
       </div>
@@ -1761,8 +2027,8 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
-            Deletes the <strong>photograph</strong> of every sold card in {record.name ?? UNNAMED_BOX}; records
-            stay.{' '}
+            Deletes the <strong>photographs</strong> counted below, of sold cards in {record.name ?? UNNAMED_BOX};
+            records stay.{' '}
             <strong>No undo</strong> — a photograph can't be regenerated.
           </p>
 
@@ -1830,9 +2096,11 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
 function DeleteBox({
   record,
   onDeleted,
+  guarded,
 }: {
   record: BoxRecord
   onDeleted: () => void
+  guarded: Guarded
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -1843,7 +2111,8 @@ function DeleteBox({
     setBusy(true)
     setTrouble(null)
     try {
-      const result: BoxDeleteResult = await afterWrite(() => deleteBox(record.box))
+      const result: BoxDeleteResult | null = await guarded('delete', () => afterWrite(() => deleteBox(record.box, record.content_digest)))
+      if (result === null) return
       setOpen(false)
       toast({
         kind: 'ok',

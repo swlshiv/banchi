@@ -2,7 +2,7 @@ import { byteSize, count } from './kit/dataRules'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 
 import { readUpload } from './csvUpload'
-import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, Pill, ShipTo, Slot, type IconName, type PillTone } from './kit'
+import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, PHONE_WIDTH, Pill, ShipTo, Slot, type IconName, type PillTone } from './kit'
 import { toast } from './kit/toast'
 import { SHIP_LANES, hubState, loseBatch, noteSavedFile, setHub, useHub, type HubState } from './OrdersHubStore'
 import { describeFailure, fetchShippingFile, fillShippingStamps, forgetShippingExport, isServerFault, readShippingExport, shippingFileUrl, failureTone } from './server'
@@ -193,10 +193,9 @@ function useMinutesLeft(heldUntil: number | null, seconds: number): number {
  *  37,000 px page. The same convention `ReviewQueue.tsx`, `Pricing.tsx`, `Orders.tsx` and
  *  `BoxBrowse.tsx` already use. */
 function usePhone(): boolean {
-  const query = '(max-width: 767px)'
-  const [phone, setPhone] = useState(() => (typeof window === 'undefined' ? false : window.matchMedia(query).matches))
+  const [phone, setPhone] = useState(() => (typeof window === 'undefined' ? false : window.matchMedia(PHONE_WIDTH).matches))
   useEffect(() => {
-    const media = window.matchMedia(query)
+    const media = window.matchMedia(PHONE_WIDTH)
     const onChange = () => setPhone(media.matches)
     media.addEventListener('change', onChange)
     return () => media.removeEventListener('change', onChange)

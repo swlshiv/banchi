@@ -44,6 +44,7 @@ from store import db, files, master
 from store import clock as store_clock
 from store import orders as order_store
 from store.session import Store
+from harness.tests.t7.undo_built_on import _sold_to_order
 from harness.tests.t7.common import (
     cid_at,
     fresh_hosts,
@@ -2010,12 +2011,13 @@ def check_order_ledger(checks: Checks) -> None:
         checks.equal(
             sorted(row.keys()),
             ["at", "by_hand", "closed_at", "closed_reason", "copies", "fulfilled",
-             "kind", "reason"],
+             "kind", "reason", "shipped_said"],
             "the stored row is COUNTS, its capture ids, stamps and the operator's own "
-            "words — and still not one position. D113 added five keys to this row and "
+            "words — and still not one position. D113 added keys to this row and "
             "this assertion is what made that a decision rather than a drift: `by_hand` "
             "and `reason` are the hand-fill, `closed_at`/`closed_reason` the stand-down, "
-            "`kind` the operator's claim. Every one is a fact about the LINE; none is a "
+            "`kind` the operator's claim, `shipped_said` a \"Shipped elsewhere\" press over "
+            "a line that owed nothing. Every one is a fact about the LINE; none is a "
             "slot, which is the property this roster exists to hold",
         )
         checks.equal(
@@ -3154,6 +3156,88 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
             }),
             "sku_not_on_order",
             "control: a stand-down that names a line the order does not carry is still refused whole",
+        )
+
+    # A LINE ALREADY CLOSED KEEPS ITS FIRST REASON. Another screen closed it; this one still shows it open.
+    with isolated_home():
+        refunded("K-1")
+        kept = [{"source": "TCGplayer", "number": "K-1", "sku": "kept"}]
+        again = capture_server.do_order_close({"lines": kept, "reason": order_store.CLOSE_SHIPPED_ELSEWHERE})
+        checks.equal(
+            (reasons("K-1")["kept"], again["moved"], again["closed"]),
+            (order_store.CLOSE_NOT_SHIPPING, 0, []),
+            "a second screen's stand-down of a closed line keeps its first reason and moves nothing",
+        )
+
+    # A LINE ANOTHER SCREEN HAS FULLY PULLED IS NOT STOOD DOWN, and the answer names it under `pulled`.
+    for reason, scope in (
+        (order_store.CLOSE_NOT_SHIPPING, "lines"),
+        (order_store.CLOSE_SHIPPED_ELSEWHERE, "lines"),
+        (order_store.CLOSE_SHIPPED_ELSEWHERE, "orders"),
+    ):
+        label = f"{reason} by {scope}, over a fully pulled line"
+        with isolated_home():
+            _sold_to_order("pulled-since", "PULLED", "Ready to Ship")
+            key = order_store.order_key("TCGplayer", "PULLED")
+            entry = {"source": "TCGplayer", "number": "PULLED"}
+            if scope == "lines":
+                entry["sku"] = "9191486"
+            pressed = capture_server.do_order_close({scope: [entry], "reason": reason})
+            checks.equal(
+                (Store().read().ledger.recorded(key, "9191486").closed, pressed["moved"], pressed["closed"]),
+                (False, 0, []),
+                f"{label}: the line is not stood down, and nothing is said to have moved",
+            )
+            checks.equal(
+                [row.get("sku") for row in pressed.get("pulled", [])], ["9191486"],
+                f"{label}: the answer names the pulled line",
+            )
+            capture_server.do_order_pull({"undo": True, "targets": [{"box": 4, "index": 1, "cid": cid_at(4, 1)}]})
+            checks.ok(
+                any(r.number == "PULLED" for r in Store().read().ledger.unfulfilled()),
+                f"{label}: after the pull is undone, the order asks for its copy again",
+            )
+
+    # A LINE ANOTHER SCREEN FILLED BY HAND had no card pulled: it is answered under `filled`, never `pulled`.
+    for reason in (order_store.CLOSE_NOT_SHIPPING, order_store.CLOSE_SHIPPED_ELSEWHERE):
+        with isolated_home():
+            capture_server.do_order_ingest(paste("HAND", line("sku-hand")))
+            aim = {"source": "TCGplayer", "number": "HAND", "sku": "sku-hand"}
+            capture_server.do_order_fill(dict(aim, count=1, reason=order_store.FILL_SEALED))
+            pressed = capture_server.do_order_close({"lines": [aim], "reason": reason})
+            checks.equal(
+                (pressed["moved"], pressed["closed"], pressed["pulled"], [r["sku"] for r in pressed.get("filled", [])]),
+                (0, [], [], ["sku-hand"]),
+                f"{reason} over a line filled by hand: nothing moves, and no card is called pulled",
+            )
+
+    # A SKIPPED LINE SAYS WHAT IT HOLDS (`copies` pulled, `by_hand`), so a screen can tell a card pulled before its
+    # read from one pulled since. A line with one copy pulled and the rest sent by hand is still listed under `pulled`.
+    with isolated_home():
+        _sold_to_order("part-pulled", "MIXED", "Ready to Ship", quantity=2)
+        aim = {"source": "TCGplayer", "number": "MIXED", "sku": "9191486"}
+        capture_server.do_order_fill(dict(aim, count=1, reason=order_store.FILL_SEALED))
+        capture_server.do_order_ingest(paste("HAND-2", line("sku-hand", 2)))
+        hand = {"source": "TCGplayer", "number": "HAND-2", "sku": "sku-hand"}
+        capture_server.do_order_fill(dict(hand, count=2, reason=order_store.FILL_SEALED))
+        pressed = capture_server.do_order_close({"lines": [aim, hand], "reason": order_store.CLOSE_NOT_SHIPPING})
+        checks.equal(
+            [(r.get("copies"), r.get("by_hand")) for r in pressed["pulled"] + pressed["filled"]],
+            [(1, 1), (0, 2)],
+            "each skipped line carries its pulled copies and its copies marked as sent",
+        )
+
+    # A WHOLE ORDER THAT IS NOT SHIPPING closes its pulled line, and names it to be put back with its pulled copies.
+    with isolated_home():
+        _sold_to_order("put-back", "BACK", "Ready to Ship", beside="sku-open")
+        pressed = capture_server.do_order_close({
+            "orders": [{"source": "TCGplayer", "number": "BACK"}],
+            "reason": "order_not_shipping",
+        })
+        checks.equal(
+            [(r.get("sku"), r.get("copies")) for r in pressed.get("to_put_back", [])],
+            [("9191486", 1)],
+            "the answer names the closed line that holds a pulled card, and no line that holds none",
         )
 
 
@@ -4946,9 +5030,9 @@ def check_order_walk_plan_route(checks: Checks) -> None:
             )
             if said is not None:
                 checks.equal(
-                    [(take["condition"], take.get("printing")) for stop in said["stops"] for take in stop["takes"]],
+                    [(take["condition"], take.get("finish")) for stop in said["stops"] for take in stop["takes"]],
                     [(condition, printing)],
-                    f"a take whose SKU is {condition} sends printing {printing!r}",
+                    f"a take whose SKU is {condition} sends finish {printing!r}",
                 )
         if plan is not None:
             stops = [stop for stop in plan["stops"] if not stop["pooled"]]

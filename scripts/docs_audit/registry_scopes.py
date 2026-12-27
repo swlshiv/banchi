@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import shlex
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -78,6 +79,10 @@ SHARDLESS: Dict[str, str] = {
     "token-literal-check": "checks",
     "typecheck": "checks",
 }
+
+# Each `*-selftest` rule of the Makefile that no registry entry and no workflow runs, with the
+# reason. An empty reason counts as none.
+UNRUN_SELFTESTS: Dict[str, str] = {}
 
 # The parallel shards `.github/workflows/checks.yml` runs in place of one `make ci-check`.
 # A registry entry's `shard` names one of these (without the `ci-check-` prefix), or is None.
@@ -377,6 +382,45 @@ def shardless_step_problems(workflow: str, job: str, target: str, gated: bool) -
     return found +["job `{0}` has no step that runs `{1}`, and no shard runs `{2}`.".format(job, command, target)]
 
 
+# What may stand before `make` in a shell command and still run it.
+_SHELL_LEAD = ("then", "do", "else", "time", "exec", "env", "!", "{")
+
+
+def _make_targets(line: str) -> Set[str]:
+    """The targets of each `make` command in one shell line. A `make` inside a string or after a `#`
+    is no command. A line that `shlex` cannot split runs nothing, so it can only add a finding."""
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+    try:
+        words = list(lexer)
+    except ValueError:
+        return set()
+    targets: Set[str] = set()
+    at_start, in_make = True, False
+    for word in words:
+        if word and set(word) <= set(lexer.punctuation_chars):
+            at_start, in_make = True, False
+        elif in_make:
+            targets.add(word)
+        elif at_start and word == "make":
+            in_make = True
+        else:
+            at_start = at_start and (word in _SHELL_LEAD or re.match(r"[A-Za-z_]\w*=", word) is not None)
+    return targets
+
+
+def _workflow_make_targets() -> Set[str]:
+    """Each target that a `run:` of a workflow beside CHECK_WORKFLOW hands to `make`."""
+    targets: Set[str] = set()
+    for flow in sorted(CHECK_WORKFLOW.parent.glob("*.yml")):
+        lines = read(flow).splitlines()
+        for i, line in enumerate(lines):
+            col, key, rest = _key_of(line)
+            if key == "run" and not line.lstrip().startswith("#"):
+                for command in _run_body(lines, i, col, rest):
+                    targets |= _make_targets(command)
+    return targets
+
+
 def _check_registry() -> Row:
     """scripts/checks.py, the one list `make check`, `make ci-check` and the CI shards run.
 
@@ -391,7 +435,9 @@ def _check_registry() -> Row:
         with none fails its job), and `checks.yml`'s matrix lists exactly those shards;
       - an entry with no shard is in SHARDLESS, and the job it names there runs it on every
         head (`shardless_step_problems`);
-      - a slot that cannot fail (`gates: False`) says so in its recipe, in both directions.
+      - a slot that cannot fail (`gates: False`) says so in its recipe, in both directions;
+      - every `*-selftest` rule of the Makefile has an entry, is run by a workflow, or has its
+        reason in UNRUN_SELFTESTS.
     """
     loaded = _checks_registry()
     if loaded is None:
@@ -476,6 +522,15 @@ def _check_registry() -> Row:
         ).format(sorted(listed) or "nothing", sorted(CI_SHARD_RULES))))
     for problem in workflow_step_problems(workflow):
         findings.append(Finding(rel(CHECK_WORKFLOW), problem))
+
+    # A self-test that nothing runs proves nothing.
+    run_elsewhere = {str(entry.get("target")) for entry in entries} | _workflow_make_targets()
+    for name in sorted(rules - run_elsewhere):
+        if re.search(r"-self-?test$", name) and not UNRUN_SELFTESTS.get(name):
+            findings.append(Finding("Makefile — {0}".format(name), (
+                "is a self-test that no entry of {0} and no workflow runs.\n"
+                "  Add an entry, or give its reason in `UNRUN_SELFTESTS`."
+            ).format(rel(CHECKS_REGISTRY))))
 
     # NEEDS is a section of this file in D80's sense, and the same rule applies one level
     # down: a vocabulary entry no check claims is a definition with no reader.
@@ -2043,6 +2098,42 @@ def _rollup_steps(job: List[str]) -> List[Tuple[str, List[str]]]:
     return found
 
 
+#: The one job and the two step names whose upload may set `continue-on-error`: they only keep
+#: measurements, and nothing reads their result.
+UPLOAD_JOB = "design-check"
+UNREAD_UPLOADS = ("Keep the shard's timings", "Keep the failing cases' traces")
+_PINNED_UPLOAD_RE = re.compile(r"actions/upload-artifact@[0-9a-f]{40}")
+
+
+def _unread_upload_lines(job: List[str]) -> Set[int]:
+    """The indexes of the lines of `job` that are a `continue-on-error` key of an allowed upload step:
+    a `uses:` of actions/upload-artifact at a full commit id, under one of UNREAD_UPLOADS, and no
+    `run:`. Only keys at the step's own column count, so a `with:` input names nothing."""
+    allowed: Set[int] = set()
+    i = 0
+    while i < len(job):
+        dash = re.match(r"^(\s*)-\s+", job[i])
+        if dash is None:
+            i += 1
+            continue
+        end = i + 1
+        while end < len(job) and (not job[end].strip() or _indent(job[end]) > len(dash.group(1))):
+            end += 1
+        keys: Dict[str, str] = {}
+        at: List[int] = []
+        for j in range(i, end):
+            col, key, value = _key_of(job[j])
+            if col == len(dash.group(0)) and key:
+                keys[key] = _yaml_value(value)
+                if key == "continue-on-error":
+                    at.append(j)
+        if ("run" not in keys and keys.get("name") in UNREAD_UPLOADS
+                and _PINNED_UPLOAD_RE.fullmatch(keys.get("uses", ""))):
+            allowed.update(at)
+        i = end
+    return allowed
+
+
 def all_jobs_passed_findings(files: Dict[str, str], stamp: Optional[str],
                              excluded: Optional[Dict[str, str]] = None) -> List[Tuple[str, str]]:
     """The required check's wiring, as (where, message) pairs. `files` maps each workflow's
@@ -2171,15 +2262,18 @@ def _rollup_findings(where: str, text: str, files: Dict[str, str],
     # A flow-style step (`- { name: x, continue-on-error: true }`) puts the key after `{` or `,`.
     watched = needed_jobs + [ROLLUP_JOB]
     for name in watched:
-        for line in _job_lines(jobs, name) or []:
-            if line.lstrip().startswith("#"):
+        job = _job_lines(jobs, name) or []
+        allowed = _unread_upload_lines(job) if name == UPLOAD_JOB else set()
+        for i, line in enumerate(job):
+            if i in allowed or line.lstrip().startswith("#"):
                 continue
             match = re.search(r"(?:^\s*(?:-\s+)?|[{,]\s*)continue-on-error:(?:\s+(.*))?$", line)
             value = _yaml_value(_flow_scalar(match.group(1) or "")) if match else ""
             if match and value.lower() != "false":
                 out.append((where, (
                     f"`{name}` sets `continue-on-error: {value}`, which turns a failure\n"
-                    f"  into a success the rollup cannot see. Only `false` is allowed on a job `{ROLLUP_JOB}` reads.")))
+                    f"  into a success the rollup cannot see. Only `false` is allowed on a job `{ROLLUP_JOB}` reads, save the\n"
+                    f"  two measurement uploads of `{UPLOAD_JOB}` (UNREAD_UPLOADS).")))
                 break
     return out
 

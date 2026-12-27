@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns } from './server'
+import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns, preflightRun } from './server'
+import { sendOfKeys } from './RunsComposer'
 import type { MatchSweep, MatchSweepDetail } from './types'
 import { usePoll } from './usePoll'
 import { useRereadOnWrite } from './afterWrite'
-import { Button, Money, Sheet, Stat } from './kit'
+import { Button, Money, Sheet, Stat, UnreadLine } from './kit'
 import { BandSheet, sheetHeading, type BandSheetData } from './ReviewBandSheet'
+import { useRead } from './useRead'
 import { roundsToNothing } from './money'
 
 /* THE REVIEW SUMMARY BAND (`docs/specs/identify-engine-pick.md`, section 8). It sits where the Identify strip sat.
@@ -36,6 +38,7 @@ export function ReviewBand({
   carried,
   reviewKeys,
   rate,
+  unread: missed,
   busy,
   onRead,
   onSetup,
@@ -48,8 +51,11 @@ export function ReviewBand({
   readonly carried: readonly string[] | null
   /** Position keys of the open review rows, or null while the queues load. */
   readonly reviewKeys: readonly string[] | null
-  /** This store's past cost per card, or null when it has none. */
-  readonly rate: number | null
+  /** This store's past cost per card, null when it has none or cannot be read, undefined while that is read. */
+  readonly rate: number | null | undefined
+  /** The parent's reads that failed. `count`: the list of every waiting card is unknown. `cost`: the past cost is.
+   *  `onRetry` asks the failed ones again. */
+  readonly unread: { readonly count: boolean; readonly cost: boolean; readonly busy: boolean; readonly onRetry: () => void }
   readonly busy: boolean
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
@@ -58,17 +64,11 @@ export function ReviewBand({
   /** Opens the runs sheet, where a stopped run's cards are released. */
   readonly onOpenRuns: () => void
 }) {
-  /* undefined until the sitting answers: the band reads no scope before it knows which one it is. */
-  const [sitting, setSitting] = useState<readonly string[] | null | undefined>(undefined)
-  useEffect(() => {
-    let live = true
-    void getCaptureSitting()
-      .then((answer) => live && setSitting(answer.open ? answer.cards.map((card) => card.key) : null))
-      .catch(() => live && setSitting(null))
-    return () => {
-      live = false
-    }
-  }, [])
+  /* undefined until the sitting answers: the band reads no scope before it knows which one it is. A read that failed
+     stays undefined, since it does not say that no sitting is open. */
+  const sittingRead = useRead(getCaptureSitting)
+  const sat = sittingRead.data
+  const sitting = useMemo(() => (sat === null ? undefined : sat.open ? sat.cards.map((card) => card.key) : null), [sat])
   const [needsSetup, setNeedsSetup] = useState(false)
   useEffect(() => {
     let live = true
@@ -82,7 +82,11 @@ export function ReviewBand({
 
   /* The keys the scope names, or null when the scope is every waiting card. */
   const named = carried ?? sitting ?? null
-  const keys = useMemo(() => (carried !== null ? carried : sitting === undefined ? null : (sitting ?? waiting)), [carried, sitting, waiting])
+  /* No count of the scope is true, not even zero, while the scope itself was not read, or while the scope is every
+     waiting card and that list was not read. A handoff and a sitting name their own cards. */
+  const sittingUnread = carried === null && sitting === undefined && sittingRead.failure !== null
+  const uncounted = sittingUnread || (missed.count && carried === null && sitting === null)
+  const keys = useMemo(() => (uncounted ? null : carried !== null ? carried : sitting === undefined ? null : (sitting ?? waiting)), [uncounted, carried, sitting, waiting])
   const [sweep, setSweep] = useState<MatchSweep | null>(null)
   /* After a press, runs are reading: poll at the live pace until nothing is left to read. */
   const pressed = useRef(false)
@@ -156,7 +160,7 @@ export function ReviewBand({
     return (sweep?.matched_keys ?? []).filter((key) => open.has(key)).length
   }, [sweep, reviewing])
 
-  const loaded = sweep !== null && reviewing !== null
+  const loaded = !uncounted && sweep !== null && reviewing !== null
   const figures = {
     matched: Math.max(0, (sweep?.matched_here ?? 0) - matchedAlso),
     paid: sweep?.paid ?? 0,
@@ -169,7 +173,45 @@ export function ReviewBand({
     return (sweep?.paid_keys ?? []).filter((key) => !held.has(key))
   }, [sweep])
   const left = free.length
-  const about = rate === null ? null : rate * left
+  /* THE PRESS NEVER SPENDS WITHOUT A NAMED COST. With no past rate, the figure is the free check's, at the
+     paid model's own rates, over exactly the keys the press sends. */
+  const paidSig = JSON.stringify(free)
+  const [quote, setQuote] = useState<{ sig: string; usd: number | null } | null>(null)
+  const [asked, setAsked] = useState(0)
+  useEffect(() => {
+    const keys = JSON.parse(paidSig) as string[]
+    if (rate !== null || keys.length === 0) return
+    let live = true
+    void preflightRun({ ...sendOfKeys(keys), engine: 'haiku' })
+      .then((answer) => live && setQuote({ sig: paidSig, usd: answer.total.estimate_usd }))
+      .catch(() => live && setQuote({ sig: paidSig, usd: null }))
+    return () => {
+      live = false
+    }
+  }, [rate, paidSig, asked])
+  /* A figure for other keys is no figure: it is null until this set's own answer is in. */
+  const about = rate === undefined ? null : rate === null ? (quote?.sig === paidSig ? quote.usd : null) : rate * left
+  const unchecked = rate === null && quote?.sig === paidSig && quote.usd === null
+  const checkAgain = () => {
+    setQuote(null)
+    setAsked((n) => n + 1)
+  }
+  /* The one sentence for a read the band stands on that failed, in the order it matters: the scope, the count, then
+     the past cost. With the past cost unread the free check prices the press, and where that fails too the sentence
+     says that there is no cost. */
+  const unreadWords = sittingUnread
+    ? 'The capture sitting was not read.'
+    : uncounted
+      ? 'The waiting cards were not counted.'
+      : missed.cost && (carried !== null || sitting !== undefined)
+        ? unchecked
+          ? 'The cost could not be read.'
+          : 'The past cost was not read.'
+        : null
+  const retryUnread = () => {
+    if (sittingUnread) sittingRead.retry()
+    missed.onRetry()
+  }
   /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all: a held card is being read now, or its run
      stopped and the hold waits for a release. The second is its own press, to where the release is. */
   const stuck = loaded ? (sweep.stuck_keys?.length ?? 0) : 0
@@ -270,12 +312,14 @@ export function ReviewBand({
       </button>,
     ])
   }
+  /* Said once: the unread line says it, with its Try Again, where the past cost is unread too. */
+  if (loaded && unchecked && left > 0 && !missed.cost) line.push(['cost', 'The cost could not be read'])
   if (reading > 0) line.push(['reading', `${reading} being read now`])
   if (stuck > 0) {
     line.push([
       'stuck',
       <button type="button" className="review-band-named" aria-haspopup="dialog" onClick={onOpenRuns}>
-        {stuck} held by a stopped run
+        {stuck} locked by a stopped run
       </button>,
     ])
   }
@@ -305,16 +349,22 @@ export function ReviewBand({
   return (
     <section className="review-band" aria-label="Where this sitting stands">
       <div className="review-band-counts">
-        {COUNTS.map(([id, label]) => (
-          <Stat
-            key={id}
-            className={figures[id] === 0 && loaded ? 'review-band-count review-band-zero' : 'review-band-count'}
-            value={figures[id]}
-            label={label}
-            pending={!loaded}
-            press={id === 'you' || (loaded && figures[id] === 0) ? undefined : press(id)}
-          />
-        ))}
+        {COUNTS.map(([id, label]) => {
+          /* "Waiting for You" comes off the review queues, so it stands when the waiting list was not read. With the
+             sitting unread, which rows are in scope is unknown too. */
+          const unknown = uncounted && (id !== 'you' || sittingUnread)
+          const answered = loaded || (uncounted && !unknown && reviewing !== null)
+          return (
+            <Stat
+              key={id}
+              className={figures[id] === 0 && answered ? 'review-band-count review-band-zero' : 'review-band-count'}
+              value={unknown ? '?' : figures[id]}
+              label={label}
+              pending={!unknown && !answered}
+              press={unknown || id === 'you' || (loaded && figures[id] === 0) ? undefined : press(id)}
+            />
+          )
+        })}
       </div>
       <div className="review-band-foot">
         <span className="review-band-health" aria-live="polite">
@@ -324,13 +374,29 @@ export function ReviewBand({
               {part}
             </Fragment>
           ))}
+          {unreadWords === null ? null : (
+            <>
+              {line.length === 0 ? null : ' '}
+              <UnreadLine words={unreadWords} onRetry={retryUnread} busy={sittingRead.busy || missed.busy} />
+            </>
+          )}
         </span>
         <span className="review-band-presses">
           <span className="review-band-slot">
-            {!loaded || left === 0 ? null : (
-              <Button variant="primary" icon="zap" busy={busy} disabled={busy} onClick={() => void read()} className="review-band-read">
+            {!loaded || left === 0 ? null : unchecked ? (
+              <Button variant="primary" icon="refresh" onClick={checkAgain} className="review-band-read">
+                Check the Cost Again
+              </Button>
+            ) : about === null ? (
+              /* Words and no press: a spend press is not drawn until its cost is known. */
+              <span className="review-band-quoting" role="status">
+                <span className="bn-btn-ring" aria-hidden="true" />
+                Reading the cost of the {left} left
+              </span>
+            ) : (
+              <Button variant="primary" icon="zap" busy={busy ? 'labeled' : false} disabled={busy} onClick={() => void read()} className="review-band-read">
                 Read the {left} Left
-                {about === null ? null : roundsToNothing(about) ? (
+                {roundsToNothing(about) ? (
                   ', under a cent'
                 ) : (
                   <>

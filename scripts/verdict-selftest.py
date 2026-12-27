@@ -147,7 +147,7 @@ def main() -> int:
     failures = []
 
     def ok(condition: bool, label: str, detail: str = "") -> None:
-        print(f"  {'ok  ' if condition else 'FAIL'} {label}")
+        print(f"{'  ok  ' if condition else 'FAIL  '} {label}")
         if not condition:
             failures.append(label)
             for line in str(detail).splitlines():

@@ -227,6 +227,9 @@ export function lineReason(order: OrderRow, line: ResolvedLine): OrderLineReason
   return got > 0 ? 'short' : line.reason
 }
 
+/** A reason that says only that copies are short: fewer on hand than wanted, or none. Nothing in it is to check. */
+export const isShortReason = (reason: OrderLineReason): boolean => reason === 'short' || reason === 'no_copies_on_hand'
+
 /** Does this order still have a body worth drawing — a walk, its lines, a Pull button — even
  *  though `order.open` says no? An order the marketplace calls done for having every copy
  *  pulled already (`!open`, not `terminal`, nothing owed) has nothing left to walk. An order the

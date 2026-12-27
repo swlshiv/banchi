@@ -88,7 +88,7 @@ defaults:
 
 # A checkout that goes silent ends and tries again: `checks.yml` says why.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
   GIT_HTTP_LOW_SPEED_TIME: '600'
 
 jobs:
@@ -199,7 +199,7 @@ jobs:
       # fix, same place: uploaded only when the job is red.
       - name: Keep the failing case's trace
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: demo-coverage-failure
           path: app/test-results
@@ -340,7 +340,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: Download claude-settings stable for the hang stop
+      - name: Download claude-settings stable for the hang stop and the script
         if: false
         uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
@@ -354,10 +354,6 @@ jobs:
           title="Demo publish failing"
           failed="$(jq -r 'to_entries[] | select(.value.result == "failure") | "- \(.key)"' <<<"$NEEDS")"
           body="$(printf 'Failed jobs at %s:\n\n%s\n\nRun: %s' "${SHA:0:12}" "$failed" "$RUN_URL")"
-          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
-            --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")"
-          if [ -n "$open" ]; then
-            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi
+          said="$(bash "$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings/stable/actions/ci-alarm/issue.sh" "$title" "$body")"
+          echo "$said"
+          if grep -qx unknown <<<"$said"; then exit 1; fi  # a failed read or write stays red

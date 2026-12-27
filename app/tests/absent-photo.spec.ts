@@ -1,4 +1,4 @@
-// Protects: a missing photograph says so in one plain sentence with one way to re-shoot, and never prints an address.
+// Protects: a photograph that did not load says so, never that it is missing, with one way to re-shoot and no address.
 // Governs: D313, D196, D172
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
@@ -6,7 +6,8 @@ import { place, seedPopulatedPricing } from './routeFixtures'
 import { setViewport } from './phoneSwitch'
 import { settleMotion } from './motionSettled'
 
-/* THE PHOTOGRAPH IS GONE (a 404 on the file), ON THREE SCREENS, AND EACH SAYS IT THE SAME WAY.
+/* THE PHOTOGRAPH DID NOT LOAD, ON THREE SCREENS, AND EACH SAYS IT THE SAME WAY. An image that fails tells the
+ * screen nothing about why, so it may not say the photograph is gone.
  *
  * The screen pass found three different answers to one question: Review printed a machine
  * sentence naming an "entry" plus the raw photo URL, Orders and Inventory printed the URL in a
@@ -18,7 +19,7 @@ import { settleMotion } from './motionSettled'
  * Set SHOTS=<dir> to write a screenshot per case. */
 sealEveryTest({ store: true, cards: 4 })
 
-const SENTENCE = "This card's photo is missing."
+const DID_NOT_LOAD = /did not load/i
 
 const CHIP_PLACE = place({
   label: 'Rares, Section 1, Card 14',
@@ -75,7 +76,8 @@ async function shot(page: Page, name: string): Promise<void> {
 
 /** The panel holds the sentence, a re-shoot link, and no address or machine noun. */
 async function expectPlain(panel: Locator): Promise<void> {
-  await expect(panel).toContainText(SENTENCE)
+  await expect(panel, 'the panel does not say the photo did not load').toContainText(DID_NOT_LOAD)
+  await expect(panel, 'a photo that did not load is called missing').not.toContainText(/missing/i)
   await expect(panel.getByRole('link', { name: /re-shoot/i })).toBeVisible()
   const text = await panel.innerText()
   expect(text).not.toMatch(/http|localhost|\/photo\//i)

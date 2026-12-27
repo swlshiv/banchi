@@ -76,7 +76,7 @@ def ok(what: str) -> None:
 def bad(what: str) -> None:
     global FAIL
     FAIL += 1
-    print(f"  FAIL   {what}")
+    print(f"FAIL   {what}")
 
 
 def check(condition: bool, what: str) -> bool:
@@ -1219,7 +1219,7 @@ def case_a_delete_never_takes_another_cards_file_at_its_address() -> None:
 
     doors = {
         "box delete": lambda cid: capture_server.do_delete_box(3),
-        "reclaim": lambda cid: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+        "reclaim": lambda cid: capture_server.do_reclaim_box_photos(3, {"confirm": True, "cids": [cid]}),
         "capture undo": lambda cid: capture_server.do_delete_card(3, 1, cid),
     }
     for door, press in doors.items():

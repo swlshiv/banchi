@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
 import { isEditableTarget } from './keys'
-import { placePartsOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
+import { PLACE_UNKNOWN, placePartsOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { SectionTitle } from './SectionTitle'
 import type {
   BoxRecord,
@@ -47,6 +47,8 @@ import {
   failureTone,
   storeFaultSentence,
   SALE_BUILT_ON,
+  SALE_CHANGED,
+  saleChangedSaid,
   cardAim,
   undoMove,
   moveInTheWay,
@@ -54,7 +56,7 @@ import {
   unconfirmedLine,
   unconfirmedWrite,
 } from './server'
-import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, type ClaimPatch } from './BoxOps'
+import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, joinAgainSaid, listingOffSaid, openRunPress, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
@@ -563,7 +565,7 @@ function rowSlot(row: Row): string {
   if (hasDeparted(row.card)) return departedSlot(row.card)
   const label = positionLabel(row.card)
   if (label !== null) return label
-  return isPooled(row.card) ? pooledText(row.card, row.key) : `no label, ${row.key}`
+  return isPooled(row.card) ? pooledText(row.card, row.key) : PLACE_UNKNOWN
 }
 
 /** WHAT A DEPARTED ROW'S SLOT SAYS (the owner's ruling, 2026-09-23,
@@ -660,8 +662,12 @@ type BoxBrowseProps = {
   /** The cards a Move from the box sheet took. */
   onCardsMoved?: (taken: readonly MovedCard[]) => void
 
-  /** A Move from the box sheet refused because a ticked card was sold, retired or moved. */
-  onCardLeft?: (left: LeftCard, picked: number) => void
+  /** A Move from the box sheet refused because a ticked card was sold, retired or moved. `from` is the place the card
+   *  was drawn at, or null where none is on screen. */
+  onCardLeft?: (left: LeftCard, picked: number, from: string | null) => void
+
+  /** A press on a row of the walk list, so the screen can bring that card's own copy row into view. */
+  onRowPress?: (key: string) => void
 
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed
    *  up so the screen above can put a reading age beside the live count it draws — the same
@@ -955,6 +961,7 @@ export function BoxBrowse({
   onListings,
   onCardsMoved,
   onCardLeft,
+  onRowPress,
   goTo,
   searchAsked,
   reloadToken = 0,
@@ -1061,7 +1068,8 @@ export function BoxBrowse({
   const [queued, setQueued] = useState<QueueSnapshot | null>(null)
   /* The market prices, one run's table at a time and cached by run name. */
   const [priced, setPriced] = useState<Record<string, MarketRead>>({})
-  const asked = useRef<Set<string>>(new Set())
+  /* The band's Try Again presses, so Details reads the run again with the band. */
+  const [marketRetries, setMarketRetries] = useState(0)
   const [reloads, setReloads] = useState(0)
   /* Each re-shot card's NEW capture id, by row key — the cache nonce the photo appends. */
   const [reshot, setReshot] = useState<Record<string, string>>({})
@@ -1091,6 +1099,9 @@ export function BoxBrowse({
   const [railOpen, setRailOpen] = useState(false)
   const [railCollapsed, setRailCollapsed] = useState(false)
   const [manage, setManage] = useState(false)
+  /* The Manage sheet as a refused press read it (`box_changed`): it stays drawn so until Show It Again, though the
+     screen reads the boxes again, and even where the box is gone. */
+  const [heldManage, setHeldManage] = useState<{ readonly record: BoxRecord; readonly cards: PickGroup[] } | null>(null)
   const [zoomed, setZoomed] = useState(false)
 
   /* The search is the server's matcher filtering this screen's own list: the answer is read
@@ -1712,7 +1723,8 @@ export function BoxBrowse({
     loadsOut.current += 1
     setBoxesBusy(true)
     try {
-      const summary = await getBoxes()
+      /* With each box's `content_digest`, which the Manage sheet's whole-box writes name. */
+      const summary = await getBoxes(undefined, { withDigest: true })
       if (mine === boxReads.current) takeBoxes(summary)
       return true
     } catch (err) {
@@ -1786,7 +1798,7 @@ export function BoxBrowse({
     const box = typeof held.shelf === 'number' && held.rows !== null && held.rowsShelf === held.shelf ? held.shelf : null
     const inventory = box === null ? null : await getInventoryBox(box)
     const newest = boxReads.current
-    const summary = held.boxesAnswered ? await getBoxes() : null
+    const summary = held.boxesAnswered ? await getBoxes(undefined, { withDigest: true }) : null
     const unmoved = () =>
       drawn.current.shelf === held.shelf && drawn.current.rows === held.rows && drawn.current.boxRecords === held.boxRecords
     if (!unmoved()) return null
@@ -1832,7 +1844,6 @@ export function BoxBrowse({
     if (pricingSeen.current === reloads) return
     pricingSeen.current = reloads
     forgetPricing()
-    asked.current = new Set()
     setPriced({})
   }, [reloads])
 
@@ -2014,6 +2025,14 @@ export function BoxBrowse({
     const current = boxesRef.current?.querySelector('[aria-current="true"]')
     if (current instanceof HTMLElement) scrollWithin(current, boxesRef.current, 'nearest')
   }, [shelf])
+
+  /* The boxes can land after a shelf was chosen (the Deleted boxes shelf reads without them), and they fill the list
+     above it: the chosen cell is brought back into view. */
+  const boxesListed = shelves.length > 1
+  useEffect(() => {
+    const current = boxesRef.current?.querySelector('[aria-current="true"]')
+    if (current instanceof HTMLElement) scrollWithin(current, boxesRef.current, 'nearest')
+  }, [boxesListed])
 
   /* The deep keys: a React handler on the list, so focus within the list IS the scope. */
   const onListKeys = (event: ReactKeyboardEvent<HTMLUListElement>) => {
@@ -2258,11 +2277,14 @@ export function BoxBrowse({
           index: row.card.index as number,
           cid: row.card.cid,
           label: name === null ? rowSlot(row) : `${rowSlot(row)} ${name}`,
+          name,
           departed: hasDeparted(row.card),
+          game: row.card.game,
         }
       }),
     }))
   }, [rows, shelf])
+  const managedBox = heldManage?.record ?? shelfBox
 
   const isOpen = (section: Section) => opened.includes(section.key)
   const anyExpanded = sections.some((section) => opened.includes(section.key))
@@ -2395,14 +2417,30 @@ export function BoxBrowse({
       pick: chosenCard !== null && chosenCard.query === query ? chosenCard.card : null,
     })
   }, [query, chosenCard])
-  /* A search asked for from above. After the seed, so the asked name outranks the address's old text. */
+  /* A search asked for from above. After the seed, so the asked name outranks the address's old text. Where the search
+     already holds that name no answer changes, so the press shows the search: its field takes the cursor, the name
+     selected. `pointed` waits for a collapsed rail to draw the field. */
   const searchedAt = useRef(0)
+  const [pointed, setPointed] = useState(0)
   useEffect(() => {
     if (searchAsked === undefined || searchAsked === null || searchedAt.current === searchAsked.at) return
     searchedAt.current = searchAsked.at
     direct()
-    setQuery(searchAsked.text)
-  }, [searchAsked, direct, setQuery])
+    if (searchAsked.text !== query) {
+      setQuery(searchAsked.text)
+    } else if (phone) {
+      searchOnOpen.current = true
+      setRailOpen(true)
+    } else {
+      setRailCollapsed(false)
+      setPointed(searchAsked.at)
+    }
+  }, [searchAsked, direct, setQuery, query, phone])
+  useEffect(() => {
+    if (pointed === 0) return
+    searchInput.current?.focus()
+    searchInput.current?.select()
+  }, [pointed])
   useEffect(() => {
     if (goTo === undefined || goTo === null) return
     if (askedAt.current === goTo.at) return
@@ -2478,13 +2516,12 @@ export function BoxBrowse({
     onSelect?.(selectedRow)
   }, [selectedRow, onSelect])
 
-  /* The selected card's run, read once per visit. `getPricing` keeps the table for every screen that draws off it, and
-   * a sale or a re-shoot changes no reading; a join drops it there. */
+  /* The selected card's run, read on each visit and on the band's Try Again, as the band reads it, so Details and the
+   * band say one thing. `getPricing` keeps the table for every screen that draws off it and shares an open read, so the
+   * two send one request; a sale or a re-shoot changes no reading; a join drops it there. */
   const pricedRun = selectedRow?.card.run ?? null
   useEffect(() => {
     if (pricedRun === null) return
-    if (asked.current.has(pricedRun)) return
-    asked.current.add(pricedRun)
     let live = true
     getPricing(pricedRun)
       .then((payload) => {
@@ -2500,11 +2537,12 @@ export function BoxBrowse({
     return () => {
       live = false
     }
-  }, [pricedRun, reloads])
+  }, [pricedRun, reloads, marketRetries])
 
   /* The phone's sheet closes once a card is chosen; the box picker keeps it open. */
   const pickRow = (key: string) => {
     direct()
+    onRowPress?.(key)
     setSelected(key)
     if (phone) setRailOpen(false)
   }
@@ -3343,7 +3381,10 @@ export function BoxBrowse({
                             {waitingFor(open.entry.first_seen)}.{' '}
                             {open.entry.candidates.length > 0
                               ? `${count(open.entry.candidates.length, 'candidate row')} on Review.`
-                              : 'No candidate rows — cannot be answered as it stands. Re-shoot it, or stand it down on Review.'}{' '}
+                              : /* These two offer no row by design: Review's search names the listing. */
+                                open.entry.reason === 'claim_changed' || open.entry.reason === 'game_changed'
+                                ? 'Pick its listing on Review.'
+                                : 'No candidate rows — cannot be answered as it stands. Re-shoot it, or stand it down on Review.'}{' '}
                             <a href="#/review">Open the review queue</a>
                           </Notice>
                         </div>
@@ -3353,6 +3394,7 @@ export function BoxBrowse({
                       <CardOps
                         key={panelRow.key}
                         row={panelRow}
+                        oneSection={(boxRecords.find((record) => record.box === panelRow.card.box)?.sections_detail.length ?? 2) <= 1}
                         reshoot={
                           <ReshootControl
                             row={panelRow}
@@ -3391,6 +3433,7 @@ export function BoxBrowse({
                     }}
                     detail={panelDetail}
                     standDown={standDown}
+                    onMarketRetry={() => setMarketRetries((n) => n + 1)}
                     figures={panelFigures}
                     figuresPending={panelFiguresPending}
                     figuresEmpty={panelFiguresEmpty}
@@ -3449,16 +3492,33 @@ export function BoxBrowse({
         </Overlay>
       ) : null}
 
-      {shelfBox === null ? null : (
+      {managedBox === null ? null : (
         <BoxOps
-          record={shelfBox}
-          cards={manageCards}
+          record={managedBox}
+          cards={heldManage?.cards ?? manageCards}
           boxes={boxRecords}
           listings={listings}
           open={manage}
-          onClose={() => setManage(false)}
+          onClose={() => {
+            setManage(false)
+            setHeldManage(null)
+          }}
           onMoved={onCardsMoved}
-          onCardLeft={onCardLeft}
+          onStale={(record) => setHeldManage((held) => held ?? { record, cards: manageCards })}
+          onShowAgain={() => {
+            setHeldManage(null)
+            void readBoxes()
+          }}
+          onCardLeft={
+            onCardLeft === undefined
+              ? undefined
+              : (left, picked) => {
+                  const drawn = rows?.find((row) =>
+                    left.cid !== '' ? row.card.cid === left.cid : row.card.box === left.box && row.card.index === left.index,
+                  )
+                  onCardLeft(left, picked, drawn === undefined || hasDeparted(drawn.card) ? null : positionLabel(drawn.card))
+                }
+          }
         />
       )}
 
@@ -3466,12 +3526,17 @@ export function BoxBrowse({
         <Overlay kind="lightbox" label="The photograph, full size" onClose={() => setZoomed(false)}>
           <img
             src={photoSrc(selectedRow, reshot[selectedRow.key] ?? null) ?? undefined}
-            alt={`The card photographed at ${selectedLabel ?? `store key ${selectedRow.key}`}`}
+            alt={`The card photographed at ${selectedLabel ?? 'place unknown'}`}
           />
         </Overlay>
       ) : null}
     </section>
   )
+}
+
+/* The place over a sheet or a dialog of one card. A pooled card's key tells it from the card's other pooled copies; any other key is no place. */
+function placeHead(row: Row): string {
+  return positionLabel(row.card) ?? (isPooled(row.card) ? pooledText(row.card, row.key) : 'Place unknown')
 }
 
 /* How a toast names a card: by its name and its place, never by its store key. */
@@ -3529,9 +3594,12 @@ function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
  * record of the move, and the server refuses every write on it. */
 function CardOps({
   row,
+  oneSection,
   reshoot,
 }: {
   row: Row
+  /** The card's box holds one section, so a delete's count of moved cards is a count of new numbers. */
+  oneSection: boolean
   reshoot?: ReactNode
 }) {
   const [menu, setMenu] = useState(false)
@@ -3564,9 +3632,22 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      await afterWrite(() => updateCard(cardAim(row.card), patch))
+      const written = await afterWrite(() => updateCard(cardAim(row.card), patch))
+      const runs = written.join_again_runs ?? []
+      const waits = joinAgainSaid(written.join_again ?? 0, runs)
+      const press = openRunPress(runs)
       const changed = (Object.keys(patch) as (keyof ClaimPatch)[]).map((field) => CLAIM_LABELS[field]).join(', ')
-      toast({ kind: 'ok', icon: 'wand', title: 'Claims written', body: `${cardSaid(row.card)}. Changed: ${changed}.` })
+      /* What the write did to the card's listing, after what it changed. */
+      const listing = [listingOffSaid(written.listing_off ?? 0), waits].filter(Boolean).join(' ')
+      const body = `${cardSaid(row.card)}. Changed: ${changed}.`
+      toast({
+        kind: 'ok',
+        icon: 'wand',
+        title: 'Claims written',
+        body: listing === '' ? body : `${body} ${listing}`,
+        ...(listing === '' ? {} : { ttlMs: 12000 }),
+        ...(press === null ? {} : { action: { label: press.label, onPress: () => window.location.assign(press.href) } }),
+      })
       setOpen(null)
     } catch (err) {
       setTrouble(describeFailure(err))
@@ -3585,10 +3666,13 @@ function CardOps({
         kind: 'ok',
         icon: 'trash',
         title: `${nameOf(row.card) ?? 'The card'} is deleted`,
+        /* `shifted` counts the whole box, and a card number counts inside its own section. */
         body:
           result.shifted === 0
             ? 'It was the last card in its box, so no number changed.'
-            : `${result.shifted} ${result.shifted === 1 ? 'card after it takes' : 'cards after it take'} the number before.`,
+            : oneSection
+              ? `${result.shifted} ${result.shifted === 1 ? 'card behind it moves' : 'cards behind it move'} down one place.`
+              : 'Any card behind it in its section moves down one place. Other sections keep their card numbers.',
         ttlMs: 12000,
       })
       setOpen(null)
@@ -3620,6 +3704,11 @@ function CardOps({
     }
   }
   const blockingMove = moveInTheWay(trouble)
+  /* The words for an Undo refused because the card was sold again since (`sale_changed`). */
+  const soldSince =
+    trouble?.code === SALE_CHANGED
+      ? saleChangedSaid(nameOf(row.card) ?? 'This card', `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`) // sigil-ok: a sold card is in no slot, so the store key is drawn (D92)
+      : null
 
   /* THE SLOW PATH: bring a departed card back, exactly where it was. No confirm — this route
    * IS the reversal, and `docs/DESIGN.md` bans a confirm on an action that already is one.
@@ -3632,25 +3721,22 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      // NOT `positionLabel`: for a departed card that reads "Box 1 · departed · B1 #1"
-      // (D68), which would say a card just brought back is still departed. The box's own
-      // NAME (S1: never its number) plus the store index names the same physical card
-      // without the tense clash `storeKeyText`'s box number used to carry.
-      // sigil-ok: a store key, `storeKeyText`'s own shape (D92) with the box respelled from
-      // its number to its name — this card is not in a slot to count, same as that one.
-      const label = `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`
+      /* THE CARD AND ITS BOX, NOT ITS PLACE: a departed card's label would say the card just brought back is still
+       * departed (D68), and its store index is not its number in the box. */
+      const who = nameOf(row.card) ?? 'The card'
+      const where = row.card.place?.box_name ?? UNNAMED_BOX
       /* ONE VOCABULARY (UN-5, finding #15, the Opus review round, `docs/specs/undo.md`
        * §11.9): a true reversal is always "<what it undid> undone", the same words
        * `Inventory.tsx` uses for the identical write reached from its own screen. */
       if (row.card.state === 'sold') {
-        const result: SaleResult = await afterWrite(() => undoSale(cardAim(row.card)))
+        const result: SaleResult = await afterWrite(() => undoSale({ ...cardAim(row.card), state_at: row.card.state_at }))
         toast({
           kind: 'ok',
           icon: 'undo',
           title: 'Sale undone',
           body: result.order_released
-            ? `${label} is back in its box. The order it was pulled for no longer counts it.`
-            : `${label} is back in its box.`,
+            ? `${who} is back in ${where}. The order it was pulled for no longer counts it.`
+            : `${who} is back in ${where}.`,
           ttlMs: 12000,
         })
       } else {
@@ -3659,7 +3745,7 @@ function CardOps({
           kind: 'ok',
           icon: 'undo',
           title: 'Retirement undone',
-          body: `${label} is back in its box.`,
+          body: `${who} is back in ${where}.`,
           ttlMs: 12000,
         })
       }
@@ -3693,15 +3779,14 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      // sigil-ok: a store key, the same shape `resurrect`'s own label above draws and the
-      // same reason (D92) — this card is not in a slot to count, same as that one.
-      const label = `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`
-      const result = await afterWrite(() => saleStillHere(cardAim(row.card)))
+      const who = nameOf(row.card) ?? 'The card'
+      const where = row.card.place?.box_name ?? UNNAMED_BOX
+      const result = await afterWrite(() => saleStillHere({ ...cardAim(row.card), state_at: row.card.state_at }))
       toast({
         kind: 'ok',
         icon: 'undo',
         title: 'Card undone',
-        body: `${label} is back in stock.${stillHereOrderNote(result.order_effect)}`,
+        body: `${who} is back in stock in ${where}.${stillHereOrderNote(result.order_effect)}`,
         ttlMs: 12000,
       })
       setMenu(false)
@@ -3774,7 +3859,7 @@ function CardOps({
                       role="menuitem"
                       type="button"
                       className="bn-menu-item"
-                      disabled={busy}
+                      disabled={busy || soldSince !== null}
                       onClick={() => void stillHere()}
                     >
                       <Icon name="undo" size={16} /> This card is still here
@@ -3784,7 +3869,7 @@ function CardOps({
                       role="menuitem"
                       type="button"
                       className="bn-menu-item"
-                      disabled={busy}
+                      disabled={busy || soldSince !== null}
                       onClick={() => void resurrect()}
                     >
                       <Icon name="undo" size={16} /> Bring this card back
@@ -3798,7 +3883,27 @@ function CardOps({
                   : 'This card has no usable place in its box, so it cannot be removed from here.'}
               </p>
               {/* The note above says why an unknown origin is refused, so the server's sentence sits behind its fold. */}
-              {trouble === null ? null : (
+              {soldSince !== null ? (
+                /* The press named the sale this menu showed. Another one stands now, so the same press is refused again. */
+                <Notice
+                  tone="warn"
+                  title={`${soldSince.title}.`}
+                  action={
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setTrouble(null)
+                        setMenu(false)
+                        rereadNow()
+                      }}
+                    >
+                      Show It Again
+                    </Button>
+                  }
+                >
+                  {soldSince.body}
+                </Notice>
+              ) : trouble === null ? null : (
                 <Notice
                   tone={failureTone(trouble)}
                   title={isOriginUnknown(trouble.code) ? 'Nothing was changed.' : trouble.message}
@@ -3831,7 +3936,7 @@ function CardOps({
           <header className="inv-sheet-head">
             <div className="inv-sheet-head-text">
               {/* The ADDRESS, not the store key: `1/1` in an eyebrow reads as a page counter. */}
-              <span className="bn-eyebrow">{positionLabel(row.card) ?? `store key ${row.key}`}</span>
+              <span className="bn-eyebrow">{placeHead(row)}</span>
               <h2 className="inv-sheet-title">Correct Claims</h2>
               <p className="browse-claims-who">{nameOf(row.card) ?? 'Not Identified Yet'}</p>
             </div>
@@ -3861,15 +3966,16 @@ function CardOps({
         <Overlay kind="dialog" label="Remove this card" onClose={() => setOpen(null)}>
           <div className="inv-dialog-head">
             <span className="bn-eyebrow bn-facts">
-              <span>{positionLabel(row.card) ?? row.key}</span>
+              <span>{placeHead(row)}</span>
             </span>
             <h2 className="inv-dialog-title">Delete {nameOf(row.card) ?? 'this card'}?</h2>
           </div>
           <div className="inv-dialog-body">
             <p>
-              Every card after it takes the number before it. <strong>No undo.</strong>
+              Every card behind it in its section moves down one place. Other sections keep their card numbers.{' '}
+              <strong>No undo.</strong>
             </p>
-            <p className="bn-muted">Refused if a card after it was sold, retired or moved.</p>
+            <p className="bn-muted">Refused if a card behind it was sold, retired or moved.</p>
             {trouble === null ? null : <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />}
             {blockingMove === null ? null : (
               /* words="word-only-control" (rule 5): the refusal above names this press by its words. */

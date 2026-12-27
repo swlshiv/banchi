@@ -27,9 +27,10 @@ D275. The 720 ruling is D272.
 - **Cards.** From two typed characters, the palette asks the existing `GET /search` through
   `useSearch`. It shows at most eight cards that have a SKU. A card opens with
   `openSheet('product', {sku})`: a registered product sheet opens over the page, and with none,
-  `#/product?sku=` opens. A refused search hides the Cards group and shows one line. In the
+  `#/product?sku=` opens. A failed search hides the Cards group and shows one line. In the
   published demo, that line is "Card search is not in this demo." Elsewhere it is "Card search
-  did not answer."
+  did not answer." when nothing answered, and "Card search could not be read." when the server
+  answered with an error.
 - **One stack of layers.** The palette, the keyboard sheet and the drawer are the kit's `Modal`
   and `Sheet`. So each one holds focus, takes Escape from the one stack and gives focus back
   (UX-014, UX-156). An option is not a Tab stop: the field names it with

@@ -173,6 +173,8 @@
 /* THE PRESS KEEPS ITS PLACE: a fixed-width slot, so the press arriving, changing its words or leaving moves nothing (D313). */
 .review-band-slot { display: inline-flex; flex: none; inline-size: 20rem; }
 .review-band-slot .bn-btn { inline-size: 100%; justify-content: center; }
+.review-band-quoting { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: var(--bn-2); color: var(--bn-ink-3); font-size: var(--bn-fs-md); }
+.review-band-quoting .bn-btn-ring { inline-size: 1em; block-size: 1em; }
 @media (max-width: 559px) {
   .review-band-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .review-band-presses { width: 100%; }
@@ -574,10 +576,21 @@
 }
 .review-value { font-family: var(--bn-font-mono); font-size: 0.9em; font-weight: 600; color: var(--bn-ink); }
 
-.review-shared { display: flex; align-items: baseline; gap: var(--bn-3); flex-wrap: wrap; margin-bottom: calc(-1 * var(--bn-2)); }
-.review-shared-name { font-family: var(--bn-font-display); font-size: var(--bn-fs-xl); font-weight: 700; letter-spacing: var(--bn-tracking-tight); color: var(--bn-ink); }
-.review-shared-meta { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+/* Above every card's listed answers: the name they share (empty where they share none) and the word for their prices.
+   It keeps room for the name and two lines of facts, because a long set name or the note wraps the facts, and the first
+   answer must not move for that. A longer name or set name still wraps and is never cut. */
+.review-shared { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--bn-3); margin-bottom: calc(-1 * var(--bn-2)); }
+.review-shared-card { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: calc(var(--bn-fs-xl) * 1.25 + var(--bn-fs-sm) * 1.5 * 2); }
+.review-shared-name { font-family: var(--bn-font-display); font-size: var(--bn-fs-xl); font-weight: 700; line-height: 1.25; letter-spacing: var(--bn-tracking-tight); color: var(--bn-ink); overflow-wrap: anywhere; }
+.review-shared-meta { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); line-height: 1.5; color: var(--bn-ink-3); overflow-wrap: anywhere; }
+/* Each word sits inside the line's own height, so two faces on one line do not make it taller. */
+.review-shared-meta > span { line-height: 1; }
 .review-shared-meta > span + span::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
+.review-shared-word { font-family: var(--bn-font-ui); }
+.review-shared-note { margin-left: var(--bn-3); font-family: var(--bn-font-ui); color: var(--bn-ink-2); }
+.review-shared-meta > .review-shared-note::before { content: none; }
+/* The word stands over the prices: a row's own right padding lines the two up. */
+.review-price-word { padding-right: var(--bn-4); font-size: var(--bn-fs-sm); font-weight: 600; line-height: 1.5; color: var(--bn-ink-3); text-align: right; }
 
 /* ---- candidate rows ----------------------------------------------------------- */
 .review-candidates { list-style: none; display: flex; flex-direction: column; gap: var(--bn-2); }
@@ -609,7 +622,10 @@
 .review-candidate:disabled { opacity: 0.55; }
 .review-candidate-main { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
 .review-candidate-name { font-size: var(--bn-fs-lg); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.review-candidate-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Wraps: a long set name is never cut. */
+.review-candidate-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow-wrap: anywhere; }
+/* The first line of an answer under a shared name: the set and the number, or the finish alone. */
+.review-candidate-lead { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--bn-3); }
 .review-candidate-number { font-family: var(--bn-font-mono); }
 .review-candidate-meta > span + span::before { content: '·'; margin: 0 var(--bn-1); color: var(--bn-ink-4); }
 .review-candidate-tags { display: flex; gap: var(--bn-1); }
@@ -634,6 +650,8 @@
 .review-tag-name { background: var(--bn-surface-3); color: var(--bn-ink-2); }
 .review-tag-number { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-line); color: var(--bn-ink-3); }
 .review-candidate-price {
+  /* The last column, with tags or without, so the prices and their word stand in one line. */
+  grid-column: -2 / -1;
   font-family: var(--bn-font-mono);
   font-size: var(--bn-fs-xl);
   font-weight: 800;
@@ -844,6 +862,7 @@
 }
 .review-catalog-mode { display: flex; align-items: flex-start; gap: var(--bn-2); font-size: var(--bn-fs-md); color: var(--bn-ink-2); line-height: 1.45; }
 .review-catalog-mode > .bn-icon { color: var(--bn-accent); flex: none; margin-top: var(--bn-0-75); }
+.review-catalog-mode[data-bare] { visibility: hidden; }
 .review-catalog-search { display: flex; gap: var(--bn-2); }
 .review-catalog-wrap { flex: 1 1 auto; }
 .review-catalog-empty { font-size: var(--bn-fs-md); color: var(--bn-ink-3); padding: var(--bn-3) 0; }
@@ -1051,6 +1070,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--bn-1-5);
+  text-align: center;
   border-radius: var(--bn-r);
   border: 1px dashed var(--bn-ink-3);
   color: var(--rv-well-ink);
@@ -1108,6 +1128,12 @@
 .review-done-empty .bn-empty-actions { animation: bn-page-in var(--bn-t-slow) var(--bn-ease-out) calc(var(--bn-stagger) * 10) both; }
 .review-done-session { padding: 0 var(--bn-4) var(--bn-2); }
 .review-done-session .bn-rule { margin-bottom: var(--bn-2); }
+/* CARDS STILL TO BE READ ARE NO REWARD: no green wash, and no check that draws itself. */
+.review-done.is-waiting { background: var(--bn-surface); }
+.review-done.is-waiting .bn-empty-art { background: var(--bn-accent-tint); color: var(--bn-accent); }
+.review-done.is-waiting .bn-empty-art path { stroke-dasharray: none; stroke-dashoffset: 0; animation: none; }
+/* The presses hold their room while the count is on its way (D313). */
+.review-done.is-counting .bn-empty-actions { visibility: hidden; }
 @keyframes rv-pop {
   from { opacity: 0; transform: scale(0.6); }
   to { opacity: 1; transform: none; }
@@ -1140,6 +1166,7 @@
   .review-question-title { font-size: var(--bn-fs-xl); }
   .review-candidate { min-height: 56px; padding: var(--bn-3) var(--bn-3); gap: var(--bn-3); }
   .review-candidate-price { font-size: var(--bn-fs-lg); min-width: 0; }
+  .review-price-word { padding-right: var(--bn-3); }
   /* One row: the two labelled actions share the width and the icon-only Close sits at the
      end of it, so nothing wraps into an orphan. */
   .review-actions .bn-btn { flex: 1 1 0; min-width: 0; }
