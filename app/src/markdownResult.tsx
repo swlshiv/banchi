@@ -53,8 +53,8 @@ const money = (value: string | null | undefined): ReactNode => (known(value) ? <
  *
  *  A row draws what a send left behind (the prices the file refused, `pipeline/reprice.py`, and the ones the send left
  *  out, `pipeline/sendguard.py`) and what the next press leaves out for its price (`app/src/Pricing.tsx` `staysOut`).
- *  `live_moved` stops the whole press, `price_cleared` leaves no price on the row and no row judges `no_market` or
- *  `suggested`, so none of those has row words. */
+ *  A live listing's typed price that TCGplayer's price moved under says `live_moved` on its row too. `price_cleared`
+ *  leaves no price on the row and no row judges `no_market` or `suggested`, so neither of those has row words. */
 export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null, inRow = false): ReactNode {
   switch (row.why) {
     case 'not_live':

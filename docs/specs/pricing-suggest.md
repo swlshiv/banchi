@@ -83,7 +83,12 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   load, whatever a saved floor does to the price. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
-  that no run holds. One typed on a card a run holds is saved with that card. A later visit draws it in the field,
+  that no run holds. One typed on a card a run holds is saved with that card. A visit is the life of the tab (D273):
+  a move to another screen and a reload of the tab keep a price typed on a live listing, and the next send carries
+  it. It stops being typed once a published send carried it, the owner took it back, its listing left the list, or
+  TCGplayer shows that price. A download and a send without it keep it. Where TCGplayer's price changed since it was
+  typed, the row says "Not sent: TCGplayer shows $X now, not $Y" and sends it only once it is typed again. A later
+  visit (a new tab) draws a saved one in the field,
   says "Not sent. Retype it." under it and sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. A sent suggestion drawn that way never says so and asks for no typing: it says "Down from" or "Above the live price" against TCGplayer's price, and nothing where the two agree. A price that a send or mark-down took says
   "Sent" there instead (`sent_price`, off the press's receipt), also after a reload and on another device, until TCGplayer
   is read after its publish wait and still does not show that price (`sent_read`). So

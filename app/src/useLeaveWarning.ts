@@ -6,10 +6,14 @@ const guarded: string[] = []
 /* How many holds are live, and whether the person has already answered the question for this unload. */
 let holds = 0
 let answered = false
+/* Of those holds, the ones whose work a reload of this tab keeps, so only a close of the tab loses it. */
+let reloadKept = 0
 
 /** Makes the page ask before it unloads, until the returned release is called. Used alone for a write of several
- *  requests that a reload would cut short: a move to another screen asks nothing, because the write goes on there. */
-export function holdUnload(): () => void {
+ *  requests that a reload would cut short: a move to another screen asks nothing, because the write goes on there.
+ *  `reloadKeeps` is for work the tab carries over a reload: the browser still asks, because it cannot tell a close
+ *  from a reload, and a Reload pressed on screen (`reloadAfterAsking`) does not. */
+export function holdUnload(reloadKeeps = false): () => void {
   if (typeof window === 'undefined') return () => {}
   const warn = (event: BeforeUnloadEvent) => {
     if (!answered) event.preventDefault()
@@ -19,22 +23,23 @@ export function holdUnload(): () => void {
   }
   window.addEventListener('beforeunload', warn)
   holds += 1
+  if (reloadKeeps) reloadKept += 1
   let live = true
   return () => {
     if (!live) return
     live = false
     holds -= 1
+    if (reloadKeeps) reloadKept -= 1
     window.removeEventListener('beforeunload', warn)
   }
 }
 
-/** A reload from a press on screen. While anything holds the page, the press asks by itself: Safari on iPhone and
- *  iPad fires no `beforeunload`, so the browser's own question never comes there. */
+/** A reload from a press on screen. While anything holds the page that the reload would lose, the press asks by
+ *  itself: Safari on iPhone and iPad fires no `beforeunload`, so the browser's own question never comes there. */
 export function reloadAfterAsking(): void {
-  if (holds > 0) {
-    if (!window.confirm('Reload now? What is not saved yet will be lost.')) return
-    answered = true
-  }
+  if (holds > reloadKept && !window.confirm('Reload now? What is not saved yet will be lost.')) return
+  /* The press is the answer, so the browser does not ask again. */
+  if (holds > 0) answered = true
   window.location.reload()
 }
 

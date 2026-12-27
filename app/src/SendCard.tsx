@@ -43,6 +43,7 @@ import { absoluteDate, atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, isSignInExpired, needsSignIn, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, runStep, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
 import { fetchOrderBatch } from './orderBatch'
+import { agreeTyped } from './PricingTypedStore'
 import { ordersLeftSaid, refuseStandDown, reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
 import { toast } from './kit/toast'
 import type { Failure } from './server'
@@ -2635,6 +2636,8 @@ export function SendCard({
   /* ONE PRESS SENDS AGAIN WITH WHAT THE OWNER NOW SEES NAMED: each refused price against the
      live price shown, and each refused move of live copies as a move the button said. */
   const resend = (rows: readonly RefusedPrice[]) => {
+    /* HIS PRESS ANSWERS FOR THE LIVE PRICE SHOWN, so a typed price stays in the send over it. */
+    for (const row of rows) if (row.why === 'live_moved') agreeTyped(row.sku, row.live)
     /* A PRESS OF THE LEFT-OUT PRICES ALONE STAYS THAT PRESS: only its own rows go again, at the live price now shown. */
     if (only !== null) {
       press(

@@ -12,9 +12,10 @@ The whole set, as the app spells it:
 
 ```
 banchi.session.captureId  banchi.run-scope  banchi.session.homeDeck  banchi.session.fulfiller  banchi.session.pendingDivider
+banchi.session.typedPrices
 ```
 
-`app/src/CaptureScreen.tsx`'s `SESSION_KEYS` declares the first and the last. `app/src/runHandoff.ts` declares the second. `app/src/Home.tsx` declares the third. `app/src/Fulfillment.tsx` declares the fourth. `make docs-audit`'s `storage keys` row holds this fence against the keys the app writes, in both directions. `check_storage_keys` reconciles the fence against every `sessionStorage` key under `app/src`. It reads the fence only. The argument for keeping `captureId` session-scoped is in the comment above `SESSION_KEYS`. Prose around it is not checked.
+`app/src/CaptureScreen.tsx`'s `SESSION_KEYS` declares the first and the fifth. `app/src/runHandoff.ts` declares the second. `app/src/Home.tsx` declares the third. `app/src/Fulfillment.tsx` declares the fourth. `app/src/PricingTypedStore.ts` declares the sixth. `make docs-audit`'s `storage keys` row holds this fence against the keys the app writes, in both directions. `check_storage_keys` reconciles the fence against every `sessionStorage` key under `app/src`. It reads the fence only. The argument for keeping `captureId` session-scoped is in the comment above `SESSION_KEYS`. Prose around it is not checked.
 
 ### Settings that left this carve-out
 
@@ -45,5 +46,9 @@ It differs from the other keys in what a reload means. Those exist so a reload d
 ### The pending divider
 
 `banchi.session.pendingDivider` holds the divider that `U` still takes back: its box, its key, its time and the pick before it. Without it, `U` after a reload deletes the newest card and its photo in place of the empty divider. It is session scope because an undo belongs to the sitting that did the act.
+
+### A typed price on a live listing
+
+`banchi.session.typedPrices` holds the prices typed on live listings on Pricing that have not gone to TCGplayer (D273): the figure, the live price the row showed then, the time, and what a mass clear took. A reload of the tab keeps them. A new tab starts with none, so a price from an earlier visit rides no send.
 
 **Trigger mode is not covered.** D19 keeps arming an act. An armed machine that survives a reload is the automatic behavior that entry refuses.

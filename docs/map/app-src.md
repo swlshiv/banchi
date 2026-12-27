@@ -120,6 +120,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D277`, `D123`, `D313`, `D28`, `D50`, `D273`, `D221`, `D117`, `D5`, `D9`, `D38`, `D41`, `D54`, `D56`, `D86`, `D103`, `D105`, `D125`, `D197`, `D218`, `D278`
 - `app/src/Pricing.tsx` — The Pricing screen: every unsent copy with its price, its holds and its readiness.
   - Decisions: `D86`, `D277`, `D278`, `D103`, `D99`, `D181`, `D56`, `D156`, `D115`, `D125`, `D301`, `D172`, `D7`, `D285`, `D313`, `D273`, `D271`, `D54`, `D59`, `D221`, `D9`, `D168`, `D137`, `D109`, `D36`, `D145`, `D4`, `D5`, `D22`, `D26`, `D28`, `D33`, `D35`, `D37`, `D38`, `D39`, `D41`, `D51`, `D58`, `D89`, `D100`, `D101`, `D105`, `D107`, `D117`, `D180`, `D196`, `D210`, `D218`, `D269`, `D73`
+- `app/src/PricingTypedStore.ts` — The prices typed on live listings that have not gone to TCGplayer, kept over a move to another screen and over a reload of the tab, with the hold on the page for one that nothing else has.
+  - Decisions: `D273`, `D27`
 - `app/src/ProductHistory.css` — The chart at `--bn-*` tokens only.
   - Decisions: `D227`, `D278`, `D212`, `D41`, `D218`, `D94`
 - `app/src/ProductHistory.tsx` — `#/product`: one product's market history, with the owner's own sales marked on it.
@@ -363,7 +365,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D3`, `D21`, `D22`, `D23`, `D24`, `D76`, `D65`, `D10`, `D6`, `D172`, `D58`, `D138`, `D73`, `D301`, `D67`, `D36`, `D213`, `D83`, `D89`, `D55`, `D252`, `D313`, `D26`, `D7`, `D115`, `D8`, `D11`, `D87`, `D9`, `D5`, `D134`, `D196`, `D34`, `D33`, `D4`, `D77`, `D37`, `D16`, `D294`, `D132`, `D299`, `D260`, `D92`, `D45`, `D93`, `D271`, `D56`, `D264`, `D145`, `D142`, `D86`, `D227`, `D236`, `D225`, `D278`, `D212`, `D277`, `D28`, `D59`, `D180`, `D156`, `D168`, `D103`, `D20`, `D32`, `D174`, `D166`, `D39`, `D63`, `D69`, `D113`, `D193`, `D91`, `D61`, `D183`, `D97`, `D100`, `D104`, `D147`, `D273`, `D320`, `D29`, `D54`
 - `app/src/useCamera.ts` — The camera: opened on request and never on mount, deviceId selection, never facingMode (v1 bug `3`), the native resolution requested explicitly, and a remembered device that refuses to fall back to another.
   - Decisions: `D13`, `D94`, `D27`
-- `app/src/useLeaveWarning.ts` — ONE HOME OF THE PAGE-UNLOAD GUARD. Every write out or waiting in a line holds the page through it, and so do a typed value that no press has stored, a draft of box moves, a read shipping export and a held photo, which `useUnsavedWork` also reports. The Reload of the newer-build offer and Capture's Reload Page ask through `reloadAfterAsking`. The reload of the app's crash page is a plain one.
+- `app/src/useLeaveWarning.ts` — ONE HOME OF THE PAGE-UNLOAD GUARD. Every write out or waiting in a line holds the page through it, and so do a typed value that no press has stored, a draft of box moves, a read shipping export and a held photo, which `useUnsavedWork` also reports. The Reload of the newer-build offer and Capture's Reload Page ask through `reloadAfterAsking`, which stays silent for work a reload keeps. The reload of the app's crash page is a plain one.
   - Decisions: `D168`, `D313`
 - `app/src/usePoll.ts` — ONE POLLING PRIMITIVE, WHERE FIVE HAND-ROLLED TIMERS USED TO STAND (D207).
   - Decisions: `D207`, `D16`
