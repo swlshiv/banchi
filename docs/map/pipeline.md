@@ -10,7 +10,7 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
 - `pipeline/catalog.py` — Build-order step `9`, piece `2`'s READER: opens vendor/pokemon-tcg-data/catalog.sqlite (built by scripts/catalog-index.py) and answers cards_by_join_key, cards_by_name, card_by_id and set_by_id. <!-- ste-disable-line STALE003 -->
   - Decisions: `D15`, `D18`, `D77`
 - `pipeline/corpus.py` — Inventory/prices.json — ONE listing answer per SKU for the whole store, plus the standing policy (rule, basis, sub_threshold) and an optional per-run policy override.
-  - Decisions: `D99`, `D9`, `D86`, `D7`, `D277`, `D8`, `D43`, `D180`, `D278`, `D100`, `D103`
+  - Decisions: `D99`, `D9`, `D86`, `D7`, `D277`, `D8`, `D43`, `D180`, `D278`, `D100`, `D103`, `D273`
   - Tested by: `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/free_adopt.py`, `harness/tests/t7/one_list_wire.py`, `harness/tests/t7/send_markdown.py`, `harness/tests/t7/undo_built_on.py`, `harness/tests/t7/undo_queues.py`, `harness/tests/t7/value.py`
 - `pipeline/dailyprices.py` — `run_pass` asks `last-updated.txt` first and skips when that update is already saved whole.
   - Decisions: `D88`, `D219`, `D325`

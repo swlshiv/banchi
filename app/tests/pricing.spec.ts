@@ -276,6 +276,8 @@ async function open(
     history?: unknown | 'refuse'
     /** The stored `at` of an answer in `decisions`, by SKU — the first date a release keeps. */
     answerAt?: Record<string, string>
+    /** The origin `GET /pricing` names on a saved answer: `'suggested'` on a suggestion that was sent. A typed price has none. */
+    answerSource?: Record<string, 'suggested'>
     /** What `GET .../trends` answers for the SKUs a chunk asks about — D277. A function, not a
      *  payload, because the client CHUNKS the walk and the interesting cases are about which
      *  SKUs each request carries. */
@@ -370,6 +372,8 @@ async function open(
     moversRefresh?: Record<string, unknown>
     /** `unmeasured` on the same read: the live items with no earlier price. Default: 0. */
     moversUnmeasured?: number
+    /** Fields laid over that read's answer, asked at each read, so a case can answer differently once a refresh has ended. */
+    moversRead?: () => Record<string, unknown>
     /** SPEC 7B. The first N reads of `trends-saved` fail with a 500, as a restarted server would. */
     savedFailures?: number
     /** The master-set take-offs still owed (`GET /pipeline/sends/owed`), one entry per SKU. Default: none owed. */
@@ -590,7 +594,7 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: options.moversUnmeasured ?? 0, movers: [], refresh: options.moversRefresh ?? null }),
+      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: options.moversUnmeasured ?? 0, movers: [], refresh: options.moversRefresh ?? null, ...(options.moversRead?.() ?? {}) }),
     }),
   )
   await page.route(/\/pipeline\/trends-saved$/, (route) =>
@@ -755,7 +759,7 @@ async function open(
     for (const [sku, value] of Object.entries(
       (answers?.overrides ?? {}) as Record<string, unknown>,
     )) {
-      skus[sku] = { value, ...(options.answerAt?.[sku] ? { at: options.answerAt[sku] } : {}) }
+      skus[sku] = { value, ...(options.answerAt?.[sku] ? { at: options.answerAt[sku] } : {}), ...(options.answerSource?.[sku] ? { source: options.answerSource[sku] } : {}) }
     }
     for (const [sku, value] of Object.entries(
       (answers?.no_market_data ?? {}) as Record<string, unknown>,
@@ -2840,6 +2844,128 @@ test('a price refused under the floor names its card, why and what to do in the 
   await expect(refusal.getByText(raw), "the server's own list is closed away").toBeHidden()
 })
 
+/* A SUGGESTION THAT WAS SENT IS THE CARD'S PRICE, AND IT IS NOT ONE HE TYPED: a card that sold out and is scanned again holds it, and does not read "You". */
+for (const [what, source] of [
+  ['a price he typed', undefined],
+  ['a suggestion that was sent', 'suggested'],
+] as const) {
+  test(`a saved answer that is ${what} is named for what it is`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page, {
+      skus: [sku({ sku: '9000006', name: 'Ahri' })],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '12.41' } },
+      ...(source === undefined ? {} : { answerSource: { '9000006': source } }),
+    })
+    const row = rowNamed(page, 'Ahri')
+    const field = row.getByRole('textbox', { name: 'Price for Ahri' })
+    await expect(field, 'control: the saved price is on the row').toHaveValue('12.41')
+    await expect(row.getByText('You', { exact: true }), source === undefined ? 'control: his price reads "You"' : 'a sent suggestion never reads "You"').toHaveCount(source === undefined ? 1 : 0)
+    const priced = page.locator('[data-tile="priced"]')
+    await expect(priced, source === undefined ? 'control: the priced tile counts his price' : 'the priced tile does not count a sent suggestion as typed').toContainText(
+      source === undefined ? /\b1 typed\./ : /\bNone typed\./,
+    )
+    /* THE DRAWING SAYS IT TOO: the green check labeled "Your price" stands on his own price alone. */
+    const price = row.locator('.pricing-price')
+    const check = row.locator('.pricing-price-check')
+    const drawn = source === undefined ? 'typed' : 'suggested'
+    await expect(row, 'the row is marked for where its price came from').toHaveAttribute('data-answer', drawn)
+    await expect(price, 'the price field is marked for where its price came from').toHaveAttribute('data-answer', drawn)
+    await expect(check, source === undefined ? 'control: his price shows the check' : 'a sent suggestion shows no "Your price" check').toHaveCSS('opacity', source === undefined ? '1' : '0')
+    /* What he types over it is his. */
+    await field.fill('5.00')
+    await field.press('Tab')
+    await expect(row.getByText('You', { exact: true }), 'a price typed over it reads "You"').toBeVisible()
+    await expect(priced, 'the priced tile counts the price he typed over it').toContainText(/\b1 typed\./)
+    await expect(price, 'a price typed over it is marked as his').toHaveAttribute('data-answer', 'typed')
+    await expect(check, 'a price typed over it shows the check').toHaveCSS('opacity', '1')
+  })
+}
+
+/* "NOTHING HERE GOES UNTIL YOU TICK IT" MUST BE TRUE. A card whose new copies are at the rule, and whose live listing needs him, is filed under Needs You.
+   Beside a row that does wait, the sentence names the cards that go: three, then a count, and the condition and number where the waiting row has the name too. */
+for (const [what, group, beside, waiting] of [
+  ['its new copies wait for a tick', 'needs_you', [], false],
+  ['its new copies are at the rule', 'at_rule', [], false],
+  ['three more go and a card of its name waits', 'at_rule', ['Brand', 'Corki', 'Darius'], true],
+] as const) {
+  test(`one list: the Needs You sentence is true of a listed card where ${what}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const listed = ['Ahri', ...beside].map((name, at) => ({ id: `900000${at + 6}`, name }))
+    const other = sku({ sku: '9000001', name: 'Ahri', condition: 'Lightly Played', group: 'needs_you' })
+    const wire = await open(page, {
+      skus: [sku(), ...listed.map(({ id, name }) => sku({ sku: id, name, group, rule_price: '3.40', ...liveAt('3.40', 2) })), ...(waiting ? [other] : [])],
+      live: listed.map(({ id, name }) => listing(id, name, 'needs_you', '3.40', '12.41')),
+      /* A custom rule, so the screen takes `rule_price` as the row has it and no preset figure stands in. */
+      decisions: { rule: 'markup:15', basis: 'market', sub_threshold: null, overrides: {} },
+    })
+    const needs = listGroup(page, 'Needs You')
+    await expect(needs.getByRole('textbox', { name: 'Price for Ahri' }), 'precondition: filed under Needs You').toHaveCount(waiting ? 2 : 1)
+    const said = await needs.locator('.pricing-group-head').innerText()
+    await page.getByRole('button', { name: /^Send .*to TCGplayer$/ }).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    const quantities = sentBody(wire).quantities ?? {}
+    const held = quantities['9000006'] === 0
+    if (group === 'needs_you') expect(held, 'control: its copies are held out').toBe(true)
+    expect(held || !/nothing here goes until/i.test(said), `no copy goes under a sentence that says none does: ${said}`).toBe(true)
+    if (!waiting) return
+    expect(quantities[other.sku], 'control: the waiting row is held out').toBe(0)
+    expect(listed.map(({ id }) => quantities[id]), 'control: the listed cards are not held out').toEqual(listed.map(() => undefined))
+    expect(said, 'the sentence names the cards whose copies go, and not the waiting one').toContain(
+      'Nothing here goes without your tick or a typed price, except the new copies of Ahri (Near Mint Holofoil, 161/159); Brand; Corki; and 1 more card.',
+    )
+  })
+}
+
+/* A SENT SUGGESTION HOLDS NO NEW COPY, so under Needs You its copies go with no tick and the sentence names the card.
+   A price typed over it keeps the card named; an emptied field waits for a tick, and the card is named no more. */
+test('one list: the Needs You sentence names a card whose sent suggestion goes with no tick', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const cards = [
+    { id: '9000006', name: 'Ahri' },
+    { id: '9000007', name: 'Brand' },
+  ]
+  const wire = await open(page, {
+    skus: [sku(), ...cards.map(({ id, name }) => sku({ sku: id, name, group: 'needs_you' }))],
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '3.40', '9000007': '3.40' } },
+    answerSource: { '9000006': 'suggested', '9000007': 'suggested' },
+  })
+  const needs = listGroup(page, 'Needs You')
+  const head = needs.locator('.pricing-group-head')
+  const except = 'Nothing here goes without your tick or a typed price, except the new copies of'
+  await expect(needs.getByRole('textbox', { name: /^Price for / }), 'precondition: both are filed under Needs You').toHaveCount(2)
+  await expect(head, 'the sentence names both cards').toContainText(`${except} Ahri and Brand.`)
+  const typed = needs.getByRole('textbox', { name: 'Price for Ahri' })
+  await typed.fill('5.00')
+  await typed.press('Tab')
+  const emptied = needs.getByRole('textbox', { name: 'Price for Brand' })
+  await emptied.fill('')
+  await emptied.press('Tab')
+  await expect(head, 'the card typed over stays named, and the emptied one is named no more').toContainText(`${except} Ahri.`)
+  await page.getByRole('button', { name: /^Send .*to TCGplayer$/ }).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const quantities = sentBody(wire).quantities ?? {}
+  expect(quantities['9000006'], 'the named card is not held out').toBeUndefined()
+  expect(quantities['9000007'], 'the emptied card waits for a tick').toBe(0)
+})
+
+/* A CARD KEPT OFF ON THIS VISIT stays under Needs You until the next load, and none of its copies go. */
+test('one list: the Needs You sentence names no card that he has just kept off', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'at_rule', rule_price: '3.40', ...liveAt('3.40', 2) })],
+    live: [listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41')],
+    decisions: { rule: 'markup:15', basis: 'market', sub_threshold: null, overrides: {} },
+  })
+  const needs = listGroup(page, 'Needs You')
+  const head = needs.locator('.pricing-group-head')
+  await expect(head, 'control: the card is named while its copies go').toContainText('except the new copies of Ahri.')
+  await needs.getByRole('button', { name: 'Keep Ahri off TCGplayer', exact: true }).click()
+  await page.getByRole('button', { name: /Keep off TCGplayer/ }).last().click()
+  await page.getByRole('button', { name: 'Keep it off' }).click()
+  await expect(needs.getByRole('button', { name: 'Release Ahri' }), 'precondition: kept off, and still under Needs You').toBeVisible()
+  await expect(head, 'a kept-off card is not named as going').toContainText('Nothing here goes until you tick it or type a price.')
+})
+
 /* THE PRICING STEP'S SENTENCE names the cause and what to do, so it stands in the open, not behind "What the server said". */
 test('a send the pricing step refused shows its cause and what to do in the open', async ({ page }) => {
   const said =
@@ -4349,9 +4475,19 @@ test('a send that skipped cards no longer in the store says so in one sentence, 
   for (const [gone, sentence] of [
     [['Articuno'], 'Not sent: Articuno. It is no longer in the store.'],
     [['Neeko, Bleeding In', 'Spinning Axe', 'Spinning Axe'], 'Not sent: Neeko, Bleeding In; Spinning Axe, 2 copies. They are no longer in the store.'],
+    /* Past three names: the count of copies, three names with their copies, and how many cards more. */
+    [
+      ['Neeko, Bleeding In', 'Neeko, Bleeding In', 'Spinning Axe', 'Articuno', 'Dunsparce', 'Dunsparce'],
+      'Not sent: 6 copies (Neeko, Bleeding In, 2 copies; Spinning Axe; Articuno; and 2 more). They are no longer in the store.',
+    ],
+    /* A figure far past the names: it counts copies, and the sentence never calls them cards. */
+    [
+      [...Array<string>(50).fill('Neeko, Bleeding In'), ...Array<string>(3).fill('Spinning Axe'), ...Array<string>(2).fill('Articuno'), 'Dunsparce', 'Kled'],
+      'Not sent: 57 copies (Neeko, Bleeding In, 50 copies; Spinning Axe, 3 copies; Articuno, 2 copies; and 2 more). They are no longer in the store.',
+    ],
     [[], null],
   ] as const) {
-    const sent = sendSummary({ gone })
+    const sent = sendSummary({ gone: [...gone] })
     await open(page, {
       send: () => ({ status: 200, body: { send: sent, console: '' } }),
       sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sent] } : SENDS_NONE),
@@ -5682,16 +5818,26 @@ test('a strip older than the newest overnight read is dimmed and carries its own
   await expect(strip(page).nth(1)).toHaveAttribute('title', /Read 5 days ago/)
 })
 
-test('a partial overnight read says how many could not be read, and which had no history', async ({ page }) => {
-  await open(page, {
-    skus: SAVED_ROWS(),
-    saved: savedTrends(NOW_S() - 3600, { asked: 10, read: 6, no_history: 2, unreadable: 2, failed: 1, ok: false, message: 'new: connection reset' }),
+/* A FAILED STEP'S LINE SHARES ITS ROOM WITH "What the server said", so it leaves out the cards with no history. */
+for (const failed of [0, 1]) {
+  test(`a partial overnight read with ${failed} failed steps says how many could not be read, and ${failed ? 'leaves out' : 'gives'} which had no history`, async ({ page }) => {
+    const step = failed ? { failed, ok: false, message: 'new: connection reset' } : {}
+    await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600, { asked: 10, read: 6, no_history: 2, unreadable: 2, ...step }) })
+    const line = page.locator('.pricemovers-read-text').last()
+    await expect(line).toContainText('for 6 of 10 cards')
+    await expect(line).toContainText('2 could not be read')
+    if (failed) {
+      await expect(line).toContainText('1 step failed')
+      await expect(line, 'the line with a failed step has no room for the history count').not.toContainText('no history')
+    } else await expect(line).toContainText('2 have no history')
   })
-  const line = page.locator('.pricemovers-read-text').last()
-  await expect(line).toContainText('for 6 of 10 cards')
-  await expect(line).toContainText('2 could not be read')
-  await expect(line).toContainText('2 have no history')
-  await expect(line).toContainText('1 step failed')
+}
+
+/* "Read for 0 cards" says nothing a person can use. */
+test('a good overnight read that asked about no card draws no line', async ({ page }) => {
+  await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600, { asked: 0, read: 0 }) })
+  await expect(strip(page).first().locator('svg'), 'precondition: the saved read has arrived').toHaveCount(2)
+  await expect(page.locator('.pricemovers-read-text').last()).toHaveText(/^\s*$/)
 })
 
 /* THE NOTE HOLDS TWO TIMES: `at` is what a strip's age is judged against, `read_at` is the read the words describe. */
@@ -5732,6 +5878,177 @@ test('D313: the panel holds its three lines whether the saved read has arrived o
   const { shifts } = await readShifts(page)
   expect(sumOf(shifts.filter((s) => s.moved.some((m) => m.includes('pricemovers'))))).toBeLessThan(0.001)
 })
+
+const LIVE_UNREAD_LINE = 'Your live listings could not be read, so some trends were not read. Press Refresh Now.'
+const LIVE_UNREAD_MESSAGE = 'Banchi could not read your saved live listings, so the sales history of some was not read. Press Refresh Now.'
+
+for (const width of [1440, 1280, 820]) {
+  test(`at ${width} the unreadable live listings note is whole on its line, and the panel and the send bar stand still`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const saved = savedTrends(NOW_S() - 3600, { asked: 10, read: 6, no_history: 2, unreadable: 2, failed: 1, ok: false, live_unread: true, message: LIVE_UNREAD_MESSAGE })
+    await open(page, { skus: SAVED_ROWS(), saved: { ...saved, hold } })
+    const panel = page.locator('.pricemovers')
+    const bar = page.locator('.pricing-bar')
+    await expect(panel).toBeVisible()
+    await expect(page.locator('.pricing-row').first()).toBeVisible()
+    await settleMotion(page)
+    const panelBefore = (await panel.boundingBox())!
+    const barBefore = (await bar.boundingBox())!
+    release()
+    const line = page.locator('.pricemovers-read-text').last()
+    await expect(line, 'the note says the live listings alone, in one sentence').toHaveText(LIVE_UNREAD_LINE)
+    await settleMotion(page)
+    const cut = await line.evaluate((el) => ({ down: el.scrollHeight - el.clientHeight, across: el.scrollWidth - el.clientWidth }))
+    expect.soft(cut.across, 'no words of the note run off its line').toBeLessThanOrEqual(0)
+    expect.soft(cut.down, 'no line of the note is clamped away').toBeLessThanOrEqual(0)
+    const panelAfter = (await panel.boundingBox())!
+    const barAfter = (await bar.boundingBox())!
+    expect.soft(Math.round(panelAfter.height), 'the panel is as tall as it was before the note arrived').toBe(Math.round(panelBefore.height))
+    expect.soft([Math.round(barAfter.y), Math.round(barAfter.height)], 'the send bar stands where it stood before the note').toEqual([Math.round(barBefore.y), Math.round(barBefore.height)])
+  })
+}
+
+/* ANOTHER STEP'S OWN WORDS are the server's, so they wait behind the fold and never stand on the line. */
+for (const [when, note, line] of [
+  ['beside unreadable live listings', { failed: 2, live_unread: true }, LIVE_UNREAD_LINE],
+  ['alone', { failed: 1 }, /for 6 of 10 cards\..* 1 step failed\.$/],
+] as const) {
+  test(`a failed step of the trends read ${when} shows its own words behind What the server said`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const message = 'The mirror refused the request.'
+    await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600, { asked: 10, read: 6, unreadable: 4, ok: false, message, ...note }) })
+    const panel = page.locator('.pricemovers')
+    await expect(panel.locator('.pricemovers-read-text').last()).toHaveText(line)
+    await expect(panel.getByText(message, { exact: true }), 'the step message is closed away').toBeHidden()
+    await panel.getByText('What the server said', { exact: true }).click()
+    await expect(panel.getByText(message, { exact: true }), 'and opens with the fold').toBeVisible()
+  })
+}
+
+/* A LIVE EXPORT THAT CANNOT BE READ lists nothing, which is not the same as nothing having been read. */
+for (const unread of [true, false]) {
+  test(`with no live listing and a saved read that ${unread ? 'cannot be read' : 'was never made'}, the bold line says which`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const note = unread ? { ok: false, failed: 1, live_unread: true, message: LIVE_UNREAD_MESSAGE } : {}
+    await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600, note), moversRead: () => (unread ? { live_unread: true } : {}) })
+    const panel = page.locator('.pricemovers')
+    await expect(panel.locator('.pricemovers-read-text').last()).toContainText(unread ? 'were not read' : 'Trends were read')
+    await expect(panel.locator('.pricemovers-says')).toHaveText(unread ? 'Your live listings could not be read.' : 'No live listings have been read yet.')
+    if (unread) await expect(panel.locator('.pricemovers-read-text').last(), 'the clause is said once').toHaveText('Trends of some live listings were not read. Press Refresh Now.')
+  })
+}
+
+/** A refresh that stays running after its press until `end` is called. Call it after `open`. */
+async function heldRefresh(page: Page): Promise<{ end: () => void }> {
+  let running = false
+  await page.route(/\/pipeline\/prices\/refresh$/, async (route) => {
+    const post = route.request().method() === 'POST'
+    if (!post && route.request().method() !== 'GET') return route.fallback()
+    if (post) running = true
+    return route.fulfill({
+      status: post ? 202 : 200,
+      contentType: 'application/json',
+      body: JSON.stringify(post ? { state: 'running' } : running ? refreshState('running', { step: 'listings' }) : refreshState('done')),
+    })
+  })
+  return {
+    end: () => {
+      running = false
+    },
+  }
+}
+
+test('the price moves panel is read again when a Refresh Now ends', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let listed = 0
+  await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600), moversRead: () => ({ listed }) })
+  const run = await heldRefresh(page)
+  const says = page.locator('.pricemovers-says')
+  await expect(says, 'precondition: nothing listed yet').toHaveText('No live listings have been read yet.')
+  const press = page.getByRole('button', { name: /Refresh Now/ })
+  await press.click()
+  await expect(press).toHaveAttribute('data-busy', 'true')
+  listed = 5
+  run.end()
+  await expect(says).toHaveText('No live price has moved more than 10% since it was first seen.')
+})
+
+/* A FIGURE TYPED OVER A SENT SUGGESTION IS HIS, also where it is the same figure and the file is read again while its
+   save is still out. A different figure that the other writer kept as a sent suggestion is said without naming two equal prices. */
+for (const [what, saved] of [
+  ['the same figure over a sent suggestion', { value: '12.41', source: 'suggested' }],
+  ['a figure that another writer then keeps as a sent suggestion', { value: '9.00' }],
+] as const) {
+  test(`${what}, typed while its save is held and the file is read again`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const same = 'source' in saved
+    const wire = await open(page, {
+      skus: [sku({ sku: '9000006', name: 'Ahri' }), sku({ sku: '9000007', name: 'Brand' })],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': saved.value } },
+      ...(same ? { answerSource: { '9000006': 'suggested' as const } } : {}),
+    })
+    const run = await heldRefresh(page)
+    let kept = 49
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(/\/pricing$/, async (route) => {
+      if (route.request().method() === 'PUT') {
+        wire.push({ method: 'PUT', path: '/pricing', body: route.request().postDataJSON() })
+        await hold
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, written: '/tmp/prices.json', answers: 1, revision: 'rev-2' }) })
+      }
+      if (route.request().method() !== 'GET') return route.fallback()
+      /* The first read after the press holds the saved answer. The read at the end of the run holds a sent suggestion. */
+      const answer = kept === 49 ? saved : { value: '12.41', source: 'suggested' }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          corpus: { version: 1, policy: { rule: 'match', basis: 'market' }, skus: { '9000006': answer } },
+          path: '/tmp/prices.json',
+          revision: 'rev-1',
+          last_clear: { count: kept, at: 1758870000 },
+        }),
+      })
+    })
+    await page.getByRole('button', { name: /Refresh Now/ }).click()
+    await expect(page.locator('.pricing-restore-clear')).toContainText('Restore 49 cleared,')
+
+    const ahri = rowNamed(page, 'Ahri')
+    const typed = ahri.getByRole('textbox', { name: 'Price for Ahri' })
+    await typed.fill('')
+    await typed.pressSequentially('12.41')
+    await typed.press('Tab')
+    await expect.poll(() => wire.filter((r) => r.method === 'PUT').length, { message: 'the save is out, and held' }).toBe(1)
+    kept = 48
+    run.end()
+    await expect(page.locator('.pricing-restore-clear'), 'the file is read again while the save is held').toContainText('Restore 48 cleared,')
+
+    if (!same) {
+      const toast = page.locator('.bn-toast', { hasText: 'Your change to Ahri was not saved' })
+      await expect(toast).toContainText('It was changed somewhere else first, and the list shows that change.')
+      await expect(toast, 'two equal prices are not named against each other').not.toContainText('Somewhere else saved')
+      release()
+      return
+    }
+    await expect(ahri.getByText('You', { exact: true }), 'the answer is his').toBeVisible()
+    release()
+    const brand = rowNamed(page, 'Brand').getByRole('textbox', { name: 'Price for Brand' })
+    await brand.fill('5.00')
+    await brand.press('Tab')
+    const lastSkus = () =>
+      (wire.filter((r) => r.method === 'PUT').at(-1)?.body as { corpus: { skus: Record<string, { value: unknown; source?: string }> } }).corpus.skus
+    await expect.poll(() => lastSkus()['9000007']?.value, { message: 'the save that follows reached the server' }).toBe('5.00')
+    expect(lastSkus()['9000006'], 'and it holds his price').toMatchObject({ value: '12.41' })
+    expect(lastSkus()['9000006']?.source, 'with no source').toBeUndefined()
+  })
+}
 
 test('D313: a row keeps its size when Refresh Now runs over a drawn strip', async ({ page }) => {
   const wire = await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600) })
@@ -11437,6 +11754,44 @@ test('one list: a price typed this visit, held and released, is the price shown 
   await expect(smiteField(page), 'the released price is drawn').toHaveValue('9.00')
   await pressSend(page, wire)
   expect(smiteSent(wire), 'and it is the price sent').toEqual([{ sku: '9000004', price: '9.00', was: '3.40' }])
+})
+
+/* A SENT SUGGESTION WAS SENT AND HE DID NOT TYPE IT: whichever way TCGplayer's price moved since, the row asks for no typing. The typed price is the control. */
+for (const [moved, saved, says] of [
+  ['lower', '9.00', 'Above the live price'],
+  ['higher', '2.00', 'Down from'],
+] as const) {
+  for (const source of [undefined, 'suggested'] as const) {
+    test(`one list: a saved ${source === undefined ? 'typed price' : 'sent suggestion'} where TCGplayer shows ${moved} ${source === undefined ? 'says it was not sent' : 'asks for no typing'}`, async ({ page }) => {
+      await setViewport(page, { width: 1440, height: 900 })
+      await open(page, { ...savedSmite(saved), ...(source === undefined ? {} : { answerSource: { '9000004': source } }) })
+      const row = rowNamed(page, 'Smite')
+      await expect(smiteField(page), 'precondition: the saved price is drawn').toHaveValue(saved)
+      if (source === undefined) {
+        await expect(row.getByText('Not sent. Retype it.', { exact: true })).toBeVisible()
+        return
+      }
+      await expect(row, 'the row reads it against the live price').toContainText(says)
+      await expect(row, 'and says nothing of sending or typing').not.toContainText(/Not sent|Retype/)
+      /* Today's suggestion is $12.41, so the figure that was sent is not called "Suggested". */
+      await expect(row.getByText('Last Sent', { exact: true }), 'the price is named as the one last sent').toBeVisible()
+    })
+  }
+}
+
+test('one list: a sent suggestion that is still today’s figure reads Suggested', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  /* A run row with copies to add, past the limit: no suggestion is offered over its saved price, so the chip is read off that price. */
+  await open(page, {
+    skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) })],
+    live: [listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41')],
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '12.41' } },
+    answerSource: { '9000006': 'suggested' },
+  })
+  const row = rowNamed(page, 'Ahri')
+  await expect(row.getByRole('textbox', { name: 'Price for Ahri' }), 'precondition: the saved price is drawn').toHaveValue('12.41')
+  await expect(row.getByText('Suggested', { exact: true })).toBeVisible()
+  await expect(row.getByText('Last Sent', { exact: true })).toHaveCount(0)
 })
 
 /* THE RELEASE TOAST SAYS WHAT THE NEXT SEND DOES WITH THE CARD: it is true only where a price or a ticked suggestion goes. */

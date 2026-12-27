@@ -13,6 +13,8 @@ itself. So it is written below as numbers.
 `#FCFCFD`, Cabinet Grotesk, Atkinson Hyperlegible, Martian Mono, one radius, light only — no
 longer renders anywhere in `app/`. It is not marked historical here. It is gone, because a token block a reader might mistake for the current one is worse than no block at all. The two arguments that outlived it are kept and re-stated where they now apply. A palette is chosen against a rendered card rather than described in prose. A token nobody can argue with is a token the next session will quietly replace.
 
+**What comes next stands in `docs/design/design-system/`.** `spec.md` says how every screen is drawn from one set of parts, and which check holds each rule. `points.md` lists what goes on each screen, and `sheets/` holds what stood there when it was read. A rule moves into this file with the step that builds it.
+
 ## Tokens
 
 `app/src/tokens.css` holds the product colors, and **D94 is the decision entry behind everything
