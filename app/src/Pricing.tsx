@@ -167,13 +167,13 @@ import {
   clearTyped,
   dropTyped,
   movedUnder,
-  notePress,
   putTyped,
   restoreTyped,
+  sendBegan,
   settleTyped,
   spendTyped,
   typePrice,
-  typedPrices,
+  typedNow,
   useTypedPrices,
   type TypedPrice,
 } from './PricingTypedStore'
@@ -2095,7 +2095,7 @@ export function Pricing() {
        * replaced on the channel it was stored on. Otherwise the bucket decides. */
       const writes = ops.map(({ sku, bucket, channel }) => ({
         sku,
-        typed: listed.has(sku) && backed.has(sku) ? typedPrices()[sku] : undefined,
+        typed: listed.has(sku) && backed.has(sku) ? typedNow()[sku] : undefined,
         before: book?.skus?.[sku],
         channel: channel ?? ((targetOf(bucket) === 'no_market_data' ? 'unknown' : 'price') as 'price' | 'unknown'),
       }))
@@ -2510,7 +2510,7 @@ export function Pricing() {
      not on a row with no copy here (a live listing of a batch that was not picked), on one that waits for a tick or a
      price, or on one kept off TCGplayer. */
   const quantitiesAsked = useCallback((): AskedByHand => {
-    notePress()
+    sendBegan()
     const sent: Record<string, number> = {}
     const typed: Record<string, string> = {}
     const holdsLive: string[] = []
@@ -3404,7 +3404,7 @@ export function Pricing() {
            to what TCGplayer holds, not an answer for a card still to be listed. A run row saves it as well, because
            the send refuses a price for a card a run holds that the store was not given (`not_saved`). */
         const ticked = keptOn(sku.sku)
-        const had = typedPrices()[sku.sku] !== undefined
+        const had = typedNow()[sku.sku] !== undefined
         if (backed.has(sku.sku)) {
           if (savedPrice(sku.sku) !== null) setTypedOverSaved((held) => new Set(held).add(sku.sku))
           if (text !== '') write(sku.sku, sku.bucket, text)

@@ -100,7 +100,8 @@ const putPrices = (typed: TypedPrices): void => put({ ...held, typed })
 const without = (typed: TypedPrices, skus: readonly string[]): TypedPrices =>
   Object.fromEntries(Object.entries(typed).filter(([sku]) => !skus.includes(sku)))
 
-export function typedPrices(): TypedPrices {
+/** The typed prices as they stand this moment, ahead of the next render. */
+export function typedNow(): TypedPrices {
   return held.typed
 }
 
@@ -112,7 +113,7 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useTypedPrices(): TypedPrices {
-  return useSyncExternalStore(subscribe, typedPrices, typedPrices)
+  return useSyncExternalStore(subscribe, typedNow, typedNow)
 }
 
 export function typePrice(sku: string, price: string, was: string | null, loose: boolean): void {
@@ -159,7 +160,7 @@ export function movedUnder(one: TypedPrice, asking: string | null): boolean {
 /* When the newest press read the screen. */
 let pressedAt = 0
 
-export function notePress(): void {
+export function sendBegan(): void {
   pressedAt = Date.now()
 }
 
