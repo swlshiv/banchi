@@ -53,7 +53,7 @@ export function usePricesRefresh(onEnded: () => void, enabled: boolean) {
       if (next.state === 'running') setRefused(null)
       setState(next)
     } catch {
-      /* No state is not a failure of this screen: the line says nothing. */
+      setRefused('The refresh state could not be read.')
     }
   }, [])
   useEffect(() => {
@@ -161,7 +161,7 @@ export function PricesAsOf({
     <section className="pricesasof" aria-label="Prices as of" data-state={failed ? 'failed' : running ? 'running' : 'rest'}>
       <div className="pricesasof-head">
         <p className="pricesasof-says">
-          {at === null ? 'Prices have not been refreshed yet' : `Prices as of ${clockTime(at * 1000)}${today ? '' : `, ${absoluteDate(at * 1000)}`}`}
+          {state === null ? (refused === null ? '\u00a0' : '') : at === null ? 'Prices have not been refreshed yet' : `Prices as of ${clockTime(at * 1000)}${today ? '' : `, ${absoluteDate(at * 1000)}`}`}
         </p>
         {failed ? (
           <Button size="sm" icon="refresh" onClick={() => onPress(true)}>

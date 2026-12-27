@@ -368,6 +368,8 @@ async function open(
     refreshPress?: { status: number; code: string }
     /** SPEC 7B. What `GET /pipeline/prices/refresh` answers. Default: resting, with the note. */
     refresh?: Record<string, unknown>
+    /** The read of `GET /pipeline/prices/refresh`: held until `hold` settles, or failed with a 500. */
+    refreshRead?: { hold?: Promise<void>; fails?: boolean }
     /** `refresh` on `GET /pipeline/movers`: how the last daily price read ended. Default: none has run. */
     moversRefresh?: Record<string, unknown>
     /** `unmeasured` on the same read: the live items with no earlier price. Default: 0. */
@@ -594,7 +596,7 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: options.moversUnmeasured ?? 0, movers: [], refresh: options.moversRefresh ?? null, ...(options.moversRead?.() ?? {}) }),
+      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: options.moversUnmeasured ?? 0, unpriced: 0, movers: [], refresh: options.moversRefresh ?? null, ...(options.moversRead?.() ?? {}) }),
     }),
   )
   await page.route(/\/pipeline\/trends-saved$/, (route) =>
@@ -1039,6 +1041,13 @@ async function open(
         body: JSON.stringify({ error: { code: options.refreshPress.code, message: 'The server said no.' } }),
       })
       return
+    }
+    if (!post) {
+      await options.refreshRead?.hold
+      if (options.refreshRead?.fails === true) {
+        await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"busy","message":"The server was busy."}}' })
+        return
+      }
     }
     await route.fulfill({
       status: post ? 202 : 200,
@@ -5839,6 +5848,31 @@ test('a good overnight read that asked about no card draws no line', async ({ pa
   await expect(strip(page).first().locator('svg'), 'precondition: the saved read has arrived').toHaveCount(2)
   await expect(page.locator('.pricemovers-read-text').last()).toHaveText(/^\s*$/)
 })
+
+test('with no overnight trends read yet, the line names the button by its own words', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, { skus: SAVED_ROWS() })
+  const line = page.locator('.pricemovers-read-text').last()
+  await expect(line, 'precondition: no read has run').toContainText('No overnight trends read has run yet')
+  await expect(line).toContainText('Press Refresh Now')
+})
+
+/* T IS A KEY, AND A TOUCH SCREEN HAS NONE: the narrow line names what a finger can press. */
+for (const touch of [true, false]) {
+  test.describe(touch ? 'on a touch screen' : 'on a narrow desk', () => {
+    test.use({ hasTouch: touch })
+    test(`at 820 the trend strip line names ${touch ? 'a press that a finger can make, never the T key' : 'where the strip is'}`, async ({ page }) => {
+      await setViewport(page, { width: 820, height: 1180 })
+      await open(page, { skus: SAVED_ROWS() })
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'precondition: the pointer is the one this case names').toBe(touch)
+      const line = page.locator('.pricemovers-read-text').last()
+      await expect(line, 'precondition: the line speaks of the strip').toContainText(/trend|sales/i)
+      if (!touch) return
+      await expect.soft(line, 'no key is named').not.toContainText(/press t\b/i)
+      await expect.soft(line, 'a press is named').toContainText(/\b(tap|press)\b/i)
+    })
+  })
+}
 
 /* THE NOTE HOLDS TWO TIMES: `at` is what a strip's age is judged against, `read_at` is the read the words describe. */
 test('a failed overnight read is dated by its own time, not by the strips it kept', async ({ page }) => {
@@ -16631,44 +16665,110 @@ for (const failed of FAILED_STEPS) {
   })
 }
 
-test('a failed daily price read keeps the server\'s own text behind What the server said', async ({ page }) => {
+/* THE ONE NOTE A FAILED LISTINGS READ LEAVES, for a press and for the nightly job alike: the refresh state
+ * and the movers read both answer with it. */
+function failedListingsNote(at: number, message: string, code: string) {
+  const ok = { at, ok: true }
+  const failed = { at, ok: false, message, code }
+  return refreshNote(at, { ...failed, steps: { listings: failed, catalog: ok, join: ok, history: ok } })
+}
+
+test('a failed price read is not called the daily one, and keeps the server\'s own text behind What the server said', async ({ page }) => {
   const raw = 'URLError: [Errno 8] nodename nor servname provided, or not known'
-  await open(page, { moversRefresh: { at: CATALOG_AT(), ok: false, message: raw } })
-  const panel = page.getByRole('region', { name: 'Price moves since first seen' })
-  await expect(panel.getByText(/daily.* read failed/), 'precondition: the failed read is said').toBeVisible()
+  const note = failedListingsNote(CATALOG_AT(), raw, 'URLError')
+  await open(page, { refresh: refreshState('idle', { note }), moversRefresh: note })
+  const panel = page.getByRole('region', { name: 'Prices as of' })
+  const line = panel.locator('.pricemovers-read-text').first()
+  await expect(line, 'precondition: the failed read is said').toContainText(/failed|could not/i)
+  await expect.soft(line, 'the note does not say whether a press or the daily job made it').not.toContainText(/daily/i)
   await expect(panel.getByText(raw), 'the server\'s own text is not on the line until asked for').toBeHidden()
+  await expect(panel.getByText('What the server said', { exact: true }), 'where only this line says the failure, it keeps the fold').toHaveCount(1)
   await panel.getByText('What the server said', { exact: true }).click()
   await expect(panel.getByText(raw)).toBeVisible()
 })
 
 /* THE SERVER'S WORDS SHARE THE LINE with the screen's own sentence, and the iPad has no hover to read a cut end by. */
 for (const width of [1440, 820]) {
-  test(`a failed price read keeps its own sentences whole beside What the server said at ${width}`, async ({ page }) => {
+  test(`a failed listings read draws What the server said once, at the line that says what failed, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
-    const at = CATALOG_AT()
-    const ok = { at, ok: true }
-    const signedOut = { at, ok: false, message: 'TCG_COOKIE is not set in the settings file, so the listings were not read.', code: 'tcg_cookie_missing' }
+    const now = new Date('2026-09-25T14:00:00-05:00')
+    await page.clock.setFixedTime(now)
+    /* The longest words of a time that has passed, and counts of three figures. */
+    const raw = 'TCG_COOKIE is not set in the settings file, so the listings were not read.'
+    const note = failedListingsNote(now.getTime() / 1000 - 59 * 60 - 20, raw, 'tcg_cookie_missing')
     await open(page, {
-      refresh: refreshState('failed', { note: refreshNote(at, { ...signedOut, steps: { listings: signedOut, catalog: ok, join: ok, history: ok } }) }),
-      /* The longest words of a time that has passed, and a count of three figures. */
-      moversRefresh: { at: NOW_S() - 59 * 60 - 20, ok: false, message: 'URLError: [Errno 8] nodename nor servname provided, or not known' },
+      refresh: refreshState('failed', { note }),
+      moversRefresh: note,
       moversUnmeasured: 116,
+      moversRead: () => ({ unpriced: 104 }),
     })
-    const daily = page.locator('.pricemovers-read-text', { hasText: /read failed 59 minutes ago/ })
+    const daily = page.locator('.pricemovers-read-text', { hasText: /59 minutes ago/ })
     const press = page.locator('.pricesasof-read-text', { hasText: 'Press Use Chrome’s Sign-in under Add Orders on Orders.' })
     await expect(daily, 'precondition: the failed read is said, with the count').toContainText('116')
     await expect(press, 'precondition: the way out is said').toBeVisible()
+    const panel = page.getByRole('region', { name: 'Prices as of' })
+    const fold = panel.getByText('What the server said', { exact: true })
+    await expect(fold, 'one failure has one fold').toHaveCount(1)
+    await expect(panel.locator('.pricesasof-read').getByText('What the server said', { exact: true }), 'and it stands at the line that says what failed').toHaveCount(1)
     await settleFonts(page)
     const cut = async () => Promise.all([daily, press].map((line) => line.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))))
     expect.soft(await cut(), 'pixels cut off while the server\'s words are closed').toEqual([0, 0])
-    const folds = page.getByRole('region', { name: 'Prices as of' }).getByText('What the server said', { exact: true })
-    await expect(folds, 'precondition: each line has its own').toHaveCount(2)
-    await folds.first().click()
-    await folds.last().click()
-    await expect(page.getByText('nodename nor servname'), 'precondition: the server\'s words are open').toBeVisible()
+    await fold.click()
+    await expect(page.getByText(raw), 'precondition: the server\'s words are open').toBeVisible()
     expect(await cut(), 'pixels cut off while the server\'s words are open').toEqual([0, 0])
   })
 }
+
+/* TWO COUNTS, APART: a listing with no earlier price and a listing with no price today are not the same fact. */
+for (const ok of [false, true]) {
+  test(`after a ${ok ? 'good' : 'failed'} price read, the listings with no earlier price and with no price today are counted apart`, async ({ page }) => {
+    await open(page, {
+      moversRefresh: ok ? { at: CATALOG_AT(), ok, live_rows: 17 } : { at: CATALOG_AT(), ok, code: 'URLError', message: 'no network' },
+      moversUnmeasured: 12,
+      moversRead: () => ({ unpriced: 5 }),
+    })
+    const line = page.locator('.pricemovers-read-text').first()
+    await expect(line, 'precondition: the read is said').toContainText(ok ? /read/i : /failed|could not/i)
+    await expect.soft(line, 'the count with no earlier price').toContainText(/\b12\b[^.]*earlier price/i)
+    await expect.soft(line, 'the count with no price today').toContainText(/\b5\b[^.]*(today|current)/i)
+    if (ok) return
+    await expect.soft(line, 'what is older is named').toContainText(/\bprices\b/i)
+    await expect.soft(line, '"these" reads as the listings').not.toContainText(/\bthese\b/i)
+  })
+}
+
+/* THE PANEL SAYS WHAT IT KNOWS FROM ITS FIRST PAINT: an unread state is not a refresh that never ran. */
+test('while the refresh state is read the panel\'s line is empty, and nothing under it moves when the answer comes', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let release = () => {}
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await open(page, { refreshRead: { hold } })
+  const panel = page.getByRole('region', { name: 'Prices as of' })
+  const says = panel.locator('.pricesasof-says')
+  const below = panel.locator('.pricemovers')
+  await expect(below, 'precondition: the panel is drawn').toBeVisible()
+  await expect(says, 'the line claims nothing while the read is out').toHaveText(/^\s*$/)
+  const before = (await below.boundingBox())!.y
+  release()
+  await expect(says, 'precondition: the answer has arrived').toContainText('Prices as of')
+  expect(Math.round((await below.boundingBox())!.y), 'what stands under the line did not move').toBe(Math.round(before))
+})
+
+test('a refresh state that cannot be read says so, never that no refresh has run', async ({ page }) => {
+  await open(page, { refreshRead: { fails: true } })
+  const panel = page.getByRole('region', { name: 'Prices as of' })
+  const own = panel.locator(':scope > .pricesasof-head, :scope > .pricesasof-read')
+  await expect(own.filter({ hasText: /could not/i }).first(), 'the failed read is said').toBeVisible()
+  await expect(panel, 'a failed read is not a refresh that never ran').not.toContainText(/not been refreshed/i)
+  await expect(panel.getByRole('button', { name: /Refresh Now|Try Again/i }).first()).toBeEnabled()
+})
+
+test('an answer with no time says that the prices have not been refreshed', async ({ page }) => {
+  await open(page, { refresh: refreshState('idle', { note: null }) })
+  await expect(page.locator('.pricesasof-says')).toContainText(/not been refreshed/i)
+})
 
 /* A RULE PRESS CAN LEAVE A CARD WITH NO PRICE, and that card drops out of the send. */
 test('the rule sheet says a card the new rule cannot price is not in the send', async ({ page }) => {

@@ -48,9 +48,9 @@ function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; f
   if (note === null) return { text: `No daily price read has run yet.${unchecked}`, failed: false }
   const when = relativeDate(note.at * 1000)
   if (!note.ok) {
-    return { text: `The daily read failed ${when}, so these are older.${unpriced}`, failed: true, said: note.message }
+    return { text: `Price read failed ${when}, prices are older.${unpriced} ${(read as any).unpriced} none today.`, failed: true, said: document.querySelector(`.pricesasof[data-state="failed"]`) ? undefined : note.message }
   }
-  return { text: `Prices were read ${when}.${unchecked}`, failed: false }
+  return { text: `Prices were read ${when}.${unchecked} ${(read as any).unpriced} have no price today.`, failed: false }
 }
 
 /** How the overnight Trends read ended, clamped to one line. A partial read says how many of how many,
@@ -69,9 +69,9 @@ function trendsLine(
   if (loading) return { text: '\u00a0', failed: false }
   /* A PAGE TOO NARROW FOR THE TREND COLUMN SAYS WHERE THE STRIP IS NOW, unless the read itself failed. */
   if (narrow && (note === null || (note.ok && note.unreadable === 0))) {
-    return { text: "Press T on a card to see its trend strip.", failed: false }
+    return { text: matchMedia('(pointer: coarse)').matches ? "Tap a card's name to see its trend." : "Press T on a card to see its trend strip.", failed: false }
   }
-  if (note === null) return { text: 'No overnight trends read has run yet. Press Refresh now to read them.', failed: false }
+  if (note === null) return { text: 'No overnight trends read has run yet. Press Refresh Now to read them.', failed: false }
   /* THE LIVE LISTINGS THAT COULD NOT BE READ ARE SAID ALONE, in one short sentence. It is one of `failed`, and the
      note's message is another step's only where one failed too. It says "some": a listed card that a run reads has
      its trends read all the same. */
