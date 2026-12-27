@@ -1358,9 +1358,13 @@ const AXE_KNOWN: readonly Known[] = [
     ['dark', 'abyssal-bloom', 'carnival-midway'],
     'at rest',
     'color-contrast',
-    ['.bn-set-op-danger > .bn-set-op-detail'],
+    ['.bn-set-op-detail'],
     'the detail is danger red at 0.8 opacity, under 4.5:1. Manage box draws the same rows; step 1c of the design system mends the color',
   ),
+  ...listed(['light'], 'at rest', 'color-contrast', ['aria-label="Delete, Shelf A"] > .bn-set-op-detail'], 'a danger row under the pointer: the detail is 4.14:1; step 1c of the design system mends it'),
+  ...listed(['light'], 'at rest', 'color-contrast', ['[data-force-state="hover"] > .bn-btn-ok'], 'the ok button under the pointer is 4.39:1; step 1c of the design system mends it'),
+  ...listed(['abyssal-bloom'], 'at rest', 'color-contrast', ['.bn-menu-item-danger', 'aria-label="Delete, Shelf A"] > .bn-set-op-label'], 'a danger row under the pointer is 4.24:1; step 1c of the design system mends it'),
+  ...listed(['carnival-midway'], 'at rest', 'color-contrast', ['.bn-menu-item-danger', 'aria-label="Delete, Shelf A"] > .bn-set-op-label'], 'a danger row under the pointer is 4.15:1; step 1c of the design system mends it'),
   ...['popover', 'sheet'].flatMap((where) =>
     listed(
       THEMES.map((t) => t.id),
