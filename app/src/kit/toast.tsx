@@ -462,13 +462,14 @@ function holdGutter(body: HTMLElement | null): void {
 }
 
 /** Leaves the stack where it stands, when only what the panel holds has changed and the place covers no title, no press
- *  outside the body and no live Undo. The body gets the room that the place needs now. False when the place no longer
- *  serves. */
+ *  outside the body and no live Undo. A place above the foot (`data-over`) must cover no press of the body either: the
+ *  panel grows away from a stack that stays, which would then stand on the choices. The body gets the room that the
+ *  place needs now. False when the place no longer serves. */
 function keepPlace(stack: HTMLElement, panel: HTMLElement): boolean {
   const body = panel.querySelector<HTMLElement>(BODY)
   holdGutter(body)
-  /* Below two kinds' weight there is no title, press outside the body or Undo in the sum. */
-  if (hides(stack, panel, body) >= KIND ** 2) return false
+  /* A sum under `KIND` holds no title, press or Undo. One under `KIND ** 2` may hold presses of the body. */
+  if (hides(stack, panel, body) >= KIND ** (stack.matches('[data-over]') ? 1 : 2)) return false
   makeRoom(body, coveredAtEnd(stack, body))
   return true
 }

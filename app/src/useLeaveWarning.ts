@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { isEditableTarget } from './keys'
-import { onNextPress } from './kit/nextPress'
 
 /* One sentence per live guard, newest last. */
 const guarded: string[] = []
@@ -46,10 +45,6 @@ function askThenReload(): void {
   if (holds > 0) {
     if (!window.confirm('Reload now? What is not saved yet will be lost.')) return
     answered = true
-    /* A reload can be stopped by hand, and the page stays: from the next press on, leaving asks again. */
-    onNextPress(() => {
-      answered = false
-    })
   }
   window.location.reload()
 }
