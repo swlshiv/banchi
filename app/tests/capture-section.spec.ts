@@ -844,6 +844,21 @@ test('the Section row names the pick, its count and where it physically goes', a
   await expect(sectionRow(page)).toContainText('before section 3')
 })
 
+/* A card removed after S leaves its place counted: the store's start for the empty last section is then one past
+ * the number the next card takes, which is the box's card count and one. */
+test('an empty last section that starts past a removed place names the next card by the box\'s count', async ({ page }) => {
+  await open(page, { spans: sectionsHolding([5, 5, 0]).map((s) => (s.section === 3 ? { ...s, start: 12 } : s)) })
+  await expect(sectionRow(page), 'control: the empty last section is the pick').toContainText('Section 3 of 3')
+  await expect.soft(sectionRow(page), 'the Section row counts the removed place').toContainText('next card 11')
+  await expect.soft(page.locator('.capture-foot-next'), 'the stage foot counts the removed place').toHaveText('next card 11')
+  await expect
+    .soft(page.locator('.capture-odo .bn-stat').filter({ hasText: 'next card' }), 'the header counts the removed place')
+    .toContainText('11')
+
+  await captureLands(page, capturePosts(page))
+  await expect(sectionRow(page), 'the next card after the first one is one too high').toContainText('next card 12')
+})
+
 test('every capture sends the picked section, and the placed label reads it back', async ({ page }) => {
   await open(page)
   await sectionRow(page).click()
@@ -1079,6 +1094,7 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   await expect(page.locator('.capture-section-note')).not.toContainText(/Section\s*Section/)
   // The screen picks the new section.
   await expect(sectionRow(page)).toContainText('Section 3 of 4')
+  await expect(sectionNoteLine(page), 'control: the note names the new section at the press').toContainText(/Section 3\s*from card 13/)
 
   // A card removed from the closed section, which is what its count is there to prompt.
   await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
@@ -1096,6 +1112,24 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   await page.keyboard.press('Escape')
   await expect(sectionRow(page), 'control: the read shows the five sections').toContainText('of 5')
   await expect(sectionNoteLine(page), 'the note names the closed section by its old number').toContainText('Section 3 has 6 cards.')
+  await expect
+    .soft(sectionNoteLine(page), 'the note names the new section by its old number and first card')
+    .toContainText(/Section 4\s*from card 12/)
+  await expect
+    .soft(page.locator('.capture-quiet').filter({ hasText: /is now/ }), 'the later sections are named by their old numbers')
+    .toHaveText('Section 4 is now 5.')
+
+  // That window takes the new divider out again, so the note has no number to give for it.
+  wire.otherWindow(front.map((s, i) => ({ ...s, div: keys[i]! })).filter((s) => s.div !== '13'))
+  const again = page.waitForResponse(/\/boxes$/)
+  await page.keyboard.press('b')
+  await again
+  await page.keyboard.press('Escape')
+  await expect(sectionRow(page), 'control: the read shows four sections').toContainText('of 4')
+  await expect.soft(sectionNoteLine(page), 'the note still numbers a section that is gone').not.toContainText('from card')
+  await expect
+    .soft(page.locator('.capture-quiet').filter({ hasText: /is now/ }), 'the note still renumbers around a section that is gone')
+    .toHaveCount(0)
 })
 
 test('S at the back is the ordinary S, and sends no `after`', async ({ page }) => {
@@ -2400,6 +2434,13 @@ test('S on a pick from before another window changed the dividers writes no divi
   await feed(page, CARD)
   await expect.soft(stageWarn(page), 'the first card after that S was photographed into the last section').toContainText('1 card passed')
   expect(posts).toEqual([])
+  // A section is chosen, so the note has nothing left to ask for but the S.
+  await page.keyboard.press('[')
+  await expect(sectionRow(page), 'control: a section is chosen').toContainText('Section 3 of 4')
+  await expect.soft(sectionNoteLine(page), 'the note still asks for a section').not.toContainText('Choose a section')
+  await expect
+    .soft(sectionNoteLine(page), 'the note does not ask for the S alone')
+    .toContainText('No section was started. Press Section again.')
   // Declined once: the card after it is photographed.
   await feed(page, CARD - 40)
   await expect.poll(() => posts.length, 'every later card is declined too').toBe(1)
