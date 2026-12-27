@@ -824,8 +824,8 @@ def _other_readings(
     """TWO MORE WAYS TO READ THE SAME MARKS (`Ledger.order_sales`). Each mark, oldest first, goes to one
     copy that `stands_for` can give it. In the first reading that is a copy of the oldest order, and of
     its copies the one that left first. In the second it is a copy that stays on the shelf (stood down
-    as not shipping), else the copy that could also have taken the latest mark, which leaves the most
-    copies with no card. In both, a hand fill takes only a mark made before the fill was recorded,
+    as not shipping), else one of a shipped order that nobody answered, which can take a mark of any
+    later time, else the one that left first. In both, a hand fill takes only a mark made before the fill was recorded,
     because nothing shows that a later mark is its card. Returns each reading as, for each row, how many
     copies of each part are left with no mark, and how many marks the first one gives each row."""
     copies: List[Tuple[int, str, Optional[str]]] = []  # (row, part, when it left, or None)
@@ -834,13 +834,10 @@ def _other_readings(
         copies += [(n, part, item["closed_at"]) for part in ("dropped", "away") for _ in range(item[part])]
         copies += [(n, "named", None)] * item["named"]
 
-    def left_first(copy: Tuple[int, str, Optional[str]]) -> Tuple[bool, str]:
-        return (copy[2] is None, copy[2] or "")
-
-    by_order = sorted(copies, key=lambda copy: (copy[0], *left_first(copy)))
-    by_reach = sorted(sorted(copies, key=left_first, reverse=True), key=lambda copy: copy[1] != "dropped")
+    by_order = sorted(copies, key=lambda copy: (copy[0], copy[2] is None, copy[2] or ""))
+    by_part = sorted(copies, key=lambda copy: (copy[1] != "dropped", copy[1] != "named", copy[2] or ""))
     readings, counts = [], []
-    for left in (by_order, by_reach):
+    for left in (by_order, by_part):
         taken: List[List[datetime]] = [[] for _ in rows]
         counts.append(taken)
         for at in marks:
