@@ -4438,6 +4438,7 @@ def _stood_down_stays_down(checks: Checks) -> None:
 
     _stood_down_is_marked_and_comes_back(checks, stand_down)
     _old_stand_down_outlives_a_rekey(checks, stand_down)
+    _old_stand_down_is_marked_once(checks, stand_down)
     _stood_down_backs_nothing(checks, stand_down, send)
 
 
@@ -4599,6 +4600,67 @@ def _old_stand_down_outlives_a_rekey(checks: Checks, stand_down) -> None:
         bring_back("4/1", "after the undo of a range move stood down in box 5")
 
 
+def _old_stand_down_is_marked_once(checks: Checks, stand_down) -> None:
+    """Stand-downs known only by their history line: a read writes nothing, and after one write a box
+    read takes no more history than it does for stand-downs that carry their mark."""
+    down = ["4/1", "4/2", "4/3", "4/4"]
+    answered = ["4/5", "4/6"]  # closed by an answer; 4/6 was stood down and brought back first
+
+    def history_rows_of_a_box_read() -> int:
+        seen: list = []
+
+        def counting(read):
+            def counted(*args, **kwargs):
+                found = read(*args, **kwargs)
+                seen.append(len(found))
+                return found
+
+            return counted
+
+        with mock.patch.object(db, "events_at", counting(db.events_at)), mock.patch.object(
+            db, "events_named", counting(db.events_named)
+        ):
+            capture_server.do_inventory_box(4)
+        return sum(seen)
+
+    def entries_marked() -> list:
+        snap = Store().read()
+        return [key for key in (*down, *answered) if snap.review.entries[key].stood_down]
+
+    def run(old: bool) -> tuple:
+        with isolated_home():
+            for _ in range(len(down) + len(answered)):
+                capture_server.do_capture(capture_payload(4))
+            with Store().write() as snapshot:
+                for index in range(1, len(down) + len(answered) + 1):
+                    snapshot.review.upsert(entry(4, index, candidates=[], reason="no_catalog_row"))
+            for key in (*down, "4/6"):
+                stand_down(key, "not_listing")
+            capture_server.do_review_stand_down(4, 6, {"undo": True, "cid": cid_at(4, 6)})
+            with Store().write() as snapshot:
+                for key in answered:
+                    snapshot.review.close(key)
+            unwritten = None
+            if old:
+                for key in down:
+                    _as_main_wrote_it(key)
+                history_rows_of_a_box_read()
+                unwritten = entries_marked()
+            capture_server.do_capture(capture_payload(4))  # one ordinary write
+            return unwritten, history_rows_of_a_box_read(), _marked_stood_down(4), entries_marked()
+
+    _, marked_rows, _, _ = run(old=False)
+    unwritten, old_rows, shown, marked = run(old=True)
+    checks.equal(unwritten, [], "(control) a box read writes no mark on an old stand-down")
+    checks.equal(shown, down, "(control) the old stand-downs still read stood down after the write, and no answered card does")
+    checks.equal(marked, down, "one write puts the mark on each old stand-down, and on no answered card")
+    checks.equal(
+        old_rows,
+        marked_rows,
+        "after one write a box read takes no more history rows than for stand-downs written with their mark",
+    )
+
+
 def _stood_down_backs_nothing(checks: Checks, stand_down, send) -> None:
     """A stood-down card is in no send, so it keeps no other copy's listing alive and lifts no send
     ceiling. Two copies of one SKU, the first stood down."""
@@ -4654,6 +4716,28 @@ def _stood_down_backs_nothing(checks: Checks, stand_down, send) -> None:
         )
 
     _stood_down_twin_in_another_box(checks, stand_down)
+    _closed_only_copy_is_named_by_the_live_check(checks, stand_down)
+
+
+def _closed_only_copy_is_named_by_the_live_check(checks: Checks, stand_down) -> None:
+    """One copy live and its only card stood down: nothing may fill that listing, so the live check
+    names it to be lowered (D37)."""
+    with isolated_home() as home:
+        seam_run(checks, [(1, 1, "Articuno", "161", None)])
+        with Store().write() as writable:
+            writable.parked.upsert(entry(1, 1, market="0.05"))
+            writable.inventory.listing(ARTICUNO_SKU, condition="Near Mint").set(master.PUSHED, 1)
+        live = home / "live.csv"
+        live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 1}))
+
+        def named() -> bool:
+            said = command(checks, "reconcile", "--live", str(live))
+            section = re.search(r"^live beyond on hand.*?(?=\n\n|\Z)", said, re.MULTILINE | re.DOTALL)
+            return section is not None and ARTICUNO_SKU in section.group(0)
+
+        checks.equal(named(), False, "(control) with its one copy sellable the live check does not name the listing")
+        stand_down("1/1", "not_listing")
+        checks.equal(named(), True, "the live check names a live listing whose only copy is stood down")
 
 
 def _stood_down_twin_in_another_box(checks: Checks, stand_down) -> None:
