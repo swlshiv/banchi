@@ -12,6 +12,7 @@ import {
   matchQuery,
   didYouMean,
   Notice,
+  NoticePress,
   Page,
   patchViewQuery,
   Pill,
@@ -25,7 +26,6 @@ import {
   ShipTo,
   SkeletonText,
   Stat,
-  UnreadLine,
   useFacetParams,
   useHeld,
   useSortParam,
@@ -5159,7 +5159,7 @@ function PullStage({
       {doneSay !== null ? (
         <div className={donePlain ? 'orders-walk-done is-plain' : 'orders-walk-done'}>
           <p>
-            {donePlain ? null : <Icon name="check" size={16} />} {doneSay}
+            {donePlain ? null : <Icon name="check" size={16} className="bn-ok-ink" />} {doneSay}
           </p>
           {doneToShip ? toShipping : null}
         </div>
@@ -6141,7 +6141,9 @@ function PutBackList({
   return (
     <section className="orders-putback" aria-label="Cards to put back">
       <p className="orders-putback-says">Put each card that is still here back in its box.</p>
-      {retryCards === undefined ? null : <UnreadLine words="Could not read where these cards are." onRetry={retryCards} />}
+      {retryCards === undefined ? null : (
+        <Notice tone="warn" compact title="Could not read where these cards are." action={<NoticePress onPress={retryCards}>Try Again</NoticePress>} />
+      )}
       <ul className="orders-putback-list">
         {pulled.map(({ capture, sku }) => {
           const card = byCapture.get(capture)
@@ -6423,7 +6425,7 @@ function OrderLineRow({
           <span className="orders-line-name" title={head.raw ?? undefined}>
             {head.name}
           </span>
-          <span className="orders-line-desc">
+          <span className="bn-dotline orders-line-desc">
             {head.detail.map((part) => (
               <span key={part}>{part}</span>
             ))}

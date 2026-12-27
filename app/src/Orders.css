@@ -367,7 +367,6 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   font-weight: 600;
 }
 .orders-walk-done p { display: flex; align-items: center; gap: var(--bn-2); }
-.orders-walk-done p .bn-icon { color: var(--bn-ok); } /* the banner's own tick: the truck on its press keeps the press's color */
 /* WALK MODE MAKES THE BANNER THE WINDOW'S WIDTH, so its press would stand in the corner the messages rise from, and the
    kit moves its stack only off a dialog. The press goes under the words, on the left. */
 @container orders (min-width: 560px) and (max-width: 999px) {
@@ -660,9 +659,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   color: var(--bn-ink);
   overflow-wrap: anywhere;
 }
-.orders-line-desc { display: flex; flex-wrap: wrap; gap: var(--bn-0-5) var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
-/* The separator trails its fact, so a wrapped line never starts with one. */
-.orders-line-desc > :not(:last-child)::after { content: '·'; margin-left: var(--bn-2); color: var(--bn-ink-4); }
+/* The facts are a `.bn-dotline`, so a wrapped line never starts with a separator. */
+.orders-line-desc { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--bn-0-5) var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 
 /* THE FIGURE IS WHAT IS LEFT (the owner's ruling): the remaining count carries the display
    weight, and what has already gone sits under it at caption size. Never a fraction. */

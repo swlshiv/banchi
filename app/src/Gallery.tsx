@@ -293,6 +293,7 @@ const TEXT_ROLES: readonly { cls: string; name: string; sample: string }[] = [
   { cls: 'bn-muted', name: 'Muted, ink-3', sample: 'Metadata and captions' },
   { cls: 'bn-faint', name: 'Faint, the faintest a word goes: ink-3', sample: 'The lightest word' },
   { cls: 'bn-plain', name: 'Plain, a fact inside a colored note: ink', sample: 'Section 3 has 41 cards.' },
+  { cls: 'bn-ok-ink', name: 'Success ink, the tick of a finished job', sample: 'All 3 Sold' },
 ]
 
 const TYPE_SCALE: readonly { token: string; px: number; role: string }[] = [
