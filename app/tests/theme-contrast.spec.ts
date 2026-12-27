@@ -381,7 +381,7 @@ const FACTS = ['cond', 'set', 'number', 'rarity'].map((fact) => word(`the ${fact
 const figure = (col: string, label: string) =>
   `<span class="pricing-ref pricing-col-${col}">${word(`the ${label} label`, 'class="pricing-ref-label"')}${word(`the ${label} figure`, 'class="bn-money"')}</span>`
 const pricingRow = (cap: 'full' | 'room') =>
-  `<div class="pricing-row" data-cap="${cap}" data-probe><div class="pricing-id"><a href="#/gallery" data-word="the name" class="pricing-name">Name</a><span class="pricing-meta">${FACTS}</span></div>` +
+  `<div class="pricing-row" data-cap="${cap}" data-probe><div class="pricing-id"><a href="#/gallery" data-word="the name" class="bn-datalink pricing-name">Name</a><span class="pricing-meta">${FACTS}</span></div>` +
   `<span class="pricing-refs">${figure('market', 'Market')}${figure('low', 'Lowest')}</span>` +
   `<span class="pricing-ref pricing-col-range">${word('the range line', 'class="pricing-range-line"')}</span></div>`
 const strips = (stale: boolean) =>
