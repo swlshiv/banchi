@@ -855,8 +855,7 @@
 .ff-sale-wait .ff-quiet { align-self: center; }
 /* The words of a card no order wants run to two lines. They take their room from the gap under "Pulled." and from
    their own padding, so Put It Back stands where Try Again does and the cell is no taller. */
-.ff-sale-face.ff-sale-unwanted { gap: var(--bn-3); }
-.ff-sale-unwanted .ff-sale-say { padding-block: var(--bn-2); }
+
 .ff-sale-sold { display: flex; flex-direction: column; gap: var(--bn-2); }
 .fulfillment .ff-sale-sold .ff-shipto { align-items: center; text-align: center; }
 /* A first read that failed: the list's loading room holds the words. */
