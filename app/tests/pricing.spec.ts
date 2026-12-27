@@ -1897,7 +1897,8 @@ function leftOutSkus() {
    the press that sent the rest answers 200 and names the price in `prices_left`. The card names it in one
    sentence and offers the price back on one button, and the resend posts that note alone: its price, the
    live price as `was`, its source and its kept tick. The rest of the press already went, so `runs` is []. */
-test('a price left out for a moved live figure is offered back from its note, and the resend posts that note alone', async ({ page }) => {
+for (const lapses of [false, true]) {
+test(lapses ? 'a price left out for a moved live figure loses its Send press once a refusal names its card for the tick' : 'a price left out for a moved live figure is offered back from its note, and the resend posts that note alone', async ({ page }) => {
   let presses = 0
   const wire = await open(page, {
     revisionFollowsSave: true,
@@ -1919,7 +1920,9 @@ test('a price left out for a moved live figure is offered back from its note, an
               console: '',
             },
           }
-        : { status: 200, body: { send: sendSummary({ copies: 0, prices: 1 }), console: '' } }
+        : lapses
+          ? { status: 409, code: 'suggestion_unticked', data: { changed: ['8608459'], no_tick: [] } }
+          : { status: 200, body: { send: sendSummary({ copies: 0, prices: 1 }), console: '' } }
     },
   })
   const dunsparce = page.getByLabel('Price for Dunsparce')
@@ -1945,12 +1948,19 @@ test('a price left out for a moved live figure is offered back from its note, an
     confirm: true,
     prices: [{ sku: '8608459', price: '30.00', was: '22.03', source: 'suggested', ticked: true }],
   })
+  if (lapses) {
+    await expect(page.getByRole('button', { name: 'Read Prices Again', exact: true }), 'the refusal has its read-again press').toBeVisible()
+    await expect(page.locator('.send-resend'), 'the card left out is still named').toContainText('Dunsparce was left out.')
+    await expect(page.getByRole('button', { name: 'Send $30.00' }), 'and offers no second send of it').toHaveCount(0)
+    return
+  }
   expect.soft((sendPosts(wire)[1]?.body as { revision?: string }).revision, 'the resend carries the revision of the saved prices').toBe('rev-2')
   await expect(page.locator('.send-resend')).toHaveCount(0)
   await (await reread).finished()
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
   await expect(asked, 'the quantity typed and not sent is still there').toHaveValue('0')
 })
+}
 
 /* THE LEFT-OUT COPY, ONE CARD (D273): a price TCGplayer moved is named in one line,
    with TCGplayer's live price, after the press that sent the rest answers 200 with it in `prices_left`. */
@@ -2013,50 +2023,75 @@ for (const width of [1440, 820]) {
 /* A LISTING ROW LEFT OUT (D273, listing rows): a new copy of a card already live would
    write Banchi's price over the one TCGplayer shows, so the press leaves that card out with its live copies and
    sends the rest. The copies ride the run, so the card cannot go again alone: it names what changed and draws no
-   resend button. */
-test('a listing row left out for a moved live figure is named in one sentence with its next step, and draws no resend button', async ({ page }) => {
-  const wire = await open(page, {
-    skus: [
-      sku({ sku: '8608859', name: 'Articuno' }),
-      sku({
-        sku: '8608459',
-        name: 'Dunsparce',
-        add_to_quantity: 1,
-        copies: 1,
-        live_before: 2,
-        listing: { pushed: 2, staged: 0, live: 2 },
-        live_now: { export: 'live-tcgplayer-20260924-120000.csv', copies: 2, price: '22.03' },
-      }),
-    ],
-    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608459': '30.00' } },
-    send: () => ({
-      status: 200,
-      body: {
-        send: sendSummary({
+   resend button. Its typed quantity is not spent. A later press refused for a cause that still stands leaves both of
+   the last send's notes on screen with nothing about sending again. */
+for (const [what, others, title] of [
+  ['a listing row', [], 'Dunsparce was left out. TCGplayer shows $22.03 now. Check it in your list and send again.'],
+  [
+    'two listing rows',
+    [{ sku: '8608001', name: 'Pikachu', why: 'live_moved', price: '12.00', live: '8.50', shown: '10.00', copies: 1 }],
+    "2 cards were left out. TCGplayer's prices moved. Check them in your list and send again.",
+  ],
+] as const) {
+  test(`${what} left out for a moved live figure is named in one sentence with its next step, draws no resend button and keeps its typed quantity`, async ({ page }) => {
+    let presses = 0
+    const receipt = sendSummary({
+      copies: 3,
+      prices: 0,
+      prices_left: [{ sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 2 }, ...others],
+    })
+    const wire = await open(page, {
+      skus: [
+        sku({ sku: '8608859', name: 'Articuno' }),
+        sku({
+          sku: '8608459',
+          name: 'Dunsparce',
+          add_to_quantity: 3,
           copies: 3,
-          prices: 0,
-          prices_left: [
-            { sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 2 },
-          ],
+          live_before: 2,
+          listing: { pushed: 2, staged: 0, live: 2 },
+          live_now: { export: 'live-tcgplayer-20260924-120000.csv', copies: 2, price: '22.03' },
         }),
-        console: '',
+      ],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608459': '30.00' } },
+      send: () => {
+        presses += 1
+        return presses === 1
+          ? { status: 200, body: { send: receipt, console: '', moved: [], left_out: [LEFT_IONO] } }
+          : { status: 409, code: 'send_held' }
       },
-    }),
+      sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [receipt] } : SENDS_NONE),
+    })
+    const asked = page.getByLabel(ZERO_QTY('Dunsparce'))
+    await asked.fill('2')
+    await asked.press('Tab')
+    const press = page.getByRole('button', { name: /^Send .*2 live copies move to \$30\.00$/i })
+    await expect(press).toBeVisible()
+    const read = page.waitForResponse(/\/pipeline\/pricing/)
+    await press.click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    await (await read).finished()
+    await twoFrames(page)
+    await expect.soft(asked, 'the quantity typed for the left-out listing row is still there').toHaveValue('2')
+    const notice = page.locator('.send-resend')
+    await expect(notice, 'the left-out listing row draws its note').toHaveCount(1)
+    await expect(notice.locator('.bn-notice-title'), 'the title says what was left out and the next step').toHaveText(title)
+    await expect(notice.locator('ul.send-names > li'), 'one card draws no row, and several draw one each').toHaveCount(others.length === 0 ? 0 : others.length + 1)
+    await expect(notice.getByRole('button'), 'a listing row cannot go again alone, so it draws no resend button').toHaveCount(0)
+    /* THE PRESS NAMES THE LIVE FIGURE THE ROW DREW, so the server can refuse the move if TCGplayer has moved since. */
+    expect(sendPosts(wire)[0]?.body).toMatchObject({ moves: [{ sku: '8608459', price: '30.00', was: '22.03' }] })
+    const ticked = page.locator('.send-suggestions .bn-notice-title')
+    const taken = 'Iono was left out. Its tick was taken off since you loaded this list.'
+    await expect(ticked, 'control: with no refusal the suggestion note says to send again').toHaveText(`${taken} Check it in your list and send again.`)
+    await page.locator('.send-press').click()
+    await expect.poll(() => sendPosts(wire).length).toBe(2)
+    await expect(page.locator('.send-failure:not(.send-resend)'), 'control: the standing refusal is drawn').toBeVisible()
+    await expect.soft(ticked, "under the refusal the last send's suggestion note says nothing about sending again").toHaveText(taken)
+    await expect
+      .soft(notice.locator('.bn-notice-title'), "under the refusal the last send's left-out notice says nothing about sending again")
+      .toHaveText(title.replace(/ Check (it|them) in your list and send again\.$/, ''))
   })
-  const press = page.getByRole('button', { name: /^Send .*2 live copies move to \$30\.00$/i })
-  await expect(press).toBeVisible()
-  await press.click()
-  await expect.poll(() => sendPosts(wire).length).toBe(1)
-  const notice = page.locator('.send-resend')
-  await expect(notice, 'the left-out listing row draws its note').toHaveCount(1)
-  await expect(notice.locator('.bn-notice-title'), 'the title names the card, its live price and the next step, in one sentence').toHaveText(
-    'Dunsparce was left out. TCGplayer shows $22.03 now. Check it in your list and send again.',
-  )
-  await expect(notice.locator('ul.send-names'), 'the one card draws no row: the title already names it').toHaveCount(0)
-  await expect(notice.getByRole('button'), 'a listing row cannot go again alone, so it draws no resend button').toHaveCount(0)
-  /* THE PRESS NAMES THE LIVE FIGURE THE ROW DREW, so the server can refuse the move if TCGplayer has moved since. */
-  expect(sendPosts(wire)[0]?.body).toMatchObject({ moves: [{ sku: '8608459', price: '30.00', was: '22.03' }] })
-})
+}
 
 test('several listing rows left out for moved live figures name the next step, and draw no resend button', async ({ page }) => {
   const wire = await open(page, {
@@ -3420,10 +3455,11 @@ test('send card: after Take Back the card says how many copies moved, and names 
 })
 
 /* ONE PRESS STANDS DOWN EVERY ORDER THE LINE NAMES, as already shipped, and its Undo reopens the lines it closed. */
-test('send card: Stand Down 2 Orders closes both orders as already shipped, and Undo reopens their lines', async ({ page }) => {
+/* The send card with two orders to stand down. `answered` is what the stand-down answers over the shared fields. */
+async function openStandDown(page: Page, answered: Record<string, unknown>, orderCount = 2): Promise<() => unknown[]> {
   /* The second number holds the key's own separator. */
-  const orders = [unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 1), unpulledOrder('ORDER:2', 'Cy Dale', ['Eevee'], 1)]
-  const closed = ['ORDER-1', 'ORDER:2'].map((number) => ({ source: 'TCGplayer', number, sku: '8608459' }))
+  const two = [unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 1), unpulledOrder('ORDER:2', 'Cy Dale', ['Eevee'], 1)]
+  const orders = orderCount === 1 ? [unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 2)] : two
   const send = checkedReceipt({ sold_unpulled: 2, sold_unpulled_orders: orders })
   const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends: [send] }) })
   await page.route(/\/orders\/close$/, async (route) => {
@@ -3437,16 +3473,20 @@ test('send card: Stand Down 2 Orders closes both orders as already shipped, and 
         undone,
         scope: undone ? 'lines' : 'orders',
         orders: 2,
-        moved: 2,
         lines: 2,
-        closed: undone ? [] : closed,
         not_reopened: [],
         reason: undone ? null : 'shipped_elsewhere',
         still_open: 0,
+        ...(undone ? { moved: 2, closed: [] } : answered),
       }),
     })
   })
-  const bodies = () => wire.filter((r) => r.path === '/orders/close').map((r) => r.body)
+  return () => wire.filter((r) => r.path === '/orders/close').map((r) => r.body)
+}
+
+test('send card: Stand Down 2 Orders closes both orders as already shipped, and Undo reopens their lines', async ({ page }) => {
+  const closed = ['ORDER-1', 'ORDER:2'].map((number) => ({ source: 'TCGplayer', number, sku: '8608459' }))
+  const bodies = await openStandDown(page, { moved: 2, closed })
   await unpulledLine(page, 2).getByRole('button', { name: 'Stand Down 2 Orders', exact: true }).click()
   await expect.poll(() => bodies().length, { message: 'the stand-down reached the server' }).toBe(1)
   expect(bodies()[0], 'one press names both orders, each by its whole number').toEqual({
@@ -3462,6 +3502,36 @@ test('send card: Stand Down 2 Orders closes both orders as already shipped, and 
   await expect.poll(() => bodies().length, { message: 'the Undo reached the server' }).toBe(2)
   expect(bodies()[1], 'the Undo sends back the lines the press closed').toEqual({ lines: closed, undo: true })
 })
+
+/* ANOTHER SCREEN GOT THERE FIRST: a line left alone may have been pulled or marked as sent, not only closed. A pulled
+   one is still noted as already shipped (`said`), so the Undo takes that note back. `undo` is null where none is offered. */
+const LINE_1 = { source: 'TCGplayer', number: 'ORDER-1', sku: '8608459' }
+const LINE_2 = { source: 'TCGplayer', number: 'ORDER:2', sku: '8608459' }
+const PULLED_1 = { ...LINE_1, copies: 1, by_hand: 0 }
+const SENT_2 = { ...LINE_2, copies: 0, by_hand: 1 }
+for (const [what, answered, title, body, undo] of [
+  ['both already closed', { moved: 0 }, 'Nothing to stand down', 'Those orders are already closed.', null],
+  ['both pulled', { moved: 0, pulled: [PULLED_1, { ...PULLED_1, ...LINE_2 }], said: [LINE_1, LINE_2] }, 'Nothing to stand down', 'Those orders are already pulled or closed. The orders are noted as already shipped.', [LINE_1, LINE_2]],
+  ['one marked as sent, one closed', { moved: 0, filled: [SENT_2] }, 'Nothing to stand down', 'Those orders are already pulled, sent or closed.', null],
+  ['one stood down, one pulled', { moved: 1, closed: [LINE_2], pulled: [PULLED_1], said: [LINE_1] }, 'Stood down 1 order', 'Nothing was marked sold. 1 order was already pulled or closed, and was left as it is.', [LINE_2, LINE_1]],
+  ['its one order already closed', { moved: 0 }, 'Nothing to stand down', 'That order is already closed.', null],
+  ['its one order already pulled', { moved: 0, pulled: [PULLED_1] }, 'Nothing to stand down', 'That order is already pulled or closed.', null],
+] as const) {
+  test(`send card: Stand Down with ${what} says what happened`, async ({ page }) => {
+    const alone = what.startsWith('its one order')
+    const bodies = await openStandDown(page, answered, alone ? 1 : 2)
+    await unpulledLine(page, 2).getByRole('button', { name: alone ? 'Stand Down 1 Order' : 'Stand Down 2 Orders', exact: true }).click()
+    const toast = page.locator('.bn-toast', { hasText: title })
+    await expect(toast, 'the toast says what is so now').toContainText(body)
+    if (undo === null) {
+      await expect(toast.getByRole('button', { name: 'Undo' }), 'nothing was written, so no Undo').toHaveCount(0)
+      return
+    }
+    await toast.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => bodies().length, { message: 'the Undo reached the server' }).toBe(2)
+    expect(bodies()[1], 'the Undo takes back the closed lines and the note').toEqual({ lines: undo, undo: true })
+  })
+}
 
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
 for (const [width, height] of [
@@ -6191,6 +6261,7 @@ test('a figure typed on a row rides the send keyed by that SKU, the deck counts 
 }) => {
   const wire = await open(page, { worklist: SPAN })
   const field = page.getByLabel(LEBLANC_QTY)
+  const none = page.getByLabel(DUNSPARCE_QTY)
   await expect(field).toHaveAttribute('placeholder', '3')
   const before = (await page.locator('[data-tile="ready"]').innerText()).match(/(\d+) ready/)
   const copiesBefore = Number(before?.[1])
@@ -6202,15 +6273,18 @@ test('a figure typed on a row rides the send keyed by that SKU, the deck counts 
      before deciding to press. */
   await expect(page.locator('[data-tile="ready"]')).toContainText(new RegExp(`\\b${copiesBefore - 1} ready to go`))
   await expect(page.locator('[data-tile="priced"]')).toContainText(/\b1 typed quantity\./)
+  await none.fill('0')
 
   await sendPress(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
-  const body = sendPosts(wire)[0]?.body as Record<string, unknown>
-  expect(body.quantities).toEqual({ '9191210': 2 })
+  const body = sendPosts(wire)[0]?.body as { quantities?: Record<string, number> }
+  expect(body.quantities?.['9191210']).toBe(2)
+  expect(Object.values(body.quantities ?? {}).sort(), 'and the row at 0 sends none').toEqual([0, 2])
 
   /* SPENT BY THE SEND. A figure that survived the press would send the same copies again on
-     the next one, on top of what went. */
+     the next one, on top of what went. A 0 on a card with nothing live is no hold either (D7). */
   await expect(field).toHaveValue('')
+  await expect(none, 'a 0 on a card with no live copy is spent too').toHaveValue('')
 })
 
 test('a blank Qty on every row sends no quantities key at all', async ({ page }) => {
@@ -11674,7 +11748,7 @@ test('one list: a new copy with no group on the wire files under Needs You and d
  * so "one line" fails there as a count, with the named cause, and never as a missing element.
  * ---------------------------------------------------------------------------------------------- */
 type MovedRow = { sku: string; name: string; was: string; price: string }
-type LeftRow = { sku: string; name: string; price: string; now: string | null }
+type LeftRow = { sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' | 'saved_price'; saved?: string; live?: string; adds?: boolean }
 const SUGGESTION_LINE = '[class*="send-suggestions"]'
 
 /** Presses Send on the one list with `answer` as the server's reply, at `width`. Returns the wire so a case can read what was sent. */
@@ -11731,6 +11805,141 @@ test('send suggestions: a card with no suggested price now is left out in one se
     'Roaring Moon ex was left out. It has no suggested price now.',
   )
 })
+
+/* NO TICK HELD (`why: 'no_tick'`): nobody need have taken a tick off, so no sentence says one was, or that a price changed. */
+const NO_TICK_IONO: LeftRow = { sku: '9000001', name: 'Iono', price: '12.41', now: null, why: 'no_tick' }
+const NO_TICK_OTHER: LeftRow = { ...NO_TICK_IONO, sku: '9000004', name: 'Roaring Moon ex' }
+
+for (const [what, rows, title] of [
+  ['one card', [NO_TICK_IONO], 'Iono was left out. Banchi holds no tick for it at the prices its row shows now. Tick it in your list and send again.'],
+  ['every card of several', [NO_TICK_IONO, { ...NO_TICK_IONO, sku: '9000004', name: 'Roaring Moon ex' }], '2 cards were left out. Banchi holds no tick for them at the prices their rows show now. Tick them in your list and send again.'],
+  ['one card of two', [NO_TICK_IONO, { sku: '9000004', name: 'Roaring Moon ex', price: '5.45', now: '6.10' }], '2 cards were left out. Check your list and send again.'],
+] as const) {
+  test(`send suggestions: ${what} with no tick held is named as that, never as a tick taken off`, async ({ page }) => {
+    await pressSuggestionAnswer(page, { moved: [], left_out: [...rows] })
+    const line = page.locator(SUGGESTION_LINE)
+    await expect(line.locator('.bn-notice-title'), 'the sentence says that no tick is held').toHaveText(title)
+    if (rows.length > 1) {
+      await line.getByRole('button', { name: 'Show 2 Cards' }).click()
+      await expect(page.locator('ul.send-names > li', { hasText: 'Iono' }), 'the fold row says that no tick is held').toContainText(', no tick held')
+    }
+  })
+}
+
+/* A CARD WITH NO BOX (`why: 'saved_price'`): sending again moves its live copies to the saved price, so no sentence asks
+ * for a tick or a second send. It names the price TCGplayer shows. With a typed quantity of 0 (`adds` false) a second
+ * send moves nothing, so only a typed price is offered. A row that has a box keeps "Tick it in your list and send
+ * again" (above). `figure` is what the fold row reads for Iono. */
+const SAVED_IONO: LeftRow = { sku: '9000001', name: 'Iono', price: '12.41', now: null, why: 'saved_price', saved: '13.00', live: '12.41', adds: true }
+const NONE_TYPED_IONO: LeftRow = { ...SAVED_IONO, adds: false }
+const SAVED_OTHER = { sku: '9000004', name: 'Roaring Moon ex' }
+
+for (const [what, rows, title, figure] of [
+  ['one card', [SAVED_IONO], 'Iono was left out. TCGplayer shows $12.41 now. Sending again adds its new copies and moves its live copies to your saved price, $13.00. To keep $12.41, type it first.', null],
+  ['every card of two', [SAVED_IONO, { ...SAVED_IONO, ...SAVED_OTHER }], "2 cards were left out. Sending again adds their new copies and moves their live copies to your saved prices. To keep TCGplayer's prices, type them first.", '$12.41 to $13.00, your saved price'],
+  ['one card of two', [SAVED_IONO, NO_TICK_OTHER], '2 cards were left out. Sending again moves the live copies of 1 card to your saved price. Check your list first.', '$12.41 to $13.00, your saved price'],
+  ['one card with a typed quantity of 0', [NONE_TYPED_IONO], 'Iono was left out. TCGplayer shows $12.41 now. Your saved price is $13.00, so its row has no tick box. To send a new price, type it.', null],
+  ['every card of two with a typed quantity of 0', [NONE_TYPED_IONO, { ...NONE_TYPED_IONO, ...SAVED_OTHER }], '2 cards were left out. Their rows have no tick box. To send new prices, type them.', '$13.00, your saved price'],
+  ['one typed quantity of 0 beside a card with no tick held', [NONE_TYPED_IONO, NO_TICK_OTHER], '2 cards were left out. Check your list and send again.', '$13.00, your saved price'],
+] as const) {
+  test(`send suggestions: ${what} with a saved price and no box names that price and asks for no tick`, async ({ page }) => {
+    await pressSuggestionAnswer(page, { moved: [], left_out: [...rows] })
+    const line = page.locator(SUGGESTION_LINE)
+    await expect(line.locator('.bn-notice-title'), 'the sentence says what a second send would do').toHaveText(title)
+    if (figure !== null) {
+      await line.getByRole('button', { name: 'Show 2 Cards' }).click()
+      const item = page.locator('ul.send-names > li', { hasText: 'Iono' })
+      await expect(item.locator('.send-figure'), 'the fold row shows the saved price and names it').toHaveText(figure)
+    }
+  })
+}
+
+for (const [what, code, data, title] of [
+  ['every row had its tick taken off', 'suggestion_unticked', { changed: ['9000001'], no_tick: [] }, 'A tick on this list was taken off since you loaded it, so nothing was sent. Read the prices again.'],
+  ['one row has no tick held', 'suggestion_unticked', { changed: ['9000001'], no_tick: ['9000001'] }, 'Banchi holds no tick for a card on this list at the prices its row shows now, so nothing was sent. Read the prices again and tick it.'],
+  ['one of two rows has no tick held', 'suggestion_unticked', { changed: ['9000001', '9000002'], no_tick: ['9000001'] }, 'Banchi holds no tick for some cards on this list at the prices their rows show now, so nothing was sent. Read the prices again and tick them.'],
+  ['a suggested price changed', 'suggestion_changed', { changed: ['9000001'] }, 'A suggested price changed since you loaded this list, so nothing was sent. Read the prices again.'],
+] as const) {
+  test(`send suggestions: a refused press where ${what} says so`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, { live: ONE_LIST_LIVE, send: () => ({ status: 409, code, data }) })
+    await oneListSend(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    await expect(page.locator('.send-failure'), 'the refusal is worded from the rows it names').toContainText(title)
+    await expect(page.locator(SUGGESTION_LINE), 'no card was left out before this refusal, so no line').toHaveCount(0)
+    await page.getByRole('button', { name: 'Read Prices Again', exact: true }).click()
+    await expect(page.locator('.send-failure'), 'the list was read again, so the refusal is answered').toHaveCount(0)
+  })
+}
+
+/* THE READ AFTER A REFUSED TICK OR SUGGESTION KEEPS A PRICE THAT COULD NOT BE SAVED. Only the refusal for a moved price file
+ * drops it, and that one says so above its press. */
+for (const code of ['suggestion_unticked', 'suggestion_changed'] as const) {
+  test(`send suggestions: after ${code}, Read Prices Again keeps a typed price whose save failed`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, { live: ONE_LIST_LIVE, send: () => ({ status: 409, code, data: { changed: ['9000002'], no_tick: [] } }) })
+    await oneListSend(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    let saves = 0
+    await page.route(/\/pricing$/, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      saves += 1
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store is busy.' } }),
+      })
+    })
+    const price = page.getByRole('textbox', { name: 'Price for Articuno' })
+    await price.fill('13.37')
+    await price.press('Tab')
+    await expect.poll(() => saves, { message: 'control: the save was tried, and it failed' }).toBeGreaterThan(0)
+    const read = page.waitForResponse(/\/pipeline\/pricing/)
+    await page.locator('.send-failure').getByRole('button', { name: 'Read Prices Again', exact: true }).click()
+    await (await read).finished()
+    await twoFrames(page)
+    await expect(price, 'the price that he typed is still in its box').toHaveValue('13.37')
+  })
+}
+
+/* A REFUSAL THAT NAMES A CARD FOR ITS TICK drops this tab's own press on it, so its box shows what the store holds, also
+ * when it was ticked in this visit. A card left out for a moved price (no `why`) keeps its tick. Under a refusal whose cause
+ * still stands (`CAUSE_STANDS`) the note says who stayed out and why, and nothing about sending again. */
+const LEFT_IONO: LeftRow = { sku: '9000001', name: 'Iono', price: '11.00', now: null, why: 'unticked' }
+const WAS_TAKEN_OFF = 'Iono was left out. Its tick was taken off since you loaded this list.'
+const SAVED_UNDER_CAUSE = 'Iono was left out. TCGplayer shows $12.41 now. Your saved price is $13.00, so its row has no tick box.'
+for (const [what, code, data, title, keeps, figure] of [
+  ['another card past the limit', 'suggestion_past_cap', { refused: [], left_out: [LEFT_IONO] }, WAS_TAKEN_OFF, false],
+  ['a card with a saved price and no box, past the limit', 'suggestion_past_cap', { refused: [], left_out: [SAVED_IONO] }, SAVED_UNDER_CAUSE, false],
+  ['two cards with a saved price and no box, past the limit', 'suggestion_past_cap', { refused: [], left_out: [SAVED_IONO, { ...SAVED_IONO, ...SAVED_OTHER }] }, '2 cards were left out. Their rows have no tick box.', false, '$13.00, your saved price'],
+  ['a refusal for the tick itself', 'suggestion_unticked', { changed: ['9000001'], no_tick: [] }, null, false],
+  ['a send TCGplayer did not confirm', 'send_unknown', { left_out: [LEFT_IONO] }, WAS_TAKEN_OFF, false],
+  ['a send of two TCGplayer did not confirm', 'send_unknown', { left_out: [LEFT_IONO, { ...LEFT_IONO, sku: '9000004', name: 'Roaring Moon ex' }] }, '2 cards were left out. Their ticks were taken off since you loaded this list.', false],
+  ['a card left out for a moved price', 'suggestion_past_cap', { refused: [], left_out: [{ sku: '9000001', name: 'Iono', price: '11.00', now: null }] }, 'Iono was left out. It has no suggested price now.', true],
+  ['a list that cannot be sent', 'not_sendable', { left_out: [LEFT_IONO] }, WAS_TAKEN_OFF, false],
+  ['a wait on an unconfirmed send', 'send_held', { left_out: [LEFT_IONO] }, WAS_TAKEN_OFF, false],
+  ['a wait on an unconfirmed price change', 'price_change_held', { left_out: [LEFT_IONO] }, WAS_TAKEN_OFF, false],
+  ['a send that was rolled back', 'send_rolled_back', { left_out: [LEFT_IONO] }, WAS_TAKEN_OFF, false],
+] as const) {
+  test(`send suggestions: a refused press names the card left out and its box shows the store, after ${what}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, { live: ONE_LIST_LIVE, send: () => ({ status: 409, code, data }) })
+    const box = listGroup(page, 'Needs You').getByRole('checkbox', { name: 'Send the new price for Iono' })
+    await box.check()
+    await oneListSend(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    await expect(page.locator('.send-failure'), 'control: the refusal is drawn').toBeVisible()
+    if (title === null) await expect(page.locator(SUGGESTION_LINE), 'no card under left_out, so no line').toHaveCount(0)
+    else await expect(page.locator(SUGGESTION_LINE).locator('.bn-notice-title'), 'the card left out is named under the refusal').toHaveText(title)
+    if (keeps) await expect(box, 'a card with no tick reason keeps its tick').toBeChecked()
+    else await expect(box, 'the box no longer shows a tick the store does not hold').not.toBeChecked()
+    if (figure !== undefined) {
+      await page.locator(SUGGESTION_LINE).getByRole('button', { name: 'Show 2 Cards' }).click()
+      const item = page.locator('ul.send-names > li', { hasText: 'Iono' })
+      await expect(item.locator('.send-figure'), 'the fold row shows the saved price alone, with no move to it').toHaveText(figure)
+    }
+  })
+}
 
 test('send suggestions: many cards are one sentence that counts each kind, in amber', async ({ page }) => {
   await pressSuggestionAnswer(page, MANY_SUGGESTIONS)
@@ -14575,6 +14784,286 @@ test('Take Back keeps the quantity and the listing price typed and not sent', as
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect(sentBody(wire).quantities?.['8608859'], 'the card typed 0 sends no copy').toBe(0)
   expect((sentBody(wire).prices ?? []).find((one) => one.sku === '9000003')?.price, 'the typed price goes').toBe('3.10')
+})
+
+/* A TYPED 0 STAYS UNTIL A SEND TAKES THE CARD'S PRICE, whether or not an answer names the card under `left_out`: cleared, the next
+ * press would add its copies and move its live ones. A send that carries its price spends the 0. */
+for (const [what, names, named] of [
+  ['a card left out of a press that sends the rest', ['Dunsparce'], true],
+  ['two cards left out of a press that sends the rest', ['Dunsparce', 'Paras'], true],
+  ['a card with no tick that no answer names', ['Dunsparce'], false],
+] as const) {
+  test(`${what}, at a typed 0, stays at 0 through the next presses until a send carries its price`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const zeros = names.map((name, at) => ({ sku: `860845${9 - at}`, name }))
+    const leftOut = zeros.map((card) => ({ ...card, price: '12.41', now: null, why: 'saved_price', saved: '13.00', live: '12.41', adds: false }))
+    let presses = 0
+    const wire = await open(page, {
+      skus: [sku({ sku: '8608859', name: 'Articuno' }), ...zeros.map((card) => sku({ ...card, ...liveAt('12.41', 2) }))],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: Object.fromEntries(zeros.map((card) => [card.sku, '13.00'])) },
+      send: () => {
+        presses += 1
+        return { status: 200, body: { send: sendSummary(), console: '', moved: [], left_out: named && presses === 1 ? leftOut : [] } }
+      },
+    })
+    const asked = zeros.map((card) => page.getByLabel(ZERO_QTY(card.name)))
+    for (const field of asked) await field.fill('0')
+    const press = page.locator('.send-press')
+    await expect(press, 'control: at 0 the button counts the other card alone').toHaveAccessibleName('Send 1 SKU to TCGplayer')
+    for (const [at, when] of ['first', 'second', 'third'].entries()) {
+      const read = page.waitForResponse(/\/pipeline\/pricing/)
+      await press.click()
+      await expect.poll(() => sendPosts(wire).length).toBe(at + 1)
+      await (await read).finished()
+      await twoFrames(page)
+      const body = sentBody(wire, at) as SentMoves
+      expect(body.quantities, `the ${when} press holds each card at 0`).toEqual(Object.fromEntries(zeros.map((card) => [card.sku, 0])))
+      const posted = [...(body.moves ?? []), ...(body.prices ?? [])].map((row) => row.sku)
+      expect(posted, `the ${when} press posts no row and no move for them`).toEqual([])
+      for (const field of asked) await expect.soft(field, `after the ${when} press the field still says 0`).toHaveValue('0')
+      await expect.soft(press, `after the ${when} press the button does not count them`).toHaveAccessibleName('Send 1 SKU to TCGplayer')
+    }
+    const price = page.getByLabel(`Price for ${names[0]}`)
+    await price.fill('14.00')
+    await price.press('Tab')
+    const read = page.waitForResponse(/\/pipeline\/pricing/)
+    await press.click()
+    await expect.poll(() => sendPosts(wire).length).toBe(4)
+    await (await read).finished()
+    await twoFrames(page)
+    expect((sentBody(wire, 3).prices ?? []).map((row) => row.sku), 'control: the fourth press carries the typed price of the first card alone').toEqual([zeros[0]!.sku])
+    await expect.soft(asked[0]!, 'a send that carried the card\'s price spends its 0').not.toHaveValue('0')
+    for (const field of asked.slice(1)) await expect.soft(field, 'control: a card whose price did not go keeps its 0').toHaveValue('0')
+  })
+}
+
+/* A CARD THAT THE ANSWER NAMES AS LEFT OUT KEEPS THE NUMBER TYPED ON IT: cleared, the next press would add its every copy. */
+test('a card left out of a press keeps the 2 typed on it until a press sends 2', async ({ page }) => {
+  const left = [{ sku: '8608459', name: 'Dunsparce', price: '12.41', now: null, why: 'saved_price', saved: '13.00', live: '12.41', adds: true }]
+  let presses = 0
+  const wire = await open(page, {
+    skus: [sku({ sku: '8608859', name: 'Articuno' }), sku({ sku: '8608459', name: 'Dunsparce', ...liveAt('12.41', 2) })],
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608459': '13.00' } },
+    send: () => {
+      presses += 1
+      return { status: 200, body: { send: sendSummary(), console: '', moved: [], left_out: presses === 1 ? left : [] } }
+    },
+  })
+  const asked = page.getByLabel(ZERO_QTY('Dunsparce'))
+  await asked.fill('2')
+  for (const [at, kept] of ['2', ''].entries()) {
+    const read = page.waitForResponse(/\/pipeline\/pricing/)
+    await page.locator('.send-press').click()
+    await expect.poll(() => sendPosts(wire).length).toBe(at + 1)
+    await (await read).finished()
+    await twoFrames(page)
+    expect(sentBody(wire, at).quantities, `press ${at + 1} asks for 2`).toEqual({ '8608459': 2 })
+    await expect(asked, at === 0 ? 'left out: the 2 stays' : 'sent: the 2 is spent').toHaveValue(kept)
+  }
+})
+
+/** A SEND HELD OPEN: the press is out until `answer` is called, so the screen can change under it. */
+async function holdTheSend(page: Page): Promise<{ readonly out: () => number; readonly answer: () => void }> {
+  let out = 0
+  let answer = (): void => {}
+  const held = new Promise<void>((done) => (answer = done))
+  await page.route(/\/pipeline\/send$/, async (route) => {
+    out += 1
+    await held
+    await route.fallback()
+  })
+  return { out: () => out, answer: () => answer() }
+}
+const pricingRead = (page: Page) => page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
+
+/** TWO BATCHES, THE SECOND PICKED ALONE, with a 0 and a 2 typed on two live cards of the first and a 2 on a new card of it. */
+async function secondBatchAlone(page: Page): Promise<{ readonly wire: Wire[]; readonly second: string; readonly showBoth: () => Promise<void> }> {
+  const [first, second] = ['2026-08-31-box3-01', '2026-09-01-box4-01'] as const
+  const row = (run: string, id: string, name: string, over: Partial<PricingSku> = {}) => ({
+    ...sku({ sku: id, name, ...over }),
+    in: [{ run, add_to_quantity: 3 }],
+    claimed_add: 3,
+    over_cap: false,
+  })
+  const [zero, two, other] = [row(first, '8608459', 'Dunsparce', liveAt('12.41', 2)), row(first, '8608458', 'Paras'), row(second, '8608859', 'Articuno')]
+  const live = row(first, '8608460', 'Porygon', liveAt('12.41', 2))
+  const both = [
+    { run: first, box: 3, box_name: 'RB Epics', skus: 3 },
+    { run: second, box: 4, box_name: 'WB1 R2', skus: 1 },
+  ]
+  const worklist = { runs: both, skus: [zero, live, two, other] }
+  const wire = await open(page, {
+    noRun: true,
+    worklist,
+    live: [listing('8608459', 'Dunsparce', 'at_rule', '12.41', '12.41'), listing('8608460', 'Porygon', 'at_rule', '12.41', '12.41')],
+  })
+  await page.getByLabel(ZERO_QTY('Dunsparce')).fill('0')
+  await page.getByLabel(ZERO_QTY('Porygon')).fill('2')
+  await page.getByLabel(ZERO_QTY('Paras')).fill('2')
+
+  /* The second batch alone: the server answers it, its rows, and every live listing. */
+  Object.assign(worklist, { runs: both.slice(1), skus: [other] })
+  const picked = pricingRead(page)
+  await page.locator('.pricing-tools').getByRole('button', { name: 'All', exact: true }).click()
+  await page.locator('.pricing-run', { hasText: 'WB1 R2' }).click()
+  await (await picked).finished()
+  await page.keyboard.press('Escape')
+  await expect(page.getByLabel(ZERO_QTY('Paras')), 'precondition: the first batch is not on the list').toHaveCount(0)
+  const showBoth = async () => {
+    Object.assign(worklist, { runs: both, skus: [zero, live, two, other] })
+    const read = pricingRead(page)
+    await page.locator('.pricing-tools').getByRole('button', { name: '1 picked', exact: true }).click()
+    await page.getByRole('button', { name: 'Show everything unsent' }).click()
+    await (await read).finished()
+    await expect(page.getByLabel(ZERO_QTY('Paras')), 'the first batch is on the list again').toBeVisible()
+  }
+  return { wire, second, showBoth }
+}
+const numbersOfTheFirstStand = async (page: Page) => {
+  await expect.soft(page.getByLabel(ZERO_QTY('Dunsparce')), 'the 0 on the live card stays').toHaveValue('0')
+  await expect.soft(page.getByLabel(ZERO_QTY('Porygon')), 'the 2 on the other live card stays').toHaveValue('2')
+  await expect.soft(page.getByLabel(ZERO_QTY('Paras')), 'the 2 no press carried stays').toHaveValue('2')
+}
+
+/* A CARD OUTSIDE THE PRESS KEEPS ITS NUMBER. A press of one batch carries no card of another, and a live card of that other
+   batch is then a row of the live listings alone. */
+test('a press of one batch keeps the numbers typed on the cards of another, a 0 on a live card too', async ({ page }) => {
+  const { wire, second, showBoth } = await secondBatchAlone(page)
+  const read = pricingRead(page)
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  expect((sendPosts(wire)[0]?.body as { runs?: string[] }).runs, 'control: the press names the picked batch alone').toEqual([second])
+  await showBoth()
+  await numbersOfTheFirstStand(page)
+})
+
+/* WHAT A PRESS CARRIED IS SETTLED AT THE PRESS, not by the list that is on screen when its answer lands. */
+test('a press of one batch keeps the numbers of another that is shown again while the send is out', async ({ page }) => {
+  const { wire, second, showBoth } = await secondBatchAlone(page)
+  const send = await holdTheSend(page)
+  await page.locator('.send-press').click()
+  await expect.poll(send.out, 'precondition: the send is out').toBe(1)
+  await showBoth()
+  await numbersOfTheFirstStand(page)
+  const read = pricingRead(page)
+  send.answer()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const after = await read
+  await after.finished()
+  await twoFrames(page)
+  expect((sendPosts(wire)[0]?.body as { runs?: string[] }).runs, 'control: the press names the picked batch alone').toEqual([second])
+  expect.soft(new URL(after.url()).search, 'the list read after the answer is of the batch at the press, not of all that the picker shows').toBe('')
+  await numbersOfTheFirstStand(page)
+})
+
+/* THE SCREEN HOLDS A CARD THAT WAITS FOR A TICK AT 0, whatever is typed on it, so no send has used the typed number. */
+test('a 2 typed on a card that waits for a tick stays through a press that goes without it', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [
+      inGroup(sku({ sku: '8608859', name: 'Articuno' }), 'at_rule'),
+      inGroup(sku({ sku: '8608459', name: 'Dunsparce' }), 'needs_you'),
+      inGroup(sku({ sku: '8608458', name: 'Paras' }), 'needs_you'),
+    ],
+  })
+  const [goes, waits, none] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce')), page.getByLabel(ZERO_QTY('Paras'))]
+  await goes.fill('1')
+  await waits.fill('2')
+  await none.fill('0')
+  const read = page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  expect(sentBody(wire).quantities, 'precondition: the waiting cards go at 0').toEqual({ '8608859': 1, '8608459': 0, '8608458': 0 })
+  await expect(goes, 'control: the number that went is spent').toHaveValue('')
+  await expect.soft(waits, 'the number that did not go stays').toHaveValue('2')
+  await expect.soft(none, 'the 0 typed on a waiting card is lost, so its next tick sends every copy').toHaveValue('0')
+})
+
+/* A CARD WITH NO PRICE GOES IN NO SEND, though the press names its number, so that number is for the send after its price. */
+test('a 2 typed on a card with no price stays through a press that goes without it', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [
+      sku({ sku: '8608859', name: 'Articuno' }),
+      sku({ sku: '8608459', name: 'Dunsparce', bucket: 'no_market_data', snap: { market: null, direct_low: null, low: null, low_with_shipping: null, now: null } }),
+    ],
+  })
+  const [goes, owes] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce'))]
+  await goes.fill('1')
+  await owes.fill('2')
+  const read = pricingRead(page)
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  await expect(goes, 'control: the number that went is spent').toHaveValue('')
+  await expect(owes, 'the number is gone though no copy went, so the send after its price takes every copy').toHaveValue('2')
+})
+
+/* THE SAME CARD, TICKED WHILE THE SEND IS OUT: it went at 0, so its 2 is for the next press. */
+test('a 2 typed on a card that is ticked while a send is out is kept for the next press', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [inGroup(sku({ sku: '8608859', name: 'Articuno' }), 'at_rule'), inGroup(sku({ sku: '8608459', name: 'Dunsparce' }), 'needs_you')],
+  })
+  const [goes, waits] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce'))]
+  await goes.fill('1')
+  await waits.fill('2')
+  const send = await holdTheSend(page)
+  await page.locator('.send-press').click()
+  await expect.poll(send.out, 'precondition: the send is out').toBe(1)
+  await page.getByRole('checkbox', { name: 'Send the new price for Dunsparce' }).check()
+  const read = pricingRead(page)
+  send.answer()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  expect(sentBody(wire).quantities, 'precondition: the card went at 0').toEqual({ '8608859': 1, '8608459': 0 })
+  await expect(goes, 'control: the number that went is spent').toHaveValue('')
+  await expect(waits, 'the number that did not go stays').toHaveValue('2')
+})
+
+/* A NUMBER TYPED SINCE THE PRESS WAS NOT CARRIED BY IT, on a card that went as on one that did not. */
+test('a number typed while a send is out stays when its answer lands', async ({ page }) => {
+  const wire = await open(page, { skus: [sku({ sku: '8608859', name: 'Articuno' }), sku({ sku: '8608459', name: 'Dunsparce' }), sku({ sku: '8608458', name: 'Paras' })] })
+  const asked = (name: string) => page.getByLabel(ZERO_QTY(name))
+  await asked('Articuno').fill('1')
+  await asked('Paras').fill('1')
+  const send = await holdTheSend(page)
+  await page.locator('.send-press').click()
+  await expect.poll(send.out, 'precondition: the send is out').toBe(1)
+  await asked('Articuno').fill('2')
+  await asked('Dunsparce').fill('2')
+  const read = pricingRead(page)
+  send.answer()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  expect(sentBody(wire).quantities, 'precondition: what the press carried').toEqual({ '8608859': 1, '8608458': 1 })
+  await expect.soft(asked('Paras'), 'control: the number that went is spent').toHaveValue('')
+  await expect.soft(asked('Articuno'), 'the number typed anew on a card that went stays').toHaveValue('2')
+  await expect.soft(asked('Dunsparce'), 'the number typed on a card that had none stays').toHaveValue('2')
+})
+
+/* A CARD KEPT OFF TCGPLAYER GOES IN NO PRESS, so none spends its number. */
+test('a 2 typed on a card stays through a press that goes while the card is kept off TCGplayer', async ({ page }) => {
+  const wire = await open(page, { skus: [sku({ sku: '8608859', name: 'Articuno' }), sku({ sku: '8608459', name: 'Dunsparce' })] })
+  await answerSavedCorpus(page, wire)
+  const [goes, off] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce'))]
+  await goes.fill('1')
+  await off.fill('2')
+  await keepOff(page, 'Dunsparce')
+  const read = pricingRead(page)
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  await expect(goes, 'control: the number that went is spent').toHaveValue('')
+  await showKeptOff(page, 1)
+  await page.getByRole('button', { name: 'Release Dunsparce', exact: true }).click()
+  await expect(page.locator('.bn-toast', { hasText: 'Released Dunsparce' })).toBeVisible()
+  await anyKeptOffPress(page).click()
+  await expect(off, 'the number no press carried stays').toHaveValue('2')
 })
 
 /* A PRESS THAT SPENDS A TYPED PRICE DRAWS ITS BOX ANEW. A download writes the file and leaves the listing as it was. */

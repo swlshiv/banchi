@@ -1598,15 +1598,22 @@ def _check_time_in_line(checks: Checks) -> None:
                 slots = capture_server.REQUEST_SLOTS
                 del lines[:]
                 routed, status, code = in_line(slots + 1, 100.0, "GET", "/inventory?q=secret-card", held_reads=slots)
-                _until(lambda: any(ln.startswith(capture_server.SLOW_LINE_PREFIX) for ln in list(lines)))
-                slow = [ln for ln in lines if ln.startswith(capture_server.SLOW_LINE_PREFIX)]
                 checks.equal(
                     (routed, status, code),
                     (True, 503, "server_busy"),
                     "a request that was in line past the limit, with no place free, is refused `server_busy` "
                     "at once and not after a second full wait",
                 )
-                line = next((ln for ln in slow if "refused" in ln), "")
+                # The server logs after it answers, and the held reads log slow lines of their own: wait for this one.
+                def refused_line():
+                    return next(
+                        (ln for ln in list(lines)
+                         if ln.startswith(capture_server.SLOW_LINE_PREFIX) and "refused" in ln),
+                        "",
+                    )
+
+                _until(refused_line)
+                line = refused_line()
                 waits = [float(v) for k, v in re.findall(r"(\w*wait)=([\d.]+)s", line) if k != "lock_wait"]
                 checks.ok(
                     max(waits, default=0.0) >= 100.0 and "secret-card" not in line,

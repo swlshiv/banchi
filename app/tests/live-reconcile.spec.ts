@@ -93,7 +93,7 @@ async function open(
   })
   /* THE REST OF THE SCREEN, ANSWERED EMPTY. This file is about one sheet; a box list is what
      the run picker draws and neither reaches nor is reached by it. */
-  await page.route(/\/boxes$/, async (route) =>
+  await page.route(/\/boxes(\?.*)?$/, async (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '{"boxes":[]}' }),
   )
   await page.route(/\/pipeline\/runs$/, async (route) =>
@@ -156,7 +156,7 @@ test('the store-wide reconcile is reachable from the pipeline screen', async ({ 
 })
 
 test('the sheet is not open until it is asked for, and Escape puts it away', async ({ page }) => {
-  await page.route(/\/boxes$/, async (route) =>
+  await page.route(/\/boxes(\?.*)?$/, async (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '{"boxes":[]}' }),
   )
   await page.route(/\/pipeline\/runs$/, async (route) =>

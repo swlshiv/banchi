@@ -71,7 +71,7 @@ trap cleanup EXIT
 
 say()  { printf '  %-6s %s\n' "$1" "$2"; }
 ok()   { pass=$((pass + 1)); say "ok" "$1"; }
-bad()  { fail=$((fail + 1)); say "FAIL" "$1"; }
+bad()  { fail=$((fail + 1)); printf 'FAIL   %s\n' "$1"; }
 
 # A process in ITS OWN process group, running a named script from a named directory, with its
 # pipes on /dev/null. Every clause of that is load-bearing and janitor-selftest.sh's `spawn`

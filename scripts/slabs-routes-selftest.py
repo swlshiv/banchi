@@ -145,7 +145,7 @@ def ok(condition: bool, label: str, detail: str = "") -> bool:
         print(f"  ok     {label}", file=OUT)
     else:
         FAIL += 1
-        print(f"  FAIL   {label}", file=OUT)
+        print(f"FAIL   {label}", file=OUT)
         if detail:
             for line in str(detail).splitlines()[:8]:
                 print(f"         {line}", file=OUT)

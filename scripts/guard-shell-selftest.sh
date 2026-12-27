@@ -51,7 +51,7 @@ trap cleanup EXIT
 
 say()  { printf '  %-6s %s\n' "$1" "$2"; }
 ok()   { pass=$((pass + 1)); say "ok" "$1"; }
-bad()  { fail=$((fail + 1)); say "FAIL" "$1"; }
+bad()  { fail=$((fail + 1)); printf 'FAIL   %s\n' "$1"; }
 
 # The hook, asked about one command exactly as Claude Code asks it: the payload on stdin, the
 # verdict as an exit code, the reason on stderr. `cwd` travels in the payload because that is
@@ -232,6 +232,19 @@ refuses "an escaped redirect into a sibling of the notes folder"    "$WT" "echo 
 refuses "a redirect into a folder named like the notes folder plus a suffix" "$WT" "echo x > \"$notes-evil/n.md\""
 refuses "a redirect into the notes folder, then one into the other checkout" "$WT" \
   "echo x > \"$notes/n.md\" && echo y > $tmp/main/work.py"
+
+# THE DEFAULT APP PROFILE KEEPS ITS NOTES BESIDE IT, under `Claude`, not `Claude-Work`. The rest of that folder is
+# the app's own config. `~/.banchi` holds port claims, suite locks and the backup's baseline, which only scripts write.
+app="$HOME/Library/Application Support/Claude"
+judge_write "$WT" "$app/side-session-notes/n.md"
+if [ $? -eq 0 ]; then ok "a Write into the default profile's side-session notes folder passes"
+else bad "a Write into the default profile's notes folder was refused"; printf '%s\n' "$out" | head -4; fi
+judge_write "$WT" "$app/other/n.md"
+if [ $? -eq 2 ]; then ok "a Write into a sibling of the default profile's notes folder is refused"
+else bad "a Write into a sibling of the default profile's notes folder was allowed"; fi
+judge_write "$WT" "$HOME/.banchi/port-slots.json"
+if [ $? -eq 2 ]; then ok "a Write over the port claims in ~/.banchi is refused"
+else bad "a Write over the port claims in ~/.banchi was allowed"; fi
 
 mkdir -p "$tmp/scratch"
 judge_write "$WT" "$tmp/scratch/out.json"

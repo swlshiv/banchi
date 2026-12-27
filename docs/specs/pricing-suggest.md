@@ -51,8 +51,17 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   names it under `moved`. A suggestion that changed further, or is gone, stays out and the answer names it under
   `left_out`; the rest still go. A press left with nothing else refuses `suggestion_changed`. A kept suggestion
   in a game no run of the send files goes as a price-only row of its own game. A kept suggestion on a card with
-  new copies is judged the same way, and a card left out keeps its new copies back. Once the send is published,
-  the price that went is saved as the card's price (D273).
+  new copies is judged the same way, and a card left out keeps its new copies back. A card left out whose run has
+  copies to add, has live copies and has a saved price other than TCGplayer's has no box on its row: it is named
+  `saved_price`, with both prices and no advice to tick. The send card says that sending again adds its new copies and
+  moves its live copies to the saved price, and that typing TCGplayer's price keeps it. With a typed quantity of 0 a
+  second send does neither, and the card says only that typing a price sends a new one. The screen clears the typed
+  quantities that the press carried, as they stood at the press. It keeps one that the press did not carry (the card's
+  run was not picked, the card waits for a tick or a price or is kept off, or the figure was typed since), one that the
+  answer names under `left_out`, and one that it keeps back as `live_moved`. It keeps a typed 0 on a card with live
+  copies until a send takes that card's price; a press that sends left-out prices alone clears no quantity. Under a
+  refusal whose own cause still stands (`app/src/SendCard.tsx` `CAUSE_STANDS`) the card says who was left out, and
+  nothing about sending again. Once the send is published, the price that went is saved as the card's price (D273).
 - **A tick on a suggestion is kept** (the owner asked that ticks save, so he never re-ticks). `POST /pricing/ticks`
   keeps `{sku: {price, on, group, asking}}` in `inventory/pricing-ticks.json`, beside `prices.json` and not in it, so a tick moves no
   corpus revision. `price` is the suggested price the press was made against, `asking` is the price TCGplayer showed
@@ -60,7 +69,13 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   are each within `sendguard.drift_allowed` of those (the same tolerance a send applies to a drawn price), and
   `GET /pipeline/pricing` says so per row as `ticked`; past it the row reads as not yet ticked, in its group's own
   start. So a price the owner set by hand on TCGplayer is not overwritten on an old tick. An untick keeps holding when
-  the asking price moves, and a tick kept with no asking price holds nothing. A send carries the revision of the typed
+  the asking price moves, and a tick kept with no asking price holds nothing. A send leaves out a row that has no tick to
+  go on: an untick that holds, or a Needs you row drawn ticked with no kept tick that holds. It says the tick was taken
+  off (`unticked`) only for a kept untick, or a tick that a press dropped since the server started. Any other such row
+  reads as no tick held (`no_tick`). A row left out this way keeps its new copies back too. A press left with nothing
+  refuses `suggestion_unticked`. The limit check does not judge a row with no tick to go on. A refusal made after a row
+  was left out names it under `left_out`. The screen then drops its own press on a row named for its tick, and offers
+  no second send of its price. A send carries the revision of the typed
   prices the screen read, and refuses `corpus_moved` when they were saved since. On the screen, an untick pressed in this visit stands until the next
   load, whatever a saved floor does to the price. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever

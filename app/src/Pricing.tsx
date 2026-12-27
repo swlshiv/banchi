@@ -59,6 +59,7 @@ import {
   reholdCopies,
 } from './server'
 import type {
+  AskedByHand,
   DecisionsDocument,
   CorpusAnswer,
   MergedSku,
@@ -1239,7 +1240,7 @@ export function Pricing() {
   const bookNow = useRef(book)
   bookNow.current = book
   /* A NUMBER ON A CARD'S ROW, THIS PRESS ONLY (D7, amended 2026-09-11): the copies that go in
-     this file, as typed. Blank is blank and not zero. Spent by the write. */
+     this file, as typed. Blank is blank and not zero. Spent by the write (`spendAsked`). */
   const [sendQty, setSendQty] = useState<Record<string, string>>({})
   const askedByHand = useCallback(
     (sku: string): number | undefined => {
@@ -1258,8 +1259,16 @@ export function Pricing() {
       return now
     })
   }, [])
-  const clearAsked = useCallback(() => setSendQty({}), [])
   const latestRows = useRef<readonly PricingSku[]>([])
+  /* A SEND OR A DOWNLOAD SPENDS THE NUMBERS IT CARRIED, as they stood at the press (`quantitiesAsked`), whatever the
+     screen shows when its answer lands. A number typed since stays, and so does one on a card that the answer left out.
+     On a card with live copies only a press that took its price spends a 0: cleared by any other, the next one would
+     move those copies. */
+  const spendAsked = useCallback((asked: AskedByHand, leftOut: readonly string[], priced: readonly string[]) => {
+    const spent = ([sku, text]: [string, string]) =>
+      asked.typed[sku] === text && !leftOut.includes(sku) && (!asked.holdsLive.includes(sku) || priced.includes(sku))
+    setSendQty((held) => Object.fromEntries(Object.entries(held).filter((box) => !spent(box))))
+  }, [])
 
   const toggleRun = useCallback((name: string) => {
     setPicked((held) => {
@@ -1961,8 +1970,8 @@ export function Pricing() {
     setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
   }, [])
 
-  const afterSend = useCallback(() => {
-    clearAsked()
+  const afterSend = useCallback((asked: AskedByHand, leftOut: readonly string[], priced: readonly string[]) => {
+    spendAsked(asked, leftOut, priced)
     forgetTyped()
     /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the prices typed on listings and the ticks leave
        with the send, and the list reads again, so a sent suggestion stops reading as one. */
@@ -1970,8 +1979,20 @@ export function Pricing() {
     setTypedOverSaved(new Set())
     setTicks({})
     setListedTicks({})
-    reload()
-  }, [clearAsked, reload, forgetTyped])
+    reloadLatest.current()
+  }, [spendAsked, forgetTyped])
+
+  /** A send said these cards have no tick to go on. This tab's press on each is dropped: its box reads unticked until
+   *  the next load brings what the store holds. The entry holds no figure, so it matches no later read, and it keeps
+   *  the box on a row that has one only for a press (`offerable`). */
+  const lapseTicks = useCallback(
+    (skus: readonly string[]) => {
+      if (skus.length === 0) return
+      const none = { on: false, price: '', asking: null, group: 'needs_you' as const, load: loadKey }
+      setListedTicks((held) => ({ ...held, ...Object.fromEntries(skus.map((sku) => [sku, none])) }))
+    },
+    [loadKey],
+  )
 
   /** Write one or more answers as ONE undo entry (UN-12), pushing each one's previous value —
    *  including its ABSENCE — onto the undo stack together. Returns the entry's own id
@@ -2388,16 +2409,25 @@ export function Pricing() {
     (row: PricingSku): number | undefined => (waitsForTick(row) || (row.bucket === 'listable' && owesPrice(row)) ? 0 : askedByHand(row.sku)),
     [askedByHand, waitsForTick, owesPrice],
   )
-  /* WHAT THE PRESS SENDS: every drawn row with a figure typed on it, as SKU -> copies. */
-  const quantitiesAsked = useCallback((): Record<string, number> => {
-    const out: Record<string, number> = {}
+  /* WHAT THE PRESS SENDS BY HAND: every drawn row with a figure. A box is carried only when copies can go at its number:
+     not on a row with no copy here (a live listing of a batch that was not picked), on one that waits for a tick or a
+     price, or on one kept off TCGplayer. */
+  const quantitiesAsked = useCallback((): AskedByHand => {
+    const sent: Record<string, number> = {}
+    const typed: Record<string, string> = {}
+    const holdsLive: string[] = []
     for (const row of latestRows.current) {
       if (row.at_cap) continue
       const asked = askedFor(row)
-      if (asked !== undefined) out[row.sku] = asked
+      if (asked === undefined) continue
+      sent[row.sku] = asked
+      const text = sendQty[row.sku]
+      if (text === undefined || row.copies === 0 || waitsForTick(row) || owesPrice(row) || isWithheld(answerFor(row))) continue
+      typed[row.sku] = text
+      if (asked === 0 && liveOf(row).copies > 0) holdsLive.push(row.sku)
     }
-    return out
-  }, [askedFor])
+    return { sent, typed, holdsLive }
+  }, [askedFor, waitsForTick, owesPrice, sendQty, answerFor])
 
   /** THE OWNER'S VALUE LINE, off the store's price settings (`policy.value_line`), or null where the server sends none. */
   const valueLine = useMemo((): string | null => {
@@ -4778,6 +4808,7 @@ export function Pricing() {
             read={landed}
             onWent={noteSent}
             onSent={afterSend}
+            onLapsed={lapseTicks}
             onReread={reload}
             onReadAfresh={pressReload}
             onPress={notePress}
@@ -5877,7 +5908,7 @@ function PricingRow({
               inputMode="numeric"
               placeholder={String(sku.add_to_quantity)}
               aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
-              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It clears once the file is written.`}
+              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It counts for one send or download.${liveOf(sku).copies > 0 ? ' A 0 can stay after it. Clear it to send copies again.' : ''}`}
               value={asked}
               onChange={(event) => {
                 const text = event.currentTarget.value
