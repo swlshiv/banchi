@@ -38,6 +38,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/cid-selftest.py` — Proves D172's card name and the photograph store filed under it by violating both, against a throwaway store with photographs this script draws — the operator's corpus cannot be re-taken, so pointing a destructive suite at it is the incident rather than the test.
   - Decisions: `D18`, `D26`, `D80`, `D83`, `D88`, `D89`, `D172`, `D183`, `D294`
 - `scripts/commands-internal.json` — The make targets that exist for CI or for another target and are not for a person to run, each with the reason.
+- `scripts/css-declarations.mjs` — The one reader of stylesheets: every declaration with its file, at-rules, selector, property and value, read with postcss. A function for other scripts, and JSON on the command line.
 - `scripts/css-var-check.py` — `make css-var-check` — a `var(--x)` with no fallback, where `--x` is defined nowhere, drops the whole declaration silently.
   - Decisions: `D18`, `D173`
 - `scripts/d240-tolerance-fit.py` — RESCUED, INCOMPLETE — the sweep exists, the measurement it takes has never been run.
@@ -317,10 +318,11 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/text-density/density.mjs` — `make text-density` — the third piece of `D284`, a REPEATABLE, ON-DEMAND density pass that prints a CUT TABLE, never a gate (D18: it writes one receipt, `.serve/text-density.json`, gitignored).
   - Decisions: `D284`, `D18`, `D43`
 - `scripts/token-literal-allow.json` — The files allowed to carry a raw token literal. It holds none.
-- `scripts/token-literal-check-pin.py` — `python3 scripts/token-literal-check-pin.py --pin` — the ONE thing allowed to write `scripts/token-literal-check.json`, token-literal-check.py's own per-file ratchet ceiling (D18, D280's shape).
+- `scripts/token-literal-check-pin.py` — `python3 scripts/token-literal-check-pin.py --pin` — the ONE thing allowed to write `scripts/token-literal-check.json`, the list of typed numbers the stylesheets hold (D18, D280's shape).
   - Decisions: `D18`, `D280`, `D256`
-- `scripts/token-literal-check.json` — The per-file ceiling of the token-literal ratchet, written by `scripts/token-literal-check-pin.py`.
-- `scripts/token-literal-check.py` — `make token-literal-check` — a CSS literal exactly equal to a design token's value, in its own property family: `font-size: 22px` where `--bn-fs-2xl: 22px`, `padding: 8px` where `--bn-2: 8px`. css-var-check's sibling, the opposite direction — that one catches a `var()` pointed at nothing, this one catches a value that should have BEEN a `var()`.
+- `scripts/token-literal-check-selftest.py` — `make token-literal-check-selftest`: runs the check on sheets typed as strings, each case in a throwaway repository with its own merge base.
+- `scripts/token-literal-check.json` — One entry for each stylesheet declaration that types a number where a token belongs, by file and family. It only shrinks.
+- `scripts/token-literal-check.py` — `make token-literal-check` — a number typed in a stylesheet where a token belongs: any typed weight, layer, ring, line height or corner, and a size, spacing, tracking or duration that equals a token. css-var-check's sibling, the opposite direction: that one catches a `var()` pointed at nothing.
   - Decisions: `D102`, `D18`, `D173`, `D280`, `D256`
 - `scripts/typecheck-hook.py` — PostToolUse hook: runs app/'s own tsc --noEmit, and only after a `.ts` or `.tsx` under app/ is written.
   - Decisions: `D13`, `D17`

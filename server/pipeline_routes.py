@@ -5371,11 +5371,14 @@ def _bucket_at(start: str) -> int:
         return 0
 
 
-def _covered_at(start: int, width_days: int) -> int:
+def _covered_at(start: int, width_days: int, reach: Optional[int] = None) -> int:
     """The last day a bucket that starts at `start` covers, as that day's UTC midnight: today at the latest
-    (the US Central day, `store/clock`), and `start` at the earliest. The day a bucket's figure is shown with."""
-    today = _bucket_at(clock.central_day(clock.now()).isoformat())
-    return max(start, min(start + (width_days - 1) * 86400, today))
+    (the US Central day, `store/clock`), `reach` where that is earlier, and `start` at the earliest. The day a
+    bucket's figure is shown with."""
+    last = _bucket_at(clock.central_day(clock.now()).isoformat())
+    if reach is not None:
+        last = min(last, reach)
+    return max(start, min(start + (width_days - 1) * 86400, last))
 
 
 def _market_now(reading: Optional[_Reading], buckets: Sequence) -> Optional[dict]:
@@ -5386,13 +5389,17 @@ def _market_now(reading: Optional[_Reading], buckets: Sequence) -> Optional[dict
     `newest_key`): a SKU can be swept in a coarse range and not yet in the daily one. A bucket with no
     `market` is a day the source answered with nothing, and is skipped. The reading wins when it was
     taken on a later UTC day than that bucket's start. An archive answer's `at` is not that start but
-    the last day the bucket covers (`_covered_at`)."""
+    the last day the bucket covers (`_covered_at`), and no later than the newest day the history reaches:
+    the last day of its newest bucket, with a price or with none. The chart over it ends there
+    (`app/src/ProductHistory.tsx` `historyReach`)."""
     priced = [b for b in buckets if b.market]
     if priced:
         latest = max(priced, key=lambda b: newest_key(b.start, b.width_days))
         start = _bucket_at(latest.start)
         if reading is None or not reading.market or reading.at < start + 86400:
-            return {"market": latest.market, "at": _covered_at(start, latest.width_days), "source": "archive"}
+            newest = max(buckets, key=lambda b: newest_key(b.start, b.width_days))
+            reach = _covered_at(_bucket_at(newest.start), newest.width_days)
+            return {"market": latest.market, "at": _covered_at(start, latest.width_days, reach), "source": "archive"}
     if reading is None:
         return None
     return {"market": reading.market, "at": reading.at, "source": "live"}
@@ -6923,17 +6930,42 @@ def _live_now(
 
 def _live_price(sku: str, held: Optional[dict]) -> Optional[str]:
     """The SKU's price in the newest export of live listings that was fetched (`held`, `_live_now`'s), where
-    that export lists it with copies. None where the export was read before a publish could show in it
-    (`cmd_reprice.published_recently`, D273), or where the receipts that say so cannot be read."""
+    that export lists it with copies and can show it (`_price_read_shows`)."""
     if held is None or not held["copies"] or held["price"] is None:
         return None
+    read_at = _export_read_at(held)
+    return None if read_at is None else _price_read_shows(sku, held["price"], read_at)
+
+
+def _export_read_at(held: dict) -> Optional[float]:
+    """When the live export behind `held` was read (UNIX seconds), or None where the file cannot be asked."""
     try:
-        read_at = (files.inventory_dir() / LIVE_DIR / held["export"]).stat().st_mtime
+        return (files.inventory_dir() / LIVE_DIR / held["export"]).stat().st_mtime
+    except OSError as exc:
+        files.log_cause("price facts", exc)
+        return None
+
+
+def _price_read_shows(sku: str, price: Optional[str], read_at: float) -> Optional[str]:
+    """`price` off an export read at `read_at`, or None where that read was made before a publish could show in
+    it (`cmd_reprice.published_recently`, D273), or where the receipts that say so cannot be read."""
+    try:
         unshown = cmd_reprice.published_recently(datetime.fromtimestamp(read_at, timezone.utc))
     except (files.StoreError, OSError, ValueError, TypeError, AttributeError) as exc:
         files.log_cause("price facts", exc)
         return None
-    return None if sku in unshown else held["price"]
+    return None if sku in unshown else price
+
+
+def _listed_now(copies: int, entry: Optional[master.Listing], read_at: Optional[float]) -> int:
+    """The copies for sale now, by the rules the store's own count follows: the newer of `copies`, read at
+    `read_at`, and the store's reading (`master.Listing.live_reading`), less each copy sold here that the read
+    does not hold (`sales_pending`). `read_at` None is a count with no date: it stands, and every counted sale
+    comes off."""
+    if entry is None:
+        return copies
+    as_of = None if read_at is None else clock.iso(datetime.fromtimestamp(read_at, timezone.utc))
+    return max(0, entry.live_reading(copies, as_of) - entry.sales_pending(as_of))
 
 
 def do_live_export() -> dict:
@@ -8885,22 +8917,23 @@ def do_product_history(sku: str) -> dict:
 
 
 def _asking_postings(sku: str) -> List[dict]:
-    """The prices this store has asked for one SKU, oldest first: `{at, price, source, replaced}`.
+    """The prices of one SKU that stood at TCGplayer, oldest first: `{at, price, source, replaced}`.
 
-    THE POSTINGS LEDGER ITSELF, read as `_clear_built_on` reads it. `run` is left off:
-    a screen names what was asked and why, and the run name is the store's own business.
+    THE POSTINGS LEDGER, less each posting a send or a mark-down never took to TCGplayer
+    (`send_routes.stood_postings`). `run` is left off: a screen names what was asked and why, and the
+    run name is the store's own business.
     """
     try:
         conn = store_db.open_read_only(store_db.path(files.inventory_dir()))
     except FileNotFoundError:
         return []
     try:
-        return [
-            {key: row[key] for key in ("at", "price", "source", "replaced")}
-            for row in store_db.postings_for_sku(conn, sku)
-        ]
+        rows = store_db.postings_for_sku(conn, sku)
     finally:
         conn.close()
+    from server import send_routes
+
+    return [{key: row[key] for key in ("at", "price", "source", "replaced")} for row in send_routes.stood_postings(sku, rows)]
 
 
 def do_product_realized(sku: str) -> dict:
@@ -9926,7 +9959,11 @@ def do_price_facts(sku: str) -> dict:
     `market_now_at` and `market_now_source` are that answer's own, so the sheet can date it.
 
     `live_price` is the price in the newest export of live listings that was fetched, or null where
-    `_live_price` gives none."""
+    `_live_price` gives none.
+
+    `shelf.listed_now` is `_listed_now`'s count off that export or the store's newer reading, else off the larger
+    of the join's count and the store's. `shelf.asking` is `live_price`, else the join's price where no export can
+    say."""
     sku = str(sku or "").strip()
     if not sku:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "sku_required", "Name a card to read its prices.")
@@ -10015,16 +10052,23 @@ def do_price_facts(sku: str) -> dict:
             }
     current = _market_now(reading, archived) or {}
     held = _live_now(*_newest_live_listing(), sku)
-    # LISTED NOW AND YOUR PRICE COME FROM ONE SOURCE, as the Pricing row takes them
-    # (`app/src/Pricing.tsx` `liveOf`): the newest live export's copies and price, else the join's where
-    # no export can say.
+    live_price = _live_price(sku, held)
+    # THE COUNT IS THE STORE'S ARBITRATION (`_listed_now`), so a reading newer than the export wins. THE PRICE is
+    # the newest live export's, else the join's where no export can say (`app/src/Pricing.tsx` `liveOf`). A price a
+    # publish has since replaced is never "Your Price".
     listed: Optional[str] = None
     asking: Optional[str] = None
-    if held is not None:
-        listed, asking = str(held["copies"]), held["price"]
-    elif row is not None:
-        listed = (row.get("row") or {}).get(tcgcsv.LIVE_QUANTITY_COLUMN)
-        asking = (row.get("snap") or {}).get("now")
+    # Only a card on a run has a shelf. The ledger above loaded every listing for it, so this asks the store no more.
+    if row is not None:
+        entry = snapshot.inventory.listings.get(sku)
+        if held is not None:
+            listed, asking = str(_listed_now(held["copies"], entry, _export_read_at(held))), live_price
+        else:
+            read = max(int(row.get("live_before") or 0), 0 if entry is None else int(entry.live))
+            listed = str(_listed_now(read, entry, None))
+            asking = (row.get("snap") or {}).get("now")
+            if row.get("snap_at"):
+                asking = _price_read_shows(sku, asking, row["snap_at"])
     return {
         "sku": sku,
         "name": (reading.name if reading is not None else None) or (row or {}).get("name"),
@@ -10041,7 +10085,7 @@ def do_price_facts(sku: str) -> dict:
             "asking": asking,
         },
         # Off the runs or not, a listed card has a live price.
-        "live_price": _live_price(sku, held),
+        "live_price": live_price,
         "days": strip.get("days") or [],
         "facts": strip.get("facts") or {},
         # THE CARD'S SALES HISTORY WAS READ, so no sale in `days` means none sold.
