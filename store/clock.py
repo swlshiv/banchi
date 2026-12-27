@@ -118,6 +118,12 @@ def day_of(stamp: Optional[str]) -> Optional[date]:
     return None if moment is None else central_day(moment)
 
 
+def judging_moment() -> datetime:
+    """The moment `before_today` judges from. A press that judges in more than one step reads it once
+    and hands it to each, so midnight cannot split them."""
+    return _current()
+
+
 def before_today(moment: datetime, now: Optional[datetime] = None) -> bool:
     """THE ONE FRESHNESS TEST for anything a send prices from: whether `moment` is on an earlier
     US Central day than `now` (default: now). Midnight and the two daylight-saving shifts fall out of

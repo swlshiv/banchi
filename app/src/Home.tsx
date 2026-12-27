@@ -31,7 +31,7 @@ import type {
 import { useCardCrop, usePhotoWidth } from './cardCrop'
 import { finishWords } from './CardHero'
 import { Button, cropStyle, cropZoom, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
-import { boxTitle } from './kit/data'
+import { boxTitle, LineLink } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
 import { missingCopies, openCopiesOwed } from './orderBuyers'
 import { isUnreadNote, behindWay, pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
@@ -308,9 +308,9 @@ function StandingLine({ standing: say, busy, onRetry }: { readonly standing: Sta
               {label}
             </span>
           ) : (
-            <a key={i} className="home-standing-behind-lab" href={way}>
+            <LineLink key={i} className="home-standing-behind-lab" href={way}>
               {label}
-            </a>
+            </LineLink>
           )
         })}
       </p>

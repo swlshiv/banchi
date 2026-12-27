@@ -26,7 +26,7 @@ import csv
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Set, Tuple
 
 from cli import cmd_reprice, runs
 from pipeline import join, livecheck, sendguard, tcgcsv
@@ -47,15 +47,16 @@ def _skus_stamp(source: dict) -> Tuple[int, str]:
     return at, name
 
 
-def _card_counts(inventory):
-    """Per SKU: copies marked sold, copies still on hand, and every SKU ever seen.
+def _card_counts(inventory, down: Set[str] = frozenset()):
+    """Per SKU: copies marked sold, copies on hand that can back a listing (`Inventory.copies_backing`
+    with the stood-down positions `down`), and every SKU ever seen.
 
     `seen` IS WIDER THAN THE LISTING LEDGER AND HAS TO BE. A card can carry a SKU that was
     never pushed — withheld (D86), sub-threshold and not yet emitted, or simply queued. Judging
     "listed outside banchi" against the ledger alone would accuse the operator of every one
     of them the moment it showed up live.
     """
-    sold, hand, seen = {}, {}, set()
+    sold, seen = {}, set()
     for card in inventory.cards.values():
         sku = getattr(card, "sku", None)
         if not sku:
@@ -64,8 +65,7 @@ def _card_counts(inventory):
         state = getattr(card, "state", None)
         if state == master.SOLD:
             sold[sku] = sold.get(sku, 0) + 1
-        elif master.state_is_on_hand(state):
-            hand[sku] = hand.get(sku, 0) + 1
+    hand = {sku: len(inventory.copies_backing(sku, down)) for sku in seen}
     # THE SALES A BOX DELETE BURIED are sales still, and their cards are gone from the walk above.
     for sku, buried in inventory.buried_sales().items():
         seen.add(sku)
@@ -164,7 +164,7 @@ def run_live(args, say) -> int:
     source = runs.describe_source(path)
     store = Store()
     snapshot = store.read()
-    sold, hand, seen = _card_counts(snapshot.inventory)
+    sold, hand, seen = _card_counts(snapshot.inventory, snapshot.stood_down())
     # THE READING'S TIME IS THE FILE'S, and the report, the preview and the write are computed
     # from this one local so they cannot disagree about which rows the store outranks.
     as_of = str(source["mtime"])
@@ -193,8 +193,9 @@ def run_live(args, say) -> int:
     _say_rows(
         say, over,
         f"live beyond on hand  {len(over)} SKU(s)",
-        "more copies are live at TCGplayer than are on hand, so an order could be one you cannot "
-        "fill. Count the copies you hold, then lower the quantity at TCGplayer. Nothing here changes it.",
+        "more copies are live at TCGplayer than are on hand to sell, so an order could be one you cannot "
+        "fill. A card closed on Review is not counted. Count the other copies you hold, then lower the "
+        "quantity at TCGplayer. Nothing here changes it.",
         limit=None,
         copies=lambda row: row.excess,
     )
@@ -429,12 +430,12 @@ WORKLIST_HEADER = (
 )
 
 
-def phantom_worklist(inventory, rows, taken_at: int):
+def phantom_worklist(inventory, rows, taken_at: int, down: Set[str] = frozenset()):
     """`[(sku, name, condition, live, real, excess, sold_since)]` for every SKU a ghost card
     carries where TCGplayer's live quantity exceeds the real on-hand count.
 
-    REAL = `Inventory.copies_on_hand` (the one definition of "still here") MINUS ghosts, the
-    only new logic: a ghost is a card whose box has no row. SOLD SINCE THE EXPORT = the SKU's
+    REAL = `Inventory.copies_backing` (still here, and not one of the stood-down positions `down`)
+    MINUS ghosts, the only new logic: a ghost is a card whose box has no row. SOLD SINCE THE EXPORT = the SKU's
     real sold copies not dated strictly before the export (`master.newer_stamp`, as in
     `Inventory.sales_before`, which cannot skip ghosts), and those are added back: the
     export still counts them, so subtracting them too would double-count the sale.
@@ -450,7 +451,7 @@ def phantom_worklist(inventory, rows, taken_at: int):
     ghost_skus = {c.sku for c in inventory.cards.values() if c.sku and ghost(c)}
     real, sold_since = {}, {}
     for sku in ghost_skus:
-        real[sku] = len([c for c in inventory.copies_on_hand(sku) if not ghost(c)])
+        real[sku] = len([c for c in inventory.copies_backing(sku, down) if not ghost(c)])
         sold = [
             c.state_at
             for c in inventory.positions_for_sku(sku)
@@ -483,7 +484,8 @@ def run_phantoms(args, say) -> int:
         return 1
     export = tcgcsv.read_export(path)
     taken_at, _ = _skus_stamp(runs.describe_source(path))
-    work = phantom_worklist(Store().read().inventory, export.rows, taken_at)
+    snapshot = Store().read()
+    work = phantom_worklist(snapshot.inventory, export.rows, taken_at, snapshot.stood_down())
     say("")
     say(f"live export      {path.name}, taken {datetime.fromtimestamp(taken_at, timezone.utc).isoformat()}")
     say(f"phantoms         {len(work)} SKU(s), {sum(w[5] for w in work)} excess cop(ies)")

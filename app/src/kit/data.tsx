@@ -349,6 +349,16 @@ export function OrderLink({
   )
 }
 
+/** A line of text that leads to a screen. It is underlined at rest and stays part of its line, so a line that is cut
+ *  cuts it too. */
+export function LineLink({ href, children, className }: { readonly href: string; readonly children: ReactNode; readonly className?: string }) {
+  return (
+    <a className={['bn-datalink', 'bn-datalink-line', className].filter(Boolean).join(' ')} href={href}>
+      {children}
+    </a>
+  )
+}
+
 /* ============================================================================================
  * CardLine and CardThumb — one card, drawn one way.
  * ============================================================================================ */

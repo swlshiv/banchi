@@ -54,6 +54,13 @@
     white-space: normal;
   }
 }
+/* ON A PHONE the server's words take a row of their own, so the sentence has the line's width and is read to
+   its end. */
+@media (max-width: 639px) {
+  .pricesasof-read { flex-wrap: wrap; }
+  .pricesasof-read-text { flex: 1 1 0; }
+  .pricesasof-read .pricesasof-said { flex: 0 0 100%; max-width: 100%; }
+}
 /* THE BAR HAS ITS OWN SLOT, drawn or not. */
 .pricesasof-bar { height: 5px; }
 

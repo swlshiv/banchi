@@ -24,6 +24,10 @@ export type Stage = 'pull' | 'ship'
  *  that needs a person. */
 export const SHIP_LANES: readonly ShippingLane[] = ['envelope', 'parcel', 'unjudged']
 
+/** What the messages about one copy's sale and its reversal are filed under, so the newer words take the older ones'
+ *  place (`toastOnce`). */
+export const saleAbout = (cid: string): string => `sale/${cid}`
+
 /** One recorded pull: the copy it took, and the words its toast and its undo say. */
 export type PullNote = {
   readonly target: PullTarget

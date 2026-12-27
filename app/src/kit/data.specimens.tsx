@@ -10,6 +10,7 @@ import {
   FilterCount,
   Location,
   Money,
+  LineLink,
   OrderLink,
   ProductLink,
   Select,
@@ -174,6 +175,7 @@ export function DataSpecimens() {
       <Specimen name="Links">
         <ProductLink sku="8607411">Charizard ex</ProductLink>
         <OrderLink orderKey="tcgplayer:09-03-26_00012">09-03-26_00012</OrderLink>
+        <LineLink href="#/pricing">No usable TCGplayer sign-in is saved</LineLink>
       </Specimen>
 
       <Specimen name="Pick one">

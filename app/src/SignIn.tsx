@@ -7,7 +7,8 @@
  * A part of a screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place
  * is answered in every place that holds that hook. Pricing holds two, the screen's and the send card's, so a
  * screen can draw the press in more than one notice. Each press saves the same sign-in. A block that only
- * reports what a job came to draws none where another place already does (`useSaidElsewhere`).
+ * reports what a job came to draws no press where another place does (`useSaidElsewhere`), and no second receipt
+ * (`useSavedElsewhere`).
  *
  * ONE QUESTION SAYS WHETHER A SAVE HAS SETTLED A REFUSAL (`useSavedSince`, or `answeredElsewhere` beside a
  * press). Each place that holds a refusal asks it and keeps no mark of its own. Undo takes the save back,
@@ -49,7 +50,7 @@ export const LIVE_STOPPED = 'Banchi could not read what is live'
 
 /** What a refusal a sign-in fixes says: why, then what it stopped. */
 export function signInTitle(code: string, stopped: string): string {
-  return `${isSignInExpired(code) ? 'The TCGplayer sign-in has expired' : 'No TCGplayer sign-in is saved'}, so ${stopped}.`
+  return `${isSignInExpired(code) ? 'The TCGplayer sign-in has expired' : 'No usable TCGplayer sign-in is saved'}, so ${stopped}.`
 }
 
 type Source = 'chrome' | 'clipboard'
@@ -145,35 +146,47 @@ export function pageSavedSince(refusal: object): boolean {
   return savesMade > (savesBefore.get(refusal) ?? savesMade)
 }
 
-/* THE PLACES ON SCREEN THAT SPEAK OF THE SIGN-IN NOW: each notice that says it and each line that draws the press.
- * A block that reports what a job came to yields to them and says its own line in words, so it adds no second
- * notice and no second press. The block's own notice is not counted, or it would yield to itself. */
-let sayers = 0
-const sayerListeners = new Set<() => void>()
-const sayersNow = () => sayers
+/* WHAT THE PLACES ON SCREEN DRAW OF THE SIGN-IN NOW: its press, in a notice or a line, or a save's receipt. A block
+ * that reports what a job came to yields each to them, so it adds no second press and no second receipt. A receipt
+ * holds no press, so it never takes the block's press away. The block's own notice is not counted, or it would yield
+ * to itself. */
+const drawn = { press: 0, receipt: 0 }
+type Drawn = keyof typeof drawn
+const drawnListeners = new Set<() => void>()
+const pressesNow = () => drawn.press
+const receiptsNow = () => drawn.receipt
 
-function countSayer(by: number): void {
-  sayers += by
-  for (const listener of sayerListeners) listener()
+function countDrawn(what: Drawn, by: number): void {
+  drawn[what] += by
+  for (const listener of drawnListeners) listener()
 }
 
-function onSayers(listener: () => void): () => void {
-  sayerListeners.add(listener)
-  return () => sayerListeners.delete(listener)
+function onDrawn(listener: () => void): () => void {
+  drawnListeners.add(listener)
+  return () => drawnListeners.delete(listener)
 }
 
-/** Count this place while `says`. */
-export function useSaysSignIn(says: boolean): void {
+function useDraws(what: Drawn, draws: boolean): void {
   useLayoutEffect(() => {
-    if (!says) return
-    countSayer(1)
-    return () => countSayer(-1)
-  }, [says])
+    if (!draws) return
+    countDrawn(what, 1)
+    return () => countDrawn(what, -1)
+  }, [what, draws])
 }
 
-/** Is another place on screen speaking of the sign-in? */
+/** Count this place while it `offers` the press. */
+export function useSaysSignIn(offers: boolean): void {
+  useDraws('press', offers)
+}
+
+/** Does another place on screen draw the sign-in press? */
 export function useSaidElsewhere(): boolean {
-  return useSyncExternalStore(onSayers, sayersNow, sayersNow) > 0
+  return useSyncExternalStore(onDrawn, pressesNow, pressesNow) > 0
+}
+
+/** Does another place on screen draw a save's receipt? */
+export function useSavedElsewhere(): boolean {
+  return useSyncExternalStore(onDrawn, receiptsNow, receiptsNow) > 0
 }
 
 /* The standing receipt's toast. The server keeps one undo, so an older receipt loses its press. */
@@ -465,12 +478,17 @@ export function SignInNotice({
   readonly sheet?: boolean
   readonly compact?: boolean
   readonly className?: string
-  /** The block that yields to every other place (`useSaidElsewhere`), so it is not counted as one. */
+  /** The block that yields to every other place (`useSaidElsewhere`, `useSavedElsewhere`), so it is not counted as one. */
   readonly yields?: boolean
 }) {
   const { phase, off } = signIn
   const title = stopped === undefined || code === undefined ? undefined : signInTitle(code, stopped)
-  useSaysSignIn(!sheet && !yields && (phase.kind !== 'idle' || off || title !== undefined))
+  /* Does what is drawn below hold the sign-in press? A receipt holds none, and nor does a wait on another read. */
+  const offers =
+    phase.kind !== 'done' &&
+    (off || phase.kind === 'working' || (phase.kind === 'failed' ? refused(phase.failure, phase.source, phase.pressed).presses !== 'none' : title !== undefined))
+  useSaysSignIn(!sheet && !yields && offers)
+  useDraws('receipt', !sheet && !yields && phase.kind === 'done')
   /* A sheet is narrow: the compact grid would squeeze the sentence to a word a line. */
   const shared = { compact: compact && !sheet, className }
   /* With a second press beside this one, a phone gives the two a row of their own (`.bn-notice-pair`). */

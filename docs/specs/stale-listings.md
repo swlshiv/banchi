@@ -455,6 +455,10 @@ they were.
   `emit` step all run that command. The runs sheet and `#/pricing` both send through `do_send`. A
   mark-down send is held to the same day by the same test (`store/clock.before_today`, through
   `reprice.read_is_fresh`): its read must be from today, or it refuses as `read_stale`.
+- **One press, one day.** `do_send` reads the instant once (`store/clock.judging_moment`). The gate, the check of
+  the market readings and `emit` (`--judged-at`) all take "today" from it, so midnight during a press changes
+  nothing. A checked price whose market reading is from an earlier day is refused as `readings_stale`. The
+  send card's Refresh Prices then runs the live check, which writes today's readings.
 - **The receipt says so.** `do_send`'s receipt and answer carry `refresh`: `ran`, `ok`, the day
   the prices were `was`, and the `export_day` they now come from. The send card says in one
   sentence when prices were refreshed first, and that they may differ from what was on screen. It
@@ -573,17 +577,18 @@ button asks for that, and for everything else.
   answers `running` and starts nothing. Only a press calls it. No render, route load or timer
   calls it. A second press inside `REFRESH_DEBOUNCE_S` of a finished run is refused unless the body
   says `force`, or the saved trends note marks the live listings unread: the screen then asks for that
-  press. The screen sends `force` only from an explicit "Try again" after a failed run.
+  press. The screen sends `force` only from an explicit "Try Again" after a failed run, and from
+  "Refresh Now" once a save has answered a run that stopped at the sign-in.
 - **What it runs.** Steps 1 to 3 always. Step 4 runs only for a SKU whose saved history ends
   before the newest finished day. So a press after the morning job asks the market host for
   nothing. The step works in chunks. Closing the page does not stop it.
 - **States.** Resting: "Prices as of 5:18 AM" and a line of counts. In progress: the same line
   stays, the button is busy, one line shows the steps (Listings, Catalog prices, Sales history
   118 of 366), and a thin bar fills. Done: "Prices as of 6:11 PM". Failed: a sentence, the last good
-  time, and "Try again". A failed step draws the screen's sentence for that step, with the server's
-  text behind "What the server said". A listings read stopped at the saved TCGplayer sign-in draws
-  why, and the press that fixes it, or why alone where another notice on the screen already says the
-  sign-in. The line under the price moves keeps the server's text behind the
+  time, and "Try Again". A failed step draws the screen's sentence for that step, with the server's
+  text behind "What the server said", which takes a row of its own on a phone. A listings read stopped
+  at the saved TCGplayer sign-in draws why, and the press that fixes it, or why alone where another
+  place on the screen already draws that press. The line under the price moves keeps the server's text behind the
   same fold. A step's text names no run. A failed step never blanks a figure. Resting after
   the job skipped a start off main: the job's sentence, under the time.
 - **Time is a sentence.** "Prices as of" is the catalog step's finish time. Sales history has its
