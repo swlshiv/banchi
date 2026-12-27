@@ -1361,8 +1361,8 @@ function sameElements(base, head) {
     }
   }
   pairUp((mine, theirs) => mine === theirs)
-  pairUp((mine, theirs) => !isNameless(mine) && isNameless(theirs))
   pairUp((mine) => isNameless(mine))
+  pairUp((mine, theirs) => !isNameless(mine) && isNameless(theirs))
   return out
 }
 
