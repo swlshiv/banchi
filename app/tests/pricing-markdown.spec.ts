@@ -3811,7 +3811,7 @@ test('after a reload a price that was not sent is said by the bar and by its row
 /* A ROW'S PRICE COLUMN HOLDS TWO LINES, so each reason is said short enough to be whole there, at the largest price and
    floor, with 12px to spare, so that a wider font still fits it. Only what the server keeps reaches a row after a reload: the prices the file
    refused (`refused.json`) and the ones the send left out (the push record's `left`). */
-for (const width of [1440, 1280]) {
+for (const width of [1440, 1280, 820]) {
   test(`after a reload every reason is whole on its row (${width})`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     const most = '9999.99'
@@ -3825,6 +3825,8 @@ for (const width of [1440, 1280]) {
       { sku: '8608004', name: 'Zapdos ex', why: 'below_floor', price: '0.10' },
       { sku: '8608005', name: 'Moltres ex', why: 'duplicate', price: most },
       { sku: '8608006', name: 'Roaring Moon ex', why: 'not_in_worklist', price: most },
+      /* The row draws the live price beside its field, so its reason names no figure. */
+      { sku: '8608007', name: 'Latias ex', why: 'live_moved', price: most, live: most, shown: '9999.98' },
     ]
     await open(page, {
       floor: most,
@@ -3852,7 +3854,7 @@ for (const width of [1440, 1280]) {
         span.style.width = ''
         return { full, spare: full - width, words: span.textContent ?? '' }
       })
-      if (spare < 12) short.push(`${name}: ${spare}px spare of ${full}px, "${words}"`)
+      if (spare < 12) short.push(`Received ${name}: ${spare}px spare of ${full}px, "${words}"`)
     }
     await expect(page.locator('.pricing-row', { hasText: 'Zapdos ex' }).locator('.pricing-stayed'), 'PRECONDITION: the row draws the widest floor').toContainText(/9,?999\.99 floor/)
     for (const row of rows.filter((one) => one.why !== 'held')) await measure(row.name)
