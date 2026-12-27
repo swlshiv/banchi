@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import json
 import http.server
 import itertools
@@ -57,6 +58,7 @@ from harness.tests.t7.common import (
     _live_export_bytes,
     _seed_sku_table,
     _spawn_server,
+    back_of,
     capture_payload,
     cid_at,
     command,
@@ -2454,6 +2456,165 @@ def check_unsent_copies_worklist(checks: Checks) -> None:
             "AND THE PRESS WRITES THE FIGURE THE SCREEN DREW. Box 3's press writes two, the "
             "same two the worklist offered",
         )
+
+
+def _sent_by_sku(run_dir) -> dict:
+    """`{sku: quantity}` of the import file an emit over one run wrote."""
+    written = run_dir.path(runs.IMPORT_MERGED)
+    rows = tcgcsv.read_export(written).rows if written.is_file() else []
+    return {r[tcgcsv.SKU_COLUMN]: int(r[tcgcsv.QUANTITY_COLUMN]) for r in rows}
+
+
+def _as_read(run_dir) -> None:
+    """Leave each card of the store as a read leaves it: identified, and stamped with its run."""
+    with Store().write() as snapshot:
+        for key in list(run_dir.read_identifications()["cards"]):
+            snapshot.inventory.set_state(key, master.IDENTIFIED, run=run_dir.directory.name)
+            snapshot.inventory.cards[key].run = run_dir.directory.name
+
+
+def _drawn_row(work: dict, sku: str) -> tuple:
+    """The places, the copies and the sendable figure of one worklist row, and empty where no row is drawn."""
+    row = next((r for r in work["skus"] if r["sku"] == sku), None)
+    if row is None:
+        return ([], 0, 0)
+    places = sorted(f"{p['box']}/{p['index']}" for p in row["positions"])
+    return (places, row["copies"], row["add_to_quantity"])
+
+
+def check_worklist_counts_a_moved_copy_once(checks: Checks) -> None:
+    """A card moved to another box stands at one place: the worklist draws and counts it there alone,
+    and the send adds one. The join's own table still names the place it left."""
+    checks.note("")
+    checks.note("MOVED COPY — one card, one place on the worklist")
+    with isolated_home():
+        run_dir, _ = seam_run(
+            checks,
+            [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal"), (4, 1, "Dunsparce", "120", "normal")],
+        )
+        _as_read(run_dir)
+        name = run_dir.directory.name
+        checks.equal(
+            _drawn_row(pipeline_routes.do_pipeline_worklist([]), ARTICUNO_SKU), (["3/1"], 1, 1),
+            "control: before the move, one card is one place and one copy",
+        )
+        capture_server.do_move_card(3, 1, {"cid": cid_at(3, 1), "to_box": 4, **back_of(4)})
+        cards = Store().read().inventory.cards
+        checks.equal(
+            (cards["3/1"].state, cards["4/2"].sku, cards["4/2"].run), (master.MOVED, ARTICUNO_SKU, name),
+            "(precondition) the card stands at 4/2 with its listing and its run, and 3/1 is a marker",
+        )
+        work = pipeline_routes.do_pipeline_worklist([])
+        checks.equal(
+            _drawn_row(work, ARTICUNO_SKU), (["4/2"], 1, 1),
+            "a moved card is drawn and counted once, where it stands now",
+        )
+        checks.equal(
+            _drawn_row(work, DUNSPARCE_SKU), (["3/2", "4/1"], 2, 2),
+            "control: two copies in two boxes stay two places and two copies",
+        )
+        command(checks, "emit", str(run_dir.directory))
+        checks.equal(
+            _sent_by_sku(run_dir), {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 2},
+            "control: the send adds one of the moved card and both of the other",
+        )
+
+
+def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> None:
+    """A claim corrected after a join takes the card's listing off it. Until Join Again matches it, the
+    card is in no row's figure and in no send, its old row says why, and after the match it is counted
+    again under the listing it has now."""
+    checks.note("")
+    checks.note("A CORRECTED CARD — off the old row and out of the send until Join Again")
+    cards = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")]
+
+    def corrected():
+        run_dir, _ = seam_run(checks, cards)
+        _as_read(run_dir)
+        checks.equal(
+            (
+                _drawn_row(pipeline_routes.do_pipeline_worklist([]), DUNSPARCE_SKU),
+                Store().read().inventory.cards["3/2"].bound_by,
+            ),
+            ((["3/1", "3/2"], 2, 2), "join"),
+            "control: the join bound both copies and the row counts both",
+        )
+        said = capture_server.do_put_card(3, 2, {"variant": "reverse_holo", "cid": cid_at(3, 2)})
+        checks.equal(
+            (Store().read().inventory.cards["3/2"].sku, said["join_again"]), (None, 1),
+            "(precondition) the corrected card has no listing and waits for Join Again",
+        )
+        return run_dir
+
+    with isolated_home():
+        run_dir = corrected()
+        work = pipeline_routes.do_pipeline_worklist([])
+        checks.equal(
+            _drawn_row(work, DUNSPARCE_SKU), (["3/1"], 1, 1),
+            "the waiting card is not drawn or counted under the listing it had",
+        )
+        row = next((r for r in work["skus"] if r["sku"] == DUNSPARCE_SKU), {})
+        sentences = [value for value in row.values() if isinstance(value, str)]
+        checks.ok(
+            any("Join Again" in value for value in sentences),
+            "and the row says why the card stays behind, by the press that takes it up",
+            f"row sentences: {sentences!r}",
+        )
+        command(checks, "emit", str(run_dir.directory))
+        checks.equal(
+            _sent_by_sku(run_dir), {DUNSPARCE_SKU: 1},
+            "the send agrees: one copy, and nothing under a listing he did not see",
+        )
+
+    with isolated_home():
+        run_dir = corrected()
+        command(checks, "join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        work = pipeline_routes.do_pipeline_worklist([])
+        checks.equal(
+            (_drawn_row(work, DUNSPARCE_SKU), _drawn_row(work, DUNSPARCE_REVERSE_SKU)),
+            ((["3/1"], 1, 1), (["3/2"], 1, 1)),
+            "control: once Join Again matched it, the card is counted under its new listing",
+        )
+        command(checks, "emit", str(run_dir.directory))
+        checks.equal(
+            _sent_by_sku(run_dir), {DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 1},
+            "control: and the send adds it there",
+        )
+
+
+def check_two_runs_over_one_saved_export_keep_their_dates(checks: Checks) -> None:
+    """Two runs recorded price files that moved, and one saved copy holds the bytes of both. Each run's
+    reading keeps the date its own manifest recorded, so a sale after a reading is not counted twice."""
+    checks.note("")
+    checks.note("ONE SAVED COPY, TWO RUNS — each reading keeps its own date")
+    with isolated_home() as home:
+        kept = files.inventory_dir() / files.EXPORTS_DIRNAME / "pokemon"
+        kept.mkdir(parents=True)
+        saved = write_export(kept / "saved.csv", live={ARTICUNO_SKU: 2})
+        digest = hashlib.sha256(saved.read_bytes()).hexdigest()
+        saved = saved.rename(kept / f"export-{digest[:8]}.csv")
+        dates = ("2026-09-01T10:00:00.000+00:00", "2026-09-20T10:00:00.000+00:00")
+        opened = []
+        for number, when in enumerate(dates):
+            run = runs.create(f"t7-moved-{number}")
+            manifest = run.directory / runs.MANIFEST
+            payload = json.loads(manifest.read_text())
+            payload["exports"] = {
+                "pokemon": {"path": str(home / "gone" / "export.csv"), "sha256": digest, "mtime": when}
+            }
+            manifest.write_text(json.dumps(payload))
+            opened.append(runs.open_run(run.directory))
+        checks.equal(
+            [run.export_files["pokemon"] for run in opened], [saved, saved],
+            "(precondition) both moved files resolve to the one saved copy",
+        )
+
+        def dated(*chosen) -> list:
+            return [answer[ARTICUNO_SKU].as_of for answer in pipeline_routes._run_live_by_sku(list(chosen))]
+
+        checks.equal(dated(opened[0]), [dates[0]], "control: the first run's reading carries its recorded date")
+        checks.equal(dated(opened[1]), [dates[1]], "the second run, read after it, keeps its own date")
+        checks.equal(dated(*opened), list(dates), "and so does each of the two read together")
 
 
 def check_worklist_on_hand(checks: Checks) -> None:
@@ -6840,6 +7001,9 @@ CHECKS = (
     check_unsent_copies_worklist,
     check_worklist_reads_each_box_once_and_sends_run_names,
     check_worklist_on_hand,
+    check_worklist_counts_a_moved_copy_once,
+    check_worklist_leaves_out_a_card_waiting_for_join_again,
+    check_two_runs_over_one_saved_export_keep_their_dates,
     check_worklist_on_hand_unstamped,
     check_cap_flag_refusals,
     check_emit_send_quantity,
