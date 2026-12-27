@@ -1521,7 +1521,8 @@ for (const [what, live, captured] of [['a run that is reading', true, 0], ['card
 const HOME_CHECKS = [
   ['that ran leaves Home silent about the sign-in', null],
   ['an expired sign-in stopped is named on Home', { code: 'tcg_session_expired', says: /sign[- ]?in[^.]*expired|expired[^.]*sign[- ]?in/i }],
-  ['stopped with no saved sign-in is named on Home', { code: 'tcg_cookie_missing', says: /no TCGplayer sign-in is saved/i }],
+  ['stopped with no saved sign-in is named on Home', { code: 'tcg_cookie_missing', says: /no usable TCGplayer sign-in is saved/i }],
+  ['stopped with a malformed saved sign-in is named on Home', { code: 'tcg_cookie_malformed', says: /no usable TCGplayer sign-in is saved/i }],
 ] as const
 for (const [what, stopped] of HOME_CHECKS) {
   test(`a live check ${what}`, async ({ page }) => {
