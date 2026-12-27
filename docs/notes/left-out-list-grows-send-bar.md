@@ -1,0 +1,1 @@
+- left-out-list-grows-send-bar: A long list of left-out listing cards in `app/src/SendCard.tsx` grows the sticky Send bar about 20px a row.
