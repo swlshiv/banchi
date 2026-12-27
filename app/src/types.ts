@@ -245,6 +245,8 @@ export type CardSummary = {
   join_again?: number
   /** The runs that hold those cards, made last first. */
   join_again_runs?: JoinAgainRun[]
+  /** On a claim correction alone: the cards it took off their listing that no Join Again gives one back. */
+  listing_off?: number
 
   /** A FILESYSTEM PATH ON THE MAC, not a URL. A browser cannot load it. Use
    *  `server.photoUrl(box, index, cid)` to display the photo — that is D6's route and the
@@ -872,6 +874,8 @@ export type BoxClaimResult = {
   join_again?: number
   /** The runs that hold those cards, made last first. */
   join_again_runs?: JoinAgainRun[]
+  /** The cards it took off their listing that no Join Again gives one back. */
+  listing_off?: number
 }
 
 /** One run of a claim correction's answer: its name, when it was made, and how many of the corrected cards
@@ -2554,8 +2558,7 @@ export type PricingSku = {
    *  `null` FOR A LABEL THE SERVER WILL NOT COMPOSE, exactly as `Place.label` is: the box's
    *  walk degraded, or no located record names that box any more. It is not the pooled case
    *  — a pooled copy carries `place_text`'s own string here rather than a gap (D24). What a
-   *  caller draws instead is the caller's decision, and `#/pricing` follows `BoxBrowse`'s
-   *  `no label · <key>`. */
+   *  caller draws instead is the caller's decision. */
   positions: { box: number; index: number; label: string | null; cid?: string | null; capture_id?: string | null }[]
   /** The listing record as it stood WHEN THE RUN WAS JOINED, frozen into `pricing.json`.
    *  `sold_here` rides with it since D115: `live` is the export's reading, and a screen

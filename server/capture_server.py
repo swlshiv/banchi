@@ -4321,6 +4321,13 @@ def _join_again_said(snapshot, unbound: Sequence[str]) -> Dict[str, str]:
     return pipeline_routes.join_again_waits(snapshot, cards.select_in(columns, "run", set(added.values())))
 
 
+def _listing_off_for_good(snapshot, unbound: Sequence[str]) -> int:
+    """How many of the cards a claim correction took off their listing no Join Again can give one back: their game
+    is one a join holds out. The receipt says it, since no run counts them as waiting."""
+    held_out = pipeline_routes.held_out_games()
+    return sum(snapshot.inventory.cards[key].game in held_out for key in unbound)
+
+
 def _join_again_runs(waiting: Mapping[str, int]) -> List[dict]:
     """The runs that hold cards waiting for a join, made last first, as the list of runs orders them.
     `created_at` is None where a run's manifest will not read: the correction has landed, so nothing here
@@ -4503,6 +4510,7 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         body = _card_summary(snapshot.inventory, card, created=False)
         waits = _join_again_said(snapshot, [key] if unbound else [])
         body["join_again"] = len(waits)
+        body["listing_off"] = _listing_off_for_good(snapshot, [key] if unbound else [])
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
         filed = [key] if card.sku else []
 
@@ -4745,6 +4753,7 @@ def do_put_box_claims(box: int, payload: dict, *, wire: bool = False) -> dict:
             if _unbind_join_match(snapshot, key, changed, set_names, stood_down, lines_of):
                 unbound.append(key)
         waits = _join_again_said(snapshot, unbound)
+        listing_off = _listing_off_for_good(snapshot, unbound)
         filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
     _requeue_free_read([key for _at, key, _changed in applied], filed)
@@ -4765,6 +4774,7 @@ def do_put_box_claims(box: int, payload: dict, *, wire: bool = False) -> dict:
         # Cards that wait for Join Again in the runs this correction took a card from, and those runs.
         "join_again": len(waits),
         "join_again_runs": _join_again_runs(Counter(waits.values())),
+        "listing_off": listing_off,
     }
 
 
@@ -5089,6 +5099,16 @@ def _moved_marker_words(inventory: master.Inventory, box: int, index: int, card:
     at = join.said_place(inventory, *(int(part) for part in end.split("/")))
     # `replace`, because `then` may carry a box name, and a name may hold a brace.
     return f"{where} was moved to {at}. {then.replace('{at}', at)}"
+
+
+def _moved_press_words(inventory: master.Inventory, box: int, index: int, card: master.Card, press: str) -> str:
+    """What a sale, a retirement or a re-shoot at a card's old place says. `press` names the same act at the card's
+    new place. It is said only while the card there is on hand, since a card that left refuses it there too."""
+    end = _moved_card_stands_at(inventory, box, index)
+    there = None if end is None else inventory.cards[end]
+    if there is not None and not master.is_on_hand(there):
+        press = f"It is {there.state} now."
+    return _moved_marker_words(inventory, box, index, card, press)
 
 
 def _moved_card_stands_at(inventory: master.Inventory, box: int, index: int) -> Optional[str]:
@@ -5684,12 +5704,18 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 data=data,
             )
         if card.state == master.MOVED:
-            # The press at the card's new place is offered only where it works: on hand, with no listing hold.
+            # The press at the card's new place is offered only where it works: on hand, with no listing hold, and
+            # with no card that left behind it, which would block the renumber there.
             then = "Its place stays reserved."
             end = _moved_card_stands_at(inventory, box, index)
             there = None if end is None else inventory.cards[end]
             if there is not None and master.is_on_hand(there) and not _listing_hold(snapshot, there):
-                then += f" {words.verb.capitalize()} the card at {{at}} instead."
+                end_box, end_index = (int(part) for part in end.split("/"))
+                if not any(
+                    other.state in master.TERMINAL_STATES
+                    for at, _key, other in inventory.records_in(end_box) if at > end_index
+                ):
+                    then += f" {words.verb.capitalize()} the card at {{at}} instead."
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
@@ -11968,7 +11994,7 @@ def _sell(
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                _moved_marker_words(snapshot.inventory, box, index, card, "Mark the card at {at} sold instead."),
+                _moved_press_words(snapshot.inventory, box, index, card, "Mark the card at {at} sold instead."),
             )
         restored = master.SOLD
 
@@ -12321,7 +12347,7 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
                 raise BadRequest(
                     HTTPStatus.CONFLICT,
                     "card_moved",
-                    _moved_marker_words(snapshot.inventory, box, index, card, "Retire the card at {at} instead."),
+                    _moved_press_words(snapshot.inventory, box, index, card, "Retire the card at {at} instead."),
                 )
             # `Inventory.retire` is the state write, the reason write and the history line
             # in one method — see its docstring for why the three must not come apart. The
@@ -12443,7 +12469,7 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                _moved_marker_words(inventory, box, index, card, "Re-shoot the card at {at} instead."),
+                _moved_press_words(inventory, box, index, card, "Re-shoot the card at {at} instead."),
             )
 
         holder = inventory.card_by_capture_id(capture_id)
