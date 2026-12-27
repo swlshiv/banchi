@@ -3559,9 +3559,9 @@ const EXPIRED = [
   },
   {
     how: 'refused as not authorised',
-    remedy: 'Sign in again and replace the saved session',
+    remedy: "press Use Chrome's Sign-in.",
     message:
-      "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in the Mac's settings file (the .env file in the app's folder). The price export will have stopped working too. Nothing was read. Or sign in with Chrome and run ./banchi session in the app's folder. (traceId 00-4f1c)",
+      "TCGplayer refused the saved session as not authorised. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. The price export will have stopped working too. Nothing was read. (traceId 00-4f1c)",
   },
 ]
 
@@ -10177,6 +10177,25 @@ test('a count by status an expired sign-in stopped on an empty store offers the 
   await expect(page.locator('.orders-statuses'), 'control: the picker is drawn').toBeVisible()
   await expect(page.locator('main.orders').getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the refusal offers the sign-in press').toBeVisible()
   await signInThenTriedAgain(page.locator('main.orders'), saves, counts, /count them again|try again/i)
+})
+
+/* THE STATUS PICKER PUTS THE PRESS BACK FOR A NEW COUNT, and the fetch that a save answered stays answered. */
+test('a fetch an expired sign-in stopped is not said again when All Statuses is opened after the save', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  let asked = 0
+  await answerWhen(page, wire, /\/orders\/fetch$/, (body) => body?.preview !== true && ++asked === 1, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  const saves = await stubSignIn(page)
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+  const sheet = page.locator('.orders-store-sheet')
+  const refused = page.locator('.bn-notice-code', { hasText: 'order_session_expired' })
+  await expect(page.locator('.orders-signin').locator(refused), 'control: the fetch stopped on the sign-in').toHaveCount(1)
+  await sheet.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(sheet, 'control: the sheet says the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  await expect(sheet.locator('.orders-statuses'), 'control: the statuses are counted').toContainText('Ready to Ship')
+  await expect(refused, 'the fetch that the save answered is said again').toHaveCount(0)
 })
 
 /* THE SHEET HOLDS ONE SIGN-IN NOTICE, so the picker says only that nothing was counted and the save leaves no old refusal. */
