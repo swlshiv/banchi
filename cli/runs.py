@@ -24,9 +24,9 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from identify import batch
+from identify.pidalive import pid_alive
 from pipeline import games
 from store import clock, files, photos
-from store.submissions import process_alive
 
 MANIFEST = "manifest.json"
 # What a run printed, as the Runs screen shows it. The app's child prints into it; a resume appends.
@@ -349,7 +349,7 @@ def _child_alive(directory: Path) -> bool:
         pid = int((directory / PID_FILE).read_text().strip())
     except (OSError, ValueError):
         return False
-    return pid > 0 and process_alive(pid)
+    return pid > 0 and pid_alive(pid)
 
 
 def ended_unsent(directory: Path, manifest: Dict[str, Any]) -> bool:

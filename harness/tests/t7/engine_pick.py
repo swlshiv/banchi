@@ -1910,12 +1910,16 @@ def check_prepare_clears_stale_part(checks: Checks) -> None:
 
 
 def check_prepare_dead_child(checks: Checks) -> None:
-    """A Prepare child that exited is not running, even while it is still a zombie of the server."""
+    """A Prepare child that exited is not running, even while it is still a zombie of the server, and
+    `identify.sweep.pid_alive` is the one reader of that: signal 0 first, then the `ps` state."""
+    import os
     import subprocess
     import sys
     import time
 
+    from identify import sweep
     from server import pipeline_routes
+    from store import submissions
 
     checks.note("")
     checks.note("PREPARE DEAD CHILD — an exited child (zombie or reaped) is not running, and the screen says so")
@@ -1950,6 +1954,32 @@ def check_prepare_dead_child(checks: Checks) -> None:
                 "Press Prepare to carry on" in progress.get("message", ""),
                 f"a {kind} child: the message tells the owner to press Prepare again",
             )
+
+    other = os.getppid()  # a running process that is not this one, so `ps` is asked
+
+    def ps_says(stdout, code=0):
+        return mock.patch.object(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, code, stdout, ""))
+
+    checks.note("")
+    checks.note("PID ALIVE — signal 0 first, then the `ps` state; an unreadable state reads alive")
+    with ps_says(""):
+        checks.equal(sweep.pid_alive(other), True, "signal 0 passed and `ps` printed nothing: alive")
+    with ps_says("", code=1):
+        checks.equal(sweep.pid_alive(other), True, "signal 0 passed and `ps` failed: alive")
+    with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("ps", 2)):
+        checks.equal(sweep.pid_alive(other), True, "signal 0 passed and `ps` timed out: alive")
+        checks.equal(sweep.pid_alive(os.getpid()), True, "this process is alive")
+        checks.equal(sweep.pid_alive(0), False, "pid 0 is not a process, though signal 0 accepts it")
+    with ps_says("Z\n"):
+        checks.equal(sweep.pid_alive(other), False, "a zombie state is not running")
+    with ps_says("S\n"):
+        checks.equal(sweep.pid_alive(other), True, "a sleeping state is running")
+        checks.equal(sweep.pid_alive(-1), False, "a negative pid is not a process")
+        checks.equal(sweep.pid_alive(2**80), False, "a pid too large for signal 0 is not a process")
+        for error in (ProcessLookupError, PermissionError):
+            with mock.patch.object(os, "kill", side_effect=error):
+                checks.equal(sweep.pid_alive(other), False, f"signal 0 raised {error.__name__}: not running, whatever `ps` says")
+    checks.ok(not hasattr(submissions, "process_alive"), "`store.submissions` holds no second reader of a live pid")
 
 
 def check_prepare_runtime_missing(checks: Checks) -> None:

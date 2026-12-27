@@ -19,6 +19,7 @@ A tree the janitor reports a session in is the exception: it stays, with its fil
 The last block, `policy_rulings()`, holds the owner's demo rulings (D295): buyer names, the
 `assert_scrubbed` check, the deploy hold and the weekly refresh. Its docstring says what each proves.
 Run: python3 scripts/demo-mirror-daily-photos-selftest.py"""
+import ast
 import atexit
 import contextlib
 import csv
@@ -801,8 +802,9 @@ def policy_rulings():
                `::notice::` line naming both digests when it holds. A chunk with no `wire` holds.
       scrub    `main()` run to its end over the tiny store, with the recording replaced by its one name-writing
                step (the Export Shipping post). The mirror's final store holds no parcel name.
-      cadence  `demo-mirror-daily.py`'s `agent()` installs a job that fires weekly:
-               `StartCalendarInterval` is ONE dict with an int `Weekday` (0 to 7), `Hour` and `Minute`.
+      cadence  `demo-mirror-daily.py`'s `agent()` installs a job that fires weekly, Sunday 04:30, with no
+               `RunAtLoad` and this interpreter as its program. It refuses a linked worktree, `--remove`
+               takes the job out, and `scripts/launchagent.py` is the only code that calls `launchctl`.
                Run against a fake HOME and a fake `launchctl` that is the only one on PATH.
 
     The address refusal case in `check` passes on the old code too: it pins the check shut while the
@@ -1114,30 +1116,73 @@ def policy_rulings():
 
     # ---- cadence: `agent()` against a fake HOME and a fake launchctl
     def cadence_is_weekly():
-        home, fake_bin, repo = fresh("home"), fresh("bin"), fresh("repo")
+        home, fake_bin, repo, linked = fresh("home"), fresh("bin"), fresh("repo"), fresh("linked")
+        calls = fake_bin / "launchctl.calls"
         launchctl = fake_bin / "launchctl"
-        launchctl.write_text("#!/bin/sh\nexit 0\n")
+        launchctl.write_text('#!/bin/sh\necho "$@" >> "%s"\n' % calls)
         launchctl.chmod(launchctl.stat().st_mode | stat.S_IXUSR)
         (repo / ".git").mkdir()
         (repo / "scripts").mkdir()
-        with env(HOME=str(home), PATH=str(fake_bin)):
-            need(shutil.which("launchctl") == str(launchctl), "isolation failed: launchctl is not the fake one")
-            job = load("scripts/demo-mirror-daily.py")
-            job.HERE = repo / "scripts" / "demo-mirror-daily.py"
-            with contextlib.redirect_stdout(io.StringIO()):
-                code = job.agent(False)
-            plist = home / "Library" / "LaunchAgents" / (job.LABEL + ".plist")
-            need(code == 0, "agent() returned %s against a fake launchctl" % code)
-            need(plist.is_file(), "agent() wrote no job file")
-            payload = plistlib.loads(plist.read_bytes())
-        when = payload.get("StartCalendarInterval")
-        need(isinstance(when, dict), "StartCalendarInterval is %r, want one dict" % (when,))
-        weekday = when.get("Weekday")
-        need(isinstance(weekday, int) and not isinstance(weekday, bool) and 0 <= weekday <= 7,
-             "no Weekday in %r: the job fires daily, want weekly" % (when,))
-        need(isinstance(when.get("Hour"), int) and isinstance(when.get("Minute"), int),
-             "%r lacks an Hour or a Minute" % (when,))
-        need("StartInterval" not in payload, "a StartInterval beside the calendar entry would fire more often")
+        (repo / ".venv" / "bin").mkdir(parents=True)
+        (repo / ".venv" / "bin" / "python").write_text("")  # the weekly job keeps its own interpreter anyway
+        (linked / ".git").write_text("gitdir: /nowhere\n")
+        script = repo / "scripts" / "demo-mirror-daily.py"
+        kept_path, kept_helper = list(sys.path), sys.modules.pop("launchagent", None)
+        try:
+            # A by-path load has no scripts/ on sys.path: the job must find what it imports by itself.
+            sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != ROOT / "scripts"]
+            with env(HOME=str(home), PATH=str(fake_bin)):
+                need(shutil.which("launchctl") == str(launchctl), "isolation failed: launchctl is not the fake one")
+                spec = importlib.util.spec_from_file_location("policy_demo_cadence", ROOT / "scripts" / "demo-mirror-daily.py")
+                job = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(job)
+                plist = home / "Library" / "LaunchAgents" / (job.LABEL + ".plist")
+                job.HERE = linked / "scripts" / "demo-mirror-daily.py"
+                with contextlib.redirect_stdout(io.StringIO()):
+                    refused = job.agent(False)
+                need(refused == 1 and not plist.exists() and not calls.exists(),
+                     "a linked worktree was not refused: code %s, job file %s" % (refused, plist.exists()))
+                job.HERE = script
+                with contextlib.redirect_stdout(io.StringIO()) as said:
+                    code = job.agent(False)
+                need(code == 0, "agent() returned %s against a fake launchctl" % code)
+                need(plist.is_file(), "agent() wrote no job file")
+                payload = plistlib.loads(plist.read_bytes())
+                with contextlib.redirect_stdout(io.StringIO()):
+                    removed = job.agent(True)
+                need(removed == 0 and not plist.exists(), "--remove returned %s or left the job file" % removed)
+        finally:
+            sys.path[:] = kept_path
+            if kept_helper is not None:
+                sys.modules["launchagent"] = kept_helper
+        need(said.getvalue() == "installed com.banchi.demo-mirror-daily, weekly Sunday 04:30\n",
+             "the printed line changed: %r" % said.getvalue())
+        need("RunAtLoad" not in payload, "a RunAtLoad key would run the job outside its week")
+        out = str(job.LOG.with_suffix(".out"))
+        want = {
+            "Label": "com.banchi.demo-mirror-daily",
+            "ProgramArguments": [sys.executable, str(script)],
+            "WorkingDirectory": str(repo),
+            "StartCalendarInterval": {"Weekday": 0, "Hour": 4, "Minute": 30},
+            "StandardOutPath": out,
+            "StandardErrorPath": out,
+            "EnvironmentVariables": {"PATH": str(fake_bin)},
+        }
+        need(payload == want, "the job file changed: %r, want %r" % (payload, want))
+
+        # One installer: the job hands launchd work to `scripts/launchagent.py` and names no launchctl.
+        tree = ast.parse((ROOT / "scripts" / "demo-mirror-daily.py").read_text())
+        docstrings = {
+            id(n.body[0].value) for n in ast.walk(tree)
+            if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body
+            and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)
+        }
+        direct = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                  and "launchctl" in n.value and id(n) not in docstrings]
+        need(not direct, "demo-mirror-daily.py calls launchctl itself, a second copy of the installer: %r" % direct)
+        need(any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "agent"
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "launchagent" for n in ast.walk(tree)),
+             "demo-mirror-daily.py does not call launchagent.agent")
 
     # ---- code cards: a code is a bearer instrument, so the public mirror holds none of it
     def fake_code():

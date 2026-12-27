@@ -44,8 +44,7 @@ and writes nothing there. It calls no paid read. Pushing new live prices stays i
   price-refresh-daily.py --no-sweep   run the read alone (`make price-refresh` passes it)
   price-refresh-daily.py --agent [--remove]   install / remove the daily launchd job (it passes no flag)
 
-The installer is `scripts/launchagent.py`. `demo-mirror-daily.py` keeps its own copy because it
-sits under a standing auto-merge fence (D295); migrating it is its own PR.
+The installer is `scripts/launchagent.py`.
 """
 import argparse
 import fcntl
