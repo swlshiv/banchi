@@ -287,6 +287,8 @@ const COLORS: readonly { name: string; token: string; ink?: boolean }[] = [
 const TEXT_ROLES: readonly { cls: string; name: string; sample: string }[] = [
   { cls: 'bn-eyebrow', name: 'Eyebrow, mono caps', sample: 'Design system' },
   { cls: 'bn-label', name: 'Label, Inter caps', sample: 'This session' },
+  { cls: 'bn-label bn-label-tight', name: 'Label, set closer', sample: 'Most recent first' },
+  { cls: 'bn-medium', name: 'Medium, a step lighter', sample: '12 Cards' },
   { cls: 'bn-money', name: 'Money, tabular', sample: '$1,234.50' },
   { cls: 'bn-mono', name: 'Mono, machine strings', sample: '2026-09-02-box3-01' },
   { cls: 'bn-tnum', name: 'Tabular figures, Inter', sample: '1,625 cards, 443 SKUs' },
@@ -435,7 +437,14 @@ function ScaffoldSpecimens() {
           />
         </Toolbar>
       </Spec>
-      <Spec name="page-undo" label="undo: the newest reversible write's own door (UN-10)" wide>
+      <Spec name="pinbar" label="pinned bar: stays under the top bar, with its sentence" wide>
+        <div className="kit-row kit-row-wrap bn-pinbar">
+          <Button variant="quiet">Cancel</Button>
+          <Button variant="primary">Confirm</Button>
+          <p className="bn-pinbar-line">Editing the layout.</p>
+        </div>
+      </Spec>
+      <Spec name="page-undo"label="undo: the newest reversible write's own door (UN-10)" wide>
         <div className="bn-page-undo">
           <PageUndo onPress={() => {}} />
         </div>
@@ -953,6 +962,13 @@ export function Gallery() {
                   </div>
                 </Spec>
               ))}
+              <Spec label="small type, with the focus ring inside">
+                <div className="kit-row kit-row-wrap">
+                  <Button variant="tint" className="bn-btn-small-type bn-tnum bn-focus-inset">
+                    +12 Sections
+                  </Button>
+                </div>
+              </Spec>
               <Spec label="shapes">
                 <div className="kit-row kit-row-wrap">
                   <Button pill icon="camera">

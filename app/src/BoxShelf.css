@@ -17,14 +17,6 @@
 }
 
 /* The words for the order of the boxes, and each row's Back and Front, which say which way it reads. */
-.shelf-order,
-.shelf-end {
-  font-size: var(--bn-fs-xs);
-  font-weight: var(--bn-w-strong);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--bn-ink-3);
-}
 .shelf-order {
   margin: 0 0 calc(var(--bn-1) * -1);
   padding: 0 var(--bn-1);
@@ -34,9 +26,9 @@
 
 /* THE BAR HOLDS THE HEIGHT OF ONE LINE OF NOTICE (`.shelf-answer-line`), so a re-read that fails moves neither the
    presses nor the map (D313). The presses stand in that line's middle, whatever the height of an answer beside them. */
+.shelf-mode-bar:not([data-editing]) { position: relative; }
 .shelf-mode-bar {
   --shelf-line: calc(var(--bn-control-h-sm) + 2 * var(--bn-1));
-  position: relative;
   display: flex;
   align-items: flex-start;
   gap: var(--bn-2);
@@ -51,15 +43,7 @@
 .shelf-mode-bar[data-editing] {
   --shelf-rest: calc(var(--bn-control-h-sm) + 2 * var(--bn-1));
   --shelf-line: var(--bn-9);
-  position: sticky;
-  top: var(--bn-topbar-h);
-  z-index: var(--bn-z-pin);
   margin-block: calc((var(--shelf-rest) - var(--shelf-line)) / 2) calc((var(--shelf-rest) - var(--shelf-line)) / 2 + var(--bn-3));
-  /* Set apart: a theme's backdrop is several gradients, which the one-line form drops with the color. */
-  background-color: var(--bn-bg);
-  background-image: var(--bn-page-backdrop);
-  background-attachment: fixed;
-  box-shadow: 0 1px 0 var(--bn-line);
 }
 .shelf-mode-line {
   display: flex;
@@ -68,15 +52,12 @@
   min-width: 0;
   min-height: var(--shelf-line);
   margin: 0 0 0 var(--bn-2);
-  font-size: var(--bn-fs-lg);
-  font-weight: var(--bn-w-strong);
-  line-height: var(--bn-lh-snug);
-  color: var(--bn-ink);
 }
 /* A press reached by the keyboard scrolls to below the bar, never under it. */
 .shelf-mode-bar[data-editing] ~ * button { scroll-margin-block-start: calc(var(--bn-topbar-h) + var(--bn-9) + var(--bn-2)); }
 /* The switch to the other views is out of reach while a draft is open, and keeps its room. */
-.shelf[data-editing] .bn-page-head .bn-head-actions { visibility: hidden; }
+.shelf-view-switch { display: contents; }
+.shelf-view-switch[data-editing] { visibility: hidden; }
 
 .shelf-box {
   display: flex;
@@ -174,10 +155,10 @@
 .shelf-row[data-crowded] .shelf-card-gaps { min-width: 0; }
 /* That row is as high as its cards, so Back, Front and the word for the rest stand at its top, in sight. */
 .shelf-row:has(.shelf-card-gaps) { align-items: flex-start; }
-.shelf-row:has(.shelf-card-gaps) .shelf-more > .bn-btn { flex: 0 0 auto; min-height: var(--bn-8); }
+.shelf-row:has(.shelf-card-gaps) .shelf-more > .shelf-more-press { flex: 0 0 auto; min-height: var(--bn-8); }
 
 /* The slot that counts the sections out of sight, as high as they are. */
-.shelf-more > .bn-btn {
+.shelf-more > .shelf-more-press {
   flex: 1 1 auto;
   flex-direction: column;
   gap: 0;
@@ -185,12 +166,9 @@
   height: auto;
   min-width: 0;
   padding: var(--bn-1) 0;
-  font-size: var(--bn-fs-sm);
   line-height: var(--bn-lh-snug);
   white-space: normal;
-  font-variant-numeric: tabular-nums;
 }
-.shelf-more > .bn-btn:focus-visible { outline-offset: calc(-1 * var(--bn-0-5)); }
 /* The count of sections holds one line. The count of cards may take two, which the sections' height still holds. */
 .shelf-more-sections { white-space: nowrap; }
 .shelf-more-cards {
@@ -198,7 +176,6 @@
   align-items: center;
   justify-content: center;
   gap: var(--bn-1);
-  font-weight: var(--bn-w-medium);
 }
 
 /* One section. */
@@ -268,12 +245,6 @@
   overflow-wrap: anywhere;
 }
 
-/* In a block the name stays on one line. */
-.shelf-block .shelf-block-name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 /* A name the person typed is cut where it does not fit, so it never sets the block's width. A section number does set
    it: cut, it would not say which section it is, so a row with no room for it counts the section instead. */
 .shelf-block:not([data-empty]) .shelf-block-name[data-typed] { contain: inline-size; }
@@ -431,7 +402,7 @@
   .shelf-mode-bar[data-editing]:has(> .shelf-answer-line) { flex-wrap: nowrap; }
   .shelf-mode-line:has(~ .shelf-answer-line) { flex: 0 1 auto; min-width: min-content; margin-inline-start: 0; }
   .shelf-mode-bar .shelf-mode-line ~ .shelf-answer-line { min-inline-size: min-content; }
-  .shelf-mode-line ~ .shelf-answer-line .bn-notice-compact {
+  .shelf-mode-line ~ .shelf-answer-line .shelf-unread {
     grid-template-columns: auto minmax(6.5rem, 1fr) minmax(5rem, auto) auto;
     column-gap: var(--bn-2);
     padding-inline: var(--bn-2);

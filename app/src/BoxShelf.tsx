@@ -759,6 +759,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         busy={rereading}
         onRetry={readAgain}
         compact
+        className="shelf-unread"
       >
         {readFaultSaid ? null : readFault}
       </Retry>
@@ -775,7 +776,11 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
          mode switch (Cancel/Confirm, or Edit layout) is a second row of the page instead,
          never squeezed in beside the h1 (D275, R2). In Layout the view switch is hidden and keeps
          its room, so the head keeps its height. */
-      actions={<ShelfSwitch view="shelf" onView={onView} />}
+      actions={
+        <div className="shelf-view-switch" data-editing={editing ? 'true' : undefined}>
+          <ShelfSwitch view="shelf" onView={onView} />
+        </div>
+      }
       loading={records === null && readFailure === null}
       /* TWO THINGS REPLACE THE MAP. No box is nothing to lay out, so it says what fills it and draws no Layout
          press. A map never read says so. A failed re-read replaces nothing: the boxes, the receipt and its Undo stay,
@@ -800,7 +805,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         )
       }
     >
-      <div className="shelf-mode-bar" data-editing={editing ? 'true' : undefined}>
+      <div className={editing ? 'shelf-mode-bar bn-pinbar' : 'shelf-mode-bar'} data-editing={editing ? 'true' : undefined}>
         {editing ? (
           <>
             <Button variant="quiet" onClick={cancelEdit} disabled={busy}>
@@ -810,7 +815,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             <Button variant="primary" onClick={() => void confirm()} disabled={busy || !dirty || unsettled !== null} busy={busy}>
               Confirm
             </Button>
-            <p className="shelf-mode-line" role="status">
+            <p className="shelf-mode-line bn-pinbar-line" role="status">
               {/* Beside the notice of a failed re-read the row holds the count alone, so the notice keeps its words. The
                   number stays with its noun: on a narrow page the count takes two lines, never three, and the bar keeps
                   its height. */}
@@ -843,7 +848,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
       {/* A move's two boxes stand source first, whichever was used last, so the words are hidden there. They keep
           their line, so nothing under them shifts. */}
       {records !== null && working.length > 0 ? (
-        <p className="shelf-order" data-pair={pairReady ? 'true' : undefined}>
+        <p className="shelf-order bn-label bn-label-tight" data-pair={pairReady ? 'true' : undefined}>
           Most recent first
         </p>
       ) : null}
@@ -1283,7 +1288,7 @@ function BoxRow({
     >
       <span className="shelf-block-text">
         {/* A narrow row cuts a name the person typed, so the whole name shows on hover. */}
-        <span className="shelf-block-name" title={sectionName(d)} data-typed={d.name === null ? undefined : ''}>{sectionName(d)}</span>
+        <span className="shelf-block-name bn-truncate" title={sectionName(d)} data-typed={d.name === null ? undefined : ''}>{sectionName(d)}</span>
         <span className="shelf-block-count">{cards(d.count)}</span>
       </span>
       {editing && onLift && !gaps && d.count > 0 ? (
@@ -1453,7 +1458,7 @@ function BoxSections({
 
   return (
     <div className="shelf-row" data-crowded={slots > 0 ? 'true' : undefined} ref={row}>
-      <span className="shelf-end" aria-hidden="true">Back</span>
+      <span className="shelf-end bn-label bn-label-tight" aria-hidden="true">Back</span>
       <ol className="shelf-box-body">
         {sections.length === 0 && mark !== undefined ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
         {before.length === 0 ? null : (
@@ -1468,7 +1473,7 @@ function BoxSections({
           <MoreSections key="front" sections={after} toward="front" before={after[0]?.section} mark={mark} onPress={() => turn(at + 1)} />
         )}
       </ol>
-      <span className="shelf-end" aria-hidden="true">Front</span>
+      <span className="shelf-end bn-label bn-label-tight" aria-hidden="true">Front</span>
     </div>
   )
 }
@@ -1493,9 +1498,9 @@ function MoreSections({
   return (
     <li className="shelf-slot shelf-more" data-shelf-slot={before} data-shelf-word={toward}>
       {mark === before ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
-      <Button variant="tint" aria-label={`+${held}, ${inThem}. Show the next sections toward the ${toward}.`} onClick={onPress}>
+      <Button variant="tint" className="shelf-more-press bn-btn-small-type bn-tnum bn-focus-inset" aria-label={`+${held}, ${inThem}. Show the next sections toward the ${toward}.`} onClick={onPress}>
         <span className="shelf-more-sections">+{held},</span>
-        <span className="shelf-more-cards">
+        <span className="shelf-more-cards bn-medium">
           {toward === 'back' ? <Icon name="arrowLeft" size={12} /> : null}
           {inThem}
           {toward === 'front' ? <Icon name="arrowRight" size={12} /> : null}
