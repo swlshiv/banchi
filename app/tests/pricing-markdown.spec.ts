@@ -1266,6 +1266,7 @@ test('a read that was sent, opened fresh, says how many went and keeps Send off'
   const says = sendCard(page).locator('.pricing-bar-says')
   const send = sendCard(page).locator('.send-press')
   await expect(send, 'Send is off on a read that was sent').toBeDisabled()
+  await expect.soft(send, 'a press with nothing to send counts no price').toHaveText('Send to TCGplayer')
   await expect(says, 'the line says how many were sent').toHaveText('Sent 2 prices to TCGplayer')
   await expect(sendCard(page), 'the card says how to change a price').toContainText('To change a price now, press Read Again.')
 
