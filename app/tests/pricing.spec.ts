@@ -9970,7 +9970,7 @@ test('7b-27: below the width that hides Range 7d, no Range sort is offered and a
 })
 
 test('7b-23: Pricing.css holds no literal that a design token already names', async () => {
-  /* `make token-literal-check` is a per-file ceiling and a Python script a browser spec may not
+  /* `make token-literal-check` passes a listed offense and is a Python script a browser spec may not
    * depend on (`make browser-scope` would then owe it a SCOPE entry), so this reads the same two
    * files itself: the token set from `tokens.css` at test time, the literals from `Pricing.css`.
    * A literal in type or spacing that EQUALS a token's value is a finding, so no list is copied. */
@@ -11099,17 +11099,27 @@ test('one list: one send carries the new copies, the kept suggestion and a typed
     live: [...ONE_LIST_LIVE, listing('9000004', 'Smite', 'suggested', '3.40', '3.05'), listing('9000005', 'Nunu', 'at_rule', '2.00', '2.00')],
   })
   const atRule = listGroup(page, 'Going at the Rule')
-  /* A TYPED PRICE on the live listing at the rule, and one on the new copy. */
-  const typedLive = await fieldHolding(atRule, '2.85')
-  await typedLive.fill('3.10')
-  await typedLive.press('Tab')
-  const typedNew = await fieldHolding(atRule, '22.03')
-  await typedNew.fill('19.99')
-  await typedNew.press('Tab')
-  /* A TYPED PRICE on a listing whose run row has nothing left to add. */
+  expect(await unloadPrevented(page), 'nothing is typed, so a reload asks nothing').toBe(false)
+  /* A TYPED PRICE on a listing whose run row has nothing left to add: the store saves it, so a reload loses nothing. */
   const typedCapped = page.getByRole('textbox', { name: 'Price for Nunu' })
   await typedCapped.fill('2.25')
   await typedCapped.press('Tab')
+  await expect.poll(() => sentAnswers(wire)['9000005'], 'the store holds the price of a card a run holds').toBe('2.25')
+  await expect.poll(() => unloadPrevented(page), 'a saved price holds the page').toBe(false)
+  /* A TYPED PRICE on the live listing at the rule, which no batch holds: only the tab has it until the send. */
+  const typedLive = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
+  await typedLive.fill('3.10')
+  await typedLive.press('Tab')
+  await expect.poll(() => unloadPrevented(page), 'a price typed on a listing no batch holds is lost by a reload with no question').toBe(true)
+  await typedLive.fill('')
+  await typedLive.press('Tab')
+  await expect.poll(() => unloadPrevented(page), 'an erased price still holds the page').toBe(false)
+  await typedLive.fill('3.10')
+  await typedLive.press('Tab')
+  /* And one on the new copy. */
+  const typedNew = await fieldHolding(atRule, '22.03')
+  await typedNew.fill('19.99')
+  await typedNew.press('Tab')
   await page.getByRole('button', { name: /^Send .* to TCGplayer$/i }).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   const body = sendPosts(wire)[0]?.body as { runs: string[]; confirm?: boolean; prices?: { sku: string; price: string; was: string | null; source?: string }[] }
@@ -11130,6 +11140,7 @@ test('one list: one send carries the new copies, the kept suggestion and a typed
   const saves = wire.filter((r) => r.method === 'PUT' || (r.method === 'POST' && r.path === '/pipeline/send')).map((r) => r.method)
   expect(saves.length, 'at least one save before the send').toBeGreaterThan(1)
   expect(saves.indexOf('POST'), 'one send, after every save').toBe(saves.length - 1)
+  await expect.poll(() => unloadPrevented(page), 'a sent price still holds the page').toBe(false)
 })
 
 test('one list: after a send lands the screen re-reads the worklist, and the sent suggestion leaves its group', async ({ page }) => {
