@@ -1766,6 +1766,8 @@ def check_cleared_unparsed_held_report_and_join(checks: Checks) -> None:
         run = runs.latest()
         checks.ok(run is not None and "4/1" not in run.read_identifications().get("cards", {}),
                   "and the held card is not in the run's `cards`")
+        checks.equal(run and run.manifest.get("held_for_review"), 1,
+                     "the run records that it queued one card unread, so no screen says every card was cached")
         if run is not None:
             command(checks, "join", str(run.directory), "--export", str(write_export(run.path("export.csv"))))
         held = Store().read().review.entries.get("4/1")

@@ -30,6 +30,7 @@ from store import files
 from store.session import Store
 
 from cli import cmd_join, cmd_prices, requeue, runs
+from cli import resolve as run_resolve
 
 #: The line a `--write` with nothing to change prints. `POST /queues/refresh` reads it to answer that it wrote nothing.
 NOTHING_TO_WRITE = "nothing to write — every open entry already reads the way this pass resolves it."
@@ -172,6 +173,7 @@ def refresh(args, say) -> int:
         basis=basis,
         cache=snapshot.cache,
         standing=cmd_join.standing_audit(snapshot),
+        refusals=run_resolve.claim_refusals(snapshot),
     )
     # A CARD THAT LEAVES REVIEW GETS A PRODUCT, and over a lost price file it would be priced at the
     # default, a card kept off TCGplayer included. The pass then writes nothing, as a join does.
