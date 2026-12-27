@@ -250,7 +250,7 @@ export function runTitle(row: RunSummary, among: readonly RunSummary[] = [], pic
 /** A run's place, drawn: a long name wraps, and the words after it stay together. */
 export function RunPlaceName({ row }: { readonly row: RunSummary }) {
   const place = runPlace(row)
-  if (place === null) return <span className="run-place-none">{NO_BOX}</span>
+  if (place === null) return <span className="bn-ink-2">{NO_BOX}</span>
   return (
     <>
       {place.lead}

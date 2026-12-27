@@ -148,6 +148,12 @@
 .bn-mono { font-family: var(--bn-font-mono); font-feature-settings: 'tnum', 'zero'; }
 .bn-muted { color: var(--bn-ink-3); }
 .bn-faint { color: var(--bn-ink-3); }
+/* The second ink: a fact that is quieter than the body and louder than a caption. */
+.bn-ink-2 { color: var(--bn-ink-2); }
+/* The metadata size, for a line that no other part draws. */
+.bn-fs-sm { font-size: var(--bn-fs-sm); }
+/* The smallest size a fact is read at, for a line that no other part draws. */
+.bn-fs-xs { font-size: var(--bn-fs-xs); }
 .bn-money { font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-money); }
 /* A Money inside a kit Button keeps the mono face (D221) but takes the button's own ink and
    weight: `--bn-money` on a primary button's accent fill would fail its contrast. */

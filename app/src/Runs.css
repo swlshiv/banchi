@@ -76,7 +76,6 @@
 
 /* ---- a run's place (`RunPlaceName`) ---------------------------------------- */
 .run-place-tail { white-space: nowrap; }
-.run-place-none { color: var(--bn-ink-2); }
 
 /* ---- log well ------------------------------------------------------------- */
 .runslog {

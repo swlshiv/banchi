@@ -292,6 +292,9 @@ const TEXT_ROLES: readonly { cls: string; name: string; sample: string }[] = [
   { cls: 'bn-tnum', name: 'Tabular figures, Inter', sample: '1,625 cards, 443 SKUs' },
   { cls: 'bn-muted', name: 'Muted, ink-3', sample: 'Metadata and captions' },
   { cls: 'bn-faint', name: 'Faint, the faintest a word goes: ink-3', sample: 'The lightest word' },
+  { cls: 'bn-ink-2', name: 'Second ink, ink-2', sample: 'A quieter fact' },
+  { cls: 'bn-fs-sm', name: 'Metadata size, 12px', sample: 'Box One and Box Two' },
+  { cls: 'bn-fs-xs', name: 'Smallest fact size, 11px', sample: '40 Cards, Dec 27' },
 ]
 
 const TYPE_SCALE: readonly { token: string; px: number; role: string }[] = [

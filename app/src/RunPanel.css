@@ -166,10 +166,7 @@
   flex-wrap: wrap;
   row-gap: var(--bn-0-5);
   align-items: baseline;
-  font-size: var(--bn-fs-xs);
-  color: var(--bn-ink-3);
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 /* D218: the facts are sibling spans; the seam is CSS. */
 .run-row-meta > span:not(:first-child):not(.run-row-free)::before { content: '·'; margin: 0 var(--bn-1-5); }
@@ -216,7 +213,7 @@
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
-.runs-detail-boxes { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); overflow-wrap: anywhere; }
+.runs-detail-boxes { margin: 0; overflow-wrap: anywhere; }
 .runs-detail-side { flex: none; display: flex; align-items: center; gap: var(--bn-2); margin-top: var(--bn-1); }
 /* The run's day and age are one piece, which never breaks inside. In a narrow panel it has a line of its own, under
    the other facts, so the head is as tall at "1 minute ago" as at "2 minutes ago". No separator stands at a line's end. */

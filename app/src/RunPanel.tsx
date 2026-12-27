@@ -1559,7 +1559,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         </span>
         {/* The spaces keep the facts apart for a reader that skips the CSS seam. */}
         <span className="run-row-facts">
-          <span className="run-row-meta" title="When this run was made">
+          <span className="run-row-meta bn-fs-xs bn-muted bn-tnum" title="When this run was made">
             <span>{runCardsSaid(row)}</span>{' '}
             <span className="run-row-when">{made.day}</span>{' '}
             {made.time === null ? null : <span>{made.time}</span>}
@@ -1851,7 +1851,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 <h2 className="runs-detail-h" title={detail.run}>
                   <RunPlaceName row={detail} />
                 </h2>
-                {runBoxList(detail) === null ? null : <p className="runs-detail-boxes">{runBoxList(detail)}</p>}
+                {runBoxList(detail) === null ? null : <p className="runs-detail-boxes bn-fs-sm bn-ink-2">{runBoxList(detail)}</p>}
               </div>
               <div className="runs-detail-side">
                 {/* D145's repair, offered ONLY where the store can no longer join this run —

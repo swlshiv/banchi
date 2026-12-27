@@ -6,7 +6,7 @@ The Runs sheet on Review holds the run list. The twelve `review/ICON-MAP.md` row
 
 ### Raw ids off the screen (D196)
 
-`RunPanel.tsx`'s `run-row-name` and `runs-detail-name` drew the run's own directory name, such as "demo-box3", as primary text. That is a repository path, which D196 forbids. The box label already tells two runs apart, from `scopeOf(row)`. The raw id now rides a title tooltip only. `claim()`'s `raw` argument uses the same pattern elsewhere on this screen for a pipeline spelling. Two dead CSS rules were deleted. Two `run-panel.spec.ts` row selectors found a row by its raw-id text. They now use the title attribute.
+`RunPanel.tsx`'s `run-row-name` and `runs-detail-name` drew the run's own directory name, such as "demo-box3", as primary text. That is a repository path, which D196 forbids. The run's place, cards, day and time already tell two runs apart (`app/src/RunsStage.tsx` `runMade`). The raw id now rides a title tooltip only. `claim()`'s `raw` argument uses the same pattern elsewhere on this screen for a pipeline spelling. Two dead CSS rules were deleted. Two `run-panel.spec.ts` row selectors found a row by its raw-id text. They now use the title attribute.
 
 ### The strip
 

@@ -2462,9 +2462,9 @@
         ".home-box-meta { color }",
         ".home-box-meta { font-size }",
         ".home-box-meta { text-overflow }",
+        ".home-box-name { text-overflow }",
         ".home-box-name, .home-run-box { font-size }",
         ".home-box-name, .home-run-box { font-weight }",
-        ".home-box-name, .home-run-box { text-overflow }",
         ".home-box-num { background }",
         ".home-box-num { border-radius }",
         ".home-box-num { color }",
@@ -2504,11 +2504,9 @@
         ".home-ribbon-tick { fill }",
         ".home-ribbon-tick-now { fill }",
         ".home-ribbon:hover .home-ribbon-blk { fill }",
-        ".home-run-box > span:not(:first-child)::before { color }",
         ".home-run-meta > span:not(:first-child)::before { color }",
         ".home-run-meta { color }",
         ".home-run-meta { font-size }",
-        ".home-run-meta { text-overflow }",
         ".home-run-when { color }",
         ".home-run-when { font-size }",
         ".home-stage { background }",
@@ -2543,7 +2541,6 @@
         ".home-standing-say, .home-foot-sum, .home-foot-last { -webkit-line-clamp }",
         "@keyframes home-ribbon-grow to { opacity }",
         "@media (max-width: 767px) .home-actions .bn-btn { .bn-btn }",
-        "@media (max-width: 767px) .home-run-box { -webkit-line-clamp }",
         "@media (min-width: 768px) .home .bn-page-body > .home-hero-body { .bn-page-body }"
       ]
     },
@@ -4717,7 +4714,7 @@
     "app/src/ReviewQueue.tsx": {
       "R3-a": [
         "PositionCaption a {card === '' ? 'Open this box on Inventory' : 'Open this car",
-        "RunLinks a {runName(row)}"
+        "RunLinks a {runTitle(row, rows)}"
       ],
       "R3-button": [
         "CandidateButton button {`SKU ${candidate.sku}`}",
@@ -4848,11 +4845,8 @@
         ".run-row-scope { color }",
         ".run-row-scope { font-size }",
         ".run-row-scope { font-weight }",
-        ".run-row-scope { text-overflow }",
         ".run-row-waits { color }",
         ".run-row-waits { font-size }",
-        ".run-row-when { color }",
-        ".run-row-when { font-size }",
         ".run-row:hover { background }",
         ".run-row[aria-current='true'] { background }",
         ".run-row[aria-current='true']::before { background }",
@@ -4978,7 +4972,7 @@
         "StepCard button .runs-step-head"
       ],
       "R3-h2": [
-        "RunPanel h2 {runPlaceLabel(detail) === null ? undefined : detail.run}"
+        "RunPanel h2 {detail.run}"
       ],
       "R3-input": [
         "RunPanel input"
