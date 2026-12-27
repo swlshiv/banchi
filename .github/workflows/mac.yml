@@ -174,7 +174,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: Download claude-settings stable for the hang stop
+      - name: Download claude-settings stable for the hang stop and the script
         if: false
         uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
