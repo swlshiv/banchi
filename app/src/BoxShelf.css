@@ -16,25 +16,19 @@
   gap: var(--bn-3);
 }
 
-/* Back / Front: the sentence that began "N boxes, drawn from above…" is gone (the owner's
-   verbosity ruling). Two small edge labels over the row area say which way the shelf reads. */
-.shelf-edges {
-  display: flex;
-  justify-content: space-between;
+/* The words for the order of the boxes, and each row's Back and Front, which say which way it reads. */
+.shelf-order {
   margin: 0 0 calc(var(--bn-1) * -1);
   padding: 0 var(--bn-1);
-  font-size: var(--bn-fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--bn-ink-3);
 }
+.shelf-order[data-pair] { visibility: hidden; }
+.shelf-end { flex: none; }
 
 /* THE BAR HOLDS THE HEIGHT OF ONE LINE OF NOTICE (`.shelf-answer-line`), so a re-read that fails moves neither the
    presses nor the map (D313). The presses stand in that line's middle, whatever the height of an answer beside them. */
+.shelf-mode-bar:not([data-editing]) { position: relative; }
 .shelf-mode-bar {
   --shelf-line: calc(var(--bn-control-h-sm) + 2 * var(--bn-1));
-  position: relative;
   display: flex;
   align-items: flex-start;
   gap: var(--bn-2);
@@ -43,6 +37,27 @@
   margin-bottom: var(--bn-3);
 }
 .shelf-mode-bar > .bn-btn { margin-block: calc((var(--shelf-line) - var(--btn-h)) / 2); }
+
+/* IN LAYOUT THE BAR STAYS AT THE TOP OF THE WINDOW, so Cancel, Confirm and the count of changes are in reach from any
+   box. It is 48px high, and its margins give back what it gains, so the presses and the boxes stand where they stood. */
+.shelf-mode-bar[data-editing] {
+  --shelf-rest: calc(var(--bn-control-h-sm) + 2 * var(--bn-1));
+  --shelf-line: var(--bn-9);
+  margin-block: calc((var(--shelf-rest) - var(--shelf-line)) / 2) calc((var(--shelf-rest) - var(--shelf-line)) / 2 + var(--bn-3));
+}
+.shelf-mode-line {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--shelf-line);
+  margin: 0 0 0 var(--bn-2);
+}
+/* A press reached by the keyboard scrolls to below the bar, never under it. */
+.shelf-mode-bar[data-editing] ~ * button { scroll-margin-block-start: calc(var(--bn-topbar-h) + var(--bn-9) + var(--bn-2)); }
+/* The switch to the other views is out of reach while a draft is open, and keeps its room. */
+.shelf-view-switch { display: contents; }
+.shelf-view-switch[data-editing] { visibility: hidden; }
 
 .shelf-box {
   display: flex;
@@ -88,42 +103,89 @@
   margin-inline-end: auto;
 }
 
-/* THE ROW: sections run left to right, back to front. It scrolls WITHIN ITSELF on a narrow
-   column — a long box never widens the page (no horizontal page scroll at 390). */
+/* THE ROW: Back, the sections left to right, Front. It never scrolls sideways: it shrinks its sections to the width
+   there is, and where they cannot all fit it counts the ones it does not show (`BoxSections`). */
+.shelf-row {
+  display: flex;
+  align-items: center;
+  gap: var(--bn-2);
+  min-width: 0;
+}
+
 .shelf-box-body {
   position: relative;
   display: flex;
   flex-direction: row;
   align-items: stretch;
+  align-self: stretch;
+  flex: 0 1 auto;
   gap: var(--bn-1);
+  /* As wide as the drop mark at least: a box with no sections has no other width to draw it in. */
+  min-width: var(--bn-1);
   margin: 0;
-  padding: 0 0 var(--bn-1);
+  padding: 0;
   list-style: none;
-  overflow-x: auto;
-  overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
 }
 
+/* A slot is never narrower than what it must show: a card count, or the two presses in Layout. */
 .shelf-slot {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--bn-1);
-  flex: 0 0 auto;
+  flex: 0 1 auto;
 }
 
-/* One section. Its WIDTH follows its count against the fullest section on the shelf (the
-   horizontal counterpart of the old height rule), with a floor so a small section is still a
-   target and a ceiling so one huge section cannot push every other row off screen. */
+/* A section's WIDTH, before the row shrinks it, follows its count against the fullest section on the shelf, with a
+   floor and a ceiling. */
+.shelf-slot.shelf-section { width: clamp(7rem, calc(7rem + var(--shelf-share, 0) * 9rem), 16rem); }
+.shelf-slot.shelf-empty-slot { max-width: 8rem; }
+
+/* A crowded row is equal slots that fill it. */
+.shelf-row[data-crowded] > .shelf-box-body { flex: 1 1 0; }
+.shelf-row[data-crowded] > .shelf-box-body > .shelf-slot:not(.shelf-tail) { flex: 1 1 0; min-width: 0; max-width: none; }
+.shelf-row[data-crowded] .shelf-block { min-width: 0; }
+
+/* A MOVE OF CARDS draws each card's name beside its own gap, in a column wide enough to read it, so no name is read
+   against the gap below. A row with no room for every such column counts sections instead. */
+.shelf-card-gaps { display: flex; flex-direction: column; gap: var(--bn-1); min-width: 11rem; }
+.shelf-card-row { display: flex; align-items: center; gap: var(--bn-2); }
+.shelf-card-line { min-width: 0; overflow-wrap: anywhere; }
+.shelf-row[data-crowded] .shelf-card-gaps { min-width: 0; }
+/* That row is as high as its cards, so Back, Front and the word for the rest stand at its top, in sight. */
+.shelf-row:has(.shelf-card-gaps) { align-items: flex-start; }
+.shelf-row:has(.shelf-card-gaps) .shelf-more > .shelf-more-press { flex: 0 0 auto; min-height: var(--bn-8); }
+
+/* The slot that counts the sections out of sight, as high as they are. */
+.shelf-more > .shelf-more-press {
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  padding: var(--bn-1) 0;
+  line-height: var(--bn-lh-snug);
+  white-space: normal;
+}
+/* The count of sections holds one line. The count of cards may take two, which the sections' height still holds. */
+.shelf-more-sections { white-space: nowrap; }
+.shelf-more-cards {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--bn-1);
+}
+
+/* One section. */
 .shelf-block {
-  --shelf-share: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--bn-1);
-  min-width: 7rem;
-  width: clamp(7rem, calc(7rem + var(--shelf-share) * 9rem), 16rem);
+  min-width: 4.5rem;
   height: 100%;
   min-height: calc(var(--bn-8) + var(--bn-1));
   padding: var(--bn-2) var(--bn-1);
@@ -161,7 +223,6 @@
 .shelf-block[data-empty='true'] {
   /* As wide as its name and count, so neither breaks inside a word. */
   min-width: 3rem;
-  width: max-content;
   padding-inline: var(--bn-2);
   white-space: nowrap;
   border-style: dashed;
@@ -172,7 +233,8 @@
 .shelf-block-text {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
+  width: 100%;
   min-width: 0;
   text-align: center;
 }
@@ -183,10 +245,15 @@
   overflow-wrap: anywhere;
 }
 
+/* A name the person typed is cut where it does not fit, so it never sets the block's width. A section number does set
+   it: cut, it would not say which section it is, so a row with no room for it counts the section instead. */
+.shelf-block:not([data-empty]) .shelf-block-name[data-typed] { contain: inline-size; }
+
 .shelf-block-count {
   font-size: var(--bn-fs-sm);
   color: var(--bn-ink-3);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* A gap a section can drop into. 40px, the thumb floor. Narrow: it sits BETWEEN sections in
@@ -308,11 +375,18 @@
 .shelf-drop-mark[data-edge='end'] { inset-inline-end: 0; }
 
 /* A refusal under a receipt's presses opens over the page (the kit's "what the server said" does the
-   same), so it takes no row, moves nothing (D313) and covers none of the work list. In the toolbar it
-   stands beside the presses, or under them where they leave it no room, and the map makes room for it:
-   lying over the page, it covered the first box. */
+   same), so it takes no row, moves nothing (D313) and covers none of the work list. At the toolbar it
+   stands under the presses, and the map makes room for it: lying over the page, it covered the first
+   box. */
 .shelf-receipt-actions { position: relative; }
 .shelf-mode-bar .shelf-answer { position: static; flex-basis: 100%; max-inline-size: 36rem; }
+/* A refused press's notice stands under the bar and scrolls with the boxes. Brought into view, it lands below the bar. */
+.shelf-mode-bar + .shelf-answer {
+  position: static;
+  max-inline-size: 36rem;
+  margin-bottom: var(--bn-3);
+  scroll-margin-block-start: calc(var(--bn-topbar-h) + var(--bn-9) + var(--bn-2));
+}
 /* THE NOTICE OF A FAILED RE-READ ALONE stands beside the presses, no taller than the bar, so its coming and going
    move nothing (D313): the sentence, "What the server said" and Try Again share a row at every width but a
    phone's, where the notice goes under the presses. What to do about a full disk or a damaged store comes with
@@ -323,6 +397,16 @@
   .shelf-answer-line .bn-notice-compact .bn-notice-text { grid-column: 2; min-height: 0; padding-block: 0; }
   .shelf-answer-line .bn-notice-compact .bn-notice-said { grid-column: 3; grid-row: 1; }
   .shelf-answer-line .bn-notice-compact .bn-notice-action { grid-column: 4; grid-row: 1; }
+  /* BESIDE THAT NOTICE IN LAYOUT THE BAR STAYS ONE ROW. The sentence and "What the server said" keep widths that hold
+     each in two lines, and the count of changes wraps before either is squeezed further. */
+  .shelf-mode-bar[data-editing]:has(> .shelf-answer-line) { flex-wrap: nowrap; }
+  .shelf-mode-line:has(~ .shelf-answer-line) { flex: 0 1 auto; min-width: min-content; margin-inline-start: 0; }
+  .shelf-mode-bar .shelf-mode-line ~ .shelf-answer-line { min-inline-size: min-content; }
+  .shelf-mode-line ~ .shelf-answer-line .shelf-unread {
+    grid-template-columns: auto minmax(6.5rem, 1fr) minmax(5rem, auto) auto;
+    column-gap: var(--bn-2);
+    padding-inline: var(--bn-2);
+  }
 }
 /* Under 560 the sentence takes a second line inside the bar's height, so Try Again draws its mark alone to leave it
    the room. The word stays the button's name. */

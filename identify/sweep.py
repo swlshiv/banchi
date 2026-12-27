@@ -64,6 +64,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from identify.matchconst import ENGINE_MATCHER, MODEL_BYTES, MODEL_FILENAME, MODEL_SHA256, REPO_ROOT, SERVED_GAMES, inventory_dir
+from identify.pidalive import pid_alive  # noqa: F401  callers ask `sweep.pid_alive`
 
 QUIET_SECONDS = 0.0
 POLL_SECONDS = 5.0
@@ -221,22 +222,6 @@ def set_blocked(cause: Optional[str]) -> None:
         blocked_path().unlink(missing_ok=True)
     elif blocked() != cause:
         _write_json(blocked_path(), {"cause": cause})
-
-
-def pid_alive(pid: int) -> bool:
-    """Whether the process `pid` is running. The one home of that question for a pid read off a file."""
-    if pid == os.getpid():
-        return True  # alive by definition, and no `ps` needed
-    # `kill -0` succeeds on a zombie, so ask for the state: an exited child is not running.
-    try:
-        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout.strip()
-    except Exception:  # noqa: BLE001  any ps failure, however it shows, falls back to the alive check
-        try:
-            os.kill(pid, 0)  # ps unavailable: the old alive check beats a 500 on a polled route
-        except OSError:
-            return False
-        return True
-    return bool(state) and not state.startswith("Z")
 
 
 def fault_path() -> Path:

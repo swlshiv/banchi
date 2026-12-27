@@ -151,7 +151,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D138`, `D43`, `D47`
 - `scripts/launch-config.py` — Writes `.claude/launch.json` for THIS checkout's dev port, which is what the Browser pane opens. <!-- ste-disable-line STALE003 -->
   - Decisions: `D261`, `D18`, `D43`
-- `scripts/launchagent.py` — The shared launchd install and remove for a daily job on the owner's Mac, main tree only.
+- `scripts/launchagent.py` — The shared launchd install and remove for a daily or weekly job on the owner's Mac, main tree only.
   - Decisions: `D295`
 - `scripts/layout-transition-allow.json` — The layout properties allowed to transition, by file, selector and property, each with its reason.
 - `scripts/machine-words-allow.json` — The shrinking offender list for the no-mechanism-on-screen row, file to word to lane.
