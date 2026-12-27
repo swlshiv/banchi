@@ -1259,7 +1259,6 @@ const WAIT_ROOM = (
   <>
     <span className="fulfillment-say ff-sale-say ff-ghost ff-ghost-words" data-words={ORDERS_COMING} />
     <span className="fulfillment-say ff-sale-say ff-ghost ff-ghost-words ff-ghost-boxed" data-words={ORDERS_FAILED} />
-    <span className="fulfillment-say ff-sale-say ff-ghost ff-ghost-words ff-ghost-boxed" data-words={NOT_NEEDED_WORDS} />
   </>
 )
 
