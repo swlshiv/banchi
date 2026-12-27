@@ -1384,6 +1384,22 @@ export function ClaimEditor({
     setArmed((held) => (held.includes('product') ? held.filter((f) => f !== 'product') : held))
   }, [showsProduct])
 
+  /* A PICK IS HELD ONLY WHILE ITS CHIP IS DRAWN, so a pick made under another game never goes out. A row whose whole
+     pick went that way is switched off too: left armed with no chip pressed, it would clear the claim. */
+  useEffect(() => {
+    if (entries === null) return
+    const rows = [
+      { field: 'variant', held: variant, offered: entry?.finishes, set: setVariant },
+      { field: 'rarityClaim', held: rarity, offered: entry?.rarities, set: setRarity },
+    ] as const
+    for (const { field, held, offered, set } of rows) {
+      const drawn = held.filter((name) => (offered ?? []).includes(name))
+      if (drawn.length === held.length) continue
+      set(drawn)
+      if (drawn.length === 0) setArmed((on) => on.filter((f) => f !== field))
+    }
+  }, [entries, entry, variant, rarity])
+
   const submit = () => {
     if (armed.length === 0) {
       setRefused('Switch on a field before applying. Nothing was sent.')
@@ -1394,12 +1410,8 @@ export function ClaimEditor({
     const patch: ClaimPatch = {}
     if (isArmed('game') && key !== null) patch.game = key
     if (isArmed('setHint')) patch.setHint = setHint.trim() === '' ? null : setHint.trim()
-    /* Only the chips drawn for this game go out. A pick made under another game is not on screen, and the server
-       refuses it. */
-    const drawnFinishes = (entry?.finishes ?? []).filter((name) => variant.includes(name))
-    const drawnRarities = rarity.filter((name) => (entry?.rarities ?? []).includes(name))
-    if (isArmed('variant')) patch.variant = drawnFinishes.length === 0 ? null : drawnFinishes
-    if (isArmed('rarityClaim')) patch.rarityClaim = drawnRarities.length === 0 ? null : drawnRarities
+    if (isArmed('variant')) patch.variant = variant.length === 0 ? null : [...variant]
+    if (isArmed('rarityClaim')) patch.rarityClaim = rarity.length === 0 ? null : [...rarity]
     if (isArmed('product')) patch.product = product === '' ? null : product
     if (isArmed('note')) patch.note = note.trim() === '' ? null : note.trim()
     onApply(patch)
