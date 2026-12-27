@@ -162,11 +162,12 @@ export function cardsRead(row: RunSummary): number | undefined {
 /** How many cards a run holds: of a joined run the cards it read (`cardsRead`), as its own page says, else
  *  the selection that ran (`scope.cards`, null for a whole box), else the cards it was sent over together with
  *  those answered from the store, which `photographed` leaves out, else the cards of a press that sent
- *  nothing. Null where the run records none of them. */
+ *  nothing, else the cards its record names, as a free read not matched yet holds. Null where the run
+ *  records none of them. */
 export function runCards(row: RunSummary): number | null {
   const joined = row.counts?.cards_in === undefined ? undefined : cardsRead(row)
   const over = row.photographed == null ? undefined : row.photographed + (row.already_answered ?? 0)
-  const n = joined ?? row.scope?.cards ?? over ?? row.nothing_sent
+  const n = joined ?? row.scope?.cards ?? over ?? row.nothing_sent ?? row.recorded_cards
   return typeof n === 'number' ? n : null
 }
 

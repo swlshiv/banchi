@@ -3085,6 +3085,8 @@ export type RunSummary = {
   /** Cards of this run it did not send, because their answers were saved before it. Null where the run
    *  cannot say. */
   already_answered?: number | null
+  /** How many cards the run's record names. Null where it names none. */
+  recorded_cards?: number | null
   /** How many boxes the run's cards stand in now, sent for a run with no scope box where that is more
    *  than one. */
   boxes?: number

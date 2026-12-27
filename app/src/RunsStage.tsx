@@ -247,13 +247,14 @@ export function runTitle(row: RunSummary, among: readonly RunSummary[] = [], pic
   return [runPlaceLabel(row), cards, when, free].filter((part) => part !== '').join(', ')
 }
 
-/** A run's place, drawn: a long name wraps, and the words after it stay together. */
+/** A run's place, drawn: the box's name and the words after it each stay together, so a line breaks between
+ *  them. A name too long for a line of its own wraps. */
 export function RunPlaceName({ row }: { readonly row: RunSummary }) {
   const place = runPlace(row)
   if (place === null) return <span className="bn-ink-2">{NO_BOX}</span>
   return (
     <>
-      {place.lead}
+      <span className="run-place-lead">{place.lead}</span>
       {place.tail === null ? null : (
         <>
           {' '}

@@ -75,6 +75,7 @@
 .runs-pill-words::after { content: attr(data-holds); visibility: hidden; height: 0; grid-column: 1; grid-row: 2; }
 
 /* ---- a run's place (`RunPlaceName`) ---------------------------------------- */
+.run-place-lead { display: inline-block; }
 .run-place-tail { white-space: nowrap; }
 
 /* ---- log well ------------------------------------------------------------- */

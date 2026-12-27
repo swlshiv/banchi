@@ -46,7 +46,7 @@ import {
   type Command,
 } from './RunsStage'
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
-import { boxOf, cardsRead, FREE_READ, isFreeReaderRun, runBoxList, runCardsSaid, runPlaceLabel } from './runScope'
+import { boxOf, cardsRead, FREE_READ, isFreeReaderRun, runBoxList, runCards, runCardsSaid, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
 import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
@@ -174,14 +174,15 @@ function previousLine(fetched: ExportFetched, display: (game: string) => string)
   return `Last time: ${list}. This one: ${fetched.rows.toLocaleString()} / ${fetched.skus.toLocaleString()}.`
 }
 
-/** The head's first words: the ticked cards, the whole box, or for a run over no single box its card count.
- *  Never "Whole box" for a run that names no scope. */
+/** The head's first words: the ticked cards, the whole box, or for a run over no single box the count its
+ *  name says (`runCards`). Never "Whole box" for a run that names no scope. */
 function reachSaid(detail: RunDetail): string | null {
   if (detail.scope != null) {
     if (detail.scope.whole_box) return 'Whole box'
     return `${count(detail.scope.cards)} ticked card${detail.scope.cards === 1 ? '' : 's'}`
   }
-  return detail.photographed == null ? null : cardsOf(detail.photographed)
+  const n = runCards(detail)
+  return n === null ? null : cardsOf(n)
 }
 
 /** The cards this run's read retired as empty slots, each a link to it on Inventory, where Put Back is. */

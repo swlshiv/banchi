@@ -973,16 +973,25 @@ def _run_drawer(
     as it learns more. A run carrying an id that does not match is a departed drawer even
     though its cards are gone and its timestamps say nothing.
 
-    A BOX THE REGISTRY HAS NEVER SEEN IS NOBODY'S TO DISOWN, which is the same abstention
-    `Inventory.box_disowns_run` makes: a run over a box with no registry entry gets no name
-    and is not called departed, because nothing here knows that it departed rather than that
-    it was never registered.
+    A NUMBER WITH NO REGISTRY ENTRY is departed only where the history holds its deletion
+    (`store/master.py` `drawer_deletion`), the rule `Inventory.box_disowns_run` refuses by. The
+    drawer's name is read off that event only where the ids match. With no such event nothing here
+    knows that it departed rather than that it was never registered.
     """
     if box is None:
         return RunDrawer(name=None, former=False)
     found = names.get(box)
     if found is None:
-        return RunDrawer(name=None, former=False)
+        try:
+            events = Store().named_events(master.BOX_DELETED)
+        except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
+            return RunDrawer(name=None, former=False)
+        gone = master.drawer_deletion(box, bid, ran_at, events)
+        if gone is None:
+            return RunDrawer(name=None, former=False)
+        by_id = bid is not None and gone.get("bid") is not None
+        name = str(gone.get("name") or "").strip() if by_id else ""
+        return RunDrawer(name=name or None, former=True)
 
     if isinstance(bid, int) and not isinstance(bid, bool) and found.bid is not None:
         if int(bid) == int(found.bid):
@@ -2861,7 +2870,7 @@ def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
     if not isinstance(sent, list):
         return None
     saved = _saved_keys(directory)
-    if saved is None and isinstance(manifest.get("already_answered"), list):
+    if saved is None and isinstance(manifest.get("already_answered"), dict):
         saved = frozenset(manifest["already_answered"])
     return None if saved is None else len(saved.difference(sent))
 
@@ -3142,8 +3151,9 @@ _RUN_CARDS: Dict[str, Tuple[tuple, FrozenSet[str]]] = {}
 
 
 def _run_card_ids(directory: Path, manifest: dict) -> FrozenSet[str]:
-    """The names of the cards a run holds: what it sent or recorded, and the photographs its answers name (a
-    card's name is its photograph's digest, D172). Empty where neither can be read."""
+    """The names of the cards a run holds: what it sent or recorded, what it took from the store unsent, and
+    the photographs its answers name (a card's name is its photograph's digest, D172). Empty where none can
+    be read."""
     stamp = []
     for name in (run_files.MANIFEST, run_files.IDENTIFICATIONS):
         try:
@@ -3161,6 +3171,10 @@ def _run_card_ids(directory: Path, manifest: dict) -> FrozenSet[str]:
         for record in (manifest.get(field_name) or {}).values()
         if isinstance(record, dict) and record.get("cid")
     }
+    # The answers file names these only once the press ends, and a refused send writes none.
+    answered = manifest.get("already_answered")
+    if isinstance(answered, dict):
+        ids |= {str(cid) for cid in answered.values() if cid}
     try:
         ids |= run_files.open_run(directory).photograph_digests() or set()
     except Exception as exc:  # noqa: BLE001 — a box label is never worth an unanswered poll
@@ -3325,6 +3339,8 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # The cards `photographed` leaves out because their answers were saved before the run: a run that is
         # not matched yet holds both.
         "already_answered": _already_answered(directory, manifest),
+        # The cards a run's record names, for one that was never sent them: a free read not matched yet.
+        "recorded_cards": len(manifest.get("cards") or {}) or None,
         # THE RUN PICKER'S COUNT: what picking this run selects. `counts.cards_in` leaves out a card that
         # failed before the join, and `photographed` a card answered from the store.
         "answered": None if answers is None else answers[0],
