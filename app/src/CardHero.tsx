@@ -1049,7 +1049,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
   if (row.card.photo === null) {
     return (
       <div className="bn-photo browse-absent">
-        <AbsentPhotoNote sentence="No photo was stored for this card."reshoot={reshoot} at={{ box: row.card.box, cid: row.card.cid }} />
+        <AbsentPhotoNote sentence="No photo was stored for this card." reshoot={reshoot} at={{ box: row.card.box, cid: row.card.cid }} />
       </div>
     )
   }
