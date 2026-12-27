@@ -1729,11 +1729,12 @@ def _join_answers_a_cleared_claim(checks: Checks) -> None:
     The newer export holds the card's number in two sets, or in none, so the join cannot bind it again. A card
     that never held a set hint keeps the run record's, so two sets queue only the card whose hint was cleared."""
     cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno", "161", None)]
-    for label, claim, warned, newest, reason in (
-        ("a set hint", {"set_hint": "SV09"}, None, _two_sets, "set_ambiguous"),
-        ("a finish", {"variant": "normal"}, None, _number_gone, "no_catalog_row"),
-        ("a rarity", {"rarity_claim": ["Common"]}, None, _number_gone, "no_catalog_row"),
-        ("a set hint under a standing warning", {"set_hint": "SV09"}, routing.LISTING_DISPUTED, _two_sets, None),
+    for label, claim, warned, newest, reason, waits_in in (
+        ("a set hint", {"set_hint": "SV09"}, None, _two_sets, "set_ambiguous", "review"),
+        ("a finish", {"variant": "normal"}, None, _number_gone, "no_catalog_row", "review"),
+        ("a rarity", {"rarity_claim": ["Common"]}, None, _number_gone, "no_catalog_row", "review"),
+        ("a set hint under a standing warning", {"set_hint": "SV09"}, routing.LISTING_DISPUTED, _two_sets, None, "review"),
+        ("a set hint under a warning in Parked", {"set_hint": "SV09"}, routing.LISTING_DISPUTED, _two_sets, None, "parked"),
     ):
         label = f"2d. {label}"
         field = next(iter(claim))
@@ -1746,16 +1747,22 @@ def _join_answers_a_cleared_claim(checks: Checks) -> None:
                     warning = resolve.claim_changed_entry(snapshot.inventory.cards["3/1"])
                     warning.reason = warned
                     warning.read = {"name": "Pikachu", "number": "025", "printed_total": "159"}
-                    snapshot.review.upsert(warning)
+                    snapshot.queue(waits_in).upsert(warning)
+
+            def asked() -> list:
+                """Each queue that holds a question on the card, with that question."""
+                store = Store().read()
+                held = [(name, store.queue(name).entries.get("3/1")) for name in ("review", "parked")]
+                return [(name, entry) for name, entry in held if entry is not None]
+
             _claim({field: None})
             checks.ok(_waits(), f"{label}: the cleared claim waits for a join (control)")
             table = run.directory / "export.csv"
             newest(table)
             command(checks, "join", str(run.directory), "--export", str(table))
-            entry = Store().read().review.entries.get("3/1")
             checks.equal(
-                None if entry is None else (entry.reason, (entry.claim_off or {}).get("joined")),
-                (warned or reason, True), f"{label}: the question after the join says the claim is answered",
+                [(name, entry.reason, (entry.claim_off or {}).get("joined")) for name, entry in asked()],
+                [(waits_in, warned or reason, True)], f"{label}: the question after the join says the claim is answered",
             )
             checks.ok(not _waits(), f"{label}: the card waits for no other join")
             newer = home / "catalog-now.csv"
@@ -1767,10 +1774,11 @@ def _join_answers_a_cleared_claim(checks: Checks) -> None:
             checks.ok(outcome[0] == "answer", f"{label}: a send with prices a day old goes", repr(outcome[1:])[:400])
             checks.equal(len(calls), 1, f"{label}: after it refreshes them")
             checks.equal(set(_uploaded(portal)), {ARTICUNO_SKU}, f"{label}: with the other card alone")
-            entry = Store().read().review.entries.get("3/1")
+            left = asked()
             checks.ok(
-                Store().read().inventory.cards["3/1"].sku is None and entry is not None and not entry.cleared_by_human,
-                f"{label}: and the card is left in Review", repr(entry),
+                Store().read().inventory.cards["3/1"].sku is None
+                and [(name, entry.cleared_by_human) for name, entry in left] == [(waits_in, False)],
+                f"{label}: and the card is left waiting in its queue", repr(left),
             )
 
     # A JOIN THAT DID NOT BIND THE CARD HAS NAMED NO PRODUCT, so a send of the same day binds none either,
