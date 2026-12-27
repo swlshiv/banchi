@@ -10391,29 +10391,41 @@ function twoOrderPlan(more: readonly WalkPlanStop[] = []): WalkPlan {
   ])
 }
 
-test('a Mark Sold that got no answer keeps its row when the next plan no longer lists the copy', async ({ page }) => {
-  let committed = false
-  const newcomer = walkPlanStop({
-    key: 'box/3/section/4',
-    section: 4,
-    order: 3,
-    takes: [walkPlanTake({ sku: '1111111', name: 'Newcomer', number_display: '040', copies: [walkPlanCopy({ index: 40, slot: 40, card: 40, label: 'Box 3, Section 4, Card 40', capture_id: 'cap-new' })] })],
+/* The next read either finds the copy gone, so the store may have sold it for this order ("Gone"), or finds it still on
+   the shelf under a line that no longer asks for it ("Not needed", which says to put it back). */
+for (const left of [true, false]) {
+  const also = left ? '' : ', and a copy still on the shelf reads Not needed'
+  test(`a Mark Sold that got no answer keeps its row when the next plan no longer lists the copy${also}`, async ({ page }) => {
+    let committed = false
+    const newcomer = walkPlanStop({
+      key: 'box/3/section/4',
+      section: 4,
+      order: 3,
+      takes: [walkPlanTake({ sku: '1111111', name: 'Newcomer', number_display: '040', copies: [walkPlanCopy({ index: 40, slot: 40, card: 40, label: 'Box 3, Section 4, Card 40', capture_id: 'cap-new' })] })],
+    })
+    /* The server committed the sale and the answer was lost: the next plan lists no Volcanion, and a card the walk did
+       not hold makes the walk take the new plan. */
+    await open(page, {
+      orders: twoOrderBuyer(),
+      walkPlan: () => (committed ? walkPlanOf([...twoOrderPlan().stops.slice(1), newcomer]) : twoOrderPlan()),
+      inventoryCards: left ? {} : { '3/21': inventoryCard() },
+    })
+    await page.route(/\/orders\/pull$/, async (route) => {
+      committed = true
+      await route.abort()
+    })
+    await expect(page.locator(CURRENT_PICK), 'control: the walk stands on Volcanion').toContainText('Volcanion')
+    await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
+    await expect(page.locator('.bn-toast-refusal'), 'control: the lost answer is said').toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(page.locator('.orders-walk'), 'control: the new plan landed').toContainText('Newcomer')
+    await expect(page.locator('.orders-walk'), 'the pressed row stays in the walk').toContainText('Volcanion')
+    await expect(page.locator(CURRENT_PICK), 'and the card pane does not move to another card').toContainText('Volcanion')
+    const row = page.locator('.orders-walk-line').filter({ hasText: 'Volcanion' }).locator('.orders-walk-pick')
+    await expect(row, 'the row says whether the copy left').toHaveText(left ? 'Gone' : 'Not needed')
+    await expect(page.locator(`${CURRENT_PICK} .orders-pick-live`), 'the card head says the same').toHaveText(left ? 'Gone' : 'Not Needed')
   })
-  /* The server committed the sale and the answer was lost: the next plan lists no Volcanion, and a card the walk did
-     not hold makes the walk take the new plan. */
-  await open(page, { orders: twoOrderBuyer(), walkPlan: () => (committed ? walkPlanOf([...twoOrderPlan().stops.slice(1), newcomer]) : twoOrderPlan()) })
-  await page.route(/\/orders\/pull$/, async (route) => {
-    committed = true
-    await route.abort()
-  })
-  await expect(page.locator(CURRENT_PICK), 'control: the walk stands on Volcanion').toContainText('Volcanion')
-  await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
-  await expect(page.locator('.bn-toast-refusal'), 'control: the lost answer is said').toBeVisible()
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(page.locator('.orders-walk'), 'control: the new plan landed').toContainText('Newcomer')
-  await expect(page.locator('.orders-walk'), 'the pressed row stays in the walk').toContainText('Volcanion')
-  await expect(page.locator(CURRENT_PICK), 'and the card pane does not move to another card').toContainText('Volcanion')
-})
+}
 
 test('in the order sheet no wrapped line of a card’s facts starts with a dot', async ({ page }) => {
   await setViewport(page, { width: 820, height: 1000 })
