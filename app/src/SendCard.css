@@ -503,7 +503,7 @@
 /* THE COPIES THAT COME OFF, a press inside a sentence of the bar (`HeldOffList`). Its list hangs under the whole bar, so it
    covers no press. A phone's bar is pinned to the bottom, so there it opens above. */
 .send-moves.send-held-off { position: static; }
-.send-held-off.send-moves .send-names { right: auto; width: min(36rem, 100%); color: var(--bn-ink); font-size: var(--bn-fs-md); font-weight: 400; text-align: left; }
+.send-held-off.send-moves .send-names { right: auto; width: min(36rem, 100%); color: var(--bn-ink); font-size: var(--bn-fs-md); font-weight: var(--bn-w-text); text-align: left; }
 .send-held-off .send-names [role='listitem'] { display: flex; justify-content: space-between; align-items: baseline; gap: var(--bn-3); }
 @media (max-width: 639px) {
   .send-held-off.send-moves .send-names { inset: auto 0 100% 0; margin: 0 0 var(--bn-1); }
