@@ -2762,7 +2762,8 @@ export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWal
           const target = unpicked === undefined ? first : firstUnsoldRowOf(unpicked.rows, walk.soldKeys)
           /* THE PANE'S OWN LOOKUP: a card the inventory read has not answered draws no photograph, a pooled
              copy never does (D24, opsec). Neither has a record to say it has no photograph, so its slot is blank
-             and keeps only the name. */
+             and keeps only the name. The slot is not busy: a read may never answer it, and a frame marked busy
+             reads as still held. */
           const place = first === undefined ? null : first.copy.place
           const card = place === null ? null : (walk.rawCards.get(`${place.box}/${place.index}`) ?? null)
           return (
@@ -2781,6 +2782,7 @@ export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWal
                   alt={name}
                   size="md"
                   pending={card === null}
+                  busy={false}
                 />
                 {card === null ? <span className="bn-sr">{name}</span> : null}
                 {unneeded ? null : <span className="orders-strip-count">{done ? <Icon name="check" size={12} /> : asks}</span>}

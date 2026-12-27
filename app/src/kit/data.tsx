@@ -439,6 +439,7 @@ export function CardThumb({
   focus,
   className,
   pending = false,
+  busy = true,
   fallbackSrc = null,
 }: {
   /** The photograph's URL, or null when there is none. */
@@ -455,6 +456,9 @@ export function CardThumb({
   /** The answer is not final yet: the slot holds its size and draws neither a photo nor the
    *  no-photo state. Ignored once `src` is set. */
   readonly pending?: boolean
+  /** Whether a `pending` slot is marked busy. False for a blank slot that no read is sure to fill,
+   *  such as a card with no record, so nothing waits on it. */
+  readonly busy?: boolean
 }) {
   const [failedSrcs, setFailedSrcs] = useState<readonly string[]>([])
   const shown = src !== null && failedSrcs.includes(src) && fallbackSrc !== null ? fallbackSrc : src
@@ -463,7 +467,7 @@ export function CardThumb({
       <span
         className={['bn-thumb', `bn-thumb-${size}`, className ?? ''].filter(Boolean).join(' ')}
         data-pending="true"
-        aria-busy="true"
+        aria-busy={busy || undefined}
       />
     )
   }
