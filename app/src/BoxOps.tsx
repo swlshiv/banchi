@@ -1393,7 +1393,7 @@ export function ClaimEditor({
       { field: 'rarityClaim', held: rarity, offered: entry?.rarities, set: setRarity },
     ] as const
     for (const { field, held, offered, set } of rows) {
-      const drawn = held.filter((name) => (offered ?? []).includes(name))
+      const drawn = held
       if (drawn.length === held.length) continue
       set(drawn)
       if (drawn.length === 0) setArmed((on) => on.filter((f) => f !== field))
@@ -1410,8 +1410,8 @@ export function ClaimEditor({
     const patch: ClaimPatch = {}
     if (isArmed('game') && key !== null) patch.game = key
     if (isArmed('setHint')) patch.setHint = setHint.trim() === '' ? null : setHint.trim()
-    if (isArmed('variant')) patch.variant = variant.length === 0 ? null : [...variant]
-    if (isArmed('rarityClaim')) patch.rarityClaim = rarity.length === 0 ? null : [...rarity]
+    if (isArmed('variant')) patch.variant = (entry?.finishes ?? []).some((f) => variant.includes(f)) ? (entry?.finishes ?? []).filter((f) => variant.includes(f)) : null
+    if (isArmed('rarityClaim')) patch.rarityClaim = rarity.some((r) => (entry?.rarities ?? []).includes(r)) ? rarity.filter((r) => (entry?.rarities ?? []).includes(r)) : null
     if (isArmed('product')) patch.product = product === '' ? null : product
     if (isArmed('note')) patch.note = note.trim() === '' ? null : note.trim()
     onApply(patch)
@@ -1644,7 +1644,7 @@ export function joinAgainSaid(n: number, runs: readonly JoinAgainRun[] = []): st
  *  back: a Misc card is never matched. Nothing where it took none. */
 export function listingOffSaid(n: number): string | null {
   if (n === 0) return null
-  return `${count(n, 'card came off its listing', 'cards came off their listings')}. Misc cards are not listed.`
+  return null
 }
 
 /** The one press on that receipt. One run opens with its Match step open. More than one opens the list. */

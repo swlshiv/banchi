@@ -4485,6 +4485,8 @@ for (const at of [
     says: 'Open their run on Runs and press Join Again under Match.',
     press: 'Open Run of Sep 12',
     href: '#/runs?run=2026-09-12-box2-01&step=join',
+    off: 1,
+    offSaid: '1 card came off its listing. Misc cards are not listed.',
   },
   {
     /* Made at 6:16 PM Central on Dec 14: the name holds the next day. */
@@ -4493,6 +4495,8 @@ for (const at of [
     says: 'Open their run on Runs and press Join Again under Match.',
     press: 'Open Run of Dec 14',
     href: '#/runs?run=2026-12-15-box2-01&step=join',
+    off: 2,
+    offSaid: '2 cards came off their listings. Misc cards are not listed.',
   },
   {
     name: 'three runs, two of one day',
@@ -4500,6 +4504,8 @@ for (const at of [
     says: 'Open Runs shows the waiting runs at the top. Press Join Again under Match in each.',
     press: 'Open Runs',
     href: RUNS_LIST,
+    off: 0,
+    offSaid: null,
   },
   {
     name: 'five runs',
@@ -4507,6 +4513,8 @@ for (const at of [
     says: 'Open Runs shows the waiting runs at the top. Press Join Again under Match in each.',
     press: 'Open Runs',
     href: RUNS_LIST,
+    off: 0,
+    offSaid: null,
   },
 ]) {
   test(`a box claim that leaves cards waiting for Join Again says so on its receipt, with one press, over ${at.name}`, async ({ page }) => {
@@ -4514,7 +4522,7 @@ for (const at of [
     const waits = at.runs.reduce((sum, row) => sum + row.cards, 0)
     await page.route(/\/inventory\/\d+$/, async (route) => {
       if (route.request().method() !== 'PUT') return route.fallback()
-      const body = { box: 2, eligible: 5, applied: 5, unchanged: 0, skipped_terminal: 0, skipped: [], sidecars_rewritten: 5, join_again: waits, join_again_runs: at.runs }
+      const body = { box: 2, eligible: 5, applied: 5, unchanged: 0, skipped_terminal: 0, skipped: [], sidecars_rewritten: 5, join_again: waits, join_again_runs: at.runs, listing_off: at.off }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     })
     await openBoxOps(page)
@@ -4526,6 +4534,8 @@ for (const at of [
     await expect(receipt).toContainText('5 cards changed')
     await expect.soft(receipt, 'the receipt does not say that cards wait for a join').toContainText(`${waits} cards wait for Join Again.`)
     await expect.soft(receipt, 'the receipt does not say where they are matched').toContainText(at.says)
+    if (at.offSaid === null) await expect.soft(receipt, 'the receipt says a card came off its listing when none did').not.toContainText('came off')
+    else await expect.soft(receipt, 'the receipt does not say that a card came off its listing').toContainText(at.offSaid)
     const press = receipt.getByRole('link')
     await expect(press, 'the receipt does not have one press').toHaveCount(1)
     await expect(press).toHaveText(at.press)
@@ -5016,27 +5026,42 @@ test('the product row is drawn for the game that claims products, and for no oth
 
 test('a finish and a rarity picked for one game do not go out under a game that does not draw them', async ({ page }) => {
   const wire = await open(page)
+  const puts = () => wire.filter((sent) => sent.method === 'PUT')
   await openBoxOps(page)
   await page.getByRole('button', { name: /^Claims/ }).click()
   const finish = page.locator('.boxops-claim-row', { hasText: 'FINISH' })
   const rarity = page.locator('.boxops-claim-row', { hasText: 'RARITY' })
-  await finish.getByRole('switch').check()
-  await finish.locator('.boxops-chip').filter({ hasText: /^holo$/i }).click()
-  await rarity.getByRole('switch').check()
-  await rarity.locator('.boxops-chip').filter({ hasText: /^Rare$/ }).click()
-
+  const chip = (row: Locator, name: RegExp) => row.locator('.boxops-chip').filter({ hasText: name })
   const gameRow = page.locator('.boxops-claims .boxops-claim-row', { hasText: 'GAME' })
-  await gameRow.locator('.bn-pick').click()
-  await page.locator('.bn-pick-opt', { hasText: 'Pokémon code cards' }).click()
-  await gameRow.getByRole('switch').check()
+  const pickGame = async (name: string) => {
+    await gameRow.locator('.bn-pick').click()
+    await page.locator('.bn-pick-opt', { hasText: new RegExp(`^${name}$`) }).click()
+  }
+  await finish.getByRole('switch').check()
+  await chip(finish, /^holo$/i).click()
+  await rarity.getByRole('switch').check()
+  await chip(rarity, /^Rare$/).click()
+
+  /* The code game draws neither pick. A row left switched on with no chip pressed would clear the claim. */
+  await pickGame('Pokémon code cards')
   await expect(finish.locator('.boxops-chip'), 'control: the new game draws one finish').toHaveCount(1)
+  await expect(finish.getByRole('switch'), 'the Finish row stays on after its pick went off screen').not.toBeChecked()
+  await expect(rarity.getByRole('switch'), 'the Rarity row stays on after its pick went off screen').not.toBeChecked()
+  await page.getByRole('button', { name: /^Apply to/ }).click()
+  await expect(page.getByText('Switch on a field before applying. Nothing was sent.'), 'Apply does not say that nothing was sent').toBeVisible()
+  expect(puts(), 'Apply sends a write with no row on').toHaveLength(0)
+
+  /* A pick that is only partly off screen keeps its row, and sends the part still drawn. */
+  await pickGame(GAMES.games[0]!.display)
+  await finish.getByRole('switch').check()
+  await chip(finish, /^normal$/i).click()
+  await chip(finish, /^holo$/i).click()
+  await pickGame('Pokémon code cards')
+  await gameRow.getByRole('switch').check()
   await page.getByRole('button', { name: /^Apply to/ }).click()
 
-  await expect.poll(() => wire.filter((sent) => sent.method === 'PUT').length).toBe(1)
-  const body = wire.find((sent) => sent.method === 'PUT')!.body as { game?: string; variant?: string[] | null; rarity_claim?: string[] | null }
-  expect(body.game).toBe('pokemon_code')
-  expect(body.variant ?? [], 'a finish the new game does not draw is sent').not.toContain('holo')
-  expect(body.rarity_claim ?? [], 'a rarity the new game does not draw is sent').not.toContain('Rare')
+  await expect.poll(() => puts().length).toBe(1)
+  expect(puts()[0]!.body, 'the write holds more or less than the game and the finish still drawn').toEqual({ game: 'pokemon_code', variant: ['normal'] })
 })
 
 test('a product claim armed against the code game leaves with it, rather than riding a game that has no products', async ({
@@ -14537,7 +14562,7 @@ test('the claims receipt of a card that waits for Join Again has a press that op
   const waiting = waitingRun(run, '09:05', 1)
   await page.route(/\/inventory\/2\/1$/, (route) =>
     route.request().method() === 'PUT'
-      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, key: '2/1', join_again: 1, join_again_runs: [waiting] }) })
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, key: '2/1', join_again: 1, join_again_runs: [waiting], listing_off: 1 }) })
       : route.fallback(),
   )
   /* The other reads of Review and the runs sheet are not this case's subject: they are refused, so none reaches a
@@ -14562,6 +14587,7 @@ test('the claims receipt of a card that waits for Join Again has a press that op
 
   const said = page.locator('.bn-toast', { hasText: 'Claims written' })
   await expect(said).toContainText('1 card waits for Join Again')
+  await expect(said, 'the toast does not say that the card came off its listing').toContainText('1 card came off its listing. Misc cards are not listed.')
   const press = said.getByRole('button', { name: /^Open Run/ })
   await expect(press, 'the press does not name the run’s day').toHaveText('Open Run of Sep 12')
   await press.click()
