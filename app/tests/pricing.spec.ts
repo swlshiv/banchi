@@ -11038,7 +11038,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: theme })
       await open(page, { takeOffsOwed: [owedRow({ name: 'Thievul', sku: THIEVUL.sku, box: 2, index: 1, state: 'no_session' })] })
       const owed = page.locator('.send-owed')
-      await expect(page.locator(OWED_SHOWN).first()).toContainText('TCGplayer is not signed in, so Thievul stays listed. Sign in, then press Refresh.')
+      await expect(page.locator(OWED_SHOWN).first()).toContainText('TCGplayer is not signed in, so Thievul stays listed. Sign in to take it off.')
       await expect(owed.getByRole('button', { name: /take it off|try again/i })).toHaveCount(0)
     })
 
@@ -12045,6 +12045,8 @@ for (const [when, sendsFirst, leaves] of [
     await smiteField(page).press('Tab')
     await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
     if (leaves) {
+      /* The page is held until the save is answered, and a move made before that asks its question. */
+      await expect.poll(() => unloadPrevented(page), 'the save of the typed price is answered').toBe(false)
       await openScreen(page, PLAIN_SCREEN)
       await expect(page.locator(VIEW), 'precondition: Pricing is left').toHaveCount(0)
       await openScreen(page, VIEW_ROUTE.slice(1))
@@ -14068,8 +14070,9 @@ for (const [how, owed] of [
   })
 }
 
-/* THE CARD AND THE PRICES AS OF BLOCK EACH DRAW A SIGN-IN PRESS. A save at one answers what the other shows.
-   The refresh's step failed before the stub's save, which is timed `2026-09-24T12:00:00+00:00`. */
+/* ONE SIGN-IN NOTICE ON THE SCREEN. Where the send card says the sign-in stopped its press, the Prices As Of block says its
+   line in words, and a save at the card answers both. The refresh's step failed before the stub's save, which is timed
+   `2026-09-24T12:00:00+00:00`. */
 const EXPIRED_REFRESH = () => {
   const message = 'TCGplayer sent the download to its sign-in page, so the saved session has expired.'
   const note = refreshNote(CATALOG_AT(), { ok: false, code: 'tcg_session_expired', message })
@@ -14077,16 +14080,26 @@ const EXPIRED_REFRESH = () => {
   return { message, refresh: refreshState('failed', { note: { ...note, steps: { ...note.steps, listings } } }) }
 }
 
-test('a live refresh the sign-in stopped is not said as expired after a save at the Prices As Of press', async ({ page }) => {
+/** The send card says the sign-in, so the block says its line with no press, and the screen has the card's one press. */
+async function blockSaysInWords(page: Page): Promise<void> {
+  const block = page.locator('.pricesasof')
+  await expect(block, 'the block says why the prices were not refreshed').toContainText('The TCGplayer sign-in has expired, so the prices were not refreshed.')
+  await expect(block.getByRole('button', { name: SIGN_IN_PRESS }), 'the block offers a second sign-in press').toHaveCount(0)
+  await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'the screen has one sign-in press').toHaveCount(1)
+}
+
+test('a live refresh the sign-in stopped is not said as expired after a save at the send card', async ({ page }) => {
   const { message, refresh } = EXPIRED_REFRESH()
   await open(page, { refresh, liveCheckRefusal: { code: 'tcg_session_expired', message } })
   const saves = await stubSignIn(page)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   const card = page.locator('.send-failure')
   await expect(card, 'control: the send card says the sign-in stopped the live read').toContainText('could not read what is live')
-  await page.locator('.pricesasof').getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await blockSaysInWords(page)
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
   await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
   await expect(card, 'the send card no longer says the sign-in has expired').toHaveCount(0)
+  await expect(page.locator('.pricesasof'), 'the block no longer says the sign-in has expired').not.toContainText('expired')
 
   await undoSignIn(page)
   await expect(card, 'after Undo the send card says the live read is stopped again').toContainText('could not read what is live')
@@ -14205,27 +14218,31 @@ for (const shadowed of [true, false]) {
   })
 }
 
-test('send card, a send the sign-in stopped is not said as expired after a save at the Prices As Of press', async ({ page }) => {
+test('send card, a send the sign-in stopped is not said as expired after a save at its press', async ({ page }) => {
   await open(page, { refresh: EXPIRED_REFRESH().refresh, send: () => ({ status: 502, code: 'tcg_session_expired' }) })
   const saves = await stubSignIn(page)
   await sendPress(page).click()
   const card = page.locator('.send-failure')
   await expect(card, 'control: the card says the sign-in stopped the send').toContainText('so nothing was sent')
-  await page.locator('.pricesasof').getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await blockSaysInWords(page)
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
   await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
-  await expect(card, 'the send card no longer says the sign-in has expired').toHaveCount(0)
+  await expect(card.filter({ hasText: 'has expired' }), 'the send card no longer says the sign-in has expired').toHaveCount(0)
+  await expect(page.locator('.pricesasof'), 'the block no longer says the sign-in has expired').not.toContainText('expired')
 })
 
-test('send card, a Fetch Orders press the sign-in stopped is not said as expired after a save at the Prices As Of press', async ({ page }) => {
+test('send card, a Fetch Orders press the sign-in stopped is not said as expired after a save at its press', async ({ page }) => {
   const answer = { status: 400, body: { error: { code: 'order_session_expired', message: 'The server said no.' } } }
   await openForFetch(page, heldForOrders(), heldForOrders(), answer, [], undefined, { refresh: EXPIRED_REFRESH().refresh })
   const saves = await stubSignIn(page)
   await page.locator('.send-standing').getByRole('button', { name: 'Fetch Orders', exact: true }).click()
   const card = page.locator('.send-failure')
   await expect(card, 'control: the card says the sign-in stopped the fetch').toContainText('so no orders were fetched')
-  await page.locator('.pricesasof').getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await blockSaysInWords(page)
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
   await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
-  await expect(card, 'the send card no longer says the sign-in has expired').toHaveCount(0)
+  await expect(card.filter({ hasText: 'has expired' }), 'the send card no longer says the sign-in has expired').toHaveCount(0)
+  await expect(page.locator('.pricesasof'), 'the block no longer says the sign-in has expired').not.toContainText('expired')
 
   await undoSignIn(page)
   await expect(card, 'after Undo the card says the fetch is stopped again').toContainText('so no orders were fetched')
@@ -14277,8 +14294,8 @@ for (const [what, savedAt, stillAnswered] of [
       await expect(block, 'and does not say the sign-in has expired').not.toContainText('expired')
       return
     }
-    await expect(block, 'the block says the sign-in has expired again').toContainText('The TCGplayer sign-in has expired')
-    await expect(block.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers the press').toBeVisible()
+    await blockSaysInWords(page)
+    await expect(card.getByRole('button', { name: SIGN_IN_PRESS }), 'and the send card offers the press').toBeVisible()
   })
 }
 
