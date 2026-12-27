@@ -56,6 +56,7 @@ inline on each open layer (`BASE_LAYER_Z`), so the overlay layer and that consta
 | `app/src/Fulfillment.css` | `.ff-bar` | 5 | Covers the rows that scroll under it. Sits under the notice and the sheet. | raise + 4. A plain name ties it with raised parts in a row. |
 | `app/src/Gallery.css` | `.kit-index` | 5 | Covers the specimens that scroll under it. | raise + 4. A plain name ties it with their raised parts. |
 | `app/src/SendCard.css` | `.send-moves .send-names, .send-older-list` | 5 | The open list covers the worklist. | raise + 4. A plain name ties it with raised parts in a row. |
+| `app/src/Pricing.css` | `.pricing-sheet-trouble .bn-notice-said-body` | 30 | The server's words cover the fields of the mark-down sheet. | raise. No other part of that sheet has a layer. |
 
 ## Pin: stays while the page scrolls
 
@@ -76,7 +77,7 @@ inline on each open layer (`BASE_LAYER_Z`), so the overlay layer and that consta
 |---|---|---|---|---|
 | `app/src/BoxShelf.css` | `.shelf-answer` | 30 | Covers the box map under the presses. | pin + 10. The float name lifts it over the phone's tab bar, which covers it today. |
 | `app/src/kit.css` | `.bn-notice-compact .bn-notice-said-body, .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-said-body` | 30 | The server's words cover the page below. | pin + 10. The float name lifts it over the phone's tab bar, which covers it today. |
-| `app/src/Pricing.css` | `.pricing-line-trouble .bn-notice-said-body`, `.pricing-sheet-trouble .bn-notice-said-body` | 30 | The server's words cover the price rows below. | pin + 10, as the notice in a status slot. |
+| `app/src/Pricing.css` | `.pricing-line-trouble .bn-notice-said-body` | 30 | The server's words cover the price rows under the line. | pin + 10. A plain name ties it with the send bar. |
 | `app/src/HistoryFloat.css` | `.hfloat` | 40 | Covers the list and every pinned bar. | float |
 
 ## Overlay: a scrim and what stands on it
