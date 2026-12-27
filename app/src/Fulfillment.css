@@ -899,7 +899,7 @@
   line-height: 1.2;
   transition: background-color var(--bn-t-fast) var(--bn-ease), transform var(--bn-t-fast) var(--bn-ease), box-shadow var(--bn-t-fast) var(--bn-ease);
 }
-.ff-step:hover { transform: translateY(-1px); box-shadow: var(--bn-shadow-3); }
+.ff-step:hover { box-shadow: var(--bn-shadow-3); }
 .ff-step:active { transform: scale(0.985); }
 
 /* The card panel on a wide screen: photograph left, everything he reads in a column beside it.
