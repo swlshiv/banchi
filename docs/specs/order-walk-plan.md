@@ -368,8 +368,10 @@ the answer does not say whether it was sold, retired or removed. A line that wan
 needed in the list and Not Needed on the pane's chip, unless it is the one to say the card's shortage.
 Where a press found its copy already sold on another screen, or got no answer and a read then showed
 the copy gone, and its stop holds no other, the line reads Gone in both places instead, because the
-card may still be needed or the store may have sold it for this order (`goneFromStop`). It is never
-folded as picked. It prints `—` for its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
+card may still be needed or the store may have sold it for this order (`goneFromStop`). Where a press
+got no answer and the last read said nothing of the card, because the plan names it nowhere and the
+on-hand read failed, the line reads Not known in the list and Not Known on the chip (`saleUntold`). It
+is never folded as picked. It prints `—` for its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
 offer no Mark Sold, by press or by key. Their digit key sells nothing and says why: "Nobody here still
 owes a copy" where no order owes the card, and that the walk asks for no copy of it here where one
 still does. One such refusal stands, and another press brings it in anew (`toastOnce`). A card no line wants is muted in the strip and carries no count. Start Walk stands on the

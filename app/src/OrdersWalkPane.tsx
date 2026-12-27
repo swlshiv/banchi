@@ -842,12 +842,14 @@ function unansweredOf(receipts: ReadonlyMap<string, Receipt>, sku: string): Map<
 /** A plan as the walk holds it. Each take's `wanted` stays as first drawn, raised only when the orders come to owe more
  *  of the card. `totals` is what the lines of a card want in all, sold and waived copies included, by SKU. `gone` names
  *  the copies another screen took off the shelf: their rows stay, marked. `waived` counts, per pick line, how many of
- *  those the line no longer wants. */
+ *  those the line no longer wants. `untold` names the copies of a press with no answer that the last read said nothing
+ *  of, so whether they left is not known. */
 type HeldPlan = {
   readonly plan: WalkPlan
   readonly totals: ReadonlyMap<string, number>
   readonly gone: ReadonlySet<string>
   readonly waived: ReadonlyMap<string, number>
+  readonly untold?: ReadonlySet<string>
 }
 
 const sumOf = (counts: readonly number[]): number => counts.reduce((sum, one) => sum + one, 0)
@@ -1107,10 +1109,12 @@ function keepingSales(
       const stop = stops.find((one) => one.key === heldStop.key)
       const take = stop?.takes.find((one) => one.sku === heldTake.sku)
       const owed = refsOf(next.plan, heldTake.sku)
-      /* A take lists every copy on hand, so one it leaves out has left. With no take, the on-hand read says so. */
+      /* A take of the card, at any stop, lists every copy on hand, so one it leaves out has left. With no take of it, the
+         on-hand read says so. */
+      const named = takesOf(next.plan).some((one) => one.sku === heldTake.sku)
       for (const copy of pressed) {
         if (receipts.has(copy.key)) continue
-        if (take !== undefined || (onHand?.skus.has(heldTake.sku) === true && !onHand.places.has(copyIdOf(copy)))) left.add(copy.key)
+        if (named || (onHand?.skus.has(heldTake.sku) === true && !onHand.places.has(copyIdOf(copy)))) left.add(copy.key)
       }
       let copies = take?.copies ?? sparesKept(heldTake, next.plan, onHand, held.gone).filter((copy) => !pressed.some((one) => one.key === copy.key))
       for (const copy of pressed) copies = putBack(copies, copy, heldTake.copies, (one) => one.key)
@@ -1302,7 +1306,8 @@ function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string
 }
 
 /** Would the screen draw these two differently? */
-const drawnAs = (held: HeldPlan): string => JSON.stringify([held.plan, [...held.totals], [...held.gone], [...held.waived]])
+const drawnAs = (held: HeldPlan): string =>
+  JSON.stringify([held.plan, [...held.totals], [...held.gone], [...held.waived], [...(held.untold ?? [])]])
 
 /* ------------------------------------------------------------------------ the walk, as a hook */
 
@@ -1609,7 +1614,13 @@ export function useOrderWalk({
         }
         return same ? keepingSales(fresh, held, standing, unanswered.current, onHand) : fresh
       }
-      const next: HeldPlan = (same ? holdWalk(held, answer, standing, onHand) : null) ?? drawnAnew()
+      const over: HeldPlan = (same ? holdWalk(held, answer, standing, onHand) : null) ?? drawnAnew()
+      /* Where the on-hand read failed, this read says nothing of a card the answer does not name. */
+      const silent = new Set(same && onHand === null ? unnamedSkus(held.plan, answer) : [])
+      const untold = takesOf(over.plan).flatMap((take) =>
+        silent.has(take.sku) ? take.copies.filter((copy) => unanswered.current.has(copy.key) && !over.gone.has(copy.key)).map((copy) => copy.key) : [],
+      )
+      const next: HeldPlan = { ...over, untold: new Set(untold) }
       if (back.length > 0) commitReceipts(standing)
       /* An identical answer keeps the held object, so a re-read never moves the list (D313). */
       if (!same || held.sig !== sig || drawnAs(next) !== drawnAs(held)) {
@@ -2201,6 +2212,8 @@ export function useOrderWalk({
     soldKeys,
     /** The copies whose press got no answer, each with its pick (`goneFromStop`). */
     unanswered: unanswered.current as ReadonlyMap<string, string>,
+    /** Those of them the last read said nothing of (`saleUntold`). */
+    untold: read?.untold ?? NO_SOLD,
     /** How many sales count against each pick, by `takeKey` (`askedNow`): the strip, the list and the chip read it. */
     pickedBy,
     closed,
@@ -2392,6 +2405,11 @@ export function goneFromStop(take: WalkPlanTake, walk: Pick<OrderWalk, 'receipts
     here.every((copy) => walk.soldKeys.has(copy.key)) &&
     here.some((copy) => walk.receipts.get(copy.key)?.phase === 'elsewhere' || walk.unanswered.has(copy.key))
   )
+}
+
+/** A press that got no answer, and the last read said nothing of its card: it reads "Not known", never "Not needed". */
+export function saleUntold(take: WalkPlanTake, walk: Pick<OrderWalk, 'untold'>): boolean {
+  return take.copies.some((copy) => copy.here && walk.untold.has(copy.key))
 }
 
 /** The next copy to go to: the first one still there, in walk order, on a line that is not done. */
@@ -2705,7 +2723,7 @@ export function WalkList({
                       </span>
                       <span className="orders-walk-pick">
                         {line.take.wanted === 0 ? (
-                          figure.short > 0 ? <Pill tone="warn">{figure.short} short</Pill> : goneFromStop(line.take, walk) ? 'Gone' : 'Not needed'
+                          figure.short > 0 ? <Pill tone="warn">{figure.short} short</Pill> : goneFromStop(line.take, walk) ? 'Gone' : saleUntold(line.take, walk) ? 'Not known' : 'Not needed'
                         ) : (
                           <>
                             {done ? <Icon name="check" size={14} /> : null}

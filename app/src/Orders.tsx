@@ -124,7 +124,7 @@ import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures, TITLE_CONDITION } from './OrdersMissing'
-import { aheadOfRead, goneFromStop, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, shortSharesOf, useWalkShorts, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyersOwed, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, rereadWalk, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
+import { aheadOfRead, goneFromStop, saleUntold, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, shortSharesOf, useWalkShorts, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyersOwed, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, rereadWalk, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
   ClosedLine,
@@ -3731,7 +3731,8 @@ function OrderPickPane({
      card is short and no line asks a copy of it, the shortage stands alone, never "Pick 0". */
   const asksNone = currentRow.take.wanted === 0
   const notNeeded = asksNone && figure.short === 0
-  const gone = notNeeded && goneFromStop(currentRow.take, walk)
+  /* The chip's words for a line that asks for nothing. */
+  const noneSay = goneFromStop(currentRow.take, walk) ? 'Gone' : saleUntold(currentRow.take, walk) ? 'Not Known' : 'Not Needed'
   const elsewhere = !picked && figure.here < figure.of
   const shortCopies = figure.short
   /* THE HEAD RESOLVES FROM `take` UNTIL `rawCards` DOES — `currentCard` is null only
@@ -3773,7 +3774,7 @@ function OrderPickPane({
                 className="orders-pick-live"
                 role="group"
                 aria-label={[
-                  ...(picked ? ['Picked'] : notNeeded ? [gone ? 'Gone' : 'Not Needed'] : asksNone ? [] : [`Pick ${figure.total}`]),
+                  ...(picked ? ['Picked'] : notNeeded ? [noneSay] : asksNone ? [] : [`Pick ${figure.total}`]),
                   ...(elsewhere ? [`${figure.here} here`] : []),
                   ...(shortCopies > 0 ? [`${shortCopies} short`] : []),
                 ].join(', ')}
@@ -3782,7 +3783,7 @@ function OrderPickPane({
                     room than "Pick 1" and its shortage, so the set name before the chip is not cut for them. */}
                 {picked ? (
                   shortCopies > 0 ? <Pill tone="ok" className="orders-pick-snug">Picked</Pill> : <Pill tone="ok" icon="check">Picked</Pill>
-                ) : notNeeded ? <Pill>{gone ? 'Gone' : 'Not Needed'}</Pill> : asksNone ? null : <Pill tone="accent">Pick {figure.total}</Pill>}
+                ) : notNeeded ? <Pill>{noneSay}</Pill> : asksNone ? null : <Pill tone="accent">Pick {figure.total}</Pill>}
                 {elsewhere ? (
                   <>
                     {' '}
