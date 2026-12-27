@@ -4389,7 +4389,7 @@ export function Pricing() {
             saveUnconfirmed={saveUnconfirmed}
             quantities={quantitiesAsked}
             owed={owedTakeOffs}
-            revision={readRevision}
+            revision={filtering ? 'narrowed' : readRevision}
             held={loading}
             read={landed}
             onWent={noteSent}
