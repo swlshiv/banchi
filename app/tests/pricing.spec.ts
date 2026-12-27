@@ -4191,7 +4191,7 @@ test('a send that skipped cards no longer in the store says so in one sentence, 
   for (const [gone, sentence] of [
     [['Articuno'], 'Not sent: Articuno. It is no longer in the store.'],
     [['Neeko, Bleeding In', 'Spinning Axe', 'Spinning Axe'], 'Not sent: Neeko, Bleeding In; Spinning Axe, 2 copies. They are no longer in the store.'],
-    /* Past three names: the count of cards, three names with their copies, and how many cards more. */
+    /* Past three names: the count of copies, three names with their copies, and how many cards more. */
     [
       ['Neeko, Bleeding In', 'Neeko, Bleeding In', 'Spinning Axe', 'Articuno', 'Dunsparce', 'Dunsparce'],
       'Not sent: 6 copies (Neeko, Bleeding In, 2 copies; Spinning Axe; Articuno; and 2 more). They are no longer in the store.',
@@ -5534,16 +5534,26 @@ test('a strip older than the newest overnight read is dimmed and carries its own
   await expect(strip(page).nth(1)).toHaveAttribute('title', /Read 5 days ago/)
 })
 
-test('a partial overnight read says how many could not be read, and which had no history', async ({ page }) => {
-  await open(page, {
-    skus: SAVED_ROWS(),
-    saved: savedTrends(NOW_S() - 3600, { asked: 10, read: 6, no_history: 2, unreadable: 2, failed: 1, ok: false, message: 'new: connection reset' }),
+/* A FAILED STEP'S LINE SHARES ITS ROOM WITH "What the server said", so it leaves out the cards with no history. */
+for (const failed of [0, 1]) {
+  test(`a partial overnight read with ${failed} failed steps says how many could not be read, and ${failed ? 'leaves out' : 'gives'} which had no history`, async ({ page }) => {
+    const step = failed ? { failed, ok: false, message: 'new: connection reset' } : {}
+    await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600, { asked: 10, read: 6, no_history: 2, unreadable: 2, ...step }) })
+    const line = page.locator('.pricemovers-read-text').last()
+    await expect(line).toContainText('for 6 of 10 cards')
+    await expect(line).toContainText('2 could not be read')
+    if (failed) {
+      await expect(line).toContainText('1 step failed')
+      await expect(line, 'the line with a failed step has no room for the history count').not.toContainText('no history')
+    } else await expect(line).toContainText('2 have no history')
   })
-  const line = page.locator('.pricemovers-read-text').last()
-  await expect(line).toContainText('for 6 of 10 cards')
-  await expect(line).toContainText('2 could not be read')
-  await expect(line).toContainText('2 have no history')
-  await expect(line).toContainText('1 step failed')
+}
+
+/* "Read for 0 cards" says nothing a person can use. */
+test('a good overnight read that asked about no card draws no line', async ({ page }) => {
+  await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600, { asked: 0, read: 0 }) })
+  await expect(strip(page).first().locator('svg'), 'precondition: the saved read has arrived').toHaveCount(2)
+  await expect(page.locator('.pricemovers-read-text').last()).toHaveText(/^\s*$/)
 })
 
 /* THE NOTE HOLDS TWO TIMES: `at` is what a strip's age is judged against, `read_at` is the read the words describe. */
@@ -5585,8 +5595,8 @@ test('D313: the panel holds its three lines whether the saved read has arrived o
   expect(sumOf(shifts.filter((s) => s.moved.some((m) => m.includes('pricemovers'))))).toBeLessThan(0.001)
 })
 
-const LIVE_UNREAD_LINE = 'Your live listings could not be read, so their trends were not read. Press Refresh Now.'
-const LIVE_UNREAD_MESSAGE = 'Banchi could not read your saved live listings, so their sales history was not read. Press Refresh Now.'
+const LIVE_UNREAD_LINE = 'Your live listings could not be read, so some trends were not read. Press Refresh Now.'
+const LIVE_UNREAD_MESSAGE = 'Banchi could not read your saved live listings, so the sales history of some was not read. Press Refresh Now.'
 
 for (const width of [1440, 1280, 820]) {
   test(`at ${width} the unreadable live listings note is whole on its line, and the panel and the send bar stand still`, async ({ page }) => {
@@ -5644,7 +5654,7 @@ for (const unread of [true, false]) {
     const panel = page.locator('.pricemovers')
     await expect(panel.locator('.pricemovers-read-text').last()).toContainText(unread ? 'were not read' : 'Trends were read')
     await expect(panel.locator('.pricemovers-says')).toHaveText(unread ? 'Your live listings could not be read.' : 'No live listings have been read yet.')
-    if (unread) await expect(panel.locator('.pricemovers-read-text').last(), 'the clause is said once').toHaveText('The trends of your live listings were not read. Press Refresh Now.')
+    if (unread) await expect(panel.locator('.pricemovers-read-text').last(), 'the clause is said once').toHaveText('Trends of some live listings were not read. Press Refresh Now.')
   })
 }
 
@@ -11439,9 +11449,20 @@ for (const [moved, saved, says] of [
       }
       await expect(row, 'the row reads it against the live price').toContainText(says)
       await expect(row, 'and says nothing of sending or typing').not.toContainText(/Not sent|Retype/)
+      /* Today's suggestion is $12.41, so the figure that was sent is not called "Suggested". */
+      await expect(row.getByText('Last Sent', { exact: true }), 'the price is named as the one last sent').toBeVisible()
     })
   }
 }
+
+test('one list: a sent suggestion that is still today’s figure reads Suggested', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  /* Past the limit, so the suggestion is unticked and the chip is read off the saved price itself. */
+  await open(page, { ...savedSmite('12.41', 'needs_you'), answerSource: { '9000004': 'suggested' } })
+  await expect(smiteField(page), 'precondition: the saved price is drawn').toHaveValue('12.41')
+  await expect(rowNamed(page, 'Smite').getByText('Suggested', { exact: true })).toBeVisible()
+  await expect(rowNamed(page, 'Smite').getByText('Last Sent', { exact: true })).toHaveCount(0)
+})
 
 /* THE RELEASE TOAST SAYS WHAT THE NEXT SEND DOES WITH THE CARD: it is true only where a price or a ticked suggestion goes. */
 for (const [when, group, before, says, goes] of [
