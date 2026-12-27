@@ -7232,31 +7232,8 @@ for (const gone of [
   test(`the box sheet’s Move refused for ${gone.what} names it and leads there`, async ({ page }) => {
     /* A moved card is named at its new place, so only its cid finds it in the pick. */
     const { cards } = await openAimed(page, gone.cid === '' ? {} : { '2/6': inteleon({ index: 6, at: 4, section: 2, sectionStart: 4, sectionEnd: 5, cid: gone.cid }) })
-    await page.route(/\/inventory\/2\/move$/, async (route) => {
-      const moved = gone.how === 'moved'
-      cards['2/6'] = moved
-        ? ({ ...inteleon({ index: 6, at: 4, state: 'moved', section: 2, sectionStart: 4, sectionEnd: 5 }), moved_to: '7/41' } as Cards[string])
-        : card({ index: 6, at: 4, state: 'sold', name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
-      if (moved) cards['7/41'] = inteleon({ ...IN_SPARES, cid: gone.cid })
-      const left = { how: gone.how, box: moved ? 7 : 2, index: moved ? 41 : 6, cid: gone.cid, name: gone.name }
-      await route.fulfill({
-        status: 409,
-        json: { error: { code: `card_${gone.how}`, message: 'The server’s own words.', data: { left } } },
-      })
-    })
-    await openBoxOps(page)
-    await page.getByRole('button', { name: /^Move,/ }).click()
-    /* A hand pick of Inteleon, which is the one that has left, and beside it the first card unless it is alone. */
-    await page.locator('.bn-set-picker').getByRole('button', { name: 'Some cards' }).click()
-    await page.locator('.bn-set-picker').getByRole('button', { name: 'None' }).click()
-    const picks = page.locator('.bn-set-picker-card')
-    const kept = (await picks.nth(0).innerText()).trim()
-    if (!gone.alone) await picks.nth(0).locator('input').check()
-    await picks.nth(3).locator('input').check()
-    await page.locator('.bn-field .bn-pick').click()
-    await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
-    await page.locator('.bn-section-pick-item').click()
-    await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
+    await answerMoveAsLeft(page, cards, gone)
+    const kept = await pressAMoveWithTheLeaver(page, gone.alone)
 
     const title = gone.alone ? `This press did not move ${gone.name}.` : `because of ${gone.name ?? 'a card with no name'}.`
     const told = standingToasts(page).filter({ hasText: title })
@@ -7293,6 +7270,46 @@ for (const gone of [
     /* The card that left is out of the pick: kept there, unseen, it would refuse every next press. */
     await expect(sheet, 'the pick is not the one card that stayed').toContainText('Moves the 1 selected card.')
   })
+}
+
+/** Refuses box 2's Move because the card at 2/6 has left, after `held` resolves, and changes `cards` to say so. */
+async function answerMoveAsLeft(
+  page: Page,
+  cards: Cards,
+  gone: { how: 'sold' | 'moved'; name: string | null; cid: string },
+  held: Promise<void> = Promise.resolve(),
+) {
+  await page.route(/\/inventory\/2\/move$/, async (route) => {
+    await held
+    const moved = gone.how === 'moved'
+    cards['2/6'] = moved
+      ? ({ ...inteleon({ index: 6, at: 4, state: 'moved', section: 2, sectionStart: 4, sectionEnd: 5 }), moved_to: '7/41' } as Cards[string])
+      : card({ index: 6, at: 4, state: 'sold', name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
+    if (moved) cards['7/41'] = inteleon({ ...IN_SPARES, cid: gone.cid })
+    const left = { how: gone.how, box: moved ? 7 : 2, index: moved ? 41 : 6, cid: gone.cid, name: gone.name }
+    await route.fulfill({
+      status: 409,
+      json: { error: { code: `card_${gone.how}`, message: 'The server’s own words.', data: { left } } },
+    })
+  })
+}
+
+/** Presses box 2's Move on a hand pick of the card that will have left, and beside it the first card unless `alone`.
+ *  Returns the first card's words. */
+async function pressAMoveWithTheLeaver(page: Page, alone: boolean): Promise<string> {
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Move,/ }).click()
+  await page.locator('.bn-set-picker').getByRole('button', { name: 'Some cards' }).click()
+  await page.locator('.bn-set-picker').getByRole('button', { name: 'None' }).click()
+  const picks = page.locator('.bn-set-picker-card')
+  const kept = (await picks.nth(0).innerText()).trim()
+  if (!alone) await picks.nth(0).locator('input').check()
+  await picks.nth(3).locator('input').check()
+  await page.locator('.bn-field .bn-pick').click()
+  await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
+  await page.locator('.bn-section-pick-item').click()
+  await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
+  return kept
 }
 
 /* ONE MANAGE SHEET SERVES EVERY BOX, so what it holds for one box or one opening is never drawn for the next. */
@@ -7405,29 +7422,92 @@ for (const said of [
   })
 }
 
+/** `AIMED` with a listing hold on box 2, so its Manage sheet draws all three Danger rows. */
+const STOCKED = { boxes: AIMED.boxes.map((record) => (record.box === 2 ? { ...record, listed: 3 } : record)) }
+
+/** The three Danger writes of box 2: the row, the press that sends it, and what says it is out. */
+const DANGER = {
+  Release: {
+    row: /^Release the listing hold/,
+    fire: 'TCGplayer holds none of these — release',
+    url: /\/boxes\/2\/listings\/release$/,
+    running: 'Releasing…',
+    receipt: /Released 2 SKUs in ME01 commons/,
+  },
+  Reclaim: {
+    row: /^Reclaim the photographs/,
+    fire: 'Delete 2 photographs from ME01 commons permanently',
+    url: /\/boxes\/2\/photos\/reclaim$/,
+    running: 'Reclaiming…',
+    receipt: /Reclaimed 2 photographs from ME01 commons/,
+  },
+  Delete: {
+    row: /^Delete$/,
+    fire: 'Delete this box permanently',
+    url: /\/boxes\/2$/,
+    running: 'Deleting…',
+    receipt: /There is no undo/,
+  },
+} as const
+
+async function pressDanger(page: Page, write: keyof typeof DANGER) {
+  await openBoxOps(page)
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.getByRole('button', { name: DANGER[write].row }).click()
+  await sheet.getByRole('button', { name: DANGER[write].fire }).click()
+}
+
+async function pressARename(page: Page) {
+  await openBoxOps(page)
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.getByRole('button', { name: 'Rename' }).click()
+  await sheet.getByLabel('Name').fill('Holo rares')
+  await sheet.getByRole('button', { name: 'Save name' }).click()
+}
+
 /* A SHEET CLOSED BEFORE ITS WRITE ANSWERS has nowhere to say a failure, so a toast says it and names the box. */
 for (const late of [
-  { how: 'is refused', answer: 'refused', said: ['ME01 commons was not changed'] },
-  { how: 'gets no answer', answer: 'lost', said: ['The store did not confirm the change to ME01 commons', 'Open Manage on that box to see what it holds.'] },
+  { what: 'a Rename', how: 'is refused', press: pressARename, url: /\/boxes\/2$/, answer: 'refused', said: ['ME01 commons was not changed'] },
+  {
+    what: 'a Rename',
+    how: 'gets no answer',
+    press: pressARename,
+    url: /\/boxes\/2$/,
+    answer: 'lost',
+    said: ['The store did not confirm the change to ME01 commons', 'Open Manage on that box to see what it holds.'],
+  },
+  {
+    what: 'a Release',
+    how: 'is refused',
+    press: (page: Page) => pressDanger(page, 'Release'),
+    url: DANGER.Release.url,
+    answer: 'refused',
+    said: ['ME01 commons was not changed'],
+  },
+  {
+    what: 'a Reclaim',
+    how: 'gets no answer',
+    press: (page: Page) => pressDanger(page, 'Reclaim'),
+    url: DANGER.Reclaim.url,
+    answer: 'lost',
+    said: ['The store did not confirm the reclaim from ME01 commons', 'Some photographs may already be gone.'],
+  },
 ] as const) {
-  test(`a box write that ${late.how} after its sheet closed is said in a toast that names the box`, async ({ page }) => {
-    await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  test(`${late.what} that ${late.how} after its sheet closed is said in a toast that names the box`, async ({ page }) => {
+    await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
     let held = false
     let release = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
-    await page.route(/\/boxes\/2$/, async (route) => {
+    await page.route(late.url, async (route) => {
       if (route.request().method() === 'GET') return route.fallback()
       held = true
       await gate
       if (late.answer === 'lost') return route.abort('failed')
       await route.fulfill({ status: 409, json: { error: { code: 'name_taken', message: 'Another box already has that name.' } } })
     })
-    await openBoxOps(page)
+    await late.press(page)
+    await expect.poll(() => held, { message: 'the write never went out' }).toBe(true)
     const sheet = page.locator('.boxops-sheet')
-    await sheet.getByRole('button', { name: 'Rename' }).click()
-    await sheet.getByLabel('Name').fill('Holo rares')
-    await sheet.getByRole('button', { name: 'Save name' }).click()
-    await expect.poll(() => held, { message: 'the rename never went out' }).toBe(true)
     await sheet.getByRole('button', { name: 'Close' }).click()
     await expect(sheet).toHaveCount(0)
 
@@ -7466,9 +7546,18 @@ for (const landed of [
     answer: (route: Route) => route.fallback(),
     receipt: /2 cards changed\./,
   },
+  ...(['Release', 'Reclaim'] as const).map((write) => ({
+    what: `a ${write}`,
+    write: DANGER[write].url,
+    method: 'POST',
+    press: (page: Page) => pressDanger(page, write),
+    /* The answer `open` already gives it. */
+    answer: (route: Route) => route.fallback(),
+    receipt: DANGER[write].receipt,
+  })),
 ]) {
   test(`${landed.what} answered after its sheet closed shows its receipt when that box is opened again`, async ({ page }) => {
-    await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
     let held = false
     let release = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
@@ -7505,41 +7594,164 @@ for (const landed of [
   })
 }
 
-test('the box sheet reopened while a Move is out offers that box no second write, and leaves the next box free', async ({ page }) => {
-  await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
-  let sent = 0
-  let release = () => {}
-  const gate = new Promise<void>((resolve) => (release = resolve))
-  await page.route(/\/inventory\/2\/move$/, async (route) => {
-    sent += 1
-    await gate
-    await route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } })
+for (const width of [1440, 820] as const) {
+  test(`the box sheet reopened while a Move is out says so on the Move row and why each other row is off, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    let sent = 0
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    await page.route(/\/inventory\/2\/move$/, async (route) => {
+      sent += 1
+      await gate
+      await route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } })
+    })
+    await readyAMove(page)
+    const sheet = page.locator('.boxops-sheet')
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click()
+    await expect.poll(() => sent, { message: 'the move never went out' }).toBe(1)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Manage' }).click()
+    await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
+    const moveRow = sheet.getByRole('button', { name: /^Move,/ })
+    await expect(moveRow, 'the Move row does not say it is being written').toContainText('Moving…')
+    await expect(moveRow).toHaveAttribute('aria-busy', 'true')
+
+    const others = [/^Claims,/, /^Rename,/, /^Sections,/, /^Naming,/, DANGER.Release.row, DANGER.Reclaim.row, DANGER.Delete.row]
+    for (const name of others) {
+      const row = sheet.getByRole('button', { name })
+      await expect(row, `${name.source} is offered while the Move is still out`).toBeDisabled()
+      await row.hover()
+      await expect(page.locator('.bn-icon-tip[data-tip-visible="true"]'), `${name.source} is off with no reason`).toHaveText(
+        'Wait for the Move to finish.',
+      )
+    }
+
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await goToBox(page, 'ME01 spares')
+    await manageAtTheFront(page, 'ME01 spares')
+    await expect(sheet.getByRole('button', { name: /^Move,/ }), 'another box is held by this Move').toBeEnabled()
+    await sheet.getByRole('button', { name: 'Close' }).click()
+
+    await goToBox(page, 'ME01 commons')
+    await page.getByRole('button', { name: 'Manage' }).click()
+    release()
+    await expect(sheet, 'the receipt does not stand on the reopened sheet').toContainText(
+      /Moved 1 card from ME01 commons to ME01 spares, Section \d/,
+    )
+    for (const name of [/^Move,/, ...others]) {
+      await expect(sheet.getByRole('button', { name }), `${name.source} stays off after the Move answered`).toBeEnabled()
+    }
+    await expect(moveRow, 'the Move row still says it is being written').not.toContainText('Moving…')
+    expect(sent, 'the Move went out twice').toBe(1)
   })
-  await readyAMove(page)
+}
+
+/* A BOX HAS ONE WRITE OUT, whatever closed or unmounted the sheet that sent it. */
+for (const held of [
+  { write: 'Release', away: 'the sheet was closed' },
+  { write: 'Reclaim', away: 'the sheet was closed' },
+  { write: 'Delete', away: 'the sheet was closed' },
+  /* Another screen unmounts the whole box screen, not the sheet alone. */
+  { write: 'Release', away: 'another screen was visited' },
+] as const) {
+  test(`a ${held.write} still out after ${held.away} says so on its row and is not sent twice`, async ({ page }) => {
+    const said = DANGER[held.write]
+    await routeSets(page)
+    await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    const { sent, release } = await holdWrite(page, said.url, () => true)
+    await pressDanger(page, held.write)
+    await expect.poll(() => sent.length, { message: 'the write never went out' }).toBe(1)
+    const sheet = page.locator('.boxops-sheet')
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+    if (held.away === 'another screen was visited') {
+      await leaveWalk(page, 'another screen')
+      await page.evaluate(() => (window.location.hash = '#/inventory?box=2'))
+    }
+
+    await page.getByRole('button', { name: 'Manage' }).click()
+    await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
+    const row = sheet.getByRole('button', { name: said.row })
+    await expect(row, 'the row does not say it is at work').toContainText(said.running)
+    await expect(row).toHaveAttribute('aria-busy', 'true')
+    await row.click({ force: true })
+    await expect(sheet.locator('.boxops-confirm'), 'the row opens a second press').toHaveCount(0)
+
+    const answered = page.waitForResponse((response) => response.request().method() !== 'GET' && said.url.test(response.url()))
+    release()
+    await answered
+    if (held.write === 'Delete') await expect(toastSaying(page, 'There is no undo')).toBeVisible()
+    else await expect(sheet, 'the late receipt is not shown').toContainText(said.receipt)
+    expect(sent.length, 'the write went out twice').toBe(1)
+  })
+}
+
+/* A LATE ANSWER OF ONE BOX LEAVES THE SHEET OF ANOTHER, and what is typed on it. */
+for (const late of ['Move refused because a card left', 'Delete that lands'] as const) {
+  test(`the ${late} while another box’s sheet is open leaves that sheet and its typed name`, async ({ page }) => {
+    const { cards } = await openAimed(page)
+    const held = gate()
+    let kept = ''
+    if (late === 'Delete that lands') {
+      const write = await holdWrite(page, DANGER.Delete.url, () => true)
+      void held.promise.then(write.release)
+      await pressDanger(page, 'Delete')
+      await expect.poll(() => write.sent.length, { message: 'the delete never went out' }).toBe(1)
+    } else {
+      await answerMoveAsLeft(page, cards, { how: 'sold', name: 'Inteleon', cid: '' }, held.promise)
+      const out = page.waitForRequest(/\/inventory\/2\/move$/)
+      kept = await pressAMoveWithTheLeaver(page, false)
+      await out
+    }
+    const sheet = page.locator('.boxops-sheet')
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await goToBox(page, 'ME01 spares')
+    await manageAtTheFront(page, 'ME01 spares')
+    await sheet.getByRole('button', { name: 'Rename' }).click()
+    await sheet.getByLabel('Name').fill('Holo rares')
+    held.release()
+
+    const told = standingToasts(page).filter({ hasText: late === 'Delete that lands' ? 'There is no undo' : 'because of Inteleon.' })
+    await expect(told, 'the late answer is not said').toBeVisible()
+    await expect(sheet.getByLabel('Name'), 'the late answer took this box’s sheet or its typed name').toHaveValue('Holo rares')
+    await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 spares')
+    if (late === 'Delete that lands') return
+
+    await expect(told).toContainText('It is sold.')
+    await expect(told.getByRole('button', { name: 'Show Card' }), 'the refusal offers no press to the card').toBeVisible()
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await goToBox(page, 'ME01 commons')
+    await page.getByRole('button', { name: 'Manage' }).click()
+    await sheet.getByRole('button', { name: /^Move,/ }).click()
+    await expect(sheet.locator('.bn-field .bn-pick-value'), 'the destination box is lost').toHaveText('ME01 spares')
+    await expect(sheet.locator('.bn-set-picker-card').filter({ hasText: kept }).locator('input'), 'the hand pick is lost').toBeChecked()
+    await expect(sheet, 'the pick is not the one card that stayed').toContainText('Moves the 1 selected card.')
+  })
+}
+
+test('a Release refused after Cancel closed its confirm is said under its row', async ({ page }) => {
+  await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  const held = gate()
+  let sent = 0
+  await page.route(DANGER.Release.url, async (route) => {
+    sent += 1
+    await held.promise
+    await route.fulfill({ status: 409, json: { error: { code: 'listing_refused', message: 'The listing hold was not released.' } } })
+  })
+  await pressDanger(page, 'Release')
+  await expect.poll(() => sent, { message: 'the release never went out' }).toBe(1)
   const sheet = page.locator('.boxops-sheet')
-  await sheet.getByRole('button', { name: 'Move', exact: true }).click()
-  await expect.poll(() => sent, { message: 'the move never went out' }).toBe(1)
-  await sheet.getByRole('button', { name: 'Close' }).click()
-  await expect(sheet).toHaveCount(0)
+  await sheet.locator('.boxops-confirm').getByRole('button', { name: 'Cancel' }).click()
+  await expect(sheet.locator('.boxops-confirm')).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Manage' }).click()
-  await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
-  const writes = [/^Move,/, /^Claims,/, /^Rename,/, /^Sections,/, /^Naming,/]
-  for (const name of writes) {
-    await expect(sheet.getByRole('button', { name }), `${name.source} is offered while the Move is still out`).toBeDisabled()
-  }
+  held.release()
 
-  await sheet.getByRole('button', { name: 'Close' }).click()
-  await goToBox(page, 'ME01 spares')
-  await manageAtTheFront(page, 'ME01 spares')
-  await expect(sheet.getByRole('button', { name: /^Move,/ }), 'another box is held by this Move').toBeEnabled()
-  await sheet.getByRole('button', { name: 'Close' }).click()
-
-  await goToBox(page, 'ME01 commons')
-  await page.getByRole('button', { name: 'Manage' }).click()
-  release()
-  await expect(sheet.getByRole('button', { name: /^Move,/ }), 'the box stays busy after the Move answered').toBeEnabled()
-  expect(sent, 'the Move went out twice').toBe(1)
+  await expect(sheet, 'the refusal is lost with the confirm').toContainText('The listing hold was not released.')
 })
 
 /* THE DETAILS PANE STANDS WHILE THE WALK MOVES, so what its correction control holds for one card is never drawn for the next. */
@@ -10820,6 +11032,34 @@ test('a card with an open question in the queue says so, and says whether it can
   )
 })
 
+
+for (const reason of ['claim_changed', 'game_changed']) {
+  test(`a ${reason} card with no candidate rows is sent to Review to pick its listing`, async ({ page }) => {
+    await open(page)
+    await page.route(/\/queues$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          review: [
+            {
+              position: CARD_1, box: 2, index: 1, label: CARD_1, photo: null,
+              read: { name: 'Volcanion', number: '025', printed_total: '132', set_hint: 'ME01' },
+              confidence: null, reason, candidates: [],
+              first_seen: centralDaysAgo(2), market: null, cleared_by_human: false,
+            },
+          ],
+          parked: [],
+        }),
+      }),
+    )
+    await page.reload()
+    await expandAll(page)
+    const pane = page.locator('.browse-queued')
+    await expect(pane).toContainText('Pick its listing on Review.')
+    await expect(pane).not.toContainText('cannot be answered')
+  })
+}
 
 // ------------------------------------------------ D67: the number a screen draws, drawn once
 
