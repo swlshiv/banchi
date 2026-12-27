@@ -1735,6 +1735,7 @@ export function useOrderWalk({
     if (event.owed !== undefined) applyOwed(event.owed)
     if (!receiptsRef.current.has(event.copyKey)) return
     if (event.type === 'drop' && event.unansweredTake !== undefined) unanswered.current.set(event.copyKey, event.unansweredTake)
+    if (event.type === 'drop') dropped.current.add(event.copyKey)
     /* The receipt changes first, so an undone copy is there again when its refreshed place lands. */
     if (event.type === 'drop') dropSale(event.copyKey)
     /* A phase that carries a place is the sale's own answer: the server has it. */
@@ -1796,16 +1797,18 @@ export function useOrderWalk({
   /* A COPY SOLD THIS WALK KEEPS ITS REAL CARD. `Orders.tsx` refills `readCards` after every
      write from a route that leaves sold cards out (so they stay unpickable), which would drop
      the card the head still stands on to `syntheticCard` (no photo, no finish, no market).
-     `seen` remembers each card the map held; a copy in `soldKeys` whose place the new map no
-     longer holds reads its remembered card. Only sold copies are carried over, so which copies
-     the walk picks is unchanged. */
+     `seen` remembers each card the map held; a copy in `soldKeys` or `dropped` whose place the new
+     map no longer holds reads its remembered card. `dropped` is each copy whose sale left the line:
+     with no answer the store may have sold it, and after an Undo the map may not hold it yet.
+     No other copy is carried over, so which copies the walk picks is unchanged. */
   const seen = useRef<Map<string, InventoryCard>>(new Map())
+  const dropped = useRef(new Set<string>())
   const rawCards: ReadonlyMap<string, InventoryCard> = useMemo(() => {
     for (const [mapKey, card] of readCards) seen.current.set(mapKey, card)
-    if (soldKeys.size === 0) return readCards
+    if (soldKeys.size === 0 && dropped.current.size === 0) return readCards
     let merged: Map<string, InventoryCard> | null = null
     for (const row of rows) {
-      if (!soldKeys.has(row.copy.key)) continue
+      if (!soldKeys.has(row.copy.key) && !dropped.current.has(row.copy.key)) continue
       const place = row.copy.place
       const mapKey = `${place.box}/${place.index}`
       const kept = seen.current.get(mapKey)

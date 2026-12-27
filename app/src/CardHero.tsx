@@ -83,8 +83,15 @@ import './CardHero.css'
  *  photograph: `unread` has a place to be read from, `unplaced` has none and is never read. */
 export type Row = { key: string; card: InventoryCard & { readonly stand_in?: 'unread' | 'unplaced' } }
 
-/** True where the read that would replace a stand-in card failed, so the card is not still being read. */
-export const CardReadFailed = createContext(false)
+/** How the read that would replace a stand-in card stands: none has answered yet, one has, or it failed. */
+export const CardRead = createContext<'reading' | 'answered' | 'failed'>('reading')
+
+/* An answer that left the card out is not a read still running. */
+const STAND_IN_SENTENCE = {
+  reading: 'This card is being read.',
+  answered: 'This card was not in the last read of your cards, so no photo is shown.',
+  failed: 'This card could not be read.',
+} as const
 
 /* ------------------------------------------------------------------------------ pure facts */
 
@@ -1001,7 +1008,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
   /* The card column is 180 px in one layout and past 240 in another, so the frame is read. */
   const [frame, setFrame] = useState<HTMLButtonElement | null>(null)
   const width = usePhotoWidth(frame)
-  const readFailed = useContext(CardReadFailed)
+  const cardRead = useContext(CardRead)
 
   if (gone !== undefined) {
     return (
@@ -1033,12 +1040,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
 
   /* A stand-in's empty `photo` says nothing of the card's own, so it offers no re-shoot either. */
   if (row.card.stand_in !== undefined) {
-    const sentence =
-      row.card.stand_in === 'unplaced'
-        ? 'This card has no place in a box, so no photo is shown.'
-        : readFailed
-          ? 'This card could not be read.'
-          : 'This card is being read.'
+    const sentence = row.card.stand_in === 'unplaced' ? 'This card has no place in a box, so no photo is shown.' : STAND_IN_SENTENCE[cardRead]
     return (
       <div className="bn-photo browse-absent">
         <AbsentPhotoNote sentence={sentence} />

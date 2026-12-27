@@ -44,7 +44,7 @@ import { absoluteDate, localDay, relativeDate, stampDay, toDate } from './dates'
 import { count as countOf } from './kit/dataRules'
 import { clearToastAction, toast, ToastLine } from './kit/toast'
 import { boxTitle } from './kit/data'
-import { CardPane, CardReadFailed, gameWord, photoSrc, type HeroFigures, type Row } from './CardHero'
+import { CardPane, CardRead, gameWord, photoSrc, type HeroFigures, type Row } from './CardHero'
 import { CardLocations, layoutsOf } from './CardLocations'
 import { Dialog as Overlay } from './kit/overlay'
 import { readPaste, refusalByOrder, foldedOrderKey, DEFAULT_ORDER_SOURCE } from './orderPaste'
@@ -4583,6 +4583,7 @@ function PullStage({
   const shownWalking = useHeld(walking, walk.pending)
   const shownGroup = walkAllGroups.find((group) => group.key === shownKey) ?? null
   const walkHeld = walk.held
+  const cardRead = storeFailed ? 'failed' : store === null ? 'reading' : 'answered'
   /* WHO THE WALK IS FOR: the selected buyer and every ticked one. */
   const walkedGroups = walkAllGroups.filter(
     (group) => group.key === shownKey || shownTicked.has(group.key),
@@ -5186,9 +5187,9 @@ function PullStage({
           <div className="orders-cardcol" ref={cardcolRef} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
             <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={holdsStrip} />
             {missingInPane ? <MissingCards cards={missing} late={latePictures} place="pane" /> : null}
-            <CardReadFailed.Provider value={storeFailed}>
+            <CardRead.Provider value={cardRead}>
               <OrderPickPane walk={walk} owedBySku={owedBySku} shortBySku={shortBySku} foldedPicks={hideSold ? pickedFold.picks : undefined} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
-            </CardReadFailed.Provider>
+            </CardRead.Provider>
           </div>
         </div>
       </div>
@@ -5198,9 +5199,9 @@ function PullStage({
         title={walk.currentRow?.take.name ?? 'The card'}
         className="orders-card-sheet"
       >
-        <CardReadFailed.Provider value={storeFailed}>
+        <CardRead.Provider value={cardRead}>
           <OrderPickPane walk={walk} owedBySku={owedBySku} shortBySku={shortBySku} foldedPicks={hideSold ? pickedFold.picks : undefined} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
-        </CardReadFailed.Provider>
+        </CardRead.Provider>
       </Sheet>
 
       <Sheet open={buyersOpen} onClose={() => setBuyersOpen(false)} title="Buyers" icon="list" className="orders-buyers-sheet">
