@@ -379,7 +379,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   padding-bottom: var(--bn-2);
 }
 
-/* ---- the walk: one row per card per section, "Pick 1 of 2" (UX-198) ------------------ */
+/* ---- the walk: one row per card per section, "Pick 2, 1 here" (UX-198) ------------------ */
 .orders-walk-list { list-style: none; display: flex; flex-direction: column; gap: var(--bn-4); }
 .orders-walk-group { animation: bn-page-in var(--bn-t) var(--bn-ease-out) backwards; }
 .orders-walk-sect {
@@ -449,14 +449,81 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.orders-walk-pick-count { --digits: 8; } /* "12 of 12": the box holds the widest figure (D313) */
-/* The pick chip ends the facts row and holds its widest state in one grid cell: the live pills and each reserve share cell 1/1,
-   the reserves are invisible, so no blank box shows beyond the live pills (D313). */
+.orders-walk-pick-count { --digits: 2; } /* "12": the box holds the widest figure (D313) */
+/* The pick chip leads the pane's take line and holds its widest state in one grid cell: the live pills and each reserve share
+   cell 1/1, the reserves are invisible, so no blank box shows beyond the live pills (D313). */
 .orders-pick-chip { display: inline-grid; font-variant-numeric: tabular-nums; }
 .orders-pick-live, .orders-pick-reserve { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: var(--bn-1); }
 .orders-pick-reserve { visibility: hidden; pointer-events: none; }
 .orders-pick-reserve > .bn-pill::before { content: attr(data-text); }
 .orders-pick-chip .orders-pick-snug { padding: 0 var(--bn-1-5); } /* "Picked" beside a shortage, live and reserved */
+
+/* THE TAKE LINE, under the card head: the number to take first, then who it is for. A narrow pane gives the number a line of
+   its own and names one buyer; a wide one names two beside it. The names box is at least two lines tall, so one buyer and
+   twelve draw the same line, and it grows rather than cut a name. */
+.orders-take {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'chip chip' 'names all';
+  align-items: center;
+  gap: var(--bn-1) var(--bn-3);
+  padding: var(--bn-1) var(--bn-4);
+  border-bottom: 1px solid var(--bn-line);
+}
+.orders-take > .orders-pick-chip { grid-area: chip; justify-self: start; }
+.orders-take-names {
+  grid-area: names;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-block-size: var(--bn-control-h-lg);
+  min-width: 0;
+  list-style: none;
+  font-size: var(--bn-fs-sm);
+  line-height: var(--bn-5);
+  color: var(--bn-ink);
+  overflow-wrap: anywhere;
+}
+.orders-take-names > li + li { display: none; }
+/* The count stays on the line of the name's last word, and a word too long for the column wraps inside it. */
+.orders-take-tail { display: inline-block; max-width: 100%; }
+.orders-take-for,
+.orders-take-n { color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orders-take-n.is-picked { display: inline-block; vertical-align: middle; color: var(--bn-ok); }
+.orders-take > .orders-take-all { grid-area: all; min-height: var(--bn-control-h-lg); min-width: 8.5em; font-variant-numeric: tabular-nums; }
+.orders-take-wide { display: none; }
+@container pane (min-width: 620px) {
+  .orders-take { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'chip names all'; gap: var(--bn-4); padding-inline: var(--bn-5); }
+  .orders-take-names > li + li { display: list-item; }
+  .orders-take-all .orders-take-narrow,
+  .orders-take > .orders-take-all.is-narrow-only { display: none; }
+  .orders-take-wide { display: inline; }
+}
+/* Every buyer, over the page: portalled out of the pane, so these name no ancestor. */
+.orders-take-pop { inline-size: min(22rem, calc(100vw - var(--bn-4))); }
+.orders-take-pop ul { list-style: none; }
+.orders-take-pop li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--bn-4); padding: var(--bn-1-5) var(--bn-3); font-size: var(--bn-fs-md); overflow-wrap: anywhere; }
+
+/* A FACT ON THE ORDERS CARD PANE SHOWS WHOLE OR LEAVES, never a sliver. The facts take two fixed lines: the number, set and
+   game, where the game and then the set wrap out of sight whole (the line's title still says them), and under them the
+   finish, rarity and state, none of which shrinks. `#/inventory`'s own pane keeps its one line (`BoxBrowse.css`). */
+:is(.orders-cardcol, .orders-card-sheet) .browse-hero-sub {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  block-size: calc(2 * var(--bn-pill-h) + var(--bn-1-5));
+  row-gap: var(--bn-1-5);
+}
+:is(.orders-cardcol, .orders-card-sheet) .browse-hero-sub > .browse-hero-parts {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 0 0 100%;
+  min-width: 0;
+  block-size: var(--bn-pill-h);
+  line-height: var(--bn-pill-h);
+  overflow: hidden;
+}
+:is(.orders-cardcol, .orders-card-sheet) .browse-hero-parts > span { flex: none; max-width: 100%; }
+:is(.orders-cardcol, .orders-card-sheet) .browse-hero-sub > .bn-pill-outline { flex: none; }
 .orders-walk-for { grid-area: for; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Which condition, where the walk holds two of one card: under the name. */
 .orders-walk-condition { grid-column: 2 / -1; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }

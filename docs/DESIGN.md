@@ -610,6 +610,7 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
   pane    520   BoxBrowse — the band stacks: the two lead figures sit under the identity
   pane    559   BoxBrowse — the photograph stops short of the full width
   pane    560   BoxBrowse — the photo/copies band splits in two
+  pane    620   Orders — the walk's take line names two buyers, beside the number to take
   pane    760   BoxBrowse — the fact grid goes to two columns
   shipping-since 379  Shipping — the import card's warning holds a fourth line
   shipping-since 539  Shipping — the import card's warning holds a third line
@@ -620,6 +621,7 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
   bn-page 559   Pricing — the row becomes two lines, the price on the right with Market under it;
                 BoxShelf — that notice's sentence takes a second line, and Try Again draws its mark alone
   bn-page 899   Pricing — the trend leaves the row (the product view has it), and Market and Lowest become one labelled line under the facts
+  bn-page 900   Pricing — the send card's status row is wide enough for two close lines, so its presses are lower and clear the block under it
   (unnamed) 520, 640   RunPanel — the run detail's own steps, on `.runs-detail`
   runs    699   RunPanel — the run list and an opened run stay one pushed-nav column below this
   runs    700   RunPanel — the run list and the opened run split into a master and a detail pane
@@ -792,6 +794,20 @@ rule survives it**: the fill means "exactly one thing to do". D29's eligibility 
 
 Photo as large as the viewport allows, then one sentence naming what the system found, then
 the candidate rows with their prices. Answering advances immediately.
+
+**Answers that share a card name lead with what differs.** Where every row has one card name, the name stands above the
+rows, with the facts they share under it. Each row then leads with what differs: the set, the number or both, and the
+finish follows. Where set and number are shared, the finish leads. Where only some rows share a name, each of those leads
+with what differs among them, and its name follows. Every other row leads with its name. Where nothing on file differs but
+the price, the screen says so. Where only the rarity differs and a row has none on file, that row says "No rarity on file".
+
+No row draws a set code. A listed row carries none, and a waiting card in a box names no game, so the screen cannot tell
+which table of codes to read. The number is drawn as the file holds it.
+
+A card's listed rows have the word Market over their prices, beside the room for that heading. Search results and a card
+with no listed rows have neither. The room is there with or without a heading, and holds the name and two lines of facts.
+So a heading of that size does not move the first row. The question and the sentence above can still differ in height
+from card to card.
 
 **"NO LEFT/RIGHT SPLIT" WAS THIS SECTION'S RULE AND IS REVERSED ABOVE 900px, ON THE OWNER'S
 APPROVAL OF 2026-08-24 AND ON A MEASUREMENT THIS FILE NEVER HAD.** The sentence that stood

@@ -2,7 +2,7 @@
 // Governs: D16, D61, D63, D117, D196, D218
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Download, type Page, type Route } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, unloadPrevented } from './shell'
 import { batchOf, order as orderRow, payloadOf, progressOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
 
 import type { OrderLineProgress, OrderRow, ShippingBatch } from '../src/types'
@@ -941,6 +941,7 @@ test('an export that runs out of time is let go, with a sentence that says why',
   await page.clock.runFor(120_000)
 
   await expectLetGo(page)
+  await expect.poll(() => unloadPrevented(page), 'an export the server dropped still holds the page').toBe(false)
   await expect.soft(page.locator('.shipping-note')).toContainText(/expired|ran out|no longer/i)
   await expect.soft(page.locator('.shipping-note'), 'the expired card names a number of minutes').not.toContainText(
     A_TIME_SPAN,
@@ -972,6 +973,25 @@ test('a replacement read before the old deadline outlives it', async ({ page }) 
   await page.clock.runFor(60_000)
 
   await expect(page.locator('a.shipping-download')).toBeVisible()
+})
+
+test('a read export holds the page, on another screen too, until it is forgotten', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  expect(await unloadPrevented(page), 'no file is read, so a reload asks nothing').toBe(false)
+  await readExport(page)
+  await expect(page.locator('a.shipping-download')).toBeVisible()
+  await expect.poll(() => unloadPrevented(page), 'a reload drops the read export with no question').toBe(true)
+  await page.evaluate(() => {
+    window.location.hash = '#/gallery'
+  })
+  await expect(page.locator(VIEW)).toHaveCount(0)
+  expect(await unloadPrevented(page), 'on another screen a reload drops the read export with no question').toBe(true)
+  await page.evaluate(() => {
+    window.location.hash = '#/shipping'
+  })
+  await page.getByRole('button', { name: 'Forget This File', exact: true }).click()
+  await expect(page.locator('a.shipping-download')).toHaveCount(0)
+  await expect.poll(() => unloadPrevented(page), 'a forgotten export still holds the page').toBe(false)
 })
 
 for (const press of [
@@ -1539,6 +1559,7 @@ test('an export with no orders that expires offers to close it, not to clear a l
   await open(page, { batch: batchOf([], { expires_in: 90 }) })
   await readExport(page)
   await expect(page.getByRole('button', { name: 'Forget this export' })).toBeVisible()
+  expect(await unloadPrevented(page), 'an export with no order holds the page').toBe(false)
 
   await page.clock.runFor(120_000)
 

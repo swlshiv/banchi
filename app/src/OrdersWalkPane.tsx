@@ -7,7 +7,7 @@
  * cards, and the density order are exactly what the solver already decided.
  *
  * A ROW IS A PICK COUNT (D212, D279, UX-198): one card in one section,
- * "Pick 1 of 2", never a list of chosen copies. The hook below still keeps one internal row per
+ * "Pick 2, 1 here", never a list of chosen copies. The hook below still keeps one internal row per
  * copy of the solver's reach, because the press and its undo act on one physical copy; the list
  * folds them by take. `here` is the solver's own flag and this file does not recompute it.
  *
@@ -20,7 +20,7 @@
  * used to be `WalkCardPane` here is now `Orders.tsx`'s own use of `CardHero.tsx:CardPane` and
  * `CardLocations.tsx:CardLocations`, reused whole rather than forked — the walk-only pane and
  * its `orders-card-*` classes are deleted, not adapted. `pickFigureOf` and `RowAction` are
- * exported from here because `Orders.tsx` still needs them: the "Pick N of M" figure, and the
+ * exported from here because `Orders.tsx` still needs them: the "Pick N" figure, and the
  * one press (Mark sold / Undo) `CardLocations`'s own `renderAction` slot calls per copy.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -34,7 +34,7 @@ import { saleAbout } from './OrdersHubStore'
 import { SectionTitle } from './SectionTitle'
 import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
-import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, describeFailure, failureGotNoAnswer, failureTone, getInventoryBox, getInventoryCopies, isFinalUndoRefusal, photoUrl, unconfirmedSaid, unconfirmedSale, walkPlan } from './server'
+import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, describeFailure, failureGotNoAnswer, failureTone, getInventoryBox, getInventoryCopies, getOrders, isFinalUndoRefusal, photoUrl, unconfirmedSaid, unconfirmedSale, walkPlan } from './server'
 import type { Failure } from './server'
 import type {
   InventoryCard,
@@ -138,7 +138,7 @@ function stillAsked(take: WalkPlanTake, picked: number | undefined, waived: numb
   return Math.max(0, take.wanted - (picked ?? 0) - (waived ?? 0))
 }
 
-/** What a row's "Pick X of Y" (or "Pick X" plus a short flag) should say.
+/** What a row and the pane say of a take: "Pick N", "M here" and "K short".
  *
  *  `onHand` IS THE STORE-WIDE ON-HAND COUNT FOR THE SKU — `take.copies` already lists every
  *  on-hand copy, not only this stop's reach (D212/D93/D97), so its length is the true
@@ -167,8 +167,7 @@ export function pickFigureOf(
      or the card's shortage where this line is the one to say it (`shortSharesOf`). */
   if (take.wanted === 0) return { of: 0, short, total: 0, here: 0, done: false }
   /* A SOLD COPY IS NOT STILL TO PICK AND NOT ON HAND: `groupOf` keeps every take copy (the rows draw sold ones), so a
-     caller that holds the walk's `soldKeys` passes them and this nets them out of every figure below. With none passed
-     (the walk list's rows) the figures are exactly what they were. */
+     caller that holds the walk's `soldKeys` passes them and this nets them out of every figure below. */
   const unsold = take.copies.filter((copy) => !soldKeys.has(copy.key))
   const onHand = unsold.length
   /* `picked` IS THIS PICK'S OWN SALES (`askedNow`): a sale counts where it was pressed, whichever stop's copy it was,
@@ -982,6 +981,18 @@ function unnamedSkus(held: WalkPlan, answer: WalkPlan): string[] {
   return [...new Set(takesOf(held).map((take) => take.sku))].filter((sku) => !named.has(sku))
 }
 
+/** Does `answer` owe some buyer none of a held card that the orders read still says their order is owed? A plan read does
+ *  not say why: the card was picked for them on another screen, or their line no longer asks for it. */
+function owesNoneUnsaid(held: WalkPlan, answer: WalkPlan, orders: ReadonlyMap<string, OrderRow>): boolean {
+  return takesOf(held).some((take) => {
+    const owing = new Set(refsOf(answer, take.sku).map((ref) => ref.key))
+    return take.for.some((ref) => {
+      const row = owing.has(ref.key) ? undefined : orders.get(ref.key)?.progress.find((one) => one.sku === take.sku)
+      return row !== undefined && row.closed_at == null && row.outstanding > 0
+    })
+  })
+}
+
 /** The receipts whose card the store has on hand again: the sale was taken back on another screen. */
 function reversedSales(receipts: ReadonlyMap<string, Receipt>, answer: WalkPlan, onHand: OnHand | null): string[] {
   const there = new Set(takesOf(answer).flatMap((take) => take.copies.map(copyIdOf)))
@@ -1484,6 +1495,9 @@ export function useOrderWalk({
   planNow.current = read
   const ordersNow = useRef(ordersByKey)
   ordersNow.current = ordersByKey
+  /* THE ORDERS A RETURN READ FOR THE "PICKED" WORD (`readWalk`), over the orders read it was taken after. The screen's
+     next orders read is newer and drops them. */
+  const [proof, setProof] = useState<{ readonly under: ReadonlyMap<string, OrderRow>; readonly rows: ReadonlyMap<string, OrderRow> } | null>(null)
   const writes = useRef(0)
   const answeredAt = useRef(new Map<string, number>())
   const [loading, setLoading] = useState(false)
@@ -1523,7 +1537,15 @@ export function useOrderWalk({
     const held = planNow.current
     const unnamed = held === null || closedNow(held) === null ? [] : unnamedSkus(held.plan, answer)
     const onHand = unnamed.length === 0 ? null : await readOnHand(unnamed).catch(() => null)
-    if (live.current && currentSig.current === sig) land(sig, answer, issued, onHand, returned)
+    /* A return reads the plan, not the orders. Where only the orders can say whether a buyer's card was picked, they are
+       read for that word alone: the buyer list, the figures and the walked set stay as they are (D313). */
+    const under = ordersNow.current
+    const unsaid = returned && held !== null && closedNow(held) !== null && owesNoneUnsaid(held.plan, answer, under)
+    const orders = unsaid ? await getOrders().catch(() => null) : null
+    if (live.current && currentSig.current === sig) {
+      if (orders !== null) setProof({ under, rows: new Map(orders.orders.map((order) => [order.key, order] as const)) })
+      land(sig, answer, issued, onHand, returned)
+    }
   }
 
   /* A READ A WRITE OVERTOOK is asked once more when the line is empty: it may show the store from before that write. */
@@ -2151,8 +2173,9 @@ export function useOrderWalk({
     /** How many sales count against each pick, by `takeKey` (`askedNow`): the strip, the list and the chip read it. */
     pickedBy,
     closed,
-    gone,
     waived,
+    /** Every order as the newest orders read says it, by key: the screen's, or the one a return took (`readWalk`). */
+    ordersByKey: proof?.under === ordersByKey ? proof.rows : ordersByKey,
     startOnFirstStop: () => setStartPress((n) => n + 1),
     newestUndoKey,
     rawCards,
@@ -2302,6 +2325,14 @@ function askedSinceRead(walk: Tally & Pick<OrderWalk, 'sections' | 'soldKeys'>):
   )
 }
 
+/** This walk's sales that no progress row of `orders` lists yet, so the orders read does not count them. `copies` are the
+ *  walk's, which name each sale's capture. */
+function unreadSales(receipts: ReadonlyMap<string, Receipt>, copies: readonly WalkPlanCopy[], orders: ReadonlyMap<string, OrderRow>): Receipt[] {
+  const listed = new Set([...orders.values()].flatMap((order) => order.progress.flatMap((row) => row.copies)))
+  const captureOf = new Map(copies.map((copy) => [copy.key, copy.capture_id] as const))
+  return [...receipts].filter(([key, receipt]) => isSale(receipt) && !listed.has(captureOf.get(key) ?? '')).map(([, receipt]) => receipt)
+}
+
 /** THE COPIES THE ORDERS READ STILL COUNTS TO PICK AND THE WALK NO LONGER ASKS FOR (`behind`), by the read's `counts`, and
  *  how many of those this walk sold itself (`sold`): its sales of a copy that no progress row of `orders` lists yet. A
  *  copy that left on another screen is no sale here, whether or not the read counts it. */
@@ -2310,15 +2341,13 @@ export function aheadOfRead(
   counts: ReadonlyMap<string, CopyCounts>,
   orders: ReadonlyMap<string, OrderRow>,
 ): { readonly behind: number; readonly sold: number } {
-  const listed = new Set([...orders.values()].flatMap((order) => order.progress.flatMap((row) => row.copies)))
-  const captureOf = new Map(allTakeLinesOf(walk.sections).flatMap((line) => line.take.copies.map((copy) => [copy.key, copy.capture_id] as const)))
-  const unread = [...walk.receipts].filter(([key, receipt]) => isSale(receipt) && !listed.has(captureOf.get(key) ?? ''))
+  const unread = unreadSales(walk.receipts, allTakeLinesOf(walk.sections).flatMap((line) => line.take.copies), orders)
   let behind = 0
   let sold = 0
   for (const [sku, asked] of askedSinceRead(walk)) {
     const copies = Math.max(0, (counts.get(sku)?.toPick ?? 0) - asked)
     behind += copies
-    sold += Math.min(unread.filter(([, receipt]) => receipt.sku === sku).length, copies)
+    sold += Math.min(unread.filter((receipt) => receipt.sku === sku).length, copies)
   }
   return { behind, sold }
 }
@@ -2347,14 +2376,34 @@ function cardLinesOf<T extends PickLine>(lines: readonly T[]): T[][] {
   return [...bySku.values()]
 }
 
-/** Who a take is for, in words: the buyers' names, once each. */
-export function takeBuyers(take: WalkPlanTake): string {
-  const names: string[] = []
+/** Each buyer a take is for, once by name, with what that buyer is still owed of the card over every place it is in (each
+ *  take of a card names the same orders). The sales no answer has reached yet come off, as `walkOwedOf` takes them off.
+ *  `picked` NEEDS PROOF, never only a debt of 0: an order also owes a walk nothing where its line was closed or dropped.
+ *  It is true where the copies the orders read records, with this walk's sales it does not count yet, fill the line of
+ *  every order that buyer has here. */
+export function takeBuyersOwed(
+  take: WalkPlanTake,
+  walk: Pick<OrderWalk, 'receipts' | 'ordersByKey'>,
+): readonly { readonly name: string; readonly owed: number; readonly picked: boolean }[] {
+  const waiting = unansweredOf(walk.receipts, take.sku)
+  const unread = unreadSales(walk.receipts, take.copies, walk.ordersByKey)
+  const buyers = new Map<string, { owed: number; picked: boolean }>()
   for (const ref of take.for) {
     const name = orderBuyerLabel(ref)
-    if (!names.includes(name)) names.push(name)
+    const before = buyers.get(name) ?? { owed: 0, picked: true }
+    const row = walk.ordersByKey.get(ref.key)?.progress.find((one) => one.sku === take.sku)
+    const sold = unread.filter((receipt) => receipt.orderKey === ref.key && receipt.sku === take.sku).length
+    buyers.set(name, {
+      owed: before.owed + Math.max(0, ref.owed - (waiting.get(ref.key) ?? 0)),
+      picked: before.picked && row !== undefined && row.outstanding <= sold,
+    })
   }
-  return names.join(', ')
+  return [...buyers].map(([name, buyer]) => ({ name, ...buyer }))
+}
+
+/** Who a take is for, in words: the buyers' names, once each. */
+function takeBuyers(take: WalkPlanTake): string {
+  return [...new Set(take.for.map((ref) => orderBuyerLabel(ref)))].join(', ')
 }
 
 /** The printed card a take is one condition of, or null for a card with no name to match it by. */
@@ -2473,8 +2522,8 @@ export function usePickedFold(walk: OrderWalk, hideSold: boolean): { readonly pi
 }
 
 /** THE WALK IS A PICK COUNT, NOT A LIST OF CHOSEN COPIES (D212, D279,
- *  UX-198). A row is one card in one section: where it is, what it is, how many to pick here of
- *  how many the walk's orders want, and, when the walk holds more than one buyer, for whom. The
+ *  UX-198). A row is one card in one section: where it is, what it is, how many to pick of the
+ *  card and how many of them are here, and, when the walk holds more than one buyer, for whom. The
  *  copies themselves, every one of them, are in the card pane beside it. No tick on a row: the
  *  ticks are on buyers (§13). */
 export function WalkList({
@@ -2501,7 +2550,7 @@ export function WalkList({
   readonly hideSold: boolean
   /** `usePickedFold`'s lines. */
   readonly foldedPicks: ReadonlySet<string>
-  /** What the walked orders still want of each SKU, across every stop. The "of N". */
+  /** What the walked orders still want of each SKU, across every stop. The card's "Pick N". */
   readonly owedBySku: ReadonlyMap<string, number>
   /** Each card's shortage (`useWalkShorts`), for each row's share of it (`shortSharesOf`). */
   readonly shortBySku: ReadonlyMap<string, number>
@@ -2529,6 +2578,13 @@ export function WalkList({
   for (const [card, seen] of conditions) if (seen.size > 1) heldLines.current.twoConditions.add(card)
   const walkOwed = walkOwedOf(owedBySku, walk)
   const shorts = shortSharesOf(allTakeLinesOf(walk.sections), shortBySku, hideSold ? foldedPicks : undefined)
+  /* A CARD SAYS ITS TOTAL ONCE: its first line still to pick says "Pick N" for every place it is in. By SKU. */
+  const leads = new Map<string, string>()
+  for (const line of allTakeLinesOf(walk.sections)) {
+    if (line.take.wanted === 0 || pickedAllOf(line, walk) || leads.has(line.take.sku)) continue
+    if (hideSold && foldedPicks.has(line.takeKey)) continue
+    leads.set(line.take.sku, line.takeKey)
+  }
 
   if (walk.loading && walk.plan === null && walk.failure === null) {
     return (
@@ -2558,19 +2614,11 @@ export function WalkList({
             {isFolded ? null : <ul className="orders-walk-rows">
               {shown.map((line) => {
                 const done = pickedAllOf(line, walk)
-                /* A copy another screen took is not on hand, unless it is what filled this line. */
-                const waived = walk.waived.get(line.takeKey) ?? 0
-                /* A line not yet filled makes the pane's own call, so the two say one "of". */
-                const short = shorts.get(line.takeKey)
-                const figure = !done
-                  ? pickFigureOf(line.take, walkOwed, short, walk.soldKeys, walk.pickedBy.get(line.takeKey), waived)
-                  : waived > 0
-                    ? pickFigureOf(line.take, walkOwed, short)
-                    : pickFigureOf(line.take, owedBySku, short, walk.gone)
-                /* A filled line says all it wanted. A copy filled on another screen lowered what is owed, so that line's
-                   "of" is the newer figure the card's other lines say. */
+                /* The pane's own call, so the two say one total and one "here". */
+                const figure = pickFigureOf(line.take, walkOwed, shorts.get(line.takeKey), walk.soldKeys, walk.pickedBy.get(line.takeKey), walk.waived.get(line.takeKey) ?? 0)
+                /* A filled line says all it wanted. */
                 const stillWanted = askedOf([line], walk)
-                const asks = done ? line.take.wanted : stillWanted
+                const leading = leads.get(line.take.sku) === line.takeKey
                 const current = line.rows.some((row) => row.rowKey === walk.current)
                 /* A LINE PRINTS THE NUMBERS OF THE COPIES STILL THERE: a sold copy's number is the next card's now. */
                 const slots = line.rows
@@ -2626,13 +2674,19 @@ export function WalkList({
                         ) : (
                           <>
                             {done ? <Icon name="check" size={14} /> : null}
-                            {/* THE FIGURE IS ONE UNBREAKABLE PART: in a narrow column the word may wrap above it, but
-                                "1 of 1" never breaks to three lines. */}
-                            {done ? 'Picked' : 'Pick'}{' '}
-                            <span className="orders-walk-pick-count bn-live-count bn-live-count-start">
-                              {asks}
-                              {figure.short > 0 ? null : ` of ${figure.of}`}
-                            </span>
+                            {/* THE PANE'S OWN WORDS: "Pick N" is the card's total, "M here" is what this place holds of it. */}
+                            {done || leading ? (
+                              <>
+                                {done ? 'Picked' : 'Pick'}{' '}
+                                <span className="orders-walk-pick-count bn-live-count bn-live-count-start">{done ? line.take.wanted : figure.of}</span>
+                              </>
+                            ) : null}
+                            {!done && (!leading || figure.here < figure.of) ? (
+                              <>
+                                {' '}
+                                <Pill>{figure.here} here</Pill>
+                              </>
+                            ) : null}
                             {figure.short > 0 ? (
                               <>
                                 {' '}
