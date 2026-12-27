@@ -45,7 +45,8 @@
     GET    /boxes/<box>/photos             what a reclaim would delete: sold cards whose
                                            photograph is still on disk, and the bytes (D89)
     POST   /boxes/<box>/photos/reclaim     delete those photographs, keep every record, keep
-                                           each one's digest. `confirm: true`. No undo.
+                                           each one's digest. `confirm: true`, and `cids`, the
+                                           cards the count above named. No undo.
     POST   /boxes/<box>/listings/release   give up what this box's copies could account for,
                                            on the operator's word (D34)
     GET    /search?q=<text>                find a card by name, number, SKU, set hint or note
@@ -1107,8 +1108,8 @@ def _section_slots(inventory: master.Inventory, to_box: int, aim: Tuple[str, str
 RELEASE_FIELDS = ("confirm",)
 # D89's reclaim takes the same one field, for the same reason: the route's whole content is
 # a person's decision that these photographs are disposable, and a request that did not say
-# so on purpose must not make it by accident.
-RECLAIM_FIELDS = ("confirm",)
+# so on purpose must not make it by accident. `cids` is the cards that the free count named.
+RECLAIM_FIELDS = ("confirm", "cids")
 
 # `PUT /inventory/<box>` accepts the claims plus ONE non-claim field. `indices` narrows the
 # sweep from "every eligible card in the box" to the ones the operator actually selected —
@@ -6388,14 +6389,16 @@ def _box_digest(inventory: master.Inventory, box: int) -> str:
 
 def _layout_digest(inventory: master.Inventory, box: int) -> str:
     """THE BOX AS A SCREEN READ IT: the Map's Confirm gate, and the name a delete, a whole-box move,
-    a whole-box claim and a sections save carry (`_check_box_as_read`). `_box_digest` hashes every field of every card — a note, a photo, a
-    SKU, a price — and the re-review proved that a plain note edit between Edit layout and
-    Confirm refuses the whole draft over a fact no layout move reads. This digest is narrower
-    on purpose: the box's own dividers, and each card's `cid` (identity), `order` (its key),
-    `state` (on hand or departed) and the section it currently sits in — exactly what
-    `do_move_sections_batch` and `do_move_range`/`do_move_sections` depend on. A card
-    captured, sold, retired, removed or moved still changes one of those four and still
-    refuses; a note, photo, SKU or price edit touches none of them and does not.
+    a whole-box claim and a sections save carry (`_check_box_as_read`). `_box_digest` hashes every
+    field of every card, so a plain note edit would refuse those presses over a fact no layout
+    move reads. This digest is narrower on purpose: the box's own dividers, and each card's `cid`
+    (identity), `order` (its key), whether it is on hand or departed, and the section it sits
+    in: what `do_move_sections_batch` and `do_move_range`/`do_move_sections` depend on. A card
+    captured, sold, retired, removed or moved changes one of those and refuses. A note, photo,
+    SKU or price edit does not, and neither does an identification, which moves no card.
+
+    NO `Card` IS BUILT (D88). `cid` and the state come off the one read of the box that the box
+    list's own row has made, so the list's digests cost no statement of their own.
 
     `layout_of` ALREADY WALKS EVERY SLOT IN SECTION ORDER, so the ordinal it hands back at
     each slot is read here rather than recomputed — the same shape `_section_idents` reads,
@@ -6408,17 +6411,20 @@ def _layout_digest(inventory: master.Inventory, box: int) -> str:
         # A layout that will not validate has no sections to read. The box is still read and repaired.
         return _box_digest(inventory, box)
     dividers = [(sec["div"], sec.get("name")) for sec in sections]
+    rows = dict(inventory.cards.select(("cid", "state"), box=int(box)))
+    order = inventory.box_order(box)
     cards = []
     for ordinal, sec in enumerate(sections, start=1):
         for index in sec["slots"]:
-            card = inventory.cards.get(master.position_key(box, index))
-            if card is None:
+            row = rows.get(master.position_key(box, index))
+            if row is None:
                 continue
+            cid, state = row
             cards.append({
                 "index": int(index),
-                "cid": card.cid,
-                "order": card.order,
-                "state": card.state,
+                "cid": cid,
+                "order": order.of(index),
+                "on_hand": master.state_is_on_hand(state),
                 "section": ordinal,
             })
     body = {"exists": entry is not None, "dividers": dividers, "cards": cards}
@@ -6861,17 +6867,16 @@ def do_move_sections_batch(payload: dict) -> dict:
     `?with_digest=1`) when the owner pressed `Edit layout`. ONLY THE BOXES THE MOVES NAME are
     compared, put into the undo and answered (D264): a change in any other box blocks neither
     this press nor its undo. `content_digest` is
-    `_layout_digest` — ONLY what a layout move depends on (the owner's ruling, 2026-09-27:
-    "Only layout changes"): the box's own dividers, and each card's identity, order key,
-    section and state. `layout_token` alone is BLIND TO A CARD (the strict review's first
-    finding, 2026-09-27): a card captured into a section, or sold out of one, changes
-    nothing about the section's own divider list. `_box_digest` — every field of every
-    record — went too far the other way (the re-review's finding, 2026-09-28): a note,
-    photo, SKU or price edit changes it too, refusing a draft over a fact no layout move
-    reads. `_layout_digest` sits between the two on purpose. Each named box's digest is checked
-    against its CURRENT one before a single write happens — a card captured, sold, retired,
-    removed or moved still refuses the WHOLE draft with `draft_stale`; a note, photo, SKU or
-    price edit does not. `moves` is the ordered list of section moves the draft recorded,
+    `_layout_digest` — ONLY what a layout move depends on: the box's own dividers, and each
+    card's identity, order key, section and whether it is on hand. `layout_token` alone is
+    BLIND TO A CARD: a card captured into a section, or sold out of one, changes nothing about
+    the section's own divider list. `_box_digest` — every field of every record — goes too far
+    the other way: a note, photo, SKU or price edit changes it too, refusing a draft over a
+    fact no layout move reads. `_layout_digest` sits between the two on purpose. Each named
+    box's digest is checked against its CURRENT one before a single write happens — a card
+    captured, sold, retired, removed or moved refuses the WHOLE draft with `draft_stale`; a
+    note, photo, SKU or price edit, or an identification, does not. `moves` is the ordered
+    list of section moves the draft recorded,
     each the same shape `first`..`last`, `to_box`/`new_box`, `before` that a single move
     sends — but never its own section `cid` list or `layout_token`, because a later move in the same
     draft may target a box an earlier move in the SAME draft already changed; the one
@@ -7614,7 +7619,8 @@ def do_box_photos(box: int) -> dict:
     FIRST — `do_box_listings`' shape, for `do_box_listings`' reason: the count and the bytes
     are on screen before the control that deletes them exists (D33, one register down).
 
-    `reclaimable` is sold cards with a photograph on disk; `reclaimed` is sold cards whose
+    `reclaimable` is sold cards with a photograph on disk, each named by `cid` so the press
+    can say which cards this count held; `reclaimed` is sold cards whose
     photograph already went, with the digest each kept. `on_hand_photos` is what the box
     would still hold afterwards, so the panel can say what a reclaim does NOT touch.
     """
@@ -7637,6 +7643,7 @@ def do_box_photos(box: int) -> dict:
             "cards": len(reclaimable),
             "bytes": sum(size for *_, size in reclaimable),
             "indices": [at for at, *_ in reclaimable],
+            "cids": [card.cid for _at, _key, card, _path, _size in reclaimable if card.cid],
         },
         "reclaimed": {
             "cards": len(reclaimed),
@@ -7647,7 +7654,13 @@ def do_box_photos(box: int) -> dict:
 
 
 def do_reclaim_box_photos(box: int, payload: dict) -> dict:
-    """Delete the photographs of every sold card in this box, keeping every record (D89).
+    """Delete the photographs of the sold cards in this box that the free count named, keeping
+    every record (D89).
+
+    THE PRESS NAMES THE COUNT IT ANSWERS, by each card's `cid`. A sheet can stand open while
+    another device sells more of the box, so only a card that is in `cids` AND still sold gives
+    up its photograph. A card sold since the count keeps it and is counted in `left_sold_since`;
+    a counted card that came back on hand keeps it too. A press with no list is refused.
 
     THE THIRD SHAPE, and the one this store did not have. Capture-undo deletes the record AND
     the photograph (D10); `sold` and `retired` keep both (D26). What the 100k pile needs is a
@@ -7681,6 +7694,14 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
             "confirm_required",
             "Reclaiming deletes photographs that cannot be regenerated. Confirm it, then try again.",
         )
+    counted = payload.get("cids")
+    if not isinstance(counted, list) or not all(isinstance(cid, str) for cid in counted):
+        raise BadRequest(
+            HTTPStatus.BAD_REQUEST,
+            "read_required",
+            "This page did not say which cards it had counted, so nothing was deleted. Reload the page, then try again.",
+        )
+    named = set(counted)
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
@@ -7703,7 +7724,11 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
 
         going = []
         unreadable = []
+        left_sold_since = 0
         for _at, key, card, path, size in reclaimable:
+            if card.cid not in named:
+                left_sold_since += 1
+                continue
             if not card.photo_reclaimed_at:
                 try:
                     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -7727,6 +7752,7 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
         "keys": keys,
         "already_reclaimed": len(already),
         "unreadable": unreadable,
+        "left_sold_since": left_sold_since,
     }
 
 
