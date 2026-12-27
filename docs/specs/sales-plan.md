@@ -104,7 +104,7 @@ DEBT68. `price_postings` (D243) records every posted price, one row per SKU per 
 ruled to build B first, then A. Both wait for the gate. The gate is closed while one SKU holds a
 second posting, meaning `price_postings` rows exceed its distinct SKUs. One posting is a point and
 draws no history. Measured on the owner's store: 103 rows over 103 distinct SKUs, so the gate is
-closed. The product-history route already carries a SKU's postings as `asking_postings`, and the
+closed. The product-history route already carries a SKU's postings that stood at TCGplayer as `asking_postings`, and the
 history card on `#/pricing` draws them, so A needs no new route. B reads across SKUs, so it
 needs one new read route over `store/db.py`'s postings reads, one client function in `app/src/server.ts`
 and one wire type in `app/src/types.ts`. Neither writes.

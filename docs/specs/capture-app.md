@@ -315,7 +315,10 @@ it shares their trigger primitive.
   tell which section that is, the line leaves it out.
 - The new section's number and first card in that note, and the numbers of the later sections
   that moved up, are read the same way. Where the screen cannot tell which section is the new
-  one, the note says only `Section` for it and names no later sections.
+  one, as after another device moved its divider, the note says `A section was started.` and
+  names no later sections. Where the new divider was taken out, which the screen says only when
+  the box also has fewer sections than the note was written with, the note says
+  `The new section is gone.`, with no check, no closed count and no later sections.
 - While the last section is empty, its first card is the box's next card, because that card
   goes right behind the divider. The screen does not count a place that a removed card left.
 - An `S` on a pick that the box no longer holds, or holds under other dividers, writes no

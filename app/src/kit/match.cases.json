@@ -238,5 +238,17 @@
     "query": "OP01-001",
     "fields": { "numbers": ["OP01-001"] },
     "match": true
+  },
+  {
+    "note": "a set-10 number typed part way is not a set-1 number: the set code's hyphen is kept",
+    "query": "OP10-01",
+    "fields": { "numbers": ["OP01-001"] },
+    "match": false
+  },
+  {
+    "note": "a set code typed without its zero still finds its card",
+    "query": "OP1-001",
+    "fields": { "numbers": ["OP01-001"] },
+    "match": true
   }
 ]

@@ -438,7 +438,9 @@ type Halt =
       /** The divider key of the picked section, once the box is known to hold it. "Keep" follows this key and
        *  says the number the section has at this render. */
       keepDiv: string | null
-      /** The box was read after the refusal, and it no longer holds the picked divider. */
+      /** The box's sections in the read that found `keepDiv`: a later read without that key is judged against them. */
+      keepSpans?: readonly SectionDetail[]
+      /** The box was read after the refusal, and the picked divider was taken out. */
       gone?: boolean
       /** The pick's own clock ran out (D300). Nothing was refused, so the copy names the expiry. */
       expired?: boolean
@@ -832,11 +834,16 @@ const passedIn = (spots: readonly Spot[], box: number | null): Spot[] =>
  *  screen writes for it now. Undefined where there is no key, or `spans` no longer holds it. */
 const spanAt = (spans: readonly SectionDetail[], div: string | null | undefined): SectionDetail | undefined =>
   div === null || div === undefined ? undefined : spans.find((span) => span.div === div)
+/** Whether `now`, a later read of the box that `then` was read from, holds a divider fewer. The store reads the same
+ *  number of dividers as the same dividers moved, so a key that is missing then is no divider taken out. A read with
+ *  no sections tells nothing. */
+const dividerTakenOut = (then: readonly SectionDetail[], now: readonly SectionDetail[]): boolean =>
+  now.length > 0 && now.length < then.length
 /** Which section of `now` is `was`, a section of `then`, read under another layout. A re-space gives every divider a
  *  new key, and an old key can then name another section. So sections that match, count for count and name for name,
  *  say that at most the keys moved, and the place in the list holds. Else the key holds where the other dividers kept
- *  theirs, or none was added. `gone`: the key holds and no section has it. No `span` and no `gone` where the screen
- *  cannot tell. */
+ *  theirs, or none was added. `gone`: the key holds, no section has it and a divider was taken out. No `span` and no
+ *  `gone` where the screen cannot tell. */
 const sameSection = (
   was: SectionDetail,
   then: readonly SectionDetail[],
@@ -854,7 +861,7 @@ const sameSection = (
     then.every((a) => a.div === was.div || spanAt(now, a.div) !== undefined) ||
     now.every((b) => spanAt(then, b.div) !== undefined)
   const span = keysHold ? spanAt(now, was.div) : undefined
-  return { span, gone: keysHold && span === undefined }
+  return { span, gone: keysHold && span === undefined && dividerTakenOut(then, now) }
 }
 /** Its number now: a divider put in farther back renumbers it. */
 const spotNumber = (spot: Spot, spans: readonly SectionDetail[]): number | null =>
@@ -4157,6 +4164,7 @@ export function CaptureScreen() {
       setHalt(raised)
       const picked = about.section
       let keepDiv: string | null = null
+      let keepSpans: readonly SectionDetail[] | undefined
       let gone = false
       try {
         const asked = nextAsk()
@@ -4168,6 +4176,7 @@ export function CaptureScreen() {
           if (picked !== null && picked.div != null) {
             const now = sameSection(picked, about.spans, fresh.sections_detail)
             keepDiv = now.span?.div ?? null
+            keepSpans = fresh.sections_detail
             gone = now.gone
           }
         }
@@ -4176,7 +4185,7 @@ export function CaptureScreen() {
         // one action the box's OLD record can still support: the last section.
       }
       // Only the stop this read was for: one already answered stays answered.
-      setHalt((prev) => (prev === raised ? { ...raised, keepDiv, gone, reading: false } : prev))
+      setHalt((prev) => (prev === raised ? { ...raised, keepDiv, keepSpans, gone, reading: false } : prev))
     },
     [nextAsk, sectionPickKey, takeBoxes],
   )
@@ -6156,11 +6165,13 @@ export function CaptureScreen() {
       ? captureBoxLabel(halt.box, boxNameOf(halt.box))
       : null
   /* What "Keep" would take, as the box holds it at this render: a later read can renumber it, or take it out. */
-  const keepSpan =
-    halt !== null && halt.where === 'section'
-      ? spanAt(boxRecords.find((record) => record.box === halt.box)?.sections_detail ?? [], halt.keepDiv)
-      : undefined
-  const stopGone = halt !== null && halt.where === 'section' && (halt.gone === true || (halt.keepDiv !== null && keepSpan === undefined))
+  const stopSpans =
+    halt !== null && halt.where === 'section' ? (boxRecords.find((record) => record.box === halt.box)?.sections_detail ?? []) : []
+  const keepSpan = halt !== null && halt.where === 'section' ? spanAt(stopSpans, halt.keepDiv) : undefined
+  const stopGone =
+    halt !== null &&
+    halt.where === 'section' &&
+    (halt.gone === true || (halt.keepDiv !== null && keepSpan === undefined && dividerTakenOut(halt.keepSpans ?? [], stopSpans)))
   const stopName = keepSpan === undefined ? (halt?.where === 'section' ? halt.name : null) : keepSpan.name
   const owedNow = owedSRef.current
   // A saved card was taken for one the note asked for. It may be another, so the words hold for either.
