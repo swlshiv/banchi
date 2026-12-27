@@ -1826,6 +1826,31 @@ def check_phantom_worklist(checks: Checks) -> None:
         "after the export is added back (C) and live below real (D) is no excess",
     )
 
+    # A STOOD-DOWN COPY IS NOT REAL STOCK FOR A LISTING (D37): two copies in box 1, one ghost, three live.
+    with isolated_home() as home:
+        for box in (1, 1, 5):
+            _, taken = capture_server.do_capture(capture_payload(box))
+            with Store().write() as writable:
+                writable.inventory.cards[taken["key"]].sku = ARTICUNO_SKU
+        with Store().write() as writable:
+            del writable.inventory.boxes["5"]
+            writable.parked.upsert(queue_entry(1, 1, market="0.05"))
+        live = home / "live.csv"
+        live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3}))
+
+        def worklist() -> list:
+            said = command(checks, "reconcile", "--phantoms", str(live))
+            return [line.split(maxsplit=1)[0] + " " + " ".join(re.findall(r"(?:live|real|excess) \d+", line))
+                    for line in said.splitlines() if ARTICUNO_SKU in line]
+
+        checks.equal(worklist(), [f"{ARTICUNO_SKU} live 3 real 2 excess 1"], "(control) both copies sellable: one too many is live")
+        capture_server.do_review_stand_down(1, 1, {"reason": "not_listing", "cid": cid_at(1, 1)})
+        checks.equal(
+            worklist(),
+            [f"{ARTICUNO_SKU} live 3 real 1 excess 2"],
+            "the worklist counts no stood-down copy as real: two too many are live",
+        )
+
 
 def check_live_reconcile(checks: Checks) -> None:
     """The whole store against one live export, both directions (D87).
