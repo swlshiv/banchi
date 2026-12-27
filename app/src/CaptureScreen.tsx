@@ -6115,7 +6115,7 @@ export function CaptureScreen() {
   const stopGone =
     halt !== null &&
     halt.where === 'section' &&
-    (halt.gone === true || (keepWas !== undefined && sameSection(keepWas, halt.keepSpans ?? [], stopSpans).gone))
+    (halt.gone === true || (halt.keepDiv !== null && keepSpan === undefined && dividerTakenOut(halt.keepSpans ?? [], stopSpans)))
   const stopSpan = keepSpan ?? keepWas
   const stopName = stopSpan === undefined ? (halt?.where === 'section' ? halt.name : null) : stopSpan.name
   const owedNow = owedSRef.current
