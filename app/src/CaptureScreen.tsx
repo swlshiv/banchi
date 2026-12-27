@@ -7345,7 +7345,6 @@ export function CaptureScreen() {
                     const chain = landed
                     const taken = owed ?? (chain !== null && landedOlds.length > 0 ? { olds: landedOlds, from: chain.from } : null)
                     if (taken !== null && box !== null) {
-                      setDoneHeld(null)
                       // The first S any of them is from before: one already kept, else the oldest that landed.
                       const to = keptHere?.to ?? (chain === null ? null : oldestLanded(chain).to)
                       const passedOn = hereIn(missedNow).slice(taken.olds.length)

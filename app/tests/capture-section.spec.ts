@@ -4718,6 +4718,17 @@ const blankUnderNote = (page: Page): Promise<number> =>
     return Math.round(drawn - own)
   })
 
+/** The height the note's cell keeps with all that it draws taken out: a held height alone, whatever the note's length. */
+const heldRoom = (page: Page): Promise<number> =>
+  sectionCell(page).evaluate((el: HTMLElement) => {
+    const drawn = Array.from(el.children) as HTMLElement[]
+    const was = drawn.map((child) => child.style.display)
+    drawn.forEach((child) => (child.style.display = 'none'))
+    const kept = el.getBoundingClientRect().height
+    drawn.forEach((child, at) => (child.style.display = was[at]!))
+    return Math.round(kept)
+  })
+
 test('after Set aside with a card stalled on each side of a refused S, the kept step is read before Press S', async ({ page }) => {
   await setAsideBothSidesOfRefusedS(page)
   const note = sectionNoteLine(page)
@@ -4795,6 +4806,7 @@ test('the height that Done holds goes when Set aside makes a new kept step', asy
   const tall = await heightOf(sectionCell(page))
   await keptDone(page).click()
   await expect(keptDone(page)).toHaveCount(0)
+  await expect.poll(() => heldRoom(page), { message: 'the Done press holds no height' }).toBe(Math.round(tall))
   // The refused S is pressed again and lands, so the next stall and S are a step of their own.
   await sLands(page, 4)
   await stallOne(page, 1, 1)
@@ -4802,8 +4814,7 @@ test('the height that Done holds goes when Set aside makes a new kept step', asy
   await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
   await expect(stageWarn(page)).toHaveCount(0)
   await expect(keptDone(page), 'Set aside made no new kept step').toBeVisible()
-  await expect.poll(() => blankUnderNote(page), { message: 'blank room is left under the new kept step' }).toBe(0)
-  expect(await heightOf(sectionCell(page)), 'the new step keeps the height of the note that was ended').toBeLessThan(tall)
+  await expect.poll(() => heldRoom(page), { message: 'the new step keeps the height of the note that was ended' }).toBe(0)
 })
 
 test('once a card saves in the old section, the line asks for the card from before S only if it was not fed', async ({ page }) => {
