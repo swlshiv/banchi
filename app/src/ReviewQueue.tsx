@@ -606,7 +606,7 @@ function bareName({ name, number }: CandidateRow): string {
   if (name.endsWith(tail)) return name.slice(0, -tail.length)
   const short = / \((\d+)\)$/.exec(name)
   const own = /\d+(?=$|\/)/.exec(number)
-  return short !== null && own !== null && Number(short[1]) === Number(own[0]) ? name.slice(0, -short[0].length) : name
+  return name
 }
 
 /** Which facts differ between answers that share a name. */
