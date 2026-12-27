@@ -7794,7 +7794,7 @@ for (const late of [
     url: DANGER.Delete.url,
     answer: 'lost',
     /* The Delete may have taken the box, so the person is not sent to open it. */
-    said: ['The store did not confirm the Delete of ME01 commons', 'If that box is still there, press Delete on it again.'],
+    said: ['The store did not confirm the Delete of ME01 commons', 'Look in the list of boxes.', 'If that box is still there, press Delete on it again.'],
   },
   {
     what: 'a Delete',
@@ -7970,7 +7970,10 @@ const RECEIPT_WRITES = [
 /* A WRITE THAT LANDS AFTER ITS SHEET CLOSED leaves its receipt for the next opening of that box, and of no other. */
 for (const landed of RECEIPT_WRITES) {
   test(`${landed.what} answered after its sheet closed shows its receipt when that box is opened again`, async ({ page }) => {
-    await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    /* A Move the server wrote counts one more card moved out of box 2 in every later read. */
+    let moved = 0
+    const boxes = () => ({ boxes: STOCKED.boxes.map((record) => (record.box === 2 ? { ...record, moved: record.moved + moved } : record)) })
+    await open(page, boxes, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
     let held = false
     let release = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
@@ -7978,6 +7981,7 @@ for (const landed of RECEIPT_WRITES) {
       if (route.request().method() !== landed.method) return route.fallback()
       held = true
       await gate
+      if (landed.what === 'a Move') moved = 1
       await landed.answer(route)
     })
     await landed.press(page)
@@ -8007,33 +8011,44 @@ for (const landed of RECEIPT_WRITES) {
   })
 }
 
-test('a Move undone before its box is opened again leaves no receipt there', async ({ page }) => {
-  let moved = 0
-  const boxes = () => ({ boxes: STOCKED.boxes.map((record) => (record.box === 2 ? { ...record, moved } : record)) })
-  await open(page, boxes, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
-  /* The answer first: `holdWrite` is registered after it, holds the request and then falls back to it. */
-  await page.route(/\/inventory\/2\/move$/, (route) =>
-    route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } }),
-  )
-  const write = await holdWrite(page, /\/inventory\/2\/move$/, () => true)
-  await readyAMove(page)
-  const sheet = page.locator('.boxops-sheet')
-  await sheet.getByRole('button', { name: 'Move', exact: true }).click()
-  await expect.poll(() => write.sent.length, { message: 'the move never went out' }).toBe(1)
-  await sheet.getByRole('button', { name: 'Close' }).click()
-  await expect(sheet).toHaveCount(0)
-  const answered = page.waitForResponse((response) => /\/inventory\/2\/move$/.test(response.url()))
-  moved = 1
-  write.release()
-  await answered
-  await afterPaint(page)
+for (const undo of ['in this window', 'on another device'] as const) {
+  test(`a Move undone ${undo} before its box is opened again leaves no receipt there`, async ({ page }) => {
+    let moved = 0
+    const boxes = () => ({ boxes: STOCKED.boxes.map((record) => (record.box === 2 ? { ...record, moved } : record)) })
+    await open(page, boxes, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    /* The answer first: `holdWrite` is registered after it, holds the request and then falls back to it. */
+    await page.route(/\/inventory\/2\/move$/, (route) =>
+      route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } }),
+    )
+    const write = await holdWrite(page, /\/inventory\/2\/move$/, () => true)
+    await readyAMove(page)
+    const sheet = page.locator('.boxops-sheet')
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click()
+    await expect.poll(() => write.sent.length, { message: 'the move never went out' }).toBe(1)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+    const answered = page.waitForResponse((response) => /\/inventory\/2\/move$/.test(response.url()))
+    moved = 1
+    write.release()
+    await answered
+    await afterPaint(page)
 
-  moved = 0
-  await undoAMoveFromARefusedDelete(page, { box: 2, index: 1, cid: 'moved:one' })
-  await page.getByRole('button', { name: 'Cancel' }).click()
-  await manageAtTheFront(page, 'ME01 commons')
-  await expect(sheet, 'the sheet says cards were moved after the Move was undone').not.toContainText(/Moved \d/)
-})
+    /* The Undo takes the card back, so the next read counts none moved. */
+    moved = 0
+    if (undo === 'in this window') {
+      await undoAMoveFromARefusedDelete(page, { box: 2, index: 1, cid: 'moved:one' })
+      await page.getByRole('button', { name: 'Cancel' }).click()
+    } else {
+      /* No write of this window's says it: leaving and coming back reads the boxes again. */
+      await leaveWalk(page, 'another screen')
+      const reread = page.waitForResponse((response) => /\/boxes(\?|$)/.test(response.url()))
+      await page.evaluate(() => (window.location.hash = '#/inventory?box=2'))
+      await reread
+    }
+    await manageAtTheFront(page, 'ME01 commons')
+    await expect(sheet, 'the sheet says cards were moved after the Move was undone').not.toContainText(/Moved \d/)
+  })
+}
 
 test('the age of the listing figures is not the box before’s while the next read is on its way', async ({ page }) => {
   const listed = { boxes: STOCKED.boxes.map((record) => ({ ...record, listed: 3 })) }
