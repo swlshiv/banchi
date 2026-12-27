@@ -15671,23 +15671,25 @@ test('a Review count that could not be read is said, and Try Again draws the Rev
   await expect(main, 'the line goes once the count is read').not.toContainText(UNREAD_REVIEW)
 })
 
-/* The Review warning is drawn with one batch loaded, so with two an unread count has nothing to stand for. */
-test('a Review count that could not be read with two batches loaded says nothing, and the list stands', async ({ page }) => {
+/* The Review warning adds up every loaded batch, so with two an unread count is said too. */
+test('a Review count that could not be read with two batches loaded is said, and Try Again adds them up', async ({ page }) => {
   const two = [
     { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
     { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1 },
   ]
+  let waiting: number | undefined
   const worklist = page.waitForResponse((res) => /\/pipeline\/pricing/.test(res.url()))
-  await open(page, { runs: two, noRun: true, queued: () => undefined })
+  await open(page, { runs: two, noRun: true, queued: () => waiting })
   const loaded = ((await (await worklist).json()) as { runs: object[] }).runs
   expect(loaded, 'precondition: two batches are loaded').toHaveLength(2)
   expect(loaded.filter((row) => 'in_review' in row), 'precondition: neither batch carries a count').toEqual([])
   await expect(field(page), 'the list stands').toBeVisible()
-  await twoFrames(page)
   const main = page.locator('main.pricing')
-  await expect(main, 'the Review warning is not drawn with two batches, so its unread count is not said').not.toContainText(UNREAD_REVIEW)
-  await expect(main.getByRole('button', { name: /try again/i }), 'no Try Again for a warning that is not drawn').toHaveCount(0)
-  await expect(page.locator('.bn-status-slot'), 'no empty band stands above the list').toHaveCount(0)
+  await expect(main, 'an unread count of two batches is said').toContainText(UNREAD_REVIEW)
+  waiting = 3
+  await main.getByRole('button', { name: /try again/i }).click()
+  await expect(main, 'Try Again did not draw the added-up Review warning').toContainText('6 cards wait in Review.')
+  await expect(main, 'the line goes once the count is read').not.toContainText(UNREAD_REVIEW)
 })
 
 test('a batch list that could not be read takes nothing from the Review warning', async ({ page }) => {
