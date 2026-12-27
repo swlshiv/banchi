@@ -5512,8 +5512,9 @@ const leaveAndReturn = async (page: Page): Promise<void> => {
   await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
 }
 
-/** A card of box 5 stalls in section 2 and is owed. Each row then plays its events and ends on box 5. */
-const OWED_ORDERS: readonly { order: string; events: (page: Page, posts: unknown[]) => Promise<void> }[] = [
+/** A card of box 5 stalls in section 2 and is owed. Each row then plays its events and ends on box 5.
+ *  `also` names the section of a second card that the row leaves owed. */
+const OWED_ORDERS: readonly { order: string; events: (page: Page, posts: unknown[]) => Promise<void>; also?: RegExp }[] = [
   {
     order: 'S, a card saved, S, Clear',
     events: async (page, posts) => {
@@ -5566,6 +5567,25 @@ const OWED_ORDERS: readonly { order: string; events: (page: Page, posts: unknown
       await expect(sectionRow(page), 'control: U took that divider out').toContainText('of 3')
     },
   },
+  {
+    // A second card is set aside before the later S, so `U` on that divider leaves both owed.
+    order: 'S at the back, Set aside, a box change that takes the new section out, back, a card saved, a card stalled, S, Set aside, U',
+    also: /\bSection 3\b/,
+    events: async (page, posts) => {
+      await setAsideAtTheBackThenLeave(page)
+      // A card saved ends the run of empty-stand reads, which would else take the warning's place.
+      await feed(page, CARD)
+      await expect.poll(() => posts.length).toBe(1)
+      await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+      await stallOne(page, 1, 1)
+      await page.keyboard.press('s')
+      await expect(sectionRow(page), 'control: S made a section again').toContainText('of 4')
+      await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+      await expect(stageWarn(page)).toHaveCount(0)
+      await page.keyboard.press('u')
+      await expect(sectionRow(page), 'control: U took that divider out').toContainText('of 3')
+    },
+  },
 ]
 
 /** S from the last section, so the box change takes the new, empty one out. */
@@ -5583,7 +5603,7 @@ async function setAsideAtTheBackThenLeave(page: Page): Promise<void> {
   await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
 }
 
-for (const { order, events } of OWED_ORDERS) {
+for (const { order, events, also } of OWED_ORDERS) {
   test(`an owed card is asked for once, with its section: ${order}`, async ({ page }) => {
     await open(page, { six: 'undeclared' })
     await pickRares(page)
@@ -5594,6 +5614,7 @@ for (const { order, events } of OWED_ORDERS) {
     await expect
       .poll(async () => (await owedSays(page)).match(/\bSection 2\b/g)?.length ?? 0, { message: 'the owed card is not asked for once in its section' })
       .toBe(1)
+    if (also) expect(await owedSays(page), 'the second owed card is not asked for in its section').toMatch(also)
     expect(await owedSays(page), 'a stored card is counted as owed').not.toMatch(/\b([2-9]|\d\d) cards\b/)
     expect(await unloadPrevented(page), 'a card is owed, and a reload does not ask').toBe(true)
   })
