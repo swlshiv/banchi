@@ -4074,8 +4074,6 @@ def _price_stood(record: dict, sku: str) -> bool:
     the new price says it did not stand, over the publish too."""
     priced = record.get("price_check")
     checked = priced if isinstance(priced, dict) else {}
-    if sku in {str(row.get("sku")) for row in checked.get("missing") or []}:
-        return False
     if record.get("published_at"):
         return True
     if sku in (record.get("prices") or {}) and isinstance(priced, dict):
@@ -4105,7 +4103,7 @@ def stood_postings(sku: str, rows: Sequence[dict]) -> List[dict]:
             record = pipeline_routes._read_push(markdown) or {}
             if not _file_carries(cmd_reprice.sent_rows(markdown), sku, price):
                 return False
-            return bool(record.get("published_at")) or _live_asked(sku, price, at, until)
+            return bool(record.get("published_at"))
         for stamp, record in receipts:
             pressed = _pressed_at(stamp, record).timestamp()
             if not int(pressed) <= at <= pressed + pipeline_routes.STEP_TIMEOUT_S:

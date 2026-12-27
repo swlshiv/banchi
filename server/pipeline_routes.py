@@ -6814,7 +6814,7 @@ def _listed_now(copies: int, entry: Optional[master.Listing], read_at: Optional[
     if entry is None:
         return copies
     as_of = None if read_at is None else clock.iso(datetime.fromtimestamp(read_at, timezone.utc))
-    return max(0, entry.live_reading(copies, as_of) - entry.sales_pending(as_of))
+    return max(0, copies - entry.sales_pending(as_of))
 
 
 def do_live_export() -> dict:
