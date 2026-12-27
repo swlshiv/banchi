@@ -1,10 +1,10 @@
 {
   "title": "The orders that already shipped are stood down in Banchi",
-  "status": "todo",
+  "status": "done",
   "phase": "Audit: needs owner call",
   "why": "Orders that TCGplayer shows as shipped still owe cards in Banchi, though the cards in the boxes are really there.",
-  "note": "Waiting page item 309 hands the act to the owner: only the owner knows which copies left. Counted in the store on 2026-12-26: 20 orders, 138 cards. Owner, 14:10 CST, 2026-12-27, page item 309: the inventory in Banchi is real, so the shipped orders are stood down and no card is marked sold. The two presses for it stand on the card. Counted at 14:17 CST: 48 orders that TCGplayer calls shipped still owe cards here, and 964 older ones that are completed and paid hold nothing recorded.",
+  "note": "Waiting page item 309 hands the act to the owner: only the owner knows which copies left. Counted in the store on 2026-12-26: 20 orders, 138 cards. Owner, 14:10 CST, 2026-12-27, page item 309: the inventory in Banchi is real, so the shipped orders are stood down and no card is marked sold. The two presses for it stand on the card. Counted at 14:17 CST: 48 orders that TCGplayer calls shipped still owe cards here, and 964 older ones that are completed and paid hold nothing recorded. Owner, 15:31 CST, 2026-12-27, page item 309: he says that he pressed Stand Down many times. Read in the store at 15:44 CST: it closed 997 orders, 130 of them on December 25, so the two presses on the card were not needed, and the count of 14:17 CST was wrong, because it took orders that were stood down as open. The fault behind it has its own step, completed-orders-stay-closed.",
   "ask": null,
   "order": 22,
-  "updatedAt": "2026-12-27T14:19:13-06:00"
+  "updatedAt": "2026-12-27T15:50:17-06:00"
 }

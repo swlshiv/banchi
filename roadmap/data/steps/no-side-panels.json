@@ -1,0 +1,10 @@
+{
+  "title": "No panel slides in from the side",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 15:37 CST, 2026-12-27: the + on Orders opens a whole side shelf, which he really dislikes throughout the app. He said the same about card details on December 16.",
+  "note": "Each of today's side panels gets another form. Drawings first, on the picture page, then one pull request for each panel. The design system text (its part on sheets) changes with it.",
+  "ask": null,
+  "order": 24,
+  "updatedAt": "2026-12-27T15:50:17-06:00"
+}

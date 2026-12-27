@@ -1,10 +1,10 @@
 {
   "title": "the Sales chart draws empty periods at $0",
-  "status": "todo",
+  "status": "done",
   "phase": "Audit: needs owner call",
   "why": "Source: docs/specs/sales-plan.md, the owner's rulings on the month chart.",
-  "note": "Asked on the waiting page as sales-chart-empty-weeks. The banchi lead says the code waits on branch sales-chart-empty-weeks; not found on origin when filed. Owner, 14:10 CST, 2026-12-27, page item 304: he asks to see each option drawn before he picks. Three drawings are being made (branch design-empty-weeks); a new question with the pictures follows. Asked again with the three drawings as page item 312 (2026-12-27).",
+  "note": "Asked on the waiting page as sales-chart-empty-weeks. The banchi lead says the code waits on branch sales-chart-empty-weeks; not found on origin when filed. Owner, 14:10 CST, 2026-12-27, page item 304: he asks to see each option drawn before he picks. Three drawings are being made (branch design-empty-weeks); a new question with the pictures follows. Asked again with the three drawings as page item 312 (2026-12-27). Owner, 15:31 CST, 2026-12-27, page item 312, option b: a week with no sale stays left out, as today. Nothing is built.",
   "ask": null,
   "order": 144,
-  "updatedAt": "2026-12-27T15:05:47-06:00"
+  "updatedAt": "2026-12-27T15:50:17-06:00"
 }

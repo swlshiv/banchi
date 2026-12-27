@@ -1,0 +1,10 @@
+{
+  "title": "An order that TCGplayer completes stays closed in Banchi",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "Banchi closes an order when TCGplayer calls it shipped, and opens it again when the word changes to Completed - Paid (store/orders.py TERMINAL_STATUSES leaves that word out). Stand Down then skips an order with a part marked sold (server/capture_server.py _reconcile_candidates).",
+  "note": "Measured on 2026-12-27 in the store: ten completed orders ask for 16 copies, and 22 shipped ones with 35 copies come back the same way. Page item 309 asks whether a completed order closes by itself. The press for shipped orders under Add Orders can never show, since a shipped order is not open; the one on Pricing works.",
+  "ask": null,
+  "order": 19,
+  "updatedAt": "2026-12-27T15:50:17-06:00"
+}

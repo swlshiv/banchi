@@ -1,0 +1,10 @@
+{
+  "title": "Every opened panel, menu and message is looked at by eye",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 15:37 CST, 2026-12-27: he thinks that no screen outside the main ones was ever reviewed by a model. The picture review of December 23 and 25 looked at each screen at rest only.",
+  "note": "A review of every opened state on real data, at 1440 and 820, in the light and dark looks, with the design review skill. Its findings go to the step that builds each part.",
+  "ask": null,
+  "order": 23,
+  "updatedAt": "2026-12-27T15:50:17-06:00"
+}
