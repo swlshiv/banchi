@@ -186,7 +186,6 @@ export function pickFigureOf(
 const NO_SOLD: ReadonlySet<string> = new Set()
 const NO_WAIVED: ReadonlyMap<string, number> = new Map()
 const NO_SHORTS: ReadonlyMap<string, number> = new Map()
-const NO_RECEIPTS: ReadonlyMap<string, Receipt> = new Map()
 
 /** A CARD'S SHORTAGE BELONGS TO NO STOP (D212), so its lines never each say it: the card's last line that wants a copy
  *  and is drawn says all of it (`useWalkShorts`, by SKU), or its last drawn line where none wants one. `folded` are the
@@ -2121,6 +2120,8 @@ export function useOrderWalk({
     pickedBy,
     closed,
     waived,
+    /** Every order as the last orders read says it, by key. */
+    ordersByKey,
     startOnFirstStop: () => setStartPress((n) => n + 1),
     newestUndoKey,
     rawCards,
@@ -2270,6 +2271,14 @@ function askedSinceRead(walk: Tally & Pick<OrderWalk, 'sections' | 'soldKeys'>):
   )
 }
 
+/** This walk's sales that no progress row of `orders` lists yet, so the orders read does not count them. `copies` are the
+ *  walk's, which name each sale's capture. */
+function unreadSales(receipts: ReadonlyMap<string, Receipt>, copies: readonly WalkPlanCopy[], orders: ReadonlyMap<string, OrderRow>): Receipt[] {
+  const listed = new Set([...orders.values()].flatMap((order) => order.progress.flatMap((row) => row.copies)))
+  const captureOf = new Map(copies.map((copy) => [copy.key, copy.capture_id] as const))
+  return [...receipts].filter(([key, receipt]) => isSale(receipt) && !listed.has(captureOf.get(key) ?? '')).map(([, receipt]) => receipt)
+}
+
 /** THE COPIES THE ORDERS READ STILL COUNTS TO PICK AND THE WALK NO LONGER ASKS FOR (`behind`), by the read's `counts`, and
  *  how many of those this walk sold itself (`sold`): its sales of a copy that no progress row of `orders` lists yet. A
  *  copy that left on another screen is no sale here, whether or not the read counts it. */
@@ -2278,15 +2287,13 @@ export function aheadOfRead(
   counts: ReadonlyMap<string, CopyCounts>,
   orders: ReadonlyMap<string, OrderRow>,
 ): { readonly behind: number; readonly sold: number } {
-  const listed = new Set([...orders.values()].flatMap((order) => order.progress.flatMap((row) => row.copies)))
-  const captureOf = new Map(allTakeLinesOf(walk.sections).flatMap((line) => line.take.copies.map((copy) => [copy.key, copy.capture_id] as const)))
-  const unread = [...walk.receipts].filter(([key, receipt]) => isSale(receipt) && !listed.has(captureOf.get(key) ?? ''))
+  const unread = unreadSales(walk.receipts, allTakeLinesOf(walk.sections).flatMap((line) => line.take.copies), orders)
   let behind = 0
   let sold = 0
   for (const [sku, asked] of askedSinceRead(walk)) {
     const copies = Math.max(0, (counts.get(sku)?.toPick ?? 0) - asked)
     behind += copies
-    sold += Math.min(unread.filter(([, receipt]) => receipt.sku === sku).length, copies)
+    sold += Math.min(unread.filter((receipt) => receipt.sku === sku).length, copies)
   }
   return { behind, sold }
 }
@@ -2316,22 +2323,33 @@ function cardLinesOf<T extends PickLine>(lines: readonly T[]): T[][] {
 }
 
 /** Each buyer a take is for, once by name, with what that buyer is still owed of the card over every place it is in (each
- *  take of a card names the same orders). The sales no answer has reached yet come off, as `walkOwedOf` takes them off. */
-export function takeBuyersOwed(take: WalkPlanTake, receipts: OrderWalk['receipts']): readonly { readonly name: string; readonly owed: number }[] {
-  const waiting = unansweredOf(receipts, take.sku)
-  const owed = new Map<string, number>()
+ *  take of a card names the same orders). The sales no answer has reached yet come off, as `walkOwedOf` takes them off.
+ *  `picked` NEEDS PROOF, never only a debt of 0: an order also owes a walk nothing where its line was closed or dropped.
+ *  It is true where the copies the orders read records, with this walk's sales it does not count yet, fill the line of
+ *  every order that buyer has here. */
+export function takeBuyersOwed(
+  take: WalkPlanTake,
+  walk: Pick<OrderWalk, 'receipts' | 'ordersByKey'>,
+): readonly { readonly name: string; readonly owed: number; readonly picked: boolean }[] {
+  const waiting = unansweredOf(walk.receipts, take.sku)
+  const unread = unreadSales(walk.receipts, take.copies, walk.ordersByKey)
+  const buyers = new Map<string, { owed: number; picked: boolean }>()
   for (const ref of take.for) {
     const name = orderBuyerLabel(ref)
-    owed.set(name, (owed.get(name) ?? 0) + Math.max(0, ref.owed - (waiting.get(ref.key) ?? 0)))
+    const before = buyers.get(name) ?? { owed: 0, picked: true }
+    const row = walk.ordersByKey.get(ref.key)?.progress.find((one) => one.sku === take.sku)
+    const sold = unread.filter((receipt) => receipt.orderKey === ref.key && receipt.sku === take.sku).length
+    buyers.set(name, {
+      owed: before.owed + Math.max(0, ref.owed - (waiting.get(ref.key) ?? 0)),
+      picked: before.picked && row !== undefined && row.outstanding <= sold,
+    })
   }
-  return [...owed].map(([name, count]) => ({ name, owed: count }))
+  return [...buyers].map(([name, buyer]) => ({ name, ...buyer }))
 }
 
 /** Who a take is for, in words: the buyers' names, once each. */
 function takeBuyers(take: WalkPlanTake): string {
-  return takeBuyersOwed(take, NO_RECEIPTS)
-    .map((buyer) => buyer.name)
-    .join(', ')
+  return [...new Set(take.for.map((ref) => orderBuyerLabel(ref)))].join(', ')
 }
 
 /** The printed card a take is one condition of, or null for a card with no name to match it by. */

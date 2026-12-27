@@ -392,7 +392,9 @@ write refuses a full line.
 - The pane's figures stand on their own line under the card head, the number to take first
   (`.orders-take`). Where the walk holds several buyers, the names follow: two whole names on a wide
   pane, one on a narrow one, each with what that buyer is still owed of the card, and `+N Buyers`
-  opens every one of them over the page. A buyer who has all of it shows a check and keeps the place.
+  opens every one of them over the page. A buyer who is owed none keeps the place: a check where the
+  card was picked for them, and **Not Needed** where it was not, such as a line closed with Not
+  Shipping.
 - A fact on the pane's facts lines (number, set, game, finish, rarity, state) shows whole or leaves.
 - **A card's shortage is said on one row**: the card's last line that wants a copy and is drawn
   (`shortSharesOf`), so a line that Hide picked folds hands it to another. It reads "N short".

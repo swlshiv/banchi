@@ -3536,11 +3536,12 @@ function syntheticCard(row: WalkRow): InventoryCard {
   }
 }
 
-/** How many of the card one buyer is still owed, or a check once that buyer has all of it. */
-function TakeCount({ owed }: { readonly owed: number }) {
-  return owed > 0 ? (
-    <span className="orders-take-n">×{owed}</span>
-  ) : (
+/** How many of the card one buyer is still owed. At none, a check only where the card was picked for that buyer
+ *  (`takeBuyersOwed`), and "Not Needed" where it was not. */
+function TakeCount({ buyer }: { readonly buyer: ReturnType<typeof takeBuyersOwed>[number] }) {
+  if (buyer.owed > 0) return <span className="orders-take-n">×{buyer.owed}</span>
+  if (!buyer.picked) return <span className="orders-take-n">Not Needed</span>
+  return (
     <span className="orders-take-n is-picked" role="img" aria-label="Picked">
       <Icon name="check" size={14} />
     </span>
@@ -3567,7 +3568,7 @@ function TakeBuyerNames({ buyers }: { readonly buyers: ReturnType<typeof takeBuy
               {at === 0 ? <span className="orders-take-for">For </span> : null}
               {buyer.name.slice(0, cut)}
               <span className="orders-take-tail">
-                {buyer.name.slice(cut)} <TakeCount owed={buyer.owed} />
+                {buyer.name.slice(cut)} <TakeCount buyer={buyer} />
               </span>
             </li>
           )
@@ -3593,7 +3594,7 @@ function TakeBuyerNames({ buyers }: { readonly buyers: ReturnType<typeof takeBuy
           {buyers.map((buyer) => (
             <li key={buyer.name}>
               <span>{buyer.name}</span>
-              <TakeCount owed={buyer.owed} />
+              <TakeCount buyer={buyer} />
             </li>
           ))}
         </ul>
@@ -3767,7 +3768,7 @@ function OrderPickPane({
                 </span>
               ) : null}
             </span>
-            {showBuyers ? <TakeBuyerNames key={currentRow.takeKey} buyers={takeBuyersOwed(currentRow.take, walk.receipts)} /> : null}
+            {showBuyers ? <TakeBuyerNames key={currentRow.takeKey} buyers={takeBuyersOwed(currentRow.take, walk)} /> : null}
           </div>
         }
         figures={figures}

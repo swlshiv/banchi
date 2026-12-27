@@ -379,7 +379,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   padding-bottom: var(--bn-2);
 }
 
-/* ---- the walk: one row per card per section, "Pick 1 of 2" (UX-198) ------------------ */
+/* ---- the walk: one row per card per section, "Pick 2, 1 here" (UX-198) ------------------ */
 .orders-walk-list { list-style: none; display: flex; flex-direction: column; gap: var(--bn-4); }
 .orders-walk-group { animation: bn-page-in var(--bn-t) var(--bn-ease-out) backwards; }
 .orders-walk-sect {
