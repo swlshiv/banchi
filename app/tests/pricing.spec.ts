@@ -11203,7 +11203,7 @@ test('one list: one send carries the new copies, the kept suggestion and a typed
   const typedLive = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
   await typedLive.fill('3.10')
   await typedLive.press('Tab')
-  await expect.poll(() => unloadPrevented(page), 'a price typed on a listing no batch holds is lost by a reload with no question').toBe(true)
+  await expect.poll(() => unloadPrevented(page), 'a price typed on a listing no batch holds is lost by a tab close with no question').toBe(true)
   await typedLive.fill('')
   await typedLive.press('Tab')
   await expect.poll(() => unloadPrevented(page), 'an erased price still holds the page').toBe(false)
