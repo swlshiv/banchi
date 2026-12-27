@@ -444,7 +444,7 @@ function ScaffoldSpecimens() {
           <p className="bn-pinbar-line">Editing the layout.</p>
         </div>
       </Spec>
-      <Spec name="page-undo"label="undo: the newest reversible write's own door (UN-10)" wide>
+      <Spec name="page-undo" label="undo: the newest reversible write's own door (UN-10)" wide>
         <div className="bn-page-undo">
           <PageUndo onPress={() => {}} />
         </div>
