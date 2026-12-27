@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import shlex
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -78,6 +79,10 @@ SHARDLESS: Dict[str, str] = {
     "token-literal-check": "checks",
     "typecheck": "checks",
 }
+
+# Each `*-selftest` rule of the Makefile that no registry entry and no workflow runs, with the
+# reason. An empty reason counts as none.
+UNRUN_SELFTESTS: Dict[str, str] = {}
 
 # The parallel shards `.github/workflows/checks.yml` runs in place of one `make ci-check`.
 # A registry entry's `shard` names one of these (without the `ci-check-` prefix), or is None.
@@ -377,6 +382,45 @@ def shardless_step_problems(workflow: str, job: str, target: str, gated: bool) -
     return found +["job `{0}` has no step that runs `{1}`, and no shard runs `{2}`.".format(job, command, target)]
 
 
+# What may stand before `make` in a shell command and still run it.
+_SHELL_LEAD = ("then", "do", "else", "time", "exec", "env", "!", "{")
+
+
+def _make_targets(line: str) -> Set[str]:
+    """The targets of each `make` command in one shell line. A `make` inside a string or after a `#`
+    is no command. A line that `shlex` cannot split runs nothing, so it can only add a finding."""
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+    try:
+        words = list(lexer)
+    except ValueError:
+        return set()
+    targets: Set[str] = set()
+    at_start, in_make = True, False
+    for word in words:
+        if word and set(word) <= set(lexer.punctuation_chars):
+            at_start, in_make = True, False
+        elif in_make:
+            targets.add(word)
+        elif at_start and word == "make":
+            in_make = True
+        else:
+            at_start = at_start and (word in _SHELL_LEAD or re.match(r"[A-Za-z_]\w*=", word) is not None)
+    return targets
+
+
+def _workflow_make_targets() -> Set[str]:
+    """Each target that a `run:` of a workflow beside CHECK_WORKFLOW hands to `make`."""
+    targets: Set[str] = set()
+    for flow in sorted(CHECK_WORKFLOW.parent.glob("*.yml")):
+        lines = read(flow).splitlines()
+        for i, line in enumerate(lines):
+            col, key, rest = _key_of(line)
+            if key == "run" and not line.lstrip().startswith("#"):
+                for command in _run_body(lines, i, col, rest):
+                    targets |= _make_targets(command)
+    return targets
+
+
 def _check_registry() -> Row:
     """scripts/checks.py, the one list `make check`, `make ci-check` and the CI shards run.
 
@@ -391,7 +435,9 @@ def _check_registry() -> Row:
         with none fails its job), and `checks.yml`'s matrix lists exactly those shards;
       - an entry with no shard is in SHARDLESS, and the job it names there runs it on every
         head (`shardless_step_problems`);
-      - a slot that cannot fail (`gates: False`) says so in its recipe, in both directions.
+      - a slot that cannot fail (`gates: False`) says so in its recipe, in both directions;
+      - every `*-selftest` rule of the Makefile has an entry, is run by a workflow, or has its
+        reason in UNRUN_SELFTESTS.
     """
     loaded = _checks_registry()
     if loaded is None:
@@ -476,6 +522,15 @@ def _check_registry() -> Row:
         ).format(sorted(listed) or "nothing", sorted(CI_SHARD_RULES))))
     for problem in workflow_step_problems(workflow):
         findings.append(Finding(rel(CHECK_WORKFLOW), problem))
+
+    # A self-test that nothing runs proves nothing.
+    run_elsewhere = {str(entry.get("target")) for entry in entries} | _workflow_make_targets()
+    for name in sorted(rules - run_elsewhere):
+        if re.search(r"-self-?test$", name) and not UNRUN_SELFTESTS.get(name):
+            findings.append(Finding("Makefile — {0}".format(name), (
+                "is a self-test that no entry of {0} and no workflow runs.\n"
+                "  Add an entry, or give its reason in `UNRUN_SELFTESTS`."
+            ).format(rel(CHECKS_REGISTRY))))
 
     # NEEDS is a section of this file in D80's sense, and the same rule applies one level
     # down: a vocabulary entry no check claims is a definition with no reader.
