@@ -2076,6 +2076,18 @@ def check_live_reconcile(checks: Checks) -> None:
             "TCGplayer holds, which is exactly what the export is evidence of",
         )
 
+        # Two sales of one SKU, then a later export with the stored figures: no copy to correct,
+        # and a match still stops taking both sales off.
+        for index in (1, 2):
+            capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
+        os.utime(older_path, (settled_at + 7200, settled_at + 7200))
+        preview = command(checks, "reconcile", "--live", str(older_path), "--json")
+        _, counts = pipeline_routes._split_counts(preview)
+        checks.equal(
+            counts, {"copies": 0, "recorded": 0, "caught_up": 2},
+            "the preview counts the sales the export already shows, so the screen does not say nothing would change",
+        )
+
 
 def check_merged_emit_cap(checks: Checks) -> None:
     """Two runs, one SKU, one cap — the arithmetic a merged file has to re-derive (D86).
