@@ -7275,6 +7275,11 @@ const CID_14 = 'a1'.repeat(32)
 /** Walks to card `number` of `ME01 spares` through the box list. A moved record's pane lists its own row only, so a
  *  press on the card is made on the card's own pane. */
 async function walkToSpares(page: Page, number = '41') {
+  await page.route(/\/inventory\/7(\?.*)?$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.fallback()
+  })
+  await expandAll(page)
   const spares = page.locator('.browse-boxcell[aria-label^="ME01 spares"]')
   await spares.click()
   await expect(spares).toHaveAttribute('aria-current', 'true')
