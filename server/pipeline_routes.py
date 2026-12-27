@@ -2234,8 +2234,9 @@ def do_pipeline_waiting(payload: dict) -> dict:
     screen then sends exactly that list as a `keys` selection (D180). A capture in another tab
     after this answer cannot grow the spend, because the spend names its cards.
 
-    `held`, there only when a claim holds one of the selection's cards, names those cards. They are
-    never in `keys`. The Review band asks about them too, so it can say that they wait.
+    `held`, there only when a claim or a starting read holds one of the selection's cards, names those
+    cards. They are never in `keys`, since the spend route refuses them. The Review band asks about them
+    too, so it can say that they wait.
 
     CHEAP ON PURPOSE, AND NOT THE PREFLIGHT. This is `_selection_captures` (the sidecars the
     selection needs, and the store where a term needs it) and `_send_keys`, the same two reads
@@ -2243,6 +2244,7 @@ def do_pipeline_waiting(payload: dict) -> dict:
     writes nothing.
     """
     send = _resolve_send(payload)
+    starting = _starting_reads()  # before the store read (`_claim_conflict` says why)
     snapshot = Store().read()  # the one store read of this request: the selection and the claims share it
     try:
         keys = _send_keys(_selection_captures(send.selection, snapshot))
@@ -2258,6 +2260,8 @@ def do_pipeline_waiting(payload: dict) -> dict:
             held.update(shared)
     except files.UnreadableClaim as exc:  # an unreadable claim is not "no claims"
         raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc)) from None
+    for _, pressed in starting:
+        held.update(set(keys).intersection(pressed))
     free = sorted(key for key in set(keys) if key not in held)
     return {"keys": free, "claimed": len(set(keys)) - len(free), **({"held": sorted(held)} if held else {})}
 
