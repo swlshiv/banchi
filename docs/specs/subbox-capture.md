@@ -263,7 +263,9 @@ and sizes the slot. Its open field overlays that slot, pinned like the Box field
 pick or an S never moves the shutter or the blocker list (D313).
 
 The row names the picked section, its ordinal, and its own name if it has one. It also names
-the next card number within it. That number is `SectionDetail.start + count`.
+the next card number within it. That number is `SectionDetail.start + count`. For an empty
+last section the screen takes `start` from the box's card count, not from the server: the next
+card goes right behind that divider (`startingAtNextCard`).
 `patchSectionCount` moves it per capture, the way `patchOnHand` moves the Box row's own
 count, and moves the `start` of every later section by the same number. When the pick is not the last section, the row also says where the card physically
 goes. It reads "behind the section N divider" (the physical model in section 2). Tap or Enter
@@ -303,7 +305,7 @@ pick's own clock. A sitting that keeps capturing into one section never expires 
 
 **S sends `after: selectedDiv`**, omitted for the default. A pick that a capture would drop as
 gone is dropped by S too, and S writes nothing. The note under Section then says to choose a
-section in the Section row, and the first motion fire after that S is declined, as it is when a
+section in the Section row, until one is chosen, and the first motion fire after that S is declined, as it is when a
 fire finds the pick gone itself. The screen reads the new section
 off the response as the one directly after the picked ordinal. It is never the array's last
 entry. The note also gives the closed section's count, as the box holds it now. The screen then picks the new section. When the pick was not already the last section,

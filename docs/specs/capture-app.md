@@ -304,9 +304,15 @@ it shares their trigger primitive.
   the pile in the hand. It reads the number and the count of that section as the box holds it
   now, so a removed card or another window's divider changes the line. Where the screen cannot
   tell which section that is, the line leaves it out.
+- The new section's number and first card in that note, and the numbers of the later sections
+  that moved up, are read the same way. Where the screen cannot tell which section is the new
+  one, the note says only `Section` for it and names no later sections.
+- While the last section is empty, its first card is the box's next card, because that card
+  goes right behind the divider. The screen does not count a place that a removed card left.
 - An `S` on a pick that the box no longer holds, or holds under other dividers, writes no
   divider. The pick goes, as at a capture, and the `S` is owed like any other. The note says to
-  choose a section in the Section row, and the first motion fire after it takes no photo.
+  choose a section in the Section row, until one is chosen, and the first motion fire after it
+  takes no photo.
 - `S` and a capture wait for each other, so the divider goes where it was pressed.
 - A card pressed behind an `S`, in that box and with no other section picked since, is not sent if the
   server then does not confirm that `S`, and the viewfinder says to feed it again, after the `S`. An empty
