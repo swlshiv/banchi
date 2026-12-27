@@ -77,8 +77,10 @@
 .pricetrend-reading { gap: var(--bn-2); }
 .pricetrend-skel { display: block; width: 56px; height: 26px; border-radius: var(--bn-r-xs); background: var(--bn-surface-2); }
 
-/* A strip read well before the newest overnight read is dimmed, and its title carries its date. */
-.pricetrend[data-stale='true'] .pricetrend-mini { opacity: 0.55; }
+/* A strip read well before the newest overnight read is muted toward the quiet ink, never faded, so its figures
+   stay readable. Its title carries its date. */
+.pricetrend[data-stale='true'] .pricetrend-figure { color: color-mix(in srgb, var(--trend-word) 50%, var(--bn-ink-3)); }
+.pricetrend[data-stale='true'] .pricetrend-spark polyline { stroke: color-mix(in srgb, var(--trend-ink) 50%, var(--bn-ink-3)); }
 /* The refusal mark sits over the kept strip's corner and never changes the cell's size. */
 .pricetrend[data-kept-refused='true'] { position: relative; }
 .pricetrend-flag {

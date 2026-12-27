@@ -255,11 +255,10 @@
 .pricing-group:last-child .pricing-row:last-child { border-bottom: 0; }
 .pricing-row:nth-child(even) { background-color: var(--bn-row-stripe); }
 .pricing-row:hover { background: var(--bn-hover); }
-.pricing-row[data-cap='full'] .pricing-id,
-.pricing-row[data-cap='full'] .pricing-ref { opacity: 0.72; }
-/* A listed row that asks for a tick is not a finished row. */
-.pricing-row[data-cap='full'][data-listed] .pricing-id,
-.pricing-row[data-cap='full'][data-listed] .pricing-ref { opacity: 1; }
+/* A FINISHED ROW IS QUIETER ON ITS NAME AND ITS FIGURES ALONE: both are the strongest ink and stay readable under
+   the dim, where the quiet facts beside them would not. A name under the pointer is a link in the accent, which
+   takes no dim. A listed row that asks for a tick is not a finished row. */
+.pricing-row[data-cap='full']:not([data-listed]) :is(.pricing-name:not(:hover, :focus-visible), .pricing-ref > .bn-money, .pricing-range-line) { opacity: 0.72; }
 .pricing-row input,
 .pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
 /* A bar that does not stick covers no row, so no room is left for it. */

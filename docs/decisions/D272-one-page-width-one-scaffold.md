@@ -8,7 +8,7 @@
 
 - `<main class="bn-page" data-bn-page>` with one h1. The h1 is the route's `title ?? label`, read from `PageRouteContext`, which the shell provides.
 - One width: `--bn-page-w`, fluid below it. A `Page` ignores `--bn-page-max`.
-- One top gap: `--bn-page-top` (UX-133). It is 24 px, and 16 px below 640, the phone's own page inset.
+- One top gap: `--bn-page-top` (UX-133). It is 24 px, and 16 px below 768, the phone's own page inset.
 - The page is the query container `bn-page`. A tier follows the column that the shell gave, not the window. At 720 px the owner's half-width Chrome window draws the desktop rail, and the column is not the phone's column.
 - One place for the verdict (UX-068). One toolbar that folds as one unit.
 - One status slot that holds its space (D313). One loading shape (UX-098). One empty state.

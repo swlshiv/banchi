@@ -181,7 +181,7 @@ SHELL                           --bn-sidebar-w 236 · --bn-rail-w 64 · --bn-top
 --bn-pill-h 22 · -sm 18                  a pill's height. A line that may hold a pill reserves it.
 PAGE WIDTH                      --bn-page-w 1600 · -rows 1344
                                 a CAP, not a breakpoint: 1536 and 1280 of content
---bn-page-top                   = --bn-6 (24), = --bn-4 (16) below 640. The one gap above
+--bn-page-top                   = --bn-6 (24), = --bn-4 (16) below 768. The one gap above
                                 every `Page`'s title (UX-133).
                                 A `Page` reads --bn-page-w alone; -rows is for the screens
                                 not yet on `Page` (D272)

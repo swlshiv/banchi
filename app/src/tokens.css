@@ -301,7 +301,7 @@
      `--bn-page-w` at every screen, fluid below it, and the title sits `--bn-page-top` below the
      shell's own edge. `--bn-page-max` and `--bn-page-w-rows` stay for the screens that have not
      moved onto `Page` yet, and go dead one screen at a time as they do. */
-  --bn-page-top: var(--bn-6);    /* 16px below 640: the phone's own page inset */
+  --bn-page-top: var(--bn-6);    /* 16px below 768: the phone's own page inset */
 
   --bn-control-h: 34px;
   --bn-control-h-lg: 40px;
@@ -431,8 +431,9 @@
 
 /* A thumb needs 40px. Every kit control reads these, so the floor is raised once — and it
    follows the POINTER, not the width: an iPad in portrait is 820px wide and all thumb. */
-/* The gap above a page's title follows the page's own side inset: 16px on a phone. */
-@media (max-width: 639px) {
+/* The gap above a page's title follows the page's own side inset, which `.bn-page` in kit.css narrows to 16px
+   below 768. It is a place, not a finger size, so it does not move with the edge below. */
+@media (max-width: 767px) {
   :root { --bn-page-top: var(--bn-4); }
 }
 
