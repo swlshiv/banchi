@@ -997,6 +997,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
     mood.reads = (mood.reads ?? 0) + 1
     mood.listReads = [...(mood.listReads ?? []), wire.length]
     if (mood.holdList !== undefined) await mood.holdList
+    if (mood.fail === true) await new Promise((done) => setTimeout(done, 300))
     // Long enough to read the screen and short enough not to be the test's runtime. The
     // loading state is the one screen here that nothing else can hold still.
     if (mood.slow === true) await new Promise((done) => setTimeout(done, 1200)) // keep: stubbed answer held 1200 ms on purpose, a latency fixture
@@ -7455,8 +7456,14 @@ async function loseSales(
   }
   for (const key of sold) states[key] = 'sold'
   mood.fail = false
+  await page.waitForTimeout(1500)
+  const zz = async (when: string) => console.log(`ZZSCREEN ${names.length} sold=${sold.join('+')} reload=${reload} ${when} :: ` + (await view(page).innerText()).replace(/\s+/g, ' ').slice(0, 900))
+  await zz('store up, before the press')
+  const back = page.getByRole('button', { name: 'Back to the cards' })
   if (reload) await reloadScreen(page)
-  else await page.getByRole('button', { name: 'Back to the cards' }).click()
+  else if (await back.isVisible()) await back.click()
+  await settleLayout(page)
+  await zz('after the press')
   return { states, mood }
 }
 
