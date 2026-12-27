@@ -3509,6 +3509,11 @@ def check_review_answer(checks: Checks) -> None:
             "and the answer's refusal names the button that the screen draws",
             f"got {unasked!r}",
         )
+        checks.ok(
+            unasked is not None and "waiting on Review" in unasked[1] and "review list" not in unasked[1].lower(),
+            "and the answer's refusal calls the place Review, never a review list",
+            f"got {unasked!r}",
+        )
         caught = checks.raises(
             capture_server.BadRequest,
             lambda: capture_server.do_review_answer(3, 3, dict(dict(good, cid=cid_at(3, 3)), cid=cid_at(3, 3))),
@@ -3876,6 +3881,11 @@ def check_review_answer(checks: Checks) -> None:
         checks.ok(
             gone is not None and gone[1].endswith("Reload the queue."),
             "and the undo's refusal names the button that the screen draws",
+            f"got {gone!r}",
+        )
+        checks.ok(
+            gone is not None and "waiting on Review" in gone[1] and "review list" not in gone[1].lower(),
+            "and the undo's refusal calls the place Review, never a review list",
             f"got {gone!r}",
         )
         refusal(
