@@ -347,15 +347,14 @@ const BOXES = {
   ],
 }
 
-/** `GET /boxes/<box>/listings` (D34). Deliberately a SHARED case: `8937370` gives up 2 of its
- *  5 staged copies — the budget is this box's copies — and keeps 3 that box 7 holds, so the
- *  plan's `frees_box` is false. That is the state the panel has to say out loud BEFORE the
- *  press, and the fixture is built to exercise it rather than the easy case. */
+/** `GET /boxes/<box>/listings` (D34). `8937370` gives up 2 of its 5 staged copies and keeps the 3
+ *  that box 7 backs. `8937371` has more live at TCGplayer than other boxes hold, so it gives up
+ *  nothing and stays held: `frees_box` is false, and the panel says so before the press. */
 const PLAN = {
   box: 2,
-  skus: 2,
+  skus: 3,
   releases: { staged: 3 },
-  still_held: ['8937370'],
+  still_held: ['8937371'],
   also_in_boxes: [7],
   frees_box: false,
   listings: [
@@ -376,10 +375,35 @@ const PLAN = {
       before: { staged: 5 },
       releases: { staged: 2 },
       after: { staged: 3 },
-      still_held: true,
+      still_held: false,
       also_in_boxes: [{ box: 7, copies: 3 }],
     },
+    {
+      sku: '8937371',
+      condition: 'Near Mint',
+      copies_here: 1,
+      before: { live: 4 },
+      releases: {},
+      after: { live: 4 },
+      still_held: true,
+      also_in_boxes: [],
+      live_observed_at: '2026-08-20T12:00:00+00:00',
+    },
   ],
+}
+
+/** The same box with that live listing alone: no listing gives anything. */
+const ALL_HELD_PLAN = { ...PLAN, skus: 1, releases: {}, also_in_boxes: [], listings: [PLAN.listings[2]!] }
+
+/** A box that only counts not yet live hold: one release frees it, past the copies it holds itself. */
+const ALL_FREED_PLAN = {
+  ...PLAN,
+  skus: 1,
+  releases: { staged: 10 },
+  still_held: [],
+  also_in_boxes: [],
+  frees_box: true,
+  listings: [{ ...PLAN.listings[0]!, copies_here: 3, before: { staged: 10 }, releases: { staged: 10 } }],
 }
 
 /* THE RUN THAT HAS A PRICING TABLE, and the table it has. Named constants because the stub in
@@ -1041,9 +1065,9 @@ async function open(
         box: 2,
         released: 2,
         listings: PLAN.listings,
-        skus: ['8937200', '8937370'],
+        skus: ['8937200', '8937370', '8937371'],
         given_up: { staged: 3 },
-        still_held: ['8937370'],
+        still_held: ['8937371'],
         frees_box: false,
         also_in_boxes: [7],
         listings_after: { staged: 3 },
@@ -5517,7 +5541,125 @@ test('a box with no listing hold is offered no release at all', async ({ page })
   await expect(page.getByRole('button', { name: /Release the listing hold/ })).toHaveCount(0)
 })
 
+/** Words for what frees a live listing, and for the day TCGplayer was read (`PLAN`'s 8937371). */
+const CHECK_LIVE = /Check What Is Live/i
+const A_MOVE = /\bmov(e|ing)\b/i
+const READ_DAY = /\bAug(ust)? 20\b|\b20 Aug|\d+ (days?|months?)\b/i
+
+test('a listing held for its live copies says what works, before the Release and on its receipt', async ({ page }) => {
+  await open(page, HELD_BOXES)
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
+  const panel = page.locator('.boxops-confirm')
+  await expect(panel, 'control: the plan is drawn').toContainText('8937371')
+  await expect.soft(panel, 'the plan does not say to check what is live').toContainText(CHECK_LIVE)
+  await expect.soft(panel, 'the plan does not offer the move').toContainText(A_MOVE)
+  await expect.soft(panel, 'the plan does not say when TCGplayer was read').toContainText(READ_DAY)
+
+  await panel.getByRole('button', { name: 'TCGplayer holds none of these — release' }).click()
+  const receipt = page.locator('.boxops-receipt')
+  await expect(receipt, 'control: the receipt counts the listings that gave a copy up').toContainText('Released 2 SKUs')
+  await expect.soft(receipt, 'the receipt does not say to check what is live').toContainText(CHECK_LIVE)
+  await expect.soft(receipt, 'the receipt does not offer the move').toContainText(A_MOVE)
+})
+
+test('a Release plan in which no listing gives anything offers no press and says why', async ({ page }) => {
+  await open(page, HELD_BOXES)
+  await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: ALL_HELD_PLAN }))
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
+  const panel = page.locator('.boxops-confirm')
+  await expect(panel, 'control: the plan is drawn').toContainText('8937371')
+  await expect.soft(panel.locator('.bn-btn-danger-solid'), 'a Release that frees nothing can be pressed').toHaveCount(0)
+  await expect(panel, 'nothing says why there is no press').toContainText(CHECK_LIVE)
+})
+
+test('a listing freed past the copies of its box is not put down to a card closed on Review', async ({ page }) => {
+  await open(page, HELD_BOXES)
+  await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: ALL_FREED_PLAN }))
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
+  const panel = page.locator('.boxops-confirm')
+  await expect(panel, 'control: the plan is drawn').toContainText('8937200')
+  await expect(panel).not.toContainText('closed on Review')
+})
+
+for (const hold of [
+  { what: 'a live listing', plan: ALL_HELD_PLAN, says: A_MOVE, never: /release the hold first/i },
+  { what: 'sent counts alone (control)', plan: ALL_FREED_PLAN, says: /release/i, never: /take .*off|Check What Is Live/i },
+]) {
+  test(`the Delete notice of a box held by ${hold.what} names only a way that works`, async ({ page }) => {
+    await open(page, HELD_BOXES)
+    await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: hold.plan }))
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /^Delete$/ }).click()
+    const panel = page.locator('.boxops-confirm')
+    await expect(panel, 'the notice does not name the way').toContainText(hold.says)
+    await expect(panel, 'the notice names a way that does not work').not.toContainText(hold.never)
+  })
+}
+
+test('a Release that was written and never answered still says so on the sheet that stayed open', async ({ page }) => {
+  let written = false
+  const spent = { boxes: HELD_BOXES.boxes.map((record) => ({ ...record, listed: 0 })) }
+  await open(page, () => (written ? spent : HELD_BOXES))
+  await page.route(/\/boxes\/\d+\/listings\/release$/, (route) => {
+    written = true
+    return route.abort('failed')
+  })
+  await openBoxOps(page)
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.getByRole('button', { name: /Release the listing hold/ }).click()
+  await sheet.getByRole('button', { name: 'TCGplayer holds none of these — release' }).click()
+  await expect(sheet.getByRole('button', { name: /Release the listing hold/ }), 'control: the box was read again').toHaveCount(0)
+  await expect(sheet, 'the sheet lost the failure with its Release row').toContainText(/did not confirm/i)
+})
+
 // ----------------------------------------------------------- photo reclamation (D89)
+
+test('a reclaim that another device made first counts again and offers no press', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  let gone = false
+  await page.route(/\/boxes\/\d+\/photos$/, (route) =>
+    gone
+      ? route.fulfill({ json: { box: 2, reclaimable: { cards: 0, bytes: 0, indices: [], cids: [] }, reclaimed: { cards: 2, indices: [3, 7] }, on_hand_photos: 3 } })
+      : route.fallback(),
+  )
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) => {
+    gone = true
+    return route.fulfill({
+      status: 409,
+      json: {
+        error: {
+          code: 'nothing_to_reclaim',
+          message: 'ME01 commons holds no sold card with a photograph still on disk, and 2 were reclaimed already. Only sold cards give up their photographs. Retired cards keep theirs, and cards on hand need theirs for the pull preview.',
+        },
+      },
+    })
+  })
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: 'Delete 2 photographs from ME01 commons permanently' }).click()
+
+  const panel = page.locator('.boxops-confirm')
+  await expect(panel, 'the count was not read again').toContainText('Nothing to reclaim')
+  await expect(panel.getByRole('button', { name: /permanently$/ }), 'the press stays under the refusal').toHaveCount(0)
+  await expect(panel.locator('.boxops-confirm-text'), 'nothing is counted below').not.toContainText('counted below')
+})
+
+test('a reclaim that deleted no photograph says so, and keeps no digest claim', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) =>
+    route.fulfill({ json: { box: 2, reclaimed: 0, bytes: 0, keys: [], already_reclaimed: 0, unreadable: ['2/3', '2/7'], left_sold_since: 0 } }),
+  )
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: /^Delete 2 photographs/ }).click()
+  const receipt = page.locator('.boxops-receipt')
+  await expect(receipt, 'control: the receipt says why they were kept').toContainText('could not be read')
+  await expect(receipt).toContainText(/nothing was deleted|no photographs? (was|were) deleted/i)
+  await expect(receipt).not.toContainText(/digest|Reclaimed 0/)
+})
 
 test('a box that has sold nothing is offered no photo reclaim at all', async ({ page }) => {
   await open(page, { boxes: [{ ...BOXES.boxes[0], sold: 0 }] })
@@ -5614,6 +5756,7 @@ test('a reclaim that stops partway says photographs may be gone, and counts agai
   )
   await expect(panel, 'the count from before the reclaim still stands').not.toContainText('2 photographs, 3.4 MB, would go')
   await expect(panel).toContainText('1 photograph,')
+  await expect(panel.locator('.boxops-confirm-text'), 'one photograph is counted').not.toContainText(/\bphotographs\b/)
 })
 
 test('a reclaim that had to keep a photograph it could not read says so', async ({ page }) => {
@@ -5646,6 +5789,7 @@ test('a reclaim says how many photographs it kept because their cards sold after
   await expect(receipt, 'the receipt does not say that three photographs were kept').toContainText(
     /\b(3|three) (more )?(photographs?|photos?|cards?)\b[^.]*sold (after|since)/i,
   )
+  await expect(receipt, 'there is no Close that is not the sheet’s').toContainText(/close this sheet/i)
 })
 
 test('a reclaimed photograph is drawn as reclaimed, not as a photo the store lost', async ({
@@ -6121,7 +6265,7 @@ test('the plan names what each SKU gives up, what it keeps, and which box holds 
   await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
 
   const panel = page.locator('.boxops-confirm')
-  await expect(panel).toContainText("you've checked TCGplayer and it holds none of them")
+  await expect(panel).toContainText(/check(ed)? TCGplayer/i)
 
   /* THE BUDGET, VISIBLE. The owner's ruling of 2026-08-24: each SKU gives up at most the
      copies this box holds, so a release reached from box 2 can never give up what only box
@@ -7639,7 +7783,7 @@ for (const late of [
     press: (page: Page) => pressDanger(page, 'Release'),
     url: DANGER.Release.url,
     answer: 'lost',
-    said: ['The store did not confirm the Release of ME01 commons', 'Open Manage on that box and check its Listing-held count.'],
+    said: ['The store did not confirm the Release of ME01 commons', /Open Manage on that box/],
     /* The server wrote it before the answer was lost, so the box now reads listed 0 and draws no Release row. */
     wrote: true,
   },
@@ -7658,8 +7802,8 @@ for (const late of [
     press: (page: Page) => pressDanger(page, 'Delete'),
     url: DANGER.Delete.url,
     answer: 'refused',
-    /* The wait comes first, and Release keeps its condition. */
-    said: ['ME01 commons was not changed', /once the listings clear.*If you have checked that TCGplayer holds none of them, open Release/],
+    /* A Delete was not made, and a move frees the box whatever holds it. */
+    said: ['ME01 commons was not deleted', /\bmov(e|ing)\b/i],
     refusal: { code: 'box_not_empty_of_commitments', message: 'Box 2 holds listed cards: SKU 8937373, SKU 8937370.' },
   },
 ] as const) {
@@ -7688,6 +7832,22 @@ for (const late of [
 
     for (const words of late.said) await expect(toastSaying(page, words), 'no toast says what became of the write').toBeVisible()
     if ('wrote' in late) {
+      /* At 1440 a name of a figure on the sheet stands on one line. */
+      await setViewport(page, { width: 1440, height: 900 })
+      const lines = await toastSaying(page, late.said[0]).evaluate((node) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+        const found: number[] = []
+        for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+          const at = text.textContent?.indexOf('Listing-held') ?? -1
+          if (at < 0) continue
+          const range = document.createRange()
+          range.setStart(text, at)
+          range.setEnd(text, at + 'Listing-held'.length)
+          found.push(new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size)
+        }
+        return found
+      })
+      expect.soft(lines.filter((count) => count > 1), '"Listing-held" is split over two lines').toEqual([])
       /* What the toast sends the person to is there on a box that reads listed 0. */
       await openBoxOps(page)
       const figure = sheet.locator('.bn-set-census-cell', { hasText: 'Listing-held' }).locator('dd')
@@ -7698,6 +7858,9 @@ for (const late of [
     if (listed === undefined) return
     /* The server's sentence lists cards and SKUs, so it waits behind its own press. */
     const told = toastSaying(page, late.said[0])
+    /* Release keeps its condition: it is never named with no check of TCGplayer. */
+    const shown = await told.innerText()
+    expect(!/\bRelease\b/.test(shown) || /check/i.test(shown), 'Release is named with no condition').toBe(true)
     await expect(told.getByText(listed.message), 'the toast reads out the server’s list').toBeHidden()
     await told.getByText('What the server said').click()
     await expect(told.getByText(listed.message), 'the server’s words cannot be reached').toBeVisible()
@@ -7841,6 +8004,53 @@ for (const landed of RECEIPT_WRITES) {
     await goToBox(page, 'ME01 spares')
     await manageAtTheFront(page, 'ME01 spares')
     await expect(sheet, 'this box is shown the receipt of another').not.toContainText(landed.receipt)
+  })
+}
+
+test('a Move undone before its box is opened again leaves no receipt there', async ({ page }) => {
+  let moved = 0
+  const boxes = () => ({ boxes: STOCKED.boxes.map((record) => (record.box === 2 ? { ...record, moved } : record)) })
+  await open(page, boxes, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  const write = await holdWrite(page, /\/inventory\/2\/move$/, () => true)
+  await page.route(/\/inventory\/2\/move$/, async (route) => route.fallback())
+  await readyAMove(page)
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.getByRole('button', { name: 'Move', exact: true }).click()
+  await expect.poll(() => write.sent.length, { message: 'the move never went out' }).toBe(1)
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toHaveCount(0)
+  const answered = page.waitForResponse((response) => /\/inventory\/2\/move$/.test(response.url()))
+  moved = 1
+  write.release()
+  await answered
+  await afterPaint(page)
+
+  moved = 0
+  await undoAMoveFromARefusedDelete(page, { box: 2, index: 1, cid: 'moved:one' })
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await manageAtTheFront(page, 'ME01 commons')
+  await expect(sheet, 'the sheet says cards were moved after the Move was undone').not.toContainText(/Moved \d/)
+})
+
+for (const read of ['is on its way', 'failed'] as const) {
+  test(`the age of the listing figures is not the box before’s while the next read ${read}`, async ({ page }) => {
+    const listed = { boxes: STOCKED.boxes.map((record) => ({ ...record, listed: 3 })) }
+    const old = { sku: '8937370', condition: 'Near Mint', pushed: 0, staged: 0, live: 3, at: '2026-08-01T12:00:00+00:00', staged_at: null, live_as_of: '2026-08-01T12:00:00+00:00', sold_here: 0, sold_here_at: null }
+    await open(page, listed, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2', listings: { [old.sku]: old } })
+    await page.route(/\/inventory\/7$/, async (route) => {
+      if (read === 'failed') await route.fulfill({ status: 500, json: { error: { code: 'server_error', message: 'The server failed.' } } })
+      /* On its way: the request is never answered. */
+    })
+    await openBoxOps(page)
+    const sheet = page.locator('.boxops-sheet')
+    await expect(sheet.locator('.boxops-readbound'), 'control: box 2 says the age of its own figures').toBeVisible()
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await goToBox(page, 'ME01 spares')
+    await openBoxOps(page)
+    await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 spares')
+    await expect(sheet.locator('.boxops-readbound'), 'the age of box 2’s figures stands on box 7').toHaveCount(0)
   })
 }
 
