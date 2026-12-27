@@ -12048,6 +12048,8 @@ for (const [when, sendsFirst, leaves] of [
     await smiteField(page).press('Tab')
     await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
     if (leaves) {
+      /* The page is held until the save is answered, and a move made before that asks its question. */
+      await expect.poll(() => unloadPrevented(page), 'the save of the typed price is answered').toBe(false)
       await openScreen(page, PLAIN_SCREEN)
       await expect(page.locator(VIEW), 'precondition: Pricing is left').toHaveCount(0)
       await openScreen(page, VIEW_ROUTE.slice(1))
