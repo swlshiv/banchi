@@ -44,7 +44,7 @@ import { ReadingAge } from './CardLocations'
 import { collectorNumber } from './cardNumber'
 import { figureWrittenAt, forSale, IDENTIFIED, readingAgo, readingExact, stateLabel, stateTone, staleReading } from './cardState'
 import { Button, Icon, IconButton, Meter, Money, Pill, ProductLink, Skeleton, UnreadLine } from './kit'
-import { useRead } from './useRead'
+import { useRead, useReadAgainWhenServerBack } from './useRead'
 import { afterWrite } from './afterWrite'
 import { toast } from './kit/toast'
 import { money } from './money'
@@ -384,14 +384,14 @@ export type UnreadFigure = { readonly retry: () => void; readonly busy: boolean 
  *  it loads and where neither a reading nor a run row exists for this card: the band draws a quiet dash
  *  and never a made-up figure. A failed read is not "no price": it comes back as `unread`. A pane that
  *  draws no band figures passes `drawn` false, and nothing is read. */
-export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[], drawn: boolean): { price: number | null; unread: UnreadFigure | null } {
-  const { table, unread } = useMarketTable(card, boxRows, drawn)
-  if (table === null) return { price: null, unread }
+export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[], drawn: boolean): { price: number | null; unread: UnreadFigure | null; out: boolean } {
+  const { table, unread, out } = useMarketTable(card, boxRows, drawn)
+  if (table === null) return { price: null, unread, out }
   const latest = card.sku ? table.readings[card.sku] : undefined
   // A reading that is not a positive number (a fixture's 0, a blank) is no reading: the snapshot is drawn instead.
   const raw = latest !== undefined && latest !== '' && Number(latest) > 0 ? latest : table.rows[`${card.box}/${card.index}`]
   const price = raw === null || raw === undefined ? NaN : Number(raw)
-  return { price: Number.isNaN(price) ? null : price, unread }
+  return { price: Number.isNaN(price) ? null : price, unread, out }
 }
 
 /** THE GLINT'S TWO FIGURES, BOTH OUT OF THE READINGS TABLE: the card's price by `card.sku` and the
@@ -413,7 +413,7 @@ export function useMarketRead(card: InventoryCard): { price: number | null; cuto
  *  which `unread` then names. A card with a SKU and no run has no run table, so the store's held reading for that SKU is read
  *  alone: no snapshot and no cutoff. That read asks at once for every such card of the same box in `boxRows`,
  *  so a walk through the box sends one. `boxRows` is null for a caller that draws nothing without a run. */
-function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null, drawn = true): { table: Extract<MarketRead, { kind: 'table' }> | null; unread: UnreadFigure | null } {
+function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null, drawn = true): { table: Extract<MarketRead, { kind: 'table' }> | null; unread: UnreadFigure | null; out: boolean } {
   const run = card.run ?? null
   const sku = boxRows !== null && run === null && card.sku ? card.sku : null
   const key = run ?? (sku === null ? null : `sku:${sku}`)
@@ -440,6 +440,7 @@ function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null, dra
   return {
     table: read.data?.kind === 'table' ? read.data : null,
     unread: failed ? { retry: read.retry, busy: read.busy } : null,
+    out: drawn && key !== null && (read.loading || read.busy),
   }
 }
 
@@ -742,7 +743,7 @@ export type CardPaneProps = {
   readonly dimmed?: boolean
   readonly preChips?: ReactNode
   readonly postChips?: ReactNode
-  /** Inventory's own "waiting in the review queue" notice. Null draws nothing. */
+  /** A line under the head: Inventory's "waiting in the review queue" notice, or the `#/orders` walk's take line. */
   readonly queued?: ReactNode
   /** `CardOps`, Inventory-only. Empty on `#/orders`. */
   readonly actions?: ReactNode
@@ -757,17 +758,20 @@ export type CardPaneProps = {
   readonly detail?: ReactNode
   /** Inventory only: the same value `CardDetailsSection` takes. */
   readonly standDown?: StandDown
-  /** The band's Try Again was pressed, for a caller that draws the same run's price read beside the pane. */
+  /** The band's price read is asked again, for a caller that draws the same run's price read beside the pane. */
   readonly onMarketRetry?: () => void
+  /** A count the caller raises when it reads its own things again (Reread, a write). A failed price read is asked
+   *  again with them. */
+  readonly rereads?: number
   /** The `#/orders` walk's own: the SKU's finish, off the walk plan's take. */
   readonly finish?: string | null
 }
 
-export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, finish }: CardPaneProps) {
+export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, rereads, finish }: CardPaneProps) {
   /* A PANE THAT DRAWS NO BAND FIGURES READS NO PRICE: its caller passes neither `figures` nor `figuresPending`
      (the deleted boxes). Inventory passes `figures` from the first paint, null until its search lands, so the
      read starts with the card. */
-  const { price: market, unread } = useMarketPrice(row.card, boxRows, figures !== undefined || figuresPending === true)
+  const { price: market, unread, out } = useMarketPrice(row.card, boxRows, figures !== undefined || figuresPending === true)
   const marketUnread: UnreadFigure | null =
     unread === null
       ? null
@@ -778,6 +782,15 @@ export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, po
             onMarketRetry?.()
           },
         }
+  /* A FAILED PRICE READ IS ASKED AGAIN BY WHAT ASKS THE OTHER FAILED READS AGAIN: the server's return, and a
+     caller's `rereads`. Both make the Try Again press. */
+  const askAgain = useReadAgainWhenServerBack([{ failure: marketUnread, out, retry: () => marketUnread?.retry() }])
+  const seen = useRef(rereads)
+  useEffect(() => {
+    if (seen.current === rereads) return
+    seen.current = rereads
+    askAgain()
+  }, [rereads, askAgain])
   return (
     <section
       className="bn-panel browse-card"
@@ -1135,7 +1148,8 @@ export function CardDetailsSection({
         ))}
       </div>
       {correctable && card.stood_down === true ? <StoodDown key={standDownId(card)} card={card} standDown={standDown} /> : null}
-      {correctable ? <ListingCorrection card={card} /> : null}
+      {/* One per card: the pane stands while the walk moves, and the rows found for one card must not rewrite the next. */}
+      {correctable ? <ListingCorrection key={`correction ${standDownId(card)}`} card={card} /> : null}
     </details>
   )
 }
