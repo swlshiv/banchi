@@ -5370,11 +5370,30 @@ test('the sets ticked and the review level picked on one run are not sent for th
   await answerRuns(page, { [first.run]: detailOf(first), [second.run]: detailOf(second) }, () => undefined)
   await routeFetch(page, wire, { status: 200, body: fetchedBody() })
   await page.route(/\/tcg\/sets\?/, (route) => route.fulfill({ json: SETS_ANSWER }))
+  /* Two games on each run. The scope is answered for the game that was asked, and riftbound when none was. */
+  await page.route(/\/pipeline\/runs\/[^/]+\/scope/, (route) => {
+    const game = new URL(route.request().url()).searchParams.get('game') ?? 'riftbound'
+    const row = (key: string, display: string, category_id: number) => ({ game: key, display, category_id, cards: 100, hinted: 1, unhinted: 99, hints: ['OGN'], policy: 'category' })
+    return route.fulfill({
+      json: {
+        run: first.run,
+        games: [row('riftbound', 'Riftbound', 89), row('pokemon', 'Pokemon', 3)],
+        scopes: ['category', 'sets'],
+        asked: { game, category_id: game === 'pokemon' ? 3 : 89, hints: ['OGN'], set_ids: [], unresolved_hints: [], sets: [], widened: true, scope: 'category', policy: 'category', chosen_by: 'policy', reason: 'game_policy', cards: 100, hinted: 1, unhinted: 99 },
+        reason: null,
+        message: null,
+      },
+    })
+  })
+  const category = page.locator('.run-scope .bn-pick')
   const sent = (run: string, step: 'export' | 'join') => wire.filter((row) => row.path === `/pipeline/runs/${run}/${step}`)
 
   await page.locator(`.run-row[title="${first.run}"]`).click()
   await expectLive(page, 'Box 9')
   await openJoinOptions(page)
+  await category.click()
+  await page.getByRole('listbox', { name: 'Category' }).getByRole('option', { name: /Pokemon/ }).click()
+  await expect(category).toContainText('Pokemon')
   await page.getByRole('button', { name: 'Only the sets you tick' }).click()
   await page.getByRole('checkbox', { name: 'Origins' }).check()
   await page.locator('.bn-pick', { hasText: 'Send to review at or below' }).click()
@@ -5382,16 +5401,23 @@ test('the sets ticked and the review level picked on one run are not sent for th
   await expect(page.getByRole('listbox', { name: 'Send to review at or below' })).toHaveCount(0)
   await fetchButton(page).click()
   await expect.poll(() => sent(first.run, 'join').length).toBe(1)
-  expect(sent(first.run, 'export')[0]?.body, 'the run that was ticked does not send its sets').toMatchObject({ set_ids: [24344] })
+  expect(sent(first.run, 'export')[0]?.body, 'the run that was ticked does not send its sets').toMatchObject({ game: 'pokemon', set_ids: [24344] })
   expect(sent(first.run, 'join')[0]?.body).toMatchObject({ review_below_confidence: 'medium' })
 
   await page.locator(`.run-row[title="${second.run}"]`).click()
   await expectLive(page, 'codes')
+  await openJoinOptions(page)
+  await expect.soft(category, 'the game picked on the other run stands picked').toContainText('Riftbound')
   await fetchButton(page).click()
   await expect.poll(() => sent(second.run, 'join').length).toBe(1)
 
+  expect.soft(sent(second.run, 'export')[0]?.body, 'the game picked on the other run is asked for').toMatchObject({ game: 'riftbound' })
   expect.soft((sent(second.run, 'export')[0]?.body as { set_ids?: number[] }).set_ids, 'the sets ticked on the other run are asked for').toBeUndefined()
   expect.soft(sent(second.run, 'join')[0]?.body, 'the review level of the other run is sent').toMatchObject({ review_below_confidence: 'low' })
+
+  if ((await page.locator('.runs-options').count()) === 0) await openJoinOptions(page)
+  await page.getByRole('button', { name: 'Only the sets you tick' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Origins' }), 'the set ticked on the other run stands ticked').not.toBeChecked()
 })
 
 /* A LATE ANSWER FOR THE RUN JUST LEFT. A step press on run A reads A back when it finishes. If the

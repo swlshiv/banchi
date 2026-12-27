@@ -4202,7 +4202,8 @@ test('the box panel draws its census as bn-stat figures, not the old dotted line
 
 for (const reading of [
   /* Past the recent bound the line names what is that old: a bare "115 days" under Listing-held says nothing. The
-     age is the oldest reading in the whole store, so it is said as that and never as when this box was read. */
+     age is the oldest reading among the listings of this box's cards, so it is said as that and never as when the box
+     was read. */
   { at: '2026-05-28T12:00:00Z', age: 'far past recent', said: /^(?!.*recent)(?=.*\boldest\b).*\b115 days\b/i },
   { at: '2026-09-20T07:00:00Z', age: 'five hours old', said: /^Recent, 5 hours$/ },
 ]) {
@@ -4214,6 +4215,10 @@ for (const reading of [
     await openBoxOps(page)
     const note = page.locator('.bn-set-census-cell', { hasText: 'Listing-held' }).locator('.bn-set-census-note')
     await expect(note).toHaveText(reading.said)
+    /* The hover says what the age is an age of. */
+    const bound = note.locator('.boxops-readbound')
+    await expect(bound, 'the hover does not say whose listings the age is of').toHaveAttribute('title', /oldest reading among the listings of this box's cards/)
+    await expect(bound, 'the hover says the age is of the whole store').not.toHaveAttribute('title', /store-wide/)
     /* The note is one line of its tile, so the tile row keeps its height. */
     for (const width of [1440, 820]) {
       await setViewport(page, { width, height: 900 })
@@ -7400,6 +7405,38 @@ for (const said of [
   })
 }
 
+/* A SHEET CLOSED BEFORE ITS WRITE ANSWERS has nowhere to say a failure, so a toast says it and names the box. */
+for (const late of [
+  { how: 'is refused', answer: 'refused', said: ['ME01 commons was not changed'] },
+  { how: 'gets no answer', answer: 'lost', said: ['The store did not confirm the change to ME01 commons', 'Open Manage on that box to see what it holds.'] },
+] as const) {
+  test(`a box write that ${late.how} after its sheet closed is said in a toast that names the box`, async ({ page }) => {
+    await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    let held = false
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    await page.route(/\/boxes\/2$/, async (route) => {
+      if (route.request().method() === 'GET') return route.fallback()
+      held = true
+      await gate
+      if (late.answer === 'lost') return route.abort('failed')
+      await route.fulfill({ status: 409, json: { error: { code: 'name_taken', message: 'Another box already has that name.' } } })
+    })
+    await openBoxOps(page)
+    const sheet = page.locator('.boxops-sheet')
+    await sheet.getByRole('button', { name: 'Rename' }).click()
+    await sheet.getByLabel('Name').fill('Holo rares')
+    await sheet.getByRole('button', { name: 'Save name' }).click()
+    await expect.poll(() => held, { message: 'the rename never went out' }).toBe(true)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    release()
+
+    for (const words of late.said) await expect(toastSaying(page, words), 'no toast says what became of the write').toBeVisible()
+  })
+}
+
 /* THE DETAILS PANE STANDS WHILE THE WALK MOVES, so what its correction control holds for one card is never drawn for the next. */
 async function openCorrectionOnThievul(page: Page) {
   await open(page)
@@ -7533,8 +7570,10 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
   let down = false
+  let failedReads = 0
   await page.route(/\/inventory\/2$/, async (route) => {
     if (!down || route.request().method() !== 'GET') return route.fallback()
+    failedReads += 1
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
   })
   await answerMoves(page, (path) => {
@@ -7545,8 +7584,12 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   const outage = page.locator('.browse > .bn-notice')
   await expect(outage, 'the box read did not fail').toBeVisible()
   await expect(page.locator('.browse-row')).toHaveCount(0)
+  const before = failedReads
   await moved.getByRole('button', { name: 'Undo' }).click()
   await expect(toastSaying(page, 'Move undone')).toBeVisible()
+  /* The refused Undo and the move back each read the box again. A read answered after the store is back would take the
+     notice away before the press. */
+  await expect.poll(() => failedReads, { message: 'the reads of the two writes did not both fail' }).toBeGreaterThanOrEqual(before + 2)
 
   down = false
   await outage.getByRole('button', { name: 'Try again' }).click()
