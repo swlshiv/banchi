@@ -12933,6 +12933,8 @@ for (const receiptWaits of [false, true]) {
   test(`Pricing with nothing to send ${receiptWaits ? 'and a receipt waiting for its check' : 'and no receipt'} shows one sign-in notice with the press`, async ({ page }) => {
     const written = sendSummary({ kind: 'download', state: 'written', published_at: null, copies: 4 })
     const held = receiptWaits ? { sends: [written], unconfirmed: { copies: 4, stamps: [written.stamp] } } : {}
+    /* With no run loaded, the screen also lists the mark-downs. */
+    await page.route(/\/pipeline\/markdowns$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ markdowns: [] }) }))
     const wire = await open(page, {
       ...NOTHING_LOADED,
       noRun: true,
