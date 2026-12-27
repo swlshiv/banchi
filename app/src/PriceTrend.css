@@ -16,9 +16,11 @@
   width: 56px;
   flex: none;
   --trend-ink: var(--bn-ink-3);
+  --trend-word: var(--bn-ink-3);
 }
-.pricetrend-mini[data-direction='up'] { --trend-ink: var(--bn-ok); }
-.pricetrend-mini[data-direction='down'] { --trend-ink: var(--bn-danger); }
+/* The line is a mark and the figure under it is a word. */
+.pricetrend-mini[data-direction='up'] { --trend-ink: var(--bn-ok); --trend-word: var(--bn-word-ok); }
+.pricetrend-mini[data-direction='down'] { --trend-ink: var(--bn-danger); --trend-word: var(--bn-word-danger); }
 
 .pricetrend-spark,
 .pricetrend-blank {
@@ -46,7 +48,7 @@
   font-size: var(--bn-fs-xs);
   font-weight: 600;
   line-height: 1.2;
-  color: var(--trend-ink);
+  color: var(--trend-word);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -86,5 +88,5 @@
   font-size: var(--bn-fs-xs);
   font-weight: 700;
   line-height: 1;
-  color: var(--bn-warn);
+  color: var(--bn-word-warn);
 }

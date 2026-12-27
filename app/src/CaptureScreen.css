@@ -281,7 +281,7 @@
 }
 .capture-val.is-default { color: var(--bn-ink-3); font-weight: 400; }
 .capture-val.is-armed { color: var(--bn-accent); font-weight: 600; }
-.capture-val-alert { color: var(--bn-warn); font-weight: 600; }
+.capture-val-alert { color: var(--bn-word-warn); font-weight: 600; }
 .capture-val-alert .bn-icon { color: var(--bn-warn); }
 /* `.capture-val` yields to its own ellipsis — a figure like 1280×720 cut to 1280×72 reads as a
    different camera mode, and `.capture-val-name` is the one element inside it allowed to clip.
@@ -296,7 +296,7 @@
   color: var(--bn-ink-3);
   white-space: nowrap;
 }
-.capture-sub-alert { color: var(--bn-warn); }
+.capture-sub-alert { color: var(--bn-word-warn); }
 
 /* The box row is the run's own row: twice the height, the value as the payload. */
 .capture-row-lg {
@@ -365,10 +365,10 @@
 .capture-section-val.is-empty strong,
 .capture-section-val.is-default strong { color: var(--bn-ink-3); font-weight: 400; }
 /* A stale pick's sentence takes the second line, so it covers nothing and moves nothing (D313). */
-.capture-section-val > span.capture-refused { color: var(--bn-danger); }
+.capture-section-val > span.capture-refused { color: var(--bn-word-danger); }
 /* A held pick whose box could not be read. The press stands beside the row, never over it, so the whole row still
    opens the list and keeps its height. */
-.capture-section-val .capture-section-unread { color: var(--bn-danger); }
+.capture-section-val .capture-section-unread { color: var(--bn-word-danger); }
 .capture-section-slot > .capture-row { flex: 1 1 0; min-width: 0; }
 .capture-section-slot > .capture-section-again { flex: none; }
 .capture-row-lg:has(.capture-box-val.is-empty) { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1.5px var(--bn-accent); }
@@ -458,7 +458,7 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.capture-meta-alert { color: var(--bn-warn); }
+.capture-meta-alert { color: var(--bn-word-warn); }
 
 /* ---- option rows -------------------------------------------------------------------------------- */
 .capture-opts { display: flex; flex-direction: column; gap: 1px; }
@@ -506,7 +506,7 @@
 .capture-open-lg .capture-opts .capture-k-blank { display: none; }
 .capture-opennote { font-size: var(--bn-fs-sm); line-height: 1.45; color: var(--bn-ink-3); padding: 0 var(--bn-1); }
 .capture-opennote code { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); }
-.capture-note-alert { color: var(--bn-warn); }
+.capture-note-alert { color: var(--bn-word-warn); }
 
 /* ---- text entry inside a field ---------------------------------------------------------------------- */
 .capture-entry { display: flex; }
@@ -527,7 +527,7 @@
   text-overflow: ellipsis;
   pointer-events: none;
 }
-.capture-entrymeta-alert { color: var(--bn-warn); }
+.capture-entrymeta-alert { color: var(--bn-word-warn); }
 
 /* ---- the segmented track -------------------------------------------------------------------------------- */
 .capture-trackline { padding: var(--bn-0-5) 0; }
@@ -651,12 +651,12 @@
   --vf-live: var(--bn-stage-live);
 
   --vf-ink-2: color-mix(in srgb, var(--vf-ink) 72%, transparent);
-  --vf-ink-3: color-mix(in srgb, var(--vf-ink) 48%, transparent);
+  --vf-ink-3: color-mix(in srgb, var(--vf-ink) 58%, transparent);
   --vf-line: color-mix(in srgb, var(--vf-ink) 10%, transparent);
   --bn-ink: var(--vf-ink);
   --bn-ink-2: var(--vf-ink-2);
   --bn-ink-3: var(--vf-ink-3);
-  --bn-ink-4: color-mix(in srgb, var(--vf-ink) 30%, transparent);
+  --bn-ink-4: color-mix(in srgb, var(--vf-ink) 42%, transparent);
   --bn-bg: var(--vf-bg);
   --bn-surface: var(--vf-surface);
   --bn-surface-2: color-mix(in srgb, var(--vf-ink) 8%, transparent);
@@ -697,6 +697,14 @@
   --bn-pill-ink-warn: var(--vf-warn);
   --bn-pill-ink-danger: var(--vf-danger);
   --bn-pill-ink-live: var(--vf-live);
+  /* The names built on the tokens above are resolved at the root as well. */
+  --bn-word-ok: var(--vf-ok);
+  --bn-word-warn: var(--vf-warn);
+  --bn-word-danger: var(--vf-danger);
+  --bn-word-live: var(--vf-live);
+  --bn-link: var(--vf-accent);
+  --bn-track: var(--bn-surface-2);
+  --bn-row-here: color-mix(in srgb, var(--vf-accent) 18%, var(--vf-surface));
 
   position: relative;
   display: grid;
@@ -1012,8 +1020,8 @@
 }
 .capture-foot-run { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .capture-foot-run .bn-tnum { color: var(--vf-ink); font-weight: 700; }
-.capture-foot-ok { color: var(--bn-ok); font-weight: 600; }
-.capture-foot-bad { color: var(--bn-danger); font-weight: 700; }
+.capture-foot-ok { color: var(--bn-word-ok); font-weight: 600; }
+.capture-foot-bad { color: var(--bn-word-danger); font-weight: 700; }
 .capture-foot-muted { color: var(--vf-ink-3); }
 
 /* ---- the last capture ---------------------------------------------------------------------------------------- */
@@ -1339,7 +1347,7 @@
 .capture-halt-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; letter-spacing: -0.01em; line-height: 1.25; color: var(--bn-ink); }
 .capture-halt-message { font-size: var(--bn-fs-md); line-height: 1.4; color: var(--bn-ink-2); }
 .capture-halt-count { color: var(--bn-ink); }
-.capture-inline-count { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; color: var(--bn-danger); }
+.capture-inline-count { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; color: var(--bn-word-danger); }
 .capture-halt-details summary {
   display: inline-flex;
   align-items: center;
@@ -1439,11 +1447,11 @@
   display: block;
   font-size: var(--bn-fs-sm);
   line-height: 1.45;
-  color: var(--bn-danger);
+  color: var(--bn-word-danger);
 }
 .capture-refused > .bn-icon,
 .capture-note-ok > .bn-icon { display: inline-block; vertical-align: -2px; margin-right: var(--bn-1-5); }
-.capture-note-ok { display: block; color: var(--bn-ok); }
+.capture-note-ok { display: block; color: var(--bn-word-ok); }
 .capture-stage-warn { align-items: center; }
 .capture-stage-warn .capture-refused { display: block; }
 /* The missed-card warning: its press stands under the sentence, so the sentence has the full width. */

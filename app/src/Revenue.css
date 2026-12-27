@@ -314,7 +314,7 @@
   align-items: center;
   font-size: var(--bn-fs-sm);
 }
-.revenue-mix-track { height: 6px; background: var(--bn-surface-2); border-radius: var(--bn-r-full); overflow: hidden; }
+.revenue-mix-track { height: 6px; background: var(--bn-track); border-radius: var(--bn-r-full); overflow: hidden; }
 .revenue-mix-track i { display: block; height: 100%; background: var(--bn-accent); border-radius: var(--bn-r-full); }
 
 .revenue-board-wrap { background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); margin-bottom: var(--bn-6); }

@@ -309,7 +309,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   transition: opacity var(--bn-t-fast) var(--bn-ease), scale var(--bn-t) var(--bn-ease-spring);
 }
 .orders-index-item.is-selected,
-.orders-index-item.is-selected:hover { background: var(--bn-accent-tint); }
+.orders-index-item.is-selected:hover { background: var(--bn-row-here); }
 .orders-index-item.is-selected::before { opacity: 1; scale: 1 1; }
 .orders-index-item.is-selected .orders-index-number { color: var(--bn-accent); }
 .orders-index-main { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
@@ -363,7 +363,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   gap: var(--bn-3);
   padding: var(--bn-4);
   border-radius: var(--bn-r-lg);
-  background: var(--bn-ok-tint);
+  background: linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface);
+  --bn-ink-3: var(--bn-ink-2);
   font-weight: 600;
 }
 .orders-walk-done p { display: flex; align-items: center; gap: var(--bn-2); }
@@ -423,7 +424,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   transition: background-color var(--bn-t-fast) var(--bn-ease), color var(--bn-t-fast) var(--bn-ease);
 }
 .orders-walk-press:hover { background: var(--bn-hover); }
-.orders-walk-press[aria-current='true'] { background: var(--bn-accent-tint); }
+.orders-walk-press[aria-current='true'] { background: var(--bn-row-here); box-shadow: inset var(--bn-0-75) 0 0 var(--bn-accent); }
 .orders-walk-slot { grid-area: slot; display: grid; justify-items: start; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
 /* The slot keeps the room of the numbers it was first drawn with (`data-room`), so a sale does not change the row. */
 .orders-walk-slot > span,
@@ -467,7 +468,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-walk-line.is-done .orders-walk-name,
 .orders-walk-line.is-done .orders-walk-slot { color: var(--bn-ink-3); }
 .orders-walk-line.is-done .orders-walk-name { text-decoration: line-through; }
-.orders-walk-line.is-done .orders-walk-pick { color: var(--bn-ok); }
+.orders-walk-line.is-done .orders-walk-pick { color: var(--bn-word-ok); }
 .orders-walk-empty { padding: var(--bn-3); font-size: var(--bn-fs-md); }
 
 /* ---- the card pane: `CardHero.tsx:CardPane` and `CardLocations.tsx:CardLocations`, reused
@@ -638,15 +639,16 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   align-items: start;
   padding: var(--bn-3) var(--bn-4);
   border-radius: var(--bn-r);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
+  --bn-ink-3: var(--bn-ink-2); /* a notice's quiet words */
   color: var(--bn-ink);
 }
 .orders-reason > .bn-icon { margin-top: var(--bn-0-5); color: var(--bn-accent); }
-.orders-reason-warn { background: var(--bn-warn-tint); }
+.orders-reason-warn { background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); }
 .orders-reason-warn > .bn-icon { color: var(--bn-warn); }
-.orders-reason-danger { background: var(--bn-danger-tint); }
+.orders-reason-danger { background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); }
 .orders-reason-danger > .bn-icon { color: var(--bn-danger); }
-.orders-reason-ok { background: var(--bn-ok-tint); }
+.orders-reason-ok { background: linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface); }
 .orders-reason-ok > .bn-icon { color: var(--bn-ok); }
 .orders-reason .orders-tag { align-self: start; }
 /* The reason's code, behind a disclosure (D196): the label says it in words. */
@@ -780,7 +782,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 .orders-map-count { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); white-space: nowrap; }
 .orders-map-count b { font-weight: 700; color: var(--bn-ink); font-variant-numeric: tabular-nums; }
-.orders-map-spoken { display: inline-flex; align-items: baseline; gap: var(--bn-1); font-size: var(--bn-fs-xs); color: var(--bn-warn); white-space: nowrap; }
+.orders-map-spoken { display: inline-flex; align-items: baseline; gap: var(--bn-1); font-size: var(--bn-fs-xs); color: var(--bn-word-warn); white-space: nowrap; }
 .orders-map-spoken .bn-icon { align-self: center; }
 .orders-map-sections { display: flex; flex-wrap: wrap; gap: var(--bn-1); }
 .orders-map-sect {
@@ -797,7 +799,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-map-sect b { font-weight: 700; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 /* Inside the leading box, the section holding the most of this card — the same rule one
    register down, and the same quiet treatment. */
-.orders-map-sect[data-lead='true'] { color: var(--bn-accent); box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2); background: var(--bn-accent-tint); }
+.orders-map-sect[data-lead='true'] { color: var(--bn-accent); box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2); background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface); }
 .orders-map-sect[data-lead='true'] b { color: inherit; }
 
 /* ---- picks ---------------------------------------------------------------------- */
@@ -878,7 +880,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   border-radius: var(--bn-r-full);
   box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2);
   color: var(--bn-accent);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
   font-size: var(--bn-fs-2xs);
   font-weight: 600;
   letter-spacing: var(--bn-tracking-caps);
@@ -990,7 +992,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 /* WHAT WAS DROPPED, drawn louder than a note: it is the PII boundary reporting itself. A paste that could not be read
    wears the same warning. */
 .orders-paste-dropped,
-.orders-paste-note.is-problem { background: var(--bn-warn-tint); }
+.orders-paste-note.is-problem { background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); }
 .orders-paste-dropped .bn-icon,
 .orders-paste-note.is-problem .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
 .orders-paste-dropped .bn-mono { font-size: var(--bn-fs-sm); }
@@ -1250,7 +1252,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   gap: var(--bn-2);
   padding: var(--bn-3);
   border-radius: var(--bn-r);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
   font-size: var(--bn-fs-sm);
   color: var(--bn-ink-2);
   line-height: 1.5;

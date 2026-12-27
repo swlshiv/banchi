@@ -87,7 +87,7 @@
   margin-top: var(--bn-1);
   font-size: var(--bn-fs-sm);
   line-height: 1.5;
-  color: var(--bn-warn);
+  color: var(--bn-word-warn);
 }
 .search-field-fulfiller .search-field-hint { font-size: 20px; min-height: 30px; }
 

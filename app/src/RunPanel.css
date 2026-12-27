@@ -140,7 +140,7 @@
 }
 .run-list-group:last-child .run-row:last-child { border-bottom: 0; }
 .run-row:hover { background: var(--bn-hover); }
-.run-row[aria-current='true'] { background: var(--bn-accent-tint); }
+.run-row[aria-current='true'] { background: var(--bn-row-here); }
 .run-row[aria-current='true']::before {
   content: '';
   position: absolute;
@@ -233,7 +233,7 @@
   text-align: left;
 }
 .runs-stepper {
-  --runs-track: var(--bn-surface-2);
+  --runs-track: var(--bn-track);
 }
 :root[data-theme='dark'] .runs-stepper { --runs-track: var(--bn-line-strong); }
 .runs-stepper-track {
@@ -539,12 +539,13 @@
   gap: var(--bn-2);
   padding: var(--bn-3);
   border-radius: var(--bn-r-lg);
-  background: var(--bn-ok-tint);
+  background: linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface);
+  --bn-ink-3: var(--bn-ink-2); /* a notice's quiet words */
   animation: bn-page-in var(--bn-t) var(--bn-ease-out) backwards;
 }
 /* The step's own refused result alone: a fetch refusal below it draws its notice's own tone, never a tint behind a tint. */
-.run-result.run-result-refused { background: var(--bn-danger-tint); }
-.run-fine-link { color: var(--bn-accent); text-decoration: underline; text-underline-offset: 3px; }
+.run-result.run-result-refused { background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); }
+.run-fine-link { color: var(--bn-link); text-decoration: underline; text-underline-offset: 3px; }
 .run-fine-link:hover { color: var(--bn-accent-hover); }
 .runs-detail-files { padding: var(--bn-4) var(--bn-5) var(--bn-5); border-top: 1px solid var(--bn-line); }
 .runs-detail-files > summary {
@@ -572,7 +573,7 @@
   color: var(--bn-ink-3);
 }
 .runs-correction strong { color: var(--bn-ink-2); font-weight: 600; }
-.runs-correction a { color: var(--bn-accent); text-decoration: underline; text-underline-offset: 3px; }
+.runs-correction a { color: var(--bn-link); text-decoration: underline; text-underline-offset: 3px; }
 .runs-correction a:hover { color: var(--bn-accent-hover); }
 @container (max-width: 640px) {
   .runs-correction { padding-left: var(--bn-4); padding-right: var(--bn-4); }

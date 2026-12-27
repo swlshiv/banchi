@@ -49,7 +49,7 @@
 
 /* ---- stage bar (six segments) --------------------------------------------- */
 .runs-stagebar {
-  --runs-track: var(--bn-surface-2);
+  --runs-track: var(--bn-track);
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: var(--bn-0-75);
@@ -387,7 +387,7 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
 /* opts out of the press floor as well as of its own lift — see Fulfillment.css. */
 .runs-box:active { transform: none; translate: none; }
 .runs-box[aria-pressed='true'] {
-  background: var(--bn-accent-tint);
+  background: var(--bn-row-here);
   box-shadow: inset 0 0 0 1.5px var(--bn-accent);
 }
 .runs-box-num {

@@ -44,7 +44,7 @@
 }
 
 .livecheck-age strong {
-  color: var(--bn-live);
+  color: var(--bn-word-live);
   font-weight: 700;
   letter-spacing: var(--bn-tracking-caps);
   font-size: var(--bn-fs-sm);

@@ -534,11 +534,10 @@
   font-weight: 700;
   letter-spacing: var(--bn-tracking-caps);
   text-transform: uppercase;
-  opacity: 0.75;
 }
-.review-chip-sorted { background: var(--bn-accent-tint); color: var(--bn-accent); }
+.review-chip-sorted { background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface); color: var(--bn-accent); }
 .review-chip-photo { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2); color: var(--bn-accent); }
-.review-chip-warn { background: var(--bn-warn-tint); color: var(--bn-warn); font-family: var(--bn-font-ui); }
+.review-chip-warn { background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); color: var(--bn-pill-ink-warn); font-family: var(--bn-font-ui); }
 
 .review-sentence { font-size: var(--bn-fs-base); line-height: 1.55; color: var(--bn-ink-2); max-width: 64ch; }
 /* A card queued under a question the product has since dropped. Drawn as an aside rather
@@ -624,7 +623,7 @@
   border-radius: var(--bn-r-full);
   line-height: 1;
 }
-.review-tag-sorted { background: var(--bn-accent-tint); color: var(--bn-accent); }
+.review-tag-sorted { background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface); color: var(--bn-accent); }
 .review-tag-photo { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2); color: var(--bn-accent); }
 /* WHICH READING FOUND THE ROW, on a `name_disputed` card offering both.
    See D162.
@@ -842,7 +841,7 @@
   gap: var(--bn-3);
   padding: var(--bn-3) var(--bn-4);
   border-radius: var(--bn-r-lg);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
 }
 .review-catalog-mode { display: flex; align-items: flex-start; gap: var(--bn-2); font-size: var(--bn-fs-md); color: var(--bn-ink-2); line-height: 1.45; }
 .review-catalog-mode > .bn-icon { color: var(--bn-accent); flex: none; margin-top: var(--bn-0-75); }
@@ -904,7 +903,7 @@
   border-radius: var(--bn-r);
   transition: background-color var(--bn-t) var(--bn-ease), opacity var(--bn-t) var(--bn-ease);
 }
-.review-row[aria-current='true'] { background: var(--bn-accent-tint); }
+.review-row[aria-current='true'] { background: var(--bn-row-here); }
 .review-row[aria-current='true']::before {
   content: '';
   position: absolute;

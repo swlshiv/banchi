@@ -34,12 +34,13 @@
   font-size: var(--bn-fs-md);
   line-height: 1.45;
   color: var(--bn-ink);
-  background: var(--bn-warn-tint);
+  background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface);
   box-shadow: inset 0 0 0 1px var(--bn-line);
   animation: bn-page-in var(--bn-t-slow) var(--bn-ease-out) backwards;
+  --bn-ink-3: var(--bn-ink-2); /* a notice's quiet words */
 }
 .codes-banner > .bn-icon { flex: none; color: var(--bn-warn); }
-.codes-banner.is-danger { background: var(--bn-danger-tint); }
+.codes-banner.is-danger { background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); }
 .codes-banner.is-danger > .bn-icon { color: var(--bn-danger); }
 .codes-banner-text { flex: 1 1 auto; min-width: 0; }
 .codes-banner-text strong { font-weight: 700; }
@@ -186,8 +187,8 @@
 .codes-stat .bn-stat-label { display: flex; flex-direction: column; gap: 1px; font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink-2); }
 .codes-stat-sub { font-size: var(--bn-fs-sm); font-weight: 400; color: var(--bn-ink-3); }
 .codes-stat.is-premium .bn-stat-value { color: var(--bn-accent); }
-.codes-stat.is-warn .bn-stat-value { color: var(--bn-warn); }
-.codes-stat.is-danger .bn-stat-value { color: var(--bn-danger); }
+.codes-stat.is-warn .bn-stat-value { color: var(--bn-word-warn); }
+.codes-stat.is-danger .bn-stat-value { color: var(--bn-word-danger); }
 .codes-stat.is-gone .bn-stat-value { color: var(--bn-ink-2); }
 .codes-stat.is-first-gone { padding-left: var(--bn-4); border-left: 1px solid var(--bn-line); }
 @media (max-width: 1099px) {
@@ -283,7 +284,7 @@
 .codes-product-name { grid-area: name; font-size: var(--bn-fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .codes-product .bn-pill { grid-area: lane; height: 20px; }
 .codes-product-n { grid-area: n; text-align: right; font-family: var(--bn-font-display); font-weight: 800; font-size: var(--bn-fs-base); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-.codes-product-bar { grid-area: bar; height: 3px; border-radius: 2px; background: var(--bn-surface-2); overflow: hidden; }
+.codes-product-bar { grid-area: bar; height: 3px; border-radius: 2px; background: var(--bn-track); overflow: hidden; }
 .codes-product-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--bn-ink-4); transform-origin: left; animation: codes-grow var(--bn-t-slow) var(--bn-ease-out) backwards; animation-delay: calc(min(var(--i, 0), var(--bn-stagger-cap)) * var(--bn-stagger)); }
 .codes-product-bar.is-premium > span { background: var(--bn-accent); }
 .codes-product-bar.is-none > span { background: var(--bn-warn); }
@@ -411,7 +412,7 @@
 .codes-photo-link:hover { background: var(--bn-accent-tint); color: var(--bn-accent); text-decoration: none; }
 .codes-photo-word { display: none; }
 .codes-product-cell { display: inline-flex; align-items: center; gap: var(--bn-2); flex-wrap: wrap; }
-.codes-unclaimed { color: var(--bn-warn); font-weight: 600; }
+.codes-unclaimed { color: var(--bn-word-warn); font-weight: 600; }
 .codes-where { display: inline-flex; align-items: center; gap: var(--bn-2); white-space: nowrap; }
 /* D218: the box and the index are sibling spans nested one level in, so the seam does not also
    fall in front of the sibling `Read twice` pill this wrapper's own gap already spaces off. */
@@ -433,8 +434,8 @@
 /* lots */
 .codes-lot-products { display: flex; gap: var(--bn-1-5); flex-wrap: wrap; }
 .codes-lot-product { display: inline-flex; align-items: center; gap: var(--bn-1); padding: var(--bn-0-5) var(--bn-2); border-radius: var(--bn-r-full); background: var(--bn-surface-2); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-2); white-space: nowrap; }
-.codes-lot-product.is-premium { background: var(--bn-accent-tint); color: var(--bn-accent); }
-.codes-lot-product-n { font-weight: 500; opacity: 0.7; }
+.codes-lot-product.is-premium { background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface); color: var(--bn-accent); }
+.codes-lot-product-n { font-weight: 500; }
 
 /* ---- a code string: masked until asked, never bigger than body ------------------ */
 .codes-code {

@@ -37,11 +37,12 @@
      block's height (D313). A read that failed takes the lines its note needs. */
   min-height: calc(var(--standing-floor) + var(--bn-3) + var(--standing-lh) * var(--bn-fs-md)); }
 .home-standing-skel-bar { flex: 1 1 auto; height: var(--bn-3); max-width: 60%; }
-.home-standing[data-tone='danger'] { --tone: var(--bn-danger); --tone-tint: var(--bn-danger-tint); }
-.home-standing[data-tone='warn']   { --tone: var(--bn-warn);   --tone-tint: var(--bn-warn-tint); }
-.home-standing[data-tone='live']   { --tone: var(--bn-live);   --tone-tint: var(--bn-live-tint); }
-.home-standing[data-tone='ok']     { --tone: var(--bn-ok);     --tone-tint: var(--bn-ok-tint); }
-.home-standing[data-tone='none']   { --tone: var(--bn-line-strong); --tone-tint: var(--bn-surface-2); }
+/* `--tone` paints the rule and the icon; `--tone-word` the lead word. */
+.home-standing[data-tone='danger'] { --tone: var(--bn-danger); --tone-tint: var(--bn-danger-tint); --tone-word: var(--bn-word-danger); }
+.home-standing[data-tone='warn']   { --tone: var(--bn-warn);   --tone-tint: var(--bn-warn-tint); --tone-word: var(--bn-word-warn); }
+.home-standing[data-tone='live']   { --tone: var(--bn-live);   --tone-tint: var(--bn-live-tint); --tone-word: var(--bn-word-live); }
+.home-standing[data-tone='ok']     { --tone: var(--bn-ok);     --tone-tint: var(--bn-ok-tint); --tone-word: var(--bn-word-ok); }
+.home-standing[data-tone='none']   { --tone: var(--bn-line-strong); --tone-tint: var(--bn-surface-2); --tone-word: var(--bn-ink); }
 
 .home-standing-row {
   position: relative; display: flex; align-items: center; gap: var(--bn-3);
@@ -80,7 +81,7 @@ a.home-standing-row:hover .home-standing-rule { scale: 1.5 1; }
 .home-foot-last { --home-foot-lh: 1.5; }
 .home-standing-say { --clamp: var(--standing-lines, 1); }
 .home-standing-retry { flex: none; }
-.home-standing-lead { font-weight: 700; color: var(--tone); }
+.home-standing-lead { font-weight: 700; color: var(--tone-word); }
 .home-standing-say strong { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .home-standing-go { display: inline-flex; align-items: center; gap: var(--bn-2); flex: none; color: var(--bn-ink-3);
   transition: color var(--bn-t-fast) var(--bn-ease), translate var(--bn-t-fast) var(--bn-ease); }
@@ -95,7 +96,7 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
 .home-standing-unread { display: flex; align-items: center; gap: var(--bn-3); }
 .home-standing-unread .home-standing-behind { min-width: 0; }
 .home-standing-unread .home-standing-retry { margin-block: calc((var(--standing-lh) * var(--bn-fs-md) - var(--bn-control-h-sm)) / 2); }
-.home-standing-problem { margin: 0; padding-left: var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-warn);
+.home-standing-problem { margin: 0; padding-left: var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-word-warn);
   display: flex; align-items: center; gap: var(--bn-2); }
 
 /* ── THE FOOT: the library, and how it was made ────────────────────────────────────────
@@ -366,7 +367,7 @@ a.home-deck { pointer-events: auto; }
 .home-box-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* D218: on hand, sold and sealed are sibling spans; the seam is CSS. */
 .home-box-meta > span:not(:first-child)::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
-.home-box-bar { width: 96px; height: 6px; border-radius: 3px; background: var(--bn-surface-2); overflow: hidden; flex: none; }
+.home-box-bar { width: 96px; height: 6px; border-radius: 3px; background: var(--bn-track); overflow: hidden; flex: none; }
 .home-box-bar > span { display: block; height: 100%; background: var(--bn-accent); border-radius: 3px; transition: width var(--bn-t-slow) var(--bn-ease); }
 /* D218: date, clock time and cards are sibling spans; the seam is CSS. */
 .home-run-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

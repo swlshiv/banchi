@@ -585,7 +585,7 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
   cursor: pointer;
 }
 .bn-cmdk-item .bn-icon { color: var(--bn-ink-3); }
-.bn-cmdk-item[aria-selected='true'] { background: var(--bn-accent-tint); color: var(--bn-ink); }
+.bn-cmdk-item[aria-selected='true'] { background: var(--bn-row-here); box-shadow: inset var(--bn-0-75) 0 0 var(--bn-accent); color: var(--bn-ink); }
 .bn-cmdk-item[aria-selected='true'] .bn-icon { color: var(--bn-accent); }
 .bn-cmdk-item-hint { margin-left: auto; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
 .bn-cmdk-foot { flex: none; padding: var(--bn-2) var(--bn-4); border-top: 1px solid var(--bn-line); font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }

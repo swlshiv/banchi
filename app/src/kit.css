@@ -387,7 +387,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-btn-quiet { background: var(--bn-surface-2); box-shadow: none; }
 .bn-btn-quiet:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-line-strong); }
 
-.bn-btn-danger { color: var(--bn-danger); }
+.bn-btn-danger { color: var(--bn-word-danger); }
 .bn-btn-danger:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-danger-tint); }
 .bn-btn-danger-solid { color: var(--bn-on-accent); background: var(--bn-danger); box-shadow: none; }
 /* The fill is named again: `.bn-btn:hover` outranks the class above and would paint over it. */
@@ -401,7 +401,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-btn-tint { color: var(--bn-accent-hover); background: var(--bn-accent-tint); box-shadow: none; }
 .bn-btn-tint:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-accent-tint-2); }
 .bn-btn-tint .bn-kbd { color: inherit; background: transparent; box-shadow: none; border-color: color-mix(in srgb, currentColor 40%, transparent); }
-.bn-btn-ok { color: var(--bn-ok); }
+.bn-btn-ok { color: var(--bn-word-ok); }
 .bn-btn-ok:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-ok-tint); }
 
 .bn-btn-sm { --btn-h: var(--bn-control-h-sm); padding: 0 var(--bn-3); font-size: var(--bn-fs-sm); border-radius: var(--bn-r-sm); }
@@ -669,11 +669,13 @@ span.bn-slot { display: inline-block; }
 }
 .bn-live-count-start { text-align: start; }
 
-.bn-pill-accent { color: var(--bn-pill-ink-accent); background: var(--bn-accent-tint); }
-.bn-pill-ok { color: var(--bn-pill-ink-ok); background: var(--bn-ok-tint); }
-.bn-pill-warn { color: var(--bn-pill-ink-warn); background: var(--bn-warn-tint); }
-.bn-pill-danger { color: var(--bn-pill-ink-danger); background: var(--bn-danger-tint); }
-.bn-pill-live { color: var(--bn-pill-ink-live); background: var(--bn-live-tint); }
+/* A TAG STANDS ON AN OPAQUE GROUND, its tone's tint laid over the surface, so what lies under it never
+   shows through its word. */
+.bn-pill-accent { color: var(--bn-pill-ink-accent); background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface); }
+.bn-pill-ok { color: var(--bn-pill-ink-ok); background: linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface); }
+.bn-pill-warn { color: var(--bn-pill-ink-warn); background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); }
+.bn-pill-danger { color: var(--bn-pill-ink-danger); background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); }
+.bn-pill-live { color: var(--bn-pill-ink-live); background: linear-gradient(var(--bn-live-tint), var(--bn-live-tint)), var(--bn-surface); }
 .bn-pill-mono { font-family: var(--bn-font-mono); font-weight: 500; }
 .bn-pill-outline { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
 /* Inside a button, a tab or a dense row: one small pill rather than a height per screen. */
@@ -910,7 +912,7 @@ span.bn-slot { display: inline-block; }
 }
 .bn-section-pick-item:hover { background: var(--bn-hover); }
 .bn-section-pick-item:disabled { opacity: var(--bn-disabled); }
-.bn-section-pick-item[aria-checked='true'] { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1px var(--bn-accent); }
+.bn-section-pick-item[aria-checked='true'] { background: var(--bn-row-here); box-shadow: inset 0 0 0 1px var(--bn-accent); }
 .bn-section-pick-main { display: flex; flex-direction: column; gap: var(--bn-0-5); flex: 1 1 auto; min-width: 0; }
 .bn-section-pick-num { font-size: var(--bn-fs-sm); font-weight: 700; }
 .bn-section-pick-name { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
@@ -1174,7 +1176,7 @@ span.bn-slot { display: inline-block; }
 }
 .bn-list-row:last-child { border-bottom: 0; }
 .bn-list-row:hover { background: var(--bn-hover); }
-.bn-list-row[aria-current], .bn-list-row[aria-selected='true'] { background: var(--bn-accent-tint); }
+.bn-list-row[aria-current], .bn-list-row[aria-selected='true'] { background: var(--bn-row-here); box-shadow: inset var(--bn-0-75) 0 0 var(--bn-accent); }
 
 /* ---- empty state ------------------------------------------------------------------ */
 .bn-empty {
@@ -1246,16 +1248,18 @@ span.bn-slot { display: inline-block; }
   align-items: flex-start;
   padding: var(--bn-3) var(--bn-4);
   border-radius: var(--bn-r);
-  background: var(--bn-accent-tint);
+  /* An opaque ground, the tone's tint over the surface, and quiet words one step up on it. */
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
+  --bn-ink-3: var(--bn-ink-2);
   color: var(--bn-ink);
   font-size: var(--bn-fs-md);
 }
 .bn-notice > .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-accent); }
-.bn-notice-warn { background: var(--bn-warn-tint); }
+.bn-notice-warn { background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); }
 .bn-notice-warn > .bn-icon { color: var(--bn-warn); }
-.bn-notice-danger { background: var(--bn-danger-tint); }
+.bn-notice-danger { background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); }
 .bn-notice-danger > .bn-icon { color: var(--bn-danger); }
-.bn-notice-ok { background: var(--bn-ok-tint); }
+.bn-notice-ok { background: linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface); }
 .bn-notice-ok > .bn-icon { color: var(--bn-ok); }
 .bn-notice-title { font-weight: 600; }
 .bn-notice { flex-wrap: wrap; }
@@ -1456,7 +1460,7 @@ span.bn-slot { display: inline-block; }
 @keyframes bn-shimmer { to { transform: translateX(100%); } }
 
 /* ---- progress ------------------------------------------------------------------------ */
-.bn-progress { height: 6px; border-radius: 3px; background: var(--bn-surface-2); overflow: hidden; }
+.bn-progress { height: 6px; border-radius: 3px; background: var(--bn-track); overflow: hidden; }
 .bn-progress > span { display: block; height: 100%; border-radius: 3px; background: var(--bn-accent); transition: width var(--bn-t-layout) var(--bn-ease); }
 .bn-progress-ok > span { background: var(--bn-ok); }
 /* A SMALL SIZE (S9), read off the two hand-rolled bars this composes with: Orders' own
@@ -1494,7 +1498,7 @@ span.bn-slot { display: inline-block; }
 .bn-menu-item:hover:not(:disabled, [aria-disabled='true']) { background: var(--bn-hover); }
 .bn-menu-item:disabled, .bn-menu-item[aria-disabled='true'] { opacity: var(--bn-disabled); }
 .bn-menu-item .bn-icon { color: var(--bn-ink-3); }
-.bn-menu-item-danger { color: var(--bn-danger); }
+.bn-menu-item-danger { color: var(--bn-word-danger); }
 .bn-menu-item-danger .bn-icon { color: inherit; }
 .bn-menu-item-danger:hover:not(:disabled, [aria-disabled='true']) { background: var(--bn-danger-tint); }
 .bn-menu-sep { height: 1px; margin: var(--bn-1) var(--bn-2); background: var(--bn-line); }
@@ -2000,13 +2004,13 @@ img.bn-crop[data-cropped='true'] {
 .bn-meter-cells > span { flex: 1 1 0; width: 14px; min-width: 3px; max-width: 14px; height: 6px; border-radius: var(--bn-r-xs); background: var(--bn-surface-3); box-shadow: inset 0 0 0 1px var(--bn-line); }
 .bn-meter-cells > span.is-on { background: var(--bn-ink-3); box-shadow: none; }
 .bn-meter-end { flex: none; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.bn-meter-end[data-tone='warn'] { color: var(--bn-warn); font-weight: 600; }
+.bn-meter-end[data-tone='warn'] { color: var(--bn-word-warn); font-weight: 600; }
 
 /* ---- settings sheet: the rows, census, group heads, editor frame and card picker a settings sheet is built from (kit/settings.tsx) ---- */
 .bn-set-group { display: flex; flex-direction: column; gap: var(--bn-2); }
 .bn-set-group > .bn-label { display: flex; align-items: center; gap: var(--bn-2); }
 .bn-set-group-note { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--bn-ink-3); }
-.bn-set-group-danger > .bn-label { color: var(--bn-danger); }
+.bn-set-group-danger > .bn-label { color: var(--bn-word-danger); }
 /* A refusal scrolled into view stops clear of the sheet's foot: flush against it, a part of a pixel stays cut. */
 .bn-set-reveal { scroll-margin-block: var(--bn-2); }
 
@@ -2086,10 +2090,10 @@ img.bn-crop[data-cropped='true'] {
   border-top-color: var(--bn-accent);
   animation: bn-spin var(--bn-t-spin) var(--bn-ease-linear) infinite;
 }
-.bn-set-op-danger { color: var(--bn-danger); }
+.bn-set-op-danger { color: var(--bn-word-danger); }
 .bn-set-op-danger .bn-set-op-icon { background: var(--bn-danger-tint); color: var(--bn-danger); }
 .bn-set-op-danger:hover:not(:disabled, [aria-disabled='true']) { background: var(--bn-danger-tint); }
-.bn-set-op-danger .bn-set-op-detail { color: var(--bn-danger); opacity: 0.8; }
+.bn-set-op-danger .bn-set-op-detail { color: var(--bn-word-danger); }
 
 .bn-set-editor { display: flex; flex-direction: column; gap: var(--bn-4); animation: bn-fade var(--bn-t) var(--bn-ease-out) both; }
 .bn-set-back {
