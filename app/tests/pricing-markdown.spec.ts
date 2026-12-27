@@ -3188,7 +3188,7 @@ test('a new read that a missing sign-in stops after a price is typed says the pr
   const field = page.locator('.pricing-input').first()
   await field.fill('19.00')
   await field.blur()
-  const above = page.locator('.bn-status-slot > .bn-notice').filter({ hasText: 'No TCGplayer sign-in is saved' })
+  const above = page.locator('.bn-status-slot > .bn-notice').filter({ hasText: 'No usable TCGplayer sign-in is saved' })
   await expect(above, 'control: the notice above says why the read stopped').toHaveCount(1)
   await expect(sendCard(page), 'the bar says the typed price is kept').toContainText('Your price is kept, not sent.')
   await expect(sendCard(page).getByRole('button', { name: /try again/i }), 'and draws no press of its own').toHaveCount(0)
