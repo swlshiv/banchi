@@ -149,6 +149,10 @@ export function DataSpecimens() {
         <CardLine name="Charizard ex" sku="8607412" set="Obsidian Flames" number="125/197" condition="Near Mint Holofoil" rarity="Double Rare" />
         <CardLine name="Abra" set="Scarlet & Violet" number="054/132" finish="Reverse holo" layout="inline" />
         <CardLine name={null} />
+        <CardLine name="Charizard ex" set="Obsidian Flames" number="125/197" condition="Lightly Played" layout="list" />
+        <span className="bn-drop-list">
+          <CardLine name="Abra" set="Scarlet & Violet" number="054/132" condition="Near Mint" layout="list" />
+        </span>
       </Specimen>
 
       <Specimen name="Photo">

@@ -38,7 +38,7 @@
 import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
-import { Button, Count, Icon, IconButton, Money, MONEY_CLASS, Notice, Pill, Refusal, Retry, ServerSaid, useOverlayLayer } from './kit'
+import { Button, CardLine, Count, Icon, IconButton, Money, MONEY_CLASS, Notice, Pill, Refusal, Retry, ServerSaid, useOverlayLayer } from './kit'
 import { fetchStoppedSays, LIVE_STOPPED, pageSavedSince, SignInNotice, SignInPress, useSavedSince, useSaysSignIn, useSignIn, type SignIn } from './SignIn'
 import { absoluteDate, atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
@@ -1363,23 +1363,9 @@ function ResendPrices({
 type CardFacts = { readonly set?: string; readonly number?: string; readonly condition?: string }
 export type PriceCards = ReadonlyMap<string, CardFacts & { readonly name: string }>
 
-/** A card in a list: its name whole, then its set, number and condition on a line of their own. CSS draws the dots. */
-function CardLine({ name, facts }: { readonly name: string; readonly facts?: CardFacts }) {
-  const said = [facts?.set, facts?.number, facts?.condition].filter((one): one is string => one !== undefined && one !== '')
-  return (
-    <span className="send-card-id">
-      <span className="send-name" data-typed>
-        {name}
-      </span>
-      {said.length === 0 ? null : (
-        <span className="send-card-facts">
-          {said.map((one, at) => (
-            <span key={at}>{one} </span>
-          ))}
-        </span>
-      )}
-    </span>
-  )
+/** A card in a list: its name whole, then its set, number and condition on a line of their own. */
+function ListedCard({ name, facts }: { readonly name: string; readonly facts?: CardFacts }) {
+  return <CardLine name={name} set={facts?.set} number={facts?.number} condition={facts?.condition} layout="list" nameClassName="send-name" />
 }
 
 /** THE HELD CARDS THIS SEND TAKES OFF, NAMED BEFORE THE PRESS (D100): a press beside their count, and a list that hangs
@@ -1409,10 +1395,10 @@ export function HeldOffList({ takes, cards }: { readonly takes: readonly HeldTak
       </Button>
       {!shown ? null : (
         /* SPANS WITH LIST ROLES: the press sits inside a sentence, where a `ul` may not. */
-        <span ref={floating.list} className="send-names" id={listId} role="list" aria-label="Copies That Come Off">
+        <span ref={floating.list} className="send-names bn-drop-list" id={listId} role="list" aria-label="Copies That Come Off">
           {takes.map((card) => (
             <span key={card.sku} role="listitem">
-              <CardLine name={cards.get(card.sku)?.name || card.name} facts={cards.get(card.sku) ?? card} />
+              <ListedCard name={cards.get(card.sku)?.name || card.name} facts={cards.get(card.sku) ?? card} />
               <span className="send-figure">{copiesOf(card.copies)}</span>
             </span>
           ))}
@@ -1446,7 +1432,7 @@ export function PricesList({
   const off = none || pending
   const shown = open && !off
   const floating = useFloatingList<HTMLUListElement>(shown, setOpen)
-  const card = (sku: string, name?: string) => <CardLine name={cards.get(sku)?.name || name || sku} facts={cards.get(sku)} />
+  const card = (sku: string, name?: string) => <ListedCard name={cards.get(sku)?.name || name || sku} facts={cards.get(sku)} />
   const price = (value: string | null) => (value === null ? 'no price' : <Money value={Number(value)} />)
   return (
     <Notice
@@ -1692,7 +1678,7 @@ function NameList({ label, rows }: { readonly label: string; readonly rows: read
       <ul className="send-names">
         {rows.map((row) => (
           <li key={row.sku}>
-            {row.facts === undefined ? <span className="send-name">{row.name || row.sku}</span> : <CardLine name={row.name || row.sku} facts={row.facts} />}
+            {row.facts === undefined ? <span className="send-name">{row.name || row.sku}</span> : <ListedCard name={row.name || row.sku} facts={row.facts} />}
             {row.figure === undefined ? null : <span className="send-figure">{row.figure}</span>}
           </li>
         ))}
