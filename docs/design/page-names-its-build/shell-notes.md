@@ -55,7 +55,7 @@ sheets are the app's own.
    - a write that waits in a line (`app/src/writeLine.ts` `queueWrite`);
    - a move between boxes (`app/src/Inventory.tsx`, `holdUnload`).
    Only `useLeaveWarning` also asks on a move to another screen. A yes to the press's question covers that reload
-   alone. If he stops the reload by hand, the page asks again from his next click or key press.
+   alone. If he stops the reload by hand, the next reload or tab close asks again.
    Gain: the offer's Reload and the browser's own reload behave alike.
    Loss: he can still accept the question and lose it.
    Refused: a Reload that does nothing until all is saved. A typed value never saves by itself, so the press would

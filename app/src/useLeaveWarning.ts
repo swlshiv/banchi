@@ -13,6 +13,9 @@ export function holdUnload(): () => void {
   if (typeof window === 'undefined') return () => {}
   const warn = (event: BeforeUnloadEvent) => {
     if (!answered) event.preventDefault()
+    /* The answer covers this one unload. Every hold hears the event before the timer runs, and a reload that is
+     * then stopped by hand leaves the next unload to ask. No event says that a reload was stopped. */
+    else window.setTimeout(() => (answered = false))
   }
   window.addEventListener('beforeunload', warn)
   holds += 1
@@ -31,12 +34,6 @@ export function reloadAfterAsking(): void {
   if (holds > 0) {
     if (!window.confirm('Reload now? What is not saved yet will be lost.')) return
     answered = true
-    /* A reload can be stopped by hand, and no event says so. A later press on the page shows that it was. */
-    const stayed = () => {
-      answered = false
-    }
-    window.addEventListener('pointerdown', stayed, { capture: true, once: true })
-    window.addEventListener('keydown', stayed, { capture: true, once: true })
   }
   window.location.reload()
 }
