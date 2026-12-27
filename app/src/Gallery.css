@@ -224,6 +224,8 @@
 }
 .kit-keycap-blank { color: var(--bn-ink-3); border-style: dashed; border-bottom-width: 1px; }
 .kit-toasts { display: flex; flex-direction: column; gap: var(--bn-2); max-width: 380px; }
+/* The queued mark sits on the corner of whatever holds it. */
+.kit-queued-host { position: relative; padding: var(--bn-2) var(--bn-4); border-radius: var(--bn-r); background: var(--bn-surface-2); }
 .kit-menu-inline { width: 260px; }
 /* `--pos-slot` IS ONLY HALF OF WHAT A SITE SETS, AND THIS SPECIMEN SET ONLY THAT HALF (D119).
    Every real site pairs the custom property with `font-size: var(--pos-slot)` —

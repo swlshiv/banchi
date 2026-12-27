@@ -118,7 +118,7 @@ None.
 | `app/tests/did-you-mean-coverage.spec.ts` | Every screen that searches a list draws "Did you mean" on its zero-result state, so a new search cannot ship without it. | D271 |
 | `app/tests/filter-standard.spec.ts` | Every filter and sort row is one kit control of one width, the sort direction sits inside its field, and a set filter differs from rest by more than weight. | D311, D195 |
 | `app/tests/filters.spec.ts` | The shared filter bar, hide toggle, sortable table header and match highlight behave the same on every screen that filters a list. | D313, D132, D270, D288 |
-| `app/tests/gallery.spec.ts` | The Kit sheet draws every row shape the product can draw, so no specimen is unreachable there. | D24, D68, D41, D313, D119, D269, D272 |
+| `app/tests/gallery.spec.ts` | The Kit sheet draws every part the kit exports, in every state and look, so no part or state can hide. | D24, D68, D41, D313, D119, D269, D272 |
 | `app/tests/icon-button.spec.ts` | The icon button keeps its 40px hit area, unclipped tooltip, no ghost click after a long press, readable toast close and correct glyph size. | D313, D288 |
 | `app/tests/kit-data.spec.ts` | The kit data primitives and the shared search matcher give the right output and draw right at four widths in both themes. | D313, D195, D288 |
 | `app/tests/match.spec.ts` | The one search matcher passes every row of the shared case table and stays fast on a large list. | none |

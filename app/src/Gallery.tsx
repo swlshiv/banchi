@@ -10,7 +10,7 @@ import { HistoryFloatSpecimen } from './HistoryFloat'
 import {
   Button, Chip, ConfirmSheet, EmptyState, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
-  DidYouMean, EmptyFrame, FailureNotice, PageHeader, QueuedNote, ServerSaid, ShipTo, Skeleton, SkeletonText, UnreadLine,
+  DidYouMean, EmptyFrame, FailureNotice, PageHeader, QueuedMark, QueuedNote, ServerSaid, ShipTo, Skeleton, SkeletonText, UnreadLine,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
 } from './kit'
 import { MARKS } from './kit/markPalettes'
@@ -722,7 +722,7 @@ function HeldSpecimens() {
         <ServerSaid code="box_closed" />
       </HeldSpec>
       <HeldSpec name="held-toast-press" label="toast press" says="A press in a toast held in hover, then in focus.">
-        <div className="bn-toast bn-toast-receipt">
+        <div className="bn-toast">
           <ToastPress onPress={noop}>Open Listing</ToastPress>
         </div>
       </HeldSpec>
@@ -1226,6 +1226,14 @@ export function Gallery() {
                   <QueuedNote id="kit-queued-note">Waits for the earlier sale to save.</QueuedNote>
                 </div>
               </Spec>
+              <Spec name="queued-mark" label="queued mark, alone" says="The mark for a press that is not a kit button.">
+                <div className="kit-row">
+                  <span className="kit-queued-host">
+                    <QueuedMark />
+                    Pull this card
+                  </span>
+                </div>
+              </Spec>
               <Spec label="shapes" says="Pill, icon-only and full-width buttons.">
                 <div className="kit-row kit-row-wrap">
                   <Button pill icon="camera">
@@ -1605,7 +1613,7 @@ export function Gallery() {
               </Spec>
               <Spec name="toast-line" label="toast line and press" says="A line that changes in place, and a busy press." wide>
                 <div className="kit-toasts">
-                  <div className="bn-toast bn-toast-receipt">
+                  <div className="bn-toast">
                     <Icon name="undo" size={16} className="bn-toast-icon" />
                     <div className="bn-toast-text">
                       <div className="bn-toast-title">Marked sold</div>
@@ -1955,9 +1963,6 @@ export function Gallery() {
               </Spec>
               <Spec name="with-key" label="default + key hint, owner-side only" says="The press with a key hint, owner side only.">
                 <PullConfirm label="Pull this card" onConfirm={noop} keyHint="↵" />
-              </Spec>
-              <Spec name="queued" label="queued" says="The press waiting behind another save.">
-                <PullConfirm label="Pull this card" onConfirm={noop} queued />
               </Spec>
             </div>
           </Section>
