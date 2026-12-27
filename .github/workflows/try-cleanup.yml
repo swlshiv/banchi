@@ -1,0 +1,135 @@
+# A `try` run's throwaway `tmp-run-*` branch goes when the last run on it ends, whatever the result. A head that would
+# stand nowhere else is copied to `archive/<branch>` first. A branch it leaves gets a warning.
+#
+# It stands alone, not as a job of try.yml: `lane-touched-tests.yml` calls try.yml with `contents: read`, a called
+# workflow cannot raise that token, and GitHub refuses the call when any of its jobs asks for more, a skipped one too.
+#
+# `workflow_run` runs main's copy of this file, and hangs its check on main's head commit. A red there would block
+# others, so the step ends green whatever it finds. zizmor flags the trigger because such a run can hold a write token
+# beside a pull request's code. Here the job checks out nothing, runs no code of the branch and reads no artifact.
+#
+# WHAT IT CANNOT SEE. "Stands elsewhere" means the head of a branch that is not `tmp-run-*`, or in main. A commit
+# further down another branch counts as nowhere, so it gets an archive copy. The delete has no compare-and-swap, so a
+# push that lands between the last read of the branch and the delete is not seen.
+name: try-cleanup
+
+on:
+  workflow_run:
+    workflows: [try]
+    types: [completed] # zizmor: ignore[dangerous-triggers]
+
+permissions: {}
+
+# Each `run:` step goes through claude-settings' `bin/hang-shell`, which stops it only on a hang (claude-settings
+# decision hang-stop). No job and no step has a time cap. GitHub downloads the repository of every `uses:` line of a
+# job before its first step, an `if: false` step included, so a job with no claude-settings action of its own holds a
+# download step. Nothing in that step runs.
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
+jobs:
+  cleanup:
+    if: ${{ github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'tmp-run-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
+      - name: Remove the try's branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -uo pipefail
+          LC_ALL=C
+          pattern='^tmp-run-[A-Za-z0-9._-]+$'
+          if ! [[ $HEAD_BRANCH =~ $pattern && $HEAD_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            printf '::warning::try-cleanup touched nothing: not a try branch and commit: %q %q\n' "$HEAD_BRANCH" "$HEAD_SHA"
+            exit 0
+          fi
+          branch=$HEAD_BRANCH
+          api="repos/$GH_REPO"
+
+          leave() {
+            echo "::warning::try-cleanup left $branch: $1"
+            echo "Left \`$branch\`: $1" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          done_with() {
+            echo "$branch: $1" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          # Sets `now` to the branch's commit, or to nothing when the branch is gone. A matching-refs read answers an absent
+          # branch with an empty list, so a failed read is never taken for one.
+          read_branch() {
+            now="$(gh api "$api/git/matching-refs/heads/$branch" \
+              --jq ".[] | select(.ref == \"refs/heads/$branch\") | .object.sha")" || leave "the branch could not be read"
+          }
+          still_here() {
+            read_branch
+            [ -n "$now" ] || done_with "gone already"
+            [ "$now" = "$HEAD_SHA" ] || leave "it was pushed again, and no longer points at the run's commit"
+          }
+          # True when the commit is the head of a branch that is not a try's, or is in main.
+          stands() {
+            local heads status
+            heads="$(gh api "$api/commits/$1/branches-where-head" --jq '.[].name')" || leave "the branches at $1 could not be read"
+            if grep -v '^tmp-run-' <<< "$heads" | grep -q .; then return 0; fi
+            status="$(gh api "$api/compare/main...$1" --jq '.status')" || leave "$1 could not be compared with main"
+            [[ $status == behind || $status == identical ]]
+          }
+
+          still_here
+          going="$(gh api --paginate "$api/actions/workflows/try.yml/runs?branch=$branch&per_page=100" \
+            --jq '.workflow_runs[] | select(.status != "completed") | .id')" || leave "the runs on it could not be read"
+          [ -z "$going" ] || leave "another try run on it has not ended, and the last one cleans up"
+
+          safe=
+          if stands "$HEAD_SHA"; then
+            safe=1
+          else
+            commit="$(gh api "$api/git/commits/$HEAD_SHA" --jq '[.tree.sha, .parents[].sha] | join(" ")')" \
+              || leave "its commit could not be read"
+            read -r tree parent more <<< "$commit"
+            # An empty throwaway commit holds no work of its own, so its parent stands for it.
+            if [ -n "$parent" ] && [ -z "$more" ]; then
+              parent_tree="$(gh api "$api/git/commits/$parent" --jq '.tree.sha')" || leave "its parent commit could not be read"
+              if [ "$tree" = "$parent_tree" ] && stands "$parent"; then safe=1; fi
+            fi
+          fi
+
+          kept="its commit stands on another branch"
+          if [ -z "$safe" ]; then
+            taken="$(gh api "$api/git/matching-refs/heads/archive/$branch" --jq '.[] | .ref + " " + .object.sha')" \
+              || leave "the archive names could not be read"
+            copy=
+            for name in "archive/$branch" "archive/$branch-${HEAD_SHA:0:12}" "archive/$branch-$HEAD_SHA"; do
+              held="$(awk -v ref="refs/heads/$name" '$1 == ref { print $2 }' <<< "$taken")"
+              if [ -z "$held" ] || [ "$held" = "$HEAD_SHA" ]; then copy=$name; break; fi
+            done
+            [ -n "$copy" ] || leave "every archive name for it is taken by another commit"
+            # The read-back decides, not the create: another run may have made the same copy first.
+            if [ -z "$held" ]; then
+              gh api -X POST "$api/git/refs" -f "ref=refs/heads/$copy" -f "sha=$HEAD_SHA" --silent \
+                || echo "The create of $copy failed."
+            fi
+            back="$(gh api "$api/git/ref/heads/$copy" --jq '.object.sha')" \
+              || leave "no archive copy could be read back (GitHub refuses a ref to a commit that changes a workflow file)"
+            [ "$back" = "$HEAD_SHA" ] || leave "$copy does not hold its commit"
+            kept="its commit is kept on $copy"
+          fi
+
+          still_here
+          if ! gh api -X DELETE "$api/git/refs/heads/$branch" --silent; then
+            read_branch
+            [ -z "$now" ] || leave "GitHub refused the delete"
+            done_with "gone already"
+          fi
+          done_with "deleted, $kept"

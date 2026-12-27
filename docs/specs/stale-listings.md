@@ -455,6 +455,10 @@ they were.
   `emit` step all run that command. The runs sheet and `#/pricing` both send through `do_send`. A
   mark-down send is held to the same day by the same test (`store/clock.before_today`, through
   `reprice.read_is_fresh`): its read must be from today, or it refuses as `read_stale`.
+- **One press, one day.** `do_send` reads the instant once (`store/clock.judging_moment`). The gate, the check of
+  the market readings and `emit` (`--judged-at`) all take "today" from it, so midnight during a press changes
+  nothing. A checked price whose market reading is from an earlier day is refused as `readings_stale`. The
+  send card's Refresh Prices then runs the live check, which writes today's readings.
 - **The receipt says so.** `do_send`'s receipt and answer carry `refresh`: `ran`, `ok`, the day
   the prices were `was`, and the `export_day` they now come from. The send card says in one
   sentence when prices were refreshed first, and that they may differ from what was on screen. It
@@ -736,10 +740,10 @@ lowest first, then the default order.
 |---|---|
 | decision | `pipeline/reprice.py`: pure, no I/O, no `store` import, no network |
 | command | `cli/cmd_reprice.py`, wired in `cli/__main__.py` |
-| routes | `GET` and `POST /pipeline/markdowns`. `POST /pipeline/markdowns/<stamp>/apply` takes a `worklist` upload or `edits`, and an optional `revision`. It answers the SKUs `import.csv` carries, `published_at` once this mark-down is published, and `unconfirmed` while nobody has confirmed a send of it. Also `.../rollback`, `.../send`, `GET .../file`, and D103's `GET .../table` (which names the SKUs `sent.csv` holds once published), `GET .../history?sku=` and `GET .../trends?sku=`. |
+| routes | `GET` and `POST /pipeline/markdowns`. `POST /pipeline/markdowns/<stamp>/apply` takes a `worklist` upload or `edits`, and an optional `revision`. It answers the SKUs `import.csv` carries, `published_at` once this mark-down is published, and `unconfirmed` while nobody has confirmed a send of it. Also `.../rollback`, `.../send`, `.../dismiss` (the owner has read what the check after the wait found), `GET .../file`, and D103's `GET .../table` (which names the SKUs `sent.csv` holds once published), `GET .../history?sku=` and `GET .../trends?sku=`. |
 | refresh (7b) | `pipeline_routes.do_prices_refresh`, `POST` and `GET /pipeline/prices/refresh`, `GET /pipeline/price-facts?sku=`, `pipeline/readings.py`, `pipeline/pricerefresh.py`, `scripts/price-refresh-daily.py` |
 | lens | `app/src/pricingSource.ts`, the source seam and the adapter. The screen is `app/src/Pricing.tsx`, opened at `#/pricing?markdown=<stamp>`. |
-| output | `inventory/markdowns/<stamp>/`: `worklist.csv`, `report.txt`, `manifest.json`, `survey.json`, then `import.csv` and `receipt.txt`. A send keeps the rows it pushed in `sent.csv`, which a later apply leaves alone |
+| output | `inventory/markdowns/<stamp>/`: `worklist.csv`, `report.txt`, `manifest.json`, `survey.json`, then `import.csv`, `receipt.txt` and `refused.json` (the rows that file refused). A send keeps the rows it pushed in `sent.csv`, which a later apply leaves alone |
 | answers | `inventory/prices.json`, through `pipeline/corpus.py` |
 | harness | `check_markdown` and `check_markdown_lens` in `harness/tests/t7/send_markdown.py`, and the markdown arms of `check_history_route` and `check_corpus_revision` |
 | screen tests | `app/tests/pricing-markdown.spec.ts`, run by `make design-check` |
