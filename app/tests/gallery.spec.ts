@@ -1882,6 +1882,29 @@ test.describe('the parts of the kit', () => {
  * state when the real pointer or keyboard changes its paint; the held specimen then paints exactly that. */
 const POINTED = ['.bn-btn', '.bn-icon-btn', '.bn-chip', '.bn-seg-item', '.bn-input', '[aria-haspopup="listbox"]', '.bn-hidetoggle']
 
+/* The parts whose first instance on the page does not stand for them: a variant, a tone, or a part that answers only
+ * inside its own surface. Each is read in its own held specimen, which is its own plain twin with the hold taken off. */
+type HeldPart = { readonly specimen: string; readonly part: string; readonly only?: 'hover' | 'focus' }
+const HELD_PARTS: readonly HeldPart[] = [
+  ...['default', 'primary', 'ghost', 'quiet', 'danger', 'danger-solid', 'ok', 'tint'].map((v) => ({ specimen: `button-${v}`, part: '.bn-btn' })),
+  { specimen: 'icon-button-danger', part: '.bn-icon-btn' },
+  { specimen: 'sort-header-grid', part: '.bn-sortth-grid' },
+  { specimen: 'textarea', part: '.bn-textarea' },
+  { specimen: 'checkbox', part: 'input[type="checkbox"]', only: 'focus' },
+  { specimen: 'card-picker', part: '.bn-set-picker-card', only: 'hover' },
+  { specimen: 'tab', part: '.bn-tab[aria-selected="false"]' },
+  { specimen: 'menu-item', part: '.bn-menu-item' },
+  { specimen: 'menu-item-danger', part: '.bn-menu-item-danger' },
+  { specimen: 'list-row', part: '.bn-list-row' },
+  { specimen: 'table-row', part: 'tbody tr', only: 'hover' },
+  { specimen: 'tile-act', part: '.bn-tile-act' },
+  { specimen: 'toast-close', part: '.bn-toast-close' },
+  { specimen: 'receipt', part: '.bn-receipt .bn-btn' },
+  { specimen: 'setting-row-danger', part: '.bn-set-op-danger' },
+  { specimen: 'clear-all', part: '.bn-filterchips-clear' },
+  { specimen: 'unread-line', part: '.bn-unread button' },
+]
+
 for (const state of ['hover', 'focus'] as const) {
   test(`each part that answers ${state} is drawn held in that state`, async ({ page }) => {
     const paint = (el: Element) => {
@@ -1914,6 +1937,40 @@ for (const state of ['hover', 'focus'] as const) {
       const drawn = await held.evaluate(paint)
       if (drawn !== real) faults.push(`${part}: the held specimen paints ${drawn}, the real ${state} paints ${real}`)
     }
+    /* A part's paint is its own and its children's: a row or a column head paints a box inside it. */
+    const paintAll = (el: Element) =>
+      [el, ...el.querySelectorAll('*')]
+        .map((one) => {
+          const s = getComputedStyle(one)
+          return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow, s.outlineStyle, s.outlineColor, s.filter, s.textDecorationLine].join(' | ')
+        })
+        .join(' / ')
+    for (const { specimen, part, only } of HELD_PARTS) {
+      if (only !== undefined && only !== state) continue
+      const holder = page.locator(`main [data-specimen="held-${specimen}"] [data-force-state="${state}"]`)
+      if ((await holder.locator(part).count()) === 0) {
+        faults.push(`held-${specimen}: no specimen holds ${part}`)
+        continue
+      }
+      const wrapper = (await holder.elementHandle())!
+      const target = (await holder.locator(part).first().elementHandle())!
+      await target.scrollIntoViewIfNeeded()
+      await page.mouse.move(0, 0)
+      await settleAnimations(page)
+      const drawn = await target.evaluate(paintAll)
+      await wrapper.evaluate((el) => el.removeAttribute('data-force-state'))
+      await settleAnimations(page)
+      const rest = await target.evaluate(paintAll)
+      if (state === 'hover') await target.hover()
+      else await target.evaluate((el) => (el as HTMLElement).focus({ focusVisible: true } as FocusOptions))
+      await settleAnimations(page)
+      const real = await target.evaluate(paintAll)
+      await target.evaluate((el) => (el as HTMLElement).blur())
+      await page.mouse.move(0, 0)
+      await wrapper.evaluate((el, was) => (el as Element).setAttribute('data-force-state', was), state)
+      if (real === rest) faults.push(`held-${specimen}: the real ${state} of ${part} paints as at rest`)
+      else if (drawn !== real) faults.push(`held-${specimen}: the held specimen paints ${drawn}, the real ${state} paints ${real}`)
+    }
     expect(answered, `control: some part answers ${state}`).toBeGreaterThan(2)
     expect(faults, `${state} states the page does not hold`).toEqual([])
   })
@@ -1932,6 +1989,18 @@ test('each specimen says in one line what is drawn', async ({ page }) => {
     }),
   )
   expect(faults, 'specimens with no line under them that says what is drawn').toEqual([])
+  /* A line that counts or names what is drawn says what is there. */
+  await expect
+    .soft(page.locator('main [data-specimen="held-button"] > [data-specimen-says]'), 'the specimen draws the one page Undo button')
+    .toHaveText('The page Undo button held in hover, then in focus.')
+  const meant = await page.locator('main [data-specimen="icon-meanings"] .kit-meaning').count()
+  expect(meant, 'control: the meanings were listed').toBeGreaterThan(10)
+  await expect
+    .soft(page.locator('main [data-specimen="icon-meanings"] > [data-specimen-says]'), 'only some icons have a written meaning')
+    .toHaveText(`${meant} of these icons have a written meaning, listed here.`)
+  await expect
+    .soft(page.locator('main [data-kit-section="held"] .bn-section-lede'), 'the section holds parts, and claims no more than that')
+    .toHaveText('Parts that answer the pointer or the keyboard, held still: hover first, then focus.')
 })
 
 test("the page's own words hold no file name, record number, date or history", async ({ page }) => {
