@@ -2738,7 +2738,7 @@ export function Pricing() {
             ? 'Your answers could not be saved, so the file was not written.'
             : 'Banchi did not confirm the file.'
       /* OVER ANOTHER READ A FILE TOAST SAYS NOTHING: "the file" would be that read's. */
-      if (markdownInHash() === stamp) toast({ kind: 'refusal', title })
+      toast({ kind: 'refusal', title })
     }
     if (book !== null && failedBook.current === book) {
       pushedOn.current = null
@@ -2806,7 +2806,7 @@ export function Pricing() {
         setFilesWritten((all) => (result.wrote ? new Map(all).set(stamp, fileKey(kind, pushable)) : without(all, stamp)))
         setPressTroubles((all) => without(all, stamp))
         if (fileOnly && !result.ok) {
-          if (markdownInHash() === stamp) toast({ kind: 'refusal', title: 'The file could not be written.' })
+          toast({ kind: 'refusal', title: 'The file could not be written.' })
         } else if (!result.ok) {
           const unwritten = result.console.trim().split('\n').slice(-1)[0] ?? ''
           setPressTroubles((all) => new Map(all).set(stamp, { unwritten, of: new Set(pushable.map(pairKey)) }))
@@ -2875,7 +2875,6 @@ export function Pricing() {
         /* ANOTHER PAGE PUBLISHED THIS READ: the list of reads and the table are read again, so Send goes off with no reload. */
         if (step === 'send' && (failed.code === 'already_published' || (lost && published))) {
           /* NO NEW READ STARTS OVER THE REFUSAL: these typed prices are kept, and the next one typed starts it. */
-          readFor.current = typedHere
           void refreshList()
           reloadLatest.current()
         }
@@ -2924,7 +2923,7 @@ export function Pricing() {
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
       if (outcome === 'not_live') {
         /* OVER THE ONE LIST (`stamp` null) no Send was ever off, and "these prices" would name its own. */
-        if (stamp === null) continue
+        
         /* A CHECK THAT COULD NOT READ WHAT WAS SENT proved nothing about these prices. */
         const unread = sends.status?.markdown_outcomes?.some((one) => one.stamp === hold.stamp && one.unread) === true
         toast(
@@ -2953,7 +2952,7 @@ export function Pricing() {
   const sendHold = stamp === null ? null : (holds.get(stamp) ?? null)
   const sendHeld = sendHold !== null
   /* THIS VISIT'S HELD PRESS SAYS IT, AND SO DOES THE READ'S OWN RECEIPT AFTER A RELOAD. */
-  const unrecorded = saysBanchi(sendHold?.failure) || readPushed?.unknown?.silent === 'banchi'
+  const unrecorded = saysBanchi(sendHold?.failure)
   /* WHAT THE PRESS WOULD CARRY: nothing of a read that was sent, whatever is typed since. The apply is still asked about a
      price it will refuse, so that the refusal is written down and named; the count leaves it out (`staysOut`). */
   const going = wasSent ? [] : pushable.filter((edit) => staysOut(edit.sku) === null)
@@ -3004,7 +3003,7 @@ export function Pricing() {
     }
     if (now.failure !== null) stays('Banchi could not check what is live at TCGplayer.', 'Send stays off.')
     else if (now.unread !== null) stays('Could not read your last sends, so Send stays off.')
-    else if (markdownOutcome(now.status, sendHold.stamp) === null) stays(unrecorded ? 'The check has not settled these prices yet.' : 'TCGplayer has not confirmed these prices yet.', 'Send stays off until it does.')
+    else if (markdownOutcome(now.status, sendHold.stamp) === null) stays('TCGplayer has not confirmed these prices yet.', 'Send stays off until it does.')
   }
 
   /* A NEW WRITE IS OWED THE MOMENT A PRICE MOVES, so a read offers its file only while a write now would hold the same. */
@@ -4231,7 +4230,7 @@ export function Pricing() {
               } catch (err) {
                 /* A 5xx or a lost connection may have put the answers back, so the server's "Try again" is not said. */
                 /* AN ANSWERED REFUSAL IS TITLED AS A REFUSED RESTORE IS: nothing was put back. */
-                sayRefused(gotNoAnswer(err) ? noAnswerToast(err, unconfirmedPriceUndo) : refusalToast(err, 'Not undone'), describeFailure(err).code)
+                sayRefused(gotNoAnswer(err) ? noAnswerToast(err, unconfirmedPriceUndo) : refusalToast(err), describeFailure(err).code)
               }
             })()
           },
