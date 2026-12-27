@@ -91,7 +91,7 @@ D245's `line anchor ratchet` row pinned a count of line anchors per file. The ow
 
 The list was seeded from the tree on the day of the ruling: 777 anchors in 44 files, all owned by `docs-sweep`. The retired pin held the same 777 over the same 44 files. `make offenders-prune` covers the new list.
 
-`make token-literal-check` holds a list of offences too (D256).
+`make token-literal-check` holds a list of offenses too (D256).
 
 ### One helper decides "only shrinks"
 

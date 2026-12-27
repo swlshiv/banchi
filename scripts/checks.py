@@ -412,11 +412,12 @@ CHECKS = (
                    "inside `font`, and a font size, tracking, spacing or duration that equals a token, "
                    "or a spacing value on no rung. Legal: var(), calc(), a color function, a keyword, "
                    "0, a corner of 50%, a line height of 1 and everything inside @font-face. Sheets are "
-                   "read through scripts/css-declarations.mjs (postcss). Each standing offence is one "
-                   "entry of scripts/token-literal-check.json: an unnamed offence fails, an entry with "
-                   "no offence fails, and the list may not hold more than at the merge-base "
+                   "read through scripts/css-declarations.mjs (postcss). Each standing offense is one "
+                   "entry of scripts/token-literal-check.json: an unnamed offense fails, an entry with "
+                   "no offense fails, and the list may not hold more than at the merge-base "
                    "(scripts/only_shrinks.py). scripts/token-literal-allow.json excuses a named "
                    "one-off, refused if it matches no typed number.",
+        "needs": ("python3", "node", "app deps"),
         "writes": "",
         "commit_path": False,
         "why_off_commit_path": "not armed in scripts/githooks/pre-commit — css-var-check's "
@@ -504,7 +505,7 @@ CHECKS = (
         "runs": "python3 scripts/docs-audit.py --self-test",
         "asserts": "The auditor's own extractors, against fixtures it builds and destroys. It "
                    "sat red and unnoticed until 2026-08-24 because nothing ran it at all.",
-        "needs": ("python3", "node", "app deps"),
+        "needs": ("python3",),
         "writes": "a temporary directory it makes and removes.",
         "commit_path": False,
         "why_off_commit_path": "D18: `--self-test` is the one mode of docs-audit.py that "
@@ -1508,7 +1509,7 @@ CHECKS = (
         "asserts": "the guard sees its own subject before it is trusted, each case in a throwaway "
                    "repository with sheets of its own: every typed number of every family is red, a "
                    "token, a calc, a comment, a string and @font-face are green, a last declaration "
-                   "with no semicolon is read, an entry with no offence is red copy by copy, a renamed "
+                   "with no semicolon is read, an entry with no offense is red copy by copy, a renamed "
                    "selector or a moved rule is no growth, and a list that grew is red.",
         "needs": ("python3", "node", "git", "app deps"),
         "writes": "a run folder under the temp root, which `harness/tests/home.py`'s "

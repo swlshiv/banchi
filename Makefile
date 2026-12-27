@@ -578,7 +578,7 @@ hand-search-selftest:
 
 # A NUMBER TYPED IN A STYLESHEET WHERE A TOKEN BELONGS (D256): any typed weight, layer, ring,
 # line height or corner, and a size, spacing, tracking or duration that equals a token. Reads
-# every sheet through scripts/css-declarations.mjs, so it needs app/'s postcss. Each offence that
+# every sheet through scripts/css-declarations.mjs, so it needs app/'s postcss. Each offense that
 # stands is one entry of scripts/token-literal-check.json, and that list only shrinks. Writes
 # nothing; `token-literal-check-pin.py --pin` is the one thing that may (D18). In `make check`,
 # not the git hook: a fresh clone has no node_modules until `npm ci`.

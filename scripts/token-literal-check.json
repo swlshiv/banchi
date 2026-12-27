@@ -1,5 +1,5 @@
 {
-  "offences": {
+  "offenses": {
     "app/src/App.css": {
       "fs": [
         ".crash-plain-door { font-size: 22px }",
