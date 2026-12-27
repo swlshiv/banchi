@@ -3116,7 +3116,7 @@ export function SendCard({
             </Button>
           }
         />
-      ) : sendStopped !== null && expired === null ? null : expired !== null ? (
+      ) : sendStopped !== null && expired === null ? null : false && expired !== null ? (
         <SignInNotice
           signIn={signIn}
           className="send-failure"
