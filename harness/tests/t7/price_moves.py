@@ -1310,7 +1310,7 @@ def check_price_trends_preload(checks: Checks) -> None:
                     # The screen draws a note's message only for a read that is not ok and counts a failed step.
                     checks.ok(
                         said["ok"] is False and said["failed"] > 0 and said["message"]
-                        == "Banchi could not read your saved live listings, so their sales history was not read. Press Refresh Now.",
+                        == "Banchi could not read your saved live listings, so the sales history of some was not read. Press Refresh Now.",
                         "a live export that cannot be read is named in a note that does not say all is well", str(said),
                     )
                     checks.equal(said.get("live_unread"), True, "and the note marks the live listings unread for the screen")
@@ -1343,6 +1343,19 @@ def check_price_trends_preload(checks: Checks) -> None:
                             (bool(now_note.get("live_unread")), now_note["ok"], now_note["failed"], now_note["message"]), want,
                             f"a refresh with nothing stale stops saying the live listings are unread, and keeps {others} other failed step(s)",
                         )
+                if body is not None:
+                    write_export()
+                    pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=9000)
+                    earlier = pipeline_routes.do_pipeline_saved_trends()["note"]
+                    export_path().write_bytes(body)
+                    none = refresh_now(["NOBODY"], now=9100)["note"]
+                    checks.equal(
+                        (earlier["asked"] > 0, none["asked"], none["read"], none.get("read_at"), none.get("live_unread"), none["ok"], none["failed"]),
+                        (True, earlier["asked"], earlier["read"], 9000, True, False, 1),
+                        "an unread read that walked no card keeps the earlier counts and marks the listings unread",
+                    )
+                    again = refresh_now(["NOBODY"], now=9200)["note"]
+                    checks.equal(again["failed"], 1, "and a second one does not count the unread listings twice")
                 kept = pipeline_routes.do_pipeline_saved_trends()["skus"]
                 checks.ok("LIVEONLY" in kept, f"a full read with {label} live export prunes no listed card's strip", str(sorted(kept)))
     finally:
