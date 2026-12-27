@@ -9695,7 +9695,7 @@ for (const nameless of [false, true]) {
 for (const answer of ['done', 'lost', 'sold again'] as const) {
   const title = {
     done: 'after Put Back, the walk reads its plan again',
-    lost: 'after a Put Back that got no answer, the walk reads its plan again',
+    lost: 'after a Put Back that got no answer, the walk reads its plan again, and the next one takes its words down',
     'sold again': 'a Put Back refused as sold again offers no Show It Again',
   }[answer]
   test(title, async ({ page }) => {
@@ -9715,7 +9715,8 @@ for (const answer of ['done', 'lost', 'sold again'] as const) {
       walkPlan: threeCopyPlan(),
       inventoryCards: { '3/30': inventoryCard({ index: 30, photo: null, state: 'sold', capture_id: 'cap-z', cid: 'cap-z' }) },
     })
-    if (answer === 'lost') await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, SERVER_500_ANSWER)
+    let lost = answer === 'lost'
+    if (lost) await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true && lost, SERVER_500_ANSWER)
     if (answer === 'sold again') await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, { status: 409, code: 'sale_changed', message: 'The card was sold again.' })
     let plans = 0
     await page.route(/\/orders\/walk-plan$/, async (route) => {
@@ -9739,6 +9740,16 @@ for (const answer of ['done', 'lost', 'sold again'] as const) {
       return
     }
     await expect.poll(() => plans, 'the walk reads its places again').toBeGreaterThan(before)
+    if (answer !== 'lost') return
+    /* A toast on its way out is no message. */
+    const aboutCard = page.locator('.bn-toast:not([data-leaving])').filter({ hasText: 'Volcanion' })
+    await expect(aboutCard, 'control: the lost press is said').toHaveCount(1)
+    await expect(press, 'control: the card can be put back again').toBeEnabled()
+    lost = false
+    await press.click()
+    await expect.poll(() => undoCalls(wire), { message: 'control: the second Put Back went out' }).toBe(2)
+    await expect(page.locator('.bn-toast', { hasText: 'Card put back' }), 'control: the second press is answered').toBeVisible()
+    await expect(aboutCard, 'the words about the lost press still stand beside "Card put back"').toHaveCount(1, { timeout: 3000 })
   })
 }
 
