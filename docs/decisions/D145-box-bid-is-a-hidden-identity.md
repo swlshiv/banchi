@@ -32,7 +32,7 @@ The ruling names two jobs and one value that does both. The fix separates the jo
 
 **The number stays.** It is the run directory's own name, and the photographs are in that directory. Every refusal in `server/pipeline_routes.py` names it. D56's argument for carrying both halves still holds. Removing the number would cost the operator the thread back to all three.
 
-**`(deleted)`, not `(former)`, which the first draft used.** Both are short, and neither is jargon. "Former" leaves the reader to wonder what became of the box. "Deleted" names the act the operator performed and remembers performing. `docs/DESIGN.md`'s register rule asks for sentences a person reads. The sentence here is the box 1 I deleted.
+**`(Deleted)`.** It names the act the operator performed and remembers performing. `docs/DESIGN.md`'s register rule asks for sentences a person reads. The sentence here is the box 1 I deleted.
 
 **The departed drawer's NAME is recovered, and D56 still holds.** D56 forbids writing a name into a run directory. A live name can be edited, and a copy goes stale when the drawer is renamed. A deleted drawer's last name cannot be edited, because nothing is left to edit. So it is a fact, not a stale copy. The name is read at join time from the `box_deleted` history line. It is not stored on the run. The id makes that join possible. Recording the id on a run is not a copy of an editable thing. An identity is fixed at creation.
 
