@@ -394,7 +394,7 @@ function lockedSaid(
 ): string {
   const one = claimed.cards === 1
   /* A quote over one box says that box. */
-  const numbers = scope === null ? (claimed.boxes ?? []) : [scope.box]
+  const numbers = scope === null ? claimed.boxes! : [scope.box]
   const names = numbers.map((box) => boxLabel(box, boxes?.find((row) => row.box === box)?.name))
   const where = names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
   const place = where === '' ? '' : `${one ? 'It is' : 'They are'} in ${where}. `
@@ -415,7 +415,7 @@ function lockedSaid(
 
 /** How many of the locked cards wait for an unlock, because the run that holds them has stopped. */
 function stoppedCards(claimed: ClaimConflict): number {
-  return claimed.stopped_cards ?? (claimed.stopped ? claimed.cards : 0)
+  return claimed.stopped ? claimed.cards : 0
 }
 
 /** The title over a quote's locked cards: how many, and whether any run still goes on with them. */
