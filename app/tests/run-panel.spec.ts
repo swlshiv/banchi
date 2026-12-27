@@ -4010,9 +4010,9 @@ const REFUSED_SCOPE = {
   message:
     'Every Pokémon card in a run has to name its set, and 47 of its 200 do not. Without one '
     + 'the export asks for the whole Pokémon category — about 32.6 MB, 97% of the 32 MB this '
-    + 'download is refused past. Set the hint on the cards that lack one from #/inventory — '
-    + 'open the box, Manage box, Set claims — or tick the sets on #/runs to ask for them '
-    + 'anyway.',
+    + 'download is refused past. Set the hint on the cards that lack one on Inventory — '
+    + 'open the box, press Manage, then Set Claims — or tick the sets in Past Runs on Review '
+    + 'to ask for them anyway.',
   width: null,
   reusable: null,
 }
@@ -4055,7 +4055,7 @@ test('a scope that could not be decided is drawn beside the press, not inside th
 
   /* AND THE WAY FORWARD. The retroactive claim editor is where a hint is set after the fact,
      and a refusal that named no screen would strand the cards it protects. */
-  await expect(notice).toContainText('Manage box')
+  await expect(notice).toContainText('press Manage, then Set Claims')
 
   /* THE SCOPE SENTENCE IS ABSENT RATHER THAN GUESSING. `asked` is null, so there is no width
      to describe, and a "Will ask TCGplayer for…" line here would be describing a request
