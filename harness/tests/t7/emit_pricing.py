@@ -2490,7 +2490,8 @@ def _run_open(run_dir) -> bool:
 
 def check_worklist_counts_a_moved_copy_once(checks: Checks) -> None:
     """A card stands at one place under one listing: moved to another box, it is drawn and counted
-    there alone; deleted after the move, nowhere; corrected to another product, under that one alone.
+    there alone, also once its old box is deleted; deleted after the move, nowhere; removed, so the
+    cards behind it slide, its old top place holds none; corrected to another product, under that one alone.
     The join's own table still names the place and the listing it had."""
     checks.note("")
     checks.note("MOVED COPY — one card, one place on the worklist")
@@ -2540,6 +2541,57 @@ def check_worklist_counts_a_moved_copy_once(checks: Checks) -> None:
         checks.equal(
             _drawn_row(pipeline_routes.do_pipeline_worklist([]), DUNSPARCE_SKU), (["3/2"], 1, 1),
             "a moved card that was then deleted is drawn and counted nowhere",
+        )
+
+    # A DELETED BOX TAKES ITS MARKERS WITH IT, so the table's old place has no record at all.
+    for shape, extra, scoped in (
+        ("a run with no scope box", [], False),
+        ("a run scoped to the deleted box", [], True),
+        ("a run over several boxes", [(5, 1, "Dunsparce", "120", "normal")], False),
+    ):
+        with isolated_home():
+            run_dir, _ = seam_run(
+                checks, [(3, 1, "Articuno", "161", None), (4, 1, "Dunsparce", "120", "normal"), *extra]
+            )
+            _as_read(run_dir)
+            if scoped:
+                bid = Store().read().inventory.box(3).bid
+                run_dir.set(scope={"box": 3, "whole_box": True, "cards": None, "bid": bid})
+            capture_server.do_move_card(3, 1, {"cid": cid_at(3, 1), "to_box": 4, **back_of(4)})
+            capture_server.do_delete_box(3)
+            inventory = Store().read().inventory
+            checks.equal(
+                (inventory.box(3), "3/1" in inventory.cards, inventory.cards["4/2"].sku), (None, False, ARTICUNO_SKU),
+                f"(precondition, {shape}) box 3 and its marker are gone, and the card stands at 4/2",
+            )
+            work = pipeline_routes.do_pipeline_worklist([])
+            checks.equal(
+                _drawn_row(work, ARTICUNO_SKU), (["4/2"], 1, 1),
+                f"{shape}: a card moved out of a box that was then deleted is drawn and counted once",
+            )
+            others = sorted(f"{box}/{index}" for box, index, *_ in [(4, 1), *extra])
+            checks.equal(
+                _drawn_row(work, DUNSPARCE_SKU), (others, len(others), len(others)),
+                f"control, {shape}: the cards in the boxes that stay are all drawn and counted",
+            )
+
+    # REMOVE CARD SLIDES THE LATER CARDS DOWN, so the table's top place has no record.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, pair)
+        _as_read(run_dir)
+        checks.equal(
+            _drawn_row(pipeline_routes.do_pipeline_worklist([]), DUNSPARCE_SKU), (["3/1", "3/2"], 2, 2),
+            "control: before Remove Card, two copies are two places and two copies",
+        )
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        cards = Store().read().inventory.cards
+        checks.equal(
+            ("3/1" in cards, "3/2" in cards), (True, False),
+            "(precondition) the card from 3/2 slid to 3/1, and 3/2 has no record",
+        )
+        checks.equal(
+            _drawn_row(pipeline_routes.do_pipeline_worklist([]), DUNSPARCE_SKU), (["3/1"], 1, 1),
+            "after Remove Card, the one card left is drawn and counted once",
         )
 
     with isolated_home():
