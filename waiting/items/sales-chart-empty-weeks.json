@@ -1,6 +1,6 @@
 {
   "added": "2026-12-23T20:00:00-06:00",
-  "context": "Goal: The Sales chart shows how your sales really ran, week by week.\nProblem (rule): You ruled that the known faults of the month chart stay until a session asks you, and it still leaves out a week or month with no sales; may it draw them at $0?\nBased on (read): docs/specs/sales-plan.md:24 says to make no repair and no deletion, and a future session must ask before it treats the faults as a defect to fix.\nBased on (notes): The Banchi lead reports that on a copy of your data, the range from Oct 19 to Nov 22 draws four weeks and leaves out Nov 2 to 8, so two bars side by side are two weeks apart.\nDeparts from: main \u2014 a week or month with no sale gets its own empty bar at $0, from your first sale to today.\nWaiting on: only this one part of the Sales fix; the Banchi lead lands the rest without it.",
+  "context": "Goal: The Sales chart shows how your sales really ran, week by week.\nProblem (rule): You ruled that the known faults of the month chart stay until a session asks you, and it still leaves out a week or month with no sales; may it draw them at $0?\nBased on (read): docs/specs/sales-plan.md:24 says to make no repair and no deletion, and a future session must ask before it treats the faults as a defect to fix.\nBased on (notes): on a copy of your data, the range from Oct 19 to Nov 22 draws four weeks and leaves out Nov 2 to 8, so two bars side by side are two weeks apart.\nDeparts from: main \u2014 a week or month with no sale gets its own empty bar at $0, from your first sale to today.\nWaiting on: nothing stopped; the review session makes the change after your answer.",
   "home": "step sales-chart-empty-weeks",
   "kind": "decision",
   "n": 304,
@@ -22,9 +22,9 @@
       "lose": "Two bars side by side can still hide a gap between them."
     }
   ],
-  "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
   "port": false,
-  "rank": 23,
+  "rank": 8,
+  "rankAt": "2026-12-26T23:58:04Z",
   "rankWhy": "Nothing is blocked by it.",
   "recommended": "a",
   "repo": "swlshiv/banchi",

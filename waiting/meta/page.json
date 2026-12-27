@@ -1,5 +1,5 @@
 {
-  "checked": "Moved back to this account's page DCs2UMoFfYKWR4rxKLqv9N on 2026-12-19, merged with origin/roadmap ce8c02712 and items 277 and 278.",
+  "checked": "Taken over from Banchi Triage on 2026-12-26 by the banchi review session: merged with origin/roadmap cc9c27361, eleven items closed that main has overtaken, five new ones (305 to 309).",
   "identity": {
     "brand": "#3d5af1",
     "face": "sans",
@@ -8,6 +8,6 @@
   },
   "parked": [],
   "repo": "swlshiv/banchi",
-  "woke": "2026-12-19T18:23:15-06:00",
-  "writer": "local_1c34a229-213f-4fcf-a5cc-d06af8a4bca1"
+  "woke": "2026-12-26T18:02:14-06:00",
+  "writer": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4"
 }

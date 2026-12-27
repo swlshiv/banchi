@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-26T18:00:48-06:00",
+  "alone": true,
+  "context": "Goal: A card that comes back lists at the price that you would set today.\nProblem (money): a suggested price that you sent stays that card's own price, also long after its last copy sold, and a rule on your prices changes only by your word.\nBased on (read): docs/specs/pricing-suggest.md:55 says that the price that went is saved as the card's price.\nDeparts from: a sent suggestion stays for good \u2014 once the last copy has sold, the card follows your price rule again.\nWaiting on: nothing stopped; the review session builds it after your answer.",
+  "home": "step suggested-price-lifecycle",
+  "kind": "decision",
+  "n": 306,
+  "options": [
+    {
+      "gain": "A new copy never lists at an old price.",
+      "how": "When no copy is left here and none is for sale, the saved price goes, and a new copy takes the price of your rule.",
+      "id": "back-to-the-rule",
+      "key": "a",
+      "label": "Back to your rule once it is sold out",
+      "lose": "A price that you liked must be picked again when the card comes back.",
+      "source": "docs/decisions/D168-typed-prices-clear-by-press.md"
+    },
+    {
+      "gain": "A price that you sent is always kept.",
+      "how": "Nothing changes.",
+      "id": "stay-for-good",
+      "key": "b",
+      "label": "Stay for good, as today",
+      "lose": "A card that comes back months later lists at the old price.",
+      "source": "docs/specs/pricing-suggest.md"
+    }
+  ],
+  "port": false,
+  "rank": 3,
+  "rankAt": "2026-12-27T00:00:48Z",
+  "rankWhy": "It is about money, and nothing waits for it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Sent suggestion stays",
+  "shown": [
+    {
+      "id": "back-to-the-rule",
+      "key": "a",
+      "label": "Back to your rule once it is sold out"
+    },
+    {
+      "id": "stay-for-good",
+      "key": "b",
+      "label": "Stay for good, as today"
+    }
+  ],
+  "status": "open",
+  "title": "Should a suggested price that you sent stay that card's price for good?",
+  "why": "A price is a judgment of its day, and a card that sold out has had its day."
+}

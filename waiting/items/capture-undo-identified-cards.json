@@ -1,5 +1,6 @@
 {
   "added": "2026-12-16T23:31:52-06:00",
+  "closed": "2026-12-26T23:57:39Z",
   "context": "Goal: After a rig mistake, undo the whole bad run in one press, even after the ML has already matched some of the cards.\nProblem (rule): your ruling on box positions and deletes stops capture undo at the first identified card, so a 20-card undo stops partway, and changing that changes your ruling.\nBased on (read): server/capture_server.py:1259 \u2014 UNDOABLE_STATES holds only the captured state, so a matched card cannot be undone.\nBased on (notes): the asking session reports that the same ruling lets a mid-box delete remove identified cards when no card after it has a listing hold; this session did not read that ruling's lines.\nDeparts from: capture undo reaches only captured cards \u2014 it also reaches identified cards.\nWaiting on: the asking session's undo change waits on your answer; it keeps working on what does not depend on it.",
   "home": "step capture-undo-identified-cards",
   "kind": "decision",
@@ -35,6 +36,8 @@
   "rank": 8,
   "rankWhy": "A running capture session waits on it, and it changes one of your rulings.",
   "recommended": "a",
+  "replied": "2026-12-26T17:57:39-06:00",
+  "reply": "The question rested on a wrong reading: Undo on Capture already reaches cards that were matched, up to the first card that is for sale.",
   "repo": "swlshiv/banchi",
   "short": "Undo after matching",
   "shown": [
@@ -54,7 +57,7 @@
       "label": "Keep the ruling and pause matching during capture"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Capture undo: how far should it reach once cards are matched?",
   "why": "It undoes a whole bad run in one press with a bound you already ruled for the mid-box delete."
 }

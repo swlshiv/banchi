@@ -1,0 +1,53 @@
+{
+  "added": "2026-12-26T18:00:48-06:00",
+  "alone": true,
+  "context": "Goal: My Slabs shows what your slabs are worth today.\nProblem (goal): nothing reads the slab prices by itself and nothing makes a list for a buyer, and only you know whether you want either.\nBased on (notes): two readers looked in the code on December 26 and found neither.\nDeparts from: main \u2014 adds a read of the slab prices each day, a list for a buyer, or both.\nWaiting on: nothing stopped; the review session builds what you tick.",
+  "home": "step audit-3-12",
+  "kind": "decision",
+  "multi": true,
+  "n": 308,
+  "options": [
+    {
+      "gain": "The value on screen is never older than a day.",
+      "how": "The slab prices are read each morning with the other timed reads.",
+      "id": "read-each-day",
+      "key": "a",
+      "label": "Read the prices every day",
+      "lose": "One more read runs unattended, with your sign-in to the price site.",
+      "source": "unmeasured: checked the code; no such read exists to time"
+    },
+    {
+      "gain": "You can offer a stack at once.",
+      "how": "One press writes a file with the slabs that you tick, with their prices.",
+      "id": "list-for-a-buyer",
+      "key": "b",
+      "label": "Make a list for a buyer",
+      "lose": "It is work for a sale that you may not plan.",
+      "source": "unmeasured: checked your messages; no such sale is named"
+    }
+  ],
+  "port": false,
+  "rank": 6,
+  "rankAt": "2026-12-27T00:00:48Z",
+  "rankWhy": "Nothing waits for it.",
+  "recommended": [
+    "a"
+  ],
+  "repo": "swlshiv/banchi",
+  "short": "My Slabs, daily read",
+  "shown": [
+    {
+      "id": "read-each-day",
+      "key": "a",
+      "label": "Read the prices every day"
+    },
+    {
+      "id": "list-for-a-buyer",
+      "key": "b",
+      "label": "Make a list for a buyer"
+    }
+  ],
+  "status": "open",
+  "title": "What should My Slabs do by itself?",
+  "why": "The daily read helps every day, and the list helps only on the day that you sell a stack."
+}

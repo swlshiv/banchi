@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:30:11-06:00",
+  "closed": "2026-12-26T23:57:39Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The notes say you dropped the take-all press, so only one press per entry is left.\nBased on (read): docs/design/pricing-owed-notes.md:1 (items 1-7; top line \"Take All superseded\") (branch design-mock/gallery).\nDeparts from: the send bar shows a send card \u2014 adds an owed line and a fold listing each card still on TCGplayer\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 18,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-pricing-owed",
+  "replied": "2026-12-26T17:57:39-06:00",
+  "reply": "Built since October 27: the listings that still have to come off stand at the send bar, one press each.",
   "repo": "swlshiv/banchi",
   "short": "Pricing: take-offs owed",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Pricing: show owed take-offs under the send press, one press each?",
   "why": "It is the other half of the retire receipt, and you already ruled the details."
 }

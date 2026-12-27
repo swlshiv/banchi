@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:30:11-06:00",
+  "closed": "2026-12-26T23:57:39Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. One drawing marks cards by colour alone with a single key, which needs your yes.\nBased on (read): docs/design/inventory-sets-notes.md:1 (items 1-11); spec docs/specs/master-set.md:1 sections 3 and 4 (branch design-mock/gallery).\nDeparts from: the set view in Inventory \u2014 adds a mark on every tile and a hide filter\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 26,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-inventory-sets",
+  "replied": "2026-12-26T17:57:39-06:00",
+  "reply": "Built since October 27: each tile says In master set or Last copy, and a filter hides your master set.",
   "repo": "swlshiv/banchi",
   "short": "Sets view, master set",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Sets view: mark each card In master set or Last copy, with a Hide my master set filter?",
   "why": "The notes already carry your word choices (\"Hide my master set\", copies)."
 }

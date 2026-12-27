@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:30:11-06:00",
+  "closed": "2026-12-26T23:57:39Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It draws your rulings: the take-off press sits on the retire receipt at once, and an unpressed or failed take-off goes on the owed list in Pricing.\nBased on (read): docs/design/inventory-retire-notes.md:1 (items 1-8) on branch design-mock/gallery; spec docs/specs/master-set.md:1 sections 2 and 5.\nDeparts from: retiring a card offers four reasons and one button on its pop-up note \u2014 adds a fifth reason and a second button\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 25,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-inventory-retire",
+  "replied": "2026-12-26T17:57:39-06:00",
+  "reply": "Built since October 27: Retire has the reason Master set, and the receipt offers to take the listing off TCGplayer.",
   "repo": "swlshiv/banchi",
   "short": "Retire to master set",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Retire to master set: add a fifth reason \"Master set\" and a take-off press on the retire receipt?",
   "why": "Your rulings are already drawn; the toast change is the main cost."
 }

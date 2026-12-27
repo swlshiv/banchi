@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:30:11-06:00",
+  "closed": "2026-12-26T23:57:39Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It touches Orders, the buyer panel, the shipping step and the pull screen at once.\nBased on (read): docs/design/orders-ship-to/ship-to-notes.md:1 (items 1-7) (branch design-mock/gallery).\nDeparts from: the ship-to address looks three different ways \u2014 one look, with a slightly smaller order number\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 24,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-ship-to",
+  "replied": "2026-12-26T17:57:39-06:00",
+  "reply": "Built since November 11: one line says Ship To, and Bought By stands under it when the buyer has another name.",
   "repo": "swlshiv/banchi",
   "short": "Ship To line",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Ship To: one two-line parcel line (Ship To, then Bought By) on all four screens?",
   "why": "Replaces three inconsistent looks with one, in the title case you ruled."
 }

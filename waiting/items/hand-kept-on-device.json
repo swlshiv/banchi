@@ -1,0 +1,54 @@
+{
+  "added": "2026-12-26T18:00:48-06:00",
+  "alone": true,
+  "context": "Goal: A card that was taken out of its box is never forgotten.\nProblem (rule): a written rule of Banchi makes a closed page forget the card that was pulled and not yet marked sold, so it lies outside its box and stays for sale, and lifting that rule for this one card needs your word.\nBased on (read): docs/decisions/D027-session-state-is-device-local.md:41 says that a new tab starts empty, and names no word of yours for it.\nBased on (notes): a second reader tried to refute the change and found no wrong sale by it, on two devices, two tabs or after a restore.\nDeparts from: a closed page forgets the card in hand \u2014 the device remembers that one card until it is sold or put back, and checks it against your store each time.\nWaiting on: the fix pulled-card-is-not-lost, which lands after your answer; the review session goes on with its other points.",
+  "holds": "The fix pulled-card-is-not-lost waits for this answer.",
+  "home": "step pulled-card-is-not-lost",
+  "kind": "decision",
+  "n": 305,
+  "options": [
+    {
+      "gain": "A card in the hand is never lost from sight.",
+      "how": "Cards to Pull shows the card again, with the time of the pull, when the page opens the next time.",
+      "id": "remember-the-card",
+      "key": "a",
+      "label": "Yes, until it is sold or put back",
+      "lose": "A tablet that stays closed for days still shows a card from days ago, with its date.",
+      "source": "app/src/Fulfillment.tsx"
+    },
+    {
+      "gain": "No rule changes.",
+      "how": "The page asks whether to leave while a card is in the hand.",
+      "id": "ask-before-leaving",
+      "key": "b",
+      "label": "No, ask before the page closes",
+      "lose": "An iPad asks nothing before it closes a page, so the card is still forgotten there.",
+      "source": "app/src/useLeaveWarning.ts"
+    }
+  ],
+  "port": false,
+  "rank": 1,
+  "rankAt": "2026-12-27T00:00:48Z",
+  "rankWhy": "One fix waits for this answer.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Remember a pulled card",
+  "shown": [
+    {
+      "id": "remember-the-card",
+      "key": "a",
+      "label": "Yes, until it is sold or put back"
+    },
+    {
+      "id": "ask-before-leaving",
+      "key": "b",
+      "label": "No, ask before the page closes"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "lane pulled-card-is-not-lost"
+  ],
+  "title": "May a device remember the card that was just pulled?",
+  "why": "It is the only way that works on an iPad."
+}

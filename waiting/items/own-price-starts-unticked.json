@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-26T18:00:48-06:00",
+  "alone": true,
+  "context": "Goal: No price that you typed changes without your press.\nProblem (money): a card whose price you typed and sent can come back later as a ticked suggestion, so one Send changes your own price with the rest.\nBased on (read): docs/specs/pricing-suggest.md:85 says that a suggestion inside your limit is ticked by default.\nDeparts from: a suggestion inside your limit starts ticked \u2014 on a card whose price you typed it starts without the tick.\nWaiting on: nothing stopped; the review session builds it after your answer.",
+  "home": "step suggested-price-lifecycle",
+  "kind": "decision",
+  "n": 307,
+  "options": [
+    {
+      "gain": "Your own price stays until you change it.",
+      "how": "The card shows the suggested price beside yours, and it goes only when you tick it.",
+      "id": "without-the-tick",
+      "key": "a",
+      "label": "Without the tick",
+      "lose": "You press once more for each such card that you want to change.",
+      "source": "docs/specs/pricing-suggest.md"
+    },
+    {
+      "gain": "One Send brings every card to the suggested price.",
+      "how": "Nothing changes.",
+      "id": "with-the-tick",
+      "key": "b",
+      "label": "With the tick, as today",
+      "lose": "A price that you set on purpose can go with the rest unseen.",
+      "source": "docs/specs/pricing-suggest.md"
+    }
+  ],
+  "port": false,
+  "rank": 4,
+  "rankAt": "2026-12-27T00:00:48Z",
+  "rankWhy": "It is about money, and nothing waits for it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Own prices start unticked",
+  "shown": [
+    {
+      "id": "without-the-tick",
+      "key": "a",
+      "label": "Without the tick"
+    },
+    {
+      "id": "with-the-tick",
+      "key": "b",
+      "label": "With the tick, as today"
+    }
+  ],
+  "status": "open",
+  "title": "Should a card that you priced yourself start without the tick when a new price is suggested?",
+  "why": "A typed price is your word, and a suggestion is only a sum."
+}

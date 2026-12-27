@@ -279,113 +279,6 @@
       "title": "Should Banchi build its own shelf scan?",
       "why": "Nothing is lost by waiting, and the label question may change what is worth building."
     },
-    "capture-undo-identified-cards": {
-      "added": "2026-12-16T23:31:52-06:00",
-      "context": "Goal: After a rig mistake, undo the whole bad run in one press, even after the ML has already matched some of the cards.\nProblem (rule): your ruling on box positions and deletes stops capture undo at the first identified card, so a 20-card undo stops partway, and changing that changes your ruling.\nBased on (read): server/capture_server.py:1259 \u2014 UNDOABLE_STATES holds only the captured state, so a matched card cannot be undone.\nBased on (notes): the asking session reports that the same ruling lets a mid-box delete remove identified cards when no card after it has a listing hold; this session did not read that ruling's lines.\nDeparts from: capture undo reaches only captured cards \u2014 it also reaches identified cards.\nWaiting on: the asking session's undo change waits on your answer; it keeps working on what does not depend on it.",
-      "home": "step capture-undo-identified-cards",
-      "kind": "decision",
-      "n": 277,
-      "options": [
-        {
-          "gain": "A bad run of 20 undoes in one press.",
-          "how": "Undo goes back through identified cards until it meets a card with a listing hold, the same bound as the mid-box delete.",
-          "id": "bound-undo-at-the-listing-hold",
-          "key": "a",
-          "label": "Bound undo at the listing hold",
-          "lose": "An identified card you meant to keep can go too, with only the row count to warn you, and a paid answer on it is lost."
-        },
-        {
-          "gain": "Older identified cards stay safe.",
-          "how": "Undo reaches identified cards only within a few minutes of their capture.",
-          "id": "bound-undo-by-a-time-window",
-          "key": "b",
-          "label": "Bound undo by a time window",
-          "lose": "A clock decides, and a slow cleanup still gets stuck partway."
-        },
-        {
-          "gain": "Your ruling stays as it is.",
-          "how": "Identification waits until shooting stops, so every card in a run is still only captured.",
-          "id": "keep-the-ruling-and-pause-matching-during-capture",
-          "key": "c",
-          "label": "Keep the ruling and pause matching during capture",
-          "lose": "Matching waits until shooting stops."
-        }
-      ],
-      "owner": "local_18bc8b1b-d30b-4f6f-92c9-06e5c5905c84",
-      "port": false,
-      "rank": 8,
-      "rankWhy": "A running capture session waits on it, and it changes one of your rulings.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Undo after matching",
-      "shown": [
-        {
-          "id": "bound-undo-at-the-listing-hold",
-          "key": "a",
-          "label": "Bound undo at the listing hold"
-        },
-        {
-          "id": "bound-undo-by-a-time-window",
-          "key": "b",
-          "label": "Bound undo by a time window"
-        },
-        {
-          "id": "keep-the-ruling-and-pause-matching-during-capture",
-          "key": "c",
-          "label": "Keep the ruling and pause matching during capture"
-        }
-      ],
-      "status": "open",
-      "title": "Capture undo: how far should it reach once cards are matched?",
-      "why": "It undoes a whole bad run in one press with a bound you already ruled for the mid-box delete."
-    },
-    "ci-job-time-caps": {
-      "added": "2026-12-23T02:10:52-06:00",
-      "context": "Goal: Banchi follows your rule against time limits on checks.\nProblem (rule): your removal ruling may cover only claude-settings, so should Banchi drop its CI job time caps?\nBased on (read): .github/workflows/checks.yml:161 still sets a time cap on a job.\nBased on (ruling): ruled:r44 (2026-11-11), may be stale: it has child repos follow claude-settings unless an exception is cited, and it does not name time caps.\nBased on (ruling): ruled:r3 (2026-11-10), may be stale: it speaks against arbitrary time limits, and Banchi records measured figures for its caps.\nDeparts from: CI jobs on main have time caps \u2014 removes them and runs each step under hang detection.\nWaiting on: nothing stopped; the Coordinator acts next.",
-      "home": "step ci-job-time-caps",
-      "kind": "decision",
-      "n": 302,
-      "options": [
-        {
-          "gain": "Banchi matches claude-settings.",
-          "how": "The time caps go, and each step runs under hang detection.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Hang detection takes work to add, and a job that hangs unseen runs to GitHub's own limit."
-        },
-        {
-          "gain": "A hung job still stops early.",
-          "how": "The time caps stay as they are.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "Banchi keeps differing from claude-settings."
-        }
-      ],
-      "owner": "local_aa543156-6626-430c-add1-a10731503461",
-      "port": false,
-      "rank": 22,
-      "rankWhy": "It blocks nothing.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "CI job time caps",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should Banchi drop the time caps on its CI jobs?",
-      "why": "Your ruling was against time limits on checks."
-    },
     "cp-speed-enough": {
       "added": "2026-12-05T23:20:45-06:00",
       "context": "Goal: A dry-run quote you do not wait on.\nProblem (goal): the empty-slot check went from about 2 minutes to about 18 seconds on test photos, the known gap asks for a few seconds, and more speed needs more threads, which loads the machine beside the capture server, or skipping the check in a dry run.\nBased on (measured): the Coordinator's measurement in the draft pull request https://github.com/swlshiv/banchi/pull/1198, on 2,500 synthetic photos, one run per step: 119 seconds, then 63, then 18; decoding one photo costs about 13 ms at any size.\nBased on (read): docs/debts/099-empty-slot-check-decodes-all.md:7 says the gap closes when a measured dry run over 2,500 uncached photos takes a few seconds.\nBased on (notes): photos from your real rig were not read, so the real time is unmeasured.\nDeparts from: main takes about 2 minutes for the check \u2014 the check takes about 18 seconds, and the known gap is closed or left open by your answer\nWaiting on: nothing stopped; the Banchi Coordinator applies your answer to the draft pull request.",
@@ -510,6 +403,33 @@
       "status": "open",
       "title": "Which words replace 'box' and 'run'?",
       "why": "The first two choices each reuse a word that already means something else."
+    },
+    "december-orders-marked": {
+      "added": "2026-12-26T18:00:48-06:00",
+      "alone": true,
+      "context": "Goal: Banchi never offers a card that has left the house.\nWhy yours: only you know which copies left.\n20 orders since December 6 are shipped at TCGplayer, and Banchi still counts 138 of their cards as on hand (counted in your store on December 26, 2026, read only).\nUntil then, do not press Take Copies Back on Pricing for such a card: it would list a sold card again.",
+      "home": "step december-orders-marked",
+      "kind": "task",
+      "links": [
+        {
+          "label": "Orders in Banchi, on this Mac",
+          "url": "http://localhost:8000/#/orders"
+        }
+      ],
+      "n": 309,
+      "port": false,
+      "rank": 2,
+      "rankAt": "2026-12-27T00:00:48Z",
+      "rankWhy": "Cards that left the house can be offered again until this is done.",
+      "repo": "swlshiv/banchi",
+      "short": "Mark shipped orders",
+      "status": "open",
+      "steps": [
+        "Open Orders in Banchi.",
+        "Open each shipped order that still shows cards to pull.",
+        "Press Mark Sold on each card that left the house."
+      ],
+      "title": "Mark the shipped orders since December 6 as pulled"
     },
     "design-away-case": {
       "added": "2026-12-02T21:28:31-06:00",
@@ -1082,190 +1002,6 @@
       "status": "open",
       "title": "Which held screen brief should a designer draw first?",
       "why": "Counts is the one pain that touches every screen."
-    },
-    "design-inventory-retire": {
-      "added": "2026-12-02T21:30:11-06:00",
-      "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It draws your rulings: the take-off press sits on the retire receipt at once, and an unpressed or failed take-off goes on the owed list in Pricing.\nBased on (read): docs/design/inventory-retire-notes.md:1 (items 1-8) on branch design-mock/gallery; spec docs/specs/master-set.md:1 sections 2 and 5.\nDeparts from: retiring a card offers four reasons and one button on its pop-up note \u2014 adds a fifth reason and a second button\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
-      "designs": [
-        {
-          "drawn": 1440,
-          "file": "docs/design/inventory-retire.html",
-          "label": "Retire to master set",
-          "size": {
-            "h": 2060,
-            "w": 1440
-          },
-          "slug": "dm-inventory-retire"
-        }
-      ],
-      "group": "design-other",
-      "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
-      "id": "design-inventory-retire",
-      "kind": "decision",
-      "n": 167,
-      "options": [
-        {
-          "gain": "A master-set copy comes off TCGplayer from the retire receipt itself.",
-          "how": "A lane builds it on main as drawn.",
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn",
-          "links": [
-            {
-              "label": "Open the drawing",
-              "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/inventory-retire.html"
-            }
-          ],
-          "lose": "The pop-up note after retiring gets a second button and stays up while it works."
-        },
-        {
-          "gain": "Keeps the idea and fixes what you dislike.",
-          "how": "Say in a note what to change; a designer redraws, then a lane builds.",
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant",
-          "lose": "One more design pass before any build."
-        },
-        {
-          "gain": "No work and no decision pressure.",
-          "how": "Keeps the drawing on its branch, no work now.",
-          "id": "park",
-          "key": "c",
-          "label": "Park it",
-          "lose": "The gain waits."
-        },
-        {
-          "gain": "Fewer stale ideas on file.",
-          "how": "The branch drawing is no longer used.",
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it",
-          "lose": "The idea is gone unless redrawn."
-        }
-      ],
-      "owner": "banchi-coordinator",
-      "rank": 25,
-      "recommended": "a",
-      "ref": "design-mock/gallery drawing design-inventory-retire",
-      "repo": "swlshiv/banchi",
-      "short": "Retire to master set",
-      "shown": [
-        {
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn"
-        },
-        {
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant"
-        },
-        {
-          "id": "park",
-          "key": "c",
-          "label": "Park it"
-        },
-        {
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it"
-        }
-      ],
-      "status": "open",
-      "title": "Retire to master set: add a fifth reason \"Master set\" and a take-off press on the retire receipt?",
-      "why": "Your rulings are already drawn; the toast change is the main cost."
-    },
-    "design-inventory-sets": {
-      "added": "2026-12-02T21:30:11-06:00",
-      "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. One drawing marks cards by colour alone with a single key, which needs your yes.\nBased on (read): docs/design/inventory-sets-notes.md:1 (items 1-11); spec docs/specs/master-set.md:1 sections 3 and 4 (branch design-mock/gallery).\nDeparts from: the set view in Inventory \u2014 adds a mark on every tile and a hide filter\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
-      "designs": [
-        {
-          "drawn": 1440,
-          "file": "docs/design/inventory-sets.html",
-          "label": "Sets view, master set",
-          "size": {
-            "h": 2200,
-            "w": 1440
-          },
-          "slug": "dm-inventory-sets"
-        }
-      ],
-      "group": "design-other",
-      "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
-      "id": "design-inventory-sets",
-      "kind": "decision",
-      "n": 168,
-      "options": [
-        {
-          "gain": "You see which cards complete your set and which copy is the last; one filter shape as on every screen.",
-          "how": "A lane builds it on main as drawn.",
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn",
-          "links": [
-            {
-              "label": "Open the drawing",
-              "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/inventory-sets.html"
-            }
-          ],
-          "lose": "One pill line on every tile, even with no mark."
-        },
-        {
-          "gain": "Keeps the idea and fixes what you dislike.",
-          "how": "Say in a note what to change; a designer redraws, then a lane builds.",
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant",
-          "lose": "One more design pass before any build."
-        },
-        {
-          "gain": "No work and no decision pressure.",
-          "how": "Keeps the drawing on its branch, no work now.",
-          "id": "park",
-          "key": "c",
-          "label": "Park it",
-          "lose": "The gain waits."
-        },
-        {
-          "gain": "Fewer stale ideas on file.",
-          "how": "The branch drawing is no longer used.",
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it",
-          "lose": "The idea is gone unless redrawn."
-        }
-      ],
-      "owner": "banchi-coordinator",
-      "rank": 26,
-      "recommended": "a",
-      "ref": "design-mock/gallery drawing design-inventory-sets",
-      "repo": "swlshiv/banchi",
-      "short": "Sets view, master set",
-      "shown": [
-        {
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn"
-        },
-        {
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant"
-        },
-        {
-          "id": "park",
-          "key": "c",
-          "label": "Park it"
-        },
-        {
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it"
-        }
-      ],
-      "status": "open",
-      "title": "Sets view: mark each card In master set or Last copy, with a Hide my master set filter?",
-      "why": "The notes already carry your word choices (\"Hide my master set\", copies)."
     },
     "design-lot-tag": {
       "added": "2026-12-02T21:28:31-06:00",
@@ -2033,157 +1769,6 @@
       "title": "Pocket verdict: a phone offline verdict at a card show (BUY UNDER $X, PASS, TOO MANY)?",
       "why": "Large departure; park until you attend shows again."
     },
-    "design-price-history": {
-      "added": "2026-12-02T21:28:31-06:00",
-      "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Four layouts were drawn and never chosen.\nBased on (read): docs/design/pricing-suggest/history-notes.md:1 on branch design-mock/gallery.\nDeparts from: main \u2014 adds a price history view in Pricing\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
-      "designs": [
-        {
-          "drawn": 1440,
-          "file": "docs/design/pricing-suggest/history-float.html",
-          "label": "Price history, floating card",
-          "size": {
-            "h": 2200,
-            "w": 1440
-          },
-          "slug": "dm-history-float"
-        },
-        {
-          "drawn": 1440,
-          "file": "docs/design/pricing-suggest/history-inline.html",
-          "label": "Price history, in the row",
-          "size": {
-            "h": 2200,
-            "w": 1440
-          },
-          "slug": "dm-history-inline"
-        },
-        {
-          "drawn": 1440,
-          "file": "docs/design/pricing-suggest/history-panel.html",
-          "label": "Price history, side panel",
-          "size": {
-            "h": 2200,
-            "w": 1440
-          },
-          "slug": "dm-history-panel"
-        },
-        {
-          "drawn": 1440,
-          "file": "docs/design/pricing-suggest/history-sheet.html",
-          "label": "Price history, sheet",
-          "size": {
-            "h": 2200,
-            "w": 1440
-          },
-          "slug": "dm-history-sheet"
-        }
-      ],
-      "group": "design-pricing",
-      "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
-      "id": "design-price-history",
-      "kind": "decision",
-      "n": 162,
-      "options": [
-        {
-          "design": "dm-history-float",
-          "gain": "Context stays in view.",
-          "how": "History floats over the row.",
-          "id": "float",
-          "key": "a",
-          "label": "Floating card",
-          "links": [
-            {
-              "label": "Float",
-              "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-suggest/history-float.html"
-            },
-            {
-              "label": "In the row",
-              "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-suggest/history-inline.html"
-            },
-            {
-              "label": "Side panel",
-              "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-suggest/history-panel.html"
-            },
-            {
-              "label": "Sheet",
-              "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-suggest/history-sheet.html"
-            }
-          ],
-          "lose": "Covers nearby rows."
-        },
-        {
-          "design": "dm-history-inline",
-          "gain": "No separate surface.",
-          "how": "History opens inside the row.",
-          "id": "inline",
-          "key": "b",
-          "label": "In the row",
-          "lose": "Rows change height."
-        },
-        {
-          "design": "dm-history-panel",
-          "gain": "Room for a chart.",
-          "how": "A panel opens beside the list.",
-          "id": "panel",
-          "key": "c",
-          "label": "Side panel",
-          "lose": "Needs width; poor at 820."
-        },
-        {
-          "design": "dm-history-sheet",
-          "gain": "Most room, works on phone.",
-          "how": "A sheet slides over the screen.",
-          "id": "sheet",
-          "key": "d",
-          "label": "Sheet",
-          "lose": "Hides the list."
-        },
-        {
-          "gain": "No work.",
-          "how": "No price history now.",
-          "id": "park",
-          "key": "e",
-          "label": "Park it",
-          "lose": "The gain waits."
-        }
-      ],
-      "owner": "banchi-coordinator",
-      "rank": 38,
-      "recommended": "e",
-      "ref": "design-mock/gallery drawing design-price-history",
-      "repo": "swlshiv/banchi",
-      "short": "Price history layout",
-      "shown": [
-        {
-          "id": "float",
-          "key": "a",
-          "label": "Floating card"
-        },
-        {
-          "id": "inline",
-          "key": "b",
-          "label": "In the row"
-        },
-        {
-          "id": "panel",
-          "key": "c",
-          "label": "Side panel"
-        },
-        {
-          "id": "sheet",
-          "key": "d",
-          "label": "Sheet"
-        },
-        {
-          "id": "park",
-          "key": "e",
-          "label": "Park it"
-        }
-      ],
-      "status": "open",
-      "title": "Price history while pricing: floating card, in the row, side panel or sheet?",
-      "why": "Open the drawings and pick one, or park."
-    },
     "design-pricing-blind": {
       "added": "2026-12-02T21:28:31-06:00",
       "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Your answers on drift alerts, a price fall past the limit and the outside-signal slot also shape this screen.\nBased on (read): docs/design/pricing-blind-1-notes.md:15 (lines 15, 27, 41) (branch design-mock/gallery).\nDeparts from: main \u2014 adds a new Pricing layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
@@ -2551,98 +2136,6 @@
       "status": "open",
       "title": "Pricing by suggestion: build the signed-off list mockup?",
       "why": "You signed it off; the open items are small and already asked."
-    },
-    "design-pricing-owed": {
-      "added": "2026-12-02T21:30:11-06:00",
-      "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The notes say you dropped the take-all press, so only one press per entry is left.\nBased on (read): docs/design/pricing-owed-notes.md:1 (items 1-7; top line \"Take All superseded\") (branch design-mock/gallery).\nDeparts from: the send bar shows a send card \u2014 adds an owed line and a fold listing each card still on TCGplayer\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
-      "designs": [
-        {
-          "drawn": 1440,
-          "file": "docs/design/pricing-owed.html",
-          "label": "Pricing, take-offs owed",
-          "size": {
-            "h": 1737,
-            "w": 1440
-          },
-          "slug": "dm-pricing-owed"
-        }
-      ],
-      "group": "design-pricing",
-      "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
-      "id": "design-pricing-owed",
-      "kind": "decision",
-      "n": 170,
-      "options": [
-        {
-          "gain": "A take-off you missed shows at every visit with its own press.",
-          "how": "A lane builds it on main as drawn.",
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn",
-          "links": [
-            {
-              "label": "Open the drawing",
-              "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-owed.html"
-            }
-          ],
-          "lose": "One more row in the sticky bar while a take-off is owed."
-        },
-        {
-          "gain": "Keeps the idea and fixes what you dislike.",
-          "how": "Say in a note what to change; a designer redraws, then a lane builds.",
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant",
-          "lose": "One more design pass before any build."
-        },
-        {
-          "gain": "No work and no decision pressure.",
-          "how": "Keeps the drawing on its branch, no work now.",
-          "id": "park",
-          "key": "c",
-          "label": "Park it",
-          "lose": "The gain waits."
-        },
-        {
-          "gain": "Fewer stale ideas on file.",
-          "how": "The branch drawing is no longer used.",
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it",
-          "lose": "The idea is gone unless redrawn."
-        }
-      ],
-      "owner": "banchi-coordinator",
-      "rank": 18,
-      "recommended": "a",
-      "ref": "design-mock/gallery drawing design-pricing-owed",
-      "repo": "swlshiv/banchi",
-      "short": "Pricing: take-offs owed",
-      "shown": [
-        {
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn"
-        },
-        {
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant"
-        },
-        {
-          "id": "park",
-          "key": "c",
-          "label": "Park it"
-        },
-        {
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it"
-        }
-      ],
-      "status": "open",
-      "title": "Pricing: show owed take-offs under the send press, one press each?",
-      "why": "It is the other half of the retire receipt, and you already ruled the details."
     },
     "design-pull-blind": {
       "added": "2026-12-02T21:28:31-06:00",
@@ -3287,190 +2780,6 @@
       "status": "open",
       "title": "Season clock: releases and holidays on a calendar against past orders?",
       "why": "Park; Sales is a look-back by design."
-    },
-    "design-send-card": {
-      "added": "2026-12-02T21:30:11-06:00",
-      "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. An earlier drawing failed review for taking too much height; this one moves the price date down much less.\nBased on (read): docs/design/pricing-send-notices/send-card-notes.md:1 (items 1-8); spec docs/specs/pricing-suggest.md:1 (branch design-mock/gallery).\nDeparts from: the send card shows two notices \u2014 one compact notice\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
-      "designs": [
-        {
-          "drawn": 1440,
-          "file": "docs/design/pricing-send-notices/send-card.html",
-          "label": "Send card notices",
-          "size": {
-            "h": 1836,
-            "w": 1440
-          },
-          "slug": "dm-send-card"
-        }
-      ],
-      "group": "design-pricing",
-      "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
-      "id": "design-send-card",
-      "kind": "decision",
-      "n": 171,
-      "options": [
-        {
-          "gain": "The price date stays near the top.",
-          "how": "A lane builds it on main as drawn.",
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn",
-          "links": [
-            {
-              "label": "Open the drawing",
-              "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/pricing-send-notices/send-card.html"
-            }
-          ],
-          "lose": "Both kinds of notice share one colour, so the list headings name the kind."
-        },
-        {
-          "gain": "Keeps the idea and fixes what you dislike.",
-          "how": "Say in a note what to change; a designer redraws, then a lane builds.",
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant",
-          "lose": "One more design pass before any build."
-        },
-        {
-          "gain": "No work and no decision pressure.",
-          "how": "Keeps the drawing on its branch, no work now.",
-          "id": "park",
-          "key": "c",
-          "label": "Park it",
-          "lose": "The gain waits."
-        },
-        {
-          "gain": "Fewer stale ideas on file.",
-          "how": "The branch drawing is no longer used.",
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it",
-          "lose": "The idea is gone unless redrawn."
-        }
-      ],
-      "owner": "banchi-coordinator",
-      "rank": 19,
-      "recommended": "a",
-      "ref": "design-mock/gallery drawing design-send-card",
-      "repo": "swlshiv/banchi",
-      "short": "Send card notices",
-      "shown": [
-        {
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn"
-        },
-        {
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant"
-        },
-        {
-          "id": "park",
-          "key": "c",
-          "label": "Park it"
-        },
-        {
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it"
-        }
-      ],
-      "status": "open",
-      "title": "Send card: one line for suggestions a send changed, with a fold for the names?",
-      "why": "Fixes a measured space problem and keeps the words \"Left out\"."
-    },
-    "design-ship-to": {
-      "added": "2026-12-02T21:30:11-06:00",
-      "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It touches Orders, the buyer panel, the shipping step and the pull screen at once.\nBased on (read): docs/design/orders-ship-to/ship-to-notes.md:1 (items 1-7) (branch design-mock/gallery).\nDeparts from: the ship-to address looks three different ways \u2014 one look, with a slightly smaller order number\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
-      "designs": [
-        {
-          "drawn": 1440,
-          "file": "docs/design/orders-ship-to/ship-to.html",
-          "label": "Ship To line on four screens",
-          "size": {
-            "h": 2200,
-            "w": 1440
-          },
-          "slug": "dm-ship-to"
-        }
-      ],
-      "group": "design-other",
-      "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
-      "id": "design-ship-to",
-      "kind": "decision",
-      "n": 169,
-      "options": [
-        {
-          "gain": "One look on every screen; no separator leads a wrapped line.",
-          "how": "A lane builds it on main as drawn.",
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn",
-          "links": [
-            {
-              "label": "Open the drawing",
-              "url": "https://github.com/swlshiv/banchi/blob/design-mock/gallery/docs/design/orders-ship-to/ship-to.html"
-            }
-          ],
-          "lose": "The line is one line taller where the buyer differs; the order number shrinks."
-        },
-        {
-          "gain": "Keeps the idea and fixes what you dislike.",
-          "how": "Say in a note what to change; a designer redraws, then a lane builds.",
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant",
-          "lose": "One more design pass before any build."
-        },
-        {
-          "gain": "No work and no decision pressure.",
-          "how": "Keeps the drawing on its branch, no work now.",
-          "id": "park",
-          "key": "c",
-          "label": "Park it",
-          "lose": "The gain waits."
-        },
-        {
-          "gain": "Fewer stale ideas on file.",
-          "how": "The branch drawing is no longer used.",
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it",
-          "lose": "The idea is gone unless redrawn."
-        }
-      ],
-      "owner": "banchi-coordinator",
-      "rank": 24,
-      "recommended": "a",
-      "ref": "design-mock/gallery drawing design-ship-to",
-      "repo": "swlshiv/banchi",
-      "short": "Ship To line",
-      "shown": [
-        {
-          "id": "build",
-          "key": "a",
-          "label": "Build it as drawn"
-        },
-        {
-          "id": "variant",
-          "key": "b",
-          "label": "Build a variant"
-        },
-        {
-          "id": "park",
-          "key": "c",
-          "label": "Park it"
-        },
-        {
-          "id": "drop",
-          "key": "d",
-          "label": "Drop it"
-        }
-      ],
-      "status": "open",
-      "title": "Ship To: one two-line parcel line (Ship To, then Bought By) on all four screens?",
-      "why": "Replaces three inconsistent looks with one, in the title case you ruled."
     },
     "design-skip-the-sort": {
       "added": "2026-12-02T21:28:31-06:00",
@@ -7460,6 +6769,60 @@
       "title": "Keep 'Withheld' as the word for this?",
       "why": "It is the draft's word, and you can change it in the note."
     },
+    "hand-kept-on-device": {
+      "added": "2026-12-26T18:00:48-06:00",
+      "alone": true,
+      "context": "Goal: A card that was taken out of its box is never forgotten.\nProblem (rule): a written rule of Banchi makes a closed page forget the card that was pulled and not yet marked sold, so it lies outside its box and stays for sale, and lifting that rule for this one card needs your word.\nBased on (read): docs/decisions/D027-session-state-is-device-local.md:41 says that a new tab starts empty, and names no word of yours for it.\nBased on (notes): a second reader tried to refute the change and found no wrong sale by it, on two devices, two tabs or after a restore.\nDeparts from: a closed page forgets the card in hand \u2014 the device remembers that one card until it is sold or put back, and checks it against your store each time.\nWaiting on: the fix pulled-card-is-not-lost, which lands after your answer; the review session goes on with its other points.",
+      "holds": "The fix pulled-card-is-not-lost waits for this answer.",
+      "home": "step pulled-card-is-not-lost",
+      "kind": "decision",
+      "n": 305,
+      "options": [
+        {
+          "gain": "A card in the hand is never lost from sight.",
+          "how": "Cards to Pull shows the card again, with the time of the pull, when the page opens the next time.",
+          "id": "remember-the-card",
+          "key": "a",
+          "label": "Yes, until it is sold or put back",
+          "lose": "A tablet that stays closed for days still shows a card from days ago, with its date.",
+          "source": "app/src/Fulfillment.tsx"
+        },
+        {
+          "gain": "No rule changes.",
+          "how": "The page asks whether to leave while a card is in the hand.",
+          "id": "ask-before-leaving",
+          "key": "b",
+          "label": "No, ask before the page closes",
+          "lose": "An iPad asks nothing before it closes a page, so the card is still forgotten there.",
+          "source": "app/src/useLeaveWarning.ts"
+        }
+      ],
+      "port": false,
+      "rank": 1,
+      "rankAt": "2026-12-27T00:00:48Z",
+      "rankWhy": "One fix waits for this answer.",
+      "recommended": "a",
+      "repo": "swlshiv/banchi",
+      "short": "Remember a pulled card",
+      "shown": [
+        {
+          "id": "remember-the-card",
+          "key": "a",
+          "label": "Yes, until it is sold or put back"
+        },
+        {
+          "id": "ask-before-leaving",
+          "key": "b",
+          "label": "No, ask before the page closes"
+        }
+      ],
+      "status": "open",
+      "stops": [
+        "lane pulled-card-is-not-lost"
+      ],
+      "title": "May a device remember the card that was just pulled?",
+      "why": "It is the only way that works on an iPad."
+    },
     "holdings-sales-export": {
       "added": "2026-10-27T17:11:00Z",
       "context": "Staleness check 2026-11-23 10:25 CST against main: still open (the report shipped as `holdings-roster`, printing \"units sold unknown\"; no sales-export reader for investment buys).\nThe holdings value report must subtract what you already sold, or it overstates your holdings. The lane checked Downloads: the July order list there is Banchi's own sales, and the OrderWand sale rows are all Banchi's (892 of 892). Neither has your investment-buy sales.\nWithout the right file, the report can still ship, labeled 'units sold unknown'.\nWhy yours: only you know which TCGplayer account sold the investment buys; the lane checked Downloads and found only Banchi's own sales.",
@@ -7541,53 +6904,6 @@
       "status": "open",
       "title": "Where should the holdings report get units received?",
       "why": "Exact counts without names leaving the ledger."
-    },
-    "hook-scripts-project-dir": {
-      "added": "2026-12-21T23:14:08-06:00",
-      "context": "Goal: Banchi's safety checks run wherever a session is working.\nProblem (rule): another lane reports that some checks are skipped when a session works below the project's top folder; do you want the settings that start them changed, given that they control what is checked before a command runs?\nBased on (notes): a lane saw the checks fail to start on Dec 20 and Dec 21; this session read the settings and saw short paths, and did not reproduce the failure.\nDeparts from: checks are started by a short path from the current folder \u2014 each check is started from the project's top folder.\nWaiting on: nothing stopped; this session makes the change and you see it merged.",
-      "home": "step hook-scripts-project-dir",
-      "kind": "decision",
-      "n": 295,
-      "options": [
-        {
-          "gain": "The checks run wherever a session stands.",
-          "how": "The change goes in by a pull request.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "One more change to the settings that guard your commands."
-        },
-        {
-          "gain": "No change to the guard settings now.",
-          "how": "The settings stay as they are.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "The checks can still be skipped in some sessions."
-        }
-      ],
-      "owner": "local_1c34a229-213f-4fcf-a5cc-d06af8a4bca1",
-      "port": false,
-      "rank": 16,
-      "rankWhy": "Some safety checks are being skipped today.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Safety check paths",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Change the settings so Banchi's safety checks run from any folder?",
-      "why": "It is a small change and it restores checks that should already run."
     },
     "label-screen-design": {
       "added": "2026-12-05T19:43:41-06:00",
@@ -7698,7 +7014,7 @@
     },
     "orders-missing-buyers-default": {
       "added": "2026-12-22T04:09:40-06:00",
-      "context": "Goal: you never overlook a buyer whose cards are all missing.\nProblem (goal): Orders hides buyers with nothing on hand to pull when it opens, so a buyer whose whole order is missing is out of sight until you turn that filter off.\nBased on (notes): a search of the Orders screen code on main shows the hiding filter is on when the screen opens plainly.\nDeparts from: buyers with nothing to pull are hidden with no notice \u2014 either they show by default, or a line says how many are hidden.\nWaiting on: nothing stopped; the missing-cards lane makes the change.",
+      "context": "Goal: you never overlook a buyer whose cards are all missing.\nProblem (goal): Orders hides buyers with nothing on hand to pull when it opens, so a buyer whose whole order is missing is out of sight until you turn that filter off.\nBased on (notes): a search of the Orders screen code on main shows the hiding filter is on when the screen opens plainly.\nDeparts from: buyers with nothing to pull are hidden with no notice \u2014 either they show by default, or a line says how many are hidden.\nWaiting on: nothing stopped; the review session makes the change after your answer.",
       "home": "step orders-missing-buyers-default",
       "kind": "decision",
       "n": 296,
@@ -7720,10 +7036,10 @@
           "lose": "Seeing those buyers takes one more press."
         }
       ],
-      "owner": "local_fca16b56-4970-424b-b09c-ff7e5fcbccce",
       "port": false,
-      "rank": 17,
-      "rankWhy": "It blocks nothing.",
+      "rank": 7,
+      "rankAt": "2026-12-26T23:58:04Z",
+      "rankWhy": "A buyer with a missing order can stay unseen until this is settled.",
       "recommended": "a",
       "repo": "swlshiv/banchi",
       "short": "Missing buyers on Orders",
@@ -7741,65 +7057,57 @@
       ],
       "status": "open",
       "title": "Should a buyer whose whole order is missing show on Orders without changing a filter?",
-      "why": "The lane leans this way, and a missing order is the one you most need to see."
+      "why": "A missing order is the one you most need to see."
     },
-    "pr-tagging": {
-      "added": "2026-12-05T22:21:45-06:00",
-      "context": "Goal: Every Banchi pull request that never merged says what kind it was and why it never landed, so you can see what ought to have landed.\nProblem (rule): the shared tools read the reason from a pointer line in a pull request comment, and tagging writes to Banchi's public pull requests.\nBased on (notes): your earlier answer for the shared tools was that closed pull requests from before November 14 stay marked unknown, and their own label writer is switched off.\nBased on (measured): 45 closed unmerged Banchi pull requests and 1 open draft, read from GitHub at 22:20 CST Dec 5; a read-only classifier found 29 replaced by a later pull request, 11 dead ends, 4 merged elsewhere and 1 unknown, and 42 needed no landing.\nDeparts from: unmerged Banchi pull requests carry no type or reason labels \u2014 each gets type and reason labels, and a one-line comment saying why\nWaiting on: the classification runs meanwhile; nothing is written to GitHub until you answer; the Banchi Coordinator does the tagging.",
-      "home": "Banchi note on never-merged pull requests",
+    "own-price-starts-unticked": {
+      "added": "2026-12-26T18:00:48-06:00",
+      "alone": true,
+      "context": "Goal: No price that you typed changes without your press.\nProblem (money): a card whose price you typed and sent can come back later as a ticked suggestion, so one Send changes your own price with the rest.\nBased on (read): docs/specs/pricing-suggest.md:85 says that a suggestion inside your limit is ticked by default.\nDeparts from: a suggestion inside your limit starts ticked \u2014 on a card whose price you typed it starts without the tick.\nWaiting on: nothing stopped; the review session builds it after your answer.",
+      "home": "step suggested-price-lifecycle",
       "kind": "decision",
-      "n": 201,
+      "n": 307,
       "options": [
         {
-          "gain": "The same form the shared tools read, so their audits count Banchi too, and each pull request shows its reason.",
-          "how": "Each never-merged pull request gets a type label, a reason label and one comment saying why.",
-          "id": "labels-comment",
+          "gain": "Your own price stays until you change it.",
+          "how": "The card shows the suggested price beside yours, and it goes only when you tick it.",
+          "id": "without-the-tick",
           "key": "a",
-          "label": "Add labels and one pointer comment per pull request",
-          "lose": "45 public comments on old pull requests, which send notification emails to anyone watching."
+          "label": "Without the tick",
+          "lose": "You press once more for each such card that you want to change.",
+          "source": "docs/specs/pricing-suggest.md"
         },
         {
-          "gain": "Quiet, with no notifications.",
-          "how": "Each gets a type label and a reason label, and the detail goes in a Banchi note.",
-          "id": "labels-only",
+          "gain": "One Send brings every card to the suggested price.",
+          "how": "Nothing changes.",
+          "id": "with-the-tick",
           "key": "b",
-          "label": "Add labels only, no comments",
-          "lose": "The detail, such as which pull request replaced it, lives only in a Banchi note, and the shared tools read every one as unknown."
-        },
-        {
-          "gain": "Nothing public changes.",
-          "how": "The table of types and reasons is kept as a note in the repo.",
-          "id": "note-only",
-          "key": "c",
-          "label": "Write nothing to GitHub, keep a Banchi note only",
-          "lose": "The pull requests themselves stay untagged."
+          "label": "With the tick, as today",
+          "lose": "A price that you set on purpose can go with the rest unseen.",
+          "source": "docs/specs/pricing-suggest.md"
         }
       ],
-      "owner": "banchi-coordinator",
-      "rank": 20,
+      "port": false,
+      "rank": 4,
+      "rankAt": "2026-12-27T00:00:48Z",
+      "rankWhy": "It is about money, and nothing waits for it.",
       "recommended": "a",
       "repo": "swlshiv/banchi",
-      "short": "Tag unmerged PRs",
+      "short": "Own prices start unticked",
       "shown": [
         {
-          "id": "labels-comment",
+          "id": "without-the-tick",
           "key": "a",
-          "label": "Add labels and one pointer comment per pull request"
+          "label": "Without the tick"
         },
         {
-          "id": "labels-only",
+          "id": "with-the-tick",
           "key": "b",
-          "label": "Add labels only, no comments"
-        },
-        {
-          "id": "note-only",
-          "key": "c",
-          "label": "Write nothing to GitHub, keep a Banchi note only"
+          "label": "With the tick, as today"
         }
       ],
       "status": "open",
-      "title": "How should the 45 never-merged pull requests be tagged?",
-      "why": "It uses the form the shared tools already read, and the notification cost is a one-time burst."
+      "title": "Should a card that you priced yourself start without the tick when a new price is suggested?",
+      "why": "A typed price is your word, and a suggestion is only a sum."
     },
     "pricing-drift-loudness": {
       "added": "2026-10-27T16:50:00Z",
@@ -7888,7 +7196,9 @@
         }
       ],
       "owner": "banchi-coordinator",
-      "rank": 2,
+      "rank": 5,
+      "rankAt": "2026-12-27T00:02:14Z",
+      "rankWhy": "It is about money, and nothing waits for it.",
       "recommended": "a",
       "ref": "pricing-suggest spec section 1 (a cap both ways); list mockup notes, point 7",
       "repo": "swlshiv/banchi",
@@ -7908,53 +7218,6 @@
       "status": "open",
       "title": "Does a price fall past the 25% limit also stop at the limit?",
       "why": "The tick already guards it, and a card stuck over market does not sell."
-    },
-    "pricing-gaps-note": {
-      "added": "2026-12-17T13:54:12-06:00",
-      "context": "Goal: Every gap found in pricing has a tracked home.\nProblem (rule): the pricing lane's brief said to commit nothing, so its three gaps sit only in its handoff and may be lost at the next compaction.\nBased on (notes): the lane reports three gaps, namely 195 held Riftbound cards of 6 names with no SKU, Switcheroo at 14 copies live against 2 held, and the tree guard's list of folders it allows outside a checkout missing two folders (the Banchi home folder and the Claude side-session notes folder); this session did not read them.\nDeparts from: the lane's brief says commit nothing \u2014 it adds one note file to the notes folder in a pull request.\nWaiting on: nothing is stopped; the lane keeps the gaps in its handoff until your answer, then commits the note on a yes.",
-      "home": "step pricing-gaps-note",
-      "kind": "decision",
-      "n": 278,
-      "options": [
-        {
-          "gain": "The gaps are tracked in the repo.",
-          "how": "The lane adds one note file of the three gaps to the notes folder in a pull request.",
-          "id": "yes-commit-the-note",
-          "key": "a",
-          "label": "Yes, commit the note",
-          "lose": "It costs one small pull request."
-        },
-        {
-          "gain": "No change to the repo.",
-          "how": "The lane commits nothing, as its brief says.",
-          "id": "no-leave-the-gaps-in-the-handoff",
-          "key": "b",
-          "label": "No, leave the gaps in the handoff",
-          "lose": "The gaps may be lost at the next compaction."
-        }
-      ],
-      "owner": "local_275c0c0a-180f-44af-b796-9e6c278f2cc9",
-      "port": false,
-      "rank": 9,
-      "rankWhy": "It blocks nothing and costs one small pull request, so it sits after the questions that stop work.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Pricing gaps note",
-      "shown": [
-        {
-          "id": "yes-commit-the-note",
-          "key": "a",
-          "label": "Yes, commit the note"
-        },
-        {
-          "id": "no-leave-the-gaps-in-the-handoff",
-          "key": "b",
-          "label": "No, leave the gaps in the handoff"
-        }
-      ],
-      "status": "open",
-      "title": "May the pricing lane commit a note of its three pricing gaps?",
-      "why": "A note file is the cheapest way to keep three real gaps from being lost."
     },
     "pricing-signal-slot": {
       "added": "2026-11-03T00:37:00Z",
@@ -8139,7 +7402,7 @@
     },
     "review-clarify-control": {
       "added": "2026-12-20T13:50:00-06:00",
-      "context": "Goal: Review cards get answered in fewer presses, with no wrong answer.\nProblem (goal): 38 cards wait in Review and 18 of them are tied to promo sets, so one fact you state could decide many at once, but that changes how Review answers groups and needs your word.\nBased on (notes): the Review lane counted the queue at 13:40 CST Dec 20 and drew a mockup on a branch; this session read neither.\nDeparts from: Review answers identical entries together and every other card alone \u2014 adds a Clarify control where you state a fact, and each card it decides is answered together after a count-and-check step with undo.\nWaiting on: the Review lane builds nothing until your answer.",
+      "context": "Goal: Review cards get answered in fewer presses, with no wrong answer.\nProblem (goal): on December 20 there were 38 cards in Review and 18 of them were tied to promo sets, so one fact you state could decide many at once, but that changes how Review answers groups and needs your word.\nBased on (notes): the Review session counted the queue at 13:40 CST Dec 20 and drew a mockup on a branch; this session read neither.\nDeparts from: Review answers identical entries together and every other card alone \u2014 adds a Clarify control where you state a fact, and each card it decides is answered together after a count-and-check step with undo.\nWaiting on: nothing stopped; the review session builds it after your answer.",
       "home": "step review-clarify-control",
       "kind": "decision",
       "n": 293,
@@ -8158,13 +7421,13 @@
           "id": "leave-review-as-is",
           "key": "b",
           "label": "Leave Review as it is",
-          "lose": "You answer all 38 cards one by one."
+          "lose": "You answer each card of such a set one by one."
         }
       ],
-      "owner": "local_cf3371b9-854a-4573-984e-596ce512e134",
       "port": false,
-      "rank": 14,
-      "rankWhy": "A Review lane waits on it.",
+      "rank": 10,
+      "rankAt": "2026-12-26T23:58:04Z",
+      "rankWhy": "It saves presses each time that a promo set waits in Review.",
       "recommended": "a",
       "repo": "swlshiv/banchi",
       "short": "Review Clarify control",
@@ -8186,14 +7449,14 @@
     },
     "review-rune-reread": {
       "added": "2026-12-20T13:50:00-06:00",
-      "context": "Goal: Every Showcase rune card gets the right set.\nProblem (money): 19 Showcase rune cards fit four sets, and the paid read now reports the printed set code, but it costs money and the real price is unmeasured, so can it be run?\nBased on (notes): the Review lane says the dry run priced it at $0.00 only because it skips cards the free reader answered; this session did not read the run.\nDeparts from: the 19 rune cards wait for you to pick a set \u2014 adds a paid re-read that reports each printed set code.\nWaiting on: the Review lane runs nothing until your answer and a measured price.",
+      "context": "Goal: Every Showcase rune card gets the right set.\nProblem (money): 19 Showcase rune cards fit four sets, and the paid read now reports the printed set code, but it costs money and the real price is unmeasured, so can it be run?\nBased on (notes): the Review session says the dry run priced it at $0.00 only because it skips cards the free reader answered; this session did not read the run.\nDeparts from: the 19 rune cards wait for you to pick a set \u2014 adds a paid re-read that reports each printed set code.\nWaiting on: nothing stopped; the review session runs nothing until your answer and a measured price.",
       "home": "step review-rune-reread",
       "kind": "decision",
       "n": 294,
       "options": [
         {
           "gain": "The printed set code settles the cards without your guess.",
-          "how": "The Review lane measures the price on a few cards first, then runs the paid read on all 19.",
+          "how": "The price is measured on a few cards first, then the paid read runs on all 19.",
           "id": "yes-reread",
           "key": "a",
           "label": "Yes",
@@ -8208,10 +7471,10 @@
           "lose": "You pick 19 sets by hand."
         }
       ],
-      "owner": "local_cf3371b9-854a-4573-984e-596ce512e134",
       "port": false,
-      "rank": 15,
-      "rankWhy": "A Review lane waits on it.",
+      "rank": 11,
+      "rankAt": "2026-12-26T23:58:04Z",
+      "rankWhy": "It is about a small paid read, and nothing waits for it.",
       "recommended": "b",
       "repo": "swlshiv/banchi",
       "short": "Paid re-read of runes",
@@ -8233,7 +7496,7 @@
     },
     "sales-chart-empty-weeks": {
       "added": "2026-12-23T20:00:00-06:00",
-      "context": "Goal: The Sales chart shows how your sales really ran, week by week.\nProblem (rule): You ruled that the known faults of the month chart stay until a session asks you, and it still leaves out a week or month with no sales; may it draw them at $0?\nBased on (read): docs/specs/sales-plan.md:24 says to make no repair and no deletion, and a future session must ask before it treats the faults as a defect to fix.\nBased on (notes): The Banchi lead reports that on a copy of your data, the range from Oct 19 to Nov 22 draws four weeks and leaves out Nov 2 to 8, so two bars side by side are two weeks apart.\nDeparts from: main \u2014 a week or month with no sale gets its own empty bar at $0, from your first sale to today.\nWaiting on: only this one part of the Sales fix; the Banchi lead lands the rest without it.",
+      "context": "Goal: The Sales chart shows how your sales really ran, week by week.\nProblem (rule): You ruled that the known faults of the month chart stay until a session asks you, and it still leaves out a week or month with no sales; may it draw them at $0?\nBased on (read): docs/specs/sales-plan.md:24 says to make no repair and no deletion, and a future session must ask before it treats the faults as a defect to fix.\nBased on (notes): on a copy of your data, the range from Oct 19 to Nov 22 draws four weeks and leaves out Nov 2 to 8, so two bars side by side are two weeks apart.\nDeparts from: main \u2014 a week or month with no sale gets its own empty bar at $0, from your first sale to today.\nWaiting on: nothing stopped; the review session makes the change after your answer.",
       "home": "step sales-chart-empty-weeks",
       "kind": "decision",
       "n": 304,
@@ -8255,9 +7518,9 @@
           "lose": "Two bars side by side can still hide a gap between them."
         }
       ],
-      "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
       "port": false,
-      "rank": 23,
+      "rank": 8,
+      "rankAt": "2026-12-26T23:58:04Z",
       "rankWhy": "Nothing is blocked by it.",
       "recommended": "a",
       "repo": "swlshiv/banchi",
@@ -8280,7 +7543,7 @@
     },
     "scheduled-orders-pull": {
       "added": "2026-12-22T23:51:10-06:00",
-      "context": "Goal: your orders are already in Banchi when you sit down, without pressing Fetch.\nProblem (goal): no scheduled orders pull exists, and your earlier rule says an unattended fetch needs its own ruling, so it needs your word.\nBased on (notes): a session reports that the fetch-and-save loop lives in the Orders screen, so a scheduled pull first moves it into the server.\nDeparts from: orders come in only by a press of Fetch \u2014 adds a pull that needs no press.\nWaiting on: the build of the orders pull; the refresh session acts next.",
+      "context": "Goal: your orders are already in Banchi when you sit down, without pressing Fetch.\nProblem (goal): no scheduled orders pull exists, and your earlier rule says an unattended fetch needs its own ruling, so it needs your word.\nBased on (notes): a session reports that the fetch-and-save loop lives in the Orders screen, so a scheduled pull first moves it into the server.\nDeparts from: orders come in only by a press of Fetch \u2014 adds a pull that needs no press.\nWaiting on: nothing stopped; the sign-in that renews itself comes first, and the review session builds that.",
       "home": "step scheduled-orders-pull",
       "kind": "decision",
       "n": 299,
@@ -8310,9 +7573,9 @@
           "lose": "Nothing arrives until you open the screen."
         }
       ],
-      "owner": "local_a311f5bb-2938-4a3c-9815-10715e76c127",
       "port": false,
-      "rank": 20,
+      "rank": 9,
+      "rankAt": "2026-12-26T23:58:04Z",
       "rankWhy": "No build starts before the answer.",
       "recommended": "a",
       "repo": "swlshiv/banchi",
@@ -8337,6 +7600,109 @@
       "status": "open",
       "title": "How should Banchi pull orders on a schedule?",
       "why": "It gives fresh orders each morning without a new background job."
+    },
+    "sent-suggestion-stays": {
+      "added": "2026-12-26T18:00:48-06:00",
+      "alone": true,
+      "context": "Goal: A card that comes back lists at the price that you would set today.\nProblem (money): a suggested price that you sent stays that card's own price, also long after its last copy sold, and a rule on your prices changes only by your word.\nBased on (read): docs/specs/pricing-suggest.md:55 says that the price that went is saved as the card's price.\nDeparts from: a sent suggestion stays for good \u2014 once the last copy has sold, the card follows your price rule again.\nWaiting on: nothing stopped; the review session builds it after your answer.",
+      "home": "step suggested-price-lifecycle",
+      "kind": "decision",
+      "n": 306,
+      "options": [
+        {
+          "gain": "A new copy never lists at an old price.",
+          "how": "When no copy is left here and none is for sale, the saved price goes, and a new copy takes the price of your rule.",
+          "id": "back-to-the-rule",
+          "key": "a",
+          "label": "Back to your rule once it is sold out",
+          "lose": "A price that you liked must be picked again when the card comes back.",
+          "source": "docs/decisions/D168-typed-prices-clear-by-press.md"
+        },
+        {
+          "gain": "A price that you sent is always kept.",
+          "how": "Nothing changes.",
+          "id": "stay-for-good",
+          "key": "b",
+          "label": "Stay for good, as today",
+          "lose": "A card that comes back months later lists at the old price.",
+          "source": "docs/specs/pricing-suggest.md"
+        }
+      ],
+      "port": false,
+      "rank": 3,
+      "rankAt": "2026-12-27T00:00:48Z",
+      "rankWhy": "It is about money, and nothing waits for it.",
+      "recommended": "a",
+      "repo": "swlshiv/banchi",
+      "short": "Sent suggestion stays",
+      "shown": [
+        {
+          "id": "back-to-the-rule",
+          "key": "a",
+          "label": "Back to your rule once it is sold out"
+        },
+        {
+          "id": "stay-for-good",
+          "key": "b",
+          "label": "Stay for good, as today"
+        }
+      ],
+      "status": "open",
+      "title": "Should a suggested price that you sent stay that card's price for good?",
+      "why": "A price is a judgment of its day, and a card that sold out has had its day."
+    },
+    "slabs-daily-read": {
+      "added": "2026-12-26T18:00:48-06:00",
+      "alone": true,
+      "context": "Goal: My Slabs shows what your slabs are worth today.\nProblem (goal): nothing reads the slab prices by itself and nothing makes a list for a buyer, and only you know whether you want either.\nBased on (notes): two readers looked in the code on December 26 and found neither.\nDeparts from: main \u2014 adds a read of the slab prices each day, a list for a buyer, or both.\nWaiting on: nothing stopped; the review session builds what you tick.",
+      "home": "step audit-3-12",
+      "kind": "decision",
+      "multi": true,
+      "n": 308,
+      "options": [
+        {
+          "gain": "The value on screen is never older than a day.",
+          "how": "The slab prices are read each morning with the other timed reads.",
+          "id": "read-each-day",
+          "key": "a",
+          "label": "Read the prices every day",
+          "lose": "One more read runs unattended, with your sign-in to the price site.",
+          "source": "unmeasured: checked the code; no such read exists to time"
+        },
+        {
+          "gain": "You can offer a stack at once.",
+          "how": "One press writes a file with the slabs that you tick, with their prices.",
+          "id": "list-for-a-buyer",
+          "key": "b",
+          "label": "Make a list for a buyer",
+          "lose": "It is work for a sale that you may not plan.",
+          "source": "unmeasured: checked your messages; no such sale is named"
+        }
+      ],
+      "port": false,
+      "rank": 6,
+      "rankAt": "2026-12-27T00:00:48Z",
+      "rankWhy": "Nothing waits for it.",
+      "recommended": [
+        "a"
+      ],
+      "repo": "swlshiv/banchi",
+      "short": "My Slabs, daily read",
+      "shown": [
+        {
+          "id": "read-each-day",
+          "key": "a",
+          "label": "Read the prices every day"
+        },
+        {
+          "id": "list-for-a-buyer",
+          "key": "b",
+          "label": "Make a list for a buyer"
+        }
+      ],
+      "status": "open",
+      "title": "What should My Slabs do by itself?",
+      "why": "The daily read helps every day, and the list helps only on the day that you sell a stack."
     },
     "slip-owed-card-second-press": {
       "added": "2026-12-19T23:59:00-06:00",
@@ -8387,18 +7753,20 @@
     },
     "sort-private-on-public-repo": {
       "added": "2026-12-16T22:18:39-06:00",
-      "context": "Goal: Keep the Riftbound card sort private, as ruled.\nProblem (rule): a copy of the Riftbound sort page is on the public repo's roadmap branch, and the Riftbound session says it matches the version 4 sort that you ruled stays a private page.\nBased on (notes): the file artifacts/riftbound-card-sort/page/page.html is on origin/roadmap and the repo is public, both seen on 2026-12-16; your earlier ruling that the sort stays private is the Riftbound session's report, and this session did not read it.\nDeparts from: the sort page is exported to the roadmap branch each wake \u2014 it is removed from the tip and no longer exported.\nWaiting on: the sort stays on the public branch until your answer; the triage session then removes it and opens a pull request for the registry entry.\nAlso: the registry file .claude/layout-extras.json lists this page with an export path, so a later copy step could put the file back. Deleting the file alone may be undone, so the entry should go too. History keeps the old file either way, and only a history rewrite of the roadmap branch removes it, which is your act.",
+      "context": "Goal: Your card sorts stay private, as you ruled.\nProblem (rule): your sort pages for Riftbound and Spiritforged stand on a public branch of Banchi, so anyone can read them today, and how far they are taken off needs your word.\nBased on (read): .claude/layout-extras.json:29 lists the Riftbound page with a path to which each export copies it.\nBased on (notes): your ruling that the sort stays private is the report of an earlier session.\nDeparts from: both pages are copied to the public record branch \u2014 they leave it and are copied there no more.\nWaiting on: nothing stopped; the review session takes them off after your answer.\nThe same groups stand on the branch artifact-pages-export, on three branches named design/riftbound-signal, and in the sample data of the open draft #1210 on how a card does in play. The history of a public branch stays readable unless it is rewritten.",
       "home": "step riftbound-sort-off-public-repo",
       "kind": "decision",
       "n": 274,
       "options": [
         {
           "gain": "The page leaves the branch tip and is not exported again.",
-          "how": "Triage deletes the file on the roadmap branch and opens a pull request that removes the registry export path.",
+          "how": "Both pages leave the public branch, their copy step ends, and the four other branches go.",
           "id": "delete-it-from-the-branch-tip-and-drop-its-export-entry",
           "key": "a",
           "label": "Delete it from the branch tip and drop its export entry",
-          "lose": "The old file stays readable in the public history."
+          "lose": "The old file stays readable in the public history.",
+          "note": "Now means: both sort pages, and the four other branches that hold the same groups.",
+          "source": "unmeasured: checked git; history keeps every file that was ever pushed"
         },
         {
           "gain": "No work and no registry change.",
@@ -8406,21 +7774,24 @@
           "id": "leave-it-on-the-branch",
           "key": "b",
           "label": "Leave it on the branch",
-          "lose": "The private sort stays public, against the ruling."
+          "lose": "The private sort stays public, against the ruling.",
+          "source": ".claude/layout-extras.json"
         },
         {
           "gain": "The file is gone from the public history too.",
-          "how": "After a tip delete, you run a history rewrite of the roadmap branch and force-push it.",
+          "how": "After the same delete, the history of the public branch is rewritten and pushed anew.",
           "id": "delete-it-and-also-rewrite-the-branch-history",
           "key": "c",
           "label": "Delete it and also rewrite the branch history",
-          "lose": "A history rewrite cannot be undone, and it moves every other session's copy of the branch."
+          "lose": "A history rewrite cannot be undone, and it moves every other session's copy of the branch.",
+          "source": "unmeasured: checked no rewrite; none was tried here"
         }
       ],
       "owner": "local_1a1870de-f1ec-404b-87e4-d4a9a876455b",
       "port": false,
       "rank": 1,
-      "rankWhy": "A private page sits on a public repo now, so it goes first.",
+      "rankAt": "2026-12-27T00:02:14Z",
+      "rankWhy": "Anyone can read these private pages today.",
       "recommended": "a",
       "repo": "swlshiv/banchi",
       "short": "Private sort on public repo",
@@ -8833,7 +8204,7 @@
   "meta": {
     "lastSend": "2026-12-06T05:19:23.890Z",
     "page": {
-      "checked": "Moved back to this account's page DCs2UMoFfYKWR4rxKLqv9N on 2026-12-19, merged with origin/roadmap ce8c02712 and items 277 and 278.",
+      "checked": "Taken over from Banchi Triage on 2026-12-26 by the banchi review session: merged with origin/roadmap cc9c27361, eleven items closed that main has overtaken, five new ones (305 to 309).",
       "identity": {
         "brand": "#3d5af1",
         "face": "sans",
@@ -8842,8 +8213,8 @@
       },
       "parked": [],
       "repo": "swlshiv/banchi",
-      "woke": "2026-12-19T18:23:15-06:00",
-      "writer": "local_1c34a229-213f-4fcf-a5cc-d06af8a4bca1"
+      "woke": "2026-12-26T18:02:14-06:00",
+      "writer": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4"
     }
   },
   "receipts": {

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-17T13:54:12-06:00",
+  "closed": "2026-12-26T23:57:39Z",
   "context": "Goal: Every gap found in pricing has a tracked home.\nProblem (rule): the pricing lane's brief said to commit nothing, so its three gaps sit only in its handoff and may be lost at the next compaction.\nBased on (notes): the lane reports three gaps, namely 195 held Riftbound cards of 6 names with no SKU, Switcheroo at 14 copies live against 2 held, and the tree guard's list of folders it allows outside a checkout missing two folders (the Banchi home folder and the Claude side-session notes folder); this session did not read them.\nDeparts from: the lane's brief says commit nothing \u2014 it adds one note file to the notes folder in a pull request.\nWaiting on: nothing is stopped; the lane keeps the gaps in its handoff until your answer, then commits the note on a yes.",
   "home": "step pricing-gaps-note",
   "kind": "decision",
@@ -27,6 +28,8 @@
   "rank": 9,
   "rankWhy": "It blocks nothing and costs one small pull request, so it sits after the questions that stop work.",
   "recommended": "a",
+  "replied": "2026-12-26T17:57:39-06:00",
+  "reply": "No note is needed: the three gaps stand on the lists of the review.",
   "repo": "swlshiv/banchi",
   "short": "Pricing gaps note",
   "shown": [
@@ -41,7 +44,7 @@
       "label": "No, leave the gaps in the handoff"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May the pricing lane commit a note of its three pricing gaps?",
   "why": "A note file is the cheapest way to keep three real gaps from being lost."
 }

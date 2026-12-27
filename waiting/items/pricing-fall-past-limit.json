@@ -25,7 +25,9 @@
     }
   ],
   "owner": "banchi-coordinator",
-  "rank": 2,
+  "rank": 5,
+  "rankAt": "2026-12-27T00:02:14Z",
+  "rankWhy": "It is about money, and nothing waits for it.",
   "recommended": "a",
   "ref": "pricing-suggest spec section 1 (a cap both ways); list mockup notes, point 7",
   "repo": "swlshiv/banchi",

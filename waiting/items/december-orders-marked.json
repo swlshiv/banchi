@@ -1,0 +1,27 @@
+{
+  "added": "2026-12-26T18:00:48-06:00",
+  "alone": true,
+  "context": "Goal: Banchi never offers a card that has left the house.\nWhy yours: only you know which copies left.\n20 orders since December 6 are shipped at TCGplayer, and Banchi still counts 138 of their cards as on hand (counted in your store on December 26, 2026, read only).\nUntil then, do not press Take Copies Back on Pricing for such a card: it would list a sold card again.",
+  "home": "step december-orders-marked",
+  "kind": "task",
+  "links": [
+    {
+      "label": "Orders in Banchi, on this Mac",
+      "url": "http://localhost:8000/#/orders"
+    }
+  ],
+  "n": 309,
+  "port": false,
+  "rank": 2,
+  "rankAt": "2026-12-27T00:00:48Z",
+  "rankWhy": "Cards that left the house can be offered again until this is done.",
+  "repo": "swlshiv/banchi",
+  "short": "Mark shipped orders",
+  "status": "open",
+  "steps": [
+    "Open Orders in Banchi.",
+    "Open each shipped order that still shows cards to pull.",
+    "Press Mark Sold on each card that left the house."
+  ],
+  "title": "Mark the shipped orders since December 6 as pulled"
+}

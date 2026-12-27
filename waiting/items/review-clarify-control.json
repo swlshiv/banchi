@@ -1,6 +1,6 @@
 {
   "added": "2026-12-20T13:50:00-06:00",
-  "context": "Goal: Review cards get answered in fewer presses, with no wrong answer.\nProblem (goal): 38 cards wait in Review and 18 of them are tied to promo sets, so one fact you state could decide many at once, but that changes how Review answers groups and needs your word.\nBased on (notes): the Review lane counted the queue at 13:40 CST Dec 20 and drew a mockup on a branch; this session read neither.\nDeparts from: Review answers identical entries together and every other card alone \u2014 adds a Clarify control where you state a fact, and each card it decides is answered together after a count-and-check step with undo.\nWaiting on: the Review lane builds nothing until your answer.",
+  "context": "Goal: Review cards get answered in fewer presses, with no wrong answer.\nProblem (goal): on December 20 there were 38 cards in Review and 18 of them were tied to promo sets, so one fact you state could decide many at once, but that changes how Review answers groups and needs your word.\nBased on (notes): the Review session counted the queue at 13:40 CST Dec 20 and drew a mockup on a branch; this session read neither.\nDeparts from: Review answers identical entries together and every other card alone \u2014 adds a Clarify control where you state a fact, and each card it decides is answered together after a count-and-check step with undo.\nWaiting on: nothing stopped; the review session builds it after your answer.",
   "home": "step review-clarify-control",
   "kind": "decision",
   "n": 293,
@@ -19,13 +19,13 @@
       "id": "leave-review-as-is",
       "key": "b",
       "label": "Leave Review as it is",
-      "lose": "You answer all 38 cards one by one."
+      "lose": "You answer each card of such a set one by one."
     }
   ],
-  "owner": "local_cf3371b9-854a-4573-984e-596ce512e134",
   "port": false,
-  "rank": 14,
-  "rankWhy": "A Review lane waits on it.",
+  "rank": 10,
+  "rankAt": "2026-12-26T23:58:04Z",
+  "rankWhy": "It saves presses each time that a promo set waits in Review.",
   "recommended": "a",
   "repo": "swlshiv/banchi",
   "short": "Review Clarify control",

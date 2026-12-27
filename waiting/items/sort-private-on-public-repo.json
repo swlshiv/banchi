@@ -1,17 +1,19 @@
 {
   "added": "2026-12-16T22:18:39-06:00",
-  "context": "Goal: Keep the Riftbound card sort private, as ruled.\nProblem (rule): a copy of the Riftbound sort page is on the public repo's roadmap branch, and the Riftbound session says it matches the version 4 sort that you ruled stays a private page.\nBased on (notes): the file artifacts/riftbound-card-sort/page/page.html is on origin/roadmap and the repo is public, both seen on 2026-12-16; your earlier ruling that the sort stays private is the Riftbound session's report, and this session did not read it.\nDeparts from: the sort page is exported to the roadmap branch each wake \u2014 it is removed from the tip and no longer exported.\nWaiting on: the sort stays on the public branch until your answer; the triage session then removes it and opens a pull request for the registry entry.\nAlso: the registry file .claude/layout-extras.json lists this page with an export path, so a later copy step could put the file back. Deleting the file alone may be undone, so the entry should go too. History keeps the old file either way, and only a history rewrite of the roadmap branch removes it, which is your act.",
+  "context": "Goal: Your card sorts stay private, as you ruled.\nProblem (rule): your sort pages for Riftbound and Spiritforged stand on a public branch of Banchi, so anyone can read them today, and how far they are taken off needs your word.\nBased on (read): .claude/layout-extras.json:29 lists the Riftbound page with a path to which each export copies it.\nBased on (notes): your ruling that the sort stays private is the report of an earlier session.\nDeparts from: both pages are copied to the public record branch \u2014 they leave it and are copied there no more.\nWaiting on: nothing stopped; the review session takes them off after your answer.\nThe same groups stand on the branch artifact-pages-export, on three branches named design/riftbound-signal, and in the sample data of the open draft #1210 on how a card does in play. The history of a public branch stays readable unless it is rewritten.",
   "home": "step riftbound-sort-off-public-repo",
   "kind": "decision",
   "n": 274,
   "options": [
     {
       "gain": "The page leaves the branch tip and is not exported again.",
-      "how": "Triage deletes the file on the roadmap branch and opens a pull request that removes the registry export path.",
+      "how": "Both pages leave the public branch, their copy step ends, and the four other branches go.",
       "id": "delete-it-from-the-branch-tip-and-drop-its-export-entry",
       "key": "a",
       "label": "Delete it from the branch tip and drop its export entry",
-      "lose": "The old file stays readable in the public history."
+      "lose": "The old file stays readable in the public history.",
+      "note": "Now means: both sort pages, and the four other branches that hold the same groups.",
+      "source": "unmeasured: checked git; history keeps every file that was ever pushed"
     },
     {
       "gain": "No work and no registry change.",
@@ -19,21 +21,24 @@
       "id": "leave-it-on-the-branch",
       "key": "b",
       "label": "Leave it on the branch",
-      "lose": "The private sort stays public, against the ruling."
+      "lose": "The private sort stays public, against the ruling.",
+      "source": ".claude/layout-extras.json"
     },
     {
       "gain": "The file is gone from the public history too.",
-      "how": "After a tip delete, you run a history rewrite of the roadmap branch and force-push it.",
+      "how": "After the same delete, the history of the public branch is rewritten and pushed anew.",
       "id": "delete-it-and-also-rewrite-the-branch-history",
       "key": "c",
       "label": "Delete it and also rewrite the branch history",
-      "lose": "A history rewrite cannot be undone, and it moves every other session's copy of the branch."
+      "lose": "A history rewrite cannot be undone, and it moves every other session's copy of the branch.",
+      "source": "unmeasured: checked no rewrite; none was tried here"
     }
   ],
   "owner": "local_1a1870de-f1ec-404b-87e4-d4a9a876455b",
   "port": false,
   "rank": 1,
-  "rankWhy": "A private page sits on a public repo now, so it goes first.",
+  "rankAt": "2026-12-27T00:02:14Z",
+  "rankWhy": "Anyone can read these private pages today.",
   "recommended": "a",
   "repo": "swlshiv/banchi",
   "short": "Private sort on public repo",

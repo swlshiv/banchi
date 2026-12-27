@@ -1,6 +1,6 @@
 {
   "added": "2026-12-22T04:09:40-06:00",
-  "context": "Goal: you never overlook a buyer whose cards are all missing.\nProblem (goal): Orders hides buyers with nothing on hand to pull when it opens, so a buyer whose whole order is missing is out of sight until you turn that filter off.\nBased on (notes): a search of the Orders screen code on main shows the hiding filter is on when the screen opens plainly.\nDeparts from: buyers with nothing to pull are hidden with no notice \u2014 either they show by default, or a line says how many are hidden.\nWaiting on: nothing stopped; the missing-cards lane makes the change.",
+  "context": "Goal: you never overlook a buyer whose cards are all missing.\nProblem (goal): Orders hides buyers with nothing on hand to pull when it opens, so a buyer whose whole order is missing is out of sight until you turn that filter off.\nBased on (notes): a search of the Orders screen code on main shows the hiding filter is on when the screen opens plainly.\nDeparts from: buyers with nothing to pull are hidden with no notice \u2014 either they show by default, or a line says how many are hidden.\nWaiting on: nothing stopped; the review session makes the change after your answer.",
   "home": "step orders-missing-buyers-default",
   "kind": "decision",
   "n": 296,
@@ -22,10 +22,10 @@
       "lose": "Seeing those buyers takes one more press."
     }
   ],
-  "owner": "local_fca16b56-4970-424b-b09c-ff7e5fcbccce",
   "port": false,
-  "rank": 17,
-  "rankWhy": "It blocks nothing.",
+  "rank": 7,
+  "rankAt": "2026-12-26T23:58:04Z",
+  "rankWhy": "A buyer with a missing order can stay unseen until this is settled.",
   "recommended": "a",
   "repo": "swlshiv/banchi",
   "short": "Missing buyers on Orders",
@@ -43,5 +43,5 @@
   ],
   "status": "open",
   "title": "Should a buyer whose whole order is missing show on Orders without changing a filter?",
-  "why": "The lane leans this way, and a missing order is the one you most need to see."
+  "why": "A missing order is the one you most need to see."
 }
