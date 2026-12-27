@@ -7,7 +7,7 @@
  * cards, and the density order are exactly what the solver already decided.
  *
  * A ROW IS A PICK COUNT (D212, D279, UX-198): one card in one section,
- * "Pick 1 of 2", never a list of chosen copies. The hook below still keeps one internal row per
+ * "Pick 2, 1 here", never a list of chosen copies. The hook below still keeps one internal row per
  * copy of the solver's reach, because the press and its undo act on one physical copy; the list
  * folds them by take. `here` is the solver's own flag and this file does not recompute it.
  *
@@ -20,7 +20,7 @@
  * used to be `WalkCardPane` here is now `Orders.tsx`'s own use of `CardHero.tsx:CardPane` and
  * `CardLocations.tsx:CardLocations`, reused whole rather than forked — the walk-only pane and
  * its `orders-card-*` classes are deleted, not adapted. `pickFigureOf` and `RowAction` are
- * exported from here because `Orders.tsx` still needs them: the "Pick N of M" figure, and the
+ * exported from here because `Orders.tsx` still needs them: the "Pick N" figure, and the
  * one press (Mark sold / Undo) `CardLocations`'s own `renderAction` slot calls per copy.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -134,7 +134,7 @@ function stillAsked(take: WalkPlanTake, picked: number | undefined, waived: numb
   return Math.max(0, take.wanted - (picked ?? 0) - (waived ?? 0))
 }
 
-/** What a row's "Pick X of Y" (or "Pick X" plus a short flag) should say.
+/** What a row and the pane say of a take: "Pick N", "M here" and "K short".
  *
  *  `onHand` IS THE STORE-WIDE ON-HAND COUNT FOR THE SKU — `take.copies` already lists every
  *  on-hand copy, not only this stop's reach (D212/D93/D97), so its length is the true
@@ -163,8 +163,7 @@ export function pickFigureOf(
      or the card's shortage where this line is the one to say it (`shortSharesOf`). */
   if (take.wanted === 0) return { of: 0, short, total: 0, here: 0, done: false }
   /* A SOLD COPY IS NOT STILL TO PICK AND NOT ON HAND: `groupOf` keeps every take copy (the rows draw sold ones), so a
-     caller that holds the walk's `soldKeys` passes them and this nets them out of every figure below. With none passed
-     (the walk list's rows) the figures are exactly what they were. */
+     caller that holds the walk's `soldKeys` passes them and this nets them out of every figure below. */
   const unsold = take.copies.filter((copy) => !soldKeys.has(copy.key))
   const onHand = unsold.length
   /* `picked` IS THIS PICK'S OWN SALES (`askedNow`): a sale counts where it was pressed, whichever stop's copy it was,
@@ -187,6 +186,7 @@ export function pickFigureOf(
 const NO_SOLD: ReadonlySet<string> = new Set()
 const NO_WAIVED: ReadonlyMap<string, number> = new Map()
 const NO_SHORTS: ReadonlyMap<string, number> = new Map()
+const NO_RECEIPTS: ReadonlyMap<string, Receipt> = new Map()
 
 /** A CARD'S SHORTAGE BELONGS TO NO STOP (D212), so its lines never each say it: the card's last line that wants a copy
  *  and is drawn says all of it (`useWalkShorts`, by SKU), or its last drawn line where none wants one. `folded` are the
@@ -2120,7 +2120,6 @@ export function useOrderWalk({
     /** How many sales count against each pick, by `takeKey` (`askedNow`): the strip, the list and the chip read it. */
     pickedBy,
     closed,
-    gone,
     waived,
     startOnFirstStop: () => setStartPress((n) => n + 1),
     newestUndoKey,
@@ -2316,14 +2315,23 @@ function cardLinesOf<T extends PickLine>(lines: readonly T[]): T[][] {
   return [...bySku.values()]
 }
 
-/** Who a take is for, in words: the buyers' names, once each. */
-export function takeBuyers(take: WalkPlanTake): string {
-  const names: string[] = []
+/** Each buyer a take is for, once by name, with what that buyer is still owed of the card over every place it is in (each
+ *  take of a card names the same orders). The sales no answer has reached yet come off, as `walkOwedOf` takes them off. */
+export function takeBuyersOwed(take: WalkPlanTake, receipts: OrderWalk['receipts']): readonly { readonly name: string; readonly owed: number }[] {
+  const waiting = unansweredOf(receipts, take.sku)
+  const owed = new Map<string, number>()
   for (const ref of take.for) {
     const name = orderBuyerLabel(ref)
-    if (!names.includes(name)) names.push(name)
+    owed.set(name, (owed.get(name) ?? 0) + Math.max(0, ref.owed - (waiting.get(ref.key) ?? 0)))
   }
-  return names.join(', ')
+  return [...owed].map(([name, count]) => ({ name, owed: count }))
+}
+
+/** Who a take is for, in words: the buyers' names, once each. */
+function takeBuyers(take: WalkPlanTake): string {
+  return takeBuyersOwed(take, NO_RECEIPTS)
+    .map((buyer) => buyer.name)
+    .join(', ')
 }
 
 /** The printed card a take is one condition of, or null for a card with no name to match it by. */
@@ -2442,8 +2450,8 @@ export function usePickedFold(walk: OrderWalk, hideSold: boolean): { readonly pi
 }
 
 /** THE WALK IS A PICK COUNT, NOT A LIST OF CHOSEN COPIES (D212, D279,
- *  UX-198). A row is one card in one section: where it is, what it is, how many to pick here of
- *  how many the walk's orders want, and, when the walk holds more than one buyer, for whom. The
+ *  UX-198). A row is one card in one section: where it is, what it is, how many to pick of the
+ *  card and how many of them are here, and, when the walk holds more than one buyer, for whom. The
  *  copies themselves, every one of them, are in the card pane beside it. No tick on a row: the
  *  ticks are on buyers (§13). */
 export function WalkList({
@@ -2470,7 +2478,7 @@ export function WalkList({
   readonly hideSold: boolean
   /** `usePickedFold`'s lines. */
   readonly foldedPicks: ReadonlySet<string>
-  /** What the walked orders still want of each SKU, across every stop. The "of N". */
+  /** What the walked orders still want of each SKU, across every stop. The card's "Pick N". */
   readonly owedBySku: ReadonlyMap<string, number>
   /** Each card's shortage (`useWalkShorts`), for each row's share of it (`shortSharesOf`). */
   readonly shortBySku: ReadonlyMap<string, number>
@@ -2498,6 +2506,13 @@ export function WalkList({
   for (const [card, seen] of conditions) if (seen.size > 1) heldLines.current.twoConditions.add(card)
   const walkOwed = walkOwedOf(owedBySku, walk)
   const shorts = shortSharesOf(allTakeLinesOf(walk.sections), shortBySku, hideSold ? foldedPicks : undefined)
+  /* A CARD SAYS ITS TOTAL ONCE: its first line still to pick says "Pick N" for every place it is in. By SKU. */
+  const leads = new Map<string, string>()
+  for (const line of allTakeLinesOf(walk.sections)) {
+    if (line.take.wanted === 0 || pickedAllOf(line, walk) || leads.has(line.take.sku)) continue
+    if (hideSold && foldedPicks.has(line.takeKey)) continue
+    leads.set(line.take.sku, line.takeKey)
+  }
 
   if (walk.loading && walk.plan === null && walk.failure === null) {
     return (
@@ -2527,19 +2542,11 @@ export function WalkList({
             {isFolded ? null : <ul className="orders-walk-rows">
               {shown.map((line) => {
                 const done = pickedAllOf(line, walk)
-                /* A copy another screen took is not on hand, unless it is what filled this line. */
-                const waived = walk.waived.get(line.takeKey) ?? 0
-                /* A line not yet filled makes the pane's own call, so the two say one "of". */
-                const short = shorts.get(line.takeKey)
-                const figure = !done
-                  ? pickFigureOf(line.take, walkOwed, short, walk.soldKeys, walk.pickedBy.get(line.takeKey), waived)
-                  : waived > 0
-                    ? pickFigureOf(line.take, walkOwed, short)
-                    : pickFigureOf(line.take, owedBySku, short, walk.gone)
-                /* A filled line says all it wanted. A copy filled on another screen lowered what is owed, so that line's
-                   "of" is the newer figure the card's other lines say. */
+                /* The pane's own call, so the two say one total and one "here". */
+                const figure = pickFigureOf(line.take, walkOwed, shorts.get(line.takeKey), walk.soldKeys, walk.pickedBy.get(line.takeKey), walk.waived.get(line.takeKey) ?? 0)
+                /* A filled line says all it wanted. */
                 const stillWanted = askedOf([line], walk)
-                const asks = done ? line.take.wanted : stillWanted
+                const leading = leads.get(line.take.sku) === line.takeKey
                 const current = line.rows.some((row) => row.rowKey === walk.current)
                 /* A LINE PRINTS THE NUMBERS OF THE COPIES STILL THERE: a sold copy's number is the next card's now. */
                 const slots = line.rows
@@ -2595,13 +2602,19 @@ export function WalkList({
                         ) : (
                           <>
                             {done ? <Icon name="check" size={14} /> : null}
-                            {/* THE FIGURE IS ONE UNBREAKABLE PART: in a narrow column the word may wrap above it, but
-                                "1 of 1" never breaks to three lines. */}
-                            {done ? 'Picked' : 'Pick'}{' '}
-                            <span className="orders-walk-pick-count bn-live-count bn-live-count-start">
-                              {asks}
-                              {figure.short > 0 ? null : ` of ${figure.of}`}
-                            </span>
+                            {/* THE PANE'S OWN WORDS: "Pick N" is the card's total, "M here" is what this place holds of it. */}
+                            {done || leading ? (
+                              <>
+                                {done ? 'Picked' : 'Pick'}{' '}
+                                <span className="orders-walk-pick-count bn-live-count bn-live-count-start">{done ? line.take.wanted : figure.of}</span>
+                              </>
+                            ) : null}
+                            {!done && (!leading || figure.here < figure.of) ? (
+                              <>
+                                {' '}
+                                <Pill>{figure.here} here</Pill>
+                              </>
+                            ) : null}
                             {figure.short > 0 ? (
                               <>
                                 {' '}

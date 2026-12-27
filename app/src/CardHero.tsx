@@ -742,7 +742,7 @@ export type CardPaneProps = {
   readonly dimmed?: boolean
   readonly preChips?: ReactNode
   readonly postChips?: ReactNode
-  /** Inventory's own "waiting in the review queue" notice. Null draws nothing. */
+  /** A line under the head: Inventory's "waiting in the review queue" notice, or the `#/orders` walk's take line. */
   readonly queued?: ReactNode
   /** `CardOps`, Inventory-only. Empty on `#/orders`. */
   readonly actions?: ReactNode

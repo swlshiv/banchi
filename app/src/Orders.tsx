@@ -45,7 +45,7 @@ import { clearToastAction, toast, ToastLine } from './kit/toast'
 import { boxTitle } from './kit/data'
 import { CardPane, gameWord, photoSrc, type HeroFigures, type Row } from './CardHero'
 import { CardLocations, layoutsOf } from './CardLocations'
-import { Dialog as Overlay } from './kit/overlay'
+import { Dialog as Overlay, Popover } from './kit/overlay'
 import { readPaste, foldedOrderKey, DEFAULT_ORDER_SOURCE } from './orderPaste'
 import { fetchOrderBatch } from './orderBatch'
 import { ORDER_FILL_RECEIPT, orderReasonLabel, orderReasonRemedy } from './orderReasons'
@@ -123,7 +123,7 @@ import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
-import { aheadOfRead, goneFromStop, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, shortSharesOf, useWalkShorts, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, rereadWalk, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
+import { aheadOfRead, goneFromStop, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, shortSharesOf, useWalkShorts, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyersOwed, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, rereadWalk, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
   ClosedLine,
@@ -3481,7 +3481,7 @@ function isReadyToShip(row: OrderRow): boolean {
 
 /** THE PICK PANE (D304, lane A3): Inventory's own
  *  `CardHero.tsx:CardPane`, reused whole rather than forked (`WalkCardPane` is deleted, not
- *  adapted). The hero head carries the "Pick N of M" pill in its chip slot; below the photo goes
+ *  adapted). The "Pick N" line stands between the hero head and the photo; below the photo goes
  *  every on-hand copy of the card, `CardHero.tsx`'s sibling `CardLocations.tsx:CardLocations`,
  *  the walk's chosen copy first (`preserveOrder`, `currentKey`, D212). NO `CardDetailsSection` —
  *  the owner, Q6: "we don't need details on this screen." Mark sold and Undo reach each copy row
@@ -3536,6 +3536,72 @@ function syntheticCard(row: WalkRow): InventoryCard {
   }
 }
 
+/** How many of the card one buyer is still owed, or a check once that buyer has all of it. */
+function TakeCount({ owed }: { readonly owed: number }) {
+  return owed > 0 ? (
+    <span className="orders-take-n">×{owed}</span>
+  ) : (
+    <span className="orders-take-n is-picked" role="img" aria-label="Picked">
+      <Icon name="check" size={14} />
+    </span>
+  )
+}
+
+/** WHO THE CARD IS FOR, under the number to take: the first two names whole (one in a narrow pane, `.orders-take`), each
+ *  with what that buyer is still owed, and every one of them behind "+N Buyers". The list opens over the page, so nothing
+ *  moves (D313). A buyer with nothing left keeps the place, so the order holds (D181). */
+function TakeBuyerNames({ buyers }: { readonly buyers: ReturnType<typeof takeBuyersOwed> }) {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  /* A wide pane shows one name more, so its count of the rest is one less. */
+  const rest = (shown: number) => (buyers.length - shown === 1 ? '+1 Buyer' : `+${buyers.length - shown} Buyers`)
+  return (
+    <>
+      <ul className="orders-take-names" aria-label="Buyers of this card">
+        {buyers.slice(0, 2).map((buyer, at) => {
+          /* The count stays on the line of the name's last word. */
+          const cut = buyer.name.lastIndexOf(' ') + 1
+          return (
+            <li key={buyer.name}>
+              {at === 0 ? <span className="orders-take-for">For </span> : null}
+              {buyer.name.slice(0, cut)}
+              <span className="orders-take-tail">
+                {buyer.name.slice(cut)} <TakeCount owed={buyer.owed} />
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {buyers.length < 2 ? null : (
+        <Button
+          ref={anchor}
+          size="sm"
+          className={buyers.length === 2 ? 'orders-take-all is-narrow-only' : 'orders-take-all'}
+          iconRight="chevronDown"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          words="not-in-vocabulary"
+          onClick={() => setOpen((now) => !now)}
+        >
+          <span className="orders-take-narrow">{rest(1)}</span>
+          {buyers.length === 2 ? null : <span className="orders-take-wide">{rest(2)}</span>}
+        </Button>
+      )}
+      <Popover open={open} onClose={close} anchor={anchor} label={`All ${buyers.length} buyers of this card`} className="orders-take-pop">
+        <ul>
+          {buyers.map((buyer) => (
+            <li key={buyer.name}>
+              <span>{buyer.name}</span>
+              <TakeCount owed={buyer.owed} />
+            </li>
+          ))}
+        </ul>
+      </Popover>
+    </>
+  )
+}
+
 function OrderPickPane({
   walk,
   owedBySku,
@@ -3563,11 +3629,11 @@ function OrderPickPane({
     setZoomed(false)
   }, [currentRow?.copy.key])
 
-  /* THE PICK CHIP HOLDS ITS WIDEST STATE FROM THE FIRST PAINT (D313). The set text before it is the row's elastic part
-     (`.browse-hero-parts`), so a chip that grows ("Pick 1" to "Pick 4", or "Pick 4" and "3 here") would shrink it
-     and slide every chip after it. A sale can add a "here" or "short" pill the take did not show before, so the reserve reads every figure
-     each take can reach by selling its copies (`reachablePickPeak`), not only the figures on show. The peak only rises.
-     Each shape of chip keeps its own widest figures, so the reserve is the widest single state. */
+  /* THE PICK CHIP HOLDS ITS WIDEST STATE FROM THE FIRST PAINT (D313). The buyers' names stand beside it on a wide pane
+     (`.orders-take`), so a chip that grows ("Pick 1" to "Pick 4", or "Pick 4" and "3 here") would slide them. A sale can
+     add a "here" or "short" pill the take did not show before, so the reserve reads every figure each take can reach by
+     selling its copies (`reachablePickPeak`), not only the figures on show. The peak only rises. Each shape of chip
+     keeps its own widest figures, so the reserve is the widest single state. */
   const peak = useRef<PickPeak>(NO_PICK_PEAK)
   /* The walk's pick lines, each once, and each one's share of its card's shortage. */
   const lines = useMemo(() => [...new Map(walk.rows.map((r) => [r.takeKey, r] as const)).values()], [walk.rows])
@@ -3625,11 +3691,10 @@ function OrderPickPane({
         boxRows={walk.rows.map((r) => ({ key: r.copy.key, card: walk.rawCards.get(`${r.copy.place.box}/${r.copy.place.index}`) ?? syntheticCard(r) }))}
         game={gameWord(row.card)}
         finish={currentRow.take.finish ?? null}
-        /* BOTH CHIPS END THE FACTS ROW (D313): the For chip, then the pick chip LAST. The pick chip ends the
-           row, and it holds its widest state through the invisible reserve below, so no blank gap opens beside it. */
-        postChips={
-          <>
-            {showBuyers ? <Pill>For {takeBuyers(currentRow.take)}</Pill> : null}
+        /* THE NUMBER TO TAKE LEADS ITS OWN LINE under the card head, so no fact and no name can push it out of sight.
+           The buyers follow it. */
+        queued={
+          <div className="orders-take">
             <span className="orders-pick-chip">
               {/* ONE SPOKEN NAME FOR THE LIVE PILLS: read pill by pill they run together ("Pick 4 3 here"), so the group carries the
                   sentence with its pauses. The reserve below is aria-hidden and adds nothing to it. */}
@@ -3702,7 +3767,8 @@ function OrderPickPane({
                 </span>
               ) : null}
             </span>
-          </>
+            {showBuyers ? <TakeBuyerNames key={currentRow.takeKey} buyers={takeBuyersOwed(currentRow.take, walk.receipts)} /> : null}
+          </div>
         }
         figures={figures}
         detail={

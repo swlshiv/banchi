@@ -608,6 +608,7 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
   pane    520   BoxBrowse — the band stacks: the two lead figures sit under the identity
   pane    559   BoxBrowse — the photograph stops short of the full width
   pane    560   BoxBrowse — the photo/copies band splits in two
+  pane    620   Orders — the walk's take line names two buyers, beside the number to take
   pane    760   BoxBrowse — the fact grid goes to two columns
   shipping-since 379  Shipping — the import card's warning holds a fourth line
   shipping-since 539  Shipping — the import card's warning holds a third line
