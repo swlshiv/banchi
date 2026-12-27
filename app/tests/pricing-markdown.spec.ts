@@ -3492,7 +3492,7 @@ test('a stopped press says that a saved suggestion another tab sent will not go'
   await sendCard(page).getByRole('button', { name: 'Show 2 Cards' }).click()
   await expect.soft(listed(page, 'Kled'), 'the reason of the saved suggestion').toHaveText('its saved price is a suggestion, not one you typed')
   const row = page.locator('.pricing-row', { hasText: 'Kled' })
-  await expect(row, 'PRECONDITION: the row has read the saved suggestion').toContainText('Above the live price')
+  await expect(row.locator('.pricing-input'), 'PRECONDITION: the row has read the saved suggestion').toHaveValue('25.00')
   await expect(row, 'a sent suggestion was sent, so its row does not say it was not').not.toContainText('Not sent')
 })
 
