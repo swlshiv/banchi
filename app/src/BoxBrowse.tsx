@@ -1883,7 +1883,10 @@ export function BoxBrowse({
    * unmarked transition (a filter change, a reload) never holds either. */
   const shelfSource = useRef<'search' | 'manual'>('manual')
   useEffect(() => {
-    if (shelves.length === 0) return
+    if (shelves.length === 0) {
+      if (boxesAnswered) setShelf((prev) => prev ?? boxRecords[0]?.box ?? null)
+      return
+    }
     const askedFor = wanted.current
     const honorable = askedFor !== null && shelves.includes(askedFor)
     if (honorable || boxesAnswered) wanted.current = null
