@@ -169,7 +169,7 @@
 /* A MOVE OF CARDS draws each card's name beside its own gap, in a column wide enough to read it, so no name is read
    against the gap below. A row with no room for every such column counts sections instead. */
 .shelf-card-gaps { display: flex; flex-direction: column; gap: var(--bn-1); min-width: 11rem; }
-.shelf-card-row { display: flex; align-items: center; gap: var(--bn-2); }
+
 .shelf-card-line { min-width: 0; overflow-wrap: anywhere; }
 .shelf-row[data-crowded] .shelf-card-gaps { min-width: 0; }
 /* That row is as high as its cards, so Back, Front and the word for the rest stand at its top, in sight. */
@@ -276,7 +276,7 @@
 }
 /* A name the person typed is cut where it does not fit, so it never sets the block's width. A section number does set
    it: cut, it would not say which section it is, so a row with no room for it counts the section instead. */
-.shelf-block:not([data-empty]) .shelf-block-name[data-typed] { contain: inline-size; }
+
 
 .shelf-block-count {
   font-size: var(--bn-fs-sm);
@@ -414,7 +414,7 @@
   position: static;
   max-inline-size: 36rem;
   margin-bottom: var(--bn-3);
-  scroll-margin-block-start: calc(var(--bn-topbar-h) + var(--bn-9) + var(--bn-2));
+
 }
 /* THE NOTICE OF A FAILED RE-READ ALONE stands beside the presses, no taller than the bar, so its coming and going
    move nothing (D313): the sentence, "What the server said" and Try Again share a row at every width but a
