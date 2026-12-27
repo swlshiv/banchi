@@ -65,6 +65,7 @@ from harness.tests.t7.send_markdown import _live_export_priced, _markdown_dir, s
 from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import clock, files, master
+from store.pricearchive import Bucket as ArchiveBucket
 from store.readings import KIND_RUN, Reading, Source, _source_key
 from store.session import Store
 
@@ -770,6 +771,13 @@ def _live_price_reads(checks: Checks, w) -> None:
         "13. a card the newest export does not list has 0 copies and no asking price, never the join's",
     )
     (export.parent / f"{pipeline_routes.LIVE_PREFIX}{unlisted}.csv").unlink()
+    emptied = "20260303-000000"
+    _write_live(emptied, _live_export_priced({DUNSPARCE_SKU: 0}, {DUNSPARCE_SKU: "0.15"}))
+    checks.equal(
+        live_and_row(DUNSPARCE_SKU), (None, "0", None),
+        "13. a card the newest export lists with 0 copies has no asking price, as the Pricing row draws none",
+    )
+    (export.parent / f"{pipeline_routes.LIVE_PREFIX}{emptied}.csv").unlink()
     off_run = said(DUNSPARCE_REVERSE_SKU)
     checks.ok("shelf" in off_run and off_run["shelf"] is None, "13. scope: the second card is on no run", f"{off_run.get('shelf')!r}")
     checks.equal(off_run.get("live_price"), "3.25", "13. a card on no run has a live price too")
@@ -784,16 +792,27 @@ def _live_price_reads(checks: Checks, w) -> None:
         said(DUNSPARCE_SKU).get("live_price"), None,
         "13. a price sent after the export was read leaves no live price, never the old one",
     )
+    checks.ok(
+        live_and_row(DUNSPARCE_SKU)[2] in (None, "17.25"),
+        "13. nor is the old price, or the join's older one, `asking` after that send",
+        f"asking={live_and_row(DUNSPARCE_SKU)[2]!r}",
+    )
     os.utime(export, (read_at + 90, read_at + 90))
     checks.equal(
         said(DUNSPARCE_SKU).get("live_price"), None,
         "13. an export read a minute after the publish cannot show it yet, so no live price is named",
+    )
+    checks.ok(
+        live_and_row(DUNSPARCE_SKU)[2] in (None, "17.25"),
+        "13. and `asking` is not the old price off that export either",
+        f"asking={live_and_row(DUNSPARCE_SKU)[2]!r}",
     )
     os.utime(export, (read_at + 3600, read_at + 3600))
     checks.equal(
         said(DUNSPARCE_SKU).get("live_price"), "16.50",
         "13. an export read an hour after the publish names the live price again",
     )
+    checks.equal(live_and_row(DUNSPARCE_SKU)[2], "16.50", "13. and `asking` is that export's price again")
     export.unlink()
     shutil.rmtree(send)
 
@@ -880,6 +899,21 @@ def check_saved_file_and_routes(checks: Checks) -> None:
             (status, code), (503, "store_unavailable"),
             "13. a store that cannot be read is a refusal, never an empty answer",
         )
+        pipeline_routes.Store = Unreadable
+        try:
+            status, raw, _ = request(w.port, "GET", f"/pipeline/price-now?sku={DUNSPARCE_SKU}")
+        finally:
+            pipeline_routes.Store = real_store
+        answer = json.loads(raw or b"{}")
+        checks.ok(
+            status >= 500 and "prices" not in answer,
+            "13. `price-now` over a store that cannot be read is a failure, never an answer with no price",
+            f"{status} {raw[:200]!r}",
+        )
+        status, raw, _ = request(w.port, "GET", f"/pipeline/price-now?sku={DUNSPARCE_SKU}")
+        checks.equal(
+            (status, "prices" in json.loads(raw or b"{}")), (200, True), "13. and over a readable store it answers",
+        )
         pricerefresh.trends_path().write_text("{ not json", "utf-8")
         status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
         code = (json.loads(raw or b"{}").get("error") or {}).get("code")
@@ -889,7 +923,90 @@ def check_saved_file_and_routes(checks: Checks) -> None:
         )
 
 
+def check_listed_count_agrees(checks: Checks) -> None:
+    """Item 13. `listed_now` on the card's page is the count the Pricing row draws: the copies sold here since the
+    count was read are taken off. With no live export the count is the larger of the join's and the store's."""
+    checks.note("")
+    checks.note("LISTED NOW — one count with the Pricing row, after a sale and with no live export")
+
+    def stamp_of(second: int) -> str:
+        return clock.iso(datetime.fromtimestamp(second, timezone.utc))
+
+    def stand(live: int, read_at: int) -> None:
+        with Store().write() as snapshot:
+            entry = snapshot.inventory.listing(DUNSPARCE_SKU)
+            entry.live, entry.live_as_of = live, stamp_of(read_at)
+            entry.sold_here, entry.sold_here_at, entry.sold_times = 0, None, []
+
+    def sell(second: int) -> None:
+        with Store().write() as snapshot:
+            snapshot.inventory.listing(DUNSPARCE_SKU).sale(at=stamp_of(second))
+
+    def export(read_at: int, copies: int) -> None:
+        stamp = datetime.fromtimestamp(read_at, timezone.utc).strftime("%Y%m%d-%H%M%S")
+        _write_live(stamp, _live_export_priced({DUNSPARCE_SKU: copies}, {DUNSPARCE_SKU: "16.50"}))
+        path = files.inventory_dir() / pipeline_routes.LIVE_DIR / f"{pipeline_routes.LIVE_PREFIX}{stamp}.csv"
+        os.utime(path, (read_at, read_at))
+
+    with world(checks, joined_live={DUNSPARCE_SKU: 1}) as w:
+
+        def listed():
+            status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
+            return ((json.loads(raw or b"{}") if status == 200 else {}).get("shelf") or {}).get("listed_now")
+
+        read_at = 1_700_000_000
+        checks.equal(listed(), "1", "13. precondition: with no live export and no listing, the count is the join's")
+        stand(3, read_at)
+        checks.equal(listed(), "3", "13. with no live export, the store's larger listing count is the count")
+        sell(read_at + 100)
+        checks.equal(listed(), "2", "13. with no live export, a copy sold since is taken off")
+
+        export(read_at + 1000, 4)
+        stand(4, read_at + 1000)
+        checks.equal(listed(), "4", "13. precondition: with nothing sold, the count is the live export's")
+        sell(read_at + 1100)
+        checks.equal(listed(), "3", "13. a copy sold here since the live export was read is taken off")
+        export(read_at + 2000, 3)
+        checks.equal(listed(), "3", "13. a later export that already holds the sale takes nothing off again")
+
+
 # ------------------------------------------------------------------------------ 21
+
+
+def check_market_day_within_history(checks: Checks) -> None:
+    """Item 13. The day of an archive `market_now` is no later than the newest day the history reaches, which the
+    card's chart ends on."""
+    checks.note("")
+    checks.note("MARKET DAY — never past the newest day of the history")
+    first = clock.central_day(clock.now()) - timedelta(days=30)
+    with world(checks) as w:
+
+        def archive(range_: str, width: int, start, market) -> None:
+            with Store().write() as snapshot:
+                snapshot.archive.upsert({
+                    f"{DUNSPARCE_REVERSE_SKU}:{range_}:{start.isoformat()}":
+                        ArchiveBucket(DUNSPARCE_REVERSE_SKU, 1, range_, width, start.isoformat(), market, 1, 1, market, market, 0)
+                })
+
+        def market_day():
+            status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_REVERSE_SKU}")
+            body = json.loads(raw or b"{}") if status == 200 else {}
+            at = body.get("market_now_at")
+            day = None if at is None else datetime.fromtimestamp(at, timezone.utc).date().isoformat()
+            return body.get("market_now_source"), day
+
+        week = first + timedelta(days=1)
+        archive("semiannual", 7, week, "20.00")
+        checks.equal(
+            market_day(), ("archive", (week + timedelta(days=6)).isoformat()),
+            "13. precondition: a week alone is dated by the last day it covers",
+        )
+        reach = week + timedelta(days=1)
+        archive("month", 1, reach, None)
+        checks.equal(
+            market_day(), ("archive", reach.isoformat()),
+            "13. with a daily range that ends inside that week, the Market day is that range's last day",
+        )
 
 
 def check_live_read_rejoins(checks: Checks) -> None:
@@ -2208,6 +2325,8 @@ CHECKS = (
     check_visit_asks_no_market_host,
     check_series_window,
     check_saved_file_and_routes,
+    check_listed_count_agrees,
+    check_market_day_within_history,
     check_live_read_rejoins,
     check_trends_facts_need_no_month_series,
     check_send_refreshes_a_stale_export_first,
