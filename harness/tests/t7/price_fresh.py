@@ -2201,6 +2201,10 @@ def check_a_check_holds_one_central_day(checks: Checks) -> None:
     00:00 is not called stale by a press after it. That was a take-off press answering `prices_stale`.
     The probe moves the real clock past midnight: `clock.now` follows it and `clock.before_today` does
     not. 26 hours is past the next midnight from any instant, on a 23, 24 or 25 hour day.
+
+    The second press holds the parent at 23:59 of the day before, so the `emit` child is a day
+    ahead unless it is handed the parent's instant. The sets are named, so a child that reads its
+    own clock refreshes and uploads a price the screen never showed.
     """
     class NextDay(datetime):
         @classmethod
@@ -2225,6 +2229,20 @@ def check_a_check_holds_one_central_day(checks: Checks) -> None:
             outcome[0] == "answer",
             "a send pressed after midnight, on an export written before it, goes and is not refused `prices_stale`",
             repr(outcome[1:])[:300],
+        )
+
+    evening = datetime.combine(clock.central_day(clock.now()) - timedelta(days=1), datetime.min.time().replace(hour=23, minute=59), clock.CENTRAL)
+    with send_portal() as portal, synced_home() as home, mock.patch.object(clock, "_current", lambda: evening):
+        run, _ = seam_run(checks, [(4, 1, "Articuno", "161", None)], market={ARTICUNO_SKU: ARTICUNO_THEN})
+        _name_sets(run)
+        os.utime(run.directory / "export.csv", (evening.timestamp(), evening.timestamp()))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        portal["catalog"] = write_export(home / "catalog-now.csv", market={ARTICUNO_SKU: ARTICUNO_NOW}).read_bytes()
+        outcome = _send_now(run)
+        checks.equal(
+            (outcome[0], [row["TCG Marketplace Price"] for row in portal["rows"]]),
+            ("answer", [ARTICUNO_THEN]),
+            "the `emit` child judges the parent's day: a press held before midnight uploads the price on its export",
         )
 
 
