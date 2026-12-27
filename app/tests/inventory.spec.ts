@@ -3377,6 +3377,17 @@ test('a master-set pull that waits on the sign-in offers the sign-in press, and 
   await expect(toast.getByRole('button', { name: /take it off tcgplayer/i }), 'the take-off press is back').toBeVisible()
 })
 
+/* ANOTHER DEVICE DRAWS NO PRESS, so the receipt says where the sign-in works. */
+test('a master-set pull that waits on the sign-in says to sign in on the Mac, on a device that is not the Mac', async ({ page }) => {
+  await open(page, BOXES, STORE, () => PRICING, SALE, { retire: () => masterPull(TAKE('no_session', { press: false })) })
+  await page.route(/\/session$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on_mac: false, saved_at: null, saved_days_ago: null }) }),
+  )
+  await pullForMasterSet(page)
+  const line = receiptToast(page).locator('.bn-toast-line-state:not([data-off])')
+  await expect(line, 'the receipt does not say where to sign in').toContainText('until you sign in on the Mac.')
+})
+
 test('a take-off on the receipt refused for an expired sign-in offers the sign-in press', async ({ page }) => {
   await open(page, BOXES, STORE, () => PRICING, SALE, {
     retire: () => masterPull(TAKE('offered')),

@@ -1507,6 +1507,54 @@ def no_saved_sign_in_names_the_press_on_the_orders_host() -> None:
             )
 
 
+@case("R3")
+def no_session_refusal_of_a_route_names_the_terminal() -> None:
+    """Screens show these sentences, so each names the press and nothing that a terminal or a settings file does."""
+    with fixture(env=b"FOO=bar\n") as ctx:
+        from server import tcg_import
+
+        export, orders = ctx.tcg_export, ctx.order_transport
+        bad_line = f"{COOKIE}=not a cookie\n".encode()
+        live_line = f"{COOKIE}={TICKET}={TICKET_VALUE}\n".encode()
+        page = {"Content-Type": "text/html; charset=utf-8"}
+
+        def with_env(env: bytes, call: Callable[[], object]) -> Callable[[], object]:
+            def run():
+                ctx.env.write_bytes(env)
+                os.environ.pop(COOKIE, None)
+                envfile._loaded = False
+                envfile._from_file.clear()
+                return call()
+
+            return run
+
+        def redirected_write():
+            saved = export._open
+            export._open = lambda url, **kwargs: (302, {"Location": "https://store.tcgplayer.com/login"}, b"")
+            try:
+                return tcg_import._post("/admin/synthetic", {})
+            finally:
+                export._open = saved
+
+        for what, code, call in (
+            ("export, no saved sign-in", "tcg_cookie_missing", with_env(b"FOO=bar\n", export._session)),
+            ("export, a bad saved sign-in", "tcg_cookie_malformed", with_env(bad_line, export._session)),
+            ("export, refused", "tcg_session_expired", lambda: export._check_response(401, {}, "https://store.tcgplayer.com/x")),
+            ("export, a web page", "tcg_session_expired", lambda: export._check_body(b"<!DOCTYPE html><title>Log in</title>", page)),
+            ("import, the login redirect", "tcg_session_expired", with_env(live_line, redirected_write)),
+            ("orders, refused", "order_session_expired", lambda: orders._check_status(401, {}, b"")),
+            ("orders, a web page", "order_session_expired", lambda: orders._parse(b"<!DOCTYPE html>", page)),
+        ):
+            got, said = raised_code(call)
+            ok(got == code, f"control: {what} is refused as {code}", f"got {got}")
+            ok("Use Chrome" in said, f"{what} names the Use Chrome's Sign-in press", said)
+            ok(
+                names_no_terminal(said) and not re.search(r"cookie header|network tab|\.env\b|\./banchi|TCGPLAYER_|settings file", said),
+                f"{what} names no terminal, variable, .env or network tab",
+                said,
+            )
+
+
 @case("S5")
 def several_profiles_are_named_and_one_is_picked() -> None:
     with fixture(profiles=(PERSON_1, SHOP, NO_LOGIN)) as ctx:

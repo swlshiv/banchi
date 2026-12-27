@@ -1,7 +1,7 @@
 // Protects: Home's "cannot be filled" figure never counts an order that the feed has already closed.
 // Governs: D63, D91, D121, D218
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import { sealEveryTest, SIGN_IN_PRESS } from './shell'
+import { sealEveryTest, stubSignIn, SIGN_IN_PRESS } from './shell'
 import { settleFonts } from './fontsReady'
 import { pick, runRow } from './routeFixtures'
 import { setViewport } from './phoneSwitch'
@@ -1510,9 +1510,9 @@ for (const [what, stopped] of HOME_CHECKS) {
       return
     }
     await expect(standing, 'Home names what is wrong with the sign-in').toContainText(stopped.says)
-    /* The way to the press: the line itself leads to Pricing, or the press is on Home. */
-    const way = page.locator('.home-standing a[href="#/pricing"]').or(page.locator('main.home').getByRole('button', { name: SIGN_IN_PRESS }))
-    await expect(way.first(), 'and there is a way to fix it').toBeVisible()
+    /* The way to the press: the line itself leads to Pricing. */
+    const way = page.locator('.home-standing a[href="#/pricing"]').first()
+    await expect(way, 'and there is a way to fix it').toBeVisible()
     /* The line is clamped to the lines its frame holds, so words past them are lost on screen. */
     const say = standing.locator('.home-standing-say')
     for (const width of [1440, 820]) {
@@ -1522,6 +1522,12 @@ for (const [what, stopped] of HOME_CHECKS) {
         .poll(() => say.evaluate((el) => el.scrollHeight - el.clientHeight), { message: `at ${width} wide the sign-in line is cut` })
         .toBeLessThanOrEqual(1)
     }
+    /* THE WAY ENDS AT THE PRESS: the line is followed, and Pricing has nothing to send, so no send card says it. */
+    await stubSignIn(page)
+    await way.click()
+    await expect(page, 'control: the line leads to Pricing').toHaveURL(/#\/pricing/)
+    await expect(page.locator('.bn-notice').filter({ hasText: stopped.says }), 'Pricing says the sign-in once').toHaveCount(1)
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers one press for it').toHaveCount(1)
   })
 }
 

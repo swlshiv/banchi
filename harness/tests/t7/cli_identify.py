@@ -9004,6 +9004,21 @@ def check_join_refusals_say_their_reason(checks: Checks) -> None:
             "\n".join(lines),
         )
 
+        signed_out = {"code": "tcg_session_expired", "message": "The sign-in ran out."}
+        refusal = pipeline_routes.PipelineRefusal(HTTPStatus.BAD_GATEWAY, signed_out["code"], signed_out["message"])
+        for box, what, answer in (
+            (16, "a join that stops on the sign-in", {"return_value": {"ran": True, "problem": signed_out}}),
+            (17, "a join refused for the sign-in", {"side_effect": refusal}),
+            (18, "a standing sign-in problem", {"return_value": {"ran": False, "reason": "problem_stands", "summary": {"match_problem": signed_out}}}),
+        ):
+            with mock.patch.object(pipeline_routes, "do_run_match", **answer):
+                _, (code, lines, _) = press(box, f"t7-signed-out-{box}")
+            checks.ok(
+                any(line.startswith("not joined") and "./banchi session" in line for line in lines),
+                f"{what} prints the command that takes a new sign-in",
+                "\n".join(lines),
+            )
+
         with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("banchi", 1)):
             _, (code, lines, _) = press(14, "t7-timeout")
         checks.ok(
