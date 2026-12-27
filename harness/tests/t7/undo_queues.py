@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from unittest import mock
 from harness.tests import Checks
-from cli import cmd_reconcile, requeue, resolve, runs
+from cli import cmd_emit, cmd_reconcile, requeue, resolve, runs
 from pipeline import corpus, join, tcgcsv
 from server import capture_server, send_routes
 from store import clock as store_clock
@@ -1272,6 +1272,42 @@ def check_queue_supersede(checks: Checks) -> None:
             "5/2" in after.review.entries and after.review.entries["5/2"].cleared_by_human,
             "and the human-cleared entry survives its own re-route: Queue.release protects "
             "cleared_by_human, so the answer outlives the question across queues too",
+        )
+
+    # ONE CARD HAS ONE WAITING QUESTION. A send that holds back a card whose question waits in
+    # Parked adds no second one in Review.
+    def held_back(index: int) -> dict:
+        key = master.position_key(5, index)
+        return {
+            "key": key, "box": 5, "index": index, "label": join.Position(5, index).label,
+            "photo": None, "read_name": "Articuno", "candidate": dict(CANDIDATES[0]),
+        }
+
+    def waiting(position: str) -> list:
+        body = capture_server.do_queues()
+        return [(name, row["reason"]) for name in ("review", "parked") for row in body[name] if row["position"] == position]
+
+    with isolated_home():
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(5))
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(entry(5, 1, market="0.05", reason="no_market_data"))
+            snapshot.parked.upsert(entry(5, 2, market="0.05", reason="no_market_data"))
+        with Store().write() as writable:
+            cmd_emit._queue_withheld(writable, [held_back(1), held_back(3)])
+        checks.equal(
+            waiting("5/1"), [("parked", "name_disputed")],
+            "a send that holds back a parked card leaves one question, in Parked, with the name dispute as its reason",
+        )
+        checks.equal(
+            waiting("5/3"), [("review", "name_disputed")],
+            "(control) a send that holds back a card with no question asks it in Review",
+        )
+        with Store().write() as snapshot:
+            queued = snapshot.review.upsert(entry(5, 2, market="0.05", reason="name_disputed"))
+        checks.equal(
+            (queued, [name for name, _ in waiting("5/2")]), (False, ["parked"]),
+            "any writer to Review finds a parked card's question and counts no new one",
         )
 
 # A DATE OUT OF THE COHORT THIS MODULE WAS BUILT FOR, not an invented one. `cli/requeue.py`'s
