@@ -1151,7 +1151,7 @@ export function Gallery() {
               <Spec label="input, with hint">
                 <label className="bn-field">
                   <span className="bn-field-label">Box name</span>
-                  <input name="section-note" className="bn-input" defaultValue="RB Epics" />
+                  <input name="section-note" className="bn-input" style={{ borderColor: 'var(--bn-line-strong)' }} defaultValue="RB Epics" />
                   <span className="bn-field-hint">Names are unique; case is folded.</span>
                 </label>
               </Spec>

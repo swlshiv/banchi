@@ -681,6 +681,12 @@ export function ShipTo({
  *  A hidden slot is `aria-hidden` and empty, so a screen reader hears nothing for it. `ghost` is a
  *  stand-in drawn with `visibility: hidden` while the slot is empty, for content whose height is
  *  not a plain line or pill: the slot then holds exactly what the real content would. */
+export function ThrowawayPart() {
+  return null
+}
+export function useThrowaway() {
+  return 0
+}
 export function Slot({
   show = true,
   as: Tag = 'div',
