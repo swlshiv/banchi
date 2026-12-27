@@ -3259,6 +3259,38 @@ test('over the Retire dialog, Tab reaches the presses of the standing messages, 
   await expect(dialog, 'dismissing the message by keyboard closed the dialog').toBeVisible()
 })
 
+/* A message's words are the browser's own, to drag over and copy. Its buttons, and the blank box that a pressed one
+ * leaves for a moment, take a press without taking the focus. */
+test('a drag over a message’s words selects them, and a press on the box a pressed message left takes no focus', async ({ page }) => {
+  await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+  await setViewport(page, { width: 1440, height: 900 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  await raiseReceipt(page)
+  await raiseRefusal(page)
+  /* Held still, so the box that the pressed message leaves still takes presses at the second one. */
+  await page.clock.pauseAt(new Date('2030-01-01T10:05:00'))
+
+  const refusal = page.locator('.bn-toasts .bn-toast-refusal')
+  const words = (await refusal.locator('.bn-toast-title').boundingBox())!
+  const middle = words.y + words.height / 2
+  await page.mouse.move(words.x + 1, middle)
+  await page.mouse.down()
+  await page.mouse.move(words.x + words.width - 1, middle, { steps: 8 })
+  await page.mouse.up()
+  expect.soft(await page.evaluate(() => window.getSelection()?.toString() ?? ''), 'a drag over a message’s words selects nothing').toContain('Nothing was paid for')
+
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+  await cancel.focus()
+  const dismiss = (await refusal.getByRole('button', { name: 'Dismiss' }).boundingBox())!
+  await page.mouse.click(dismiss.x + dismiss.width / 2, dismiss.y + dismiss.height / 2)
+  await expect(refusal, 'the pressed refusal keeps no guarded box, so nothing is tested').toHaveAttribute('data-guard')
+  await expect.soft(cancel, 'the press on Dismiss took the focus').toBeFocused()
+  await cancel.focus()
+  await page.mouse.click(words.x + words.width / 2, middle)
+  await expect(cancel, 'a press on the box that the pressed message left took the focus').toBeFocused()
+})
+
 // ----------------------------------- the master set: a fifth reason, and the receipt's take-off line
 // (docs/specs/master-set.md, sections 4 and 5)
 
@@ -14304,43 +14336,74 @@ for (const [press, raise, target] of [
 /* A faded toast keeps a blank box, which over a dialog would lift the standing toasts over more of it. The box goes with
  * the next toast. Until then it keeps its row, also when the dialog grows with no press, so no refusal moves. In the short
  * window a place anew would follow the grown dialog, though the old place still covers no title, foot press or Undo. */
-for (const size of [
-  { width: 820, height: 1180 },
-  { width: 820, height: 820 },
-]) test(`a receipt that expired over the Retire dialog keeps its row as the dialog grows, until a new refusal drops it, at ${size.width}x${size.height}`, async ({ page }) => {
+/* `line` is what the dialog's body grows by. With none given, it grows just enough that the Cancel button, moved down by
+ * half the growth, ends a pixel above the top refusal: under the blank box, and under no message that is drawn. */
+for (const { size, refusals, line } of [
+  { size: { width: 820, height: 1180 }, refusals: 3, line: 40 },
+  { size: { width: 820, height: 820 }, refusals: 3, line: 40 },
+  { size: { width: 820, height: 820 }, refusals: 1, line: undefined },
+]) test(`a receipt that expired over the Retire dialog keeps its row as the dialog grows, until a new refusal drops it, with ${refusals} ${refusals === 1 ? 'refusal' : 'refusals'} at ${size.width}x${size.height}`, async ({ page }) => {
   await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
   await setViewport(page, size)
   const dialog = await openCopyDialog(page, 'Retire', 9)
   await settleAnimations(page)
+  /* With several refusals over an older receipt, the receipt stands apart in a row of its own. With one refusal the
+     receipt is the newer of the two, in front of it in one cell, and stands the higher. */
+  if (refusals === 1) await raiseRefusal(page)
   await raiseReceipt(page, 60_000)
-  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
-  await expect(page.locator('.bn-toasts .bn-toast-receipt'), 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+  for (let n = 1; n < refusals; n += 1) await raiseRefusal(page)
+  if (refusals > 1) {
+    await raiseRefusal(page)
+    await expect(page.locator('.bn-toasts .bn-toast-receipt'), 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+  } else {
+    await expect(page.locator('.bn-toasts[data-cell]'), 'the stack is not one cell, so the blank box would not stand just over the refusal').toHaveCount(1)
+  }
   await page.clock.runFor(61_000)
   await expect(page.locator('.bn-toasts .bn-toast[data-leaving]'), 'the receipt did not expire and keep its box').toHaveCount(1)
   await settleAnimations(page)
 
   const refusal: Control[] = [['the newest refusal', page.locator('.bn-toasts .bn-toast-refusal').last()]]
   const before = await placesOf(refusal)
-  const close = (await page.locator('.bn-toasts .bn-toast-close').last().boundingBox())!
+  const close = (await page.locator('.bn-toasts .bn-toast-refusal .bn-toast-close').last().boundingBox())!
   const height = (await dialog.boundingBox())!.height
-  /* What a late read does: the body gains a line, and no one has pressed anything. */
-  await dialog.locator('.inv-dialog-body').evaluate((body) => {
-    const line = document.createElement('p')
-    line.style.height = '40px'
-    line.textContent = 'One more line, read after the dialog opened.'
-    body.append(line)
-  })
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+  const foot = async () => {
+    const at = (await cancel.boundingBox())!
+    return at.y + at.height
+  }
+  /* The stack's own box, which holds the blank box where it was laid out: the fade leaves it drawn lower. */
+  const column = (await page.locator('.bn-toasts').boundingBox())!
+  const top = (await page.locator('.bn-toasts .bn-toast-refusal').last().boundingBox())!.y
+  const grow = line ?? Math.max(4, Math.floor(2 * (top - 1 - (await foot()))))
+  /* What a late read does: the body gains a line, or a few pixels, and no one has pressed anything. */
+  await dialog.locator('.inv-dialog-body').evaluate(
+    (body, [tall, asLine]) => {
+      if (!asLine) {
+        body.style.paddingBottom = `${Number.parseFloat(getComputedStyle(body).paddingBottom) + tall}px`
+        return
+      }
+      const added = document.createElement('p')
+      added.style.height = `${tall}px`
+      added.textContent = 'One more line, read after the dialog opened.'
+      body.append(added)
+    },
+    [grow, line !== undefined] as const,
+  )
   await afterPaint(page)
   await settleAnimations(page)
   expect((await dialog.boundingBox())!.height, 'the dialog did not grow, so the stack had no cause to move').toBeGreaterThan(height)
+  if (line === undefined) {
+    expect(await foot(), 'the grown dialog does not put Cancel under the blank box, so nothing is tested').toBeGreaterThan(column.y)
+    expect(await foot(), 'the grown dialog puts Cancel under the refusal itself, so the refusal may rightly move').toBeLessThanOrEqual(top)
+  }
   expect.soft(await placesOf(refusal), 'the refusal moved with no press').toEqual(before)
   await page.mouse.click(close.x + close.width / 2, close.y + close.height / 2)
-  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'a press on the place of its X did not close the refusal').toHaveCount(2)
+  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'a press on the place of its X did not close the refusal').toHaveCount(refusals - 1)
   /* Its fade runs out, so the next toast finds its box blank too. */
   await page.clock.runFor(300)
 
   await raiseRefusal(page)
-  await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(3)
+  await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(refusals)
 })
 
 /* The kept place has a limit: a title that grows under the stack with no press moves the stack off it. */
