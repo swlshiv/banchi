@@ -51,7 +51,8 @@ Each line is for the owner to rule. None blocks.
 9. Where this copy's photo lost an edge, another copy's photo of the print stands in, marked "Print Photo". Owner grant: yes
 10. The dark look: the card lights the page, and cyan marks what he can press. It is outside today's tokens, and only light and dark of the four themes are drawn. Owner grant: yes
 11. The big press is much larger than Undo and Not Here. Owner grant: yes
+12. Mark Sold keeps the flying bills of today (`app/src/CardLocations.tsx` `UndoSaleButton`), and here they fall below the press, clear of Not Here. Departs from: on a press only the cards move. Owner grant: yes
 
 Left from the last reading, each needing a new idea or a new layer: the envelope name stands far from Mark Sold, the other copies have no neighbors, the space under For and under the row stays empty, the first page's shelf heads make no columns, and Vilemaw's only photo shows the tray edge.
 
-Press motion: only the cards move, in under 200 ms, and the taken one leaves to the lower left. The flying bills of Mark Sold stay. With reduced motion, nothing moves.
+Press motion: only the cards move, in under 200 ms, and the taken one leaves to the lower left. The bills of Mark Sold are the one other motion (departure 12). With reduced motion, nothing moves.

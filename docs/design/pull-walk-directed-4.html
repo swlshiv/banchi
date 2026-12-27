@@ -90,6 +90,7 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 .refused { outline: 3px dashed var(--short) !important; outline-offset: 4px; }
 .refused::after { content: attr(data-word); position: absolute; left: 50%; bottom: calc(100% + 12px); translate: -50% 0; background: var(--short); color: #fff; font: 700 15px var(--font-ui); padding: 6px 10px; border-radius: 6px; white-space: nowrap; z-index: 5; }
 .hand.refused::after { bottom: auto; top: 14px; }
+.lack .refused::after { bottom: auto; top: calc(100% + 12px); }
 
 /* ------------------------------------------------ the walk */
 .walk { position: absolute; inset: 0; }
@@ -204,7 +205,7 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 .secobj svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .secobj .ends { position: absolute; left: 0; right: 0; top: 116px; height: 18px; display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 700; color: var(--ink-3); }
 .spares { position: absolute; left: 252px; top: 762px; width: 872px; height: 134px; display: flex; justify-content: center; align-items: flex-start; gap: 16px; z-index: 3; }
-.spares.wide { width: 1164px; }
+.spares.wide { right: 24px; width: auto; }
 .spares .lab { font-size: 18px; font-weight: 700; color: var(--ink-2); line-height: 1.25; margin-top: 30px; margin-right: 4px; white-space: nowrap; }
 .spares .g { display: flex; align-items: flex-start; gap: 6px; }
 .spares .g em { font-style: normal; font-size: 18px; font-weight: 700; line-height: 1.25; color: var(--ink); white-space: nowrap; margin-top: 28px; text-align: right; }
@@ -370,7 +371,9 @@ main.long { height: auto; min-height: 900px; }
 .sc img { grid-row: 1 / 4; width: 62px; height: 87px; border-radius: 4px; box-shadow: var(--card-shadow); align-self: center; }
 .sc .nm { font-family: var(--font-display); font-weight: 800; font-size: 20px; line-height: 1.15; }
 .sc .why { font-size: 16px; color: var(--ink-2); }
-.sc .ask { display: flex; align-items: center; gap: 8px; margin-top: 6px; align-self: end; }
+.sc .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; align-self: end; }
+.sc .ask.many { row-gap: 4px; margin-top: 3px; }
+.sc .ask.many .q { flex-basis: 100%; line-height: 22px; }
 .sc .ask .q { font-family: var(--font-display); font-weight: 800; font-size: 18px; margin-right: 4px; white-space: nowrap; }
 .sc .ask .btn { height: 34px; }
 .sc .ask .btn[aria-pressed='true'] { background: var(--short); box-shadow: none; color: var(--surface); }
@@ -465,13 +468,13 @@ main.long { height: auto; min-height: 900px; }
   const FIXED = { '1/694': '1/714' }, LOST = new Set(['1/707']);
   const isCut = (p) => p.cut || LOST.has(p.photo);
   function shot(c, place) {
-    if (LOST.has(place.photo)) return { src: place.photo, note: 'Edge Lost' };
+    if (LOST.has(place.photo)) return { src: place.photo, note: 'Photo Cut' };
     if (FIXED[place.photo]) return { src: FIXED[place.photo], note: 'Print Photo' };
     if (!place.cut) return { src: place.photo, note: '' };
     const whole = c.places.find((q) => !q.cut);
     if (whole) return { src: whole.photo, note: 'Print Photo' };
     if (c.photo !== place.photo) return { src: c.photo, note: 'Print Photo' };
-    return { src: place.photo, note: 'Edge Lost' };
+    return { src: place.photo, note: 'Photo Cut' };
   }
   const shotAt = (cid, pi) => shot(CARDS.get(cid), CARDS.get(cid).places[pi]);
 
@@ -487,7 +490,7 @@ main.long { height: auto; min-height: 900px; }
   }));
   D.cards.forEach((c) => c.places.forEach((p) => {
     const s = secOf(p.box, p.section);
-    const near = (q) => ({ name: q.name, src: FIXED[q.photo] || q.photo, note: FIXED[q.photo] ? 'Print Photo' : LOST.has(q.photo) ? 'Edge Lost' : '' });
+    const near = (q) => ({ name: q.name, src: FIXED[q.photo] || q.photo, note: FIXED[q.photo] ? 'Print Photo' : LOST.has(q.photo) ? 'Photo Cut' : '' });
     if (p.back && !s.at.has(p.card - 1)) s.at.set(p.card - 1, near(p.back));
     if (p.front && !s.at.has(p.card + 1)) s.at.set(p.card + 1, near(p.front));
   }));
@@ -827,11 +830,11 @@ main.long { height: auto; min-height: 900px; }
     });
     /* as large as the copies allow: the pictures share what the label and the section names leave;
        where copies stand in many sections, each name moves over its pictures */
-    const share = Math.floor((1164 - 100 - groups.size * 114 - sp.length * 6) / sp.length);
+    const share = Math.floor((1100 - 90 - groups.size * 119 - sp.length * 6) / sp.length);
     const stack = !narrow() && share < 52;
     const cw = narrow() ? 56 : stack ? 46 : Math.min(72, share);
     const ch = Math.round(cw * 461 / 330);
-    const wide = !narrow() && (stack || 100 + groups.size * 114 + sp.length * (cw + 6) > 872);
+    const wide = !narrow() && (stack || 90 + groups.size * 119 + sp.length * (cw + 6) > 872);
     return '<div class="spares' + (wide ? ' wide' : '') + (stack ? ' stack' : '') + '" id="spares"><span class="lab">Any Copy<br>Will Do</span>' + [...groups].map(([at, g]) => '<div class="g"><em>' + g.head + '</em><div>' +
       g.list.map((q) => { const n = num(q.y.p.box, q.y.p.section, q.y.p.card);
         return '<button data-act="spare" data-i="' + q.k + '" aria-label="Take ' + esc(at) + ', Card ' + n + '"><img style="width:' + cw + 'px;height:' + ch + 'px" src="' + IMG(shot(c, q.y.p).src) + '" alt=""><span>' + n + (q.k < 9 ? key(q.k + 1) : '') + '</span></button>'; }).join('') + '</div></div>').join('') + '</div>';
@@ -1213,7 +1216,7 @@ main.long { height: auto; min-height: 900px; }
     const shorts = W.shorts.map((x, k) => {
       const c = CARDS.get(x.c), mine = opts.filter((o) => o.k === k);
       return '<div class="sc"><img src="' + IMG(shotAt(x.c, x.pi).src) + '" alt="' + esc(c.name) + '"><div class="nm">' + esc(c.name) + '</div><div class="why">Not at Card ' + x.num + ', ' + esc(secName(x.box, x.section)) + '</div>' +
-        (mine.length ? '<div class="ask" role="group" aria-label="Who goes without ' + esc(c.name) + '"><span class="q">Who Goes Without?</span>' + mine.map((o) => '<button class="btn" data-act="choose" data-i="' + k + '" data-n="' + esc(o.n) + '" aria-pressed="' + (x.buyer === o.n) + '">' + esc(o.n) + ' ' + key(opts.indexOf(o) + 1) + '</button>').join('') + '</div>'
+        (mine.length ? '<div class="ask' + (mine.length > 2 ? ' many' : '') + '" role="group" aria-label="Who goes without ' + esc(c.name) + '"><span class="q">Who Goes Without?</span>' + mine.map((o) => '<button class="btn" data-act="choose" data-i="' + k + '" data-n="' + esc(o.n) + '" aria-pressed="' + (x.buyer === o.n) + '">' + esc(o.n) + (opts.indexOf(o) < 9 ? ' ' + key(opts.indexOf(o) + 1) : '') + '</button>').join('') + '</div>'
           : '<div class="ask"><span class="wo">' + esc(x.buyer) + ' goes without</span></div>') + '</div>';
     }).join('');
     const envs = buyers.map((b) => {
@@ -1261,11 +1264,13 @@ main.long { height: auto; min-height: 900px; }
       return { cw, rows, gap: k === rows.length ? 24 : 18 + spare };
     };
     const fits = (l) => sum(l.rows, (r) => r.h) + 24 * (l.rows.length - 1) <= view;
+    /* no size is taken that wraps a shelf which stands on one line at the smallest */
+    const most = Math.min(180, ...envs.map((v) => Math.floor((room + 1) / v.figs.length) - 3).filter((w) => w >= 92));
     let best = lay(92);
     if (fits(best) && !narrow()) {
-      for (let cw = 180; cw > 92; cw -= 4) { const all = lay(cw); if (fits(all)) { best = all; break; } }
+      for (let cw = 180; cw > 92; cw -= 4) { const all = lay(cw); if (cw <= most && fits(all)) { best = all; break; } }
     } else {
-      for (let cw = 94; cw <= 120 && best.gap > 34 && !narrow(); cw += 2) {
+      for (let cw = 94; cw <= Math.min(120, most) && best.gap > 34 && !narrow(); cw += 2) {
         const next = lay(cw);
         if (next.gap < best.gap) best = next;
       }
@@ -1295,9 +1300,9 @@ main.long { height: auto; min-height: 900px; }
       b.className = 'bill';
       b.innerHTML = '<svg viewBox="0 0 34 18"><rect x="1" y="1" width="32" height="16" rx="2" fill="var(--surface)" stroke="var(--blue)" stroke-width="2"/><circle cx="17" cy="9" r="4" fill="var(--blue)"/></svg>';
       b.style.left = (r.left + r.width / 2 - 17) + 'px';
-      b.style.top = (r.top + 10) + 'px';
+      b.style.top = (r.bottom - 28) + 'px';
       b.style.setProperty('--dx', ((i - 3) * 30) + 'px');
-      b.style.setProperty('--dy', (-70 - (i % 3) * 34) + 'px');
+      b.style.setProperty('--dy', (70 + (i % 3) * 34) + 'px');
       b.style.setProperty('--r', ((i - 3) * 24) + 'deg');
       document.body.appendChild(b);
       setTimeout(() => b.remove(), 540);
@@ -1354,7 +1359,7 @@ main.long { height: auto; min-height: 900px; }
     if (name === 'buyers') { UI.view = 'first'; return render(); }
     if (name === 'nothere') { if (notHere()) { UI.fresh = false; render(); } return; }
     if (name === 'go') { if (goOn()) { UI.fresh = false; render(true); } return; }
-    if (name === 'undo') { if (undo()) { UI.fresh = false; render(true); } else refuse(el || $('[data-act="take"]'), 'Nothing to Undo'); return; }
+    if (name === 'undo') { if (undo()) { UI.fresh = false; render(true); } else refuse(el || $('.hand'), 'Nothing to Undo'); return; }
     if (name === 'turn') { if (!W.miss) { W.focus = i; render(true); } return; }
     if (name === 'spare') { if (pickSpare(i)) { UI.fresh = true; render(true); } else refuse($('#spares') || $('.hand'), 'No Other Copy'); return; }
     if (name === 'choose') { if (choose(i, n)) { UI.fresh = false; render(); } return; }
