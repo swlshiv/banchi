@@ -1390,6 +1390,11 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
       var(--bn-surface);
   }
   .orders-walk[data-held] > * { flex-shrink: 0; } /* the column scrolls; its rows never squeeze */
+  /* THE PRESS TO SHIPPING UNDER THE ROWS stands at the foot of the column, and a held column's rows scroll behind it. It
+     takes the column's bottom pad as its own, so no row shows under it and the shade of more rows never lies over it.
+     The scroll pad keeps a row that is brought into view above it. */
+  .orders-walk:has(> .orders-walk-ship) { padding-bottom: 0; scroll-padding-bottom: calc(var(--bn-control-h) + 2 * var(--bn-4)); }
+  .orders-walk-ship { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; margin-top: auto; padding: var(--bn-4); background: var(--bn-surface); }
   /* THE FAILURE NOTICE AND THE FIRST MISSING CARD ARE NEVER CUT. After a failed read the held height is a floor
      (`min-height`), so the column grows where the frame before was too short, and a long group scrolls in the room
      left. `--orders-missing-first` is where the first card ends (`floorFirstCard`). Below it stands the shade of a

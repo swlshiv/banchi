@@ -621,7 +621,8 @@ boxes, then sold. A buyer with both open and shipped orders also reads the cards
 
 The pill of a buyer walked for shipped orders alone reads "Shipped". Where a copy of theirs is recorded on an order
 that the feed has not shipped (`hasCopiesToShip`), it reads "Done" instead. While shipped orders keep such a walk
-going, "Go to Shipping" stands under its rows.
+going, "Go to Shipping" stands under its rows. It stays at the foot of the walk column while the rows of a held
+column scroll behind it.
 
 A buyer chip must not disagree with that buyer's own figures. A stood-down line makes no buyer short and is in no
 chip's count (`statusOf`, `lookWords`). `lookWords` sums every reason's `outstanding`, never

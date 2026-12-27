@@ -2583,15 +2583,19 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
          it does not. */
       const buyer = order.buyer?.trim()
       const sale = { ...target, state_at: done.sales?.[0]?.card?.state_at }
-      const receipt = toastOnce({
-        kind: 'receipt',
-        icon: 'hand',
-        about: saleAbout(target.cid),
-        title: `Marked sold: ${name}`,
-        body: buyer ? `from ${resolvedPlace}, for ${buyer}` : `from ${resolvedPlace}`,
-        ttlMs: UNDO_WINDOW_MS,
-        action: { label: 'Undo', onPress: () => undoFromReceipt(sale, resolvedPlace, name) },
-      })
+      /* AN UNDO ALREADY QUEUED BEHIND THIS SALE takes no receipt: "Marked sold" with an Undo would take the place of the
+         message that says it waits, and the press would look lost. The pull is still noted, so `U` waits on it. */
+      const receipt = walkReversalHeld(target.cid)
+        ? undefined
+        : toastOnce({
+            kind: 'receipt',
+            icon: 'hand',
+            about: saleAbout(target.cid),
+            title: `Marked sold: ${name}`,
+            body: buyer ? `from ${resolvedPlace}, for ${buyer}` : `from ${resolvedPlace}`,
+            ttlMs: UNDO_WINDOW_MS,
+            action: { label: 'Undo', onPress: () => undoFromReceipt(sale, resolvedPlace, name) },
+          })
       notePull({ target: sale, place: resolvedPlace, name, receipt })
       return { ok: true, place: resolvedPlace, refreshed: done.refreshed ?? [], owed: done.owed }
     } catch (err) {
@@ -4932,7 +4936,8 @@ function PullStage({
   const doneToShip = soldCopiesOf(doneOrders) > 0
   const donePlain = !doneToShip && !anyShipped(doneOrders)
   /* Shipped orders can keep the walk going after every open order is filled. The parcel is then still to send, so the
-     press to Shipping stands under the rows, where drawing it moves none. */
+     press to Shipping stands under the rows, where drawing it moves none. In a held column it stays at the foot while the rows
+     scroll behind it (`.orders-walk-ship`). */
   const shipUnderWalk =
     !walkDone && walkedGroups.every((group) => group.open.length === 0) && hasCopiesToShip(walkedGroups.flatMap((group) => group.orders))
   const toShipping = (
@@ -5029,7 +5034,7 @@ function PullStage({
             emptySays={saysToPick ? undefined : `No unmarked card on ${shownKeys.size === 1 ? 'this shipped order' : 'these shipped orders'} is in a box.`}
           />
           {missingPlaced ? <MissingCards cards={missing} late={latePictures} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
-          {shipUnderWalk ? toShipping : null}
+          {shipUnderWalk ? <div className="orders-walk-ship">{toShipping}</div> : null}
         </>
       )}
     </section>
