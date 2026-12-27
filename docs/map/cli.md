@@ -27,7 +27,7 @@ Argument parsing and sequencing for the four commands.
   - Decisions: `D9`, `D99`, `D7`, `D87`, `D8`, `D11`, `D34`, `D115`, `D86`, `D180`, `D36`, `D137`, `D25`, `D59`, `D189`, `D88`, `D170`, `D3`, `D12`, `D16`, `D54`, `D58`, `D188`, `D37`
   - Tested by: `harness/tests/t7/free_adopt.py`, `harness/tests/t7/second_look_counts.py`
 - `cli/cmd_match.py` — `banchi match status | prepare | audit | --sweep-worker` — the free reader's setup and the background reader's worker (D2): it reads the queue and exits, writing only `marqo-b` identifications rows.
-  - Decisions: `D2`, `D33`, `D65`, `D88`, `D166`, `D170`, `D301`
+  - Decisions: `D2`, `D33`, `D65`, `D88`, `D166`, `D170`, `D301`, `D37`
 - `cli/cmd_pricearchive.py` — `archive sweep` builds a `Market` before it reads `rows_from_store(market=..., refusals=..., include_catalog=True)` (sold value first, sealed product folded in, then up to `CATALOG_SKUS_PER_PASS` Riftbound catalog SKUs, stalest first), prints any ledger SKU that could not be resolved to a subject, then previews: subject count, what the archive already holds, what is fresh enough to skip. A `--write` pass that hit an outage ends as failed.
   - Decisions: `D231`, `D254`, `D167`, `D43`, `D278`, `D86`, `D88`, `D219`, `D222`, `D224`
 - `cli/cmd_prices.py` — `banchi prices adopt` folds every run's legacy decisions.json into the corpus — previews unless given --write, newest-wins (under `--force` the run file wins over the store's answer), and NAMES the holds a price replaced rather than counting them — and RETIRES each folded file to decisions.json.adopted. A run file sets the store's policy only when the store has no prices.json. `lost_prices` is the refusal for a store that has priced before and has no `prices.json`, asked by `join`, `emit`, the background reader, `reprice apply`, a send, the pricing screen's routes and a `queue refresh` that would settle a card; `start_prices_file` writes a new store's file before the store write of a join or a send, and `start_new_store_prices_file` at the end of the store write of a Review answer, a group answer, a master-set take-off or a queue refresh, past its refusals; `prices defaults --write` accepts default settings there.
@@ -38,7 +38,7 @@ Argument parsing and sequencing for the four commands.
 - `cli/cmd_readings.py` — `banchi readings adopt` runs `pipeline/readings.py:collect` and folds the result into the `readings` table with `Readings.replace()` — a full clear-then-reinsert, on `--write`.
   - Decisions: `D189`, `D86`
   - Tested by: `scripts/readings-selftest.py`
-- `cli/cmd_reconcile.py` — Diff intent against TCGplayer's Export From Staged; --phantoms lists live copies beyond what is really on hand.
+- `cli/cmd_reconcile.py` — Diff intent against TCGplayer's Export From Staged; --phantoms lists live copies beyond what is really on hand, not counting a card closed on Review.
   - Decisions: `D273`, `D8`, `D11`, `D87`, `D115`, `D59`, `D100`, `D54`, `D9`, `D7`, `D86`
   - Tested by: `harness/tests/t7/cli_identify.py`, `harness/tests/t7/emit_pricing.py`
 - `cli/cmd_reprice.py` — `banchi reprice list` reports which live listings are not selling and writes a WORKLIST with a price already proposed on every row; `reprice apply` reads the operator's edited worklist back and writes the price-only import CSV (D100).
