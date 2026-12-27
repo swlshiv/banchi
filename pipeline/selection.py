@@ -1076,10 +1076,15 @@ def resolve(
     return [_at_its_record(capture, places) for capture in kept], scanned
 
 
+def _addresses_of(box: Any, index: Any, cid: Any, home: Path) -> List[Path]:
+    """Both addresses a photograph of the card at `box`/`index` named `cid` can be filed at."""
+    content = [photos.path(cid, home)] if photos.is_photo_cid(cid) else []
+    return [*content, photos.legacy_path(box, index, home)]
+
+
 def _photographs_of(box: Any, index: Any, cid: Any, home: Path) -> List[Path]:
     """The photographs on disk of the card at `box`/`index` named `cid`, at either address."""
-    addresses = [photos.path(cid, home)] if photos.is_photo_cid(cid) else []
-    return [path for path in (*addresses, photos.legacy_path(box, index, home)) if path.is_file()]
+    return [path for path in _addresses_of(box, index, cid, home) if path.is_file()]
 
 
 def _keyed(
@@ -1266,7 +1271,14 @@ def state_empty(
         chosen = _chosen(selection, inventory, "cid", "game", boxes=_boxes_of(selection, inventory))
         if selection.paths:
             # A path leaves out photographs that are there, so only a card with none is missing one.
-            chosen = [row for row in chosen if not _photographs_of(*row[:3], home)]
+            # It is a card under a named path only where one of its addresses is.
+            roots = {root.resolve() for root in selection.roots(home)}
+            chosen = [
+                row
+                for row in chosen
+                if not _photographs_of(*row[:3], home)
+                and any(roots.intersection(at.resolve().parents) for at in _addresses_of(*row[:3], home))
+            ]
         # `narrow` judges every term over each card as if its photograph were there, so a card that a
         # section, a run or a key list leaves out is not one whose photograph is missing.
         cards = [
