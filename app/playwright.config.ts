@@ -101,7 +101,7 @@ export default defineConfig({
        failing case is not something `make design-check` has ever asked a session to open. */
     trace: process.env.CI ? 'retain-on-failure' : 'off',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  repeatEach: 12, projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     command: 'npm run dev',
     url: DEV_URL,
