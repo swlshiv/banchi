@@ -2301,11 +2301,17 @@ function Done({
             <Button variant={clear ? 'primary' : 'default'} size="lg" icon="tag" iconRight="arrowRight" onClick={() => (window.location.hash = '#/pricing')}>
               Price the Answers
             </Button>
-            {waits && held === 0 ? null : (
+            {/* The card has one press to the runs sheet. While a read holds cards it is named as the body names it:
+                the primary above when all are held, this one when some are. */}
+            {!waits ? (
               <Button size="lg" icon="play" onClick={onOpenRuns}>
                 Run Another Box
               </Button>
-            )}
+            ) : held > 0 && !allHeld ? (
+              <Button size="lg" icon="history" onClick={onOpenRuns}>
+                Past Runs
+              </Button>
+            ) : null}
           </>
         }
       />
