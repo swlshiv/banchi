@@ -2505,13 +2505,11 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             "ordinary deletion is",
             f"body was: {body}",
         )
+        checks.ok(body["registry_deleted"], "and the registry entry went with it", f"body was: {body}")
+        # `captures/cards/box3` never existed: every photograph is filed by its card's name
         checks.ok(
-            body["registry_deleted"] and not body["directory_removed"],
-            "and the registry entry went with it. `directory_removed` is FALSE, and that is "
-            "the honest answer rather than a regression: it reports on `captures/cards/box3`, "
-            "which a store written since D172 never creates — every photograph is filed by "
-            "its card's name under one sharded root. The field is kept because a store part "
-            "way through the relocation still has those directories to leave behind",
+            body["directory_removed"],
+            "`directory_removed` is false only where a folder for this box still holds a photograph",
             f"body was: {body}",
         )
         after = Store().read()
