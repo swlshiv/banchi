@@ -4483,7 +4483,7 @@ export function CaptureScreen() {
         // And it may be any counted card of its box: a line about that box, read from another one, says so.
         if (card.created)
           countedInRef.current.forEach((spot) => {
-            if (spot.box === card.box) maybeSavedRef.current.add(spot)
+            if (spot.box === box) maybeSavedRef.current.add(spot)
           })
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
@@ -5686,9 +5686,10 @@ export function CaptureScreen() {
         if (owed.ahead > 0) owed.taking = true
       }
     }
-    // A card counted under the stop passed with no section chosen. It goes where this answer sends the captures.
+    /* A card counted under the stop passed with no section chosen. It goes where this answer sends the captures.
+     * Answered from another box, no section of it is named. */
     const spans = boxRecords.find((record) => record.box === halt.box)?.sections_detail ?? []
-    const chosen = div === null ? spans[spans.length - 1] : spanAt(spans, div)
+    const chosen = box !== halt.box || boxBid !== halt.bid ? undefined : div === null ? spans[spans.length - 1] : spanAt(spans, div)
     if (chosen !== undefined)
       countedInRef.current = countedInRef.current.map((spot) =>
         spot.box === halt.box && spot.section === null ? { box: halt.box, div: chosen.div ?? null, section: chosen.section } : spot,
