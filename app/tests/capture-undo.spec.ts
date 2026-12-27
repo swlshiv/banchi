@@ -1069,9 +1069,21 @@ test('under a refusal that says to press Undo Move first, Undo Move stands above
   await move.click()
   await expect(page.locator('.capture-undo-note'), 'scope: the press got no answer').toContainText('press Undo Move again')
   await expect(open_, 'Open on Inventory is gone after Undo Move got no answer').toBeVisible()
+  await move.scrollIntoViewIfNeeded()
+  const pressed = (await move.boundingBox())!
+  const point = { x: pressed.x + pressed.width / 2, y: pressed.y + pressed.height / 2 }
   await move.click()
   await expect(page.getByText('Move undone')).toBeVisible()
   await expect(open_, 'Open on Inventory is gone after the move was undone').toBeVisible()
+  // The card is still to be deleted, so the note says that next step.
+  await expect
+    .soft(page.locator('.capture-undo-note'), 'the note does not say to delete the card on Inventory')
+    .toContainText(/delet[\s\S]*Inventory|Inventory[\s\S]*delet/i)
+  // A second press on the same point must not land on another press.
+  await afterPaint(page)
+  const next = (await open_.boundingBox())!
+  const under = point.x >= next.x && point.x <= next.x + next.width && point.y >= next.y && point.y <= next.y + next.height
+  expect.soft(under, 'Open on Inventory came to stand under the pointer').toBe(false)
 
   // Inventory mounts on the press: its own reads are answered here.
   await page.route(/\/graveyard(\?.*)?$/, (route) => route.fulfill({ json: { departed: [] } }))
@@ -1305,6 +1317,18 @@ test('a walk that is refused partway says how far it got, in the server’s own 
   // The server's sentence, verbatim, and its machine string beside it (docs/DESIGN.md).
   await expect(page.locator('.capture-refused')).toContainText('is the newest card in box 3')
   await expect(page.locator('.capture-halt-code')).toHaveCount(0)
+
+  // The place chip is not the end of the refusal's last sentence: it has a line of its own, or it is not drawn.
+  const runsOn = await page.locator('.capture-undo-note p').evaluate((note) => {
+    const chip = note.querySelector('.capture-inline-label')
+    if (chip === null) return false
+    const before = document.createRange()
+    before.setStart(note, 0)
+    before.setEndBefore(chip)
+    const lines = Array.from(before.getClientRects()).filter((rect) => rect.width > 0)
+    return chip.getBoundingClientRect().top < lines[lines.length - 1]!.bottom - 2
+  })
+  expect(runsOn, 'the place stands at the end of the last sentence and reads as part of it').toBe(false)
 })
 
 /* THE ONE UNDO TARGET THIS SESSION NEVER SAW A CAPTURE RESPONSE FOR, which is the only row in
