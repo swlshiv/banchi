@@ -291,8 +291,8 @@ test('a tag and a notice stand on an opaque tint of their tone in every theme, a
 /* The text colors of each look. `word-*` is a state word that stands alone; `danger` and `live` are the fills and
  * marks, which keep their reds, and money keeps its color. */
 const COLORS: Record<string, Record<string, string>> = {
-  light: { 'word-ok': '#11733a', 'word-warn': '#a14b09', 'word-danger': '#b3123e', 'word-live': '#a53f12', 'ink-3': '#666c76', danger: '#b91c1c', live: '#d63d2b', money: '#0f1217' },
-  dark: { 'word-ok': '#3ddc84', 'word-warn': '#f5a524', 'word-danger': '#f6799c', 'word-live': '#ffab70', 'ink-3': '#88909d', danger: '#ff5c5c', live: '#ff6a58', money: '#eef0f4' },
+  light: { 'word-ok': '#11733a', 'word-warn': '#a14b09', 'word-danger': '#b91c1c', 'word-live': '#a53f12', 'ink-3': '#666c76', danger: '#b91c1c', live: '#d63d2b', money: '#0f1217' },
+  dark: { 'word-ok': '#3ddc84', 'word-warn': '#f5a524', 'word-danger': '#ff5c5c', 'word-live': '#ff6a58', 'ink-3': '#88909d', danger: '#ff5c5c', live: '#ff6a58', money: '#eef0f4' },
   'abyssal-bloom': { 'word-ok': '#4dffb8', 'word-warn': '#ffb020', 'word-danger': '#ff5f81', 'word-live': '#fe6644', 'ink-3': '#8bb3c4', danger: '#ff2e6d', live: '#ff5a36', money: '#ffd76a' },
   'carnival-midway': { 'word-ok': '#4dff9e', 'word-warn': '#ffab2e', 'word-danger': '#ff4a72', 'word-live': '#fe514b', 'ink-3': '#ad95c6', danger: '#ff1a63', live: '#ff3b3b', money: '#ffe066' },
 }
