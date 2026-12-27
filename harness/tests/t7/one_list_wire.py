@@ -117,6 +117,14 @@ def _write_live(stamp: str, body: bytes) -> None:
     (folder / f"{pipeline_routes.LIVE_PREFIX}{stamp}.csv").write_bytes(body)
 
 
+def _live_read(read_at: int, price: str) -> None:
+    """A live export read at `read_at` (epoch seconds) that asks `price` for one live Articuno."""
+    name = datetime.fromtimestamp(read_at, timezone.utc).strftime("%Y%m%d-%H%M%S")
+    _write_live(name, _live_export_priced({ARTICUNO_SKU: 1}, {ARTICUNO_SKU: price}))
+    path = files.inventory_dir() / pipeline_routes.LIVE_DIR / f"{pipeline_routes.LIVE_PREFIX}{name}.csv"
+    os.utime(path, (read_at, read_at))
+
+
 def _set_listing(sku: str, **fields) -> None:
     with Store().write() as snapshot:
         entry = snapshot.inventory.listing(sku)
@@ -1260,11 +1268,7 @@ def check_product_history_asking_postings(checks: Checks) -> None:
                                              run=stamp if source == "reprice" else None)
 
             def export(after: int, price: str) -> None:
-                read_at = posted_at + after
-                name = datetime.fromtimestamp(read_at, timezone.utc).strftime("%Y%m%d-%H%M%S")
-                _write_live(name, _live_export_priced({ARTICUNO_SKU: 1}, {ARTICUNO_SKU: price}))
-                path = files.inventory_dir() / pipeline_routes.LIVE_DIR / f"{pipeline_routes.LIVE_PREFIX}{name}.csv"
-                os.utime(path, (read_at, read_at))
+                _live_read(posted_at + after, price)
 
             def line() -> list:
                 return [p["price"] for p in pipeline_routes.do_product_history(ARTICUNO_SKU)["asking_postings"]]
@@ -1284,6 +1288,51 @@ def check_product_history_asking_postings(checks: Checks) -> None:
             export(200, "19.99")
             checks.equal(line(), ["19.99", "18.00"],
                          "an export read only after the next posted price does not draw the mark-down")
+
+    # A SEND'S OWN RECEIPT. 19.99 goes out at second 0 and 18.00 is posted at second 100. Each shape says what the
+    # first send's receipt holds (published, and when a check read TCGplayer and listed 19.99 as missing), when a
+    # live export asked 19.99, and whether 18.00 ever stood. All times are seconds after the first posting.
+    posted_at = 1_700_000_000
+
+    def when(after: int) -> str:
+        return datetime.fromtimestamp(posted_at + after, timezone.utc).isoformat()
+
+    def send(stamp: str, after: int, price: str, *, published: bool = False, missing_read: Optional[int] = None) -> None:
+        with Store().write() as snapshot:
+            snapshot.postings.record(sku=ARTICUNO_SKU, price=price, source="emit-price", at=posted_at + after)
+        record: dict = {"at": when(after), "files": ["import.csv"]}
+        if published:
+            record["published_at"] = when(after + 5)
+        if missing_read is not None:
+            record["check"] = {"read_at": when(missing_read)}
+            record["price_check"] = {"missing": [{"sku": ARTICUNO_SKU}], "gone": []}
+        directory = send_routes.sends_dir() / stamp
+        send_routes._write(directory, record)
+        (directory / "import.csv").write_bytes(_live_export_priced({ARTICUNO_SKU: 0}, {ARTICUNO_SKU: price}))
+
+    for label, published, missing_read, export_at, later_stood, want in (
+        ("missing on a read after the next price keeps a published price", True, 200, None, True, ["19.99", "18.00"]),
+        ("missing on a read before the next price takes a published price off", True, 50, None, True, ["18.00"]),
+        ("missing on a later read leaves an unpublished price off", False, 200, None, True, ["18.00"]),
+        ("an export before the next price draws it over a missing", True, 50, 30, True, ["19.99", "18.00"]),
+        ("an export only after the next price does not draw it", True, 50, 150, True, ["18.00"]),
+        ("a price that never stood does not end the export's window", False, None, 150, False, ["19.99"]),
+        ("a price that never stood does not replace a missing one", True, 200, None, False, []),
+    ):
+        with run_folder() as run, isolated_home(run), _case(checks, f"product history: {label}"):
+            _seed_sync()
+            seam_run(checks, WORKLIST_CARDS)
+            _bucket(ARTICUNO_SKU, "month", "2026-09-10", "20.00")
+            send("20231114-221320-aaaaaa", 0, "19.99", published=published, missing_read=missing_read)
+            if later_stood:
+                with Store().write() as snapshot:  # no receipt answers for it, so it stood
+                    snapshot.postings.record(sku=ARTICUNO_SKU, price="18.00", source="emit-price", at=posted_at + 100)
+            else:
+                send("20231114-221500-bbbbbb", 100, "18.00")  # written to a file, never published
+            if export_at is not None:
+                _live_read(posted_at + export_at, "19.99")
+            answered = pipeline_routes.do_product_history(ARTICUNO_SKU)["asking_postings"]
+            checks.equal([p["price"] for p in answered], want, f"{label}: the asking line")
 
 
 def _emit_outcome(path) -> str:
