@@ -143,8 +143,10 @@ async function open(
     answers?: Record<string, { value: string; at?: string; source?: 'suggested' }>
     /** What `GET /pipeline/trends-saved` answers: the strips the daily job saved (spec 7b, check 19). */
     saved?: { skus: Record<string, unknown>; note: unknown }
-    /** `GET /pipeline/markdowns` gives no list of reads: a 503, or (`no_body`) a 200 whose body is `null`. */
-    listFails?: boolean | 'no_body'
+    /** `GET /pipeline/markdowns` gives no list of reads: a 503, (`no_body`) a 200 whose body is `null`, or (`no_answer`) nothing yet. */
+    listFails?: boolean | 'no_body' | 'no_answer'
+    /** What the list's one row says in place of this read's own, as for a list that does not hold the read on screen. */
+    listed?: Record<string, unknown>
     /** The read's push receipt as the list of reads carries it (`_markdown_summary`), asked anew on each read. */
     pushed?: () => Record<string, unknown> | null
     /** The batches the worklist could not read, as `do_pipeline_worklist` answers them. */
@@ -382,8 +384,9 @@ async function open(
   )
 
   /* THE ONE LIST READS THE LIST OF READS (D277, Q6): it names the newest one on its line. */
-  await page.route(/\/pipeline\/markdowns$/, async (route) =>
-    route.fulfill(
+  await page.route(/\/pipeline\/markdowns$/, async (route) => {
+    if (options.listFails === 'no_answer') return
+    await route.fulfill(
       options.listFails === 'no_body'
         ? { status: 200, contentType: 'application/json', body: 'null' }
         : options.listFails === true
@@ -392,11 +395,11 @@ async function open(
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              markdowns: [{ stamp: STAMP, at, asked, source: null, skus: skus.length, files: [], pushed: options.pushed?.() ?? null }],
+              markdowns: [{ stamp: STAMP, at, asked, source: null, skus: skus.length, files: [], pushed: options.pushed?.() ?? null, ...options.listed }],
             }),
           },
-    ),
-  )
+    )
+  })
 
   await page.route(/\/pipeline\/runs$/, async (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: options.runs ?? batches }) }),
@@ -2098,6 +2101,33 @@ test('a read opened by its stamp says how the read was taken, and draws no tab b
   expect(posted(reads)[0], 'Read Again asks the days, the percent and the cap of the read').toMatchObject({ days: 14, percent: '15', cap: '1.00' })
 })
 
+/* A read opened by its stamp holds its settings in its own table, so what the list of reads answers changes none of them. */
+for (const list of [
+  { what: 'the list of reads failed', options: { listFails: true }, says: 'Could not load when this was read.' },
+  { what: 'the list of reads not yet answered', options: { listFails: 'no_answer' as const }, says: '15% under your asking price' },
+  {
+    what: 'a list of reads that holds only another read',
+    options: { listed: { stamp: '20260907-000002', asked: askedAs('undercut:5', { days: 3, cap: '2.00' }) } },
+    says: '15% under your asking price',
+  },
+]) {
+  test(`a read opened by its stamp, with ${list.what}: the line, the settings sheet and Read Again keep its own settings`, async ({ page }) => {
+    await open(page, { asked: askedAs('undercut:15'), ...list.options })
+    const reads = await stubRead(page, READ_DONE)
+    await expect.soft(page.locator('.pricing-rule-line'), 'the line says nothing of another read, nor that nothing was read').toContainText(list.says)
+
+    const sheet = await openSettings(page)
+    await expect.soft(sheet.getByLabel('Percent under'), 'the settings sheet opens with the percent of the read').toHaveValue('15')
+    await expect.soft(sheet.getByLabel('Not sold in this many days'), 'the settings sheet opens with the days of the read').toHaveValue('14')
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toBeHidden()
+
+    await page.getByRole('button', { name: 'Read Again' }).click()
+    await expect.poll(() => reads.length, { message: 'Read Again asks a new read' }).toBe(1)
+    expect(posted(reads)[0], 'Read Again asks the days, the percent and the cap of the read').toMatchObject({ days: 14, percent: '15', cap: '1.00' })
+  })
+}
+
 test('a read taken at 7.5% under: the line, the settings sheet and the sheet’s own press keep 7.5', async ({ page }) => {
   await open(page, { asked: askedAs('undercut:7.5') })
   const reads = await stubRead(page, READ_DONE)
@@ -2828,33 +2858,40 @@ async function stubRead(page: Page, status: Record<string, unknown>, list?: Reco
 
 const READ_DONE = { state: 'done', step: null, done: 1, total: 1, note: { steps: { listings: { at: 2, ok: true, fetched: 'live-20260906-000002.csv' } } } }
 
-test('after its prices go live a read is closed, and the next price starts a new read', async ({ page }) => {
-  let published = false
-  const wire = await open(page, {
-    asked: askedAs('undercut:15'),
-    pushed: () => (published ? { upload_id: 'u-1', rows: 1, accepted: 1, published_at: new Date().toISOString() } : null),
-    send: () => {
-      published = true
-      return { status: 200 }
-    },
+/* The read a typed price starts takes the same settings, and with no list of reads it has only the read's own table. */
+for (const list of [
+  { what: '', fails: false },
+  { what: ', with the list of reads failed', fails: true },
+]) {
+  test(`after its prices go live a read is closed, and the next price starts a new read${list.what}`, async ({ page }) => {
+    let published = false
+    const wire = await open(page, {
+      asked: askedAs('undercut:15'),
+      listFails: list.fails,
+      pushed: () => (published ? { upload_id: 'u-1', rows: 1, accepted: 1, published_at: new Date().toISOString() } : null),
+      send: () => {
+        published = true
+        return { status: 200 }
+      },
+    })
+    const reads = await stubRead(page, READ_DONE)
+    await pressOnePrice(page)
+    await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBe(1)
+    await expect(pressLine(page)).toHaveText('')
+    /* THE FILE IS THE RECORD OF WHAT WENT, so it takes no press, and nothing on screen says nothing was sent. */
+    const sentLine = sendCard(page).locator('.pricing-bar-says')
+    await expect(sentLine, 'the send is confirmed').toHaveText('Sent 1 price to TCGplayer')
+    await expect(sentLine, 'and no notice covers it').not.toHaveAttribute('data-off', 'true')
+    await expect(page.getByRole('button', { name: 'Download File' }), 'Download File under a confirmed send').toBeDisabled()
+    await expect(page.locator('body'), 'nothing says nothing was sent').not.toContainText(/nothing was sent/i)
+    await typePrice(page, '19.00')
+    const again = page.locator('.send-press')
+    if ((await again.count()) > 0 && (await again.isEnabled())) await again.click()
+    await expect.poll(() => reads.length, { message: 'a new read is asked, with no press on Read Again' }).toBeGreaterThan(0)
+    expect(wire.filter((row) => row.path === APPLY_PATH), 'no second file is written on the read whose prices are live').toHaveLength(1)
+    expect(posted(reads)[0], 'the read a typed price starts keeps the days, the percent and the cap').toMatchObject({ days: 14, percent: '15', cap: '1.00' })
   })
-  const reads = await stubRead(page, READ_DONE)
-  await pressOnePrice(page)
-  await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBe(1)
-  await expect(pressLine(page)).toHaveText('')
-  /* THE FILE IS THE RECORD OF WHAT WENT, so it takes no press, and nothing on screen says nothing was sent. */
-  const sentLine = sendCard(page).locator('.pricing-bar-says')
-  await expect(sentLine, 'the send is confirmed').toHaveText('Sent 1 price to TCGplayer')
-  await expect(sentLine, 'and no notice covers it').not.toHaveAttribute('data-off', 'true')
-  await expect(page.getByRole('button', { name: 'Download File' }), 'Download File under a confirmed send').toBeDisabled()
-  await expect(page.locator('body'), 'nothing says nothing was sent').not.toContainText(/nothing was sent/i)
-  await typePrice(page, '19.00')
-  const again = page.locator('.send-press')
-  if ((await again.count()) > 0 && (await again.isEnabled())) await again.click()
-  await expect.poll(() => reads.length, { message: 'a new read is asked, with no press on Read Again' }).toBeGreaterThan(0)
-  expect(wire.filter((row) => row.path === APPLY_PATH), 'no second file is written on the read whose prices are live').toHaveLength(1)
-  expect(posted(reads)[0], 'the read a typed price starts keeps the days, the percent and the cap').toMatchObject({ days: 14, percent: '15', cap: '1.00' })
-})
+}
 
 test('a typed price on a closed read whose rule gives no percent under starts no read', async ({ page }) => {
   let published = false
