@@ -157,7 +157,7 @@ export function runBoxList(row: RunSummary): string | null {
  *  whole box), else the cards it was sent over, else the cards of a press that sent nothing. Null where the
  *  run records none of them. */
 export function runCards(row: RunSummary): number | null {
-  const n = row.counts?.cards_in ?? row.scope?.cards ?? row.photographed ?? row.nothing_sent
+  const n = row.counts?.cards_in ?? row.scope?.cards ?? row.photographed
   return typeof n === 'number' ? n : null
 }
 
