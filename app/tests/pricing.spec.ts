@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, raiseRefusal, settleAnimations, unloadPrevented } from './shell'
+import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, pageLoads, raiseRefusal, settleAnimations, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { iconTip } from './iconTooltip'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
@@ -14680,19 +14680,22 @@ test("with the cursor in a typed price box, the first press on Reload reaches th
   await expect(toasts.getByText('This page still runs the old one.'), 'the price is not stored before the box is left').toBeVisible()
   await expect(field(page)).toBeFocused()
 
-  /* A press lasts: the box is left as the button goes down, so the offer's line changes before it comes up. */
+  /* A press on a message takes no focus. The click leaves the box, which stores the price, and then asks. */
   let asked = 0
   page.on('dialog', (dialog) => {
     asked += 1
     void dialog.dismiss()
   })
   await settleMotion(page)
+  const loads = pageLoads(page)
   const press = (await offerReload(page).boundingBox())!
   await page.mouse.move(press.x + press.width / 2, press.y + press.height / 2)
   await page.mouse.down()
-  await expect(toasts.getByText('Not saved yet. Reload asks first.'), 'the line did not change under the pointer').toBeVisible()
+  await expect(field(page), 'the press took the cursor out of the price box before the click').toBeFocused()
   await page.mouse.up()
   await expect.poll(() => asked, { message: 'the first press on Reload was lost' }).toBe(1)
+  await twoFrames(page)
+  expect(loads.count, 'the page reloaded although the question was answered no').toBe(0)
   release()
 })
 
