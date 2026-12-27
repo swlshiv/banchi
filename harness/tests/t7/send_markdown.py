@@ -4454,6 +4454,7 @@ def check_bought_copies_not_offered(checks: Checks) -> None:
     _check_bought_stamp_kept(checks)
     _check_bought_merged(checks)
     _check_bought_empty_reason(checks)
+    _check_bought_beside_disputed_read(checks)
 
     # THE PRICE CHANGE STILL GOES when the orders leave no copy to add.
     with _case(checks, "bought, send: a price change with every copy bought"), send_portal() as portal, synced_home():
@@ -4744,6 +4745,48 @@ def _check_bought_empty_reason(checks: Checks) -> None:
                 (empty.get("bought"), len(empty.get("bought_names") or [])), (1, 1),
                 f"AN EMPTY PRESS ({label}): the figures the title is worded from",
             )
+
+
+def _check_bought_beside_disputed_read(checks: Checks) -> None:
+    """One copy held back for a disputed read and one bought by an open order, and nothing else on
+    hand: the two holds count apart, and neither copy goes. Answered in Review as another listing, the
+    held copy leaves the product, and what stays is bought."""
+    with _case(checks, "bought, beside a disputed read"), send_portal() as portal, synced_home():
+        run_dir, _ = _bought_seam(
+            checks, [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")],
+            live={DUNSPARCE_SKU: 0},
+        )
+        with Store().write() as snapshot:
+            snapshot.inventory.record_identification(
+                master.position_key(3, 2), name="Charizard", number="4", printed_total="102", confidence="high",
+            )
+            snapshot.inventory.cards[master.position_key(3, 2)].run = run_dir.name  # the correction reads its export
+        _open_order(DUNSPARCE_SKU, 1, "O-DISPUTED", _ORDERED_BEFORE)
+        portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0})
+
+        def row() -> dict:
+            rows = pipeline_routes.do_pipeline_worklist([])["skus"]
+            return next((each for each in rows if each["sku"] == DUNSPARCE_SKU), {})
+
+        def figures() -> tuple:
+            now = row()
+            return tuple(now.get(key) for key in (
+                "on_hand", "add_to_quantity", "nothing_to_add", "held_for_read_copies", "bought",
+            ))
+
+        heading = "Held back: a name read from a photo does not match its card."
+        checks.equal(figures(), (2, 0, f"{heading} Press Send to put each held card in Review.", 1, 1),
+                     "BESIDE A DISPUTED READ: one held copy and one bought copy, under the hold's heading")
+        attempt(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+        checks.equal(
+            [each["AddToQuantity"] for each in portal["rows"] if each["ProductConditionId"] == DUNSPARCE_SKU
+             and each["AddToQuantity"] != "0"], [], "BESIDE A DISPUTED READ: the file of a send writes no copy",
+        )
+        checks.equal(figures(), (2, 0, f"{heading} Answer each held card in Review.", 1, 1),
+                     "BESIDE A DISPUTED READ: the send put the held copy in Review")
+        capture_server.do_correct_answer(3, 2, {"sku": DUNSPARCE_REVERSE_SKU, "cid": cid_at(3, 2)})
+        checks.equal(figures(), (1, 0, sendguard.ALL_BOUGHT, 0, 1),
+                     "BESIDE A SETTLED READ: orders bought every copy that could be sent")
 
 
 def _captured_at(stamp: Optional[str] = "2019-01-01T00:00:00+00:00", indexes=None) -> None:
@@ -5374,7 +5417,7 @@ class _ModelShelf:
         self.room = room or _MODEL_COPIES  # the most cards this shelf captures
         self.inventory = master.Inventory()
         self.ledger = order_store.Ledger()
-        self.send_claims = SimpleNamespace(get=lambda _stamp: None, release=lambda *_a: None)
+        self.send_claims = sendclaims.SendClaims()  # in memory: the real table, which a settle marks
         self.receipts: dict = {}
         self.orders: list = []
         self.cards_made = 0
@@ -5763,6 +5806,7 @@ def _model_time():
     patches = [
         mock.patch.object(master, "now", stamp_text),
         mock.patch.object(order_store, "now", stamp_text),
+        mock.patch.object(sendclaims, "proc_start", lambda _pid: None),  # a `ps` a claim, over thousands of plays
         mock.patch.object(clock, "now", lambda: playing[-1].moment()),
         mock.patch.object(cmd_reprice, "published_recently", lambda *_a, **_k: {}),
         mock.patch.multiple(
