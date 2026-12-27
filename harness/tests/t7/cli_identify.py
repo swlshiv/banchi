@@ -12313,6 +12313,13 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         )
         claim({"variant": None})
         checks.equal(_held_card("3/1").sku, None, "several runs: the listing comes off (control)")
+        # Both batches read card 3/1, and only the second holds 3/3.
+        work = pipeline_routes.do_pipeline_worklist([first.name, second.name])
+        checks.equal(
+            sorted(row["in_review"] for row in work["runs"]), [1, 2],
+            "several runs: each batch counts the shared card (control)",
+        )
+        checks.equal(work.get("in_review"), 2, "several runs: the loaded batches together count each card once")
         with quiet() as said:
             code = cli_entry.main(["emit", str(first), str(second)])
         checks.equal(code, 0, "several runs: the send goes through (control)")
