@@ -7043,8 +7043,19 @@ async function expectPutBack(tab: Page, wire: Wire[]): Promise<void> {
     'This card is no longer needed for this order. Put it back where you found it.',
   )
   await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'a plain sale is offered for it').toHaveCount(0)
+  /* The longer words take no more room than the cell already holds, at both widths (D313). */
+  const height = async (size: (typeof SEARCH_SIZES)[number]) => {
+    await setViewport(tab, size)
+    await settleLayout(tab)
+    return (await boxOf(view(tab).locator('[data-cell]'))).height
+  }
+  const unwanted: number[] = []
+  for (const size of SEARCH_SIZES) unwanted.push(await height(size))
   await view(tab).getByRole('button', { name: 'Put It Back' }).click()
   await expect(view(tab).getByRole('button', { name: 'Pull', exact: true }), 'the card did not go back').toBeVisible()
+  for (const [i, size] of SEARCH_SIZES.entries()) {
+    expect(unwanted[i], `the words of an unwanted card make its cell taller at ${size.width}`).toBe(await height(size))
+  }
   await expect(view(tab)).not.toContainText('Pulled.')
   expect(wire, 'putting the card back sent a write').toHaveLength(0)
 }
