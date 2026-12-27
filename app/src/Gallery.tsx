@@ -8,7 +8,7 @@ import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { HistoryFloatSpecimen } from './HistoryFloat'
 import {
-  Button, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, HideToggle, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
+  Button, CardThumb, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, HideToggle, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
 } from './kit'
@@ -1152,12 +1152,13 @@ export function Gallery() {
                 />
                 <div className="kit-row kit-row-wrap">
                   <span className="bn-flagged" data-flag="warn">
+                    <CardThumb src={SPECIMEN_PHOTO} alt="A card to be looked at" />
                     <Pill tone="warn" size="sm" icon="alert">
                       Ruled out <Money value={10000} />
                     </Pill>
                   </span>
                   <span className="bn-flagged" data-flag="out">
-                    <Pill size="sm">left out</Pill>
+                    <CardThumb src={SPECIMEN_PHOTO} alt="A card left out" />
                   </span>
                   <button type="button" className="bn-btn" data-bn-ruled-out="" disabled>
                     <span>Ruled-out listing</span>

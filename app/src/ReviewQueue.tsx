@@ -2183,7 +2183,7 @@ export function ReviewQueue() {
                 <FactFilter
                   label="Clarify"
                   ask="What do you know about the waiting cards?"
-                  hint="Each choice rules out listings on every waiting card. A card left with one listing is ready to answer, and one left with fewer is narrowed. Nothing is written until you answer."
+                  hint="Each choice rules out listings on cards that wait for review and whose readings agree. A card left with one listing is ready to answer, and one left with fewer is narrowed. Nothing is written until you answer."
                   none="No choice would settle another card."
                   disabled={disabled}
                   groups={FACT_FIELDS.map(({ field, label }) => ({
@@ -2618,13 +2618,19 @@ function LoadingCard() {
 /* A ruled-out listing at or past this price marks its photograph and its line. */
 const DEAR_LISTING = 1000
 
-/** The listings a member's answer gives up, the dearest first. An unpriced one sorts last. */
+/* A listing with no market price is unknown, never cheap (D9), so it ranks above every price. */
+const UNPRICED = Number.MAX_VALUE
+const riskOf = ({ market }: CandidateRow): number => priceOf(market) ?? UNPRICED
+
+/** The listings a member's answer gives up, the riskiest first. */
 function givenUp({ row, listing }: Member): CandidateRow[] {
-  return row.entry.candidates.filter((one) => one !== listing).sort((a, b) => (priceOf(b.market) ?? 0) - (priceOf(a.market) ?? 0))
+  return row.entry.candidates.filter((one) => one !== listing).sort((a, b) => riskOf(b) - riskOf(a))
 }
 
+/** What a copy risks: its riskiest ruled-out listing. */
 function priceGivenUp(member: Member): number {
-  return priceOf(givenUp(member)[0]?.market) ?? 0
+  const top = givenUp(member)[0]
+  return top === undefined ? 0 : riskOf(top)
 }
 
 /** What the clarifications decide, one line for each distinct card. `members` come riskiest first, so the lines do. */
@@ -2633,8 +2639,9 @@ function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (ro
   for (const member of members) cards.set(member.listing.sku, [...(cards.get(member.listing.sku) ?? []), member])
   const kept = members.filter(({ row }) => !isOut(row))
   const total = kept.reduce((sum, { listing }) => sum + (priceOf(listing.market) ?? 0), 0)
-  const ruled = kept.reduce((sum, member) => sum + givenUp(member).length, 0)
-  const dearest = kept.reduce((most, member) => Math.max(most, priceGivenUp(member)), 0)
+  const ruled = kept.flatMap(givenUp)
+  const dearest = ruled.reduce((most, row) => Math.max(most, priceOf(row.market) ?? 0), 0)
+  const unpriced = ruled.filter((row) => priceOf(row.market) === null).length
 
   const lines = [...cards].flatMap(([sku, copies]): CheckLine[] => {
     const first = copies[0]
@@ -2643,6 +2650,9 @@ function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (ro
     const answered = copies.filter(({ row }) => !isOut(row)).length
     const lost = givenUp(first)
     const top = lost[0]
+    /* Where an unpriced listing takes the line, the dearest priced one is still said. */
+    const alsoPriced =
+      top === undefined || priceOf(top.market) !== null ? null : priceOf(lost.find((one) => priceOf(one.market) !== null)?.market)
     return [
       {
         key: sku,
@@ -2660,9 +2670,18 @@ function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (ro
           ),
           top === undefined ? null : (
             <>
-              <CardLine set={top.set} condition={top.condition} />
-              {lost.length > 1 ? <span>and {lost.length - 1} more</span> : null}
-              <Money value={priceOf(top.market)} />
+              <CardLine name={bareName(top) === bareName(listing) ? undefined : bareName(top)} set={top.set} condition={top.condition} />
+              {lost.length > 1 ? (
+                <span>
+                  and {lost.length - 1} more
+                  {alsoPriced === null ? null : (
+                    <>
+                      , up to <Money value={alsoPriced} />
+                    </>
+                  )}
+                </span>
+              ) : null}
+              {priceOf(top.market) === null ? <span>no market price</span> : <Money value={priceOf(top.market)} />}
             </>
           ),
         ],
@@ -2678,10 +2697,11 @@ function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (ro
           <strong>{nounCount(kept.length, 'card')}</strong> answered, <Money value={total} /> at market
         </>,
         <>
-          <strong>{nounCount(ruled, 'listing')}</strong> ruled out
+          <strong>{nounCount(ruled.length, 'listing')}</strong> ruled out
+          {unpriced === 0 ? '' : `, ${unpriced} with no market price`}
           {dearest === 0 ? null : (
             <>
-              , the dearest <Money value={dearest} />
+              , the dearest{unpriced === 0 ? '' : ' of the rest'} <Money value={dearest} />
             </>
           )}
         </>,
@@ -2859,11 +2879,15 @@ function GroupConfirm({
                 {/* The room is there on every cell of a check, so the words under the photographs stand in one line. */}
                 {!clarified ? null : (
                   <span className="review-group-dear">
-                    {dear ? (
+                    {!dear ? null : lost === UNPRICED ? (
+                      <Pill tone="warn" size="sm" icon="alert" title="A listing ruled out for this copy has no market price">
+                        Ruled out, no price
+                      </Pill>
+                    ) : (
                       <Pill tone="warn" size="sm" icon="alert" title="The dearest listing ruled out for this copy">
                         Ruled out <Money value={lost} />
                       </Pill>
-                    ) : null}
+                    )}
                   </span>
                 )}
                 <GroupListing listing={listing} />

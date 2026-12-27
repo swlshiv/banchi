@@ -11355,6 +11355,25 @@ def _require_group_facts(payload: dict) -> List[dict]:
     return [{"field": fact["field"], "value": fact["value"]} for fact in facts]
 
 
+def _readings_disagree(entry: queues.QueueEntry) -> bool:
+    """Two readings of this card disagree, or its listing is in question, so a clarification does not answer it.
+
+    The reason does not always say so: a card keeps its earlier reason through a name-against-number dispute
+    (`pipeline/join.py` `join_batch`), and then its rows carry `found_by`. An older entry holds two readers under
+    `low_confidence`. `app/src/clarify.ts` `answeredAlone` holds the same cards.
+    """
+    return (
+        entry.reason
+        in (routing.LISTING_DISPUTED, routing.NAME_DISPUTED, routing.FREE_READER_DISAGREES, routing.READERS_DISAGREE)
+        or any(row.get("found_by") for row in entry.candidates)
+        or (
+            entry.reason == routing.LOW_CONFIDENCE
+            and entry.confidence == routing.CONFIDENCE_HIGH
+            and bool(entry.read.get("matcher_pick"))
+        )
+    )
+
+
 def _require_facts_decide(
     inventory: master.Inventory,
     box: int,
@@ -11367,7 +11386,7 @@ def _require_facts_decide(
     """The clarifications leave this card exactly the one listing sent, and they rule out at least one of its own.
 
     A card the facts decide nothing about is refused too: it belongs to the ordinary group, with its one reason code.
-    A parked card and a card with a disputed reading are answered on their own.
+    A parked card and a card that `_readings_disagree` names are answered on their own.
     """
     place = join.said_place(inventory, box, index)
     if offering.name == queues.PARKED:
@@ -11376,7 +11395,7 @@ def _require_facts_decide(
             "facts_do_not_decide",
             f"{place} is set aside, so a clarification does not answer it.",
         )
-    if governing.reason in (routing.NAME_DISPUTED, routing.FREE_READER_DISAGREES):
+    if _readings_disagree(governing):
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "facts_do_not_decide",

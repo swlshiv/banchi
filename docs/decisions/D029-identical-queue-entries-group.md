@@ -14,9 +14,9 @@ Plan: docs/specs/order-flow.md#103--d29s-group-answers (web)
 **What holds a wrong fact.** A wrong fact lists the wrong printing, and a promo row can cost thousands of dollars.
 
 - The server checks for itself that each card still waits, that the row is its own, and that the facts sent leave that one row. A card the facts rule nothing out of is refused.
-- A parked card and a card with two readings that disagree are never answered by a fact. A card whose listing is in question is never a group member.
+- A parked card and a card with two readings that disagree are never answered by a fact. The reason can say it (the name against the number, the free reader against the filed card, one reader against the other). So can the rows, each marked with the reading that found it, where the card keeps an earlier reason. A card whose listing is in question is never a group member.
 - A fact that would leave a waiting card with no row is not offered.
-- A check comes before the write. It shows what each card becomes, the dearest row each gives up, and every photograph, the riskiest first. A copy can be left out. No press skips it.
+- A check comes before the write. It shows what each card becomes, the dearest row each gives up, and every photograph, the riskiest first. A given-up row with no market price is unknown, so it counts as the dearest. A copy can be left out. No press skips it.
 - A fact writes nothing and lasts for one sitting. A reload, or a card that comes later, starts with none.
 
 **This reopens D4's one-card-at-a-time rule, narrowly, on evidence D4 did not have.** Gate B's queue held 16 of 53 cards, **every one with the same reason code**. Detection agreed with itself across every duplicate pair: both Thievuls, both Eiscues, both Pyroars. One systematic fact about the rig's lighting caused sixteen identical taps. The discarded pre-rotation run queued 45 with one shared cause.
