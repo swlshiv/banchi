@@ -7693,7 +7693,9 @@ for (const where of ['on Cards to Pull', 'on the card'] as const) {
     expect(await pressable(pull), 'the fixture covered Pull itself').toBe(true)
     // Both boxes are in window coordinates: a second tap lands on the same spot of the screen, scrolled page or not.
     const spot = (await pull.boundingBox())!
-    await pull.click()
+    // Press that spot itself. A locator click waits for Pull to stand still (a resting pointer makes it lift) and its
+    // retries scroll the page, so Pull would be pressed somewhere other than the box read above.
+    await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2)
     await expect(place).toContainText('Pulled.')
     const sale = place.getByRole('button', { name: 'Mark it sold' })
     await expect.poll(() => pressable(sale), 'Mark it sold is behind the receipt sheet').toBe(true)
