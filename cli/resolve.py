@@ -3210,7 +3210,7 @@ def claim_waiting(snapshot) -> Set[str]:
         card = snapshot.inventory.cards.get(position)
         if card is None or card.sku or card.state in master.TERMINAL_STATES or mark.get("cid") != card.cid:
             continue
-        if not mark.get("joined") and not _read_for_another_game(card, snapshot.cache.get(position)):
+        if not mark.get("joined"):
             held.add(position)
     return held
 

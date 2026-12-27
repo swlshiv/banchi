@@ -1036,7 +1036,7 @@ def cards_with_no_listing(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[s
     for queue in (snapshot.review, snapshot.parked):
         held = queue.entries.select_in(("cleared_by_human", "reason"), "key", found)
         # The mark is no column, so these entries alone are loaded.
-        claims_open = {place for place, (cleared, reason) in held if not cleared and reason == routing.CLAIM_CHANGED}
+        claims_open = set()
         queue.entries.load(claims_open)
         read = {place for place in claims_open if (queue.entries[place].claim_off or {}).get("joined")}
         asked.update(place for place, (cleared, _reason) in held if not cleared and place not in claims_open - read)

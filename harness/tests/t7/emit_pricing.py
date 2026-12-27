@@ -2627,13 +2627,47 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
                 f"after the send its run stays open only where a press can still take the card up: {label}",
             )
 
+    for label, asked, words in (
+        ("for an answer", True, "a send that names two runs leaves out a card that waits for an answer"),
+        ("for Join Again", False, "a send that names two runs leaves out a card that waits for Join Again"),
+    ):
+        with isolated_home():
+            run_dir, other = corrected(asked=asked, also=[(5, 1, "Articuno", "161", None)])
+            output = command(checks, "emit", str(run_dir.directory), str(other.directory))
+            checks.equal(_sent_by_sku(other), {DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1}, words)
+            printed = "waits for an answer: 1 card(s)" if asked else "waits for Join Again: 1 card(s)"
+            checks.ok(printed in output, f"and it says how many wait {label}", output)
+
+    # A ROW WHOSE ONLY COPY WAITS STAYS AND SAYS WHY, and one that no press can take up is not drawn.
+    for label, change, asked, heading in (
+        ("an open question", None, True, "Held back: waiting for an answer in Review"),
+        ("a game with no card list", {"game": "misc"}, False, None),
+    ):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, cards[1:])
+            _as_read(run_dir)
+            if asked:
+                with Store().write() as snapshot:
+                    snapshot.review.upsert(queue_entry(3, 2, reason="free_reader_disagrees"))
+            capture_server.do_put_card(3, 2, {**(change or {"variant": "reverse_holo"}), "cid": cid_at(3, 2)})
+            work = pipeline_routes.do_pipeline_worklist([])
+            row = next((r for r in work["skus"] if r["sku"] == DUNSPARCE_SKU), None)
+            checks.equal(
+                None if row is None else (row["positions"], row["copies"], row["add_to_quantity"], row["nothing_to_add"]),
+                None if heading is None else ([], 0, 0, heading),
+                f"the row whose only copy waits stays only where a press can take it up: {label}",
+            )
+
+    # A CARD THAT HAS LEFT ITS BOX WAITS FOR NOTHING.
     with isolated_home():
-        run_dir, other = corrected(also=[(5, 1, "Articuno", "161", None)])
-        command(checks, "emit", str(run_dir.directory), str(other.directory))
-        checks.equal(
-            _sent_by_sku(other), {DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1},
-            "a send that names two runs leaves the waiting card out too",
-        )
+        run_dir = corrected()
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+        work = pipeline_routes.do_pipeline_worklist([])
+        row = next((r for r in work["skus"] if r["sku"] == DUNSPARCE_SKU), {})
+        checks.equal(row.get("held_for_read"), None, "the row says no sold card is waiting")
+        output = command(checks, "emit", str(run_dir.directory))
+        checks.ok("waits for" not in output, "and the send says no sold card is waiting", output)
+        checks.equal(_sent_by_sku(run_dir), {DUNSPARCE_SKU: 1}, "control: the copy on hand is sent")
 
     with isolated_home():
         run_dir, _ = seam_run(checks, cards)
@@ -2649,17 +2683,18 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
             "the waiting card is not drawn or counted under the listing it had",
         )
         row = next((r for r in work["skus"] if r["sku"] == DUNSPARCE_SKU), {})
-        sentences = [value for value in row.values() if isinstance(value, str)]
-        checks.ok(
-            any("Join Again" in value for value in sentences),
-            "and the row says why the card stays behind, by the press that takes it up",
-            f"row sentences: {sentences!r}",
-        )
-        command(checks, "emit", str(run_dir.directory))
         checks.equal(
-            _sent_by_sku(run_dir), {DUNSPARCE_SKU: 1},
-            "the send agrees: one copy, and nothing under a listing he did not see",
+            row.get("held_for_read"),
+            "1 copy waits for Join Again and will not be sent until then. "
+            "Open Past Runs on Review and press Join Again under Match.",
+            "and the row says why the card stays behind, by the press that takes it up",
         )
+        output = command(checks, "emit", str(run_dir.directory), exits=1)
+        checks.equal(
+            (_sent_by_sku(run_dir), Store().read().inventory.cards["3/2"].sku), ({}, None),
+            "the send agrees: a send of this run alone is refused, and lists nothing he did not see",
+        )
+        checks.ok("Join Again" in output, "and the refusal names the press", output)
         checks.equal(_run_open(run_dir), True, "and the run stays open while the card waits for Join Again")
 
     with isolated_home():
@@ -2677,7 +2712,7 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
             "control: and the send adds it there",
         )
 
-    # A RUN WHOSE ONLY CARD IS LEFT OUT HAS NO JOIN, and its send still writes what it owes.
+    # A RUN WHOSE ONLY CARD IS CLOSED ON REVIEW HAS NO JOIN, and its send still writes what it owes.
     from cli import __main__ as entry
 
     for label, flags, waiting_runs, kept_off in (
@@ -2698,6 +2733,8 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
                 with Store().write() as snapshot:
                     snapshot.review.upsert(queue_entry(box, 1, reason="free_reader_disagrees"))
                 capture_server.do_put_card(box, 1, {"variant": "reverse_holo", "cid": cid_at(box, 1)})
+                # Closed on Review: the run then has no card to join.
+                capture_server.do_review_stand_down(box, 1, {"reason": "not_listing", "cid": cid_at(box, 1)})
                 waiting.append(run_dir)
             live = waiting[-1].path("live-read.csv")
             live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3}))
@@ -2728,7 +2765,6 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
                 (ended, written), (0, {ARTICUNO_SKU: wanted}),
                 f"a send with no join still writes its row: {label}",
             )
-            checks.ok("waits for an answer: " in said.getvalue(), f"and names the card left out: {label}", said.getvalue())
 
 
 def check_two_runs_over_one_saved_export_keep_their_dates(checks: Checks) -> None:
