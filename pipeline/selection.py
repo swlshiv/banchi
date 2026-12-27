@@ -94,6 +94,15 @@ _STATE_WORDS = {
     master.MOVED: "every moved card",
 }
 
+# What a refusal says after "no card" where a state has none.
+_STATE_NONE = {
+    master.CAPTURED: "is still to be read",
+    master.IDENTIFIED: "has been read",
+    master.SOLD: "is sold",
+    master.RETIRED: "is retired",
+    master.MOVED: "has been moved",
+}
+
 
 def _boxes_said(values: Sequence[int], inventory) -> str:
     """The drawers by the names the store has for them (D259), by number where each name is the number."""
@@ -1225,12 +1234,37 @@ def scope_block(
     }
 
 
+def state_empty(selection: Selection, inventory) -> Optional[str]:
+    """What an empty `state` selection says, or None where it names no state.
+
+    `_STATE_WORDS` before "names no photograph" says that such cards exist and lack photos, which is
+    false where the store holds none. The store is asked which of the two it is.
+    """
+    if selection.state is None:
+        return None
+    rest = replace(selection, state=None, since=None)
+    where = ""
+    if rest.named:
+        where = f" {rest.sentence(inventory)}" if selection.paths else f" in {rest.sentence(inventory)}"
+    since = f" photographed since {selection.since}" if selection.since else ""
+    held = []
+    if inventory is not None:
+        held = _chosen(selection, inventory, boxes=_boxes_of(selection, inventory), game=selection.game)
+    if selection.keys:
+        held = [row for row in held if f"{row[0]}/{row[1]}" in selection.keys]
+    state = _STATE_NONE[selection.state]
+    if not held:
+        return f"no card{since}{where} {state}"
+    return f"no photo was found for a card{since}{where} that {state}"
+
+
 def refuse_empty(selection: Selection, scanned: int, home: Optional[Path] = None, inventory=None) -> None:
     """The one refusal a well-formed selection can earn: it names no card.
 
     IT NAMES THE TERMS AND HOW MANY PHOTOGRAPHS WERE READ, because those separate the three things
     an empty answer can mean — a mistyped box, a drawer whose cards are all identified already,
     and a capture root that is not there. `box_has_no_captures` could only ever say the first.
+    A `state` selection is said by `state_empty`, with no count: the store chooses its photographs.
 
     "NO PHOTOS" IS DECIDED BY THE DEFAULT ROOTS, NEVER BY `scanned`. A press with no
     path reads only its chosen cards' photographs, so `scanned` is 0 whenever it
@@ -1245,9 +1279,7 @@ def refuse_empty(selection: Selection, scanned: int, home: Optional[Path] = None
         and not (content_root.is_dir() and next(content_root.iterdir(), None) is not None)
         else ""
     )
-    raise SelectionError(
-        "selection_is_empty",
-        f"Nothing to identify: {selection.sentence(inventory)} names no photograph, out of "
-        f"{scanned} scanned.{why}",
-        empty=True,
+    said = state_empty(selection, inventory) or (
+        f"{selection.sentence(inventory)} names no photograph, out of {scanned} scanned"
     )
+    raise SelectionError("selection_is_empty", f"Nothing to identify: {said}.{why}", empty=True)

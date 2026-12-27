@@ -632,8 +632,11 @@ def _selection_captures(selection: selection_mod.Selection, snapshot=None) -> Li
 
 
 def _naming_inventory(selection: selection_mod.Selection) -> Optional[master.Inventory]:
-    """The inventory that names a refusal's drawers, or None where the selection names none or there is no store."""
-    return selection_mod.stored_inventory(lambda: Store().read().inventory) if selection.box else None
+    """The inventory an empty refusal reads: it names the drawers and says whether a `state` has any card.
+    None where the selection names neither, or there is no store."""
+    if not (selection.box or selection.state):
+        return None
+    return selection_mod.stored_inventory(lambda: Store().read().inventory)
 
 
 def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["sidecar.Capture"], int]:
@@ -2471,12 +2474,11 @@ def do_pipeline_crop_preview(payload: dict) -> dict:
     captures = [c for c in _selection_captures(selection) if c.has_position]
     total = len(captures)
     if total == 0:
-        raise PipelineRefusal(
-            HTTPStatus.NOT_FOUND,
-            "selection_is_empty",
-            f"Nothing to preview: {selection.sentence(_naming_inventory(selection))} names no photograph carrying a "
-            f"position.",
+        inventory = _naming_inventory(selection)
+        said = selection_mod.state_empty(selection, inventory) or (
+            f"{selection.sentence(inventory)} names no photograph carrying a position"
         )
+        raise PipelineRefusal(HTTPStatus.NOT_FOUND, "selection_is_empty", f"Nothing to preview: {said}.")
 
     # WRAPS RATHER THAN CLAMPS. The stepper is held down as often as it is tapped, and a
     # clamp at the end of a 543-card box leaves the operator pressing a key that does
