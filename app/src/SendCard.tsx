@@ -2662,8 +2662,6 @@ export function SendCard({
       takeOff: heldCopies,
       download,
     }
-    /* EVERY PRICE THIS PRESS NAMES, so a refusal that names a card with no file can be matched to it. */
-    const namedPrices = only !== null && !download ? only : [...priceChanges, ...carried]
     /* So are the typed numbers: he can show other batches, tick a card or type a new number while the send is out. */
     const asked = quantities()
     const answeredWith = (answer: SendAnswer) => {
@@ -2720,13 +2718,10 @@ export function SendCard({
           return
         }
         setFailure({ ...failed, noAnswer: gotNoAnswer(err), press })
-        /* THE REFUSAL OF A PRICE WITH NO FILE NAMES ITS CARDS in `detail`, each by name, or by SKU where it has none
-           (`server/send_routes.py` `_unfiled_refusal`). */
-        const detail = failed.code === 'not_sendable' ? (failed.data as { detail?: string } | undefined)?.detail : undefined
-        if (detail !== undefined) {
-          const unfiled = new Set(detail.split('; '))
-          onNoFile(namedPrices.filter((one) => unfiled.has(one.sku) || unfiled.has(cards.get(one.sku)?.name ?? '')).map((one) => one.sku))
-        }
+        /* A REFUSAL THAT SAYS A NEW PRICE HAS NO FILE CARRIES THOSE CARDS' SKUS (`server/send_routes.py`
+           `_with_beside`). Its words name cards, and a name is not one card, so the words are never read. */
+        const noFileSkus = (failed.data as { no_file?: readonly string[] } | undefined)?.no_file
+        if (noFileSkus !== undefined) onNoFile(noFileSkus)
         const refused = lapsedCards(failed.data, failed.code)
         setLapsed((was) => [...was, ...refused])
         onLapsed(refused)
@@ -2740,7 +2735,7 @@ export function SendCard({
         void refreshLive()
       }
     })()
-  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, carried, liveMoves, confirmed, revision, onWent, onSent, onLapsed, onReread, onNoFile, cards, copies, heldCopies])
+  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, carried, liveMoves, confirmed, revision, onWent, onSent, onLapsed, onReread, onNoFile, copies, heldCopies])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
