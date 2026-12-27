@@ -46,9 +46,9 @@
   .pricemovers { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0; }
   .pricemovers > * { grid-column: 1 / -1; }
   .pricemovers-head { display: contents; }
-  .pricemovers-says { grid-column: 1; grid-row: 1; line-height: 1.25rem; }
+  .pricemovers-says { grid-column: 1; grid-row: 1; line-height: var(--bn-lh-base); }
   .pricemovers-head > .bn-btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin-left: var(--bn-3); }
-  .pricemovers-head + .pricemovers-read { grid-column: 1; grid-row: 2; min-height: 2.5rem; line-height: 1.25rem; }
+  .pricemovers-head + .pricemovers-read { grid-column: 1; grid-row: 2; min-height: 2.5rem; line-height: var(--bn-lh-relaxed); }
   .pricemovers-head + .pricemovers-read .pricemovers-read-text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
