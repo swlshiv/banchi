@@ -601,6 +601,8 @@ def build_parser() -> argparse.ArgumentParser:
     emit.add_argument("--claim-holder", type=int, metavar="PID", help=argparse.SUPPRESS)
     emit.add_argument("--take-outstanding", metavar="SKUS", help=argparse.SUPPRESS)
     emit.add_argument("--typed-prices", metavar="DIGEST", help=argparse.SUPPRESS)
+    # THE PRESS'S OWN INSTANT: "today" here is the day the server's send judged by, not this child's.
+    emit.add_argument("--judged-at", metavar="MOMENT", help=argparse.SUPPRESS)
     _pricing_arguments(emit)
 
     # ------------------------------------------------------------------------ reconcile
@@ -626,7 +628,7 @@ def build_parser() -> argparse.ArgumentParser:
     reconcile.add_argument(
         "--phantoms",
         help="a live export: list SKUs TCGplayer holds beyond what is really on hand "
-        "(ghost cards of a buried box). Read-only.",
+        "(ghost cards of a buried box). A card closed on Review is not counted. Read-only.",
     )
     reconcile.add_argument("--out", help="with --phantoms: write the worklist CSV here")
     reconcile.add_argument("--json", action="store_true", help="with --live: also print one line of JSON counts")
@@ -858,6 +860,13 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"write the worklist into inventory/{cmd_reprice.DIRNAME}/. Previews without it.",
     )
 
+    listing.add_argument(
+        "--read-at",
+        help="when an uploaded export was taken, as an ISO time, or `none` where nothing can date it. "
+        "A read with no date can be looked at and not written. Omit for the terminal user: now.",
+    )
+    listing.add_argument("--report", action="store_true", help="print one JSON line saying why a read failed")
+
     applying = reprice_sub.add_parser(
         "apply",
         help="read the edited worklist back and write the price-only import CSV. The `#/pricing` modal is its screen",
@@ -885,6 +894,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--write",
         action="store_true",
         help="write import.csv and record the prices. Previews without it.",
+    )
+    applying.add_argument(
+        "--report",
+        action="store_true",
+        help="print one JSON line: whether this run wrote import.csv, and each refused row",
     )
 
     return parser

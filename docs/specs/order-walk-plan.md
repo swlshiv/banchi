@@ -384,9 +384,20 @@ A copy is pressed with **Mark sold**, the same button and word as `#/inventory` 
 the press also records the copy against an owing order. D212 says no order claims a copy, and the
 write refuses a full line.
 
-- The row's figure is **Pick N of M** (D279, D212). `M` is capped at what is on hand
-  (`take.copies.length`). A card that is too short drops `of M` for a short flag, such as `Pick 1`
-  beside `7 short`. `M` must never count a copy that the store does not have.
+- A card says its total once (D279, D212): its first line still to pick says **Pick N**, and no line
+  says "of". `N` is capped at what is on hand (`take.copies.length`): it must never count a copy that
+  the store does not have. Every other line of the card says **M here**, the copies to take at its
+  place, and the first line says it too where `M` is under `N`. These are the pane's and the strip's
+  own figures. A filled line reads `Picked`, with the count it asked for.
+- The pane's figures stand on their own line under the card head, the number to take first
+  (`.orders-take`). Where the walk holds several buyers, the names follow: two whole names on a wide
+  pane, one on a narrow one, each with what that buyer is still owed of the card, and `+N Buyers`
+  opens every one of them over the page. A buyer who is owed none keeps the place: a check where the
+  card was picked for them, and **Not Needed** where it was not, such as a line closed with Not
+  Shipping. A long name wraps and is never cut. Where a return finds a buyer owed none and the orders
+  read still says they are owed, the walk reads the orders for this word alone (`readWalk`): the buyer
+  list, the figures and the walked set stay as they were.
+- A fact on the pane's facts lines (number, set, game, finish, rarity, state) shows whole or leaves.
 - **A card's shortage is said on one row**: the card's last line that wants a copy and is drawn
   (`shortSharesOf`), so a line that Hide picked folds hands it to another. It reads "N short".
   The figure is the walk plan's `shortfall`, because a return reads the plan and not the orders
@@ -430,12 +441,14 @@ write refuses a full line.
   keeps no tally of its own. `_walk_plan_order_ref` puts `owed` on every ref: the ledger's own
   `outstanding`, zeroed for a stood-down line. Each sale and undo answers with its order's `owed`
   (`do_order_pull`), and the walk sets its held figure from that answer (`applyOwed`). A sale still
-  queued or sending is taken off first (`unansweredOf`). `pickOrderFor` takes the ref whose remaining
+  queued or sending is taken off first (`unansweredOf`). A press is recorded on an open order before a
+  shipped one: `pickOrderFor` takes a shipped order that still owes only when no open order of the pick
+  still owes the card. Among the open orders, or else the shipped ones, it takes the ref whose remaining
   (`owed` less those sales) is smallest and still positive. It returns `null`,
   never `for[0]`, once no ref owes. Ties go to the order placed longest ago. The order closest to done
   is the one a single short copy most likely finishes. `pickOrderFor` must never fall back to
   `for[0]`, because that sends presses to an already full order (`over_fulfilled`). This rule decides
-  only which OPEN order a press records against. It never decides which physical copy answers it. Do
+  only which order a press records against. It never decides which physical copy answers it. Do
   not put the options "decide at Start, keep live, or ask at the press" to the owner again.
 
 ### Leaving mid-walk loses nothing
@@ -617,6 +630,11 @@ buyers. A reader can see the identity holds without the walk's number matching. 
 a bare number, and the header says the unit once. The opened buyer's pane splits that number into to pick and not in
 boxes, then sold. A buyer with both open and shipped orders also reads the cards on shipped orders, so the walk rows add up.
 
+The pill of a buyer walked for shipped orders alone reads "Shipped". Where a copy of theirs is recorded on an order
+that the feed has not shipped (`hasCopiesToShip`), it reads "Done" instead. While shipped orders keep such a walk
+going, "Go to Shipping" stands under its rows. It stays at the foot of the walk column while the rows of a held
+column scroll behind it.
+
 A buyer chip must not disagree with that buyer's own figures. A stood-down line makes no buyer short and is in no
 chip's count (`statusOf`, `lookWords`). `lookWords` sums every reason's `outstanding`, never
 `owed` and never only the loudest reason. One reason explains the whole total, and the chip names it ("7 short"). Two
@@ -777,9 +795,11 @@ Inventory never has to: what does this buyer get.
   Mark Sold press the walk column keeps its height and scrolls in place, so the buyer list under it holds still
   (`HoldWalkHeight`, D313), through the Done state of a finished walk. For as long, the card column keeps at least the
   height it had at each press, so a finished walk makes the page no shorter. Both take their own height again when the
-  person changes what he sees, or undoes every sale. While a plan is read, the figures and the missing cards say the orders as
-  they were before, and "sold" also counts the walk's own sales that read does not yet count (`aheadOfRead`), so "to
-  pick", "not in boxes" and "sold" add up.
+  person changes what he sees, or undoes every sale. After the last Undo the hold ends once the reads that follow it
+  have ended, the walk's own plan read among them, and the walk that they give is drawn. A read with no answer counts
+  as ended at the limit of one round of re-reads (`withinRoundLimit`). While a plan is read, the figures and the
+  missing cards say the orders as they were before, and "sold" also counts the walk's own sales that read does not yet
+  count (`aheadOfRead`), so "to pick", "not in boxes" and "sold" add up.
 - **The pane never scrolls inside itself.** Its band keeps Inventory's height as a floor and grows past it. From 1000px the
   column is sticky. A column taller than the window turns sticky off (`data-tall`), so the page's own scroll reaches every copy.
 - **A digit sells only what can be seen.** Below the pane's breakpoint the pane is hidden until the card sheet opens. The

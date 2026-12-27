@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { test, expect } from './unit'
-import { DEMO_DATA_DIR } from '../../src/demoShared'
+import { DEMO_DATA_DIR, recentCards } from '../../src/demoShared'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
@@ -63,4 +63,23 @@ test('the demo dev server answers with recorded data', async () => {
 
   const missing = await fetch(`${base}${DEMO_DATA_DIR}/no-such-file.json`)
   expect(missing.status, 'an unknown file is a 404, never the page').toBe(404)
+})
+
+/* The recording holds each card's `condition` and no `listing`, and Home draws the finish of a card with a SKU from
+ * `listing.finish` (`app/src/CardHero.tsx` `finishWords`). The server composes it off the condition (`store/skus.py`
+ * `parse_condition`), and names none for a plain SKU. */
+test("the demo's Home deck names the finish of a card whose SKU has one", () => {
+  const recorded = (sku: string, condition: string, captured: string) => ({ sku, condition, name: sku, photo: 'p.jpg', state: 'identified', captured_at: captured })
+  const deck = recentCards(
+    {
+      '1/1': recorded('900001', 'Near Mint Foil', '2026-09-03'),
+      '1/2': recorded('900002', 'Lightly Played Reverse Holofoil', '2026-09-02'),
+      '1/3': recorded('900003', 'Near Mint', '2026-09-01'),
+    },
+    3,
+  ) as { cards: Record<string, { listing?: { finish?: string } | null }> }
+  const finish = (key: string) => deck.cards[key]?.listing?.finish
+  expect(finish('1/3'), 'control: a plain SKU names no finish').toBeUndefined()
+  expect.soft(finish('1/1'), 'a Foil card draws no finish').toBe('Foil')
+  expect.soft(finish('1/2'), 'a Reverse Holofoil card draws no finish').toBe('Reverse Holofoil')
 })

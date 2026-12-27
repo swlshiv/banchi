@@ -83,7 +83,7 @@ The press follows D100's phantom take-off exactly:
 
 - **It reads live first**, through `server/tcg_export.fetch_live`, and sizes the row as live
   minus on hand, less copies sold since that read, never above live. A stood-down card is not
-  counted on hand (D37). At 0 or below it sends
+  counted on hand (D37), and the answer gives the number of such copies (`closed_on_hand`). At 0 or below it sends
   nothing and says the listing already matches.
 - **One row**: `Add to Quantity` minus that excess, price unchanged, through
   `server/tcg_import.push_to_staged` with `listing=True` and a `take_off` mapping of exactly that
@@ -93,7 +93,8 @@ The press follows D100's phantom take-off exactly:
   settles it, the press is absent and the receipt says the take-off is on its way. A live check
   makes that read, and so does the next send.
 - **It writes a receipt** naming the card, the copies taken off and whether TCGplayer accepted
-  them. A failed push leaves the retirement standing and says nothing went live.
+  them. A failed push leaves the retirement standing. One TCGplayer refused says nothing went live.
+  One TCGplayer did not answer says it was not confirmed and may have gone.
 - **Undoing the retirement does not put the listing back.** The copy is on hand again and goes
   out on the next ordinary send after the take-off settles. No gate holds it back: until then the
   copy still counts as sent, so a send inside the wait adds nothing for it. A send past the wait

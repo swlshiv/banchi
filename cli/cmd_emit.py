@@ -78,7 +78,7 @@ from pipeline import corpus, decisions, games, join, merge, pricing, routing, se
 from pipeline import skus as skus_walk
 from pathlib import Path
 
-from store import master, files, postings, queues
+from store import clock, master, files, postings, queues
 from store.session import Store
 
 
@@ -422,15 +422,21 @@ def _price_unused(say, refusal) -> None:
     _screen_says(say, refusal.sentence, refusal.detail)
 
 
-def _prices_unreadable(say, exc) -> None:
-    """A saved price file no send can use, as the console and the screen both say it."""
-    say(f"{corpus.FILENAME} is unusable: {exc}")
-    _screen_says(
-        say,
+def prices_unreadable(exc) -> Tuple[str, str]:
+    """`(sentence, detail)` for a saved price file no send can use: what the screen says, and the fault behind
+    "What the server said"."""
+    return (
         "Your saved prices cannot be read, so nothing was sent. Put a good copy of the price file back, then try "
         "again. What the server said names the fault.",
-        detail=f"{corpus.FILENAME} is unusable: {exc}",
+        f"{corpus.FILENAME} is unusable: {exc}",
     )
+
+
+def _prices_unreadable(say, exc) -> None:
+    """A saved price file no send can use, as the console and the screen both say it."""
+    sentence, detail = prices_unreadable(exc)
+    say(detail)
+    _screen_says(say, sentence, detail=detail)
 
 
 _UNMATCHED_SENTENCE = (
@@ -1830,17 +1836,18 @@ def _write_merged(resolved, priced, choice, run_dir, args, say, zero=None):
 
 
 
-def _prices_from_today(named, overrides, say) -> bool:
+def _prices_from_today(named, overrides, say, now=None) -> bool:
     """False, with its sentence said, when the send's prices are older than today and could not be
     refreshed. THE ONE DOOR EVERY SEND PASSES THROUGH (the CLI, the runs sheet, `#/pricing`): the
-    refresh itself is `pipeline_routes.refresh_before_send`, imported only when a run is stale."""
-    if not runs.stale_runs([runs.open_run(path) for path in named], overrides):
+    refresh itself is `pipeline_routes.refresh_before_send`, imported only when a run is stale.
+    `now` is the instant a send press judges by (`--judged-at`); without one, today is this command's own."""
+    if not runs.stale_runs([runs.open_run(path) for path in named], overrides, now):
         return True
     from server import pipeline_routes
 
     try:
         done = pipeline_routes.refresh_before_send(
-            [runs.open_run(path).name for path in named], overrides, lambda step, *_: say(f"refresh          {step}")
+            [runs.open_run(path).name for path in named], overrides, lambda step, *_: say(f"refresh          {step}"), now
         )
     except pipeline_routes.PipelineRefusal as refusal:
         say(str(refusal))
@@ -1872,7 +1879,7 @@ def run_prices_only(args, say) -> int:
         book = _screen_prices(args, say)
         floor = pricing.check_threshold(book.policy_for()["threshold"])
         changes, left, moves = _price_changes(args, _apply_guard(_live_guard(args), {}, None, set()), {}, {}, floor, say, no_run=True)
-        takes, blocked, notes = _takeoffs([], book.for_run(None).withheld(), Store().read().inventory, args)
+        takes, blocked, notes = _takeoffs([], book.holds_for_run(None).withheld(), Store().read().inventory, args)
     except (decisions.MalformedDecisions, pricing.InvalidThreshold, GuardRefused, PriceRefused) as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
         if isinstance(refusal, PriceRefused):
@@ -1943,7 +1950,8 @@ def run(args, say) -> int:
     named = args.run_dir if isinstance(args.run_dir, list) else [args.run_dir]
     if not named:
         return run_prices_only(args, say)
-    if not _prices_from_today(named, args.export if len(named) == 1 else None, say):
+    judged_at = clock.parse(getattr(args, "judged_at", None))
+    if not _prices_from_today(named, args.export if len(named) == 1 else None, say, judged_at):
         return 1
     if len(named) > 1:
         return run_merged(args, say)
@@ -2147,7 +2155,7 @@ def run(args, say) -> int:
     # a held card has sent copies and no live read.
     try:
         takes, blocked, notes = _takeoffs(
-            [resolved], book.for_run(run_dir.name).withheld(), snapshot.inventory, args
+            [resolved], book.holds_for_run(run_dir.name).withheld(), snapshot.inventory, args
         )
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
@@ -3092,7 +3100,7 @@ def _run_merged(args, say) -> int:
     # with the plan's rows by `_Take`'s own shape.
     try:
         takes, blocked, notes = _takeoffs(
-            list(resolved_by_run.values()), book.for_run(dirs[-1].name).withheld(), snapshot.inventory, args
+            list(resolved_by_run.values()), book.holds_for_run(dirs[-1].name).withheld(), snapshot.inventory, args
         )
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
