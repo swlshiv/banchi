@@ -1640,6 +1640,39 @@ def check_box_claims(checks: Checks) -> None:
             "no card moved state — this route corrects claims and nothing else",
         )
 
+    # A GAME SET TO MISC TAKES THE LISTING OFF AND NO JOIN AGAIN GIVES IT BACK, so the answer says that it came off:
+    # it is not the answer a correction gives where the card had no listing to lose.
+    for route in ("card", "box"):
+        answered = []
+        for joined in (True, False):
+            with isolated_home():
+                capture_server.do_capture(capture_payload(7, capture_id="misc-71", game="pokemon"))
+                if joined:
+                    with Store().write() as snapshot:
+                        card = snapshot.inventory.cards["7/1"]
+                        card.sku, card.bound_by, card.run = "900001", "join", "run-one"
+                        card.state, card.identity_source = master.IDENTIFIED, master.IDENTITY_READ
+                    folder = files.runs_dir() / "run-one"
+                    folder.mkdir(parents=True)
+                    (folder / "manifest.json").write_text(json.dumps({"joined": True}))
+                else:
+                    with Store().write() as snapshot:
+                        snapshot.inventory.set_state("7/1", master.IDENTIFIED)
+                claim = {"game": "misc", "cid": cid_at(7, 1)}
+                body = (
+                    capture_server.do_put_card(7, 1, claim) if route == "card"
+                    else capture_server.do_put_box_claims(7, {"game": "misc", "indices": [1], "cid": [claim["cid"]]})
+                )
+                card = Store().read().inventory.cards["7/1"]
+                checks.equal((card.game, card.sku), ("misc", None), f"scope: {route}, joined {joined}: the card is Misc with no listing")
+                # What names this home or this moment says nothing about the listing.
+                answered.append({k: v for k, v in body.items() if k not in ("sidecar", "cid", "captured_at", "state_at", "photo")})
+        checks.ok(
+            answered[0] != answered[1],
+            f"a {route} correction to Misc that takes a listing off says so: its answer is not that of a card with no listing",
+            f"both answered {answered[0]!r}",
+        )
+
     # A CLAIM A JOIN READS TAKES THE LISTING OFF A JOINED CARD, and the answer counts those cards.
     with isolated_home():
         for _ in range(3):
@@ -2991,6 +3024,24 @@ def check_section_names(checks: Checks) -> None:
         _accepted(checks, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}, "content_digest": _digest(3)},
                   "control: a names save naming the box as it stands")
         _accepted(checks, port, "PUT", "/boxes/3", {"name": "Bulk"}, "control: a rename, which carries no layout,")
+
+    # A CARD THE FREE READER IDENTIFIED since the screen's read did not move, so the box is as read. A sale is not.
+    with _home_and_server() as (home, port):
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(5))
+        read = _digest(5)
+        capture_server.do_mark_sold(5, 2, {"cid": cid_at(5, 2)})
+        _refused(checks, home, port, "DELETE", f"/boxes/5?content_digest={read}", None,
+                 (409, "box_changed"), "control: a delete naming the box as read before a sale")
+        read = _digest(5)
+        with Store().write() as snapshot:
+            snapshot.inventory.record_identification(
+                "5/1", name="Pikachu", number="1", printed_total="100", confidence="high",
+            )
+        checks.equal(Store().read().inventory.get("5/1").state, master.IDENTIFIED,
+                     "precondition: the identification changed the card's state")
+        _accepted(checks, port, "DELETE", f"/boxes/5?content_digest={read}", None,
+                  "a delete naming the box as read before a card was identified")
 
     # TWO DIVIDERS MOVED IN ONE SAVE KEEP BOTH NAMES, also where one lands exactly on the other's old start.
     for label, edit in (

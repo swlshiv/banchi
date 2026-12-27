@@ -146,6 +146,7 @@ from pipeline import selection as selection_mod  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
 from pipeline import net  # noqa: E402
 from pipeline import worklist  # noqa: E402
+from pipeline import routing  # noqa: E402
 # ALIASED, BECAUSE `pricing` IS A LOCAL IN THIS MODULE. Two handlers bind the name to a
 # run's parsed `pricing.json`; importing the module under it would make which one you
 # got a matter of where in the function you were standing.
@@ -938,6 +939,8 @@ class BoxFacts:
     retired: FrozenSet[str] = frozenset()
     #: `(card, place)` of those still photographed and not read, which a press can read.
     captured: FrozenSet[Tuple[str, str]] = frozenset()
+    #: Those Review holds off a send now (`_review_holds`).
+    held: FrozenSet[str] = frozenset()
     #: `(run, place)` of those a press of Join Again would take up (`join_again_waits`).
     unbound: FrozenSet[Tuple[str, str]] = frozenset()
 
@@ -1014,6 +1017,12 @@ def _run_drawer(
 JOIN_AGAIN_COLUMNS = ("run", "state", "sku", "identity_source", "game")
 
 
+def held_out_games() -> Set[str]:
+    """The games a join holds out: those with no catalog, so no press gives their cards a product. A game string
+    the registry does not know is not one of them: a join stops on it by name."""
+    return {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
+
+
 def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, str]:
     """`{position: run}` of the cards among `rows` that a press of Join Again would take up. The
     rows of Runs and a claim correction's receipt both count these. `rows` are `(position,
@@ -1021,11 +1030,11 @@ def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, s
     read, and where none can wait nothing more is read.
 
     Such a card is on hand, read, and has no product. Its game has a catalog: a join holds a `misc`
-    card out, so no press gives it a product. No question is open for it in Review or Parked: that
-    one waits for an answer. It is not stood down, which the join skips. Its run was matched once:
-    before that, Join Again is not the run's next press."""
-    # A game string the registry does not know is not held out here: a join stops on it by name.
-    held_out = {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
+    card out, so no press gives it a product. No question is open for it in Review or Parked, save
+    `claim_changed` that no join has read yet (`store/queues.py` `QueueEntry`'s `claim_off`): any other
+    waits for an answer, one that took that question's place and kept its mark too. It is not stood down,
+    which the join skips. Its run was matched once: before that, Join Again is not the run's next press."""
+    held_out = held_out_games()
     waits = {
         place: run
         for place, (run, state, sku, source, game) in rows
@@ -1033,14 +1042,18 @@ def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, s
     }
     if not waits:
         return {}
-    held = [
-        (place, cleared)
-        for queue in (snapshot.review, snapshot.parked)
-        for place, cleared in queue.entries.pluck("cleared_by_human", waits).items()
-    ]
-    asked = {place for place, cleared in held if not cleared}
+    asked: Set[str] = set()
+    closed: Set[str] = set()
+    for queue in (snapshot.review, snapshot.parked):
+        held = queue.entries.select_in(("cleared_by_human", "reason"), "key", waits)
+        # The mark is no column, so these entries alone are loaded.
+        claims_open = {place for place, (cleared, reason) in held if not cleared and reason == routing.CLAIM_CHANGED}
+        queue.entries.load(claims_open)
+        read = {place for place in claims_open if (queue.entries[place].claim_off or {}).get("joined")}
+        asked.update(place for place, (cleared, _reason) in held if not cleared and place not in claims_open - read)
+        closed.update(place for place, (cleared, _reason) in held if cleared)
     # A stood-down card holds a closed entry, so only those are asked about.
-    closed = {place for place, cleared in held if cleared} - asked
+    closed -= asked
     if closed:
         asked |= snapshot.stood_down(closed)
     waits = {place: run for place, run in waits.items() if place not in asked}
@@ -1075,7 +1088,8 @@ def _box_names() -> Dict[int, "BoxFacts"]:
     for a box that has since been deleted (D10 ruling 3): the run remembers a box the store
     no longer has, and a missing name is the honest rendering of that.
 
-    IT READS THE CARDS AND NOTHING ELSE. This used to parse `inventory.json` directly rather
+    IT READS THE CARDS, AND THE REVIEW QUESTION EACH HOLDS OPEN IN THE SAME STATEMENT.
+    This used to parse `inventory.json` directly rather
     than take `Store().read()`, because that read also parsed the identification cache and
     both queue files — measured at 7.3ms against 4.5ms over a 268KB cache nothing here
     reads. Since D88 a snapshot loads only the tables a caller touches, so the ordinary read
@@ -1088,8 +1102,8 @@ def _box_names() -> Dict[int, "BoxFacts"]:
 
     THE RUN SET IS NOW ONE INDEXED QUERY PER REGISTRY BOX, NEVER A FILTER-LESS PASS OVER
     `cards`. `inventory.boxes` is the registry — a handful of rows —
-    and `select(("run",), box=b)` is the same indexed column read `_positions_in` already
-    relies on, so this walks `O(boxes) x O(cards per box)` rather than `O(all cards)`.
+    and `store/db.py` `box_cards` reads one box by its index, the columns that Join Again asks about with
+    it, so this walks `O(boxes) x O(cards per box)` rather than `O(all cards)`.
     """
     try:
         snapshot = Store().read()
@@ -1098,23 +1112,29 @@ def _box_names() -> Dict[int, "BoxFacts"]:
         cids: Dict[int, set] = {}
         retired: Dict[int, set] = {}
         captured: Dict[int, set] = {}
+        held: Dict[int, set] = {}
         judged: Dict[int, list] = {}
         for key in inventory.boxes:
             try:
                 box = int(key)
             except (TypeError, ValueError):
                 continue
-            rows = list(inventory.cards.select(("cid", *JOIN_AGAIN_COLUMNS), box=box))
-            stamps = [(run, cid, state) for _key, (cid, run, state, *_rest) in rows]
-            judged[box] = [(place, tuple(values)) for place, (_cid, *values) in rows]
-            runs_here = {run for run, _cid, _state in stamps if isinstance(run, str) and run.strip()}
+            # (place, run, cid, state, sku, open question, identity source, game)
+            rows = snapshot.box_cards(box)
+            runs_here = {run for _place, run, *_rest in rows if isinstance(run, str) and run.strip()}
             if runs_here:
                 present[box] = runs_here
-            cids[box] = {cid for _run, cid, _state in stamps if cid}
-            retired[box] = {cid for _run, cid, state in stamps if cid and state == master.RETIRED}
-            captured[box] = {
-                (cid, place) for place, (cid, _run, state, *_rest) in rows if cid and state == master.CAPTURED
+            cids[box] = {cid for _place, _run, cid, *_rest in rows if cid}
+            retired[box] = {cid for _place, _run, cid, state, *_rest in rows if cid and state == master.RETIRED}
+            captured[box] = {(cid, place) for place, _run, cid, state, *_rest in rows if cid and state == master.CAPTURED}
+            held[box] = {
+                cid for _place, _run, cid, state, sku, reason, *_rest in rows
+                if cid and master.state_is_on_hand(state) and reason is not None and _review_holds(sku, reason)
             }
+            judged[box] = [
+                (place, (run, state, sku, source, game))  # `JOIN_AGAIN_COLUMNS`
+                for place, run, _cid, state, sku, _reason, source, game in rows
+            ]
         waits = join_again_waits(snapshot, [row for rows in judged.values() for row in rows])
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
@@ -1142,6 +1162,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             cids=frozenset(cids.get(box, ())),
             retired=frozenset(retired.get(box, ())),
             captured=frozenset(captured.get(box, ())),
+            held=frozenset(held.get(box, ())),
             unbound=frozenset((waits[place], place) for place, _row in judged.get(box, ()) if place in waits),
         )
     return names
@@ -2769,7 +2790,9 @@ _MANIFESTS = files.FileMemo()
 
 def _manifest(directory: Path) -> dict:
     try:
-        return _MANIFESTS.get(directory / run_files.MANIFEST, lambda path: json.loads(path.read_text()))
+        return _MANIFESTS.get(
+            directory / run_files.MANIFEST, lambda path: run_files.without_source_sends(json.loads(path.read_text()))
+        )
     except (OSError, ValueError):
         return {}
 
@@ -2800,25 +2823,47 @@ def _read_pricing(table: Path) -> dict:
     return out
 
 
-# HOW MANY CARDS EACH RUN ANSWERED, counted once per version of its `identifications.json`: the file can be
-# megabytes and the run list is polled. Only the number is held.
+def _unanswered(cards: dict) -> FrozenSet[str]:
+    """The places of a run's records that hold no answer."""
+    return frozenset(key for key, record in cards.items() if not record.get("identification"))
+
+
+# HOW MANY CARDS EACH RUN ANSWERED, AND WHICH OF THEM HOLD NO ANSWER, read once per version of its
+# `identifications.json`: the file can be megabytes and the run list is polled.
 _ANSWERED_COUNTS = files.FileMemo()
 
 
-def _answered_count(directory: Path) -> Optional[int]:
-    """How many cards `--run <name>` selects from this run's own answers (`Run.answered_keys`), a card that
-    failed before the join included. None where the run has no answers file it can read."""
+def _answered_count(directory: Path) -> Optional[Tuple[int, Tuple[str, ...]]]:
+    """`(answered, unanswered)`: how many cards `--run <name>` selects from this run's own answers
+    (`Run.answered_keys`), a card that failed before the join included, and the places of those saved with no
+    answer. None where the run has no answers file it can read."""
+
+    def read(path: Path) -> Tuple[int, Tuple[str, ...]]:
+        cards = json.loads(path.read_text("utf-8")).get("cards") or {}
+        return len(cards), tuple(sorted(_unanswered(cards), key=claims.by_position))
+
     try:
-        return _ANSWERED_COUNTS.get(
-            directory / run_files.IDENTIFICATIONS,
-            lambda path: len(json.loads(path.read_text("utf-8")).get("cards") or {}),
-        )
+        return _ANSWERED_COUNTS.get(directory / run_files.IDENTIFICATIONS, read)
     except (OSError, ValueError, AttributeError, TypeError):
         return None
 
 
 # WHICH OF A RUN'S CARDS TOOK A SAVED ANSWER, read once per version of its `identifications.json`.
-_CACHED_KEYS = files.FileMemo()
+_SAVED_KEYS = files.FileMemo()
+
+
+def _saved_keys(directory: Path) -> Optional[FrozenSet[str]]:
+    """The places of this run's records that took a saved answer. None where the run has no answers file it
+    can read."""
+
+    def read(path: Path) -> FrozenSet[str]:
+        cards = json.loads(path.read_text("utf-8")).get("cards") or {}
+        return frozenset(key for key, record in cards.items() if record.get("cached"))
+
+    try:
+        return _SAVED_KEYS.get(directory / run_files.IDENTIFICATIONS, read)
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
 
 
 def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
@@ -2829,17 +2874,8 @@ def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
     sent = manifest.get("submitted")
     if not isinstance(sent, list):
         return None
-    try:
-        cached = _CACHED_KEYS.get(
-            directory / run_files.IDENTIFICATIONS,
-            lambda path: frozenset(
-                key for key, record in (json.loads(path.read_text("utf-8")).get("cards") or {}).items()
-                if record.get("cached")
-            ),
-        )
-    except (OSError, ValueError, AttributeError, TypeError):
-        return None
-    return len(cached.difference(sent))
+    saved = _saved_keys(directory)
+    return None if saved is None else len(saved.difference(sent))
 
 
 def _own_entry(entry):
@@ -2908,7 +2944,7 @@ def _phase(manifest: dict, live: bool) -> str:
     """
     if live:
         return "identifying"
-    # A RUN OF EMPTY SLOTS ONLY (`settle_nothing_to_join`) IS FINISHED: it has no join, emit or reconcile
+    # A RUN WITH NO CARD TO JOIN (`settle_nothing_to_join`) IS FINISHED: it has no join, emit or reconcile
     # to wait for. The marker is the one stored fact here, because the cards' retirement lives in the store.
     if manifest.get("nothing_to_join"):
         return "done"
@@ -3199,7 +3235,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     # now. Null where that is not known (no box read, or a run that names no card). Empty once a later read
     # took them all, so the screen stops asking.
     to_identify = None
-    if pid is None and names and phase in ("failed", "ready", "identify"):
+    # A collect that saved no answer tells him to press Identify, so it too says whether a card still waits.
+    saved_none = bool(manifest.get("collected")) and manifest.get("written") == []
+    if pid is None and names and (saved_none or phase in ("failed", "ready", "identify")):
         ids = _run_card_ids(directory, manifest)
         if ids:
             to_identify = sorted(
@@ -3209,6 +3247,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     unsent = _unsent(manifest) if _cut_off(manifest) else None
     unsent_read, open_unsent_read, out_read = _read_since(manifest, names)
     unsent_press = run_files.unsent_press(directory, manifest)
+    answers = _answered_count(directory)
     return {
         "run": directory.name,
         "path": str(directory),
@@ -3280,8 +3319,10 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "may_be_billed": len(billed),
         # Of those, the ones with no answer saved that the operator has released and no resume has taken up.
         "released": len(released),
-        # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
+        # The run has no card to join, so the screen draws no join, file or compare for it. Every card was
+        # retired as an empty slot, or, with `nothing_written`, no answer was written to a card.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
+        "nothing_written": bool(manifest.get("nothing_written")),
         # THE CARDS THIS RUN'S READ RETIRED AS EMPTY SLOTS (`identify` records them) AND STILL RETIRED, by place.
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
@@ -3294,7 +3335,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         ),
         # THE RUN PICKER'S COUNT: what picking this run selects. `counts.cards_in` leaves out a card that
         # failed before the join, and `photographed` a card answered from the store.
-        "answered": _answered_count(directory),
+        "answered": None if answers is None else answers[0],
+        # The places of those saved with no answer: a screen takes them off `answered` to say what was read.
+        "no_answer": [] if answers is None else list(answers[1]),
         # A RUN WITH NO ANSWERS IS ONE OF TWO, and the picker says which: a run that sent nothing, whose
         # recorded cards are counted here and taken by picking it, or a read whose answers are not in,
         # which picking it refuses.
@@ -3379,11 +3422,18 @@ def do_pipeline_run(name: str) -> dict:
     polling it sees a run started by a terminal exactly as it sees one started by itself.
     """
     directory = _open_run(name)
-    body = _summary(directory)
+    # ONE STORE READ, for the run and for its Review count: this is the polled route.
+    names = _box_names()
+    body = _summary(directory, names)
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
     body["already_answered"] = _already_answered(directory, body["manifest"])
+    # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two screens say
+    # one number. Absent where the store cannot be read: the page draws the last join's.
+    if body["joined"] and names:
+        waiting = frozenset().union(*(facts.held for facts in names.values()))
+        body["in_review"] = len(waiting & _run_card_ids(directory, body["manifest"]))
     return body
 
 
@@ -4028,6 +4078,8 @@ class UnsentLedger(NamedTuple):
     # sku -> the joined runs' own copies a send holds back because their read disputes the listing
     # (`join.read_holds_back`). Every held copy of the SKU is out of `matched` and `stamped`, so never counted as ready.
     disputed: Dict[str, Set[str]]
+    # The table copies a send leaves in Review (`cli/resolve.py` `send_leaves`): in no SKU's pool.
+    left: Set[str]
 
     def own(self, sku: str, runs: Iterable[str]) -> List[str]:
         """These runs' own copies of one SKU that are still on hand, as keys in box order."""
@@ -4147,6 +4199,7 @@ def _unsent_ledger(
     tables: Sequence[Tuple["run_files.Run", dict]],
     down: Set[str],
     closed: Callable[[str], bool],
+    leaves: Callable[[master.Card], bool],
 ) -> UnsentLedger:
     """THE ARITHMETIC `emit` DOES, DONE HERE SO THE SCREEN AGREES WITH THE PRESS
     (D156).
@@ -4288,6 +4341,20 @@ def _unsent_ledger(
             card = carried.get(key) or inventory.cards.get(key)
             if card is not None:
                 known[key] = card
+    # A COPY THE SEND LEAVES IN REVIEW IS IN NO ROW AND NO COUNT (`cli/resolve.py` `send_leaves`). One whose read
+    # disputes the listing stays, so its row says why, below.
+    left: Set[str] = set()
+    for sku, keys in positions.items():
+        for key in list(keys):
+            card = known.get(key)
+            if card is None or card.sku or not leaves(card):
+                continue
+            if sku in listed_as and join.read_holds_back(card, False, partial(closed, key), listed_as[sku]):
+                continue
+            del keys[key]
+            for mine in per_run.values():
+                mine.get(sku, set()).discard(key)
+            left.add(key)
     stamped = {
         sku: {row.key for row in rows if master.is_on_hand(row)} for sku, rows in by_sku.items()
     }
@@ -4334,7 +4401,7 @@ def _unsent_ledger(
             disputed[sku] = held & drawn
     ledger = UnsentLedger(
         stamped=stamped, matched=matched, by_run={}, held_out=held_out, live_out=live_out,
-        on_hand=on_hand, disputed=disputed,
+        on_hand=on_hand, disputed=disputed, left=left,
     )
     for name, mine in matched.items():
         ledger.by_run[name] = sum(ledger.unsent(sku, [name]) for sku in mine)
@@ -4382,6 +4449,27 @@ def _on_hand_by_run(inventory: master.Inventory, runs: Iterable[str]) -> Dict[st
             if run in named:
                 counts[run] = counts.get(run, 0) + 1
     return counts
+
+
+def _review_holds(sku: Optional[str], reason: str) -> bool:
+    """Whether an open Review question holds its card off a send: the card has no listing, or a send withholds it
+    by its name (a warning on a listed card does not stop its send)."""
+    return not sku or reason == routing.NAME_DISPUTED
+
+
+def _held_by_review(inventory: master.Inventory, owed: list) -> Set[str]:
+    """The names of the cards among Review's `owed` entries that Review holds off a send (`_review_holds`).
+
+    It takes the columns `_on_hand_by_run` took, so on the worklist it costs no read of its own."""
+    asked = {str(entry.position): entry.reason for entry in owed}
+    held: Set[str] = set()
+    for state in master.STATES:
+        if state in master.TERMINAL_STATES:
+            continue
+        for key, (sku, cid) in inventory.cards.select(("sku", "cid"), state=state):
+            if key in asked and cid and _review_holds(sku, asked[key]):
+                held.add(cid)
+    return held
 
 
 def _follows_its_cards(directory: Path, snapshot: Optional[Snapshot]) -> bool:
@@ -4837,7 +4925,10 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     ledger: Optional[UnsentLedger] = None
     if snapshot is not None and tables:
-        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader())
+        ledger = _unsent_ledger(
+            snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader(),
+            run_resolve.send_leaves(snapshot),
+        )
         for row in roster:
             held = ledger.by_run.get(row["run"], 0)
             row["unsent"] = held
@@ -5036,7 +5127,18 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             merged[sku] = built
     # ------------------------------------------------------------------------------------
 
+    emptied: List[str] = []  # the rows whose every copy a send leaves in Review
     for sku, row in merged.items():
+        # A COPY THE SEND LEAVES IN REVIEW LEAVES THE ROW, and the claim its table made with it.
+        removed = 0
+        if ledger is not None and ledger.left:
+            places = row.get("positions") or []
+            row["positions"] = [
+                p for p in places
+                if p.get("box") is None or p.get("index") is None
+                or master.position_key(int(p["box"]), int(p["index"])) not in ledger.left
+            ]
+            removed = len(places) - len(row["positions"])
         # THE CAP, COMPUTED ONCE ACROSS THE RUNS THIS SCREEN IS SHOWING.
         #
         # `pipeline/join.py:add_to_quantity` spends `live_cap - copies_out` per RUN against a
@@ -5050,7 +5152,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # `claimed_add` IS WHAT THE RUNS' TABLES SAY AND `add_to_quantity` IS WHAT CAN
         # ACTUALLY GO. Drawing the sum would put "7" in the Qty column of a card four of which
         # may be listed, which is the same false-sentence failure D59 named.
-        claimed = sum(leg.get("add_to_quantity") or 0 for leg in row["in"])
+        claimed = max(0, sum(leg.get("add_to_quantity") or 0 for leg in row["in"]) - removed)
         held = len(row.get("positions") or [])
         row["claimed_add"] = claimed
         if ledger is None:
@@ -5131,17 +5233,27 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         if row["add_to_quantity"] > 0:
             row["nothing_to_add"] = None
             row["at_cap"] = False
+        # A ROW WITH NO COPY LEFT IS NOT DRAWN, save one with copies held by hand: it is where Unhold is pressed.
+        if removed and not row["positions"] and not row.get("on_hand") and not (row.get("listing") or {}).get("held_copies"):
+            emptied.append(sku)
+    for sku in emptied:
+        del merged[sku]
 
+    owed = [] if snapshot is None else snapshot.review.owed_entries(snapshot.inventory.cards)
     unreachable = (
-        _unreachable(
-            snapshot.inventory,
-            len(snapshot.review.owed_entries(snapshot.inventory.cards)),
-            root,
-        )
+        _unreachable(snapshot.inventory, len(owed), root)
         if snapshot is not None
         else {"captured": 0, "in_review": 0, "unjoined": []}
     )
     unreachable["reallocated"] = reallocated
+
+    # EACH LOADED BATCH SAYS HOW MANY OF ITS CARDS REVIEW HOLDS NOW. `counts.queued_main` is what its last
+    # join queued, and a claim change or an answer since moves this and not that. Unknown with no store.
+    if snapshot is not None:
+        waiting = _held_by_review(snapshot.inventory, owed)
+        for row in summaries:
+            directory = Path(row["path"])
+            row["in_review"] = len(waiting & _run_card_ids(directory, _manifest(directory))) if waiting else 0
 
     # EACH NEW COPY'S GROUP, THE ENGINE'S OWN: `suggest.review` for a listing that is not live.
     groups = worklist.new_copy_groups(
@@ -5729,7 +5841,8 @@ def do_pipeline_movers() -> dict:
     the person decides. THEN is the archive bucket covering the SKU's `first_seen_live` day (not its listing day)
     (D219), NOW is the `readings` table (D189). A SKU with neither is counted in `unmeasured`,
     never dropped. `refresh` is `pipeline/pricerefresh.py`'s note, or null if no scheduled read
-    has ever run.
+    has ever run. `live_unread` says that the export of live listings is there and cannot be read,
+    so a `listed` of 0 then does not mean that nothing is listed.
     """
     try:
         snapshot = Store().read()
@@ -5777,6 +5890,7 @@ def do_pipeline_movers() -> dict:
     return {
         "threshold": str(price_movers.THRESHOLD),
         "listed": len(live_skus),
+        "live_unread": not live_skus and _live_unread(_live_rows_for_trends()),
         "unmeasured": unmeasured + len(live_skus) - len(listed),
         "movers": rows,
         "refresh": pricerefresh.read_status(),
@@ -6714,11 +6828,9 @@ def _newest_live_listing() -> Tuple[Optional[str], Dict[str, Tuple[Optional[str]
     `(None, {})` when none was ever fetched. Read once per file CONTENT: the key is the name with the
     file's size and modified time. The name alone is not enough, because a fetch names its file to the
     second (`do_live_export`) and a second fetch in the same second rewrites the same name."""
-    directory = files.inventory_dir() / LIVE_DIR
-    fetched = sorted(directory.glob(f"{LIVE_PREFIX}*.csv")) if directory.is_dir() else []
-    if not fetched:
+    newest = _newest_live_export()
+    if newest is None:
         return None, {}
-    newest = fetched[-1]
     try:
         stat = newest.stat()
     except OSError:
@@ -9069,8 +9181,8 @@ def _trends_for_entries(
     #
     # A HOST THAT ASKS FOR A LONG WAIT AND GAVE NOTHING is said to the overnight walk
     # (`do_price_trends_preload`), which then ends. A short burst of refusals carries no such
-    # wait. With `ends_on_long_wait` (the walk's one call over every live row) the rows are read
-    # in the preload's own steps, so it can end between two of them.
+    # wait. With `ends_on_long_wait` (the walk's live rows) the rows are read in the preload's own
+    # steps, so no call asks on past a long wait.
     readings: Dict[str, Any] = {}
     waits = False
     step = TREND_PRELOAD_CHUNK if ends_on_long_wait else max(1, len(rows))
@@ -9140,6 +9252,11 @@ TREND_LONG_WAIT_SECONDS = 25.0
 #: Why a row the walk never asked about was not read.
 TREND_HOST_WAITS = "The price host asked for a long wait, so this card's history was not read."
 
+#: What the note says in place of all being well where the live export is there and cannot be read.
+TREND_LIVE_UNREADABLE = (
+    "Banchi could not read your saved live listings, so the sales history of some was not read. Press Refresh Now."
+)
+
 
 #: What `do_prices_refresh` narrows the overnight walk to, ambient so the walk keeps its one
 #: signature (T7's `price_moves` plants a helper by that exact line). `only`: the SKUs to ask
@@ -9165,55 +9282,89 @@ def do_price_trends_preload() -> dict:
     spends, sweeps or writes a price. The test for that reads this function's own calls.
 
     A failed step is named, never dropped: a refused run lands in `failed` and its rows in
-    `refused`, and the caller's note says how many of how many were read.
+    `refused`, and the caller's note says how many of how many were read. A live export that cannot be
+    read is `live_unread`, which the screen says in words of its own.
 
     A HOST THAT ASKS FOR A LONG WAIT ENDS THE WALK once a step read nothing: asking every card
-    would hold the refresh for hours. The rows left are counted as not read.
+    would hold the refresh for hours. The rows left are counted as not read. So the walk asks the
+    cards never read first (`_walk_order`).
+
+    EACH STEP IS ONE CHUNK THROUGH ONE READER, told to `_PRELOAD_PROGRESS` before it and saved as
+    it is read, so a walk that is cut keeps what it read.
     """
     only, progress = _PRELOAD_ONLY.get(), _PRELOAD_PROGRESS.get()
     work = do_pipeline_worklist([])
-    doors = _run_doors(work)
-    by_door: Dict[str, List[str]] = {}
-    for sku, door in doors.items():
-        if only is None or sku in only:
-            by_door.setdefault(door, []).append(sku)
+    listed, walk = _walk_order(_run_doors(work), only)
     read: Dict[str, list] = {}
     refused: Dict[str, str] = {}
     failed: List[str] = []
-    total = sum(len(skus) for skus in by_door.values())
+    total = sum(len(skus) for _door, skus in walk)
     waits = False
-    for door, skus in by_door.items():
-        for at in range(0, len(skus), TREND_PRELOAD_CHUNK):
-            if progress is not None:
-                progress(len(read) + len(refused), total)
-            chunk = skus[at:at + TREND_PRELOAD_CHUNK]
-            if waits:
-                refused.update({sku: TREND_HOST_WAITS for sku in chunk})
-                continue
-            try:
-                answer = do_pipeline_trends(door, chunk)
-            except Exception as caught:  # ANY failure costs this chunk only; strips already read stay
-                failed.append(f"{door}: {caught}")
-                refused.update({sku: str(caught) for sku in chunk})
-                continue
-            read.update({sku: found["ranges"] for sku, found in answer["skus"].items()})
-            refused.update(answer["refused"])
-            waits = bool(answer.get("host_waits"))
+    for door, skus in walk:
+        if progress is not None:
+            progress(len(read) + len(refused), total)
+        if waits:
+            refused.update({sku: TREND_HOST_WAITS for sku in skus})
+            continue
+        try:
+            answer = do_pipeline_trends(door, skus) if door is not None else _preload_live(listed or {}, skus)
+        except Exception as caught:  # ANY failure costs this chunk only; strips already read stay
+            failed.append(f"{door or 'live listings'}: {caught}")
+            refused.update({sku: str(caught) for sku in skus})
+            continue
+        read.update({sku: found["ranges"] for sku, found in answer["skus"].items()})
+        refused.update(answer["refused"])
+        waits = bool(answer.get("host_waits"))
+    # A LIVE EXPORT THAT IS THERE AND CANNOT BE READ leaves its cards in no step, so the read is not ok.
+    # It is named LAST, so the note's one message is another step's where one failed too.
+    live_unread = _live_unread(listed)
+    if live_unread:
+        failed.append(TREND_LIVE_UNREADABLE)
     current = [str(row["sku"]) for row in work["skus"]]
-    # EVERY OTHER LISTED SKU, through the same walk: one no open run holds, or one whose run row can add no copy.
-    listed, live_read, live_refused, live_failed, live = _preload_live(set(doors), only, waits)
-    read.update(live_read)
-    refused.update(live_refused)
-    failed.extend(live_failed)
     return {
-        "asked": sum(len(skus) for skus in by_door.values()) + len(listed),
+        "live_unread": live_unread,
+        "asked": total,
         "skus": read,
         "refused": refused,
         "failed": failed,
         # WHAT THE SAVE MAY KEEP. `None` prunes nothing: a partial read (`only`), or a live export that is
         # missing or cannot be read, saw too little to say that a card is gone.
-        "current": None if only is not None or live is None else list(dict.fromkeys(current + live)),
+        "current": None if only is not None or listed is None else list(dict.fromkeys(current + list(listed))),
         "partial": only is not None,
+    }
+
+
+def _walk_order(
+    doors: Dict[str, str], only: Optional[Set[str]]
+) -> Tuple[Optional[Dict[str, dict]], List[Tuple[Optional[str], List[str]]]]:
+    """The overnight walk's steps: `(listed, walk)`. Each step is `(run, skus)`, or `(None, skus)` for
+    listed cards that no run reads (no run in `doors`): one reader, `TREND_PRELOAD_CHUNK` SKUs at most.
+
+    THE CARDS NEVER READ GO FIRST, THEN THE OLDEST SAVED HISTORY (`_history_ages`), over both readers, so a
+    price host that ends the walk early does not leave the same cards unread night after night.
+
+    `listed` is `_live_rows_for_trends`."""
+    listed = _live_rows_for_trends()
+    readers: Dict[Optional[str], List[str]] = {}
+    for sku, door in doors.items():
+        readers.setdefault(door, []).append(sku)
+    readers[None] = [sku for sku in listed or {} if sku not in doors]
+    ages = _history_ages()
+    walk: List[Tuple[Optional[str], List[str]]] = []
+    for door, held in readers.items():
+        skus = sorted((sku for sku in held if only is None or sku in only), key=lambda sku: ages.get(sku, ""))
+        walk.extend((door, skus[at:at + TREND_PRELOAD_CHUNK]) for at in range(0, len(skus), TREND_PRELOAD_CHUNK))
+    walk.sort(key=lambda step: ages.get(step[1][0], ""))
+    return listed, walk
+
+
+def _history_ages() -> Dict[str, str]:
+    """SKU -> the day its saved history reaches, or the day it was read where it names none. A SKU never read
+    has no entry."""
+    return {
+        sku: entry.get("through")
+        or clock.central_day(datetime.fromtimestamp(entry.get("at") or 0, tz=timezone.utc)).isoformat()
+        for sku, entry in pricerefresh.read_trends().items()
     }
 
 
@@ -9432,7 +9583,9 @@ def _prices_refresh_steps(
     # 4. the sales history, last, because it is the slow one.
     if history is not None:
         only = _stale_history(do_pipeline_worklist([])) if history == "stale" else None
-        if only is not None and not only:
+        # A live export that cannot be read hides its stale cards from `only`, so the walk still runs and names it.
+        if only is not None and not only and not _live_unread(_live_rows_for_trends()):
+            pricerefresh.live_read_again()
             pricerefresh.note_step("history", True, read=0, asked=0, message="")
         else:
             tell("history")
@@ -9499,13 +9652,15 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
     answers 202 at once; steps 2 and 3 can outlast a request slot (DEBT11). One run goes at a
     time: a press while one runs answers `running` and starts nothing. A press inside
     `REFRESH_DEBOUNCE_S` of a finished run is refused unless the body says `force`, which the screen
-    sends only from "Try again". FREE, and only a press calls it."""
+    sends only from "Try again". A saved Trends note that marks the live listings unread is not held off
+    either: the screen then says "Press Refresh Now". FREE, and only a press calls it."""
     force = bool(payload.get("force"))
     with _REFRESH_LOCK:
         if _REFRESH["state"] == "running":
             return HTTPStatus.ACCEPTED, {"state": "running", "started": False}
         finished = _REFRESH["finished_at"]
-        if not force and finished is not None and time.time() - finished <= REFRESH_DEBOUNCE_S:
+        recent = finished is not None and time.time() - finished <= REFRESH_DEBOUNCE_S
+        if not force and recent and not ((pricerefresh.read_status() or {}).get("trends") or {}).get("live_unread"):
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "refresh_too_soon",
@@ -9549,7 +9704,8 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
     it runs the refresh `#/pricing` runs (`do_prices_refresh`, with these runs added) and
     checks the outcome: every named run must now be from today, or `PipelineRefusal` says why in a
     sentence and nothing is sent. A refresh that fails for another run's sake does not stop a send
-    whose own runs came out current.
+    whose own runs came out current. A run that holds a card waiting on an emptied claim
+    (`cli/resolve.py` `emptied_waiting`) is refused as `join_first` before the refresh joins it.
 
     CALLERS: `do_send` (before its receipt exists, so a refusal leaves none) and `cli/cmd_emit.run`,
     which is the one door every other route's `emit` passes through (`do_pipeline_emit`,
@@ -9572,6 +9728,16 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
             HTTPStatus.CONFLICT, "prices_stale",
             f"{start} Fetch a new export and name it, or leave the file off so the runs' own are refreshed.",
         )
+    # THE REFRESH JOINS, and a join binds a card whose claim was emptied, so such a card is named first.
+    snapshot = Store().read()
+    held = run_resolve.emptied_waiting(snapshot)
+    for run in opened if held else ():
+        missing = sorted(held & run_resolve.positions_of(run, snapshot.inventory))
+        if missing:
+            from cli import cmd_emit  # lazy: cmd_emit imports this module
+
+            sentence, owed = cmd_emit.unjoined_owed(run, missing, snapshot)
+            raise PipelineRefusal(HTTPStatus.CONFLICT, "join_first", sentence, {"join": owed})
     answer = do_prices_refresh(progress, history=None, also=[str(name) for name in names])
     reopened = [run_files.open_run(_open_run(str(name))) for name in names]
     if not run_files.stale_runs(reopened):
@@ -9590,16 +9756,27 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
     raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_stale", f"{start} Refreshing them failed: {cause}")
 
 
+def _newest_live_export() -> Optional[Path]:
+    """The newest live export on disk, or None where none was ever fetched."""
+    directory = files.inventory_dir() / LIVE_DIR
+    fetched = sorted(directory.glob(f"{LIVE_PREFIX}*.csv")) if directory.is_dir() else []
+    return fetched[-1] if fetched else None
+
+
+def _live_unread(listed: Optional[Dict[str, dict]]) -> bool:
+    """Whether `_live_rows_for_trends` answered None over an export that is there: it cannot be read."""
+    return listed is None and _newest_live_export() is not None
+
+
 def _live_rows_for_trends() -> Optional[Dict[str, dict]]:
     """`{sku: {"name", "row"}}` for the SKUs the newest live export lists with live copies, read off
     that file's own rows. `None` where there is no export or it cannot be read:
     that names no live card, which is not the same as nothing being listed."""
-    directory = files.inventory_dir() / LIVE_DIR
-    fetched = sorted(directory.glob(f"{LIVE_PREFIX}*.csv")) if directory.is_dir() else []
-    if not fetched:
+    newest = _newest_live_export()
+    if newest is None:
         return None
     try:
-        export = tcgcsv.read_export(fetched[-1])
+        export = tcgcsv.read_export(newest)
         live = sendguard.live_by_sku(export.rows, export.header)
     except (tcgcsv.MalformedCsv, OSError, ValueError):
         return None
@@ -9611,31 +9788,12 @@ def _live_rows_for_trends() -> Optional[Dict[str, dict]]:
     }
 
 
-def _preload_live(
-    taken: Set[str], only: Optional[Set[str]], waits: bool
-) -> Tuple[List[str], Dict[str, list], Dict[str, str], List[str], Optional[List[str]]]:
-    """The overnight walk over listed SKUs the run reads do not cover (`taken`), in the preload's own
-    chunks. A long wait from the price host ends it (`waits`: the run reads already met one). Returns
-    `(asked, strips, refused, failed, live)`: `live` is every listed SKU, or `None` where the export
-    could not be read."""
-    listed = _live_rows_for_trends()
-    if listed is None:
-        return [], {}, {}, [], None
-    live = list(listed)
-    wanted = [sku for sku in live if sku not in taken and (only is None or sku in only)]
-    if not wanted:
-        return wanted, {}, {}, [], live
-    if waits:
-        return wanted, {}, {sku: TREND_HOST_WAITS for sku in wanted}, [], live
-    # ONE CALL: the reader keeps its own courtesy pace per product, and it never raises per product.
-    try:
-        answer = _trends_for_entries(
-            listed, wanted, {"live": True}, missing="{sku}", skip_at_cap=False, ends_on_long_wait=True
-        )
-    except Exception as caught:  # noqa: BLE001 - named, never silent; the strips already read stay
-        return wanted, {}, {sku: str(caught) for sku in wanted}, [f"live listings: {caught}"], live
-    strips = {sku: found["ranges"] for sku, found in answer["skus"].items()}
-    return wanted, strips, dict(answer["refused"]), [], live
+def _preload_live(listed: Dict[str, dict], skus: List[str]) -> dict:
+    """One step of the overnight walk over listed cards that no run reads: the Trends read of `skus`, off the
+    live export's own rows, saved as it is read."""
+    return _trends_for_entries(
+        listed, skus, {"live": True}, missing="{sku}", skip_at_cap=False, ends_on_long_wait=True
+    )
 
 
 def do_pipeline_saved_trends() -> dict:
@@ -9756,7 +9914,10 @@ def do_price_facts(sku: str) -> dict:
             own_row = row
         tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
     if tables:
-        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader())
+        ledger = _unsent_ledger(
+            snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader(),
+            run_resolve.send_leaves(snapshot),
+        )
     at = None if reading is None else int(reading.at)
     prices = None if reading is None else {
         "market": reading.market,
@@ -10202,13 +10363,21 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
 
     # A card's game and set as it claims them now. A card whose game changed is not in the fetch,
     # unless no other card is left: then its new game's export lets the join file it in Review.
-    cards = run_resolve.current_claims({"cards": cards}, Store().read().inventory, by_key=False)["cards"]
-    counted = [r for r in cards.values() if r.get("status") != run_resolve.GAME_CHANGED] or list(cards.values())
+    snapshot = Store().read()
+    now = run_resolve.current_claims({"cards": cards}, snapshot.inventory, by_key=False)
+    if run.store_backed:  # its records name the card's game as it is now: the cache says what was read
+        now = run_resolve.read_as_now(now, snapshot)
+    cards = now["cards"]
+    counted = {k: r for k, r in cards.items() if r.get("status") != routing.GAME_CHANGED} or cards
 
     by_game: Dict[str, dict] = {}
-    for record in counted:
+    for key, record in counted.items():
         game = record.get("game") or game_registry.DEFAULT_GAME
         hint = (record.get("set_hint") or "").strip()
+        # A CARD THAT KEEPS ITS PRODUCT IS FETCHED FOR THAT PRODUCT'S GAME AND SET, whatever it claims now.
+        card = snapshot.inventory.cards.get(key) if run.store_backed else None
+        if kept := run_resolve.listing_game(card, snapshot):
+            game, hint = kept, (snapshot.skus.entries[card.sku].set_name or "").strip()
         held = by_game.setdefault(game, {"cards": 0, "hinted": 0, "hints": set()})
         held["cards"] += 1
         if hint:
@@ -10231,17 +10400,20 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
 
 
 def nothing_to_join(directory: Path) -> bool:
-    """True when every card this run holds was retired as an empty slot, so the run has no card to
-    join and no game to ask TCGplayer for. Both ways into a join ask this first: the `identify` press
-    that just retired them (`cli/cmd_identify.py`), and `do_run_match`, which the screen calls for any
-    run waiting at join. A run whose cards cannot be read, or that holds one card still on hand, is
-    not empty: the join runs as before."""
+    """True when every card this run holds was retired as an empty slot, or when it holds no card and only
+    answers written to none (`no_card`, `cli/cmd_identify.py`), so the run has no card to join and no game
+    to ask TCGplayer for. Both ways into a join ask this first: the `identify` press that just ended
+    (`cli/cmd_identify.py`), and `do_run_match`, which the screen calls for any run waiting at join. A run
+    whose cards cannot be read, or that holds one card still on hand, is not empty: the join runs as before."""
     try:
-        cards = run_files.open_run(directory).read_identifications().get("cards") or {}
+        saved = run_files.open_run(directory).read_identifications()
     except run_files.RunError:
         return False
+    cards = saved.get("cards") or {}
+    if not cards:
+        return bool(saved.get("no_card"))
     held = Store().read().inventory.cards
-    return bool(cards) and all(
+    return all(
         key in held and held[key].state == master.RETIRED and held[key].retire_reason == master.EMPTY_SLOT
         for key in cards
     )
@@ -10253,7 +10425,10 @@ def settle_nothing_to_join(directory: Path) -> bool:
     press and `_match_locked`."""
     if not nothing_to_join(directory):
         return False
-    run_files.open_run(directory).set(nothing_to_join=True)
+    run = run_files.open_run(directory)
+    # NO CARD AT ALL is not an empty slot: every answer was for a card it could not be written to.
+    unwritten = not run.read_identifications().get("cards")
+    run.set(nothing_to_join=True, **({"nothing_written": True} if unwritten else {}))
     return True
 
 
@@ -11140,9 +11315,11 @@ def do_pipeline_export(name: str, payload: dict) -> dict:
             ) from None
 
     # A PARTIAL FETCH STILL ANSWERS FOR THE ASKED GAME ONLY IF THE FILE'S OWN PRODUCT LINE SAYS IT IS THAT GAME.
+    # A RUN WHOSE EVERY CARD GOES TO REVIEW FOR A CHANGED GAME NEEDS NO CATALOG, so the plan names none: the
+    # file then answers for the game it was asked for.
     answers_for = (
         ([asked["game"]] if asked["game"] in claimed else [])
-        if plan is None
+        if plan is None or not plan.by_game
         else [game for game in plan.by_game if plan.by_game[game] == target]
     )
     if not answers_for:
@@ -11383,8 +11560,76 @@ def _match_locked(name: str, directory: Path, payload: dict, open_read: bool) ->
     return {"ran": True, "ok": True, "console": result["console"], "summary": _summary(directory)}
 
 
+def do_pressed_step(name: str, step: str, payload: dict) -> dict:
+    """`POST /pipeline/runs/<name>/<join|emit|reconcile>` — `do_pipeline_step`, as a screen's press asks it.
+    A join may name cards, and the answer says what the next send does with each (`_next_send_of`)."""
+    answer = do_pipeline_step(name, step, payload)
+    asked = payload.get("cards")
+    if step == "join" and answer["ok"] and not answer["dry_run"] and isinstance(asked, list):
+        answer.update(_next_send_of(name, [key for key in asked if isinstance(key, str)]))
+    return answer
+
+
+def _next_send_word(row: dict, answer: Optional["corpus.Answer"], ticked: bool) -> str:
+    """What a send does with one worklist row's new copies: `matched` (it takes them), `kept_off`, `unpriced`,
+    `unticked`, or `listed` where it has none to add. The same rule as the screen's counts (`app/src/standing.ts`
+    `corpusAnswer`, `rowShare` and `sendCounts`): an answer on the `unknown` channel counts only on a row with no
+    market price, only a typed price is a price (a blank answer is none), a tick prices a row the rule cannot but
+    never one with no market price, and a new copy under Needs You waits for a typed price or a tick
+    (`unticked`, where it has a price already)."""
+    if answer is not None and answer.channel == "unknown" and row.get("bucket") != "no_market_data":
+        answer = None
+    if answer is not None and answer.is_hold:
+        return "kept_off"
+    if not row.get("add_to_quantity"):
+        return "listed"
+    if answer is not None and isinstance(answer.value, str):
+        return "matched"
+    if row.get("bucket") == "no_market_data":
+        return "unpriced"
+    ruleless = row.get("bucket") == "listable" and row.get("rule_price") is None
+    needs_you = (row.get("group") or "needs_you") == "needs_you"
+    if ticked:
+        return "matched"
+    if ruleless:
+        return "unpriced"
+    return "unticked" if needs_you else "matched"
+
+
+def _next_send_of(name: str, keys: List[str]) -> Dict[str, List[str]]:
+    """Which of these cards, just joined in run `name`, the next send takes (`matched`), which have a product
+    it leaves (`kept_off`, `unpriced`, `unticked`), which have one that nothing more is known of (`listed`), and which have
+    one whose read does not match it (`held`): a send leaves that one out and only then asks about it in Review.
+    A card in none of them waits in Review now. It reads the worklist the screen's counts are drawn from."""
+    said: Dict[str, List[str]] = {"matched": [], "kept_off": [], "unpriced": [], "unticked": [], "listed": [], "held": []}
+    snapshot = Store().read()
+    rows: Dict[str, dict] = {}
+    ticked: Set[str] = set()
+    answers: Dict[str, "corpus.Answer"] = {}
+    try:
+        work = do_pipeline_worklist([name])
+        answers = corpus.Corpus.read().answers
+        rows = {str(row.get("sku")): row for row in work["skus"]}
+        ticked = {one["sku"] for one in work["live"] if one.get("ticked") is True}
+    except Exception as exc:  # noqa: BLE001 — the join is done; what cannot be known is not said
+        files.log_cause("next send", exc)
+    closed = snapshot.review.closed_reader()
+    for key in keys:
+        card = snapshot.inventory.cards.get(key)
+        if card is None or not card.sku:
+            continue
+        row = rows.get(card.sku)
+        if row is None:
+            said["listed"].append(key)
+        elif join.read_holds_back(card, True, partial(closed, key), row.get("row") or {}):
+            said["held"].append(key)
+        else:
+            said[_next_send_word(row, answers.get(card.sku), card.sku in ticked)].append(key)
+    return said
+
+
 def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
-    """`POST /pipeline/runs/<name>/<join|emit|reconcile>` — a free step, run in the request.
+    """A free step (`join`, `emit` or `reconcile`), run in the request.
 
     Free and fast, so it answers with its own stdout rather than a summary of it. That is
     the same choice `docs/DESIGN.md`'s copy rule makes for owner screens — the pipeline's

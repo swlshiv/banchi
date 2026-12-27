@@ -62,6 +62,9 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   copies until a send takes that card's price; a press that sends left-out prices alone clears no quantity. Under a
   refusal whose own cause still stands (`app/src/SendCard.tsx` `CAUSE_STANDS`) the card says who was left out, and
   nothing about sending again. Once the send is published, the price that went is saved as the card's price (D273).
+  It is marked `source: "suggested"`, so no rule for typed
+  prices reads it as typed: the mass-clear leaves it, "Mark down" does not skip it, the Live tab does not send it, and
+  its row reads "Suggested", or "Last Sent" where today's suggestion is another figure.
 - **A tick on a suggestion is kept** (the owner asked that ticks save, so he never re-ticks). `POST /pricing/ticks`
   keeps `{sku: {price, on, group, asking}}` in `inventory/pricing-ticks.json`, beside `prices.json` and not in it, so a tick moves no
   corpus revision. `price` is the suggested price the press was made against, `asking` is the price TCGplayer showed
@@ -81,7 +84,7 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
   that no run holds. One typed on a card a run holds is saved with that card. A later visit draws it in the field,
-  says "Not sent. Retype it." under it and sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. A price that a send or mark-down took says
+  says "Not sent. Retype it." under it and sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. A sent suggestion drawn that way never says so and asks for no typing: it says "Down from" or "Above the live price" against TCGplayer's price, and nothing where the two agree. A price that a send or mark-down took says
   "Sent" there instead (`sent_price`, off the press's receipt), also after a reload and on another device, until TCGplayer
   is read after its publish wait and still does not show that price (`sent_read`). So
   a price typed over a ticked box forgets the tick, and a tick over a typed price puts the suggestion in the field

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
 import { isEditableTarget } from './keys'
-import { placePartsOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
+import { PLACE_UNKNOWN, placePartsOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { SectionTitle } from './SectionTitle'
 import type {
   BoxRecord,
@@ -56,7 +56,7 @@ import {
   unconfirmedLine,
   unconfirmedWrite,
 } from './server'
-import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, joinAgainSaid, openRunPress, type ClaimPatch } from './BoxOps'
+import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, joinAgainSaid, listingOffSaid, openRunPress, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
@@ -565,7 +565,7 @@ function rowSlot(row: Row): string {
   if (hasDeparted(row.card)) return departedSlot(row.card)
   const label = positionLabel(row.card)
   if (label !== null) return label
-  return isPooled(row.card) ? pooledText(row.card, row.key) : `no label, ${row.key}`
+  return isPooled(row.card) ? pooledText(row.card, row.key) : PLACE_UNKNOWN
 }
 
 /** WHAT A DEPARTED ROW'S SLOT SAYS (the owner's ruling, 2026-09-23,
@@ -2277,6 +2277,7 @@ export function BoxBrowse({
           index: row.card.index as number,
           cid: row.card.cid,
           label: name === null ? rowSlot(row) : `${rowSlot(row)} ${name}`,
+          name,
           departed: hasDeparted(row.card),
           game: row.card.game,
         }
@@ -3381,7 +3382,10 @@ export function BoxBrowse({
                             {waitingFor(open.entry.first_seen)}.{' '}
                             {open.entry.candidates.length > 0
                               ? `${count(open.entry.candidates.length, 'candidate row')} on Review.`
-                              : 'No candidate rows — cannot be answered as it stands. Re-shoot it, or stand it down on Review.'}{' '}
+                              : /* These two offer no row by design: Review's search names the listing. */
+                                open.entry.reason === 'claim_changed' || open.entry.reason === 'game_changed'
+                                ? 'Pick its listing on Review.'
+                                : 'No candidate rows — cannot be answered as it stands. Re-shoot it, or stand it down on Review.'}{' '}
                             <a href="#/review">Open the review queue</a>
                           </Notice>
                         </div>
@@ -3634,13 +3638,15 @@ function CardOps({
       const waits = joinAgainSaid(written.join_again ?? 0, runs)
       const press = openRunPress(runs)
       const changed = (Object.keys(patch) as (keyof ClaimPatch)[]).map((field) => CLAIM_LABELS[field]).join(', ')
+      /* What the write did to the card's listing, after what it changed. */
+      const listing = [listingOffSaid(written.listing_off ?? 0), waits].filter(Boolean).join(' ')
       const body = `${cardSaid(row.card)}. Changed: ${changed}.`
       toast({
         kind: 'ok',
         icon: 'wand',
         title: 'Claims written',
-        body: waits === null ? body : `${body} ${waits}`,
-        ...(waits === null ? {} : { ttlMs: 12000 }),
+        body: listing === '' ? body : `${body} ${listing}`,
+        ...(listing === '' ? {} : { ttlMs: 12000 }),
         ...(press === null ? {} : { action: { label: press.label, onPress: () => window.location.assign(press.href) } }),
       })
       setOpen(null)
