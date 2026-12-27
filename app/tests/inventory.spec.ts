@@ -3221,6 +3221,44 @@ test('the retirement keeps its panel, because the reason is the write', async ({
   await expect(page.locator('.inventory-retire-reasons')).toBeVisible()
 })
 
+test('over the Retire dialog, Tab reaches the presses of the standing messages, and still nothing of the page behind', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  await raiseReceipt(page)
+  await raiseRefusal(page)
+
+  /* Where each stop of one long round stands. */
+  const stopped = () =>
+    page.evaluate(() => {
+      const at = document.activeElement
+      if (at?.closest('[role="dialog"]')) return 'dialog'
+      const message = at?.closest('.bn-toasts .bn-toast')
+      if (!message) return `behind: ${at?.tagName} ${at?.getAttribute('aria-label') ?? ''}`
+      const kind = message.classList.contains('bn-toast-refusal') ? 'refusal' : 'receipt'
+      return `${kind} ${at?.classList.contains('bn-toast-close') ? 'Dismiss' : (at?.textContent ?? '').trim()}`
+    })
+  for (const key of ['Tab', 'Shift+Tab']) {
+    const stops: string[] = []
+    for (let press = 0; press < 24; press += 1) {
+      await page.keyboard.press(key)
+      stops.push(await stopped())
+    }
+    expect(stops.filter((stop) => stop.startsWith('behind')), `${key} left the dialog for the page behind`).toEqual([])
+    for (const reached of ['refusal Dismiss', 'receipt Dismiss']) expect.soft(stops, `${key} never reaches the ${reached}`).toContain(reached)
+    expect.soft(stops.some((stop) => stop.startsWith('receipt Undo')), `${key} never reaches the receipt’s Undo`).toBe(true)
+    /* The round goes back into the dialog after the messages. */
+    expect.soft(stops.slice(-12), `${key} does not come back into the dialog`).toContain('dialog')
+  }
+
+  const refusal = page.locator('.bn-toasts .bn-toast-refusal')
+  for (let press = 0; press < 24 && (await stopped()) !== 'refusal Dismiss'; press += 1) await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  /* A dismissed toast keeps a blank box, marked `data-leaving`, while another toast stands. */
+  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'Enter on the reached Dismiss left the refusal standing').toHaveCount(0)
+  await expect(dialog, 'dismissing the message by keyboard closed the dialog').toBeVisible()
+})
+
 // ----------------------------------- the master set: a fifth reason, and the receipt's take-off line
 // (docs/specs/master-set.md, sections 4 and 5)
 
@@ -14264,10 +14302,14 @@ for (const [press, raise, target] of [
 }
 
 /* A faded toast keeps a blank box, which over a dialog would lift the standing toasts over more of it. The box goes with
- * the next toast. Until then it keeps its row, also when the dialog grows with no press, so no refusal moves. */
-test('a receipt that expired over the Retire dialog keeps its row as the dialog grows, until a new refusal drops it', async ({ page }) => {
+ * the next toast. Until then it keeps its row, also when the dialog grows with no press, so no refusal moves. In the short
+ * window a place anew would follow the grown dialog, though the old place still covers no title, foot press or Undo. */
+for (const size of [
+  { width: 820, height: 1180 },
+  { width: 820, height: 820 },
+]) test(`a receipt that expired over the Retire dialog keeps its row as the dialog grows, until a new refusal drops it, at ${size.width}x${size.height}`, async ({ page }) => {
   await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
-  await setViewport(page, { width: 820, height: 1180 })
+  await setViewport(page, size)
   const dialog = await openCopyDialog(page, 'Retire', 9)
   await settleAnimations(page)
   await raiseReceipt(page, 60_000)
@@ -14299,6 +14341,24 @@ test('a receipt that expired over the Retire dialog keeps its row as the dialog 
 
   await raiseRefusal(page)
   await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(3)
+})
+
+/* The kept place has a limit: a title that grows under the stack with no press moves the stack off it. */
+test('a title of the Retire dialog that grows under the standing refusals with no press is uncovered', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 820 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  const title = dialog.locator('h2')
+  const top = (await page.locator('.bn-toasts .bn-toast-refusal').last().boundingBox())!.y
+  /* What a long name read late does. */
+  await title.evaluate((el, under) => {
+    el.style.minHeight = `${under - el.getBoundingClientRect().top + 40}px`
+  }, top)
+  await afterPaint(page)
+  await settleAnimations(page)
+  expect((await title.boundingBox())!.height, 'the title did not grow, so nothing is tested').toBeGreaterThan(60)
+  expect(await covered(page, [['the title', title]]), 'the stack stayed on the title').toEqual([])
 })
 
 /* The answer to an Undo takes the row its receipt left. Dropping that row from under the refusals would move each of them
