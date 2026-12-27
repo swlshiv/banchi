@@ -314,9 +314,9 @@ T7's `check_undo_until_built_on` proves each one.
   refuses `capture_built_on` for a card outside the open sitting, after the refusals of a moved, sold, retired or
   listed card (`card_moved`, `undo_too_late`). The fix after that is Delete this card on Inventory. Where a sold,
   retired or moved card after it blocks that delete, the refusal names the card and offers only an act that lets
-  the delete through. No act does so where the move of a later card cannot be undone, or where taking the later
-  sales and retirements back puts this card's product back on its listing. Then the card stays, and the refusal says
-  to retire it if it leaves the box. The refusal of a moved-in card does the same.
+  the delete through. No act does so where the move of a later card cannot be undone, or where the listing would
+  still need this card's copy after every later sale and retirement is taken back. Then the card stays, and the
+  refusal says to retire it if it leaves the box. The refusal of a moved-in card does the same.
   `SITTING_GAP_MINUTES` copies `app/src/storeHistory.ts`'s `GAP_MINUTES`. T7 reads the TypeScript constant and
   fails when they differ.
 - **UN-14.** A transplant carries `moved_from`. The sitting read leaves out tombstones and transplants. The

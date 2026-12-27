@@ -34,7 +34,7 @@ sheets are the app's own.
    at both widths, and both share one Reload, a `ToastPress`.
    On Capture under 1280 px, Reload stands beside the line, so the toast's capped height holds both.
    The second line shows while something counts as unsaved (`app/src/useLeaveWarning.ts` `useUnsavedWork`): a held
-   photo, a typed value that is not saved, and what `useLeaveWarning` guards, which takes in a photo, a new section
+   photo, a typed value that is not saved, a draft of box moves, and what `useLeaveWarning` guards, which takes in a photo, a new section
    and a price save that are still on their way. So an offer that is still up on Capture changes its line while each
    dealt photo saves. The line returns to the first one when nothing counts as unsaved. A write that only holds the
    page (`holdUnload`) does not change the line.
