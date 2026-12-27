@@ -142,9 +142,9 @@ def _seed_readings() -> None:
 
 
 def _market_reading(sku: str, market: str, low_with_shipping: Optional[str] = None,
-                    at: Optional[int] = None) -> None:
+                    at: Optional[int] = None, name: Optional[str] = None) -> None:
     """One market reading for `sku`, written as a `readings` row. Overrides any collected one.
-    `at` is its unix second; now when not given."""
+    `at` is its unix second; now when not given. `name` is the card's name, where a case reads it."""
     with Store().write() as snapshot:
         snapshot.readings.entries[sku] = Reading(
             market=market,
@@ -152,6 +152,7 @@ def _market_reading(sku: str, market: str, low_with_shipping: Optional[str] = No
             source="t7-one-list-wire",
             kind="run",
             low_with_shipping=low_with_shipping,
+            name=name,
         )
 
 
@@ -1491,24 +1492,47 @@ def check_send_refuses_stale_readings(checks: Checks) -> None:
         with _case(checks, "send: suggestion from an earlier day's reading"):
             _one_copy_live(checks, portal)
             _seed_send_suggestions()
-            _market_reading(DUNSPARCE_SKU, "2.06", "2.40", at=_yesterday_at())
+            _market_reading(DUNSPARCE_SKU, "2.06", "2.40", at=_yesterday_at(), name="Dunsparce")
             stored = Store().read().readings.entries[DUNSPARCE_SKU].at
             checks.ok(
                 clock.central_day(datetime.fromtimestamp(stored, tz=timezone.utc)) < clock.central_day(clock.now()),
                 "precondition: Dunsparce's reading was written on an earlier Central day",
             )
-            outcome = _outcome(lambda: send_routes.do_send({
-                "runs": [],
-                "confirm": True,
-                "prices": [
-                    {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"},
-                    {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"},
-                ],
-            }))
+            told = {}
+
+            def press():
+                try:
+                    return send_routes.do_send({
+                        "runs": [],
+                        "confirm": True,
+                        "prices": [
+                            {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"},
+                            {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"},
+                        ],
+                    })
+                except pipeline_routes.PipelineRefusal as caught:
+                    told.update(caught.data or {})
+                    raise
+
+            outcome = _outcome(press)
             checks.equal(outcome, ("refused", "readings_stale"),
                          "a zero-run send over a reading from an earlier day is refused readings_stale")
+            checks.equal(told.get("sentence"), "Dunsparce needs a price from today.",
+                         "the refusal carries a line for the screen that names the card with the old reading")
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
             checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
+
+        with _case(checks, "send: a card with no name and an old reading"):
+            drawn = SimpleNamespace(readings=SimpleNamespace(entries={
+                DUNSPARCE_SKU: Reading("2.00", _yesterday_at(), "live-x.csv", KIND_LIVE, None)}))
+            payload = {"runs": [], "prices": [{"sku": DUNSPARCE_SKU, "price": "2.00", "was": "2.00"}]}
+            try:
+                send_routes._refuse_stale_readings(payload, drawn, "sent")
+                line = "not refused"
+            except pipeline_routes.PipelineRefusal as caught:
+                line = (caught.data or {}).get("sentence")
+            checks.equal(line, "1 card needs a price from today.",
+                         "a card with no name is counted in the open line, never said by its number")
 
 
 def check_send_with_run_refuses_stale_readings(checks: Checks) -> None:

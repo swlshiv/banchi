@@ -12677,7 +12677,7 @@ test('send: a typed price refused for an old market reading names no suggestion 
       status: 409,
       code: 'readings_stale',
       message: "The market prices behind Pecharunt ex are from an earlier day, and a send needs today's. Nothing was sent.",
-      data: { stale: ['9000003'] },
+      data: { stale: ['9000003'], sentence: 'Pecharunt ex needs a price from today.' },
     }),
   })
   const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
@@ -12692,6 +12692,7 @@ test('send: a typed price refused for an old market reading names no suggestion 
   const refusal = page.locator('.send-failure')
   await expect(refusal, 'the refusal says that nothing was sent').toContainText(/nothing was sent/i)
   await expect.soft(refusal, 'a press with typed prices alone never speaks of a suggestion').not.toContainText(/suggest/i)
+  await expect.soft(refusal.getByText('Pecharunt ex needs a price from today.'), 'the card is named in the open, with what the server said still closed').toBeVisible()
   const again = refusal.getByRole('button', { name: /again|refresh|read/i })
   await expect(again, 'the refusal has a press that reads the prices again').toHaveCount(1)
 
