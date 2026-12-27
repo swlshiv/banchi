@@ -5038,8 +5038,8 @@ def check_send_snapshot_release_not_reading(checks: Checks) -> None:
             listing = snapshot.inventory.listings[ARTICUNO_SKU]
             listing.pushed = 0
             listing.staged = 0
-            gave = listing.release(1)
-        checks.equal(gave, {"live": 1}, "PRECONDITION: the release gave up the live copy")
+            # A stored row that an earlier release lowered: no release lowers `live` now.
+            listing.live, listing.released_at = 0, master.now()
         summary = _banner_send(stamp)
         checks.equal(
             summary["takeable"],
@@ -5075,8 +5075,8 @@ def check_send_snapshot_release_not_reading(checks: Checks) -> None:
                 listing = snapshot.inventory.listings[ARTICUNO_SKU]
                 listing.pushed = 0
                 listing.staged = 0
-                gave = listing.release(1)
-            checks.equal(gave, {"live": 1}, "PRECONDITION: the release gave up the live copy")
+                # A stored row that an earlier release lowered: no release lowers `live` now.
+                listing.live, listing.released_at = 0, master.now()
             summary = _banner_send(stamp)
         checks.equal(
             (summary["state"], summary["takeable"]),
