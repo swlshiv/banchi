@@ -8316,7 +8316,7 @@ export function CaptureScreen() {
                   {closedNow === undefined || madeGone ? null : (
                     <>
                       {madeNow === undefined ? ' ' : '. '}
-                      <span className="capture-note-fact">
+                      <span className="bn-plain">
                         Section {closedNow.section} has {count(closedNow.count, 'card')}.
                       </span>
                     </>
