@@ -18,7 +18,6 @@ import datetime
 import fcntl
 import json
 import os
-import plistlib
 import posixpath
 import re
 import shutil
@@ -32,10 +31,10 @@ from pathlib import Path
 ALLOWED = "demo-assets/mirror/"
 BRANCH = "demo/mirror-refresh"
 LABEL = "com.banchi.demo-mirror-daily"
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from server import ports  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # a load by path has no scripts/ on the path
+import launchagent  # noqa: E402  scripts/launchagent.py, the shared installer
 
-LOG = ports.machine_dir() / "demo-mirror-daily.log"
+LOG = launchagent.machine_dir() / "demo-mirror-daily.log"
 MERGE = Path.home() / ".claude" / "bin" / "merge"
 SOURCE = Path.home() / "Developer" / "banchi"
 HERE = Path(__file__).resolve()
@@ -320,33 +319,9 @@ def _run(dry, left):
 
 
 def agent(remove):
-    plist = Path.home() / "Library" / "LaunchAgents" / (LABEL + ".plist")
-    uid = "gui/%d" % os.getuid()
-    if remove:
-        subprocess.run(["launchctl", "bootout", "%s/%s" % (uid, LABEL)], capture_output=True)
-        plist.unlink(missing_ok=True)
-        ports.remove_old_agent(LABEL)
-        print("removed", LABEL)
-        return 0
-    if (HERE.parent.parent / ".git").is_file():
-        print("refusing: linked worktree. Install from the main checkout.")
-        return 1
-    payload = {
-        "Label": LABEL,
-        "ProgramArguments": [sys.executable, str(HERE)],
-        "WorkingDirectory": str(HERE.parent.parent),
-        "StartCalendarInterval": {"Weekday": 0, "Hour": 4, "Minute": 30},  # launchd: 0 is Sunday
-        "StandardOutPath": str(LOG.with_suffix(".out")),
-        "StandardErrorPath": str(LOG.with_suffix(".out")),
-        "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-    }
-    plist.parent.mkdir(parents=True, exist_ok=True)
-    with open(plist, "wb") as f:
-        plistlib.dump(payload, f)
-    subprocess.run(["launchctl", "bootout", "%s/%s" % (uid, LABEL)], capture_output=True)
-    r = subprocess.run(["launchctl", "bootstrap", uid, str(plist)], capture_output=True, text=True)
-    print("bootstrap failed: " + r.stderr.strip() if r.returncode else "installed %s, weekly Sunday 04:30" % LABEL)
-    return r.returncode
+    # The interpreter is the one that installs it, and no run at load: the job fires only on its week.
+    return launchagent.agent(LABEL, HERE, HERE.parent.parent, 4, 30, LOG, remove,
+                             weekday=0, run_at_load=False, python=sys.executable)
 
 
 def selftest():

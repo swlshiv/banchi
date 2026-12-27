@@ -857,7 +857,7 @@ def _live_pid(run_dir: Path) -> Optional[int]:
     except (OSError, ValueError):
         return None
     # A dead pid is read first: a finished run costs no `ps`.
-    if pid <= 0 or not claims.process_alive(pid):
+    if pid <= 0 or not sweep.pid_alive(pid):
         return None
     # An open read saves part of its answers while it is still out, so only a run with no open read is
     # finished by its record.
