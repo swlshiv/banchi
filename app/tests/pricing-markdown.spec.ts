@@ -392,7 +392,7 @@ async function open(
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              markdowns: [{ stamp: STAMP, at, asked: { percent: '10', ...asked }, source: null, skus: skus.length, files: [], pushed: options.pushed?.() ?? null }],
+              markdowns: [{ stamp: STAMP, at, asked, source: null, skus: skus.length, files: [], pushed: options.pushed?.() ?? null }],
             }),
           },
     ),
@@ -2054,13 +2054,111 @@ test('the one list with no read yet says so and offers the read, and nothing is 
   expect(wire).toHaveLength(0)
 })
 
+/** A read's `asked` as its manifest holds it (`pipeline/reprice.py` `plan`): the percent is inside `rule`, and there is no `percent`. */
+const askedAs = (rule: string, over: Record<string, unknown> = {}) => ({
+  days: 14,
+  rule,
+  basis: 'asking',
+  above_market: null,
+  limit: null,
+  floor: '0.49',
+  cap: '1.00',
+  as_of: '2026-12-01T12:00:00.000+00:00',
+  ...over,
+})
+
+/** The bodies of the reads asked of `POST /pipeline/markdowns`, as `stubRead` records them. */
+const posted = (reads: string[]) => reads.map((body) => JSON.parse(body) as Record<string, unknown>)
+
+const settingsSheet = (page: Page) => page.getByRole('dialog', { name: 'What to mark down' })
+
+async function openSettings(page: Page) {
+  await page.locator('.pricing-rule-line').getByRole('button', { name: 'Change', exact: true }).click()
+  return settingsSheet(page)
+}
+
 test('a read opened by its stamp says how the read was taken, and draws no tab bar', async ({ page }) => {
   /* `open` lands on the stamped route. Nothing else is opened after it: the one list does not
      fetch the newest read at mount (the wire carries every row), so the stamp is the only way in. */
-  await open(page)
+  await open(page, { asked: askedAs('undercut:15') })
+  const reads = await stubRead(page, READ_DONE)
   await expect(page.locator('.pricing-tabs')).toHaveCount(0)
-  await expect(page.locator('.pricing-rule-line')).toContainText('Not sold in 7 days, 10% under your asking price')
+  const line = page.locator('.pricing-rule-line')
+  await expect(line).toContainText('Not sold in 14 days')
+  await expect.soft(line, 'the line says the percent of the read').toContainText(/\b15% under your asking price/)
+  await expect.soft(line, 'the line never says the default percent').not.toContainText('10%')
+
+  const sheet = await openSettings(page)
+  await expect.soft(sheet.getByLabel('Percent under'), 'the settings sheet opens with the percent of the read').toHaveValue('15')
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toBeHidden()
+
+  await page.getByRole('button', { name: 'Read Again' }).click()
+  await expect.poll(() => reads.length, { message: 'Read Again asks a new read' }).toBe(1)
+  expect(posted(reads)[0], 'Read Again asks the days, the percent and the cap of the read').toMatchObject({ days: 14, percent: '15', cap: '1.00' })
 })
+
+for (const percent of ['5', '7.5']) {
+  test(`a read taken at ${percent}% under: the line, the settings sheet and its own press keep ${percent}`, async ({ page }) => {
+    await open(page, { asked: askedAs(`undercut:${percent}`) })
+    const reads = await stubRead(page, READ_DONE)
+    const line = page.locator('.pricing-rule-line')
+    await expect.soft(line, 'the line says the percent of the read').toContainText(`, ${percent}% under`)
+    const sheet = await openSettings(page)
+    await expect.soft(sheet.getByLabel('Percent under'), 'the settings sheet opens with the percent of the read').toHaveValue(percent)
+    await sheet.getByRole('button', { name: 'Read what is live' }).click()
+    await expect.poll(() => reads.length, { message: 'the sheet asks a new read' }).toBe(1)
+    expect(posted(reads)[0], 'the sheet asks the percent of the read').toMatchObject({ percent })
+  })
+}
+
+/* A rule that is no cut under the price (`reprice list --rule` takes `markup:PCT`): no percent of it is a mark-down. */
+for (const age of [
+  { what: 'fresh', ago: 60_000 },
+  { what: 'older than a day', ago: 3 * 86_400_000 },
+]) {
+  test(`a read whose rule gives no percent under, ${age.what}: no percent is said and Read Again is off`, async ({ page }) => {
+    await open(page, { asked: askedAs('markup:5'), at: new Date(Date.now() - age.ago).toISOString() })
+    const line = page.locator('.pricing-rule-line')
+    await expect(line).toContainText('14 days')
+    await expect.soft(line, 'the line still says the basis').toContainText('your asking price')
+    await expect.soft(line, 'the line says no percent').not.toContainText('%')
+    await expect(page.getByRole('button', { name: 'Read Again' }), 'Read Again is off').toBeDisabled()
+  })
+}
+
+test('a read whose rule gives no percent under: the settings sheet guesses none, and asks only the percent he types', async ({ page }) => {
+  await open(page, { asked: askedAs('markup:5') })
+  const reads = await stubRead(page, READ_DONE)
+  const sheet = await openSettings(page)
+  const field = sheet.getByLabel('Percent under')
+  const press = sheet.getByRole('button', { name: 'Read what is live' })
+  await expect.soft(field, 'no percent is filled in by a guess').toHaveValue('')
+  /* A blank percent posts none, and the command then reads at its own default of 10. */
+  await expect.soft(press, 'the press is off while no percent is typed').toBeDisabled()
+  await field.fill('12')
+  await press.click()
+  await expect.poll(() => reads.length, { message: 'a typed percent asks a new read' }).toBe(1)
+  expect(posted(reads)[0], 'it asks the typed percent').toMatchObject({ percent: '12' })
+})
+
+/* What a read with no `rule:N` to take keeps: the match, an older manifest's `percent`, and the default of 10. */
+for (const kept of [
+  { what: 'a match', asked: askedAs('match', { cap: null }), says: 'priced at your asking price', sends: { rule: 'match' } },
+  { what: 'an older manifest that holds a percent', asked: { days: 14, percent: '12', basis: 'asking' }, says: '12% under', sends: { percent: '12' } },
+  { what: 'a read with no rule at all', asked: { days: 14, basis: 'asking' }, says: '10% under', sends: { percent: '10' } },
+]) {
+  test(`Read Again keeps the price setting of ${kept.what}`, async ({ page }) => {
+    await open(page, { asked: kept.asked })
+    const reads = await stubRead(page, READ_DONE)
+    await expect(page.locator('.pricing-rule-line')).toContainText(kept.says)
+    await page.getByRole('button', { name: 'Read Again' }).click()
+    await expect.poll(() => reads.length, { message: 'Read Again asks a new read' }).toBe(1)
+    const body = posted(reads)[0]!
+    expect(body).toMatchObject(kept.sends)
+    expect(Object.keys(body).filter((key) => key === 'rule' || key === 'percent'), 'one price setting goes, never both').toEqual(Object.keys(kept.sends))
+  })
+}
 
 test('the one list with live rows and no stamp shows the rule and the floor, never a read’s words', async ({ page }) => {
   await open(page, { route: '/#/pricing' })
@@ -2719,7 +2817,7 @@ async function stubRead(page: Page, status: Record<string, unknown>, list?: Reco
   )
   await page.route(/\/pipeline\/markdowns$/, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
-    asked.push('read')
+    asked.push(route.request().postData() ?? '{}')
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -2734,6 +2832,7 @@ const READ_DONE = { state: 'done', step: null, done: 1, total: 1, note: { steps:
 test('after its prices go live a read is closed, and the next price starts a new read', async ({ page }) => {
   let published = false
   const wire = await open(page, {
+    asked: askedAs('undercut:15'),
     pushed: () => (published ? { upload_id: 'u-1', rows: 1, accepted: 1, published_at: new Date().toISOString() } : null),
     send: () => {
       published = true
@@ -2755,6 +2854,36 @@ test('after its prices go live a read is closed, and the next price starts a new
   if ((await again.count()) > 0 && (await again.isEnabled())) await again.click()
   await expect.poll(() => reads.length, { message: 'a new read is asked, with no press on Read Again' }).toBeGreaterThan(0)
   expect(wire.filter((row) => row.path === APPLY_PATH), 'no second file is written on the read whose prices are live').toHaveLength(1)
+  expect(posted(reads)[0], 'the read a typed price starts keeps the days, the percent and the cap').toMatchObject({ days: 14, percent: '15', cap: '1.00' })
+})
+
+test('a typed price on a closed read whose rule gives no percent under starts no read', async ({ page }) => {
+  let published = false
+  const wire = await open(page, {
+    asked: askedAs('markup:5'),
+    pushed: () => (published ? { upload_id: 'u-1', rows: 1, accepted: 1, published_at: new Date().toISOString() } : null),
+    send: () => {
+      published = true
+      return { status: 200 }
+    },
+  })
+  await stubRead(page, READ_DONE)
+  /* The press that starts a read's fetch, seen as the page makes it: the read itself is posted several answers later. */
+  const fetches: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/pipeline/live-export')) fetches.push(request.url())
+  })
+  await pressOnePrice(page)
+  await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBe(1)
+  await expect(sendCard(page).locator('.pricing-bar-says'), 'the read is closed').toHaveText('Sent 1 price to TCGplayer')
+  /* The new read starts once the typed price is saved, so a second save, made after the first landed, is past that start. */
+  for (const price of ['19.00', '19.50']) {
+    const saved = page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().endsWith('/pricing'))
+    await typePrice(page, price)
+    await saved
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  }
+  expect(fetches, 'no live read is fetched by a guess of the percent').toEqual([])
 })
 
 /* THE LATER CHECK'S RESULT. `markdown_outcomes` is what `do_sends` lists once a mark-down with no answer has been checked. The card it
