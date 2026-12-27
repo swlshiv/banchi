@@ -2273,7 +2273,6 @@ export function Fulfillment() {
       over: settledOver(lost.current, sentSale()),
       waiting: waitingSales(),
     })
-    keepWords.current()
     /* `selling`: a sale that ends drops the stored one. `trouble`: words that go take their stored receipt along. */
   }, [sales, cards, pulledKey, chosenKey, query, openMore, allOwed, restored, selling, trouble])
 
