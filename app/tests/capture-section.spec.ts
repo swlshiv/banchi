@@ -957,7 +957,7 @@ test('a picked divider that another window took out: no Keep is offered, and the
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
 
   // The divider keyed "6" is gone, and another section stands at number 2.
-  wire.otherWindow(namedAt(sectionsHolding([3, 7, 0])))
+  wire.otherWindow(namedAt(sectionsHolding([10, 0])))
   await page.keyboard.press('c')
 
   await expect(halted(page)).toContainText('Nothing was written')
@@ -967,6 +967,36 @@ test('a picked divider that another window took out: no Keep is offered, and the
   await expect.soft(halted(page).getByRole('button', { name: /^Keep / }), 'Keep is offered for a section he never picked').toHaveCount(0)
   // Outside "What the server said", which holds the server's own words.
   await expect(halted(page).locator('.capture-halt-text'), 'the stop does not say that the section is gone').toContainText(/\bis gone\b/)
+})
+
+/* THE STORE READS THE SAME NUMBER OF DIVIDERS AS THE SAME DIVIDERS MOVED: only a box with one fewer lost one. */
+test('a later read that moves the divider Keep offered does not call the section gone, and one that takes it out does', async ({
+  page,
+}) => {
+  const wire = await open(page, { spans: namedAt(threeSections()) })
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+  wire.bumpToken()
+  await page.keyboard.press('c')
+  const keep = halted(page).getByRole('button', { name: /^Keep / })
+  await expect(keep, 'control: the stop offers the picked section').toHaveText('Keep section 2')
+  const said = halted(page).locator('.capture-halt-text')
+  const readAgain = async (spans: Span[]) => {
+    wire.otherWindow(spans)
+    const read = page.waitForResponse(/\/boxes$/)
+    await page.keyboard.press('b')
+    await read
+    await page.keyboard.press('Escape')
+  }
+
+  // Three sections still, and no divider is keyed "6": it moved one card toward the front.
+  await readAgain(namedAt(sectionsHolding([4, 6, 0])))
+  await expect(keep, 'control: the read shows that the offered key is not there').toHaveCount(0)
+  await expect.soft(said, 'a moved divider is called gone').not.toContainText(/\bis gone\b/)
+  await expect.soft(said).toContainText('section 2 changed after a re-space')
+
+  await readAgain(namedAt(sectionsHolding([10, 0])))
+  await expect(said, 'the stop does not say that the section is gone').toContainText(/\bis gone\b/)
 })
 
 /* A RE-SPACE GIVES EVERY DIVIDER A NEW KEY, and an old key can then name another section. */
@@ -1158,6 +1188,23 @@ test('S at the back is the ordinary S, and sends no `after`', async ({ page }) =
   await expect.soft(sectionNoteLine(page), 'the note does not say that a section was started').toContainText('A section was started.')
   await expect.soft(sectionNoteLine(page), 'the note names a number it cannot tell').not.toContainText(/\d/)
   await expect(sectionNoteLine(page), 'the note says that a section is gone').not.toContainText(/\bgone\b/)
+})
+
+test('another window moves only the new divider: the note says a section was started, and never that it is gone', async ({ page }) => {
+  const wire = await open(page, { spans: sectionsHolding([5, 5, 3]) })
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page), 'control: the note names the new section at the press').toContainText(/Section 4\s*from card 14/)
+
+  // Four sections still: the new divider now stands one card toward the back, under another key.
+  wire.otherWindow(sectionsHolding([5, 5, 2, 1]))
+  const read = page.waitForResponse(/\/boxes$/)
+  await page.keyboard.press('b')
+  await read
+  await page.keyboard.press('Escape')
+
+  await expect(sectionRow(page), 'control: the read shows that the new key is not there').toContainText('Your pick is gone.')
+  await expect.soft(sectionNoteLine(page), 'the note does not say that a section was started').toContainText('A section was started.')
+  await expect(sectionNoteLine(page), 'the note calls a moved section gone').not.toContainText(/\bgone\b/)
 })
 
 test('a stale pick on page load stops Capture at the section halt, and a press under it sends no capture', async ({ page }) => {
