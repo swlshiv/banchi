@@ -28,7 +28,7 @@ function OfferLine() {
   return (
     <div className="build-offer">
       <ToastLine
-        current={waits ? 'unsaved' : 'ready'}
+        current={'ready'}
         press={<ToastPress onPress={reloadAfterAsking}>Reload</ToastPress>}
         states={{
           ready: { text: 'This page still runs the old one.' },

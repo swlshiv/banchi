@@ -725,7 +725,7 @@ export function ConfirmSheet({
     if (!open || enterConfirms !== true) return
     const onKey = (event: KeyboardEvent) => {
       /* Enter on a message's press, which Tab reaches, is that press's own and confirms nothing. */
-      if (event.key !== 'Enter' || inToasts(event.target)) return
+      if (event.key !== 'Enter') return
       event.preventDefault()
       event.stopPropagation()
       // A held key's repeats are swallowed, never a confirm (and never Cancel's native click).

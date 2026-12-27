@@ -2,7 +2,7 @@
 // Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
-import { sealEveryTest, unloadPrevented } from './shell'
+import { raiseRefusal, sealEveryTest, unloadPrevented } from './shell'
 import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -2559,6 +2559,34 @@ for (const dialog of CAPTURE_DIALOGS) {
     await expect(rows(page)).toHaveCount(3)
   })
 }
+
+/* "Clear the setup?" confirms on Enter. Tab reaches a standing message's Dismiss, and Enter there is that press's own. */
+test('with the Clear dialog open, Enter on the Dismiss of a standing message dismisses it and confirms nothing', async ({ page }) => {
+  await open(page)
+  await shoot(page, 1)
+  const clear = page.getByRole('button', { name: 'Clear', exact: true, includeHidden: true })
+  const dialog = page.getByRole('alertdialog')
+  await clear.click()
+  await expect(dialog).toBeVisible()
+  await raiseRefusal(page)
+
+  const dismiss = page.locator('.bn-toasts .bn-toast-refusal .bn-toast-close')
+  const onDismiss = () => dismiss.evaluate((el) => el === document.activeElement)
+  for (let press = 0; press < 8 && !(await onDismiss()); press += 1) await page.keyboard.press('Tab')
+  await expect(dismiss, 'Tab never reaches the Dismiss of the message').toBeFocused()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  await expect.soft(dialog, 'Enter on the message’s Dismiss confirmed the Clear behind it').toBeVisible()
+  await expect.soft(clear, 'Enter on the message’s Dismiss cleared the setup').toBeEnabled()
+  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'Enter on the Dismiss left the message standing').toHaveCount(0)
+
+  /* Control: Enter inside the dialog still confirms. */
+  const inDialog = () => dialog.evaluate((el) => el.contains(document.activeElement))
+  for (let press = 0; press < 8 && !(await inDialog()); press += 1) await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(dialog, 'Enter inside the dialog no longer confirms').toBeHidden()
+  await expect(clear, 'the confirmed Clear left the setup chosen').toBeDisabled()
+})
 
 test('Space on the Remove dialog’s Cancel presses Cancel, and leaves motion alone', async ({ page }) => {
   await open(page)
