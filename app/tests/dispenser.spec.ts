@@ -2,7 +2,7 @@
 // Governs: D316, D19, D313
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { pageLoads, sealEveryTest } from './shell'
+import { pageLoads, sealEveryTest, unloadPrevented } from './shell'
 import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
@@ -321,15 +321,19 @@ async function reloadAndRefuse(page: Page): Promise<() => string[]> {
     asked.push(dialog.type())
     void dialog.dismiss()
   })
-  await page.evaluate(async () => {
-    const guard = (await import('/src/useLeaveWarning.ts' as string)) as { reloadAfterAsking: () => void }
-    guard.reloadAfterAsking()
-  })
+  await pressReload(page)
   await afterPaint(page) // a reload that was asked for has started by now
   return () => asked
 }
 
-test('a reload pressed while a photo is held unsaved, does not drop the photo', async ({ page }) => {
+async function pressReload(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const guard = (await import('/src/useLeaveWarning.ts' as string)) as { reloadAfterAsking: () => void }
+    guard.reloadAfterAsking()
+  })
+}
+
+test('a reload pressed while a photo is held unsaved does not drop the photo, and one said yes to and then stopped leaves the next unload to ask', async ({ page }) => {
   const loads = pageLoads(page)
   await held(page, (n) => n <= 2)
   const before = loads.count
@@ -337,6 +341,16 @@ test('a reload pressed while a photo is held unsaved, does not drop the photo', 
   expect(asked(), 'the press did not ask by itself before it dropped the photo').toEqual(['confirm'])
   expect(loads.count, 'Reload dropped the photo that is not saved').toBe(before)
   await expect(unsaved(page)).toBeVisible()
+
+  /* Said yes, and then stopped: a 204 answers the reload's request, so the page stays as a stop by hand leaves it. The
+     browser raised `beforeunload` for that reload, which used up the yes. */
+  await page.route('**/*', (route) => (route.request().isNavigationRequest() ? route.fulfill({ status: 204 }) : route.fallback()))
+  page.removeAllListeners('dialog')
+  page.on('dialog', (dialog) => void dialog.accept())
+  await pressReload(page)
+  await expect.poll(() => loads.count, { message: 'the reload that was said yes to was not asked for' }).toBe(before + 1)
+  await expect(unsaved(page), 'the page did not stay, so the stopped reload tests nothing').toBeVisible()
+  expect(await unloadPrevented(page), 'after a stopped reload, the next unload does not ask').toBe(true)
 })
 
 /* A typed note has no other guard on leaving, so the browser asks nothing for it by itself. */

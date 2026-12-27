@@ -469,7 +469,7 @@ function keepPlace(stack: HTMLElement, panel: HTMLElement): boolean {
   const body = panel.querySelector<HTMLElement>(BODY)
   holdGutter(body)
   /* A sum under `KIND` holds no title, press or Undo. One under `KIND ** 2` may hold presses of the body. */
-  if (hides(stack, panel, body) >= KIND ** (stack.matches('[data-over]') ? 1 : 2)) return false
+  if (hides(stack, panel, body) >= KIND ** 2) return false
   makeRoom(body, coveredAtEnd(stack, body))
   return true
 }
@@ -685,7 +685,7 @@ export function Toaster() {
           className="bn-toasts"
           aria-live="polite"
           onMouseDown={(event) => {
-            if ((event.target as Element).closest('button, a[href], [data-guard]') !== null) event.preventDefault()
+            event.preventDefault()
           }}
         >
           {list.map((t) => (
