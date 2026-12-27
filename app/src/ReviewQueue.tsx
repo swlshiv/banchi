@@ -1922,9 +1922,8 @@ export function ReviewQueue() {
                 'Nothing is waiting.'
               )
             ) : (
-              /* UX-256: one count, not two that can differ by one. "to go" is
-                 `everyone.length`, the same number the Queue button's own badge shows
-                 (D164's counter), so the two never disagree again. */
+              /* UX-256: one count of the sitting. The total is what still waits (`everyone.length`, the Queue
+                 button's own badge) plus what this sitting has answered or closed. */
               <>
                 Progress <strong>{done}</strong> of <strong>{total}</strong>
               </>
