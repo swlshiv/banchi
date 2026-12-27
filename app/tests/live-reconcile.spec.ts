@@ -525,25 +525,32 @@ test('a match that left listings as they were says so and counts them, not that 
   await expect.soft(page.locator('.bn-toast').filter({ hasText: 'Store reconciled' }), 'the toast says every listing was written').toContainText('3 listings left as they were.')
 })
 
-/* A CHECK THAT FINDS NOTHING ASKS FOR NO CHANGE. The press may stay, to record that a check ran. */
+/* A CHECK THAT FINDS NOTHING ASKS FOR NO CHANGE. The press may stay, to record that a check ran.
+ * A listing whose counted sales the export already holds moves no quantity, and the match still changes it. */
 for (const found of [
-  { copies: 0, says: /nothing would change|would change nothing/i },
-  { copies: 4, says: /would correct 4 live copies/ },
+  { copies: 0, caughtUp: 0, says: /nothing would change in the live quantities/i },
+  { copies: 0, caughtUp: 1, says: /would stop subtracting sales this export already holds on 1 listing/i },
+  { copies: 4, caughtUp: 0, says: /would correct 4 live copies/ },
 ]) {
-  test(`a preview that would correct ${found.copies} copies says what would change`, async ({ page }) => {
+  const also = found.caughtUp ? ` and ${found.caughtUp} listing to catch up` : ''
+  test(`a preview that would correct ${found.copies} copies${also} says what would change`, async ({ page }) => {
     await open(page)
     await page.route(/\/pipeline\/reconcile-live$/, (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ok: true, exit_code: 0, wrote: false, console: REPORT, counts: { copies: found.copies, recorded: 0 } }),
+        body: JSON.stringify({ ok: true, exit_code: 0, wrote: false, console: REPORT, counts: { copies: found.copies, recorded: 0, caught_up: found.caughtUp } }),
       }),
     )
     await pick(page)
     await expect(panel(page)).toContainText('Preview')
     await expect(panel(page)).toContainText(found.says)
-    if (found.copies === 0) {
-      await expect(panel(page), 'a change of nothing is offered to be written').not.toContainText(/correct 0|to write it/i)
+    if (found.copies === 0 && found.caughtUp === 0) {
+      await expect.soft(panel(page), 'a change of nothing is offered to be written').not.toContainText(/correct 0|to write it/i)
+      await expect.soft(panel(page), 'the press is said to only record the check').not.toContainText(/only to record/i)
+    }
+    if (found.caughtUp) {
+      await expect.soft(panel(page), 'a change to a listing is called nothing').not.toContainText(/nothing would change/i)
     }
   })
 }
