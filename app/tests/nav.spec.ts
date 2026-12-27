@@ -1600,10 +1600,22 @@ test('Reload of a newer build, pressed while a write is still out, asks by itsel
   expect(loads.count, 'Reload cut off a write that had no answer yet').toBe(1)
   expect(questions, 'the press left the question to `beforeunload`').toEqual(['confirm'])
 
+  /* He stops the reload by hand: the document request gets no new page, and this one stays with its write out. */
+  await page.route('**/*', (route) =>
+    route.request().isNavigationRequest() ? route.abort('aborted') : route.fallback(),
+  )
   leave = true
   await offerReload(page).click()
   await expect.poll(() => loads.count, { message: 'an accepted question did not reload the page' }).toBe(2)
   expect(questions, 'an accepted Reload was asked about a second time').toEqual(['confirm', 'confirm'])
+
+  /* His next press on the page, a pointer or a key, shows that he stayed: the page asks again. */
+  await page.getByRole('heading').first().click()
+  await expect.poll(() => unloadPrevented(page), 'after a stopped reload and a click, a tab close asks nothing').toBe(true)
+  await offerReload(page).click()
+  await expect.poll(() => loads.count, { message: 'the second accepted Reload did not reload the page' }).toBe(3)
+  await page.keyboard.press('Shift')
+  await expect.poll(() => unloadPrevented(page), 'after a stopped reload and a key press, a tab close asks nothing').toBe(true)
 })
 
 /* These POSTs carry a body and change nothing, so leaving the page loses nothing while one is out. */
