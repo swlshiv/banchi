@@ -1772,10 +1772,24 @@ test('u typed into the buyer search field does not undo the pull', async ({ page
 const SERVER_500 = 'Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.'
 
 test('a sale the server answers with a 5xx after it committed says the store did not confirm it', async ({ page }) => {
+  await page.route(/\/photo\/(by-card\/[0-9a-f]+|\d+\/\d+)/, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
   const wire = await open(page, {
     pullFailure: { status: 500, code: 'server_error', message: SERVER_500 },
     walkPlan: walkPlanOf([walkPlanStop()]),
+    inventoryCards: { '3/21': inventoryCard() },
   })
+  /* The sale committed, so the read that follows leaves the copy out, as the store does with a sold card. */
+  let leftOut = 0
+  await page.route(/\/inventory\/copies$/, async (route) => {
+    if (!wire.some((one) => one.path.endsWith('/orders/pull'))) return route.fallback()
+    leftOut += 1
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ cards: {}, listings: {} }) })
+  })
+  const panel = page.locator(`${CURRENT_PICK} .bn-photo`)
+  const identity = page.locator(`${CURRENT_PICK} .browse-hero-sub`)
+  await expect(panel.locator('img').first(), 'control: the photo is drawn before the press').toBeVisible()
+  await expect(identity, 'control: the game is named before the press').toContainText('Pokémon')
+  const reread = page.waitForResponse((response) => /\/inventory\/copies$/.test(response.url()))
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect
     .poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length, { message: 'the sale reached the server' })
@@ -1796,6 +1810,14 @@ test('a sale the server answers with a 5xx after it committed says the store did
     page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }),
     'the copy points the reader at Mark Sold, so that control must be on screen',
   ).toBeVisible()
+
+  /* The pressed card keeps its photo and game once that read has landed. */
+  await reread
+  await afterPaint(page)
+  expect(leftOut, 'control: the read after the sale left the copy out').toBeGreaterThan(0)
+  await expect.soft(panel.locator('img').first(), 'the card pane keeps the photo of a copy the read left out').toBeVisible()
+  await expect.soft(identity, 'the card pane keeps the game of a copy the read left out').toContainText('Pokémon')
+  await expect.soft(panel.getByText('This card is being read.'), 'an answered read is not said to be still running').toHaveCount(0)
 })
 
 test('a sale the server answers with a 5xx is followed by a read of the orders', async ({ page }) => {
@@ -6942,8 +6964,9 @@ test('the pick header draws the catalogue rarity once, before the copy has been 
   }
 
   /* Until the copy is read nothing is known of its photograph. First the read is held open. */
-  let storeRead: 'held' | 'refused' = 'held'
+  let storeRead: 'held' | 'answered' | 'refused' = 'held'
   await page.route(/\/inventory\/copies$/, async (route) => {
+    if (storeRead === 'answered') await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ cards: {}, listings: {} }) })
     if (storeRead === 'refused') await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: SERVER_500 } }) })
   })
   await page.reload()
@@ -6951,6 +6974,12 @@ test('the pick header draws the catalogue rarity once, before the copy has been 
   await expect.soft(panel, 'a card not yet read is said to be being read').toHaveText('This card is being read.')
   await expect.soft(panel.getByRole('link', { name: /re-shoot/i }), 'no re-shoot is offered for a card not yet read').toHaveCount(0)
   await stripSaysNothingOfPhotos('not yet read')
+
+  /* Then the read answers without the card, which no read has held. */
+  storeRead = 'answered'
+  await page.reload()
+  await expect.soft(panel, 'a card the answered read left out is said to be missing from that read').toHaveText('This card was not in the last read of your cards, so no photo is shown.')
+  await expect.soft(panel.getByRole('link', { name: /re-shoot/i }), 'no re-shoot is offered for a card the read left out').toHaveCount(0)
 
   /* Then the read fails, so the card is no longer being read. */
   storeRead = 'refused'
