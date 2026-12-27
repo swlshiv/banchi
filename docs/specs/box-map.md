@@ -27,16 +27,22 @@ stored cards) and adds no nav row.
 
 Every box is one row, and the rows stack, one above the next. **Sections run left to right: the far
 back of a box, card 1, is at the left, and the end nearest the operator, the highest number, is at
-the right.** "Back" and "Front" labels over the rows say which way the shelf reads. The map grows
-down as boxes are added. A long row scrolls inside its own frame, so the page never scrolls
-sideways. The owner's ruling for this layout is recorded only in a comment in `BoxShelf.css`. No
-decision entry holds it.
+the right.** Each row has its own "Back" and "Front" at its ends. The map grows down as boxes are
+added. No row scrolls sideways, and no section is out of sight without a word. The owner's ruling for
+this layout is recorded only in a comment in `BoxShelf.css`. No decision entry holds it.
 
+- **The boxes run most recent first**, as the box list does (`app/src/kit/dataRules.ts`
+  `boxesMostRecentFirst`), and the words "Most recent first" stand over them. The order is read once,
+  as the map opens, so it holds still in Layout. A box the draft makes goes last.
 - **The box head** shows its name and its cards on hand. No box number shows.
-- **One block per section.** Its width follows its count against the fullest section on the shelf.
-  It has a floor of 7rem so a small section is still a target, and a ceiling of 16rem so one huge
-  section cannot push the other rows off screen. It carries the section name (or "Section 2") and
-  its count. Cards are drawn as a CSS pattern. They are never one element per card.
+- **One block per section.** Its width follows its count against the fullest section on the shelf,
+  from 7rem to 16rem. A row that is short of room shrinks its blocks. A block is never narrower than
+  4.5rem, its card count, or its two presses in Layout. It carries the section name (or "Section 2")
+  and its count. A name that does not fit is cut, and shows whole on hover. Cards are drawn as a CSS
+  pattern. They are never one element per card.
+- **A row that cannot hold every section** draws equal slots of 5.5rem or more. At each end that has
+  more sections, one slot counts them and their cards ("+3 Sections, 214 Cards"). Pressing it draws
+  the next sections that way. A box keeps its page until the map is left.
 - **Departed cards leave no holes** (D58, a card's number counts the cards).
 - **An empty section** (a divider with no card) is a thin dashed block, because the plastic is still in
   the box.
@@ -47,9 +53,10 @@ decision entry holds it.
 
 The map is read-only until the operator presses "Layout". That press reads the boxes again, with a
 content digest for each (see Confirm below), and opens an empty draft. The switch for the other views
-leaves the page while the draft is open. A drag or a pressed gap queues one move into the draft and
-writes nothing. The map redraws as the draft would leave it, and the page says how many changes are
-queued. "Cancel" throws the draft away. "Confirm" stays disabled until one move is queued.
+is hidden while the draft is open. A drag or a pressed gap queues one move into the draft and
+writes nothing. The map redraws as the draft would leave it. "Cancel" throws the draft away.
+"Confirm" stays disabled until one move is queued. "Cancel", "Confirm" and the line that counts the
+queued changes stand in one bar, which stays at the top of the window while the boxes scroll.
 
 A new box that the draft makes does not exist until Confirm, so its sections carry no grip and no
 arrow. Its head says "Confirm before you move these again."
@@ -61,7 +68,9 @@ There are two ways to queue the same move:
   section whose middle is right of the pointer, in whichever real box the pointer is over, or at that
   box's near end. A drop where the section already stands queues nothing. The drop mark is a bar inside
   the target box, and the box takes an accent border. Nothing else on the map moves (D313). The page
-  scrolls near the window's top and bottom edge while a section is held. Esc ends the drag.
+  scrolls near the window's top and bottom edge while a section is held. Esc ends the drag. A drop on
+  the slot that counts the sections toward the front lands before the first of them. A drop on the one
+  toward the back lands before the first section shown. To drop among hidden sections, draw them first.
 - **Press the arrow beside the grip ("Move Section").** A bar opens with the section's name and card
   count. It offers what moves: "This Section", "This and the Next" (or "This and the N After It"), "The
   Whole Box" (a merge) and "Some Cards". Then it offers where: each other box, "Another Place in" the

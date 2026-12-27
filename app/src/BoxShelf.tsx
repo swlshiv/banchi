@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { Button, EmptyState, FailureNotice, Icon, IconButton, Refusal, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
+import { Button, EmptyState, FailureNotice, Icon, IconButton, Refusal, Retry, Segmented, boxesMostRecentFirst, count, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
+import { storedBoxRecency } from './deviceMemory'
 import { Page } from './kit/Page'
 import { cardAim, describeFailure, failureGotNoAnswer, getBoxes, getInventoryBox, moveSectionsBatch, storeFaultSentence, undoSectionMove, unconfirmedLine, unconfirmedSaid, unconfirmedWrite } from './server'
 import type { Failure } from './server'
@@ -130,10 +131,35 @@ function movingCount(record: WorkingBox, first: number, last: number): number {
     .reduce((sum, d) => sum + d.count, 0)
 }
 
-/** A block's height: its count against the fullest section on the shelf, floored at 44px. */
+/** A section's width: its count against the fullest section on the shelf, before the row shrinks it. */
 function blockStyle(count: number, fullest: number): CSSProperties {
   const share = fullest > 0 ? count / fullest : 0
   return { '--shelf-share': share.toFixed(3) } as CSSProperties
+}
+
+/** The narrowest equal slot, in rem, in a row that cannot hold every section. */
+const SLOT_REM = 5.5
+
+/** How many equal slots a row that cannot hold every section at its narrowest has room for, or 0 where it holds them
+ *  all. Read while every section is drawn, so an overflow means each one is already as narrow as its card count and
+ *  its presses let it be. Three is the fewest a middle page needs: one section between two words. */
+function slotsFor(list: HTMLElement): number {
+  if (list.scrollWidth <= list.clientWidth + 1) return 0
+  const gap = parseFloat(getComputedStyle(list).columnGap) || 0
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+  const narrowest = Array.from(list.querySelectorAll<HTMLElement>(':scope > li:not(.shelf-empty-slot)'), (li) => li.offsetWidth)
+  const slot = Math.max(SLOT_REM * rem, ...narrowest)
+  return Math.max(3, Math.floor((list.clientWidth + gap) / (slot + gap)))
+}
+
+/** The runs of sections a row of `slots` shows, each as its first index and its length. An end page gives one slot to
+ *  the word for the rest, and a middle page gives two. */
+function pagesOf(total: number, slots: number): (readonly [number, number])[] {
+  const edge = slots - 1
+  const pages: (readonly [number, number])[] = [[0, edge]]
+  for (let start = edge; total - start > edge; start += slots - 2) pages.push([start, slots - 2])
+  pages.push([total - edge, edge])
+  return pages
 }
 
 /** A card read for one box. `cards` is null while it is out and after it failed: a failed read is never a box
@@ -306,7 +332,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [over, setOver] = useState<GapId | null>(null)
   const [cardsReload, setCardsReload] = useState(0)
   const [dragging, setDragging] = useState<Dragging | null>(null)
-  /* A click on the grip that did not drag answers in the verdict line, in place of a row (D313). */
+  /* A click on the grip that did not drag answers in the bar's line, in place of a row (D313). */
   const [gripHint, setGripHint] = useState(false)
 
   const [rereading, setRereading] = useState(false)
@@ -343,7 +369,16 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     void load()
   }, [load])
 
-  const working = useMemo(() => (records === null ? [] : applyDraft(baseWorking(records), moves)), [records, moves])
+  /* The order is read once, as the map mounts, so no box changes place under the pointer while the map is up. A box the
+     draft makes goes last. */
+  const [recency] = useState(storedBoxRecency)
+  const working = useMemo(
+    () => (records === null ? [] : applyDraft(baseWorking(boxesMostRecentFirst(records, recency)), moves)),
+    [records, recency, moves],
+  )
+  /* Which page of its sections each box shows. It holds over a re-read and into Layout. */
+  const [pageOf, setPageOf] = useState<Readonly<Record<number, number>>>({})
+  const turnTo = useCallback((box: number, page: number) => setPageOf((was) => ({ ...was, [box]: page })), [])
   const byBox = useMemo(() => new Map(working.map((r) => [r.box, r])), [working])
   const fullest = useMemo(() => Math.max(1, ...working.flatMap((r) => r.sections_detail.map((d) => d.count))), [working])
   const source = lifted === null ? null : (byBox.get(lifted.box) ?? null)
@@ -632,17 +667,22 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     if (boxEl === null) return null
     const toBox = Number(boxEl.dataset.shelfBox)
     if (!(toBox > 0)) return null
-    const slots = Array.from(boxEl.querySelectorAll<HTMLElement>('[data-shelf-slot]'))
-    let before: number | null = null
-    for (const el of slots) {
-      const r = el.getBoundingClientRect()
-      if (x < r.left + r.width / 2) {
-        before = Number(el.dataset.shelfSlot)
-        break
+    /* The word for sections out of sight takes a drop whole: before the first one it stands for at the front, and before
+       the first one shown at the back. */
+    const word = hit instanceof Element ? (hit.closest('[data-shelf-word]') as HTMLElement | null) : null
+    let before: number | null = word === null ? null : Number(word.dataset.shelfSlot)
+    if (word === null) {
+      for (const el of boxEl.querySelectorAll<HTMLElement>('[data-shelf-slot]:not([data-shelf-word])')) {
+        const r = el.getBoundingClientRect()
+        if (x < r.left + r.width / 2) {
+          before = Number(el.dataset.shelfSlot)
+          break
+        }
       }
     }
-    /* Dropping where it already sits is no move. */
-    if (toBox === from.box && (before === from.section || before === from.section + 1 || (before === null && from.section === slots.length))) return null
+    /* Dropping where it already sits is no move. The box's own count, since the row may not draw every section. */
+    const total = byBox.get(toBox)?.sections_detail.length
+    if (toBox === from.box && (before === from.section || before === from.section + 1 || (before === null && from.section === total))) return null
     return { box: toBox, before }
   }
   const gripHandlers = {
@@ -723,14 +763,13 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     <Page
       className="shelf"
       data-dragging={dragging === null ? undefined : 'true'}
+      data-editing={editing ? 'true' : undefined}
       icon="box"
-      verdict={
-        records === null ? null : editing ? `Editing the layout. ${dirty ? `${moves.length} ${moves.length === 1 ? 'change' : 'changes'} queued.` : gripHint ? 'Drag to move it, or press the arrow.' : 'Drag a section to move it.'}` : null
-      }
       /* R2 (kit-adoption): the header's actions slot holds at most one worded press. The
          mode switch (Cancel/Confirm, or Edit layout) is a second row of the page instead,
-         never squeezed in beside the h1 (D275, R2). */
-      actions={editing ? null : <ShelfSwitch view="shelf" onView={onView} />}
+         never squeezed in beside the h1 (D275, R2). In Layout the view switch is hidden and keeps
+         its room, so the head keeps its height. */
+      actions={<ShelfSwitch view="shelf" onView={onView} />}
       loading={records === null && readFailure === null}
       /* TWO THINGS REPLACE THE MAP. No box is nothing to lay out, so it says what fills it and draws no Layout
          press. A map never read says so. A failed re-read replaces nothing: the boxes, the receipt and its Undo stay,
@@ -755,7 +794,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         )
       }
     >
-      <div className="shelf-mode-bar">
+      <div className="shelf-mode-bar" data-editing={editing ? 'true' : undefined}>
         {editing ? (
           <>
             <Button variant="quiet" onClick={cancelEdit} disabled={busy}>
@@ -765,6 +804,9 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             <Button variant="primary" onClick={() => void confirm()} disabled={busy || !dirty || unsettled !== null} busy={busy}>
               Confirm
             </Button>
+            <p className="shelf-mode-line" role="status">
+              {`Editing the layout. ${dirty ? `${moves.length} ${moves.length === 1 ? 'change' : 'changes'} queued.` : gripHint ? 'Drag to move it, or press the arrow.' : 'Drag a section to move it.'}`}
+            </p>
           </>
         ) : (
           <Button variant="primary" icon="grip" onClick={enterEdit} disabled={records === null || entering || busy} busy={entering}>
@@ -787,12 +829,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         )}
       </div>
 
-      {records !== null && working.length > 0 ? (
-        <div className="shelf-edges" aria-hidden="true">
-          <span>Back</span>
-          <span>Front</span>
-        </div>
-      ) : null}
+      {records !== null && working.length > 0 ? <p className="shelf-order">Most recent first</p> : null}
 
       {editing && lifted !== null && source !== null && range !== null ? (
         <LiftBar
@@ -846,10 +883,20 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             editing={editing}
             cardGaps={dest === source.box && cardMode ? sourceCards : null}
             skip={chosen.map((c) => c.index)}
+            page={pageOf[source.box] ?? 0}
+            onPage={turnTo}
           />
           {/* A card range lands between cards, so the far box offers no gap until its cards are read. */}
           {dest === source.box ? null : (
-            <BoxRow record={destRecord} fullest={fullest} gaps={cardMode && destCards === null ? undefined : gaps} editing={editing} cardGaps={cardMode ? destCards : null} />
+            <BoxRow
+              record={destRecord}
+              fullest={fullest}
+              gaps={cardMode && destCards === null ? undefined : gaps}
+              editing={editing}
+              cardGaps={cardMode ? destCards : null}
+              page={destRecord === null ? 0 : (pageOf[destRecord.box] ?? 0)}
+              onPage={turnTo}
+            />
           )}
         </div>
       ) : (
@@ -865,6 +912,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
               editing={editing}
               dragging={dragging}
               gripHandlers={gripHandlers}
+              page={pageOf[record.box] ?? 0}
+              onPage={turnTo}
               onLift={
                 /* NOT OUT OF A PENDING NEW BOX (a negative `box`): the server has not made it,
                    so a move out of it could never be confirmed. */
@@ -1151,7 +1200,11 @@ function BoxRow({
   skip,
   dragging,
   gripHandlers,
+  page,
+  onPage,
 }: {
+  readonly page: number
+  readonly onPage: (box: number, page: number) => void
   readonly dragging?: Dragging | null
   readonly gripHandlers?: {
     onGripDown: (e: ReactPointerEvent<HTMLElement>, box: number, section: number) => void
@@ -1206,20 +1259,20 @@ function BoxRow({
       className="shelf-block"
       data-lifted={inRange(d.section) || (dragging != null && dragging.box === record.box && dragging.section === d.section) ? 'true' : undefined}
       data-empty={d.count === 0 ? 'true' : undefined}
-      style={blockStyle(d.count, fullest)}
       onPointerDown={editing && inRange(d.section) && dragHandlers ? dragHandlers.onDragStart : undefined}
       onPointerMove={editing && inRange(d.section) && dragHandlers ? dragHandlers.onDragMove : undefined}
       onPointerUp={editing && inRange(d.section) && dragHandlers ? dragHandlers.onDragEnd : undefined}
       onPointerCancel={editing && inRange(d.section) && dragHandlers ? dragHandlers.onDragEnd : undefined}
     >
       <span className="shelf-block-text">
-        <span className="shelf-block-name">{sectionName(d)}</span>
+        {/* A narrow row cuts the name short, so the whole name shows on hover. */}
+        <span className="shelf-block-name" title={sectionName(d)}>{sectionName(d)}</span>
         <span className="shelf-block-count">{cards(d.count)}</span>
       </span>
       {editing && onLift && !gaps && d.count > 0 ? (
         <span className="shelf-block-tools">
           {/* THE GRIP DRAGS. Enter or Space on it opens the picker (the keyboard path); a mouse
-              click that did not drag answers in the verdict line. The arrow beside it is the picker too. */}
+              click that did not drag answers in the bar's line. The arrow beside it is the picker too. */}
           <IconButton
             icon="grip"
             label="Drag Section"
@@ -1245,55 +1298,181 @@ function BoxRow({
       ) : null}
     </div>
   )
+  const target = dragging?.target?.box === record.box ? dragging.target : null
+  const slot = (d: SectionDetail, at: number) => (
+    <li
+      key={d.section}
+      className={cardMode && gaps ? 'shelf-slot' : d.count === 0 ? 'shelf-slot shelf-empty-slot' : 'shelf-slot shelf-section'}
+      style={blockStyle(d.count, fullest)}
+      data-shelf-slot={d.section}
+    >
+      {target?.before === d.section ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
+      {target !== null && target.before === null && at === sections.length - 1 ? <span className="shelf-drop-mark" data-edge="end" aria-hidden="true" /> : null}
+      {gaps && !cardMode && offered(d.section) ? <Gap gaps={gaps} id={`s:${d.section}`} where={where(d)} /> : null}
+      {cardMode && gaps ? (
+        <div className="shelf-card-gaps" aria-label={sectionName(d)}>
+          <span className="shelf-block-name">{sectionName(d)}</span>
+          {(perSection?.get(d.section) ?? [])
+            .filter((card) => !(skip ?? []).includes(card.index))
+            .map((card) => (
+              <div key={card.index} className="shelf-card-row">
+                <Gap gaps={gaps} id={`c:${card.index}`} where={`just on the far side of ${cardName(card)}, in ${boxName(record)}`} />
+                <span className="shelf-card-line">{cardName(card)}</span>
+              </div>
+            ))}
+          <Gap gaps={gaps} id={`e:${d.section}`} where={`at the end of ${sectionName(d)}, in ${boxName(record)}`} />
+        </div>
+      ) : (
+        block(d)
+      )}
+    </li>
+  )
+  /* The press at the near end of the box, drawn only where the row shows the last section. */
+  const tail =
+    gaps && cardMode && sections.length === 0 ? (
+      <li className="shelf-slot shelf-tail">
+        <Gap gaps={gaps} id="end" where={`into ${boxName(record)}`} />
+      </li>
+    ) : gaps && !cardMode && offered(null) ? (
+      <li className="shelf-slot shelf-tail">
+        <Gap gaps={gaps} id="end" where={`at the end of ${boxName(record)} nearest you`} />
+      </li>
+    ) : null
   return (
     <section
       className="shelf-box"
       aria-label={boxName(record)}
       data-shelf-box={record.box}
-      data-drop={dragging?.target?.box === record.box ? 'true' : undefined}
+      data-drop={target === null ? undefined : 'true'}
     >
       <header className="shelf-box-head">
         <h2 className="shelf-box-name" data-typed>{boxName(record)}</h2>
         {editing && record.box < 0 ? <span className="shelf-box-count shelf-box-note">Confirm before you move these again.</span> : null}
         <span className="shelf-box-count">{cards(record.on_hand)}</span>
       </header>
-      <ol className="shelf-box-body">
-        {sections.length === 0 && dragging?.target?.box === record.box ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
-        {sections.map((d, at) => (
-          <li key={d.section} className="shelf-slot" data-shelf-slot={d.section}>
-            {dragging?.target?.box === record.box && dragging.target.before === d.section ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
-            {dragging?.target?.box === record.box && dragging.target.before === null && at === sections.length - 1 ? <span className="shelf-drop-mark" data-edge="end" aria-hidden="true" /> : null}
-            {gaps && !cardMode && offered(d.section) ? <Gap gaps={gaps} id={`s:${d.section}`} where={where(d)} /> : null}
-            {cardMode && gaps ? (
-              <div className="shelf-card-gaps" aria-label={sectionName(d)}>
-                <span className="shelf-block-name">{sectionName(d)}</span>
-                {(perSection?.get(d.section) ?? [])
-                  .filter((card) => !(skip ?? []).includes(card.index))
-                  .map((card) => (
-                    <div key={card.index} className="shelf-card-row">
-                      <Gap gaps={gaps} id={`c:${card.index}`} where={`just on the far side of ${cardName(card)}, in ${boxName(record)}`} />
-                      <span className="shelf-card-line">{cardName(card)}</span>
-                    </div>
-                  ))}
-                <Gap gaps={gaps} id={`e:${d.section}`} where={`at the end of ${sectionName(d)}, in ${boxName(record)}`} />
-              </div>
-            ) : (
-              block(d)
-            )}
-          </li>
-        ))}
-        {gaps && cardMode && sections.length === 0 ? (
-          <li className="shelf-slot">
-            <Gap gaps={gaps} id="end" where={`into ${boxName(record)}`} />
-          </li>
-        ) : null}
-        {gaps && !cardMode && offered(null) ? (
-          <li className="shelf-slot">
-            <Gap gaps={gaps} id="end" where={`at the end of ${boxName(record)} nearest you`} />
-          </li>
-        ) : null}
-      </ol>
+      <BoxSections
+        sections={sections}
+        drawn={`${editing} ${onLift !== undefined} ${gaps !== undefined} ${cardMode ? cardGaps.length : ''} ${skip?.length ?? 0}`}
+        page={page}
+        onPage={(next) => onPage(record.box, next)}
+        slot={slot}
+        tail={tail}
+        mark={target === null ? undefined : target.before}
+      />
     </section>
+  )
+}
+
+/** A box's sections between its Back and its Front. Where the width cannot hold each one at its narrowest, the row draws
+ *  equal slots, and an end with more sections holds a slot that says how many there are and how many cards they hold. A
+ *  press on it draws them. Nothing scrolls sideways, so no section is out of sight without a word. */
+function BoxSections({
+  sections,
+  drawn,
+  page,
+  onPage,
+  slot,
+  tail,
+  mark,
+}: {
+  readonly sections: readonly SectionDetail[]
+  /** What a slot's width rests on besides the sections: a new value measures the row again. */
+  readonly drawn: string
+  readonly page: number
+  readonly onPage: (page: number) => void
+  readonly slot: (d: SectionDetail, at: number) => ReactNode
+  readonly tail: ReactNode
+  /** Where a held section would land: in front of this section, `null` at the near end, `undefined` in another box. */
+  readonly mark: number | null | undefined
+}) {
+  const row = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  const shape = `${width} ${drawn} ${sections.map((d) => `${d.count} ${d.name ?? ''}`).join()}`
+  const [fit, setFit] = useState<{ readonly shape: string; readonly slots: number } | null>(null)
+  const slots = fit?.shape === shape ? fit.slots : 0
+
+  useLayoutEffect(() => {
+    const at = row.current
+    if (at === null) return undefined
+    let live = true
+    setWidth(at.clientWidth)
+    const watch = new ResizeObserver(() => setWidth(at.clientWidth))
+    watch.observe(at)
+    /* A count is wider or narrower in its own font than in the one that stood in for it. */
+    void document.fonts.ready.then(() => {
+      if (live) setFit(null)
+    })
+    return () => {
+      live = false
+      watch.disconnect()
+    }
+  }, [])
+  /* Measured before the paint, while every section is drawn, so nothing moves when the word appears. */
+  useLayoutEffect(() => {
+    if (fit?.shape === shape) return
+    const list = row.current?.querySelector('ol')
+    if (list) setFit({ shape, slots: slotsFor(list) })
+  })
+
+  const pages = slots > 0 && sections.length > slots ? pagesOf(sections.length, slots) : null
+  const at = pages === null ? 0 : Math.min(page, pages.length - 1)
+  const [start, length] = pages?.[at] ?? ([0, sections.length] as const)
+  const end = start + length
+  const before = sections.slice(0, start)
+  const after = sections.slice(end)
+
+  return (
+    <div className="shelf-row" data-crowded={slots > 0 ? 'true' : undefined} ref={row}>
+      <span className="shelf-end" aria-hidden="true">Back</span>
+      <ol className="shelf-box-body">
+        {sections.length === 0 && mark !== undefined ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
+        {before.length === 0 ? null : (
+          /* A drop here lands before the first section shown. */
+          <MoreSections key="back" sections={before} toward="back" before={sections[start]?.section} onPress={() => onPage(at - 1)} />
+        )}
+        {sections.slice(start, end).map((d, i) => slot(d, start + i))}
+        {after.length === 0 ? (
+          tail
+        ) : (
+          /* A drop here lands before the first section it stands for. */
+          <MoreSections key="front" sections={after} toward="front" before={after[0]?.section} mark={mark} onPress={() => onPage(at + 1)} />
+        )}
+      </ol>
+      <span className="shelf-end" aria-hidden="true">Front</span>
+    </div>
+  )
+}
+
+/** The slot that counts the sections out of sight toward one end of a box, and the press that draws them. */
+function MoreSections({
+  sections,
+  toward,
+  before,
+  mark,
+  onPress,
+}: {
+  readonly sections: readonly SectionDetail[]
+  readonly toward: 'back' | 'front'
+  /** The section a drop on this slot lands in front of. */
+  readonly before: number | undefined
+  readonly mark?: number | null
+  readonly onPress: () => void
+}) {
+  const held = count(sections.length, 'Section')
+  const inThem = count(sections.reduce((sum, d) => sum + d.count, 0), 'Card')
+  return (
+    <li className="shelf-slot shelf-more" data-shelf-slot={before} data-shelf-word>
+      {mark === before ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
+      {mark === null ? <span className="shelf-drop-mark" data-edge="end" aria-hidden="true" /> : null}
+      <Button variant="tint" aria-label={`+${held}, ${inThem}. Show the next sections toward the ${toward}.`} onClick={onPress}>
+        <span className="shelf-more-sections">+{held},</span>
+        <span className="shelf-more-cards">
+          {toward === 'back' ? <Icon name="arrowLeft" size={12} /> : null}
+          {inThem}
+          {toward === 'front' ? <Icon name="arrowRight" size={12} /> : null}
+        </span>
+      </Button>
+    </li>
   )
 }
 
