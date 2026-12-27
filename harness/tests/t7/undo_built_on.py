@@ -1154,6 +1154,30 @@ def check_undo_until_built_on(checks: Checks) -> None:
             "UN-14: a divider put in behind the transplant builds on the move",
         )
 
+    # ---------------- UN-14: the refusal counts the later changes, in the words the count takes
+    with isolated_home():
+        for _ in range(2):
+            capture_server.do_capture(capture_payload(6))
+        capture_server.do_capture(capture_payload(7))
+        capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "to_box": 7, **back_of(7)})
+
+        def said_now() -> str:
+            said = _refusal_text(lambda: capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "undo": True}))
+            return said[1] if said else ""
+
+        capture_server.do_mark_sold(6, 2, {"cid": cid_at(6, 2)})
+        one = said_now()
+        checks.ok(
+            re.search(r"\b1 later change\b", one) is not None and "(s)" not in one,
+            "UN-14: one later change is said as one change, with no (s)", one,
+        )
+        capture_server.do_capture(capture_payload(7))
+        two = said_now()
+        checks.ok(
+            re.search(r"\b2 later changes\b", two) is not None and "(s)" not in two,
+            "UN-14: two later changes are said as changes, with no (s)", two,
+        )
+
     # ---------------- UN-14: a tombstone written before the key suffix still undoes
     with isolated_home():
         capture_server.do_capture(capture_payload(6))

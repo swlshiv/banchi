@@ -2082,6 +2082,34 @@ def check_dead_path_is_judged_by_its_recorded_mtime(checks: Checks) -> None:
             "1c. and the catalog row is read from it",
         )
 
+        # 1d. TWO OLD RUNS WHOSE MOVED FILES ARE ONE SAVED COPY (the same bytes), read on two different days.
+        first_read = _two_days_ago().replace(microsecond=0) - timedelta(days=3)
+        second_read = first_read + timedelta(days=2)
+        pair = []
+        for box, read in ((7, first_read), (8, second_read)):
+            run, _ = seam_run(checks, [(box, 1, "Dunsparce", "120/159", "normal")], market={DUNSPARCE_SKU: "11.11"})
+            _strand_export(checks, run, recorded=read, recovered_days=0)
+            pair.append(run_files.open_run(run.directory))
+        checks.equal(
+            pair[0].export_files, pair[1].export_files,
+            "1d. scope: both runs' moved files resolve to one saved copy",
+        )
+
+        def dated(*opened_runs):
+            return [
+                reading.as_of if reading else None
+                for reading in (found.get(DUNSPARCE_SKU) for found in pipeline_routes._run_live_by_sku(list(opened_runs)))
+            ]
+
+        own = [read.isoformat(timespec="milliseconds") for read in (first_read, second_read)]
+        checks.equal(dated(pair[0]), own[:1], "1d. control: the run read first keeps its own date")
+        checks.equal(dated(pair[1]), own[1:], "1d. a run read later does not take the first run's date from the saved walk")
+        checks.equal(dated(*pair), own, "1d. and in one call each run keeps its own date")
+        walked = pipeline_routes._EXPORT_LIVE.misses
+        dated(pair[0])
+        dated(pair[0])
+        checks.equal(pipeline_routes._EXPORT_LIVE.misses - walked, 0, "1d. control: a run read again does not walk the file again")
+
 
 def check_dead_path_without_mtime_is_judged_by_its_recovered_file(checks: Checks) -> None:
     """Cases 3 and 3b. With no recorded `mtime`, the digest-recovered file's own mtime dates the run."""

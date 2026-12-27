@@ -679,6 +679,14 @@ def check_labels_money_gate(checks: Checks) -> None:
             checks.ok(held and order not in _names(doc.get("made")), f"{label} is refused", f"{status} {doc}")
         checks.equal(len(rig.fake.creates), 0, "across all five presses the fake saw 0 creates")
         checks.ok(store_tables() == before, "and the refusals wrote no store row")
+        for asked, words in (([parcel], r"\b1 order\b"), (rig.parcel[:1] + ["T7-NOT-IN-THE-BATCH-1"], r"\b2 orders\b")):
+            status, doc = rig.confirm(asked)
+            said = str(doc)
+            checks.ok(
+                "labels_order_ineligible" in said and re.search(words, said) is not None and "(s)" not in said,
+                f"a press with {len(asked)} order(s) that cannot take a label counts them in words that fit, with no (s)",
+                f"{status} {doc}",
+            )
         status, doc = rig.confirm([e1])
         checks.ok(
             status == 200 and _names(doc.get("made")) == [e1] and len(rig.fake.creates) == 1,

@@ -73,6 +73,8 @@ async function open(
   refuses: (write: boolean, nth: number) => boolean = () => false,
   report: string = REPORT,
   refusal: string = REFUSAL,
+  /* The route's own field: the command's counts, or null where it printed none. */
+  counts: { copies: number; recorded: number } | null = null,
 ): Promise<Wire[]> {
   const wire: Wire[] = []
   await page.route(/\/pipeline\/reconcile-live$/, async (route) => {
@@ -88,6 +90,7 @@ async function open(
         exit_code: refused ? 1 : 0,
         wrote: Boolean(body.write) && !refused,
         console: refused ? refusal : done,
+        counts: refused ? null : counts,
       }),
     })
   })
@@ -248,6 +251,36 @@ test('the settle press sends the same bytes the preview read, and then goes away
      against a ledger the first press already moved. */
   await expect(settle(page)).toHaveCount(0)
   await expect(page.locator('.livecheck-console')).toContainText('settled')
+})
+
+/* A preview that would correct nothing and record nothing. The press stays, because a match still records
+   that a check ran, and the sentence must not ask him to write a change that is not there. */
+test('a live check that finds nothing says that nothing would change', async ({ page }) => {
+  await open(page, undefined, REPORT, REFUSAL, { copies: 0, recorded: 0 })
+  await pick(page)
+  await expect(settle(page)).toBeVisible()
+  const notice = panel(page).locator('.bn-notice')
+  await expect(notice).toContainText(/nothing[^.]*would change|would change nothing|nothing to (change|correct)/i)
+  await expect(notice).toContainText(/\bcheck/i)
+  await expect(notice).not.toContainText(/correct 0|0 live cop/i)
+  await expect(notice).not.toContainText(/to write it/i)
+})
+
+test('a live check with something to correct still says the count, and to match', async ({ page }) => {
+  await open(page, undefined, REPORT, REFUSAL, { copies: 3, recorded: 0 })
+  await pick(page)
+  const notice = panel(page).locator('.bn-notice')
+  await expect(notice).toContainText('correct 3 live copies')
+  await expect(notice).toContainText('Match the store')
+  await expect(notice).not.toContainText(/nothing[^.]*would change|would change nothing/i)
+})
+
+test('a live check that would only record listings never says that nothing would change', async ({ page }) => {
+  await open(page, undefined, REPORT, REFUSAL, { copies: 0, recorded: 2 })
+  await pick(page)
+  const notice = panel(page).locator('.bn-notice')
+  await expect(notice).toContainText('record 2 listings')
+  await expect(notice).not.toContainText(/nothing[^.]*would change|would change nothing/i)
 })
 
 test('a refused live check preview reads as a refusal, with nothing to match', async ({ page }) => {
