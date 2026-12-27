@@ -12948,6 +12948,34 @@ for (const receiptWaits of [false, true]) {
   })
 }
 
+/* A LIVE READ THAT THE SAME SIGN-IN STOPPED takes the place of the stopped check's notice. */
+test('Pricing with nothing to send, a live read stopped after the check: still one sign-in notice', async ({ page }) => {
+  await page.route(/\/pipeline\/markdowns$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ markdowns: [] }) }))
+  let reads = 0
+  await page.route(/\/pipeline\/live-export$/, (route) => {
+    reads += 1
+    return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message: 'No session.' } }) })
+  })
+  const wire = await open(page, {
+    ...NOTHING_LOADED,
+    noRun: true,
+    sends: () => ({ ...SENDS_NONE, due: true }),
+    liveCheckRefusal: { code: 'tcg_session_expired', message: 'Banchi could not read what is live at TCGplayer.' },
+  })
+  await stubSignIn(page)
+  const said = page.locator('.bn-status-slot .bn-notice').filter({ hasText: /sign-in has expired/i })
+  await expect.poll(() => wire.filter((call) => call.path === '/pipeline/live-check').length, { message: 'control: the check ran' }).toBeGreaterThan(0)
+  await expect(said, 'control: the stopped check is said').toHaveCount(1)
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'What to mark down' })
+  await sheet.getByRole('button', { name: /^Read what is live$/i }).click()
+  await expect.poll(() => reads, { message: 'control: the live read ran' }).toBe(1)
+  await expect(sheet.getByText(/sign-in has expired/i).first(), 'control: the sheet says why the read stopped').toBeVisible()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(said, 'the stopped read and the stopped check are one notice').toHaveCount(1)
+})
+
 /* A SHADOWED SAVE CHANGES NOTHING IN USE, so Home goes on naming the sign-in that stopped the live check. */
 for (const shadowed of [true, false]) {
   test(`Home ${shadowed ? 'still names' : 'no longer names'} the sign-in after a save that is ${shadowed ? 'not used' : 'used'}`, async ({ page }) => {

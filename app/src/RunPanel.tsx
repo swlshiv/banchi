@@ -1170,7 +1170,6 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
      problem comes back recorded on the run and is its next step. */
   useEffect(() => {
     const reread = async () => {
-      setAnsweredMatch(null)
       await loadRuns()
       if (openRun !== null) setDetail(await getRun(openRun))
     }
@@ -1185,7 +1184,6 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     guard('match', async () => {
       if (openRun === null) return
       signIn.reset()
-      setAnsweredMatch(null)
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
       const answer = await afterWrite(() => matchAgain(openRun))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
