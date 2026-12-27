@@ -1297,7 +1297,9 @@ async function everyOpened(
       (el) => el.getAttribute('data-kit-open') ?? el.getAttribute('data-kit-answer') ?? el.getAttribute('aria-label') ?? el.textContent ?? '',
     )
     const answer = (await opener.getAttribute('data-kit-answer')) !== null
-    await opener.scrollIntoViewIfNeeded()
+    /* A list takes the room beside its press, and one with little room scrolls. From the middle of the window it
+     * has its full height, wherever the press before left the page. */
+    await opener.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
     await opener.click()
     await settleMotion(page)
     if (answer) {
@@ -1343,6 +1345,15 @@ const AXE_KNOWN: readonly Known[] = [
   ...listed(['abyssal-bloom', 'carnival-midway'], 'at rest', 'color-contrast', ['.bn-btn-danger', '.bn-pill-danger', 'data-kit-open="confirm"', 'data-kit-open="busy-confirm"'], PALETTE_WHY),
   ...listed(['abyssal-bloom', 'carnival-midway'], 'sheet', 'color-contrast', ['data-kit-open="confirm-in-sheet"'], PALETTE_WHY),
   ...listed(['carnival-midway'], 'at rest', 'color-contrast', ['.bn-pill-live'], PALETTE_WHY),
+  ...['SetAnyAny', 'empty-pick'].flatMap((where) =>
+    listed(
+      THEMES.map((t) => t.id),
+      where,
+      'aria-required-children',
+      [where === 'empty-pick' ? '#kit-empty-pick-list' : '-list'],
+      "a pick list with no choices is a listbox with no option; a change to the kit's PickPanel mends it",
+    ),
+  ),
   ...listed(
     ['dark', 'abyssal-bloom', 'carnival-midway'],
     'at rest',
@@ -1371,7 +1382,7 @@ const AXE_KNOWN: readonly Known[] = [
 ]
 
 /** Part 0 is the page at rest. Parts 1 to `SHARES` each open one share of the layers. */
-const SHARES = 4
+const SHARES = 6
 
 for (const { id: look } of THEMES) {
   for (const width of [1440, 820]) {
@@ -1794,11 +1805,13 @@ async function collect(page: Page, parts: readonly Part[], seen: Map<string, Set
   }
 }
 
-/** Every part and state the page draws: at rest, in each layer it opens, and after each press on a specimen that
- *  holds a state behind a press. */
-async function everythingDrawn(page: Page, parts: readonly Part[]): Promise<Map<string, Set<string>>> {
+/** The walk of the page is made once, in this many cases, so that no case holds it all. */
+const WALKS = 3
+
+/** Add to `seen` what one share of the walk draws. All the shares together are the page at rest, each layer it
+ *  opens, and each press on a specimen that holds a state behind a press. */
+async function walkShare(page: Page, parts: readonly Part[], seen: Map<string, Set<string>>, share: number): Promise<void> {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const seen = new Map<string, Set<string>>()
   await collect(page, parts, seen)
   /* The lists and the price cards are one part each, so one of each shows every component they hold. */
   const repeated = await page.locator(OPENERS).evaluateAll((els) => {
@@ -1810,7 +1823,9 @@ async function everythingDrawn(page: Page, parts: readonly Part[]): Promise<Map<
       return again
     })
   })
-  await everyOpened(page, () => collect(page, parts, seen), (at) => repeated[at] !== true)
+  const dead = await everyOpened(page, () => collect(page, parts, seen), (at) => at % WALKS === share && repeated[at] !== true)
+  expect(dead, 'presses that say they open a layer and open none').toEqual([])
+  if (share > 0) return
   const rows = page.locator('[data-specimen="SettingsGroup and SettingsOp"]')
   await rows.getByRole('button', { name: /Write that refuses/ }).click()
   await collect(page, parts, seen)
@@ -1821,29 +1836,40 @@ async function everythingDrawn(page: Page, parts: readonly Part[]): Promise<Map<
   await page.locator('[data-kit-open="busy-confirm"]').click()
   await page.locator('[data-bn-overlay]').getByRole('button', { name: 'Delete 3 cards' }).click()
   await collect(page, parts, seen)
-  return seen
 }
 
 test.describe('the parts of the kit', () => {
+  /* The two checks read what the walk's cases saw, so all of them run in order in one worker. */
+  test.describe.configure({ mode: 'serial' })
+  const seen = new Map<string, Set<string>>()
+  const walked = new Set<number>()
+
   /* Reading the kit's types takes seconds, so it is a hook's work and not a part of each case's time. */
   test.beforeAll(() => {
     kitParts()
   })
 
-  test('every component the kit exports is drawn on the page', async ({ page }) => {
+  for (let share = 0; share < WALKS; share++) {
+    test(`the page is walked for its parts, share ${share + 1} of ${WALKS}`, async ({ page }) => {
+      await walkShare(page, kitParts(), seen, share)
+      expect([...seen.keys()], 'control: the page tree was read').toContain('Button')
+      walked.add(share)
+    })
+  }
+
+  test('every component the kit exports is drawn on the page', () => {
+    expect(walked.size, 'control: the whole walk ran; run this case with the walk cases').toBe(WALKS)
     const parts = kitParts()
     expect(parts.length, 'control: the kit source was read').toBeGreaterThan(40)
-    const seen = await everythingDrawn(page, parts)
-    expect([...seen.keys()], 'control: the page tree was read').toContain('Button')
     const missing = parts.filter((p) => !seen.has(p.name) && NOT_ALONE[p.name] === undefined).map((p) => `${p.name} (${p.file})`)
     expect(missing, 'kit components with no specimen on #/gallery').toEqual([])
     const stale = Object.keys(NOT_ALONE).filter((name) => seen.has(name) || !parts.some((p) => p.name === name))
     expect(stale, 'listed as not drawable alone, yet drawn or gone: take them off the list').toEqual([])
   })
 
-  test('every state a part can take from its props is drawn', async ({ page }) => {
+  test('every state a part can take from its props is drawn', () => {
+    expect(walked.size, 'control: the whole walk ran; run this case with the walk cases').toBe(WALKS)
     const parts = kitParts()
-    const seen = await everythingDrawn(page, parts)
     expect(parts.flatMap((p) => p.states), 'control: the props were read').toContain('queued')
     const missing = parts
       .filter((p) => seen.has(p.name))
