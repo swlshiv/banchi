@@ -539,7 +539,7 @@ def _identities(entries: "Counter[Key]", held: Scan) -> List[Tuple[str, str]]:
         if not m:
             continue
         prop = m.group(1)
-        out += [(family, f"{prop}: {typed}")
+        out += [(family, f"{prop}: {m.group(2)}")
                 for found, typed in literals(prop, m.group(2), held.family_tokens)
                 if found == family and (path, prop, typed) not in held.allowed] * copies
     return out
@@ -567,7 +567,7 @@ def growth_against_base(listed: "Counter[Key]", held: Scan) -> Tuple[list, Optio
         return [], f"{LIST} at the merge-base {where} holds no entries, so this branch gives the list its birth"
     refused, _allowed = only_shrinks.growth(
         _identities(before, held), _identities(listed, held),
-        _families_in(at_base.get(SELF)), set(FAMILIES))
+        set(FAMILIES), set(FAMILIES))
     return refused, None
 
 
