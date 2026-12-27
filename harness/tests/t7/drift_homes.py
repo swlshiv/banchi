@@ -268,7 +268,8 @@ _ALARMS = (
 
 def check_job_alarms_write_through_the_shared_issue_script(checks: Checks) -> None:
     """The step of each job alarm, run as written under `bash -e`, against a stand-in `issue.sh` in a throwaway `_actions`
-    folder. The real one exits 0 and prints `unknown` when its write failed, so the step must turn that red."""
+    folder. The real one exits 0 and prints `unknown` when its write failed, so the step must turn that red. The
+    dropped-start alarm's step runs a stand-in `dropped.sh` there, which says `unknown` for a failed read too."""
     if not (shutil.which("jq") and shutil.which("bash")):
         checks.skip("t7-job-alarms-no-jq", "no jq or no bash here, so the alarms' steps cannot run")
         return
@@ -285,11 +286,30 @@ def check_job_alarms_write_through_the_shared_issue_script(checks: Checks) -> No
             'if [ -n "$ALARM_UNKNOWN" ]; then echo unknown; echo "::warning::issue: gh issue create failed"; fi\n', "utf-8")
         (tools / "gh").write_text('#!/bin/sh\necho "$@" >> "$ALARM_GH"\n', "utf-8")
         (tools / "gh").chmod(0o755)
-        for flow, job, title, ended, failed in _ALARMS:
+        (shared / "dropped.sh").write_text(
+            'echo reached >> "$ALARM_WROTE"\necho "$ALARM_SAID"\n'
+            'if [ "$ALARM_SAID" = unknown ]; then echo "::warning::ci-alarm dropped-start: gh api pulls failed"; fi\n',
+            "utf-8")
+
+        def step(flow: str, job: str) -> str:
             text = (root / ".github/workflows" / flow).read_text(encoding="utf-8")
             block = re.split(r"(?m)^  [\w-]+:$", text.split(f"\n  {job}:\n", 1)[1])[0]
             indented = re.search(r"(?m)^ +run: \|\n((?:(?: {10}.*)?\n)+)", block + "\n").group(1)
-            script = textwrap.dedent(indented)
+            return textwrap.dedent(indented)
+
+        for said, passes in (("green", True), ("red", True), ("unknown", False)):
+            wrote.write_text("", encoding="utf-8")
+            env = {**os.environ, "GH_TOKEN": "x", "GITHUB_REPOSITORY": "o/r", "RUNNER_WORKSPACE": str(work / "repo"),
+                   "ALARM_WROTE": str(wrote), "ALARM_SAID": said}
+            ran = subprocess.run(["bash", "-e", "-c", step("dropped-start-alarm.yml", "alarm")], cwd=work / "repo",
+                                 env=env, capture_output=True, text=True, timeout=60)
+            checks.equal(wrote.read_text("utf-8"), "reached\n",
+                         f"dropped-start-alarm.yml: (control) the step reaches dropped.sh by its path when it says {said}")
+            checks.ok((ran.returncode == 0) == passes,
+                      f"dropped-start-alarm.yml: dropped.sh saying {said} {'passes' if passes else 'fails'} the step",
+                      (ran.stdout + ran.stderr)[-300:])
+        for flow, job, title, ended, failed in _ALARMS:
+            script = step(flow, job)
             url = "https://github.test/o/r/actions/runs/1"
             for unknown in ("", "1"):
                 wrote.write_text("", encoding="utf-8")
