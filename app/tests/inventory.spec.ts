@@ -7662,7 +7662,7 @@ for (const late of [
       held = true
       await gate
       if (late.answer === 'lost') return route.abort('failed')
-      const refusal = 'refusal' in late ? late.refusal : { code: 'name_taken', message: 'Another box already has that name.' }
+      const refusal = ('refusal' in late ? late.refusal : undefined) ?? { code: 'name_taken', message: 'Another box already has that name.' }
       await route.fulfill({ status: 409, json: { error: refusal } })
     })
     await late.press(page)
@@ -7674,12 +7674,13 @@ for (const late of [
     release()
 
     for (const words of late.said) await expect(toastSaying(page, words), 'no toast says what became of the write').toBeVisible()
-    if (!('refusal' in late)) return
+    const listed = 'refusal' in late ? late.refusal : undefined
+    if (listed === undefined) return
     /* The server's sentence lists cards and SKUs, so it waits behind its own press. */
     const told = toastSaying(page, late.said[0])
-    await expect(told.getByText(late.refusal.message), 'the toast reads out the server’s list').toBeHidden()
+    await expect(told.getByText(listed.message), 'the toast reads out the server’s list').toBeHidden()
     await told.getByText('What the server said').click()
-    await expect(told.getByText(late.refusal.message), 'the server’s words cannot be reached').toBeVisible()
+    await expect(told.getByText(listed.message), 'the server’s words cannot be reached').toBeVisible()
   })
 }
 
