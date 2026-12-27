@@ -58,6 +58,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
@@ -80,7 +81,14 @@ from harness.tests.t7.common import (
 from harness.tests.t7.emit_pricing import _set_policy
 from harness.tests.t7.price_history import _network_recorder
 from harness.tests.t7.read_budget import TABLE_STAMP, _write_survey
-from harness.tests.t7.send_markdown import _case, _live_export_priced, _seed_sync, send_portal
+from harness.tests.t7.send_markdown import (
+    _age_receipt,
+    _case,
+    _live_export_priced,
+    _markdown_dir,
+    _seed_sync,
+    send_portal,
+)
 from cli import cmd_emit, runs
 from pipeline import corpus, pricing, readings, tcgcsv, worklist
 from server import capture_server, pipeline_routes, send_routes
@@ -1238,6 +1246,45 @@ def check_product_history_asking_postings(checks: Checks) -> None:
                 "and every posting carries when it was written",
             )
 
+    with run_folder() as run, isolated_home(run):
+        _seed_sync()
+        with _case(checks, "product history: a downloaded mark-down"):
+            seam_run(checks, WORKLIST_CARDS)
+            _bucket(ARTICUNO_SKU, "month", "2026-09-10", "20.00")
+            stamp, posted_at = "20260101-000000", 1_700_000_000
+            _markdown_dir(files.inventory_dir().parent, stamp)  # `import.csv` at 19.99, and no publish receipt
+
+            def post(price: str, source: str, after: int) -> None:
+                with Store().write() as snapshot:
+                    snapshot.postings.record(sku=ARTICUNO_SKU, price=price, source=source, at=posted_at + after,
+                                             run=stamp if source == "reprice" else None)
+
+            def export(after: int, price: str) -> None:
+                read_at = posted_at + after
+                name = datetime.fromtimestamp(read_at, timezone.utc).strftime("%Y%m%d-%H%M%S")
+                _write_live(name, _live_export_priced({ARTICUNO_SKU: 1}, {ARTICUNO_SKU: price}))
+                path = files.inventory_dir() / pipeline_routes.LIVE_DIR / f"{pipeline_routes.LIVE_PREFIX}{name}.csv"
+                os.utime(path, (read_at, read_at))
+
+            def line() -> list:
+                return [p["price"] for p in pipeline_routes.do_product_history(ARTICUNO_SKU)["asking_postings"]]
+
+            post("19.99", "reprice", 0)
+            checks.equal(line(), [], "a downloaded mark-down with no export read since is off the line")
+            export(-60, "19.99")
+            export(30, "25.00")
+            checks.equal(line(), [], "nor do an export read before it, or a later one asking another price, draw it")
+            post("19.99", "take-off", 50)
+            export(60, "19.99")
+            checks.equal(line(), ["19.99", "19.99"],
+                         "a later export asking its price draws it, past a take-off, which ends no price")
+            for path in (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob("*.csv"):
+                path.unlink()
+            post("18.00", "emit-price", 100)
+            export(200, "19.99")
+            checks.equal(line(), ["19.99", "18.00"],
+                         "an export read only after the next posted price does not draw the mark-down")
+
 
 def _emit_outcome(path) -> str:
     """`"refused"` when emit's `--reprice-live` reader raises `PriceRefused`, else `"answered"`."""
@@ -2264,7 +2311,9 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
     checks.note("")
     checks.note("SEND, THE SAVED PRICE — a kept suggestion is the card's price once it is live, and never before")
 
-    def press(*, mode: str = "", price: str = "2.06") -> tuple:
+    posted: list = []  # each press's Dunsparce postings, before the line leaves any out
+
+    def press(*, mode: str = "", price: str = "2.06", check_finds: Optional[int] = None) -> tuple:
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             _one_copy_live(checks, portal)
@@ -2277,6 +2326,17 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
             if mode == "download":
                 body = {"runs": [], "download": True, "prices": body["prices"]}
             outcome = _outcome(lambda: send_routes.do_send(body), any_error=True)
+            if check_finds is not None:
+                # The live check past the wait: TCGplayer still asks 2.50, over `check_finds` live copies.
+                _age_receipt(outcome[1]["send"]["stamp"])
+                portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: check_finds},
+                                                     {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "2.50"})
+                send_routes.do_live_check({})
+                priced = send_routes._receipts()[0][1].get("price_check") or {}
+                found = [name for name in ("missing", "gone")
+                         if DUNSPARCE_SKU in {str(row.get("sku")) for row in priced.get(name) or []}]
+                checks.equal(found, ["missing" if check_finds else "gone"], "precondition: what the live check says")
+            posted.append([p["price"] for p in _postings(DUNSPARCE_SKU)])
             _bucket(DUNSPARCE_SKU, "month", _day(1).isoformat(), "2.06")
             line = [p["price"] for p in pipeline_routes.do_product_history(DUNSPARCE_SKU)["asking_postings"]]
             return outcome, _answer_for(DUNSPARCE_SKU), line
@@ -2294,12 +2354,19 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
     with _case(checks, "send: a press TCGplayer turns away saves nothing"):
         outcome, saved, line = press(mode="failed")
         checks.equal(saved, "2.75", "a press that did not publish leaves the older price")
-        checks.ok(bool(line), "precondition: the send that did publish is on the card's asking line", f"{line!r}")
+        checks.ok("2.06" in posted[-1], "precondition: the press wrote its posting", f"{posted[-1]!r}")
         checks.ok("2.06" not in line, "a price TCGplayer turned away is not on the card's asking line", f"{line!r}")
     with _case(checks, "send: a download saves nothing"):
         outcome, saved, line = press(mode="download")
         checks.ok(outcome[0] == "answered", "precondition: the download is written", f"refused: {outcome[1]}")
         checks.equal(saved, "2.75", "a download leaves the older price")
+    with _case(checks, "send: a published price the live check does not find leaves the asking line"):
+        outcome, saved, line = press(check_finds=1)
+        checks.ok("2.06" in posted[-1], "precondition: the press wrote its posting", f"{posted[-1]!r}")
+        checks.ok("2.06" not in line, "a published price the live check lists as missing is not on the line", f"{line!r}")
+    with _case(checks, "send: a published price on a card that sold out stays on the asking line"):
+        outcome, saved, line = press(check_finds=0)
+        checks.equal(line[-1:], ["2.06"], "a published price the live check lists as gone stays on the line")
 
     with run_folder() as run, isolated_home(run), send_portal() as portal:
         _seed_sync()
