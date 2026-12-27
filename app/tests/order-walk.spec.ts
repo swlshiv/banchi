@@ -3466,12 +3466,13 @@ test('the words Waits for the sale to save show beside the row while U waits', a
   }
 })
 
-test('once the sale lands the queued Undo runs, the words go, and Pull undone shows', async ({ page }) => {
+test('once the sale lands the queued Undo runs, no Marked sold shows, the words go, and Pull undone shows', async ({ page }) => {
   const sale = gate()
+  const undo = gate()
   const wire = await open(page, {
     plan: renumberPlan(),
     refreshed: renumbered,
-    holdPull: (body) => (body.undo !== true ? sale.promise : null),
+    holdPull: (body) => (body.undo !== true ? sale.promise : undo.promise),
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   try {
@@ -3483,37 +3484,73 @@ test('once the sale lands the queued Undo runs, the words go, and Pull undone sh
     await expect(rows.nth(0).getByRole('status'), 'the words are on the row before the sale lands').toHaveText('Waits for the sale to save.')
     sale.release()
     await expect.poll(() => undosOf(wire).length, 'the queued U runs once the sale lands').toBe(1)
+    /* The undo's own write is held, so what the sale's answer said still stands here. */
+    await expect.soft(page.locator('.bn-toast:not([data-leaving])', { hasText: 'Marked sold' }), 'a sale whose Undo waits says no Marked sold').toHaveCount(0, { timeout: 2000 })
+    undo.release()
     await expect(page.locator('.bn-toast', { hasText: 'Pull undone' })).toBeVisible()
     await expect(page.locator('[data-busy="queued"]'), 'the queued state is gone once the undo has run').toHaveCount(0)
     await expect(rows.nth(0).getByRole('status'), 'the words go with the queued state').toHaveCount(0)
   } finally {
     sale.release()
+    undo.release()
   }
 })
 
-test('U after the walk steps off the sale’s row says so in a toast, and the undo runs once the sale lands', async ({ page }) => {
-  /* With no row for the sale, nothing is there to carry the words, so `undoWalkSale` answers with a toast
-     (OrdersWalkPane.tsx). The queued undo still runs once the sale lands, and its own receipt shows. */
+/** Sell the first card, step to the other card so the sale's own row is gone, and press `U` while the sale is held. */
+async function undoWithNoRow(page: Page, refuse?: () => { status: number; code: string; message: string }) {
   const sale = gate()
+  const undo = gate()
   const wire = await open(page, {
     plan: twoStopTwoSkuPlan(),
     orders: twoSkuOrders(),
-    holdPull: (body) => (body.undo !== true ? sale.promise : null),
+    holdPull: (body) => (body.undo !== true ? sale.promise : undo.promise),
+    refuse: (body) => (body.undo !== true ? (refuse?.() ?? null) : null),
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect.poll(() => pullsOf(wire).length).toBe(1)
+  await page.locator('.orders-walk-press', { hasText: 'Tricksy Tentacles' }).click()
+  await expect(rows.first(), 'the walk stands on the other card, so the sale’s own row is gone').toContainText('WB1 R2')
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  const waiting = page.locator('.bn-toast:not([data-leaving])', { hasText: 'Undo waits for the sale to save' })
+  await expect(waiting, 'with no row to carry the words, U says so in a toast').toBeVisible()
+  return { wire, sale, undo, waiting }
+}
+
+test('U after the walk steps off the sale’s row says so in a toast until Pull undone, and no Marked sold shows', async ({ page }) => {
+  /* With no row for the sale, nothing is there to carry the words, so `undoWalkSale` answers with a toast
+     (OrdersWalkPane.tsx). The queued undo still runs once the sale lands, and its own receipt shows. */
+  await page.clock.install()
+  const { wire, sale, undo, waiting } = await undoWithNoRow(page)
   try {
-    await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
-    await expect.poll(() => pullsOf(wire).length).toBe(1)
-    await page.locator('.orders-walk-press', { hasText: 'Tricksy Tentacles' }).click()
-    await expect(rows.first(), 'the walk stands on the other card, so the sale’s own row is gone').toContainText('WB1 R2')
-    await page.getByRole('heading', { name: 'Orders' }).click()
-    await page.keyboard.press('u')
-    await expect(page.locator('.bn-toast', { hasText: 'Undo waits for the sale to save' }), 'with no row to carry the words, U says so in a toast').toBeVisible()
+    /* The sale saves slowly: longer than a status message's own time. */
+    await page.clock.fastForward(8_000)
+    await afterPaint(page)
+    await expect.soft(waiting, 'the message stands for as long as the Undo waits').toHaveCount(1, { timeout: 2000 })
     sale.release()
     await expect.poll(() => undosOf(wire).length, 'the queued U runs once the sale lands').toBe(1)
+    await expect.soft(page.locator('.bn-toast:not([data-leaving])', { hasText: 'Marked sold' }), 'a sale whose Undo waits says no Marked sold').toHaveCount(0, { timeout: 2000 })
+    await expect.soft(waiting, 'the message stands until the undo is answered').toHaveCount(1, { timeout: 2000 })
+    undo.release()
     await expect(page.locator('.bn-toast', { hasText: 'Pull undone' }), 'the undo that ran shows its own receipt').toBeVisible()
+    await expect(waiting, 'Pull undone takes the waiting message\'s place').toHaveCount(0)
   } finally {
     sale.release()
+    undo.release()
+  }
+})
+
+test('a sale refused while its Undo waits takes the waiting message down and says so', async ({ page }) => {
+  const { wire, sale, undo, waiting } = await undoWithNoRow(page, () => ({ status: 409, code: 'copy_not_available', message: 'That copy is not available.' }))
+  try {
+    sale.release()
+    await expect(page.locator('.bn-toast:not([data-leaving])', { hasText: 'Not marked sold' }), 'the refusal is said').toBeVisible()
+    await expect(waiting, 'the message that the Undo waits has no time limit, so the refusal takes its place').toHaveCount(0)
+    expect(undosOf(wire), 'a sale that did not stand has nothing to undo').toHaveLength(0)
+  } finally {
+    sale.release()
+    undo.release()
   }
 })
 
@@ -5565,8 +5602,96 @@ for (const width of [820, 1440]) {
     await page.clock.install()
     await lastUndoWithPlanHeld(page, width)
     await expectColumnsHeld(page)
-    await page.clock.runFor(31_000)
+    /* The clock jumps past the limit and fires what is due once. `runFor` runs every frame of those seconds, which takes
+       longer than a case may. */
+    await page.clock.fastForward(31_000)
     await expectColumnsLetGo(page, 'past the limit of a round with no answer')
+  })
+}
+
+/* Every open order is filled and a shipped order still owes, so "Go to Shipping" comes under rows that fill the held
+ * column. It stands whole at the column's foot, and the rows scroll behind it. */
+for (const width of [820, 1440]) {
+  test(`under held rows that fill the column, Go to Shipping is whole and takes the press, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const cards = [
+      { sku: SKU, name: 'Volcanion', number: 'ORD-A', buyer: 'Ada Lovelace', index: 21, cid: CID_A },
+      { sku: SKU_B, name: 'Tricksy Tentacles', number: 'ORD-B', buyer: 'Ben Franklin', index: 22, cid: CID_B },
+      { sku: '9400003', name: 'Keeper of Masks', number: 'ORD-A-SHIPPED', buyer: 'Ada Lovelace', index: 23, cid: CID_C },
+      { sku: '9400004', name: 'Dragonite', number: 'ORD-A-SHIPPED', buyer: 'Ada Lovelace', index: 24, cid: CID_D },
+    ]
+    const sold = new Set<string>()
+    const skusOf = (body: unknown) => (body as { targets: PullTarget[] }).targets.map((target) => cards.find((card) => card.index === target.index)!.sku)
+    const takes = cards.map(({ sku, name, number, buyer, index, cid }) =>
+      walkPlanTake({
+        sku,
+        name,
+        for: [{ key: `TCGplayer:${number}`, number, buyer, owed: 1 }],
+        copies: [walkPlanCopy({ index, key: `3/${index}`, capture_id: cid, card: index, slot: index, label: `Box 3, Section 2, Card ${index}` })],
+      }),
+    )
+    const orders = () =>
+      ordersSold(
+        [...new Set(cards.map((card) => card.number))].map((number) => {
+          const own = cards.filter((card) => card.number === number)
+          return { number, buyer: own[0]!.buyer, shipped: number === 'ORD-A-SHIPPED', cards: own.map((card) => [card.sku, card.name] as const) }
+        }),
+        sold,
+      )
+    await open(page, {
+      orders,
+      plan: () => walkPlanOf([walkPlanStop({ takes: takes.filter((take) => !sold.has(take.sku)) })]),
+      cards: groupedCards(walkPlanOf([walkPlanStop({ takes })])),
+      onPull: (body) => skusOf(body).forEach((sku) => sold.add(sku)),
+    })
+    await startWalking(page)
+    await expect(walkLines(page), 'control: the walk holds both open cards and the shipped order\'s two').toHaveCount(4)
+    const walk = page.locator('.orders-walk')
+    const done = walk.getByRole('link', { name: 'Go to Shipping' })
+    const copyRow = (index: number) => page.locator(`${CURRENT_PICK} [data-copy-key="3/${index}"]`)
+    const sell = async (at: number) => {
+      await copyRow(21 + at).getByRole('button', { name: /^Mark Sold/ }).click()
+      await expect(copyRow(21 + at).getByRole('button', { name: /^Undo/ }), `control: sale ${at + 1} has landed`).toBeEnabled()
+    }
+    const tops = () => page.locator('.orders-walk-line').evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)))
+
+    await sell(0)
+    if ((await copyRow(22).count()) === 0) await walkLine(page, 1).click()
+    await expect(done, 'control: an open order still owes, so there is no press to Shipping yet').toHaveCount(0)
+    await settleMotion(page)
+    await afterPaint(page)
+    const stood = await tops()
+    await sell(1)
+    await expect(done, 'the press to Shipping is drawn once every open order is filled').toHaveCount(1)
+    await settleMotion(page)
+    await afterPaint(page)
+
+    expect.soft(await tops(), 'the rows keep their places when the press comes').toEqual(stood)
+    await expect(walk, 'control: the walk column is held').toHaveAttribute('data-held', '')
+    const column = await walk.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, more: el.scrollHeight - el.clientHeight }))
+    expect(column.bottom, 'control: the whole walk column is inside the window').toBeLessThanOrEqual(900)
+    expect(column.more, 'control: the rows and the press do not fit the held column together').toBeGreaterThan(0)
+    await expect.soft(done, 'Go to Shipping is whole inside the window').toBeInViewport({ ratio: 1, timeout: 2000 })
+    /* The sales' messages float over the screen for a moment; the question here is what the column draws over the press. */
+    await page.addStyleTag({ content: '.bn-toasts { display: none !important; }' })
+    expect
+      .soft(
+        await done.evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+        }),
+        'Go to Shipping takes the press at its center',
+      )
+      .toBe(true)
+
+    await walk.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    await afterPaint(page)
+    const last = page.locator('.orders-walk-line').last()
+    await expect.soft(last, 'scrolled to the end, the last row is whole').toBeInViewport({ ratio: 1, timeout: 2000 })
+    const [row, press] = [(await last.boundingBox())!, (await done.boundingBox())!]
+    expect.soft(row.y + row.height, 'scrolled to the end, the last row stands above Go to Shipping').toBeLessThanOrEqual(press.y)
   })
 }
 
@@ -5619,8 +5744,11 @@ function dragoniteStop(): WalkPlanStop {
 
 /** Ada's orders, one copy wanted of each card named, every card in the boxes. A card in `sold` is recorded, and an
  *  order with every card recorded is no longer open. */
-function ordersSold(orders: readonly { number: string; cards: readonly (readonly [sku: string, name: string])[] }[], sold: ReadonlySet<string>): OrdersPayload {
-  const made = orders.map(({ number, cards }) => {
+function ordersSold(
+  orders: readonly { number: string; cards: readonly (readonly [sku: string, name: string])[]; buyer?: string; shipped?: boolean }[],
+  sold: ReadonlySet<string>,
+): OrdersPayload {
+  const made = orders.map(({ number, cards, buyer, shipped }) => {
     const key = `TCGplayer:${number}`
     const lines = cards.map(([sku, name]) => {
       const done = sold.has(sku) ? 1 : 0
@@ -5628,8 +5756,17 @@ function ordersSold(orders: readonly { number: string; cards: readonly (readonly
     })
     const recorded = cards.filter(([sku]) => sold.has(sku)).length
     const progress = cards.map(([sku]) => ({ ...progressOf({ wanted: 1, recorded: sold.has(sku) ? 1 : 0 })[0]!, sku }))
-    const row = { ...order({ key, number, wanted: cards.length, lines: lines.map((one) => one.line), progress }), recorded, open: recorded < cards.length }
-    return { row, answer: { key, number, complete: !row.open, outstanding: 0, lines } }
+    const base = order({
+      key,
+      number,
+      wanted: cards.length,
+      lines: lines.map((one) => one.line),
+      progress,
+      ...(buyer === undefined ? {} : { buyer }),
+      ...(shipped === true ? { status: SHIPPED_STATUS, terminal: true } : {}),
+    })
+    const row = { ...base, recorded, open: shipped !== true && recorded < cards.length }
+    return { row, answer: { key, number, complete: recorded === cards.length, outstanding: 0, lines } }
   })
   return payloadOf(made.map((one) => one.row), made.map((one) => one.answer))
 }
