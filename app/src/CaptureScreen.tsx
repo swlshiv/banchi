@@ -6619,7 +6619,7 @@ export function CaptureScreen() {
       if (note.failed === 'unanswered') {
         const since = 'Cards saved since may be in the old section.'
         const look =
-          owedFirst
+          oldAsked > 0
             ? oldFirst
             : started
               ? reloadThenPick
@@ -7610,7 +7610,7 @@ export function CaptureScreen() {
                     setDeclined(0)
                     setCaughtUp(false)
                     // An S still owed was pressed in a section, and its lines send the person back there.
-                    const from = sOwedIn(box) ? atS.from : NO_SPOT
+                    const from = NO_SPOT
                     setAtS({ all: 0, stalls: 0, stop: 0, refused: false, from })
                     setSectionNote((note) => (note?.before ? { ...note, before: 0 } : note))
                   }}
