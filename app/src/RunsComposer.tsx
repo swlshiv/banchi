@@ -308,7 +308,9 @@ export function selectionLine(
     const legs = carriedByBox(carried)
     const counted = carried.fromRun
       ? nounCount(carried.keys.length, 'card of this run', 'cards of this run')
-      : nounCount(carried.keys.length, 'ticked card')
+      : carried.unheld
+        ? nounCount(carried.keys.length, 'card not in a read', 'cards not in a read')
+        : nounCount(carried.keys.length, 'ticked card')
     parts.push(`${counted} in ${boxesLabel(legs) ?? ''}`)
   } else {
     if (draft.run === null) return 'Pick a run to read again.'
@@ -1142,7 +1144,7 @@ export function RunsComposer({
     { value: 'drawers' as StartKey, label: 'Boxes', icon: 'box' as const },
     ...(carried === null
       ? []
-      : [{ value: 'ticked' as StartKey, label: carried.fromRun ? 'This run’s cards' : 'The cards you ticked', icon: 'check' as const }]),
+      : [{ value: 'ticked' as StartKey, label: carried.fromRun ? 'This run’s cards' : carried.unheld ? 'Cards not in a read' : 'The cards you ticked', icon: 'check' as const }]),
     { value: 'run' as StartKey, label: 'A previous run’s cards', icon: 'history' as const },
   ]
 
@@ -1312,12 +1314,12 @@ export function RunsComposer({
                          today — keeps the exact wording this button has always had. */
                       const legs = carriedByBox(carried)
                       const only = legs.length === 1 ? legs[0] : undefined
-                      if (carried.fromRun) {
+                      if (carried.fromRun || carried.unheld) {
                         return (
                           <div className="runs-pick-said">
                             <p className="runs-pick-lede">
-                              {nounCount(carried.keys.length, 'card')} of this run in {boxesLabel(legs) ?? ''}. Only those
-                              cards are sent.
+                              {nounCount(carried.keys.length, 'card')} {carried.fromRun ? 'of this run' : 'not in a read,'} in{' '}
+                              {boxesLabel(legs) ?? ''}. Only those cards are sent.
                             </p>
                           </div>
                         )

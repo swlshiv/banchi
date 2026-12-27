@@ -43,14 +43,14 @@ function json(route: Route, body: unknown) {
   return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
 }
 
-/** `/status` for four identified cards with `review` of them waiting. */
-const statusWith = (review: number) => ({
+/** `/status` for four identified cards with `review` of them waiting and `parked` of them set aside. */
+const statusWith = (review: number, parked = 0) => ({
   captures_root: 'captures',
   store: 'inventory/store.sqlite',
   store_exists: true,
   cards: 4,
   states: { identified: 4 },
-  queues: { review, parked: 0 },
+  queues: { review, parked },
   next_index: {},
 })
 
@@ -772,8 +772,20 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
           updated_at: at,
           created_at: at,
           joined: true,
-          counts: { cards_in: 12, skus: 9, queued_main: 0, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
+          phase: 'emit',
+          counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
           scope: { box: 9, whole_box: true, cards: null },
+        }),
+        /* A run that keeps its answers: 15 saved, one with no answer, and the last match took 12. */
+        runRow({
+          run: '2026-09-18-box9-02',
+          updated_at: at,
+          created_at: at,
+          joined: true,
+          phase: 'emit',
+          counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
+          answered: 15,
+          no_answer: ['9/14'],
         }),
         /* A run over no single box, whose cards stand in two boxes now. */
         runRow({ run: '2026-09-18-two-boxes-01', updated_at: at, created_at: at, box: null, scope: null, boxes: 2 }),
@@ -788,12 +800,17 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
   ).toHaveText('2 boxes')
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the run row').toBeVisible()
+  await expect(row.locator('.bn-pill'), 'the pill says what the last match did, as a closed row of Past Runs does').toHaveText('3 sent to Review')
   const text = await row.innerText()
   /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC on Sep 18 reads 9:05 AM on Sep 18.
      The expected words are literal: a formatter in this process would follow the machine's zone, not the page's. */
   expect(text, 'the row names the date').toContain('Sep 18, 2026')
   expect(text, 'the row names the clock time').toContain('9:05 AM')
   expect(text, 'the row names the quantity the run holds (counts.cards_in)').toMatch(/\b12\s+(cards?|copies)\b/)
+  await expect(
+    page.locator('a.home-run[title="2026-09-18-box9-02"]'),
+    'a run that keeps its answers says the cards it read, as its own page does',
+  ).toContainText(/\b14\s+cards/)
 })
 
 /* ux-wave1 R3, before the join. A run not yet joined has no `counts`, so its card count is the one
@@ -1458,6 +1475,25 @@ for (const [which, lead, prices] of [
     await expect(said, 'Try Again did not read the run list again').not.toContainText(/run list/i)
     await expect(said, 'Try Again left a read unread').not.toContainText(/could not be read/i)
     await expect(said).toContainText(lead === 'copies to send' ? 'send 2 copies' : 'Clear')
+  })
+}
+
+/* PARKED CARDS LEAVE THE STORE CLEAR, since parking is the operator's choice, but not every card is then identified. */
+for (const parked of [3, 0]) {
+  test(`the clear line says every card is sent only when none is parked: ${parked} parked`, async ({ page }) => {
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/status$/, (route) => json(route, statusWith(0, parked)))
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [] }))
+    await page.goto('/#/')
+    await expect(page.locator('.home-standing-say')).toContainText('Clear')
+    const standing = page.locator('.home-standing')
+    const behind = page.locator('.home-standing-behind')
+    if (parked === 0) {
+      await expect(behind).toContainText('Every card photographed has been identified, priced and sent.')
+      return
+    }
+    await expect(standing, 'the line says every card is identified and sent while cards are parked').not.toContainText(/identified, priced and sent/i)
+    await expect(behind, 'the line behind does not say how many cards are parked').toContainText(/\b3\b[^.]*parked|parked[^.]*\b3\b/i)
   })
 }
 

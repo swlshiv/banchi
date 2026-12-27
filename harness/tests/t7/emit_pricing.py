@@ -3477,6 +3477,16 @@ def check_pipeline_routes(checks: Checks) -> None:
                     "own drawer. It has nothing in flight to be double-billed for, and the guard "
                     "that refused this could not see a run over two drawers at all",
                 )
+                # A READ THAT HAS STARTED AND HOLDS NO CLAIM YET: the spend refuses its cards, so the list holds them.
+                live.set(pressed=["3/1"])
+                status, body, _ = request(port, "POST", "/pipeline/waiting", payload={"box": 3})
+                waiting = json.loads(body)
+                checks.equal(
+                    (status, "3/1" in waiting["keys"], waiting["claimed"], waiting.get("held")),
+                    (200, False, 1, ["3/1"]),
+                    "POST /pipeline/waiting names the card of a starting read in `held`, not in `keys`",
+                )
+                live.set(pressed=[])
             with Store().write() as claiming:
                 held, conflicts = claiming.submissions.claim_or_refuse(
                     {"3/1": "a" * 64}, claiming.cache
@@ -5003,8 +5013,8 @@ class _ToolchainMissing(Exception):
     """`app/node_modules` is absent: a read that could not run, never a failure."""
 
 
-def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
-    """Home's line, tile and run chips for each worklist, off `app/src/standing.ts` itself."""
+def _ask_standing(cases: Dict[str, dict], asks: str) -> Dict[str, dict]:
+    """`asks`, run by node over `cases` with `app/src/standing.ts` itself as `s`. It fills `out`."""
     root = REPO_ROOT
     esbuild = root / "app" / "node_modules" / ".bin" / "esbuild"
     if not esbuild.exists() or shutil.which("node") is None:
@@ -5016,42 +5026,14 @@ def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
              "--platform=node", "--log-level=warning", f"--outfile={bundle}"],
             check=True,
         )
-        cases = Path(tmp) / "cases.json"
-        cases.write_text(json.dumps(worklists))
+        cases_file = Path(tmp) / "cases.json"
+        cases_file.write_text(json.dumps(cases))
         script = (
             f"import * as s from {json.dumps(bundle.as_uri())};"
             "import {readFileSync} from 'node:fs';"
-            f"const cases = JSON.parse(readFileSync({json.dumps(str(cases))}, 'utf8'));"
-            "const status = {cards: 3, queues: {review: 0, parked: 0}, states: {}, problem: null};"
-            "const orders = {orders: [], resolution: {orders: [], counts: {}}};"
+            f"const cases = JSON.parse(readFileSync({json.dumps(str(cases_file))}, 'utf8'));"
             "const out = {};"
-            "for (const [name, c] of Object.entries(cases)) {"
-            "  const read = (book, failed) => {"
-            "    const say = s.standing({status, statusFailed: false, orders, ordersFailed: false,"
-            "      pricing: c.pricing, pricingFailed: false, runs: [], runsFailed: false, unconfirmed: 0,"
-            "      book, bookFailed: failed});"
-            "    return say === null ? null : {lead: say.lead, text: say.say.map((x) => x.text).join(''),"
-            "      behind: say.behind.slice()};"
-            "  };"
-            "  const ready = s.sendCounts(c.pricing, c.book).ready;"
-            "  out[name] = {line: read(c.book, false), failed: read(null, true),"
-            "    title: c.empty ? s.emptySendTitle(c.empty) : null,"
-            "    tile: s.pricingTileNote(s.runsOwingPrice(c.pricing.roster), ready),"
-            "    chips: c.pricing.roster.map((r) => s.runChip(r))};"
-            "}"
-            # RANKS 5 AND 6 ON A FAILED READ (R8 review, LOW note a), off a worklist that owes
-            # nothing: a live run, then photographed cards. Each keeps the typed-prices note.
-            "const calm = cases['suball/one/listed-sent'];"
-            "if (calm) {"
-            "  const at = (st, rs) => {"
-            "    const say = s.standing({status: st, statusFailed: false, orders, ordersFailed: false,"
-            "      pricing: calm.pricing, pricingFailed: false, runs: rs, runsFailed: false, unconfirmed: 0,"
-            "      book: null, bookFailed: true});"
-            "    return say === null ? null : {key: say.key, lead: say.lead, behind: say.behind.slice()};"
-            "  };"
-            "  out['rank:working'] = at(status, [{live: true, box: 3}]);"
-            "  out['rank:captured'] = at({...status, states: {captured: 2}}, []);"
-            "}"
+            f"{asks}"
             "process.stdout.write(JSON.stringify(out));"
         )
         done = subprocess.run(
@@ -5060,6 +5042,41 @@ def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
         if done.returncode != 0:
             raise RuntimeError(f"node could not read Home: {done.stderr.strip()[:900]}")
         return json.loads(done.stdout)
+
+
+def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
+    """Home's line, tile and run chips for each worklist, off `app/src/standing.ts` itself."""
+    return _ask_standing(worklists, (
+        "const status = {cards: 3, queues: {review: 0, parked: 0}, states: {}, problem: null};"
+        "const orders = {orders: [], resolution: {orders: [], counts: {}}};"
+        "for (const [name, c] of Object.entries(cases)) {"
+        "  const read = (book, failed) => {"
+        "    const say = s.standing({status, statusFailed: false, orders, ordersFailed: false,"
+        "      pricing: c.pricing, pricingFailed: false, runs: [], runsFailed: false, unconfirmed: 0,"
+        "      book, bookFailed: failed});"
+        "    return say === null ? null : {lead: say.lead, text: say.say.map((x) => x.text).join(''),"
+        "      behind: say.behind.slice()};"
+        "  };"
+        "  const ready = s.sendCounts(c.pricing, c.book).ready;"
+        "  out[name] = {line: read(c.book, false), failed: read(null, true),"
+        "    title: c.empty ? s.emptySendTitle(c.empty) : null,"
+        "    tile: s.pricingTileNote(s.runsOwingPrice(c.pricing.roster), ready),"
+        "    chips: c.pricing.roster.map((r) => s.runChip(r))};"
+        "}"
+        # RANKS 5 AND 6 ON A FAILED READ (R8 review, LOW note a), off a worklist that owes
+        # nothing: a live run, then photographed cards. Each keeps the typed-prices note.
+        "const calm = cases['suball/one/listed-sent'];"
+        "if (calm) {"
+        "  const at = (st, rs) => {"
+        "    const say = s.standing({status: st, statusFailed: false, orders, ordersFailed: false,"
+        "      pricing: calm.pricing, pricingFailed: false, runs: rs, runsFailed: false, unconfirmed: 0,"
+        "      book: null, bookFailed: true});"
+        "    return say === null ? null : {key: say.key, lead: say.lead, behind: say.behind.slice()};"
+        "  };"
+        "  out['rank:working'] = at(status, [{live: true, box: 3}]);"
+        "  out['rank:captured'] = at({...status, states: {captured: 2}}, []);"
+        "}"
+    ))
 
 
 _RULE_CARDS = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Articuno", "161", None)]
@@ -5263,6 +5280,56 @@ def check_batch_floor_refusal_says_why(checks: Checks) -> None:
     sentence, names = refused([(3, "1.00"), (3, "3.00")], (apart[0], apart[0]))
     checks.ok("(number 1)" in sentence and "(number 2)" in sentence,
               "two batches in one box, made in the same minute: they are numbered apart", sentence)
+
+
+def check_next_send_word_agrees_with_the_screen(checks: Checks) -> None:
+    """The word Join Again says of a listed card is the screen's own count of that card's row: every mix of the row's
+    facts, the answer saved for it and a tick, asked of `_next_send_word` and of `app/src/standing.ts` `sendCounts`."""
+    answers = {
+        "no answer": None,
+        "a typed price": ("2.50", "price"),
+        "a price typed for no market": ("2.50", "unknown"),
+        "a blank answer": (None, "price"),
+        "a hold": ({"withheld": "bullish"}, "price"),
+        "unlisted": ("unlisted", "price"),
+    }
+    cases, said = {}, {}
+    for bucket, rule_price, group, add, answer, ticked in itertools.product(
+        ("listable", "sub_threshold", "no_market_data"), ("1.00", None), ("needs_you", "ready", None), (1, 0),
+        answers, (False, True),
+    ):
+        name = f"{bucket}, rule price {rule_price}, group {group}, {add} to add, {answer}, ticked {ticked}"
+        row = {"sku": _M_D, "bucket": bucket, "rule_price": rule_price, "group": group, "add_to_quantity": add,
+               "at_cap": False}
+        saved = answers[answer]
+        book = {} if saved is None else {_M_D: {"value": saved[0], "channel": saved[1]}}
+        live = [{"sku": _M_D, "ticked": True}] if ticked else []
+        cases[name] = {"pricing": {"skus": [row], "live": live}, "book": {"skus": book}}
+        typed = None if saved is None else corpus.Answer(value=saved[0], channel=saved[1])
+        said[name] = (add, pipeline_routes._next_send_word(row, typed, ticked))
+    checks.equal(len(cases), 432, "every mix is asked (control)")
+    try:
+        screen = _ask_standing(
+            cases,
+            "for (const [name, c] of Object.entries(cases)) out[name] = s.sendCounts(c.pricing, c.book);",
+        )
+    except _ToolchainMissing:
+        checks.skip("t7-next-send-word-no-node-modules", "app/node_modules missing, run make worktree-setup")
+        return
+
+    def agrees(name: str) -> bool:
+        add, word = said[name]
+        got = screen[name]
+        if not add:  # no new copy: nothing to send, whatever the row still owes
+            return word in ("listed", "kept_off") and got["ready"] == 0 and got["waiting"] == 0
+        if got["ready"]:
+            return word == "matched"
+        if got["waiting"]:  # it has a price, and waits for a tick or another one
+            return word == "unticked"
+        return word == ("unpriced" if got["needsPrice"] else "kept_off")
+
+    apart = [f"{name}: join says {said[name][1]}, screen {screen[name]}" for name in cases if not agrees(name)]
+    checks.equal(apart[:5], [], f"the join's word and the screen's count differ on {len(apart)} of the mixes")
 
 
 def check_send_matrix(checks: Checks) -> None:
@@ -6623,6 +6690,49 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
             checks.equal(len(portal["rows"]), sent, f"{label}: that send puts nothing on TCGplayer")
 
 
+def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> None:
+    """A game corrected after a join stops the whole send. The refusal is read on the screen, so it names
+    the card, the run and Join Again, and never a command."""
+    cards = [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")]
+    with send_markdown.send_portal() as portal, send_markdown.synced_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        payload = run_dir.read_identifications()
+        for record in payload["cards"].values():
+            record["game"] = "pokemon"
+        run_dir.write_identifications(payload)
+        command(checks, "join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        capture_server.do_put_card(3, 2, {"game": "riftbound", "cid": cid_at(3, 2)})
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            said, code, data = "", None, None
+        except pipeline_routes.PipelineRefusal as refused:
+            said, code, data = str(refused), refused.code, refused.data
+        checks.ok(bool(said) and not portal["rows"], "the send is refused and nothing reaches TCGplayer (control)", said)
+        place = join.said_place(Store().read().inventory, 3, 2)
+        checks.equal(code, "join_first", "the refusal's code says that a join ends it")
+        owed = (data or {}).get("join") or {}
+        checks.equal(
+            (owed.get("run"), owed.get("places"), owed.get("more"), owed.get("created_at"), owed.get("waiting")),
+            (run_dir.name, [place], 0, run_dir.manifest.get("created_at"), True),
+            "and it carries the run, the card's place, when the run was made and that the card already waits in Review",
+        )
+        checks.equal(owed.get("keys"), ["3/2"], "and the card's key, which the join press names")
+        checks.ok(place in said, "the refusal names the card", said)
+        checks.ok(run_dir.name in said, "it names the run", said)
+        checks.ok("Join Again" in said, "it names the Join Again press as the button spells it", said)
+        checks.ok("banchi" not in said.lower() and "`" not in said, "and never a command", said)
+        # The same card with no open question: the join is what puts it in Review.
+        with Store().write() as snapshot:
+            del snapshot.review.entries["3/2"]
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            owed = {}
+        except pipeline_routes.PipelineRefusal as refused:
+            owed = (refused.data or {}).get("join") or {}
+        checks.equal(owed.get("waiting"), False, "a card that waits in no queue is not said to wait in Review")
+
+
 def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
     """A store that has priced before, with no `prices.json`, refuses to join or emit.
 
@@ -6808,6 +6918,7 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
 
 CHECKS = (
     check_a_lost_prices_file_releases_no_held_card,
+    check_a_send_stopped_by_a_changed_game_names_the_card,
     check_prices_from_today_names_another_refresh,
     check_pipeline_routes,
     check_run_names_the_boxes_its_cards_stand_in,
@@ -6815,6 +6926,7 @@ CHECKS = (
     check_emit_claim_decides,
     check_emit_unpriced_left_out,
     check_send_matrix,
+    check_next_send_word_agrees_with_the_screen,
     check_rule_saved_after_join_is_the_worklist_price,
     check_rule_cannot_price_one_card_and_the_rest_go,
     check_batch_floor_refusal_says_why,

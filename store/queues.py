@@ -28,8 +28,11 @@ one, and `open_entries` hides it. That path stopped being untravelled on 2026-08
 that is the correct behaviour rather than a gap to be patched with a clearing command the
 spec does not list — a card in a queue is at a known position in a box, and is not lost.
 
-`reopen` IS THE ONE DOOR BACK OUT, AND IT IS D28's UNDO WINDOW RATHER THAN A LOOSENING OF ANY
-OF THAT. The paragraph above is written about a LATER RUN re-asking a question a human has
+`ask_again` is for a person's own later act, such as a corrected claim that takes the card's listing
+off: the card then has a new question, and it must stand on a list.
+
+`reopen` IS THE ONE DOOR BACK TO THE OLD QUESTION, AND IT IS D28's UNDO WINDOW RATHER THAN A LOOSENING
+OF ANY OF THAT. The paragraph above is written about a LATER RUN re-asking a question a human has
 already settled, which is the thing that must never happen; the answer's own undo is the same
 human reversing himself while the tap is still warm, which is a different caller entirely. The
 two rules coexist because they are about different callers, and every refusal above is
@@ -137,6 +140,10 @@ class QueueEntry:
     #: The stand-down reason while the card is stood down (D37). On the entry, so it moves with the
     #: card when a delete or a move re-keys the queue. None once the card is brought back or answered.
     stood_down: Optional[str] = None
+    #: Set where a corrected claim took the card's listing off: `{cid, fields, listing, joined}`. No join,
+    #: send or refresh gives the card a listing the claims in `fields` disagree with (`cli/resolve.py`
+    #: `claim_refusals`). On the entry, so it moves with the card and ends with the question.
+    claim_off: Optional[Dict[str, object]] = None
 
     @property
     def age_days(self) -> Optional[int]:
@@ -304,8 +311,20 @@ class Queue:
         entry.first_seen = (
             existing.first_seen if existing and existing.first_seen else today()
         )
+        # THE CLAIM MARK STAYS WITH THE QUESTION: another reason, or the other queue, keeps it.
+        before = existing or (None if self.peer is None else self.peer.entries.get(entry.position))
+        if before is not None and before.claim_off:
+            entry.claim_off = {**before.claim_off, **(entry.claim_off or {})}
         self.entries[entry.position] = entry
         return existing is None
+
+    def ask_again(self, entry: QueueEntry) -> None:
+        """Ask about a card whose question a person had closed. A later act of that person, such as a
+        corrected claim, makes it a new question, and the closed entry of either queue goes."""
+        for queue in (self, self.peer):
+            if queue is not None:
+                queue.entries.pop(entry.position, None)
+        self.upsert(entry)
 
     def reopen(self, position: str) -> bool:
         """Put one answered entry back to waiting. False when there was nothing to reopen.
@@ -554,6 +573,13 @@ def apply_run(
 
     Returns (added_main, added_parked, released_positions).
     """
+    # A STANDING QUESTION THAT A CLAIM MARKED IS NOT REPLACED by the join's own: the person settles it.
+    marked = {
+        key for key in standing
+        if (held := review.entries.get(key)) is not None and held.claim_off and not held.cleared_by_human
+    }
+    main_entries = [queued for queued in main_entries if queued.position not in marked]
+    parked_entries = [queued for queued in parked_entries if queued.position not in marked]
     added_main = sum(1 for queued in main_entries if review.upsert(queued))
     added_parked = sum(1 for queued in parked_entries if parked.upsert(queued))
     closed = {e.position for e in (*main_entries, *parked_entries) if review.closed(e.position) or parked.closed(e.position)}

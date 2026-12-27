@@ -175,17 +175,38 @@ that cannot be collected does the same, and that resume sends nothing. A resume
 typed at a terminal also writes into the run's `console.log`.
 
 An answer belongs to the card whose photograph was sent (`cid` and `capture_id`), not to its place.
-Where that card was removed or re-shot, nothing is written and the report names the place. A card that
+Where that card was removed or re-shot, nothing is written and the report names the place. A run that ends
+with no answer written to any card is finished (`nothing_written` in the manifest): it has no join, and its
+panel says why (`server/pipeline_routes.py` `settle_nothing_to_join`). A card that
 moved or was removed while a press was preparing is left out of it and named; a resume follows the card. A card that
 already exists keeps its claims, and a claim corrected during the read is the one the run records and
 joins with. A join reads each card's finish, set hint and rarity as the card holds them then
 (`cli/resolve.py` `current_claims`). A claim the card never held keeps the run's record. A claim a person
 emptied stays empty. A card whose game was changed to another one after its read is not joined: it goes
-to the review queue.
+to the review queue as `game_changed`.
 
-A correction of one of those claims or of the game drops the SKU a join bound, so the next join reads the
-card again (`server/capture_server.py` `_unbind_join_match`). A SKU a person chose stays. The SKU of a copy
-that may be out at TCGplayer stays too: Correct Answer moves it.
+A correction of one of those claims or of the game that disagrees with the SKU's own game, set, rarity or
+finish drops the SKU a join bound (`server/capture_server.py` `_unbind_join_match`). A set hint agrees only
+where it names the SKU's set by the join's own rules, a prefix of its name and its block's code included, and
+never where it is the whole name of another set that the store knows
+(`pipeline/identity_binding.py` `claims_disagree`). The card waits in Review
+as `claim_changed`, also where a person had closed an earlier question, and the question names the listing that
+came off. A stood-down card stays stood down. A join, a send or a queue refresh gives the card only a listing
+that the corrected claims agree with (`cli/resolve.py` `claim_refusals`), also where the set was not needed to
+find the number or the name released the rarity claim. An emptied claim rules out no listing, so until a join
+answers it a send takes no listing for the card, and a send that would first refresh stale prices, which joins,
+is refused as for a join. A join answers it for each card that it read with the claims the card has now,
+whatever it found (`cli/cmd_join.py` `apply_join`). A match closes the question, and a person's answer closes
+it too. Where no listing matches, the card stays in Review, and a send of that run alone is refused until a join
+records its answer for the card. The refusal names the card and the run, and the Send screen offers Join Again
+there (`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not refused for it: it leaves the card
+out. The worklist's rows and counts leave out each card that a send will queue: an emptied claim, an answer read
+under another game, a corrected claim that agrees with no listing the match gives it, and a declined newer read
+(`cli/resolve.py` `send_leaves`). A card the send would match to another listing stays counted. A SKU a person
+chose stays. The SKU of a
+copy that may be out at TCGplayer stays too: Correct Answer moves it. A run collected after the game was
+corrected records the game each card was sent as, so the card goes to Review. A run with no card record takes
+an answer only onto a photograph whose digest it saved.
 
 Every first answer is saved before a retry is sent, and that save lets go of each card the retry does not
 hold. A retry batch that was taken and has not answered leaves the run open and holds only its cards. What
@@ -199,7 +220,8 @@ claim and says the send is not confirmed. So does a process stopped or killed in
 names the places of each create before it starts (`in_flight`, read while `sending` is true), and no resume
 sends them unasked. A process that is told to stop also records them as unconfirmed. That holds for a second send into a
 collected run too, which is out again. A record with no `in_flight` key is not read so where it holds a batch
-id for its send, which a resume collects. Only a definite refusal releases the claim: a
+id for its send and one part can hold every card, which a resume collects. With several parts, a card that no
+collected batch answered may be billed. Only a definite refusal releases the claim: a
 4xx, a missing key, or a connection that was refused or never opened. After a later part is refused, the
 report says to resume first, because a release before that buys the earlier part again.
 

@@ -306,6 +306,10 @@ test('a map Undo with no answer, whose read fails too, offers to read the boxes 
   await expect(undo, 'the page left the press that was made').toBeInViewport()
   await expect(again).toBeInViewport()
   release()
+  /* Undo takes a press again only when the failed read is over. Before that, the two lines below describe the screen as
+     it was, and Try Again would join the read that is still out. */
+  await expect(undo).toBeEnabled()
+  await afterPaint(page)
   await expect(page.locator('.shelf-receipt')).toContainText('did not confirm the undo')
   await expect(again, 'the second refusal pushed the notice out of view').toBeInViewport()
 
