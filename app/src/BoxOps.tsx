@@ -420,7 +420,7 @@ function BoxSheet({
     } catch (err) {
       if (describeFailure(err).code !== BOX_CHANGED) {
         /* With its sheet gone the failure has nowhere to stand, and a sheet opened since is not its place. */
-        if (!sheetStands()) {
+        if (record.box < 0) {
           const name = boxTitle(record.name, record.box)
           toast(
             gotNoAnswer(err)
@@ -512,7 +512,7 @@ function BoxSheet({
   const boundHelp =
     readAt === null
       ? ''
-      : `Believed live at TCGplayer. The oldest reading among the listings of this box's cards is from ${readingAgo(readAt)}. Exact ages are on the release plan below.`
+      : `Believed live at TCGplayer, store-wide. None older than ${readingAgo(readAt)}; exact age is on the release plan below.`
 
   /* A MOVE REACHES ON-HAND CARDS ONLY. Claims reaches departed records too, listed in their own
      group, so one sold card can be corrected alone. */

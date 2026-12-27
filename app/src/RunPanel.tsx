@@ -1175,10 +1175,6 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     setFetchRefusal(null)
     setOptionsOpen(false)
     /* What was picked in Options for one run is never sent for another. */
-    setReviewBelow('low')
-    setScopeGame(null)
-    setScopeChoice('rule')
-    setScopeTicked([])
     setScopeFailed(null)
     setTrouble(null)
     setRunDown(null)
