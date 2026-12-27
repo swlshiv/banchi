@@ -184,8 +184,8 @@ def check_match_audit_edges(checks: Checks) -> None:
     checks.note("")
     checks.note("MATCH AUDIT EDGES: already in review, candidate, lock, reasons, retired and moved")
     with isolated_home():
-        keys = [fa._shoot(fa.ARTICUNO) for _ in range(6)]
-        inrev, fresh, retired, moved, nohint, weak = keys
+        keys = [fa._shoot(fa.ARTICUNO) for _ in range(9)]
+        inrev, fresh, retired, moved, nohint, weak, shut_parked, shut_review, shut_agrees = keys
         fa._seed_export()
         fa._sweep(fa._results(keys, {k: fa.ARTICUNO for k in keys}))
         with Store().write() as snap:
@@ -197,7 +197,15 @@ def check_match_audit_edges(checks: Checks) -> None:
             ))
             snap.inventory.retire(retired, "lost")
             snap.inventory.cards[moved].state = master.MOVED
-        pick = _reader({inrev: DEATH, fresh: DEATH, retired: DEATH, moved: DEATH},
+            for key, queue in ((shut_parked, snap.parked), (shut_review, snap.review), (shut_agrees, snap.parked)):
+                closed = snap.inventory.cards[key]
+                queue.upsert(QueueEntry(
+                    position=key, box=closed.box, index=closed.index, label="seeded", photo="p.jpg",
+                    read={"name": "Seeded", "number": "1"}, confidence="low", reason="name_disputed", market=None,
+                    candidates=[], cleared_by_human=True, stood_down="not_listing",
+                ))
+        pick = _reader({inrev: DEATH, fresh: DEATH, retired: DEATH, moved: DEATH, shut_parked: DEATH,
+                        shut_review: DEATH, shut_agrees: fa.ARTICUNO},
                        {nohint: match.UNREAD_NO_HINT, weak: match.UNREAD_MARGIN})
         seeded = repr(Store().read().review.entries[inrev])
 
@@ -215,7 +223,13 @@ def check_match_audit_edges(checks: Checks) -> None:
         text = " ".join(lines)
         # 1. already in review
         checks.equal(repr(entries.get(inrev)), seeded, "1. a card already in review for another reason is left exactly as it was (reason, market, candidates)")
-        checks.ok("already in review" in text and re.search(r"\b1\b\D{0,12}already in review|already in review\D{0,6}\b1\b", text) is not None, "1. and the summary counts it as skipped, already in review")
+        checks.ok(re.search(r"\b1 already in review", text) is not None, "1. and the summary counts it alone as skipped, already in review: a closed card is not in Review", lines[-1])
+        # 1b. closed in either list: not queued, and the last line says how many disagree and are closed
+        last = lines[-1] if lines else ""
+        checks.ok(re.search(r"\b2\b[^,;()\d]{0,30}(closed|stood down)|(closed|stood down)[^,;()\d]{0,30}\b2\b", last) is not None,
+                  "1b. the last line counts the two disagreeing cards closed in the parked and the review list", last)
+        checks.ok(shut_parked not in entries and Store().read().parked.entries[shut_parked].cleared_by_human,
+                  "1b. and a card closed in the parked list is not queued again")
         # 2. candidate
         got = str(entries[fresh].candidates) if fresh in entries else ""
         checks.ok("Death from Below" in got and "186" in got, "2. a newly queued disagreement carries the free reader's pick as a candidate")
