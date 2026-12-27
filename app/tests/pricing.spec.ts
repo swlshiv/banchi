@@ -16187,9 +16187,9 @@ test('a Refresh Now turned away by another refresh says so, never an earlier fai
 })
 
 /* A FAILED STEP IN THE SHAPE THE SERVER WRITES IT. A failed listings read also sets the note's own `ok`, `message` and
-   `code`; a later step leaves them alone. A sign-in refusal names the press that fixes it. */
-const NO_SIGN_IN = 'No usable TCGplayer sign-in is saved. Press Use Chrome’s Sign-in under Add Orders on Orders.'
-const FAILED_STEPS: readonly { title: string; step: 'listings' | 'catalog'; code?: string; raw: string; says: string }[] = [
+   `code`; a later step leaves them alone. A sign-in refusal draws the press that fixes it. */
+const NO_SIGN_IN = 'No TCGplayer sign-in is saved, so the prices were not refreshed.'
+const FAILED_STEPS: readonly { title: string; step: 'listings' | 'catalog'; code?: string; raw: string; says: string; signIn?: true }[] = [
   {
     title: 'a failed refresh step keeps the server\'s own text behind What the server said',
     step: 'catalog',
@@ -16204,21 +16204,24 @@ const FAILED_STEPS: readonly { title: string; step: 'listings' | 'catalog'; code
     says: 'Your listings could not be read from TCGplayer.',
   },
   {
-    title: 'a listings read with an expired sign-in names the press that fixes it',
+    title: 'a listings read with an expired sign-in draws the press that fixes it',
+    signIn: true,
     step: 'listings',
     code: 'tcg_session_expired',
     raw: 'TCGplayer answered 302. Replace TCG_COOKIE in the settings file.',
-    says: 'The TCGplayer sign-in has expired. Press Use Chrome’s Sign-in under Add Orders on Orders.',
+    says: 'The TCGplayer sign-in has expired, so the prices were not refreshed.',
   },
   {
-    title: 'a listings read with no saved sign-in names the press that fixes it',
+    title: 'a listings read with no saved sign-in draws the press that fixes it',
+    signIn: true,
     step: 'listings',
     code: 'tcg_cookie_missing',
     raw: 'TCG_COOKIE is not set in the settings file.',
     says: NO_SIGN_IN,
   },
   {
-    title: 'a listings read with a broken saved sign-in names the press that fixes it',
+    title: 'a listings read with a broken saved sign-in draws the press that fixes it',
+    signIn: true,
     step: 'listings',
     code: 'tcg_cookie_malformed',
     raw: 'TCG_COOKIE is not a cookie header.',
@@ -16236,6 +16239,7 @@ for (const failed of FAILED_STEPS) {
     const card = page.getByRole('region', { name: 'Prices as of' })
     await expect(card.getByRole('button', { name: /Try again/ }), 'precondition: the failure is drawn').toBeVisible()
     await expect(card.getByText(failed.says), 'the card says what failed in the screen\'s own words').toBeVisible()
+    await expect(card.getByRole('button', { name: SIGN_IN_PRESS }), 'the sign-in press stands where the sign-in is what failed, and only there').toHaveCount(failed.signIn ? 1 : 0)
     await expect(card.getByText(raw), 'the server\'s own text is not on the card until asked for').toBeHidden()
     await card.getByText('What the server said', { exact: true }).click()
     await expect(card.getByText(raw)).toBeVisible()
@@ -16258,19 +16262,20 @@ for (const width of [1440, 820]) {
     await setViewport(page, { width, height: 900 })
     const at = CATALOG_AT()
     const ok = { at, ok: true }
-    const signedOut = { at, ok: false, message: 'TCG_COOKIE is not set in the settings file, so the listings were not read.', code: 'tcg_cookie_missing' }
+    /* The longest sentence that the refresh line can say. */
+    const unjoined = { at, ok: false, message: 'KeyError: the export holds no column of that name' }
     await open(page, {
-      refresh: refreshState('failed', { note: refreshNote(at, { ...signedOut, steps: { listings: signedOut, catalog: ok, join: ok, history: ok } }) }),
+      refresh: refreshState('failed', { note: refreshNote(at, { steps: { listings: ok, catalog: ok, join: unjoined, history: ok } }) }),
       /* The longest words of a time that has passed, and a count of three figures. */
       moversRefresh: { at: NOW_S() - 59 * 60 - 20, ok: false, message: 'URLError: [Errno 8] nodename nor servname provided, or not known' },
       moversUnmeasured: 116,
     })
     const daily = page.locator('.pricemovers-read-text', { hasText: /read failed 59 minutes ago/ })
-    const press = page.locator('.pricesasof-read-text', { hasText: 'Press Use Chrome’s Sign-in under Add Orders on Orders.' })
+    const own = page.locator('.pricesasof-read-text', { hasText: 'Some cards could not be brought up to the new prices.' })
     await expect(daily, 'precondition: the failed read is said, with the count').toContainText('116')
-    await expect(press, 'precondition: the way out is said').toBeVisible()
+    await expect(own, 'precondition: the failed refresh is said').toBeVisible()
     await settleFonts(page)
-    const cut = async () => Promise.all([daily, press].map((line) => line.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))))
+    const cut = async () => Promise.all([daily, own].map((line) => line.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))))
     expect.soft(await cut(), 'pixels cut off while the server\'s words are closed').toEqual([0, 0])
     const folds = page.getByRole('region', { name: 'Prices as of' }).getByText('What the server said', { exact: true })
     await expect(folds, 'precondition: each line has its own').toHaveCount(2)
