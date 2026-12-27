@@ -180,6 +180,7 @@ from store import Store, files, master  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
+from store.numbers import box_title  # noqa: E402
 from store import readings as store_readings  # noqa: E402
 from store.rows import Rows  # noqa: E402
 from store import submissions as claims  # noqa: E402
@@ -899,7 +900,7 @@ def _run_box(manifest: dict) -> Optional[int]:
     drawer the card is in precisely because of those two runs.
 
     `None` IS THE HONEST ANSWER AND IS WHAT THE READERS WANTED ALL ALONG. `_summary` draws no
-    drawer label for it (`runScope.ts:runBoxLabel` returns null), `refuse_reallocated` has
+    drawer label for it (`runScope.ts:runPlace` returns null), `refuse_reallocated` has
     nothing to compare and reports the run unverified rather than passing it through, and
     `_run_drawer` has a rule for it. Every one of those is better than a number off a folder:
     a run filed under the wrong drawer is the one fault none of them can detect, because a
@@ -3222,6 +3223,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "box": box,
         "box_name": box_name,
         "boxes": len(standing) if len(standing) > 1 else None,
+        "box_names": [box_title(names[n].name, n) for n in standing] if len(standing) > 1 else None,
         # THE TRUE INDEX OF THE DRAWER THIS RUN WAS OVER, and the only field here a run
         # directory stores for itself (D145). `null` for every run written
         # before the field existed, which `_run_drawer` reads as "decide by the older rule"
@@ -3230,7 +3232,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # THE DRAWER THIS RUN WAS OVER IS NOT THE BOX WEARING ITS NUMBER TODAY. The whole of
         # the owner's complaint: *"i deleted an old box 1, started writing into a new box
         # (now new box 1) and ... it shows that i'd run a 'Box 1' run a long time ago etc.
-        # it's confusing."* `runScope.ts:runBoxLabel` draws `Box 1 (deleted)`.
+        # it's confusing."* `runScope.ts:runPlace` draws `Box 1 (Deleted)`.
         "box_former": drawer.former,
         "started_by": manifest.get("started_by"),
         "live": pid is not None,
@@ -4798,7 +4800,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         if summary.get("box_former") and not follows:
             # A RUN OVER A DRAWER THAT NO LONGER EXISTS (D36). Never open, never in the
             # union: its positions are another drawer's cards now, and `emit` refuses it by
-            # name. Drawn in the picker as `Box N (deleted)` so the operator can see why.
+            # name. Drawn in the picker as `Box N (Deleted)` so the operator can see why.
             # THE COUNT IS WHAT MAKES THIS ROW READABLE (see `_unreachable`). None where
             # the store would not open — unknown is not zero, and a warning that silently
             # became "nothing to see" on an unreadable store would be the worst of the two.

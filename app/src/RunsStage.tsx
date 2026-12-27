@@ -1,6 +1,7 @@
 import { Icon, Pill, type PillTone } from './kit'
-import { absoluteDate, calendarDays, centralDay, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
+import { absoluteDate, calendarDays, centralDay, clockTime, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
 import { matchFailure } from './autoMatch'
+import { FREE_READ, isFreeReaderRun, NO_BOX, runCards, runCardsSaid, runPlace, runPlaceLabel } from './runScope'
 import type { RunSummary } from './types'
 import './Runs.css'
 
@@ -200,6 +201,51 @@ export function runWhen(run: string, iso: string | null | undefined): string {
   const days = calendarDays(new Date(noon), new Date())
   if (days >= 7) return dayDate(day)
   return days > 0 ? `${said}, ${daysAgo(days)}` : said
+}
+
+/** The day and clock time a run was made, as its name says them: `day` is '' and `time` null where not on
+ *  record. `among` are the runs listed beside it: two that would otherwise read alike say their seconds too. */
+export function runMade(
+  row: RunSummary,
+  among: readonly RunSummary[] = [],
+): { readonly day: string; readonly time: string | null } {
+  const day = runDay(row.run, row.created_at)
+  const made = toDate(row.created_at)
+  const minute = (at: Date): number => Math.floor(at.getTime() / 60000)
+  const seconds =
+    made !== null &&
+    among.some((other) => {
+      const at = toDate(other.created_at)
+      if (other.run === row.run || at === null || minute(at) !== minute(made)) return false
+      return runPlaceLabel(other) === runPlaceLabel(row) && runCards(other) === runCards(row)
+    })
+  return { day: day === '' ? '' : dayDate(day), time: made === null ? null : clockTime(made, { seconds }) }
+}
+
+/** A run's name in a sentence: its place, its cards, its day and time, and that it was a free read. THE one
+ *  name of a run for a toast, a link or a draft. */
+export function runTitle(row: RunSummary, among: readonly RunSummary[] = []): string {
+  const { day, time } = runMade(row, among)
+  const when = time === null ? day : `${day} at ${time}`
+  const free = isFreeReaderRun(row) ? FREE_READ : ''
+  return [runPlaceLabel(row), runCardsSaid(row), when, free].filter((part) => part !== '').join(', ')
+}
+
+/** A run's place, drawn: a long name wraps, and the words after it stay together. */
+export function RunPlaceName({ row }: { readonly row: RunSummary }) {
+  const place = runPlace(row)
+  if (place === null) return <span className="run-place-none">{NO_BOX}</span>
+  return (
+    <>
+      {place.lead}
+      {place.tail === null ? null : (
+        <>
+          {' '}
+          <span className="run-place-tail">{place.tail}</span>
+        </>
+      )}
+    </>
+  )
 }
 
 /** The six-segment stage bar. */

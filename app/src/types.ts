@@ -2715,7 +2715,7 @@ export type OwedReason = { code: OweCode; count: number | null }
  *  it: `captured` was never identified and `unjoined` was never joined (both `#/runs`),
  *  `in_review` is waiting on a person (`#/review`), and `reallocated` is a run over a drawer
  *  whose number was deleted and reused (D36) — unreachable by any join, and drawn in the
- *  picker as `Box N (deleted)`. */
+ *  picker as `Box N (Deleted)`. */
 export type Unreachable = {
   captured: number
   in_review: number
@@ -2909,7 +2909,7 @@ export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, '
  *  path, and `null` on the run where they are in more than one.
  *
  *  IT IS NOT THE SELECTION AND THE TWO ARE BOTH ON THE WIRE. This answers "which drawer", which
- *  `runBoxLabel`, the claim panel and the server's own `refuse_reallocated` (D36) all read;
+ *  `runPlace`, the claim panel and the server's own `refuse_reallocated` (D36) all read;
  *  `RunSelection` below answers "what did the press name", which none of them can reconstruct.
  *  A press over the whole store that swept up only box 3 leaves this identical to a press aimed
  *  at box 3, and a different selection.
@@ -3060,6 +3060,8 @@ export type RunSummary = {
   /** How many boxes the run's cards stand in now, sent for a run with no scope box where that is more
    *  than one. */
   boxes?: number
+  /** Those boxes' names, sent where `boxes` is. */
+  box_names?: string[] | null
   /** The places of the cards this run's read retired as empty slots, and their names by place. */
   retired_empty?: string[]
   retired_cids?: Record<string, string>

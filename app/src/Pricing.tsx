@@ -92,7 +92,8 @@ import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
 import { PricesAsOf, asOfOf, usePricesRefresh } from './PricesAsOf'
 import { afterWrite, corpusKind, rereadNow, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
 import { ClearPrices } from './ClearPrices'
-import { runPlaceLabel } from './runScope'
+import { FREE_READ, isFreeReaderRun, NO_BOX, runCardsSaid, runPlaceLabel } from './runScope'
+import { runMade, RunPlaceName } from './RunsStage'
 import {
   markdownInHash,
   markdownSource,
@@ -874,8 +875,7 @@ function PickRuns({
       </p>
       <div className="pricing-runs-list">
         {order.map((row) => {
-          const label = runPlaceLabel(row)
-          const day = row.created_at ? absoluteDate(row.created_at) : null
+          const made = runMade(row, order)
           const on = picked.has(row.run)
           return (
             <button
@@ -889,13 +889,19 @@ function PickRuns({
                 <Icon name="check" size={12} />
               </span>
               <span className="pricing-run-text">
+                {/* The run's name, as Past Runs says it: its place and day, then its cards and time. */}
                 <span className="pricing-run-name">
-                  {label ?? row.run}
-                  {label === null || day === null ? null : <span className="pricing-run-day">{day}</span>}
+                  <span>
+                    <RunPlaceName row={row} />
+                  </span>
+                  {made.day === '' ? null : <span className="pricing-run-day">{made.day}</span>}
                 </span>
                 <span className="pricing-run-meta">
-                  {/* THE DIRECTORY IS WHAT TELLS TWO RUNS OVER ONE BOX APART: drawn small (D56). */}
-                  {label === null ? null : <span className="pricing-run-id">{row.run}</span>}
+                  {/* THE DIRECTORY IS DRAWN SMALL (D56). */}
+                  <span className="pricing-run-id">{row.run}</span>{' '}
+                  <span>{runCardsSaid(row)}</span>{' '}
+                  {made.time === null ? null : <span>{made.time}</span>}{' '}
+                  {isFreeReaderRun(row) ? <span>{FREE_READ}</span> : null}{' '}
                   <span>{row.counts?.skus ?? '?'} SKUs</span>
                 </span>
               </span>
@@ -3646,7 +3652,7 @@ export function Pricing() {
     return row === undefined ? null : runPlaceLabel(row)
   }, [stamp, run, detail, runs])
   const worklistName =
-    scopeName ?? 'the cards on this screen'
+    scopeName === null || scopeName === NO_BOX ? 'the cards on this screen' : scopeName
 
   /** Re-read what may still be cleared and the clears the server still remembers. NOT the answers (StrictMode runs an updater
    *  twice, and adopting them there re-dirtied the screen; see D168's receipt case), and so NOT the digest either: this read's

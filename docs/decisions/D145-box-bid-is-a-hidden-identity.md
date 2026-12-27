@@ -28,7 +28,7 @@ The ruling names two jobs and one value that does both. The fix separates the jo
 
 ### What the runs tab says, and why that wording
 
-**`Box 1 (deleted) · Pokemon shakedown`**, or `Box 1 (deleted)`. It is `Box 1 (deleted)` when the drawer was never named. It is also `Box 1 (deleted)` when the run is old enough that the server can tell THAT its drawer departed, but not WHICH.
+**`Pokemon shakedown (Deleted)`**, or `Box 1 (Deleted)`. It is `Box 1 (Deleted)` when the drawer was never named. It is also `Box 1 (Deleted)` when the run is old enough that the server can tell THAT its drawer departed, but not WHICH.
 
 **The number stays.** It is the run directory's own name, and the photographs are in that directory. Every refusal in `server/pipeline_routes.py` names it. D56's argument for carrying both halves still holds. Removing the number would cost the operator the thread back to all three.
 
@@ -40,7 +40,7 @@ The ruling names two jobs and one value that does both. The fix separates the jo
 
 **Where the run carries an id, the answer is a comparison, with no third outcome.** Every run started after this change takes this arm.
 
-**Where it does not, the older rule decides, unchanged.** That is every run on the owner's machine, including the run that produced the report. So it is the arm that must keep working. It is not a shim to remove later. It can say THAT the drawer departed, but not WHICH. A legacy run therefore gets `(deleted)` with no name. That is already all the complaint asked for.
+**Where it does not, the older rule decides, unchanged.** That is every run on the owner's machine, including the run that produced the report. So it is the arm that must keep working. It is not a shim to remove later. It can say THAT the drawer departed, but not WHICH. A legacy run therefore gets `(Deleted)` with no name. That is already all the complaint asked for.
 
 **The arms are not combined. The id wins outright where it exists.** The older rule abstains toward the box being the run's own. It must abstain, because it cannot tell. Letting an abstention soften a fact would make a rule that grows less certain as it learns more.
 

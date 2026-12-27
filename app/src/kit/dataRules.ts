@@ -86,6 +86,12 @@ export function count(n: number, one: string, many?: string): string {
   return `${n.toLocaleString('en-US')} ${nounFor(n, one, many)}`
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+export function listWords(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? ''
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1] ?? ''}`
+}
+
 /** `999 B`, `1.2 kB`, `32.0 MB`: 1024-byte units, one place, so a screen agrees with the server's
  *  own "32 MB" (`tcg_export.MAX_BYTES // (1024 * 1024)`). THE one byte size. */
 export function byteSize(bytes: number): string {

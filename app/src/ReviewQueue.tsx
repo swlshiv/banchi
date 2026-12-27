@@ -15,7 +15,6 @@ import type {
   StandDownReason,
   StandDownResult,
   CardAim,
-  RunSummary,
   MovedRun,
   RefreshAnswer,
 } from './types'
@@ -91,9 +90,8 @@ import { usePhotoWidth } from './cardCrop'
 import { useRead } from './useRead'
 import { money } from './money'
 import { count as nounCount } from './kit/dataRules'
-import { clockTime, sinceText } from './dates'
-import { runPlaceLabel } from './runScope'
-import { whenLabel } from './RunsStage'
+import { sinceText } from './dates'
+import { runTitle } from './RunsStage'
 import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
 import './ReviewQueue.css'
@@ -3420,13 +3418,6 @@ function Waiting({
 
 // ------------------------------------------------------- the store-wide re-check (a sheet)
 
-/** A run by its box and when it was made, with the time, so two runs of one day read apart. */
-function runName(row: RunSummary): string {
-  const at = row.created_at ?? row.updated_at
-  const when = whenLabel(at)
-  return `${runPlaceLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}, ${clockTime(at)}`}`
-}
-
 /* What the last written re-check moved out of Review: how many cards, and the runs that hold them. Held outside
    the sheet and the screen, so the links are still there on the next open, until the next re-check writes. */
 let lastMoved: { readonly total: number; readonly runs: readonly MovedRun[] } = { total: 0, runs: [] }
@@ -3446,7 +3437,7 @@ function RunLinks({ rows, onOpen }: { readonly rows: readonly MovedRun[]; readon
       {rows.map((row) => (
         <li key={row.run}>
           <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
-            <span>{runName(row)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
+            <span>{runTitle(row, rows)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
           </a>
         </li>
       ))}

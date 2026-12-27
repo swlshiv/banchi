@@ -1,4 +1,5 @@
 import { boxTitle } from './kit/data'
+import { count, listWords } from './kit/dataRules'
 import type { RunSummary } from './types'
 
 /* WHICH DRAWER A RUN WAS OVER, AND WHAT THE OWNER CALLS IT — one answer, three screens.
@@ -43,16 +44,19 @@ export function boxOf(row: RunSummary): number | null {
      `2026-08-29-box1-01`'s 99 are too, while the regex answers 6 and 1 — and box 6 has never
      existed on that store. A directory name is a CONVENTION; the sidecar is the claim.
 
-     NULL IS THE HONEST ANSWER AND EVERY READER HERE ALREADY HANDLES IT. `runBoxLabel` returns
-     null and the row draws no drawer, which is better than a number that resolves: a run filed
-     under the wrong drawer is the one fault nothing downstream can detect. */
+     NULL IS THE HONEST ANSWER AND EVERY READER HERE ALREADY HANDLES IT. `runPlace` names the boxes
+     the run's cards stand in, or none (`NO_BOX`), which is better than a number that resolves: a run
+     filed under the wrong drawer is the one fault nothing downstream can detect. */
   return null
 }
 
-/** A run the free reader made for itself. It holds cards from any box, so it is over no drawer. */
+/** A run the free reader made for itself. It is named as any run is, and says `FREE_READ`. */
 export function isFreeReaderRun(row: RunSummary): boolean {
   return /-match-sweep-\d+$/.test(row.run)
 }
+
+/** What a run's name says of a free read. */
+export const FREE_READ = 'Free Read'
 
 /** The drawer's own NAME, or `Box <n>` where it has none — `boxTitle`'s own fallback.
  *
@@ -65,7 +69,7 @@ export function isFreeReaderRun(row: RunSummary): boolean {
  *  answer. A box that has since been deleted still gets the honest fallback: the run
  *  remembers a number the registry no longer has, and the number alone is what is left to
  *  say. */
-/*  A REAL BOX NUMBER GETS A STRING BACK. Every caller but `runBoxLabel` passes a number the
+/*  A REAL BOX NUMBER GETS A STRING BACK. Every caller passes a number the
  *  types already guarantee — `CartBox.box` and `RunScope.box` are both plain `number` — so a
  *  nullable return had three call sites each answering a state none of them can be in, and
  *  answering it three different ways.
@@ -81,8 +85,8 @@ export function isFreeReaderRun(row: RunSummary): boolean {
  *  were noise: there is nothing honest to draw from a box number the server failed to send,
  *  and the guard against that belongs at the source — T7's subset-scope case — not here.
  *
- *  The nullable arm stays for `runBoxLabel`, whose `boxOf` can genuinely answer null: a
- *  payload with no `box` field and no box-shaped capture directory to fall back to. */
+ *  The nullable arm stays for a caller holding a `boxOf` answer, which can genuinely be null: a
+ *  payload with no `box` field and no scope block. */
 export function boxLabel(box: number, name: string | null | undefined): string
 export function boxLabel(
   box: number | null | undefined,
@@ -96,9 +100,16 @@ export function boxLabel(
   return boxTitle(name, box)
 }
 
-/** The same, for a run, which carries all three fields itself. `null` where the run names no
- *  box — which no run on this machine does, and which a manifest with neither a scope block nor
- *  a box-shaped capture directory would.
+/** What stands in the box's place for a run with no box on record. */
+export const NO_BOX = 'No Box'
+
+/** Where a run was, in two pieces a screen may wrap between: the box that leads, and the words that
+ *  stay together after it. `all` names every box of the run, in name order. */
+export type RunPlace = { readonly lead: string; readonly tail: string | null; readonly all: readonly string[] }
+
+const BY_NAME = new Intl.Collator('en-US', { numeric: true, sensitivity: 'base' })
+
+/** THE one place of a run: its box, or the first of its boxes and how many more. Null where no box is known.
  *
  *  A RUN OVER A DRAWER THAT HAS SINCE BEEN DELETED SAYS SO, IN THAT WORD (D145).
  *  The owner's report: *"i deleted an old box 1, started writing into a new box (now new box 1)
@@ -106,31 +117,53 @@ export function boxLabel(
  *  confusing."* Every run over both drawers drew `Box 1`, because the number is all a run had
  *  and D20 hands the number back out the moment a drawer is deleted.
  *
- *  `(deleted)` AND NOT `(former)`, WHICH THE FIRST DRAFT SAID. Both are short and neither is
+ *  `(Deleted)` AND NOT `(Former)`. Both are short and neither is
  *  jargon, and that is exactly why the more specific one wins: "former" says this is not the
  *  current box 1 and leaves the reader to wonder what became of it — renamed? renumbered? moved
  *  to another shelf? — while "deleted" names the event the operator performed and remembers
  *  performing. `docs/DESIGN.md`'s register rule is sentences a person reads, and the sentence
  *  here is *the box 1 I deleted*.
  *
- *  D259 OVERRIDES THE REST OF THIS ENTRY'S OWN ARGUMENT (this function used to say the
- *  reverse — see `boxLabel`'s own note above). The title is `boxTitle`'s single answer, name
- *  or number, and `(deleted)` is appended after it rather than typed beside a second `·`. The
+ *  The title is `boxTitle`'s single answer, name or number (D259), and `(Deleted)` follows it. The
  *  name behind that title is the departed drawer's own, joined by the server off the
  *  `box_deleted` history line rather than off the registry — there is no registry entry left. */
-export function runBoxLabel(row: RunSummary): string | null {
-  /* The free reader's own run is named for who made it, so a person can find it. It is asked before the box:
-     the server names a box on any run whose cards stand in one. */
-  if (isFreeReaderRun(row)) return 'Free reader run'
+export function runPlace(row: RunSummary): RunPlace | null {
   const box = boxOf(row)
-  if (typeof box !== 'number') return null
-  const title = boxTitle(row.box_name, box)
-  return row.box_former === true ? `${title} (deleted)` : title
+  if (box !== null) {
+    const title = boxTitle(row.box_name, box)
+    return { lead: title, tail: row.box_former === true ? '(Deleted)' : null, all: [title] }
+  }
+  const all = [...(row.box_names ?? [])].sort(BY_NAME.compare)
+  const [lead] = all
+  if (lead !== undefined) return { lead, tail: all.length > 1 ? `and ${count(all.length - 1, 'More Box', 'More Boxes')}` : null, all }
+  /* A reply that counts the boxes and does not name them: the count is what is known. */
+  return (row.boxes ?? 0) > 1 ? { lead: `${row.boxes} Boxes`, tail: null, all: [] } : null
 }
 
-/** What stands for where a run was: its box, or how many boxes its cards stand in now. Null where neither is known. */
-export function runPlaceLabel(row: RunSummary): string | null {
-  return runBoxLabel(row) ?? ((row.boxes ?? 0) > 1 ? `${row.boxes} boxes` : null)
+/** A run's place as one string, `NO_BOX` where none is known. */
+export function runPlaceLabel(row: RunSummary): string {
+  const place = runPlace(row)
+  if (place === null) return NO_BOX
+  return place.tail === null ? place.lead : `${place.lead} ${place.tail}`
+}
+
+/** Every box of a run over several, as one phrase. Null for every other run. */
+export function runBoxList(row: RunSummary): string | null {
+  const all = runPlace(row)?.all ?? []
+  return all.length > 1 ? listWords(all) : null
+}
+
+/** How many cards a run holds: the join's count, else the selection that ran (`scope.cards`, null for a
+ *  whole box), else the cards it was sent over. Null where the run records none of them. */
+export function runCards(row: RunSummary): number | null {
+  const n = row.counts?.cards_in ?? row.scope?.cards ?? row.photographed
+  return typeof n === 'number' ? n : null
+}
+
+/** `1 Card`, `41 Cards`: the count as a run's name says it. */
+export function runCardsSaid(row: RunSummary): string {
+  const n = runCards(row)
+  return n === null ? 'Card Count Unknown' : count(n, 'Card')
 }
 
 /** What the capture screen calls the drawer in front of the operator: its NAME, and its number

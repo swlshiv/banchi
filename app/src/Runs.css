@@ -70,6 +70,10 @@
 .runs-stagebar-done > span[data-state='done'] { background: var(--bn-ok); }
 .runs-pill-live .bn-dot { width: 6px; height: 6px; }
 
+/* ---- a run's place (`RunPlaceName`) ---------------------------------------- */
+.run-place-tail { white-space: nowrap; }
+.run-place-none { color: var(--bn-ink-2); }
+
 /* ---- log well ------------------------------------------------------------- */
 .runslog {
   display: flex;

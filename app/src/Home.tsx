@@ -30,13 +30,13 @@ import { useCardCrop, usePhotoWidth } from './cardCrop'
 import { finishWords } from './CardHero'
 import { Button, cropStyle, cropZoom, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
 import { boxTitle } from './kit/data'
-import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
+import { dayMonth, weekdayDate } from './dates'
 import { missingCopies, openCopiesOwed } from './orderBuyers'
 import { isUnreadNote, pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
-import { StagePill, stageOf, whenLabel } from './RunsStage'
+import { runMade, RunPlaceName, StagePill, stageOf, whenLabel } from './RunsStage'
 import { placeWordsOf } from './position'
-import { runPlaceLabel } from './runScope'
+import { FREE_READ, isFreeReaderRun, runBoxList, runCardsSaid, runPlaceLabel } from './runScope'
 import { hubState } from './OrdersHubStore'
 import { useLiveCheck } from './liveCheck'
 import { matchesOut, matchWaiting, onMatches, waitingForMatch } from './autoMatch'
@@ -535,13 +535,6 @@ function Ribbon({ plot, live }: { readonly plot: Ribbon; readonly live: boolean 
       </g>
     </svg>
   )
-}
-
-/** The cards a run holds, as the wire says: the join's count, else the selection that ran (`scope.cards`, null for a whole box). Null where the
- *  run has neither (a whole box not yet joined), so the row says nothing rather than a guess. */
-function runCards(run: RunSummary): number | null {
-  const n = run.counts.cards_in ?? run.scope?.cards ?? run.photographed
-  return typeof n === 'number' ? n : null
 }
 
 /** What the standing line may rank on. A read whose last ask failed is no reading, though the panels keep what it drew.
@@ -1090,39 +1083,32 @@ export function Home() {
               <p className="home-empty">No runs yet. Identify cards from Review.</p>
             ) : (
               runs.value.slice(0, 6).map((run) => {
-                // `runPlaceLabel` AND NOT A SECOND SPELLING OF IT (D145). This line
-                // composed the label itself, so `Box 1 (deleted)` reached `#/runs` and `#/pricing`
-                // and this panel went on drawing `Box 1` for a drawer that is not on the shelf —
-                // which is `runScope.ts`'s own founding defect (D56), repeated one screen over.
-                const boxLabel = runPlaceLabel(run) ?? 'Run'
-                const cards = runCards(run)
+                const made = runMade(run, runs.value)
                 return (
                   /* The run's directory name rides a tooltip only (D196), as the Runs sheet's does:
-                     the box label and the age already tell two runs apart. */
+                     the box, cards, day and time already tell two runs apart. */
                   <a key={run.run} className="home-run" href={`#/runs?run=${encodeURIComponent(run.run)}`} title={run.run}>
                     <span className="home-run-text">
-                      {/* D218: found beyond the reader's own list — `runScope.ts:boxLabel`
-                          composes `Box N · Name` off a template literal, so the reader's
-                          plain-string scan never saw it. That composer is shared and stays
-                          untouched (same rule as `Position.label`); only the render splits it.
-                          `title` cannot hold elements, so it gets the comma-joined form. */}
-                      <span className="home-run-box" title={boxLabel.replace(/ · /g, ', ')}>
-                        {boxLabel.split(' · ').map((part, at) => (
-                          <span key={at}>{part}</span>
-                        ))}
+                      <span className="home-run-box" title={runBoxList(run) ?? runPlaceLabel(run)}>
+                        <RunPlaceName row={run} />
                       </span>
-                      {/* DATE, CLOCK TIME AND THE CARDS READ, AND NOTHING ELSE (R3, D196). The number is
-                          the join's `cards_in`; a run not yet joined shows no number. */}
-                      <span className="home-run-meta">
-                        {/* The spaces keep the three facts apart for a reader that skips the CSS seam. */}
-                        <span>{absoluteDate(run.created_at ?? run.updated_at)}</span>{' '}
-                        <span>{clockTime(run.created_at ?? run.updated_at)}</span>
-                        {cards === null ? null : (
+                      {/* The name Past Runs gives the run: cards, day, time, and that a read was free.
+                          The spaces keep the facts apart for a reader that skips the CSS seam. */}
+                      <span className="home-run-meta" title="When this run was made">
+                        <span>{runCardsSaid(run)}</span>{' '}
+                        <span>{made.day}</span>
+                        {made.time === null ? null : (
                           <>
                             {' '}
-                            <span>{count(cards, 'card')}</span>
+                            <span>{made.time}</span>
                           </>
                         )}
+                        {isFreeReaderRun(run) ? (
+                          <>
+                            {' '}
+                            <span>{FREE_READ}</span>
+                          </>
+                        ) : null}
                       </span>
                     </span>
                     <span className="home-run-when">{whenLabel(run.created_at ?? run.updated_at)}</span>

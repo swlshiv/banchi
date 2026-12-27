@@ -128,8 +128,9 @@
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     'main side'
+    'facts facts'
     'bar bar';
-  gap: var(--bn-2) var(--bn-3);
+  gap: var(--bn-0-5) var(--bn-3);
   width: 100%;
   padding: var(--bn-3) var(--bn-4);
   border-bottom: 1px solid var(--bn-line);
@@ -152,14 +153,27 @@
   background: var(--bn-accent);
 }
 .run-row-main { grid-area: main; display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
+/* A long name wraps and is never cut: two names with one beginning would read alike. */
 .run-row-scope {
   font-weight: 600;
   font-size: var(--bn-fs-base);
   color: var(--bn-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
+.run-row-facts { grid-area: facts; display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
+.run-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--bn-0-5);
+  align-items: baseline;
+  font-size: var(--bn-fs-xs);
+  color: var(--bn-ink-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* D218: the facts are sibling spans; the seam is CSS. */
+.run-row-meta > span:not(:first-child):not(.run-row-free)::before { content: '·'; margin: 0 var(--bn-1-5); }
+.run-row-free { margin-inline-start: auto; padding-inline-start: var(--bn-2); }
 .run-row-waits { font-size: var(--bn-fs-xs); color: var(--bn-ink-2); }
 .run-row-side {
   grid-area: side;
@@ -168,8 +182,7 @@
   align-items: flex-end;
   gap: var(--bn-1);
 }
-.run-row-when { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; }
-.run-row-bar { grid-area: bar; margin-top: var(--bn-0-5); }
+.run-row-bar { grid-area: bar; margin-top: var(--bn-2); }
 .run-row[aria-current='true'] .runs-stagebar { --runs-track: var(--bn-surface); }
 
 /* ---- the detail ------------------------------------------------------------- */
@@ -203,6 +216,7 @@
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
+.runs-detail-boxes { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); overflow-wrap: anywhere; }
 .runs-detail-side { flex: none; display: flex; align-items: center; gap: var(--bn-2); margin-top: var(--bn-1); }
 /* The run's day and age are one piece, which never breaks inside. In a narrow panel it has a line of its own, under
    the other facts, so the head is as tall at "1 minute ago" as at "2 minutes ago". No separator stands at a line's end. */

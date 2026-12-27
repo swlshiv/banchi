@@ -1,5 +1,5 @@
 import { byteSize, count as nounCount } from './kit/dataRules'
-import { atClockTime, localDay, toDate } from './dates'
+import { localDay } from './dates'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 
 import {
@@ -32,8 +32,8 @@ import { Button, Chip, EmptyState, Icon, IconButton, Kbd, Loading, Notice, Refus
 import { toast } from './kit/toast'
 import { Dialog } from './kit/overlay'
 import { LogWell } from './RunsLog'
-import { whenLabel } from './RunsStage'
-import { boxesLabel, boxLabel, runPlaceLabel } from './runScope'
+import { runMade, runTitle } from './RunsStage'
+import { boxesLabel, boxLabel, FREE_READ, isFreeReaderRun, runPlaceLabel } from './runScope'
 import { money } from './money'
 import { usePoll } from './usePoll'
 import { afterWrite } from './afterWrite'
@@ -342,12 +342,6 @@ function count(value: number | null | undefined): string {
   return typeof value === 'number' ? String(value) : '—'
 }
 
-/** A run in the screen's words: where it was and how long ago. Never its directory name (D196). */
-function runSaid(row: RunSummary): string {
-  const when = whenLabel(row.created_at)
-  return `${runPlaceLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
-}
-
 /** A custom Max edge the reading can be sent at. */
 function edgeInRange(value: number): boolean {
   return Number.isInteger(value) && value >= 256 && value <= 4096
@@ -465,21 +459,23 @@ function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly f
   )
 }
 
-/** A RUN'S ROW IN THE PICKER: its box or its count of boxes, its cards and the time it was made, so two runs of
+/** A RUN'S ROW IN THE PICKER: its box or boxes, its cards and the day and time it was made, so two runs of
  *  one box and one day read apart. The box is named, never the run's directory (D196); the directory name still narrows a
  *  typed search. The count is the cards picking the row selects: `answered`, or `nothing_sent` for a run
  *  that sent nothing. A run with no answers file gives the join's count, and before a join the row states
  *  none. A run whose answers are not in says so: picking it is refused. A run that sent nothing and
  *  recorded no cards has phase `failed` and no count, and picking it is refused too. */
-function runOption(row: RunSummary) {
-  const box = runPlaceLabel(row) ?? 'No box'
+function runOption(row: RunSummary, among: readonly RunSummary[]) {
+  const box = runPlaceLabel(row)
   const cards = row.nothing_sent ?? row.answered ?? row.counts?.cards_in
+  const { day, time } = runMade(row, among)
   const facts = [
     typeof cards === 'number' ? nounCount(cards, 'card') : null,
     row.answers_not_in === true ? 'answers not in' : row.nothing_sent != null || row.phase === 'failed' ? 'nothing sent' : null,
-    toDate(row.created_at) === null ? null : atClockTime(row.created_at),
+    time === null ? day : `${day} at ${time}`,
+    isFreeReaderRun(row) ? FREE_READ : null,
   ]
-    .filter((fact) => fact !== null)
+    .filter((fact) => fact !== null && fact !== '')
     .map((fact) => `, ${fact}`)
     .join('')
   return {
@@ -1365,10 +1361,10 @@ export function RunsComposer({
                           placeholder="Pick one"
                           className="runs-run-pick"
                           value={draft.run}
-                          options={runs.map(runOption)}
+                          options={runs.map((row) => runOption(row, runs))}
                           onChange={(next) => {
                             const row = runs.find((other) => other.run === next)
-                            onDraft({ run: next, runSaid: row === undefined ? null : runSaid(row) })
+                            onDraft({ run: next, runSaid: row === undefined ? null : runTitle(row, runs) })
                           }}
                         />
                         <p className="run-step-fine">

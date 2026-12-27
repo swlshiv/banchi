@@ -38,17 +38,20 @@ import {
   minutesSince,
   openCounts,
   runningFor,
+  runMade,
+  RunPlaceName,
+  runTitle,
   runWhen,
   stageOf,
   type Command,
 } from './RunsStage'
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
-import { boxOf, isFreeReaderRun, runPlaceLabel } from './runScope'
+import { boxOf, FREE_READ, isFreeReaderRun, runBoxList, runCardsSaid, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
 import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
 import { useRead } from './useRead'
-import { absoluteDate, clockTime, relativeDate } from './dates'
+import { relativeDate } from './dates'
 import './RunPanel.css'
 
 export { runningFor }
@@ -169,21 +172,6 @@ function previousLine(fetched: ExportFetched, display: (game: string) => string)
   const list =
     games.length === 1 ? (games[0] as string) : `${games.slice(0, -1).join(', ')} and ${games[games.length - 1] as string}`
   return `Last time: ${list}. This one: ${fetched.rows.toLocaleString()} / ${fetched.skus.toLocaleString()}.`
-}
-
-/** What a run with no box on record says in the box's place. */
-const NO_BOX_SAID = 'This run has no box on record.'
-
-/** What a run was over, in the fewest words that are true. */
-function scopeOf(row: RunSummary): string {
-  const label = runPlaceLabel(row)
-  if (label === null) return NO_BOX_SAID
-  if (row.scope != null) {
-    const ticked = row.scope.cards == null ? '? cards' : cardsOf(row.scope.cards)
-    return row.scope.whole_box ? label : `${label} (${ticked})`
-  }
-  /* With no scope box the run is named by where its cards stand now, and by how many it was sent over. */
-  return row.photographed == null ? label : `${label} (${cardsOf(row.photographed)})`
 }
 
 /** The head's first words: the ticked cards, the whole box, or for a run over no single box its card count.
@@ -1329,17 +1317,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const gameDisplay = (game: string): string => scopeInfo?.games.find((row) => row.game === game)?.display ?? game
 
   /* ------------------------------------------------------------------ the commands */
-  /** Which run a press was on, for a toast about one that is not open now. Many runs share a box, or are the free
-   *  reader's own, so it says when that run started too. */
+  /** Which run a press was on, for a toast about one that is not open now: the run's own name. */
   const ranElsewhere = useCallback((run: string | null) => {
     const row = runsNow.current.find((other) => other.run === run)
-    const place = row === undefined ? null : runPlaceLabel(row)
-    let name = place ?? 'another run'
-    if (row !== undefined && isFreeReaderRun(row)) name = 'a free reader run'
-    else if (row !== undefined && place !== null && boxOf(row) === null) name = `a run over ${place}`
-    const at = row?.created_at
-    const started = at ? ` That run started ${absoluteDate(at)} at ${clockTime(at)}.` : ''
-    return `It ran on ${name}, which is not open now.${started}`
+    const name = row === undefined ? 'another run' : runTitle(row, runsNow.current)
+    return `It ran on ${name}, which is not open now.`
   }, [])
 
   /* A PRESS THAT FAILED AFTER THE PERSON MOVED ON draws nothing on the run now open, so a toast says it. */
@@ -1503,6 +1485,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const runRow = (row: RunSummary, i: number) => {
     const stage = stageOf(row)
     const open = row.run === openRun
+    const made = runMade(row, runs)
     return (
       <button
         key={row.run}
@@ -1512,15 +1495,28 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         onClick={() => onOpenRun(open ? null : row.run)}
         style={{ '--i': i } as CSSProperties}
         /* D196: the run's own directory name is a repository path, never a user-visible
-           string. The box label plus the time (row-side, below) already tell two runs
-           apart; the raw id still rides the tooltip, the same pattern `claim()`'s
-           `raw` argument uses elsewhere on this screen for a pipeline spelling. */
+           string. The box, cards, day and time already tell two runs apart; the raw id
+           still rides the tooltip, the same pattern `claim()`'s `raw` argument uses
+           elsewhere on this screen for a pipeline spelling. */
         title={row.run}
       >
         <span className="run-row-main">
-          {/* The box label is what tells two runs apart, and the 320px master cuts it. */}
-          <span className="run-row-scope" title={scopeOf(row)}>
-            {scopeOf(row)}
+          <span className="run-row-scope" title={runBoxList(row) ?? runPlaceLabel(row)}>
+            <RunPlaceName row={row} />
+          </span>
+        </span>
+        {/* The spaces keep the facts apart for a reader that skips the CSS seam. */}
+        <span className="run-row-facts">
+          <span className="run-row-meta" title="When this run was made">
+            <span>{runCardsSaid(row)}</span>{' '}
+            <span className="run-row-when">{made.day}</span>{' '}
+            {made.time === null ? null : <span>{made.time}</span>}
+            {isFreeReaderRun(row) ? (
+              <>
+                {' '}
+                <span className="run-row-free">{FREE_READ}</span>
+              </>
+            ) : null}
           </span>
           {row.join_again ? (
             <span className="run-row-waits">
@@ -1528,8 +1524,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             </span>
           ) : null}
         </span>
+        {/* After the facts, so a screen reader hears the whole name before the stage. */}
         <span className="run-row-side">
-          <span className="run-row-when">{runWhen(row.run, row.created_at)}</span>
           <StagePill stage={stage} />
         </span>
         <StageBar stage={stage} className="run-row-bar" />
@@ -1795,14 +1791,13 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}
                 </span>
-                {/* D196: the run's own directory name is a repository path. The box label
-                    is the human title; where a run has none (a stranded run, D145), the
-                    title falls back to the raw id — the one case nothing better exists to
-                    say — with the id still on the title attribute for a reader who needs
-                    it. */}
-                <h2 className="runs-detail-h" title={runPlaceLabel(detail) === null ? undefined : detail.run}>
-                  {runPlaceLabel(detail) ?? NO_BOX_SAID}
+                {/* D196: the run's own directory name is a repository path. The run's place
+                    is the human title, and the id stays on the title attribute for a
+                    reader who needs it. */}
+                <h2 className="runs-detail-h" title={detail.run}>
+                  <RunPlaceName row={detail} />
                 </h2>
+                {runBoxList(detail) === null ? null : <p className="runs-detail-boxes">{runBoxList(detail)}</p>}
               </div>
               <div className="runs-detail-side">
                 {/* D145's repair, offered ONLY where the store can no longer join this run —

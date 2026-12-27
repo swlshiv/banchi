@@ -360,24 +360,24 @@ a.home-deck { pointer-events: auto; }
   flex: none;
 }
 .home-box-text, .home-run-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
-.home-box-name, .home-run-box { font-weight: 600; font-size: var(--bn-fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* D218: the box's number and its name are sibling spans; the seam is CSS. */
-.home-run-box > span:not(:first-child)::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-3); }
+.home-box-name, .home-run-box { font-weight: 600; font-size: var(--bn-fs-base); }
+.home-box-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A run's long name wraps and is never cut: two names with one beginning would read alike. */
+.home-run-box { overflow-wrap: anywhere; }
 .home-box-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* D218: on hand, sold and sealed are sibling spans; the seam is CSS. */
 .home-box-meta > span:not(:first-child)::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
 .home-box-bar { width: 96px; height: 6px; border-radius: 3px; background: var(--bn-surface-2); overflow: hidden; flex: none; }
 .home-box-bar > span { display: block; height: 100%; background: var(--bn-accent); border-radius: 3px; transition: width var(--bn-t-slow) var(--bn-ease); }
-/* D218: date, clock time and cards are sibling spans; the seam is CSS. */
-.home-run-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* D218: cards, date, clock time and the free note are sibling spans; the seam is CSS. A narrow row wraps between
+   them, so the time is never cut off. */
+.home-run-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.home-run-meta > span { white-space: nowrap; }
 .home-run-meta > span:not(:first-child)::before { content: '·'; margin: 0 var(--bn-1-5) 0 0; color: var(--bn-ink-4); }
 .home-run-when { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); white-space: nowrap; }
 @media (max-width: 559px) { .home-box-bar { display: none; } }
 /* A THUMB PRESSES THESE ROWS (F8): the run link drew 38px on a tablet. The pointer decides, not the width. */
 @media (hover: none) and (pointer: coarse) { .home-box, .home-run { min-height: 40px; } }
-@media (max-width: 767px) {
-  .home-run-box { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-}
 
 /* THE DECK IS A LINK NOW — it opens the card it is showing. It was decoration; it is the
    newest photograph in the store, so pressing it should go there. The lift is the same one
