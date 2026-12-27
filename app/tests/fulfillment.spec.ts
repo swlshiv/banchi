@@ -7444,14 +7444,19 @@ async function loseSales(
   const mood: Mood = { ...OWING, pull: () => NO_ANSWER, sold: () => NO_ANSWER }
   /* Tall, so that every row stands clear of the bar, the stale notice and the words that stay said. */
   await setViewport(page, { width: 1440, height: 2000 })
-  const states = await openList(page, [], mood)
+  const wire: Wire[] = []
+  const states = await openList(page, wire, mood)
   for (const [at, name] of names.entries()) {
     if (at > 0) await page.getByRole('button', { name: 'Back to the cards' }).click()
     await openCard(page, name)
     mood.fail = true
+    /* The read this sale starts, told from an earlier one by the sales on the wire when it left. */
+    const reread = page.waitForRequest((request) => /\/inventory$/.test(request.url()) && wire.length === at + 1)
     await sellOpenCard(page)
     // An earlier card's words stay said, so only the open card's own are asked for here.
     await expect(view(page).locator('.ff-action'), `the lost sale of ${name} is not said on its card`).toContainText(NOT_CONFIRMED)
+    // Its failure is answered before the store comes back, or it could find the cards sold too early.
+    expect((await (await reread).response())?.status(), `the read after the sale of ${name} did not fail`).toBe(500)
   }
   for (const key of sold) states[key] = 'sold'
   mood.fail = false

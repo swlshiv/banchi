@@ -250,6 +250,40 @@ def central_days_ago(days: int) -> date:
     return clock.central_day(clock.now()) - timedelta(days=days)
 
 
+#: Run by a child's interpreter before its command (`site`). It pins the child's `clock._current`.
+_HELD_CLOCK = """\
+import os
+import sys
+
+held = os.environ.get("T7_HELD_INSTANT")
+if held:
+    from datetime import datetime
+
+    sys.path.append({root!r})
+    from store import clock
+
+    moment = datetime.fromisoformat(held)
+    clock._current = lambda: moment
+"""
+
+
+@contextmanager
+def _children_read_the_held_day():
+    """Every `banchi` child spawned inside reads the parent's `clock._current` as its own."""
+    real = pipeline_routes._env
+    with tempfile.TemporaryDirectory() as folder:
+        Path(folder, "sitecustomize.py").write_text(_HELD_CLOCK.format(root=str(REPO_ROOT)))
+
+        def held_env():
+            child = real()
+            child["T7_HELD_INSTANT"] = clock._current().isoformat()
+            child["PYTHONPATH"] = os.pathsep.join(filter(None, (folder, child.get("PYTHONPATH"))))
+            return child
+
+        with mock.patch.object(pipeline_routes, "_env", held_env):
+            yield
+
+
 @contextmanager
 def hermetic():
     """One check's process-global state, put back on the way out, and the owner's `.env`
@@ -265,6 +299,8 @@ def hermetic():
       pinned to the check's first instant, so an export the check writes before 00:00 is not stale
       to a press after it. A check that pins its own instant patches `_current` inside this and
       wins. A nested `hermetic` leaves an instant already held alone.
+    - the same day in a `banchi` child (`pipeline_routes._env`). A child has its own `clock`, so
+      `held_env` hands it the instant the parent reads at the spawn.
 
     `ENV_FILE` points at a file that does not exist for the check's whole run, so no check
     reads a real `.env` and a check needs no `.env` to pass, as on a fresh clone. A check
@@ -281,7 +317,7 @@ def hermetic():
     moment = clock.now()
     day = nullcontext() if clock._current is not clock.now else mock.patch.object(clock, "_current", lambda: moment)
     try:
-        with no_env_file(), day:
+        with no_env_file(), day, _children_read_the_held_day():
             yield
     finally:
         os.environ.clear()
