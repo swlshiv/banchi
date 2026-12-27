@@ -890,7 +890,7 @@
       ],
       "R3-h2": [
         "BoxIdentity h2 .boxops-identity-name",
-        "BoxOps h2 .inv-sheet-title"
+        "BoxSheet h2 .inv-sheet-title"
       ],
       "R3-input": [
         "ClaimRow input .boxops-check",
@@ -3120,6 +3120,14 @@
         ".orders-tag { font-size }",
         ".orders-tag { font-weight }",
         ".orders-tag { letter-spacing }",
+        ".orders-take > .orders-take-all { font-variant-numeric }",
+        ".orders-take { border-bottom }",
+        ".orders-take-for, .orders-take-n { color }",
+        ".orders-take-for, .orders-take-n { font-variant-numeric }",
+        ".orders-take-n.is-picked { color }",
+        ".orders-take-names { color }",
+        ".orders-take-names { font-size }",
+        ".orders-take-pop li { font-size }",
         ".orders-walk-chev { color }",
         ".orders-walk-condition { color }",
         ".orders-walk-condition { font-size }",
@@ -3183,6 +3191,7 @@
         ".orders-walkchip-text > span:first-child { font-weight }",
         ".orders-walkchip-text { text-overflow }",
         ".orders-walkchip:hover { border-color }",
+        ":is(.orders-cardcol, .orders-card-sheet) .browse-hero-sub > .bn-pill-outline { .bn-pill-outline }",
         "@container bn-page (max-width: 559px) .orders-filterbar .bn-filterbar-lead { .bn-filterbar-lead }",
         "@container bn-page (max-width: 559px) .orders-filterbar .bn-filtercount { .bn-filtercount }",
         "@container bn-page (max-width: 999px) .orders-hub.is-walking .bn-head-actions > :not(.orders-walkline) { .bn-head-actions }",
