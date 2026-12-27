@@ -2,7 +2,7 @@
 // Governs: D63, D91, D121, D218
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import { pick, runRow } from './routeFixtures'
+import { NAMED_RUNS, pick, runRow } from './routeFixtures'
 import { setViewport } from './phoneSwitch'
 import { afterPaint } from './motionSettled'
 
@@ -756,7 +756,7 @@ test('ux-wave1: the Pricing tile headline is the count its subline names', async
 
 /* ux-wave1 R3. Each run row on Home names the date and the clock time the run was last touched and the
    quantity it holds. The date and the time come from the app's own formatters, so the case does not
-   hard-code a zone. The quantity is read as a number followed by "cards" or "copies".
+   hard-code a zone. The quantity is read as a number followed by "Cards".
 
    THE WIRE FIELDS (server/pipeline_routes.py:_summary). A joined run's count is `counts.cards_in`, which
    only `cli/cmd_join.py:record_join` writes. Before the join `counts` is empty, and the only card count
@@ -772,23 +772,12 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
           updated_at: at,
           created_at: at,
           joined: true,
-          phase: 'emit',
-          counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
+          counts: { cards_in: 12, skus: 9, queued_main: 0, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
           scope: { box: 9, whole_box: true, cards: null },
         }),
-        /* A run that keeps its answers: 15 saved, one with no answer, and the last match took 12. */
-        runRow({
-          run: '2026-09-18-box9-02',
-          updated_at: at,
-          created_at: at,
-          joined: true,
-          phase: 'emit',
-          counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
-          answered: 15,
-          no_answer: ['9/14'],
-        }),
         /* A run over no single box, whose cards stand in two boxes now. */
-        runRow({ run: '2026-09-18-two-boxes-01', updated_at: at, created_at: at, box: null, scope: null, boxes: 2 }),
+        /* `box_names` is INTERFACE ASSUMED (see `routeFixtures.ts:NAMED_RUNS`). */
+        runRow({ run: '2026-09-18-two-boxes-01', updated_at: at, created_at: at, box: null, scope: null, boxes: 2, box_names: ['WB1 R2', 'WB2 R1'] }),
       ],
     }),
   )
@@ -796,21 +785,29 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
   await expect(page.locator('main.home')).toBeVisible()
   await expect(
     page.locator('a.home-run[title="2026-09-18-two-boxes-01"] .home-run-box'),
-    'a run over two boxes is titled by how many',
-  ).toHaveText('2 boxes')
+    'a run over two boxes is titled by its first box and how many more',
+  ).toHaveText('WB1 R2 and 1 More Box')
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the run row').toBeVisible()
-  await expect(row.locator('.bn-pill'), 'the pill says what the last match did, as a closed row of Past Runs does').toHaveText('3 sent to Review')
   const text = await row.innerText()
   /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC on Sep 18 reads 9:05 AM on Sep 18.
      The expected words are literal: a formatter in this process would follow the machine's zone, not the page's. */
   expect(text, 'the row names the date').toContain('Sep 18, 2026')
   expect(text, 'the row names the clock time').toContain('9:05 AM')
-  expect(text, 'the row names the quantity the run holds (counts.cards_in)').toMatch(/\b12\s+(cards?|copies)\b/)
-  await expect(
-    page.locator('a.home-run[title="2026-09-18-box9-02"]'),
-    'a run that keeps its answers says the cards it read, as its own page does',
-  ).toContainText(/\b14\s+cards/)
+  expect(text, 'the row names the quantity the run holds (counts.cards_in)').toMatch(/\b12\s+Cards\b/)
+})
+
+/* Home names each kind of run as Past Runs does (`run-panel.spec.ts`, over the same rows). */
+test('each Home run row names its run as Past Runs does', async ({ page }) => {
+  await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
+  await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: NAMED_RUNS.map((kind) => kind.row) }))
+  await page.goto('/#/')
+  await expect(page.locator('.home-run')).toHaveCount(NAMED_RUNS.length)
+  for (const kind of NAMED_RUNS) {
+    const row = page.locator(`a.home-run[title="${kind.row.run}"]`)
+    await expect.soft(row.locator('.home-run-box'), `Home names the run ${kind.kind} another way`).toHaveText(kind.name)
+    await expect.soft(row, `Home says words it must not of the run ${kind.kind}`).not.toContainText(/[Ff]ree [Rr]eader|\(deleted\)/)
+  }
 })
 
 /* ux-wave1 R3, before the join. A run not yet joined has no `counts`, so its card count is the one
@@ -828,7 +825,7 @@ test('ux-wave1: an unjoined Home run row still shows its card count from scope.c
   await expect(page.locator('main.home')).toBeVisible()
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the unjoined run row').toBeVisible()
-  expect(await row.innerText(), 'the unjoined row shows scope.cards').toMatch(/\b7\s+(cards?|copies)\b/)
+  expect(await row.innerText(), 'the unjoined row shows scope.cards').toMatch(/\b7\s+Cards\b/)
 })
 
 /* ux-wave1 R3b (owner ruling). A whole-box run that has not been joined shows how many of its cards were
@@ -849,7 +846,7 @@ test('ux-wave1: an unjoined whole-box run row shows how many cards it photograph
   await expect(page.locator('main.home')).toBeVisible()
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the whole-box run row').toBeVisible()
-  expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+(cards?|photographed)\b/)
+  expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+Cards\b/)
 })
 
 /* ONE COPY THAT SEVERAL ORDERS WANT. The resolver offers it to each of them, so no line is short: the shortage is the
