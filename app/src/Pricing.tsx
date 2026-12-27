@@ -1908,6 +1908,8 @@ export function Pricing() {
   useLeaveWarning(dirty || saving)
   /* A typed number of copies lives on this screen alone until the send spends it. */
   useHoldUnsavedWork(Object.keys(sendQty).length > 0)
+  /* So does a price typed on a listing that no run holds: the store is given it only by the send. */
+  useHoldUnsavedWork(Object.keys(listedTyped).some((sku) => !backed.has(sku)))
 
   const queued = run === null ? 0 : (work?.runs[0]?.in_review ?? 0)
   /* The worklist gives that count, so a worklist with no answer is the screen's own failure. One that answers with the
@@ -4256,6 +4258,8 @@ export function Pricing() {
   const { reset: resetSignIn } = signIn
   /* A live read refused from before a save made elsewhere is not said again. */
   const liveSaid = liveExpired !== null && signIn.answeredElsewhere(liveExpired) ? null : liveFailure
+  /* A live read that the sign-in stopped is said above the list, with its press. */
+  const readSaysIt = liveSaid !== null && liveExpired !== null
   const lastAsk = useRef<readonly [LiveAsk, File | null] | null>(null)
   const newest = markdowns?.find((one) => one.stamp === stamp) ?? markdowns?.[0] ?? null
 
@@ -4292,7 +4296,8 @@ export function Pricing() {
           }
           answer = await markdownListings(upload, options)
         } else {
-          const fetched = await fetchLiveExport()
+          /* The live read runs the refresh's own worker, so the refresh state is read again with it. */
+          const fetched = await afterWrite(() => fetchLiveExport(), 'refresh')
           answer = await markdownListings(null, { ...options, fetched: fetched.fetched })
         }
         /* A FAILED OR EMPTY READ KEEPS THE SHEET OPEN AND SAYS WHY. The command refuses inside a 200 and makes no new
@@ -4474,7 +4479,7 @@ export function Pricing() {
   /* ON A READ'S OWN LINE ONLY THAT READ'S CHECK IS SHOWN; the Send card and the stale bar show every one not dismissed. */
   const check = useMarkdownCheck(readView && !staleRead ? stamp : null)
   /* A TYPED PRICE STARTED A NEW READ AND IT FAILED: the read view's bar says so, with its own press. */
-  const newReadFailed = readView && closed === 'published' && typedHere.size > 0 && readTrouble !== null
+  const newReadFailed = readView && closed === 'published' && typedHere.size > 0 && liveFailure !== null
   /* ONE PLACE SAYS A FAILED READ: the bar where it offers the press, else this line. */
   const lineTrouble = staleRead || newReadFailed ? null : readTrouble
   const readLine = (
@@ -4795,12 +4800,16 @@ export function Pricing() {
       />
     ) : shipTrouble !== null ? (
       <FailureNotice compact className="pricing-send-trouble" failure={shipTrouble} title="Banchi could not read this batch." retryLabel="Try Again" onRetry={reload} />
+    ) : newReadFailed && readSaysIt ? (
+      /* The notice above says why and carries the presses. */
+      <Notice tone="warn" compact className="pricing-send-trouble" title="Your price is kept, not sent." />
     ) : newReadFailed ? (
       <Retry
         compact
         className="pricing-send-trouble"
-        title={`${readFailedTitle(readTrouble)} Your price is kept, not sent.`}
-        {...readSaid(readTrouble)}
+        /* A sign-in refusal that a save answered is not said again. */
+        title={readTrouble === null ? 'Your price is kept, not sent.' : `${readFailedTitle(readTrouble)} Your price is kept, not sent.`}
+        {...(readTrouble === null ? {} : readSaid(readTrouble))}
         retryLabel="Try Again"
         busy={liveBusy}
         onRetry={readAgain}
@@ -4814,7 +4823,6 @@ export function Pricing() {
   const sendBar = !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || barKept)
   /* A STOPPED LIVE CHECK IS THIS SCREEN'S TO SAY. The send card says it, so where that card is not drawn, the
      line above the list says it, never both. A live read that the same sign-in stopped says it already. */
-  const readSaysIt = liveSaid !== null && liveExpired !== null
   const checkSaid = sendBar || readSaysIt || checkExpired === null || signIn.answeredElsewhere(checkExpired) ? null : checkExpired
   const retryCheckPress = (
     <Button size="sm" icon="refresh" busy={sends.checking} disabled={sends.checking} onClick={() => void runLiveCheck(true)}>
@@ -4934,6 +4942,7 @@ export function Pricing() {
           </div>
         ) : (
           <SendCard
+            readSaysIt={readSaysIt}
             runs={loaded}
             copies={progress.outCopies}
             skus={progress.outRows}
@@ -5202,6 +5211,7 @@ export function Pricing() {
               signIn={signIn}
               state={refresh.state}
               refused={refresh.refused}
+              readStopped={readSaysIt}
               onPress={(force) => {
                 resetSignIn()
                 refresh.press(force)

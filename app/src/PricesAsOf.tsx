@@ -8,6 +8,9 @@
  *
  * TWO LINES ARE ALWAYS DRAWN, and a thin bar has its own place, so a refresh moves nothing under
  * it (D313). `--bn-*` tokens only.
+ *
+ * ONE SIGN-IN NOTICE ON A SCREEN. Where the sign-in stopped the refresh and another place already draws it,
+ * this block says its line in words alone.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -16,7 +19,7 @@ import { Button, Icon, ServerSaid } from './kit'
 import { absoluteDate, clockTime } from './dates'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { describeFailure, getPricesRefresh, gotNoAnswer, needsSignIn, startPricesRefresh } from './server'
-import { SignInNotice, type SignIn } from './SignIn'
+import { SignInNotice, signInTitle, useSaidElsewhere, useSavedSince, type SignIn } from './SignIn'
 import type { PricesRefreshState, RefreshStep } from './types'
 import './PricesAsOf.css'
 
@@ -150,9 +153,13 @@ export function PricesAsOf({
   state,
   refused,
   onPress,
+  readStopped = false,
   children,
 }: {
   readonly children?: ReactNode
+  /** The screen's notice of a live read that the sign-in stopped is drawn. Its Try Again refreshes the prices
+   *  too, so this block offers none of its own. */
+  readonly readStopped?: boolean
   /** The screen's sign-in press, drawn where the sign-in stopped the refresh. */
   readonly signIn: SignIn
   readonly state: PricesRefreshState | null
@@ -163,9 +170,14 @@ export function PricesAsOf({
   const failed = refused !== null || state?.state === 'failed'
   /* A press turned away did not run, so an older step's sign-in is not why it did nothing. */
   const step = refused === null && state !== null && turnedAway(state) === '' ? signInStep(state) : null
-  /* A step from before a save made elsewhere no longer says how the sign-in stands, and neither does its message. */
-  const savedSince = step !== null && signIn.answeredElsewhere(step)
+  const saidElsewhere = useSaidElsewhere()
+  const since = useSavedSince()
+  /* A step from before a save no longer says how the sign-in stands, and neither does its message. The receipt
+     stays with the notice that draws the sign-in: this block's own where no other place does. */
+  const savedSince = step !== null && (saidElsewhere ? since(step) : signIn.answeredElsewhere(step))
   const stopped = savedSince ? null : step
+  const inWords = saidElsewhere ? stopped : null
+  const readTries = readStopped && step !== null
   /* The nightly sweep of the price history can stop early beside a good refresh, and nothing else then says so. */
   const historyStopped = state?.note?.steps?.['archive']?.ok === false
   const at = asOfOf(state)
@@ -175,10 +187,14 @@ export function PricesAsOf({
   const atRest = skipped !== '' ? skipped : historyStopped ? 'The price history read stopped early. What it read so far is kept.' : ''
   const warned = failed || (!running && atRest !== '')
   /* THE OLD PANEL'S FACTS (price moves, the daily read, the trends read) ARE THE CHILDREN, so this is the one block that says how fresh things are. */
-  const failure = failed && refused === null && !savedSince && state !== null ? failureOf(state) : null
+  const failure = failed && refused === null && !savedSince && inWords === null && state !== null ? failureOf(state) : null
   const failedSays = savedSince
-    ? 'The prices were not refreshed. A new TCGplayer sign-in is saved, so press Try again.'
-    : (refused ?? failure?.line ?? '')
+    ? readTries
+      ? 'The prices were not refreshed.'
+      : 'The prices were not refreshed. A new TCGplayer sign-in is saved, so press Try again.'
+    : inWords !== null
+      ? signInTitle(inWords.code ?? '', 'the prices were not refreshed')
+      : (refused ?? failure?.line ?? '')
   const line = failed ? failedSays : running && state !== null ? stepsLine(state) : atRest
   return (
     <section className="pricesasof" aria-label="Prices as of" data-state={failed ? 'failed' : running ? 'running' : 'rest'}>
@@ -186,24 +202,24 @@ export function PricesAsOf({
         <p className="pricesasof-says">
           {at === null ? 'Prices have not been refreshed yet' : `Prices as of ${clockTime(at * 1000)}${today ? '' : `, ${absoluteDate(at * 1000)}`}`}
         </p>
-        {failed ? (
+        {failed && !readTries ? (
           <Button size="sm" icon="refresh" onClick={() => onPress(true)}>
             Try again
           </Button>
         ) : null}
-        <Button size="sm" icon="refresh" variant={failed ? 'quiet' : 'default'} busy={running} onClick={() => onPress(false)}>
+        <Button size="sm" icon="refresh" variant={failed && !readTries ? 'quiet' : 'default'} busy={running} onClick={() => onPress(false)}>
           Refresh Now
         </Button>
       </div>
       {/* THE LINE IS DRAWN ONLY WHILE A RUN GOES, HAS FAILED OR WAS SKIPPED: a block with nothing to say
           keeps no empty band. */}
-      {stopped !== null ? (
-        <SignInNotice signIn={signIn} stopped="the prices were not refreshed" code={stopped.code} detail={stopped.message} />
+      {stopped !== null && inWords === null ? (
+        <SignInNotice signIn={signIn} stopped="the prices were not refreshed" code={stopped.code} detail={stopped.message} yields />
       ) : warned || running ? (
         <div className="pricesasof-read" data-failed={warned ? 'true' : undefined} aria-live="polite">
           {warned ? <Icon name="alert" size={14} /> : null}
           <span className="pricesasof-read-text">{line}</span>
-          <ServerSaid className="bn-said-alone" detail={failure?.said} />
+          <ServerSaid className="bn-said-alone" detail={inWords?.message ?? failure?.said} />
         </div>
       ) : null}
       {running && state !== null ? (

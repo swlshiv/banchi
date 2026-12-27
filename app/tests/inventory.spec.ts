@@ -993,7 +993,7 @@ async function open(
       contentType: 'application/json',
       body: JSON.stringify({
         box: 2,
-        reclaimable: { cards: 2, bytes: 3_612_000, indices: [3, 7] },
+        reclaimable: { cards: 2, bytes: 3_612_000, indices: [3, 7], cids: ['sold-at-3', 'sold-at-7'] },
         reclaimed: { cards: 0, indices: [] },
         on_hand_photos: 3,
       }),
@@ -1012,6 +1012,7 @@ async function open(
         bytes: 3_612_000,
         keys: ['2/3', '2/7'],
         already_reclaimed: 0,
+        left_sold_since: 0,
       }),
     })
   })
@@ -5614,6 +5615,10 @@ test('the reclaim names the count and the bytes, sends confirm, and both presses
   await expect(panel).toContainText('2 photographs, 3.4 MB, would go')
   await expect(panel).toContainText('the 3 photographs of cards still on hand')
   await expect(panel).toContainText("every retired card's")
+  /* The press deletes the counted photographs alone, so the sentence may not name every sold card. */
+  await expect(panel.locator('.boxops-confirm-text'), 'the confirm names more than the count below it').toContainText(
+    'Deletes the photographs counted below, of sold cards in ME01 commons; records stay.',
+  )
 
   const read = wire.find((sent) => sent.path === '/boxes/2/photos')
   expect(read?.method).toBe('GET')
@@ -5629,11 +5634,15 @@ test('the reclaim names the count and the bytes, sends confirm, and both presses
   expect(sent?.path).toBe('/boxes/2/photos/reclaim')
   /* The server refuses without it: the route's whole content is a person's decision that
      these photographs are disposable, and a request must say so on purpose. */
-  expect(sent?.body).toEqual({ confirm: true })
+  /* And the cards of the count on screen, so a sheet that stood open deletes no photograph of a later sale. */
+  expect(sent?.body).toEqual({ confirm: true, cids: ['sold-at-3', 'sold-at-7'] })
 
   /* The receipt names the keys, which is the only evidence left: the bytes are gone. */
   await expect(page.locator('.boxops-receipt')).toContainText('Reclaimed 2 photographs from ME01 commons')
   await expect(page.locator('.boxops-receipt')).toContainText('2/3, 2/7')
+  await expect(page.locator('.boxops-receipt'), 'no card sold since the count, and the receipt says one did').not.toContainText(
+    /sold (after|since)/i,
+  )
 })
 
 /* The records are marked before the files go (`do_reclaim_box_photos`), so a reclaim with no answer may have deleted some. */
@@ -5674,6 +5683,23 @@ test('a reclaim that had to keep a photograph it could not read says so', async 
   const receipt = page.locator('.boxops-receipt')
   await expect(receipt).toContainText('Reclaimed 1 photograph from ME01 commons')
   await expect(receipt).toContainText(/\b(1|one) (photograph|photo)\b[^.]*(could not be read|not be read|unreadable)/i)
+})
+
+test('a reclaim says how many photographs it kept because their cards sold after the count', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) =>
+    route.fulfill({
+      json: { box: 2, reclaimed: 2, bytes: 3_612_000, keys: ['2/3', '2/7'], already_reclaimed: 0, unreadable: [], left_sold_since: 3 },
+    }),
+  )
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: /^Delete 2 photographs/ }).click()
+  const receipt = page.locator('.boxops-receipt')
+  await expect(receipt).toContainText('Reclaimed 2 photographs from ME01 commons')
+  await expect(receipt, 'the receipt does not say that three photographs were kept').toContainText(
+    /\b(3|three) (more )?(photographs?|photos?|cards?)\b[^.]*sold (after|since)/i,
+  )
 })
 
 test('a reclaimed photograph is drawn as reclaimed, not as a photo the store lost', async ({
@@ -10410,6 +10436,55 @@ for (const screen of [
       })
     }
   })
+}
+
+/* THE BAND'S FAILED PRICE READ IS ASKED AGAIN BY WHAT ASKS THE OTHER FAILED READS AGAIN: Reread, a write and the
+ * server's return. The person presses no Try Again. */
+for (const c of [
+  { whose: 'a card with no run', cards: CARDS, price: '$7.31' },
+  { whose: 'a card on a run', cards: JOINED, price: '$3.47' },
+]) {
+  for (const by of ['Reread', 'a write', 'the server coming back'] as const) {
+    test(`a failed price read for ${c.whose} is read again by ${by}`, async ({ page }) => {
+      const server = { up: true }
+      let failing = true
+      const refusal = { status: 503, code: 'store_unreadable' }
+      await open(page, BOXES, { cards: c.cards, search: (query) => searchAnswer(query, c.cards) }, () => ({ ...PRICING, held_market_readings: LATEST }), SALE, {
+        pricingRefusal: () => (failing ? refusal : null),
+        retire: () => ({ ...masterPull(TAKE('offered')), body: { ...(masterPull(TAKE('offered')).body as object), position: '2/3', index: 3, reason: 'lost', take_off: null } }),
+        beforeGoto: async () => {
+          await page.route(/\/pipeline\/price-now\?/, (route) =>
+            failing
+              ? route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code, message: 'Refused by the test.' } }) })
+              : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }) }),
+          )
+          await page.route(/\/status$/, (route) => (server.up ? route.fallback() : route.abort()))
+        },
+      })
+      await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+      const figure = marketFigure(page)
+      await expect(figure, 'the first read did not fail').toContainText('Could not be read')
+      if (by === 'the server coming back') {
+        server.up = false
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await expect(page.locator('.bn-banner'), 'the server is stopped and the shell does not say so').toBeVisible()
+        failing = false
+        await serverReturns(page, server)
+      } else if (by === 'Reread') {
+        failing = false
+        await openCardOps(page)
+        await page.getByRole('menuitem', { name: 'Reread' }).click()
+      } else {
+        failing = false
+        const retired = page.waitForResponse(/\/retire$/)
+        await copyRow(page, CARD_3).getByRole('button', { name: 'Retire' }).click()
+        await page.locator('.inventory-retire-reason', { hasText: 'Lost' }).click()
+        await retired
+      }
+      await expect(bandMarket(page), `${by} did not read the band's price again`).toHaveText(c.price)
+      await expect(figure.getByRole('button', { name: 'Try Again' })).toHaveCount(0)
+    })
+  }
 }
 
 test('a run left while its price read is tried again draws the price when he comes back', async ({ page }) => {

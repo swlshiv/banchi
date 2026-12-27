@@ -6,13 +6,14 @@
  *
  * A part of a screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place
  * is answered in every place that holds that hook. Pricing holds two, the screen's and the send card's, so a
- * screen can draw the press in more than one notice. Each press saves the same sign-in.
+ * screen can draw the press in more than one notice. Each press saves the same sign-in. A block that only
+ * reports what a job came to draws none where another place already does (`useSaidElsewhere`).
  *
  * ONE QUESTION SAYS WHETHER A SAVE HAS SETTLED A REFUSAL (`useSavedSince`, or `answeredElsewhere` beside a
  * press). Each place that holds a refusal asks it and keeps no mark of its own. Undo takes the save back,
  * and the refusals it answered are said again. A save reads every screen again and asks a stopped match
  * once more. No sign-in value ever reaches this file. */
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 
 import { Button, Notice, useTip } from './kit'
@@ -47,7 +48,7 @@ const TCGPLAYER = 'https://store.tcgplayer.com/'
 export const LIVE_STOPPED = 'Banchi could not read what is live'
 
 /** What a refusal a sign-in fixes says: why, then what it stopped. */
-function signInTitle(code: string, stopped: string): string {
+export function signInTitle(code: string, stopped: string): string {
   return `${isSignInExpired(code) ? 'The TCGplayer sign-in has expired' : 'No TCGplayer sign-in is saved'}, so ${stopped}.`
 }
 
@@ -136,6 +137,43 @@ export function refusedNow(refusal: object): void {
 export function useSavedSince(): (refusal: object) => boolean {
   useSyncExternalStore(onSaved, savedNow, savedNow)
   return savedSince
+}
+
+/** Did this page save a sign-in after `refusal`, whether or not Undo has taken it back since? A place whose re-read
+ *  drops a refusal asks it, and keeps the refusal for Undo to say again. */
+export function pageSavedSince(refusal: object): boolean {
+  return savesMade > (savesBefore.get(refusal) ?? savesMade)
+}
+
+/* THE PLACES ON SCREEN THAT SPEAK OF THE SIGN-IN NOW: each notice that says it and each line that draws the press.
+ * A block that reports what a job came to yields to them and says its own line in words, so it adds no second
+ * notice and no second press. The block's own notice is not counted, or it would yield to itself. */
+let sayers = 0
+const sayerListeners = new Set<() => void>()
+const sayersNow = () => sayers
+
+function countSayer(by: number): void {
+  sayers += by
+  for (const listener of sayerListeners) listener()
+}
+
+function onSayers(listener: () => void): () => void {
+  sayerListeners.add(listener)
+  return () => sayerListeners.delete(listener)
+}
+
+/** Count this place while `says`. */
+export function useSaysSignIn(says: boolean): void {
+  useLayoutEffect(() => {
+    if (!says) return
+    countSayer(1)
+    return () => countSayer(-1)
+  }, [says])
+}
+
+/** Is another place on screen speaking of the sign-in? */
+export function useSaidElsewhere(): boolean {
+  return useSyncExternalStore(onSayers, sayersNow, sayersNow) > 0
 }
 
 /* The standing receipt's toast. The server keeps one undo, so an older receipt loses its press. */
@@ -413,6 +451,7 @@ export function SignInNotice({
   sheet = false,
   compact = true,
   className,
+  yields = false,
 }: {
   readonly signIn: SignIn
   /** What the missing sign-in stopped, as the end of a sentence, or undefined where nothing was refused yet. */
@@ -426,9 +465,12 @@ export function SignInNotice({
   readonly sheet?: boolean
   readonly compact?: boolean
   readonly className?: string
+  /** The block that yields to every other place (`useSaidElsewhere`), so it is not counted as one. */
+  readonly yields?: boolean
 }) {
   const { phase, off } = signIn
   const title = stopped === undefined || code === undefined ? undefined : signInTitle(code, stopped)
+  useSaysSignIn(!sheet && !yields && (phase.kind !== 'idle' || off || title !== undefined))
   /* A sheet is narrow: the compact grid would squeeze the sentence to a word a line. */
   const shared = { compact: compact && !sheet, className }
   /* With a second press beside this one, a phone gives the two a row of their own (`.bn-notice-pair`). */
