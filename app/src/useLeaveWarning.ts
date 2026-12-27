@@ -31,6 +31,11 @@ export function reloadAfterAsking(): void {
   if (holds > 0) {
     if (!window.confirm('Reload now? What is not saved yet will be lost.')) return
     answered = true
+    const again = () => {
+      answered = false
+    }
+    window.addEventListener('pointerdown', again, { once: true, capture: true })
+    window.addEventListener('keydown', again, { once: true, capture: true })
   }
   window.location.reload()
 }

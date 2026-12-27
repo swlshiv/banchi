@@ -2,7 +2,7 @@
 // Governs: D16, D61, D63, D117, D196, D218
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Download, type Page, type Route } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, unloadPrevented } from './shell'
 import { batchOf, order as orderRow, payloadOf, progressOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
 
 import type { OrderLineProgress, OrderRow, ShippingBatch } from '../src/types'
@@ -972,6 +972,25 @@ test('a replacement read before the old deadline outlives it', async ({ page }) 
   await page.clock.runFor(60_000)
 
   await expect(page.locator('a.shipping-download')).toBeVisible()
+})
+
+test('a read export holds the page, on Orders too, until it is forgotten', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  expect(await unloadPrevented(page), 'no file is read, so a reload asks nothing').toBe(false)
+  await readExport(page)
+  await expect(page.locator('a.shipping-download')).toBeVisible()
+  await expect.poll(() => unloadPrevented(page), 'a reload drops the read export with no question').toBe(true)
+  await page.evaluate(() => {
+    window.location.hash = '#/orders'
+  })
+  await expect(page.locator(VIEW)).toHaveCount(0)
+  expect(await unloadPrevented(page), 'on another screen a reload drops the read export with no question').toBe(true)
+  await page.evaluate(() => {
+    window.location.hash = '#/shipping'
+  })
+  await page.getByRole('button', { name: 'Forget This File', exact: true }).click()
+  await expect(page.locator('a.shipping-download')).toHaveCount(0)
+  await expect.poll(() => unloadPrevented(page), 'a forgotten export still holds the page').toBe(false)
 })
 
 for (const press of [

@@ -7471,6 +7471,36 @@ async function readAgain(page: Page, name: string): Promise<void> {
 
 const LOST_TWO = ['Charizard ex', 'Iono']
 
+/* The browser kills the tab: no write of the sitting lands from here on, the one on the way out included. */
+async function killAndReload(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {}
+  })
+  await reloadScreen(page)
+}
+
+test('a killed tab still says after a reload that a sale was not confirmed, until a sale of that card lands', async ({ page }) => {
+  const mood: Mood = { ...OWING, pull: () => NO_ANSWER }
+  await openList(page, [], mood)
+  await openCard(page, 'Charizard ex')
+  const read = page.waitForResponse(/\/inventory$/)
+  await sellOpenCard(page)
+  await read
+  await settleLayout(page)
+  await expect(view(page).locator('.ff-action'), 'the lost sale is not said on its card').toContainText(NOT_CONFIRMED)
+  await killAndReload(page)
+  await expect(saidAnywhere(page).filter({ hasText: NOT_CONFIRMED }).first(), 'the killed tab forgot the unconfirmed sale').toBeVisible()
+
+  /* The control: the press that lands takes the warning with it, a killed tab or not. */
+  mood.pull = undefined
+  if (!(await view(page).getByRole('button', { name: 'Back to the cards' }).isVisible())) await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await expect(receiptOrRow(page, 'Charizard ex')).toContainText('Marked sold.')
+  await killAndReload(page)
+  await expect(receiptOrRow(page, 'Charizard ex').first(), 'the sale is gone after the reload').toBeVisible()
+  await expect(view(page), 'a settled sale is still said to be unconfirmed').not.toContainText(NOT_CONFIRMED)
+})
+
 for (const { title, reload } of [
   { title: 'one read finds both sold, and one receipt names both', reload: false },
   { title: 'a reload finds both sold, and one receipt names both', reload: true },

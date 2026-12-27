@@ -1764,6 +1764,7 @@ export function Pricing() {
   useLeaveWarning(dirty || saving)
   /* A typed number of copies lives on this screen alone until the send spends it. */
   useHoldUnsavedWork(Object.keys(sendQty).length > 0)
+  useHoldUnsavedWork(Object.keys(listedTyped).some((sku) => !backed.has(sku)))
 
   const queued = runs.find((row) => row.run === run)?.counts?.queued_main ?? 0
   /* The failed batch list stands for the Review warning alone, which is drawn only with one batch loaded. */
