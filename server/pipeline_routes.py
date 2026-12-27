@@ -11366,7 +11366,7 @@ def _later_save(problem: dict, stopped_at: Optional[float]) -> dict:
     if problem.get("code") not in tcg_session.SIGN_IN_CODES or stopped_at is None:
         return problem
     saved_at = tcg_session.saved_at()
-    if saved_at is None or saved_at <= stopped_at or envfile.is_shadowed(portal_http.COOKIE_ENV):
+    if saved_at is None or saved_at <= stopped_at:
         return problem
     return {**problem, "signed_in_at": saved_at}
 
