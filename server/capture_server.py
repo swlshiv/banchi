@@ -17657,6 +17657,11 @@ def _aim_refusal(exc: "master.AimRefused") -> Tuple[HTTPStatus, str, str]:
     )
 
 
+def _not_sent(exc: BaseException) -> Optional[dict]:
+    """The `data` of a send or a price change that failed before TCGplayer was asked (`send_routes._marks_not_sent`)."""
+    return {"not_sent": True} if getattr(exc, "not_sent", False) else None
+
+
 class CaptureHandler(BaseHTTPRequestHandler):
     server_version = "banchi-capture/1"
     protocol_version = "HTTP/1.1"
@@ -18167,12 +18172,13 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # the reverse import would be a cycle. One `except` clause is the whole seam,
             # and every refusal already carries the status and the code it wants.
             self._fail(exc.status, exc.code, str(exc), getattr(exc, "data", None))
-        except files.LockTimeout:
+        except files.LockTimeout as exc:
             self._fail(
                 HTTPStatus.SERVICE_UNAVAILABLE,
                 "store_busy",
                 "The inventory is being used by another job, most likely an identify or a send that is "
                 "still running. Wait for it to finish, then try again.",
+                _not_sent(exc),
             )
         except (master.BadPosition, master.PositionOccupied, master.DuplicateCaptureId) as exc:
             self._fail(HTTPStatus.CONFLICT, "inventory_conflict", str(exc))
@@ -18217,7 +18223,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         except master.BoxNameTaken as exc:
             self._fail(HTTPStatus.CONFLICT, "name_taken", str(exc))
         except files.StoreError as exc:
-            self._fail(HTTPStatus.SERVICE_UNAVAILABLE, "store_unavailable", str(exc))
+            self._fail(HTTPStatus.SERVICE_UNAVAILABLE, "store_unavailable", str(exc), _not_sent(exc))
         except Exception as exc:  # noqa: BLE001 — 500 is reserved for bugs, and this is one
             self.log_error("unhandled %s: %s", type(exc).__name__, exc)
             # A FULL DISK AND A DAMAGED STORE ARE NOT BUGS AND A RESTART CURES NEITHER, so each is
@@ -18228,6 +18234,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.INSUFFICIENT_STORAGE,
                     "disk_full",
                     "The Mac's disk is full. Free some space, then check what was saved and try again.",
+                    _not_sent(exc),
                 )
                 return
             if _store_is_damaged(exc):
@@ -18235,12 +18242,14 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.INTERNAL_SERVER_ERROR,
                     "store_damaged",
                     "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup.",
+                    _not_sent(exc),
                 )
                 return
             self._fail(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 "server_error",
                 "Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.",
+                _not_sent(exc),
             )
         finally:
             if taken:

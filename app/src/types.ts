@@ -3793,6 +3793,8 @@ export type CodeEntry = {
    *  surviving evidence of what was printed — which is C8's whole dispute flow. */
   box: number | null
   index: number | null
+  /** The box name, section and card a screen says for that position (`pipeline/join.py` `said_place`). */
+  place?: string | null
   photo: string | null
   source: string | null
   scanned_at: string | null
@@ -3807,7 +3809,7 @@ export type CodeEntry = {
   well_formed: boolean
   /** Non-empty means this code was read at a SECOND position. Either one card photographed
    *  twice, or two cards bearing one code — and if the second, one of them is worth nothing. */
-  duplicate_positions: { box: number | null; index: number | null; photo: string | null }[]
+  duplicate_positions: { box: number | null; index: number | null; photo: string | null; place?: string | null }[]
 }
 
 export type CodeLedger = {
@@ -5086,7 +5088,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file' }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file' | 'no_game' }
     | {
         sku: string
         name: string

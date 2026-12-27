@@ -6683,8 +6683,12 @@ def do_markdown_list(payload: dict) -> dict:
     try:
         tcgcsv.read_export(path)
     except tcgcsv.MalformedCsv as said:
+        # THE READER'S OWN WORDS NAME COLUMNS AND BYTES, so they go behind "What the server said".
         raise PipelineRefusal(
-            HTTPStatus.BAD_REQUEST, "export_unreadable", f"{said}. Nothing was read from this price file."
+            HTTPStatus.BAD_REQUEST,
+            "export_unreadable",
+            "This file is not as TCGplayer writes it. Nothing was read from it.",
+            {"detail": f"{said}."},
         ) from None
     except tcgcsv.UNREADABLE:
         raise PipelineRefusal(

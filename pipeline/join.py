@@ -494,7 +494,7 @@ def box_view(inventory, box) -> Tuple[str, "BoxView"]:
     return title, view
 
 
-def said_place(inventory, box, index=None) -> str:
+def said_place(inventory, box, index=None, scanned: Optional[Tuple[str, "BoxView"]] = None) -> str:
     """Where a refusal says a box or a card is: the box's NAME, and for a card its section
     and its card number within the section. THE ONE HELPER every server refusal speaks
     through (the orchestrator's call on the locating review, 2026-09-24).
@@ -511,8 +511,10 @@ def said_place(inventory, box, index=None) -> str:
     IT NEVER RAISES. A refusal is already the error path; a store too broken to place the
     card (an unreadable index, a layout that will not validate) degrades to the box's name,
     never to a second exception that hides the first.
+
+    `scanned` is this box's `box_view`, for a caller that says many of its cards.
     """
-    title, view = box_view(inventory, box)
+    title, view = scanned if scanned is not None else box_view(inventory, box)
     if index is None:
         return title
     try:

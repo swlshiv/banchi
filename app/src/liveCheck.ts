@@ -116,10 +116,13 @@ export async function refresh(): Promise<void> {
 
 /* ---- a send press that failed ------------------------------------------------------------- */
 
-/** Did a failed send get no answer, so TCGplayer may have taken it? BY CODE FIRST: the server answers
- *  `live_check_failed`, an ended sign-in and every `tcg_` code with a 5xx only after it let the press go. */
+/** Did a failed send get no answer, so TCGplayer may have taken it? THE SERVER'S WORD FIRST: `data.not_sent` is
+ *  a press that failed before TCGplayer was asked. Then BY CODE: the server answers `live_check_failed`,
+ *  `banchi_missing`, an ended sign-in and every `tcg_` code with a 5xx only after it let the press go. */
 export function sendGotNoAnswer(failure: Failure): boolean {
-  if (failure.code === 'live_check_failed' || failure.code === 'order_session_expired' || failure.code.startsWith('tcg_')) return false
+  if ((failure.data as { not_sent?: boolean } | undefined)?.not_sent === true) return false
+  const { code } = failure
+  if (code === 'live_check_failed' || code === 'banchi_missing' || code === 'order_session_expired' || code.startsWith('tcg_')) return false
   return failureGotNoAnswer(failure)
 }
 

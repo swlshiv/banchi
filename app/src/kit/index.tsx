@@ -999,7 +999,7 @@ export function NoticePress({
 /* ---- Refusal and Retry ------------------------------------------------------------------- */
 /* TWO SHAPES FOR "THAT DID NOT WORK", AND THEY ARE NOT THE SAME THING (UX-041). A REFUSAL is a
    permanent "no" from this place: it says it cannot be done here and offers no retry, because
-   pressing again gets the same answer. A RETRY is a failure that may pass: it offers "Try again",
+   pressing again gets the same answer. A RETRY is a failure that may pass: it offers "Try Again",
    and the button shows that it is trying. Both draw next to the control that caused them. */
 
 /** It cannot be done here. One sentence, and a way forward if there is one. Never a retry. */
@@ -1037,7 +1037,7 @@ export function Retry({
   onRetry,
   busy,
   disabled,
-  retryLabel = 'Try again',
+  retryLabel = 'Try Again',
   retryTabIndex,
   compact,
   className,

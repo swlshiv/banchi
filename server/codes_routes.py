@@ -27,10 +27,11 @@ from __future__ import annotations
 
 from http import HTTPStatus
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from codes import ledger, lots, products, qr
 from codes import scan as codescan
+from pipeline import join
 from server.refusal import require_box
 from store import clock
 from store.session import Store
@@ -58,7 +59,23 @@ def _refuse(status: HTTPStatus, code: str, message: str):
     raise CodesRefusal(status, code, message)
 
 
-def _entry_row(entry: ledger.Entry) -> dict:
+def _placer() -> Callable[[Optional[int], Optional[int]], Optional[str]]:
+    """(box, index) -> where a screen says that photograph is (`join.said_place`), or None with no position.
+    Each box is read once, however many codes it holds."""
+    inventory = Store().read().inventory
+    seen: Dict[int, tuple] = {}
+
+    def place(box: Optional[int], index: Optional[int]) -> Optional[str]:
+        if box is None or index is None:
+            return None
+        if box not in seen:
+            seen[box] = join.box_view(inventory, box)
+        return join.said_place(inventory, box, index, scanned=seen[box])
+
+    return place
+
+
+def _entry_row(entry: ledger.Entry, place: Callable[[Optional[int], Optional[int]], Optional[str]]) -> dict:
     return {
         "code": entry.code,
         "state": entry.state,
@@ -68,6 +85,7 @@ def _entry_row(entry: ledger.Entry) -> dict:
         "set_hint": entry.set_hint,
         "box": entry.box,
         "index": entry.index,
+        "place": place(entry.box, entry.index),
         "photo": entry.photo,
         "source": entry.source,
         "scanned_at": entry.scanned_at,
@@ -77,7 +95,9 @@ def _entry_row(entry: ledger.Entry) -> dict:
         "delivered_at": entry.delivered_at,
         "dead_reason": entry.dead_reason,
         "well_formed": ledger.well_formed(entry.code),
-        "duplicate_positions": list(entry.duplicate_positions),
+        "duplicate_positions": [
+            dict(at, place=place(at.get("box"), at.get("index"))) for at in entry.duplicate_positions
+        ],
     }
 
 
@@ -92,6 +112,7 @@ def do_codes() -> dict:
     """
     entries = ledger.read()
     held = [e for e in entries if e.sellable]
+    place = _placer()
     return {
         "counts": ledger.counts(entries),
         "total": len(entries),
@@ -107,8 +128,8 @@ def do_codes() -> dict:
         # A non-empty list here is a real finding, not bookkeeping: either one card was
         # photographed twice or two cards carry one code, and in the second case one of
         # them is worth nothing.
-        "duplicates": [_entry_row(e) for e in entries if e.duplicate_positions],
-        "entries": [_entry_row(e) for e in entries],
+        "duplicates": [_entry_row(e, place) for e in entries if e.duplicate_positions],
+        "entries": [_entry_row(e, place) for e in entries],
         "products": [
             {
                 "key": p["key"],
