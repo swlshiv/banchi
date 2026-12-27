@@ -58,7 +58,9 @@ Read from `app/src/ReviewQueue.tsx` `sharedHead` and `CandidateButton`, and from
    Riftbound only, and they do not reach the screen. A copy of that table in the app would be a second home.
    - Gain: nothing on screen is guessed. Loss: where two sets share a number, the set's name is the only thing he has.
    - Pick: ship without a code. A code needs a new field from `cli/resolve.py` `_candidate_rows`, outside this lane.
-9. **The number is the stored `Number` cell, as it is.** It can differ from the print by a leading zero.
+9. **The number is the stored `Number` cell, as it is.**
+    - Gain: nothing is rewritten. Loss: it can differ from the print by a leading zero.
+    - Pick: yes.
 10. **The shared layout needs every answer to share the name.** With three answers where two share a name, today's order
     stays.
     - Gain: one rule. Loss: that pair still leads with its name.
@@ -70,6 +72,8 @@ Read from `app/src/ReviewQueue.tsx` `sharedHead` and `CandidateButton`, and from
 
 ## For the builder
 
+- The cases in `app/tests/review.spec.ts` use names without the number tail. An exact compare passes them and still
+  fails on real listings (choice 1). One more two-numbers case needs names with the tail.
 - `app/src/ReviewQueue.tsx` `LoadingCard` needs one box for the line above the answers, or the answers move on load.
   State `loading` draws it.
 - The head's condition uses the UI face. Its set and number keep today's mono.
