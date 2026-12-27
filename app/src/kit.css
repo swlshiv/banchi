@@ -1862,6 +1862,11 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast-action { position: relative; justify-content: center; }
 /* A second press with no line of its own words, under the body. */
 .bn-toast-text > .bn-toast-action { margin-top: var(--bn-2); }
+/* "What the server said" in a toast: its press takes the toast's ink, and its words scroll inside their own box. */
+.bn-toast .bn-said { margin-top: var(--bn-2); color: inherit; }
+.bn-toast .bn-said > summary,
+.bn-toast .bn-said > summary:hover { color: inherit; }
+.bn-toast .bn-notice-said-body { max-height: 30vh; overflow-y: auto; }
 .bn-toast-action[data-busy='true'] { color: transparent; pointer-events: none; }
 .bn-toast-action[data-busy='true']::after {
   content: '';
@@ -2085,7 +2090,7 @@ img.bn-crop[data-cropped='true'] {
 .bn-set-op-chev { color: var(--bn-ink-4); }
 /* A write in flight says so on the row that fired it, not by greying every row out. */
 .bn-set-op[data-running='true'] { opacity: 1; }
-.bn-set-op[data-running='true'] .bn-set-op-detail { color: var(--bn-accent); }
+.bn-set-op[data-running='true'] .bn-set-op-detail { color: var(--bn-accent); opacity: 1; }
 .bn-set-op-spin {
   width: 14px;
   height: 14px;

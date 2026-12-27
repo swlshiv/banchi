@@ -213,6 +213,25 @@
   --bn-r-2xl: 22px;
   --bn-r-full: 999px;
 
+  /* ---- weight ------------------------------------------------------------ */
+  --bn-w-text: 400;
+  --bn-w-medium: 500;
+  --bn-w-strong: 600;
+  --bn-w-heavy: 700;
+  --bn-w-display: 800;
+
+  /* ---- ring: an outline drawn around what has focus or is chosen ---------- */
+  --bn-ring-w: 2px;
+  --bn-ring-gap: 2px;
+
+  /* ---- layers: what covers what. The gaps leave room for a step inside one layer -- */
+  --bn-z-raise: 1;           /* lifted over its neighbors inside one part */
+  --bn-z-pin: 20;            /* a bar or a rail that stays while the page scrolls under it */
+  --bn-z-float: 40;          /* a card or an answer that floats over a page that stays live */
+  --bn-z-overlay: 60;        /* a scrim, a dialog, a sheet, and what opens over them */
+  --bn-z-toast: 80;          /* toasts, over an open dialog */
+  --bn-z-top: 90;            /* a tip and the skip link, over everything */
+
   /* ---- motion ------------------------------------------------------------ */
   --bn-t-fast: 120ms;
   --bn-t: 200ms;

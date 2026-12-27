@@ -576,27 +576,22 @@ hand-search-selftest:
 	$(NPM_GUARD)
 	@python3 scripts/hand-search-selftest.py
 
-# A CSS LITERAL EXACTLY EQUAL TO A DESIGN TOKEN'S VALUE, IN ITS OWN PROPERTY FAMILY
-# (D256, token literals are pinned): `font-size: 22px` where `--bn-fs-2xl: 22px`
-# means nothing here stops the two diverging the next time the scale moves. `css-var-check`'s
-# sibling, opposite direction: that one catches a `var()` pointed at nothing, this one catches
-# a value that should have BEEN a `var()`. Reads `tokens.css` itself on every run — no copied
-# list. RATCHETED PER FILE (D256, D280's shape): main already carries
-# many of these, so the gate is a ceiling on each file's OWN count, not zero. Writes nothing;
-# `token-literal-check-pin.py --pin` is the one thing that may (D18). In `make check`, not the
-# git hook — same reasons as `css-var-check` immediately above.
+# A NUMBER TYPED IN A STYLESHEET WHERE A TOKEN BELONGS (D256): any typed weight, layer, ring,
+# line height or corner, and a size, spacing, tracking or duration that equals a token. Reads
+# every sheet through scripts/css-declarations.mjs, so it needs app/'s postcss. Each offense that
+# stands is one entry of scripts/token-literal-check.json, and that list only shrinks. Writes
+# nothing; `token-literal-check-pin.py --pin` is the one thing that may (D18). In `make check`,
+# not the git hook: a fresh clone has no node_modules until `npm ci`.
 token-literal-check:
+	$(NPM_GUARD)
 	@python3 scripts/token-literal-check.py
 
-# THE GUARD IS NOT TRUSTED UNTIL IT HAS GONE RED ON THE DEFECT IT GUARDS: a literal equal to a
-# token in its own family fails; the same value as var() passes; a var() fallback passes; the
-# same value under a DIFFERENT family's property passes (4px matches --bn-r-xs under
-# border-radius and --bn-1 under padding, never the other's); a raised per-file count fails; a
-# lowered one passes and is only noted; an unseen file with findings fails; a stale allow-list
-# entry fails; a shorthand is counted component by component. Wired last among the guard
+# THE GUARD IS NOT TRUSTED UNTIL IT HAS GONE RED ON THE DEFECT IT GUARDS: each case builds a
+# throwaway repository, types its own sheets and runs the check there. Wired last among the guard
 # self-tests, `make check`'s own D161 order, beside `guard-scope-selftest`.
 token-literal-check-selftest:
-	@python3 scripts/token-literal-check.py --self-test
+	$(NPM_GUARD)
+	@python3 scripts/token-literal-check-selftest.py
 
 # EVERY SCREEN INHERITS THE PAGE SCAFFOLD (D275). The owner, 2026-09-23: a new page
 # in the sidebar inherits the properties of the other pages. R1: every ROUTES view renders
