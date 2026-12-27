@@ -1119,7 +1119,9 @@ for (const run of [
     const free = run.matched === undefined ? {} : { manifest: { flags: { engine: 'marqo-b' }, matched: run.matched } }
     const queued = run.unread === undefined ? {} : { manifest: { held_for_review: run.unread } }
     const unpaid = run.money === undefined ? {} : { batch_ids: [], usage: { cost_usd: 0 } }
-    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, ...queued, ...unpaid, already_answered: run.before, answered: run.answered, no_answer: run.noAnswer } })
+    const kept = { answered: run.answered, no_answer: run.noAnswer }
+    await open(page, { runs: [runRow({ ...done, ...kept })], detail: { ...done, ...free, ...queued, ...unpaid, ...kept, already_answered: run.before } })
+    if (joined) await expect.soft(page.locator('.run-row'), 'the row counts other cards than the run’s own page').toContainText(/(?<!\d)5 Cards/)
     await openRun(page)
     const step = await identifyStep(page)
     await expect(step.locator('.runs-step-summary')).toHaveText(run.said)
@@ -6750,8 +6752,10 @@ for (const late of [
     path: 'join',
     status: 409,
     said: /The preview did not run/,
-    ran: { run: '2026-08-24-match-sweep-1', box_name: 'WB4 R1', scope: null },
+    /* 15 answers saved, one card with no answer, and the last match took 12: the run read 14. */
+    ran: { run: '2026-08-24-match-sweep-1', box_name: 'WB4 R1', scope: null, counts: { cards_in: 12 }, answered: 15, no_answer: ['9/14'] },
     heading: 'WB4 R1',
+    cards: '14 Cards',
   },
   {
     press: 'fetch',
@@ -6793,6 +6797,7 @@ for (const late of [
     const toast = page.locator('.bn-toast', { hasText: late.said })
     await expect.soft(toast, 'the toast does not name the run as its row does').toContainText(late.heading)
     await expect.soft(toast, 'the toast names the run another way').not.toContainText(/free reader|a run over/i)
+    if (late.cards !== undefined) await expect.soft(toast, 'the sentence counts other cards than the run read').toContainText(late.cards)
     /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC reads 9:05 AM. */
     await expect.soft(toast, 'the toast does not say which day the run was').toContainText(/Aug 24\b/)
     await expect.soft(toast, 'the toast does not say what time the run was').toContainText(/9:05\s?AM/)
