@@ -3000,6 +3000,30 @@ def check_empty_section_starts(checks: Checks) -> None:
         "(e) control: with no record at key 21 it is planned room and the number is kept",
     )
 
+    # A REMOVE DELETES THE RECORD (D10), so no departed record stands for its place. The divider that S put in
+    # must still send the start that the next card takes: the cards on hand plus one.
+    for removed, at in (("the newest card", 3), ("a middle card", 2)):
+        with isolated_home():
+            capture_server.do_create_box(dict(box=1, name="A"))
+            for _ in range(3):
+                capture_server.do_capture(capture_payload(1))
+            capture_server.do_open_section(1, dict())
+            capture_server.do_remove_card(1, at, {"cid": cid_at(1, at)})
+
+            def last(row):
+                span = row["sections_detail"][-1]
+                return (row["on_hand"], span["section"], span["start"], span["count"])
+
+            checks.equal(
+                last(capture_server.do_boxes()["boxes"][0]), (2, 2, 3, 0),
+                f"(f) {removed} removed after S: the empty last section starts at the next card, 3",
+            )
+            capture_server.do_capture(capture_payload(1))
+            checks.equal(
+                last(capture_server.do_boxes()["boxes"][0]), (3, 2, 3, 1),
+                f"(f) control, {removed}: the next capture goes behind the divider, as card 3",
+            )
+
 
 def check_s_refuses_empty_last_section(checks: Checks) -> None:
     """S refuses while the last section holds no card ON HAND, so two empty sections in a row
