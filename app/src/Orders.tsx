@@ -3540,7 +3540,7 @@ function syntheticCard(row: WalkRow): InventoryCard {
  *  (`takeBuyersOwed`), and "Not Needed" where it was not. */
 function TakeCount({ buyer }: { readonly buyer: ReturnType<typeof takeBuyersOwed>[number] }) {
   if (buyer.owed > 0) return <span className="orders-take-n">×{buyer.owed}</span>
-  if (!buyer.picked) return <span className="orders-take-n">Not Needed</span>
+  
   return (
     <span className="orders-take-n is-picked" role="img" aria-label="Picked">
       <Icon name="check" size={14} />
