@@ -71,6 +71,7 @@ from __future__ import annotations
 from collections import Counter, OrderedDict
 from datetime import datetime
 from functools import partial
+from types import SimpleNamespace
 from typing import Dict, List, Sequence, Tuple
 
 from cli import cmd_prices, resolve, runs
@@ -1376,11 +1377,16 @@ def _zero_rows_single(resolved, priced, changes, args, say):
     return by_game, changes
 
 
+#: What writes a row in a send with no join at all, which a run has when every card of it is left out,
+#: closed on Review or gone. Only the header is read, and it is the one a send of no run writes.
+_NO_JOIN = SimpleNamespace(catalog=SimpleNamespace(header=tcgcsv.CANONICAL_HEADER))
+
+
 def _orphan_join(resolved):
     """The join whose header and catalog write a price-only or take-off row for a game no run of the send
     holds. TCGplayer's import header is one for every game (`tcgcsv.CANONICAL_HEADER`), and
-    `_merged_targets` still compares headers, so any sent game's join will do."""
-    return next(iter(resolved.joins.values()))
+    `_merged_targets` still compares headers, so any sent game's join will do, and `_NO_JOIN` with none."""
+    return next(iter(resolved.joins.values()), _NO_JOIN)
 
 
 def _suggested_rows(changes) -> list:
@@ -3104,7 +3110,7 @@ def _run_merged(args, say) -> int:
             catalogs[game] = game_join.catalog
     # A GAME NO RUN HOLDS (a kept suggestion's or a take-off's) is written with a sent game's header.
     for game in merge.games_in(rows):
-        catalogs.setdefault(game, next(iter(catalogs.values())))
+        catalogs.setdefault(game, next(iter(catalogs.values()), _NO_JOIN.catalog))
 
     say("")
     written = []
