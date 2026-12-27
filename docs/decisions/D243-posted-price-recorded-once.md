@@ -68,7 +68,10 @@ build the view once there is something to look at. That view is DEBT68 (the post
 history has no screen). It is named here so a future session builds the view, rather than
 re-discovering that the table exists. Two readers exist, both through
 `store/db.postings_for_sku`. The product-history route (`server/pipeline_routes._asking_postings`)
-returns a SKU's postings as `asking_postings`. The history card on `#/pricing`
+returns as `asking_postings` the postings that stood at TCGplayer (`server/send_routes.stood_postings`): one that a
+send or a mark-down wrote and never took there is left out. A live export that asks a price, read before the next
+price that stood, proves that it stood: a downloaded mark-down is uploaded by hand. A live check that read TCGplayer
+after a later price stood does not take a published price off. The history card on `#/pricing`
 (`app/src/HistoryFloat.tsx`) passes them to `ProductChart`, which draws an asking step line.
 The `#/product` page gets the same answer but does not draw them. The kept-clears notice on
 `#/pricing` (`server/pipeline_routes._clear_built_on`) reads postings to hide a clear that a
