@@ -3209,6 +3209,8 @@
         "@container orders (min-width: 1000px) .orders-missing[data-place='pane'] .orders-missing-card:only-child .bn-cardline-name { .bn-cardline-name }",
         "@container orders (min-width: 1000px) .orders-missing[data-place='pane'] .orders-missing-card:only-child .bn-cardline-name { font-size }",
         "@container orders (min-width: 560px) .orders-walk-name { text-overflow }",
+        "@container orders (min-width: 560px) .orders-walk-ship { background }",
+        "@container orders (min-width: 560px) .orders-walk-ship { z-index }",
         "@container orders (min-width: 560px) .orders-walk-slot { font-size }",
         "@container orders (min-width: 560px) .orders-walk[data-held], .orders-walk[data-held='failed'] > .orders-missing { background }",
         "@container pane (max-width: 760px) .orders-cardcol .browse-hero-lead { border-top }",
