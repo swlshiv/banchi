@@ -1328,19 +1328,19 @@ test('a long line over the run’s title leaves the stage pill beside it at 820'
  * another one (a UTC day), which does not stand over the stamp. The age is counted from the day said.
  * Each `said` is the whole line in the suite's zone, at 18:00 on Aug 26 unless `now` says otherwise. */
 for (const at of [
-  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago', time: /12:00\s?PM/ },
-  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 3 days ago', time: /12:00\s?PM/ },
-  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 1 hour ago', time: /(?<!\d)5:00\s?PM/ },
-  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026', time: /12:00\s?PM/ },
-  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 6 days ago', time: /12:00\s?PM/ },
-  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026', time: /(?<!\d)6:16\s?PM/, now: '2026-12-26T12:00:00-06:00' },
+  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago', named: 'Aug 24', time: /12:00\s?PM/ },
+  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 3 days ago', named: 'Aug 23', time: /12:00\s?PM/ },
+  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 1 hour ago', named: 'Aug 26', time: /(?<!\d)5:00\s?PM/ },
+  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026', named: 'Aug 19', time: /12:00\s?PM/ },
+  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 6 days ago', named: 'Aug 20', time: /12:00\s?PM/ },
+  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026', named: 'Dec 14', time: /(?<!\d)6:16\s?PM/, now: '2026-12-26T12:00:00-06:00' },
 ]) {
   test(`a row and a head of Past Runs say the run’s Central day, the name ${at.when}`, async ({ page }) => {
     await page.clock.setFixedTime(new Date(at.now ?? '2026-08-26T18:00:00-05:00'))
     const late = { run: `${at.day}-box9-01`, created_at: at.stamp }
     await open(page, { runs: [runRow(late)], detail: late })
     const row = page.locator('.run-row')
-    await expect(row, 'the row says another day than the run’s Central day').toContainText(at.said.split(',')[0]!)
+    await expect(row, 'the row says another day than the run’s Central day').toContainText(at.named)
     await expect(row, 'the row does not say the clock time').toContainText(at.time)
     await openRun(page)
     await expect(page.locator('.runs-detail-title'), 'the head says another day than the row').toContainText(at.said)
@@ -2340,6 +2340,18 @@ test('the run picker’s rows carry each run’s card count and time', async ({ 
   expect(first, 'the first run’s row carries its time').toMatch(clock)
   expect(second, 'the second run’s row carries its time').toMatch(clock)
   expect(first.match(clock)?.[0]).not.toBe(second.match(clock)?.[0])
+
+  /* The line about a picked run says the count its row says, and none where the row states none. */
+  const line = page.locator('.runs-composer-note')
+  const trigger = page.locator('.runs-composer .runs-run-pick')
+  await options.nth(0).click()
+  await expect.soft(line, 'the line states another count than the picked row').toContainText(/the cards of Box 9, 40 Cards, Aug 24/)
+  await trigger.click()
+  await options.nth(2).click()
+  await expect.soft(line, 'the line states another count than the row of a run that sent nothing').toContainText(/the cards of Box 9, 7 Cards, Aug 24/)
+  await trigger.click()
+  await options.nth(3).click()
+  await expect.soft(line, 'the line states a count its picker row does not').toContainText('the cards of Box 9, Aug 24')
 })
 
 const NOT_IN = 'Its answers are not in. Its Identify step shows how far the read got.'
@@ -2751,10 +2763,12 @@ for (const at of [
 ]) {
   test(`a press that died before sending reads failed, never waiting, with cards waiting ${at.waiting}`, async ({ page }) => {
     const why = 'No key is set on this Mac.'
-    const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {}, to_identify: at.to_identify }
+    const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {}, to_identify: at.to_identify, nothing_sent: 2 }
     const wire = await open(page, { runs: [runRow(died)], detail: died })
     const row = page.locator('.run-row').first()
     await expect(row).toContainText(/failed/i)
+    /* A press that sent nothing has no join and no `submitted`: its count is `nothing_sent`. */
+    await expect.soft(row, 'the row does not count the cards of the press that sent nothing').toContainText('2 Cards')
     await expect(row).not.toContainText(/pending|unknown|matching/i)
     await openRun(page)
     const panel = page.locator('.runs-detail-panel')

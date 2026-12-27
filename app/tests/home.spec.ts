@@ -780,7 +780,8 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
         runRow({
           run: '2026-09-18-box9-02',
           updated_at: at,
-          created_at: at,
+          /* Made in another minute: two runs of one box made in one minute say their seconds too. */
+          created_at: '2026-09-18T13:40:00Z',
           joined: true,
           phase: 'emit',
           counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },

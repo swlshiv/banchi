@@ -1370,7 +1370,7 @@ export function RunsComposer({
                           options={runs.map((row) => runOption(row, runs))}
                           onChange={(next) => {
                             const row = runs.find((other) => other.run === next)
-                            onDraft({ run: next, runSaid: row === undefined ? null : runTitle(row, runs, pickedCards(row)) })
+                            onDraft({ run: next, runSaid: row === undefined ? null : runTitle(row, runs) })
                           }}
                         />
                         <p className="run-step-fine">

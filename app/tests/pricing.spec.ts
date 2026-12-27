@@ -926,7 +926,7 @@ async function open(
            re-reads, so a box renamed on `#/inventory` reaches the header on a press. */
         box: several === undefined ? 7 : null,
         box_name: several === undefined ? 'Riftbound epics' : null,
-        ...(several === undefined ? {} : { boxes: several.boxes }),
+        ...(several === undefined ? {} : { boxes: several.boxes, box_names: several.box_names }),
         live: false,
         phase: options.emitted === true ? 'reconcile' : 'emit',
         joined: true,
