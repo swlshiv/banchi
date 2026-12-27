@@ -76,6 +76,7 @@ kbd { font-family: var(--font-mono); font-size: 13px; font-weight: 600; line-hei
 .rail .foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .rail .sample { font-size: 13px; color: var(--ink-3); text-align: center; line-height: 1.2; width: 60px; }
 
+.on, .place, .hand .ghost .h, .takeN .t, .shelf .h .c, .boxp .box, .boxp .cnt, .boxp .sn, .tally, .nibp h3, .env .h b, .grp h3 b, .lack nav button b { font-variant-numeric: proportional-nums; }
 main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 
 /* ------------------------------------------------ buttons */
@@ -88,10 +89,11 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 :root[data-theme='dark'] .press { box-shadow: 0 0 38px -8px var(--blue); }
 .refused { outline: 3px dashed var(--short) !important; outline-offset: 4px; }
 .refused::after { content: attr(data-word); position: absolute; left: 50%; bottom: calc(100% + 12px); translate: -50% 0; background: var(--short); color: #fff; font: 700 15px var(--font-ui); padding: 6px 10px; border-radius: 6px; white-space: nowrap; z-index: 5; }
+.hand.refused::after { bottom: auto; top: 14px; }
 
 /* ------------------------------------------------ the walk */
 .walk { position: absolute; inset: 0; }
-.col { position: absolute; top: 24px; height: 520px; display: flex; flex-direction: column; z-index: 1; }
+.col { position: absolute; top: 18px; height: 536px; display: flex; flex-direction: column; z-index: 1; }
 .way { left: 24px; width: 212px; }
 .who { left: 1140px; width: 212px; }
 
@@ -99,6 +101,8 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 .on .n { font-size: 188px; margin-left: -7px; }
 .on .w { font-size: 56px; letter-spacing: -0.03em; margin-left: 8px; }
 .on.two { line-height: 0.86; font-size: 88px; letter-spacing: -0.05em; white-space: normal; margin-left: -4px; }
+.on.next { line-height: 1; font-size: 44px; letter-spacing: -0.035em; margin: -4px 0 0; }
+.on.next ~ .place { font-size: 60px; margin-top: 16px; }
 .on.from .n { font-size: 176px; }
 .on.atback { display: flex; flex-direction: column; margin-left: -4px; margin-top: 0; }
 .on.atback .a { font-size: 56px; letter-spacing: -0.035em; line-height: 1; }
@@ -107,12 +111,24 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 .then { font-family: var(--font-display); font-weight: 800; font-size: 30px; color: var(--ink-2); line-height: 1; margin: -5px 0 24px; }
 .place { margin-top: 24px; font-family: var(--font-display); font-weight: 800; font-size: 54px; line-height: 0.95; letter-spacing: -0.035em; white-space: nowrap; }
 .place span { display: block; margin-top: 6px; font-weight: 700; font-size: 30px; letter-spacing: -0.02em; color: var(--ink-2); }
+.place.of { margin-top: 14px; }
 .sect { margin-top: 12px; font-size: 19px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
 .takeN { margin-top: auto; }
 .takeN .t { font-family: var(--font-display); font-weight: 800; font-size: 68px; line-height: 0.9; letter-spacing: -0.045em; white-space: nowrap; margin-left: -3px; }
-.takeN .s { font-size: 18px; font-weight: 600; color: var(--ink-2); margin-top: 10px; }
+.takeN .s { font-size: 18px; font-weight: 600; color: var(--ink-2); line-height: 1.3; }
+.takeN .have { display: flex; gap: 5px; margin: 10px 0 8px; }
+.takeN .have i { width: 16px; height: 22px; border-radius: 3px; box-shadow: inset 0 0 0 2px var(--ink-3); }
+.takeN .have i.now { background: var(--ink); box-shadow: none; }
+.takeN .have i.far { box-shadow: none; border: 2px dashed var(--edge); }
+.pips { display: flex; gap: 4px; margin-top: 10px; height: 30px; align-items: flex-end; }
+.pips i { width: 7px; height: 22px; border-radius: 2px; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.pips i.mine { width: 20px; height: 30px; border-radius: 3px; background: var(--ink); box-shadow: none; }
+.newsec { align-self: stretch; margin-bottom: 18px; padding: 8px 12px 9px; border-radius: 10px; background: var(--ink); color: var(--bg); font-family: var(--font-display); font-weight: 800; font-size: 28px; letter-spacing: -0.02em; line-height: 1.1; white-space: nowrap; }
+.newsec ~ .on .n { font-size: 132px; }
+.newsec ~ .on.atback .b { font-size: 72px; }
+.newsec ~ .place { margin-top: 18px; }
 
-.nb { position: absolute; top: 245px; width: 214px; z-index: 1; }
+.nb { position: absolute; top: 255px; width: 214px; z-index: 1; }
 .nb img, .nb .end { width: 214px; height: 299px; border-radius: 11px; box-shadow: var(--card-shadow); }
 .nb .end { border: 2px dashed var(--line-2); box-shadow: none; display: grid; place-items: center; font-family: var(--font-display); font-weight: 800; font-size: 24px; color: var(--ink-3); }
 .nb .nm { position: absolute; top: 307px; left: -6px; right: -6px; text-align: center; font-size: 18px; font-weight: 600; line-height: 1.22; text-wrap: balance; color: var(--ink-2); }
@@ -120,21 +136,24 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 .nb.front { left: 910px; }
 .nb .nm small { display: block; font-size: 15px; font-weight: 600; color: var(--ink-3); }
 .undone .nb img { box-shadow: 0 0 0 4px var(--blue); }
-.mk { position: absolute; top: 374px; width: 22px; height: 30px; color: var(--blue); z-index: 1; }
-.mk.a { left: 473px; }
-.mk.b { left: 881px; }
+.mk { position: absolute; top: 390px; width: 22px; height: 30px; color: var(--blue); z-index: 1; }
+.mk.a { left: 470px; }
+.mk.b { left: 884px; }
 
-.hand { position: absolute; left: 502px; top: 24px; width: 372px; height: 520px; }
-.hand .big { position: relative; width: 372px; height: 520px; border-radius: 18px; box-shadow: var(--hero-shadow); z-index: 2; }
+.hand { position: absolute; left: 496px; top: 18px; width: 384px; height: 536px; }
+.hand .big { position: relative; width: 384px; height: 536px; border-radius: 18px; box-shadow: var(--hero-shadow); z-index: 2; }
 .hand .spill, .hand .pool { display: none; }
-:root[data-theme='dark'] .hand .spill { display: block; position: absolute; left: 0; top: 0; width: 372px; height: 520px; filter: blur(80px) saturate(2.8) brightness(1.35); transform: scale(1.8, 1.14); opacity: 0.72; z-index: 0; pointer-events: none; }
+:root[data-theme='dark'] .hand .spill { display: block; position: absolute; left: 0; top: 0; width: 384px; height: 536px; filter: blur(80px) saturate(2.8) brightness(1.35); transform: scale(1.8, 1.14); opacity: 0.72; z-index: 0; pointer-events: none; }
 :root[data-theme='dark'] .hand .big { box-shadow: 0 0 0 2px var(--blue), 0 0 34px -4px rgba(53, 228, 255, 0.7), 0 30px 70px -30px rgba(0, 0, 0, 0.9); }
-:root[data-theme='dark'] .hand .pool { display: block; position: absolute; left: -250px; top: 650px; width: 872px; height: 170px; object-fit: cover; filter: blur(46px) saturate(2.6) brightness(1.3); opacity: 0.34; border-radius: 50%; pointer-events: none; z-index: 0; }
-.hand .ghost { width: 372px; height: 520px; border-radius: 18px; border: 3px dashed var(--short); background: var(--short-tint); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 24px; }
+:root[data-theme='dark'] .hand .pool { display: block; position: absolute; left: -244px; top: 650px; width: 872px; height: 170px; object-fit: cover; filter: blur(46px) saturate(2.6) brightness(1.3); opacity: 0.34; border-radius: 50%; pointer-events: none; z-index: 0; }
+.hand .ghost { width: 384px; height: 536px; border-radius: 18px; border: 3px dashed var(--short); background: var(--short-tint); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 24px; }
 .hand .ghost .h { font-family: var(--font-display); font-weight: 800; font-size: 60px; line-height: 1; letter-spacing: -0.035em; color: var(--short); }
 .hand .ghost .nm { font-size: 20px; font-weight: 700; color: var(--ink-2); max-width: 280px; }
+.hand .ghost .none { font-family: var(--font-display); font-weight: 800; font-size: 28px; color: #fff; background: var(--short); border-radius: 10px; padding: 8px 16px; }
+:root[data-theme='dark'] .hand .ghost .none { color: #1a0009; }
+.hand .ghost .check { font-size: 18px; font-weight: 600; color: var(--ink-2); margin-top: 26px; }
 
-.title { position: absolute; left: 472px; width: 432px; top: 549px; text-align: center; z-index: 3; }
+.title { position: absolute; left: 472px; width: 432px; top: 560px; text-align: center; z-index: 3; }
 .title .nm { font-family: var(--font-display); font-weight: 800; font-size: 23px; line-height: 1.15; letter-spacing: -0.015em; white-space: nowrap; }
 .title .nm.long { font-size: 19px; }
 .title .mt { font-size: 18px; color: var(--ink-2); margin-top: 1px; white-space: nowrap; }
@@ -142,56 +161,69 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 .title .mt em { font-style: normal; font-weight: 700; color: var(--ink); background: var(--surface-2); border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
 
 /* for whom, and the press */
-.for { margin-top: -7px; }
+.for { margin-top: -5px; }
 .for .h { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); }
 .for .h .d { font-size: 22px; white-space: nowrap; }
 .for .h .d.ask { font-size: 18px; }
 .for .h button { height: 32px; padding: 0 9px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line-2); font-size: 14px; font-weight: 700; color: var(--blue); display: flex; gap: 6px; align-items: center; position: relative; }
-.for .p { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; height: 36px; border-bottom: 1px solid var(--line); font-size: 18px; white-space: nowrap; text-align: left; position: relative; }
+.for .p { display: flex; width: 100%; align-items: center; justify-content: flex-start; gap: 8px; height: 38px; border-bottom: 1px solid var(--line); font-size: 18px; white-space: nowrap; text-align: left; position: relative; }
 .for button.p:hover { background: var(--surface-2); }
-.for .p b { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.for .p b { font-weight: 700; display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.for .p > svg { color: var(--ink-3); flex: none; }
+.for .p.has, .for .p.has > svg { color: var(--ink-3); }
+.for .p.just { background: var(--blue-tint); color: var(--ink); font-weight: 700; margin: 0 -8px; padding: 0 8px; width: calc(100% + 16px); border-radius: 8px; }
+.for .p.just > svg, .for .p.just b { color: var(--blue); }
 .for .p.without { color: var(--short); font-weight: 700; }
 .for .p kbd { color: var(--blue); }
 .for .p[aria-pressed='true'] { background: var(--short-tint); box-shadow: inset 0 0 0 2px var(--short); border-radius: 8px; padding: 0 8px; margin: 0 -8px; width: calc(100% + 16px); }
-.for .tkn { font-size: 18px; color: var(--ink-2); padding-top: 8px; }
 
-/* what just happened, under the way */
-.ans { position: absolute; left: 24px; top: 590px; width: 212px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; z-index: 4; }
-.ans img { width: 96px; height: 134px; border-radius: 6px; box-shadow: var(--card-shadow); margin-bottom: 6px; }
+/* what just happened, and whose envelope */
+.ans { position: absolute; left: 24px; top: 612px; width: 212px; height: 266px; display: flex; flex-direction: column; align-items: flex-start; z-index: 4; }
+.ans .k { display: flex; align-items: center; gap: 7px; font-size: 18px; font-weight: 600; line-height: 1.25; color: var(--ink-2); white-space: nowrap; }
+.ans .who-big { font-family: var(--font-display); font-weight: 800; font-size: 25px; letter-spacing: -0.025em; line-height: 1.15; white-space: nowrap; margin-top: 2px; }
+.ans .u { font-size: 18px; color: var(--ink-2); line-height: 1.3; white-space: nowrap; }
+.ans .full { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--ink); }
+.ans .k.short { font-family: var(--font-display); font-weight: 800; font-size: 26px; color: var(--short); }
+.ans .who-big.short, .ans .who-big.short + .u { color: var(--short); font-weight: 800; }
+.ans .row { display: flex; gap: 12px; margin-top: 10px; align-items: flex-start; min-height: 101px; }
+.ans.into .row { margin: 0 0 12px; }
+.ans .row img { width: 72px; height: 101px; flex: none; border-radius: 5px; box-shadow: var(--card-shadow); }
+.ans .row b { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 16px; line-height: 1.25; max-width: 120px; }
+.ans .row span { display: block; font-size: 16px; color: var(--ink-2); margin-top: 6px; }
 .ans.fresh img { box-shadow: 0 0 0 3px var(--blue); }
-.ans .k { font-size: 18px; line-height: 1.25; color: var(--ink-2); }
-.ans b { font-size: 18px; font-weight: 700; line-height: 1.25; max-width: 212px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.ans.short .k.h { font-family: var(--font-display); font-weight: 800; font-size: 26px; color: var(--short); }
-.ans .btn { height: 40px; margin-top: 7px; color: var(--blue); }
+.ans .btn { height: 40px; margin-top: auto; color: var(--blue); width: 212px; }
 
 .acts { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .acts .sec-btn { width: 100%; }
 .acts .press { height: 124px; flex: none; }
 
 /* ------------------------------------------------ the section in his hand */
-.secobj { position: absolute; left: 252px; top: 610px; width: 872px; height: 250px; z-index: 3; }
-.secobj .tray { position: absolute; left: -16px; right: -16px; top: 202px; height: 48px; border-radius: 4px 4px 16px 16px; background: var(--tray); box-shadow: var(--tray-shadow); }
-.secobj .ed { position: absolute; top: 200px; height: 27px; border-radius: 2px 2px 0 0; background: var(--slip); box-shadow: inset 0 0 0 1px var(--edge); }
+.secobj { position: absolute; left: 252px; top: 622px; width: 872px; height: 134px; z-index: 3; }
+.secobj .tray { position: absolute; left: -16px; right: -16px; top: 84px; height: 50px; border-radius: 6px 6px 16px 16px; background: var(--tray); box-shadow: var(--tray-shadow); }
+.secobj .ed { position: absolute; top: 96px; height: 19px; border-radius: 2px; background: var(--slip); box-shadow: inset 0 0 0 1px var(--edge); }
 .secobj .ed.want { background: var(--edge); }
-.secobj .ed.turn { background: var(--blue-tint); box-shadow: inset 0 0 0 1.5px var(--blue); top: 195px; height: 32px; }
-.secobj .ed.cur { background: var(--blue); box-shadow: none; top: 190px; height: 37px; }
-.secobj .ed.gone { background: transparent; box-shadow: none; border: 1.5px dashed var(--short); border-bottom: 0; }
-.secobj .stem { position: absolute; width: 2px; background: var(--edge); }
-.secobj .stem.cur { background: var(--blue); }
-.secobj .stem.lost { background: var(--short); }
-.secobj .pc { position: absolute; padding: 0; border-radius: 5px; }
-.secobj .pc img { width: 100%; height: 100%; border-radius: 5px; box-shadow: var(--card-shadow); }
+.secobj .ed.turn { background: var(--blue-tint); box-shadow: inset 0 0 0 1.5px var(--blue); top: 90px; height: 25px; }
+.secobj .ed.cur { background: var(--blue); box-shadow: none; top: 94px; height: 21px; }
+.secobj .ed.gone { background: transparent; box-shadow: none; border: 1.5px dashed var(--short); }
+.secobj .tick-in { position: absolute; top: 74px; width: 16px; height: 16px; color: var(--ink-3); }
+.secobj .pc { position: absolute; padding: 0; border-radius: 4px; }
+.secobj .pc img { width: 100%; height: 100%; border-radius: 4px; box-shadow: var(--card-shadow); }
 .secobj .pc.cur img { box-shadow: 0 0 0 3px var(--blue), 0 10px 18px -8px rgba(15, 18, 23, 0.45); }
 :root[data-theme='dark'] .secobj .pc.cur img { box-shadow: 0 0 0 3px var(--blue), 0 0 26px 2px rgba(53, 228, 255, 0.65); }
-.secobj .hole { position: absolute; border: 2px dashed var(--short); border-radius: 5px; background: var(--short-tint); }
+.secobj .hole { position: absolute; border: 2px dashed var(--short); border-radius: 4px; background: var(--short-tint); }
 .secobj svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.secobj .ends { position: absolute; left: 0; right: 0; top: 228px; height: 22px; display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 700; color: var(--ink-3); }
-.spares { position: absolute; left: 252px; top: 865px; height: 32px; display: flex; align-items: center; gap: 22px; font-size: 18px; color: var(--ink-2); white-space: nowrap; z-index: 3; }
-.spares .g { display: flex; align-items: center; gap: 6px; }
-.spares .g em { font-style: normal; margin-right: 2px; }
-.spares button { height: 32px; min-width: 32px; padding: 0 8px; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-2); display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; color: var(--ink); position: relative; }
-.spares button:hover { background: var(--surface-2); }
-.spares button kbd { color: var(--blue); }
+.secobj .ends { position: absolute; left: 0; right: 0; top: 116px; height: 18px; display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 700; color: var(--ink-3); }
+.spares { position: absolute; left: 252px; top: 766px; width: 872px; height: 122px; display: flex; justify-content: center; align-items: flex-start; gap: 18px; z-index: 3; }
+.spares .lab { font-size: 16px; font-weight: 700; color: var(--ink-2); line-height: 1.25; margin-top: 48px; margin-right: 4px; white-space: nowrap; }
+.spares .g { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.spares .g em { font-style: normal; font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--ink-2); text-align: center; white-space: nowrap; height: 32px; }
+.spares .g > div { display: flex; gap: 6px; }
+.spares button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 46px; border-radius: 6px; font-weight: 700; font-size: 18px; position: relative; }
+.spares button img { width: 44px; height: 62px; border-radius: 4px; box-shadow: var(--card-shadow); }
+.spares button span { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.spares button kbd { color: var(--blue); padding: 2px 3px 1px; }
+.spares button:hover img { box-shadow: 0 0 0 3px var(--blue); }
+:root[data-theme='dark'] .secobj .pc img, :root[data-theme='dark'] .spares img, :root[data-theme='dark'] .shelf img, :root[data-theme='dark'] .env img { filter: brightness(1.18) saturate(1.08); }
 
 .bill { position: fixed; width: 34px; height: 18px; pointer-events: none; z-index: 40; animation: fly 520ms cubic-bezier(0, 0, 0.2, 1) forwards; }
 @keyframes fly { from { transform: none; opacity: 1; } to { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); opacity: 0; } }
@@ -210,9 +242,9 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 .boxp .cnt strong { display: block; font-size: 250px; letter-spacing: -0.06em; }
 .boxp .cnt span { font-size: 40px; letter-spacing: -0.02em; }
 .boxrow { position: absolute; left: 32px; right: 32px; top: 456px; height: 214px; }
-.boxrow .pc { position: absolute; top: 0; width: 86px; }
+.boxrow .pc { position: absolute; bottom: 94px; width: 86px; }
 .boxrow .pc img { width: 86px; height: 120px; border-radius: 6px; box-shadow: var(--card-shadow); }
-.boxrow .pc span { display: block; text-align: center; margin-top: 46px; font-size: 18px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+.boxrow .pc span { display: block; position: absolute; top: 100%; left: -20px; right: -20px; text-align: center; margin-top: 46px; font-size: 18px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
 .boxrow .ed { position: absolute; top: 128px; width: 1.5px; height: 26px; background: var(--edge); }
 .boxrow .ed.want { background: var(--ink); width: 6px; }
 .boxrow .rl { position: absolute; left: 0; right: 0; top: 154px; height: 2px; background: var(--line-2); }
@@ -221,6 +253,12 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 .boxp .said b { color: var(--ink); }
 .boxp .foot { position: absolute; left: 32px; right: 32px; bottom: 36px; display: flex; justify-content: center; align-items: center; gap: 24px; }
 .boxp .foot .press { width: 420px; height: 100px; flex-direction: row; gap: 16px; }
+.boxp .away { height: 30px; }
+.lastin { display: flex; align-items: center; gap: 14px; }
+.lastin img { width: 60px; height: 84px; border-radius: 4px; box-shadow: var(--card-shadow); }
+.lastin span { display: flex; align-items: center; gap: 7px; font-size: 18px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.lastin b { display: block; font-family: var(--font-display); font-weight: 800; font-size: 28px; letter-spacing: -0.02em; white-space: nowrap; }
+.boxp .lastin { position: absolute; right: 32px; top: 28px; }
 
 /* ------------------------------------------------ first page */
 .first { position: absolute; inset: 0; }
@@ -270,77 +308,101 @@ main { margin-left: 64px; position: relative; width: 1376px; height: 900px; }
 .shelf .cards { display: flex; gap: 3px; padding: 0 4px 5px; margin: 0 -4px; border-bottom: 3px solid var(--line-2); }
 .shelf figure { position: relative; }
 .shelf img { border-radius: 4px; box-shadow: var(--card-shadow); }
-.shelf figcaption { position: absolute; right: -3px; bottom: -3px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; background: var(--ink); color: var(--bg); font-family: var(--font-display); font-weight: 800; font-size: 15px; display: grid; place-items: center; }
+.shelf figcaption { position: absolute; left: 50%; translate: -50% 0; bottom: -17px; height: 18px; padding: 0 6px; background: var(--bg); color: var(--ink); font-family: var(--font-display); font-weight: 800; font-size: 16px; line-height: 17px; white-space: nowrap; }
 :root[data-theme='dark'] .shelf .cards { border-bottom-color: rgba(180, 230, 255, 0.3); box-shadow: 0 10px 18px -12px rgba(53, 228, 255, 0.7); }
 
 /* ------------------------------------------------ what a buyer lacks */
 .veil { position: absolute; inset: 0; background: rgba(15, 18, 23, 0.42); z-index: 10; }
 :root[data-theme='dark'] .veil { background: rgba(0, 3, 8, 0.78); }
-.lack { position: absolute; left: 48px; top: 28px; width: 1280px; height: 844px; background: var(--surface); border-radius: 20px; box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--line-2); display: grid; grid-template-columns: 244px minmax(0, 1fr); z-index: 11; overflow: hidden; }
+.lack { position: absolute; left: 32px; top: 24px; width: 1312px; height: 852px; background: var(--surface); border-radius: 20px; box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--line-2); display: grid; grid-template-columns: 220px minmax(0, 1fr); z-index: 11; overflow: hidden; }
 .lack nav { background: var(--bg); padding: 14px 10px; display: flex; flex-direction: column; }
 .lack nav .kh { font-size: 13px; color: var(--ink-3); display: flex; justify-content: space-between; padding: 0 8px 8px; }
-.lack nav button { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 28px; flex: none; padding: 0 8px; border-radius: 6px; font-size: 15px; text-align: left; white-space: nowrap; }
-.lack nav button b { font-family: var(--font-display); font-size: 17px; }
+.lack nav button { display: flex; align-items: center; gap: 8px; height: 28px; flex: none; padding: 0 8px; border-radius: 6px; font-size: 15px; text-align: left; white-space: nowrap; }
+.lack nav .kh .lg { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.lack nav .kh .holds, .lack nav button .holds { width: 8px; height: 12px; border-radius: 2px; background: var(--blue); flex: none; }
+.lack nav button b { font-family: var(--font-display); font-size: 17px; margin-left: auto; }
+.lack nav button .holds { width: 8px; height: 12px; border-radius: 2px; background: var(--blue); flex: none; }
 .lack nav button[aria-current] { background: var(--blue); color: var(--on-blue); font-weight: 700; }
+.lack nav button[aria-current] .holds { background: var(--on-blue); }
 .lack .body { padding: 20px 26px; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
-.lack .top { display: flex; align-items: baseline; gap: 14px; }
-.lack .top h2 { font-family: var(--font-display); font-weight: 800; font-size: 40px; letter-spacing: -0.025em; }
-.lack .top span { font-size: 18px; color: var(--ink-2); }
+.lack .top { display: flex; align-items: center; gap: 16px; min-height: 60px; white-space: nowrap; }
+.lack .top h2 { line-height: 1.05; font-family: var(--font-display); font-weight: 800; font-size: 40px; letter-spacing: -0.025em; }
+.lack .top span { font-size: 18px; color: var(--ink-2); display: flex; align-items: center; gap: 8px; }
+.lack .who-h { display: flex; flex-direction: column; gap: 2px; min-width: 250px; margin-right: 14px; }
 .lack .top .btn { margin-left: auto; }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; align-items: start; }
-.cols > div { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.lack .top .none-yet { font-size: 18px; color: var(--ink-3); margin-left: 12px; }
+.held { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.held h3 { font-size: 18px; font-weight: 700; white-space: nowrap; }
+.held h3 b { font-family: var(--font-display); font-size: 30px; }
+.held > div { display: flex; gap: 3px; }
+.held figure { position: relative; }
+.held img { width: 40px; height: 56px; border-radius: 3px; box-shadow: var(--card-shadow); }
+.held figcaption { position: absolute; left: 50%; translate: -50% 0; bottom: -12px; font-size: 13px; font-weight: 800; background: var(--surface); padding: 0 3px; }
+.held.short h3 { color: var(--short); }
 .grp h3 { display: flex; align-items: baseline; gap: 10px; font-family: var(--font-display); font-weight: 800; font-size: 22px; padding-bottom: 7px; border-bottom: 2px solid var(--ink); }
 .grp h3 b { font-size: 34px; line-height: 0.9; letter-spacing: -0.03em; }
-.grp h3 small { font: 400 18px var(--font-ui); color: var(--ink-3); }
-.grp h3 small.seen { margin-left: auto; margin-right: 34px; }
-.grp.none h3 { border-bottom-color: var(--line-2); color: var(--ink-3); }
-.it { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; min-height: 63px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 18px; line-height: 1.2; }
-.it img, .it .pack { width: 40px; height: 56px; border-radius: 4px; box-shadow: var(--card-shadow); }
-.it .pack { background: var(--surface-2); display: grid; place-items: center; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line-2); }
-.it .nm { font-weight: 700; }
-.it .pls { display: grid; grid-template-columns: auto 24px; column-gap: 8px; align-items: baseline; color: var(--ink-2); white-space: nowrap; }
-.it .pls b { grid-column: 2; text-align: right; font-family: var(--font-display); font-weight: 800; color: var(--ink); }
-.it .pls i { grid-column: 1; font-style: normal; text-align: right; }
-.it.short .nm, .it.short .pls i, .it.short .pls b { color: var(--short); }
+.grp h3 small { font: 400 18px var(--font-ui); color: var(--ink-3); margin-left: auto; }
+.grp.short h3 { color: var(--short); border-color: var(--short); }
+.grp.nib h3 { border-bottom-style: dashed; }
+.tiles { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; align-items: flex-start; }
+.it { width: var(--tw); }
+.it img, .it .pack { width: var(--tw); height: calc(var(--tw) * 461 / 330); border-radius: calc(var(--tw) * 0.048); box-shadow: var(--card-shadow); }
+.it .pack { display: grid; place-items: center; color: var(--ink-3); background: var(--surface-2); box-shadow: none; }
+.it.nib img, .it.nib .pack { outline: 2px dashed var(--ink-3); outline-offset: 2px; }
+.it figcaption { padding-top: 7px; display: flex; flex-direction: column; }
+.it .nm { font-size: 15px; font-weight: 700; line-height: 1.22; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 2px; }
+.it .nm b { font-family: var(--font-display); font-size: 18px; }
+.it .var { font-size: 13px; color: var(--ink-2); margin-bottom: 2px; white-space: nowrap; }
+.it .pl { font-size: 18px; line-height: 21px; color: var(--ink-2); white-space: nowrap; }
+.it.short .nm, .it.short .pl { color: var(--short); }
 
 /* ------------------------------------------------ the end */
 main.long { height: auto; min-height: 900px; }
-.done { position: relative; min-height: 900px; padding: 0 16px 0 28px; }
-.tally { position: absolute; left: 28px; top: 18px; display: flex; align-items: baseline; gap: 34px; white-space: nowrap; }
+.done { min-height: 900px; padding: 0 16px 0 28px; }
+.done header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 16px 0 12px; }
+.tally { display: flex; align-items: baseline; gap: 34px; white-space: nowrap; }
 .tally .t { font-family: var(--font-display); font-weight: 800; font-size: 28px; }
-.tally .t strong { font-size: 92px; line-height: 0.9; letter-spacing: -0.05em; margin-right: 8px; }
+.tally .t strong { font-size: 84px; line-height: 0.82; letter-spacing: -0.05em; margin-right: 8px; }
 .tally .t.sh { color: var(--short); }
-.dacts { position: absolute; right: 16px; top: 28px; display: flex; gap: 10px; }
+.dacts { display: flex; gap: 10px; align-items: center; align-self: center; }
+.dacts .lastin { margin-right: 18px; }
+.dacts .lastin img { width: 44px; height: 62px; }
+.dacts .lastin b { font-size: 22px; }
+.dacts .lastin span { font-size: 15px; }
 .dacts .press { height: 44px; padding: 0 16px; border-radius: 10px; flex-direction: row; font-weight: 700; }
-.shorts { border-top: 2px solid var(--short); }
-.sc { display: grid; grid-template-columns: 60px 320px minmax(0, 1fr); gap: 16px; min-height: 97px; padding: 6px 0; align-items: center; border-bottom: 1px solid var(--line-2); }
-.sc img { width: 60px; height: 84px; border-radius: 5px; box-shadow: var(--card-shadow); }
-.sc .nm { font-family: var(--font-display); font-weight: 800; font-size: 22px; line-height: 1.15; }
-.sc .why { font-size: 18px; color: var(--ink-2); margin-top: 4px; white-space: nowrap; }
-.sc .ask { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.sc .ask .q { font-family: var(--font-display); font-weight: 800; font-size: 20px; margin-right: 6px; white-space: nowrap; }
-.sc .ask .btn[aria-pressed='true'] { background: var(--short-tint); box-shadow: inset 0 0 0 2px var(--short); color: var(--short); }
-.sc .wo { font-size: 18px; font-weight: 700; color: var(--short); }
-.dgrid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; padding-top: 114px; }
-.goods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 18px; align-items: start; }
-.goods > div { display: flex; flex-direction: column; min-width: 0; }
-.gb { display: flex; flex-direction: column; }
-.gb .h { height: 64px; display: flex; align-items: flex-end; gap: 6px; padding-bottom: 7px; border-bottom: 2px solid var(--line-2); font-size: 16px; font-weight: 700; text-align: left; width: 100%; white-space: nowrap; }
-.gb .h svg { color: var(--ink-3); flex: none; margin-bottom: 1px; }
-.gb .h span { overflow: hidden; text-overflow: ellipsis; }
-.gb .h b { margin-left: auto; font-family: var(--font-display); font-weight: 800; font-size: 24px; line-height: 0.9; }
-.gb .row { height: 64px; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 9px; align-items: center; border-bottom: 1px solid var(--line); }
-.gb .row img, .gb .row .x { width: 40px; height: 56px; border-radius: 4px; box-shadow: var(--card-shadow); }
-.gb .row .x { border: 2px dashed var(--short); background: var(--short-tint); box-shadow: none; }
-.gb .row span { font-size: 14px; font-weight: 600; line-height: 1.22; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.gb .row b { font-family: var(--font-display); font-weight: 800; font-size: 18px; text-align: right; }
-.gb .row.short span, .gb .row.short b, .gb .h b.short { color: var(--short); }
-.gb .row.left span, .gb .row.left b { color: var(--ink-3); }
-.nibp { position: sticky; top: 16px; background: var(--surface); border-radius: 16px; box-shadow: var(--tray-shadow); padding: 14px 10px 10px; display: flex; flex-direction: column; }
-.nibp h3 { font-family: var(--font-display); font-weight: 800; font-size: 22px; display: flex; align-items: baseline; gap: 8px; padding: 0 4px 8px; border-bottom: 1px solid var(--line-2); }
+.shorts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+.sc { display: grid; grid-template-columns: 62px minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 14px; padding: 10px 14px; border-radius: 12px; background: var(--short-tint); box-shadow: inset 0 0 0 1.5px var(--short); }
+.sc img { grid-row: 1 / 4; width: 62px; height: 87px; border-radius: 4px; box-shadow: var(--card-shadow); align-self: center; }
+.sc .nm { font-family: var(--font-display); font-weight: 800; font-size: 20px; line-height: 1.15; }
+.sc .why { font-size: 16px; color: var(--ink-2); }
+.sc .ask { display: flex; align-items: center; gap: 8px; margin-top: 6px; align-self: end; }
+.sc .ask .q { font-family: var(--font-display); font-weight: 800; font-size: 18px; margin-right: 4px; white-space: nowrap; }
+.sc .ask .btn { height: 34px; }
+.sc .ask .btn[aria-pressed='true'] { background: var(--short); box-shadow: none; color: var(--surface); }
+.sc .wo { font-size: 18px; font-weight: 700; color: var(--short); line-height: 34px; }
+.dgrid { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 20px; align-items: start; }
+.envs { display: flex; flex-direction: column; min-width: 0; }
+.erow { display: flex; justify-content: space-between; gap: 16px; }
+.erow:last-child { justify-content: flex-start; }
+.env { min-width: 0; }
+.env .h { display: flex; align-items: baseline; gap: 6px; height: 26px; width: 100%; text-align: left; white-space: nowrap; }
+.env .h b { font-family: var(--font-display); font-weight: 800; font-size: 22px; line-height: 1; letter-spacing: -0.03em; }
+.env .h span { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.env .h svg { color: var(--ink-3); align-self: center; flex: none; }
+.env.short .h b { color: var(--short); }
+.env .cards { display: flex; gap: 3px; padding: 2px 0 3px; border-bottom: 3px solid var(--line-2); }
+.env figure { position: relative; }
+.env img, .env figure i { display: block; border-radius: 3px; box-shadow: var(--card-shadow); }
+.env figure i { border: 2px dashed var(--short); background: var(--short-tint); box-shadow: none; }
+.env figure.left img { opacity: 0.32; }
+.env figcaption { position: absolute; left: 50%; translate: -50% 0; bottom: -14px; height: 17px; padding: 0 4px; background: var(--bg); font-family: var(--font-display); font-weight: 800; font-size: 15px; line-height: 16px; white-space: nowrap; }
+.env figure.short figcaption { color: var(--short); }
+:root[data-theme='dark'] .env .cards { border-bottom-color: rgba(180, 230, 255, 0.3); box-shadow: 0 10px 18px -12px rgba(53, 228, 255, 0.7); }
+.nibp { background: var(--surface); border-radius: 16px; box-shadow: var(--tray-shadow); padding: 14px 10px 10px; display: flex; flex-direction: column; }
+.nibp h3 { font-family: var(--font-display); font-weight: 800; font-size: 20px; display: flex; align-items: baseline; gap: 8px; padding: 0 4px 8px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
 .nibp h3 strong { font-size: 44px; line-height: 0.9; letter-spacing: -0.04em; }
 .nibp .legend { justify-content: flex-start; padding: 7px 6px 5px; }
-.nibp .br { grid-template-columns: minmax(0, 1fr) 118px; height: 26px; }
+.nibp .br { grid-template-columns: minmax(0, 1fr) 104px; height: 26px; }
 .nibp .br .bar i { height: 11px; }
 
 @media (max-width: 1100px) {
@@ -349,27 +411,29 @@ main.long { height: auto; min-height: 900px; }
   .way { left: 16px; top: 16px; height: 170px; width: 724px; display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: auto auto; column-gap: 28px; align-content: start; }
   .way .then, .way .on, .way .from-back { grid-column: 1; grid-row: 1 / 3; }
   .way .then { grid-row: 1; } .way .then ~ .on { grid-row: 2; margin-top: 4px; }
+  .way .pips { display: none; } .way .newsec { grid-column: 1 / 3; grid-row: auto; margin: 0; }
   .way .place { grid-column: 2; margin-top: 30px; } .way .sect { grid-column: 2; }
+  .way .on.next ~ .place { font-size: 54px; margin-top: -4px; }
   .way .takeN { grid-column: 3; grid-row: 1 / 3; justify-self: end; margin-top: 40px; text-align: right; }
   .on .n, .on.from .n { font-size: 140px; }
-  .hand { left: 192px; top: 200px; } .nb { top: 421px; width: 150px; } .nb img, .nb .end { width: 150px; height: 210px; }
+  .hand { left: 186px; top: 200px; } .nb { top: 437px; width: 150px; } .nb img, .nb .end { width: 150px; height: 210px; }
   .nb.back { left: 16px; } .nb.front { left: 590px; } .nb .nm { top: 218px; font-size: 15px; }
   .mk { top: 510px; } .mk.a { left: 167px; } .mk.b { left: 567px; }
-  .title { left: 162px; top: 727px; }
-  .secobj { left: 24px; top: 776px; width: 708px; }
-  .spares { left: 16px; top: 1034px; height: auto; width: 724px; flex-wrap: wrap; row-gap: 8px; }
-  .ans { left: 16px; top: 1120px; }
-  .who { left: 262px; width: 478px; top: 1120px; height: 284px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  .title { left: 162px; top: 744px; }
+  .secobj { left: 24px; top: 818px; width: 708px; }
+  .spares { left: 16px; top: 964px; height: auto; width: 724px; flex-wrap: wrap; row-gap: 8px; }
+  .ans { left: 16px; top: 1100px; }
+  .who { left: 262px; width: 478px; top: 1100px; height: 284px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
   .first, .boxp { position: relative; inset: auto; }
   .buyers { position: static; width: auto; margin: 12px; height: 870px; }
   .shelves { position: static; margin: 16px; gap: 18px; } .srow { flex-wrap: wrap; justify-content: flex-start; gap: 18px; }
   .boxp { height: 1000px; } .boxp .box { font-size: 120px; } .boxp .cnt strong { font-size: 160px; }
   .boxrow { height: auto; display: grid; grid-template-columns: repeat(7, 86px); justify-content: space-between; row-gap: 18px; }
   .boxrow .pc { position: static; } .boxrow .pc span { margin-top: 6px; } .boxrow .rl, .boxrow .ed, .boxrow .e { display: none; }
-  .lack { left: 8px; width: 740px; } .cols { grid-template-columns: 1fr; }
-  .done { padding: 0 16px; } .dgrid { padding-top: 170px; } .tally { left: 16px; gap: 20px; } .tally .t strong { font-size: 64px; } .dacts { left: 16px; right: auto; top: 110px; }
-  .sc { grid-template-columns: 60px minmax(0, 1fr); height: auto; padding: 10px 0; } .sc .ask { grid-column: 1 / 3; }
-  .dgrid { grid-template-columns: 1fr; padding-bottom: 16px; } .goods { grid-template-columns: repeat(3, minmax(0, 1fr)); } .nibp { position: static; }
+  .lack { left: 8px; width: 740px; height: auto; }
+  .done { padding: 0 16px; } .done header { flex-direction: column; align-items: flex-start; } .tally .t strong { font-size: 64px; }
+  .shorts { grid-template-columns: 1fr; } .sc .ask { flex-wrap: wrap; }
+  .dgrid { grid-template-columns: 1fr; padding-bottom: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .enter .hand .big, .enter .nb img { animation: none; }
@@ -426,7 +490,7 @@ main.long { height: auto; min-height: 900px; }
     const s = secOf(p.box, p.section);
     const near = (q) => ({ name: q.name, src: FIXED[q.photo] || q.photo, note: FIXED[q.photo] ? 'Print Photo' : LOST.has(q.photo) ? 'Edge Lost' : '' });
     if (p.back && !s.at.has(p.card - 1)) s.at.set(p.card - 1, near(p.back));
-    if (p.front && !s.at.has(p.card + 1)) { s.at.set(p.card + 1, near(p.front)); s.of = Math.max(s.of, p.card + 1); }
+    if (p.front && !s.at.has(p.card + 1)) s.at.set(p.card + 1, near(p.front));
   }));
 
   /* ---------------------------------------------------------------- the plan */
@@ -489,7 +553,7 @@ main.long { height: auto; min-height: 900px; }
   let past = [];     /* one snapshot a press, for Undo */
 
   function start(names) {
-    W = { names: [...names], only: [...names], stops: buildStops(names), si: 0, from: null, miss: null, change: null, focus: null, shorts: [] };
+    W = { names: [...names], only: [...names], stops: buildStops(names), si: 0, from: null, miss: null, change: { box: null }, newSec: false, focus: null, shorts: [] };
     past = []; UI.ans = null;
   }
   /* one snapshot a press, with what the press did, so Undo can say it */
@@ -504,6 +568,13 @@ main.long { height: auto; min-height: 900px; }
     const w = wants(s);
     return (W.focus !== null && w.find((x) => x.pos === W.focus)) || w[0] || null;
   }
+  /* a section closes up as cards leave it (D58): a card's number counts the cards that are still there */
+  const goneIn = (box, section, below) => (W ? sum(W.stops.filter((s) => s.box === box && s.section === section), (s) => s.items.filter((x) => x.st !== 'want' && x.pos < below).length) : 0);
+  const num = (box, section, pos) => pos - goneIn(box, section, pos);
+  const onHand = (box, section) => secOf(box, section).of - goneIn(box, section, Infinity);
+  const inWalk = (name) => sum(D.cards, (c) => qtyOf(c.id, name));
+  const gotBy = (name) => sum(D.cards, (c) => soldTo(c.id, name));
+  const shortBy = (name) => W.shorts.filter((x) => x.buyer === name).length;
   const qtyOf = (cid, name) => { const f = CARDS.get(cid).for.find((x) => x.buyer === name); return f ? f.qty : 0; };
   const soldTo = (cid, name) => items().filter((x) => x.c === cid && x.st === 'sold' && x.b === name).length;
   const shortTo = (cid, name) => W.shorts.filter((x) => x.c === cid && x.buyer === name).length;
@@ -524,6 +595,7 @@ main.long { height: auto; min-height: 900px; }
   /* new picks while a walk is open: plan only what is still owed to them; sold cards stay sold */
   function replan(names) {
     save({ kind: 'pick' });
+    const inHand = W.change ? W.change.box : over() ? null : stop().box;
     const only = [...names];
     const spent = W.stops.map((s) => ({ box: s.box, section: s.section, items: s.items.filter((x) => x.st !== 'want') })).filter((s) => s.items.length);
     const held = spent.flatMap((s) => s.items.map((x) => x.c + ':' + x.pi));
@@ -534,7 +606,8 @@ main.long { height: auto; min-height: 900px; }
       if (at) at.items = at.items.concat(s.items).sort((a, b) => a.pos - b.pos);
       else idle.push(s);
     });
-    W.only = only; W.stops = idle.concat(plan); W.si = idle.length; W.from = null; W.miss = null; W.change = null; W.focus = null;
+    W.only = only; W.stops = idle.concat(plan); W.si = idle.length; W.from = null; W.miss = null; W.change = null; W.focus = null; W.newSec = false;
+    if (stop() && stop().box !== inHand) W.change = { box: inHand };
   }
 
   /* after a take or a gap: stay in the section, or open the next one; a new box is its own page */
@@ -545,6 +618,7 @@ main.long { height: auto; min-height: 900px; }
     if (next < 0) { UI.view = 'done'; return; }
     W.si = next; W.from = null;
     if (W.stops[next].box !== from.box) W.change = { box: from.box, section: from.section };
+    else W.newSec = true;
   }
 
   /* put a copy into the walk: in this section, in one he opens later, or in a new stop at the end */
@@ -560,11 +634,13 @@ main.long { height: auto; min-height: 900px; }
   function take() {
     const it = current();
     if (!it) return false;
-    save({ kind: 'take', c: it.c, pi: it.pi, pos: it.pos });
-    it.b = oldestFirst(it.c).find((n) => owed(it.c, n) > 0);
+    const b = oldestFirst(it.c).find((n) => owed(it.c, n) > 0);
+    const at = num(stop().box, stop().section, it.pos);
+    save({ kind: 'take', c: it.c, pi: it.pi, pos: it.pos, b, num: at });
+    it.b = b;
     it.st = 'sold';
-    W.from = it.pos; W.focus = null;
-    UI.ans = { kind: 'sold', c: it.c, pi: it.pi, pos: it.pos };
+    W.from = it.pos; W.focus = null; W.newSec = false;
+    UI.ans = { kind: 'sold', c: it.c, pi: it.pi, pos: it.pos, b, num: at };
     settle();
     return true;
   }
@@ -572,26 +648,27 @@ main.long { height: auto; min-height: 900px; }
   function notHere() {
     const it = current();
     if (!it) return false;
-    save({ kind: 'nothere', c: it.c, pi: it.pi, pos: it.pos });
     const here = stop();
+    const at0 = num(here.box, here.section, it.pos);
+    save({ kind: 'nothere', c: it.c, pi: it.pi, pos: it.pos, num: at0 });
     it.st = 'gone';
-    W.from = it.pos; W.focus = null;
+    W.from = it.pos; W.focus = null; W.newSec = false;
     const free = spares(it.c);
     const at = (x) => x.p.box === here.box && x.p.section === here.section;
     const later = (x) => W.stops.some((q, i) => i > W.si && wants(q).length && q.box === x.p.box && q.section === x.p.section);
     const pick = free.find((x) => at(x) && x.p.card > it.pos) || free.find(later) || free.find((x) => !at(x)) || free[0];
-    const miss = { c: it.c, pi: it.pi, pos: it.pos, box: here.box, section: here.section, moved: null, short: null };
+    const miss = { c: it.c, pi: it.pi, pos: it.pos, num: at0, box: here.box, section: here.section, moved: null, short: null };
     if (pick) {
       place(it.c, pick);
-      miss.moved = { pi: pick.i, box: pick.p.box, section: pick.p.section, pos: pick.p.card };
+      miss.moved = { pi: pick.i, box: pick.p.box, section: pick.p.section, pos: pick.p.card, num: num(pick.p.box, pick.p.section, pick.p.card) };
     } else {
       /* the newest order goes without until another buyer is pressed */
       const open = oldestFirst(it.c).filter((n) => owed(it.c, n) > 0);
       miss.short = open.length ? open[open.length - 1] : buyersOf(it.c)[0].buyer;
-      W.shorts.push({ c: it.c, buyer: miss.short, box: here.box, section: here.section, pos: it.pos, pi: it.pi });
+      W.shorts.push({ c: it.c, buyer: miss.short, box: here.box, section: here.section, pos: it.pos, num: at0, pi: it.pi });
     }
     W.miss = miss;
-    UI.ans = { kind: 'nothere', c: it.c, pi: it.pi, pos: it.pos };
+    UI.ans = { kind: 'nothere', c: it.c, pi: it.pi, pos: it.pos, num: at0 };
     return true;
   }
   /* the gap has been seen: go on */
@@ -607,13 +684,13 @@ main.long { height: auto; min-height: 900px; }
     const it = current();
     const x = it && spares(it.c)[n];
     if (!x) return false;
-    save({ kind: 'spare', c: it.c, pi: it.pi, pos: it.pos });
     const here = stop();
+    save({ kind: 'spare', c: it.c, pi: it.pi, pos: it.pos, num: num(here.box, here.section, it.pos) });
     const inHere = x.p.box === here.box && x.p.section === here.section;
     here.items.splice(here.items.indexOf(it), 1);
     const added = place(it.c, x);
     W.focus = inHere ? added.pos : null;
-    UI.ans = { kind: 'moved', c: it.c, pi: x.i, pos: x.p.card, box: x.p.box, section: x.p.section, here: inHere };
+    UI.ans = { kind: 'moved', c: it.c, pi: x.i, pos: x.p.card, num: num(x.p.box, x.p.section, x.p.card), box: x.p.box, section: x.p.section, here: inHere };
     if (!inHere) settle();
     return true;
   }
@@ -676,117 +753,141 @@ main.long { height: auto; min-height: 900px; }
   }
 
   /* ---------------------------------------------------------------- the section in his hand */
+  /* one row, back to front: every card a sliver, every wanted card pulled up out of it as a whole picture */
   function sectionObject(width) {
     const s = stop(), sec = secOf(s.box, s.section), N = sec.of;
     const cur = W.miss ? null : current();
     const gap = W.miss && W.miss.box === s.box && W.miss.section === s.section ? W.miss : null;
-    /* one slot a card; a wanted card's slot is wide enough to stand its picture in two heights */
+    /* slots are laid out from the whole take of the section, so nothing slides when a card leaves */
     const byPos = new Map(s.items.map((x) => [x.pos, x]));
-    if (gap) byPos.set(gap.pos, s.items.find((x) => x.pos === gap.pos));
     const n = byPos.size;
-    let a = 36, e = (width - a * n) / Math.max(1, N - n);
-    if (e < 4) { e = 4; a = (width - e * (N - n)) / n; }
-    if (e > 24) { e = 24; a = Math.min(70, (width - e * (N - n)) / n); }
+    const e = N > n ? Math.max(2.5, (width - 64 * n) / (N - n)) : 0;
+    const a = Math.min(64, (width - e * (N - n)) / n);
     const x = []; let at = Math.max(0, (width - a * n - e * (N - n)) / 2);
     for (let q = 1; q <= N; q++) { const w = byPos.has(q) ? a : e; x[q] = at + w / 2; at += w; }
-    const pw = Math.floor(Math.min(64, 2 * a - 5)), ph = Math.round(pw * 461 / 330);
-    const edgeTop = 200, low = edgeTop - 3 - ph, high = low - ph - 4;
-    const lastX = [-999, -999], tier = new Map();
-    [...byPos.keys()].sort((m, q) => m - q).forEach((q) => {
-      const t = x[q] - lastX[0] >= pw + 3 ? 0 : x[q] - lastX[1] >= pw + 3 ? 1 : 0;
-      tier.set(q, t); lastX[t] = x[q];
-    });
+    const pw = Math.floor(Math.min(54, a - 2)), ph = Math.round(pw * 461 / 330);
+    const lw = Math.min(60, Math.max(pw, Math.round(pw * 1.4))), lh = Math.round(lw * 461 / 330);
+    const BASE = 94, LIFT = 8;
     const lit = gap ? gap.pos : cur && cur.pos;
     const turnFrom = W.from === null ? 0 : W.from;
     let html = '<div class="tray"></div>';
-    const slip = Math.max(2, Math.min(6, e - 1.5));
     for (let q = 1; q <= N; q++) {
       const it = byPos.get(q);
-      let cls = 'ed', w = slip;
-      if ((gap && q === gap.pos) || (it && it.st === 'gone')) { cls += ' gone'; w = Math.max(6, slip); }
-      else if (it && it.st === 'sold') continue;
-      else if (cur && q === cur.pos) { cls += ' cur'; w = 9; }
-      else if (cur && !gap && q > turnFrom && q < cur.pos) { cls += ' turn'; w = Math.max(3, slip); }
-      else if (it) { cls += ' want'; w = Math.max(3, slip); }
+      if (it && it.st === 'sold') { html += '<span class="tick-in" style="left:' + (x[q] - 8).toFixed(1) + 'px">' + icon(P.check, 16, 2.6) + '</span>'; continue; }
+      let cls = 'ed', w = Math.max(1.5, Math.min(4, e - 1.5));
+      if (it) { w = Math.max(5, Math.min(12, a * 0.24)); cls += (gap && q === gap.pos) || it.st === 'gone' ? ' gone' : cur && q === cur.pos ? ' cur' : ' want'; }
+      else if (cur && !gap && q > turnFrom && q < cur.pos) cls += ' turn';
       html += '<i class="' + cls + '" style="left:' + (x[q] - w / 2).toFixed(1) + 'px;width:' + w.toFixed(1) + 'px"></i>';
     }
-    let tieY = 0;
     byPos.forEach((it, q) => {
       if (it.st === 'sold') return;
-      const isCur = q === lit;
-      const top = tier.get(q) ? high : low - (isCur ? 6 : 0);
-      if (isCur) tieY = top;
-      if (tier.get(q) || isCur) html += '<b class="stem' + (it.st === 'gone' ? ' lost' : isCur ? ' cur' : '') + '" style="left:' + (x[q] - 1).toFixed(1) + 'px;top:' + (top + ph) + 'px;height:' + (edgeTop - top - ph - (isCur && it.st !== 'gone' ? 10 : 0)) + 'px"></b>';
-      const box = 'left:' + (x[q] - pw / 2).toFixed(1) + 'px;top:' + top + 'px;width:' + pw + 'px;height:' + ph + 'px';
-      if (it.st === 'gone') { html += '<span class="hole" style="' + box + '" title="Not Here, Card ' + q + '"></span>'; return; }
-      const c = CARDS.get(it.c);
-      html += '<button class="pc' + (isCur ? ' cur' : '') + '" data-act="turn" data-i="' + q + '" aria-label="' + esc(c.name) + ', Card ' + q + '" title="' + esc(c.name) + ', Card ' + q + '" style="' + box + ';z-index:' + (isCur ? 3 : 1) + '"><img src="' + IMG(shotAt(it.c, it.pi).src) + '" alt=""></button>';
+      const isCur = q === lit, w = isCur ? lw : pw, h = isCur ? lh : ph;
+      const box = 'left:' + (x[q] - w / 2).toFixed(1) + 'px;top:' + (BASE - h - (isCur ? LIFT : 0)) + 'px;width:' + w + 'px;height:' + h + 'px';
+      if (it.st === 'gone') { html += '<span class="hole" style="' + box + '" title="Not Here"></span>'; return; }
+      const c = CARDS.get(it.c), label = esc(c.name) + ', Card ' + num(s.box, s.section, q);
+      html += '<button class="pc' + (isCur ? ' cur' : '') + '" data-act="turn" data-i="' + q + '" aria-label="' + label + '" title="' + label + '" style="' + box + ';z-index:' + (isCur ? 3 : 1) + '"><img src="' + IMG(shotAt(it.c, it.pi).src) + '" alt=""></button>';
     });
     if (lit) {
       /* the thin line from the big card down to its own place */
-      const cx = width / 2, tx = x[lit], y0 = gap ? -66 : -7, ym = 5, r = Math.min(6, Math.abs(tx - cx) / 2), d = tx > cx ? 1 : -1;
-      const path = r < 1 ? 'M' + cx + ' ' + y0 + 'V' + tieY
-        : 'M' + cx + ' ' + y0 + 'V' + (ym - r) + 'Q' + cx + ' ' + ym + ' ' + (cx + d * r) + ' ' + ym + 'H' + (tx - d * r) + 'Q' + tx + ' ' + ym + ' ' + tx + ' ' + (ym + r) + 'V' + tieY;
-      html += '<svg style="overflow:visible" width="' + width + '" height="220"><path d="' + path + '" fill="none" stroke="' + (gap ? 'var(--short)' : 'var(--blue)') + '" stroke-width="2"/></svg>';
+      const cx = width / 2, tx = x[lit], y0 = gap ? -68 : -10, ym = -3, r = Math.min(4, Math.abs(tx - cx) / 2), d = tx > cx ? 1 : -1;
+      const tip = BASE - lh - LIFT;
+      const path = r < 1 ? 'M' + cx + ' ' + y0 + 'V' + tip
+        : 'M' + cx + ' ' + y0 + 'V' + (ym - r) + 'Q' + cx + ' ' + ym + ' ' + (cx + d * r) + ' ' + ym + 'H' + (tx - d * r) + 'Q' + tx + ' ' + ym + ' ' + tx + ' ' + (ym + r) + 'V' + tip;
+      html += '<svg width="' + width + '" height="130"><path d="' + path + '" fill="none" stroke="' + (gap ? 'var(--short)' : 'var(--blue)') + '" stroke-width="2"/></svg>';
     }
     html += '<div class="ends"><span>Back</span><span>Front</span></div>';
     return '<div class="secobj" aria-label="' + esc(secName(s.box, s.section)) + ', back to front">' + html + '</div>';
   }
 
-  /* every other place of the card in hand, in its own row, each with its key; a section is named once */
+  /* every other copy of the card in hand, with its picture, its place and its key */
   function spareRow() {
     const s = stop(), cur = current();
     if (W.miss || !cur) return '';
     const sp = spares(cur.c);
     if (!sp.length) return '';
-    const groups = new Map();
+    const c = CARDS.get(cur.c), groups = new Map();
     sp.forEach((y, k) => {
-      const at = y.p.box === s.box && y.p.section === s.section ? 'This Section' : secName(y.p.box, y.p.section);
-      if (!groups.has(at)) groups.set(at, []);
-      groups.get(at).push({ y, k });
+      const here = y.p.box === s.box && y.p.section === s.section;
+      const at = secName(y.p.box, y.p.section);
+      if (!groups.has(at)) groups.set(at, { head: here ? 'This<br>Section' : esc(y.p.box) + '<br>Section ' + y.p.section, list: [] });
+      groups.get(at).list.push({ y, k });
     });
-    return '<div class="spares" id="spares"><span>Any Copy Will Do</span>' + [...groups].map(([at, list]) => '<span class="g"><em>' + esc(at) + ', Card</em>' +
-      list.map((q) => '<button data-act="spare" data-i="' + q.k + '" aria-label="Take ' + esc(at) + ', Card ' + q.y.p.card + '">' + q.y.p.card + (q.k < 9 ? ' ' + key(q.k + 1) : '') + '</button>').join('') + '</span>').join('') + '</div>';
+    return '<div class="spares" id="spares"><span class="lab">Any Copy<br>Will Do</span>' + [...groups].map(([at, g]) => '<div class="g"><em>' + g.head + '</em><div>' +
+      g.list.map((q) => { const n = num(q.y.p.box, q.y.p.section, q.y.p.card);
+        return '<button data-act="spare" data-i="' + q.k + '" aria-label="Take ' + esc(at) + ', Card ' + n + '"><img src="' + IMG(shot(c, q.y.p).src) + '" alt=""><span>' + n + (q.k < 9 ? key(q.k + 1) : '') + '</span></button>'; }).join('') + '</div></div>').join('') + '</div>';
   }
 
   /* ---------------------------------------------------------------- the walk */
+  /* the turn drawn: the cards he flips past, and the one that is his */
+  function pips(n, back) {
+    if (n < 2 || n > 20) return '';
+    const past = '<i></i>'.repeat(n - 1), mine = '<i class="mine"></i>';
+    return '<div class="pips" aria-hidden="true">' + (back ? mine + past : past + mine) + '</div>';
+  }
   function wayBlock(s, cur) {
     let head = '';
-    const pos = cur.pos;
+    const n = num(s.box, s.section, cur.pos);
     if (W.miss) head += '<div class="then">Then</div>';
+    else if (W.newSec) head += '<div class="newsec">New Section</div>';
     if (W.from === null) {
-      head += pos === 1 ? '<div class="on atback"><span class="a">At the</span><span class="b">Back</span></div>' : '<div class="on from"><span class="n">' + pos + '</span></div><div class="from-back">from the Back</div>';
+      head += n === 1 ? '<div class="on atback"><span class="a">At the</span><span class="b">Back</span></div>'
+        : '<div class="on from"><span class="n">' + n + '</span></div><div class="from-back">from the Back</div>' + pips(n);
     } else {
-      const d = pos - W.from;
-      if (d === 1) head += '<div class="on two">Next<br>One</div>';
-      else head += '<div class="on"><span class="n">' + Math.abs(d) + '</span><span class="w">' + (d > 0 ? 'on' : 'back') + '</span></div>';
+      /* counted from the gap that the last card left */
+      const d = n - num(s.box, s.section, W.from) + (cur.pos > W.from ? 1 : 0);
+      if (d === 1) head += '<div class="on next">Next One</div>';
+      else head += '<div class="on"><span class="n">' + Math.abs(d) + '</span><span class="w">' + (d > 0 ? 'on' : 'back') + '</span></div>' + pips(Math.abs(d), d < 0);
     }
-    return head + '<div class="place">Card ' + pos + '<span>of ' + secOf(s.box, s.section).of + '</span></div><div class="sect">' + esc(secName(s.box, s.section)) + '</div>';
+    /* "34 from the Back" is already the card's number, so it is not printed again */
+    const said = W.from === null && n > 1;
+    return head + (said ? '<div class="place of"><span>of ' + onHand(s.box, s.section) + '</span></div>' : '<div class="place">Card ' + n + '<span>of ' + onHand(s.box, s.section) + '</span></div>') + '<div class="sect">' + esc(secName(s.box, s.section)) + '</div>';
   }
 
-  /* the one place that answers a press: what happened, to which card, and Undo */
+  /* how many of this card are still to take: one now, the rest where they stand */
+  function takeBlock(s, cid) {
+    const left = leftOfCard(cid), here = wants(s).filter((x) => x.c === cid).length;
+    if (left < 2) return '<div class="takeN"><div class="t">Take ' + left + '</div></div>';
+    const boxes = new Map();
+    W.stops.forEach((q) => { if (q !== s) { const k = wants(q).filter((x) => x.c === cid).length; if (k) boxes.set(secName(q.box, q.section), k); } });
+    const lines = ['One now' + (here > 1 ? ', ' + (here - 1) + ' ahead' : '')];
+    if (left > here) lines.push(left - here === 1 && boxes.size === 1 ? '1 in ' + esc([...boxes.keys()][0]) : (left - here) + ' in later sections');
+    return '<div class="takeN"><div class="t">Take ' + left + '</div><div class="have" aria-hidden="true"><i class="now"></i>' + '<i></i>'.repeat(here - 1) + '<i class="far"></i>'.repeat(left - here) + '</div>' +
+      lines.map((l) => '<div class="s">' + l + '</div>').join('') + '</div>';
+  }
+
+  /* the one place that answers a press: what happened, whose envelope, and Undo */
   const UNDONE = { nothere: 'Not Here Undone', spare: 'Move Undone', swap: 'Choice Undone', pick: 'New Picks Undone' };
+  const shipWord = (name) => BUYER.get(name).ship;
+  const shipIcon = (name, s) => icon(shipWord(name) === 'Parcel' ? P.parcel : P.envelope, s || 18, 1.8);
   function answer(fresh) {
     const a = UI.ans;
     if (!a) return '';
-    const btn = past.length ? '<button class="btn" data-act="undo">Undo ' + key('U') + '</button>' : '';
-    const k = (s, cls) => '<span class="k' + (cls || '') + '">' + s + '</span>';
-    let cid = a.c, pi = a.pi, body = '', cls = '';
-    if (a.kind === 'sold') body = k('Sold, Card ' + a.pos) + '<b>' + esc(CARDS.get(cid).name) + '</b>';
-    else if (a.kind === 'moved') body = '<b>' + esc(CARDS.get(cid).name) + '</b>' + k('Now Take It At') + (a.here ? '<b>Card ' + a.pos + '</b>' : '<b>' + esc(a.box) + ', Section ' + a.section + '</b>' + k('Card ' + a.pos));
-    else if (a.kind === 'nothere') {
+    const miss = a.kind === 'nothere' && W.miss;
+    const btn = past.length ? '<button class="btn" data-act="undo">' + (miss ? 'Found It ' : 'Undo ') + key('U') + '</button>' : '';
+    const pic = (cid, pi) => '<img id="lastimg" src="' + IMG(shotAt(cid, pi).src) + '" alt="' + esc(CARDS.get(cid).name) + '">';
+    const row = (cid, pi, under) => '<div class="row">' + pic(cid, pi) + '<div><b>' + esc(CARDS.get(cid).name) + '</b>' + (under ? '<span>' + under + '</span>' : '') + '</div></div>';
+    const head = (k, who, under, cls) => '<div class="k' + (cls || '') + '">' + k + '</div>' + (who ? '<div class="who-big' + (cls || '') + '">' + who + '</div>' : '') + (under ? '<div class="u">' + under + '</div>' : '');
+    let body = '', cls = '';
+    if (a.kind === 'sold') {
+      /* whose envelope the card in his fingers goes into */
+      const got = gotBy(a.b), all = inWalk(a.b), sh = shortBy(a.b);
+      const full = got + sh >= all;
+      cls = ' into';
+      body = row(a.c, a.pi, 'Sold') + head(shipIcon(a.b) + 'Into ' + shipWord(a.b), esc(a.b), full ? '<span class="full">' + icon(P.check, 18, 2.6) + (sh ? got + ' In, ' + sh + ' Short' : all === 1 ? 'Its Only Card' : 'All ' + all + ' In') + '</span>' : got + ' of ' + all + ' In');
+    } else if (a.kind === 'moved') {
+      body = head('Now Take It At', a.here ? 'Card ' + a.num : esc(a.box), a.here ? '' : 'Section ' + a.section + ', Card ' + a.num) + row(a.c, a.pi);
+    } else if (a.kind === 'nothere') {
       const m = W.miss;
-      if (m && m.moved) { pi = m.moved.pi; body = k('Take It Later At') + '<b>' + esc(m.moved.box) + ', Section ' + m.moved.section + '</b>' + k('Card ' + m.moved.pos); }
-      else if (W.shorts.some((x) => x.c === cid && x.pos === a.pos)) { cls = ' short'; body = k('1 Short', ' h'); }
-      else body = k('Not Here, Card ' + a.pos) + '<b>' + esc(CARDS.get(cid).name) + '</b>';
+      if (m && m.moved) body = head('Take It Later At', esc(m.moved.box), 'Section ' + m.moved.section + ', Card ' + m.moved.num) + row(a.c, m.moved.pi);
+      else if (m && m.short) body = head('1 Short', '', '', ' short') + row(a.c, a.pi);
+      else body = head('Not Here', '', 'Card ' + a.num) + row(a.c, a.pi);
     } else if (a.kind === 'undone') {
-      cid = a.did.c; pi = a.did.pi;
-      if (a.did.kind === 'take') body = k('Put It Back') + '<b>between these two</b>';
-      else if (a.did.kind === 'pick') body = '<b>' + UNDONE.pick + '</b>';
-      else body = k(UNDONE[a.did.kind]) + '<b>' + esc(CARDS.get(cid).name) + '</b>' + (a.did.kind === 'swap' ? '' : k('Card ' + a.did.pos));
-    } else body = k('Walking') + '<b>' + a.n + (a.n === 1 ? ' Card' : ' Cards') + '</b>';
-    const img = cid ? '<img id="lastimg" src="' + IMG(shotAt(cid, pi).src) + '" alt="' + esc(CARDS.get(cid).name) + '">' : '';
-    return '<div class="ans' + cls + (fresh ? ' fresh' : '') + '" role="status">' + img + body + btn + '</div>';
+      const d = a.did;
+      if (d.kind === 'take') body = head(shipIcon(d.b) + 'Out of ' + shipWord(d.b), esc(d.b), 'Put it back here') + row(d.c, d.pi, 'Card ' + d.num);
+      else if (d.kind === 'pick') body = head(UNDONE.pick, '', '');
+      else body = head(UNDONE[d.kind], '', '') + row(d.c, d.pi, d.kind === 'swap' ? '' : 'Card ' + d.num);
+    } else body = head('Walking', a.n + (a.n === 1 ? ' Card' : ' Cards'), '');
+    return '<div class="ans' + cls + (fresh ? ' fresh' : '') + '" role="status">' + body + btn + '</div>';
   }
 
   function drawWalk(entering) {
@@ -802,18 +903,17 @@ main.long { height: auto; min-height: 900px; }
     let way;
     if (!miss) way = wayBlock(s, cur);
     else if (cur && after === s) way = wayBlock(s, cur);
-    else if (cur) way = '<div class="then">Then</div><div class="on two">New<br>Box</div><div class="sect">' + esc(secName(after.box, after.section)) + '</div>';
+    else if (cur) way = '<div class="then">Then</div><div class="on two">New<br>' + (after.box === s.box ? 'Section' : 'Box') + '</div><div class="sect">' + esc(secName(after.box, after.section)) + '</div>';
     else way = '<div class="on two">Last<br>One</div>';
-    const left = leftOfCard(cid), hereLeft = wants(s).filter((x) => x.c === cid).length;
+    const take = miss ? '' : takeBlock(s, cid);
     const undone = !miss && UI.ans && UI.ans.kind === 'undone' && UI.ans.did.kind === 'take';
-    const takeBlock = miss ? '' : '<div class="takeN"><div class="t">Take ' + left + '</div>' + (left > hereLeft ? '<div class="s">' + hereLeft + ' here, ' + (left - hereLeft) + ' later</div>' : '') + '</div>';
 
-    /* the two cards that stand around the place, the taken ones gone */
+    /* the two cards that stand around the place, the taken ones gone; past a section's end stands the next section */
     const sec = secOf(s.box, s.section);
     const gone = new Set(s.items.filter((x) => x.st === 'sold' || x.st === 'gone').map((x) => x.pos));
     W.shorts.filter((x) => x.box === s.box && x.section === s.section).forEach((x) => gone.add(x.pos));
     const near = (dir) => {
-      for (let q = pos + dir; q >= 1 && q <= sec.of; q += dir) {
+      for (let q = pos + dir; q >= 0 && q <= sec.of + 1; q += dir) {
         if (gone.has(q)) continue;
         const e = sec.at.get(q);
         if (e) return e;
@@ -826,12 +926,12 @@ main.long { height: auto; min-height: 900px; }
 
     let hand;
     if (!miss) hand = '<img class="spill" src="' + IMG(pic.src) + '" alt=""><img class="pool" src="' + IMG(pic.src) + '" alt=""><img class="big" src="' + IMG(pic.src) + '" alt="' + esc(c.name) + '">';
-    else hand = '<div class="ghost" role="status"><div class="h">Not at<br>Card ' + miss.pos + '</div><div class="nm">' + esc(c.name) + '</div></div>';
+    else hand = '<div class="ghost" role="status"><div class="h">Not at<br>Card ' + miss.num + '</div><div class="nm">' + esc(c.name) + '</div>' +
+      (miss.short ? '<div class="none">No Copy Left</div>' : '') + '<div class="check">Check Either Side</div></div>';
 
     const title = '<div class="title"><div class="nm' + (c.name.length > 30 ? ' long' : '') + '">' + (miss ? '' : esc(c.name)) + '</div>' +
       (miss ? '' : '<div class="mt">' + esc(c.set) + ' ' + esc(c.number) + ', ' + (c.foil ? '<b>Foil</b>, ' : '') + esc(c.condition) + (pic.note ? '<em>' + pic.note + '</em>' : '') + '</div>') + '</div>';
 
-    const total = buyersOf(cid).reduce((t, f) => t + f.qty, 0), sold = soldOfCard(cid);
     let who;
     const list = buyersOf(cid);
     if (miss && miss.short && choices().length) {
@@ -840,14 +940,18 @@ main.long { height: auto; min-height: 900px; }
       who = '<div class="for"><div class="h"><span class="d ask">Who Goes Without?</span></div>' + list.map((f) => {
         const i = opts.findIndex((o) => o.n === f.buyer), q = shortTo(cid, f.buyer), on = W.shorts[k].buyer === f.buyer;
         const n = '<b>' + (f.qty > 1 ? (f.qty - q) + ' of ' + f.qty : '') + (i >= 0 ? key(i + 1) : '') + '</b>';
-        return i < 0 ? '<p class="p' + (q ? ' without' : '') + '"><span>' + esc(f.buyer) + '</span>' + n + '</p>'
-          : '<button class="p' + (q ? ' without' : '') + '" data-act="choose" data-i="' + k + '" data-n="' + esc(f.buyer) + '" aria-pressed="' + on + '"><span>' + esc(f.buyer) + '</span>' + n + '</button>';
+        return i < 0 ? '<p class="p' + (q ? ' without' : '') + '">' + shipIcon(f.buyer, 17) + '<span>' + esc(f.buyer) + '</span>' + n + '</p>'
+          : '<button class="p' + (q ? ' without' : '') + '" data-act="choose" data-i="' + k + '" data-n="' + esc(f.buyer) + '" aria-pressed="' + on + '">' + shipIcon(f.buyer, 17) + '<span>' + esc(f.buyer) + '</span>' + n + '</button>';
       }).join('') + '</div>';
     } else {
+      /* each buyer by what is still owed: a tick for one who has it */
       who = '<div class="for"><div class="h"><span class="d">For</span><button data-act="lack">All Buyers ' + key('B') + '</button></div>' + list.map((f) => {
-        const q = shortTo(cid, f.buyer);
-        return '<button class="p' + (q ? ' without' : '') + '" data-act="buyer" data-n="' + esc(f.buyer) + '"><span>' + esc(f.buyer) + '</span><b>' + (q ? (f.qty - q) + ' of ' + f.qty : f.qty) + '</b></button>';
-      }).join('') + (sold && !miss ? '<div class="tkn">' + sold + ' of ' + total + ' Taken</div>' : '') + '</div>';
+        const q = shortTo(cid, f.buyer), got = soldTo(cid, f.buyer), rest = owed(cid, f.buyer);
+        const has = !q && !rest && got > 0;
+        const state = q ? (f.qty - q) + ' of ' + f.qty : has ? '<span aria-label="has it">' + icon(P.check, 20, 2.8) + '</span>' : got ? rest + ' of ' + f.qty : String(rest);
+        const just = UI.ans && UI.ans.kind === 'sold' && UI.ans.c === cid && UI.ans.b === f.buyer;
+        return '<button class="p' + (q ? ' without' : has ? ' has' : '') + (just ? ' just' : '') + '" data-act="buyer" data-n="' + esc(f.buyer) + '">' + shipIcon(f.buyer, 17) + '<span>' + esc(f.buyer) + '</span><b>' + state + '</b></button>';
+      }).join('') + '</div>';
     }
 
     const acts = miss ? '<button class="press" data-act="go"><span class="l">Go On</span>' + key('Space') + '</button>'
@@ -856,7 +960,7 @@ main.long { height: auto; min-height: 900px; }
 
     const width = narrow() ? 708 : 872;
     $('#main').innerHTML = '<div class="walk' + (entering && !calm() ? ' enter' : '') + (undone ? ' undone' : '') + '">' +
-      '<div class="col way">' + way + takeBlock + '</div>' +
+      '<div class="col way">' + way + take + '</div>' +
       nb('back', near(-1)) + CARDMARK('a') + '<div class="hand">' + hand + '</div>' + CARDMARK('b') + nb('front', near(1)) +
       title + sectionObject(width) + spareRow() + answer(UI.fresh) +
       '<div class="col who">' + who + '<div class="acts">' + acts + '</div></div>' +
@@ -869,23 +973,27 @@ main.long { height: auto; min-height: 900px; }
     const width = narrow() ? 708 : 1312;
     const byPos = new Map(list.map((x) => [x.pos, x]));
     let a = 90, e = (width - a * list.length) / Math.max(1, N - list.length);
-    if (e < 3) { e = 3; a = Math.max(90, (width - e * (N - list.length)) / list.length); }
+    if (e < 3) { e = 3; a = Math.min(90, (width - e * (N - list.length)) / list.length); }
     if (e > 30) e = 30;
+    const cw = Math.floor(Math.min(86, a - 4)), ch = Math.round(cw * 461 / 330);
     let at = Math.max(0, (width - a * list.length - e * (N - list.length)) / 2), row = '';
     for (let q = 1; q <= N; q++) {
       const it = byPos.get(q), w = it ? a : e, cx = at + w / 2;
       at += w;
       row += '<i class="ed' + (it ? ' want' : '') + '" style="left:' + (cx - (it ? 3 : 0.75)).toFixed(1) + 'px"></i>';
-      if (it) row += '<div class="pc" style="left:' + (cx - 43).toFixed(1) + 'px"><img src="' + IMG(shotAt(it.c, it.pi).src) + '" alt="' + esc(CARDS.get(it.c).name) + '" title="' + esc(CARDS.get(it.c).name) + '"><span>Card ' + q + '</span></div>';
+      if (it) row += '<div class="pc" style="left:' + (cx - cw / 2).toFixed(1) + 'px;width:' + cw + 'px"><img style="width:' + cw + 'px;height:' + ch + 'px" src="' + IMG(shotAt(it.c, it.pi).src) + '" alt="' + esc(CARDS.get(it.c).name) + '" title="' + esc(CARDS.get(it.c).name) + '"><span>' + (cw < 80 ? '' : 'Card ') + num(s.box, s.section, q) + '</span></div>';
     }
     const m = UI.ans;
     const said = m && m.kind === 'moved' ? '<div class="said" role="status"><b>' + esc(CARDS.get(m.c).name) + '</b> moved to <b>' + esc(m.box) + ', Section ' + m.section + ', Card ' + m.pos + '</b></div>' : '';
+    /* the last card of the box still has an envelope to go into */
+    const last = m && m.kind === 'sold' ? '<div class="lastin"><img src="' + IMG(shotAt(m.c, m.pi).src) + '" alt="' + esc(CARDS.get(m.c).name) + '"><div><span>' + shipIcon(m.b, 20) + 'Into ' + shipWord(m.b) + '</span><b>' + esc(m.b) + '</b></div></div>' : '';
     $('#main').innerHTML = '<div class="boxp">' +
-      '<div class="away">' + icon(P.check, 24, 2.4) + 'Put away ' + esc(W.change.box) + '</div>' +
+      '<div class="away">' + (W.change.box ? icon(P.check, 24, 2.4) + 'Put away ' + esc(W.change.box) : '') + '</div>' + last +
       '<div class="head"><div><div class="take-out">Take Out</div><div class="box">' + esc(s.box) + '</div><div class="sn">Section ' + s.section + '</div></div>' +
       '<div class="cnt"><strong>' + list.length + '</strong><span>' + (list.length === 1 ? 'Card' : 'Cards') + ' to Take</span></div></div>' +
       '<div class="boxrow"><div class="rl"></div>' + row + '<span class="e" style="left:0">Back</span><span class="e" style="right:0">Front</span></div>' +
-      said + '<div class="foot"><button class="btn" data-act="undo">Undo ' + key('U') + '</button><button class="press" data-act="go"><span class="l">Go On</span>' + key('Space') + '</button></div></div>';
+      said + '<div class="foot">' + (past.length ? '<button class="btn" data-act="undo">Undo ' + key('U') + '</button>' : '<button class="btn" data-act="buyers">Buyers ' + key('Esc') + '</button>') +
+      '<button class="press" data-act="go"><span class="l">Go On</span>' + key('Space') + '</button></div></div>';
   }
 
   /* ---------------------------------------------------------------- the first page */
@@ -914,11 +1022,13 @@ main.long { height: auto; min-height: 900px; }
     });
     let best = null, lone = null;
     const most = Math.max(1, ...list.map((q) => q.n));
-    for (let k = 3.4; k >= 0.75; k -= 0.05) {
+    /* a small pick has the room for large cards */
+    const cap = list.length <= 2 ? 300 : list.length <= 4 ? 250 : list.length <= 7 ? 210 : 178;
+    for (let k = 6; k >= 0.75; k -= 0.05) {
       const rows = [];
       let line = [], used = 0, fits = true;
       list.forEach((q) => {
-        const b = BASE(q.n), cw = Math.min(178, Math.max(52, Math.round(b[0] * k))), fig = Math.round(Math.max(b[1], Math.min(184, 108 * Math.max(1, k * 0.7)) * Math.sqrt(q.n / most)));
+        const b = BASE(q.n), cw = Math.min(cap, Math.max(52, Math.round(b[0] * k))), fig = Math.round(Math.max(b[1], Math.min(184, 108 * Math.max(1, k * 0.7)) * Math.sqrt(q.n / most)));
         const head = String(q.n).length * fig * 0.54 + 8 + (q.s.box.length > 7 ? 76 : 63);
         const w = Math.ceil(Math.max(q.prints.length * cw + (q.prints.length - 1) * 3, head));
         const h = Math.round(fig * 0.8) + 7 + Math.round(cw * 461 / 330) + 8;
@@ -973,7 +1083,7 @@ main.long { height: auto; min-height: 900px; }
     const shelf = (q) => {
       const ch = Math.round(q.cw * 461 / 330);
       return '<div class="shelf"><div class="h"><span class="c" style="font-size:' + q.fig + 'px">' + q.n + '</span><span class="w">' + esc(q.s.box) + '<br><span>Section ' + q.s.section + '</span></span></div><div class="cards">' +
-        q.prints.map((p) => '<figure title="' + esc(CARDS.get(p.c).name) + '"><img style="width:' + q.cw + 'px;height:' + ch + 'px" src="' + IMG(shotAt(p.c, p.pi).src) + '" alt="' + esc(CARDS.get(p.c).name) + '">' + (p.n > 1 ? '<figcaption>' + p.n + '</figcaption>' : '') + '</figure>').join('') + '</div></div>';
+        q.prints.map((p) => '<figure title="' + esc(CARDS.get(p.c).name) + '"><img style="width:' + q.cw + 'px;height:' + ch + 'px" src="' + IMG(shotAt(p.c, p.pi).src) + '" alt="' + esc(CARDS.get(p.c).name) + '">' + (p.n > 1 ? '<figcaption>×' + p.n + '</figcaption>' : '') + '</figure>').join('') + '</div></div>';
     };
     const room = narrow() ? 720 : 996;
     const packed = pack(stops, room, narrow() ? 4000 : 868);
@@ -996,7 +1106,7 @@ main.long { height: auto; min-height: 900px; }
   }
 
   /* ---------------------------------------------------------------- what a buyer lacks */
-  const lackOrder = () => W.names.map((n) => BUYER.get(n)).map((b) => ({ b, n: cardsLeft(b.name) + b.notInBoxes })).sort((a, z) => z.n - a.n);
+  const lackOrder = () => W.names.map((n) => BUYER.get(n)).map((b) => ({ b, n: cardsLeft(b.name) + shortBy(b.name) + b.notInBoxes })).sort((a, z) => z.n - a.n);
 
   /* where this buyer's copies of a card come from: the takes in walk order go to the oldest order first */
   function placesFor(cid, name) {
@@ -1006,9 +1116,10 @@ main.long { height: auto; min-height: 900px; }
     let skip = 0;
     for (const n of oldestFirst(cid)) { if (n === name) break; skip += owed(cid, n); }
     const at = new Map();
-    takes.slice(skip, skip + (W.only.includes(name) ? want : 0)).forEach((s) => { const k = secName(s.box, s.section); at.set(k, (at.get(k) || 0) + 1); want--; });
-    if (want > 0) at.set('Not in This Walk', want);
-    return [...at];
+    takes.slice(skip, skip + (W.only.includes(name) ? want : 0)).forEach((s) => { if (!at.has(s.box)) at.set(s.box, new Set()); at.get(s.box).add(s.section); want--; });
+    const lines = [...at].flatMap(([box, set]) => [esc(box), ...[...set].map((n) => 'Section ' + n)]);
+    if (want > 0) lines.push('Not in This Walk');
+    return lines;
   }
 
   function drawLack() {
@@ -1018,30 +1129,43 @@ main.long { height: auto; min-height: 900px; }
     D.cards.forEach((c) => {
       if (!qtyOf(c.id, b.name)) return;
       const got = soldTo(c.id, b.name), sh = shortTo(c.id, b.name), rest = owed(c.id, b.name);
-      if (got) hand.push({ name: c.name, src: c.photo, at: [['', got]] });
-      if (sh) short.push({ name: c.name, src: c.photo, at: [['Not Here', sh]], cls: ' short' });
+      if (got) hand.push({ name: c.name, src: c.photo, n: got, at: [] });
+      if (sh) short.push({ name: c.name, src: c.photo, n: sh, at: ['Not Here'], cls: ' short' });
       if (rest) {
-        const at = placesFor(c.id, b.name);
         const i = W.stops.findIndex((s, k) => k >= W.si && wants(s).some((x) => x.c === c.id));
-        come.push({ name: c.name, src: c.photo, at, order: i < 0 ? 999 : i });
+        come.push({ name: c.name, src: c.photo, n: rest, at: placesFor(c.id, b.name), order: i < 0 ? 999 : i });
       }
     });
     come.sort((a, z) => a.order - z.order);
     const miss = D.missing.filter((m) => m.for.some((f) => f.buyer === b.name)).sort((a, z) => Boolean(a.sealed) - Boolean(z.sealed))
-      .map((m) => ({ name: m.name, src: m.photo, at: [[m.sealed ? 'Sealed' : m.last || '', sum(m.for.filter((f) => f.buyer === b.name), (f) => f.qty)]] }));
-    const item = (x) => '<div class="it' + (x.cls || '') + '">' + (x.src ? '<img src="' + IMG(x.src) + '" alt="' + esc(x.name) + '">' : '<span class="pack">' + icon(P.pack, 24, 1.5) + '</span>') +
-      '<span class="nm">' + esc(x.name) + '</span><span class="pls">' + x.at.map((p) => '<i>' + esc(p[0]) + '</i><b>' + p[1] + '</b>').join('') + '</span></div>';
-    const grp = (title, a, small) => '<div class="grp' + (a.length ? '' : ' none') + '"><h3><b>' + sum(a, (x) => sum(x.at, (p) => p[1])) + '</b>' + title + (small || '') + '</h3>' + a.map(item).join('') + '</div>';
+      .map((m) => {
+        const last = m.sealed ? ['Sealed'] : m.last ? m.last.split(', ').map(esc) : [];
+        return { name: m.name, src: m.sealed ? '' : m.photo, n: sum(m.for.filter((f) => f.buyer === b.name), (f) => f.qty), at: last, cls: ' nib' + (m.sealed ? ' sealed' : '') };
+      });
+    /* what is in hand is known by sight, so it stands small beside the name; the rest gets the room */
+    const groups = [['Still to Come', come], ['Not in Boxes', miss]].filter((g) => g[1].length);
+    const room = narrow() ? 440 : 1040, most = Math.max(1, ...groups.map((g) => g[1].length));
+    const w = narrow() ? 104 : Math.max(92, Math.min(150, Math.floor((room + 12) / most) - 12));
+    const small = (title, a, cls) => (a.length ? '<div class="held' + cls + '"><h3><b>' + sum(a, (x) => x.n) + '</b> ' + title + '</h3><div>' +
+      a.map((x) => '<figure title="' + esc(x.name) + '"><img src="' + IMG(x.src) + '" alt="' + esc(x.name) + '">' + (x.n > 1 ? '<figcaption>×' + x.n + '</figcaption>' : '') + '</figure>').join('') + '</div></div>' : '');
+    const tile = (x) => '<figure class="it' + (x.cls || '') + '">' + (x.src ? '<img src="' + IMG(x.src) + '" alt="' + esc(x.name) + '">' : '<span class="pack">' + icon(P.pack, 48, 1.3) + '</span>') +
+      '<figcaption><span class="nm">' + (x.n > 1 ? '<b>' + x.n + '</b> ' : '') + esc(x.name.replace(/ \([^)]*\)$/, '')) + '</span>' + (/\(([^)]*)\)$/.test(x.name) ? '<span class="var">' + esc(x.name.match(/\(([^)]*)\)$/)[1]) + '</span>' : '') + x.at.map((l) => '<span class="pl">' + l + '</span>').join('') + '</figcaption></figure>';
+    const grp = ([title, a]) => '<div class="grp' + (title === 'Not in Boxes' ? ' nib' : '') + '"><h3><b>' + sum(a, (x) => x.n) + '</b>' + title + (title === 'Not in Boxes' ? '<small>Where Last Seen</small>' : '') + '</h3><div class="tiles">' + a.map(tile).join('') + '</div></div>';
+    const inCard = !W.change && over() === false && (W.miss ? W.miss.c : (current() || {}).c);
+    const holds = new Set(inCard ? buyersOf(inCard).map((f) => f.buyer) : []);
     const veil = document.createElement('div');
-    veil.innerHTML = '<div class="veil" data-act="close"></div><div class="lack" role="dialog" aria-label="What ' + esc(b.name) + ' still lacks"><nav><div class="kh"><span>Still Lacks</span><span>' + key('↑') + ' ' + key('↓') + '</span></div>' +
-      list.map((x) => '<button data-act="buyer" data-n="' + esc(x.b.name) + '"' + (x.b.name === b.name ? ' aria-current="true"' : '') + '><span>' + esc(x.b.name) + '</span><b>' + x.n + '</b></button>').join('') + '</nav>' +
-      '<div class="body"><div class="top"><h2>' + esc(b.name) + '</h2><span>' + b.ship + ', ordered ' + (b.ordered === '1 days ago' ? '1 day ago' : b.ordered) + '</span><button class="btn" data-act="close">Close ' + key('B') + '</button></div>' +
-      '<div class="cols"><div>' + grp('In Hand', hand, hand.length ? '' : '<small>none yet</small>') + (short.length ? grp('Short', short) : '') + grp('Still to Come', come) + '</div>' +
-      '<div>' + (miss.length ? grp('Not in Boxes', miss, '<small class="seen">Last Seen</small>') : '') + '</div></div></div></div>';
+    veil.innerHTML = '<div class="veil" data-act="close"></div><div class="lack" role="dialog" aria-label="What ' + esc(b.name) + ' still lacks" style="--tw:' + w + 'px"><nav><div class="kh"><span>Still Lacks</span>' + (holds.size ? '<span class="lg"><i class="holds"></i>Wants It</span>' : '') + '<span>' + key('↑') + ' ' + key('↓') + '</span></div>' +
+      list.map((x) => '<button data-act="buyer" data-n="' + esc(x.b.name) + '"' + (x.b.name === b.name ? ' aria-current="true"' : '') + '><span>' + esc(x.b.name) + '</span>' + (holds.has(x.b.name) ? '<i class="holds" title="Wants the card in your hand" aria-label="wants the card in your hand"></i>' : '') + '<b>' + x.n + '</b></button>').join('') + '</nav>' +
+      '<div class="body"><div class="top"><div class="who-h"><h2>' + esc(b.name) + '</h2><span>' + shipIcon(b.name, 18) + b.ship + ', ordered ' + (b.ordered === '1 days ago' ? '1 day ago' : b.ordered) + '</span></div>' + (hand.length || short.length ? small('In Hand', hand, '') + small('Short', short, ' short') : '<span class="none-yet">Nothing in Hand Yet</span>') + '<button class="btn" data-act="close">Close ' + key('B') + '</button></div>' +
+      groups.map(grp).join('') + '</div></div>';
     $('#main').append(...veil.children);
+    /* the largest tile at which the whole order stands without a scroll */
+    const panel = $('.lack'), body = $('.lack .body');
+    for (let t = w; t > 92 && body.scrollHeight > body.clientHeight; t -= 4) panel.style.setProperty('--tw', (t - 4) + 'px');
   }
 
   /* ---------------------------------------------------------------- the end */
+  /* the walk began as shelves of sections; it ends as shelves of envelopes, all on one screen */
   function drawDone() {
     const soldN = items().filter((x) => x.st === 'sold').length;
     const buyers = W.names.map((n) => BUYER.get(n));
@@ -1050,38 +1174,57 @@ main.long { height: auto; min-height: 900px; }
     const opts = choices();
     const shorts = W.shorts.map((x, k) => {
       const c = CARDS.get(x.c), mine = opts.filter((o) => o.k === k);
-      return '<div class="sc"><img src="' + IMG(shotAt(x.c, x.pi).src) + '" alt="' + esc(c.name) + '"><div><div class="nm">' + esc(c.name) + '</div><div class="why">Not at Card ' + x.pos + ', ' + esc(secName(x.box, x.section)) + '</div></div>' +
+      return '<div class="sc"><img src="' + IMG(shotAt(x.c, x.pi).src) + '" alt="' + esc(c.name) + '"><div class="nm">' + esc(c.name) + '</div><div class="why">Not at Card ' + x.num + ', ' + esc(secName(x.box, x.section)) + '</div>' +
         (mine.length ? '<div class="ask" role="group" aria-label="Who goes without ' + esc(c.name) + '"><span class="q">Who Goes Without?</span>' + mine.map((o) => '<button class="btn" data-act="choose" data-i="' + k + '" data-n="' + esc(o.n) + '" aria-pressed="' + (x.buyer === o.n) + '">' + esc(o.n) + ' ' + key(opts.indexOf(o) + 1) + '</button>').join('') + '</div>'
           : '<div class="ask"><span class="wo">' + esc(x.buyer) + ' goes without</span></div>') + '</div>';
     }).join('');
-    const groups = buyers.map((b) => {
-      const rows = [];
+    const envs = buyers.map((b) => {
+      const figs = [];
       let got = 0, all = 0, short = 0;
       D.cards.forEach((c) => {
         if (!qtyOf(c.id, b.name)) return;
         const g = soldTo(c.id, b.name), sh = shortTo(c.id, b.name), rest = owed(c.id, b.name);
         got += g; short += sh; all += qtyOf(c.id, b.name);
-        const row = (cls, pic, n) => '<div class="row' + cls + '">' + pic + '<span>' + esc(c.name) + '</span><b>' + n + '</b></div>';
-        const img = '<img src="' + IMG(c.photo) + '" alt="">';
-        if (sh) rows.unshift(row(' short', '<i class="x"></i>', sh + ' Short'));
-        if (g) rows.push(row('', img, g));
-        if (rest) rows.push(row(' left', img, rest + ' Left'));
+        if (sh) figs.unshift({ cls: 'short', c, n: sh });
+        if (g) figs.push({ cls: '', c, n: g });
+        if (rest) figs.push({ cls: 'left', c, n: rest });
       });
-      const count = got < all ? got + ' of ' + all : got;
-      return { short, got, size: rows.length + 1, html: '<div class="gb"><button class="h" data-act="buyer" data-n="' + esc(b.name) + '">' + icon(b.ship === 'Parcel' ? P.parcel : P.envelope, 17) + '<span>' + esc(b.name) + '</span><b' + (short ? ' class="short"' : '') + '>' + count + '</b></button>' + rows.join('') + '</div>' };
-    }).sort((a, z) => (z.short > 0) - (a.short > 0) || (z.got - a.got));
-    /* even columns: the next buyer goes under the shortest one; every row is one height, so the view ends on a row */
-    const cols = Array.from({ length: narrow() ? 3 : 4 }, () => ({ size: 0, html: '' }));
-    groups.forEach((g) => { const c = cols.reduce((a, b) => (b.size < a.size ? b : a)); c.size += g.size; c.html += g.html; });
+      return { b, figs, got, all, short };
+    }).sort((a, z) => (z.short > 0) - (a.short > 0) || z.got - a.got);
     const rows = buyers.filter((b) => b.notInBoxes).sort((a, z) => z.notInBoxes - a.notInBoxes)
-      .map((b) => '<button class="br" data-act="buyer" data-n="' + esc(b.name) + '"><span class="who-n">' + esc(b.name) + '</span>' + bar(b.name, 88) + '</button>').join('');
-    $('#main').innerHTML = '<div class="done"><div class="tally"><div class="t"><strong>' + soldN + '</strong>Sold</div>' + (W.shorts.length ? '<div class="t sh"><strong>' + W.shorts.length + '</strong>Short</div>' : '') + '</div>' +
-      '<div class="dacts"><button class="btn" data-act="undo">Undo ' + key('U') + '</button>' + (leftN ? '<button class="press" data-act="walk">Walk the ' + leftN + ' Left</button>' : '') + '<button class="btn" data-act="new">New Walk ' + key('N') + '</button></div>' +
-      '<div class="dgrid"><div>' + (shorts ? '<div class="shorts">' + shorts + '</div>' : '') + '<div class="goods">' + cols.map((c) => '<div>' + c.html + '</div>').join('') + '</div></div>' +
-      '<aside class="nibp"><h3><strong>' + nib + '</strong>Not in Boxes</h3>' + LEGEND() + rows + '</aside></div></div>';
-    /* the first view ends on a row: rows are 64px, so the lists start a whole number of rows above the fold */
-    const goods = $('.goods');
-    if (goods && !narrow()) goods.style.marginTop = (((900 - goods.offsetTop) % 64) + 64) % 64 + 'px';
+      .map((b) => '<button class="br" data-act="buyer" data-n="' + esc(b.name) + '"><span class="who-n">' + esc(b.name) + '</span>' + bar(b.name, 76) + '</button>').join('');
+    const a = UI.ans;
+    const last = a && a.kind === 'sold' ? '<div class="lastin"><img src="' + IMG(shotAt(a.c, a.pi).src) + '" alt="' + esc(CARDS.get(a.c).name) + '"><div><span>' + shipIcon(a.b, 18) + 'Last Into ' + shipWord(a.b) + '</span><b>' + esc(a.b) + '</b></div></div>' : '';
+    $('#main').innerHTML = '<div class="done"><header><div class="tally"><div class="t"><strong>' + soldN + '</strong>Sold</div>' + (W.shorts.length ? '<div class="t sh"><strong>' + W.shorts.length + '</strong>Short</div>' : '') + '</div>' +
+      '<div class="dacts">' + last + '<button class="btn" data-act="undo">Undo ' + key('U') + '</button>' + (leftN ? '<button class="press" data-act="walk">Walk the ' + leftN + ' Left</button>' : '') + '<button class="btn" data-act="new">New Walk ' + key('N') + '</button></div></header>' +
+      (shorts ? '<div class="shorts">' + shorts + '</div>' : '') +
+      '<div class="dgrid"><div class="envs"></div><aside class="nibp"><h3><strong>' + nib + '</strong>Not in Boxes</h3>' + LEGEND() + rows + '</aside></div></div>';
+    packEnvs($('.envs'), envs);
+  }
+  /* the largest card at which every envelope stands on the one screen */
+  function packEnvs(host, envs) {
+    const room = host.clientWidth, tall = narrow() ? 100000 : 900 - host.getBoundingClientRect().top - scrollY - 16;
+    const count = (v) => (v.got < v.all ? v.got + ' of ' + v.all : String(v.got));
+    let cw = narrow() ? 52 : 72, rowsOut = [];
+    for (; cw >= 36; cw -= 1) {
+      const rows = [];
+      envs.forEach((v) => {
+        const head = count(v).length * 12 + v.b.name.length * 8.6 + 34;
+        const w = Math.ceil(Math.max(v.figs.length * cw + (v.figs.length - 1) * 3 + 2, head));
+        let row = rows.find((r) => r.used + 16 + w <= room);
+        if (!row) rows.push(row = { used: -16, list: [] });
+        row.used += 16 + w; row.list.push(Object.assign({ w }, v));
+      });
+      rowsOut = rows;
+      if (rows.length * (Math.round(cw * 461 / 330) + 34) + (rows.length - 1) * 18 <= tall) break;
+    }
+    const ch = Math.round(cw * 461 / 330);
+    const size = 'width:' + cw + 'px;height:' + ch + 'px';
+    const fig = (f) => '<figure class="' + f.cls + '" title="' + esc(f.c.name) + '">' + (f.cls === 'short' ? '<i style="' + size + '" aria-label="' + esc(f.c.name) + ', short"></i>' : '<img style="' + size + '" src="' + IMG(f.c.photo) + '" alt="' + esc(f.c.name) + '">') +
+      (f.cls ? '<figcaption>' + (f.cls === 'short' ? 'Short' : 'Left') + '</figcaption>' : f.n > 1 ? '<figcaption>×' + f.n + '</figcaption>' : '') + '</figure>';
+    const gap = rowsOut.length > 1 ? Math.max(18, Math.min(30, Math.floor((tall - rowsOut.length * (ch + 34)) / (rowsOut.length - 1)))) : 18;
+    host.style.rowGap = gap + 'px';
+    host.innerHTML = rowsOut.map((r) => '<div class="erow">' + r.list.map((v) => '<div class="env' + (v.short ? ' short' : '') + '" style="width:' + v.w + 'px"><button class="h" data-act="buyer" data-n="' + esc(v.b.name) + '" title="' + esc(v.b.name) + ', ' + v.b.ship + '"><b>' + count(v) + '</b><span>' + esc(v.b.name) + '</span>' + shipIcon(v.b.name, 16) + '</button><div class="cards">' + v.figs.map(fig).join('') + '</div></div>').join('') + '</div>').join('');
   }
 
   /* ---------------------------------------------------------------- render and motion */
@@ -1155,13 +1298,14 @@ main.long { height: auto; min-height: 900px; }
     if (name === 'resume') { UI.view = 'walk'; UI.picked.clear(); return render(); }
     if (name === 'new') { W = null; past = []; UI.picked.clear(); UI.view = 'first'; UI.lack = null; UI.ans = null; return render(); }
     if (name === 'take') return doTake();
+    if (name === 'buyers') { UI.view = 'first'; return render(); }
     if (name === 'nothere') { if (notHere()) { UI.fresh = false; render(); } return; }
     if (name === 'go') { if (goOn()) { UI.fresh = false; render(true); } return; }
     if (name === 'undo') { if (undo()) { UI.fresh = false; render(true); } else refuse(el || $('[data-act="take"]'), 'Nothing to Undo'); return; }
     if (name === 'turn') { if (!W.miss) { W.focus = i; render(true); } return; }
-    if (name === 'spare') { if (pickSpare(i)) { UI.fresh = true; render(true); } else refuse($('#spares'), 'No Other Copy'); return; }
+    if (name === 'spare') { if (pickSpare(i)) { UI.fresh = true; render(true); } else refuse($('#spares') || $('.hand'), 'No Other Copy'); return; }
     if (name === 'choose') { if (choose(i, n)) { UI.fresh = false; render(); } return; }
-    if (name === 'lack') { const c = W.miss ? W.miss.c : (current() || {}).c; UI.lack = c ? buyersOf(c)[0].buyer : lackOrder()[0].b.name; return render(); }
+    if (name === 'lack') { UI.lack = lackOrder()[0].b.name; return render(); }
     if (name === 'buyer') { UI.lack = n; return render(); }
     if (name === 'close') { UI.lack = null; return render(); }
   }
@@ -1226,7 +1370,7 @@ main.long { height: auto; min-height: 900px; }
       return;
     }
     if (l === 'b') { act('lack'); return; }
-    if (W.change) { if (k === ' ' && !ev.repeat) act('go'); return; }
+    if (W.change) { if (k === ' ' && !ev.repeat) act('go'); else if (k === 'Escape' && !past.length) act('buyers'); return; }
     if (W.miss) {
       if (k === ' ' && !ev.repeat) act('go');
       else if (/^[1-9]$/.test(k) && W.miss.short) { const o = choices()[k - 1]; if (o) act('choose', o.k, o.n); }
@@ -1248,7 +1392,8 @@ main.long { height: auto; min-height: 900px; }
     UI.view = s === 'first' ? 'first' : 'walk';
     if (s !== 'first') {
       start(ALL());
-      const press = (n) => { for (let i = 0; i < n; i++) take(); };
+      goOn();   /* the first box is in hand */
+      const press = (n) => { for (let i = 0; i < n; i++) { take(); if (W.change && i < n - 1) goOn(); } };
       if (s === 'mid' || s === 'buyer') press(7);
       if (s === 'sold') { press(9); UI.fresh = true; }
       if (s === 'missing') { press(11); notHere(); }
