@@ -1962,7 +1962,8 @@ function ReleaseListings({
       setPlan(null)
     } catch (err) {
       if (stillOpen(pressedOn)) setTrouble(describeFailure(err))
-      else sayFailedAway(record, err, 'Release of', 'Open Release on that box to see what its listings hold now.')
+      /* A Release that was written leaves the box no Release row, so this names the sheet and a figure it always draws. */
+      else sayFailedAway(record, err, 'Release of', 'Open Manage on that box and check its Listing-held count.')
     } finally {
       note({ out: null })
     }
