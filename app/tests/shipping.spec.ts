@@ -941,6 +941,7 @@ test('an export that runs out of time is let go, with a sentence that says why',
   await page.clock.runFor(120_000)
 
   await expectLetGo(page)
+  await expect.poll(() => unloadPrevented(page), 'an export the server dropped still holds the page').toBe(false)
   await expect.soft(page.locator('.shipping-note')).toContainText(/expired|ran out|no longer/i)
   await expect.soft(page.locator('.shipping-note'), 'the expired card names a number of minutes').not.toContainText(
     A_TIME_SPAN,
@@ -1558,6 +1559,7 @@ test('an export with no orders that expires offers to close it, not to clear a l
   await open(page, { batch: batchOf([], { expires_in: 90 }) })
   await readExport(page)
   await expect(page.getByRole('button', { name: 'Forget this export' })).toBeVisible()
+  expect(await unloadPrevented(page), 'an export with no order holds the page').toBe(false)
 
   await page.clock.runFor(120_000)
 
