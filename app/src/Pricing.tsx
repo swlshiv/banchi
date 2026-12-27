@@ -2924,7 +2924,7 @@ export function Pricing() {
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
       if (outcome === 'not_live') {
         /* OVER THE ONE LIST (`stamp` null) no Send was ever off, and "these prices" would name its own. */
-        if (stamp === null) continue
+        
         /* A CHECK THAT COULD NOT READ WHAT WAS SENT proved nothing about these prices. */
         const unread = sends.status?.markdown_outcomes?.some((one) => one.stamp === hold.stamp && one.unread) === true
         toast(
@@ -2953,7 +2953,7 @@ export function Pricing() {
   const sendHold = stamp === null ? null : (holds.get(stamp) ?? null)
   const sendHeld = sendHold !== null
   /* THIS VISIT'S HELD PRESS SAYS IT, AND SO DOES THE READ'S OWN RECEIPT AFTER A RELOAD. */
-  const unrecorded = saysBanchi(sendHold?.failure) || readPushed?.unknown?.silent === 'banchi'
+  const unrecorded = saysBanchi(sendHold?.failure)
   /* WHAT THE PRESS WOULD CARRY: nothing of a read that was sent, whatever is typed since. The apply is still asked about a
      price it will refuse, so that the refusal is written down and named; the count leaves it out (`staysOut`). */
   const going = wasSent ? [] : pushable.filter((edit) => staysOut(edit.sku) === null)

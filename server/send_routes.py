@@ -2986,8 +2986,7 @@ def _unknown(
         "file": (record.get("files") or [None])[0],
         "cause": cause,
         "at": store_clock.iso(now),
-        **({"silent": "banchi"} if ours else {}),
-    }
+        }
     record["check_after"] = store_clock.iso(now + _lag())
     record["phase"] = PHASE_DONE
     _write(directory, record)
@@ -4620,8 +4619,7 @@ def _markdown_hold(
         "staged": staged,
         "cause": cause,
         "at": store_clock.iso(now),
-        **silent,
-    }
+        }
     record.pop("outcome", None)
     record["check_after"] = store_clock.iso(now + _lag())
     pipeline_routes._write_push(directory, record)
