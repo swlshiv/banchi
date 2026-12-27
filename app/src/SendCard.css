@@ -336,10 +336,10 @@
 .pricing-bar[data-tall] .send-older-list {
   max-height: min(40vh, 360px);
 }
-/* A PHONE'S BAR IS PINNED TO THE BOTTOM (`Pricing.css`), so there the list opens upward. A tall one is not pinned,
-   and its list opens downward. */
+/* A PHONE'S BAR IS PINNED TO THE BOTTOM (`Pricing.css`), so there the list opens upward. */
 @media (max-width: 639px) {
-  .pricing-bar:not([data-tall]) .send-older-list {
+  .send-older-list,
+  .pricing-bar[data-tall] .send-older-list {
     inset: auto 0 100% 0;
     margin: 0 0 var(--bn-1);
     max-height: min(40vh, 360px);

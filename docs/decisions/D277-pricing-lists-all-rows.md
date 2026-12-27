@@ -16,7 +16,7 @@ The send itself is the entry with slug
 | Q1 | What does Pricing show first? | Every row. The rows that need the owner go on top, then the rest by value. |
 | Q2 | Which rows need the owner? | No market price, or worth $5 or more, or a typed price 25% or more away from today's market. Count these on the owner's store first. |
 | Q3 | What does Send do when some rows have no price? | It sends every ready copy. The rows with no price stay on the list. |
-| Q4 | Where does the slim bar sit? | At the top and sticky at 1440 and 720. On a phone, one line pinned above the tab bar. A bar taller than the window less 8rem is not pinned, on a phone too. |
+| Q4 | Where does the slim bar sit? | At the top and sticky at 1440 and 720. On a phone, one line pinned above the tab bar. |
 | Q5 | Where do the store rule and the cut-off live? | One line above the list, with "Change". Change opens one sheet: the rule, the cut-off, and a box's own cut-off. |
 | Q6 | How does the owner mark down live listings? | Reopened by the owner: live listings join the one list as suggestion rows, with no Live tab (`docs/specs/pricing-suggest.md`, section 5, step 4). Until that build lands, the Live tab stands. |
 | Q7 | Does one press also send a mark-down? | Yes, one press. There is no "Put the old prices back" control for a mark-down or a batch Post. A one-card price change has an Undo (D273, one press sends listings live). |

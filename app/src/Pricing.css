@@ -34,8 +34,7 @@
   box-shadow: var(--bn-shadow-1);
 }
 /* A BAR TALLER THAN THE WINDOW LESS 8rem DOES NOT STICK (`Pricing.tsx` `measureBar` marks it). It stays positioned,
-   so the lists it opens still paint over the worklist. A phone's bar is pinned to the bottom unless it is that tall
-   (below). */
+   so the lists it opens still paint over the worklist. A phone's bar is pinned to the bottom (below). */
 @media (min-width: 640px) {
   .pricing-bar[data-tall] { position: relative; }
 }
@@ -264,7 +263,9 @@
 .pricing-row input,
 .pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
 /* A bar that does not stick covers no row, so no room is left for it. */
-.pricing:has(.pricing-bar[data-tall]) .pricing-row :is(input, button) { scroll-margin-block-start: var(--bn-4); }
+@media (min-width: 640px) {
+  .pricing:has(.pricing-bar[data-tall]) .pricing-row :is(input, button) { scroll-margin-block-start: var(--bn-4); }
+}
 
 .pricing-thumb {
   position: relative;
@@ -696,8 +697,6 @@ span.pricing-thumb { cursor: default; }
     border-bottom: 0;
     box-shadow: var(--bn-shadow-2);
   }
-  /* A TALL BAR IS NOT PINNED: pinned, it covers the page and the presses under it. */
-  .pricing-bar[data-tall] { position: relative; bottom: auto; }
   .pricing-says, .pricing-bar-says, .pricing-tally { display: none; }
   /* A SENT READ STILL SAYS SO, and how to change a price: its Send is off, and nothing else says why. */
   .pricing-says:has(.pricing-bar-next):not([data-off]),
@@ -705,7 +704,7 @@ span.pricing-thumb { cursor: default; }
   .pricing-bar:has(.pricing-tally) .send-more-press { display: inline-flex; }
   .pricing-bar:has(.pricing-tally) .send-act:not([data-more='open']) .send-door { display: none; }
   .pricing-bar .send-card, .pricing-bar:has(.pricing-tally) .send-card { flex: 1 1 auto; }
-  .pricing-body:not(:has(.pricing-bar[data-tall])) { padding-bottom: calc(var(--pricing-bar-h, 0px) + var(--bn-4)); }
+  .pricing-body { padding-bottom: calc(var(--pricing-bar-h, 0px) + var(--bn-4)); }
   /* FINDING #9 (the Opus review round, re-fixed in the delta review): at 390 the fixed
      `.pricing-bar` sits above the phone tab bar, and a toast's own default `bottom` put its
      Undo UNDER that bar — a fade-out tap aimed at Undo landed on Send instead. Cleared by the
@@ -713,7 +712,7 @@ span.pricing-thumb { cursor: default; }
      breathing room, so the toast always clears whatever the bar is showing (Send N copies,
      or the collapsed one-line phone shape). Re-keyed off `.pricing-bar` — pr3's own rename of
      `.pricing-ship`, which is why this rule went missing the first time. */
-  body:has(.pricing-bar:not([data-tall])) .bn-toasts {
+  body:has(.pricing-bar) .bn-toasts {
     bottom: calc(64px + env(safe-area-inset-bottom) + var(--bn-2) + var(--pricing-bar-h, 0px) + var(--bn-4));
   }
 }
