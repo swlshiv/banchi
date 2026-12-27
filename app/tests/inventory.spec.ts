@@ -10438,6 +10438,55 @@ for (const screen of [
   })
 }
 
+/* THE BAND'S FAILED PRICE READ IS ASKED AGAIN BY WHAT ASKS THE OTHER FAILED READS AGAIN: Reread, a write and the
+ * server's return. The person presses no Try Again. */
+for (const c of [
+  { whose: 'a card with no run', cards: CARDS, price: '$7.31' },
+  { whose: 'a card on a run', cards: JOINED, price: '$3.47' },
+]) {
+  for (const by of ['Reread', 'a write', 'the server coming back'] as const) {
+    test(`a failed price read for ${c.whose} is read again by ${by}`, async ({ page }) => {
+      const server = { up: true }
+      let failing = true
+      const refusal = { status: 503, code: 'store_unreadable' }
+      await open(page, BOXES, { cards: c.cards, search: (query) => searchAnswer(query, c.cards) }, () => ({ ...PRICING, held_market_readings: LATEST }), SALE, {
+        pricingRefusal: () => (failing ? refusal : null),
+        retire: () => ({ ...masterPull(TAKE('offered')), body: { ...(masterPull(TAKE('offered')).body as object), position: '2/3', index: 3, reason: 'lost', take_off: null } }),
+        beforeGoto: async () => {
+          await page.route(/\/pipeline\/price-now\?/, (route) =>
+            failing
+              ? route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code, message: 'Refused by the test.' } }) })
+              : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }) }),
+          )
+          await page.route(/\/status$/, (route) => (server.up ? route.fallback() : route.abort()))
+        },
+      })
+      await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+      const figure = marketFigure(page)
+      await expect(figure, 'the first read did not fail').toContainText('Could not be read')
+      if (by === 'the server coming back') {
+        server.up = false
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await expect(page.locator('.bn-banner'), 'the server is stopped and the shell does not say so').toBeVisible()
+        failing = false
+        await serverReturns(page, server)
+      } else if (by === 'Reread') {
+        failing = false
+        await openCardOps(page)
+        await page.getByRole('menuitem', { name: 'Reread' }).click()
+      } else {
+        failing = false
+        const retired = page.waitForResponse(/\/retire$/)
+        await copyRow(page, CARD_3).getByRole('button', { name: 'Retire' }).click()
+        await page.locator('.inventory-retire-reason', { hasText: 'Lost' }).click()
+        await retired
+      }
+      await expect(bandMarket(page), `${by} did not read the band's price again`).toHaveText(c.price)
+      await expect(figure.getByRole('button', { name: 'Try Again' })).toHaveCount(0)
+    })
+  }
+}
+
 test('a run left while its price read is tried again draws the price when he comes back', async ({ page }) => {
   let failing = true
   await open(

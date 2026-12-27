@@ -5075,11 +5075,12 @@ export type SendSummary = {
   /** Price-only rows (Add to Quantity 0): cards already live whose typed price this send
    *  changed. The mixed send, the owner's ruling of 2026-09-24. */
   prices: number
-  /** What the check past the wait found of those prices. `live` is TCGplayer's price then. */
+  /** What the check past the wait found of those prices. `live` is TCGplayer's price then, and `since` is the first
+   *  read that did not find the new one. */
   price_check: {
     expected: number
     matched: number
-    missing: { sku: string; name: string; price: string; live: string | null }[]
+    missing: { sku: string; name: string; price: string; live: string | null; since?: string }[]
     /** Cards with no copy live at the check: sold out, so there is no price to show. Settled. */
     gone?: { sku: string; name: string }[]
   } | null
