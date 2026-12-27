@@ -4654,10 +4654,11 @@ export function Pricing() {
     if (carries.prices.some((change) => change.sku === now.sku)) return false
     return now.ticked ?? !hidesUnder(now, stored)
   }).length
-  /* A HELD CARD THAT DOES NOT READ AS SETTLED OFF says why, else it is only not in this send. */
+  /* A HELD CARD THAT DOES NOT READ AS SETTLED OFF says why, else it is only not in this send. The words and their press
+     are no wider than the room the line holds, so the bar is no taller for them. */
   const keptWords =
     [
-      heldForSale > 0 ? `this send takes off ${count(heldForSale, 'copy', 'copies')}` : null,
+      heldForSale > 0 ? `${count(heldForSale, 'copy', 'copies')} ${heldForSale === 1 ? 'comes' : 'come'} off` : null,
       unfiledForSale > 0 ? `${count(unfiledForSale, 'copy', 'copies')} still for sale` : null,
       keptOff > 0 && mayBeForSale > 0 ? `${count(mayBeForSale, 'copy', 'copies')} may still be for sale` : null,
     ]
@@ -4720,7 +4721,7 @@ export function Pricing() {
   const tally = (
     <div className="pricing-tally">
       {pricedTile}
-      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`This send takes off ${ROOM_COUNT} copies. Show Them`}>
+      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`This send takes off ${ROOM_COUNT} copies. Show`}>
         {/* WHAT THE PRESS DOES, and what may still be for sale that it does not settle. */}
         {heldForSale > 0 ? (
           <>
@@ -4976,7 +4977,7 @@ export function Pricing() {
                   `${ROOM_COUNT} rises, up ${ROOM_MONEY} in all`,
                   `${ROOM_COUNT} falls, down ${ROOM_MONEY} in all`,
                   `${ROOM_COUNT} typed by you, listing for ${ROOM_MONEY}`,
-                  `${ROOM_COUNT} kept off TCGplayer, this send takes off ${ROOM_COUNT} copies Show Them`,
+                  `${ROOM_COUNT} kept off TCGplayer, ${ROOM_COUNT} copies still for sale`,
                   `${ROOM_COUNT} cards need a price, not in this send Price Them`,
                 ].map((longest) => (
                   <span key={longest} data-room={longest} />

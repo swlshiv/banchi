@@ -48,7 +48,7 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
 - **The bar says what the press does before it.** One value (`app/src/SendCard.tsx` `PressCarries`) holds the
   copies that go, the prices that change, the live copies that move and the held copies that come off. The
   headline, the figures, the tiles, the press and its lists draw it, and the press posts it. The press counts
-  copies and price changes, never SKUs, and names the copies that come off. "Show Them" lists them by card.
+  copies and price changes, never SKUs, and names the copies that come off. "Show" beside that count lists them by card.
   A take-off that is not confirmed, or was turned away, reads as copies that may still be for sale. A price
   change named as having no file leaves the counts. After a rule press, the price list's line says how many more
   price changes show after a reload: not a card kept off, an unticked listing or a saved price. The Review warning

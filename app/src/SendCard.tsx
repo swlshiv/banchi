@@ -1391,10 +1391,11 @@ export function HeldOffList({ takes, cards }: { readonly takes: readonly HeldTak
         onClick={() => setOpen((on) => !on)}
         aria-expanded={shown}
         aria-controls={shown ? listId : undefined}
+        aria-label={`${shown ? 'Hide' : 'Show'} Copies That Come Off`}
       >
         <span className="send-toggle">
-          <span aria-hidden={shown ? undefined : 'true'} data-hidden={shown ? undefined : 'true'}>Hide Them</span>
-          <span aria-hidden={shown ? 'true' : undefined} data-hidden={shown ? 'true' : undefined}>Show Them</span>
+          <span data-hidden={shown ? undefined : 'true'}>Hide</span>
+          <span data-hidden={shown ? 'true' : undefined}>Show</span>
         </span>
       </Button>
       {!shown ? null : (
