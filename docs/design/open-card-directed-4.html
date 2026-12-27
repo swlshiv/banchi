@@ -316,6 +316,8 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .band.top.grow{flex:1;height:auto}
 .band.solo.fit{flex:none}
 .solo.fit .lane{padding:16px 4px 14px}
+.solo.fit.n2 .lane{padding-top:13px}
+.solo.fit.n2 .names{margin-bottom:3px}
 .solo.fit .trio{gap:0;justify-content:space-between}
 .solo.fit .names b{font-size:19px;line-height:20px}
 .solo.fit .nb.edge{aspect-ratio:330/461;height:auto}
@@ -401,14 +403,24 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .one .crow .ra{flex-direction:row;align-items:center;gap:4px}
 .one .crow .ra .ib{width:26px;height:40px}
 .one .crow .put{grid-column:3 / 6;grid-row:1;align-self:start;justify-self:center}
-.cols2:not(.one) .crow .put{white-space:normal;margin:0 0 4px -12px;text-wrap:balance}
+.cols2:not(.one) .crow .put{white-space:normal;margin:0 0 2px -11px;text-wrap:balance;letter-spacing:-.015em}
 .crow .put{font-size:18px;font-weight:800;line-height:19px;color:var(--way);white-space:nowrap;margin-left:-13px}
 .crow.sold .l .n .fig{color:var(--money);font-size:28px;line-height:.9}
 .crow.sold .l .n{height:38px;gap:3px}
 .crow.sold .l .n em{margin:0 0 1px}
 .crow.sold .nb img{box-shadow:0 0 0 2px var(--way),var(--card-shadow)}
-.crow.sold .mid .nl.f{border-top:0;margin-top:0;padding-top:0}
-.crow.sold .mid .nl.f::before{top:0}
+/* Put It Back Between takes two lines of the row, so the hairline between the two names sits closer. */
+.crow.sold .mid .nl.f{margin-top:1px;padding-top:1px}
+.crow.sold .mid .nl.f::before{top:1px}
+/* In one column every part of a sold row keeps its place on one line, with Put It Back Between above the names. */
+.one .crow.sold>*{grid-row:1}
+.one .crow.sold>.l{grid-column:1}
+.one .crow.sold>.nb{grid-column:2}
+.one .crow.sold>.nl{grid-column:3}
+.one .crow.sold>.own{grid-column:4}
+.one .crow.sold>.nl.r{grid-column:5}
+.one .crow.sold>.own~.nb{grid-column:6}
+.one .crow.sold>.ra{grid-column:7}
 .more{flex:none;align-self:center;margin-top:-2px;background:var(--paper);box-shadow:var(--float-shadow);border-radius:9px;padding:6px 14px;font-size:14px;font-weight:700;color:var(--way);white-space:nowrap;z-index:6}
 
 /* ---- price over time: a small card that surfaces at the price, never over a copy ---- */
@@ -896,11 +908,6 @@ function nl(x, side, cls){
   const [a,b] = split(x.n.name);
   return `<div class="nl${cls}"><b class="nm">${esc(a)}</b>${awayText(x) || (b?`<span class="nm">${esc(b)}</span>`:'')}</div>`;
 }
-/* In a sold row the middle also says where the card goes, so each name keeps to one line. */
-function nlOne(x, side, cls){
-  const t = x.n ? split(x.n.name).filter(Boolean).join(', ') : side+' of Section';
-  return `<div class="nl${cls}"><b class="nm">${esc(t)}</b></div>`;
-}
 function crow(i, wide){
   const c = card().copies[i], sold = st.sold.includes(i), p = placeNow(i), hand = st.hand===i;
   const held = !wide && hand && st.held===i;
@@ -915,7 +922,7 @@ function crow(i, wide){
     <div class="ra">${sold ? undoBtn(i) : sellBtn(i, i<9?i+1:'') + icons()}</div></article>`;
   return open + `<div class="l">${num}${sold ? undoBtn(i) : sellBtn(i, held ? 'S' : i<9 ? i+1 : '')}<div class="ra">${sold ? '' : icons()}</div></div>
     ${nbPic(back,'Back')}
-    <div class="mid">${put}${sold ? nlOne(back,'Back','') + nlOne(front,'Front',' f') : nl(back,'Back','') + nl(front,'Front',' f')}</div>
+    <div class="mid">${put}${nl(back,'Back','')}${nl(front,'Front',' f')}</div>
     ${nbPic(front,'Front')}
   </article>`;
 }
@@ -1295,12 +1302,19 @@ function render(){ rail(); list(); stage(); }
 function clearFly(){ document.querySelectorAll('.bill').forEach(b => b.remove()); }
 const BILL = `<svg viewBox="0 0 52 30"><rect x="1" y="1" width="50" height="28" rx="4" style="fill:var(--paper);stroke:var(--money);stroke-width:2"/><circle cx="26" cy="15" r="6.5" style="fill:color-mix(in srgb,var(--money) 22%,transparent);stroke:var(--money);stroke-width:1.8"/><path d="M8 9v0M44 21v0" style="stroke:var(--money);stroke-width:3.5;stroke-linecap:round"/></svg>`;
 const FAN = [[-17,4,-13],[0,-3,-2],[18,3,10]];
-/* The free place right of the name. */
+/* The free place right of the name, else right of the price changes. The fan reaches 46px each side of its middle;
+   where neither line has that much clear room, no banknotes are drawn. */
 function landing(){
   const h = $('#head h2'); if(!h) return null;
   const r = document.createRange(); r.selectNodeContents(h);
-  const t = r.getBoundingClientRect(), edge = (h.closest('.ident') || $('#head')).getBoundingClientRect().right;
-  return [Math.min(t.right+58, edge-44) + scrollX, t.top + t.height*.5 + scrollY];
+  const edge = (h.closest('.ident') || $('#head')).getBoundingClientRect().right;
+  const asks = $('#head .asks')?.getBoundingClientRect();
+  for(const [t,end] of [[r.getBoundingClientRect(), edge], [$('#head .price')?.getBoundingClientRect(), asks ? asks.left : edge]]){
+    if(!t) continue;
+    const x = Math.min(t.right+58, end-44);
+    if(x-46 >= t.right+4) return [x + scrollX, t.top + t.height*.5 + scrollY];
+  }
+  return null;
 }
 const at3 = (x,y,r,s=1) => `translate(${x}px,${y}px) rotate(${r}deg) scale(${s})`;
 function bill(){ const d = document.createElement('div'); d.className = 'bill'; d.innerHTML = BILL; document.body.appendChild(d); return d; }

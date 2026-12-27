@@ -10,7 +10,7 @@ One large card names what is in hand. Every copy shows only what differs: where 
 4. Up to seven copies large; from eight, whole rows. Rows drop own photos. Neighbors are 90px wide or more, so 16 copies are two views: ten, then six.
 5. Under the large card in rows: each section and where its copies stand. A press goes there.
 6. A run of one card names the nearest different one, 2 Cards Away. The touching card goes unsaid.
-7. A sold copy keeps its place: Sold, was N, Put It Back Between. Counts and today's mark follow; banknotes land by the name.
+7. A sold copy keeps its place: Sold, was N, Put It Back Between. Its row keeps its height. Counts and today's mark follow. Banknotes land by the name, else by the price changes, else none are drawn.
 8. Price line at rest, sales priced. Point or P adds low to high, sold per day and sales against market, over the head, with the card's name.
 9. A search for one name shows its prints side by side.
 
