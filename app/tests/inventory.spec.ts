@@ -608,18 +608,32 @@ function searchAnswer(query: string, cards: Cards = CARDS) {
     ),
   ]
 
+  const copyRow = (key: string, held: Cards[string], has_photo: boolean) => ({
+    key,
+    state: held.state,
+    state_at: held.state_at,
+    has_photo,
+    place: held.place,
+    /* As `_copy_row` sends it: a named card's copy carries its `cid`. */
+    ...(held.cid === undefined ? {} : { cid: held.cid }),
+  })
   const copiesOf = (sku: string) =>
     Object.entries(cards)
       .filter(([, held]) => held.sku === sku)
-      .map(([key, held]) => ({
-        key,
-        state: held.state,
-        state_at: held.state_at,
-        has_photo: true,
-        place: held.place,
-        /* As `_copy_row` sends it: a named card's copy carries its `cid`. */
-        ...(held.cid === undefined ? {} : { cid: held.cid }),
-      }))
+      .map(([key, held]) => copyRow(key, held, true))
+
+  /* As `do_search` sorts the matched records with no SKU: a move's record whose card now stands in a matched group rides
+     in that group's `copies`, last, and adds nothing to its fields or counts. Every other one has its own group. */
+  const leftBehind = new Map<string, ReturnType<typeof copyRow>[]>()
+  const unfiled: ReturnType<typeof copyRow>[] = []
+  for (const [key, held] of Object.entries(cards)) {
+    if (!reached.has(key) || held.state !== 'moved' || held.sku !== null) continue
+    const stands = movedCardStandsAt(key, cards)
+    const sku = stands === null ? null : (cards[stands]?.sku ?? null)
+    const row = copyRow(key, held, false)
+    if (sku !== null && skus.includes(sku)) leftBehind.set(sku, [...(leftBehind.get(sku) ?? []), row])
+    else unfiled.push(row)
+  }
 
   return {
     query,
@@ -655,18 +669,28 @@ function searchAnswer(query: string, cards: Cards = CARDS) {
            binds below a playset, which is most of the store. Derived here rather than written
            as a number so the fixture cannot claim a denominator its own `on_hand` contradicts. */
         listable: Math.min(4, on_hand),
-        copies,
+        copies: [...copies, ...(leftBehind.get(sku) ?? [])],
       }
-    }).concat(movedRecords(reached, cards)),
+    }).concat(unfiledGroup(unfiled, cards)),
   }
 }
 
-/** The group `do_search` gives the matched records with no SKU, last. Only a move's own record is drawn here: it has
- *  left, so the group holds nothing on hand. */
-function movedRecords(reached: ReadonlySet<string>, cards: Cards) {
-  const copies = Object.entries(cards)
-    .filter(([key, held]) => reached.has(key) && held.state === 'moved' && held.sku === null)
-    .map(([key, held]) => ({ key, state: held.state, state_at: held.state_at, has_photo: false, place: held.place, cid: held.cid }))
+/** The key of the card a move's record leads to now (`cli/resolve.py:follow_moved`), or null where it leads to none. */
+function movedCardStandsAt(from: string, cards: Cards): string | null {
+  const said = cards[from]?.stands_at
+  if (said !== undefined) return said
+  const seen = new Set<string>()
+  let at = from
+  while (cards[at]?.state === 'moved' && cards[at]?.moved_to && !seen.has(at)) {
+    seen.add(at)
+    at = cards[at]!.moved_to!
+  }
+  return cards[at] === undefined || cards[at]!.state === 'moved' ? null : at
+}
+
+/** The group `do_search` gives the matched records with no SKU that no matched group took, last. Only a move's own
+ *  record is drawn here: it has left, so the group holds nothing on hand. */
+function unfiledGroup(copies: readonly { key: string }[], cards: Cards) {
   if (copies.length === 0) return []
   return [{
     sku: null as unknown as string,
@@ -11851,10 +11875,17 @@ test('F8 — the top match being sold says so, with a press that reveals it', as
   const cards: Cards = {
     '2/1': card({ index: 1, state: 'sold', name: 'Hand Hammer', sku: '9002001', section: 1, sectionStart: 1, sectionEnd: 1 }),
     '7/38': card({ index: 38, state: 'identified', name: 'Jayce, Hammer in Hand', sku: '9002002', section: 1, sectionStart: 1, sectionEnd: 40, box: 7, boxName: 'ME01 spares', boxTotal: 40 }),
+    /* The sold copy moved here before it sold: its old place keeps a record, which is no copy. */
+    '2/2': { ...card({ index: 2, state: 'moved', name: 'Hand Hammer', sku: null, section: 1, sectionStart: 1, sectionEnd: 1 }), moved_to: '2/1' },
   }
   const store: Store = {
     cards,
-    search: (query) => ({ query, groups: [rankedGroup('9002001', 1, cards), rankedGroup('9002002', 2, cards)] }),
+    /* The server files that record in the matched group of the card it leads to. */
+    search: (query) => {
+      const record = searchAnswer('Hand Hammer', cards).groups.flatMap((group) => group.copies).filter((copy) => copy.key === '2/2')
+      const top = rankedGroup('9002001', 1, cards)
+      return { query, groups: [{ ...top, copies: [...top.copies, ...record] }, rankedGroup('9002002', 2, cards)] }
+    },
   }
   await open(page, TWO_BOXES, store, () => PRICING, SALE, { route: '/#/inventory?box=7', hideSold: null })
   await page.getByRole('searchbox').fill('hand hammer')
@@ -14023,10 +14054,116 @@ test('ux-wave1: the Inventory search query is in the hash and survives a reload'
   await open(page)
   const search = page.getByRole('searchbox').first()
   await expect(search, 'the Inventory search is drawn').toBeVisible()
+  const typed = page.waitForResponse(/\/search\?/)
   await search.fill('Thievul')
   await expect.poll(() => page.evaluate(() => location.hash), { message: 'the query reaches the hash' }).toContain('Thievul')
+  await typed
+  /* After the reload the search answers before the boxes, as on a large store. */
+  await boxesAfterSearch(page)
   await page.reload()
   await expect(page.getByRole('searchbox').first(), 'the query is restored after a reload').toHaveValue('Thievul')
+  await expect(page.locator('.browse-sectfold').first(), 'the box that holds the match is not drawn after a reload').toBeVisible()
+  await expect(page.getByText(/^Nothing matches/), 'a search that matches was said to match nothing').toHaveCount(0)
+})
+
+/* Holds each boxes read until a search has answered and the page has drawn from it, so the order of the two reads is
+ * fixed: the order in which a search with no match leaves no box from the first. Install it just before a load whose
+ * address has a `q`. */
+async function boxesAfterSearch(page: Page) {
+  let searched = gate()
+  page.on('response', async (response) => {
+    if (!/\/search\?/.test(response.url())) return
+    const asked = searched
+    try {
+      await response.finished()
+      await afterPaint(page)
+    } catch {
+      return /* a reload took the page that asked */
+    }
+    asked.release()
+  })
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    await searched.promise
+    await route.fallback()
+  })
+  return {
+    again: () => {
+      searched = gate()
+    },
+  }
+}
+
+/* What a search that matches nothing draws, however the text got there. */
+async function expectNothingMatches(page: Page, how: string) {
+  await expect(page.getByText(/^Nothing matches/), `${how}: the page does not say that nothing matches`).toHaveCount(1)
+  await expect(page.getByRole('searchbox').first(), `${how}: the search box does not hold the text`).toHaveValue('zzzzqq')
+  await expect(page.locator('.browse-filterbar'), `${how}: the filter bar is not drawn`).toBeVisible()
+  await expect(page.locator('.browse-body-loading'), `${how}: the loading shapes are still there`).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Clear the search' }), `${how}: no press clears the search`).toHaveCount(1)
+  await expect(page.getByText(/No boxes yet|No cards captured yet/), `${how}: the store was called empty`).toHaveCount(0)
+}
+
+for (const width of [1440, 820]) {
+  test(`a search in the address that matches nothing draws the page, and clearing it opens a box, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    let searched!: Awaited<ReturnType<typeof boxesAfterSearch>>
+    await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, {
+      route: `${VIEW_ROUTE}?q=zzzzqq`,
+      settle: VIEW,
+      beforeGoto: async () => {
+        searched = await boxesAfterSearch(page)
+      },
+    })
+    await expectNothingMatches(page, 'opened by its address')
+
+    await page.getByRole('button', { name: 'Clear the search' }).click()
+    await expect(page.locator('.browse-sectfold').first(), 'clearing the search opens no box').toBeVisible()
+    const opened = await page.locator('.browse-map .boxops-identity').innerText()
+
+    await page.getByRole('searchbox').first().fill('zzzzqq')
+    await expectNothingMatches(page, 'typed by hand')
+
+    await expect.poll(() => page.evaluate(() => location.hash), { message: 'the query reaches the hash' }).toContain('zzzzqq')
+    searched.again()
+    await page.reload()
+    await expectNothingMatches(page, 'reloaded')
+
+    await page.goto(VIEW_ROUTE)
+    await page.reload()
+    await expect(page.locator('.browse-map .boxops-identity'), 'clearing opened another box than a visit with no search').toHaveText(opened, { useInnerText: true })
+  })
+}
+
+/* The same empty list of boxes, reached with no search: a filter no box holds, and a box in the address that is gone. */
+for (const [what, query] of [
+  ['a filter that no box holds', 'game=pokemon&set=Unleashed'],
+  ['a box that is gone', 'box=99'],
+] as const) {
+  test(`an address with ${what} draws the page, not its loading shapes`, async ({ page }) => {
+    await open(page, facetBoxes(), STORE, () => PRICING, SALE, { route: `${VIEW_ROUTE}?${query}`, settle: VIEW })
+
+    await expect(page.getByRole('searchbox').first(), 'the search box is not drawn').toBeVisible()
+    await expect(page.locator('.browse-body-loading'), 'the loading shapes are still there').toHaveCount(0)
+    await expect(page.getByText(/No boxes yet|No cards captured yet/), 'the store was called empty').toHaveCount(0)
+    if (query.startsWith('game=')) {
+      await page.locator('.browse-filterbar').getByRole('button', { name: /^Clear/ }).first().click()
+      await expect(page.locator('.browse-map .boxops-identity'), 'clearing the filter opens no box').toBeVisible()
+    }
+  })
+}
+
+test('a search in the address while the boxes are unread keeps the unread notice', async ({ page }) => {
+  await page.route(/\/search\?/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ query: 'zzzzqq', groups: [] }) }),
+  )
+  await openBare(
+    page,
+    (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }),
+    { route: `${VIEW_ROUTE}?q=zzzzqq`, view: VIEW },
+  )
+
+  await expect(page.getByText('Could not read your boxes'), 'the unread notice is gone').toBeVisible()
+  await expect(page.getByText(/^Nothing matches|No boxes yet/), 'unread boxes were called empty or without a match').toHaveCount(0)
 })
 
 /* `TWO_BOXES` with `count` sections in the box a card is moved to, so the Move dialog lists that many rows. */
