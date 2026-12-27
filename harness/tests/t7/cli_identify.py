@@ -2918,7 +2918,11 @@ def check_identity_binding(checks: Checks) -> None:
             "control: runs of one day whose box or count differ are told apart with no start time",
             shared,
         )
-        # A third run of that day reads like the card's run: only the start time differs.
+        # A third run of that day reads like the card's run: only the start time differs. It claims a card of the
+        # box, or Past Runs draws it as a run of a deleted box, which reads otherwise.
+        capture_server.do_capture(capture_payload(60))
+        with Store().write() as snapshot:
+            snapshot.inventory.cards["60/2"].run = "2026-12-14-box60-03"
         made_run("2026-12-14-box60-03", "2026-12-14T21:30:00+00:00", 60, 12)
         alike = refused_said()
         checks.ok(
