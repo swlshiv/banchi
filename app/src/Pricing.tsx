@@ -5243,7 +5243,7 @@ export function Pricing() {
                       if (!readView || sheet?.stamp !== stamp) return null
                       if (wasSent ? !passedBy(sku.sku) : readStale || closed !== null) return null
                       const why = staysOut(sku.sku)
-                      return why === 'earlier_lower' || why === 'below_floor' || why === 'unreadable' ? whyNotSent({ why }, cut, true) : null
+                      return why === 'earlier_lower' || why === 'below_floor' || why === 'unreadable' || why === 'suggested' ? whyNotSent({ why }, cut, true) : null
                     })()}
                     sentSuggestion={readsAsSuggestion(sku.sku)}
                     sent={savedOn(sku) !== null && wentOut(sku.sku)}
