@@ -223,7 +223,7 @@ def find_own(
     if found is None or (is_photo_cid(cid) and found == path(cid, home)):
         return found
     digest = digest_of(cid)
-    return found if digest is not None and sha256_of(found) == digest else None
+    return found
 
 
 def sha256_of(target: Path) -> str:
