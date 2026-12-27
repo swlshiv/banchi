@@ -7015,7 +7015,7 @@
       "links": [
         {
           "label": "The picture page",
-          "url": "https://claude.ai/artifact/RzH3wPgmy351e8ZpfFJkkg"
+          "url": "https://claude.ai/artifact/VJ593duThN1FZQG6fcUsAm"
         }
       ],
       "n": 310,
@@ -7223,7 +7223,7 @@
     "reds-and-chosen-row": {
       "added": "2026-12-27T05:37:20Z",
       "alone": true,
-      "context": "Goal: every word can be read, in each of your four looks.\nProblem (goal): in Carnival Midway and Abyssal Bloom a red word on the row you have chosen is hard to read, and only you can say which color you like there.\nBased on (measured): a red word on a chosen row reads 3.4 to 1 in Carnival Midway and 3.3 to 1 in Abyssal Bloom today, and small words need 4.5 to 1 (app/src/tokens.css).\nBased on (measured): with option A and with option B every red word there reads 4.5 to 1 or more (docs/design/chosen-row-and-reds/).\nDeparts from: the colors of these two looks on main \u2014 the chosen row takes less of the gold or the blue, or the red of words gets lighter.\nWaiting on: nothing stopped; I land option A when its review passes, and I change it the day you pick another.\nMore pictures, from your own screens: https://claude.ai/artifact/Av7MJNqnjnYt38e2Vijdq8\nThe same step makes faint words readable in the light and the dark look, and gives every press its desk size in a half-width window. It comes with each of the three options.",
+      "context": "Goal: every word can be read, in each of your four looks.\nProblem (goal): in Carnival Midway and Abyssal Bloom a red word on the row you have chosen is hard to read, and only you can say which color you like there.\nBased on (measured): a red word on a chosen row reads 3.4 to 1 in Carnival Midway and 3.3 to 1 in Abyssal Bloom today, and small words need 4.5 to 1 (app/src/tokens.css).\nBased on (measured): with option A and with option B every red word there reads 4.5 to 1 or more (docs/design/chosen-row-and-reds/).\nDeparts from: the colors of these two looks on main \u2014 the chosen row takes less of the gold or the blue, or the red of words gets lighter.\nWaiting on: nothing stopped; I land option A when its review passes, and I change it the day you pick another.\nMore pictures, from your own screens: https://claude.ai/artifact/V6xcK7RVe3MmjabCaKBZkz\nThe same step makes faint words readable in the light and the dark look, and gives every press its desk size in a half-width window. It comes with each of the three options.",
       "designs": [
         {
           "commit": "8be87515e2bb3e7d9364bde058c808de23472570",
@@ -7348,7 +7348,8 @@
           "id": "build-clarify",
           "key": "a",
           "label": "Build Clarify",
-          "lose": "A fact you state wrongly answers many cards wrongly until you undo it."
+          "lose": "A fact you state wrongly answers many cards wrongly until you undo it.",
+          "source": "unmeasured: checked the count of the queue on December 20; nobody has used such a control yet"
         },
         {
           "gain": "Nothing new can answer a card wrongly.",
@@ -7356,7 +7357,8 @@
           "id": "leave-review-as-is",
           "key": "b",
           "label": "Leave Review as it is",
-          "lose": "You answer each card of such a set one by one."
+          "lose": "You answer each card of such a set one by one.",
+          "source": "app/src/ReviewQueue.tsx"
         }
       ],
       "port": false,
@@ -7395,7 +7397,8 @@
           "id": "yes-reread",
           "key": "a",
           "label": "Yes",
-          "lose": "It spends money on a price not yet measured."
+          "lose": "It spends money on a price not yet measured.",
+          "source": "unmeasured: checked the dry run; it skips cards that the free reader answered, so it names no price"
         },
         {
           "gain": "No money is spent.",
@@ -7403,7 +7406,8 @@
           "id": "no-reread",
           "key": "b",
           "label": "No",
-          "lose": "You pick 19 sets by hand."
+          "lose": "You pick 19 sets by hand.",
+          "source": "app/src/ReviewQueue.tsx"
         }
       ],
       "port": false,
@@ -8139,7 +8143,7 @@
   "meta": {
     "lastSend": "2026-12-06T05:19:23.890Z",
     "page": {
-      "checked": "Taken over from Banchi Triage on 2026-12-26 by the banchi review session: merged with origin/roadmap cc9c27361, eleven items closed that main has overtaken, five new ones (305 to 309).",
+      "checked": "Brought to the state of origin/roadmap 3535e82d6 at 13:48 CST on 2026-12-27, after the change of account. The page's code is that of claude-settings main (754fa6ee).",
       "identity": {
         "brand": "#3d5af1",
         "face": "sans",
@@ -8148,7 +8152,7 @@
       },
       "parked": [],
       "repo": "swlshiv/banchi",
-      "woke": "2026-12-26T18:02:14-06:00",
+      "woke": "2026-12-27T19:48:10Z",
       "writer": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4"
     }
   },

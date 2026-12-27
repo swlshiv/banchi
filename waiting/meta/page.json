@@ -1,5 +1,5 @@
 {
-  "checked": "Taken over from Banchi Triage on 2026-12-26 by the banchi review session: merged with origin/roadmap cc9c27361, eleven items closed that main has overtaken, five new ones (305 to 309).",
+  "checked": "Brought to the state of origin/roadmap 3535e82d6 at 13:48 CST on 2026-12-27, after the change of account. The page's code is that of claude-settings main (754fa6ee).",
   "identity": {
     "brand": "#3d5af1",
     "face": "sans",
@@ -8,6 +8,6 @@
   },
   "parked": [],
   "repo": "swlshiv/banchi",
-  "woke": "2026-12-26T18:02:14-06:00",
+  "woke": "2026-12-27T19:48:10Z",
   "writer": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4"
 }

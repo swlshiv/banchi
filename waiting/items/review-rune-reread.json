@@ -11,7 +11,8 @@
       "id": "yes-reread",
       "key": "a",
       "label": "Yes",
-      "lose": "It spends money on a price not yet measured."
+      "lose": "It spends money on a price not yet measured.",
+      "source": "unmeasured: checked the dry run; it skips cards that the free reader answered, so it names no price"
     },
     {
       "gain": "No money is spent.",
@@ -19,7 +20,8 @@
       "id": "no-reread",
       "key": "b",
       "label": "No",
-      "lose": "You pick 19 sets by hand."
+      "lose": "You pick 19 sets by hand.",
+      "source": "app/src/ReviewQueue.tsx"
     }
   ],
   "port": false,

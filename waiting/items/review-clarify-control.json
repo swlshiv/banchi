@@ -11,7 +11,8 @@
       "id": "build-clarify",
       "key": "a",
       "label": "Build Clarify",
-      "lose": "A fact you state wrongly answers many cards wrongly until you undo it."
+      "lose": "A fact you state wrongly answers many cards wrongly until you undo it.",
+      "source": "unmeasured: checked the count of the queue on December 20; nobody has used such a control yet"
     },
     {
       "gain": "Nothing new can answer a card wrongly.",
@@ -19,7 +20,8 @@
       "id": "leave-review-as-is",
       "key": "b",
       "label": "Leave Review as it is",
-      "lose": "You answer each card of such a set one by one."
+      "lose": "You answer each card of such a set one by one.",
+      "source": "app/src/ReviewQueue.tsx"
     }
   ],
   "port": false,
