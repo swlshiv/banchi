@@ -55,7 +55,7 @@
   flex: none;
   padding: 0 var(--bn-2);
   border-radius: var(--bn-r-xs);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
   color: var(--bn-accent);
   font-size: var(--bn-fs-2xs);
   font-weight: 600;

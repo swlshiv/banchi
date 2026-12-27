@@ -331,7 +331,7 @@ a.home-deck { pointer-events: auto; }
 .home-more:hover { color: var(--bn-accent); text-decoration: none; }
 /* the only way into the full lists from here: the same words, a thumb's worth of hit area.
    ON THE POINTER AND NOT THE WIDTH (D117) — an iPad in portrait is 820px and all thumb. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .home-more { min-height: var(--bn-control-h-sm); padding: 0 var(--bn-2); margin: -11px calc(-1 * var(--bn-2)); }
 }
 .home-boxes, .home-runs { display: flex; flex-direction: column; padding: var(--bn-2); }

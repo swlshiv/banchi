@@ -893,7 +893,7 @@ span.bn-slot { display: inline-block; }
    (`.bn-seg-sm .bn-seg-item`) — because a descendant selector would out-specificity the
    phone thumb-floor rule below, which reads `.bn-seg-item` at the same one-class weight and
    depends on winning by being LAST in the sheet. Same weight here keeps that ordering
-   intact, so `-sm` still grows to the touch floor under 767px or a coarse pointer. */
+   intact, so `-sm` still grows to the touch floor below 640px or on a coarse pointer. */
 .bn-seg-sm { padding: var(--bn-0-5); gap: var(--bn-0-5); }
 .bn-seg-item-sm { height: 24px; padding: 0 var(--bn-2); font-size: var(--bn-fs-xs); }
 
@@ -1940,7 +1940,7 @@ img.bn-crop[data-cropped='true'] {
    same specificity, dead on arrival" — and it cost two controls in that sheet.
    ================================================================================ */
 /* THE THUMB FLOOR, IN THE KIT (D117). CLAUDE.md: "anything a thumb presses is 40px or more.
-   The control-height tokens raise themselves under 767px and on a coarse pointer, so do not
+   The control-height tokens raise themselves below 640px and on a coarse pointer, so do not
    hand-roll a mouse-sized control on a phone." These four hand-rolled one anyway — they carry a
    literal height rather than reading `--bn-control-h*`, so the token's own lift never reached
    them, and `.bn-seg-item`'s phone value was 36px, which is under the floor it was written for.
@@ -1950,7 +1950,7 @@ img.bn-crop[data-cropped='true'] {
    `.bn-check` inside its own sheet and said so — "the check is still somebody else's" — and
    `BoxBrowse.css` did the same for `.bn-menu-item`. Both patches are deleted; every screen gets
    these rather than the two that happened to notice. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   /* The width too (the PR 3 integration): a short label, "Map" or "List", drew a 35px-wide
      segment whose neighbour caught a thumb 19px off its centre. */
   .bn-seg-item { height: var(--bn-control-h-sm); min-width: var(--bn-control-h-sm); }
@@ -1981,7 +1981,10 @@ img.bn-crop[data-cropped='true'] {
      and the palette's were 36px wide against a 42px height. `.bn-icon-btn` is exempt: it sets
      its own size per `size`, on purpose (FLT-24), and this floor would fight that. */
   .bn-btn:not(.bn-icon-btn) { min-width: var(--bn-control-h-sm); }
+}
 
+/* An order and not a size, so it keeps the phone header's own edge. */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
   /* THE UNLABELLED UTILITY GOES LAST ON A PHONE (D117). A header's actions are written primary-
      last and right-aligned, so on a desktop the icon-only Reload lands at the LEFT of a cluster
      that ends in the primary — which reads as a utility beside it. The phone header is left-

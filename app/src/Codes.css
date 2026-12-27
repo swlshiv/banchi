@@ -532,12 +532,15 @@
    declares before its base rule and so loses the cascade at 28px". That is fixed at the foot of
    `kit.css`, where the floor now sits after every base rule it lifts; the descendant rule below
    is left as belt-and-braces rather than as the only cover. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .codes-code-btn { min-height: var(--bn-control-h-sm); margin: 0 0 0 -8px; }
   .codes-dup-link { min-height: var(--bn-control-h-sm); padding: 0 var(--bn-1); }
   .codes-photo-link, .codes-td-photo .codes-photo-link { min-width: var(--bn-control-h-sm); min-height: var(--bn-control-h-sm); }
   .codes-sheet .bn-seg-item { height: var(--bn-control-h-sm); }
   .codes-failure .bn-btn { min-width: var(--bn-control-h-sm); }
+}
+/* How a line reads and not a control's size, so it keeps the phone layout's edge. */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
   .codes-stat-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 

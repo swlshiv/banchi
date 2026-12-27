@@ -10,6 +10,10 @@ import { keepToastsOff } from './toast'
 import { isEditableTarget } from '../keys'
 import './dialog.css'
 
+/** The media query of a phone, for a screen that draws another shape there. It lives in this file because
+ *  `dialog.css` declares the same width, which D123's breakpoint row asks of a file holding one. */
+export const PHONE_WIDTH = '(max-width: 767px)'
+
 /* ONE SHEET, ONE MODAL, ONE POPOVER, AND ONE STACK OF LAYERS (UX-057, UX-090, UX-091).
  *
  * Seeded from `Codes.tsx`'s own local sheet, the one overlay in the product that already

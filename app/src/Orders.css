@@ -1237,10 +1237,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-receipt-absent .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-accent); }
 .orders-receipt-absent .bn-mono { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 
-/* Phones: the row grows to a thumb target and the head stacks rather than squeezing a mono
-   string into nothing. */
+/* Phones: the head stacks rather than squeezing a mono string into nothing. */
 @media (max-width: 767px) {
-  .orders-status { min-height: var(--bn-control-h); }
   .orders-statuses-head { align-items: stretch; }
 }
 
@@ -1267,9 +1265,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 /* THE THUMB FLOOR (D117). This sheet's phone block is width-only and this was not in it: the
    fetch panel's native checkboxes are 16 x 16. An iPad in portrait is 820px wide and all
    thumb, so the arm is on the POINTER as well as the width. The filter select and the status
-   select both clear the floor already — `--bn-control-h` itself raises below 768px
+   select both clear the floor already — `--bn-control-h` itself raises below 640px
    (tokens.css) — so neither needs a rule here. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   /* the box keeps its drawn size; the label that wraps it takes the tap */
   .orders-status { min-height: var(--bn-control-h-sm); }
 }

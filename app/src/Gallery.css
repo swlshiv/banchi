@@ -322,7 +322,7 @@
 
 /* THE THUMB FLOOR (D117). The kit sheet is where a short control is most likely to be SEEN
    first, and its own index strip was 32px. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .kit-index-link { height: var(--bn-control-h-sm); }
 }
 

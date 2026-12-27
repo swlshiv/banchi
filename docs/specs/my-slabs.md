@@ -225,10 +225,10 @@ Each count is per grader, from 3.1's pop report.
 ### 4.7 Control sizes come from the kit
 
 Every control a thumb presses is 40px or more. The kit meets that on touch: the
-`(max-width: 767px), (hover: none) and (pointer: coarse)` block in `app/src/tokens.css` raises
+`(max-width: 639px), (hover: none) and (pointer: coarse)` block in `app/src/tokens.css` raises
 `--bn-control-h-sm`, `--bn-control-h` and `--bn-control-h-lg` to 40, 42 and 46px. With a mouse
-they stay 28 and 34px, as on every other screen. `#/slabs` uses the kit's sizes and overrides
-none of them.
+at 640px or wider they stay 28, 34 and 40px, as on every other screen. `#/slabs` uses the kit's
+sizes and overrides none of them.
 
 ### 4.8 The screen's rules
 

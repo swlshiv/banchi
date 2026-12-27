@@ -1307,7 +1307,7 @@
    below sets it with no `!important`. Flush at the corner (`top: 0; right: 0`) instead of
    hanging over it, so the real 40px box stays inside its own cell rather than reaching into
    the next one: the corner overhang worked at 24px beside a 12px gap, and not at 40px. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .capture-undo-drop {
     --undo-drop-size: var(--bn-control-h-sm);
     top: 0;
@@ -1716,7 +1716,7 @@
 /* ---- a thumb's floor: 40px under anything it presses, on a phone AND on any touch screen —
    an iPad at 820 lands in the tablet layout and presses the same rows. Lamps are read-only
    and stay small. ---------------------------------------------------------------------------- */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .capture-row { min-height: 44px; }
   .capture-open-lg > .capture-row { min-height: 44px; }
   /* THE FLOOR VIA THE TOKEN, NOT A HAND-ROLLED NUMBER — `--bn-control-h-lg` is 46px under this
@@ -1742,7 +1742,7 @@
 
 /* THE THUMB FLOOR (D117). This sheet has a real coarse block and these two sat under it on
    their own literals — both are fields the operator types a claim into, at the rig, standing up. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .capture-entrybox .capture-filter { min-height: var(--bn-control-h-sm); }
   .capture-note-wrap .bn-input { min-height: var(--bn-control-h-sm); }
 }

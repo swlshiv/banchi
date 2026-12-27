@@ -239,7 +239,7 @@
 .revenue-tile-body { padding: var(--bn-4); display: grid; gap: var(--bn-1); min-width: 0; }
 .revenue-tile-l1 { display: flex; align-items: center; gap: var(--bn-2); min-width: 0; }
 /* THE KIT'S OWN THUMB-FLOOR RULE (`kit/data.css`, D117) makes `.bn-datalink` an
-   `inline-flex` under 767px so every link meets the tap-target height — and an
+   `inline-flex` below 640px so every link meets the tap-target height — and an
    `inline-flex` box's PREFERRED width is its content's, same as a plain inline one, so it
    grew to fit the full name again exactly at the width this screen is read on most (item 1
    and 9a resurfaced at 390px, real-store data: a name with no product/set text to trim ran

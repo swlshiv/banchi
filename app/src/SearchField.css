@@ -107,7 +107,7 @@
 /* `controlHeight="bar"` (`SearchField.tsx`): ONE HEIGHT for every control a filter bar draws
    (the owner's gripe: "the filters aren't even the same widths"). `kit/filters.tsx:FilterBar`
    is the only caller that passes it — every OTHER `SearchField` on the product keeps its own
-   `--bn-control-h-lg` above, untouched. Below 767px, or on a coarse pointer, `--bn-control-h`
+   `--bn-control-h-lg` above, untouched. Below 640px, or on a coarse pointer, `--bn-control-h`
    itself rises to 42px (`tokens.css`), so the 40px thumb floor still holds at any width
    narrower than that, `FilterBar`'s own 639px phone stack included. */
 /* `height`, not `min-height`: the bar's other controls (`kit/data.css:.bn-pick`,
@@ -176,6 +176,6 @@
    `::before` (D288, round 2): growing this box to match used to grow the whole
    field on the first keystroke (D313, measured 40px to 42px), because a 40px clear button is
    taller than the field's own resting height. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .search-field-input { min-height: var(--bn-control-h-sm); }
 }

@@ -569,7 +569,7 @@
   font-family: var(--bn-font-ui);
   font-weight: 600;
   color: var(--bn-accent);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
   padding: 1px var(--bn-1-5);
   border-radius: var(--bn-r-xs);
 }
@@ -1181,7 +1181,7 @@
 /* THE THUMB FLOOR, THE ROWS THIS SHEET'S OWN COARSE BLOCK MISSED (D117). That block lifts the
    filters and the actions; these three were left on their literals — the caption under the
    photograph is a LINK to the card's place in the box, and it measured 30px. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .review-caption { min-height: var(--bn-control-h-sm); }
   .review-details-summary { min-height: var(--bn-control-h-sm); }
   .review-chip { height: var(--bn-control-h-sm); }
@@ -1337,7 +1337,7 @@
 
 /* THE THUMB FLOOR, ON THE POINTER TOO (D117), and read from the token rather than typed: the
    sheet's Close is icon-only and its two presses are the whole point of the screen. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .review-recheck-top .bn-btn-icon,
   .review-recheck-foot .bn-btn { --btn-h: var(--bn-control-h-sm); }
 }

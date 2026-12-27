@@ -370,7 +370,7 @@
 .send-orders .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
 .send-orders .send-figure { text-align: end; }
 /* Each row's press is over a thumb's 44px on a touch screen. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .send-orders .send-names .bn-btn { --btn-h: var(--bn-control-h-lg); }
 }
 /* A row's card names wrap rather than cut off: they are what tells one order from another, and the list floats. */

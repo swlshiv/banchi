@@ -257,7 +257,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/kit/data.specimens.tsx` — Every data primitive in every state a screen can put it in, on invented data.
   - Decisions: `D218`, `D5`
 - `app/src/kit/data.tsx` — THE KIT'S DATA PRIMITIVES, one drawing each for every screen.
-  - Decisions: `D221`, `D218`, `D212`, `D313`, `D271`, `D259`, `D50`, `D5`, `D132`, `D123`
+  - Decisions: `D221`, `D218`, `D212`, `D313`, `D271`, `D259`, `D50`, `D5`, `D132`
 - `app/src/kit/dataRules.ts` — The pure half of `data.tsx`: STATUS_TONES (amber is only 'needs the owner', blue only 'moving now') and `boxesMostRecentFirst` (this browser's hand, then the newest box by `bid`, then the number).
   - Decisions: `D259`, `D145`, `D132`, `D142`
 - `app/src/kit/dialog.css` — `Dialog`'s own inner rhythm — the sheet's width, the head padding, the lightbox's `44px` circular Close and its backdrop blur.
@@ -286,7 +286,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/kit/match.ts` — ONE FORGIVING MATCHER for every search the browser runs: every word in any order; case, accents and punctuation folded; a card number with or without its leading zeros, split by a space, a hyphen or a slash; a box by its name only, never by its number; a SKU by its start.
   - Decisions: `D271`, `D5`
 - `app/src/kit/overlay.tsx` — The kit's overlays: `Sheet`, `Modal`, `Popover` and `ConfirmSheet`, each with one header and one Close, focus kept inside and given back, Escape for the top one only, portalled to <body>. Holds the one door for a screen's own keys (`useScreenKeys`), silent under a layer.
-  - Decisions: `D291`, `D128`, `D288`, `D94`, `D95`, `D313`
+  - Decisions: `D291`, `D128`, `D288`, `D94`, `D95`, `D313`, `D123`
 - `app/src/kit/rarityMarks.ts` — The one (game, rarity, palette) table the neighbor row's mark reads: Riftbound's gem colors, a plainest-to-richest ladder for Pokemon and One Piece in pipeline/games.py's stack order, bluesteel for anything unlisted.
   - Decisions: `D315`, `D94`, `D102`, `D22`
 - `app/src/kit/settings.specimens.tsx` — The settings sheet's parts on invented data, mounted on the kit page as `SettingsSpecimens`.

@@ -32,7 +32,7 @@
    THE KIT GAP THIS PARAGRAPH USED TO NAME IS CLOSED. `.bn-btn-sm` and `.bn-seg-item` have
    phone sizes in `kit.css` now, at the foot of that sheet where they beat their own base
    rules, so these descendant lifts are belt-and-braces rather than the only cover. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .runs .bn-head-actions .bn-btn { --btn-h: var(--bn-control-h-sm); }
   .run-readings .bn-seg-item { min-height: var(--bn-control-h-sm); }
   /* `.runslog-toggle` and the log well's Copy are lifted BESIDE THEIR BASE
@@ -121,7 +121,7 @@
    only one that ever took effect. That copy is deleted; this is unscoped, so it reaches the
    reconcile sheet, the composer, the run panel — and the markdown sheet, which took its own
    stylesheet to `#/pricing` (D105) but still renders a `LogWell` styled from here. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .runslog-toggle { height: var(--bn-control-h-sm); }
   .runslog-head .bn-btn-sm { --btn-h: var(--bn-control-h-sm); }
 }
@@ -745,7 +745,7 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
 
 /* THE THUMB FLOOR (D117). Two controls in this sheet were never lifted at any width: the box
    picker's tick at 18px, and the run preview's fold at 28px. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .runs-box-check { width: 22px; height: 22px; }
   /* the tick's own hit area reaches past its drawn box, the way BoxBrowse's does */
   .runs-box-check { position: relative; }
