@@ -5525,3 +5525,205 @@ test('the plan read after a sale that closes an order fails, then Try Again answ
   await afterPaint(page)
   await soldRowStands('after Try Again')
 })
+
+/* ---------------------------------------------------------------- the number to take always shows
+
+   `docs/specs/order-walk-plan.md` §13. 720 is a half-width Chrome window; `setViewport` skips it while
+   `PHONE_SPECS_ON` is off. */
+
+const TAKE_WIDTHS = [1440, 820, 720] as const
+
+/** Long names with no digit in them, so a figure beside one is its count of copies. */
+const LONG_BUYERS = [
+  'Bartholomew Featherstonehaugh',
+  'Wilhelmina Oyelaran-Castellanos',
+  'Maximiliano Vandenberghe',
+  'Persephone Achterberg-Nakamura',
+  'Theodosius Krishnamurthy',
+  'Anastasia Bellweather-Quintero',
+  'Cornelius Abernathy-Oduya',
+  'Guinevere Szymanowska',
+  'Leopoldine Harrington-Mbeki',
+  'Evangeline Thistlethwaite',
+  'Ferdinand Oluwaseun-Lindqvist',
+  'Seraphina Montgomery-Delacroix',
+] as const
+
+/** The first `count` of them on one card: the first wants two copies and the second three, the rest one. */
+const longWants = (count: number): Wanting[] =>
+  LONG_BUYERS.slice(0, count).map((buyer, at) => ({ buyer, number: `ORD-L${at}`, wanted: count > 1 && at < 2 ? at + 2 : 1 }))
+
+/** Every place `text` is drawn under `scope` is drawn whole: inside each ancestor that clips it, and inside the window.
+ *  `none` where it is not drawn at all. A hidden node (a width reserve, a closed list) is not a drawing of it. */
+const drawn = (page: Page, scope: string, text: string): Promise<'whole' | 'cut' | 'none'> =>
+  page.evaluate(
+    ({ scope, text }) => {
+      let found: 'whole' | 'cut' | 'none' = 'none'
+      for (const root of document.querySelectorAll(scope)) {
+        /* The words can sit in several text nodes ("Pick " and "4"), so they are found in the joined text. */
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        const parts: { node: Node; from: number; to: number }[] = []
+        let joined = ''
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          const from = joined.length
+          joined += node.textContent ?? ''
+          parts.push({ node, from, to: joined.length })
+        }
+        for (let at = joined.indexOf(text); at >= 0; at = joined.indexOf(text, at + 1)) {
+          const first = parts.find((part) => at >= part.from && at < part.to)!
+          const last = parts.find((part) => at + text.length > part.from && at + text.length <= part.to)!
+          const host = first.node.parentElement
+          if (host === null || !host.checkVisibility({ visibilityProperty: true })) continue
+          host.scrollIntoView({ block: 'nearest' })
+          const range = document.createRange()
+          range.setStart(first.node, at - first.from)
+          range.setEnd(last.node, at + text.length - last.from)
+          const boxes = [...range.getClientRects()]
+          let whole = boxes.length > 0
+          for (const box of boxes) {
+            if (box.left < -0.5 || box.right > window.innerWidth + 0.5) whole = false
+            for (let up: Element | null = host; up !== null && up !== document.body; up = up.parentElement) {
+              if (getComputedStyle(up).overflowX === 'visible') continue
+              const clip = up.getBoundingClientRect()
+              if (box.left < clip.left - 1 || box.right > clip.right + 1) whole = false
+            }
+          }
+          if (whole) return 'whole'
+          found = 'cut'
+        }
+      }
+      return found
+    },
+    { scope, text },
+  )
+
+/** The card pane, and whatever it opens over the page. */
+const PANE_AND_OVERLAYS = `${CURRENT_PICK}, [role="dialog"], [role="tooltip"], [role="menu"], [role="listbox"]`
+
+/** Where everything in the pane that stays when the buyers' names open or close stands, against the pane (D313). */
+const paneFrame = (page: Page) =>
+  page.locator(CURRENT_PICK).evaluate((pane) => {
+    const from = pane.getBoundingClientRect()
+    return ['.browse-hero-name', '.browse-hero-side', '.orders-pick-chip', '.card-locations-row'].map((selector) => {
+      const box = pane.querySelector(selector)?.getBoundingClientRect()
+      return box === undefined ? `${selector}: absent` : `${selector}: ${Math.round(box.x - from.x)},${Math.round(box.y - from.y)} ${Math.round(box.width)}x${Math.round(box.height)}`
+    })
+  })
+
+async function openWanted(page: Page, width: number, world: ReturnType<typeof wanting>, buyers: number): Promise<void> {
+  await setViewport(page, { width, height: 900 })
+  await open(page, world)
+  if (buyers > 1) await startWalking(page)
+  await expect(page.locator(`${CURRENT_PICK} .orders-pick-live`), 'the card pane draws the card').toBeVisible()
+}
+
+for (const width of TAKE_WIDTHS) {
+  for (const buyers of [1, 3, 12]) {
+    test(`the number to take shows first and whole, and every buyer can be read with their copies, with ${buyers} buyers at ${width}`, async ({ page }) => {
+      test.slow() // each soft assert waits out its own timeout on a red run
+      const wants = longWants(buyers)
+      const asked = wants.reduce((sum, one) => sum + (one.wanted ?? 1), 0)
+      /* Twelve buyers also leave the store two copies short, so the shortage stands beside the number. */
+      const short = buyers === 12 ? 2 : 0
+      await openWanted(page, width, wanting(wants, asked - short), buyers)
+
+      const chip = `${CURRENT_PICK} .orders-pick-live`
+      await expect.soft(page.locator(chip), 'the pane says how many to take').toContainText(`Pick ${asked - short}`)
+      await expect.soft.poll(() => drawn(page, chip, `Pick ${asked - short}`), { message: 'the number to take is inside the pane', timeout: 2000 }).toBe('whole')
+      if (short > 0) {
+        await expect.soft.poll(() => drawn(page, chip, `${short} short`), { message: 'the shortage is inside the pane', timeout: 2000 }).toBe('whole')
+      }
+
+      /* FIRST IN ITS LINE: no fact and no name stands to the left of the number on the line it is on. */
+      const ahead = await page.locator(CURRENT_PICK).evaluate(
+        (pane, names) => {
+          const pick = pane.querySelector('.orders-pick-live')!.getBoundingClientRect()
+          return [...pane.querySelectorAll('*')]
+            .filter((el) => el.closest('.orders-pick-chip') === null && el.checkVisibility({ visibilityProperty: true }))
+            .filter((el) => el.matches('.browse-hero-parts > span, .bn-pill') || names.some((name) => [...el.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').includes(name))))
+            .filter((el) => {
+              const box = el.getBoundingClientRect()
+              return box.width > 0 && box.top < pick.bottom - 2 && box.bottom > pick.top + 2 && box.left < pick.left - 1
+            })
+            .map((el) => (el.textContent ?? '').trim())
+        },
+        [...LONG_BUYERS],
+      )
+      expect.soft(ahead, 'the number to take is first in its line').toEqual([])
+
+      if (buyers === 1) return
+      const closed = await paneFrame(page)
+      const more = page.locator(CURRENT_PICK).getByRole('button', { name: /\bbuyers?\b/i })
+      const opens = (await more.count()) > 0
+      /* Opened and closed once before any name is scrolled to, so only the press can move the pane. */
+      if (opens) {
+        await more.first().click()
+        await settleMotion(page)
+        expect.soft(await paneFrame(page), 'opening the names moves nothing in the pane').toEqual(closed)
+        await page.keyboard.press('Escape')
+        await settleMotion(page)
+        expect.soft(await paneFrame(page), 'closing the names moves nothing in the pane').toEqual(closed)
+        await more.first().click()
+        await settleMotion(page)
+      }
+      for (const one of wants) {
+        await expect.soft.poll(() => drawn(page, PANE_AND_OVERLAYS, one.buyer), { message: `${one.buyer} can be read`, timeout: 1000 }).toBe('whole')
+        const said = (await page.locator(PANE_AND_OVERLAYS).allTextContents()).join(' | ')
+        const count = one.wanted ?? 1
+        expect.soft(said, `${one.buyer} is named with ${count} to take`).toMatch(
+          new RegExp(`${one.buyer}[^0-9|]{0,16}${count}(?![0-9])|(?<![0-9])${count}[^0-9|]{0,16}${one.buyer}`),
+        )
+      }
+    })
+  }
+}
+
+test('a card held in two sections says its total once, and each section says how many are there', async ({ page }) => {
+  /* One to take in each of two sections, and another card so the walk draws its strip. */
+  await openGrouped(page, groupedPlan({ ...ONE_AND_ONE, other: { name: 'Dragonite' } }), 0)
+  const rows = page.locator('.orders-walk-press').filter({ hasText: 'Volcanion' }).locator('.orders-walk-pick')
+  await expect(rows, 'control: the card has a row in each section').toHaveCount(2)
+  await expect(pickChip(page), 'control: the pane says the total').toContainText('Pick 2')
+  await expect(pickChip(page), 'control: the pane says how many are at this place').toContainText(/\b1 here\b/i)
+  await expect(page.locator(STRIP_CARD).first().locator('.orders-strip-count'), 'control: the strip counts the total').toHaveText('2')
+  for (const at of [0, 1]) {
+    await expect.soft(rows.nth(at), `section ${at + 1}: its row says how many are there, in the pane's words`).toContainText(/\b1 here\b/i, { timeout: 2000, useInnerText: true })
+    await expect.soft(rows.nth(at), `section ${at + 1}: its row counts nothing "of" the total`).not.toContainText(/\bof\s*2\b/i, { timeout: 2000, useInnerText: true })
+  }
+  /* One row may lead with the total; a second would say it twice. */
+  const totals = (await rows.allInnerTexts()).filter((said) => /\bpick\s*2\b/i.test(said))
+  expect.soft(totals.length, 'no more than one row says the total').toBeLessThanOrEqual(1)
+})
+
+/** Every fact on the pane's facts line that is drawn cut: its words do not fit it, or an ancestor clips it. */
+const slivers = (page: Page) =>
+  page.locator(`${CURRENT_PICK} .browse-hero-sub`).evaluate((line) =>
+    [...line.querySelectorAll('.browse-hero-parts > span, .bn-pill-outline')]
+      .filter((el) => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width >= 1)
+      .filter((el) => {
+        const box = el.getBoundingClientRect()
+        if (el.scrollWidth > el.clientWidth + 1) return true
+        for (let up = el.parentElement; up !== null && up !== line.parentElement; up = up.parentElement) {
+          if (getComputedStyle(up).overflowX === 'visible') continue
+          const clip = up.getBoundingClientRect()
+          if (box.left < clip.left - 4 || box.right > clip.right + 4) return true
+        }
+        return false
+      })
+      .map((el) => `${(el.textContent ?? '').trim()} at ${Math.round(el.getBoundingClientRect().width)}px`),
+  )
+
+const LONG_FACTS = { set_name: 'Scarlet & Violet: Prismatic Evolutions', rarity: 'Special Illustration Rare' }
+
+for (const width of TAKE_WIDTHS) {
+  for (const buyers of [1, 2]) {
+    test(`a set, finish or rarity on the card pane shows whole or leaves, with ${buyers} buyers at ${width}`, async ({ page }) => {
+      const world = wanting(longWants(buyers), buyers === 1 ? 1 : 5)
+      const cards = Object.fromEntries(Object.entries(world.cards).map(([key, card]) => [key, { ...(card as object), ...LONG_FACTS }]))
+      const stops = world.plan.stops.map((stop) => ({ ...stop, takes: stop.takes.map((take) => ({ ...take, set: LONG_FACTS.set_name, rarity: LONG_FACTS.rarity, finish: 'Reverse Holofoil' })) }))
+      await openWanted(page, width, { ...world, cards, plan: { ...world.plan, stops } }, buyers)
+      await expect(page.locator(`${CURRENT_PICK} .browse-hero-sub`), 'control: the card facts are read').toContainText('Special Illustration Rare')
+      await expect.poll(() => slivers(page), { message: 'no fact is drawn cut', timeout: 2000 }).toEqual([])
+    })
+  }
+}
