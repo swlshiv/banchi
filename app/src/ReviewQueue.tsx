@@ -2303,7 +2303,7 @@ function Done({
             </Button>
             {/* The card has one press to the runs sheet. While a read holds cards it is named as the body names it:
                 the primary above when all are held, this one when some are. */}
-            {!waits ? (
+            {toRead === -1 ? (
               <Button size="lg" icon="play" onClick={onOpenRuns}>
                 Run Another Box
               </Button>
