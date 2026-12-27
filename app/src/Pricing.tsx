@@ -4251,7 +4251,10 @@ export function Pricing() {
   /* An expired TCGplayer sign-in stops the live read, and one press answers it (`SignIn.tsx`). */
   const liveExpired = liveFailure !== null && isSignInExpired(liveFailure.code) ? liveFailure : null
   const signIn = useSignIn(liveFailure, liveExpired !== null)
-  const newest = markdowns?.find((one) => one.stamp === stamp) ?? markdowns?.[0] ?? null
+  /* A read opened by its stamp has its own table, and never takes another read's settings or time. The line reads the
+     list, so a list that failed is still said; else the table stands in while the list lacks the read. */
+  const ownTable = readView && sheet?.stamp === stamp ? sheet : null
+  const newest = markdowns?.find((one) => one.stamp === stamp) ?? (readView ? (listFailed ? null : ownTable) : (markdowns?.[0] ?? null))
 
   const toCarry = useRef<ReadonlySet<string>>(new Set())
   /* TCGplayer moved a price under the last press: its Read Again takes the typed prices with it. */
@@ -4404,18 +4407,21 @@ export function Pricing() {
 
   /* THE RULE LINE (D277, Q5): what the rule does and the floor, once, with "Change". */
   /* A READ WHOSE RULE HOLDS NO PERCENT UNDER CANNOT BE TAKEN AGAIN: every press of it is off and says why, and the
-     settings sheet takes the percent he types. */
-  const readPercent = markdownPercent(newest?.asked)
+     settings sheet takes the percent he types. A read opened by its stamp holds its settings in its own table, so no
+     press waits on the list of reads. Settings not yet known keep Read Again off, and nothing is said of them. */
+  const readAsked = ownTable?.asked ?? newest?.asked
+  const readPercent = readAsked === undefined ? null : markdownPercent(readAsked)
+  const noPercent = readAsked !== undefined && readPercent === null
   const lineWhyId = useId()
   const barWhyId = useId()
   const readAgain = () => {
     if (readPercent === null) return
     void readLive(
       {
-        days: String(newest?.asked?.['days'] ?? '7'),
+        days: String(readAsked?.['days'] ?? '7'),
         percent: readPercent,
-        match: newest?.asked?.['rule'] === 'match',
-        cap: typeof newest?.asked?.['cap'] === 'string' ? (newest.asked['cap'] as string) : '',
+        match: readAsked?.['rule'] === 'match',
+        cap: typeof readAsked?.['cap'] === 'string' ? (readAsked['cap'] as string) : '',
       },
       null,
     )
@@ -4484,7 +4490,7 @@ export function Pricing() {
           </>
         )}{' '}
         {/* A stale read's bar says this beside its own press. */}
-        {readPercent !== null || staleRead ? null : (
+        {!noPercent || staleRead ? null : (
           <span id={lineWhyId}>It has no percent under. Press {readOnly ? 'Change' : 'Read settings'} to set one. </span>
         )}
         {newest?.at ? <span className="pricing-rule-when">Read {clockTime(newest.at)}, {absoluteDate(newest.at)}.</span> : null}
@@ -4814,7 +4820,7 @@ export function Pricing() {
           ? 'The prices in that send are live'
           : `Sent ${sentCount} ${sentCount === 1 ? 'price' : 'prices'} to TCGplayer`
         : closed === 'published'
-          ? readPercent === null
+          ? noPercent
             ? liveWords
             : `${liveWords} Your next price starts a new read.`
           : closed === 'held'
@@ -4943,10 +4949,10 @@ export function Pricing() {
         <div className="pricing-says-slot">
           <p className="pricing-bar-says" data-off={readTrouble === null ? undefined : 'true'} aria-hidden={readTrouble === null ? undefined : true}>
             {sheet?.at ? `This read was taken on an earlier day, ${absoluteDate(sheet.at)}. ` : 'This read has no date. '}
-            {readPercent !== null ? (
-              'Read again to see what would change.'
-            ) : (
+            {noPercent ? (
               <span id={barWhyId}>It has no percent under, so press Change to set one.</span>
+            ) : (
+              'Read again to see what would change.'
             )}
           </p>
           {readTrouble === null ? null : (
@@ -4987,7 +4993,7 @@ export function Pricing() {
             </p>
             {/* A PUBLISHED READ STARTS THE NEXT ONE BY ITSELF, so only a sent read not yet listed as published names the press.
                 With no percent to read at, neither happens, so both name the settings. */}
-            {readPercent === null && (wasSent || closed === 'published') ? (
+            {noPercent && (wasSent || closed === 'published') ? (
               <p className="pricing-bar-next">To change a price now, press Change and set a percent.</p>
             ) : wasSent && closed !== 'published' ? (
               <p className="pricing-bar-next">To change a price now, press Read Again.</p>
@@ -5466,7 +5472,7 @@ export function Pricing() {
       <LiveSheet
         open={liveSettings}
         onClose={() => setLiveSettings(false)}
-        asked={newest?.asked}
+        asked={readAsked}
         busy={liveBusy}
         failure={liveFailure}
         signInRefusal={
