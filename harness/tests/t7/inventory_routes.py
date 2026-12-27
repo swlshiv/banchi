@@ -3088,6 +3088,24 @@ def check_section_names(checks: Checks) -> None:
                   "control: a names save naming the box as it stands")
         _accepted(checks, port, "PUT", "/boxes/3", {"name": "Bulk"}, "control: a rename, which carries no layout,")
 
+    # A CARD THE FREE READER IDENTIFIED since the screen's read did not move, so the box is as read. A sale is not.
+    with _home_and_server() as (home, port):
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(5))
+        read = _digest(5)
+        capture_server.do_mark_sold(5, 2, {"cid": cid_at(5, 2)})
+        _refused(checks, home, port, "DELETE", f"/boxes/5?content_digest={read}", None,
+                 (409, "box_changed"), "control: a delete naming the box as read before a sale")
+        read = _digest(5)
+        with Store().write() as snapshot:
+            snapshot.inventory.record_identification(
+                "5/1", name="Pikachu", number="1", printed_total="100", confidence="high",
+            )
+        checks.equal(Store().read().inventory.get("5/1").state, master.IDENTIFIED,
+                     "precondition: the identification changed the card's state")
+        _accepted(checks, port, "DELETE", f"/boxes/5?content_digest={read}", None,
+                  "a delete naming the box as read before a card was identified")
+
     # TWO DIVIDERS MOVED IN ONE SAVE KEEP BOTH NAMES, also where one lands exactly on the other's old start.
     for label, edit in (
         ("to new starts", [1, 5, 10]),
