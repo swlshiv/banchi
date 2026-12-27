@@ -345,9 +345,11 @@ function SlotSpecimen() {
 
 // ----------------------------------------------------------------------- held states
 
-/* A HELD SPECIMEN TAKES THE KIT'S OWN HOVER AND FOCUS RULES, so no rule is copied here and none can drift. Each
- * loaded rule that names a pointer or focus state also matches inside a `data-force-state` wrapper, with the same
- * weight and in the same place in the cascade. Focus lands on one control only, the wrapper's first. */
+/* A HELD SPECIMEN TAKES THE KIT'S OWN HOVER AND FOCUS RULES, so no rule is copied by hand and none can drift.
+ * Each loaded rule that names a pointer or focus state gets a twin right after it, with the same weight and
+ * declarations, that matches inside a `data-force-state` wrapper. The kit's own rule stays as written, so a check
+ * that reads the loaded rules still reaches every part drawn here. Focus lands on one control only, the wrapper's
+ * first. */
 const HELD_FOCUS = '[data-force-state="focus"] :where(button, input, textarea, a[href], summary):where(:first-of-type)'
 const HELD: Readonly<Record<string, string>> = {
   hover: '[data-force-state="hover"] *',
@@ -358,30 +360,36 @@ const HELD: Readonly<Record<string, string>> = {
 
 function useHeldStates(): void {
   useLayoutEffect(() => {
-    const changed: (readonly [CSSStyleRule, string])[] = []
-    const walk = (rules: CSSRuleList) => {
-      for (const rule of Array.from(rules)) {
-        if (rule instanceof CSSStyleRule) {
-          const was = rule.selectorText
-          const held = was.replace(/:(hover|focus-visible|focus-within|focus)(?![\w-])/g, (real: string, state: string) => `:is(${real}, ${HELD[state]})`)
-          if (held !== was) {
-            rule.selectorText = held
-            changed.push([rule, was])
-          }
+    const added: (readonly [CSSStyleSheet | CSSGroupingRule, CSSRule])[] = []
+    const walk = (parent: CSSStyleSheet | CSSGroupingRule) => {
+      for (const rule of Array.from(parent.cssRules)) {
+        if ('cssRules' in rule) walk(rule as CSSGroupingRule)
+        if (!(rule instanceof CSSStyleRule)) continue
+        const was = rule.selectorText
+        const held = was.replace(/:(hover|focus-visible|focus-within|focus)(?![\w-])/g, (_real: string, state: string) => `:is(${HELD[state]})`)
+        if (held === was) continue
+        /* A selector the browser refuses, such as a state after a pseudo-element, gets no twin. */
+        try {
+          const at = parent.insertRule(held + rule.cssText.slice(was.length), Array.from(parent.cssRules).indexOf(rule) + 1)
+          added.push([parent, parent.cssRules[at]!])
+        } catch {
+          continue
         }
-        if ('cssRules' in rule) walk((rule as CSSGroupingRule).cssRules)
       }
     }
     for (const sheet of Array.from(document.styleSheets)) {
       /* A font sheet from another origin refuses the read, and holds no rule of the kit. */
       try {
-        walk(sheet.cssRules)
+        walk(sheet)
       } catch {
         continue
       }
     }
     return () => {
-      for (const [rule, was] of changed) rule.selectorText = was
+      for (const [parent, twin] of added) {
+        const at = Array.from(parent.cssRules).indexOf(twin)
+        if (at !== -1) parent.deleteRule(at)
+      }
     }
   }, [])
 }
