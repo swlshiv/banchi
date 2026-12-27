@@ -834,9 +834,9 @@ const passedIn = (spots: readonly Spot[], box: number | null): Spot[] =>
  *  screen writes for it now. Undefined where there is no key, or `spans` no longer holds it. */
 const spanAt = (spans: readonly SectionDetail[], div: string | null | undefined): SectionDetail | undefined =>
   div === null || div === undefined ? undefined : spans.find((span) => span.div === div)
-/** Whether `now`, a later read of the box that `then` was read from, holds a divider fewer. The store reads the same
- *  number of dividers as the same dividers moved, so a key that is missing then is no divider taken out. A read with
- *  no sections tells nothing. */
+/** Whether `now`, a later read of the box that `then` was read from, holds a divider fewer. With the same number of
+ *  dividers, a key that is missing can be a divider that only moved, so the screen does not call it gone. A read
+ *  with no sections tells nothing. */
 const dividerTakenOut = (then: readonly SectionDetail[], now: readonly SectionDetail[]): boolean =>
   now.length > 0 && now.length < then.length
 /** Which section of `now` is `was`, a section of `then`, read under another layout. A re-space gives every divider a
@@ -6183,11 +6183,15 @@ export function CaptureScreen() {
   const stopSpans =
     halt !== null && halt.where === 'section' ? (boxRecords.find((record) => record.box === halt.box)?.sections_detail ?? []) : []
   const keepSpan = halt !== null && halt.where === 'section' ? spanAt(stopSpans, halt.keepDiv) : undefined
+  // The section that "Keep" offered, as the read of the stop held it. `sameSection` judges a later read, so a divider
+  // that only moved is not called gone while another one was taken out.
+  const keepWas = halt !== null && halt.where === 'section' ? spanAt(halt.keepSpans ?? [], halt.keepDiv) : undefined
   const stopGone =
     halt !== null &&
     halt.where === 'section' &&
-    (halt.gone === true || (halt.keepDiv !== null && keepSpan === undefined && dividerTakenOut(halt.keepSpans ?? [], stopSpans)))
-  const stopName = keepSpan === undefined ? (halt?.where === 'section' ? halt.name : null) : keepSpan.name
+    (halt.gone === true || (keepWas !== undefined && sameSection(keepWas, halt.keepSpans ?? [], stopSpans).gone))
+  const stopSpan = keepSpan ?? keepWas
+  const stopName = stopSpan === undefined ? (halt?.where === 'section' ? halt.name : null) : stopSpan.name
   const owedNow = owedSRef.current
   // A saved card was taken for one the note asked for. It may be another, so the words hold for either.
   const unsure =
@@ -7089,7 +7093,7 @@ export function CaptureScreen() {
                   ? `Captures stopped — your section pick${stopBox === null ? '' : ` for ${stopBox}`} expired.`
                   : halt.ordinal === null || stopGone
                   ? `Captures stopped — that section${stopBox === null ? '' : ` of ${stopBox}`} is gone.`
-                  : `Captures stopped — section ${keepSpan?.section ?? halt.ordinal}${stopName === null ? '' : ` (${stopName})`}${stopBox === null ? '' : ` of ${stopBox}`} changed after a re-space.`}
+                  : `Captures stopped — section ${stopSpan?.section ?? halt.ordinal}${stopName === null ? '' : ` (${stopName})`}${stopBox === null ? '' : ` of ${stopBox}`} changed after a re-space.`}
               </h2>
               <p className="capture-halt-message">
                 {halt.expired === true
