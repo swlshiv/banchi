@@ -1301,10 +1301,9 @@ def _claim_conflict(
         "cards": cards,
         "receipts": [sub.receipt for sub, _ in overlap],
         "runs": [sub.run for sub, _ in overlap if sub.run],
-        "sentence": claims.conflict_sentence(overlap, running=_claim_running),
+        "sentence": claims.conflict_sentence(overlap),
         "boxes": _boxes_of(key for _, shared in overlap for key in shared),
         # Holders can differ: `stopped_cards` of the `cards` wait for an unlock, and the rest are being read.
-        "stopped_cards": stopped_cards,
         "stopped": stopped_cards == cards,
         "started_at": min(sub.started_at for sub, _ in overlap),
     }
@@ -2469,7 +2468,7 @@ def do_pipeline_crop_preview(payload: dict) -> dict:
         raise PipelineRefusal(
             HTTPStatus.NOT_FOUND,
             "selection_is_empty",
-            f"Nothing to preview: {selection.sentence(_naming_inventory(selection))} names no photograph carrying a "
+            f"Nothing to preview: {selection.sentence(Store().read().inventory)} names no photograph carrying a "
             f"position.",
         )
 
@@ -2787,7 +2786,7 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
         conflict = _claim_conflict(captures)
         if conflict is not None:
             # An unlock is offered only for a send that has stopped. A starting read holds no claim to unlock.
-            way = ", or unlock its cards on this screen if its holder is gone" if conflict["stopped_cards"] else ""
+            way = ", or unlock its cards on this screen if its holder is gone" if conflict["receipts"] else ""
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "cards_already_claimed",

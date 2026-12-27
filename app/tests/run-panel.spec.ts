@@ -189,6 +189,10 @@ async function open(
       receipts: string[]
       runs: string[]
       sentence: string
+      /** The box numbers of the held cards. */
+      boxes?: number[]
+      /** How many of the cards no run goes on with. */
+      stopped_cards?: number
       /** No holder of these cards runs any more. */
       stopped?: boolean
       /** When the holder started, as the claim row has it. */
@@ -1852,6 +1856,8 @@ test('a live claim on these cards blocks the confirm rather than racing it', asy
       receipts: ['sub-7f3a'],
       runs: ['2026-08-24-box9-01'],
       sentence: 'Run 2026-08-24-box9-01 (receipt sub-7f3a) already claimed 3 of these card(s) (9/1, 9/2, 9/3) at 2026-08-24T09:00:00+00:00',
+      boxes: [9],
+      stopped_cards: 0,
       stopped: false,
       started_at: '2026-08-24T09:00:00+00:00',
     },
@@ -1904,6 +1910,28 @@ test('cards locked by a stopped run are not said to be being paid for', async ({
   await expect.soft(notice).not.toContainText('already being paid for')
   await expect.soft(notice, 'a stopped run is offered to be watched').not.toContainText(/watch that run/i)
   await expect.soft(notice, 'a receipt id is in plain view').not.toContainText('sub-', { useInnerText: true })
+})
+
+test('a running and a stopped holder are counted apart', async ({ page }) => {
+  await open(page, {
+    claimed: {
+      cards: 3,
+      receipts: ['sub-7f3a', 'sub-9c1b'],
+      runs: ['2026-08-24-box9-01', '2026-08-24-box9-02'],
+      sentence: 'Run 2026-08-24-box9-01 (receipt sub-7f3a) already claimed 2 of these card(s)',
+      boxes: [9],
+      stopped_cards: 1,
+      stopped: false,
+      started_at: '2026-08-24T09:00:00+00:00',
+    },
+  })
+  await atReading(page)
+  await checkCost(page)
+
+  const notice = page.locator('.run-quote .bn-notice', { hasText: 'already being paid for' })
+  const seen = { useInnerText: true }
+  await expect.soft(notice, 'the stopped card is counted as being paid for').toContainText('2 cards already being paid for, 1 locked by a stopped run', seen)
+  await expect.soft(notice, 'the way to free the stopped card is not named').toContainText('To free the stopped card, close this, press Unlock', seen)
 })
 
 /* A SMALL PAID READ COSTS MONEY THAT ROUNDS TO NOTHING. The route rounds the estimate to cents, so it answers 0 for one

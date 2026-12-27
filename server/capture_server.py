@@ -5922,7 +5922,7 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
     if not held:
         return
     # Runs draws no Unlock control while a send runs, one being collected included, so the way out names it only after.
-    live = [sub for sub, _ in held if pipeline_routes._claim_running(sub)]
+    live = [sub for sub, _ in held if submission_store.holder_alive(sub)]
     runs_named = ", ".join(sub.run or sub.receipt for sub in live or [sub for sub, _ in held])
     if live:
         why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."

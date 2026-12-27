@@ -13584,15 +13584,22 @@ def check_read_quote_says_whether_the_holder_still_runs(checks: Checks) -> None:
         checks.equal(held.get("cards"), 1, "the quote names the held card (control)")
         checks.equal(held.get("stopped"), False, "a send that still runs is not called stopped")
         checks.equal(held.get("started_at"), started, "and the quote carries when it started, for a clock time")
+        checks.equal(held.get("stopped_cards"), 0, "and none of its cards waits for an unlock")
         with _other_process() as other:
             _hold_as(other.pid)
             _end_uncollected(other)
             checks.ok(not submissions.holder_alive(Store().read().submissions.live()[0]), "the holder has ended (control)")
             checks.equal(claimed().get("stopped"), True, "a send that has stopped is called stopped")
+            _claim("3/2")
+            mixed = claimed()
+            checks.equal(mixed.get("cards"), 2, "a second send, still running, holds the other card (control)")
+            checks.equal(mixed.get("stopped_cards"), 1, "only the stopped send's card waits for an unlock")
+            checks.equal(mixed.get("stopped"), False, "and the two together are not called stopped")
 
 
 def check_read_release_refuses_a_run_being_collected(checks: Checks) -> None:
-    """A Collect runs under a claim whose first holder is gone. That claim is not released under it."""
+    """A Collect runs under a claim whose first holder is gone. That claim is not released under it, and no
+    sentence calls its read stopped or names an unlock."""
     with isolated_home(), _other_process() as other:
         _cut_off_run()
         _hold_as(other.pid)
@@ -13604,6 +13611,25 @@ def check_read_release_refuses_a_run_being_collected(checks: Checks) -> None:
                 (row["holder_alive"], row["collecting"]), (False, True),
                 "the claim's holder is gone and its run is being collected (control)",
             )
+
+            moved = _reshoot_refusal(1)
+            checks.ok("being read by a paid run" in moved, "a re-shoot of a card being collected is refused (control)", moved)
+            checks.ok(
+                "stopped before it finished" not in moved and "unlock" not in moved.lower(),
+                "and it says neither that the read stopped nor to unlock the card",
+                moved,
+            )
+            quoted = pipeline_routes.do_pipeline_preflight({"box": 3, "engine": "haiku"})["claimed"] or {}
+            checks.equal(quoted.get("cards"), 2, "the quote names both cards as held (control)")
+            checks.ok(
+                "holder is gone" not in quoted.get("sentence", ""),
+                "the quote's sentence does not call the collected send's holder gone",
+                quoted.get("sentence"),
+            )
+            refused, _ = _press(box=3)
+            pressed = str(refused)
+            checks.equal(getattr(refused, "code", None), "cards_already_claimed", "a press over them is refused (control)")
+            checks.ok("unlock" not in pressed.lower(), "and the refused spend names no unlock", pressed)
 
             def release() -> dict:
                 return pipeline_routes.do_pipeline_submission_release(row["receipt"], {"confirm": True})

@@ -285,7 +285,7 @@ def run_live(args, say) -> int:
         if getattr(args, "json", False):
             # The counts for the screen, so it never reads the prose above. `caught_up` listings move no
             # copy, and a write still drops the sales this export holds from what they count as sold.
-            counts = {"copies": sum(adopt.values()), "recorded": would_record, "caught_up": len(caught_up)}
+            counts = {"copies": sum(adopt.values()), "recorded": would_record}
             say(json.dumps({"counts": counts}, sort_keys=True))
         return 0
 

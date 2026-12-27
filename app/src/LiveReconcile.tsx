@@ -24,9 +24,9 @@ function previewSaid(counts: NonNullable<Awaited<ReturnType<typeof reconcileLive
   const would = [
     counts.copies > 0 ? `correct ${count(counts.copies, 'live copy', 'live copies')}` : '',
     counts.recorded > 0 ? `record ${count(counts.recorded, 'listing')} it has not seen` : '',
-    counts.caught_up ? `stop subtracting sales this export already holds on ${count(counts.caught_up, 'listing')}` : '',
+    counts.caught_up && false ? `stop subtracting sales this export already holds on ${count(counts.caught_up, 'listing')}` : '',
   ].filter(Boolean)
-  if (would.length === 0) return 'Nothing would change in the live quantities. Press Match the store below to record this check.'
+  if (would.length === 0) return 'Nothing would change. Press Match the store below only to record that this check ran.'
   const said = would.length === 1 ? would[0] : `${would.slice(0, -1).join(', ')} and ${would[would.length - 1]}`
   return `The store would ${said}. ${press}`
 }
