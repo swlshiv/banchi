@@ -8447,6 +8447,10 @@ def check_empty_state_refusal_blames_no_missing_folder(checks: Checks) -> None:
     store whose photographs are in `photos/`. The fixture: one card, identified, its photograph in `photos/` and no
     `captures/cards` directory, then `--state captured`. Read through both doors a person uses, the command and the
     preflight route.
+
+    It also holds what the refusal says, which the screen draws verbatim: with no card in the state it says so, and does
+    not say that cards of that state name no photograph; with such a card whose photograph is gone, it says no photo was
+    found. The photo preview's empty refusal says the same.
     """
     from cli import __main__ as cli_entry
     from harness.tests.t7.common import quiet as quiet_out
@@ -8485,6 +8489,35 @@ def check_empty_state_refusal_blames_no_missing_folder(checks: Checks) -> None:
             route_code, route_text = refused.code, str(refused)
         checks.equal(route_code, "selection_is_empty", "10. the preflight route refuses the same selection as empty")
         checks.ok(not blames_folder(route_text), "10. and its sentence does not say no photos were found or that the capture folder does not exist", f"said: {route_text!r}")
+
+        def refusal(route, payload: dict) -> str:
+            try:
+                route(payload)
+            except pipeline_routes.PipelineRefusal as refused:
+                return str(refused)
+            return "did not refuse"
+
+        checks.ok("Nothing to identify: no card is still to be read." in text, "10. the command says no card is still to be read", f"said: {text.strip()!r}")
+        checks.equal(route_text, "Nothing to identify: no card is still to be read.", "10. the preflight route says no card is still to be read")
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "box": 9}),
+            "Nothing to identify: no card in box 9 is still to be read.",
+            "10. with a box it says no card in that box is still to be read",
+        )
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_crop_preview, {"state": "captured"}),
+            "Nothing to preview: no card is still to be read.",
+            "10. the photo preview says no card is still to be read",
+        )
+
+        with Store().write() as snapshot:
+            snapshot.inventory.cards.get(master.position_key(3, 1)).state = master.CAPTURED
+        photos.path(cid).unlink()
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured"}),
+            "Nothing to identify: no photo was found for a card that is still to be read.",
+            "10. with a card still to be read and its photograph gone it says no photo was found",
+        )
 
 
 # ----------------------------------------- a paid run ends joined (identify-engine-pick.md, section 7)
