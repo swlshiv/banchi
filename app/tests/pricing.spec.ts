@@ -10063,7 +10063,7 @@ test('7b-27: below the width that hides Range 7d, no Range sort is offered and a
 })
 
 test('7b-23: Pricing.css holds no literal that a design token already names', async () => {
-  /* `make token-literal-check` is a per-file ceiling and a Python script a browser spec may not
+  /* `make token-literal-check` passes a listed offense and is a Python script a browser spec may not
    * depend on (`make browser-scope` would then owe it a SCOPE entry), so this reads the same two
    * files itself: the token set from `tokens.css` at test time, the literals from `Pricing.css`.
    * A literal in type or spacing that EQUALS a token's value is a finding, so no list is copied. */

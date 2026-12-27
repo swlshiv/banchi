@@ -743,7 +743,7 @@ export type CardPaneProps = {
   readonly dimmed?: boolean
   readonly preChips?: ReactNode
   readonly postChips?: ReactNode
-  /** Inventory's own "waiting in the review queue" notice. Null draws nothing. */
+  /** A line under the head: Inventory's "waiting in the review queue" notice, or the `#/orders` walk's take line. */
   readonly queued?: ReactNode
   /** `CardOps`, Inventory-only. Empty on `#/orders`. */
   readonly actions?: ReactNode
@@ -1148,7 +1148,8 @@ export function CardDetailsSection({
         ))}
       </div>
       {correctable && card.stood_down === true ? <StoodDown key={standDownId(card)} card={card} standDown={standDown} /> : null}
-      {correctable ? <ListingCorrection card={card} /> : null}
+      {/* One per card: the pane stands while the walk moves, and the rows found for one card must not rewrite the next. */}
+      {correctable ? <ListingCorrection key={`correction ${standDownId(card)}`} card={card} /> : null}
     </details>
   )
 }
