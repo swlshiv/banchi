@@ -5545,7 +5545,7 @@ const OWED_ORDERS: readonly { order: string; events: (page: Page, posts: unknown
       const release = await failS(page, 'unanswered')
       await release()
       await expect(sectionNoteLine(page), 'the reload note drops the kept card').toContainText(
-        'Reload the page. Pick Section 2 and feed the card that passed there, if you have not.',
+        'Reload the page. Then pick Section 2 and feed the card that passed there, if you have not.',
       )
       await feed(page, CARD)
       await expect.poll(() => posts.length).toBe(1)
@@ -5720,13 +5720,18 @@ for (const how of ['lands', 'is refused'] as const) {
     }
     await page.keyboard.press(']')
     await expect(sectionRow(page)).toContainText('Section 3 of 3')
+    // A card saved ends the run of empty-stand reads, which would else take the next warning's place.
+    const posts = capturePosts(page)
+    await feed(page, CARD)
+    await expect.poll(() => posts.length).toBe(1)
+    await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
     const release = await failS(page, 'refused')
     await release()
     await expect(sectionNoteLine(page), 'scope: the S was refused').toContainText('The store is busy')
     const back = `${step}, then pick Section 3, before you press Section again.`
     await expect(sectionNoteLine(page), 'the step does not lead back to the section S was pressed in').toContainText(back)
     // `Set aside` on a later card keeps the section that the owed S was pressed in.
-    await stallOne(page)
+    await stallOne(page, 1, 1)
     await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
     await expect(stageWarn(page)).toHaveCount(0)
     await expect(sectionNoteLine(page), '`Set aside` lost the section of the owed S').toContainText(back)
