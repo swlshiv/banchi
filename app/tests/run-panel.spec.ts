@@ -6279,7 +6279,7 @@ test('a run over no single box is never headed Whole box, and says its card coun
 })
 
 /* INTERFACE ASSUMED for the server's answer to a run with no scope box: `boxes`, the number of boxes its cards
-   stand in now, sent where that is more than one, and `box_names`, their names in box order.
+   stand in now, sent where that is more than one, and `box_names`, their names.
    `harness/tests/t7/emit_pricing.py` pins the same names. */
 test('a run whose cards stand in two boxes names the first and counts the other, in the list and the panel', async ({ page }) => {
   const spread = { scope: null, box: null, boxes: 2, box_names: ['WB1 R2', 'WB2 R1'], photographed: 12 }

@@ -261,7 +261,7 @@ async function open(
       created_at?: string | null
       /** How many boxes the run's cards stand in now, as the server sends for a run with no one box. */
       boxes?: number
-      /** Those boxes' names in box order. INTERFACE ASSUMED (`routeFixtures.ts:NAMED_RUNS`). */
+      /** Those boxes' names. INTERFACE ASSUMED (`routeFixtures.ts:NAMED_RUNS`). */
       box_names?: string[]
       /** The batch's cards still waiting in Review, on the run list. Default: none. */
       queued?: number

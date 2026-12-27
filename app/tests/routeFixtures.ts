@@ -1410,7 +1410,7 @@ export function cropPreviewPayload(crop: boolean, maxEdge: number, offset: numbe
 
 /* One run of each kind Past Runs names, all made at one minute, with the name and the count a screen
  * says for it. A run over several boxes has no one box: the server sends how many in `boxes` and, INTERFACE
- * ASSUMED, their names in box order in `box_names` (`harness/tests/t7/emit_pricing.py` pins the same name). */
+ * ASSUMED, their names in `box_names` (`harness/tests/t7/emit_pricing.py` pins the same name). */
 const namedRun = (over: Record<string, unknown>) =>
   runRow({ created_at: '2026-08-24T14:05:00Z', box_former: false, boxes: null, ...over })
 
