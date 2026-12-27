@@ -357,13 +357,31 @@ type KeptMove = { readonly ticks: ReadonlyMap<number, string> | null; readonly m
  *  because a closed sheet holds nothing to show again. */
 type Opening = { readonly offers: number[] }
 
-/* ONE `BoxOps` SERVES EVERY BOX. The sheet itself is mounted anew for each opening and for each box, so nothing typed,
- * picked or answered on one is drawn on another. What outlives an opening is held here. */
+/** What the writes sent from a box's sheet leave for that box: whether one is still out, and the receipt of one that
+ *  landed. A sheet closed before the answer finds both on its next opening. A Move's receipt names the section picked at
+ *  the press, because a later opening holds no pick. */
+type Written = {
+  readonly out: boolean
+  readonly claimed: BoxClaimResult | null
+  readonly moved: { readonly result: MoveCardsResult; readonly section: SectionDetail | undefined } | null
+}
+
+const NOTHING_WRITTEN: Written = { out: false, claimed: null, moved: null }
+
+/* ONE `BoxOps` SERVES EVERY BOX. The sheet itself is mounted anew for each opening and for each box, so nothing typed or
+ * picked on one is drawn on another. What outlives an opening is held here, by box. */
 export function BoxOps({ open, ...props }: BoxOpsProps) {
   /* By box, so a look at another box's Move leaves these choices where they are. */
   const kept = useRef(new Map<number, KeptMove>())
   const opening = useRef<Opening | null>(null)
-  return open ? <BoxSheet key={props.record.box} {...props} kept={kept} opening={opening} /> : null
+  const [written, setWritten] = useState<ReadonlyMap<number, Written>>(new Map())
+  const box = props.record.box
+  /* Bound to this box, so an answer that lands after the walk moved on is still filed under the box it was sent for. */
+  const note = (patch: Partial<Written>) =>
+    setWritten((all) => new Map(all).set(box, { ...(all.get(box) ?? NOTHING_WRITTEN), ...patch }))
+  return open ? (
+    <BoxSheet key={box} {...props} kept={kept} opening={opening} written={written.get(box) ?? NOTHING_WRITTEN} note={note} />
+  ) : null
 }
 
 function BoxSheet({
@@ -378,12 +396,17 @@ function BoxSheet({
   onCardLeft,
   kept,
   opening,
+  written,
+  note,
 }: Omit<BoxOpsProps, 'open'> & {
   kept: RefObject<Map<number, KeptMove>>
   /** The opening that stands now, null while the sheet is closed. */
   opening: RefObject<Opening | null>
+  written: Written
+  note: (patch: Partial<Written>) => void
 }) {
-  const { busy, trouble, write } = useSheetWrite()
+  const { busy, trouble, write } = useSheetWrite(undefined, [written.out, (out) => note({ out })])
+  const { claimed, moved } = written
   /* A PRESS FROM A SHEET ANOTHER DEVICE HAS PASSED (`box_changed`). Each whole-box write names the box by the
    * `content_digest` this sheet drew. Refused, the sheet stays as it was read, and the answer stands at the pressed
    * button (nothing on the sheet moves) until Show It Again. `now` is the box read after the refusal, for the count.
@@ -474,12 +497,10 @@ function BoxSheet({
   const [bySection, setBySection] = useState(false)
   const [draft, setDraft] = useState('')
   const [refused, setRefused] = useState<string | null>(null)
-  const [claimed, setClaimed] = useState<BoxClaimResult | null>(null)
   const [moveTo, setMoveTo] = useState('')
   /* The owner's own pick, no auto default (D300): a divider key of
    * `moveTo`, cleared whenever `moveTo` changes. */
   const [sectionDiv, setSectionDiv] = useState<string | null>(null)
-  const [moved, setMoved] = useState<MoveCardsResult | null>(null)
   /* S4: MOST RECENT FIRST — the same rule `Inventory.tsx:MovePanel` and the rail sort by.
      `boxes` arrives in the server's own order (box number), which said nothing about which
      box the hand was likeliest to reach for. */
@@ -494,8 +515,7 @@ function BoxSheet({
   const moveTargetSections = (moveTarget?.sections_detail ?? []).filter(
     (detail): detail is SectionDetail & { div: string } => typeof detail.div === 'string',
   )
-  /* The section a completed move landed in, for the receipt below — read while `moveTo` and
-   * `sectionDiv` still name it, before the next `startEdit` clears either. */
+  /* The picked section as the person saw it, for the receipt and for a refusal's sentence. */
   const movedSection = moveTargetSections.find((detail) => detail.div === sectionDiv)
   /* The box's own layout token (`docs/specs/subbox-capture.md` 1.1, 1.5): required beside
    * `section` on every Move-to-box. Absent from an older server, same as `div`. */
@@ -612,7 +632,7 @@ function BoxSheet({
       ),
     )
     if (result !== null) {
-      setClaimed(result)
+      note({ claimed: result })
       setEditing(null)
     }
   }
@@ -672,7 +692,7 @@ function BoxSheet({
       onCardLeft?.(result.left, selection.length)
     } else if (result !== null) {
       onMoved?.(result.cards.map((card) => ({ key: card.moved, cid: ticks?.get(card.index) ?? onScreen.get(card.index) ?? '' })))
-      setMoved(result)
+      note({ moved: { result, section: movedSection } })
       setEditing(null)
     }
     /* A failure's own sentence is composed in the effect below, never read HERE: `trouble`
@@ -741,8 +761,7 @@ function BoxSheet({
   const startEdit = (which: Exclude<Editing, null>) => {
     setRefused(null)
     setProposed(null)
-    setClaimed(null)
-    setMoved(null)
+    note({ claimed: null, moved: null })
     const held = which === 'move' ? kept.current.get(record.box) : undefined
     if (which === 'move') kept.current.delete(record.box)
     setTicks(held?.ticks ?? null)
@@ -915,14 +934,14 @@ function BoxSheet({
             {moved === null ? null : (
               <Notice
                 tone="ok"
-                title={`Moved ${count(moved.moved, 'card', 'cards')} from ${record.name ?? UNNAMED_BOX} to ${boxName(boxes, moved.to_box)}${
-                  movedSection === undefined
+                title={`Moved ${count(moved.result.moved, 'card', 'cards')} from ${record.name ?? UNNAMED_BOX} to ${boxName(boxes, moved.result.to_box)}${
+                  moved.section === undefined
                     ? ''
-                    : `, Section ${movedSection.section}${movedSection.name ? ` (${movedSection.name})` : ''}`
+                    : `, Section ${moved.section.section}${moved.section.name ? ` (${moved.section.name})` : ''}`
                 }.`}
               >
-                The {count(moved.moved, 'position', 'positions')} left behind
-                {moved.moved === 1 ? ' stays' : ' stay'} permanently empty — the same gap a sale
+                The {count(moved.result.moved, 'position', 'positions')} left behind
+                {moved.result.moved === 1 ? ' stays' : ' stay'} permanently empty — the same gap a sale
                 or a retirement leaves.
               </Notice>
             )}
