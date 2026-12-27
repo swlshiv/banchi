@@ -1,10 +1,10 @@
 {
-  "title": "Decide how Banchi pulls orders on a schedule",
+  "title": "Pull orders in the daily price job",
   "status": "todo",
-  "phase": "Audit: needs owner call",
+  "phase": "Audit: to do",
   "why": "Orders reach Banchi only when Fetch is pressed on the Orders screen.",
-  "note": "Asked by the price and orders refresh session. No build starts before the answer.",
+  "note": "Asked by the price and orders refresh session. No build starts before the answer. Owner, 14:10 CST, 2026-12-27, page item 299, option a: the daily price job also pulls the orders. The sign-in that renews itself comes first, since the job stops when the sign-in has expired. The review session builds it.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-22T23:51:10-06:00"
+  "updatedAt": "2026-12-27T14:19:13-06:00"
 }

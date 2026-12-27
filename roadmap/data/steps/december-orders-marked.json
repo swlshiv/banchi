@@ -1,10 +1,10 @@
 {
-  "title": "The shipped orders since December 6 are marked in Banchi",
+  "title": "The orders that already shipped are stood down in Banchi",
   "status": "todo",
   "phase": "Audit: needs owner call",
-  "why": "Cards of orders that TCGplayer shows as shipped still stand as on hand in Banchi, so they can be offered again.",
-  "note": "Waiting page item 309 hands the act to the owner: only the owner knows which copies left. Counted in the store on 2026-12-26: 20 orders, 138 cards.",
+  "why": "Orders that TCGplayer shows as shipped still owe cards in Banchi, though the cards in the boxes are really there.",
+  "note": "Waiting page item 309 hands the act to the owner: only the owner knows which copies left. Counted in the store on 2026-12-26: 20 orders, 138 cards. Owner, 14:10 CST, 2026-12-27, page item 309: the inventory in Banchi is real, so the shipped orders are stood down and no card is marked sold. The two presses for it stand on the card. Counted at 14:17 CST: 48 orders that TCGplayer calls shipped still owe cards here, and 964 older ones that are completed and paid hold nothing recorded.",
   "ask": null,
   "order": 22,
-  "updatedAt": "2026-12-26T17:57:47-06:00"
+  "updatedAt": "2026-12-27T14:19:13-06:00"
 }

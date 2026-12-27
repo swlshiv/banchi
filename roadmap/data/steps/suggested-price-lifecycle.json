@@ -1,10 +1,10 @@
 {
   "title": "How long a suggested price stays, and how a typed price starts",
   "status": "todo",
-  "phase": "Audit: needs owner call",
+  "phase": "Audit: to do",
   "why": "A suggested price that was sent stays the card's own price for good, and a card whose price was typed can come back as a ticked suggestion.",
-  "note": "Waiting page items 306 and 307 ask the owner. Found by the lane of pull request 1331.",
+  "note": "Waiting page items 306 and 307 ask the owner. Found by the lane of pull request 1331. Owner, 14:10 CST, 2026-12-27, page item 306, option a: a suggested price that was sent stays until the last copy has sold, then the card follows the price rule again. Owner, 14:10 CST, 2026-12-27, page item 307, option a: a card whose price the owner typed starts without the tick when a new price is suggested. The review session builds both in one lane, after the open Pricing lanes.",
   "ask": null,
   "order": 21,
-  "updatedAt": "2026-12-26T17:57:47-06:00"
+  "updatedAt": "2026-12-27T14:19:13-06:00"
 }

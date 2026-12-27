@@ -1,10 +1,10 @@
 {
-  "title": "Decide how Orders shows buyers whose whole order is missing",
+  "title": "Show buyers whose whole order is missing when Orders opens",
   "status": "todo",
-  "phase": "Audit: needs owner call",
+  "phase": "Audit: to do",
   "why": "Orders hides buyers with no card on hand to pull, so a buyer whose whole order is missing does not show until the filter is turned off.",
-  "note": "Asked by the missing-cards lane. Blocks nothing. D270 sets the current default.",
+  "note": "Asked by the missing-cards lane. Blocks nothing. D270 sets the current default. Owner, 14:10 CST, 2026-12-27, page item 296, option a: every open buyer shows when Orders opens, and Start Walk still ticks only buyers with something to pick. It rewrites the default of D270. The review session builds it.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-22T04:09:28-06:00"
+  "updatedAt": "2026-12-27T14:19:13-06:00"
 }

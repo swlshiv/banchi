@@ -3,8 +3,8 @@
   "status": "todo",
   "phase": "Audit: needs owner call",
   "why": "A card pulled on Cards to Pull and not yet marked sold is forgotten when its page closes, so it lies outside its box and stays for sale.",
-  "note": "Branch pulled-card-is-not-lost keeps the card on the device. It departs from D027 (session state is device-local), so waiting page item 305 asks the owner. The other points of the lane do not wait.",
+  "note": "Branch pulled-card-is-not-lost keeps the card on the device. It departs from D027 (session state is device-local), so waiting page item 305 asks the owner. The other points of the lane do not wait. Owner, 14:10 CST, 2026-12-27, page item 305: he asks for the logic behind the rule. Answered on the card; his pick is still open.",
   "ask": null,
   "order": 20,
-  "updatedAt": "2026-12-26T17:57:47-06:00"
+  "updatedAt": "2026-12-27T14:19:13-06:00"
 }
