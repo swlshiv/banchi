@@ -1,0 +1,10 @@
+{
+  "title": "Clear the stale branches along the way",
+  "status": "done",
+  "phase": "Audit: close the record",
+  "why": "The owner asked for it on 2026-12-26 at 14:48 CST, beside the old pull requests.",
+  "note": "88 stale branches are gone from origin. 74 of them stand under archive/, and 14 held nothing that main lacks. Four that hold the owner's private card sorts wait for waiting page item 274.",
+  "ask": null,
+  "order": 33,
+  "updatedAt": "2026-12-26T18:37:28-06:00"
+}

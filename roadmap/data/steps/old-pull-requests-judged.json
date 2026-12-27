@@ -1,0 +1,10 @@
+{
+  "title": "Judge every old pull request: rightly closed, or still wanted",
+  "status": "done",
+  "phase": "Audit: close the record",
+  "why": "The owner asked for it on 2026-12-26 at 14:48 CST: closed, open and draft pull requests up to the start of the review.",
+  "note": "51 pull requests had been closed and never merged. All were closed rightly: 34 replaced, 13 dead ends, 4 merged inside another one. Each carries a pointer comment and its label. None was reopened. Draft #1210 is a feature and waits for the owner.",
+  "ask": null,
+  "order": 32,
+  "updatedAt": "2026-12-26T18:37:28-06:00"
+}
