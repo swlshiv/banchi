@@ -1386,6 +1386,17 @@ def check_send_guard(checks: Checks) -> None:
     checks.equal(sendguard.room(live=5, held=3), 0, "room is never negative")
 
 
+@contextmanager
+def _zz_midnight(names):
+    from datetime import time as _time
+    at = datetime.combine(clock.central_day(clock.now()), _time(), clock.CENTRAL).timestamp() + (-60)
+    for name in names:
+        for path in pipeline_routes.run_files.open_run(pipeline_routes._open_run(name)).exports_by_game.values():
+            os.utime(path, (at, at))
+    with mock.patch.object(clock, "_current", lambda: datetime.fromtimestamp(at, timezone.utc)):
+        yield
+
+
 def check_send_press(checks: Checks) -> None:
     """The one press, every path, against the loopback portal (`send_portal`).
 
@@ -1485,7 +1496,8 @@ def check_send_press(checks: Checks) -> None:
     with send_portal() as portal, synced_home():
         names = [seam_run(checks, cards)[0].name for _ in range(23)]
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
-        send_routes.do_send({"runs": names, "confirm": True})
+        with _zz_midnight(names):
+            send_routes.do_send({"runs": names, "confirm": True})
         checks.equal(
             {row["ProductConditionId"]: row["AddToQuantity"] for row in portal["rows"]},
             {ARTICUNO_SKU: "3", DUNSPARCE_SKU: "1"},
@@ -3140,7 +3152,8 @@ def check_send_take_outstanding(checks: Checks) -> None:
         hold(ARTICUNO_SKU)
         send_routes.do_send({"runs": [run_dir.name], "download": True})
         portal["rows"].clear()
-        answer, text = press([run_dir])
+        with _zz_midnight([run_dir.name]):
+            answer, text = press([run_dir])
         checks.ok(
             ARTICUNO_SKU not in _portal_rows(portal),
             "A DOWNLOADED TAKE-OFF IS OUTSTANDING until a newer read settles it: the next "
