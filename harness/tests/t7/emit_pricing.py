@@ -2076,12 +2076,28 @@ def check_live_reconcile(checks: Checks) -> None:
             "TCGplayer holds, which is exactly what the export is evidence of",
         )
 
-        # Two sales of one SKU, then a later export with the stored figures: no copy to correct,
-        # and a match still stops taking both sales off.
+    # Two sales after the reading, then a later export with the same figures: no copy to correct, and
+    # a match still stops taking both off. A fresh store, since a sale that the reading already holds
+    # is never counted and the store above was last read in the future.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards)
+        book = corpus.Corpus.read()
+        book.sub_threshold = "floor"
+        book.write()
+        command(checks, "emit", str(run_dir.directory))
+        live_path = run_dir.path("live.csv")
+        tcgcsv.write_csv(live_path, source.header, rows)
+        read_at = live_path.stat().st_mtime
+        os.utime(live_path, (read_at - 3600, read_at - 3600))
+        command(checks, "reconcile", "--live", str(live_path), "--write")
         for index in (1, 2):
             capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
-        os.utime(older_path, (settled_at + 7200, settled_at + 7200))
-        preview = command(checks, "reconcile", "--live", str(older_path), "--json")
+        checks.equal(
+            Store().read().inventory.listings[DUNSPARCE_SKU].sold_here, 2,
+            "(precondition) both sales are counted against the stored reading",
+        )
+        os.utime(live_path, (read_at + 3600, read_at + 3600))
+        preview = command(checks, "reconcile", "--live", str(live_path), "--json")
         _, counts = pipeline_routes._split_counts(preview)
         checks.equal(
             counts, {"copies": 0, "recorded": 0, "caught_up": 2},
