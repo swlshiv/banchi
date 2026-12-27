@@ -41,7 +41,7 @@ import { Button, Count, Icon, IconButton, Money, MONEY_CLASS, Notice, Pill, Refu
 import { fetchStoppedSays, isSignInExpired, LIVE_EXPIRED, noSavedSignIn, SignInNotice, useSignIn } from './SignIn'
 import { absoluteDate, atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
-import { LIVE_READ_CODES, PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, fetchLiveExport, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, runStep, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
+import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, runStep, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
 import { fetchOrderBatch } from './orderBatch'
 import { ordersLeftSaid, refuseStandDown, reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
 import { toast } from './kit/toast'
@@ -2396,9 +2396,7 @@ export function SendCard({
   const [fetches, setFetches] = useState<Readonly<Record<string, OrderFetch>>>({})
   const [phase, setPhase] = useState<'idle' | 'waiting' | 'sending' | 'downloading'>('idle')
   const [intent, setIntent] = useState<'send' | 'download'>('send')
-  /* `pricesNotRead` is the Refresh Prices press on this refusal that failed, gone with the refusal it stands in. */
-  const [failure, setFailure] = useState<(Failure & { readonly noAnswer?: boolean; readonly press?: Carried; readonly pricesNotRead?: Failure }) | null>(null)
-  const [readingPrices, setReadingPrices] = useState(false)
+  const [failure, setFailure] = useState<(Failure & { readonly noAnswer?: boolean; readonly press?: Carried }) | null>(null)
   const [seenRead, setSeenRead] = useState(read)
   if (seenRead !== read) {
     setSeenRead(read)
@@ -2595,29 +2593,7 @@ export function SendCard({
     press(intent)
   }
   const offered = confirmable(failure)
-  /* REFRESH PRICES, on a send refused for an old market reading: the listings and the catalog are read from
-     TCGplayer and the list is read again. A read of this screen's list alone leaves the old reading in place. */
-  const refreshPrices = async () => {
-    onPress()
-    setReadingPrices(true)
-    setFailure((now) => (now === null ? null : { ...now, pricesNotRead: undefined }))
-    try {
-      await afterWrite(fetchLiveExport, 'refresh')
-      setFailure(null)
-      onReread()
-    } catch (err) {
-      const failed = describeFailure(err)
-      /* An expired sign-in takes the card's one sign-in notice. */
-      setFailure((now) =>
-        isSignInExpired(failed.code) ? { ...failed, press: now?.press } : now === null ? null : { ...now, pricesNotRead: failed },
-      )
-    } finally {
-      setReadingPrices(false)
-    }
-  }
   const joinOwed = failure?.code === 'join_first' ? (failure.data as { join?: JoinOwed } | undefined)?.join : undefined
-  /* A failed Refresh Prices with a server's own text shows that text; one worded here keeps the send's. */
-  const staleSaid = failure?.pricesNotRead !== undefined && !LIVE_READ_CODES.has(failure.pricesNotRead.code) ? failure.pricesNotRead : failure
   /* The failure's own Try again repeats the press that failed: an unread send status holds a send alone. */
   const retryHeld = (unread && intent === 'send') || stale
   /* ONLY THE PRICES THE PRESS LEFT OUT, each at the live price the owner is shown, and no more: the
@@ -2684,7 +2660,7 @@ export function SendCard({
      still answer with such copies, so the answer moves nothing (D313). */
   const named = [...(live.status?.sends ?? []), ...(sent !== null && !caughtUp ? [sent] : [])]
   const shipped = named.some(namesUnpulled) || named.some((send) => send.awaiting_order_read === true) || Object.keys(fetches).length > 0
-  const busy = phase !== 'idle' || running || taking !== null || readingPrices
+  const busy = phase !== 'idle' || running || taking !== null
   /* A REFUSAL ON SCREEN WHOSE CAUSE STANDS silences "send again" on the last send's notes too. */
   const causeStands = failure !== null && CAUSE_STANDS.has(failure.code)
   /* A PRESS IS OFF while one runs, and while the list is being read again (`held`). */
@@ -2734,6 +2710,14 @@ export function SendCard({
   const checkNow = () => {
     onPress()
     void live.checkNow()
+  }
+  /* ON A SEND REFUSED FOR AN OLD MARKET READING the live check writes today's readings, and the list is read again: a
+     read of the list alone leaves the old reading in place. A check that fails keeps the refusal and says why below. */
+  const refreshPrices = async () => {
+    onPress()
+    if ((await live.checkNow()) === null) return
+    setFailure((now) => (now?.code === 'readings_stale' ? null : now))
+    onReread()
   }
 
   const takeBack = async (stamp: string) => {
@@ -3028,21 +3012,14 @@ export function SendCard({
           compact
           className="send-failure"
           title={refusalTitle(failure.code, failure.data, failure.noAnswer, failure.press)}
-          code={staleSaid?.code}
-          detail={staleSaid?.message}
+          code={failure.code}
+          detail={failure.message}
           action={
-            <Button size="sm" icon="refresh" busy={readingPrices} disabled={busy} onClick={() => void refreshPrices()}>
+            <Button size="sm" icon="refresh" busy={live.checking} disabled={busy || live.checking} onClick={() => void refreshPrices()}>
               Refresh Prices
             </Button>
           }
-        >
-          {/* A read that got no answer may still have landed: the words do not say it did not. */}
-          {failure.pricesNotRead === undefined
-            ? null
-            : LIVE_READ_CODES.has(failure.pricesNotRead.code)
-              ? failure.pricesNotRead.message
-              : 'Banchi could not confirm that the prices were refreshed. Press Refresh Prices again.'}
-        </Refusal>
+        />
       ) : expired !== null ? (
         <SignInNotice
           signIn={signIn}

@@ -457,8 +457,8 @@ they were.
   `reprice.read_is_fresh`): its read must be from today, or it refuses as `read_stale`.
 - **One press, one day.** `do_send` reads the instant once (`store/clock.judging_moment`). The gate, the check of
   the market readings and `emit` (`--judged-at`) all take "today" from it, so midnight during a press changes
-  nothing. A checked price whose market reading is from an earlier day is refused as `readings_stale`, and the
-  send card's Refresh Prices reads TCGplayer again.
+  nothing. A checked price whose market reading is from an earlier day is refused as `readings_stale`. The
+  send card's Refresh Prices then runs the live check, which writes today's readings.
 - **The receipt says so.** `do_send`'s receipt and answer carry `refresh`: `ran`, `ok`, the day
   the prices were `was`, and the `export_day` they now come from. The send card says in one
   sentence when prices were refreshed first, and that they may differ from what was on screen. It
