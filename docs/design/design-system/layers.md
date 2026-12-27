@@ -76,6 +76,7 @@ inline on each open layer (`BASE_LAYER_Z`), so the overlay layer and that consta
 |---|---|---|---|---|
 | `app/src/BoxShelf.css` | `.shelf-answer` | 30 | Covers the box map under the presses. | pin + 10. The float name lifts it over the phone's tab bar, which covers it today. |
 | `app/src/kit.css` | `.bn-notice-compact .bn-notice-said-body, .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-said-body` | 30 | The server's words cover the page below. | pin + 10. The float name lifts it over the phone's tab bar, which covers it today. |
+| `app/src/Pricing.css` | `.pricing-line-trouble .bn-notice-said-body`, `.pricing-sheet-trouble .bn-notice-said-body` | 30 | The server's words cover the price rows below. | pin + 10, as the notice in a status slot. |
 | `app/src/HistoryFloat.css` | `.hfloat` | 40 | Covers the list and every pinned bar. | float |
 
 ## Overlay: a scrim and what stands on it
