@@ -2413,7 +2413,7 @@ def check_layout_batch(checks: Checks) -> None:
     # THE STRICT REVIEW'S FAILURE (2026-09-27): `layout_token` hashes the dividers alone, so
     # a card arriving in — or leaving — a section changes no token, and the Confirm gate read
     # only tokens. The fix is `_layout_digest`, over the box's cards too (identity, order,
-    # section, state), sent as `digests`.
+    # section, whether on hand), sent as `digests`.
     with isolated_home():
         _shelf()
         digests = _digests([1, 2])

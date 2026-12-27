@@ -384,9 +384,20 @@ A copy is pressed with **Mark sold**, the same button and word as `#/inventory` 
 the press also records the copy against an owing order. D212 says no order claims a copy, and the
 write refuses a full line.
 
-- The row's figure is **Pick N of M** (D279, D212). `M` is capped at what is on hand
-  (`take.copies.length`). A card that is too short drops `of M` for a short flag, such as `Pick 1`
-  beside `7 short`. `M` must never count a copy that the store does not have.
+- A card says its total once (D279, D212): its first line still to pick says **Pick N**, and no line
+  says "of". `N` is capped at what is on hand (`take.copies.length`): it must never count a copy that
+  the store does not have. Every other line of the card says **M here**, the copies to take at its
+  place, and the first line says it too where `M` is under `N`. These are the pane's and the strip's
+  own figures. A filled line reads `Picked`, with the count it asked for.
+- The pane's figures stand on their own line under the card head, the number to take first
+  (`.orders-take`). Where the walk holds several buyers, the names follow: two whole names on a wide
+  pane, one on a narrow one, each with what that buyer is still owed of the card, and `+N Buyers`
+  opens every one of them over the page. A buyer who is owed none keeps the place: a check where the
+  card was picked for them, and **Not Needed** where it was not, such as a line closed with Not
+  Shipping. A long name wraps and is never cut. Where a return finds a buyer owed none and the orders
+  read still says they are owed, the walk reads the orders for this word alone (`readWalk`): the buyer
+  list, the figures and the walked set stay as they were.
+- A fact on the pane's facts lines (number, set, game, finish, rarity, state) shows whole or leaves.
 - **A card's shortage is said on one row**: the card's last line that wants a copy and is drawn
   (`shortSharesOf`), so a line that Hide picked folds hands it to another. It reads "N short".
   The figure is the walk plan's `shortfall`, because a return reads the plan and not the orders

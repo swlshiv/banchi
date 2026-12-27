@@ -58,6 +58,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -83,7 +84,14 @@ from harness.tests.t7.common import (
 from harness.tests.t7.emit_pricing import _set_policy
 from harness.tests.t7.price_history import _network_recorder
 from harness.tests.t7.read_budget import TABLE_STAMP, _write_survey
-from harness.tests.t7.send_markdown import _case, _live_export_priced, _seed_sync, send_portal
+from harness.tests.t7.send_markdown import (
+    _age_receipt,
+    _case,
+    _live_export_priced,
+    _markdown_dir,
+    _seed_sync,
+    send_portal,
+)
 from cli import cmd_emit, runs
 from pipeline import corpus, pricing, readings, tcgcsv, worklist
 from server import capture_server, pipeline_routes, send_routes
@@ -110,6 +118,14 @@ def _write_live(stamp: str, body: bytes) -> None:
     folder = files.inventory_dir() / pipeline_routes.LIVE_DIR
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{pipeline_routes.LIVE_PREFIX}{stamp}.csv").write_bytes(body)
+
+
+def _live_read(read_at: int, price: str) -> None:
+    """A live export read at `read_at` (epoch seconds) that asks `price` for one live Articuno."""
+    name = datetime.fromtimestamp(read_at, timezone.utc).strftime("%Y%m%d-%H%M%S")
+    _write_live(name, _live_export_priced({ARTICUNO_SKU: 1}, {ARTICUNO_SKU: price}))
+    path = files.inventory_dir() / pipeline_routes.LIVE_DIR / f"{pipeline_routes.LIVE_PREFIX}{name}.csv"
+    os.utime(path, (read_at, read_at))
 
 
 def _set_listing(sku: str, **fields) -> None:
@@ -1278,6 +1294,135 @@ def check_product_history_asking_postings(checks: Checks) -> None:
                 "and every posting carries when it was written",
             )
 
+    with run_folder() as run, isolated_home(run):
+        _seed_sync()
+        with _case(checks, "product history: a downloaded mark-down"):
+            seam_run(checks, WORKLIST_CARDS)
+            _bucket(ARTICUNO_SKU, "month", "2026-09-10", "20.00")
+            stamp, posted_at = "20260101-000000", 1_700_000_000
+            _markdown_dir(files.inventory_dir().parent, stamp)  # `import.csv` at 19.99, and no publish receipt
+
+            def post(price: str, source: str, after: int) -> None:
+                with Store().write() as snapshot:
+                    snapshot.postings.record(sku=ARTICUNO_SKU, price=price, source=source, at=posted_at + after,
+                                             run=stamp if source == "reprice" else None)
+
+            def export(after: int, price: str) -> None:
+                _live_read(posted_at + after, price)
+
+            def line() -> list:
+                return [p["price"] for p in pipeline_routes.do_product_history(ARTICUNO_SKU)["asking_postings"]]
+
+            post("19.99", "reprice", 0)
+            checks.equal(line(), [], "a downloaded mark-down with no export read since is off the line")
+            export(-60, "19.99")
+            export(30, "25.00")
+            checks.equal(line(), [], "nor do an export read before it, or a later one asking another price, draw it")
+            post("19.99", "take-off", 50)
+            export(60, "19.99")
+            checks.equal(line(), ["19.99", "19.99"],
+                         "a later export asking its price draws it, past a take-off, which ends no price")
+            for path in (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob("*.csv"):
+                path.unlink()
+            post("18.00", "emit-price", 100)
+            export(200, "19.99")
+            checks.equal(line(), ["19.99", "18.00"],
+                         "an export read only after the next posted price does not draw the mark-down")
+
+    # A SEND'S OWN RECEIPT. 19.99 goes out at second 0 and 18.00 is posted at second 100. Each shape says what the
+    # first send's receipt holds (published, and when a check read TCGplayer and listed 19.99 as missing), when a
+    # live export asked 19.99, and whether 18.00 ever stood. All times are seconds after the first posting.
+    posted_at = 1_700_000_000
+
+    def when(after: int) -> str:
+        return datetime.fromtimestamp(posted_at + after, timezone.utc).isoformat()
+
+    def send(stamp: str, after: int, price: str, *, published: bool = False, missing_read: Optional[int] = None) -> None:
+        with Store().write() as snapshot:
+            snapshot.postings.record(sku=ARTICUNO_SKU, price=price, source="emit-price", at=posted_at + after)
+        record: dict = {"at": when(after), "files": ["import.csv"]}
+        if published:
+            record["published_at"] = when(after + 5)
+        if missing_read is not None:
+            record["check"] = {"read_at": when(missing_read)}
+            record["price_check"] = {"missing": [{"sku": ARTICUNO_SKU}], "gone": []}
+        directory = send_routes.sends_dir() / stamp
+        send_routes._write(directory, record)
+        (directory / "import.csv").write_bytes(_live_export_priced({ARTICUNO_SKU: 0}, {ARTICUNO_SKU: price}))
+
+    for label, published, missing_read, export_at, later_stood, want in (
+        ("missing on a read after the next price keeps a published price", True, 200, None, True, ["19.99", "18.00"]),
+        ("missing on a read before the next price takes a published price off", True, 50, None, True, ["18.00"]),
+        ("missing on a later read leaves an unpublished price off", False, 200, None, True, ["18.00"]),
+        ("an export before the next price draws it over a missing", True, 50, 30, True, ["19.99", "18.00"]),
+        ("an export only after the next price does not draw it", True, 50, 150, True, ["18.00"]),
+        ("a price that never stood does not end the export's window", False, None, 150, False, ["19.99"]),
+        ("a price that never stood does not replace a missing one", True, 200, None, False, []),
+    ):
+        with run_folder() as run, isolated_home(run), _case(checks, f"product history: {label}"):
+            _seed_sync()
+            seam_run(checks, WORKLIST_CARDS)
+            _bucket(ARTICUNO_SKU, "month", "2026-09-10", "20.00")
+            send("20231114-221320-aaaaaa", 0, "19.99", published=published, missing_read=missing_read)
+            if later_stood:
+                with Store().write() as snapshot:  # no receipt answers for it, so it stood
+                    snapshot.postings.record(sku=ARTICUNO_SKU, price="18.00", source="emit-price", at=posted_at + 100)
+            else:
+                send("20231114-221500-bbbbbb", 100, "18.00")  # written to a file, never published
+            if export_at is not None:
+                _live_read(posted_at + export_at, "19.99")
+            answered = pipeline_routes.do_product_history(ARTICUNO_SKU)["asking_postings"]
+            checks.equal([p["price"] for p in answered], want, f"{label}: the asking line")
+
+    # THE SAME THROUGH THE REAL CHECK, which reads a short send again by itself. One published price-only send
+    # carries Articuno at 19.99 and Dunsparce at 2.40. TCGplayer keeps Dunsparce at 2.50, so every case is short
+    # and read twice, and 18.00 is posted for Articuno between the two reads. The check's clock is synthetic.
+    # Each fetched export is removed before the line is read, so the receipt alone answers.
+    for label, first_read, second_read, old_receipt, want in (
+        ("missed by the first check and by the one after the next price", "22.03", "18.00", False,
+         ["22.03", "18.00"]),
+        ("found by the first check and missed by a later one", "19.99", "18.00", False, ["22.03", "19.99", "18.00"]),
+        ("missed by the first check and found by the second", "22.03", "19.99", False, ["22.03", "19.99", "18.00"]),
+        ("a receipt written with no `since`, read again", "22.03", "18.00", True, ["22.03", "18.00"]),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal, _case(checks, f"live check: {label}"):
+            _seed_sync()
+            _one_copy_live(checks, portal)
+            _bucket(ARTICUNO_SKU, "month", "2026-09-10", "20.00")
+            prices = []
+            for sku, price, was in ((ARTICUNO_SKU, "19.99", "22.03"), (DUNSPARCE_SKU, "2.40", "2.50")):
+                _market_reading(sku, was)
+                _typed(sku, price)
+                prices.append({"sku": sku, "price": price, "was": was})
+            stamp = send_routes.do_send({"runs": [], "confirm": True, "prices": prices})["send"]["stamp"]
+            directory = send_routes.sends_dir() / stamp
+            pressed = clock.now()
+
+            def read(hours: int, asks: str, label=label, portal=portal, stamp=stamp, pressed=pressed) -> None:
+                portal["live"] = _live_export_priced(
+                    {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1}, {ARTICUNO_SKU: asks, DUNSPARCE_SKU: "2.50"}
+                )
+                moment = pressed + timedelta(hours=hours)
+                with mock.patch.object(clock, "now", lambda: moment):
+                    done = send_routes.do_live_check({})
+                checks.ok(stamp in [one["stamp"] for one in done.get("checked") or []],
+                          f"{label}: precondition: the check {hours} h after the press reads this send")
+
+            read(1, first_read)
+            if old_receipt:
+                record = send_routes._read(directory)
+                for row in record["price_check"]["missing"]:
+                    row.pop("since", None)
+                send_routes._write(directory, record)
+            with Store().write() as snapshot:  # no receipt answers for it, so it stood
+                snapshot.postings.record(sku=ARTICUNO_SKU, price="18.00", source="emit-price",
+                                         at=int((pressed + timedelta(minutes=90)).timestamp()))
+            read(2, second_read)
+            for path in (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob("*.csv"):
+                path.unlink()
+            answered = pipeline_routes.do_product_history(ARTICUNO_SKU)["asking_postings"]
+            checks.equal([p["price"] for p in answered], want, f"{label}: the asking line")
+
 
 def _emit_outcome(path) -> str:
     """`"refused"` when emit's `--reprice-live` reader raises `PriceRefused`, else `"answered"`."""
@@ -2304,7 +2449,9 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
     checks.note("")
     checks.note("SEND, THE SAVED PRICE — a kept suggestion is the card's price once it is live, and never before")
 
-    def press(*, mode: str = "", price: str = "2.06") -> tuple:
+    posted: list = []  # each press's Dunsparce postings, before the line leaves any out
+
+    def press(*, mode: str = "", price: str = "2.06", check_finds: Optional[int] = None) -> tuple:
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             _one_copy_live(checks, portal)
@@ -2317,24 +2464,47 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
             if mode == "download":
                 body = {"runs": [], "download": True, "prices": body["prices"]}
             outcome = _outcome(lambda: send_routes.do_send(body), any_error=True)
-            return outcome, _answer_for(DUNSPARCE_SKU)
+            if check_finds is not None:
+                # The live check past the wait: TCGplayer still asks 2.50, over `check_finds` live copies.
+                _age_receipt(outcome[1]["send"]["stamp"])
+                portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: check_finds},
+                                                     {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "2.50"})
+                send_routes.do_live_check({})
+                priced = send_routes._receipts()[0][1].get("price_check") or {}
+                found = [name for name in ("missing", "gone")
+                         if DUNSPARCE_SKU in {str(row.get("sku")) for row in priced.get(name) or []}]
+                checks.equal(found, ["missing" if check_finds else "gone"], "precondition: what the live check says")
+            posted.append([p["price"] for p in _postings(DUNSPARCE_SKU)])
+            _bucket(DUNSPARCE_SKU, "month", _day(1).isoformat(), "2.06")
+            line = [p["price"] for p in pipeline_routes.do_product_history(DUNSPARCE_SKU)["asking_postings"]]
+            return outcome, _answer_for(DUNSPARCE_SKU), line
 
     with _case(checks, "send: a published suggestion replaces an older price"):
-        outcome, saved = press()
+        outcome, saved, line = press()
         checks.ok(outcome[0] == "answered", "the press is answered", f"refused: {outcome[1]}")
         checks.equal(saved, "2.06", "a published suggestion on a card with nothing to add replaces the old 2.75")
+        checks.equal(line[-1:], ["2.06"], "and the card's asking line ends on the published price")
     with _case(checks, "send: a refused press saves nothing"):
-        outcome, saved = press(price="2.20")
+        outcome, saved, line = press(price="2.20")
         checks.ok(outcome[0] == "refused" and outcome[1].startswith("suggestion_changed"), "precondition: refused",
                   f"got: {outcome}")
         checks.equal(saved, "2.75", "a refused press leaves the older price")
     with _case(checks, "send: a press TCGplayer turns away saves nothing"):
-        outcome, saved = press(mode="failed")
+        outcome, saved, line = press(mode="failed")
         checks.equal(saved, "2.75", "a press that did not publish leaves the older price")
+        checks.ok("2.06" in posted[-1], "precondition: the press wrote its posting", f"{posted[-1]!r}")
+        checks.ok("2.06" not in line, "a price TCGplayer turned away is not on the card's asking line", f"{line!r}")
     with _case(checks, "send: a download saves nothing"):
-        outcome, saved = press(mode="download")
+        outcome, saved, line = press(mode="download")
         checks.ok(outcome[0] == "answered", "precondition: the download is written", f"refused: {outcome[1]}")
         checks.equal(saved, "2.75", "a download leaves the older price")
+    with _case(checks, "send: a published price the live check does not find leaves the asking line"):
+        outcome, saved, line = press(check_finds=1)
+        checks.ok("2.06" in posted[-1], "precondition: the press wrote its posting", f"{posted[-1]!r}")
+        checks.ok("2.06" not in line, "a published price the live check lists as missing is not on the line", f"{line!r}")
+    with _case(checks, "send: a published price on a card that sold out stays on the asking line"):
+        outcome, saved, line = press(check_finds=0)
+        checks.equal(line[-1:], ["2.06"], "a published price the live check lists as gone stays on the line")
 
     with run_folder() as run, isolated_home(run), send_portal() as portal:
         _seed_sync()

@@ -1367,13 +1367,6 @@ span.bn-slot { display: inline-block; }
 .bn-narrow-column .bn-notice-compact .bn-notice-said { grid-column: 2; grid-row: 2; justify-self: start; }
 .bn-narrow-column .bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 2; }
 
-/* TWO PRESSES ON A PHONE TAKE A ROW OF THEIR OWN (`.bn-notice-pair`): beside "What the server said" they squeeze it
-   to a letter or two a line and lie over it. */
-@media (max-width: 639px) {
-  .bn-notice-pair.bn-notice-compact .bn-notice-action,
-  .bn-status-slot > .bn-notice-pair:where(:not(.bn-notice-under)) .bn-notice-action { grid-column: 2 / -1; grid-row: 3; }
-}
-
 /* IN A TIGHT ROOM (`.bn-notice-tight`, under 480px of its container) a notice with a sentence to say keeps the sentence
    whole, and its press draws the mark alone. The word stays the button's name. */
 @container (max-width: 479px) {
@@ -1402,6 +1395,14 @@ span.bn-slot { display: inline-block; }
   .bn-notice-compact .bn-notice-action,
   .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-action { grid-column: 3; grid-row: 2; }
   .bn-status-slot { min-height: calc(2 * var(--bn-3) + var(--bn-5) + var(--bn-1) + var(--bn-control-h-sm)); }
+}
+
+/* TWO PRESSES ON A PHONE TAKE A ROW OF THEIR OWN (`.bn-notice-pair`): beside "What the server said" they squeeze it
+   to a letter or two a line and lie over it. It stands after the block above, whose rule places a lone press at the
+   same specificity. */
+@media (max-width: 639px) {
+  .bn-notice-pair.bn-notice-compact .bn-notice-action,
+  .bn-status-slot > .bn-notice-pair:where(:not(.bn-notice-under)) .bn-notice-action { grid-column: 2 / -1; grid-row: 3; }
 }
 
 /* ---- receipt (undo toast, inline) ------------------------------------------------------ */
@@ -1861,6 +1862,11 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast-action { position: relative; justify-content: center; }
 /* A second press with no line of its own words, under the body. */
 .bn-toast-text > .bn-toast-action { margin-top: var(--bn-2); }
+/* "What the server said" in a toast: its press takes the toast's ink, and its words scroll inside their own box. */
+.bn-toast .bn-said { margin-top: var(--bn-2); color: inherit; }
+.bn-toast .bn-said > summary,
+.bn-toast .bn-said > summary:hover { color: inherit; }
+.bn-toast .bn-notice-said-body { max-height: 30vh; overflow-y: auto; }
 .bn-toast-action[data-busy='true'] { color: transparent; pointer-events: none; }
 .bn-toast-action[data-busy='true']::after {
   content: '';
@@ -2084,7 +2090,7 @@ img.bn-crop[data-cropped='true'] {
 .bn-set-op-chev { color: var(--bn-ink-4); }
 /* A write in flight says so on the row that fired it, not by greying every row out. */
 .bn-set-op[data-running='true'] { opacity: 1; }
-.bn-set-op[data-running='true'] .bn-set-op-detail { color: var(--bn-accent); }
+.bn-set-op[data-running='true'] .bn-set-op-detail { color: var(--bn-accent); opacity: 1; }
 .bn-set-op-spin {
   width: 14px;
   height: 14px;

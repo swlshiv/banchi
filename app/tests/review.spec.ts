@@ -5289,3 +5289,253 @@ test('an Apply that wrote nothing never says the queues were written', async ({ 
   await expect(sheet).not.toContainText('Queues written')
   await expect(sheet).not.toContainText('Preview — nothing written yet')
 })
+
+/* TWO ANSWERS WITH ONE NAME: each answer leads with what differs, and the shared name is said once above them. */
+
+const SHARED = 'Snorlax'
+const row = (at: number, market: string, over: Partial<Candidate> = {}): Candidate => ({
+  ...candidate(0, market), sku: `871000${at}`, condition: 'Near Mint', ...over,
+})
+const sharing = (index: number, rows: Candidate[]): Entry => entry(index, 'low_confidence', '7.72', rows)
+
+const TWO_SETS = sharing(70, [
+  row(1, '7.72', { set: 'Base Set', number: '011/102' }),
+  row(2, '195.21', { set: 'Jungle', number: '027/064' }),
+])
+const TWO_FINISHES = sharing(71, [row(3, '7.72'), row(4, '195.21', { condition: 'Near Mint Holofoil' })])
+/* The listing names carry the row's own number, as TCGplayer writes two cards of one name in one set. */
+const TWO_NUMBERS = sharing(72, [
+  row(5, '7.72', { name: 'Articuno - 032/159', number: '032/159' }),
+  row(6, '195.21', { name: 'Articuno - 161/159', number: '161/159' }),
+])
+const TWO_SHORT_NUMBERS = sharing(77, [
+  row(22, '7.72', { name: 'Luxio (41)', number: '041/132' }),
+  row(23, '195.21', { name: 'Luxio (42)', number: '042/132' }),
+])
+/* A bracket that is not the row's own number is part of the name. */
+const OTHER_BRACKET = sharing(78, [row(24, '7.72', { name: 'Luxio', number: '041/132' }), row(25, '195.21', { name: 'Luxio (25)', number: '042/132' })])
+const LONG_SET = 'Scarlet and Violet Black Star Promotional Cards Special Illustration Collection Anniversary Celebration Gallery'
+/* One set too long for a line of facts, with the price-only note after it. */
+const LONG_SHARED = sharing(79, [row(26, '7.72', { set: LONG_SET }), row(27, '195.21', { set: LONG_SET })])
+const PRICE_ALONE = sharing(73, [row(7, '7.72'), row(8, '195.21')])
+const TWO_NAMES = sharing(74, [row(9, '7.72', { name: 'Dunsparce' }), row(10, '195.21', { name: 'Dudunsparce ex' })])
+
+/** The words a person sees on each answer, in reading order, and what they see above the first answer. The key cap,
+ *  the price, the tags and the words for a screen reader alone are left out of an answer. */
+async function seen(page: Page): Promise<{ answers: string[]; above: string }> {
+  await expect(page.locator('.review-candidate').first()).toBeVisible()
+  await settleAnimations(page)
+  return page.evaluate(() => {
+    const words = (root: Element, skip: string, below: number) => {
+      const found: { text: string; top: number; left: number }[] = []
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+        const text = (node.textContent ?? '').trim()
+        const parent = node.parentElement
+        if (text === '' || parent === null || parent.closest(skip) !== null || !parent.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })) continue
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const box = range.getBoundingClientRect()
+        if (box.width === 0 || box.bottom > below) continue
+        found.push({ text, top: box.top, left: box.left })
+      }
+      found.sort((a, b) => (Math.abs(a.top - b.top) > 6 ? a.top - b.top : a.left - b.left))
+      return found.map((one) => one.text).join(' ')
+    }
+    const answers = [...document.querySelectorAll('.review-candidate')]
+    const top = answers[0]!.getBoundingClientRect().top
+    return {
+      answers: answers.map((one) => words(one, '.review-key, .bn-sr, .review-candidate-price, .review-candidate-tags', Infinity)),
+      above: words(document.querySelector('.review-verdict')!, '.bn-sr, .review-question, .review-sentence, .review-claims', top + 1),
+    }
+  })
+}
+
+const times = (text: string, word: string) => text.split(word).length - 1
+
+test('two answers with one name and two sets each lead with the set and its number, and 2 still picks the second', async ({ page }) => {
+  const sent = await open(page, [TWO_SETS])
+  const { answers, above } = await seen(page)
+  for (const [at, set, number] of [[0, 'Base Set', '011/102'], [1, 'Jungle', '027/064']] as const) {
+    expect(answers[at], `answer ${at + 1} leads with its set`).toMatch(new RegExp(`^${set}`))
+    expect(answers[at], `answer ${at + 1} carries its number`).toContain(number)
+    expect(answers[at], `answer ${at + 1} repeats the shared name`).not.toContain(SHARED)
+    expect(answers[at], `answer ${at + 1} repeats the shared finish`).not.toContain('Near Mint')
+  }
+  expect(times(above, SHARED), 'the shared name is said once above the answers').toBe(1)
+
+  await page.keyboard.press('2')
+  await expect.poll(() => sent.filter((s) => s.method === 'POST').length).toBe(1)
+  expect((sent.find((s) => s.method === 'POST')!.body as { sku: string }).sku).toBe('8710002')
+})
+
+/* Held already: this is the green control for the cases around it. */
+test('two answers with one name and two finishes each lead with the finish, and the name is said once above', async ({ page }) => {
+  await open(page, [TWO_FINISHES])
+  const { answers, above } = await seen(page)
+  expect(answers[0], 'answer 1 leads with its finish').toMatch(/^Near Mint/)
+  expect(answers[1], 'answer 2 leads with its finish').toMatch(/^Near Mint Holofoil/)
+  for (const answer of answers) {
+    expect(answer, 'an answer repeats the shared name').not.toContain(SHARED)
+    expect(answer, 'an answer repeats the shared set').not.toContain('ME01')
+    expect(answer, 'an answer repeats the shared number').not.toContain('014/132')
+  }
+  expect(times(above, SHARED), 'the shared name is said once above the answers').toBe(1)
+})
+
+test('two answers with one name, one set and two numbers each lead with the number', async ({ page }) => {
+  await open(page, [TWO_NUMBERS, TWO_SHORT_NUMBERS])
+  for (const [name, sku, numbers] of [['Articuno', '8710005', ['032/159', '161/159']], ['Luxio', '87100022', ['041/132', '042/132']]] as const) {
+    await expect(page.locator(`.review-candidate[title="SKU ${sku}"]`)).toBeVisible()
+    const { answers, above } = await seen(page)
+    for (const [at, number] of numbers.entries()) {
+      expect(answers[at], `${name} answer ${at + 1} leads with its number`).toMatch(new RegExp(`^(#|No\\.? ?|Number )?${number}`))
+      expect(answers[at], `${name} answer ${at + 1} repeats the shared name`).not.toContain(name)
+      expect(answers[at], `${name} answer ${at + 1} repeats the shared set`).not.toContain('ME01')
+    }
+    expect(times(above, name), `${name} is said once above the answers`).toBe(1)
+    expect(above, `the name above the ${name} answers still carries one row's number`).not.toMatch(/ - \d|\(\d/)
+    await page.locator('.review-action', { hasText: 'Skip' }).click()
+  }
+})
+
+test('two answers with one name beside a third card each lead with what differs, and the third leads with its name', async ({ page }) => {
+  await open(page, [sharing(76, [
+    row(15, '7.72', { set: 'Base Set', number: '011/102' }),
+    row(16, '195.21', { set: 'Jungle', number: '027/064' }),
+    row(17, '3.00', { name: 'Dunsparce' }),
+  ])])
+  const { answers } = await seen(page)
+  for (const [at, set, number] of [[0, 'Base Set', '011/102'], [1, 'Jungle', '027/064']] as const) {
+    expect(answers[at], `answer ${at + 1} of the pair leads with its set`).toMatch(new RegExp(`^${set}`))
+    expect(answers[at], `answer ${at + 1} of the pair carries its number`).toContain(number)
+    expect(answers[at], `answer ${at + 1} of the pair carries its own name, which no line above can say`).toContain(SHARED)
+  }
+  expect(answers[2], 'the third answer leads with its name').toMatch(/^Dunsparce\b/)
+})
+
+test('in a longer list, a pair that no card fact tells apart says so on its answers', async ({ page }) => {
+  await open(page, [sharing(80, [
+    row(18, '7.72'),
+    row(19, '195.21'),
+    row(20, '3.00', { name: 'Dunsparce' }),
+    row(21, '3.00', { name: 'Dunsparce' }),
+  ])])
+  const { answers } = await seen(page)
+  for (const at of [0, 1]) expect(answers[at], `answer ${at + 1} does not say the price is the one difference`).toContain(`Only the price differs between the ${SHARED} answers.`)
+  for (const at of [2, 3]) expect(answers[at], `answer ${at + 1} does not say nothing on file differs`).toContain('Nothing on file tells the Dunsparce answers apart.')
+})
+
+test('two answers that differ in price alone say so in words', async ({ page }) => {
+  await open(page, [PRICE_ALONE])
+  await seen(page)
+  const choice = (await page.locator('.review-verdict').innerText()).replace(/\s+/g, ' ')
+  expect(choice, 'nothing says the price is the one difference').toMatch(
+    /\b(only|except)\b[^.]{0,60}\bprices?\b|\bprices?\b[^.]{0,60}\b(only|differ)|\bsame\b[^.]{0,60}\bprices?\b|\bdiffer[^.]{0,60}\bprices?\b/i,
+  )
+})
+
+test('where only the rarity differs, the row with none on file says so, and no other row does', async ({ page }) => {
+  const missing = 'No rarity on file'
+  await open(page, [
+    sharing(81, [row(28, '7.72', { rarity: 'Rare' }), row(29, '195.21')]),
+    sharing(82, [row(30, '7.72', { rarity: 'Rare' }), row(31, '195.21'), row(32, '3.00', { name: 'Dunsparce' })]),
+    sharing(83, [row(33, '7.72', { rarity: 'Rare', number: '011/102' }), row(34, '195.21', { number: '027/064' })]),
+    sharing(84, [row(35, '7.72', { rarity: 'Rare' }), row(36, '195.21', { condition: 'Near Mint Holofoil' })]),
+  ])
+  const shown = async (sku: string) => {
+    await expect(page.locator(`.review-candidate[title="SKU ${sku}"]`)).toBeVisible()
+    return (await seen(page)).answers
+  }
+  const skip = () => page.locator('.review-action', { hasText: 'Skip' }).click()
+
+  const two = await shown('87100028')
+  expect.soft(two[0], 'under a shared name, the row with a rarity does not lead with it').toBe('Rare')
+  expect.soft(two[1], 'under a shared name, the row with no rarity does not say so').toBe(missing)
+  await skip()
+
+  const pair = await shown('87100030')
+  expect.soft(pair[1], 'in a longer list, the row with no rarity does not lead with that').toMatch(new RegExp(`^${missing}`))
+  await skip()
+
+  for (const [sku, told] of [['87100033', 'number'], ['87100035', 'finish']] as const) {
+    const answers = await shown(sku)
+    expect(answers.join(' | '), `the ${told} tells the rows apart, yet a row speaks of its missing rarity`).not.toContain(missing)
+    await skip()
+  }
+})
+
+test('control: two answers with two names still lead with the name', async ({ page }) => {
+  await open(page, [TWO_NAMES, OTHER_BRACKET])
+  const { answers } = await seen(page)
+  expect(answers[0]).toMatch(/^Dunsparce\b/)
+  expect(answers[1]).toMatch(/^Dudunsparce ex\b/)
+
+  await page.locator('.review-action', { hasText: 'Skip' }).click()
+  await expect(page.locator('.review-candidate[title="SKU 87100024"]')).toBeVisible()
+  const bracket = (await seen(page)).answers
+  expect(bracket[0]).toMatch(/^Luxio\b/)
+  expect(bracket[1], 'a bracket that is not the row\'s own number was cut from the name').toMatch(/^Luxio \(25\)/)
+})
+
+test('the word Market is said once beside two prices, and on neither answer', async ({ page }) => {
+  await open(page, [TWO_SETS])
+  const { answers } = await seen(page)
+  const choice = await page.locator('.review-verdict').innerText()
+  expect(choice.match(/\bmarket\b/gi)?.length ?? 0, 'which price the two figures are').toBe(1)
+  for (const answer of await page.locator('.review-candidate').allInnerTexts()) expect(answer, 'Market is repeated on an answer').not.toMatch(/\bmarket\b/i)
+  expect(answers).toHaveLength(2)
+})
+
+test('the first answer starts at the same height on each card, whatever the answers share', async ({ page }) => {
+  await open(page, [TWO_NAMES, TWO_SETS, TWO_FINISHES, TWO_NUMBERS, PRICE_ALONE, LONG_SHARED])
+  for (const width of [1440, 820]) {
+    await setViewport(page, { width, height: DESK.height })
+    await page.reload()
+    await settleFonts(page)
+    const tops: number[] = []
+    for (const sku of ['8710009', '8710001', '8710003', '8710005', '8710007', '87100026']) {
+      const first = page.locator(`.review-candidate[title="SKU ${sku}"]`)
+      await expect(first).toBeVisible()
+      await settleAnimations(page)
+      tops.push(await first.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY)))
+      if (sku === '87100026') {
+        const lines = await page.locator('.review-shared-meta').evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+        expect(lines, `the long set name's facts are not two lines at ${width}, so this case no longer proves the wrap`).toBe(2)
+      }
+      await page.locator('.review-action', { hasText: 'Skip' }).click()
+    }
+    expect(tops, `the first answer moved between cards at ${width} (two names, two sets, two finishes, two numbers, price alone, wrapped facts)`).toEqual(tops.map(() => tops[0]))
+  }
+})
+
+
+test('a long set name wraps in its answer and is never cut at 1440, 820 and 720', async ({ page }) => {
+  await open(page, [sharing(75, [row(11, '7.72', { set: `${LONG_SET} One`, number: '011/102' }), row(12, '195.21', { set: `${LONG_SET} Two`, number: '027/064' })])])
+  for (const width of [1440, 820, 720]) {
+    await setViewport(page, { width, height: DESK.height })
+    await settleFonts(page)
+    await settleAnimations(page)
+    const cut = await page.locator('.review-candidate').evaluateAll((answers, long) =>
+      answers.map((answer) => {
+        const walk = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT)
+        for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+          if (!(node.textContent ?? '').includes(long)) continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          /* Each line of the name must sit inside the answer and inside each box above it that clips. */
+          for (const line of range.getClientRects()) {
+            for (let box: Element | null = node.parentElement; box !== null; box = box === answer ? null : box.parentElement) {
+              const style = getComputedStyle(box)
+              if (box !== answer && style.overflowX === 'visible' && style.overflowY === 'visible') continue
+              const edge = box.getBoundingClientRect()
+              if (line.right > edge.right + 1 || line.bottom > edge.bottom + 1) return 'cut'
+            }
+          }
+          return 'whole'
+        }
+        return 'absent'
+      }), LONG_SET)
+    expect(cut, `the set names at ${width}`).toEqual(['whole', 'whole'])
+  }
+})

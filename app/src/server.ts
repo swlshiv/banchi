@@ -2758,8 +2758,9 @@ export async function getBoxPhotos(box: number): Promise<BoxPhotoPlan> {
 }
 
 /**
- * Delete the photographs of every sold card in this box. The records stay, sold, each keeping
- * the digest of the photograph it had (D89).
+ * Delete the photographs of the sold cards in this box that the count on screen named (`cids`,
+ * from `getBoxPhotos`). The records stay, sold, each keeping the digest of the photograph it had
+ * (D89). A card sold since that count keeps its photograph.
  *
  * THERE IS NO UNDO — the bytes are gone and the card is not in your hand — so this sits with
  * `deleteBox` under docs/DESIGN.md's "genuinely destructive actions may still gate" clause.
@@ -2769,11 +2770,11 @@ export async function getBoxPhotos(box: number): Promise<BoxPhotoPlan> {
  * THE WAY BACK IS THE BOX ROW AND THE WALK, both of which the caller re-reads: `has_photo`
  * flips on every copy row and the card band draws "reclaimed" off `photo_reclaimed_at`.
  */
-export async function reclaimBoxPhotos(box: number): Promise<PhotoReclaimResult> {
+export async function reclaimBoxPhotos(box: number, cids: string[]): Promise<PhotoReclaimResult> {
   return (await request(`/boxes/${box}/photos/reclaim`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true }),
+    body: JSON.stringify({ confirm: true, cids }),
   })) as PhotoReclaimResult
 }
 

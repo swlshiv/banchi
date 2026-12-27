@@ -3,7 +3,7 @@
 import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest, stubSignIn, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
-import { settleMotion } from './motionSettled'
+import { afterPaint, settleMotion } from './motionSettled'
 import { settleFonts } from './fontsReady'
 import { sendSummary, stubHistoryCard } from './routeFixtures'
 import { readAfterWrite, recordSent } from './wireOrder'
@@ -896,6 +896,11 @@ for (const [what, code] of [
     await settleMotion(page)
     expect(await top(), 'the send press moved when the failure arrived').toBe(before)
     await signInThenTriedAgain(page.locator('body'), saves, posts, /try again/i)
+    /* The stub stops the second send too, so its answer on screen says the press is over. */
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'control: the second send is answered').toBeVisible()
+    await expect(pressLine(page)).toHaveText('')
+    await afterPaint(page)
+    expect(posts(), 'one send after the save, never two').toBe(2)
   })
 }
 
@@ -3171,6 +3176,25 @@ test('a new read that fails after a price is typed keeps the price, and Try Agai
   expect(count(wire, '/send'), 'nothing was sent again').toBe(1)
 })
 
+/* THE SIGN-IN IS WHY THE NEW READ STOPPED: the notice above says it and has the presses, and the bar says the price is kept. */
+test('a new read that a missing sign-in stops after a price is typed says the price is kept', async ({ page }) => {
+  await open(page)
+  await stubRead(page, READ_DONE)
+  await page.route(/\/pipeline\/live-export$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_cookie_missing', message: 'No session.' } }) }),
+  )
+  await pressOnePrice(page)
+  await expect(toastSaying(page, '1 price is live')).toBeVisible()
+  /* No pointer: the toast can lie over the row. */
+  const field = page.locator('.pricing-input').first()
+  await field.fill('19.00')
+  await field.blur()
+  const above = page.locator('.bn-status-slot > .bn-notice').filter({ hasText: 'No TCGplayer sign-in is saved' })
+  await expect(above, 'control: the notice above says why the read stopped').toHaveCount(1)
+  await expect(sendCard(page), 'the bar says the typed price is kept').toContainText('Your price is kept, not sent.')
+  await expect(sendCard(page).getByRole('button', { name: /try again/i }), 'and draws no press of its own').toHaveCount(0)
+})
+
 /* A PICKED FILE THE BROWSER CANNOT READ is said as the file's fault, never as the app's. */
 test('a picked file that cannot be read says so, and not that the app has a problem', async ({ page }) => {
   await open(page)
@@ -3563,7 +3587,7 @@ test('a stopped press says that a saved suggestion another tab sent will not go'
   await sendCard(page).getByRole('button', { name: 'Show 2 Cards' }).click()
   await expect.soft(listed(page, 'Kled'), 'the reason of the saved suggestion').toHaveText('its saved price is a suggestion, not one you typed')
   const row = page.locator('.pricing-row', { hasText: 'Kled' })
-  await expect(row, 'PRECONDITION: the row has read the saved suggestion').toContainText('Above the live price')
+  await expect(row.locator('.pricing-input'), 'PRECONDITION: the row has read the saved suggestion').toHaveValue('25.00')
   await expect(row, 'a sent suggestion was sent, so its row does not say it was not').not.toContainText('Not sent')
 })
 
