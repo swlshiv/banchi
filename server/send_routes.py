@@ -2025,7 +2025,7 @@ def _refuse_stale_readings(payload: dict, drawn: Any, step: str, judged_at: Opti
             "readings_stale",
             f"The market prices behind {behind} are from an earlier day, and a send needs today's. "
             f"Nothing was {step}. Refresh the prices, then {'keep the suggestions again' if kept else 'press again'}.",
-            data={"stale": stale, "sentence": f"{named} {'needs' if len(names) == 1 else 'need'} a price from today."},
+            data={"stale": stale},
         )
 
 
