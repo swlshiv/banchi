@@ -245,6 +245,8 @@ export type CardSummary = {
   join_again?: number
   /** The runs that hold those cards, made last first. */
   join_again_runs?: JoinAgainRun[]
+  /** On a claim correction alone: the cards it took off their listing that no Join Again gives one back. */
+  listing_off?: number
 
   /** A FILESYSTEM PATH ON THE MAC, not a URL. A browser cannot load it. Use
    *  `server.photoUrl(box, index, cid)` to display the photo — that is D6's route and the
@@ -812,6 +814,10 @@ export type QueueEntryWire = {
   capture_id?: string | null
   /** DECORATED BY THE ROUTE on a `free_reader_disagrees` entry: what the card is filed as now. */
   filed?: { name: string | null; number: string | null; printed_total: string | null } | null
+  /** DECORATED BY THE ROUTE where a corrected claim took the card's listing off: that listing. */
+  listing_off?: { name: string; number: string; set: string; rarity: string; condition: string }
+  /** With `listing_off`: a set hint, finish or rarity claim changed, not the game alone. */
+  claim_beside_game?: boolean
 }
 
 /** `GET /queues`. Both queues, each already in `store/queues.py:sort_key` order. */
@@ -868,6 +874,8 @@ export type BoxClaimResult = {
   join_again?: number
   /** The runs that hold those cards, made last first. */
   join_again_runs?: JoinAgainRun[]
+  /** The cards it took off their listing that no Join Again gives one back. */
+  listing_off?: number
 }
 
 /** One run of a claim correction's answer: its name, when it was made, and how many of the corrected cards
@@ -1063,7 +1071,8 @@ export type GraveyardPayload = {
  *  does NOT touch. */
 export type BoxPhotoPlan = {
   box: number
-  reclaimable: { cards: number; bytes: number; indices: number[] }
+  /** `cids` names the counted cards; the press sends it back. */
+  reclaimable: { cards: number; bytes: number; indices: number[]; cids: string[] }
   reclaimed: { cards: number; indices: number[] }
   on_hand_photos: number
 }
@@ -1079,6 +1088,8 @@ export type PhotoReclaimResult = {
   already_reclaimed: number
   /** Records whose photograph could not be read, so it was kept: no digest, no delete. */
   unreadable?: string[]
+  /** Sold cards with a photograph that the press did not name, sold after its count: kept. */
+  left_sold_since: number
 }
 
 /** Copies at each TCGplayer stage. Stages sitting at zero are omitted rather than sent as 0,
@@ -1990,12 +2001,11 @@ export type BoxRecord = {
    *  with no token falls back the same way a stale pick does (§9, Q2's fallback). */
   layout_token?: string
 
-  /** THE BOX'S CONTENT DIGEST (the strict review's finding, 2026-09-27) — `_box_digest`
-   *  over the box's own record AND every card in it, not only its dividers. `layout_token`
-   *  alone is blind to a card: a capture into a section, or a sale out of one, changes no
-   *  divider, so a freshness check against the token alone can miss it. Present only when
-   *  `GET /boxes` was asked with `with_digest=1` — the Map's Edit-layout fetch, and nothing
-   *  else, since it costs a card-by-card read every box pays for. */
+  /** THE BOX'S CONTENT DIGEST (`_layout_digest`): its dividers and their names, and each
+   *  card's identity, order, section and whether it is on hand. A whole-box press and the
+   *  Map's Confirm send it back. `layout_token` alone is blind to a card: a capture into a
+   *  section, or a sale out of one, changes no divider. Present only when `GET /boxes` was
+   *  asked with `with_digest=1`. */
   content_digest?: string
 
   /** THE TRUE INDEX OF THIS DRAWER — allocated once at its creation, never reused, and never
@@ -2550,8 +2560,7 @@ export type PricingSku = {
    *  `null` FOR A LABEL THE SERVER WILL NOT COMPOSE, exactly as `Place.label` is: the box's
    *  walk degraded, or no located record names that box any more. It is not the pooled case
    *  — a pooled copy carries `place_text`'s own string here rather than a gap (D24). What a
-   *  caller draws instead is the caller's decision, and `#/pricing` follows `BoxBrowse`'s
-   *  `no label · <key>`. */
+   *  caller draws instead is the caller's decision. */
   positions: { box: number; index: number; label: string | null; cid?: string | null; capture_id?: string | null }[]
   /** The listing record as it stood WHEN THE RUN WAS JOINED, frozen into `pricing.json`.
    *  `sold_here` rides with it since D115: `live` is the export's reading, and a screen
@@ -2599,7 +2608,7 @@ export type WithheldRecord = {
    *  answer. `decisions.parse` reads only the three keys above, so a send never sees it.
    *  `at` is the answer's first date. A release sends it back, and the server keeps it
    *  (`corpus.stamp_answers`, the owner's ruling "Keep the first date"). */
-  before?: { value: string | number | null; channel?: string; at?: string }
+  before?: { value: string | number | null; channel?: string; at?: string; source?: 'suggested' }
 }
 
 /** One run's pricing decision, as `GET .../pricing` projects the corpus for one run (D86).
@@ -2684,6 +2693,11 @@ export type RosterRun = RunSummary & {
   unsent?: number
 }
 
+/** A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR RUN WAS JOINED: the run, the first places by
+ *  name, and how many more. `waiting` where each of them already waits in Review. `rematch` where the join
+ *  matches a card again, one that lost its listing to an emptied claim. Rides a `join_first` refusal's `data.join`. */
+export type JoinOwed = { run: string; places: string[]; keys?: string[]; more: number; created_at: string | null; waiting?: boolean; rematch?: boolean }
+
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards
  *  under the cut-off a listed-only send held back, and cards TCGplayer already held every copy
  *  of, with their names. Rides a `needs_price` or `under_cut_off` refusal's `data.empty`. */
@@ -2747,6 +2761,9 @@ export type CorpusAnswer = {
   /** `"price"` for `overrides`, `"unknown"` for `no_market_data`. The channel decides which
    *  gate `emit` measures the answer against, so it is carried rather than inferred. */
   channel?: string
+  /** `"suggested"` on a kept suggestion that was sent: the card's price, and not one the owner typed
+   *  (`pipeline/corpus.py` `Answer`). Absent on every other answer. */
+  source?: 'suggested'
 }
 
 /** `GET /pricing` — every listing answer this operator has given, and the standing policy.
@@ -2837,6 +2854,7 @@ export type PricingRestoreResult = {
 }
 
 export type PricingWorklist = {
+  /** The loaded runs, each with its `in_review`; that is absent where the store could not be read. */
   runs: RunSummary[]
   /** EVERY joined run and what it still owes — the picker's list, not the worklist's. The
    *  picker has to draw runs that are not loaded (that is what makes it a picker) and say
@@ -2989,8 +3007,10 @@ export type RefreshAnswer = {
 export type RunSummary = {
   run: string
   path: string
-  /** Every card in the run was retired as an empty slot: the run is finished, and has no join, file or compare. */
+  /** The run has no card to join: it is finished, and has no join, file or compare. */
   nothing_to_join?: boolean
+  /** With it: no answer was written to a card. Without it, every card was retired as an empty slot. */
+  nothing_written?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
   /** Cards of this run that a press of Join Again would take up. */
@@ -3054,6 +3074,9 @@ export type RunSummary = {
   collected: boolean
   joined: boolean
   counts: Record<string, number>
+  /** How many of the run's cards Review holds off a send now, where `counts.queued_main` is what its last
+   *  join queued. Said of a joined run by the run's own page and by Pricing, and not by the run list. */
+  in_review?: number
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
@@ -3069,6 +3092,8 @@ export type RunSummary = {
   /** Cards this run answered, which picking it as a selection takes, a card that failed before the join
    *  included. Null where the run has no answers file. */
   answered?: number | null
+  /** The places of this run's cards that it saved with no answer. */
+  no_answer?: string[]
   /** Cards of a press that ended with nothing sent, which picking the run takes. Null for every other run,
    *  and for one that sent nothing and recorded no cards (`phase` is `failed`). */
   nothing_sent?: number | null
@@ -3148,6 +3173,8 @@ export type RunDetail = RunSummary & {
   console: string
   files: RunFile[]
   manifest: Record<string, unknown>
+  /** With `nothing_written`: a capture sitting is open and a card of this run stands outside it. */
+  outside_sitting?: boolean
   /** Cards of this run it did not send, because their answers were saved before it. Null where the run
    *  cannot say. */
   already_answered?: number | null
@@ -3518,6 +3545,18 @@ export type RunStepResult = {
   dry_run: boolean
   files: RunFile[]
   summary: RunSummary
+  /** A join asked about some cards: the keys of those the next send takes. */
+  matched?: string[]
+  /** Of the same cards, those whose product is kept off TCGplayer, and those whose product waits for a price. */
+  kept_off?: string[]
+  unpriced?: string[]
+  /** Those with a price that no send takes until he ticks it or types one. */
+  unticked?: string[]
+  /** Those with a product of which nothing more is known. */
+  listed?: string[]
+  /** Those with a product that their read does not match: a send leaves them out and puts them in Review.
+   *  A card in none of the six waits in Review now. */
+  held?: string[]
 }
 
 /** `POST /pipeline/runs/<name>/rescue` (D145) — a stranded run's cards, re-addressed to where
@@ -4600,9 +4639,8 @@ export type MarkdownAsk = {
  *  none. */
 export type MarkdownAnswer = {
   ok: boolean
-  /** WHETHER `import.csv` IS ACTUALLY THERE, not whether a write was asked for. `apply` exits 0
-   *  with nothing written when every row was refused — one unreadable price does it — so the
-   *  route answers by looking at the directory. */
+  /** WHETHER THIS RUN WROTE `import.csv`, never whether a write was asked for or a file is there:
+   *  `apply` exits 0 with nothing written when every row was refused. */
   wrote: boolean
   exit_code: number
   console: string
@@ -4611,6 +4649,14 @@ export type MarkdownAnswer = {
    *  subprocess, which `emit` never does, so a screen that did not adopt this would have its
    *  operator's next keystroke refused `corpus_moved` for a write it just made itself. */
   revision?: string
+  /** On an apply: each row the file refused, and why. `kept` is the answer a `priced_after` row keeps. */
+  refused?: { sku: string; name: string; why: string; kept?: string | null }[]
+  /** On an apply: nothing was written because the read's prices are live or held. */
+  closed?: 'published' | 'held' | null
+  /** On an apply: nothing was written because the pricing file changed since the screen read it. */
+  moved?: boolean
+  /** On a read: why it failed, `read_failed`, `not_live_export` or `nothing_live`. */
+  code?: string | null
   /** The SKUs `import.csv` carries, when it was written. A refused price is not in it. */
   skus?: string[]
   /** When this mark-down was published. Set, a send of it is refused before anything goes. */
@@ -4638,6 +4684,10 @@ export type MarkdownPush = {
     messages: string[]
     pushed_at?: string
     published_at?: string | null
+    /** Set while TCGplayer has not said whether these went live. */
+    unknown?: { resolved?: string; staged?: boolean } | null
+    /** What the check after the wait found, once it has read this mark-down. */
+    outcome?: { unchanged?: MarkdownOutcome['unchanged'] } | null
   }
   stamp: string
 }
@@ -4656,10 +4706,12 @@ export type MarkdownPublish = {
     pushed_at?: string
     published_at: string
     result?: unknown
+    /** When the check after the wait reads these prices. */
+    check_after?: string | null
   }
   stamp: string
-  /** The rows the send left out of the file. */
-  left?: readonly unknown[]
+  /** The rows the send left out of the file, each with why (`sendguard.PriceNote`). */
+  left?: { sku: string; name: string; why: string; live?: string | null; shown?: string | null }[]
 }
 
 /** What one live-export fetch brought back (D104).
@@ -4750,10 +4802,25 @@ export type MarkdownSku = {
 }
 
 /** The lens's whole input — `survey.json` as `GET /pipeline/markdowns/<stamp>/table` serves it. */
+export type MarkdownStayed = {
+  sku: string
+  name: string
+  why: string
+  here: boolean
+  kept?: string | null
+  price?: string | null
+  live?: string | null
+  shown?: string | null
+}
+
 export type MarkdownTable = {
   stamp: string
   /** The SKUs this read sent (`sent.csv`), once it is published. Absent before that. */
   sent?: string[]
+  /** The cards a send left behind (`server/send_routes.py` `markdown_stayed`). `here` marks this read's own send;
+   *  the others are earlier sends' prices under the floor. `price` is what did not go, and `kept` the later price a
+   *  `priced_after` card keeps. Absent when none. */
+  stayed?: MarkdownStayed[]
   at: string | null
   asked: Record<string, unknown>
   counts: Record<string, number>
@@ -5007,11 +5074,12 @@ export type SendSummary = {
   /** Price-only rows (Add to Quantity 0): cards already live whose typed price this send
    *  changed. The mixed send, the owner's ruling of 2026-09-24. */
   prices: number
-  /** What the check past the wait found of those prices. `live` is TCGplayer's price then. */
+  /** What the check past the wait found of those prices. `live` is TCGplayer's price then, and `since` is the first
+   *  read that did not find the new one. */
   price_check: {
     expected: number
     matched: number
-    missing: { sku: string; name: string; price: string; live: string | null }[]
+    missing: { sku: string; name: string; price: string; live: string | null; since?: string }[]
     /** Cards with no copy live at the check: sold out, so there is no price to show. Settled. */
     gone?: { sku: string; name: string }[]
   } | null
@@ -5054,6 +5122,10 @@ export type SendSummary = {
   trimmed: SendTrim[]
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
   gone: string[]
+  /** Places of the cards a send of several batches left out until their batch is joined again. */
+  unjoined?: string[]
+  /** The same cards by batch, each with what its Join Again press needs. */
+  unjoined_batches?: JoinOwed[]
   /** Cards held back because the name read from the photo does not match the listing: not sent. */
   disputed?: string[]
   /** The copies those names stand for. */
@@ -5062,6 +5134,8 @@ export type SendSummary = {
   /** Copies this press took off TCGplayer (a negative row), for cards the owner holds or for one
    *  master-set pull. 0 when none. */
   taken_off: number
+  /** The cards those copies are of, by name, where the receipt holds one. */
+  taken_off_names?: readonly string[]
   /** True when the take-off is a master-set pull's: its card was retired, and is not held. */
   master_set_pull?: boolean
   /** True when a check found one of those take-offs still for sale. */
@@ -5150,6 +5224,29 @@ export type SendsStatus = {
   /** Each mark-down's own word, by stamp: a mark-down writes no receipt, so `sends` never holds it.
    *  A stamp absent from it has no answer yet. */
   markdowns?: Record<string, 'sending' | 'unknown' | 'live' | 'not_live'>
+  /** What the check after the wait found of each mark-down not yet dismissed, newest first. */
+  markdown_outcomes?: MarkdownOutcome[]
+}
+
+/** One mark-down the check after the wait has read. `unchanged` names each card whose price TCGplayer does not
+ *  show, with the live price it does. `staged`: the upload may still wait in TCGplayer's Staged list. */
+export type MarkdownOutcome = {
+  stamp: string
+  state: 'live' | 'not_live'
+  /** `was` is the live price before the send and `sent` the price the file carried. */
+  unchanged: { sku: string; name: string; live: string | null; was?: string | null; sent?: string | null }[]
+  /** How many cards of the press never went: refused by the file, or left out of the send. */
+  left?: number
+  /** Those cards, each with why (`pipeline/reprice.py`, `pipeline/sendguard.py`). `kept` is the later price
+   *  a `priced_after` card keeps, null where the row has none. */
+  left_rows?: { sku: string; name: string; why: string; kept?: string | null }[]
+  staged: boolean
+  /** The check could not read the file the press sent, so it says nothing of any price. */
+  unread?: boolean
+  /** When the check read it. */
+  at?: string
+  /** When the price change was sent. Null where its record says no time, absent on an older server. */
+  sent_at?: string | null
 }
 
 /** A live send record the server cannot read. Only its indexed facts survive. */
@@ -5276,6 +5373,8 @@ export type TrendsPreloadNote = {
   unreadable: number
   failed: number
   message: string
+  /** The export of live listings was there and could not be read. It counts as one of `failed`. */
+  live_unread?: boolean
 }
 
 /** `GET /pipeline/trends-saved`: a local read, no market request. */
@@ -5308,6 +5407,8 @@ export type PriceMoversPayload = {
   unmeasured: number
   movers: PriceMover[]
   refresh: PriceRefreshNote | null
+  /** The export of live listings is there and cannot be read, so a `listed` of 0 is not "none listed". */
+  live_unread?: boolean
 }
 
 /** One day's read of a slab (D320). Money is text; a value Card Ladder did not give is null. A slab

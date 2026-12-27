@@ -13,6 +13,8 @@ itself. So it is written below as numbers.
 `#FCFCFD`, Cabinet Grotesk, Atkinson Hyperlegible, Martian Mono, one radius, light only — no
 longer renders anywhere in `app/`. It is not marked historical here. It is gone, because a token block a reader might mistake for the current one is worse than no block at all. The two arguments that outlived it are kept and re-stated where they now apply. A palette is chosen against a rendered card rather than described in prose. A token nobody can argue with is a token the next session will quietly replace.
 
+**What comes next stands in `docs/design/design-system/`.** `spec.md` says how every screen is drawn from one set of parts, and which check holds each rule. `points.md` lists what goes on each screen, and `sheets/` holds what stood there when it was read. A rule moves into this file with the step that builds it.
+
 ## Tokens
 
 `app/src/tokens.css` holds the product colors, and **D94 is the decision entry behind everything
@@ -615,8 +617,11 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
   shipping-file 439   Shipping — the left-out count takes a line of its own under the file name
   orders  560   Orders — the buyer list moves beside the card and the walk
   orders  1000  Orders — the card pane moves beside the walk, sticky, and its photograph grows
-  bn-page 559   Pricing — the row becomes two lines, the price on the right with Market under it
+  bn-page 460   BoxShelf — the notice of a failed re-read stands beside the toolbar's presses, above a phone's width
+  bn-page 559   Pricing — the row becomes two lines, the price on the right with Market under it;
+                BoxShelf — that notice's sentence takes a second line, and Try Again draws its mark alone
   bn-page 899   Pricing — the trend leaves the row (the product view has it), and Market and Lowest become one labelled line under the facts
+  bn-page 900   Pricing — the send card's status row is wide enough for two close lines, so its presses are lower and clear the block under it
   (unnamed) 520, 640   RunPanel — the run detail's own steps, on `.runs-detail`
   runs    699   RunPanel — the run list and an opened run stay one pushed-nav column below this
   runs    700   RunPanel — the run list and the opened run split into a master and a detail pane
@@ -790,6 +795,20 @@ rule survives it**: the fill means "exactly one thing to do". D29's eligibility 
 Photo as large as the viewport allows, then one sentence naming what the system found, then
 the candidate rows with their prices. Answering advances immediately.
 
+**Answers that share a card name lead with what differs.** Where every row has one card name, the name stands above the
+rows, with the facts they share under it. Each row then leads with what differs: the set, the number or both, and the
+finish follows. Where set and number are shared, the finish leads. Where only some rows share a name, each of those leads
+with what differs among them, and its name follows. Every other row leads with its name. Where nothing on file differs but
+the price, the screen says so. Where only the rarity differs and a row has none on file, that row says "No rarity on file".
+
+No row draws a set code. A listed row carries none, and a waiting card in a box names no game, so the screen cannot tell
+which table of codes to read. The number is drawn as the file holds it.
+
+A card's listed rows have the word Market over their prices, beside the room for that heading. Search results and a card
+with no listed rows have neither. The room is there with or without a heading, and holds the name and two lines of facts.
+So a heading of that size does not move the first row. The question and the sentence above can still differ in height
+from card to card.
+
 **"NO LEFT/RIGHT SPLIT" WAS THIS SECTION'S RULE AND IS REVERSED ABOVE 900px, ON THE OWNER'S
 APPROVAL OF 2026-08-24 AND ON A MEASUREMENT THIS FILE NEVER HAD.** The sentence that stood
 here — *"No left/right split, so the same layout works on a laptop and a phone"* — bought one
@@ -881,7 +900,7 @@ The spend button is still absent rather than disabled until its preflight has an
 `rarity_claim_mismatch`). D23's reason is the stack claim contradicting every candidate row.
 The rest come from routing in `pipeline/routing.py` (`low_confidence`, `no_position`,
 `identification_failed`, `set_ambiguous`, `card_not_detected`, `no_market_data`,
-`name_disputed`, D35's `number_unread_name_matched`, `listing_disputed`, `free_reader_disagrees`, `readers_disagree`, `second_look_unsure` and `cleared_answer_unreadable`).
+`name_disputed`, D35's `number_unread_name_matched`, `listing_disputed`, `free_reader_disagrees`, `readers_disagree`, `second_look_unsure`, `cleared_answer_unreadable`, `claim_changed` and `game_changed`).
 `name_disputed` is the name read off the photograph matching none of the rows its number
 found. It is D23's cross-check run backwards. It is the only signal that catches a
 confidently misread number. `number_unread_name_matched` is the only reason the JOIN writes
@@ -892,7 +911,9 @@ that they reach `routing.route` still resolved and are re-routed there. This one
 already un-resolved.
 
 identity-follows-sku.md §7.3 (lane 2) opens `listing_disputed`. `./banchi cards identity
---write` opens it for a held, identified card. `routing.route` never opens it.
+--write` opens it for a held, identified card. `routing.route` never opens it. A claim correction that
+takes a listing off opens `claim_changed`, or marks the warning the card already waits under (§4.2 of the
+same spec).
 
 The hover keeps the string greppable back to the run report and `review.json`.
 **Owner-side only**: the Fulfillment banned-word list forbids this register entirely.

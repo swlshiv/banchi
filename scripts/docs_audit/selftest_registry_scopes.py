@@ -258,6 +258,55 @@ def _run_once_cases(ok) -> None:
                  _in_job(live, "checks", r"^    if: .*\n", f"    if: {form}\n"), "css-var-check")
 
 
+def _selftest_run_cases(ok) -> None:
+    """A `*-selftest` rule of the Makefile that no registry entry and no workflow runs is a finding,
+    unless `registry_scopes.UNRUN_SELFTESTS` gives its reason."""
+    loaded = registry_scopes._checks_registry()
+    if loaded is None:
+        ok(False, "the live checks registry reads", "")
+        return
+    entries, needs = loaded
+    live = registry_scopes.CHECK_WORKFLOW.read_text(encoding="utf-8")
+    name = "cid-selftest"
+    without = [e for e in entries if e["target"] != name]
+    ok(len(without) == len(entries) - 1, f"fixture: the live registry holds one `{name}` entry", "")
+    listed = getattr(registry_scopes, "UNRUN_SELFTESTS", None)
+    ok(isinstance(listed, dict), "`UNRUN_SELFTESTS` names each self-test that nothing runs, with its reason", "")
+
+    def job(step: str) -> str:
+        return live + "\n  extra-selftest:\n    runs-on: x\n    steps:\n" + step
+
+    with tempfile.TemporaryDirectory() as tmp:
+        intact = _check_registry_findings(Path(tmp), entries, needs, live)
+
+        def named(workflow: str = live, reasons: Optional[Dict[str, str]] = None) -> List[Finding]:
+            """The findings the dropped entry adds that name the target."""
+            saved = getattr(registry_scopes, "UNRUN_SELFTESTS", None)
+            registry_scopes.UNRUN_SELFTESTS = dict(saved or {}, **(reasons or {}))
+            try:
+                added = _check_registry_findings(Path(tmp), without, needs, workflow) - intact
+            finally:
+                if saved is None:
+                    del registry_scopes.UNRUN_SELFTESTS
+                else:
+                    registry_scopes.UNRUN_SELFTESTS = saved
+            return [f for f in added if re.search(rf"(?<![\w-]){name}(?![\w-])", f"{f.where} {f.message}")]
+
+        ok(bool(named()), "a self-test with no entry and no workflow step is a finding", "")
+        for label, step in (
+            ("a commented `run:` line, after a lone quote, does not run it",
+             f"      # don't run: make {name}\n      - run: echo skipped\n"),
+            ("an echo that names the make line, behind a `#` in a string, does not run it",
+             f'      - run: echo "# make {name}"\n'),
+        ):
+            ok(bool(named(job(step))), label, "no finding")
+        found = named(job(f"      - run: make {name}\n"))
+        ok(not found, "a workflow step that runs it is enough", str(found))
+        found = named(reasons={name: "a stated reason"})
+        ok(not found, "a reason in `UNRUN_SELFTESTS` accounts for it", str(found))
+        ok(bool(named(reasons={name: ""})), "an empty reason in `UNRUN_SELFTESTS` does not", "")
+
+
 def _trigger_inputs(workflow: str, trigger: str) -> Optional[Dict[str, str]]:
     """`{name: type}` of the inputs one trigger under `on:` declares; None when `on:` has no such trigger."""
     found: Optional[Dict[str, str]] = None
@@ -316,10 +365,11 @@ def _try_stays_off_the_lane_head_cases(ok) -> None:
 
 
 def _live_hang_line_cases(ok) -> None:
-    """The six workflows with a run step hold the shared line itself. The row holds them equal to
-    `checks.yml` and no more, so all six may hold an older form and pass it."""
+    """The eight workflows with a run step hold the shared line itself. The row holds them equal to
+    `checks.yml` and no more, so all eight may hold an older form and pass it."""
     wrong = []
-    for name in ("checks.yml", "demo.yml", "dropped-start-alarm.yml", "lane-touched-tests.yml", "mac.yml", "try.yml"):
+    for name in ("cancel-on-close.yml", "checks.yml", "demo.yml", "dropped-start-alarm.yml", "lane-touched-tests.yml",
+                 "mac.yml", "try-cleanup.yml", "try.yml"):
         text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
         # try.yml's line names `bash` before `{0}`, which keeps `pipefail` in its steps.
         want = _HANG.replace("{0}", "bash {0}") if name == "try.yml" else _HANG
@@ -327,6 +377,37 @@ def _live_hang_line_cases(ok) -> None:
             wrong.append(name)
     ok(not wrong, "each workflow's default shell is the shared hang line word for word, and try.yml's keeps `bash`",
        f"another line in: {wrong}")
+
+
+def _audit_recipe_cases(ok) -> None:
+    """The `make docs-audit` recipe, which a required CI step runs, run for real. A stand-in
+    `scripts/docs-audit.py` ends the way the case names, or is absent (127). Only 0 (clean) and 2
+    (the advisory question) pass. Every other end fails the target with the script's own status."""
+    stand_in = ("import os, sys\n"
+                "print('stand-in audit ran', flush=True)\n"
+                "end = os.environ['STAND_IN_END']\n"
+                "os.kill(os.getpid(), 9) if end == '137' else sys.exit(int(end))\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS")}
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        (folder / "scripts").mkdir()
+        (folder / "Makefile").write_bytes((ROOT / "Makefile").read_bytes())
+        script = folder / "scripts" / "docs-audit.py"
+        for end in (0, 2, 1, 64, 137, 127):
+            if end == 127:
+                script.unlink()
+            else:
+                script.write_text(stand_in, encoding="utf-8")
+            got = subprocess.run(["make", "-C", str(folder), "docs-audit"], env={**env, "STAND_IN_END": str(end)},
+                                 capture_output=True, text=True)
+            seen = got.stdout + got.stderr
+            if end != 127:
+                ok("stand-in audit ran" in seen, f"fixture: the stand-in audit ran for end {end}", seen)
+            if end in (0, 2):
+                ok(got.returncode == 0, f"`make docs-audit` passes when the audit ends {end}", seen)
+            else:
+                ok(got.returncode != 0 and f"Error {end}" in seen,
+                   f"`make docs-audit` fails with status {end} when the audit ends so", seen)
 
 
 _SELFTEST_WORDS = re.compile(r"self-?tests?", re.IGNORECASE)
@@ -490,6 +571,7 @@ def run(ok) -> None:
     _try_is_callable_cases(ok)
     _try_stays_off_the_lane_head_cases(ok)
     _live_hang_line_cases(ok)
+    _audit_recipe_cases(ok)
     _draft_workflow_cases(ok)
     try:
         with contextlib.redirect_stderr(io.StringIO()):
@@ -571,6 +653,7 @@ def run(ok) -> None:
         registry_scopes.CHECKS_REGISTRY = saved_registry
 
     _run_once_cases(ok)
+    _selftest_run_cases(ok)
 
     # A check that is defined and never dispatched prints nothing at all, so this row is the
     # only one whose failure mode is an ABSENT row. Every case below is a way for the
@@ -1545,12 +1628,13 @@ jobs:
             own_bash = _HANG.replace("{0}", "bash {0}")
 
             # try.yml's line ends in `bash {0}`, which keeps `pipefail`, and is equal all the same.
-            six = {name: hung for name in ("demo.yml", "dropped-start-alarm.yml", "lane-touched-tests.yml", "mac.yml")}
-            six.update({"checks.yml": FIXTURE, "try.yml": mutate(_HANG, own_bash)})
-            row = live_row(run_dir, "six-fixed", six)
+            eight = {name: hung for name in ("cancel-on-close.yml", "demo.yml", "dropped-start-alarm.yml",
+                                             "lane-touched-tests.yml", "mac.yml", "try-cleanup.yml")}
+            eight.update({"checks.yml": FIXTURE, "try.yml": mutate(_HANG, own_bash)})
+            row = live_row(run_dir, "eight-fixed", eight)
             ok(
-                row is not None and row.scanned == 6 and not row.findings,
-                "control: the fixed default line in all six workflows, one ending in `bash {0}`, is no finding",
+                row is not None and row.scanned == 8 and not row.findings,
+                "control: the fixed default line in all eight workflows, one ending in `bash {0}`, is no finding",
                 NOT_BUILT if row is None else f"scanned {row.scanned}; findings: {[(f.where, f.message) for f in row.findings]}",
             )
 

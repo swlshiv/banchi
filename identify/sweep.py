@@ -124,8 +124,8 @@ def crash_path() -> Path:
 
 
 # The crash record's key for the cards set aside, and the key the marks were under while one run could
-# hold two games. A second game crashed the worker then, so those marks are about the crash and not
-# the photograph: the next worker or watcher drops them (`release_old_marks`).
+# hold two games. A second game crashed the worker then, and those marks do not say which card did it. So
+# the next worker or watcher drops every mark under the old key (`release_old_marks`).
 ASIDE_KEY = "set_aside"
 OLD_ASIDE_KEY = "aside"
 
@@ -148,8 +148,8 @@ def aside() -> Dict[str, str]:
 
 
 def release_old_marks() -> None:
-    """Drop the set-aside marks the two-game crash made, so those cards are read again. Once: nothing
-    writes under that key."""
+    """Drop every set-aside mark under the old key, whatever made it, so those cards are read again. Once:
+    nothing writes under that key."""
     record = _crash_record()
     if OLD_ASIDE_KEY in record:
         record.pop(OLD_ASIDE_KEY)

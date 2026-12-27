@@ -12,8 +12,8 @@ Part of `harness/tests/t7_store_and_seams.py` (one verdict).
   4. set fold       `pipeline.setnames.fold` equals `pipeline.join.normalize_set` (passes; guards the dedupe).
 
 And three guards that could say something false: a test mutation left behind in a tracked product file fails the
-mutation anchors' check, a mutation run whose suite is red with no mutation counts no arm as killed, and the
-dropped-start alarm does not comment while a run is still going.
+mutation anchors' check, a mutation run whose suite is red with no mutation counts no arm as killed, and a
+job alarm writes its issue through the shared `issue.sh` and goes red when that write reads unknown.
 
 No model, no network, no store: the finder session is a fake, the store is an in-memory table.
 """
@@ -255,79 +255,458 @@ def check_mutation_run_needs_a_green_baseline(checks: Checks) -> None:
         sys.modules.pop(spec.name, None)
 
 
-# `gh` for the alarm's step: it answers from the JSON file `$ALARM_STATE`, through the step's own `--jq` filter, and
-# writes each posted comment to `$ALARM_POSTED`. `date` answers both forms the step uses, since BSD `date` has no `-d`.
-_GH = """#!{python}
-import json, os, subprocess, sys
-args = sys.argv[2:]
-url = [a for a in args if a.startswith("repos/")][0]
-state = json.load(open(os.environ["ALARM_STATE"]))
-if "POST" in args:
-    print(url, file=open(os.environ["ALARM_POSTED"], "a"))
-    sys.exit(0)
-if "/pulls?" in url:
-    answer = state["pulls"]
-elif f"/commits/{{state['sha']}}/check-runs?check_name=all-jobs-passed" in url:
-    answer = {{"check_runs": state["check_runs"]}}
-elif f"/actions/workflows/checks.yml/runs?head_sha={{state['sha']}}" in url:
-    answer = {{"workflow_runs": state["runs"]}}
-elif "/comments" in url:
-    answer = state["comments"]
-else:
-    sys.exit("the stand-in knows no " + url)
-query = args[args.index("--jq") + 1]
-sys.exit(subprocess.run(["jq", "-r", query], input=json.dumps(answer), text=True).returncode)
-"""
-_DATE = """#!{python}
-import datetime, sys, time
-at = sys.argv[sys.argv.index("-d") + 1] if "-d" in sys.argv else None
-print(int(datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if at else time.time()))
-"""
+# The three job alarms: workflow, job, issue title, the jobs that ended, and the failed-job lines of the body.
+_ALARMS = (
+    ("checks.yml", "nightly-alarm", "Nightly check failing",
+     {"a": "failure", "b": "cancelled", "c": "success", "d": "skipped"}, "- a (failure)\n- b (cancelled)"),
+    ("mac.yml", "alarm", "Mac check failing",
+     {"a": "failure", "b": "cancelled", "c": "success", "d": "skipped"}, "- a (failure)\n- b (cancelled)"),
+    ("demo.yml", "alarm", "Demo publish failing",
+     {"a": "failure", "b": "cancelled", "c": "success", "d": "failure"}, "- a\n- d"),
+)
 
 
-def check_dropped_start_alarm_waits_for_an_open_run(checks: Checks) -> None:
-    """The step of `.github/workflows/dropped-start-alarm.yml`, run as written against a stand-in `gh`. The rollup's check
-    run is made only when the jobs before it end, so a head whose run is still going has none and is no dropped start."""
+def _job(text: str, job: str) -> str:
+    return re.split(r"(?m)^  [\w-]+:$", text.split(f"\n  {job}:\n", 1)[1])[0]
+
+
+def _run_block(block: str) -> str:
+    return textwrap.dedent(re.search(r"(?m)^ +run: \|\n((?:(?: {10}.*)?\n)+)", block + "\n").group(1))
+
+
+def _step(root: Path, flow: str, job: str) -> str:
+    return _run_block(_job((root / ".github/workflows" / flow).read_text(encoding="utf-8"), job))
+
+
+def check_job_alarms_write_through_the_shared_issue_script(checks: Checks) -> None:
+    """The step of each job alarm, run as written under `bash -e`, against a stand-in `issue.sh` in a throwaway `_actions`
+    folder. The real one exits 0 and prints `unknown` when its write failed, so the step must turn that red. The
+    dropped-start alarm's step runs a stand-in `dropped.sh` there, which says `unknown` for a failed read too."""
     if not (shutil.which("jq") and shutil.which("bash")):
-        checks.skip("t7-dropped-start-no-jq", "no jq or no bash here, so the alarm's step cannot run")
+        checks.skip("t7-job-alarms-no-jq", "no jq or no bash here, so the alarms' steps cannot run")
         return
     root = Path(__file__).resolve().parents[3]
-    text = (root / ".github/workflows/dropped-start-alarm.yml").read_text(encoding="utf-8")
-    step = text.split("- name: Flag pull requests whose head has no check run\n", 1)[1].split("run: |\n", 1)[1]
-    script = textwrap.dedent(step)
-    sha = "a" * 40
-    pull = {"number": 7, "draft": False, "updated_at": "2026-01-01T00:00:00Z", "head": {"sha": sha, "ref": "lane/x"}}
-    going, ended = {"status": "in_progress", "conclusion": None}, {"status": "completed", "conclusion": "success"}
-    waiting = {"status": "queued", "conclusion": None}
-    cases = (
-        ("a head with no run at all is flagged", {}, 1),
-        ("a head whose run is in progress, with no rollup check yet, is not flagged", {"runs": [going]}, 0),
-        ("nor is one whose run is queued", {"runs": [waiting]}, 0),
-        ("a head whose run ended with a rollup check is not flagged", {"runs": [ended], "check_runs": [ended]}, 0),
-        ("a head whose run ended with the rollup skipped is flagged",
-         {"runs": [ended], "check_runs": [{"status": "completed", "conclusion": "skipped"}]}, 1),
-        ("a draft is not flagged", {"pulls": [{**pull, "draft": True}]}, 0),
-        ("a head already flagged gets no second comment", {"comments": [{"body": f"<!-- dropped-start-alarm:{sha} -->"}]}, 0),
-    )
+    sha = "0123456789abcdef" * 2
     with tempfile.TemporaryDirectory() as temp:
-        tools = Path(temp) / "bin"
-        tools.mkdir()
-        for name, body in (("gh", _GH), ("date", _DATE)):
-            (tools / name).write_text(body.format(python=sys.executable), encoding="utf-8")
-            (tools / name).chmod(0o755)
-        for label, given, want in cases:
-            state, posted = Path(temp) / "state.json", Path(temp) / "posted"
-            state.write_text(json.dumps({"sha": sha, "pulls": [pull], "check_runs": [], "runs": [], "comments": [], **given}), "utf-8")
-            posted.write_text("", encoding="utf-8")
-            env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "REPO": "o/r",
-                   "ALARM_STATE": str(state), "ALARM_POSTED": str(posted)}
-            ran = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script], env=env,
-                                 capture_output=True, text=True, timeout=60)
-            checks.ok(ran.returncode == 0, f"(scope) the step ran: {label}", ran.stderr[-300:])
-            checks.equal(len(posted.read_text("utf-8").splitlines()), want, label)
+        work = Path(temp) / "work"
+        shared = work / "_actions/swlshiv/claude-settings/stable/actions/ci-alarm"
+        tools, wrote, called = Path(temp) / "bin", Path(temp) / "wrote", Path(temp) / "gh-called"
+        for folder in (shared, tools, work / "repo"):
+            folder.mkdir(parents=True)
+        (shared / "issue.sh").write_text(
+            'printf "%s\\0" "$@" >> "$ALARM_WROTE"\n'
+            'if [ -n "$ALARM_UNKNOWN" ]; then echo unknown; echo "::warning::issue: gh issue create failed"; fi\n', "utf-8")
+        (tools / "gh").write_text('#!/bin/sh\necho "$@" >> "$ALARM_GH"\n', "utf-8")
+        (tools / "gh").chmod(0o755)
+        (shared / "dropped.sh").write_text(
+            'echo reached >> "$ALARM_WROTE"\necho "$ALARM_SAID"\n'
+            'if [ "$ALARM_SAID" = unknown ]; then echo "::warning::ci-alarm dropped-start: gh api pulls failed"; fi\n',
+            "utf-8")
+
+        for said, passes in (("green", True), ("red", True), ("unknown", False)):
+            wrote.write_text("", encoding="utf-8")
+            env = {**os.environ, "GH_TOKEN": "x", "GITHUB_REPOSITORY": "o/r", "RUNNER_WORKSPACE": str(work / "repo"),
+                   "ALARM_WROTE": str(wrote), "ALARM_SAID": said}
+            ran = subprocess.run(["bash", "-e", "-c", _step(root, "dropped-start-alarm.yml", "alarm")], cwd=work / "repo",
+                                 env=env, capture_output=True, text=True, timeout=60)
+            checks.equal(wrote.read_text("utf-8"), "reached\n",
+                         f"dropped-start-alarm.yml: (control) the step reaches dropped.sh by its path when it says {said}")
+            checks.ok((ran.returncode == 0) == passes,
+                      f"dropped-start-alarm.yml: dropped.sh saying {said} {'passes' if passes else 'fails'} the step",
+                      (ran.stdout + ran.stderr)[-300:])
+        for flow, job, title, ended, failed in _ALARMS:
+            script = _step(root, flow, job)
+            url = "https://github.test/o/r/actions/runs/1"
+            for unknown in ("", "1"):
+                wrote.write_text("", encoding="utf-8")
+                called.write_text("", encoding="utf-8")
+                env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "x",
+                       "GITHUB_REPOSITORY": "o/r", "RUNNER_WORKSPACE": str(work / "repo"), "RUN_URL": url, "SHA": sha,
+                       "NEEDS": json.dumps({name: {"result": result} for name, result in ended.items()}),
+                       "ALARM_WROTE": str(wrote), "ALARM_GH": str(called), "ALARM_UNKNOWN": unknown}
+                ran = subprocess.run(["bash", "-e", "-c", script], cwd=work / "repo", env=env,
+                                     capture_output=True, text=True, timeout=60)
+                if unknown:
+                    checks.ok(ran.returncode != 0, f"{flow} {job}: an unknown from the write fails the step",
+                              (ran.stdout + ran.stderr)[-300:])
+                    continue
+                checks.ok(ran.returncode == 0, f"{flow} {job}: (control) a write that worked passes the step", ran.stderr[-300:])
+                body = f"Failed jobs at {sha[:12]}:\n\n{failed}\n\nRun: {url}"
+                checks.equal(wrote.read_text("utf-8").split("\0")[:-1], [title, body],
+                             f"{flow} {job}: issue.sh gets the title, then the body with the failed job names")
+                checks.equal(called.read_text("utf-8"), "", f"{flow} {job}: the step makes no gh call of its own")
+
+
+# The stand-in `gh` for try-cleanup.yml: `gh api` over the refs, commits and runs in one JSON file. It logs each call,
+# filters with the real jq, and refuses any form or path it does not serve.
+_STAND_IN_GH = '''
+import json, os, re, subprocess, sys
+from urllib.parse import parse_qsl, unquote
+
+state_path = os.environ["STAND_IN"]
+state = json.load(open(state_path))
+refs, commits = state["refs"], state["commits"]
+
+
+def log(**entry):
+    state["calls"].append(entry)
+    json.dump(state, open(state_path, "w"))
+
+
+def unserved():
+    log(unserved=sys.argv[1:])
+    sys.exit("stand-in gh: not served: " + " ".join(sys.argv[1:]))
+
+
+args, method, fields, jq, url = sys.argv[1:], None, {}, None, None
+if args[:1] != ["api"]:
+    unserved()
+i = 1
+while i < len(args):
+    a = args[i]
+    if a in ("-X", "--method"):
+        method, i = args[i + 1].upper(), i + 2
+    elif a in ("-f", "-F", "--field", "--raw-field"):
+        key, value = args[i + 1].split("=", 1)
+        fields[key], i = value, i + 2
+    elif a in ("-q", "--jq"):
+        jq, i = args[i + 1], i + 2
+    elif a in ("-H", "--header"):
+        i += 2
+    elif a in ("--paginate", "--silent"):
+        i += 1
+    elif a.startswith("-") or url is not None:
+        unserved()
+    else:
+        url, i = a, i + 1
+method = method or ("POST" if fields else "GET")
+repo = os.environ.get("GH_REPO") or os.environ["GITHUB_REPOSITORY"]
+path, _, query = url.lstrip("/").replace("{owner}/{repo}", repo).partition("?")
+query = dict(parse_qsl(query), **(fields if method == "GET" else {}))
+if not path.startswith("repos/" + repo + "/"):
+    unserved()
+path = unquote(path[len("repos/" + repo + "/"):])
+
+
+def end(status, body, message=""):
+    moved = state["after_first_read"]
+    if moved is not None and path == "git/matching-refs/heads/" + os.environ["HEAD_BRANCH"]:
+        refs.pop(os.environ["HEAD_BRANCH"])
+        if moved:
+            refs[os.environ["HEAD_BRANCH"]] = moved
+        state["after_first_read"] = None
+    log(method=method, path=path, fields=fields, status=status)
+    text = json.dumps(body) if body is not None else ""
+    if status >= 300:
+        print(text)
+        sys.exit(f"gh: {message} (HTTP {status})")
+    if jq:
+        sys.exit(subprocess.run(["jq", "-r", jq], input=text, text=True).returncode)
+    if "--silent" not in args:
+        print(text)
+    sys.exit(0)
+
+
+def fail(status, message):
+    end(status, {"message": message, "status": str(status)}, message)
+
+
+def history(sha):
+    seen, todo = set(), [sha]
+    while todo:
+        one = todo.pop()
+        if one not in seen:
+            seen.add(one)
+            todo += commits[one]["parents"]
+    return seen
+
+
+def sha_of(name):
+    name = name.removeprefix("refs/")
+    name = name.removeprefix("heads/")
+    sha = refs.get(name, name)
+    if sha not in commits:
+        fail(404, "Not Found")
+    return sha
+
+
+def ref(name):
+    return {"ref": "refs/heads/" + name, "object": {"type": "commit", "sha": refs[name]}}
+
+
+def branch(name):
+    return {"name": name, "commit": {"sha": refs[name]}}
+
+
+if method == "GET" and f"{method} {path}" in state["broken"]:
+    fail(500, "Server Error")
+if method == "GET":
+    if m := re.fullmatch(r"git/ref/heads/(.+)", path):
+        end(200, ref(m[1])) if m[1] in refs else fail(404, "Not Found")
+    if m := re.fullmatch(r"git/(?:matching-)?refs/heads/?(.*)", path):
+        end(200, [ref(n) for n in sorted(refs) if n.startswith(m[1])])
+    if path == "branches":
+        page, size = int(query.get("page", 1)), int(query.get("per_page", 30))
+        names = sorted(refs) if "--paginate" in args else sorted(refs)[(page - 1) * size:page * size]
+        end(200, [branch(n) for n in names])
+    if m := re.fullmatch(r"branches/(.+)", path):
+        end(200, branch(m[1])) if m[1] in refs else fail(404, "Branch not found")
+    if m := re.fullmatch(r"commits/([0-9a-f]{40})/branches-where-head", path):
+        end(200, [branch(n) for n in sorted(refs) if refs[n] == m[1]])
+    if m := re.fullmatch(r"(git/)?commits/(.+)", path):
+        sha = sha_of(m[2])
+        tree, parents = {"sha": commits[sha]["tree"]}, [{"sha": p} for p in commits[sha]["parents"]]
+        body = {"sha": sha, "parents": parents}
+        body.update({"tree": tree} if m[1] else {"commit": {"tree": tree}})
+        end(200, body)
+    if m := re.fullmatch(r"compare/(.+?)\\.\\.\\.(.+)", path):
+        base, head = sha_of(m[1]), sha_of(m[2])
+        ours, theirs = history(head), history(base)
+        ahead, behind = len(ours - theirs), len(theirs - ours)
+        word = "diverged" if ahead and behind else "ahead" if ahead else "behind" if behind else "identical"
+        shared = max(ours & theirs, key=lambda s: len(history(s)), default=None)
+        end(200, {"status": word, "ahead_by": ahead, "behind_by": behind, "total_commits": ahead,
+                  "merge_base_commit": {"sha": shared}})
+    if re.fullmatch(r"actions/(workflows/try\\.yml/)?runs", path):
+        runs = [r for r in state["runs"]
+                if query.get("branch", r["head_branch"]) == r["head_branch"]
+                and query.get("head_sha", r["head_sha"]) == r["head_sha"]
+                and query.get("event", r["event"]) == r["event"]
+                and query.get("status", r["status"]) in (r["status"], r["conclusion"])]
+        end(200, {"total_count": len(runs), "workflow_runs": runs})
+if method == "POST" and path == "git/refs":
+    name, sha = fields.get("ref", "").removeprefix("refs/heads/"), fields.get("sha")
+    if not fields.get("ref", "").startswith("refs/heads/") or sha not in commits:
+        fail(422, "Validation Failed")
+    if state["refuse_create"]:
+        fail(403, "Resource not accessible by integration")
+    if name in refs:
+        fail(422, "Reference already exists")
+    if not state["create_lost"]:
+        refs[name] = sha
+    end(201, {"ref": fields["ref"], "object": {"type": "commit", "sha": sha}})
+if method == "DELETE" and (m := re.fullmatch(r"git/refs/heads/(.+)", path)):
+    if state["refuse_delete"]:
+        fail(403, "Resource not accessible by integration")
+    if state["other_run_deletes_first"]:
+        refs.pop(m[1], None)
+    if m[1] not in refs:
+        fail(422, "Reference does not exist")
+    del refs[m[1]]
+    end(204, None)
+unserved()
+'''
+
+_TRY = "tmp-run-abc1234-99"
+# The made-up history: A is below main's head B. F heads a feature branch and stands on no other.
+_A, _B, _F, _HEAD, _LOOSE, _OTHER = (digit * 40 for digit in "abf123")
+
+
+def _cleanup_cases(checks: Checks, script: str, temp: Path) -> None:
+    """Every case of the step, each on a fresh stand-in repository."""
+    tools = temp / "bin"
+    tools.mkdir()
+    (tools / "gh").write_text(f"#!{sys.executable}\n{_STAND_IN_GH}", "utf-8")
+    (tools / "gh").chmod(0o755)
+    state_path, summary = temp / "state.json", temp / "summary"
+
+    def run(head=(("t-work",), (_B,)), *, branch=_TRY, at=_HEAD, extra=None, runs=(), under=False, **flags):
+        (tree,), parents = head
+        commits = {_A: {"tree": "t-a", "parents": []}, _B: {"tree": "t-b", "parents": [_A]},
+                   _F: {"tree": "t-f", "parents": [_A]}, _LOOSE: {"tree": "t-loose", "parents": [_A]},
+                   _OTHER: {"tree": "t-other", "parents": [_A]}, _HEAD: {"tree": tree, "parents": list(parents)}}
+        if under:  # the commit at main's head is a child of the try's head
+            commits[_LOOSE] = {"tree": "t-child", "parents": [_HEAD]}
+        sibling = _TRY + "-2"
+        refs = {"main": _B, "feature": _F, sibling: _OTHER, **({branch: at} if at else {}), **(extra or {})}
+        done = {"id": 1, "status": "completed", "conclusion": "failure", "head_branch": branch, "head_sha": _HEAD,
+                "event": "workflow_dispatch", "name": "try", "path": ".github/workflows/try.yml"}
+        others = [{**done, "id": 3, "status": "in_progress", "conclusion": None, "head_branch": sibling}]
+        others += [{**done, "id": 4 + n, "status": status, "conclusion": None} for n, status in enumerate(runs)]
+        state = {"refs": refs, "commits": commits, "runs": [done, *others], "calls": [], "broken": [],
+                 "refuse_create": False, "create_lost": False, "refuse_delete": False,
+                 "other_run_deletes_first": False, "after_first_read": None, **flags}
+        state_path.write_text(json.dumps(state), "utf-8")
+        summary.write_text("", "utf-8")
+        env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "x", "GH_REPO": "o/r",
+               "GITHUB_REPOSITORY": "o/r", "GITHUB_STEP_SUMMARY": str(summary), "STAND_IN": str(state_path),
+               "HEAD_BRANCH": branch, "HEAD_SHA": _HEAD, "RUN_ID": "1"}
+        ran = subprocess.run(["bash", "-e", "-c", script], cwd=temp, env=env, capture_output=True, text=True, timeout=60)
+        return ran, json.loads(state_path.read_text("utf-8")), refs
+
+    def writes(state):
+        return [c for c in state["calls"] if c.get("method") not in (None, "GET")]
+
+    def common(name, ran, state, branch=_TRY):
+        said = (ran.stdout + ran.stderr)[-400:]
+        checks.equal(ran.returncode, 0, f"try-cleanup, {name}: the step ends green [{said}]")
+        checks.equal([c["unserved"] for c in state["calls"] if "unserved" in c], [],
+                     f"try-cleanup, {name}: every gh call is one the stand-in serves")
+        own = re.compile(rf"refs/heads/(archive/)?{re.escape(branch)}|refs/heads/archive/{re.escape(branch)}[^/]+")
+        named = [c["fields"].get("ref", "") if c["method"] == "POST" else "refs/heads/" + c["path"].split("/heads/")[-1]
+                 for c in writes(state)]
+        checks.equal([ref for ref in named if not own.fullmatch(ref)], [],
+                     f"try-cleanup, {name}: it writes to no branch but its own and the archive copy")
+        checks.equal([c for c in writes(state) if c["method"] == "DELETE" and c["path"] != f"git/refs/heads/{branch}"], [],
+                     f"try-cleanup, {name}: it deletes nothing but the try's own branch")
+
+    def left(name, ran, state, before):
+        common(name, ran, state)
+        checks.equal(state["refs"].get(_TRY), before[_TRY], f"try-cleanup, {name}: the branch stays")
+        checks.ok(any(line.startswith("::warning") and _TRY in line for line in ran.stdout.splitlines()),
+                  f"try-cleanup, {name}: a warning names the branch left behind", ran.stdout[-300:])
+        checks.ok(_TRY in summary.read_text("utf-8"), f"try-cleanup, {name}: the step summary names the branch left behind")
+
+    def gone(name, ran, state):
+        common(name, ran, state)
+        checks.ok(_TRY not in state["refs"], f"try-cleanup, {name}: the branch is deleted", (ran.stdout + ran.stderr)[-300:])
+        checks.ok("::warning" not in ran.stdout, f"try-cleanup, {name}: no warning for a branch it removed", ran.stdout[-300:])
+
+    def no_copy(name, ran, state, before):
+        gone(name, ran, state)
+        checks.equal(state["refs"], {k: v for k, v in before.items() if k != _TRY},
+                     f"try-cleanup, {name}: no archive copy is made")
+
+    def archived(name, ran, state, copy=None):
+        gone(name, ran, state)
+        copies = [n for n, sha in state["refs"].items() if n.startswith("archive/" + _TRY) and sha == _HEAD]
+        checks.ok(len(copies) == 1 and (copy is None or copies == [copy]),
+                  f"try-cleanup, {name}: one archive copy holds the head", str(state["refs"]))
+        if len(copies) != 1:
+            return
+        calls = [c for c in state["calls"] if "method" in c]
+        cut = next((n for n, c in enumerate(calls) if c["method"] == "DELETE"), 0)
+        made = next((n for n, c in enumerate(calls)
+                     if c["method"] == "POST" and c["fields"].get("ref") == "refs/heads/" + copies[0]
+                     and c["status"] == 201), -1)
+        read = [n for n, c in enumerate(calls) if c["method"] == "GET" and c["status"] == 200 and n > made
+                and c["path"].endswith(("heads/" + copies[0], "branches/" + copies[0]))]
+        checks.ok(bool(read) and read[0] < cut, f"try-cleanup, {name}: the archive copy is read back, then the delete",
+                  str([f"{c['method']} {c['path']}" for c in calls]))
+
+    ran, state, before = run(at=None)
+    common("the branch is gone already", ran, state)
+    checks.equal(writes(state), [], "try-cleanup, the branch is gone already: nothing is written")
+
+    for status in ("queued", "in_progress"):
+        ran, state, before = run(runs=(status,))
+        left(f"another try run is {status}", ran, state, before)
+
+    ran, state, before = run(at=_LOOSE)
+    left("someone pushed again", ran, state, before)
+
+    ran, state, before = run(after_first_read=_LOOSE)
+    left("the branch moves after the first read of it", ran, state, {**before, _TRY: _LOOSE})
+    checks.equal([c for c in writes(state) if c["method"] == "DELETE"], [],
+                 "try-cleanup, the branch moves after the first read of it: no delete is tried")
+
+    ran, state, before = run(after_first_read="")
+    common("the branch vanishes after the first read of it", ran, state)
+    checks.ok("::warning" not in ran.stdout and _TRY not in state["refs"],
+              "try-cleanup, the branch vanishes after the first read of it: the step ends quietly", ran.stdout[-300:])
+    checks.equal([c for c in writes(state) if c["method"] == "DELETE"], [],
+                 "try-cleanup, the branch vanishes after the first read of it: no delete is tried")
+
+    empty_on_main, empty_on_feature = (("t-b",), (_B,)), (("t-f",), (_F,))
+    for name, kwargs in (
+        ("the head is main's head", {"extra": {"main": _HEAD}}),
+        ("the head is under main's head", {"extra": {"main": _LOOSE}, "under": True}),
+        ("the head is a feature branch's head", {"extra": {"feature": _HEAD}}),
+        ("an empty throwaway commit on main", {"head": empty_on_main}),
+        ("an empty throwaway commit on a feature branch's head", {"head": empty_on_feature}),
+    ):
+        ran, state, before = run(**kwargs)
+        no_copy(name, ran, state, before)
+
+    for name, kwargs in (
+        ("a commit with work", {}),
+        ("a commit held only by another tmp-run branch", {"extra": {_TRY + "-2": _HEAD}}),
+        ("an empty commit on a parent that stands nowhere", {"head": (("t-loose",), (_LOOSE,)),
+                                                            "extra": {_TRY + "-2": _OTHER}}),
+        ("a one-parent commit that changes the tree", {"head": (("t-new",), (_B,))}),
+        ("a merge commit with its first parent's tree", {"head": (("t-b",), (_B, _LOOSE))}),
+    ):
+        ran, state, _ = run(**kwargs)
+        archived(name, ran, state, "archive/" + _TRY)
+
+    taken = "archive/" + _TRY
+    ran, state, _ = run(extra={taken: _HEAD})
+    gone("the archive name is taken at the same commit", ran, state)
+    checks.equal((state["refs"].get(taken), [n for n in state["refs"] if n.startswith(taken)]), (_HEAD, [taken]),
+                 "try-cleanup, the archive name is taken at the same commit: the copy is used as it is")
+
+    ran, state, _ = run(extra={taken: _OTHER})
+    archived("the archive name is taken at another commit", ran, state)
+    checks.equal(state["refs"].get(taken), _OTHER,
+                 "try-cleanup, the archive name is taken at another commit: the older copy is untouched")
+
+    for name, flag in (("GitHub refuses the archive ref", "refuse_create"),
+                       ("the archive ref reads back absent", "create_lost"),
+                       ("GitHub refuses the delete", "refuse_delete")):
+        ran, state, before = run(**{flag: True})
+        left(name, ran, state, before)
+        if flag != "refuse_delete":
+            checks.equal([c for c in writes(state) if c["method"] == "DELETE"], [],
+                         f"try-cleanup, {name}: no delete is tried")
+
+    ran, state, _ = run(other_run_deletes_first=True)
+    common("the other run deletes first", ran, state)
+
+    # Each read of a passing run, failed in turn.
+    for kind, kwargs in (("work", {}), ("empty", {"head": empty_on_main})):
+        _, state, _ = run(**kwargs)
+        reads = sorted({f"GET {c['path']}" for c in state["calls"] if c.get("method") == "GET"})
+        checks.ok(bool(reads), f"try-cleanup, {kind} commit: (control) the step reads GitHub")
+        for read in reads:
+            ran, state, before = run(broken=[read], **kwargs)
+            left(f"{kind} commit, `{read}` fails", ran, state, before)
+
+    for bad in ("main", "feature", "archive/" + _TRY, "tmp-run-", "tmp-run-a/b", "tmp-run-a b",
+                "tmp-run-$(touch pwned)", "tmp-run-a;id", "tmp-run-a\nmain"):
+        ran, state, _ = run(branch=bad)
+        common(f"the name {bad!r}", ran, state, bad)
+        checks.equal(writes(state), [], f"try-cleanup, the name {bad!r}: nothing is written")
+    checks.ok(not (temp / "pwned").exists(), "try-cleanup: a branch name is never run as code")
+
+
+def check_try_cleanup_removes_only_its_own_branch(checks: Checks) -> None:
+    """The step of `try-cleanup.yml`, run as written under `bash -e`, against a stand-in `gh` that holds a few refs,
+    commits and runs. It reads the finished run as `HEAD_BRANCH`, `HEAD_SHA` and `RUN_ID`, and the repository as
+    `GH_REPO` or `GITHUB_REPOSITORY`."""
+    if not (shutil.which("jq") and shutil.which("bash")):
+        checks.skip("t7-try-cleanup-no-jq", "no jq or no bash here, so the clean-up step cannot run")
+        return
+    flow = Path(__file__).resolve().parents[3] / ".github/workflows/try-cleanup.yml"
+    checks.ok(flow.is_file(), "try-cleanup: .github/workflows/try-cleanup.yml exists")
+    if not flow.is_file():
+        return
+    text = "\n".join(line for line in flow.read_text("utf-8").splitlines() if not line.lstrip().startswith("#"))
+    checks.ok(bool(re.search(r"workflow_run:\s+workflows: (\[\s*'?\"?try'?\"?\s*\]|\n\s+- '?try'?)", text))
+              and bool(re.search(r"types: (\[\s*completed\s*\]|\n\s+- completed)", text)),
+              "try-cleanup: it starts when a run of `try` completes")
+    checks.ok("\npermissions: {}\n" in text, "try-cleanup: the top level holds no permission")
+    job = _job(text, "cleanup")
+    granted = re.search(r"(?m)^    permissions:\n((?:      .*\n)+)", job + "\n")
+    checks.equal(sorted(line.split("#")[0].strip() for line in granted.group(1).splitlines()) if granted else [],
+                 ["actions: read", "contents: write"], "try-cleanup: the job's permissions")
+    condition = job.split("\n    steps:")[0]
+    for part in (r"workflow_run\.event == 'workflow_dispatch'",
+                 r"workflow_run\.head_repository\.full_name == github\.repository",
+                 r"startsWith\(github\.event\.workflow_run\.head_branch, 'tmp-run-'\)"):
+        checks.ok(bool(re.search(part, condition)) and "||" not in condition, f"try-cleanup: the job's `if` holds {part}")
+    for name, value in (("HEAD_BRANCH", "head_branch"), ("HEAD_SHA", "head_sha")):
+        checks.ok(f"{name}: ${{{{ github.event.workflow_run.{value} }}}}" in job,
+                  f"try-cleanup: {name} reaches the step through env")
+    checks.ok("actions/checkout" not in text and "timeout-minutes" not in text,
+              "try-cleanup: it checks out nothing and sets no time cap")
+    script = _run_block(job)
+    checks.ok("${{" not in script, "try-cleanup: no expression is pasted into the script")
+    checks.ok("^tmp-run-[A-Za-z0-9._-]+$" in script, "try-cleanup: the script matches the name pattern itself")
+    with tempfile.TemporaryDirectory() as temp:
+        _cleanup_cases(checks, script, Path(temp))
 
 
 CHECKS = (check_name_fold_one_home, check_terminal_states_from_store, check_exif_one_pixel_space,
           check_exif_verbatim_bytes_upright, check_exif_crop_refusal_path, check_set_fold_one_spelling,
           check_no_leftover_mutation_mark, check_mutation_run_needs_a_green_baseline,
-          check_dropped_start_alarm_waits_for_an_open_run)
+          check_job_alarms_write_through_the_shared_issue_script, check_try_cleanup_removes_only_its_own_branch)

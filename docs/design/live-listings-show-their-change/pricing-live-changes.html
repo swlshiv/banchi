@@ -3897,6 +3897,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
     if (p.w === '820' && window.innerWidth > 860) {
       var inner = new URLSearchParams({ s: p.s, l: p.l })
       if (p.t) inner.set('t', p.t)
+      if (p.check) inner.set('check', '1')
       main.innerHTML = '<iframe class="mk-frame" title="The page at 820 wide" height="' + (p.s !== 'all' ? 1900 : 7600) + '" src="pricing-live-changes.html#' + inner.toString() + '"></iframe>'
       return
     }
