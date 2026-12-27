@@ -38,7 +38,7 @@ export function TakeOffLine({
      sign-in set outside the app shadows counts only where it was pressed here. */
   const signIn = useSignIn(null, view === 'nosession')
   const savedSince = useSavedSince()
-  const shown: TakeOffView = view === 'nosession' && (savedSince(answer) || signIn.phase.kind === 'done') ? 'offer' : view
+  const shown: TakeOffView = view === 'nosession' && signIn.phase.kind === 'done' ? 'offer' : view
   const unsaved = pressRefusedSays(signIn.phase)
   /* THE RECEIPT WAITS WHILE THE MAC IS ASKED FOR CHROME'S KEY, as it does while the take-off runs. */
   useEffect(() => {

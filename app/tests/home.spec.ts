@@ -1,7 +1,7 @@
 // Protects: Home's "cannot be filled" figure never counts an order that the feed has already closed.
 // Governs: D63, D91, D121, D218
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import { sealEveryTest, stubSignIn, SIGN_IN_PRESS } from './shell'
+import { card, openScreen, sealEveryTest, stubSignIn, SIGN_IN_PRESS } from './shell'
 import { settleFonts } from './fontsReady'
 import { pick, runRow } from './routeFixtures'
 import { setViewport } from './phoneSwitch'
@@ -1609,6 +1609,63 @@ test.describe('under a thumb', () => {
     })
     expect.soft(Math.abs(lines - Math.round(lines)), 'the room for a thumb takes height from the page').toBeLessThanOrEqual(0.1)
   })
+})
+
+/* HOME HAS NO SIGN-IN PRESS OF ITS OWN, but a removal message's stands over it. A save there reads the runs again, and
+   the run the sign-in stopped is asked for, so "matching" is said only for a match that is out. */
+test('a sign-in saved from a removal message while Home is open asks for the stopped match', async ({ page }) => {
+  const held = card({ box: 2, index: 2, section: 1, card: 2, name: 'Thievul', state: 'identified', sku: '8937370', boxName: 'SV commons', boxTotal: 3 })
+  const saves = await stubSignIn(page)
+  await page.route(/\/search\?/, (route) =>
+    json(route, {
+      query: '',
+      groups: [{
+        sku: '8937370', names: ['Thievul'], number: '025', printed_total: '132', set_hint: 'ME01', condition: 'Near Mint',
+        listed: { pushed: 0, staged: 0, live: 0 }, sold_here: 0, live_as_of: null, on_hand: 1, listable: 1,
+        copies: [{ key: '2/2', state: held.state, state_at: held.state_at, has_photo: true, place: held.place, cid: held.cid }],
+      }],
+    }),
+  )
+  await page.route(/\/inventory\/2\/2\/retire$/, (route) =>
+    json(route, {
+      position: '2/2', box: 2, index: 2, undone: false, state: 'retired', previous_state: 'identified', reason: 'master_set',
+      restores_to: 'identified', listing: null, card: null,
+      take_off: { state: 'no_session', sku: '8937370', excess: 1, taken_off: 0, stamp: null, failure: null, press: false },
+    }),
+  )
+  let matched = false
+  let asks = 0
+  let release!: () => void
+  const out = new Promise<void>((done) => (release = done))
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  await page.route(/\/pipeline\/runs$/, (route) =>
+    json(route, { runs: [runRow(matched ? { phase: 'emit', joined: true } : { match_problem: problem })] }),
+  )
+  await page.route(/\/pipeline\/runs\/[^/]+\/match$/, async (route) => {
+    asks += 1
+    await out
+    matched = true
+    return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit', joined: true }) })
+  })
+
+  await page.goto('/#/inventory')
+  await page.locator('.card-locations-owner .card-locations-row').getByRole('button', { name: 'Retire' }).click()
+  await page.locator('.inventory-retire-reason', { hasText: 'Master set' }).click()
+  const receipt = page.locator('.bn-toast').filter({ hasText: 'TCGplayer is not signed in' })
+  await expect(receipt, 'control: the removal message waits on the sign-in').toHaveCount(1)
+  await openScreen(page, '#/')
+  const line = page.locator('.home-standing-say')
+  await expect(line, 'control: Home has read its runs').toContainText(/\w/)
+  await expect(line, 'control: nothing is matching before the save').not.toContainText('matching cards')
+  expect(asks, 'control: the stopped run is not asked before the save').toBe(0)
+
+  await receipt.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect.poll(() => asks, { message: 'the stopped run is not asked for after the save' }).toBe(1)
+  await expect(line, 'a match is out and Home does not say so').toContainText('matching cards')
+  release()
+  await expect(line, 'the match ended and Home still says it is matching').not.toContainText('matching cards')
+  expect(asks, 'the stopped run is asked once').toBe(1)
 })
 
 /* THE DECK SAYS THE FINISH THE CARD IS SOLD AS, by the card page's own rule: a card with a SKU is its SKU's finish, a

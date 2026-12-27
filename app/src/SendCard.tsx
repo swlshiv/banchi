@@ -801,7 +801,7 @@ function OwedTakeOffsLine({
             /* What a press answered joins this sentence only while it is shown: a hidden state that grew on a press would grow the bar. */
             nosession: [
               `TCGplayer is not signed in, so ${left === 1 ? '1 copy stays' : `these ${count(left, 'copy', 'copies')} stay`} listed. Sign in, then press Refresh.`,
-              ...(mode === 'nosession' ? [saidAccepted, saidUnsure] : []),
+              ...(mode === 'nosession' ? [saidAccepted] : []),
             ]
               .filter(Boolean)
               .join(' '),

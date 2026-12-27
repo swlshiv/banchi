@@ -4326,7 +4326,7 @@ export function Pricing() {
     [readView, reload, refreshList, resetSignIn],
   )
   /* A FAILED READ THAT NO SIGN-IN FIXES, said where the press was. */
-  const readTrouble = liveFailure !== null && liveExpired === null ? liveFailure : null
+  const readTrouble = liveFailure
 
   /* ------------------------------------------------------------------------ the chrome */
 

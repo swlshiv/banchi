@@ -4,7 +4,7 @@ import { wear } from './themeAttrs'
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, stubSignIn, SIGN_IN_PRESS, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, contrastOf, unloadPrevented, type Control } from './shell'
+import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, stubSignIn, undoSignIn, SIGN_IN_PRESS, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, contrastOf, unloadPrevented, type Control } from './shell'
 import { runRow } from './routeFixtures'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
@@ -3255,9 +3255,9 @@ function masterPull(take: Record<string, unknown>): { status: number; body: unkn
   }
 }
 
-/** Retire CARD_1 for the master set: the Retire control, then the fifth reason. */
-async function pullForMasterSet(page: Page): Promise<void> {
-  await copyRow(page, CARD_1).getByRole('button', { name: 'Retire' }).click()
+/** Retire a copy for the master set: the Retire control, then the fifth reason. */
+async function pullForMasterSet(page: Page, place: string = CARD_1): Promise<void> {
+  await copyRow(page, place).getByRole('button', { name: 'Retire' }).click()
   await page.locator('.inventory-retire-reason', { hasText: 'Master set' }).click()
 }
 
@@ -3405,6 +3405,29 @@ test('a master-set pull that waits on the sign-in offers the sign-in press, and 
   await toast.getByRole('button', { name: SIGN_IN_PRESS }).click()
   await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
   await expect(toast.getByRole('button', { name: /take it off tcgplayer/i }), 'the take-off press is back').toBeVisible()
+})
+
+/* A SAVE PRESSED ON ANOTHER RECEIPT ANSWERS THIS ONE TOO, and Undo of it says the refusal again. */
+test('a sign-in saved from another receipt gives this one its take-off press back, until Undo', async ({ page }) => {
+  await open(page, BOXES, STORE, () => PRICING, SALE, {
+    retire: (box, index) => {
+      const answer = masterPull(TAKE('no_session', { press: false }))
+      Object.assign(answer.body as object, { position: `${box}/${index}`, box, index })
+      return answer
+    },
+  })
+  await stubSignIn(page)
+  await pullForMasterSet(page)
+  await pullForMasterSet(page, CARD_3)
+  const lineOf = (card: string) => receiptToast(page).filter({ hasText: card }).locator('.bn-toast-line-state:not([data-off])')
+  await expect(lineOf('Card 1'), 'control: the first receipt waits on the sign-in').toContainText('TCGplayer is not signed in')
+
+  await receiptToast(page).filter({ hasText: 'Card 3' }).getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect(lineOf('Card 3'), 'control: the pressed receipt offers its take-off').toContainText('Take It Off TCGplayer')
+  await expect(lineOf('Card 1'), 'the other receipt still says TCGplayer is not signed in after the save').toContainText('Take It Off TCGplayer')
+
+  await undoSignIn(page)
+  await expect(lineOf('Card 1'), 'after Undo the other receipt does not say its refusal again').toContainText('TCGplayer is not signed in')
 })
 
 /* ANOTHER DEVICE DRAWS NO PRESS, so the receipt says where the sign-in works. */
