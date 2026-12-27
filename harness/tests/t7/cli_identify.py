@@ -2913,6 +2913,26 @@ def check_identity_binding(checks: Checks) -> None:
             "with two runs on one day, the refusal gives the card's run's count of cards, not the other run's",
             shared,
         )
+        checks.ok(
+            re.search(r"\d:\d\d", shared) is None,
+            "control: runs of one day whose box or count differ are told apart with no start time",
+            shared,
+        )
+        # A third run of that day reads like the card's run: only the start time differs.
+        made_run("2026-12-14-box60-03", "2026-12-14T21:30:00+00:00", 60, 12)
+        alike = refused_said()
+        checks.ok(
+            "Commons (12 cards) at 6:16 PM" in alike,
+            "two runs of one day that read the same are told apart by the Central time the card's run started",
+            alike,
+        )
+        made_run("2026-12-14-box60-03", "2026-12-15T00:16:40+00:00", 60, 12)
+        one_minute = refused_said()
+        checks.ok(
+            "Commons (12 cards) at 6:16:00 PM" in one_minute,
+            "and where those two started in one minute, the time gives the seconds",
+            one_minute,
+        )
         with Store().write() as snapshot:
             snapshot.inventory.cards["60/1"].run = None
         said = _refusal_text(
