@@ -270,7 +270,7 @@ A card that passes is recorded, or the screen says why not:
 - A line names the `S` press by the word on its button, `Section`.
 - `Set aside` ends the counts and not the step: the note under Section still asks for a card
   from before the `S`, and one that passed after it, if it is not fed yet. The viewfinder does
-  not call a later miss `before S` for them. After a later `S`, the note names each section by
+  not say that a later miss passed `before you pressed Section`. After a later `S`, the note names each section by
   its number and ends on the newest one. The question about a new section covers the note, so
   it waits while that step stands.
 - The step has its own `Done` press, because the screen cannot tell which saved card was the one
@@ -300,10 +300,13 @@ it shares their trigger primitive.
   halt's "What the server said" does.
 - A press of `S` that starts no section and leaves the same words on screen adds how many
   presses got them, so each press is seen to be heard.
-- The note after an `S` also says how many cards the section it closed holds, as the store
-  counts them, to hold against the pile in the hand.
+- The note after an `S` also says how many cards the section it closed holds, to hold against
+  the pile in the hand. It reads the number and the count of that section as the box holds it
+  now, so a removed card or another window's divider changes the line. Where the screen cannot
+  tell which section that is, the line leaves it out.
 - An `S` on a pick that the box no longer holds, or holds under other dividers, writes no
-  divider. The pick goes, as at a capture, and the `S` is owed like any other.
+  divider. The pick goes, as at a capture, and the `S` is owed like any other. The note says to
+  choose a section in the Section row, and the first motion fire after it takes no photo.
 - `S` and a capture wait for each other, so the divider goes where it was pressed.
 - A card pressed behind an `S`, in that box and with no other section picked since, is not sent if the
   server then does not confirm that `S`, and the viewfinder says to feed it again, after the `S`. An empty
