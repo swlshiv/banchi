@@ -433,7 +433,7 @@
    follows the POINTER, not the width: an iPad in portrait is 820px wide and all thumb. */
 /* The gap above a page's title follows the page's own side inset, which `.bn-page` in kit.css narrows to 16px
    below 768. It is a place, not a finger size, so it does not move with the edge below. */
-@media (max-width: 767px) {
+@media (max-width: 639px) {
   :root { --bn-page-top: var(--bn-4); }
 }
 

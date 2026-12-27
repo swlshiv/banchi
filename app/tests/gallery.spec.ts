@@ -1089,6 +1089,17 @@ for (const { width, touch, pointer, heights } of [
       )
       expect(drawnHeights, 'the small, the plain and the large button').toEqual(heights)
 
+      /* A place is no finger size: the gap above a page's title stays with the page's side inset, narrow below 768. */
+      const pageTop = await page.evaluate(() => {
+        const probe = document.createElement('div')
+        probe.style.height = 'var(--bn-page-top)'
+        document.body.append(probe)
+        const height = probe.offsetHeight
+        probe.remove()
+        return height
+      })
+      expect(pageTop, `--bn-page-top at ${width}`).toBe(16)
+
       /* A screen's own press block and a kit thumb row each have a finger block of their own: one of each sheet. */
       const own = await page.evaluate(() => {
         const draw = <T>(html: string, read: (el: HTMLElement) => T): T => {
