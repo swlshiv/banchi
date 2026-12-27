@@ -2354,7 +2354,11 @@ export function Pricing() {
       if (offerPrice(row) !== null) return 'Suggested'
       const standing = shownOn(row)
       const one = listed.get(row.sku)
-      const whose = readsAsSuggestion(row.sku) ? 'Suggested' : 'You'
+      const sent = readsAsSuggestion(row.sku)
+      /* A SENT FIGURE THAT TODAY'S SUGGESTION HAS LEFT is not "Suggested": the reason line names today's figure. */
+      const today = one ?? liveBySku.get(row.sku)
+      if (sent && typeof standing === 'string' && today?.source === 'Suggested' && today.price !== null && centsOf(standing) !== centsOf(today.price)) return 'Last Sent'
+      const whose = sent ? 'Suggested' : 'You'
       if (one !== undefined) {
         const typed = typeof standing === 'string' && standing.trim() !== '' ? (moneyField(standing) ?? standing.trim()) : null
         return typed !== null && centsOf(typed) !== centsOf(one.asking) ? whose : one.source
@@ -2363,7 +2367,7 @@ export function Pricing() {
       if (shareOf(row, standing).needsPrice) return 'No price yet'
       return row.bucket === 'sub_threshold' ? 'Floor' : 'Rule'
     },
-    [readView, shownOn, listed, offerPrice, shareOf, readsAsSuggestion],
+    [readView, shownOn, listed, liveBySku, offerPrice, shareOf, readsAsSuggestion],
   )
 
   /* THE ROWS WITH COPIES TO ADD AND NO PRICE, AS THE LOAD FOUND THEM. Each draws its reason line for the whole visit, so
@@ -5291,7 +5295,7 @@ function PricingRow({
   }
   /** Set on a new copy of the one list: the reason it waits for the owner, if it has one, and the tick that lets it go. */
   fresh?: { reason: ReactNode; tick: { on: boolean; onChange: (on: boolean) => void } | null }
-  /** Where the price in the field comes from (Rule, Floor, You, Suggested, Live, or No price yet), or null. */
+  /** Where the price in the field comes from (Rule, Floor, You, Suggested, Last Sent, Live, or No price yet), or null. */
   from: string | null
   /** The reason line of a row the load found with no price, drawn in place of its other reason, or null. */
   behind: { words: string; tone: 'warn' | 'quiet'; room: string } | null

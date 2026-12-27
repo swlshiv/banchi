@@ -259,9 +259,10 @@ def preload(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
     "partial": True when only some SKUs were asked, "live_unread": True when the export of live
     listings cannot be read}`. The note keeps `live_unread`, and carries two times. `read_at` is this
     read's own, and the screen dates the note's words with it. `at` is what a strip's age is judged
-    against, so a partial read, or a read that saved no strip, keeps the earlier `at`. A partial read
-    that asked about nothing leaves the saved note as it was. The note returned always carries this
-    read's own `at`. The note splits the asked rows three
+    against, so a partial read, or a read that saved no strip, keeps the earlier `at`. A read that
+    asked about nothing leaves the saved counts as they were: a partial one that ended ok changes
+    nothing, and one with `live_unread` adds only that, as one more failed step. The note returned
+    always carries this read's own `at`. The note splits the asked rows three
     ways that add up to `asked`: `read` (a strip with sales), `no_history` (read, but no sales, or
     no product line to look up) and `unreadable` (the mirror or the network refused). `failed`
     counts chunks that raised. Only `no_history` is "no history"; the rest is a read that failed.
@@ -298,8 +299,13 @@ def preload(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
     with _locked(status_path()):
         status = read_status() or {}
         before = status.get("trends") or {}
-        if partial and before and note["ok"] and not note["asked"]:
+        unread = note.get("live_unread", False)
+        if before and not note["asked"] and (unread or (partial and note["ok"])):
             kept = before
+            if unread and not before.get("live_unread"):
+                failed = before.get("failed", 0)
+                message = before["message"] if failed else note["message"]
+                kept = {**before, "live_unread": True, "ok": False, "failed": failed + 1, "message": message}
         else:
             age = before["at"] if "at" in before and (partial or not strips) else at
             kept = {**note, "at": age, "read_at": at}

@@ -55,8 +55,9 @@ function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; f
 
 /** How the overnight Trends read ended, clamped to one line. A partial read says how many of how many,
  *  and a failed step's own message waits behind "What the server said". The date is relative. Empty
- *  while loading and on the live lens, so the line holds its height in every state. `saidAbove` is that
- *  the line over this one already says that the live listings could not be read. */
+ *  while loading, on the live lens and after a read that asked about no card, so the line holds its
+ *  height in every state. `saidAbove` is that the line over this one already says that the live
+ *  listings could not be read. */
 function trendsLine(
   note: TrendsPreloadNote | null,
   loading: boolean,
@@ -72,20 +73,24 @@ function trendsLine(
   }
   if (note === null) return { text: 'No overnight trends read has run yet. Press Refresh now to read them.', failed: false }
   /* THE LIVE LISTINGS THAT COULD NOT BE READ ARE SAID ALONE, in one short sentence. It is one of `failed`, and the
-     note's message is another step's only where one failed too. */
+     note's message is another step's only where one failed too. It says "some": a listed card that a run reads has
+     its trends read all the same. */
   if (note.live_unread) {
     const text = saidAbove
-      ? 'The trends of your live listings were not read. Press Refresh Now.'
-      : 'Your live listings could not be read, so their trends were not read. Press Refresh Now.'
+      ? 'Trends of some live listings were not read. Press Refresh Now.'
+      : 'Your live listings could not be read, so some trends were not read. Press Refresh Now.'
     return { text, failed: true, said: note.failed > 1 ? note.message : undefined }
   }
   const when = relativeDate((note.read_at ?? note.at) * 1000)
   const partial = !note.ok || note.unreadable > 0
+  /* A FAILED STEP'S LINE SHARES ITS ROOM WITH "What the server said", so it leaves out the cards with no history. */
   const counts = [
     note.unreadable > 0 ? `${note.unreadable} could not be read.` : '',
-    note.no_history > 0 ? `${count(note.no_history, 'has', 'have')} no history.` : '',
+    note.no_history > 0 && note.failed === 0 ? `${count(note.no_history, 'has', 'have')} no history.` : '',
   ].filter(Boolean).join(' ')
   if (!partial) {
+    /* "Read for 0 cards" says nothing a person can use. */
+    if (note.asked === 0) return { text: '\u00a0', failed: false }
     return { text: `Trends were read ${when} for ${count(note.read, 'card')}. ${counts}`.trim(), failed: false }
   }
   const failure = note.failed > 0 ? ` ${count(note.failed, 'step')} failed.` : ''

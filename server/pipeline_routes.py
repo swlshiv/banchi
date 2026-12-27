@@ -9109,7 +9109,7 @@ TREND_HOST_WAITS = "The price host asked for a long wait, so this card's history
 
 #: What the note says in place of all being well where the live export is there and cannot be read.
 TREND_LIVE_UNREADABLE = (
-    "Banchi could not read your saved live listings, so their sales history was not read. Press Refresh Now."
+    "Banchi could not read your saved live listings, so the sales history of some was not read. Press Refresh Now."
 )
 
 
@@ -9507,13 +9507,15 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
     answers 202 at once; steps 2 and 3 can outlast a request slot (DEBT11). One run goes at a
     time: a press while one runs answers `running` and starts nothing. A press inside
     `REFRESH_DEBOUNCE_S` of a finished run is refused unless the body says `force`, which the screen
-    sends only from "Try again". FREE, and only a press calls it."""
+    sends only from "Try again". A saved Trends note that marks the live listings unread is not held off
+    either: the screen then says "Press Refresh Now". FREE, and only a press calls it."""
     force = bool(payload.get("force"))
     with _REFRESH_LOCK:
         if _REFRESH["state"] == "running":
             return HTTPStatus.ACCEPTED, {"state": "running", "started": False}
         finished = _REFRESH["finished_at"]
-        if not force and finished is not None and time.time() - finished <= REFRESH_DEBOUNCE_S:
+        recent = finished is not None and time.time() - finished <= REFRESH_DEBOUNCE_S
+        if not force and recent and not ((pricerefresh.read_status() or {}).get("trends") or {}).get("live_unread"):
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "refresh_too_soon",
