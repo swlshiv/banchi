@@ -43,7 +43,7 @@ import { absoluteDate, atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, runStep, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
 import { fetchOrderBatch } from './orderBatch'
-import { ordersLeftSaid, refuseStandDown, reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
+import { notHeldOf, ordersLeftSaid, refuseStandDown, reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
 import { toast } from './kit/toast'
 import type { Failure } from './server'
 import type { AskedByHand, ClosedLine, EmptySend, HeldTakeOff, JoinOwed, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, RunStepResult, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
@@ -1597,6 +1597,9 @@ const shippedSays = (n: number): string =>
     ? '1 copy was sold and shipped, and is not marked pulled here.'
     : `${n} copies were sold and shipped, and are not marked pulled here.`
 
+/** What the line's stand-down press does to those copies, said before the press. */
+const shippedEnds = (n: number): string => `Standing down ends the hold on ${n === 1 ? 'it' : 'them'}.`
+
 /** Does this receipt name copies sold and shipped with no pull here (`ShippedLine`)? */
 const namesUnpulled = (send: SendSummary): boolean => (send.sold_unpulled ?? 0) > 0
 
@@ -1791,7 +1794,7 @@ function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: `Nothing was marked sold.${words.beside}`,
+          body: `Nothing was marked sold. ${notHeldOf(done.moved)}${words.beside}`,
           ttlMs: UNDO_WINDOW_MS,
           action: { label: 'Undo', onPress: () => void reopen([...(done.closed ?? []), ...said], receipt) },
         })
@@ -1806,13 +1809,13 @@ function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
   return (
     <div className="send-line">
       <div className="send-orders" data-off="" aria-hidden="true">
-        <Held words={shippedSays(3)} />
+        <Held words={`${shippedSays(3)} ${shippedEnds(3)}`} />
         <Held words="Show 2 Orders" className="bn-btn bn-btn-quiet bn-btn-sm" />
         <Held words="Stand Down 2 Orders" className="bn-btn bn-btn-quiet bn-btn-sm" />
       </div>
       {copies === 0 ? null : (
         <div className="send-orders send-moves">
-          <span>{shippedSays(copies)}</span>
+          <span>{orders.length === 0 ? shippedSays(copies) : `${shippedSays(copies)} ${shippedEnds(copies)}`}</span>
           {one !== undefined ? (
             <a className="bn-btn bn-btn-quiet bn-btn-sm" href={orderHref(one.key)}>
               Open the Order
@@ -3111,7 +3114,7 @@ export function SendCard({
           ) : sentSince ? (
             `A later send may have taken ${tookBack.moved === 1 ? 'it' : 'them'}.`
           ) : (
-            `The next send offers ${tookBack.moved === 1 ? 'it, unless the card is held' : 'them, except a held card'}.`
+            `The next send offers ${tookBack.moved === 1 ? 'it, unless the card is held' : 'them, except a held card'}. After a sale since the check, ${tookBack.moved === 1 ? 'it' : 'a copy'} may wait for the next check.`
           )}
         </Notice>
       )}

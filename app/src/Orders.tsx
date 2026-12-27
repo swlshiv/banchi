@@ -1422,12 +1422,17 @@ const SEALED_LABEL = 'Sealed Product'
 const NOT_SHIPPING_LABEL = "It Isn't Shipping"
 const STOOD_DOWN_ORDER_RECEIPT = 'Stood down 1 order'
 const STAND_DOWN_ORDER_LABEL = 'Stand down this order'
-/* A STAND-DOWN ENDS THE HOLD ON THE COPIES AN ORDER STILL OWED, open or shipped, so a press on an order that owes
-   copies says that. It never says that they can be sent: TCGplayer may still count them. */
+/* A STAND-DOWN ENDS THE HOLD ON THE COPIES AN ORDER STILL OWED, open or shipped. Words drawn before the press
+   name the act (`endsHoldOf`), since the copies are still held. A receipt says what it did (`notHeldOf`).
+   Neither says that they can be sent: TCGplayer may still count them. */
 const ITS_COPIES_NOT_HELD = 'Its copies are no longer held for this order.'
 const THEIR_COPIES_NOT_HELD = 'Their copies are no longer held for these orders.'
-/** The sentence for this many stood-down orders. */
-const notHeldOf = (orders: number): string => (orders === 1 ? ITS_COPIES_NOT_HELD : THEIR_COPIES_NOT_HELD)
+/** The receipt's sentence for this many stood-down orders. */
+export const notHeldOf = (orders: number): string => (orders === 1 ? ITS_COPIES_NOT_HELD : THEIR_COPIES_NOT_HELD)
+/** Before the press: what standing down this many orders does to their copies. */
+const endsHoldOf = (orders: number): string => `Ends the hold on ${orders === 1 ? 'its' : 'their'} copies.`
+/** A shipped order stood down while its cards have left the box puts them on offer again. */
+const onlyIfBoxed = (cards: number): string => `Use this only if the ${cards === 1 ? 'card is' : 'cards are'} still in the box.`
 const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', order_not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
 
 /** The label of a hand fill's button: "Shipped This by Hand" (a figure of 1 reads "This"), "Already Sent It" for a copy sold apart. */
@@ -3351,7 +3356,7 @@ function BacklogPrompt({
       </h3>
       <p>
         TCGplayer says {joinPhrases(statuses.map((status) => `“${status}”`))}, and here they still owe copies. Standing down
-        marks nothing sold. {notHeldOf(candidates.length)}
+        marks nothing sold. {endsHoldOf(candidates.length)} {onlyIfBoxed(candidates.reduce((sum, row) => sum + copiesOwedOf(row), 0))}
       </p>
       {answer}
       <div className="orders-standdown-row">
@@ -3430,7 +3435,7 @@ function ReconcileBacklogPanel({
       <h3 className="bn-section-title" id={`${fieldId}-title`}>
         Stand down old orders
       </h3>
-      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold. {notHeldOf(candidates.length)}</p>
+      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold.{candidates.length === 0 ? '' : ` ${endsHoldOf(candidates.length)}`}</p>
       <div className="bn-field orders-reconcile-cutoff">
         <label className="bn-field-label" htmlFor={fieldId}>
           Placed before
@@ -5422,10 +5427,10 @@ function ManagePanel({
           <SettingsTrouble failure={refused === undefined ? failure : null} />
           {/* A SHIPPED ORDER THAT STILL OWES COPIES holds them off every send, and its cards may still be owned: it
               takes "Already Shipped" and no other stand-down. Pull and Mark Sold would both take a card out of stock.
-              An order that owes copies, open or shipped, holds them, and the press ends the hold, so the note says
-              that they are no longer held. An open order with every copy pulled holds none. */}
+              An order that owes copies, open or shipped, holds them, so the note says that the press ends the hold.
+              An open order with every copy pulled holds none. */}
           {order.open || (order.terminal && !isCanceled(order.status) && copiesOwedOf(order) > 0) ? (
-            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${ITS_COPIES_NOT_HELD}` : 'Marks nothing sold'} danger>
+            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${endsHoldOf(1)}${order.open ? '' : ` ${onlyIfBoxed(copiesOwedOf(order))}`}` : 'Marks nothing sold'} danger>
               {(
                 [
                   ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
