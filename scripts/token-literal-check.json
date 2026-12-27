@@ -130,8 +130,7 @@
       ],
       "weight": [
         ".shelf-block-name { font-weight: 600 }",
-        ".shelf-box-name { font-weight: 700 }",
-        ".shelf-edges { font-weight: 600 }"
+        ".shelf-box-name { font-weight: 700 }"
       ]
     },
     "app/src/CaptureScreen.css": {

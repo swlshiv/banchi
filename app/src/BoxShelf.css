@@ -20,7 +20,7 @@
 .shelf-order,
 .shelf-end {
   font-size: var(--bn-fs-xs);
-  font-weight: 600;
+  font-weight: var(--bn-w-strong);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--bn-ink-3);
@@ -53,7 +53,7 @@
   --shelf-line: var(--bn-9);
   position: sticky;
   top: var(--bn-topbar-h);
-  z-index: 20;
+  z-index: var(--bn-z-pin);
   margin-block: calc((var(--shelf-rest) - var(--shelf-line)) / 2) calc((var(--shelf-rest) - var(--shelf-line)) / 2 + var(--bn-3));
   /* Set apart: a theme's backdrop is several gradients, which the one-line form drops with the color. */
   background-color: var(--bn-bg);
@@ -69,7 +69,7 @@
   min-height: var(--shelf-line);
   margin: 0 0 0 var(--bn-2);
   font-size: var(--bn-fs-lg);
-  font-weight: 600;
+  font-weight: var(--bn-w-strong);
   line-height: var(--bn-lh-snug);
   color: var(--bn-ink);
 }
@@ -198,7 +198,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--bn-1);
-  font-weight: 500;
+  font-weight: var(--bn-w-medium);
 }
 
 /* One section. */
