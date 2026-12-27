@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import {
   BoxLabel,
+  ButtonLink,
   CardLine,
   CardThumb,
   Count,
@@ -16,6 +17,9 @@ import {
   Sep,
   SortControl,
   StatusBadge,
+  WayFact,
+  WayLink,
+  WayPress,
   type FilterValue,
   type SortValue,
 } from './data'
@@ -89,6 +93,7 @@ const SORTS = [
 
 export function DataSpecimens() {
   const [game, setGame] = useState<string | null>('pokemon')
+  const way = useRef<HTMLButtonElement>(null)
   const [filters, setFilters] = useState<FilterValue>({ game: ['pokemon'] })
   const [sort, setSort] = useState<SortValue<'recent' | 'price' | 'name'>>({ key: 'recent', dir: 'desc' })
   const [query, setQuery] = useState('')
@@ -174,6 +179,16 @@ export function DataSpecimens() {
       <Specimen name="Links">
         <ProductLink sku="8607411">Charizard ex</ProductLink>
         <OrderLink orderKey="tcgplayer:09-03-26_00012">09-03-26_00012</OrderLink>
+        <WayFact>
+          1 bought, not pulled yet{' '}
+          <WayLink href="#/orders" label="Open the Order">
+            Open the Order
+          </WayLink>{' '}
+          <WayPress anchor={way} expanded={false} label="Show 2 Orders" onPress={() => undefined}>
+            Show 2 Orders
+          </WayPress>
+        </WayFact>
+        <ButtonLink href="#/orders">Open Order</ButtonLink>
       </Specimen>
 
       <Specimen name="Pick one">

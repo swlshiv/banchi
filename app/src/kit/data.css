@@ -413,3 +413,18 @@
 @media (prefers-reduced-motion: reduce) {
   .bn-pick-panel { animation: none; }
 }
+
+/* ---- WayFact and its way out: a small fact on a row, with the link or press to what clears it --- */
+.bn-wayfact { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+/* A DIMMED BLOCK HOLDING A WAY FACT (`data-dimmed`): opacity on the block cannot be undone on one child, so
+   the block reads at full ink and every other part of it carries the dim. The attribute is tripled to
+   stand over the screen's own dim of the block. */
+[data-dimmed][data-dimmed][data-dimmed]:has(.bn-wayfact) { opacity: 1; }
+[data-dimmed]:has(.bn-wayfact) > :not(:has(> .bn-wayfact)),
+[data-dimmed] > :has(> .bn-wayfact) > :not(.bn-wayfact) { opacity: 0.72; }
+/* The way out is a link in the row's link ink. A button's box would add height, so its press area
+   reaches past the words instead. */
+.bn-way { position: relative; border: 0; background: none; padding: 0; font: inherit; font-weight: var(--bn-w-strong); color: var(--bn-accent); cursor: pointer; white-space: nowrap; text-decoration: none; }
+.bn-way:hover { text-decoration: underline; }
+.bn-way:focus-visible { outline: var(--bn-ring-w) solid var(--bn-accent); outline-offset: var(--bn-ring-gap); border-radius: var(--bn-r-sm); }
+.bn-way::after { content: ''; position: absolute; inset: calc((1em * var(--bn-lh-tight) - var(--bn-control-h-sm)) / 2) 0; }

@@ -126,6 +126,10 @@ import {
   Page,
   Pill,
   Popover,
+  ButtonLink,
+  WayFact,
+  WayLink,
+  WayPress,
   ProductLink,
   ReloadButton,
   Retry,
@@ -1020,29 +1024,21 @@ function BoughtPart({ name, bought, orders }: { name: string; bought: number; or
   const close = useCallback(() => setOpen(false), [])
   const one = orders.length === 1 ? orders[0] : undefined
   return (
-    <span className="pricing-bought">
+    <WayFact className="pricing-bought">
       <span>{bought} bought, not pulled yet</span>
       {one !== undefined ? (
-        <a className="pricing-way" href={sheetHref('order', { orderKey: one.key })} aria-label={`Open the Order for ${name}`}>
+        <WayLink href={sheetHref('order', { orderKey: one.key })} label={`Open the Order for ${name}`}>
           Open the Order
-        </a>
+        </WayLink>
       ) : orders.length === 0 ? (
-        <a className="pricing-way" href="#/orders" aria-label={`Open Orders for ${name}`}>
+        <WayLink href="#/orders" label={`Open Orders for ${name}`}>
           Open Orders
-        </a>
+        </WayLink>
       ) : (
         <>
-          <button
-            ref={anchor}
-            type="button"
-            className="pricing-way"
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-label={`Show ${orders.length} Orders for ${name}`}
-            onClick={() => setOpen((on) => !on)}
-          >
+          <WayPress anchor={anchor} expanded={open} label={`Show ${orders.length} Orders for ${name}`} onPress={() => setOpen((on) => !on)}>
             Show {orders.length} Orders
-          </button>
+          </WayPress>
           <Popover open={open} onClose={close} anchor={anchor} label={`Orders for ${name}`} className="pricing-orderspop">
             {/* The send card's list of orders (`.send-orders`): names wrap and the copies stand in one column. */}
             <div className="send-orders">
@@ -1053,9 +1049,7 @@ function BoughtPart({ name, bought, orders }: { name: string; bought: number; or
                       <span data-typed>{order.buyer || `Order ${order.key.slice(order.key.indexOf(':') + 1)}`}</span>
                     </span>
                     <span className="send-figure">{order.copies === 1 ? '1 copy' : `${order.copies} copies`}</span>
-                    <a className="bn-btn bn-btn-sm" href={sheetHref('order', { orderKey: order.key })}>
-                      Open Order
-                    </a>
+                    <ButtonLink href={sheetHref('order', { orderKey: order.key })}>Open Order</ButtonLink>
                   </li>
                 ))}
               </ul>
@@ -1063,7 +1057,7 @@ function BoughtPart({ name, bought, orders }: { name: string; bought: number; or
           </Popover>
         </>
       )}
-    </span>
+    </WayFact>
   )
 }
 
@@ -5988,7 +5982,8 @@ function PricingRow({
       {/* A LIVE LISTING HAS NO PHOTOGRAPH OF OURS: its thumbnail is the stock photo alone, with no press. */}
       {!source.copies ? null : <PricingThumb at={first} name={sku.name} onOpen={onPhoto} imageUrl={sku.image_url ?? null} />}
 
-      <div className="pricing-id">
+      {/* `data-dimmed`: a row at its limit dims its facts, and a way out among them stays at full ink (`WayFact`). */}
+      <div className="pricing-id" data-dimmed={sku.at_cap ? 'true' : undefined}>
         {/* THE WHOLE NAME, for the column that cuts it with an ellipsis. */}
         <span className="pricing-name-line" title={displayName(sku.name, sku.row['Number'] ?? '')}>
           <ProductLink sku={sku.sku} name={sku.name} className="pricing-name">

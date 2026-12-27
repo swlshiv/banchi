@@ -349,17 +349,7 @@ span.pricing-thumb { cursor: default; }
    room the row already has empty, so a row is as tall with it as without: the Now cell, and on a wide page
    the foot of the row beside the facts. A phone has neither, and wraps it with the facts. */
 .pricing-meta > .pricing-bought { white-space: normal; max-width: 100%; }
-/* A row at its limit dims its facts. The reason and the way out stay at full ink. */
-.pricing-row[data-cap='full'] .pricing-id:has(.pricing-bought) { opacity: 1; }
-.pricing-row[data-cap='full'] .pricing-id:has(.pricing-bought) > :not(.pricing-where),
-.pricing-row[data-cap='full'] .pricing-id:has(.pricing-bought) > .pricing-where > :not(.pricing-bought) { opacity: 0.72; }
-.pricing-bought { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-end; column-gap: var(--bn-2); min-width: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
-/* The way out is a link in the row's link ink. A button's box would add height, so its press area
-   reaches past the words instead. */
-.pricing-way { position: relative; border: 0; background: none; padding: 0; font: inherit; font-weight: var(--bn-w-strong); color: var(--bn-accent); cursor: pointer; white-space: nowrap; text-decoration: none; }
-.pricing-way:hover { text-decoration: underline; }
-.pricing-way:focus-visible { outline: var(--bn-ring-w) solid var(--bn-accent); outline-offset: var(--bn-ring-gap); border-radius: var(--bn-r-sm); }
-.pricing-way::after { content: ''; position: absolute; inset: calc((1em * var(--bn-lh-tight) - var(--bn-control-h-sm)) / 2) 0; }
+.pricing-bought { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-end; column-gap: var(--bn-2); min-width: 0; }
 @container bn-page (min-width: 560px) {
   /* Out of the grid's flow, inside one grid area: it takes no track and adds no height. A new copy
      draws nothing in the Now cell, and that cell's width is held by its own hidden figure. A card with a
