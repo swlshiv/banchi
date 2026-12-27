@@ -2589,7 +2589,7 @@ function Card({
      on and draws the panel at once. */
   const lookupHeld = showCatalog && lookup === null && lookupFailed === null && entry.candidates.length > 0
   const catalogDrawn = showCatalog && !lookupHeld
-  const head = catalogDrawn ? null : sharedHead(entry.candidates)
+  const head = null as ReturnType<typeof sharedHead>
   /* The one reason whose chips restated its own sentence was the finish disagreement, and
    * the sentence was hidden under them. That reason is retired, so every card draws its
    * sentence and nothing is conditional on which one it is. */
@@ -2854,7 +2854,7 @@ export function CandidateButton({
           </span>
         ) : (
           <>
-            <span className="review-candidate-name">{candidate.name}</span>
+            <span className="review-candidate-name">{candidate.condition} {candidate.name}</span>
             <span className="review-candidate-meta">
               <span className="review-candidate-condition">{candidate.condition}</span>
               <span>{candidate.set}</span>
