@@ -261,6 +261,8 @@ async function open(
       created_at?: string | null
       /** How many boxes the run's cards stand in now, as the server sends for a run with no one box. */
       boxes?: number
+      /** Those boxes' names in box order. INTERFACE ASSUMED (`routeFixtures.ts:NAMED_RUNS`). */
+      box_names?: string[]
       /** The batch's cards still waiting in Review, on the run list. Default: none. */
       queued?: number
     }[]
@@ -830,12 +832,13 @@ async function open(
       skus: number
       created_at?: string | null
       boxes?: number
+      box_names?: string[]
     }) => ({
       run: row.run,
       path: `/tmp/runs/${row.run}`,
       box: row.box,
       box_name: row.box_name,
-      ...(row.boxes === undefined ? {} : { boxes: row.boxes }),
+      ...(row.boxes === undefined ? {} : { boxes: row.boxes, box_names: row.box_names }),
       created_at: row.created_at ?? null,
       live: false,
       phase: options.emitted === true ? 'reconcile' : 'emit',
@@ -952,7 +955,7 @@ async function open(
           path: `/tmp/runs/${row.run}`,
           box: row.box,
           box_name: row.box_name,
-          ...(row.boxes === undefined ? {} : { boxes: row.boxes }),
+          ...(row.boxes === undefined ? {} : { boxes: row.boxes, box_names: row.box_names }),
           live: false,
           phase: 'emit',
           /* EVERY FIXTURE RUN IS JOINED, because the picker filters on it — an unjoined run
@@ -1210,8 +1213,8 @@ test('the run picker leads with the box, and the directory is what tells two run
       /* A BOX WITH NO NAME. D20 leaves a name optional, so this is an ordinary box and its
          chip must draw the number ALONE — no separator, no placeholder. */
       { run: '2026-08-24-box2-01', box: 2, box_name: null, skus: 108, created_at: '2026-08-24T01:55:52+00:00' },
-      /* A RUN OVER SEVERAL BOXES has no one box. Its chip says how many, as Home and Runs do. */
-      { run: '2026-08-01-multi-01', box: null, box_name: null, boxes: 4, skus: 9, created_at: '2026-08-01T18:00:00+00:00' },
+      /* A RUN OVER SEVERAL BOXES has no one box. Its chip names it as Home and Runs do. */
+      { run: '2026-08-01-multi-01', box: null, box_name: null, boxes: 4, box_names: ['WB1 R2', 'WB2 R1', 'WB3 R4', 'WB4 R1'], skus: 9, created_at: '2026-08-01T18:00:00+00:00' },
     ],
     noRun: true,
   })
@@ -1222,7 +1225,9 @@ test('the run picker leads with the box, and the directory is what tells two run
   await page.getByRole('button', { name: /^(All|\d+ runs?)$/ }).click()
   const chips = page.locator('.pricing-run')
   await expect(chips).toHaveCount(5)
-  await expect.soft(chips.nth(4).locator('.pricing-run-name'), 'a run over several boxes is named by how many').toHaveText(/^4 boxes\s*Aug 1, 2026$/)
+  await expect.soft(chips.nth(4).locator('.pricing-run-name'), 'a run over several boxes is not named as Past Runs names it').toContainText(/^WB1 R2 and 3 More Boxes/)
+  /* Two runs of one box on one day never read alike: each chip says its run's clock time. */
+  await expect.soft(chips.nth(0), 'the chip does not say when its run was made').toContainText(/(?<!\d)5:00\s?PM/)
 
   /* NEWEST DAY FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
      directory name REVERSED, so within one day the picker drew box 5, box 4, box 3 — backwards
@@ -15752,10 +15757,10 @@ test('one list: a price saved before this visit is not counted as typed by him n
   await expect(bar, 'he typed nothing, so no card is counted as typed by him').not.toContainText(/[1-9]\d* typed by you/)
 })
 
-test('the rule sheet names a run over several boxes by how many, never by its folder', async ({ page }) => {
-  await open(page, { runs: [{ run: RUN, box: null, box_name: null, skus: 1, boxes: 4 }] })
+test('the rule sheet names a run over several boxes as Past Runs does, never by its folder', async ({ page }) => {
+  await open(page, { runs: [{ run: RUN, box: null, box_name: null, skus: 1, boxes: 4, box_names: ['WB1 R2', 'WB2 R1', 'WB3 R4', 'WB4 R1'] }] })
   await page.getByRole('button', { name: 'Change', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Pricing rule' }).locator('.pricing-sheet-run-name')).toHaveText('4 boxes')
+  await expect(page.getByRole('dialog', { name: 'Pricing rule' }).locator('.pricing-sheet-run-name')).toHaveText('WB1 R2 and 3 More Boxes')
 })
 
 /* A REFUSAL THAT ASKS HIM TO READ THE PRICES AGAIN IS OVER once they have been read. */
