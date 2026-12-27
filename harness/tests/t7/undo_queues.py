@@ -56,6 +56,7 @@ from harness.tests.t7.common import (
     isolated_home,
     last_event,
     photo_of,
+    quiet,
     refusal,
     run_photo,
     seam_run,
@@ -1309,6 +1310,34 @@ def check_queue_supersede(checks: Checks) -> None:
             (queued, [name for name, _ in waiting("5/2")]), (False, ["parked"]),
             "any writer to Review finds a parked card's question and counts no new one",
         )
+
+    # `cards identity --write` asks about a held card once, and finds that question in Parked too.
+    def hold_and_ask() -> str:
+        from cli import __main__ as cli_entry
+
+        with quiet() as said:
+            cli_entry.main(["cards", "identity", "--write"])
+        return said.getvalue()
+
+    with isolated_home():
+        capture_server.do_capture(capture_payload(5))
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("5/1", master.IDENTIFIED)
+            _bind(snapshot, "5/1", "990001", bound_by="join")
+            card = snapshot.inventory.cards["5/1"]
+            card.identity_source, card.read_name = master.IDENTITY_READ, "Articuno"
+        checks.ok(
+            "review entries opened (listing_disputed): 1" in hold_and_ask(),
+            "(control) a held card with no question is asked about",
+        )
+        with Store().write() as snapshot:
+            snapshot.parked.entries["5/1"] = snapshot.review.entries.pop("5/1")
+        said = hold_and_ask()
+        checks.ok(
+            "review entries opened (listing_disputed): 0" in said and "already open from an earlier --write, untouched: 1" in said,
+            "a second write finds the held card's question in Parked and opens none", said,
+        )
+        checks.equal(waiting("5/1"), [("parked", "listing_disputed")], "and the card still has that one question")
 
 # A DATE OUT OF THE COHORT THIS MODULE WAS BUILT FOR, not an invented one. `cli/requeue.py`'s
 # own measurement groups the owner's store by `first_seen` and the 230 entries in the
