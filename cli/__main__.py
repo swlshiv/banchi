@@ -626,7 +626,7 @@ def build_parser() -> argparse.ArgumentParser:
     reconcile.add_argument(
         "--phantoms",
         help="a live export: list SKUs TCGplayer holds beyond what is really on hand "
-        "(ghost cards of a buried box). Read-only.",
+        "(ghost cards of a buried box). A card closed on Review is not counted. Read-only.",
     )
     reconcile.add_argument("--out", help="with --phantoms: write the worklist CSV here")
     reconcile.add_argument("--json", action="store_true", help="with --live: also print one line of JSON counts")
