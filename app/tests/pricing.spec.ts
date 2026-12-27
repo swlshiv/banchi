@@ -18,6 +18,7 @@ import type {
   PricingSku,
   TrendRange,
   TrendsPayload,
+  Unreachable,
 } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { expectPressesReach, expectPressesUnder } from './noticePresses'
@@ -306,8 +307,8 @@ async function open(
     owes?: Record<string, string[]>
     /** The machine code for each of those reasons, in the same order. */
     owed?: Record<string, { code: string; count: number | null }[]>
-    /** What no worklist can send, as the server names it. */
-    unreachable?: { captured: number; in_review: number; unjoined: { run: string; cards: number }[]; reallocated: { run: string; box: number | null; cards: number | null }[] }
+    /** What no worklist can send, as the server names it. A function is asked at each read. */
+    unreachable?: Unreachable | (() => Unreachable)
     /** WHICH ANSWERS A MASS-CLEAR MAY REMOVE, as the server names them — SKU to age in whole
      *  days, or `null` for one carrying no readable date
      *  (D168). It rides the ENVELOPE of `GET /pricing`, so a
@@ -868,7 +869,7 @@ async function open(
         asked: [],
         threshold: '0.40',
         floor: '0.40',
-        ...(options.unreachable === undefined ? {} : { unreachable: options.unreachable }),
+        ...(options.unreachable === undefined ? {} : { unreachable: typeof options.unreachable === 'function' ? options.unreachable() : options.unreachable }),
         ...(options.live === undefined ? {} : { live: typeof options.live === 'function' ? options.live(wire) : options.live }),
       }),
     })
@@ -1570,6 +1571,29 @@ test('a refused Send re-reads the owed take-offs', async ({ page }) => {
   }).toBe(true)
   await expect(waits, 'the list is read again, so the count of cards in Review is the new one').toBeVisible()
   await expect(page.locator('.send-failure'), 'and the refusal stays on screen').toBeVisible()
+})
+
+/* OVER TWO BATCHES THE LINE UNDER THE LIST IS THE ONLY COUNT OF CARDS IN REVIEW. */
+test('a refused Send of two batches counts the cards in Review again, with one read of the list', async ({ page }) => {
+  let refused = false
+  await open(page, {
+    runs: [
+      { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
+      { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1 },
+    ],
+    send: () => {
+      refused = true
+      return { status: 409, code: 'send_busy' }
+    },
+    unreachable: () => ({ captured: 0, in_review: refused ? 3 : 2, unjoined: [], reallocated: [] }),
+  })
+  const line = page.getByTestId('pricing-unreachable')
+  await expect(line, 'two cards wait before the press (control)').toContainText('2 in Review')
+  const sent = recordSent(page)
+  await sendPress(page).click()
+  await expect(page.locator('.send-failure'), 'control: the send was refused').toBeVisible()
+  await expect(line, 'the line under the list kept the count from before the send').toContainText('3 in Review')
+  expect(sent.filter((r) => r.method === 'GET' && r.path === '/pipeline/pricing'), 'one read of the list follows a refused send').toHaveLength(1)
 })
 
 /* A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR BATCH WAS JOINED (`join_first`): the Send line names the cards and the
@@ -8254,12 +8278,12 @@ for (const at of [
   await expect(toast.getByText(at.says, { exact: true })).toBeVisible()
 })
 
-/* THE SAME PRESS ON THE ONE LIST CHANGES THE RULE, and the rule sheet names the rows it left alone. */
+/* THE SAME PRESS ON THE ONE LIST CHANGES THE RULE, and the rule sheet counts the cards that the rule has no price for. */
 for (const at of [
-  { without: 1, of: 3, says: '1 of 3 rows has no price in that column and was left alone.' },
-  { without: 2, of: 3, says: '2 of 3 rows have no price in that column and were left alone.' },
-  { without: 1, of: 1, says: '1 of 1 row has no price in that column and was left alone.' },
-]) test(`a rule change names the rows it left alone, ${at.without} missing of ${at.of}`, async ({ page }) => {
+  { without: 1, of: 3, says: '1 card has no price under this rule and is not in the next send.' },
+  { without: 2, of: 3, says: '2 cards have no price under this rule and are not in the next send.' },
+  { without: 1, of: 1, says: '1 card has no price under this rule and is not in the next send.' },
+]) test(`a rule change counts the cards it has no price for, ${at.without} missing of ${at.of}`, async ({ page }) => {
   const bare = { market_match: '0.41', market_undercut_5: null, low_undercut_1: '0.40' }
   await open(page, {
     skus: Array.from({ length: at.of }, (_, n) =>

@@ -1504,9 +1504,9 @@ export function Pricing() {
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
    *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and `rule_price` and
-   *  each live listing's suggestion (a floor or a rule saved here moves them), laid on the rows held. It adds and
-   *  drops no row (D313): each stays in the group and the order the load gave it (`Arrival`), and none gains or loses its reason
-   *  line. So a listing the load filed at the rule stays as it was until the next load, and one whose
+   *  each live listing's suggestion (a floor or a rule saved here moves them), laid on the rows held, and how many cards wait in
+   *  Review. It adds and drops no row (D313): each stays in the group and the order the load gave it (`Arrival`), and none gains or
+   *  loses its reason line. So a listing the load filed at the rule stays as it was until the next load, and one whose
    *  suggestion is gone keeps its line with a sentence that says so. It leaves the answers, the undo stack and a
    *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
@@ -1549,6 +1549,11 @@ export function Pricing() {
     /* A SEND PUTS A CARD HELD FOR A DISPUTED READ IN REVIEW, even one that is refused: the row's next step changes. */
     const freshBy = new Map(fresh.skus.map((one) => [one.sku, one]))
     const queuedNow = (one: MergedSku) => one.held_to_queue === true && freshBy.get(one.sku)?.held_to_queue === false
+    /* HOW MANY CARDS WAIT IN REVIEW, by batch and over every batch: the send above moves both, and so may another tab before a send
+       that is refused. */
+    const waits = new Map(fresh.runs.map((one) => [one.run, one.in_review]))
+    const waitsInAll = fresh.unreachable?.in_review
+    const recounts = kind === 'other' && walk === loadWalk.current
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival nor the stored holds, which key
        on the load (`loadKey`), so no row moves (D313). */
     setWork((held) => {
@@ -1556,7 +1561,9 @@ export function Pricing() {
       const live = held.live?.map(laid)
       const listings = live !== undefined && live.some((one, at) => one !== held.live?.[at])
       const copies = held.skus.some((one) => heldMoved(one) || queuedNow(one))
-      if (!listings && !copies) return held
+      const byBatch = recounts && held.runs.some((one) => waits.has(one.run) && waits.get(one.run) !== one.in_review)
+      const inAll = recounts && held.unreachable !== undefined && waitsInAll !== undefined && waitsInAll !== held.unreachable.in_review
+      if (!listings && !copies && !byBatch && !inAll) return held
       const relaid = (one: MergedSku): MergedSku => {
         const counted = heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one
         const next = freshBy.get(one.sku)
@@ -1566,22 +1573,12 @@ export function Pricing() {
         ...held,
         ...(listings ? { live } : {}),
         ...(copies ? { skus: held.skus.map(relaid) } : {}),
+        ...(byBatch ? { runs: held.runs.map((one) => (waits.has(one.run) ? { ...one, in_review: waits.get(one.run) } : one)) } : {}),
+        ...(inAll && held.unreachable !== undefined ? { unreachable: { ...held.unreachable, in_review: waitsInAll } } : {}),
       }
     })
   }, [readView, picked])
   useRereadOnWrite(rereadTicks)
-  /** How many cards of each batch wait in Review, read again after a refused send and laid alone: the rows, the typed prices and their
-   *  Undo stay. A read that fails, or that a newer load overtook, leaves the count. */
-  const rereadWaiting = useCallback(() => {
-    const walk = loadWalk.current
-    getPricingWorklist([...picked].sort())
-      .then((fresh) => {
-        if (walk !== loadWalk.current) return
-        const waits = new Map(fresh.runs.map((one) => [one.run, one.in_review]))
-        setWork((held) => held && { ...held, runs: held.runs.map((one) => (waits.has(one.run) ? { ...one, in_review: waits.get(one.run) } : one)) })
-      })
-      .catch(() => undefined)
-  }, [picked])
 
   /* "Refresh now" brings the rows and the saved strips current; when a run ends both are read again.
      A visit only reads where it is, and presses nothing. */
@@ -4399,7 +4396,6 @@ export function Pricing() {
             onSent={afterSend}
             onLapsed={lapseTicks}
             onReread={reload}
-            onRefused={rereadWaiting}
             onReadAfresh={pressReload}
             onPress={notePress}
           />

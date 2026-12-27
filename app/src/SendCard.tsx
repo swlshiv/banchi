@@ -2302,7 +2302,6 @@ export function SendCard({
   onSent,
   onLapsed,
   onReread,
-  onRefused,
   onReadAfresh,
   onPress,
 }: {
@@ -2362,8 +2361,6 @@ export function SendCard({
   readonly onLapsed: (skus: readonly string[]) => void
   /** A press that spent nothing typed (Take Back, the left-out prices again, a list that is behind): read the list again and keep what was typed. */
   readonly onReread: () => void
-  /** A send was refused: read again what another tab may have changed, and leave the rows and the typed prices. */
-  readonly onRefused: () => void
   /** The prices a confirmed send took to TCGplayer, with its receipt, before the list is read again. */
   readonly onWent: (prices: readonly Went[], stamp: string) => void
   /** Reads the prices again and drops what is not saved, on the press that says so. */
@@ -2545,17 +2542,16 @@ export function SendCard({
         setLapsed((was) => [...was, ...refused])
         onLapsed(refused)
         /* COPIES IN AN EARLIER FILE ARE NOT READY: a tab read before that file still offers them. A take-off alone
-           offered none, and the owed list was read again with the press. ANY OTHER REFUSAL may say that another tab
-           changed a card, so the count of cards Review holds is read again, and nothing else: a whole read would take
-           the Undo of his typed prices away, and this answer with a bar that has nothing left to send. */
+           offered none, and the owed list was read again with the press. No other refusal reads the whole list: that would
+           take the Undo of his typed prices away, and this answer with a bar that has nothing left to send. The press's
+           own round (`afterWrite`) lays the counts of cards that wait in Review. */
         if (failed.code === 'copies_in_file' && press.copies > 0) onReread()
-        else if (!gotNoAnswer(err)) onRefused()
       } finally {
         setPhase('idle')
         void refreshLive()
       }
     })()
-  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, revision, onWent, onSent, onLapsed, onReread, onRefused, copies, heldCopies])
+  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, revision, onWent, onSent, onLapsed, onReread, copies, heldCopies])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
