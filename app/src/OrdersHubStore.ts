@@ -116,7 +116,7 @@ function holding(batch: ShippingBatch | null): Pick<HubState, 'heldUntil' | 'los
 let releasePaste: (() => void) | null = null
 
 function holdPaste(): void {
-  const typed = state.paste.trim() !== ''
+  const typed = state.paste.trim() !== '' || state.batch !== null
   if (typed && releasePaste === null) releasePaste = holdUnsavedWork()
   if (!typed && releasePaste !== null) {
     releasePaste()

@@ -2272,8 +2272,9 @@ export function Fulfillment() {
       over: settledOver(lost.current, sentSale()),
       waiting: waitingSales(),
     })
+    keepWords.current()
     /* `selling`: a sale that ends drops the stored one. */
-  }, [sales, cards, pulledKey, chosenKey, query, openMore, allOwed, restored, selling])
+  }, [sales, cards, pulledKey, chosenKey, query, openMore, allOwed, restored, selling, trouble])
 
   /* R19: the stale notice floats and stays until it is dismissed or its cause clears; a new failure shows it again. */
   /* The page keeps room for the receipt sheet's REAL height, not its cap: a cap-sized room beside the banner's
