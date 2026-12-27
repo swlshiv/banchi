@@ -2932,7 +2932,7 @@ def check_listing_release(checks: Checks) -> None:
 
     with isolated_home():
         # SHARED: box 4 holds 2 of 5 staged; box 6 holds 3. OWNED: box 4 holds both.
-        # SOLDCOPY: box 4 holds 1 unsold and 1 sold against 2 staged.
+        # SOLDCOPY: box 4 holds 1 unsold and 1 sold against 2 staged, and no other box backs it.
         layout = (
             (4, 1, "SHARED"), (4, 2, "SHARED"), (6, 1, "SHARED"), (6, 2, "SHARED"),
             (6, 3, "SHARED"), (4, 3, "OWNED"), (4, 4, "OWNED"),
@@ -2992,14 +2992,13 @@ def check_listing_release(checks: Checks) -> None:
             )
             checks.equal(
                 (rows["SOLDCOPY"]["copies_here"], rows["SOLDCOPY"]["releases"]),
-                (1, {"staged": 1}),
-                "a SOLD copy does not count toward the budget — it has already left, and it "
-                "is not one of the copies a remaining commitment could be backed by",
+                (1, {"staged": 2}),
+                "a SOLD copy backs nothing, so both staged copies come down in one press: D34 "
+                "frees every listing that is not live, whatever that takes",
             )
             checks.ok(
-                plan["frees_box"] is False and plan["still_held"] == ["SOLDCOPY"],
-                "and `frees_box` states up front that the box will STILL be refused — the "
-                "one outcome a person would otherwise read as a bug",
+                plan["frees_box"] is True and plan["still_held"] == [],
+                "and `frees_box` states up front that the release leaves nothing held",
                 f"summary was: {plan!r}",
             )
         checks.equal(
@@ -3061,13 +3060,12 @@ def check_listing_release(checks: Checks) -> None:
         body = capture_server.do_release_box_listings(4, {"confirm": True})
         checks.equal(
             (body["released"], body["given_up"]),
-            (3, {"staged": 5}),
-            "the release gives up 2 + 2 + 1 — every SKU budgeted by this box's unsold copies, "
-            "never the whole count",
+            (3, {"staged": 6}),
+            "the release gives up 2 + 2 + 2: SHARED keeps the three box 6 backs",
         )
         checks.ok(
-            body["frees_box"] is False and body["still_held"] == ["SOLDCOPY"],
-            "and the receipt repeats that the box is still held rather than implying success",
+            body["frees_box"] is True and body["still_held"] == [],
+            "and the receipt says that nothing is left held",
             f"body was: {body}",
         )
         checks.equal(body["also_in_boxes"], [6], "naming the box whose copies back SHARED")
@@ -3076,7 +3074,7 @@ def check_listing_release(checks: Checks) -> None:
         checks.equal(
             (after.listings["SHARED"].staged, after.listings["OWNED"].staged,
              after.listings["SOLDCOPY"].staged),
-            (3, 0, 1),
+            (3, 0, 0),
             "BOX 6'S THREE STAGED COPIES SURVIVE UNTOUCHED — the whole point of the budget, "
             "and what the first build could not promise",
         )
@@ -3097,14 +3095,12 @@ def check_listing_release(checks: Checks) -> None:
                 e.get("event") == "listings_released"
                 and e.get("box") == 4
                 and e.get("skus") == 3
-                and e.get("copies") == {"staged": 5}
-                and e.get("still_held") == ["SOLDCOPY"]
+                and e.get("copies") == {"staged": 6}
+                and not e.get("still_held")
                 and "position" not in e
                 for e in Store().history()
             ),
-            "one `listings_released` line carries the box, the SKU count, the copies AND what "
-            "stayed held — without the last, the log would say a release happened and not "
-            "that it was partial",
+            "one `listings_released` line carries the box, the SKU count and the copies",
             f"history was: {[e for e in Store().history() if e.get('event') == 'listings_released']!r}",
         )
         checks.ok(
@@ -3113,38 +3109,18 @@ def check_listing_release(checks: Checks) -> None:
             "`master.STATES`, so a collision would restore a reversed sale to it",
         )
 
-        caught = checks.raises(
-            capture_server.BadRequest,
-            lambda: capture_server.do_delete_box(4),
-            "THE BOX IS STILL REFUSED, exactly as the plan said — SOLDCOPY keeps a copy that "
-            "no other box backs, so the box stays held until that SKU clears",
-        )
-        if caught is not None:
-            checks.equal(
-                getattr(caught, "code", None), "box_not_empty_of_commitments", "in its own code"
-            )
-
-        # A second press gives up nothing for SHARED: box 6's three copies back the three
-        # staged, so the shortfall is zero. The budget is per press, not a memory of the first.
-        capture_server.do_release_box_listings(4, {"confirm": True})
-        checks.equal(
-            Store().read().inventory.listings["SHARED"].staged,
-            3,
-            "a second press gives up nothing for a SKU the other box's copies already back — "
-            "each press is its own assertion, and the cap is per press rather than a memory "
-            "of what box 4 has ever released",
-        )
-
-        # ----------------------------------------- the boundary: it frees listings ONLY
-        with Store().write() as snapshot:
-            for sku in ("SHARED", "SOLDCOPY"):
-                snapshot.inventory.listings[sku].release(99)
+        # A second press gives up nothing: box 6 backs the three SHARED copies and the rest is
+        # zero. A plan in which no listing gives anything is refused, never a 200 of zeros.
         refusal(
             checks,
             lambda: capture_server.do_release_box_listings(4, {"confirm": True}),
             "nothing_to_release",
-            "and with every stage at zero a replay refuses rather than answering a cheerful "
-            "200 — what keeps a stale screen distinguishable from a release that worked",
+            "a second press right after the first is refused: no listing gives anything",
+        )
+        checks.equal(
+            Store().read().inventory.listing_counts(),
+            {"pushed": 0, "staged": 3, "live": 0},
+            "and it changes no count",
         )
 
         # D134: every listing hold on box 4 is now clear, and the SOLD card at 4/6 no
@@ -3180,10 +3156,11 @@ def check_listing_release(checks: Checks) -> None:
                 )
                 snapshot.inventory.cards[key].sku = "SPARE"
             snapshot.inventory.listing("SPARE", condition="Near Mint").set(master.STAGED, 1)
-        answered = answers(
+        refusal(
             checks,
             lambda: capture_server.do_release_box_listings(4, {"confirm": True}),
-            "releasing box 4's listings answers when the box holds more copies than the shortfall",
+            "nothing_to_release",
+            "box 6 backs the one staged copy, so no listing gives anything and the press is refused",
         )
         checks.equal(
             Store().read().inventory.listings["SPARE"].staged,
@@ -3191,12 +3168,144 @@ def check_listing_release(checks: Checks) -> None:
             "AND THE STAGED COPY STAYS STAGED. Box 6's copy backs it, so the release gives up "
             "nothing; the budget is the shortfall the box leaves, not the box's own copies",
         )
-        if answered is not None:
-            checks.ok(
-                not answered.get("given_up"),
-                "and the answer says nothing was given up",
-                f"answer was: {answered!r}",
+
+
+# The day TCGplayer was read, for the live counts a release may not touch.
+_READ_AT = "2026-12-20T12:00:00+00:00"
+
+
+def _listed_world(layout: tuple, listings: dict) -> None:
+    """One card per `(box, sku)` of `layout`, bound to its SKU, and each SKU's `(pushed, staged, live)`
+    of `listings`. A live count above zero is a reading taken at `_READ_AT`."""
+    seen: dict = {}
+    keys = []
+    for box, sku in layout:
+        seen[box] = seen.get(box, 0) + 1
+        capture_server.do_capture(capture_payload(box, capture_id=f"R{box}-{seen[box]}"))
+        keys.append((f"{box}/{seen[box]}", sku))
+    with Store().write() as snapshot:
+        inventory = snapshot.inventory
+        for key, sku in keys:
+            inventory.record_identification(key, name="N", number="001", printed_total="102", confidence="high")
+            inventory.cards[key].sku = sku
+        for sku, (pushed, staged, live) in listings.items():
+            entry = inventory.listing(sku, condition="Near Mint")
+            entry.set(master.PUSHED, pushed)
+            entry.set(master.STAGED, staged)
+            if live:
+                entry.observe_live(live, _READ_AT)
+
+
+def _counts(sku: str) -> tuple:
+    entry = Store().read().inventory.listings[sku]
+    return (entry.pushed, entry.staged, entry.live)
+
+
+def _release(box: int) -> None:
+    """Press Release, and let a refusal pass: the counts are what the case reads."""
+    with contextlib.suppress(capture_server.BadRequest):
+        capture_server.do_release_box_listings(box, {"confirm": True})
+
+
+def _release_keeps_live(checks: Checks) -> None:
+    for said, held in (("live only", (0, 0, 14)), ("live with sent counts", (1, 2, 5))):
+        with isolated_home():
+            _listed_world(((4, "FORSALE"),) * 3 + ((6, "FORSALE"),) * 2, {"FORSALE": held})
+            plan = capture_server.do_box_listings(4)
+            row = plan["listings"][0]
+            checks.equal(
+                (row["releases"], row["still_held"], plan["frees_box"]),
+                ({}, True, False),
+                f"({said}) a live count above what box 6 backs gives up nothing and stays held",
             )
+            checks.equal(row.get("live_observed_at"), _READ_AT, f"({said}) the plan says when TCGplayer was read")
+            for press in ("first", "second"):
+                _release(4)
+                checks.equal(_counts("FORSALE"), held, f"({said}) after the {press} press pushed, staged and live stand")
+            said_why = _said(
+                checks,
+                lambda: capture_server.do_release_box_listings(4, {"confirm": True}),
+                f"({said}) a Release that frees nothing is refused",
+            )
+            checks.ok(
+                "TCGplayer" in said_why and "no listing at any stage" not in said_why,
+                f"({said}) and the refusal says why: the copies are live at TCGplayer",
+                said_why,
+            )
+
+
+def _release_frees_in_one_press(checks: Checks) -> None:
+    with isolated_home():
+        _listed_world(((4, "WAITING"),) * 3, {"WAITING": (0, 10, 0)})
+        _release(4)
+        checks.equal(_counts("WAITING"), (0, 0, 0), "10 staged, none live, 3 copies here: one press frees the listing")
+        answers(checks, lambda: capture_server.do_delete_box(4), "and the way Delete names then works")
+
+    with isolated_home():
+        _listed_world(((4, "SPLIT"),) * 3 + ((6, "SPLIT"),) * 2, {"SPLIT": (0, 9, 1)})
+        _release(4)
+        checks.equal(
+            _counts("SPLIT"), (0, 1, 1), "one press leaves what box 6 backs: its two copies, one live and one staged"
+        )
+
+
+def _release_receipt_and_delete_way(checks: Checks) -> None:
+    with isolated_home():
+        _listed_world(((4, "LIVEHELD"), (4, "SENT"), (6, "OTHER")), {"LIVEHELD": (0, 0, 3), "SENT": (1, 0, 0)})
+        body = answers(
+            checks, lambda: capture_server.do_release_box_listings(4, {"confirm": True}), "the mixed release answers"
+        )
+        if body is not None:
+            rows = {row["sku"]: row for row in body["listings"]}
+            checks.equal(
+                (body["released"], body["given_up"], body["still_held"], body["frees_box"]),
+                (1, {"pushed": 1}, ["LIVEHELD"], False),
+                "the receipt counts only the listing that gave a copy up, and names the one held",
+            )
+            checks.equal(
+                rows.get("LIVEHELD", {}).get("live_observed_at"), _READ_AT, "and says when TCGplayer was read for it"
+            )
+        checks.equal(_counts("LIVEHELD"), (0, 0, 3), "the live listing is untouched")
+
+        refused = _said(checks, lambda: capture_server.do_delete_box(4), "Delete is still refused")
+        checks.ok(
+            "TCGplayer" in refused and bool(_NAMES_A_MOVE.search(refused)) and "release them" not in refused,
+            "with a live copy holding the box, the refusal names TCGplayer or a move, never Release alone",
+            refused,
+        )
+        _move(4, 1, 6)
+        answers(checks, lambda: capture_server.do_delete_box(4), "(control) the move the refusal names frees the box")
+
+    with isolated_home():
+        _listed_world(((4, "SENT"),), {"SENT": (1, 0, 0)})
+        refused = _said(checks, lambda: capture_server.do_delete_box(4), "Delete is refused over a sent count")
+        checks.ok("release" in refused.lower(), "(control) where only sent counts hold the box, it names Release", refused)
+
+
+def _delete_says_a_folder_stays_only_over_a_photo(checks: Checks) -> None:
+    with isolated_home():
+        capture_server.do_create_box({"box": 4, "name": "Newcomers"})
+        body = capture_server.do_delete_box(4)
+        checks.equal(
+            body["directory_removed"], True, "a new box with no photo ever taken leaves no photo folder behind"
+        )
+
+    with isolated_home():
+        capture_server.do_capture(capture_payload(4))
+        (capture_server.captures_root() / "box4" / "stray.jpg").write_bytes(JPEG_RESHOT)
+        body = capture_server.do_delete_box(4)
+        checks.equal(body["directory_removed"], False, "(control) a folder that still holds a photo stays, and is said")
+
+
+def check_release_frees_what_it_can(checks: Checks) -> None:
+    """D34: a release never lowers `live`, frees every other listing in one press, and every refusal and
+    receipt says what is true."""
+    checks.note("")
+    checks.note("LISTING RELEASE — D34, a live count is never given up")
+    _release_keeps_live(checks)
+    _release_frees_in_one_press(checks)
+    _release_receipt_and_delete_way(checks)
+    _delete_says_a_folder_stays_only_over_a_photo(checks)
 
 
 def check_queue_starvation(checks: Checks) -> None:
@@ -6624,6 +6733,7 @@ CHECKS = (
     check_departed_card_not_counted,
     check_store_indexes_reach_existing_store,
     check_listing_release,
+    check_release_frees_what_it_can,
     check_queue_supersede,
     check_queue_refresh,
     check_queue_refresh_agreement,
