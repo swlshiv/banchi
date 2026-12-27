@@ -1601,6 +1601,24 @@ async function barAndMap(page: Page, press: string): Promise<{ press: number; ma
   }, press)
 }
 
+/** The rows that the sentence, "What the server said" and Try Again stand on; whether the notice keeps inside the bar;
+ *  and whether the bar is at most 8 pixels taller than its own press. */
+async function oneLine(page: Page): Promise<{ rows: number; inBar: boolean; barGrowth: boolean }> {
+  return page.evaluate(() => {
+    const bar = document.querySelector('.shelf-mode-bar')!
+    const notice = bar.querySelector('.bn-notice')!
+    const parts = ['.bn-notice-text', '.bn-notice-said', '.bn-notice-action'].map((part) => notice.querySelector(part)!.getBoundingClientRect())
+    const rows = parts.reduce<number[]>((mids, box) => {
+      const mid = (box.top + box.bottom) / 2
+      return mids.some((seen) => Math.abs(seen - mid) < 8) ? mids : [...mids, mid]
+    }, []).length
+    const outer = bar.getBoundingClientRect()
+    const inner = notice.getBoundingClientRect()
+    const press = bar.querySelector('.bn-btn')!.getBoundingClientRect()
+    return { rows, inBar: inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5, barGrowth: outer.height - press.height <= 8.5 }
+  })
+}
+
 /** Layout and the map stand where they stood, to half a pixel. */
 async function heldStill(page: Page, rest: { press: number; map: number }, when: string): Promise<void> {
   const now = await barAndMap(page, 'Layout')
@@ -1608,13 +1626,21 @@ async function heldStill(page: Page, rest: { press: number; map: number }, when:
   expect(now.map, `the map moved ${when}`).toBeCloseTo(rest.map, 0)
 }
 
-for (const [width, touch] of [[1440, false], [820, true]] as const) {
-  test.describe(`the bar over the map at ${width}${touch ? ', touch' : ''}`, () => {
+/* `narrow`: the page is held under 560 pixels, the width the container query reads. No shipped window that is not a
+   phone's gives the page so little, so the case narrows the page itself. */
+for (const [width, touch, narrow] of [[1440, false, false], [820, true, false], [820, true, true]] as const) {
+  test.describe(`the bar over the map at ${width}${touch ? ', touch' : ''}${narrow ? ', a page under 560' : ''}`, () => {
     test.use({ hasTouch: touch })
 
     test('the notice of a failed re-read moves neither Layout nor the map, coming or going', async ({ page }) => {
       await setViewport(page, { width, height: 900 })
       await openShelf(page)
+      if (narrow) {
+        await page.addStyleTag({ content: '.bn-page[data-bn-page] { max-width: 540px !important; }' })
+        await settleMotion(page)
+        const pageWidth = await page.locator('.bn-page[data-bn-page]').evaluate((el) => el.clientWidth)
+        expect(pageWidth, 'scope: the page is not under 560').toBeLessThan(560)
+      }
       let down = false
       await page.route(/\/boxes(\?.*)?$/, (route) => (down ? route.fulfill(failed) : route.fallback()))
       const rest = await barAndMap(page, 'Layout')
@@ -1626,6 +1652,7 @@ for (const [width, touch] of [[1440, false], [820, true]] as const) {
       await settleMotion(page)
       await heldStill(page, rest, 'when the notice came')
       await expect(notice).toContainText('This map may be out of date.')
+      if (!narrow) expect(await oneLine(page), 'the notice is not one line inside the bar').toEqual({ rows: 1, inBar: true, barGrowth: true })
 
       down = false
       await notice.getByRole('button', { name: /^try again$/i }).click()

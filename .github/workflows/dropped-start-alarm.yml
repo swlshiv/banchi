@@ -1,14 +1,7 @@
-# A DROPPED `pull_request` EVENT LEAVES A PULL REQUEST WITH NO `all-jobs-passed` RUN AT ALL, AND NOTHING SAYS SO.
-# Two re-run attempts waited 1,309s and 4,141s for a start that GitHub never sent. Required checks
-# that never start block the merge in silence; this makes the silence a comment.
-#
-# Every ten minutes it lists open, non-draft pull requests whose head commit has no real `all-jobs-passed` run,
-# no `checks` run still going, and whose last update is over five minutes old, and comments once per head commit (a hidden
-# marker in the comment is the memory). Nothing is cancelled, re-run or pushed: the remedy is a
-# person's (`gh workflow run checks.yml --ref <branch>` dispatches the run, or `gh pr ready --undo`
-# then `gh pr ready` fires `ready_for_review`; never an empty commit). It reads the API only; no checkout, no
-# third-party action.
-# This stays inline, not a call to the shared ci-alarm action: that action also raises the red-branch alarm, drops the `gh workflow run` remedy and needs other permissions.
+# A dropped `pull_request` event leaves a pull request with no `all-jobs-passed` run, and nothing says so.
+# Every ten minutes claude-settings' `actions/ci-alarm/dropped.sh` comments once per head commit on each such pull
+# request. The comment names the remedy. The script's header holds the rules.
+# The shared action is not called: it also raises the red-branch alarm, which would post beside the three job alarms.
 name: dropped-start-alarm
 
 on:
@@ -39,36 +32,13 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
     steps:
-      - name: Download claude-settings stable for the hang stop
+      - name: Download claude-settings stable for the hang stop and the script
         if: false
         uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
       - name: Flag pull requests whose head has no check run
         run: |
-          now=$(date -u +%s)
-          gh api "repos/${REPO}/pulls?state=open&per_page=100" \
-            --jq '.[] | select(.draft | not) | [.number, .head.sha, .updated_at, .head.ref] | @tsv' |
-          while IFS=$'\t' read -r number sha updated ref; do
-            age=$(( now - $(date -u -d "${updated}" +%s) ))
-            [ "${age}" -gt 300 ] || continue
-            # GitHub makes the `all-jobs-passed` check run only when the jobs before it end, so a run still going has
-            # none. Read this first: a run that ends between the two reads then shows its check run in the second.
-            going=$(gh api "repos/${REPO}/actions/workflows/checks.yml/runs?head_sha=${sha}&per_page=100" \
-              --jq '[.workflow_runs[] | select(.status != "completed")] | length')
-            [ "${going}" = "0" ] || continue
-            # A real run is one where `all-jobs-passed` did not skip. It skips on a push, and on a draft whose
-            # base has no merge queue; a draft's run on a queued base counts.
-            real=$(gh api "repos/${REPO}/commits/${sha}/check-runs?check_name=all-jobs-passed" \
-              --jq '[.check_runs[] | select(.conclusion != "skipped")] | length')
-            [ "${real}" = "0" ] || continue
-            marker="<!-- dropped-start-alarm:${sha} -->"
-            if gh api "repos/${REPO}/issues/${number}/comments" --paginate --jq '.[].body' | grep -qF "${marker}"; then
-              continue
-            fi
-            body="${marker}
-          No \`all-jobs-passed\` run has started for \`${sha:0:7}\`, five minutes after the last update. GitHub may have dropped the pull request event. Dispatch the run with \`gh workflow run checks.yml --ref ${ref}\`, or mark the pull request a draft and ready again (\`gh pr ready ${number} --undo\`, then \`gh pr ready ${number}\`)."
-            gh api --method POST "repos/${REPO}/issues/${number}/comments" -f body="${body}" > /dev/null
-            echo "flagged #${number} at ${sha}"
-          done
+          said="$(bash "$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings/stable/actions/ci-alarm/dropped.sh")"
+          echo "$said"
+          if grep -qx unknown <<<"$said"; then exit 1; fi  # the script exits 0 on a failed read or write

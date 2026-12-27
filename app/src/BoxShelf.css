@@ -416,10 +416,11 @@
   margin-bottom: var(--bn-3);
   scroll-margin-block-start: calc(var(--bn-topbar-h) + var(--bn-9) + var(--bn-2));
 }
-/* THE NOTICE OF A FAILED RE-READ ALONE is one line beside the presses, as high as the bar: the sentence, "What the
-   server said" and Try Again share a row at every width but a phone's. What to do about a full disk or a damaged
-   store comes with it, and may wrap. */
-@container bn-page (min-width: 560px) {
+/* THE NOTICE OF A FAILED RE-READ ALONE stands beside the presses, no taller than the bar, so its coming and going
+   move nothing (D313): the sentence, "What the server said" and Try Again share a row at every width but a
+   phone's, where the notice goes under the presses. What to do about a full disk or a damaged store comes with
+   it, and may wrap. */
+@container bn-page (min-width: 460px) {
   .shelf-mode-bar .shelf-answer-line { flex: 1 1 0; inline-size: auto; min-inline-size: 0; max-inline-size: max-content; box-shadow: none; }
   .shelf-answer-line .bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto auto; min-height: var(--shelf-line); padding-block: var(--bn-1); }
   .shelf-answer-line .bn-notice-compact .bn-notice-text { grid-column: 2; min-height: 0; padding-block: 0; }
@@ -435,6 +436,13 @@
     column-gap: var(--bn-2);
     padding-inline: var(--bn-2);
   }
+}
+/* Under 560 the sentence takes a second line inside the bar's height, so Try Again draws its mark alone to leave it
+   the room. The word stays the button's name. */
+@container bn-page (min-width: 460px) and (max-width: 559px) {
+  .shelf-answer-line .bn-notice-compact { column-gap: var(--bn-2); padding-inline: var(--bn-2); }
+  .shelf-answer-line .bn-notice-action .bn-btn { width: var(--btn-h); padding: 0; }
+  .shelf-answer-line .bn-notice-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 .shelf-answer {
   position: absolute;
