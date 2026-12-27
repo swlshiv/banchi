@@ -1,6 +1,7 @@
 import { Icon, Pill, type PillTone } from './kit'
 import { absoluteDate, calendarDays, centralDay, clockTime, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
 import { matchFailure } from './autoMatch'
+import { count } from './kit/dataRules'
 import { FREE_READ, isFreeReaderRun, NO_BOX, runCards, runCardsSaid, runPlace, runPlaceLabel } from './runScope'
 import type { RunSummary } from './types'
 import './Runs.css'
@@ -223,12 +224,14 @@ export function runMade(
 }
 
 /** A run's name in a sentence: its place, its cards, its day and time, and that it was a free read. THE one
- *  name of a run for a toast, a link or a draft. */
-export function runTitle(row: RunSummary, among: readonly RunSummary[] = []): string {
+ *  name of a run for a toast, a link or a draft. A sentence about the cards a pick of the run takes passes
+ *  that count as `picked`, which can differ from the run's own; null says no count. */
+export function runTitle(row: RunSummary, among: readonly RunSummary[] = [], picked?: number | null): string {
   const { day, time } = runMade(row, among)
   const when = time === null ? day : `${day} at ${time}`
   const free = isFreeReaderRun(row) ? FREE_READ : ''
-  return [runPlaceLabel(row), runCardsSaid(row), when, free].filter((part) => part !== '').join(', ')
+  const cards = picked === undefined ? runCardsSaid(row) : picked === null ? '' : count(picked, 'Card')
+  return [runPlaceLabel(row), cards, when, free].filter((part) => part !== '').join(', ')
 }
 
 /** A run's place, drawn: a long name wraps, and the words after it stay together. */

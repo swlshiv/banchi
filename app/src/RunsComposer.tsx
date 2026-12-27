@@ -459,18 +459,24 @@ function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly f
   )
 }
 
+/** The cards picking a run selects, as its picker row and the line about the pick both say: `answered`, or
+ *  `nothing_sent` for a run that sent nothing. A run with no answers file gives the join's count. Null where
+ *  none of them says. */
+function pickedCards(row: RunSummary): number | null {
+  return row.nothing_sent ?? row.answered ?? row.counts?.cards_in ?? null
+}
+
 /** A RUN'S ROW IN THE PICKER: its box or boxes, its cards and the day and time it was made, so two runs of
  *  one box and one day read apart. The box is named, never the run's directory (D196); the directory name still narrows a
- *  typed search. The count is the cards picking the row selects: `answered`, or `nothing_sent` for a run
- *  that sent nothing. A run with no answers file gives the join's count, and before a join the row states
- *  none. A run whose answers are not in says so: picking it is refused. A run that sent nothing and
- *  recorded no cards has phase `failed` and no count, and picking it is refused too. */
+ *  typed search. The count is `pickedCards`, and before a join the row can state none. A run whose answers are
+ *  not in says so: picking it is refused. A run that sent nothing and recorded no cards has phase `failed` and
+ *  no count, and picking it is refused too. */
 function runOption(row: RunSummary, among: readonly RunSummary[]) {
   const box = runPlaceLabel(row)
-  const cards = row.nothing_sent ?? row.answered ?? row.counts?.cards_in
+  const cards = pickedCards(row)
   const { day, time } = runMade(row, among)
   const facts = [
-    typeof cards === 'number' ? nounCount(cards, 'card') : null,
+    cards === null ? null : nounCount(cards, 'card'),
     row.answers_not_in === true ? 'answers not in' : row.nothing_sent != null || row.phase === 'failed' ? 'nothing sent' : null,
     time === null ? day : `${day} at ${time}`,
     isFreeReaderRun(row) ? FREE_READ : null,
@@ -1364,7 +1370,7 @@ export function RunsComposer({
                           options={runs.map((row) => runOption(row, runs))}
                           onChange={(next) => {
                             const row = runs.find((other) => other.run === next)
-                            onDraft({ run: next, runSaid: row === undefined ? null : runTitle(row, runs) })
+                            onDraft({ run: next, runSaid: row === undefined ? null : runTitle(row, runs, pickedCards(row)) })
                           }}
                         />
                         <p className="run-step-fine">

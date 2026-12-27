@@ -154,9 +154,10 @@ export function runBoxList(row: RunSummary): string | null {
 }
 
 /** How many cards a run holds: the join's count, else the selection that ran (`scope.cards`, null for a
- *  whole box), else the cards it was sent over. Null where the run records none of them. */
+ *  whole box), else the cards it was sent over, else the cards of a press that sent nothing. Null where the
+ *  run records none of them. */
 export function runCards(row: RunSummary): number | null {
-  const n = row.counts?.cards_in ?? row.scope?.cards ?? row.photographed
+  const n = row.counts?.cards_in ?? row.scope?.cards ?? row.photographed ?? row.nothing_sent
   return typeof n === 'number' ? n : null
 }
 
