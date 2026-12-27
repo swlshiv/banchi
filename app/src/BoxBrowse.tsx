@@ -2987,7 +2987,7 @@ export function BoxBrowse({
               {/* Matches on this box that Hide sold folded away (`onShelf` holds them) are not "no card". */}
               <EmptyState
                 icon="filter"
-                title={onShelf.length > 0 ? 'Nothing that matches is in stock' : 'Nothing here matches the filter'}
+                title="Nothing here matches the filter"
                 body={
                   onShelf.length > 0
                     ? `Every card in ${shelfLabel(shelf, shelfName)} of the game, set or rarity chosen is sold, retired or moved.`
