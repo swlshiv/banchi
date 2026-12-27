@@ -19,8 +19,9 @@ sheets are the app's own.
    and no screen does under an open layer: it waits for the next screen.
    Gain: one toast stack already holds its place under D313 (nothing moves unless the person moved it), and the
    offer lies over nothing for longer than a receipt does.
-   Loss: he can miss it, and it does not come back for that build. An offer posted on the screen before still shows
-   on Capture for the rest of its time.
+   An offer posted on the screen before goes on arrival at Capture, its build counts as not offered yet, and the next
+   screen offers it.
+   Loss: he can miss it, and unless Capture took it down, it does not come back for that build.
    Refused: the offline banner (its red says a fault) and a sidebar row (an icon alone at 820).
    Pick: the toast.
 
@@ -32,12 +33,11 @@ sheets are the app's own.
 3. **The unsaved state is a second line in the same box.** `ToastLine` lays both lines in one cell: "This page
    still runs the old one." and, with a warning icon, "Not saved yet. Reload asks first." Each line is one line long
    at both widths, and both share one Reload, a `ToastPress`.
-   On Capture under 1280 px, Reload stands beside the line, so the toast's capped height holds both.
    The second line shows while something counts as unsaved (`app/src/useLeaveWarning.ts` `useUnsavedWork`): a held
    photo, a typed value that is not saved, a draft of box moves, and what `useLeaveWarning` guards, which takes in a photo, a new section
-   and a price save that are still on their way. So an offer that is still up on Capture changes its line while each
-   dealt photo saves. The line returns to the first one when nothing counts as unsaved. A write that only holds the
-   page (`holdUnload`) does not change the line.
+   and a price save that are still on their way. So the line of an offer that is up can change while he works. The
+   line returns to the first one when nothing counts as unsaved. A write that only holds the page (`holdUnload`) does
+   not change the line. A press on a message leaves the focus in a typed field, so Reload leaves the field first.
    Gain: the box and the press keep their place in both states. He reads the risk before he presses.
    Loss: the line names no one thing.
    Departure inside the kit: Reload is not the toast's `action` slot, because a press there dismisses the toast
@@ -60,7 +60,8 @@ sheets are the app's own.
    be dead.
    Pick: warn.
 
-5. **Once for one build.** A build whose offer was posted is not offered again, pressed, closed or run out. A later
+5. **Once for one build.** A build whose offer was posted is not offered again, pressed, closed or run out. An
+   offer that arrival at Capture took down counts as not posted. A later
    build that is named before the offer is posted takes its place. One named while an offer is up adds nothing to
    it, because Reload takes the newest one: it is offered on a screen opened after. A server that names no build (the
    demo, the dev server, an old server) shows nothing.

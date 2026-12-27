@@ -347,7 +347,9 @@ export function IconButton({
      the press already changed the card under it. Cleared on the next mouseleave or blur, so
      hovering away and back — or tabbing off and back — reads it again. */
   const [dismissed, setDismissed] = useState(false)
-  const visible = !dismissed && (hovering || focusVisible || longPress)
+  /* No tip while the panel that this control opened is open, since the tip would lie over it. */
+  const [panelOpen, setPanelOpen] = useState(false)
+  const visible = !panelOpen && !dismissed && (hovering || focusVisible || longPress)
   const longPressFired = useRef(false)
   const timer = useRef<number | null>(null)
   const btnRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
@@ -374,6 +376,11 @@ export function IconButton({
   useLayoutEffect(() => {
     const button = btnRef.current
     if (!held || button === null) return
+    /* `Popover` marks its anchor while it is open. */
+    const readPanel = () => setPanelOpen(button.dataset.panelOpen !== undefined)
+    readPanel()
+    const marked = new MutationObserver(readPanel)
+    marked.observe(button, { attributes: true, attributeFilter: ['data-panel-open'] })
     const observer = new ResizeObserver(() => {
       if (button.getClientRects().length > 0) return
       setHovering(false)
@@ -382,7 +389,10 @@ export function IconButton({
       setDismissed(false)
     })
     observer.observe(button)
-    return () => observer.disconnect()
+    return () => {
+      marked.disconnect()
+      observer.disconnect()
+    }
   }, [held])
   const classes = ['bn-btn', 'bn-icon-btn', className ?? ''].filter(Boolean).join(' ')
   /* Shared with both the `<button>` and `<a>` forms — the face and the badge never differ by

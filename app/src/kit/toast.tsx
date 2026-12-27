@@ -375,6 +375,9 @@ function coveredAtEnd(stack: HTMLElement, body: HTMLElement | null): number {
   return crosses(at, view) && at.top > view.top ? view.bottom - at.top : 0
 }
 
+/** How many of one kind `hides` can count before they weigh as one of the next kind up. */
+const KIND = 1000
+
 /** What the stack hides where it stands, as one number in which one of a heavier kind outweighs any count of
  *  the lighter ones. What has scrolled out of view is not hidden. */
 function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null): number {
@@ -387,7 +390,12 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
     return box.width > 0 && box.height > 0 && crosses(at, box) && crosses(at, clip) && crosses(box, clip) && painted(node)
   }
   const drawn = [...panel.querySelectorAll(`h2, ${PRESS}, ${PICTURE}`)].filter((el) => el !== body && under(el, el.getBoundingClientRect()))
-  const outside = drawn.filter((el) => !inBody(el) && el.matches(`h2, ${PRESS}`)).length
+  let outside = drawn.filter((el) => !inBody(el) && el.matches(`h2, ${PRESS}`)).length
+  /* A popover has no scrim, so the side bar is pressed beside it as ever: its presses weigh as the popover's own. */
+  if (panel.matches('.bn-popover')) {
+    const side = [...(document.querySelector('.bn-side')?.querySelectorAll(PRESS) ?? [])]
+    outside += side.filter((el) => crosses(at, el.getBoundingClientRect()) && el.getBoundingClientRect().width > 0 && painted(el)).length
+  }
   /* In one cell the newest standing toast is in front of the others there. One that stands apart is not behind it.
      A screen's own rule may make its column one cell, with no `data-cell`, so the cell is read off the style. */
   const behind = [...stack.querySelectorAll('.bn-toast:not([data-leaving], [data-apart])')].slice(0, -1)
@@ -403,7 +411,7 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
     range.selectNodeContents(node)
     if ([...range.getClientRects()].some((box) => under(node, box))) rest += 1
   }
-  return [outside, undo, presses, rest].reduce((sum, count) => sum * 1000 + count, 0)
+  return [outside, undo, presses, rest].reduce((sum, count) => sum * KIND + count, 0)
 }
 
 /** Extra scroll at the end of a body that scrolls, which never changes its size. It never shrinks past
@@ -418,6 +426,24 @@ function makeRoom(body: HTMLElement | null, wanted: number): void {
   body.style.setProperty('--bn-toast-room', `${room}px`)
 }
 
+/** A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only for the toast
+ *  room gains a bar when a toast arrives, and what it holds moves sideways. */
+function holdGutter(body: HTMLElement | null): void {
+  if (body !== null && canScroll(body)) body.style.scrollbarGutter = 'stable'
+}
+
+/** Leaves the stack where it stands, when only what the panel holds has changed and the place covers no title, no press
+ *  outside the body and no live Undo. The body gets the room that the place needs now. False when the place no longer
+ *  serves. */
+function keepPlace(stack: HTMLElement, panel: HTMLElement): boolean {
+  const body = panel.querySelector<HTMLElement>(BODY)
+  holdGutter(body)
+  /* Below two kinds' weight there is no title, press outside the body or Undo in the sum. */
+  if (hides(stack, panel, body) >= KIND ** 2) return false
+  makeRoom(body, coveredAtEnd(stack, body))
+  return true
+}
+
 /** Chooses the stack's place among `PLACES`, and gives the body the room that place needs. */
 function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void {
   stack?.removeAttribute('data-over')
@@ -429,9 +455,7 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   stack?.querySelectorAll('[data-apart]:not([data-leaving], [data-in-place])').forEach((toast) => toast.removeAttribute('data-apart'))
   if (panel === null) return
   const body = panel.querySelector<HTMLElement>(BODY)
-  /* A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only
-     for the toast room gains a bar when a toast arrives, and what it holds moves sideways. */
-  if (body !== null && canScroll(body)) body.style.scrollbarGutter = 'stable'
+  holdGutter(body)
   if (stack === null) {
     makeRoom(body, 0)
     return
@@ -514,10 +538,10 @@ function showFocus(stack: HTMLElement | null, panel: HTMLElement): void {
   body.scrollTop += fitsAbove ? box.bottom - cover.top + GAP : box.top - cover.bottom - GAP
 }
 
-/** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window, the panel
- *  or what it holds changes size or ends an animation, when the panel gains or loses an element, and when a popover
- *  moves with its anchor. A dismissal by itself leaves the stack where it is, so the next toast is uncovered in the
- *  same place. A scroll of a panel's body never moves it. */
+/** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window changes size,
+ *  when the panel ends its own animation, and when a popover moves with its anchor. When only what the panel holds
+ *  changes, the stack moves only where its place no longer serves (`keepPlace`). A dismissal by itself leaves the stack
+ *  where it is, so the next toast is uncovered in the same place. A scroll of a panel's body never moves it. */
 function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
   const [panel, setPanel] = useState(panelOnTop)
   const newest = useRef(0)
@@ -539,8 +563,13 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     const place = () => standClear(stack.current, panel)
     place()
     if (panel === null) return
+    /* No one pressed anything for this, so a place that still serves is kept. */
+    const changed = () => {
+      if (stack.current === null || !keepPlace(stack.current, panel)) place()
+    }
+    const ended = (event: AnimationEvent) => (event.target === panel ? place() : changed())
     const seen = new Set<Element>()
-    const sizes = new ResizeObserver(place)
+    const sizes = new ResizeObserver(changed)
     const watch = () => {
       for (const el of [panel, ...panel.children, ...(panel.querySelector(BODY)?.children ?? [])]) {
         if (seen.has(el)) continue
@@ -551,7 +580,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     watch()
     const content = new MutationObserver(() => {
       watch()
-      place()
+      changed()
     })
     content.observe(panel, { childList: true, subtree: true })
     /* A popover follows its anchor, and only its style says that it moved. */
@@ -565,14 +594,14 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
       window.requestAnimationFrame(() => showFocus(stack.current, panel))
     }
     /* A panel still sliding in is measured where it is not yet. */
-    panel.addEventListener('animationend', place)
+    panel.addEventListener('animationend', ended)
     panel.addEventListener('focusin', focused)
     window.addEventListener('resize', place)
     return () => {
       sizes.disconnect()
       content.disconnect()
       moved.disconnect()
-      panel.removeEventListener('animationend', place)
+      panel.removeEventListener('animationend', ended)
       panel.removeEventListener('focusin', focused)
       window.removeEventListener('resize', place)
     }
@@ -611,14 +640,16 @@ export function Toaster() {
   /* Before the stack is placed anew, so each guard is drawn where its toast stood. */
   const guards = usePressGuards(stack, list)
   useStandClear(stack, list)
-  /* The guards are drawn before the stack, so a standing toast is above them and takes its own presses. */
+  /* The guards are drawn before the stack, so a standing toast is above them and takes its own presses. A press on a
+     message moves no focus, so what the person was in stays: a typed field, a list's open card. The keyboard still
+     reaches each of its presses. */
   return (
     <>
       {guards.map((guard) => (
         <div key={guard.id} className="bn-toast-guard" aria-hidden="true" style={guard.box} onMouseDown={(event) => event.preventDefault()} />
       ))}
       {list.length === 0 ? null : (
-        <div ref={stack} className="bn-toasts" aria-live="polite">
+        <div ref={stack} className="bn-toasts" aria-live="polite" onMouseDown={(event) => event.preventDefault()}>
           {list.map((t) => (
             <div
               key={t.id}
