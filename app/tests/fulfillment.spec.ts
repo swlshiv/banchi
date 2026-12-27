@@ -1,5 +1,6 @@
 // Protects: Every row of the Fulfillment constraints table in DESIGN.md holds on the Fulfiller's screen, measured from the rendered page.
 // Governs: D5, D10, D13, D93, D115, D136, D212, D218
+import { readFileSync } from 'node:fs'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { sealEveryTest, sealPage, expectSealed, settleAnimations,expectSizedPhoto, expectWholePhoto, expectWidePhoto } from './shell'
 import { settleFonts } from './fontsReady'
@@ -77,6 +78,9 @@ type FixtureCard = {
    *  flat label and a `place` block carrying `located: false` and the game's display name
    *  (`server/capture_server.py:_Places`), and `pooledPlace` below is that shape. */
   pooled?: true
+
+  /** The card's own name (D172), which goes with it to another slot. */
+  cid?: string
 }
 
 /** The place block the server builds for a pooled card, field for field. The key stays —
@@ -187,9 +191,9 @@ const CARDS: Record<string, FixtureCard> = {
  *  staleness bug on this screen is that fact arriving while a list is on screen. */
 type Store = Record<string, string>
 
-function inventoryBody(states: Store) {
+function inventoryBody(states: Store, cards: Record<string, FixtureCard> = CARDS) {
   const rows: Record<string, unknown> = {}
-  for (const [key, card] of Object.entries(CARDS)) {
+  for (const [key, card] of Object.entries(cards)) {
     rows[key] = {
       box: card.box,
       index: card.index,
@@ -207,6 +211,7 @@ function inventoryBody(states: Store) {
       state: states[key] ?? card.state,
       state_at: '2026-08-13T11:00:00+00:00',
       run: null,
+      ...(card.cid === undefined ? {} : { cid: card.cid }),
       // A pooled row carries the block and no flat keys; a located row the flat keys; the
       // coerce-failure row neither — the three shapes `do_inventory` actually serves.
       ...(card.pooled === true
@@ -435,6 +440,8 @@ function uncount(answer: ReturnType<typeof unplace>, key: string | undefined) {
  * screen rendered as though nothing had gone wrong — measured, before this was written. A
  * flag the test flips is indifferent to how many times React asks. */
 type Mood = {
+  /** The store's rows as they stand now, in place of `CARDS`: a delete ahead of a card moves it to a lower slot. */
+  cards?: Record<string, FixtureCard>
   fail?: boolean
   slow?: boolean
   /** Nothing is for sale, which is a screen with its own copy and no controls. */
@@ -1014,7 +1021,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}, states: Sto
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(inventoryBody(states)),
+      body: JSON.stringify(inventoryBody(states, mood.cards)),
     })
   })
 
@@ -1025,7 +1032,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}, states: Sto
   await page.route(/\/inventory\/\d+$/, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
     const box = Number(/\/inventory\/(\d+)$/.exec(new URL(route.request().url()).pathname)?.[1])
-    const whole = inventoryBody(states) as { version: number; cards: Record<string, { box: number }> }
+    const whole = inventoryBody(states, mood.cards) as { version: number; cards: Record<string, { box: number }> }
     const cards = Object.fromEntries(Object.entries(whole.cards).filter(([, row]) => row.box === box))
     await route.fulfill({
       status: 200,
@@ -7030,11 +7037,28 @@ for (const back of RETURNS) {
   })
 }
 
+/** A card pulled for an order that no open order wants says so, offers no plain sale, and goes back. */
+async function expectPutBack(tab: Page, wire: Wire[]): Promise<void> {
+  await expect(view(tab), 'nothing says the order no longer wants the card').toContainText(
+    'This card is no longer needed for this order. Put it back where you found it.',
+  )
+  await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'a plain sale is offered for it').toHaveCount(0)
+  await view(tab).getByRole('button', { name: 'Put It Back' }).click()
+  await expect(view(tab).getByRole('button', { name: 'Pull', exact: true }), 'the card did not go back').toBeVisible()
+  await expect(view(tab)).not.toContainText('Pulled.')
+  expect(wire, 'putting the card back sent a write').toHaveLength(0)
+}
+
 /* The way back can draw no cell for the card in hand. Its own page opens then, or nothing says he holds it and the
  * next Pull takes its place unseen. */
-const UNDRAWN: readonly { readonly why: string; readonly change: (tab: Page, mood: Mood) => Promise<void> }[] = [
+const UNDRAWN: readonly {
+  readonly why: string
+  readonly unwanted?: true
+  readonly change: (tab: Page, mood: Mood) => Promise<void>
+}[] = [
   {
     why: 'no open order asks for it now',
+    unwanted: true,
     change: async (_tab, mood) => {
       mood.orders = NO_ORDERS
       mood.plan = EMPTY_PLAN
@@ -7063,7 +7087,7 @@ const UNDRAWN: readonly { readonly why: string; readonly change: (tab: Page, moo
   },
 ]
 
-for (const { why, change } of UNDRAWN) {
+for (const { why, unwanted, change } of UNDRAWN) {
   test(`a card in hand opens on its own page when ${why}`, async ({ page }) => {
     const wire: Wire[] = []
     const mood: Mood = { ...OWING }
@@ -7074,10 +7098,11 @@ for (const { why, change } of UNDRAWN) {
     await change(first, mood)
 
     const tab = await returnTo(first, 'the tab was closed', wire, mood, states)
-    await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'nothing says he holds the card').toBeVisible()
+    await expect(view(tab), 'nothing says he holds the card').toContainText('Pulled.')
     await expect(view(tab).getByRole('heading', { name: 'Charizard ex' })).toBeVisible()
-    await expect(view(tab)).toContainText('Pulled.')
     expect(wire, 'coming back sent a write').toHaveLength(0)
+    if (unwanted) await expectPutBack(tab, wire)
+    else await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'its sale is gone').toBeVisible()
     await doneWith(tab)
   })
 }
@@ -7098,9 +7123,45 @@ test('a card in hand opens on its own page though he scrolled before the orders 
   await tab.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   await expect.poll(() => tab.evaluate(() => window.scrollY), 'the list does not scroll').toBeGreaterThan(0)
   held.release()
-  await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'nothing says he holds the card').toBeVisible()
-  await expect(view(tab).getByRole('heading', { name: 'Charizard ex' })).toBeVisible()
+  await expect(view(tab).getByRole('heading', { name: 'Charizard ex' }), 'nothing says he holds the card').toBeVisible()
   expect(wire, 'coming back sent a write').toHaveLength(0)
+  await expectPutBack(tab, wire)
+  await doneWith(tab)
+})
+
+/* The order is read after the Pull: the card in hand learns it then, so its end is said too. */
+test('a card pulled before the orders were read, then canceled, says so and goes back', async ({ page }) => {
+  const wire: Wire[] = []
+  const held = gate()
+  const mood: Mood = { ...OWING, ordersHeld: held.promise }
+  const first = await newTab(page)
+  const states = await openList(first, wire, mood)
+  await openCard(first, 'Charizard ex')
+  await first.getByRole('button', { name: 'Pull' }).click()
+  await expect(view(first)).toContainText('Pulled.')
+  held.release()
+  await expect(view(first), 'the orders were never read').toContainText(ORDER_NUMBER)
+  Object.assign(mood, { orders: NO_ORDERS, plan: EMPTY_PLAN })
+
+  const tab = await returnTo(first, 'the tab was closed', wire, mood, states)
+  await expect(view(tab).getByRole('heading', { name: 'Charizard ex' })).toBeVisible()
+  await expectPutBack(tab, wire)
+  await doneWith(tab)
+})
+
+test('control: a card in hand whose order is gone sells through another order that still wants it', async ({ page }) => {
+  const wire: Wire[] = []
+  const mood = twoOrders({ [FIRST_ORDER]: 1, [SECOND_ORDER]: 1 })
+  const first = await newTab(page)
+  const states = await openList(first, wire, mood)
+  await copyCard(first, PAIR_FIRST).getByRole('button', { name: 'Pull' }).click()
+  await expect(copyCard(first, PAIR_FIRST)).toContainText('Pulled.')
+  Object.assign(mood, twoOrders({ [SECOND_ORDER]: 1 }))
+
+  const tab = await returnTo(first, 'the tab was closed', wire, mood, states)
+  await copyCard(tab, PAIR_FIRST).getByRole('button', { name: 'Mark it sold' }).click()
+  await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
+  expect(namedBy(wire), 'the sale did not name the order that still wants the card').toEqual([SECOND_ORDER])
   await doneWith(tab)
 })
 
@@ -7182,6 +7243,125 @@ for (const second of ['opened after the pull', 'already open'] as const) {
     await doneWith(other)
   })
 }
+
+/* A second tab leaves the card in hand where it is when it browses, and a Pull there names the card it replaces. */
+for (const second of ['opened after the pull', 'already open'] as const) {
+  test(`a second tab ${second} keeps the hand as it browses, and its Pull names the card it replaces`, async ({ page }) => {
+    const wire: Wire[] = []
+    const mood: Mood = { ...OWING }
+    const states = await openList(page, wire, mood)
+    const early = second === 'already open' ? await openTab(page, wire, mood, states) : null
+    await copyCard(page, ASKED_FOR).getByRole('button', { name: 'Pull' }).click()
+    await expect(copyCard(page, ASKED_FOR)).toContainText('Pulled.')
+    const other = early ?? (await openTab(page, wire, mood, states))
+
+    await openCard(other, 'Iono')
+    await reloadScreen(page)
+    await expect(copyCard(page, ASKED_FOR), 'browsing in the second tab put the card back').toContainText('Pulled.')
+
+    await view(other).getByRole('button', { name: 'Pull', exact: true }).click()
+    await expect(view(other)).toContainText('Pulled.')
+    const receipt = view(other).locator('.ff-receipt')
+    await expect(receipt, 'the card that left his hand is not named').toContainText('Charizard ex')
+    await expect(receipt, 'nothing says the card is no longer pulled').toContainText('This card is no longer marked as pulled.')
+    await expect(receipt).toContainText('Put it back where you found it.')
+
+    await view(other).getByRole('button', { name: 'Mark it sold' }).click()
+    await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
+    await expect(view(other), 'a newer receipt dropped the words before he closed them').toContainText(
+      /Charizard ex.*is no longer marked as pulled/,
+    )
+    await doneWith(other)
+  })
+}
+
+test('control: the tab that pulled changes and puts back its card after a reload, with no words about it', async ({ page }) => {
+  await openList(page, [], twoOrders({ [FIRST_ORDER]: 1, [SECOND_ORDER]: 1 }))
+  await copyCard(page, PAIR_FIRST).getByRole('button', { name: 'Pull' }).click()
+  await expect(copyCard(page, PAIR_FIRST)).toContainText('Pulled.')
+
+  await reloadScreen(page)
+  await copyCard(page, PAIR_SECOND).getByRole('button', { name: 'Pull' }).click()
+  await expect(copyCard(page, PAIR_SECOND)).toContainText('Pulled.')
+  await expect(view(page).locator('.ff-receipt'), 'his own change of card is said as a loss').toHaveCount(0)
+
+  await reloadScreen(page)
+  await openCard(page, 'Iono')
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await expect(copyCard(page, PAIR_SECOND).getByRole('button', { name: 'Pull' }), 'browsing did not put the card back').toBeVisible()
+  await expect(view(page).locator('.ff-receipt')).toHaveCount(0)
+})
+
+/* A delete of a card lower in the box moves the card in his hand to a new slot (D10). It is found by its own name,
+ * and what stands in its old slot says nothing about it. */
+const HELD_CID = 'a1'.repeat(32)
+const OTHER_CID = 'b2'.repeat(32)
+for (const { inOldSlot, held } of [
+  { inOldSlot: 'sold', held: 'for sale' },
+  { inOldSlot: 'identified', held: 'for sale' },
+  { inOldSlot: 'identified', held: 'sold' },
+] as const) {
+  const old = inOldSlot === 'sold' ? 'a sold card' : 'a card for sale'
+  test(`a card in hand is followed to its new slot: ${old} in the old one, his card ${held}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const iono = { ...CARDS['1/3']!, cid: HELD_CID }
+    const mood: Mood = { cards: { ...CARDS, '1/3': iono } }
+    const first = await newTab(page)
+    const states = await openList(first, wire, mood)
+    await openCard(first, 'Iono')
+    await first.getByRole('button', { name: 'Pull' }).click()
+    await expect(view(first)).toContainText('Pulled.')
+    mood.cards = {
+      ...CARDS,
+      '1/2': { ...iono, index: 2, label: 'Box 1, Section 1, Card 2' },
+      '1/3': { ...iono, name: 'Arven', cid: OTHER_CID },
+    }
+    states['1/3'] = inOldSlot
+    states['1/2'] = held === 'sold' ? 'sold' : 'identified'
+
+    const tab = await returnTo(first, 'the tab was closed', wire, mood, states)
+    const sell = view(tab).getByRole('button', { name: 'Mark it sold' })
+    if (held === 'sold') {
+      await expect(view(tab), 'his card, sold at its new slot, is not said to be sold').toContainText(
+        'This card has already been sold.',
+      )
+      await expect(view(tab), 'the sold card is not named').toContainText('Iono')
+      await expect(sell).toHaveCount(0)
+      expect(wire).toHaveLength(0)
+    } else {
+      await expect(sell, 'the card left his hand though it is still for sale').toBeVisible()
+      await expect(view(tab).getByRole('heading', { name: 'Iono' })).toBeVisible()
+      await expect(view(tab), 'words about the old slot are said of his card').not.toContainText(
+        /already been sold|no longer in this place/,
+      )
+      await sell.click()
+      await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
+      expect(wire[0]!.url, 'the sale named the old slot').toContain('/inventory/1/2/sold')
+    }
+    await doneWith(tab)
+  })
+}
+
+const readRepo = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8')
+
+test('the design page names the one card kept in localStorage', () => {
+  const design = readRepo('../../docs/DESIGN.md')
+  expect(design, 'docs/DESIGN.md still says no card is in localStorage').not.toContain(
+    'nothing about a card or the store lives in `localStorage`',
+  )
+  expect(design, 'docs/DESIGN.md does not name the card in localStorage').toContain(
+    "The only card in `localStorage` is the card in the Fulfiller's hand",
+  )
+})
+
+test('the storage lint message names the one card kept in localStorage', () => {
+  // The message is one string written over many lines.
+  const lint = readRepo('../eslint.config.js').replace(/'\s*\+\s*\n\s*['"]|"\s*\+\s*\n\s*['"]/g, '')
+  expect(lint, 'the lint message still says no card is in localStorage').not.toContain(
+    'Nothing about a card, a position or the inventory goes in',
+  )
+  expect(lint, 'the lint message does not name the key that holds a card').toContain('`banchi.fulfiller.hand`')
+})
 
 /* ------------------------------------------------------------- a failed sale is said, wherever he has gone */
 
