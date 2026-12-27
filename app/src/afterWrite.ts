@@ -35,7 +35,7 @@ export const corpusKind = (failed: boolean): WriteKind => (failed ? 'other' : 'c
 export const sendKind = (failed: boolean): WriteKind => (failed ? 'other' : 'send')
 
 /** How long one round of re-reads may run before the next write's round may start. */
-const ROUND_LIMIT_MS = 30_000
+const ROUND_LIMIT_MS = 300_000
 
 /** `read` settles, or one round's limit passes, so a request the server holds open cannot keep its waiter for ever. */
 export async function withinRoundLimit(read: Promise<unknown>): Promise<void> {

@@ -762,7 +762,7 @@ export function undoWalkSale(held: { readonly copyKey: string }): void {
     /* THE PRESS ANSWERS AT ONCE. With the row drawn, its Undo shows the queued state and the words beside it. With no row
        (the walk stepped to another card), nothing is there to carry the words, so a toast does. */
     /* It stands until the answer takes its place: a sale with its Undo queued posts no receipt, and may save slowly. */
-    if (!undoShownFor(sale.copyKey)) toastOnce({ kind: 'status', icon: 'queued', title: 'Undo waits for the sale to save', body: sale.place, ttlMs: 0, about: saleAbout(sale.target.cid) })
+    if (!undoShownFor(sale.copyKey)) toastOnce({ kind: 'status', icon: 'queued', title: 'Undo waits for the sale to save', body: sale.place, ttlMs: 0, about: 'other' })
   } else sale.phase = 'undoQueued'
   emitLine({ type: 'phase', copyKey: sale.copyKey, phase: phaseOf(sale) })
   pushUndo({ kind: 'undo', sale })
