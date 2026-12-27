@@ -4635,7 +4635,7 @@ test('a walk row says how many of its picks are for an order that already shippe
   await expect(row, 'control: one row for the two orders').toHaveCount(1)
   await expect(row.locator('.orders-walk-pick'), 'control: both picks are on the row').toHaveText('Pick 2')
 
-  await expect(row,'the row says one of them is on a shipped order').toContainText(ONE_SHIPPED, { useInnerText: true })
+  await expect(row, 'the row says one of them is on a shipped order').toContainText(ONE_SHIPPED, { useInnerText: true })
 })
 
 test('an order that ships while its walk is up has its share said on the row', async ({ page }) => {
@@ -5536,7 +5536,8 @@ const TAKE_WIDTHS = [1440, 820, 720] as const
 
 /** Long names with no digit in them, so a figure beside one is its count of copies. */
 const LONG_BUYERS = [
-  'Bartholomew Featherstonehaugh',
+  /* A last word wider than the names column, which has to wrap inside it. */
+  'Alexandrina Konstantinopoulos-Vanderbergheton-Featherstonehaugh-Achterberg',
   'Wilhelmina Oyelaran-Castellanos',
   'Maximiliano Vandenberghe',
   'Persephone Achterberg-Nakamura',
@@ -5653,6 +5654,27 @@ for (const width of TAKE_WIDTHS) {
       expect.soft(ahead, 'the number to take is first in its line').toEqual([])
 
       if (buyers === 1) return
+      /* Each name drawn under the number, with its count, stays in the names' column and clear of the buyers button. */
+      await expect(page.locator(`${CURRENT_PICK} .orders-take-names li`).first(), 'control: the long name is drawn under the number').toContainText(LONG_BUYERS[0])
+      const spilled = await page.locator(CURRENT_PICK).evaluate((pane) => {
+        const names = pane.querySelector('.orders-take-names')!
+        const column = names.getBoundingClientRect()
+        const button = pane.querySelector('.orders-take-all')?.getBoundingClientRect()
+        return [...names.querySelectorAll('li')]
+          .filter((li) => li.checkVisibility({ visibilityProperty: true }))
+          .filter((li) => {
+            const range = document.createRange()
+            range.selectNodeContents(li)
+            return [...range.getClientRects()].some(
+              (box) =>
+                box.left < column.left - 1 ||
+                box.right > column.right + 1 ||
+                (button !== undefined && button.width > 0 && box.left < button.right - 1 && box.right > button.left + 1 && box.top < button.bottom - 1 && box.bottom > button.top + 1),
+            )
+          })
+          .map((li) => (li.textContent ?? '').trim())
+      })
+      expect.soft(spilled, 'no name or count runs out of its column or under the buyers button').toEqual([])
       const closed = await paneFrame(page)
       const more = page.locator(CURRENT_PICK).getByRole('button', { name: /\bbuyers?\b/i })
       const opens = (await more.count()) > 0
@@ -5794,6 +5816,29 @@ test('a buyer reads Picked once their copy is sold, while the sale is still out 
   await afterPaint(page)
   await expect(check, 'the orders read lists the copy: Ada still reads Picked').toBeVisible()
   await expect(takeCountOf(page, BEN), 'control: Ben is still owed one after it lands').toHaveText('×1')
+})
+
+test('a buyer whose copy was sold on another screen reads Picked after a return, in the take line and the open list', async ({ page }) => {
+  const cara: Wanting = { buyer: 'Cara Nguyen', number: 'ORD-C1' }
+  const world = wanting([ADA, BEN, cara], 3)
+  let sold = false
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    cards: world.cards,
+    plan: () => (sold ? planWithout(world.plan, ADA, 2, '3/22') : world.plan),
+    orders: () => (sold ? progressSays(world.orders, ADA, { recorded: 1, outstanding: 0, copies: [CID_A] }) : world.orders),
+  })
+  await startWalking(page)
+  await expect(takeCountOf(page, ADA), 'control: Ada is owed one before the sale').toHaveText('×1')
+
+  sold = true
+  await returnRead(page)
+  await expect(pickChip(page), 'control: the plan read after the sale has two here').toContainText('2 here')
+  await expect.soft(takeCountOf(page, ADA).and(page.getByRole('img', { name: 'Picked' })), 'the take line says Ada reads Picked').toBeVisible({ timeout: 2000 })
+  await expect.soft(takeCountOf(page, BEN), 'control: Ben is still owed one').toHaveText('×1')
+  await page.locator(CURRENT_PICK).getByRole('button', { name: '+1 Buyer' }).click()
+  const listed = page.locator('.orders-take-pop li')
+  await expect.soft(listed.filter({ hasText: ADA.buyer }).getByRole('img', { name: 'Picked' }), 'the open list says Ada reads Picked').toBeVisible({ timeout: 2000 })
 })
 
 /** Every fact on the pane's facts line that is drawn cut: its words do not fit it, or an ancestor clips it. */
