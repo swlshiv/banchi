@@ -205,14 +205,21 @@ export function FilterSpecimens() {
       </Specimen>
 
       {/* THE STANDARD, OPEN (filters-are-one-kit-control): every row one width, the sort's
-          direction a segment inside its field, Game set and the rest at rest. */}
+          direction a segment inside its field, Game set and the rest at rest, and two hide rows
+          whose counts differ in length. */}
       <Specimen name="FilterRows">
-        <div className="bn-filterbar-sheet-body" style={{ width: '320px', maxWidth: '100%' }} data-specimen-rows>
-          <FilterChips facets={facets} value={filters} onChange={setFilters} />
-          <SortControl options={SORTS} value={sort} onChange={setSort} />
-          <HideToggle checked={hideSold} onChange={setHideSold} count={soldHere}>
-            Hide sold
-          </HideToggle>
+        <div className="bn-stack" style={{ gap: 'var(--bn-2)', width: '320px', maxWidth: '100%' }}>
+          <div className="bn-filterbar-sheet-body" data-specimen-rows>
+            <FilterChips facets={facets} value={filters} onChange={setFilters} />
+            <SortControl options={SORTS} value={sort} onChange={setSort} />
+            <HideToggle checked={hideSold} onChange={setHideSold} count={soldHere}>
+              Hide sold
+            </HideToggle>
+            <HideToggle checked={false} onChange={() => undefined} count={12345}>
+              Hide unknown
+            </HideToggle>
+          </div>
+          <p className="bn-field-hint">Every row ends on one line, and the hide rows stand apart as their own group.</p>
         </div>
       </Specimen>
 

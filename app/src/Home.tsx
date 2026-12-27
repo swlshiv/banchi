@@ -380,7 +380,7 @@ function StandingLine({ standing: say, busy, onRetry }: { readonly standing: Sta
  *  so it wraps where the loaded one wraps. The ribbon holds `.home-ribbon`'s height. No pixel is
  *  written here. With `sum` it is the whole foot. Without, it is the history a foot that has its
  *  sum is still waiting on. */
-const HOLD_SUM = '0,000 photographed over 00 sittings since 00 Mmm - 00 boxes: 0,000 on hand, 0,000 sold'
+const HOLD_SUM = '0,000 photographed over 00 sittings since 00 Mmm - 00 boxes: 0,000 on hand, 0,000 marked sold'
 const HOLD_LAST = '00 Mmm — 000 cards into Box 00 in 00 minutes. 000 an hour.'
 function HistoryFootFrame({ sum = false, ribbon = false, last = false }: { readonly sum?: boolean; readonly ribbon?: boolean; readonly last?: boolean }) {
   const line = (className: string, text: string) => (
@@ -461,10 +461,11 @@ function HistoryFoot({
             {/* THIS STORE'S OWN COUNT, NOT SALES' (UX-019): Sales totals the order ledger,
                 this totals the sold cards of the boxes that stand, and the two are
                 different universes on purpose — the link is the way to the one that reasons
-                about money. Also Home's one link into the loop's last stage (UX-032). It stands
-                behind the boxes' count, because a deleted box's sales leave this figure. */}
+                about money. So the label is "marked sold", which is what was done to the card.
+                Also Home's one link into the loop's last stage (UX-032). It stands behind the
+                boxes' count, because a deleted box's sales leave this figure. */}
             <a className="home-foot-sold" href="#/revenue">
-              <b>{sold.toLocaleString()}</b> sold
+              <b>{sold.toLocaleString()}</b> marked sold
             </a>
           </>
         )}

@@ -113,8 +113,9 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
 .home-foot-quiet { color: var(--bn-ink-3); }
 /* THE ONLY LINK OFF HOME INTO SALES (UX-032): styled as plain text at rest, so it reads as
    part of the sentence and not as a stray button, and picks up the accent only on hover —
-   the same "an alpha over what is already there" rule as every other link on this page. */
-.home-foot-sold { position: relative; color: inherit; text-decoration: none; }
+   the same "an alpha over what is already there" rule as every other link on this page.
+   It never breaks: the figure and its words are one press, and the sum wraps before it. */
+.home-foot-sold { position: relative; color: inherit; text-decoration: none; white-space: nowrap; }
 /* THE THUMB FLOOR (D117) WITHOUT A LAYOUT CHANGE: a link set as sentence text is 16px tall, so
    its 40px hit area is a `::before` centred by inset alone, the kit's `.bn-icon-btn` idiom. */
 .home-foot-sold::before {
