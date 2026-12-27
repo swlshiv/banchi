@@ -814,6 +814,68 @@ def check_search_fts5(checks: Checks) -> None:
             f"names={renamed[0]['names'] if renamed else None!r}",
         )
 
+    # --- a move leaves a record with no SKU at the old place: it is no second printing ----
+    def named(*keys):
+        with Store().write() as snapshot:
+            for key in keys:
+                card = snapshot.inventory.cards[key]
+                card.name = "Eiscue"
+                card.sku = "555"
+
+    def move_first_to_box_2():
+        capture_server.do_create_box({"box": 2, "name": "Spares"})
+        capture_server.do_move_card(1, 1, {"cid": cid_at(1, 1), "to_box": 2, **back_of(2)})
+
+    def answered():
+        return [
+            (group["sku"], sorted((copy["key"], copy["state"]) for copy in group["copies"]))
+            for group in capture_server.do_search("eiscue")["groups"]
+        ]
+
+    with isolated_home():
+        capture_server.do_capture(capture_payload(1))
+        named("1/1")
+        move_first_to_box_2()
+        checks.equal(
+            answered(), [("555", [("2/1", master.CAPTURED)])],
+            "one card, moved, then searched: one group, holding the card where it stands now",
+        )
+
+        capture_server.do_mark_sold(2, 1, {"cid": cid_at(2, 1)})
+        checks.equal(
+            [copies for sku, copies in answered() if sku == "555"], [[("2/1", master.SOLD)]],
+            "a moved card that then sold out still shows where it was sold from",
+        )
+
+        capture_server.do_capture(capture_payload(1))
+        with Store().write() as snapshot:
+            snapshot.inventory.cards["1/2"].name = "Eiscue"
+        checks.ok(
+            any("1/2" in [key for key, _ in copies] for _, copies in answered()),
+            "a card with no SKU that stands in a box is still found beside a moved one",
+            f"groups={answered()!r}",
+        )
+
+    with isolated_home():
+        capture_server.do_capture(capture_payload(1))
+        capture_server.do_capture(capture_payload(1))
+        named("1/1", "1/2")
+        capture_server.do_mark_sold(1, 2, {"cid": cid_at(1, 2)})
+        move_first_to_box_2()
+        checks.equal(
+            answered(), [("555", [("1/2", master.SOLD), ("2/1", master.CAPTURED)])],
+            "a moved card whose other copy sold: one group, with the sold copy and the moved one",
+        )
+
+    with isolated_home():
+        capture_server.do_capture(capture_payload(1))
+        named("1/1")
+        capture_server.do_mark_sold(1, 1, {"cid": cid_at(1, 1)})
+        checks.equal(
+            answered(), [("555", [("1/1", master.SOLD)])],
+            "a sold-out card that never moved still shows where its copy was",
+        )
+
     # --- a dedicated, deterministic proof that `cards_fts_ad` is load-bearing -----------
     #
     # THE PLAIN SKU/NAME ASSERTIONS ABOVE CANNOT SEE A DISABLED `cards_fts_ad`, AND THIS
