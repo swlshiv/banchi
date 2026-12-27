@@ -599,15 +599,81 @@ function gradeOf(condition: string): string {
   return /^near\s+mint\b/i.test(condition.trim()) ? 'near mint' : condition
 }
 
-/** When every candidate is one card in several finishes, the card is named once and the
- *  rows carry only what differs. Null when the rows differ in name, set or number. */
-function sharedHead(candidates: CandidateRow[]): { name: string; set: string; number: string } | null {
+/** The listing name without the row's own collector number, which TCGplayer adds where one set lists two cards of one
+ *  name: ` - 032/159`, or ` (41)`. Any other word in the name stays. */
+function bareName({ name, number }: CandidateRow): string {
+  const tail = ` - ${number}`
+  if (name.endsWith(tail)) return name.slice(0, -tail.length)
+  const short = / \((\d+)\)$/.exec(name)
+  const own = /\d+(?=$|\/)/.exec(number)
+  return short !== null && own !== null && Number(short[1]) === Number(own[0]) ? name.slice(0, -short[0].length) : name
+}
+
+/** Which facts differ between answers that share a name. */
+type Differs = { set: boolean; number: boolean; condition: boolean; rarity: boolean }
+
+function differsAmong(rows: CandidateRow[]): Differs {
+  const vary = (of: (row: CandidateRow) => string) => new Set(rows.map(of)).size > 1
+  return {
+    set: vary((row) => row.set),
+    number: vary((row) => row.number),
+    condition: vary((row) => row.condition),
+    rarity: vary((row) => row.rarity ?? ''),
+  }
+}
+
+/** True where no card fact tells the rows apart. */
+function alike({ set, number, condition, rarity }: Differs): boolean {
+  return !set && !number && !condition && !rarity
+}
+
+const priceDiffers = (rows: CandidateRow[]) => new Set(rows.map((row) => priceText(row.market))).size > 1
+
+type SharedHead = {
+  name: string
+  set: string
+  number: string
+  condition: string
+  differs: Differs
+  /** Words for answers that no card fact tells apart. Null when one does. */
+  note: string | null
+}
+
+/** When every candidate has one card name, the name and each shared fact are said once above the answers, and each
+ *  answer carries only what differs. Null when the names differ. */
+function sharedHead(candidates: CandidateRow[]): SharedHead | null {
   const first = candidates[0]
   if (first === undefined || candidates.length < 2) return null
-  for (const row of candidates) {
-    if (row.name !== first.name || row.set !== first.set || row.number !== first.number) return null
-  }
-  return { name: first.name, set: first.set, number: first.number }
+  const name = bareName(first)
+  if (candidates.some((row) => bareName(row) !== name)) return null
+  const differs = differsAmong(candidates)
+  const note = !alike(differs) ? null : priceDiffers(candidates) ? 'Only the price differs.' : 'Nothing on file tells these apart.'
+  return { name, set: first.set, number: first.number, condition: first.condition, differs, note }
+}
+
+/** What one answer that shares a card name draws. */
+type Shared = {
+  differs: Differs
+  /** True where the line above the answers says the name and each shared fact, so the answer does not. */
+  said: boolean
+  /** Words the answer itself carries when no card fact tells it apart. */
+  note: string | null
+}
+
+/** An answer whose card name some of the other answers have, but not all. It leads with what differs among those, and
+ *  says its name itself, because one line above the list cannot name two cards. Null where no other answer has the
+ *  name. */
+function namesake(candidates: CandidateRow[], row: CandidateRow): Shared | null {
+  const name = bareName(row)
+  const rows = candidates.filter((other) => bareName(other) === name)
+  if (rows.length < 2) return null
+  const differs = differsAmong(rows)
+  const note = !alike(differs)
+    ? null
+    : priceDiffers(rows)
+      ? `Only the price differs between the ${name} answers.`
+      : `Nothing on file tells the ${name} answers apart.`
+  return { differs, said: false, note }
 }
 
 // -------------------------------------------------------------------------------- money
@@ -2381,7 +2447,13 @@ function LoadingCard() {
           <Skeleton height={26} width="52%" />
           <Skeleton height={14} width="34%" style={{ marginTop: 8 }} />
           <Skeleton height={22} width="60%" style={{ marginTop: 18 }} />
-          <div className="review-candidates" style={{ marginTop: 20 }}>
+          {/* The line above the answers keeps its room, so they do not move when the card lands. */}
+          <div className="review-shared" style={{ marginTop: 20 }}>
+            <div className="review-shared-card">
+              <Skeleton height="var(--bn-fs-xl)" width="40%" />
+            </div>
+          </div>
+          <div className="review-candidates">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="review-candidate-skeleton" />
             ))}
@@ -2662,19 +2734,40 @@ function Card({
           <CatalogPanel lookup={lookup} failed={lookupFailed} typed={typed} onTyped={onTyped} onSearch={onSearch} onChoose={onChooseCatalog} overruling={looking} busy={busy} unoffered={entry.reason === 'claim_changed' || entry.reason === 'game_changed'} />
         ) : (
           <>
-            {head === null ? null : (
-              <div className="review-shared">
-                <span className="review-shared-name">{head.name}</span>
-                <span className="review-shared-meta">
-                  <span>{head.set}</span>
-                  <span>{head.number}</span>
-                </span>
+            {/* Drawn above every card's listed answers, empty where the names differ, so this room is the same on each
+                (D313). */}
+            <div className="review-shared">
+              <div className="review-shared-card" id="review-shared-card">
+                {head === null ? null : (
+                  <>
+                    <span className="review-shared-name">{head.name}</span>
+                    <span className="review-shared-meta">
+                      {head.differs.set ? null : <span>{head.set}</span>}
+                      {head.differs.number ? null : <span>{head.number}</span>}
+                      {head.differs.condition ? null : <span className="review-shared-word">{head.condition}</span>}
+                      {head.note === null ? null : <span className="review-shared-note">{head.note}</span>}
+                    </span>
+                  </>
+                )}
               </div>
-            )}
-            <ul className="review-candidates" aria-busy={lookupHeld ? 'true' : undefined} inert={lookupHeld}>
+              <span className="review-price-word">Market</span>
+            </div>
+            <ul
+              className="review-candidates"
+              aria-busy={lookupHeld ? 'true' : undefined}
+              aria-describedby={head === null ? undefined : 'review-shared-card'}
+              inert={lookupHeld}
+            >
               {entry.candidates.map((candidate, at) => (
                 <li key={`${candidate.sku}:${at}`} className="bn-stagger-item" style={{ '--i': at } as CSSProperties}>
-                  <CandidateButton candidate={candidate} at={at} shared={head !== null} tags={tagsFor(entry, claims, candidate)} onChoose={() => onChoose(candidate)} disabled={busy} />
+                  <CandidateButton
+                    candidate={candidate}
+                    at={at}
+                    shared={head === null ? namesake(entry.candidates, candidate) : { differs: head.differs, said: true, note: null }}
+                    tags={tagsFor(entry, claims, candidate)}
+                    onChoose={() => onChoose(candidate)}
+                    disabled={busy}
+                  />
                 </li>
               ))}
             </ul>
@@ -2805,6 +2898,58 @@ function Claims({ entry, claims }: { entry: QueueEntryWire; claims: Claims }) {
   return <div className="review-claims">{chips}</div>
 }
 
+/** The words of one answer. An answer that shares a card name leads with the set and number where they differ, and the
+ *  finish and rarity follow. Where set and number are shared, the finish leads. Every other answer leads with its
+ *  name. */
+function AnswerWords({ candidate, shared }: { candidate: CandidateRow; shared: Shared | null }) {
+  const differs = shared?.differs
+  const said = shared?.said ?? false
+  const placed = differs !== undefined && (differs.set || differs.number)
+  const printing = [differs?.condition ? candidate.condition : '', differs?.rarity ? (candidate.rarity ?? '') : ''].filter((word) => word !== '')
+  /* A row that only its missing rarity sets apart would have no words. It says what the file lacks: a blank cell does
+     not say that the card has no rarity. */
+  if (differs?.rarity && !placed && printing.length === 0) printing.push('No rarity on file')
+  const first = placed ? undefined : printing.shift()
+  if (differs === undefined || (!said && !placed && first === undefined)) {
+    return (
+      <>
+        <span className="review-candidate-name">{candidate.name}</span>
+        <span className="review-candidate-meta">
+          <span className="review-candidate-condition">{candidate.condition}</span>
+          <span>{candidate.set}</span>
+          <span className="review-candidate-number">{candidate.number}</span>
+        </span>
+        {shared?.note ? <span className="review-candidate-meta">{shared.note}</span> : null}
+      </>
+    )
+  }
+  return (
+    <>
+      {placed || first !== undefined ? (
+        <span className="review-candidate-name review-candidate-lead">
+          {differs.set ? <span>{candidate.set}</span> : null}
+          {differs.number ? <span className="review-candidate-number">{candidate.number}</span> : null}
+          {first === undefined ? null : <span>{first}</span>}
+        </span>
+      ) : null}
+      {said && printing.length === 0 ? null : (
+        <span className="review-candidate-meta">
+          {/* Not said above: the name follows what differs, with the facts it shares with its namesakes. */}
+          {said ? null : <span>{bareName(candidate)}</span>}
+          {printing.map((word) => (
+            <span key={word}>{word}</span>
+          ))}
+          {said || differs.condition ? null : <span className="review-candidate-condition">{candidate.condition}</span>}
+          {said || differs.set ? null : <span>{candidate.set}</span>}
+          {said || differs.number ? null : <span className="review-candidate-number">{candidate.number}</span>}
+        </span>
+      )}
+      {/* The card is named once above the rows; it stays in each row's accessible name. */}
+      {said ? <span className="bn-sr"> {candidate.name}</span> : null}
+    </>
+  )
+}
+
 /** Exported for `CardHero.tsx`'s listing-correction control, which reuses this row rather
  *  than forking one (D252, on this file's own header: "if reusing the
  *  pane needs a component lifted out... do that — that is added to inventory... not a
@@ -2820,7 +2965,8 @@ export function CandidateButton({
 }: {
   candidate: CandidateRow
   at: number
-  shared: boolean
+  /** Null where no other answer has this card's name. */
+  shared: Shared | null
   tags: Evidence[]
   onChoose: () => void
   disabled: boolean
@@ -2846,22 +2992,7 @@ export function CandidateButton({
         </span>
       )}
       <span className="review-candidate-main">
-        {shared ? (
-          <span className="review-candidate-name review-candidate-condition">
-            {/* The card is named once above the rows; it stays in each row's accessible name. */}
-            <span className="bn-sr">{candidate.name} </span>
-            {candidate.condition}
-          </span>
-        ) : (
-          <>
-            <span className="review-candidate-name">{candidate.name}</span>
-            <span className="review-candidate-meta">
-              <span className="review-candidate-condition">{candidate.condition}</span>
-              <span>{candidate.set}</span>
-              <span className="review-candidate-number">{candidate.number}</span>
-            </span>
-          </>
-        )}
+        <AnswerWords candidate={candidate} shared={shared} />
       </span>
       {tags.length === 0 ? null : (
         <span className="review-candidate-tags">
@@ -3020,7 +3151,7 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
         <ul className="review-candidates">
           {shown.map((row, at) => (
             <li key={`${row.sku}:${at}`} className="bn-stagger-item" style={{ '--i': at } as CSSProperties}>
-              <CandidateButton candidate={row} at={at} shared={false} tags={[]} onChoose={() => onChoose(row)} disabled={busy} fromCatalog />
+              <CandidateButton candidate={row} at={at} shared={null} tags={[]} onChoose={() => onChoose(row)} disabled={busy} fromCatalog />
             </li>
           ))}
         </ul>
