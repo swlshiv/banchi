@@ -1253,13 +1253,13 @@ function respoken(
   return lastOpen === undefined ? [] : [{ ...unconfirmedSales(lastOpen, stillOpen), ...stands }]
 }
 
-/* The sentences that stand over a button where the sale would be, unseen, in one spot: it is as tall as the tallest,
-   so that button keeps its place. */
+/* The two waiting sentences, unseen, in one spot: it is as tall as the taller, so Try Again keeps its place. The
+   longer words of a card no order wants get no room here, which every card would pay for: they fit under a smaller gap
+   (`.ff-sale-unwanted`). */
 const WAIT_ROOM = (
   <>
     <span className="fulfillment-say ff-sale-say ff-ghost ff-ghost-words" data-words={ORDERS_COMING} />
     <span className="fulfillment-say ff-sale-say ff-ghost ff-ghost-words ff-ghost-boxed" data-words={ORDERS_FAILED} />
-    <span className="fulfillment-say ff-sale-say ff-ghost ff-ghost-words ff-ghost-boxed" data-words={NOT_NEEDED_WORDS} />
   </>
 )
 
@@ -1301,7 +1301,7 @@ function SaleCell({
   const said = trouble === null ? null : <p className="fulfillment-say ff-trouble">{trouble}</p>
   return (
     <div className="ff-stack" aria-live="polite" data-cell={cellKey}>
-      <div className="ff-sale-face">
+      <div className={face === 'unwanted' ? 'ff-sale-face ff-sale-unwanted' : 'ff-sale-face'}>
         {face === 'refused' ? (
           said
         ) : face === 'pull' ? (
