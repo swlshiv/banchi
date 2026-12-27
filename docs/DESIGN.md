@@ -361,7 +361,7 @@ theme button cycles it in that order. A palette rides on dark, so `data-theme="d
 `:root[data-theme='dark'][data-palette='...']` block that redefines the dark tokens, the palette
 slots above and some stage accents. `app/src/kit/index.tsx` holds `readTheme`/`applyTheme`; `app/src/App.tsx` follows the
 system until a choice is stored and remembers the choice (the theme id) in `localStorage` under
-`banchi.theme`. A stored value that names no theme is ignored. That key is device-local by nature, like the camera's `deviceId`. It is not inventory. The rule it must not break is that nothing about a card or the store lives in `localStorage`. The Fulfiller's sitting, which names cards, places and order numbers, is in `sessionStorage` (D27, session state is device-local).
+`banchi.theme`. A stored value that names no theme is ignored. That key is device-local by nature, like the camera's `deviceId`. It is not inventory. The rule it must not break is that the store alone says where a card is. The only card in `localStorage` is the card in the Fulfiller's hand, and it is read against the store before a sale. The Fulfiller's sitting, which names cards, places and order numbers, is in `sessionStorage` (D27, session state is device-local).
 
 **Dark redefines the surfaces, the inks, the three lines, the brand, the semantics, the
 shadows and the button ground. It redefines nothing else.** Some component sheets set their own

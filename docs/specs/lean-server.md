@@ -87,7 +87,7 @@ This comes from code and the records. Nothing here is a new measurement.
 - **Changes.** (c) plus the capture step: the browser sends frames to the cloud directly, and no local agent exists. Only the dispenser's Web Bluetooth link stays in the tab (D316).
 - **Gain.** The Mac is a browser. No local process to restart.
 - **Cost.** Everything in (c). Capture also needs the network on every card. The feeder paces at 623 ms per card (D88), so a dropped link stalls the line or loses a card. The photos cannot be re-taken.
-- **Decisions touched.** All of (c). Also the "no auth" line in CLAUDE.md, and the rule that nothing about a card lives in `localStorage`. Also D19 (arming is an act), if the arm state moves.
+- **Decisions touched.** All of (c). Also the "no auth" line in CLAUDE.md, and the rule that the only card in `localStorage` is the one in the Fulfiller's hand. Also D19 (arming is an act), if the arm state moves.
 - **What a person sees.** The same screens, slower on a bad link. Not recommended.
 
 ## 4. Hard constraints and risks

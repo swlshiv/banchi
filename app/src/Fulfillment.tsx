@@ -254,6 +254,8 @@ type Sale = {
   missed?: { readonly why: Why; readonly searching: boolean }
   /** A receipt for a card that left the store while it was in his hand. A read that shows it on hand drops the words. */
   saysGone?: boolean
+  /** A receipt for a card that a Pull in this tab took out of the hand, though this tab had not pulled it. */
+  replaced?: boolean
 }
 
 /** Cards whose press got no answer, oldest first: `sold` show sold, `open` are not known to be. */
@@ -274,8 +276,8 @@ type Refused = {
 }
 
 /** THE CARD IN HAND: the copy past "Pull" and not yet sold, when he pulled it, and what drew it. Every tab of the
- *  device shares the one, and it outlives the browser (`storedHand`). `cid` is the card's own name (D172): a slot that
- *  holds another card later is not the card in his hand. */
+ *  device shares the one, and it outlives the browser (`storedHand`). `cid` is the card's own name (D172): the card is
+ *  found by it, in whatever slot it stands now, and another card in its old slot is not the card in his hand. */
 type Hand = {
   readonly card: Sellable
   readonly cid: string | null
@@ -284,6 +286,11 @@ type Hand = {
   readonly query: string
   readonly more: string[]
   readonly all: boolean
+}
+
+/** Is this the same card in hand? By its own name where both have one: a delete ahead of it changes its slot. */
+function sameCard(a: Hand, b: Hand): boolean {
+  return a.cid !== null && b.cid !== null ? a.cid === b.cid : a.card.key === b.card.key
 }
 
 /** A press that got no answer. `watch` is what the next inventory reads still owe it: `unsaid` words after a reload, an
@@ -301,12 +308,14 @@ function unsettled(lost: readonly Lost[], sending: Sellable | null): Sellable[] 
 
 /** `out` holds each card whose sale is being written, or got no answer and is not settled yet. `over` holds each one a
  *  read has settled as not sold, which still hedges a later "already sold". `waiting` holds each card whose sale was
- *  never sent: it waits in the write line, or no screen has said that nothing was sent. */
+ *  never sent: it waits in the write line, or no screen has said that nothing was sent. `pulled` is the card in hand
+ *  that this tab itself pulled, the only one it puts back by browsing or replaces with no word. */
 type Sitting = {
   readonly sales: Sale[]
   readonly out: Sellable[]
   readonly over: Sellable[]
   readonly waiting: Sellable[]
+  readonly pulled: string | null
 }
 
 /** A sale the write line holds. `ahead` names the write it waits for, null once its turn has come. `sent` says its
@@ -468,6 +477,7 @@ function readSitting(): Sitting {
     out: Array.isArray(record.out) ? record.out.filter(isKeptCard) : [],
     over: Array.isArray(record.over) ? record.over.filter(isKeptCard) : [],
     waiting: Array.isArray(record.waiting) ? record.waiting.filter(isKeptCard) : [],
+    pulled: typeof record.pulled === 'string' ? record.pulled : null,
   }
 }
 
@@ -476,7 +486,7 @@ function nameless(card: Sellable): Sellable {
   return card.order === null ? card : { ...card, order: { ...card.order, buyer: null, ship_to: null } }
 }
 
-function keepSitting({ sales, out, over, waiting }: Sitting): void {
+function keepSitting({ sales, out, over, waiting, pulled }: Sitting): void {
   const kept = sales.map(({ speaksOf, ...sale }) => ({
     ...sale,
     card: nameless(sale.card),
@@ -492,6 +502,7 @@ function keepSitting({ sales, out, over, waiting }: Sitting): void {
         out: out.map(nameless),
         over: over.map(nameless),
         waiting: waiting.map(nameless),
+        pulled,
       }),
     )
   } catch {
@@ -956,7 +967,8 @@ function CheckMark({ size = 24 }: { size?: number }) {
   )
 }
 
-type SaleFace = 'pull' | 'unread' | 'failed' | 'sell' | 'refused'
+/** `unwanted` is the card in hand that was pulled for an order, when no open order wants a copy of it now. */
+type SaleFace = 'pull' | 'unread' | 'failed' | 'sell' | 'unwanted' | 'refused'
 /** The step a receipt's copy offers after a changed list: its Pull, its "Mark it sold", its Try Again, the end of the
  *  search that hides it, or none. */
 type Offer = 'pull' | 'sell' | 'again' | 'search' | 'none'
@@ -985,7 +997,7 @@ function failureWords(why: Why, at: SaleFace, onCard: boolean, searching = false
     if (at !== 'pull') return what
     return `${what} If the card is still on Cards to Pull, press Pull. If not, put it back where you found it.`
   }
-  if (at === 'unread' || at === 'failed') return what
+  if (at === 'unread' || at === 'failed' || at === 'unwanted') return what
   const press = why === 'unconfirmed' ? 'If the card is still here, press' : 'Press'
   if (at === 'pull') return `${what} ${press} Pull, then Mark it sold.`
   return `${what} ${press} Mark it sold again.`
@@ -1117,10 +1129,23 @@ function leftHand(card: Sellable, state: string | undefined): Omit<Sale, 'day'> 
   }
 }
 
+/** The receipt for a card that was in his hand until this Pull: he may still hold it, so it is named. */
+function replacedInHand(card: Sellable): Omit<Sale, 'day'> {
+  return {
+    card: { ...card, order: null },
+    said: 'This card is no longer marked as pulled.',
+    canUndo: false,
+    note: 'Put it back where you found it.',
+    receiptOnly: true,
+    replaced: true,
+  }
+}
+
 /** A sale that did not become his, a press that came to nothing or a card that sold and may not be by his press, stays
- *  said under a newer receipt until he closes it or presses that card again. */
+ *  said under a newer receipt until he closes it or presses that card again. So does a card a Pull took out of his
+ *  hand. */
 function staysSaid(sale: Sale): boolean {
-  return sale.missed !== undefined || sale.said === SOLD_SAID
+  return sale.missed !== undefined || sale.said === SOLD_SAID || sale.replaced === true
 }
 
 /** `held` with `sale` as its newest receipt. A receipt with no row goes for good under a newer one: it has no row to wait
@@ -1170,6 +1195,9 @@ function underWords(sale: Sale, offer: Offer): string {
     )
     if (maybe.length > 0) maybe.push('Ask for help if it is wrong.')
     return [...maybe, ...open.map(alsoUnconfirmed)].join(' ')
+  }
+  if (sale.replaced === true) {
+    return `${named(sale.card)} is no longer marked as pulled. Put that card back where you found it.`
   }
   return sale.missed === undefined ? '' : sheetWords(sale.missed.why, named(sale.card), sale.missed.searching, offer)
 }
@@ -1225,11 +1253,13 @@ function respoken(
   return lastOpen === undefined ? [] : [{ ...unconfirmedSales(lastOpen, stillOpen), ...stands }]
 }
 
-/* The two waiting sentences, unseen, in one spot: it is as tall as the taller, so Try Again keeps its place. */
+/* The sentences that stand over a button where the sale would be, unseen, in one spot: it is as tall as the tallest,
+   so that button keeps its place. */
 const WAIT_ROOM = (
   <>
     <span className="fulfillment-say ff-sale-say ff-ghost ff-ghost-words" data-words={ORDERS_COMING} />
     <span className="fulfillment-say ff-sale-say ff-ghost ff-ghost-words ff-ghost-boxed" data-words={ORDERS_FAILED} />
+    <span className="fulfillment-say ff-sale-say ff-ghost ff-ghost-words ff-ghost-boxed" data-words={NOT_NEEDED_WORDS} />
   </>
 )
 
@@ -1250,6 +1280,7 @@ function SaleCell({
   onPull,
   onSell,
   onTryAgain,
+  onPutBack,
 }: {
   readonly cellKey: string
   readonly face: SaleFace
@@ -1265,6 +1296,7 @@ function SaleCell({
   readonly onPull: () => void
   readonly onSell: () => void
   readonly onTryAgain: () => void
+  readonly onPutBack: () => void
 }) {
   const said = trouble === null ? null : <p className="fulfillment-say ff-trouble">{trouble}</p>
   return (
@@ -1312,6 +1344,24 @@ function SaleCell({
                 />
                 {waits === null ? null : <QueuedNote id={`ff-queued-sale-${cellKey}`}>{waits}</QueuedNote>}
                 {under}
+              </div>
+            ) : face === 'unwanted' ? (
+              /* No sale here: a plain sale would take a card out of stock that no buyer is getting. */
+              <div className="ff-sale-wait" key="unwanted">
+                <div className="ff-stack">
+                  <p
+                    className={
+                      said === null ? 'fulfillment-say ff-sale-say ff-trouble' : 'fulfillment-say ff-sale-say'
+                    }
+                  >
+                    {NOT_NEEDED_WORDS}
+                  </p>
+                  {WAIT_ROOM}
+                </div>
+                <button className="ff-quiet" type="button" onClick={onPutBack}>
+                  <Icon name="undo" size={22} />
+                  Put It Back
+                </button>
               </div>
             ) : (
               <div className="ff-sale-wait" key="wait">
@@ -1398,9 +1448,9 @@ export function Fulfillment() {
   /** The card in hand, one for every tab. A copy whose sale is out or waiting keeps its pulled face too (`selling`). */
   const [hand, setHand] = useState(onReturn)
   const pulledKey = hand?.card.key ?? null
-  /** The pulled card this tab puts back by browsing away: the one it pulled, or found in hand as it opened. A card
-   *  another tab pulled since is shown here, and browsing here leaves it in hand. */
-  const mine = useRef(onReturn?.card.key ?? null)
+  /** The pulled card this tab puts back by browsing away: only one it pulled itself, which a reload keeps. A card
+   *  another tab pulled, or one found in hand by a tab opened later, is shown here and browsing leaves it in hand. */
+  const mine = useRef(restored.pulled !== null && restored.pulled === onReturn?.card.key ? restored.pulled : null)
   /* The hand as last drawn, for the code that runs after its render. */
   const handNow = useRef(hand)
   useLayoutEffect(() => {
@@ -1409,13 +1459,40 @@ export function Fulfillment() {
   /** He is done with the card at `key`: it leaves the hand on every tab. */
   const release = useCallback((key: string) => {
     forgetHand(key)
+    if (mine.current === key) mine.current = null
     setHand((held) => (held?.card.key === key ? null : held))
   }, [])
+  /** The copy a return brings into view once (below). */
+  const toHand = useRef(onReturn !== null && onReturn.chosen === null ? onReturn.card.key : null)
   /** Cards another tab let go, until the next read says whether they left the store. */
   const letGo = useRef<Sellable[]>([])
   /** The card view opened before the orders were read: its order line stands under the sale for that visit, so
    *  nothing above moves when the orders arrive. */
   const [lateKey, setLateKey] = useState<string | null>(onReturn?.chosen ?? null)
+  /** The card in hand stands in another slot now: what this screen keeps by its old slot moves with it. */
+  const rekey = useCallback((from: string, to: string) => {
+    const moved = (key: string | null) => (key === from ? to : key)
+    mine.current = moved(mine.current)
+    toHand.current = moved(toHand.current)
+    setChosenKey(moved)
+    setLateKey(moved)
+  }, [])
+  /** A read found the card in hand in another slot (a delete ahead of it, D10): the hand follows it. */
+  const follow = useCallback(
+    (held: Hand, to: Sellable) => {
+      const { key, box, index, place, where, capture_id } = to
+      const next: Hand = {
+        ...held,
+        card: { ...held.card, key, box, index, place, where, capture_id },
+        chosen: held.chosen === held.card.key ? key : held.chosen,
+      }
+      rememberHand(next)
+      handNow.current = next
+      setHand(next)
+      rekey(held.card.key, key)
+    },
+    [rekey],
+  )
   /** A request in flight. Guards instead of disabling — his controls never grey out. */
   const [busyKey, setBusyKey] = useState<string | null>(null)
   /** The sales the write line holds (`saleLine`), as this screen draws them. */
@@ -1536,11 +1613,16 @@ export function Fulfillment() {
         const held = handNow.current
         handNow.current = next
         setHand(next)
-        if (held === null || held.card.key === next?.card.key) return
+        if (held === null) return
+        if (next !== null && sameCard(held, next)) {
+          if (next.card.key !== held.card.key) rekey(held.card.key, next.card.key)
+          return
+        }
+        if (mine.current === held.card.key) mine.current = null
         letGo.current.push(held.card)
         reread()
       }),
-    [reread],
+    [reread, rekey],
   )
   /* EVERY WRITE'S RE-READ (`afterWrite`, D73): a sale or an undo re-reads the cards and the orders whatever it came to,
    * a refusal and a 5xx included, because a write that got no answer may still have committed. The counter bump is
@@ -1635,21 +1717,26 @@ export function Fulfillment() {
           if (newest !== undefined && open.length === 0) setTrouble({ card: newest, why: 'unconfirmed' })
           else if (newest !== undefined) remember(unconfirmedSales(newest, open))
         }
-        /* THE CARD IN HAND IS READ AGAIN. Sold, moved or retired elsewhere, or another card in its slot, it leaves the
-           hand, and that is said while the hand is still stored: a tab that sold it has emptied it. A sale still out,
-           or one this read leaves unanswered, is left to its own words. */
+        /* THE CARD IN HAND IS READ AGAIN, found by its own name (D172): in another slot and still for sale, the hand
+           follows it. Sold or retired elsewhere, or gone from the store, it leaves the hand, and that is said while the
+           hand is still stored: a tab that sold it has emptied it. A sale still out, or one this read leaves
+           unanswered, is left to its own words. */
         const held = readHand()
         if (held !== null && !saleLine.has(held.card.key) && !open.some((card) => card.key === held.card.key)) {
           const { card, cid } = held
-          if (!placed.some((now) => now.key === card.key && (cid === null || now.cid === cid))) {
-            const state = inventory.cards[card.key]?.state
-            if (state !== undefined && GONE.has(state)) drop(card)
-            else {
-              release(card.key)
-              setChosenKey((shown) => (shown === card.key ? null : shown))
-            }
+          const own = cid === null ? undefined : Object.entries(inventory.cards).find(([, row]) => row.cid === cid)
+          const at = own?.[0] ?? card.key
+          const now = placed.find((row) => row.key === at && (cid === null || row.cid === cid))
+          if (now !== undefined) {
+            if (now.key !== card.key) follow(held, now)
+          } else {
+            const state = (cid === null ? inventory.cards[card.key] : own?.[1])?.state
+            release(card.key)
+            setChosenKey((shown) => (shown === card.key ? null : shown))
+            if (openKey.current === card.key) setZoom(false)
+            if (state !== undefined && GONE.has(state)) drop({ ...card, key: at })
             setTrouble((said) => (said?.card.key === card.key ? null : said))
-            remember(leftHand(card, state))
+            remember(leftHand({ ...card, key: at }, state))
           }
         }
         /* A card another tab let go: sold there, it leaves the lists here too. */
@@ -1668,7 +1755,7 @@ export function Fulfillment() {
     return () => {
       livePage = false
     }
-  }, [reads, reread, remember, drop, release])
+  }, [reads, reread, remember, drop, release, follow])
 
   /* The orders, read beside the cards and from the same trigger, so a sale re-reads both.
    * TWO CALLS, ONE EFFECT: `GET /orders` answers no picks at all any more (2026-09-16, its own
@@ -1791,6 +1878,26 @@ export function Fulfillment() {
    *  the new plan arrives names the next order. */
   const orderByKey = useMemo(() => claimsOf(owed, ordersByKey), [owed, ordersByKey])
 
+  /** Does an open order still want a copy of this SKU? */
+  const wanted = useCallback(
+    (sku: string) => owed.some((item) => item.sku === sku && item.refs.some((ref) => ref.owed !== 0)),
+    [owed],
+  )
+  /** The card in hand was pulled for an order, and no open order wants it now: canceled, or filled by another copy. */
+  const unneeded = ordersKnown && hand !== null && hand.card.order !== null && !wanted(hand.card.order.sku)
+
+  /* A card pulled before the orders were read learns its order once they are, so that the order's end is said too. */
+  useEffect(() => {
+    const held = readHand()
+    if (held === null || held.card.order !== null) return
+    const claimed = orderByKey.get(held.card.key)
+    if (claimed === undefined || claimed.order === null || !wanted(claimed.order.sku)) return
+    if (held.cid !== null && claimed.cid !== null && held.cid !== claimed.cid) return
+    const next: Hand = { ...held, card: nameless({ ...held.card, order: claimed.order }) }
+    rememberHand(next)
+    setHand(next)
+  }, [orderByKey, wanted, pulledKey])
+
   /* The plan and the orders as they are now, for a sale that waited: its press is older than both. */
   const planNow = useRef(plan)
   const ordersNow = useRef(ordersByKey)
@@ -1861,11 +1968,24 @@ export function Fulfillment() {
         more: openMore,
         all: allOwed,
       }
+      /* A card this tab did not pull leaves the hand with this Pull, so it is named. One whose sale is out is being
+         sold, and is in no hand. */
+      const before = readHand()
+      if (
+        before !== null &&
+        before.card.key !== mine.current &&
+        !sameCard(before, next) &&
+        !saleLine.has(before.card.key)
+      ) {
+        remember(replacedInHand(before.card))
+      }
+      /* Pulled again, it is in the hand: words that it is not are over. */
+      setSales((held) => held.filter((sale) => sale.replaced !== true || sale.card.key !== card.key))
       mine.current = card.key
       rememberHand(next)
       setHand(next)
     },
-    [cards, chosenKey, query, openMore, allOwed],
+    [cards, chosenKey, query, openMore, allOwed, remember],
   )
 
   /* What drew the card in hand is kept with it, for the way back. */
@@ -2234,9 +2354,13 @@ export function Fulfillment() {
       /* A card with a known order sells through it. Any other waits until the orders are read: a plain sale made
          before then leaves the order asking for a copy. */
       if (!ordersKnown && card.order === null) return ordersFailed ? 'failed' : 'unread'
+      /* An unanswered press of this card may be what filled the order, so a read of the cards settles that first. */
+      if (unneeded && !lost.current.some((press) => press.card.key === card.key && press.watch !== 'over')) {
+        return 'unwanted'
+      }
       return 'sell'
     },
-    [refused, selling, pulledKey, ordersKnown, ordersFailed],
+    [refused, selling, pulledKey, ordersKnown, ordersFailed, unneeded],
   )
 
   /** The words of one copy's sale that waits its turn, or null. */
@@ -2275,10 +2399,11 @@ export function Fulfillment() {
           onPull={() => take(card)}
           onSell={() => doSellCopy(group, copy)}
           onTryAgain={tryAgain}
+          onPutBack={() => release(card.key)}
         />
       )
     },
-    [faceOf, claim, waitsOf, troubleOf, take, pulledKey, since, doSellCopy, tryAgain],
+    [faceOf, claim, waitsOf, troubleOf, take, pulledKey, since, doSellCopy, tryAgain, release],
   )
 
   /* A failed sale is said where he is: on its copy's cell, or, when he cannot read it there (he went back, the card
@@ -2336,7 +2461,6 @@ export function Fulfillment() {
      he has moved first. Where neither draws it (no order asks for it now, it is past the cards first shown, or the
      search is for another card), its own page opens, moved or not: otherwise nothing says he holds it, and the next
      Pull would take its place unseen. */
-  const toHand = useRef(onReturn !== null && onReturn.chosen === null ? onReturn.card.key : null)
   const movedFirst = useRef(false)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- runs after every render until what a return draws is on screen; the ref then ends it
   useEffect(() => {
@@ -2377,6 +2501,7 @@ export function Fulfillment() {
       out: unsettled(lost.current, sentSale()),
       over: settledOver(lost.current, sentSale()),
       waiting: waitingSales(),
+      pulled: mine.current,
     })
     /* `cards`: a read can settle a lost press. `selling`: a sale that ends drops the stored one. */
   }, [sales, cards, pulledKey, chosenKey, selling])
@@ -2425,6 +2550,7 @@ export function Fulfillment() {
      a later read has taken the copy off Cards to Pull: he may still hold that card, and they send it back. */
   const offerOf = (card: Sellable): Offer => {
     if (faceOf(card) === 'pull' || (orders !== null && !orderByKey.has(card.key))) return 'pull'
+    if (faceOf(card) === 'unwanted') return 'none'
     if (pulledKey === card.key && drawnStep !== null) return drawnStep
     return chosenKey === null && query.trim() !== '' ? 'search' : 'none'
   }
@@ -2731,6 +2857,7 @@ export function Fulfillment() {
               onPull={() => take(chosen)}
               onSell={() => void doSell(chosen)}
               onTryAgain={tryAgain}
+              onPutBack={() => release(chosen.key)}
             />
           </div>
           </div>
