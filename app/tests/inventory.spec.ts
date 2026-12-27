@@ -993,7 +993,7 @@ async function open(
       contentType: 'application/json',
       body: JSON.stringify({
         box: 2,
-        reclaimable: { cards: 2, bytes: 3_612_000, indices: [3, 7] },
+        reclaimable: { cards: 2, bytes: 3_612_000, indices: [3, 7], cids: ['sold-at-3', 'sold-at-7'] },
         reclaimed: { cards: 0, indices: [] },
         on_hand_photos: 3,
       }),
@@ -1012,6 +1012,7 @@ async function open(
         bytes: 3_612_000,
         keys: ['2/3', '2/7'],
         already_reclaimed: 0,
+        left_sold_since: 0,
       }),
     })
   })
@@ -5469,11 +5470,15 @@ test('the reclaim names the count and the bytes, sends confirm, and both presses
   expect(sent?.path).toBe('/boxes/2/photos/reclaim')
   /* The server refuses without it: the route's whole content is a person's decision that
      these photographs are disposable, and a request must say so on purpose. */
-  expect(sent?.body).toEqual({ confirm: true })
+  /* And the cards of the count on screen, so a sheet that stood open deletes no photograph of a later sale. */
+  expect(sent?.body).toEqual({ confirm: true, cids: ['sold-at-3', 'sold-at-7'] })
 
   /* The receipt names the keys, which is the only evidence left: the bytes are gone. */
   await expect(page.locator('.boxops-receipt')).toContainText('Reclaimed 2 photographs from ME01 commons')
   await expect(page.locator('.boxops-receipt')).toContainText('2/3, 2/7')
+  await expect(page.locator('.boxops-receipt'), 'no card sold since the count, and the receipt says one did').not.toContainText(
+    /sold (after|since)/i,
+  )
 })
 
 /* The records are marked before the files go (`do_reclaim_box_photos`), so a reclaim with no answer may have deleted some. */
@@ -5514,6 +5519,23 @@ test('a reclaim that had to keep a photograph it could not read says so', async 
   const receipt = page.locator('.boxops-receipt')
   await expect(receipt).toContainText('Reclaimed 1 photograph from ME01 commons')
   await expect(receipt).toContainText(/\b(1|one) (photograph|photo)\b[^.]*(could not be read|not be read|unreadable)/i)
+})
+
+test('a reclaim says how many photographs it kept because their cards sold after the count', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) =>
+    route.fulfill({
+      json: { box: 2, reclaimed: 2, bytes: 3_612_000, keys: ['2/3', '2/7'], already_reclaimed: 0, unreadable: [], left_sold_since: 3 },
+    }),
+  )
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: /^Delete 2 photographs/ }).click()
+  const receipt = page.locator('.boxops-receipt')
+  await expect(receipt).toContainText('Reclaimed 2 photographs from ME01 commons')
+  await expect(receipt, 'the receipt does not say that three photographs were kept').toContainText(
+    /\b(3|three) (more )?(photographs?|photos?|cards?)\b[^.]*sold (after|since)/i,
+  )
 })
 
 test('a reclaimed photograph is drawn as reclaimed, not as a photo the store lost', async ({
