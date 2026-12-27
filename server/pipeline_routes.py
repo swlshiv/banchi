@@ -5334,7 +5334,10 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     ruling gave that route: both tables are caches, however cheap the read is, and a screen
     that fetched on every visit would draw a number that looks live and is not.
     """
-    snapshot = Store().read()
+    try:
+        snapshot = Store().read()
+    except files.StoreError:
+        return {"prices": {}}
     out: Dict[str, dict] = {}
     for sku in skus:
         sku = str(sku)
