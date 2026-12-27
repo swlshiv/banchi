@@ -7455,6 +7455,7 @@ async function loseSales(
   }
   for (const key of sold) states[key] = 'sold'
   mood.fail = false
+  await page.waitForTimeout(1500)
   if (reload) await reloadScreen(page)
   else await page.getByRole('button', { name: 'Back to the cards' }).click()
   return { states, mood }
