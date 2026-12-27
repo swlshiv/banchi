@@ -5832,10 +5832,10 @@ def do_pipeline_movers() -> dict:
 
     A PLAIN READ. No socket, no write, and nothing here changes a price: `#/pricing` draws it and
     the person decides. THEN is the archive bucket covering the SKU's `first_seen_live` day (not its listing day)
-    (D219), NOW is the `readings` table (D189). A SKU with neither is counted in `unmeasured`,
-    never dropped. `refresh` is `pipeline/pricerefresh.py`'s note, or null if no scheduled read
-    has ever run. `live_unread` says that the export of live listings is there and cannot be read,
-    so a `listed` of 0 then does not mean that nothing is listed.
+    (D219), NOW is the `readings` table (D189). A SKU with no THEN is counted in `unmeasured`, and one
+    with a THEN and no NOW in `unpriced`: never dropped. `refresh` is `pipeline/pricerefresh.py`'s note,
+    or null if no scheduled read has ever run. `live_unread` says that the export of live listings is
+    there and cannot be read, so a `listed` of 0 then does not mean that nothing is listed.
     """
     try:
         snapshot = Store().read()
@@ -5859,11 +5859,13 @@ def do_pipeline_movers() -> dict:
         if day is not None:
             listed[sku] = day
     summary = snapshot.archive.summary
-    found, unmeasured = price_movers.movers(
-        listed,
-        {sku: r.market for sku, r in snapshot.readings.entries.items()},
-        lambda sku: [p for row in summary.where(sku=sku) for p in row.points],
-    )
+    now = {sku: r.market for sku, r in snapshot.readings.entries.items()}
+
+    def points_of(sku: str) -> list:
+        return [p for row in summary.where(sku=sku) for p in row.points]
+
+    found, unmeasured = price_movers.movers(listed, now, points_of)
+    unpriced = price_movers.unpriced(listed, now, points_of)
     rows = []
     for m in found:
         facts = snapshot.skus.entries.get(m.sku)
@@ -5884,7 +5886,8 @@ def do_pipeline_movers() -> dict:
         "threshold": str(price_movers.THRESHOLD),
         "listed": len(live_skus),
         "live_unread": not live_skus and _live_unread(_live_rows_for_trends()),
-        "unmeasured": unmeasured + len(live_skus) - len(listed),
+        "unmeasured": unmeasured - unpriced + len(live_skus) - len(listed),
+        "unpriced": unpriced,
         "movers": rows,
         "refresh": pricerefresh.read_status(),
     }

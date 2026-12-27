@@ -89,7 +89,7 @@ import { WITHHOLD_KEYS, WITHHOLD_LABELS, WITHHOLD_REASONS, type WithholdReason }
 import { FLAT_KEY, subThresholdSkus } from './readiness'
 import { isWithheld, rowShare, runChip } from './standing'
 import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
-import { PricesAsOf, asOfOf, usePricesRefresh } from './PricesAsOf'
+import { PricesAsOf, asOfOf, refreshSaid, usePricesRefresh } from './PricesAsOf'
 import { afterWrite, corpusKind, rereadNow, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
 import { ClearPrices } from './ClearPrices'
 import { runPlaceLabel } from './runScope'
@@ -4693,9 +4693,10 @@ export function Pricing() {
               trendsFailed={savedFailed}
               narrow={narrow}
               refreshed={refreshed}
+              saidByRefresh={readView ? undefined : refreshSaid(refresh.state, refresh.refused)}
             />
           )
-          return readView ? moves : <PricesAsOf state={refresh.state} refused={refresh.refused} onPress={refresh.press}>{moves}</PricesAsOf>
+          return readView ? moves : <PricesAsOf state={refresh.state} unread={refresh.unread} refused={refresh.refused} onPress={refresh.press}>{moves}</PricesAsOf>
         })()}
         {ruleLine}
         {valueLine === null || readView ? null : (

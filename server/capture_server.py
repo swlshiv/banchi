@@ -4272,12 +4272,14 @@ def _unbind_join_match(
             "rarity": row.rarity, "condition": row.condition,
         },
     }
-    warned = snapshot.review.entries.get(key)
-    if warned is not None and not warned.cleared_by_human and warned.reason in routing.NO_JOIN_ASKS:
-        warned.claim_off = entry.claim_off
-        snapshot.review.entries[key] = warned
-    elif not snapshot.review.closed(key):
-        snapshot.review.upsert(entry)
+    for queue in (snapshot.review, snapshot.parked):
+        warned = queue.entries.get(key)
+        if warned is not None and not warned.cleared_by_human and warned.reason in routing.NO_JOIN_ASKS:
+            warned.claim_off = entry.claim_off
+            queue.entries[key] = warned
+            return True
+    if not snapshot.review.closed(key):
+        snapshot.review.upsert(entry, moves=True)
         snapshot.parked.entries.pop(key, None)  # one open question a card
     elif key not in stood_down():
         gone = [
@@ -10861,7 +10863,11 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
         # the free reader's pick answers that. One that files it as anything else leaves the warning open.
         from cli import cmd_join
 
-        stands = (snapshot.review.name,) if key in cmd_join.standing_audit(snapshot) else ()
+        audited = key in cmd_join.standing_audit(snapshot)
+        stands = tuple(
+            queue.name for queue in (snapshot.review, snapshot.parked)
+            if audited and (held := queue.entries.get(key)) is not None and held.reason in routing.NO_JOIN_ASKS
+        )
 
         _history(
             snapshot.inventory,

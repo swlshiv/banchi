@@ -5346,11 +5346,13 @@ export type MixCard = {
 /** `GET /stock/mix`. */
 export type StockMixPayload = { asOf: string; cards: MixCard[] }
 
-/** `GET /pipeline/movers`. `unmeasured` counts listed SKUs with no baseline or no reading. */
+/** `GET /pipeline/movers`. `unmeasured` counts listed SKUs with no earlier price. */
 export type PriceMoversPayload = {
   threshold: string
   listed: number
   unmeasured: number
+  /** Listed SKUs with an earlier price and no price today. Absent on an older server and on a published page. */
+  unpriced?: number
   movers: PriceMover[]
   refresh: PriceRefreshNote | null
   /** The export of live listings is there and cannot be read, so a `listed` of 0 is not "none listed". */

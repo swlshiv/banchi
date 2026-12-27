@@ -709,7 +709,7 @@ def _identity(args, say) -> int:
                     # and `Queue.upsert` (D167/D4's own protection: never re-queue a position
                     # a human already answered) correctly refuses on the review side rather
                     # than overwriting that human's line. Reported rather than forced through.
-                    review_existing = snapshot.review.entries.get(p.key)
+                    review_existing = snapshot.review.entries.get(p.key) or snapshot.parked.entries.get(p.key)
                     cleared_in = ib.already_cleared(
                         snapshot.review.entries, snapshot.parked.entries, p.key,
                     )

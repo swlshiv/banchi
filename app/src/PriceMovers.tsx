@@ -36,21 +36,26 @@ function summary(read: PriceMoversPayload | null | 'failed'): string {
   return `${count(gone, 'live item')} moved more than ${cut}% since ${gone === 1 ? 'it was' : 'they were'} first seen.`
 }
 
-/** ONE LINE, always, with the full text on the title. A failed read's own message is the server's text, so it
- *  waits behind "What the server said". That press takes room at the end of the line, so the words of a failed read
- *  are short enough to stand whole beside it on the iPad, which has no hover to read a title with. */
-function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; failed: boolean; said?: string } {
+/** How the last price read ended, with the full text on the title. A failed read's own message is the server's
+ *  text, so it waits behind "What the server said", unless `saidByRefresh` shows that same text above. A press and
+ *  the daily job write the same note, so the words are true of both. */
+function readLine(
+  read: PriceMoversPayload | null | 'failed',
+  saidByRefresh: string | undefined,
+): { text: string; failed: boolean; said?: string } {
   if (read === null || read === 'failed') return { text: '\u00a0', failed: false }
   const unchecked =
     read.unmeasured === 0 ? '' : ` ${read.unmeasured} could not be checked for want of an earlier price.`
-  const unpriced = read.unmeasured === 0 ? '' : ` ${count(read.unmeasured, 'has', 'have')} no earlier price.`
+  const older = read.unmeasured === 0 ? '' : ` ${count(read.unmeasured, 'has', 'have')} no earlier price.`
+  const unpriced = read.unpriced ? ` ${count(read.unpriced, 'has', 'have')} no price today.` : ''
   const note = read.refresh
-  if (note === null) return { text: `No daily price read has run yet.${unchecked}`, failed: false }
+  if (note === null) return { text: `No daily price read has run yet.${unchecked}${unpriced}`, failed: false }
   const when = relativeDate(note.at * 1000)
   if (!note.ok) {
-    return { text: `The daily read failed ${when}, so these are older.${unpriced}`, failed: true, said: note.message }
+    const said = note.message === saidByRefresh ? undefined : note.message
+    return { text: `The last price read failed ${when}, so prices are older.${older}${unpriced}`, failed: true, said }
   }
-  return { text: `Prices were read ${when}.${unchecked}`, failed: false }
+  return { text: `Prices were read ${when}.${unchecked}${unpriced}`, failed: false }
 }
 
 /** How the overnight Trends read ended, clamped to one line. A partial read says how many of how many,
@@ -69,9 +74,11 @@ function trendsLine(
   if (loading) return { text: '\u00a0', failed: false }
   /* A PAGE TOO NARROW FOR THE TREND COLUMN SAYS WHERE THE STRIP IS NOW, unless the read itself failed. */
   if (narrow && (note === null || (note.ok && note.unreadable === 0))) {
-    return { text: "Press T on a card to see its trend strip.", failed: false }
+    /* T IS A KEY, AND A TOUCH SCREEN HAS NONE: there the card's name opens its sales history. */
+    const touch = window.matchMedia('(pointer: coarse)').matches
+    return { text: touch ? 'Tap a card’s name to see its sales history.' : 'Press T on a card to see its trend strip.', failed: false }
   }
-  if (note === null) return { text: 'No overnight trends read has run yet. Press Refresh now to read them.', failed: false }
+  if (note === null) return { text: 'No overnight trends read has run yet. Press Refresh Now to read them.', failed: false }
   /* THE LIVE LISTINGS THAT COULD NOT BE READ ARE SAID ALONE, in one short sentence. It is one of `failed`, and the
      note's message is another step's only where one failed too. It says "some": a listed card that a run reads has
      its trends read all the same. */
@@ -128,6 +135,7 @@ export function PriceMovers({
   trendsFailed,
   narrow,
   refreshed,
+  saidByRefresh,
   bare = false,
 }: {
   readonly bare?: boolean
@@ -137,6 +145,8 @@ export function PriceMovers({
   readonly narrow: boolean
   /** How many refreshes have ended on this visit. Each one is read again, so these lines do not say what it mended. */
   readonly refreshed: number
+  /** The server's text the refresh line above already folds, so this block does not fold it again. */
+  readonly saidByRefresh?: string
 }) {
   const [read, setRead] = useState<PriceMoversPayload | null | 'failed'>(null)
   const [open, setOpen] = useState(false)
@@ -157,7 +167,7 @@ export function PriceMovers({
   }, [refreshed])
 
   const moved = read !== null && read !== 'failed' ? read.movers : []
-  const line = readLine(read)
+  const line = readLine(read, saidByRefresh)
   const saidAbove = read !== null && read !== 'failed' && read.listed === 0 && read.live_unread === true
   const trends = trendsLine(trendsNote, trendsLoading, trendsFailed, narrow, saidAbove)
   return (

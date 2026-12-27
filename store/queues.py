@@ -298,16 +298,25 @@ class Queue:
 
         return closed
 
-    def upsert(self, entry: QueueEntry) -> bool:
+    def upsert(self, entry: QueueEntry, moves: bool = False) -> bool:
         """Add or refresh an entry. Returns True if this position is newly queued.
 
         `first_seen` is preserved, and a question closed in EITHER queue is left completely alone:
         asking again about a card a person answered or stood down would undo that, which is the
         one thing this module must never do.
+
+        ONE CARD HAS ONE WAITING QUESTION. A write to Review about a card that waits in Parked refreshes the
+        question where it stands and queues nothing. Such a writer found a doubt about which card it is, so its
+        reason is the stronger one. `moves` is for a writer that routes the card itself (`apply_run`, a claim
+        correction): it writes here, and takes the parked entry off in the same write.
         """
         if self.closed(entry.position):
             return False
-        existing = self.entries.get(entry.position)
+        holder = self
+        if (not moves and self.name == MAIN and self.peer is not None
+                and entry.position not in self.entries and entry.position in self.peer.entries):
+            holder = self.peer
+        existing = holder.entries.get(entry.position)
         entry.first_seen = (
             existing.first_seen if existing and existing.first_seen else today()
         )
@@ -315,7 +324,9 @@ class Queue:
         before = existing or (None if self.peer is None else self.peer.entries.get(entry.position))
         if before is not None and before.claim_off:
             entry.claim_off = {**before.claim_off, **(entry.claim_off or {})}
-        self.entries[entry.position] = entry
+        if holder is not self and entry.market is None:
+            entry.market = existing.market  # a writer with no price of its own keeps the one on the question
+        holder.entries[entry.position] = entry
         return existing is None
 
     def ask_again(self, entry: QueueEntry) -> None:
@@ -567,27 +578,29 @@ def apply_run(
 
     `Queue.release` still protects entries a human cleared: an answer outlives the
     question, including across a re-route. A position closed in either queue is not asked again
-    in the other, and an open entry it already had there is released. `standing` names review
-    entries the join did not raise and so cannot answer; one stays unless this join queues its
-    position itself.
+    in the other, and an open entry it already had there is released. `standing` names
+    entries of either queue that the join did not raise and so cannot answer; one stays unless this
+    join queues its position itself.
 
     Returns (added_main, added_parked, released_positions).
     """
     # A STANDING QUESTION THAT A CLAIM MARKED IS NOT REPLACED by the join's own: the person settles it.
     marked = {
         key for key in standing
-        if (held := review.entries.get(key)) is not None and held.claim_off and not held.cleared_by_human
+        if (held := review.entries.get(key) or parked.entries.get(key)) is not None
+        and held.claim_off and not held.cleared_by_human
     }
     main_entries = [queued for queued in main_entries if queued.position not in marked]
     parked_entries = [queued for queued in parked_entries if queued.position not in marked]
-    added_main = sum(1 for queued in main_entries if review.upsert(queued))
+    added_main = sum(1 for queued in main_entries if review.upsert(queued, moves=True))
     added_parked = sum(1 for queued in parked_entries if parked.upsert(queued))
     closed = {e.position for e in (*main_entries, *parked_entries) if review.closed(e.position) or parked.closed(e.position)}
     freed = set(freed) | closed
     main_now = {queued.position for queued in main_entries} - closed
     parked_now = {queued.position for queued in parked_entries} - closed
+    standing_parked = {key for key in standing if key not in review.entries}
     released = review.release(
         (set(review.entries) - freed - parked_now) | (set(standing) - parked_now - closed)
     )
-    released += parked.release(set(parked.entries) - freed - main_now)
+    released += parked.release((set(parked.entries) - freed - main_now) | (standing_parked - main_now - closed))
     return added_main, added_parked, released
