@@ -754,8 +754,8 @@
     },
     "app/src/BoxBrowse.tsx": {
       "R3-a": [
-        "BoxBrowse a Open the review queue",
-        "BoxBrowse a .bn-pill.bn-pill-warn.browse-queuechip"
+        "BoxBrowse a .bn-pill.bn-pill-warn.browse-queuechip",
+        "BoxBrowse a Open the review queue"
       ],
       "R3-button": [
         "BoxBrowse button .browse-boxchip",
@@ -958,13 +958,17 @@
         ".shelf-receipt-note { color }",
         ".shelf-receipt-renumbered { color }",
         ".shelf-receipt-steps, .shelf-receipt-renumbered { color }",
-        "@container bn-page (min-width: 560px) .shelf-answer-line .bn-notice-compact .bn-notice-action { .bn-notice-action }",
-        "@container bn-page (min-width: 560px) .shelf-answer-line .bn-notice-compact .bn-notice-action { .bn-notice-compact }",
-        "@container bn-page (min-width: 560px) .shelf-answer-line .bn-notice-compact .bn-notice-said { .bn-notice-compact }",
-        "@container bn-page (min-width: 560px) .shelf-answer-line .bn-notice-compact .bn-notice-said { .bn-notice-said }",
-        "@container bn-page (min-width: 560px) .shelf-answer-line .bn-notice-compact .bn-notice-text { .bn-notice-compact }",
-        "@container bn-page (min-width: 560px) .shelf-answer-line .bn-notice-compact .bn-notice-text { .bn-notice-text }",
-        "@container bn-page (min-width: 560px) .shelf-answer-line .bn-notice-compact { .bn-notice-compact }"
+        "@container bn-page (min-width: 460px) .shelf-answer-line .bn-notice-compact .bn-notice-action { .bn-notice-action }",
+        "@container bn-page (min-width: 460px) .shelf-answer-line .bn-notice-compact .bn-notice-action { .bn-notice-compact }",
+        "@container bn-page (min-width: 460px) .shelf-answer-line .bn-notice-compact .bn-notice-said { .bn-notice-compact }",
+        "@container bn-page (min-width: 460px) .shelf-answer-line .bn-notice-compact .bn-notice-said { .bn-notice-said }",
+        "@container bn-page (min-width: 460px) .shelf-answer-line .bn-notice-compact .bn-notice-text { .bn-notice-compact }",
+        "@container bn-page (min-width: 460px) .shelf-answer-line .bn-notice-compact .bn-notice-text { .bn-notice-text }",
+        "@container bn-page (min-width: 460px) .shelf-answer-line .bn-notice-compact { .bn-notice-compact }",
+        "@container bn-page (min-width: 460px) and (max-width: 559px) .shelf-answer-line .bn-notice-action .bn-btn { .bn-btn }",
+        "@container bn-page (min-width: 460px) and (max-width: 559px) .shelf-answer-line .bn-notice-action .bn-btn { .bn-notice-action }",
+        "@container bn-page (min-width: 460px) and (max-width: 559px) .shelf-answer-line .bn-notice-compact { .bn-notice-compact }",
+        "@container bn-page (min-width: 460px) and (max-width: 559px) .shelf-answer-line .bn-notice-word { .bn-notice-word }"
       ]
     },
     "app/src/BoxShelf.tsx": {
@@ -1933,6 +1937,9 @@
         "Codes button {shown ? 'Hide This Code' : 'Reveal This Code'}",
         "TaskCard button .codes-task.bn-stagger-item.is-"
       ],
+      "R3-card-fact": [
+        "Codes s.set"
+      ],
       "R3-input": [
         "Codes input .bn-input",
         "Codes input .bn-input",
@@ -1943,9 +1950,6 @@
         "Codes table .bn-table.codes-table.codes-entries",
         "LotsTable table .bn-table.codes-table.codes-lots",
         "ProductTable table .bn-table.codes-mini-table"
-      ],
-      "R3-card-fact": [
-        "Codes s.set"
       ]
     },
     "app/src/DeletedBoxes.tsx": {
@@ -2340,11 +2344,6 @@
     "app/src/Fulfillment.tsx": {
       "R3-button": [
         "CardRow button .fulfillment-row.ff-row",
-        "Fulfillment button Close the big photo",
-        "Fulfillment button Dismiss",
-        "Fulfillment button Dismiss this receipt",
-        "Fulfillment button Show every card",
-        "Fulfillment button Show the photo bigger",
         "Fulfillment button .ff-back",
         "Fulfillment button .ff-box-head",
         "Fulfillment button .ff-more-head",
@@ -2352,6 +2351,11 @@
         "Fulfillment button .ff-quiet",
         "Fulfillment button .ff-quiet",
         "Fulfillment button .ff-quiet.ff-orders-more",
+        "Fulfillment button Close the big photo",
+        "Fulfillment button Dismiss",
+        "Fulfillment button Dismiss this receipt",
+        "Fulfillment button Show every card",
+        "Fulfillment button Show the photo bigger",
         "SaleCell button .ff-quiet",
         "SaleCell button {pullLabel}"
       ],
@@ -2667,8 +2671,8 @@
         "SetCardTile button .sets-tile"
       ],
       "R3-card-fact": [
-        "SetCardTile card.printing",
-        "SetCardTile card.number_display"
+        "SetCardTile card.number_display",
+        "SetCardTile card.printing"
       ],
       "R3-img": [
         "SetCardImage img .sets-card-img"
@@ -3649,6 +3653,16 @@
         ".pricing-input { font-weight }",
         ".pricing-input::placeholder { color }",
         ".pricing-input::placeholder { font-weight }",
+        ".pricing-line-trouble .bn-notice-said { .bn-notice-said }",
+        ".pricing-line-trouble .bn-notice-said-body { .bn-notice-said-body }",
+        ".pricing-line-trouble .bn-notice-said-body { background }",
+        ".pricing-line-trouble .bn-notice-said-body { border }",
+        ".pricing-line-trouble .bn-notice-said-body { border-radius }",
+        ".pricing-line-trouble .bn-notice-said-body { box-shadow }",
+        ".pricing-line-trouble .bn-notice-said-body { z-index }",
+        ".pricing-line-trouble > .bn-icon { .bn-icon }",
+        ".pricing-line-trouble > .bn-icon { color }",
+        ".pricing-line-trouble { color }",
         ".pricing-list { background }",
         ".pricing-list { border }",
         ".pricing-list { border-radius }",
@@ -3730,6 +3744,7 @@
         ".pricing-runs-count { color }",
         ".pricing-runs-count { font-size }",
         ".pricing-says-slot > .pricing-send-trouble.bn-notice-compact { .bn-notice-compact }",
+        ".pricing-send-trouble .bn-notice-action { .bn-notice-action }",
         ".pricing-send-trouble.bn-notice-compact .bn-notice-text { .bn-notice-compact }",
         ".pricing-send-trouble.bn-notice-compact .bn-notice-text { .bn-notice-text }",
         ".pricing-sheet .bn-set-census-cell dd { .bn-set-census-cell }",
@@ -3742,11 +3757,25 @@
         ".pricing-sheet-run-name { font-weight }",
         ".pricing-sheet-says { color }",
         ".pricing-sheet-says { font-size }",
+        ".pricing-sheet-trouble .bn-notice-said { .bn-notice-said }",
+        ".pricing-sheet-trouble .bn-notice-said-body { .bn-notice-said-body }",
+        ".pricing-sheet-trouble .bn-notice-said-body { background }",
+        ".pricing-sheet-trouble .bn-notice-said-body { border }",
+        ".pricing-sheet-trouble .bn-notice-said-body { border-radius }",
+        ".pricing-sheet-trouble .bn-notice-said-body { box-shadow }",
+        ".pricing-sheet-trouble .bn-notice-said-body { z-index }",
+        ".pricing-sheet-trouble > .bn-icon { .bn-icon }",
+        ".pricing-sheet-trouble > .bn-icon { color }",
+        ".pricing-sheet-trouble > b { font-weight }",
+        ".pricing-sheet-trouble { color }",
+        ".pricing-sheet-trouble { font-size }",
         ".pricing-state { color }",
         ".pricing-state { font-size }",
         ".pricing-state { text-overflow }",
         ".pricing-state-ok { color }",
         ".pricing-state-warn { color }",
+        ".pricing-stayed { -webkit-line-clamp }",
+        ".pricing-stayed { line-clamp }",
         ".pricing-thumb { background }",
         ".pricing-thumb { border-radius }",
         ".pricing-thumb { box-shadow }",
@@ -4183,11 +4212,11 @@
       ],
       "R3-card-fact": [
         "Row cand.number",
+        "Row cand.set",
         "Row card.number",
         "Row card.number",
         "Row card.set",
-        "Row card.set",
-        "Row cand.set"
+        "Row card.set"
       ],
       "R3-h3": [
         "GroupView h3 .rbs-group-title"
@@ -4236,7 +4265,6 @@
         ".review-candidate-meta > span + span::before { color }",
         ".review-candidate-meta { color }",
         ".review-candidate-meta { font-size }",
-        ".review-candidate-meta { text-overflow }",
         ".review-candidate-name { font-size }",
         ".review-candidate-name { font-weight }",
         ".review-candidate-number { font-family }",
@@ -4443,6 +4471,9 @@
         ".review-pagehead .bn-lede { .bn-lede }",
         ".review-photo { border-radius }",
         ".review-photo { box-shadow }",
+        ".review-price-word { color }",
+        ".review-price-word { font-size }",
+        ".review-price-word { font-weight }",
         ".review-progress-parked { color }",
         ".review-progress-parked::before { color }",
         ".review-progress-text strong { color }",
@@ -4585,6 +4616,9 @@
         ".review-shared-name { font-size }",
         ".review-shared-name { font-weight }",
         ".review-shared-name { letter-spacing }",
+        ".review-shared-note { color }",
+        ".review-shared-note { font-family }",
+        ".review-shared-word { font-family }",
         ".review-spinner { border }",
         ".review-spinner { border-top-color }",
         ".review-stage-hint { -webkit-backdrop-filter }",
@@ -4681,15 +4715,20 @@
         "SessionList button .review-session-more"
       ],
       "R3-card-fact": [
-        "CandidateButton candidate.condition",
-        "CandidateButton candidate.condition",
-        "CandidateButton candidate.number",
+        "AnswerWords candidate.condition",
+        "AnswerWords candidate.condition",
+        "AnswerWords candidate.number",
+        "AnswerWords candidate.number",
+        "AnswerWords candidate.number",
+        "AnswerWords candidate.set",
+        "AnswerWords candidate.set",
+        "AnswerWords candidate.set",
+        "Card head.condition",
         "Card head.number",
+        "Card head.set",
         "GroupListing listing.condition",
         "GroupListing listing.number",
-        "GroupListing listing.set",
-        "Card head.set",
-        "CandidateButton candidate.set"
+        "GroupListing listing.set"
       ],
       "R3-h2": [
         "Card h2 .review-question-title",
@@ -5218,6 +5257,7 @@
     },
     "app/src/SendCard.css": {
       "R3-paint": [
+        ".send-card-name { text-overflow }",
         ".send-download { background }",
         ".send-download { border }",
         ".send-download { border-radius }",
@@ -5225,6 +5265,7 @@
         ".send-figure { font-variant-numeric }",
         ".send-line { font-size }",
         ".send-more { color }",
+        ".send-moves .send-names .send-more { color }",
         ".send-moves .send-names, .send-older-list { background }",
         ".send-moves .send-names, .send-older-list { border }",
         ".send-moves .send-names, .send-older-list { border-radius }",
@@ -5237,6 +5278,10 @@
         ".send-orders .bn-notice-said { .bn-notice-said }",
         ".send-owed .bn-notice-title { .bn-notice-title }",
         ".send-owed .send-names .bn-btn { .bn-btn }",
+        ".send-owed .send-names .bn-notice-said { .bn-notice-said }",
+        ".send-owed .send-names .bn-notice-said-body { .bn-notice-said-body }",
+        ".send-owed .send-names .bn-notice-said-body { box-shadow }",
+        ".send-owed .send-names li + li, .send-outcome li + li { border-top }",
         ".send-owed-set { color }",
         ".send-prices .bn-notice-action .bn-btn { .bn-btn }",
         ".send-prices .bn-notice-action .bn-btn { .bn-notice-action }",
@@ -5254,8 +5299,15 @@
         ".send-unread > .bn-btn { .bn-btn }",
         ".send-unread > .bn-icon { .bn-icon }",
         ".send-unread > .bn-icon { color }",
+        ".send-unread > .bn-icon-btn { .bn-icon-btn }",
+        ".send-unread > .send-why .bn-money { .bn-money }",
+        ".send-unread.send-check-ok > .bn-icon { .bn-icon }",
+        ".send-unread.send-check-ok > .bn-icon { color }",
         ".send-why { color }",
         ".send-why { font-size }",
+        "@media (hover: hover) and (pointer: fine) @container bn-page (min-width: 900px) .send-act:not(:last-child) .send-unread > .bn-btn { .bn-btn }",
+        "@media (hover: hover) and (pointer: fine) @container bn-page (min-width: 900px) .send-act:not(:last-child) .send-unread > .bn-icon-btn { .bn-icon-btn }",
+        "@media (hover: none) and (pointer: coarse) @container bn-page (min-width: 900px) .send-act:not(:last-child) .send-unread > .bn-btn { .bn-btn }",
         "@media (max-width: 1023px), (hover: none) and (pointer: coarse) .send-prices.bn-notice-compact .bn-notice-action { .bn-notice-action }",
         "@media (max-width: 1023px), (hover: none) and (pointer: coarse) .send-prices.bn-notice-compact .bn-notice-action { .bn-notice-compact }",
         "@media (max-width: 1023px), (hover: none) and (pointer: coarse) .send-prices.bn-notice-compact .bn-notice-text { .bn-notice-compact }",
