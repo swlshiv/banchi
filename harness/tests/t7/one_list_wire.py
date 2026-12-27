@@ -2406,9 +2406,25 @@ def check_send_long_refusals_give_a_count(checks: Checks) -> None:
         path = files.inventory_dir() / "past-cap.csv"
         path.parent.mkdir(parents=True, exist_ok=True)
         tcgcsv.write_csv(path, source.header, rows)
-        over = {"runs": [], "prices": [{"sku": sku, "price": "9.00", "was": "1.00"} for sku in skus]}
+        # One kept suggestion that no rebuild has, so the refusal also has a card left out to carry.
+        dropped = {"sku": ARTICUNO_SKU, "price": "9.00", "was": "1.00", "source": "suggested"}
+        over = {"runs": [], "prices": [{"sku": sku, "price": "9.00", "was": "1.00"} for sku in skus] + [dropped]}
         stored = Store().read()
-        judge("past the limit", lambda: send_routes._refuse_past_cap(over, path, "sent", stored), "suggestion_past_cap")
+        refused = {}
+
+        def past_limit():
+            try:
+                send_routes._refuse_past_cap(over, path, "sent", stored)
+            except pipeline_routes.PipelineRefusal as caught:
+                refused.update(said=str(caught), data=caught.data or {})
+                raise
+
+        judge("past the limit", past_limit, "suggestion_past_cap")
+        said = refused.get("said", "")
+        checks.ok(len(re.findall(r"Card\d{3}", said)) == 3 and "and 197 more" in said,
+                  "past the limit: it names three cards and counts the rest", said[:300])
+        checks.equal([row["sku"] for row in refused.get("data", {}).get("left_out") or []], [ARTICUNO_SKU],
+                     "past the limit: the refusal carries the card left out")
 
 
 def check_send_gone_cards_are_counted(checks: Checks) -> None:
@@ -2426,9 +2442,14 @@ def check_send_gone_cards_are_counted(checks: Checks) -> None:
                      "up to three names: each once with its copies, apart from the cause")
     with _case(checks, "send: six gone cards under four names"):
         checks.equal(said(["Neeko, Bleeding In", "Neeko, Bleeding In", "Spinning Axe", "Articuno", "Dunsparce", "Dunsparce"]),
-                     " Separately, 6 cards (Neeko, Bleeding In, 2 copies; Spinning Axe; Articuno; and 2 more)"
+                     " Separately, 6 copies (Neeko, Bleeding In, 2 copies; Spinning Axe; Articuno; and 2 more)"
                      " are no longer in the store.",
-                     "past three names: the count of cards, three names with their copies, and the cards left over")
+                     "past three names: the count of copies, three names with their copies, and the copies left over")
+    with _case(checks, "send: 57 gone copies under five names"):
+        checks.equal(said(["Neeko, Bleeding In"] * 50 + ["Spinning Axe"] * 3 + ["Articuno"] * 2 + ["Dunsparce", "Kled"]),
+                     " Separately, 57 copies (Neeko, Bleeding In, 50 copies; Spinning Axe, 3 copies; Articuno, 2 copies;"
+                     " and 2 more) are no longer in the store.",
+                     "57 copies are called copies, never cards")
 
 
 CHECKS = (
