@@ -925,7 +925,7 @@ def _summary(
         # WHICH PRESS WROTE THIS RECEIPT, and what its answer would have said of the kept suggestions: a screen whose
         # answer was lost settles from these.
         "press_id": record.get("press_id"),
-        "kept_suggestions": _suggestion_notes(record),
+        "kept_suggestions": {},
         "kind": record.get("kind"),
         "state": state,
         "at": record.get("at"),
@@ -2977,7 +2977,7 @@ def do_sends() -> dict:
     check_at = min((moment for moment in pending if moment is not None and moment > now), default=None)
     return {
         "sends": shown,
-        "pressing": pressing,
+        "running_press": pressing,
         "markdowns": markdowns,
         "unconfirmed": {
             "copies": sum(int(record.get("copies_total") or 0) for _, record in unconfirmed),

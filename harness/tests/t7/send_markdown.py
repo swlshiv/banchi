@@ -1573,15 +1573,16 @@ def check_send_press(checks: Checks) -> None:
         deadline = time.monotonic() + 20
         while not any(kind == "GET" for kind, _ in portal["calls"]) and time.monotonic() < deadline:
             time.sleep(0.01)
-        during = json.dumps(send_routes.do_sends())
+        during = send_routes.do_sends()
         release.set()
         press.join(20)
         checks.equal(answers.get("press", ("",))[0], "sent", "PRECONDITION: the held press then lands")
-        checks.ok(
-            "press-running" in during,
-            "A PRESS THAT HAS NO RECEIPT YET IS NAMED BY THE STATUS READ, so it is not read as never sent",
-            during,
+        checks.equal(
+            during.get("pressing"),
+            "press-running",
+            "A PRESS THAT HAS NO RECEIPT YET IS NAMED UNDER `pressing`, the field the screen reads",
         )
+        checks.equal(send_routes.do_sends().get("pressing"), None, "and once it has ended no press is named there")
 
     # --------------------------------------------------- the download door, and take-back
     with send_portal() as portal, synced_home():
