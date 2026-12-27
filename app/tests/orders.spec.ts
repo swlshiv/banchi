@@ -7092,16 +7092,16 @@ for (const { title, besideCanceled, reason, lines } of STOOD_CASES) {
       await expect(done).toContainText('Not Shipping')
       await expect(done).not.toContainText('Shipped')
     }
-    /* The success ground is the kit's ok tint. */
+    /* The success ground is the kit's ok tint, laid over the surface as a flat gradient. */
     const grounds = await done.evaluate((el) => {
       const probe = document.createElement('div')
-      probe.style.background = 'var(--bn-ok-tint)'
+      probe.style.background = 'linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint))'
       el.parentElement!.append(probe)
-      const ok = getComputedStyle(probe).backgroundColor
+      const ok = getComputedStyle(probe).backgroundImage
       probe.remove()
-      return { own: getComputedStyle(el).backgroundColor, ok }
+      return { own: getComputedStyle(el).backgroundImage, ok }
     })
-    expect(grounds.ok, 'control: the ok tint resolves to a color').not.toBe('rgba(0, 0, 0, 0)')
+    expect(grounds.ok, 'control: the ok tint resolves to a layer').toContain('linear-gradient')
     if (ships) {
       expect.soft(grounds.own, 'a buyer with cards to ship stands on the ok ground').toBe(grounds.ok)
       await expect.soft(done.locator('p .bn-icon'), 'the sold copies carry the tick').toHaveCount(1)
