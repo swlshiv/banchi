@@ -1663,6 +1663,33 @@ def check_keeps_itself_up() -> None:
             check(False, f"{case.__name__} did not finish{error}")
 
 
+def check_a_failed_page_name_leaves_the_page_whole() -> None:
+    """`name_page` rewrites the built page that the next request is served. A write that fails part way, as on a full
+    disk, must not leave half of it: the old name stays."""
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(tmp) / "index.html"
+        built = b"<!doctype html><html><head></head><body>" + b"<p>Banchi</p>" * 200 + b"</body></html>"
+        page.write_bytes(built)
+        serve_module.name_page(page, 7)
+        check(b'content="7"' in page.read_bytes(), "a write that succeeds names the build in the page")
+
+        page.write_bytes(built)
+        real_write = Path.write_bytes
+
+        def cut(path: Path, data: bytes) -> None:
+            real_write(path, data[: len(data) // 2])
+            raise OSError(28, "No space left on device")
+
+        with swapped(Path, write_bytes=cut), contextlib.suppress(OSError):
+            serve_module.name_page(page, 8)
+        left = page.read_bytes()
+        check(
+            left == built,
+            f"a write of the build's name that fails part way leaves the built page whole: "
+            f"{len(left)} of {len(built)} bytes are left",
+        )
+
+
 def check_real_build() -> None:
     """The real `vite build`, served by the real `serve.py up` (one-process.md section 1.1). Gated.
 
@@ -2335,6 +2362,7 @@ def main() -> int:
             "a checkout whose trunk is called something else is not in violation for it",
         )
 
+    check_a_failed_page_name_leaves_the_page_whole()
     check_real_build()
     print()
     if failures:
