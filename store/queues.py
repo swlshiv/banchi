@@ -587,7 +587,7 @@ def apply_run(
     # A STANDING QUESTION THAT A CLAIM MARKED IS NOT REPLACED by the join's own: the person settles it.
     marked = {
         key for key in standing
-        if (held := review.entries.get(key) or parked.entries.get(key)) is not None
+        if (held := review.entries.get(key)) is not None
         and held.claim_off and not held.cleared_by_human
     }
     main_entries = [queued for queued in main_entries if queued.position not in marked]
@@ -602,5 +602,5 @@ def apply_run(
     released = review.release(
         (set(review.entries) - freed - parked_now) | (set(standing) - parked_now - closed)
     )
-    released += parked.release((set(parked.entries) - freed - main_now) | (standing_parked - main_now - closed))
+    released += parked.release((set(parked.entries) - freed - main_now))
     return added_main, added_parked, released

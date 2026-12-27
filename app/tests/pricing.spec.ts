@@ -16858,9 +16858,11 @@ for (const width of [1440, 820]) {
   })
 }
 
-/* TWO COUNTS, APART: a listing with no earlier price and a listing with no price today are not the same fact. */
+/* TWO COUNTS, APART: a listing with no earlier price and a listing with no current price are not the same fact.
+ * The server's count asks for a reading of any age, so the words never say "today": after a failed read an older
+ * price counts, and no listing has a price from today. */
 for (const ok of [false, true]) {
-  test(`after a ${ok ? 'good' : 'failed'} price read, the listings with no earlier price and with no price today are counted apart`, async ({ page }) => {
+  test(`after a ${ok ? 'good' : 'failed'} price read, the listings with no earlier price and with no current price are counted apart`, async ({ page }) => {
     await open(page, {
       moversRefresh: ok ? { at: CATALOG_AT(), ok, live_rows: 17 } : { at: CATALOG_AT(), ok, code: 'URLError', message: 'no network' },
       moversUnmeasured: 12,
@@ -16869,7 +16871,8 @@ for (const ok of [false, true]) {
     const line = page.locator('.pricemovers-read-text').first()
     await expect(line, 'precondition: the read is said').toContainText(ok ? /read/i : /failed|could not/i)
     await expect.soft(line, 'the count with no earlier price').toContainText(/\b12\b[^.]*earlier price/i)
-    await expect.soft(line, 'the count with no price today').toContainText(/\b5\b[^.]*(today|current)/i)
+    await expect.soft(line, 'the count with no current price').toContainText(/\b5\b[^.]*no current price/i)
+    await expect.soft(line, 'no count is said to be of today').not.toContainText(/price today/i)
     if (ok) return
     await expect.soft(line, 'what is older is named').toContainText(/\bprices\b/i)
     await expect.soft(line, '"these" reads as the listings').not.toContainText(/\bthese\b/i)

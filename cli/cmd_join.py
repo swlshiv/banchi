@@ -286,7 +286,7 @@ def standing_audit(held) -> frozenset:
         return (bool(entry.claim_off) and not card.sku) or cmd_match._disagrees(card, entry.read, rows)
 
     return frozenset(
-        key for queue in (held.review, held.parked) for key, entry in queue.entries.items()
+        key for key, entry in held.review.entries.items()
         if entry.reason in routing.NO_JOIN_ASKS and key in cards and stands(key, entry)
     )
 
