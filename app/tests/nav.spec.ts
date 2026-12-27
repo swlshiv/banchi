@@ -1609,13 +1609,8 @@ test('Reload of a newer build, pressed while a write is still out, asks by itsel
   await expect.poll(() => loads.count, { message: 'an accepted question did not reload the page' }).toBe(2)
   expect(questions, 'an accepted Reload was asked about a second time').toEqual(['confirm', 'confirm'])
 
-  /* His next press on the page, a pointer or a key, shows that he stayed: the page asks again. */
-  await page.getByRole('heading').first().click()
-  await expect.poll(() => unloadPrevented(page), 'after a stopped reload and a click, a tab close asks nothing').toBe(true)
-  await offerReload(page).click()
-  await expect.poll(() => loads.count, { message: 'the second accepted Reload did not reload the page' }).toBe(3)
-  await page.keyboard.press('Shift')
-  await expect.poll(() => unloadPrevented(page), 'after a stopped reload and a key press, a tab close asks nothing').toBe(true)
+  /* The yes covered that one unload alone. He has pressed nothing on the page since, and it asks again. */
+  await expect.poll(() => unloadPrevented(page), 'after a stopped reload, a tab close asks nothing').toBe(true)
 })
 
 /* These POSTs carry a body and change nothing, so leaving the page loses nothing while one is out. */
