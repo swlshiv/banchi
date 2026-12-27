@@ -756,7 +756,7 @@ test('ux-wave1: the Pricing tile headline is the count its subline names', async
 
 /* ux-wave1 R3. Each run row on Home names the date and the clock time the run was last touched and the
    quantity it holds. The date and the time come from the app's own formatters, so the case does not
-   hard-code a zone. The quantity is read as a number followed by "cards" or "copies".
+   hard-code a zone. The quantity is read as a number followed by "Cards".
 
    THE WIRE FIELDS (server/pipeline_routes.py:_summary). A joined run's count is `counts.cards_in`, which
    only `cli/cmd_join.py:record_join` writes. Before the join `counts` is empty, and the only card count
@@ -794,7 +794,7 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
      The expected words are literal: a formatter in this process would follow the machine's zone, not the page's. */
   expect(text, 'the row names the date').toContain('Sep 18, 2026')
   expect(text, 'the row names the clock time').toContain('9:05 AM')
-  expect(text, 'the row names the quantity the run holds (counts.cards_in)').toMatch(/\b12\s+(cards?|copies)\b/)
+  expect(text, 'the row names the quantity the run holds (counts.cards_in)').toMatch(/\b12\s+Cards\b/)
 })
 
 /* Home names each kind of run as Past Runs does (`run-panel.spec.ts`, over the same rows). */
@@ -825,7 +825,7 @@ test('ux-wave1: an unjoined Home run row still shows its card count from scope.c
   await expect(page.locator('main.home')).toBeVisible()
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the unjoined run row').toBeVisible()
-  expect(await row.innerText(), 'the unjoined row shows scope.cards').toMatch(/\b7\s+(cards?|copies)\b/)
+  expect(await row.innerText(), 'the unjoined row shows scope.cards').toMatch(/\b7\s+Cards\b/)
 })
 
 /* ux-wave1 R3b (owner ruling). A whole-box run that has not been joined shows how many of its cards were
@@ -846,7 +846,7 @@ test('ux-wave1: an unjoined whole-box run row shows how many cards it photograph
   await expect(page.locator('main.home')).toBeVisible()
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the whole-box run row').toBeVisible()
-  expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+(cards?|photographed)\b/)
+  expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+Cards\b/)
 })
 
 /* ONE COPY THAT SEVERAL ORDERS WANT. The resolver offers it to each of them, so no line is short: the shortage is the
