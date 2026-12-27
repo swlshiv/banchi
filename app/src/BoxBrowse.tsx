@@ -1497,7 +1497,7 @@ export function BoxBrowse({
       ? null
       : resolvedVariant !== null && (searchGroups?.length ?? 0) > 1
         ? 'printing'
-        : 'card'
+        : 'printing'
 
   const onShelf = useMemo(() => {
     if (shelf === null) return NO_ROWS
