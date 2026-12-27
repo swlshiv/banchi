@@ -67,7 +67,11 @@ harness/.cache
 # the opposite: real, local, and never in git. It holds a live map of what is in which box
 # and what it sold for, which is not a thing to push to a remote.
 runs/
+# Unanchored on purpose: a store at any depth, its weekly and dated snapshots included, stays out of a commit.
 inventory/
+# The line above matches a folder only, so a link to the live store at the root needs its own.
+# ignore-check: bare on purpose, see the note at the top of this file
+/inventory
 
 # Scope directories: symlinks to a SUBSET of a box, built when the app starts a run over a
 # selection rather than a whole box (`server/pipeline_routes.py`). Derived and swept after

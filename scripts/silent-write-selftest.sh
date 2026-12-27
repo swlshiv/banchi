@@ -47,7 +47,7 @@ trap cleanup EXIT
 
 say()  { printf '  %-6s %s\n' "$1" "$2"; }
 ok()   { pass=$((pass + 1)); say "ok" "$1"; }
-bad()  { fail=$((fail + 1)); say "FAIL" "$1"; }
+bad()  { fail=$((fail + 1)); printf 'FAIL   %s\n' "$1"; }
 
 # The hook, asked about one command exactly as Claude Code asks it: the payload on stdin, the
 # verdict as an exit code, the reason on stderr. `out` carries both streams so a failing case

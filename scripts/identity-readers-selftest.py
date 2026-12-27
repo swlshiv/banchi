@@ -94,7 +94,7 @@ def ok(condition: bool, label: str, detail: str = "") -> None:
         print(f"  ok     {label}")
     else:
         FAIL += 1
-        print(f"  FAIL   {label}")
+        print(f"FAIL   {label}")
         if detail:
             for line in str(detail).splitlines()[:8]:
                 print(f"         {line}")
@@ -288,7 +288,7 @@ def run_mutated(key: str) -> int:
             traceback.print_exc()
             global FAIL
             FAIL += 1
-            print(f"  FAIL   suite raised {exc!r} — counted as a failure, not swallowed")
+            print(f"FAIL   suite raised {exc!r} — counted as a failure, not swallowed")
     finally:
         resolve_path.write_text(original, encoding="utf-8")
         bak_path.unlink()
