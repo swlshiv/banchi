@@ -3391,7 +3391,7 @@ export function BoxBrowse({
                             ? 'Every copy of it is sold, retired or moved.'
                             : facetActive
                               ? 'Every match is sold, retired or moved.'
-                              : `Every card that matches “${answeredText}” is sold, retired or moved.`
+                              : `Every card that matches “${query.trim()}” is sold, retired or moved.`
                       }
                       actions={
                         <>
