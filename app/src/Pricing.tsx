@@ -157,7 +157,7 @@ import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { boxTitle, count } from './kit/dataRules'
-import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, type PricesRead } from './SendCard'
+import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, useUnsettledPress, type PricesRead } from './SendCard'
 import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, why as whyNotSent, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
@@ -4423,6 +4423,7 @@ export function Pricing() {
      sends them, writes a file of them or prices them in bulk is on. */
   const tableLanding = loading || (hashStamp !== null && sheet !== null && sheetFor !== hashStamp)
 
+  const unsettledPress = useUnsettledPress()
   /* THE MASTER-SET TAKE-OFFS STILL OWED are read with the worklist, so the bar's first paint holds their line (D313). */
   const owedTakeOffs = useOwedTakeOffs()
   useEffect(() => {
@@ -4897,6 +4898,7 @@ export function Pricing() {
             saveFailed={saveFailed}
             saveUnconfirmed={saveUnconfirmed}
             quantities={quantitiesAsked}
+            unsettled={unsettledPress}
             owed={owedTakeOffs}
             revision={readRevision}
             held={loading}

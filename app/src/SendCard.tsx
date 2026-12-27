@@ -161,8 +161,15 @@ type PressOut = {
   readonly prices: readonly PriceChange[]
   readonly moves: readonly LiveMove[]
 }
-/** A press whose answer was lost. `after` is the read mark `pressOutcome` waits past. */
-type LostPress = PressOut & { readonly after: number; readonly failure: PressFailure }
+/** The one press that is out and not settled. `lost` is null while its answer is still awaited, and set once that
+ *  answer is lost: `after` is the read mark `pressOutcome` waits past. */
+type Unsettled = PressOut & { readonly lost: { readonly after: number; readonly failure: PressFailure } | null }
+
+/** THE SCREEN HOLDS IT, beside the numbers the press carried: the card is not drawn on every view of that screen, and a
+ *  press must stay unsettled for as long as those numbers last. */
+export function useUnsettledPress() {
+  return useState<Unsettled | null>(null)
+}
 
 const copiesOf = (n: number): string => count(n, 'copy', 'copies')
 
@@ -2344,6 +2351,7 @@ export function SendCard({
   saveFailed,
   saveUnconfirmed,
   quantities,
+  unsettled,
   owed,
   revision,
   held,
@@ -2394,6 +2402,8 @@ export function SendCard({
   readonly saveUnconfirmed: () => boolean
   /** The numbers typed on the rows, read once, at the press. */
   readonly quantities: () => AskedByHand
+  /** The press that is out and not settled, held by the screen (`useUnsettledPress`). */
+  readonly unsettled: ReturnType<typeof useUnsettledPress>
   /** The master-set take-offs still owed, read by the screen with the worklist: it draws the bar
    *  while one is owed, even when nothing else waits to send. */
   readonly owed: OwedTakeOffs
@@ -2431,11 +2441,12 @@ export function SendCard({
   }, [live.checking, reloadOwed])
   const whyId = useId()
   const unreadId = useId()
-  /* A PRESS WHOSE ANSWER WAS LOST, until a receipt or the lack of one settles it (`pressOutcome`). Send, the file
-     press and every resend are off till then, and what was typed stays. */
-  const [lost, setLost] = useState<LostPress | null>(null)
-  const lostSays = lost === null ? null : pressOutcome(live, lost.id, lost.after)
-  const sendWaits = held || lost !== null
+  /* A PRESS THAT IS OUT, until its answer, or for a lost answer a receipt or the lack of one (`pressOutcome`),
+     settles it. Send, the file press and every resend are off till then, and what was typed stays. */
+  const [pressOut, setPressOut] = unsettled
+  const lost = pressOut?.lost ?? null
+  const lostSays = pressOut === null || lost === null ? null : pressOutcome(live, pressOut.id, lost.after)
+  const sendWaits = held || pressOut !== null
   /* A SEND STATUS THAT COULD NOT BE READ HOLDS SEND AND EVERY RESEND: what stands at TCGplayer is unknown. The owed
      take-off presses stay on. */
   const unread = live.unread !== null
@@ -2444,7 +2455,7 @@ export function SendCard({
   const offLine = unread
     ? lost === null
       ? 'Could not read your last sends, so Send is off.'
-      : `Banchi does not know yet whether that ${lost.download ? 'file was written' : 'send went'}, so Send is off.`
+      : `Banchi does not know yet whether that ${pressOut?.download ? 'file was written' : 'send went'}, so Send is off.`
     : pricesRead === 'unread'
       ? 'Could not read your new prices, so Send is off.'
       : null
@@ -2563,17 +2574,21 @@ export function SendCard({
   /* A LOST PRESS IS SETTLED BY WHAT THE RECEIPTS SAY OF ITS OWN ID. A send that ended unconfirmed counts as gone: its
      copies are held, so the numbers typed for it must not ride a second press. */
   useEffect(() => {
-    if (lost === null || lostSays === null || lostSays === 'running' || lostSays === 'unread') return
-    setLost(null)
+    if (pressOut === null || pressOut.lost === null || lostSays === null || lostSays === 'running' || lostSays === 'unread') return
+    setPressOut(null)
     /* The press's own re-read ran when the answer was lost, which may be before the send ended. */
     reloadOwed()
     if (lostSays !== 'nothing' && lostSays.state !== 'failed') {
-      went(lost, { ...lostSays.kept_suggestions, send: lostSays, console: '' })
+      went(pressOut, { ...lostSays.kept_suggestions, send: lostSays, console: '' })
       return
     }
+    /* A CARD DRAWN AGAIN HAS FORGOTTEN WHICH PRESS IT WAS, and Try Again repeats it: a file press must not send. */
+    setIntent(pressOut.download ? 'download' : 'send')
+    setOnly(pressOut.alone ? pressOut.prices : null)
     const why = lostSays === 'nothing' ? null : lostSays.failure
-    refuse(why === null ? lost.failure : { code: why.code, message: why.message, kind: 'refusal', press: lost.failure.press })
-  }, [lost, lostSays, went, refuse, reloadOwed])
+    const { failure: said } = pressOut.lost
+    refuse(why === null ? said : { code: why.code, message: why.message, kind: 'refusal', press: said.press })
+  }, [pressOut, setPressOut, lostSays, went, refuse, reloadOwed])
 
   /* THE PRESS WAITS FOR THE SAVE RATHER THAN RACING IT: the server writes the file from the
      prices on disk, so a press with a save in flight would send the price before the last one
@@ -2608,14 +2623,16 @@ export function SendCard({
     const asked = quantities()
     /* THIS PRESS'S OWN ID, which its receipt gives back: another tab's send is never taken for it. */
     const id = newCaptureId()
-    let out: PressOut = { id, asked, download, alone: false, prices: [], moves: [] }
+    let sending: PressOut = { id, asked, download, alone: false, prices: [], moves: [] }
+    setPressOut({ ...sending, lost: null })
     void (async () => {
       try {
         /* THE LEFT-OUT PRICES ALONE: no run, no live-copy move, each against the live price the owner was shown. */
         if (only !== null && !download) {
-          out = { ...out, alone: true, prices: only }
+          sending = { ...sending, alone: true, prices: only }
           const answer = await afterWrite(() => sendCopies([], { prices: only, revision: revision(), pressId: id }), sendKind)
-          went(out, answer)
+          went(sending, answer)
+          setPressOut(null)
           return
         }
         const prices = [...priceChanges, ...listed, ...carried].map((change) =>
@@ -2627,27 +2644,28 @@ export function SendCard({
         ]
         /* KEPT SUGGESTIONS ALONE NEED NO RUN: each is a price-only row on a listing that is already live. */
         /* THE OWED TAKE-OFFS AND THE PRICES ARE READ AGAIN WHATEVER THE SEND CAME TO (`afterWrite`, D73): a send the server failed may still have gone. */
-        out = { ...out, prices, moves }
+        sending = { ...sending, prices, moves }
         const answer = await afterWrite(() =>
           !download && runs.length === 0 && moves.length === 0 && prices.length > 0 && prices.every((one) => one.source === 'suggested')
             ? sendSuggestions(prices, revision(), id)
             : sendCopies(runs, { download, splitThreshold: download && split, quantities: asked.sent, prices, moves, revision: revision(), pressId: id }),
           sendKind,
         )
-        went(out, answer)
+        went(sending, answer)
+        setPressOut(null)
       } catch (err) {
         const failed = describeFailure(err)
         const said = { ...failed, noAnswer: gotNoAnswer(err), press }
         /* THE ANSWER NEVER ARRIVED, so nothing is said of the press until its receipt is read. */
         const after = await readIfUnanswered(failed)
+        setPressOut(after === null ? null : { ...sending, lost: { after, failure: said } })
         if (after === null) refuse(said)
-        else setLost({ ...out, after, failure: said })
       } finally {
         setPhase('idle')
         void refreshLive()
       }
     })()
-  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, revision, went, refuse, copies, heldCopies])
+  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, revision, went, refuse, copies, heldCopies, setPressOut])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
@@ -2731,8 +2749,10 @@ export function SendCard({
         : latest.state === 'checked' && (namesUnpulled(latest) || (Number.isFinite(settledAt) && Date.now() - settledAt < STANDS_MS))
           ? latest
           : null
-  /* A LOST PRESS THE SERVER STILL RUNS has no receipt until it has read TCGplayer. */
-  const running = open.some((send) => send.state === 'sending') || lostSays === 'running'
+  /* A LOST PRESS THE SERVER STILL RUNS has no receipt until it has read TCGplayer. A card drawn again while a send's
+     answer is still awaited says so too. */
+  const awaited = phase === 'idle' && pressOut !== null && pressOut.lost === null && !pressOut.download
+  const running = open.some((send) => send.state === 'sending') || lostSays === 'running' || awaited
   /* THE PRICES THE STANDING SEND LEFT OUT. A row that adds copies, and a card with no tick to send on, gets no press. */
   const movedPrices = standing === null ? [] : movedLeft(standing)
   const again = movedPrices.filter((row) => !lapsed.includes(row.sku))
