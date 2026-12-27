@@ -5,6 +5,7 @@
 
 .gallery { display: flex; flex-direction: column; }
 .kit-head { margin-bottom: var(--bn-6); }
+.kit-keycap:hover { background: red; }
 
 .kit-layout {
   display: grid;
