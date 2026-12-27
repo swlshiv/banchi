@@ -3835,7 +3835,7 @@ def _mend_takes() -> None:
         for sku, n in gone.items():
             listing = writable.inventory.listings.get(sku)
             if listing is not None:
-                listing.bump(master.PUSHED, -n)
+                listing.unpush(n, None)
 
 
 def _stopped_uncounted(record: dict, now: datetime) -> bool:

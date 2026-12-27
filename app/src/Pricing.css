@@ -356,9 +356,9 @@ span.pricing-thumb { cursor: default; }
 .pricing-bought { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-end; column-gap: var(--bn-2); min-width: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 /* The way out is a link in the row's link ink. A button's box would add height, so its press area
    reaches past the words instead. */
-.pricing-way { position: relative; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--bn-accent); cursor: pointer; white-space: nowrap; text-decoration: none; }
+.pricing-way { position: relative; border: 0; background: none; padding: 0; font: inherit; font-weight: var(--bn-w-strong); color: var(--bn-accent); cursor: pointer; white-space: nowrap; text-decoration: none; }
 .pricing-way:hover { text-decoration: underline; }
-.pricing-way:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; border-radius: var(--bn-r-sm); }
+.pricing-way:focus-visible { outline: var(--bn-ring-w) solid var(--bn-accent); outline-offset: var(--bn-ring-gap); border-radius: var(--bn-r-sm); }
 .pricing-way::after { content: ''; position: absolute; inset: calc((1em * var(--bn-lh-tight) - var(--bn-control-h-sm)) / 2) 0; }
 @container bn-page (min-width: 560px) {
   /* Out of the grid's flow, inside one grid area: it takes no track and adds no height. A new copy

@@ -723,17 +723,25 @@ def _placed_since(placed_at: Optional[str], moment: Optional[str]) -> bool:
     return first is not None and since is not None and first >= since
 
 
+def _shipped_by(record: OrderRecord) -> Optional[datetime]:
+    """The latest moment a shipped order's package can have left: when the store last saw the order
+    change (`changed_at`), which is no earlier than its placing. None where either time cannot be
+    read. NOT THE PLACING: a card captured after an order was placed can still be in its package."""
+    placed, seen = clock.latest_moment(record.placed_at), clock.parse(record.changed_at)
+    return None if placed is None or seen is None else max(placed, seen)
+
+
 def _held_by_capture(
     owing: Sequence[Tuple[OrderRecord, int]], captured: Sequence[Optional[str]]
 ) -> List[Tuple[OrderRecord, int]]:
     """What each order holds. An open order holds all it still owes. A shipped one holds no more
-    copies than were captured by the time it was placed and that a shipped order placed before it
-    does not hold: a card captured after it cannot have left in that package. What open orders hold
-    takes nothing from that bound, since a later copy can still fill an open order. `captured` is when
-    each copy on hand was captured. A copy or an order with no readable time counts as captured
-    before."""
+    copies than were captured by the time it can have shipped (`_shipped_by`) and that a shipped
+    order before it does not hold: a card captured later cannot have left in that package. What open
+    orders hold takes nothing from that bound, since a later copy can still fill an open order.
+    `captured` is when each copy on hand was captured. A copy with no capture time counts as captured
+    before, and an order with no such time can hold any copy."""
     taken = [clock.parse(stamp) for stamp in captured]
-    placed = [(clock.latest_moment(record.placed_at), record, owed) for record, owed in owing]
+    placed = [(_shipped_by(record), record, owed) for record, owed in owing]
     out: List[Tuple[OrderRecord, int]] = []
     shipped_held = 0
     # THE ORDER WITH THE FEWEST COPIES TO HOLD GOES FIRST, and one with no time can hold any.
@@ -911,12 +919,16 @@ class Bought(NamedTuple):
             if clock.earliest_moment(line.placed_at) is None
         )
 
-    def marked_after(self, read: Optional[datetime], since: Optional[str] = None) -> int:
-        """The hand marks made after `read`. With `since`, only those that stand for an order placed
-        since it."""
+    def marks_after(self, read: Optional[datetime], since: Optional[str] = None) -> List[datetime]:
+        """When each hand mark after `read` was made. With `since`, only those that stand for an order
+        placed since it."""
         if read is None:
-            return 0
-        return sum(1 for at, placed in self.marks if at > read and (since is None or _placed_since(placed, since)))
+            return []
+        return [at for at, placed in self.marks if at > read and (since is None or _placed_since(placed, since))]
+
+    def marked_after(self, read: Optional[datetime]) -> int:
+        """How many hand marks were made after `read`."""
+        return len(self.marks_after(read))
 
     def taken_from(
         self,
@@ -2097,7 +2109,7 @@ class Ledger:
         still owes (`open_quantity`'s rule) and each copy on a shipped order with no card recorded,
         both as `order_sales` reads them. `lines` is this SKU's entry of `lines_by_sku`, `sold` and
         `pulled` are `order_sales`' own, and `captured` is when each copy on hand was captured. A
-        shipped order holds no copy captured after it was placed (`_held_by_capture`).
+        shipped order holds no copy captured after it can have shipped (`_held_by_capture`).
 
         ONLY AN ORDER THE READING CAN SHOW. One placed after `read_at` is still inside
         TCGplayer's figure, so counting it too would take one sale off twice. An order whose time
