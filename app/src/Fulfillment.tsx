@@ -1965,8 +1965,9 @@ export function Fulfillment() {
     }
   })
 
-  /* Words that stand on a card are lost with the screen, so a leave or a reload stores them as their receipt. A card
-     whose press a read still has to settle is left to that read, which says it. */
+  /* Words that stand on a card are lost with the screen, so they are stored as their receipt: with each save of the
+     sitting, which a tab the browser kills has already had, and on a leave or a reload. A card whose press a read
+     still has to settle is left to that read, which says it. */
   const keepWords = useRef<() => void>(() => undefined)
   useLayoutEffect(() => {
     keepWords.current = () => {
@@ -2272,8 +2273,9 @@ export function Fulfillment() {
       over: settledOver(lost.current, sentSale()),
       waiting: waitingSales(),
     })
-    /* `selling`: a sale that ends drops the stored one. */
-  }, [sales, cards, pulledKey, chosenKey, query, openMore, allOwed, restored, selling])
+    keepWords.current()
+    /* `selling`: a sale that ends drops the stored one. `trouble`: words that go take their stored receipt along. */
+  }, [sales, cards, pulledKey, chosenKey, query, openMore, allOwed, restored, selling, trouble])
 
   /* R19: the stale notice floats and stays until it is dismissed or its cause clears; a new failure shows it again. */
   /* The page keeps room for the receipt sheet's REAL height, not its cap: a cap-sized room beside the banner's

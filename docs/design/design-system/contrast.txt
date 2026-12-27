@@ -1,0 +1,89 @@
+== light {'bg': '#f4f5f8', 'surface': '#ffffff', 'surface-2': '#eceef2', 'surface-3': '#f7f8fa'}
+  word ink-3 #666c76: accent-tint on bg 4.24, accent-tint on surface-3 4.34
+  word accent #3d5af1: accent-tint on bg 4.28, accent-tint on surface-3 4.39
+  word ok #15803d: accent-tint on bg 4.02, accent-tint on surface-3 4.12, surface-2 4.32, hover on bg 4.33, accent-tint on surface 4.36, row-stripe+accent-tint on surface 4.36, hover on surface-3 4.44
+  word warn #b45309: accent-tint on bg 4.03, accent-tint on surface-3 4.12, surface-2 4.32, hover on bg 4.34, accent-tint on surface 4.37, row-stripe+accent-tint on surface 4.37, hover on surface-3 4.45
+  word live #d63d2b: accent-tint on bg 3.69, accent-tint on surface-3 3.78, surface-2 3.96, hover on bg 3.97, accent-tint on surface 4.0, row-stripe+accent-tint on surface 4.0, hover on surface-3 4.08
+  word nav-label-2 var(--bn-ink-3): accent-tint on bg 4.24, accent-tint on surface-3 4.34
+  word nav-label-3 var(--bn-ink-3): accent-tint on bg 4.24, accent-tint on surface-3 4.34
+  word nav-label-4 var(--bn-ink-3): accent-tint on bg 4.24, accent-tint on surface-3 4.34
+  word nav-accent-2 var(--bn-accent): accent-tint on bg 4.28, accent-tint on surface-3 4.39
+  word nav-accent-3 var(--bn-accent): accent-tint on bg 4.28, accent-tint on surface-3 4.39
+  word nav-accent-4 var(--bn-accent): accent-tint on bg 4.28, accent-tint on surface-3 4.39
+  mark ink-4 #7f8791: accent-tint on bg 2.91, accent-tint on surface-3 2.99
+  mark field-edge var(--bn-ink-4): accent-tint on bg 2.91, accent-tint on surface-3 2.99
+  mark line-strong rgba(15, 18, 23, 0.16): surface-2 1.4, accent-tint on surface 1.4, accent-tint on surface-3 1.4, hover on surface-3 1.4, accent-tint on bg 1.4, hover on bg 1.4, row-stripe+accent-tint on surface 1.4
+  mark line-focus rgba(61, 90, 241, 0.55): accent-tint on bg 2.14, accent-tint on surface-3 2.16, surface-2 2.21, accent-tint on surface 2.21, hover on bg 2.21, row-stripe+accent-tint on surface 2.21, hover on surface-3 2.24
+  accent tag on surface: ink 4.65 pill 5.84 | on a selected row: ink 4.08 pill 5.12
+  accent tag on surface-3: ink 4.39 pill 5.51 | on a selected row: ink 3.86 pill 4.85
+  ok tag on surface: ink 4.39 pill 5.20 | on a selected row: ink 3.86 pill 4.57
+  ok tag on surface-3: ink 4.15 pill 4.91 | on a selected row: ink 3.66 pill 4.33
+  warn tag on surface: ink 4.37 pill 5.18 | on a selected row: ink 3.84 pill 4.56
+  warn tag on surface-3: ink 4.13 pill 4.90 | on a selected row: ink 3.65 pill 4.32
+  danger tag on surface: ink 5.54 pill 5.85 | on a selected row: ink 4.85 pill 5.12
+  danger tag on surface-3: ink 5.23 pill 5.52 | on a selected row: ink 4.59 pill 4.85
+  live tag on surface: ink 3.95 pill 5.43 | on a selected row: ink 3.47 pill 4.77
+  live tag on surface-3: ink 3.74 pill 5.13 | on a selected row: ink 3.29 pill 4.52
+== dark {'bg': '#0c0e12', 'surface': '#14171c', 'surface-2': '#090b0e', 'surface-3': '#1b1f26'}
+  word ink-3 #838b98: accent-tint on surface-3 3.86, accent-tint on surface 4.25, row-stripe+accent-tint on surface 4.25, hover on surface-3 4.31
+  word danger #ff5c5c: accent-tint on surface-3 4.38
+  word nav-label-2 var(--bn-ink-3): accent-tint on surface-3 3.86, accent-tint on surface 4.25, row-stripe+accent-tint on surface 4.25, hover on surface-3 4.31
+  word nav-label-3 var(--bn-ink-3): accent-tint on surface-3 3.86, accent-tint on surface 4.25, row-stripe+accent-tint on surface 4.25, hover on surface-3 4.31
+  word nav-label-4 var(--bn-ink-3): accent-tint on surface-3 3.86, accent-tint on surface 4.25, row-stripe+accent-tint on surface 4.25, hover on surface-3 4.31
+  mark ink-4 #707886: accent-tint on surface-3 2.98
+  mark field-edge var(--bn-ink-4): accent-tint on surface-3 2.98
+  mark line-strong rgba(255, 255, 255, 0.16): surface-2 1.53, bg 1.56, surface 1.63, hover on bg 1.63, surface-3 1.66, hover on surface 1.66, accent-tint on surface-3 1.66
+  mark line-focus rgba(129, 146, 255, 0.6): accent-tint on surface-3 2.66, accent-tint on surface 2.81, row-stripe+accent-tint on surface 2.81, hover on surface-3 2.83, accent-tint on bg 2.96, hover on surface 2.97
+  accent tag on surface: ink 5.10 pill 6.15 | on a selected row: ink 4.07 pill 4.92
+  accent tag on surface-3: ink 4.64 pill 5.59 | on a selected row: ink 3.72 pill 4.49
+  ok tag on surface: ink 7.62 pill 7.62 | on a selected row: ink 6.09 pill 6.09
+  ok tag on surface-3: ink 6.91 pill 6.91 | on a selected row: ink 5.56 pill 5.56
+  warn tag on surface: ink 6.84 pill 6.84 | on a selected row: ink 5.49 pill 5.49
+  warn tag on surface-3: ink 6.21 pill 6.21 | on a selected row: ink 5.02 pill 5.02
+  danger tag on surface: ink 4.99 pill 5.85 | on a selected row: ink 4.04 pill 4.74
+  danger tag on surface-3: ink 4.56 pill 5.35 | on a selected row: ink 3.71 pill 4.34
+  live tag on surface: ink 5.10 pill 7.74 | on a selected row: ink 4.14 pill 6.28
+  live tag on surface-3: ink 4.66 pill 7.07 | on a selected row: ink 3.79 pill 5.76
+== abyssal {'bg': '#050d14', 'surface': '#0a1c2c', 'surface-2': '#040b12', 'surface-3': '#0f2740'}
+  word danger #ff2e6d: accent-tint on surface-3 2.86, row-stripe+accent-tint on surface 2.97, accent-tint on surface 3.3, hover on surface-3 3.69, row-stripe on surface-3 3.82, accent-tint on bg 3.94, surface-3 4.24
+  word live #ff5a36: accent-tint on surface-3 3.3, row-stripe+accent-tint on surface 3.42, accent-tint on surface 3.8, hover on surface-3 4.26, row-stripe on surface-3 4.41
+  word pill-ink-danger #ff2e6d: accent-tint on surface-3 2.86, row-stripe+accent-tint on surface 2.97, accent-tint on surface 3.3, hover on surface-3 3.69, row-stripe on surface-3 3.82, accent-tint on bg 3.94, surface-3 4.24
+  word pill-ink-live #ff5a36: accent-tint on surface-3 3.3, row-stripe+accent-tint on surface 3.42, accent-tint on surface 3.8, hover on surface-3 4.26, row-stripe on surface-3 4.41
+  word nav-label-3 var(--bn-nav-accent-3): accent-tint on surface-3 3.58, row-stripe+accent-tint on surface 3.72, accent-tint on surface 4.13
+  word nav-label-4 var(--bn-nav-accent-4): accent-tint on surface-3 3.14, row-stripe+accent-tint on surface 3.26, accent-tint on surface 3.62, hover on surface-3 4.06, row-stripe on surface-3 4.2, accent-tint on bg 4.32
+  word nav-accent-3 #ff6a2e: accent-tint on surface-3 3.58, row-stripe+accent-tint on surface 3.72, accent-tint on surface 4.13
+  word nav-accent-4 #ff2ec4: accent-tint on surface-3 3.14, row-stripe+accent-tint on surface 3.26, accent-tint on surface 3.62, hover on surface-3 4.06, row-stripe on surface-3 4.2, accent-tint on bg 4.32
+  mark line-strong rgba(180, 230, 255, 0.20): surface-2 1.61, bg 1.62, accent-tint on surface-3 1.62, row-stripe+accent-tint on surface 1.64, accent-tint on surface 1.67, row-stripe on bg 1.69, hover on bg 1.7
+  accent tag on surface: ink 7.70 pill 8.45 | on a selected row: ink 5.26 pill 5.77
+  accent tag on surface-3: ink 6.67 pill 7.32 | on a selected row: ink 4.66 pill 5.11
+  ok tag on surface: ink 8.81 pill 8.81 | on a selected row: ink 6.01 pill 6.01
+  ok tag on surface-3: ink 7.64 pill 7.64 | on a selected row: ink 5.33 pill 5.33
+  warn tag on surface: ink 6.96 pill 6.96 | on a selected row: ink 4.87 pill 4.87
+  warn tag on surface-3: ink 6.10 pill 6.10 | on a selected row: ink 4.33 pill 4.33
+  danger tag on surface: ink 4.25 pill 4.25 | on a selected row: ink 3.11 pill 3.11
+  danger tag on surface-3: ink 3.78 pill 3.78 | on a selected row: ink 2.76 pill 2.76
+  live tag on surface: ink 4.55 pill 4.55 | on a selected row: ink 3.30 pill 3.30
+  live tag on surface-3: ink 4.04 pill 4.04 | on a selected row: ink 2.94 pill 2.94
+== carnival {'bg': '#0f0817', 'surface': '#1c0f28', 'surface-2': '#0b0512', 'surface-3': '#291536'}
+  word ink-3 #ad95c6: accent-tint on surface-3 4.35
+  word danger #ff1a63: accent-tint on surface-3 3.08, row-stripe+accent-tint on surface 3.23, accent-tint on surface 3.42, accent-tint on bg 3.81, hover on surface-3 3.92, row-stripe on surface-3 4.22, hover on surface 4.35
+  word live #ff3b3b: accent-tint on surface-3 3.27, row-stripe+accent-tint on surface 3.44, accent-tint on surface 3.64, accent-tint on bg 4.06, hover on surface-3 4.17
+  word pill-ink-danger #ff1a63: accent-tint on surface-3 3.08, row-stripe+accent-tint on surface 3.23, accent-tint on surface 3.42, accent-tint on bg 3.81, hover on surface-3 3.92, row-stripe on surface-3 4.22, hover on surface 4.35
+  word pill-ink-live #ff3b3b: accent-tint on surface-3 3.27, row-stripe+accent-tint on surface 3.44, accent-tint on surface 3.64, accent-tint on bg 4.06, hover on surface-3 4.17
+  word nav-label-3 var(--bn-nav-accent-3): accent-tint on surface-3 3.26, row-stripe+accent-tint on surface 3.43, accent-tint on surface 3.63, accent-tint on bg 4.04, hover on surface-3 4.16, row-stripe on surface-3 4.48
+  word nav-label-4 var(--bn-nav-accent-4): accent-tint on surface-3 3.86, row-stripe+accent-tint on surface 4.05, accent-tint on surface 4.29
+  word nav-accent-3 #ff2e7a: accent-tint on surface-3 3.26, row-stripe+accent-tint on surface 3.43, accent-tint on surface 3.63, accent-tint on bg 4.04, hover on surface-3 4.16, row-stripe on surface-3 4.48
+  word nav-accent-4 #c86bff: accent-tint on surface-3 3.86, row-stripe+accent-tint on surface 4.05, accent-tint on surface 4.29
+  mark ink-4 #8c76a8: accent-tint on surface-3 2.91
+  mark field-edge var(--bn-ink-4): accent-tint on surface-3 2.91
+  mark line-strong rgba(240, 210, 255, 0.20): surface-2 1.57, bg 1.6, row-stripe on bg 1.64, accent-tint on surface-3 1.66, surface 1.67, row-stripe+accent-tint on surface 1.67, row-stripe on surface 1.68
+  accent tag on surface: ink 8.54 pill 9.54 | on a selected row: ink 5.78 pill 6.46
+  accent tag on surface-3: ink 7.68 pill 8.58 | on a selected row: ink 5.27 pill 5.89
+  ok tag on surface: ink 9.74 pill 9.74 | on a selected row: ink 6.68 pill 6.68
+  ok tag on surface-3: ink 8.83 pill 8.83 | on a selected row: ink 6.12 pill 6.12
+  warn tag on surface: ink 7.15 pill 7.15 | on a selected row: ink 4.87 pill 4.87
+  warn tag on surface-3: ink 6.44 pill 6.44 | on a selected row: ink 4.44 pill 4.44
+  danger tag on surface: ink 4.15 pill 4.15 | on a selected row: ink 2.99 pill 2.99
+  danger tag on surface-3: ink 3.76 pill 3.76 | on a selected row: ink 2.72 pill 2.72
+  live tag on surface: ink 4.21 pill 4.21 | on a selected row: ink 3.00 pill 3.00
+  live tag on surface-3: ink 3.82 pill 3.82 | on a selected row: ink 2.73 pill 2.73

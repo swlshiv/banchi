@@ -24,6 +24,10 @@ export type Stage = 'pull' | 'ship'
  *  that needs a person. */
 export const SHIP_LANES: readonly ShippingLane[] = ['envelope', 'parcel', 'unjudged']
 
+/** What the messages about one copy's sale and its reversal are filed under, so the newer words take the older ones'
+ *  place (`toastOnce`). */
+export const saleAbout = (cid: string): string => `sale/${cid}`
+
 /** One recorded pull: the copy it took, and the words its toast and its undo say. */
 export type PullNote = {
   readonly target: PullTarget
@@ -112,22 +116,23 @@ function holding(batch: ShippingBatch | null): Pick<HubState, 'heldUntil' | 'los
   return { heldUntil: Date.now() + left, lost: null }
 }
 
-/* A paste outlives the screen it was typed on, so its hold on the page does too. */
-let releasePaste: (() => void) | null = null
+/* A paste and a read export outlive the screen that took them, so their hold on the page does too. An export that
+ * the server dropped, or that has no order, leaves a reload nothing to lose. */
+let releaseHub: (() => void) | null = null
 
-function holdPaste(): void {
-  const typed = state.paste.trim() !== ''
-  if (typed && releasePaste === null) releasePaste = holdUnsavedWork()
-  if (!typed && releasePaste !== null) {
-    releasePaste()
-    releasePaste = null
+function holdHub(): void {
+  const waits = state.paste.trim() !== '' || (state.batch !== null && state.lost === null && state.batch.shipments > 0)
+  if (waits && releaseHub === null) releaseHub = holdUnsavedWork()
+  if (!waits && releaseHub !== null) {
+    releaseHub()
+    releaseHub = null
   }
 }
 
 export function setHub(patch: Partial<HubState> | ((current: HubState) => Partial<HubState>)): void {
   const next = typeof patch === 'function' ? patch(state) : patch
   state = { ...state, ...next, ...(next.batch === undefined ? {} : holding(next.batch)) }
-  holdPaste()
+  holdHub()
   for (const listener of listeners) listener()
 }
 

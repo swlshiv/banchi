@@ -1294,6 +1294,49 @@ def case_do_search_hyphen_splits_the_number_never_joins_it() -> None:
         "match.match_query('002-64', numbers=['002/064']) is True — the composed form still resolves",
     )
 
+    # A SET CODE'S HYPHEN IS PART OF THE CARD'S OWN CODE: the term has a letter, so the matcher
+    # also reads it whole (`OP1-001` is `OP01-001` with the zero left out), and the candidate
+    # step must offer the card. Exact sets, so no look-alike card rides along.
+    with Store().write() as snapshot:
+        inv = snapshot.inventory
+        for i, (number, sku) in enumerate(
+            (
+                ("OP01-001", "9101"), ("OP01-002", "9102"), ("ST01-001", "9103"),
+                ("001/298", "9104"), ("R06a", "9105"), ("001/264", "9106"), ("TG05/TG30", "9107"),
+                ("OP01-010", "9108"), ("OP10-001", "9109"),
+            ),
+            start=3,
+        ):
+            inv.cards[f"1/{i}"] = master.Card(box=1, index=i, name="Some Card", number=number, sku=sku)
+
+    for query in ("OP01-001", "op1001", "OP1-001", "#op1-001"):
+        equal(
+            {g["sku"] for g in cs.do_search(query)["groups"]},
+            {"9101"},
+            f"do_search({query!r}) finds the One Piece card 'OP01-001' and no other",
+        )
+
+    # A SET-10 NUMBER TYPED PART WAY NEVER SHOWS A SET-1 CARD: the set code's hyphen stays in the
+    # form, so `OP10-01` and `OP01-001` do not both read as `op1001`.
+    for query in ("OP10-01", "OP10-10"):
+        equal(
+            {g["sku"] for g in cs.do_search(query)["groups"]},
+            set(),
+            f"do_search({query!r}) shows no card: a part-typed set-10 number is not a set-1 number",
+        )
+    equal(
+        {g["sku"] for g in cs.do_search("OP10-001")["groups"]},
+        {"9109"},
+        "do_search('OP10-001') finds the set-10 card 'OP10-001' and no other",
+    )
+
+    # Riftbound and Pokemon numbers find no more cards than their own.
+    for query, sku in (
+        ("001/298", "9104"), ("1-298", "9104"), ("R6a", "9105"),
+        ("1/264", "9106"), ("001-264", "9106"), ("TG5/TG30", "9107"),
+    ):
+        equal({g["sku"] for g in cs.do_search(query)["groups"]}, {sku}, f"do_search({query!r}) finds only its own card")
+
 
 def case_do_search_dotted_initials_are_brought_back() -> None:
     """SUPERSEDES `case_do_search_fold_deletion_narrowed_bf_to_the_accepted_floor`

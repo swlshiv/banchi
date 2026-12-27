@@ -302,6 +302,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D285`, `D132`, `D217`
 - `app/src/liveCheck.ts` — WHEN THE LIVE CHECK AFTER A SEND RUNS (the owner's Q3 ruling), the send status both send presses read, and whether a failed press may have gone.
   - Decisions: `D273`
+- `app/src/markdownResult.tsx` — What a price change on live listings says back: what a press sent, refused and left out, and what the check after the wait found. Pricing and the send card draw it.
 - `app/src/main.tsx` — Mounts App, and fixes the stylesheet order: tokens, then base, then the kit — every later sheet resolves against tokens, and a screen sheet outranks the kit by arriving after it. In `vite dev` only, and only in a browser no test runner drives, it also mounts the Agentation note toolbar in a root of its own beside `#root`, aimed at this checkout's notes port, after starting React Grab (`devGrab.ts`) so React Grab's click shield sits first; `vite build` drops both. Decisions: D43.
   - Decisions: `D13`, `D94`, `D43`
 - `app/src/mixPivot.ts` — The Mix pivot's pure math: nine dimensions, eight measures, `pivot`, `optionCounts`, `priceBand`, `soldShare` (a SKU's refund-adjusted gross split over its sold cards, for revenue) and `unitPrices` (what one copy sold for, for the price band and median).
@@ -350,7 +351,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D68`, `D92`, `D67`, `D58`, `D41`
 - `app/src/tabTitle.ts` — The tab title function, one fixed string per screen: its own module so a unit test imports it without the shell's CSS and React.
   - Decisions: `D5`, `D275`
-- `app/src/takeOff.ts` — The master-set take-off's one vocabulary: where a take-off stands as the screens say it (offer, sent, failed, matches, onway, nosession), one card's press with every refusal read as a view, and one entry of the owed list's press answered the same way.
+- `app/src/takeOff.ts` — The master-set take-off's one vocabulary: where a take-off stands as the screens say it (offer, sent, failed, matches, onway, nosession, unconfirmed), one card's press with every refusal read as a view, and one entry of the owed list's press answered the same way.
   - Decisions: `D100`, `D196`, `D269`
 - `app/src/tokens.css` — BANCHI'S TOKENS, and the only file in app/ allowed to write a color.
   - Decisions: `D110`, `D50`, `D197`, `D309`, `D272`, `D313`, `D5`, `D13`, `D18`, `D32`, `D94`
@@ -362,7 +363,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D3`, `D21`, `D22`, `D23`, `D24`, `D76`, `D65`, `D10`, `D6`, `D172`, `D58`, `D138`, `D73`, `D301`, `D67`, `D36`, `D213`, `D83`, `D89`, `D55`, `D252`, `D313`, `D26`, `D7`, `D115`, `D8`, `D11`, `D87`, `D9`, `D5`, `D134`, `D196`, `D34`, `D33`, `D4`, `D77`, `D37`, `D16`, `D294`, `D132`, `D299`, `D260`, `D92`, `D45`, `D93`, `D271`, `D56`, `D264`, `D145`, `D142`, `D86`, `D227`, `D236`, `D225`, `D278`, `D212`, `D277`, `D28`, `D59`, `D180`, `D156`, `D168`, `D103`, `D20`, `D32`, `D174`, `D166`, `D39`, `D63`, `D69`, `D113`, `D193`, `D91`, `D61`, `D183`, `D97`, `D100`, `D104`, `D147`, `D273`, `D320`, `D29`, `D54`
 - `app/src/useCamera.ts` — The camera: opened on request and never on mount, deviceId selection, never facingMode (v1 bug `3`), the native resolution requested explicitly, and a remembered device that refuses to fall back to another.
   - Decisions: `D13`, `D94`, `D27`
-- `app/src/useLeaveWarning.ts` — ONE HOME OF THE PAGE-UNLOAD GUARD. Every write out or waiting in a line holds the page through it, and so do a typed value that no press has stored, a draft of box moves and a held photo, which `useUnsavedWork` also reports. The Reload of the newer-build offer and Capture's Reload Page ask through `reloadAfterAsking`. The reload of the app's crash page is a plain one.
+- `app/src/useLeaveWarning.ts` — ONE HOME OF THE PAGE-UNLOAD GUARD. Every write out or waiting in a line holds the page through it, and so do a typed value that no press has stored, a draft of box moves, a read shipping export and a held photo, which `useUnsavedWork` also reports. The Reload of the newer-build offer and Capture's Reload Page ask through `reloadAfterAsking`. The reload of the app's crash page is a plain one.
   - Decisions: `D168`, `D313`
 - `app/src/usePoll.ts` — ONE POLLING PRIMITIVE, WHERE FIVE HAND-ROLLED TIMERS USED TO STAND (D207).
   - Decisions: `D207`, `D16`

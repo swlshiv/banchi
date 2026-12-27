@@ -365,10 +365,11 @@ def _try_stays_off_the_lane_head_cases(ok) -> None:
 
 
 def _live_hang_line_cases(ok) -> None:
-    """The six workflows with a run step hold the shared line itself. The row holds them equal to
-    `checks.yml` and no more, so all six may hold an older form and pass it."""
+    """The eight workflows with a run step hold the shared line itself. The row holds them equal to
+    `checks.yml` and no more, so all eight may hold an older form and pass it."""
     wrong = []
-    for name in ("checks.yml", "demo.yml", "dropped-start-alarm.yml", "lane-touched-tests.yml", "mac.yml", "try.yml"):
+    for name in ("cancel-on-close.yml", "checks.yml", "demo.yml", "dropped-start-alarm.yml", "lane-touched-tests.yml",
+                 "mac.yml", "try-cleanup.yml", "try.yml"):
         text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
         # try.yml's line names `bash` before `{0}`, which keeps `pipefail` in its steps.
         want = _HANG.replace("{0}", "bash {0}") if name == "try.yml" else _HANG
@@ -1627,12 +1628,13 @@ jobs:
             own_bash = _HANG.replace("{0}", "bash {0}")
 
             # try.yml's line ends in `bash {0}`, which keeps `pipefail`, and is equal all the same.
-            six = {name: hung for name in ("demo.yml", "dropped-start-alarm.yml", "lane-touched-tests.yml", "mac.yml")}
-            six.update({"checks.yml": FIXTURE, "try.yml": mutate(_HANG, own_bash)})
-            row = live_row(run_dir, "six-fixed", six)
+            eight = {name: hung for name in ("cancel-on-close.yml", "demo.yml", "dropped-start-alarm.yml",
+                                             "lane-touched-tests.yml", "mac.yml", "try-cleanup.yml")}
+            eight.update({"checks.yml": FIXTURE, "try.yml": mutate(_HANG, own_bash)})
+            row = live_row(run_dir, "eight-fixed", eight)
             ok(
-                row is not None and row.scanned == 6 and not row.findings,
-                "control: the fixed default line in all six workflows, one ending in `bash {0}`, is no finding",
+                row is not None and row.scanned == 8 and not row.findings,
+                "control: the fixed default line in all eight workflows, one ending in `bash {0}`, is no finding",
                 NOT_BUILT if row is None else f"scanned {row.scanned}; findings: {[(f.where, f.message) for f in row.findings]}",
             )
 

@@ -418,13 +418,6 @@
         "unlabelled"
       ]
     },
-    "docs/decisions/*-token-literals-caught-family.md": {
-      "lane": "docs-sweep",
-      "SPELLING": [
-        "colour",
-        "judgement"
-      ]
-    },
     "docs/specs/code-cards.md": {
       "lane": "docs-sweep",
       "SPELLING": [

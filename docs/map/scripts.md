@@ -38,6 +38,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/cid-selftest.py` — Proves D172's card name and the photograph store filed under it by violating both, against a throwaway store with photographs this script draws — the operator's corpus cannot be re-taken, so pointing a destructive suite at it is the incident rather than the test.
   - Decisions: `D18`, `D26`, `D80`, `D83`, `D88`, `D89`, `D172`, `D183`, `D294`
 - `scripts/commands-internal.json` — The make targets that exist for CI or for another target and are not for a person to run, each with the reason.
+- `scripts/css-declarations.mjs` — The one reader of stylesheets: every declaration with its file, at-rules, selector, property and value, read with postcss. A function for other scripts, and JSON on the command line.
 - `scripts/css-var-check.py` — `make css-var-check` — a `var(--x)` with no fallback, where `--x` is defined nowhere, drops the whole declaration silently.
   - Decisions: `D18`, `D173`
 - `scripts/d240-tolerance-fit.py` — RESCUED, INCOMPLETE — the sweep exists, the measurement it takes has never been run.
@@ -142,8 +143,9 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D18`, `D42`, `D47`, `D138`, `D127`, `D305`
 - `scripts/js-breakpoints.py` — The pure extraction, IMPORT-GRAPH PAIRING and comparison behind `make docs-audit`'s `js breakpoints` row (D123): every `(min|max)-width: NNNpx)` a `.ts`/`.tsx` file under app/src spells inside a media-query string, against only the `@media` widths of the stylesheets THAT FILE ITSELF IMPORTS (direct `.css` imports.
   - Decisions: `D16`, `D18`, `D123`, `D141`, `D173`
-- `scripts/kit-adoption-allow.json` — The shrinking offender list for `scripts/kit-adoption.mjs` (static, file to rule to lane) and `app/tests/scaffold.spec.ts` (runtime, route to assertion to lane).
-- `scripts/kit-adoption.mjs` — `make kit-adoption` — does every screen inherit the page scaffold (D275)?
+- `scripts/kit-adoption-allow.json` — The shrinking offender list for `scripts/kit-adoption.mjs` (static, file to rule to lane; offenders, file to rule to one entry for each offense) and `app/tests/scaffold.spec.ts` (runtime, route to assertion to lane).
+- `scripts/kit-adoption-offenders-selftest.mjs` — The second half of `make kit-adoption-selftest`: each R3 rule of `scripts/kit-adoption.mjs` and its `offenders` list, red and green, on files typed as strings.
+- `scripts/kit-adoption.mjs` — `make kit-adoption` — does every screen inherit the page scaffold (D275), and does none draw a raw control, import a replaced part, write a card fact by hand or paint for itself?
   - Decisions: `D173`, `D275`, `D311`, `D288`, `D259`, `D18`, `D280`
 - `scripts/lan-check.py` — Answers whether the owner's LAN URL still works, end to end and from this machine: the name resolves and to an address this Mac actually holds, Vite accepts the Host, the capture server answers on the same name, and A REAL WRITE IS ACCEPTED FROM THAT ORIGIN.
   - Decisions: `D138`, `D43`, `D47`
@@ -317,10 +319,11 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/text-density/density.mjs` — `make text-density` — the third piece of `D284`, a REPEATABLE, ON-DEMAND density pass that prints a CUT TABLE, never a gate (D18: it writes one receipt, `.serve/text-density.json`, gitignored).
   - Decisions: `D284`, `D18`, `D43`
 - `scripts/token-literal-allow.json` — The files allowed to carry a raw token literal. It holds none.
-- `scripts/token-literal-check-pin.py` — `python3 scripts/token-literal-check-pin.py --pin` — the ONE thing allowed to write `scripts/token-literal-check.json`, token-literal-check.py's own per-file ratchet ceiling (D18, D280's shape).
+- `scripts/token-literal-check-pin.py` — `python3 scripts/token-literal-check-pin.py --pin` — the ONE thing allowed to write `scripts/token-literal-check.json`, the list of typed numbers the stylesheets hold (D18, D280's shape).
   - Decisions: `D18`, `D280`, `D256`
-- `scripts/token-literal-check.json` — The per-file ceiling of the token-literal ratchet, written by `scripts/token-literal-check-pin.py`.
-- `scripts/token-literal-check.py` — `make token-literal-check` — a CSS literal exactly equal to a design token's value, in its own property family: `font-size: 22px` where `--bn-fs-2xl: 22px`, `padding: 8px` where `--bn-2: 8px`. css-var-check's sibling, the opposite direction — that one catches a `var()` pointed at nothing, this one catches a value that should have BEEN a `var()`.
+- `scripts/token-literal-check-selftest.py` — `make token-literal-check-selftest`: runs the check on sheets typed as strings, each case in a throwaway repository with its own merge base.
+- `scripts/token-literal-check.json` — One entry for each stylesheet declaration that types a number where a token belongs, by file and family. It only shrinks.
+- `scripts/token-literal-check.py` — `make token-literal-check` — a number typed in a stylesheet where a token belongs: any typed weight, layer, ring, line height or corner, and a size, spacing, tracking or duration that equals a token. css-var-check's sibling, the opposite direction: that one catches a `var()` pointed at nothing.
   - Decisions: `D102`, `D18`, `D173`, `D280`, `D256`
 - `scripts/typecheck-hook.py` — PostToolUse hook: runs app/'s own tsc --noEmit, and only after a `.ts` or `.tsx` under app/ is written.
   - Decisions: `D13`, `D17`

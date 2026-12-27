@@ -407,29 +407,23 @@ CHECKS = (
         "target": "token-literal-check",
         "shard": None,
         "runs": "python3 scripts/token-literal-check.py",
-        "asserts": "A CSS literal exactly equal to a design token's value, in its own "
-                   "property family (D256, token literals are pinned): "
-                   "`font-size: 22px` where `--bn-fs-2xl: 22px`, `padding: 8px` where "
-                   "`--bn-2: 8px`, `transition: ... 480ms` where `--bn-t-draw: 480ms`. "
-                   "css-var-check's sibling, the other direction — that one catches a "
-                   "`var()` pointed at nothing, this one catches a value that should have "
-                   "BEEN a `var()`. Reads tokens.css itself on every run, no copied list. "
-                   "Matched by PROPERTY FAMILY, never value alone: `4px` is `--bn-1` under "
-                   "padding/margin/gap/inset and `--bn-r-xs` under border-radius, never the "
-                   "other's finding. Durations normalize (`0.7s` = `700ms`) before "
-                   "comparing. `var(--x, fallback)` and `calc(...)` are never read as a "
-                   "literal. RATCHETED PER FILE in scripts/token-literal-check.json "
-                   "(D256, D280's shape) — main already carries many "
-                   "of these, so the gate is a ceiling on each file's own count, never zero. "
-                   "scripts/token-literal-allow.json excuses a named one-off, refused if it "
-                   "matches no real finding.",
-        "needs": ("python3",),
+        "asserts": "No number is typed in a stylesheet where a token belongs (D256): any typed "
+                   "weight, layer, ring (outline, its width and offset), line height and corner, also "
+                   "inside `font`, and a font size, tracking, spacing or duration that equals a token, "
+                   "or a spacing value on no rung. Legal: var(), calc(), a color function, a keyword, "
+                   "0, a corner of 50%, a line height of 1 and everything inside @font-face. Sheets are "
+                   "read through scripts/css-declarations.mjs (postcss). Each standing offense is one "
+                   "entry of scripts/token-literal-check.json: an unnamed offense fails, an entry with "
+                   "no offense fails, and the list may not hold more than at the merge-base "
+                   "(scripts/only_shrinks.py). scripts/token-literal-allow.json excuses a named "
+                   "one-off, refused if it matches no typed number.",
+        "needs": ("python3", "node", "app deps"),
         "writes": "",
         "commit_path": False,
         "why_off_commit_path": "not armed in scripts/githooks/pre-commit — css-var-check's "
                                "reason exactly. `make check` is where it runs.",
         "gates": True,
-        "governed_by": ("D18", "D173", "D280"),
+        "governed_by": ("D18", "D173", "D256", "D275", "D280"),
     },
     {
         "target": "kit-adoption",
@@ -441,11 +435,15 @@ CHECKS = (
                    "app/src/kit/, no dialog role or native `<dialog>`, no search input "
                    "outside SearchField.tsx, no raw `<select>`, no kit-reserved class name, "
                    "no hand-rolled date format outside dates.ts, no hand-rolled dollar "
-                   "amount outside money.ts. Read from the TypeScript AST, with each "
+                   "amount outside money.ts. R3: outside app/src/kit/ and the named "
+                   "exceptions, no raw control or heading, no import of a part the kit "
+                   "replaces, no card fact written by hand, and no paint in a screen sheet "
+                   "or style prop. Read from the TypeScript AST and postcss, with each "
                    "heuristic's edge stated in the script's header. "
                    "scripts/kit-adoption-allow.json is a SHRINKING offender list, file -> "
-                   "rule -> lane: an unlisted violation fails, a stale entry fails, and a "
-                   "key the list at the merge-base with origin/main does not hold fails, "
+                   "rule -> lane, and for R3 one entry for each offence: an unlisted "
+                   "violation fails, a stale entry fails, and a key or offence the list "
+                   "at the merge-base with origin/main does not hold fails, "
                    "unless its rule is not defined at the merge-base (a rule born on the "
                    "branch; printed with its reason) and no rule the merge-base defines is "
                    "missing at HEAD. Read-only git; fails open, printed, "
@@ -1507,21 +1505,15 @@ CHECKS = (
     {
         "target": "token-literal-check-selftest",
         "shard": "guards-2",
-        "runs": "python3 scripts/token-literal-check.py --self-test",
-        "asserts": "the guard sees its own subject before it is trusted: a literal exactly "
-                   "equal to a token in its own family fails; the same value as var() "
-                   "passes; the same value inside a var() FALLBACK passes; the same value "
-                   "under a DIFFERENT family's property passes (4px matches --bn-r-xs under "
-                   "border-radius and --bn-1 under padding, never crossed); a shorthand is "
-                   "counted component by component (padding: 4px 8px is two findings); "
-                   "0.7s/0.48s/.48s all normalize to the same duration as 480ms and are "
-                   "caught; a value inside calc() is never read; a raised per-file count "
-                   "fails, an unchanged one passes silently, a lowered one passes and is "
-                   "noted, an unseen file with findings fails, a zero-count file never "
-                   "fails; an allow-list entry that matches a real finding removes it, and "
-                   "one matching nothing is reported stale.",
-        "needs": ("python3",),
-        "writes": "",
+        "runs": "python3 scripts/token-literal-check-selftest.py",
+        "asserts": "the guard sees its own subject before it is trusted, each case in a throwaway "
+                   "repository with sheets of its own: every typed number of every family is red, a "
+                   "token, a calc, a comment, a string and @font-face are green, a last declaration "
+                   "with no semicolon is read, an entry with no offense is red copy by copy, a renamed "
+                   "selector or a moved rule is no growth, and a list that grew is red.",
+        "needs": ("python3", "node", "git", "app deps"),
+        "writes": "a run folder under the temp root, which `harness/tests/home.py`'s "
+                  "`run_folder` removes.",
         "commit_path": False,
         "why_off_commit_path": "token-literal-check's reason exactly — not armed in "
                                "scripts/githooks/pre-commit, `make check` only.",
@@ -1531,7 +1523,8 @@ CHECKS = (
     {
         "target": "kit-adoption-selftest",
         "shard": "guards-2",
-        "runs": "node scripts/kit-adoption.mjs --self-test",
+        "runs": "node scripts/kit-adoption.mjs --self-test && "
+                "node scripts/kit-adoption-offenders-selftest.mjs",
         "asserts": "the guard sees its own subject before it is trusted: a route view "
                    "without `<Page>` fails, a component called Page that is not the kit's "
                    "fails, `<Page>` reached through a local or an imported screen component "
@@ -1543,7 +1536,10 @@ CHECKS = (
                    "and a default-import view resolves. A new allow key fails against the "
                    "base list for an existing rule, passes for a rule born on the branch, a "
                    "removed one passes, an unread rule definition excuses nothing, and the "
-                   "git read sees the committed list and rules at HEAD. The fixtures are in-memory maps, never files.",
+                   "git read sees the committed list and rules at HEAD. "
+                   "kit-adoption-offenders-selftest.mjs then turns each R3 rule red and green, "
+                   "and holds the offenders list to one entry for each copy. "
+                   "The fixtures are in-memory maps, never files.",
         "needs": ("node", "app deps"),
         "writes": "",
         "commit_path": False,

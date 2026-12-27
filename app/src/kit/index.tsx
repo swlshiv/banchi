@@ -230,31 +230,58 @@ function positionTip(btn: HTMLElement, tip: HTMLElement): void {
 }
 
 /** The kit's tooltip for a control with words on its face, whose tip says why it is off: the `.bn-icon-tip` an
- *  `IconButton` draws, shown on hover and on keyboard focus. Spread `on` onto the control and draw `tip` beside it. */
+ *  `IconButton` draws, shown on hover, on keyboard focus and on a tap. Spread `on` onto the control, which does nothing
+ *  else when pressed, and draw `tip` beside it. */
 export function useTip(text: string) {
   const id = useId()
   const [over, setOver] = useState(false)
   const [focused, setFocused] = useState(false)
+  /* A touch screen hovers nothing and gives a tapped button no keyboard focus, so the press itself shows the tip. */
+  const [pressed, setPressed] = useState<HTMLElement | null>(null)
   const ref = useRef<HTMLSpanElement>(null)
   const place = (control: HTMLElement) => {
     if (ref.current) positionTip(control, ref.current)
   }
+  /* The tip stands at a fixed place on the window, so a press elsewhere or a scroll takes it down. */
+  useEffect(() => {
+    if (pressed === null) return
+    const drop = () => setPressed(null)
+    const elsewhere = (event: Event) => {
+      if (!pressed.contains(event.target as Node)) drop()
+    }
+    document.addEventListener('pointerdown', elsewhere, true)
+    document.addEventListener('scroll', drop, true)
+    return () => {
+      document.removeEventListener('pointerdown', elsewhere, true)
+      document.removeEventListener('scroll', drop, true)
+    }
+  }, [pressed])
   return {
     on: {
       'data-tip-id': id,
+      onClick: (event: ReactMouseEvent<HTMLElement>) => {
+        place(event.currentTarget)
+        setPressed(event.currentTarget)
+      },
       onMouseEnter: (event: ReactMouseEvent<HTMLElement>) => {
         place(event.currentTarget)
         setOver(window.matchMedia('(hover: hover)').matches)
       },
-      onMouseLeave: () => setOver(false),
+      onMouseLeave: () => {
+        setOver(false)
+        setPressed(null)
+      },
       onFocus: (event: ReactFocusEvent<HTMLElement>) => {
         place(event.currentTarget)
         setFocused(event.currentTarget.matches(':focus-visible'))
       },
-      onBlur: () => setFocused(false),
+      onBlur: () => {
+        setFocused(false)
+        setPressed(null)
+      },
     },
     tip: createPortal(
-      <span ref={ref} id={id} className="bn-icon-tip" aria-hidden="true" data-tip-visible={over || focused ? 'true' : undefined}>
+      <span ref={ref} id={id} className="bn-icon-tip" aria-hidden="true" data-tip-visible={over || focused || pressed?.isConnected === true ? 'true' : undefined}>
         {text}
       </span>,
       document.body,

@@ -112,6 +112,14 @@ NEVER_BOUND_IDENTITY_SNAPSHOT = {
 }
 
 
+def reclaim_press(box: int, counted: Optional[dict] = None) -> dict:
+    """What the app sends to the reclaim: the confirm, and the cards that the free count named (`counted`,
+    or a count made now). A count that names no card sends the confirm alone."""
+    counted = counted if counted is not None else capture_server.do_box_photos(box)
+    cids = counted["reclaimable"].get("cids")
+    return {"confirm": True} if cids is None else {"confirm": True, "cids": cids}
+
+
 def stored_label(box: int, index: int) -> str:
     """`Position.label` for a card, against the box's STORED name (D259).
 
@@ -250,12 +258,58 @@ def central_days_ago(days: int) -> date:
     return clock.central_day(clock.now()) - timedelta(days=days)
 
 
+#: Run by a child's interpreter before its command (`site`). It pins the child's `clock._current`.
+_HELD_CLOCK = """\
+import os
+import sys
+
+held = os.environ.get("T7_HELD_INSTANT")
+if held:
+    from datetime import datetime
+
+    sys.path.append({root!r})
+    from store import clock
+
+    moment = datetime.fromisoformat(held)
+    clock._current = lambda: moment
+"""
+
+
+#: The product's own child environment, taken before any check holds a day.
+_PRODUCT_ENV = pipeline_routes._env
+
+
+@contextmanager
+def children_on_the_real_clock():
+    """Inside `hermetic`, a `banchi` child gets only what the product hands it: it is not told the
+    parent's held instant, so a case can see the parent and the child judge two different days."""
+    with mock.patch.object(pipeline_routes, "_env", _PRODUCT_ENV):
+        yield
+
+
+@contextmanager
+def _children_read_the_held_day():
+    """Every `banchi` child spawned inside reads the parent's `clock._current` as its own."""
+    real = pipeline_routes._env
+    with tempfile.TemporaryDirectory() as folder:
+        Path(folder, "sitecustomize.py").write_text(_HELD_CLOCK.format(root=str(REPO_ROOT)))
+
+        def held_env():
+            child = real()
+            child["T7_HELD_INSTANT"] = clock._current().isoformat()
+            child["PYTHONPATH"] = os.pathsep.join(filter(None, (folder, child.get("PYTHONPATH"))))
+            return child
+
+        with mock.patch.object(pipeline_routes, "_env", held_env):
+            yield
+
+
 @contextmanager
 def hermetic():
     """One check's process-global state, put back on the way out, and the owner's `.env`
     kept out of it.
 
-    Four things leak across checks or across midnight, and each is held or restored here:
+    Five things leak across checks or across midnight, and each is held or restored here:
     - `os.environ`. `check_history_route` ran a CLI `join`, which `envfile.load`ed the
       owner's `.env` (API keys, the store cookie) into the process for every later check.
     - `envfile`'s own state (`ENV_FILE`, `_loaded`, `_from_file`).
@@ -265,6 +319,8 @@ def hermetic():
       pinned to the check's first instant, so an export the check writes before 00:00 is not stale
       to a press after it. A check that pins its own instant patches `_current` inside this and
       wins. A nested `hermetic` leaves an instant already held alone.
+    - the same day in a `banchi` child (`pipeline_routes._env`). A child has its own `clock`, so
+      `held_env` hands it the instant the parent reads at the spawn.
 
     `ENV_FILE` points at a file that does not exist for the check's whole run, so no check
     reads a real `.env` and a check needs no `.env` to pass, as on a fresh clone. A check
@@ -281,7 +337,7 @@ def hermetic():
     moment = clock.now()
     day = nullcontext() if clock._current is not clock.now else mock.patch.object(clock, "_current", lambda: moment)
     try:
-        with no_env_file(), day:
+        with no_env_file(), day, _children_read_the_held_day():
             yield
     finally:
         os.environ.clear()

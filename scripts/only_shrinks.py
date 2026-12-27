@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """ONLY SHRINKS: the one helper every shrinking offender list reads (D280).
 
-Three lists use it. `scripts/docs-audit.py` imports it for the `typed interpunct` and
-`identifier spelling` rows. `scripts/kit-adoption.mjs` cannot import Python,
-so it runs this file as a command and reads JSON back. Before this file there were three
-copies of the same rules, one in JavaScript, and a fix to one did not reach the others.
+Its readers: `scripts/docs-audit.py` imports it for the `typed interpunct` and
+`identifier spelling` rows, and `scripts/token-literal-check.py` imports it for its list.
+`scripts/kit-adoption.mjs` cannot import Python, so it runs this file as a command and reads
+JSON back. One file, so a fix to the rules reaches every reader.
 
 WHAT IT DECIDES, AND NOTHING ELSE.
 

@@ -22,6 +22,8 @@ Ruling: records are permanent. Photographs may be discarded once the card is sol
 
 There is no undo. The bytes are gone, and the card is not in hand. So this sits with the whole-box delete under `docs/DESIGN.md`'s "genuinely destructive actions may still gate" clause. The gate is D34's preflight shape. `GET /boxes/<box>/photos` returns the free count. It reports sold cards whose photograph is on disk, and the bytes they hold. It also reports the cards already reclaimed, and the on-hand photographs a reclaim does not touch. The control that fires does not exist until that answer arrives. It is absent, not disabled. Both presses name the box. The wire requires `confirm: true`, for the same reason as the release. The route records a person's decision that these photographs are disposable, so a request must say so on purpose. A second press meets `nothing_to_reclaim`, not a silent zero.
 
+**The press names the count it answers.** The count lists its cards by `cid`, and the press sends that list. A sheet can stand open while another device sells more of the box. Only a card that is in the list and still sold gives up its photograph. A card sold since the count keeps it, and the receipt says how many did. A counted card that came back on hand keeps it too. A press with no list is refused.
+
 **Reachable:** `#/inventory`'s box operations, above the delete and below the release. The control appears only for a box holding a sold card. The route, the client functions, the control, the receipt naming every key, and the panel's reclaimed sentence all shipped together. This meets CLAUDE.md's rule that a route is not a feature.
 
 ### What is not built

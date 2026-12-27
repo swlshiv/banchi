@@ -845,19 +845,46 @@ for (const width of [1440, 820]) {
   test(`L3 S13: the pick count holds one box whatever it says, at ${width}`, async ({ page }) => {
     await openOrdersWalk(page, width)
     const first = '.orders-walk-pick-count'
-    const seen = await boxPerVariant(page, first, ['1', '1 of 3', '12 of 12'], first)
+    await expect(page.locator(first).first(), 'the count is a number alone').toHaveText(/^\d+$/)
+    const seen = await boxPerVariant(page, first, ['1', '12'], first)
     expect(seen, 'the element must exist').not.toContain('absent')
     expect(new Set(seen).size, `the pick count's box: ${seen.join(' | ')}`).toBe(1)
   })
 
 }
 
-/* The seeded walk is a Riftbound Epic card: the row holds the parts, the finish, the rarity, then the For and pick chips. The plan has
-   two takes of the same card, so the REAL set text stays and only the pick chip changes: "Pick 1", then "Pick 1" and "2 Short".
+/** Where the card pane's head, its take line and its first copy row stand, against the pane. `pills` is how many of the
+ *  facts' own chips (finish, rarity) to read: a state pill that a sale mounts is not one of them. */
+const takeFrame = (page: Page) =>
+  page.evaluate(() => {
+    const pane = document.querySelector('.orders-cardcol')!
+    const from = pane.getBoundingClientRect()
+    const rect = (el: Element | null) => {
+      const box = el?.getBoundingClientRect()
+      return box === undefined ? 'absent' : `${Math.round(box.x - from.x)},${Math.round(box.y - from.y)} ${Math.round(box.width)}x${Math.round(box.height)}`
+    }
+    const all = (selector: string) => [...pane.querySelectorAll(selector)].map(rect)
+    return {
+      name: rect(pane.querySelector('.browse-hero-name')),
+      sub: rect(pane.querySelector('.browse-hero-sub')),
+      parts: all('.browse-hero-parts > span'),
+      pills: all('.browse-hero-sub > .bn-pill-outline'),
+      take: rect(pane.querySelector('.orders-take')),
+      chip: rect(pane.querySelector('.orders-pick-chip')),
+      row: rect(pane.querySelector('.card-locations-row')).split(' ')[0],
+    }
+  })
+
+/** The lines the card's facts stand on. */
+const factLines = (page: Page) =>
+  page.evaluate(() => new Set([...document.querySelector('.orders-cardcol .browse-hero-sub')!.children].map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size)
+
+/* The seeded walk is a Riftbound Epic card: the facts hold the parts, then the finish and the rarity, and the pick chip leads
+   the take line under the head. The plan has two takes of the same card, so the REAL set text stays and only the pick chip changes: "Pick 1", then "Pick 1" and "2 Short".
    "Pick N" counts only the copies the store can supply, so the second take's two missing copies show only in "2 Short".
    `wide` is Verdana with the web fonts blocked, the face that wraps on Linux. */
 for (const width of [1440, 820]) for (const wide of [false, true]) {
-  test(`L3 S13: stepping to a bigger pick moves no chip left of the pick chip, real set text${wide ? ', wide face' : ''}, at ${width}`, async ({ page }) => {
+  test(`L3 S13: stepping to a bigger pick moves nothing in the card pane, real set text${wide ? ', wide face' : ''}, at ${width}`, async ({ page }) => {
     if (wide) {
       await page.route(/\.(woff2?|ttf)(\?|$)/, (route) => route.abort())
       await page.addInitScript(() => {
@@ -888,45 +915,25 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
     await expect(page.locator('.orders-pick-chip')).toBeVisible()
     await settleFonts(page)
     await settleMotion(page)
-    const read = () =>
-      page.evaluate(() => {
-        const row = document.querySelector('.browse-hero-sub') as HTMLElement
-        const kids = [...row.children] as HTMLElement[]
-        const pick = row.querySelector('.orders-pick-chip') as HTMLElement
-        const live = (pick.querySelector('.orders-pick-live') ?? pick) as HTMLElement
-        const before = kids.filter((c) => c !== pick)
-        const mid = before[before.length - 1]
-        return {
-          text: live.textContent ?? '',
-          lefts: before.map((c) => Math.round(c.getBoundingClientRect().left)),
-          last: kids[kids.length - 1] === pick,
-          tops: new Set(kids.map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size,
-          gapToPick: mid ? pick.getBoundingClientRect().left - mid.getBoundingClientRect().right : null,
-          gap: parseFloat(getComputedStyle(row).columnGap),
-          kinds: before.map((c) => c.className),
-        }
-      })
-    const a = await read()
+    await expect(page.locator('.orders-take > .orders-pick-chip:first-child'), 'the pick chip leads the take line').toHaveCount(1)
+    const live = page.locator('.orders-pick-live')
+    await expect(live, 'the first pick says Pick 1, with no copy waiting at another stop').toHaveText('Pick 1')
+    const before = await takeFrame(page)
+    const linesBefore = await factLines(page)
     await page.keyboard.press('ArrowRight')
     await expect(page.locator('.orders-pick-chip')).toContainText('2 Short', { ignoreCase: true })
     await settleMotion(page)
-    const b = await read()
-    expect(a.text.replace(/\s+/g, ' ').trim(), 'the first pick says Pick 1, with no copy waiting at another stop').toBe('Pick 1')
-    expect(b.text, 'the bigger take still says Pick 1, and its two missing copies show only in the short count').toContain('Pick 1')
-    expect(b.text).toMatch(/2 short/i)
-    expect(a.last && b.last, 'the pick chip is the last thing in the facts row').toBe(true)
-    expect(a.kinds.some((k) => k.includes('bn-pill-outline')), 'the card has a finish and a rarity chip').toBe(true)
-    expect(b.lefts, 'the parts, finish, rarity or For chip moved when the pick chip grew').toEqual(a.lefts)
-    expect([a.tops, b.tops], 'the facts row kept one line').toEqual([1, 1])
-    expect(b.gapToPick, 'no blank box between the last chip and the pick chip').toBeCloseTo(b.gap, 0)
+    await expect(live, 'the bigger take still says Pick 1, and its two missing copies show only in the short count').toHaveText(/Pick 1\s*2 short/i)
+    expect(before.pills.length, 'control: the card has a finish chip').toBeGreaterThan(0)
+    expect(await takeFrame(page), 'something in the pane moved or changed size when the pick chip grew').toEqual(before)
+    expect([linesBefore, await factLines(page)], 'the facts kept their two lines').toEqual([2, 2])
   })
 }
 
-/* A SALE MOUNTS THE STATE PILL BEFORE THE FOR AND PICK CHIPS (the card is no longer identified once the store is re-read). Like
-   Inventory's S12 it is new content, so the set text gives way for it, but the pick chip stays last and its figures hold, the row keeps one
-   line and Sold keeps its own width (it never shrinks). */
+/* A SALE MOUNTS THE STATE PILL AMONG THE FACTS (the card is no longer identified once the store is re-read). Like
+   Inventory's S12 it is new content, but the facts hold two fixed lines, so nothing moves, and Sold shows whole. */
 for (const { short, width } of [{ short: false, width: 820 }, { short: true, width: 820 }, { short: true, width: 1440 }]) {
-  test(`L3 S13: a sale mounts Sold before the pick chip, which stays last, on one line${short ? ', on a short card whose set name stays whole' : ''}, at ${width}`, async ({ page }) => {
+  test(`L3 S13: a sale mounts Sold among the facts and moves nothing in the card pane${short ? ', on a short card whose set name stays whole' : ''}, at ${width}`, async ({ page }) => {
     const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     let sold = false
     const epic = (state: string) => ({ ...card({ box: 3, index: 21, section: 2, card: 17, name: 'Volcanion', state, sku: '9191486', boxName: 'RB Epics', boxTotal: 133 }), rarity_claim: 'epic', metadata_finish: 'foil', game: 'riftbound', condition: 'Near Mint', ...(short ? { set_name: 'Origins' } : {}) })
@@ -972,6 +979,9 @@ for (const { short, width } of [{ short: false, width: 820 }, { short: true, wid
       })
       expect.soft(spare, 'the chip holds no more room than "Pick 1" and "1 short"').toBeLessThanOrEqual(1)
     }
+    await expect(page.locator('.orders-take > .orders-pick-chip:first-child'), 'the pick chip leads the take line').toHaveCount(1)
+    await settleMotion(page)
+    const before = await takeFrame(page)
     await page.keyboard.press('1')
     await expect(page.locator('.browse-hero-sub')).toContainText('Sold')
     await settleMotion(page)
@@ -980,18 +990,12 @@ for (const { short, width } of [{ short: false, width: 820 }, { short: true, wid
       const set = page.locator('.browse-hero-parts > span', { hasText: 'Origins' })
       expect.soft(await set.evaluate((el) => el.scrollWidth - el.clientWidth), 'the set name is not cut').toBeLessThanOrEqual(0)
     }
-    const r = await page.evaluate(() => {
-      const row = document.querySelector('.browse-hero-sub') as HTMLElement
-      const kids = [...row.children] as HTMLElement[]
-      const state = kids.find((c) => c.textContent === 'Sold') as HTMLElement
-      return {
-        stateBeforePick: kids.indexOf(state) === kids.length - 2,
-        pickLast: kids[kids.length - 1]?.classList.contains('orders-pick-chip') === true,
-        unclipped: state.scrollWidth <= state.clientWidth,
-        lines: new Set(kids.map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size,
-      }
-    })
-    expect(r, 'Sold sits just before the pick chip, whole, on one line').toEqual({ stateBeforePick: true, pickLast: true, unclipped: true, lines: 1 })
+    expect(await takeFrame(page), 'something in the pane moved or changed size when Sold mounted').toEqual(before)
+    const whole = await page
+      .locator('.orders-cardcol .browse-hero-sub > .bn-pill', { hasText: 'Sold' })
+      .evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= el.parentElement!.getBoundingClientRect().right + 1)
+    expect(whole, 'Sold shows whole').toBe(true)
+    expect(await factLines(page), 'the facts kept their two lines').toBe(2)
   })
 }
 
@@ -2391,6 +2395,9 @@ for (const width of [1440, 820]) {
     const above = ['.orders-walk-head', '.orders-walk-list', '.orders-cardcol .browse-hero-head', '.orders-cardcol .card-locations-row']
     const corners = () =>
       page.evaluate((sels) => sels.map((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? [s, Math.round(r.x), Math.round(r.y)] : [s] }), above)
+    /* The press can start below the window: the person scrolls to it first, so the click itself scrolls nothing. */
+    await sale.scrollIntoViewIfNeeded()
+    await afterPaint(page)
     const before = await corners()
     expect(before.filter((one) => one.length !== 3), 'a watched element is not on the screen before the sale').toEqual([])
 

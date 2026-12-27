@@ -80,10 +80,11 @@ A box emptied by a merge holds only tombstones and may be deleted (D83, D134).
 **Confirm** sends the whole draft to `POST /boxes/sections/move-batch`. The moves apply in the order
 queued, in one store transaction, or none of them applies (D88). Before any write, each box the draft
 touched is checked against the digest read when Layout was pressed. The digest covers the box's
-dividers and each card's identity, order key, section and state. A card captured, sold, retired,
-removed or moved since then refuses the whole draft with `draft_stale`, and the map reads the boxes
-again. A note, photo, SKU or price edit does not change the digest. A later move in the draft may aim
-at a box an earlier one changed, so a queued move carries no aim of its own.
+dividers, and each card's identity, order key, section and whether it is on hand. A card captured,
+sold, retired, removed or moved since then refuses the whole draft with `draft_stale`, and the map
+reads the boxes again. A note, photo, SKU or price edit does not change the digest. An identification
+does not refuse, because it moves no card. A later move in the draft may aim at a box an earlier one
+changed, so a queued move carries no aim of its own.
 
 A Confirm with no answer reads the map again. Where each box the draft takes from reads as it did
 before, nothing was saved: the draft stays queued and the map says so. Otherwise the draft goes, and

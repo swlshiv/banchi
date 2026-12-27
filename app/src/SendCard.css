@@ -25,27 +25,59 @@
   flex: 0 1 auto;
 }
 
-/* THE READ-FAILED LINE TAKES THE FREE END OF THE ACT ROW. Always mounted and empty until a read of the send status fails,
-   so its place and height are decided before any failure. The 18rem floor keeps the sentence to two lines. */
-.send-act .send-unread { flex: 1 1 18rem; min-width: 0; min-height: var(--bn-control-h-lg); display: flex; align-items: center; gap: var(--bn-2); }
+/* THE STATUS LINE HAS A ROW OF ITS OWN UNDER THE PRESSES, since beside them its longest words have no room. It is always
+   mounted and empty until a read of the send status fails or a price change's check answers (`markdownResult.tsx`), and
+   keeps its height before either, so a result that a timer draws moves nothing (D313). Two tight lines or one small press
+   fit it, so it stays low. */
+.send-act .send-unread { flex: 0 0 100%; min-width: 0; min-height: calc(var(--bn-control-h-sm) - var(--bn-1)); margin-top: calc(-1 * var(--bn-1)); display: flex; align-items: center; gap: var(--bn-2); }
+/* Each part reaches a little past the row, so a small press or two lines do not make it taller. */
+.send-unread > * { margin-block: calc(-1 * var(--bn-0-5)); }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
-.send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-snug); }
+.send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-tight); }
+/* A price's own typeface would otherwise make its line a pixel taller than the others. */
+.send-unread > .send-why .bn-money { line-height: 1; }
 .send-unread > .bn-btn { flex: none; }
-/* WHERE THE DOORS SIT BEHIND More, THE LINE HAS ITS OWN ROW whatever the press says: a bar still loading, with its
-   shorter words, is then the height of the loaded one (D313). */
-@container bn-page (max-width: 899px) {
-  .send-act .send-unread { flex-basis: 100%; }
+/* WHERE A BLOCK FOLLOWS, the row sits close under the presses and is itself the room before that block, so the bar is
+   short. With the test store at rest and a short first row, the first price box then ends on a screen 900 high. A taller
+   first row goes past it, and is reached by a scroll. */
+.send-act:not(:last-child) .send-unread { margin-top: calc(var(--bn-0-5) - var(--bn-2)); margin-bottom: calc(-1 * var(--bn-2)); }
+/* THERE ITS PRESSES STAND CLEAR OF THE SEND PRESS AND OF THE BLOCK UNDER THEM: each is lower than the row and sits at
+   its top, so the bar is no taller for it. A thumb keeps its own height, so on touch the row takes its own room. */
+@media (hover: hover) and (pointer: fine) {
+  @container bn-page (min-width: 900px) {
+    .send-act:not(:last-child) .send-unread > .bn-btn { --btn-h: calc(var(--bn-control-h-sm) - var(--bn-1-5)); margin-block: 0 var(--bn-0-5); }
+    /* The kit sets an icon press's face inline. */
+    .send-act:not(:last-child) .send-unread > .bn-icon-btn { height: var(--btn-h) !important; }
+  }
 }
-/* THAT ROW'S ROOM IS GIVEN BACK SO THE FIRST CARD STAYS IN VIEW: the line is the small press high, which holds its
-   one line of words and Try Again, and the capped moves panel under it takes a thinner edge. */
+@media (hover: none) and (pointer: coarse) {
+  @container bn-page (min-width: 900px) {
+    .send-act:not(:last-child) .send-unread { margin-block: calc(-1 * var(--bn-1)) 0; }
+    .send-act:not(:last-child) .send-unread > .bn-btn { margin-block: 0; }
+  }
+}
+/* WHERE THE PAGE IS NARROW the row holds three lines and keeps its own room. A phone sets them looser. */
+@container bn-page (max-width: 899px) {
+  .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  .send-act:not(:last-child) .send-unread { margin-block: calc(-1 * var(--bn-1)) 0; }
+  .send-unread > * { margin-block: 0; }
+  .send-unread > .send-why { line-height: var(--bn-lh-snug); }
+}
+/* ABOVE A PHONE the bar sticks over the list, so there the row holds its three lines tight and takes the gaps around
+   it: a taller bar pushes the first card off a screen 900 high and leaves the price history card (`HistoryFloat`) no
+   room under it in a short window. The longest result must fit those lines, or a timer's result moves the list.
+   The capped moves panel under the row takes a thinner edge, for the same room. */
 @media (min-width: 640px) {
   @container bn-page (max-width: 899px) {
-    .send-act .send-unread { min-height: var(--bn-control-h-sm); }
+    .send-act .send-unread,
+    .send-act:not(:last-child) .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-tight) * var(--bn-fs-sm))); margin-block: calc(var(--bn-0-5) - var(--bn-2)); }
+    .send-act .send-unread > .send-why { line-height: var(--bn-lh-tight); }
     .send-live-moves.bn-notice-compact { padding-block: var(--bn-1); }
   }
 }
-/* A phone's bar is fixed to the bottom, so there the empty box takes no room. */
+/* A phone's bar is fixed to the bottom, so there the empty box takes no room, and the words take what they need. */
 @media (max-width: 639px) {
+  .send-act .send-unread { min-height: max(var(--bn-control-h-lg), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
   .send-act .send-unread:empty { display: none; }
 }
 
@@ -153,6 +185,10 @@
 @media (max-width: 767px) {
   .send-act .send-press {
     flex: 1 1 auto;
+  }
+  /* Send's reason takes its own line, so it never narrows the press beside More. */
+  .send-act > .send-why {
+    flex-basis: 100%;
   }
   .send-more-press {
     display: inline-flex;
@@ -315,12 +351,11 @@
 .send-toggle > * { grid-area: 1 / 1; }
 .send-toggle > [data-hidden] { visibility: hidden; }
 
-/* THE PRESS'S BOX COMES FROM THE ROW AND NEVER FROM ITS WORDS, so a count that grows from 1 to 312 moves no door. */
+/* THE PRESS'S WIDTH COMES FROM THE PAGE, never from its words or the row's free space, so neither a count that grows from
+   1 to 312 nor a line beside the doors moves a door. On a narrow page it leaves the two doors their 17rem. */
 @media (min-width: 768px) {
   .send-act .send-press.send-press-wide {
-    flex: 1 1 22rem;
-    max-width: 28rem;
-    min-width: 0;
+    flex: 0 0 min(clamp(25rem, 40cqi, 28rem), 100cqi - 17rem);
     white-space: normal;
     line-height: var(--bn-lh-snug);
     text-align: left;
@@ -393,6 +428,12 @@
 .send-owed .send-owed-press { display: flex; align-items: center; gap: var(--bn-2); justify-content: flex-end; }
 /* Each entry of the open list: the name, the copies, and its own press, one thumb high. */
 .send-owed .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 8.5rem; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
+/* A RULE BETWEEN ENTRIES, so what sits under a row (the server's words, a price change's long reason) reads as that
+   row's and never as the next card's. */
+.send-owed .send-names li + li,
+.send-outcome li + li { border-top: 1px solid var(--bn-line); padding-top: var(--bn-2); }
+/* A price change's reason that wraps sits right under its own card's name. */
+.send-names.send-outcome li { row-gap: 0; }
 /* The press, the pill or nothing sits in the last track at its end, so the copies column holds still when a row is answered (D313). */
 .send-owed .send-names li > :nth-child(3) { justify-self: end; }
 .send-owed-set { color: var(--bn-ink-3); margin-left: var(--bn-2); }
@@ -400,6 +441,26 @@
 .send-owed .bn-notice-title { display: block; margin-right: 0; }
 .send-owed .send-figure { text-align: end; }
 .send-owed .send-names .bn-btn { flex: none; }
+/* THE SERVER'S WORDS IN A LIST ROW take the row's whole width and open in flow: the list is its own scroll box, so the
+   panel a compact notice lays over the page would be cut off. */
+.send-owed .send-names .bn-notice-said { grid-column: 1 / -1; grid-row: auto; justify-self: start; padding-left: 0; }
+.send-owed .send-names .bn-notice-said-body { position: static; margin-top: var(--bn-1); box-shadow: inset 0 0 0 1px var(--bn-line); }
+/* THE CHECK'S RESULT IN A PRESS ROW (`markdownResult.tsx`): its card list floats, and a result with nothing to act on is not a warning. */
+.send-unread.send-moves .send-names { right: auto; width: min(36rem, 100%); }
+/* A RESULT'S LIST OPENS UNDER THE WHOLE BAR, so it covers none of the bar's presses: its line gives up its own position
+   and the list hangs from the bar. A phone's bar is pinned to the bottom, so there it opens above. */
+.pricing-bar .pricing-says-slot > .send-moves,
+.pricing-bar .send-act > .send-unread.send-moves { position: static; }
+@media (max-width: 639px) {
+  .pricing-bar .pricing-says-slot > .send-moves .send-names,
+  .pricing-bar .send-act > .send-unread.send-moves .send-names { inset: auto 0 100% 0; margin: 0 0 var(--bn-1); }
+}
+/* A long card name in a result line is cut, and its list says it whole. */
+.send-card-name { display: inline-block; max-width: 32ch; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.send-moves .send-names.send-outcome .send-name { white-space: normal; overflow-wrap: anywhere; }
+.send-unread.send-check-ok > .bn-icon { color: var(--bn-ok); }
+.send-unread > .bn-icon-btn { flex: none; }
+.send-moves .send-names .send-more { display: block; color: var(--bn-ink); }
 /* The open list floats over the worklist (`.send-moves`), so the bar keeps its height. */
 .send-owed.send-moves .send-names { left: auto; width: min(36rem, 100%); }
 

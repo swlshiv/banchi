@@ -117,7 +117,8 @@ deleted to lower a price, and the quantity is not a variable.
   Send box. A kept suggestion goes to the server as a suggestion, so every check on one runs on it, and the
   new copies and the live copies carry it. A card the checks leave out keeps its new copies back too. The
   server saves it as the card's price only after the send is published. A press that is refused or fails, and
-  a download, save nothing.
+  a download, save nothing. The saved answer is marked as a suggestion (`pipeline/corpus.py` `Answer`), so
+  it is never counted as a price the owner typed.
   A price saved on an earlier visit, for a listed card a run holds, that is neither TCGplayer's price nor the
   suggestion, is drawn in the field and rides no press. Its suggestion starts unticked unless a tick is kept, with
   the figure on the reason line. A tick puts the suggestion in the field in that price's place, and does the same
@@ -157,7 +158,8 @@ deleted to lower a price, and the quantity is not a variable.
   a mark-down or a send in flight over the same card. The check past the wait
   releases the claim.
 - **The check past the wait** compares TCGplayer's price with the file's price, per row, the
-  mark-down's own test. A price it does not find is named. A card with no copy live at the check
+  mark-down's own test. A price it does not find is named. A mark-down's card that a later
+  send or mark-down has priced since is not named. A card with no copy live at the check
   sold out: it is named and settles. The check offers nothing back. A live price changes again
   only by another price change. A one-card receipt's Undo is such a change (below).
 - **A rollback is not proof (round 6).** `rollbackexportcsv` has never run on the real account.
