@@ -442,6 +442,9 @@ class LineProgress:
     # Derived `closed` rather than a second boolean, so a flag and a stamp cannot disagree.
     closed_at: Optional[str] = None
     closed_reason: Optional[str] = None
+    # "Shipped elsewhere" was pressed over this line when it owed nothing, so it was not stood
+    # down. `Ledger.never_shipped` still reads the press, until the Undo of its stand-down (`reopen_line`).
+    shipped_said: bool = False
 
     @property
     def is_empty(self) -> bool:
@@ -461,6 +464,7 @@ class LineProgress:
             and not self.copies
             and self.kind is None
             and self.closed_at is None
+            and not self.shipped_said
         )
 
     @property
@@ -1102,7 +1106,7 @@ class Ledger:
 
     def never_shipped(self, key: str) -> bool:
         """Whether this order is KNOWN never to have shipped: `seen_shipped` is False, no line was filled
-        by hand or closed as shipped elsewhere, and no label row exists for it. A label is keyed by the
+        by hand, closed as shipped elsewhere or pressed as shipped elsewhere once filled, and no label row exists for it. A label is keyed by the
         bare order number (`LabelRow`, D326) as the shipping file spells it, so both sides are folded
         (`fold_number`), and a claim with no answer counts as one, since the create may have gone out.
         False for an unknown order, for one held before `seen_shipped` existed, and for a missing one,
@@ -1114,7 +1118,7 @@ class Ledger:
         if any(fold_number(order) == number for order in self.labels):
             return False
         for line in self.fulfilment.get(str(key), {}).values():
-            if int(line.by_hand) > 0 or line.closed_reason == CLOSE_SHIPPED_ELSEWHERE:
+            if int(line.by_hand) > 0 or line.closed_reason == CLOSE_SHIPPED_ELSEWHERE or line.shipped_said:
                 return False
         return True
 
@@ -1476,17 +1480,16 @@ class Ledger:
         a caller standing a whole order down calls this once per line, which is what
         `server/capture_server.py:do_order_close` does inside one write.
 
-        IDEMPOTENT, AND IT DOES NOT RE-STAMP. Closing a line that is already closed changes
-        nothing and returns False, so a repeated press does not move `closed_at` — the
-        stamp answers "when did this stop being ours", and a second press is not a second
-        answer to it. A DIFFERENT reason does re-stamp: that is a correction, not a repeat.
+        A LINE CLOSED ALREADY KEEPS ITS FIRST REASON. Closing it again, for that reason or
+        another, changes nothing and returns False: the second press may come from a screen
+        that has not seen the first. A reason is changed by `reopen_line` and then this.
 
         The two refusals are `record_fill`'s and for the same reasons.
         """
         line = self._line_or_raise(key, sku)
         said = str(reason).strip()
         row = self.recorded(key, sku)
-        if row.closed and row.closed_reason == said:
+        if row.closed:
             return False
         stored = self.progress(key, sku)
         stored.closed_at = now()
@@ -1495,8 +1498,20 @@ class Ledger:
         del line
         return True
 
+    def say_shipped(self, key: str, sku: Any) -> bool:
+        """Keep that "Shipped elsewhere" was pressed over a line that is not stood down (`never_shipped`).
+
+        Returns whether this press is the one that marked it, so its Undo takes back no earlier press's mark."""
+        self._line_or_raise(key, sku)
+        row = self.progress(key, sku)
+        if row.shipped_said:
+            return False
+        row.shipped_said = True
+        return True
+
     def reopen_line(self, key: str, sku: Any) -> bool:
-        """Undo a stand-down. Returns whether anything moved.
+        """Undo a stand-down. Returns whether a stand-down was reversed. A line that is not stood down
+        loses only its `say_shipped` mark, which is the Undo of a press that closed nothing on it.
 
         `close_line`'s reversal and nothing wider — it cannot touch a count, so reopening a
         line that was also hand-filled leaves the fill exactly where it was. Reversing THAT
@@ -1506,8 +1521,20 @@ class Ledger:
         offered is the screen's business.
         """
         row = self.fulfilment.get(str(key), {}).get(str(sku).strip())
-        if row is None or not row.closed:
+        if row is None:
             return False
+        if not row.closed:
+            if row.shipped_said:
+                row.shipped_said = False
+                self._drop_if_empty(key, sku)
+            return False
+        if row.closed_reason == CLOSE_SHIPPED_ELSEWHERE:
+            # The press that stood this line down also marked the order's pulled lines (`say_shipped`),
+            # and its Undo names only the lines it closed. So the mark goes from the whole order.
+            for other, held in list(self.fulfilment[str(key)].items()):
+                if held.shipped_said:
+                    held.shipped_said = False
+                    self._drop_if_empty(key, other)
         row.closed_at = None
         row.closed_reason = None
         self._drop_if_empty(key, sku)
