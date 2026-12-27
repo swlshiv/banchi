@@ -1478,7 +1478,7 @@ def _orphan_join(resolved):
     """The join whose header and catalog write a price-only or take-off row for a game no run of the send
     holds. TCGplayer's import header is one for every game (`tcgcsv.CANONICAL_HEADER`), and
     `_merged_targets` still compares headers, so any sent game's join will do, and `_NO_JOIN` with none."""
-    return next(iter(resolved.joins.values()), _NO_JOIN)
+    return next(iter(resolved.joins.values()))
 
 
 def _suggested_rows(changes) -> list:
@@ -3223,7 +3223,7 @@ def _run_merged(args, say) -> int:
             catalogs[game] = game_join.catalog
     # A GAME NO RUN HOLDS (a kept suggestion's or a take-off's) is written with a sent game's header.
     for game in merge.games_in(rows):
-        catalogs.setdefault(game, next(iter(catalogs.values()), _NO_JOIN.catalog))
+        catalogs.setdefault(game, next(iter(catalogs.values())))
 
     say("")
     written = []

@@ -5337,7 +5337,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # A ROW WITH NO COPY LEFT IS NOT DRAWN, save one with copies held by hand (it is where Unhold is pressed)
         # and one whose card a join or an answer can still take up (it says which).
         if (
-            removed and not why_here.keys() - {NO_CARD_LIST} and not row["positions"] and not row.get("on_hand")
+            removed and not row["positions"] and not row.get("on_hand")
             and not (row.get("listing") or {}).get("held_copies")
         ):
             emptied.append(sku)

@@ -3210,7 +3210,7 @@ def claim_waiting(snapshot) -> Set[str]:
         card = snapshot.inventory.cards.get(position)
         if card is None or card.sku or card.state in master.TERMINAL_STATES or mark.get("cid") != card.cid:
             continue
-        if not mark.get("joined") and not _read_for_another_game(card, snapshot.cache.get(position)):
+        if not mark.get("joined") and _claim_emptied(card, mark):
             held.add(position)
     return held
 
@@ -3269,14 +3269,14 @@ def send_leaves(snapshot) -> Callable[[Optional[master.Card]], Optional[str]]:
     marks = functools.cache(lambda: _claim_marks(snapshot))
 
     def of(card) -> Optional[str]:
-        if card is None or card.sku or not master.is_on_hand(card):
+        if card is None or card.sku:
             return None  # a card that has left its box is in no pool, and waits for nothing
         from server import pipeline_routes  # that module imports this one
 
         values = tuple(getattr(card, column) for column in pipeline_routes.JOIN_AGAIN_COLUMNS)
         found = pipeline_routes.cards_with_no_listing(snapshot, [(card.key, values)])
         if card.key in found:
-            return found[card.key][0]
+            return None if found[card.key][0] == "join" else found[card.key][0]
         mark = marks().get(card.key)
         entry = snapshot.review.entries.get(card.key)
         if (
