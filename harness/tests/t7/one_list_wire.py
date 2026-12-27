@@ -1056,6 +1056,8 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
       One     one run named and nothing else to send. The row is in Riftbound, a game no run of the send files, so it is
               written with the sent game's header. Refused `not_sendable`, naming the card and the next step.
       Several no run named, so the file takes the canonical header. Both prices are counted and named in the refusal.
+
+    Both refusals carry the SKUs with no file as data (`no_file`), which is all the screen takes off its counts.
       Rest    a run with a new copy beside two kept suggestions. The copy goes, both prices are left out on the receipt.
 
     The same columns in another order files the row.
@@ -1080,10 +1082,12 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
                 before = (_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU))
                 try:
                     send_routes.do_send({"runs": [run_dir.name] if runs_named else [], "confirm": True, "prices": prices})
-                    code, said = "answered", ""
+                    code, said, data = "answered", "", {}
                 except pipeline_routes.PipelineRefusal as caught:
-                    code, said = caught.code, str(caught)
+                    code, said, data = caught.code, str(caught), caught.data or {}
                 checks.equal(code, "not_sendable", f"{label}: with nothing else to send, the press is refused. Said: {said}")
+                checks.equal(sorted(data.get("no_file") or []), sorted(price["sku"] for price in prices),
+                             f"{label}: and it names by SKU exactly the prices with no file")
                 checks.equal([part for part in (count, *names, "at TCGplayer") if part not in said], [],
                              f"{label}: the count, each card and the next step are said. Said: {said}")
                 checks.equal(_rows(portal), {}, f"{label}: TCGplayer receives no row")
@@ -2163,7 +2167,7 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
     checks.note("")
     checks.note("SEND, TYPED PRICE ONLY — a live listing's typed price needs no new copy, and meets the same checks")
 
-    def press(price: str, *, reading_at: Optional[int]):
+    def press(price: str, *, reading_at: Optional[int], told: bool = False):
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             _one_copy_live(checks, portal)
@@ -2173,7 +2177,7 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
                 "runs": [],
                 "confirm": True,
                 "prices": [{"sku": ARTICUNO_SKU, "price": price, "was": "22.03"}],
-            }))
+            }), any_error=told)
             return outcome, _rows(portal), [(p["price"], p["replaced"], p["source"]) for p in _postings(ARTICUNO_SKU)]
 
     with _case(checks, "send: typed price, no new copy, fresh reading"):
@@ -2184,9 +2188,11 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
         checks.equal(postings, [("22.03", None, "emit"), ("24.00", "22.03", "emit-price")],
                      "and posts as \"emit-price\", naming the 22.03 it replaced")
     with _case(checks, "send: typed price, no new copy, reading from yesterday"):
-        outcome, rows, postings = press("24.00", reading_at=_yesterday_at())
-        checks.equal(outcome, ("refused", "readings_stale"),
+        outcome, rows, postings = press("24.00", reading_at=_yesterday_at(), told=True)
+        code, _, said = str(outcome[1]).partition(": ")
+        checks.equal((outcome[0], code), ("refused", "readings_stale"),
                      "a typed price over a reading from an earlier day is refused readings_stale")
+        checks.ok("suggest" not in said.lower(), "the refusal of a typed price never speaks of a suggestion", said)
         checks.equal((rows, postings), ({}, [("22.03", None, "emit")]), "and nothing reaches TCGplayer or the postings")
     with _case(checks, "send: typed price, no new copy, past the cap"):
         outcome, rows, postings = press("40.00", reading_at=None)
