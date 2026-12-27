@@ -152,7 +152,7 @@ async function open(
     /** What `GET /pipeline/runs` lists. Default: none. */
     runs?: Record<string, unknown>[]
     /** The answers `prices.json` holds once an apply is in the wire, as another tab left them. Default: `answers`. */
-    answersAfterApply?: Record<string, { value: string; at?: string; channel?: string }>
+    answersAfterApply?: Record<string, { value: string; at?: string; channel?: string; source?: 'suggested' }>
     /** Do not wait for the screen and its rows: for a case where the defect stops the screen, so its own assert says so. */
     noWait?: boolean
     /** The cards a send left behind, as the read's table carries them (`markdown_stayed`). Default: none. */
@@ -3475,6 +3475,25 @@ test('a stopped press names the cards it did not carry that another tab priced, 
   await expect.soft(sendCard(page), 'the sent line names the changed card it left').toContainText(
     'TCGplayer took 2 prices. Kled was left out: a lower price from an earlier visit.',
   )
+})
+
+/* ANOTHER TAB SAVES A SENT SUGGESTION. It is not a price he typed, so it does not go even above the live price, and the
+   result says why. Its row asks for no typing. */
+test('a stopped press says that a saved suggestion another tab sent will not go', async ({ page }) => {
+  await open(page, {
+    skus: THREE(),
+    apply: () => movedFile,
+    corpusRevisionAfterApply: 'rev-moved',
+    answersAfterApply: { '8608859': { value: '17.50' }, '8608464': { value: '6.01' }, '8608000': { value: '25.00', source: 'suggested' } },
+  })
+  await pressOnePrice(page)
+  await expect.soft(sendCard(page), 'the suggestion is counted among the cards that will not go').toContainText(`${NOTHING_SENT} 1 card goes at a new price. 1 other card will not go.`)
+  await expect.soft(page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }), 'the button does not count the suggestion').toBeEnabled()
+  await sendCard(page).getByRole('button', { name: 'Show 2 Cards' }).click()
+  await expect.soft(listed(page, 'Kled'), 'the reason of the saved suggestion').toHaveText('its saved price is a suggestion, not one you typed')
+  const row = page.locator('.pricing-row', { hasText: 'Kled' })
+  await expect(row, 'PRECONDITION: the row has read the saved suggestion').toContainText('Above the live price')
+  await expect(row, 'a sent suggestion was sent, so its row does not say it was not').not.toContainText('Not sent')
 })
 
 /* ONE CARD SAYS ITS REASON IN THE SENTENCE, and a long name that fits the line has no list to say it again. */
