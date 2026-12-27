@@ -563,14 +563,14 @@ def _live_reading(sku: str, listing, parts) -> Tuple[int, Optional[datetime]]:
     check's, dated after it, is a newer reading. A figure below it is a real drop after the
     check, and `_sku_snapshot` tells a copy the owner removed (held) from a copy that never
     showed (missing) by the credit ledger, so a drop no longer reads as found. A figure the
-    store holds that no export gave (`Listing.release` writes one, an undo puts one back) is
-    taken as a reading too, at the date of the last reading: the missing count is capped by the
-    copies never seen live, so such a figure can hold copies out and never offers one it saw.
+    store holds that no export gave (a stored row that a release lowered, or an undo that puts a
+    copy back) is taken as a reading too, at the date of the last reading: the missing count is
+    capped by the copies never seen live, so such a figure can hold copies out and never offers
+    one it saw.
 
     While the store has taken no reading since the newest check that recorded the SKU
     (`check.reading`), the figure is dated by that check (F2): an unchanged reading still counts as
-    read after the wait, and a release that lowers it later is no reading. A SKU no check recorded
-    keeps the store's own date.
+    read after the wait. A SKU no check recorded keeps the store's own date.
 
     A CHECK DATES ITS READING AT THE END OF ITS FETCH (`check.read_at`), not at the press
     (`checked_at`): the export can hold an order placed while it was being fetched. A receipt with

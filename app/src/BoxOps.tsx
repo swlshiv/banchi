@@ -406,12 +406,17 @@ function ClosedTrouble({ open, trouble }: { open: boolean; trouble: Failure | nu
 
 /** What the writes sent from a box's sheet leave for that box: the one that is still out, and the receipt of one that
  *  landed. A sheet closed before the answer finds both on its next opening. A Move's receipt names the section picked at
- *  the press, because a later opening holds no pick, and the count of writes when it landed (`mark`), because a later
- *  write may have undone it. */
+ *  the press, because a later opening holds no pick. A later Undo can make it false, so it also holds the count of
+ *  writes when it landed (`mark`) and the box as read at the press (`from`). */
 type Written = {
   readonly out: Out | null
   readonly claimed: BoxClaimResult | null
-  readonly moved: { readonly result: MoveCardsResult; readonly section: SectionDetail | undefined; readonly mark: number | null } | null
+  readonly moved: {
+    readonly result: MoveCardsResult
+    readonly section: SectionDetail | undefined
+    readonly mark: number | null
+    readonly from: BoxRecord
+  } | null
   readonly released: ListingReleaseResult | null
   readonly reclaimed: PhotoReclaimResult | null
 }
@@ -439,6 +444,13 @@ function noteWritten(held: string, patch: Partial<Written>): void {
 function watchWritten(watch: () => void): () => void {
   writtenWatchers.add(watch)
   return () => void writtenWatchers.delete(watch)
+}
+
+/** Whether a waiting Move receipt is no longer true of the box. An Undo in this window is a write since the Move landed.
+ *  An Undo on another device shows only in the box: a read newer than the press counts fewer cards moved out than the
+ *  Move left there. The press's own read says nothing, because the re-read after the Move may not have landed. */
+function moveUndone({ mark, from, result }: NonNullable<Written['moved']>, box: BoxRecord): boolean {
+  return mark !== writeMark() || (box !== from && box.moved < from.moved + result.moved)
 }
 
 /** The refusals whose server sentence lists cards and their SKUs. A toast says this line in its place and holds the
@@ -508,12 +520,13 @@ export function BoxOps({ open, ...props }: BoxOpsProps) {
   const held = heldAs(props.record)
   const written = useSyncExternalStore(watchWritten, () => writtenFor(held))
   /* A receipt lasts as long as the opening that draws it: an Undo or a later move can make it false after that. One that
-   * lands with no such opening waits for the next, and a Move's is dropped there if any write has gone out since: an
-   * Undo of it, made elsewhere, is such a write. */
+   * lands with no such opening waits for the next, and a Move's is dropped there if it was undone since. */
+  const drawn = useRef(props.record)
+  drawn.current = props.record
   useLayoutEffect(() => {
     if (!open) return
     const waiting = writtenFor(held).moved
-    if (waiting !== null && waiting.mark !== writeMark()) noteWritten(held, { moved: null })
+    if (waiting !== null && moveUndone(waiting, drawn.current)) noteWritten(held, { moved: null })
     return () => noteWritten(held, { claimed: null, moved: null, released: null, reclaimed: null })
   }, [open, held])
   /* Bound to this box, so an answer that lands after the walk moved on is still filed under the box it was sent for. */
@@ -829,7 +842,7 @@ function BoxSheet({
       onCardLeft?.(result.left, selection.length, record.name ?? UNNAMED_BOX)
     } else if (result !== null) {
       onMoved?.(result.cards.map((card) => ({ key: card.moved, cid: ticks?.get(card.index) ?? onScreen.get(card.index) ?? '' })))
-      note({ moved: { result, section: movedSection, mark: writeMark() } })
+      note({ moved: { result, section: movedSection, mark: writeMark(), from: record } })
       setEditing(null)
     }
     /* A failure's own sentence is composed in the effect below, never read HERE: `trouble`
