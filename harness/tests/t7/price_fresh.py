@@ -53,6 +53,7 @@ from harness.tests.t7.common import (
     QuietHandler,
     _live_export_bytes,
     _spawn_server,
+    children_on_the_real_clock,
     cid_at,
     command,
     hermetic,
@@ -2374,9 +2375,11 @@ def check_a_check_holds_one_central_day(checks: Checks) -> None:
     The probe moves the real clock past midnight: `clock.now` follows it and `clock.before_today` does
     not. 26 hours is past the next midnight from any instant, on a 23, 24 or 25 hour day.
 
-    The second press holds the parent at 23:59 of the day before, so the `emit` child is a day
-    ahead unless it is handed the parent's instant. The sets are named, so a child that reads its
-    own clock refreshes and uploads a price the screen never showed.
+    The second press is gated at 23:59 of the day before and leaves the harness's hand-off out
+    (`children_on_the_real_clock`), so its `emit` child starts on the real clock, a day ahead, as
+    one started after midnight does. The product must hand the child the instant of its gate. The
+    sets are named, so a child that reads its own clock refreshes and uploads a price the screen
+    never showed.
     """
     class NextDay(datetime):
         @classmethod
@@ -2410,11 +2413,12 @@ def check_a_check_holds_one_central_day(checks: Checks) -> None:
         os.utime(run.directory / "export.csv", (evening.timestamp(), evening.timestamp()))
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
         portal["catalog"] = write_export(home / "catalog-now.csv", market={ARTICUNO_SKU: ARTICUNO_NOW}).read_bytes()
-        outcome = _send_now(run)
+        with children_on_the_real_clock():
+            outcome = _send_now(run)
         checks.equal(
             (outcome[0], [row["MyPrice"] for row in portal["rows"]]),
             ("answer", [ARTICUNO_THEN]),
-            "the `emit` child judges the parent's day: a press held before midnight uploads the price on its export",
+            "a send gated before midnight goes, and TCGplayer receives the price on the export the gate passed",
         )
 
 
