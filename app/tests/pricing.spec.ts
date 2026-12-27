@@ -368,6 +368,8 @@ async function open(
     moversRefresh?: Record<string, unknown>
     /** `unmeasured` on the same read: the live items with no earlier price. Default: 0. */
     moversUnmeasured?: number
+    /** Fields laid over that read's answer, asked at each read, so a case can answer differently once a refresh has ended. */
+    moversRead?: () => Record<string, unknown>
     /** SPEC 7B. The first N reads of `trends-saved` fail with a 500, as a restarted server would. */
     savedFailures?: number
     /** The master-set take-offs still owed (`GET /pipeline/sends/owed`), one entry per SKU. Default: none owed. */
@@ -588,7 +590,7 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: options.moversUnmeasured ?? 0, movers: [], refresh: options.moversRefresh ?? null }),
+      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: options.moversUnmeasured ?? 0, movers: [], refresh: options.moversRefresh ?? null, ...(options.moversRead?.() ?? {}) }),
     }),
   )
   await page.route(/\/pipeline\/trends-saved$/, (route) =>
@@ -4192,7 +4194,12 @@ test('a send that skipped cards no longer in the store says so in one sentence, 
     /* Past three names: the count of cards, three names with their copies, and how many cards more. */
     [
       ['Neeko, Bleeding In', 'Neeko, Bleeding In', 'Spinning Axe', 'Articuno', 'Dunsparce', 'Dunsparce'],
-      'Not sent: 6 cards (Neeko, Bleeding In, 2 copies; Spinning Axe; Articuno; and 2 more). They are no longer in the store.',
+      'Not sent: 6 copies (Neeko, Bleeding In, 2 copies; Spinning Axe; Articuno; and 2 more). They are no longer in the store.',
+    ],
+    /* A figure far past the names: it counts copies, and the sentence never calls them cards. */
+    [
+      [...Array<string>(50).fill('Neeko, Bleeding In'), ...Array<string>(3).fill('Spinning Axe'), ...Array<string>(2).fill('Articuno'), 'Dunsparce', 'Kled'],
+      'Not sent: 57 copies (Neeko, Bleeding In, 50 copies; Spinning Axe, 3 copies; Articuno, 2 copies; and 2 more). They are no longer in the store.',
     ],
     [[], null],
   ] as const) {
@@ -5578,27 +5585,176 @@ test('D313: the panel holds its three lines whether the saved read has arrived o
   expect(sumOf(shifts.filter((s) => s.moved.some((m) => m.includes('pricemovers'))))).toBeLessThan(0.001)
 })
 
-test('at 820 the unreadable live listings note shows whole after both counts, and the panel keeps its height', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 900 })
-  let release = () => {}
-  const hold = new Promise<void>((resolve) => {
-    release = resolve
+const LIVE_UNREAD_LINE = 'Your live listings could not be read, so their trends were not read. Press Refresh Now.'
+const LIVE_UNREAD_MESSAGE = 'Banchi could not read your saved live listings, so their sales history was not read. Press Refresh Now.'
+
+for (const width of [1440, 1280, 820]) {
+  test(`at ${width} the unreadable live listings note is whole on its line, and the panel and the send bar stand still`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const saved = savedTrends(NOW_S() - 3600, { asked: 10, read: 6, no_history: 2, unreadable: 2, failed: 1, ok: false, live_unread: true, message: LIVE_UNREAD_MESSAGE })
+    await open(page, { skus: SAVED_ROWS(), saved: { ...saved, hold } })
+    const panel = page.locator('.pricemovers')
+    const bar = page.locator('.pricing-bar')
+    await expect(panel).toBeVisible()
+    await expect(page.locator('.pricing-row').first()).toBeVisible()
+    await settleMotion(page)
+    const panelBefore = (await panel.boundingBox())!
+    const barBefore = (await bar.boundingBox())!
+    release()
+    const line = page.locator('.pricemovers-read-text').last()
+    await expect(line, 'the note says the live listings alone, in one sentence').toHaveText(LIVE_UNREAD_LINE)
+    await settleMotion(page)
+    const cut = await line.evaluate((el) => ({ down: el.scrollHeight - el.clientHeight, across: el.scrollWidth - el.clientWidth }))
+    expect.soft(cut.across, 'no words of the note run off its line').toBeLessThanOrEqual(0)
+    expect.soft(cut.down, 'no line of the note is clamped away').toBeLessThanOrEqual(0)
+    const panelAfter = (await panel.boundingBox())!
+    const barAfter = (await bar.boundingBox())!
+    expect.soft(Math.round(panelAfter.height), 'the panel is as tall as it was before the note arrived').toBe(Math.round(panelBefore.height))
+    expect.soft([Math.round(barAfter.y), Math.round(barAfter.height)], 'the send bar stands where it stood before the note').toEqual([Math.round(barBefore.y), Math.round(barBefore.height)])
   })
-  const message = 'Banchi could not read your saved live listings, so their sales history was not read. Try again.'
-  const saved = savedTrends(NOW_S() - 3600, { asked: 10, read: 6, no_history: 2, unreadable: 2, failed: 1, ok: false, message })
-  await open(page, { skus: SAVED_ROWS(), saved: { ...saved, hold } })
-  const panel = page.locator('.pricemovers')
-  await expect(panel).toBeVisible()
-  const before = await panel.boundingBox()
-  release()
-  const line = page.locator('.pricemovers-read-text').last()
-  await expect(line).toContainText(`2 could not be read. 2 have no history. 1 step failed: ${message}`)
-  const cut = await line.evaluate((el) => ({ down: el.scrollHeight - el.clientHeight, across: el.scrollWidth - el.clientWidth }))
-  expect.soft(cut.down, 'no line of the note is clamped away').toBeLessThanOrEqual(0)
-  expect.soft(cut.across, 'no words of the note run off its line').toBeLessThanOrEqual(0)
-  const after = await panel.boundingBox()
-  expect.soft(Math.round(after!.height), 'the panel is as tall as it was before the note arrived').toBe(Math.round(before!.height))
+}
+
+/* ANOTHER STEP'S OWN WORDS are the server's, so they wait behind the fold and never stand on the line. */
+for (const [when, note, line] of [
+  ['beside unreadable live listings', { failed: 2, live_unread: true }, LIVE_UNREAD_LINE],
+  ['alone', { failed: 1 }, /for 6 of 10 cards\..* 1 step failed\.$/],
+] as const) {
+  test(`a failed step of the trends read ${when} shows its own words behind What the server said`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const message = 'The mirror refused the request.'
+    await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600, { asked: 10, read: 6, unreadable: 4, ok: false, message, ...note }) })
+    const panel = page.locator('.pricemovers')
+    await expect(panel.locator('.pricemovers-read-text').last()).toHaveText(line)
+    await expect(panel.getByText(message, { exact: true }), 'the step message is closed away').toBeHidden()
+    await panel.getByText('What the server said', { exact: true }).click()
+    await expect(panel.getByText(message, { exact: true }), 'and opens with the fold').toBeVisible()
+  })
+}
+
+/* A LIVE EXPORT THAT CANNOT BE READ lists nothing, which is not the same as nothing having been read. */
+for (const unread of [true, false]) {
+  test(`with no live listing and a saved read that ${unread ? 'cannot be read' : 'was never made'}, the bold line says which`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const note = unread ? { ok: false, failed: 1, live_unread: true, message: LIVE_UNREAD_MESSAGE } : {}
+    await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600, note), moversRead: () => (unread ? { live_unread: true } : {}) })
+    const panel = page.locator('.pricemovers')
+    await expect(panel.locator('.pricemovers-read-text').last()).toContainText(unread ? 'were not read' : 'Trends were read')
+    await expect(panel.locator('.pricemovers-says')).toHaveText(unread ? 'Your live listings could not be read.' : 'No live listings have been read yet.')
+    if (unread) await expect(panel.locator('.pricemovers-read-text').last(), 'the clause is said once').toHaveText('The trends of your live listings were not read. Press Refresh Now.')
+  })
+}
+
+/** A refresh that stays running after its press until `end` is called. Call it after `open`. */
+async function heldRefresh(page: Page): Promise<{ end: () => void }> {
+  let running = false
+  await page.route(/\/pipeline\/prices\/refresh$/, async (route) => {
+    const post = route.request().method() === 'POST'
+    if (!post && route.request().method() !== 'GET') return route.fallback()
+    if (post) running = true
+    return route.fulfill({
+      status: post ? 202 : 200,
+      contentType: 'application/json',
+      body: JSON.stringify(post ? { state: 'running' } : running ? refreshState('running', { step: 'listings' }) : refreshState('done')),
+    })
+  })
+  return {
+    end: () => {
+      running = false
+    },
+  }
+}
+
+test('the price moves panel is read again when a Refresh Now ends', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let listed = 0
+  await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600), moversRead: () => ({ listed }) })
+  const run = await heldRefresh(page)
+  const says = page.locator('.pricemovers-says')
+  await expect(says, 'precondition: nothing listed yet').toHaveText('No live listings have been read yet.')
+  const press = page.getByRole('button', { name: /Refresh Now/ })
+  await press.click()
+  await expect(press).toHaveAttribute('data-busy', 'true')
+  listed = 5
+  run.end()
+  await expect(says).toHaveText('No live price has moved more than 10% since it was first seen.')
 })
+
+/* A FIGURE TYPED OVER A SENT SUGGESTION IS HIS, also where it is the same figure and the file is read again while its
+   save is still out. A different figure that the other writer kept as a sent suggestion is said without naming two equal prices. */
+for (const [what, saved] of [
+  ['the same figure over a sent suggestion', { value: '12.41', source: 'suggested' }],
+  ['a figure that another writer then keeps as a sent suggestion', { value: '9.00' }],
+] as const) {
+  test(`${what}, typed while its save is held and the file is read again`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const same = 'source' in saved
+    const wire = await open(page, {
+      skus: [sku({ sku: '9000006', name: 'Ahri' }), sku({ sku: '9000007', name: 'Brand' })],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': saved.value } },
+      ...(same ? { answerSource: { '9000006': 'suggested' as const } } : {}),
+    })
+    const run = await heldRefresh(page)
+    let kept = 49
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(/\/pricing$/, async (route) => {
+      if (route.request().method() === 'PUT') {
+        wire.push({ method: 'PUT', path: '/pricing', body: route.request().postDataJSON() })
+        await hold
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, written: '/tmp/prices.json', answers: 1, revision: 'rev-2' }) })
+      }
+      if (route.request().method() !== 'GET') return route.fallback()
+      /* The first read after the press holds the saved answer. The read at the end of the run holds a sent suggestion. */
+      const answer = kept === 49 ? saved : { value: '12.41', source: 'suggested' }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          corpus: { version: 1, policy: { rule: 'match', basis: 'market' }, skus: { '9000006': answer } },
+          path: '/tmp/prices.json',
+          revision: 'rev-1',
+          last_clear: { count: kept, at: 1758870000 },
+        }),
+      })
+    })
+    await page.getByRole('button', { name: /Refresh Now/ }).click()
+    await expect(page.locator('.pricing-restore-clear')).toContainText('Restore 49 cleared,')
+
+    const ahri = rowNamed(page, 'Ahri')
+    const typed = ahri.getByRole('textbox', { name: 'Price for Ahri' })
+    await typed.fill('')
+    await typed.pressSequentially('12.41')
+    await typed.press('Tab')
+    await expect.poll(() => wire.filter((r) => r.method === 'PUT').length, { message: 'the save is out, and held' }).toBe(1)
+    kept = 48
+    run.end()
+    await expect(page.locator('.pricing-restore-clear'), 'the file is read again while the save is held').toContainText('Restore 48 cleared,')
+
+    if (!same) {
+      const toast = page.locator('.bn-toast', { hasText: 'Your change to Ahri was not saved' })
+      await expect(toast).toContainText('It was changed somewhere else first, and the list shows that change.')
+      await expect(toast, 'two equal prices are not named against each other').not.toContainText('Somewhere else saved')
+      release()
+      return
+    }
+    await expect(ahri.getByText('You', { exact: true }), 'the answer is his').toBeVisible()
+    release()
+    const brand = rowNamed(page, 'Brand').getByRole('textbox', { name: 'Price for Brand' })
+    await brand.fill('5.00')
+    await brand.press('Tab')
+    const lastSkus = () =>
+      (wire.filter((r) => r.method === 'PUT').at(-1)?.body as { corpus: { skus: Record<string, { value: unknown; source?: string }> } }).corpus.skus
+    await expect.poll(() => lastSkus()['9000007']?.value, { message: 'the save that follows reached the server' }).toBe('5.00')
+    expect(lastSkus()['9000006'], 'and it holds his price').toMatchObject({ value: '12.41' })
+    expect(lastSkus()['9000006']?.source, 'with no source').toBeUndefined()
+  })
+}
 
 test('D313: a row keeps its size when Refresh Now runs over a drawn strip', async ({ page }) => {
   const wire = await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600) })
@@ -11265,6 +11421,27 @@ test('one list: a price typed this visit, held and released, is the price shown 
   await pressSend(page, wire)
   expect(smiteSent(wire), 'and it is the price sent').toEqual([{ sku: '9000004', price: '9.00', was: '3.40' }])
 })
+
+/* A SENT SUGGESTION WAS SENT AND HE DID NOT TYPE IT: whichever way TCGplayer's price moved since, the row asks for no typing. The typed price is the control. */
+for (const [moved, saved, says] of [
+  ['lower', '9.00', 'Above the live price'],
+  ['higher', '2.00', 'Down from'],
+] as const) {
+  for (const source of [undefined, 'suggested'] as const) {
+    test(`one list: a saved ${source === undefined ? 'typed price' : 'sent suggestion'} where TCGplayer shows ${moved} ${source === undefined ? 'says it was not sent' : 'asks for no typing'}`, async ({ page }) => {
+      await setViewport(page, { width: 1440, height: 900 })
+      await open(page, { ...savedSmite(saved), ...(source === undefined ? {} : { answerSource: { '9000004': source } }) })
+      const row = rowNamed(page, 'Smite')
+      await expect(smiteField(page), 'precondition: the saved price is drawn').toHaveValue(saved)
+      if (source === undefined) {
+        await expect(row.getByText('Not sent. Retype it.', { exact: true })).toBeVisible()
+        return
+      }
+      await expect(row, 'the row reads it against the live price').toContainText(says)
+      await expect(row, 'and says nothing of sending or typing').not.toContainText(/Not sent|Retype/)
+    })
+  }
+}
 
 /* THE RELEASE TOAST SAYS WHAT THE NEXT SEND DOES WITH THE CARD: it is true only where a price or a ticked suggestion goes. */
 for (const [when, group, before, says, goes] of [
