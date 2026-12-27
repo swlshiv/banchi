@@ -1096,6 +1096,83 @@ def _search_uses_the_newest_export(checks: Checks) -> None:
         )
         checks.equal(Store().read().inventory.cards["1/2"].sku, "6666666", "the card takes that row's SKU")
 
+        # A MOVED STORE: the run's recorded path is gone, and its own folder holds the file its digest names.
+        moved = dict(offered[0])
+        moved.update(
+            {"TCGplayer Id": "6200001", "Set Name": "T7 Moved Set", "Product Name": "Sett, Moved Store", "Number": "997/999"}
+        )
+        stranded = home / "pkmnscan" / "runs" / "2026-09-01-box1-01" / "moved.csv"
+        kept = home / "runs" / "2026-09-01-box1-01" / "moved.csv"
+        run_with("2026-09-01-box1-01", {"joined": True})
+        tcgcsv.write_csv(kept, source.header, [moved])
+        os.utime(kept, (now - 20_000, now - 20_000))
+        (kept.parent / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-09-01T22:37:47+00:00",
+                    "joined": True,
+                    "exports": {
+                        "riftbound": {"path": str(stranded), "sha256": hashlib.sha256(kept.read_bytes()).hexdigest()}
+                    },
+                }
+            )
+        )
+        found = answers(
+            checks,
+            lambda: capture_server.do_review_catalog(1, 2, "Moved Store"),
+            "a set whose only price file sits in a moved run's folder is searched",
+        )
+        if found is not None:
+            checks.equal(
+                [str(row["name"]) for row in found["rows"]], ["Sett, Moved Store"],
+                "after the store moved, search finds the set whose only file is in the run's own folder",
+            )
+
+        # A NARROW FILE MADE BY HAND is the newest, and holds one card of a set an older file holds whole.
+        def split_row(sku: str, name: str, number: str) -> dict:
+            row = dict(offered[0])
+            row.update({"TCGplayer Id": sku, "Set Name": "T7 Split Set", "Product Name": name, "Number": number})
+            return row
+
+        full = held / "riftbound" / "export-tcgplayer-t7-split-full.csv"
+        tcgcsv.write_csv(
+            full, source.header,
+            [split_row("6100001", "Karma, Split Stale", "995/999"), split_row("6100002", "Lux, Split Older Only", "996/999")],
+        )
+        os.utime(full, (now - 4_000, now - 4_000))
+        narrow = held / "riftbound" / "export-tcgplayer-t7-split-narrow.csv"
+        tcgcsv.write_csv(narrow, source.header, [split_row("6100001", "Karma, Split Fresh", "995/999")])
+        os.utime(narrow, (now - 3_000, now - 3_000))
+        found = answers(
+            checks,
+            lambda: capture_server.do_review_catalog(1, 2, "Split"),
+            "a set held by a narrow newer file and a full older one is searched",
+        )
+        if found is not None:
+            names = sorted(str(row["name"]) for row in found["rows"])
+            checks.ok(
+                "Lux, Split Older Only" in names,
+                "a card that only the older file holds is not hidden by a narrower newer file",
+                repr(names),
+            )
+            checks.equal(
+                [name for name in names if name.startswith("Karma")], ["Karma, Split Fresh"],
+                "a card both files hold is drawn once, from the newer file",
+            )
+        with Store().write() as snapshot:
+            snapshot.review.upsert(entry(1, 3, candidates=[], reason="no_catalog_row"))
+            sku_pipeline.apply_rows(
+                tcgcsv.read_export(full).rows, at=int(time.time()), source=full.name,
+                skus=snapshot.skus, events=snapshot.inventory.events,
+            )
+        answers(
+            checks,
+            lambda: capture_server.do_review_answer(
+                1, 3, {"sku": "6100002", "condition": "Near Mint", "from_catalog": True, "cid": cid_at(1, 3)}
+            ),
+            "a card that only the older file holds can answer a card, as Correct reads the same catalog",
+        )
+
 
 def check_correct_answer(checks: Checks) -> None:
     """POST /inventory/<box>/<index>/correct — D252.
@@ -2796,6 +2873,45 @@ def check_identity_binding(checks: Checks) -> None:
             "Details" not in sentence,
             "and, with the day said, it does not point at Details for the run's name",
             sentence,
+        )
+
+        # RUNS OF ONE DAY. Past Runs draws a run's box and its count of cards beside its day.
+        capture_server.do_put_box(60, {"name": "Commons"})
+
+        def made_run(name: str, created: str, box: int, cards: int) -> None:
+            directory = files.runs_dir() / name
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "manifest.json").write_text(
+                json.dumps({"created_at": created, "scope": {"box": box, "whole_box": False, "cards": cards}})
+            )
+
+        def refused_said() -> str:
+            said = _refusal_text(
+                lambda: capture_server.do_review_answer(
+                    60, 1, {"sku": picked["sku"], "condition": picked["condition"], "cid": cid_at(60, 1)}
+                )
+            )
+            return said[1] if said else ""
+
+        made_run("2026-12-15-box60-01", "2026-12-15T00:16:00+00:00", 60, 12)
+        made_run("2026-12-10-box61-01", "2026-12-10T18:00:00+00:00", 61, 7)
+        lone = refused_said()
+        checks.ok(
+            "Dec 14" in lone and "Commons" not in lone and re.search(r"\b\d+ cards?\b", lone) is None,
+            "control: the only run of its day is named by the day alone",
+            lone,
+        )
+        made_run("2026-12-14-box61-02", "2026-12-14T20:00:00+00:00", 61, 7)
+        shared = refused_said()
+        checks.ok(
+            "Commons" in shared,
+            "with two runs on one day, the refusal names the card's run by its box",
+            shared,
+        )
+        checks.ok(
+            re.search(r"\b12 cards\b", shared) is not None and re.search(r"\b7 cards\b", shared) is None,
+            "with two runs on one day, the refusal gives the card's run's count of cards, not the other run's",
+            shared,
         )
         with Store().write() as snapshot:
             snapshot.inventory.cards["60/1"].run = None
