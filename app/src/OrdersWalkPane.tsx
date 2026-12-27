@@ -2782,7 +2782,6 @@ export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWal
                   alt={name}
                   size="md"
                   pending={card === null}
-                  busy={false}
                 />
                 {card === null ? <span className="bn-sr">{name}</span> : null}
                 {unneeded ? null : <span className="orders-strip-count">{done ? <Icon name="check" size={12} /> : asks}</span>}
