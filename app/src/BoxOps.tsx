@@ -2006,8 +2006,8 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
-            Deletes the <strong>photograph</strong> of every sold card in {record.name ?? UNNAMED_BOX}; records
-            stay.{' '}
+            Deletes the <strong>photographs</strong> counted below, of sold cards in {record.name ?? UNNAMED_BOX};
+            records stay.{' '}
             <strong>No undo</strong> — a photograph can't be regenerated.
           </p>
 
