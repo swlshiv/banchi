@@ -4157,6 +4157,11 @@ class Inventory:
         """
         return [c for c in self.positions_for_sku(sku) if is_on_hand(c)]
 
+    def copies_backing(self, sku: str, down: Set[str]) -> List[Card]:
+        """The copies of this SKU that can back a listing: on hand, and not closed on Review (D37).
+        `down` is `store/session.py` `Snapshot`'s `stood_down`. A count for a listing asks this."""
+        return [c for c in self.copies_on_hand(sku) if c.key not in down]
+
     def copies_not_sold(self, sku: str) -> List[Card]:
         """Every copy carrying this SKU that has not SOLD — the sent-copy bound (D59).
 

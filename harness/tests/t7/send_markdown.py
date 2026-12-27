@@ -950,6 +950,47 @@ def check_markdown_lens(checks: Checks) -> None:
             "its next keystroke is not refused for a write it made itself",
         )
 
+        # AN OLDER FILE ON DISK IS NOT THIS PRESS'S FILE. `wrote` true here sends the earlier prices.
+        pipeline_routes.do_markdown_apply(directory.name, {"edits": edits, "write": True})
+        earlier_file = (directory / cmd_reprice.IMPORT).read_bytes()
+        again = _apply_outcome(
+            directory, [{"sku": ARTICUNO_SKU, "price": "9.00"}]
+        )
+        checks.equal(
+            again.get("wrote"),
+            False,
+            "`wrote` IS TRUE ONLY WHEN THIS PRESS WROTE THE FILE: every price was refused and an "
+            "earlier press's file is on disk",
+        )
+        checks.equal(
+            (directory / cmd_reprice.IMPORT).read_bytes(),
+            earlier_file,
+            "and the earlier file is left as it was, the record of that press",
+        )
+
+        # ANOTHER DEVICE SAVES A PRICE after the screen read the book: the screen's press is refused before it writes.
+        screen_read = corpus.revision()
+        code, said = apply_edits(directory, [(DUNSPARCE_REVERSE_SKU, "4.00")])
+        checks.ok(code == 0 and corpus.revision() != screen_read, "PRECONDITION: the other device's save moved the book")
+        other_file, other_book = (directory / cmd_reprice.IMPORT).read_bytes(), corpus.revision()
+        stale = pipeline_routes.do_markdown_apply(
+            directory.name, {"edits": edits, "write": True, "revision": screen_read}
+        )
+        checks.equal(
+            (stale["wrote"], stale["moved"]),
+            (False, True),
+            "A PRESS OF A SCREEN BEHIND THE BOOK writes nothing, and answers that the prices moved",
+        )
+        checks.equal(
+            ((directory / cmd_reprice.IMPORT).read_bytes(), corpus.revision()),
+            (other_file, other_book),
+            "and neither the upload file nor the saved prices changed",
+        )
+        fresh = pipeline_routes.do_markdown_apply(
+            directory.name, {"edits": edits, "write": True, "revision": corpus.revision()}
+        )
+        checks.equal((fresh["wrote"], fresh["moved"]), (True, False), "control: the press of a screen that is current writes")
+
         for payload, code in (
             ({"edits": [], "write": False}, "edits_invalid"),
             ({"edits": [{"sku": DUNSPARCE_SKU}], "write": False}, "edits_invalid"),
@@ -1099,6 +1140,7 @@ def send_portal():
                   the partial-accept mode.
       `published_then_5xx`  `movetolive` publishes, then answers 500 — the portal did the
                   work and said it failed.
+      `publish_says_no`     `movetolive` answers 200 `{"Success": false}`, a clear refusal.
       `hold`      endpoint -> a `threading.Event` the handler waits on before answering, so a
                   case can look at a press while it is still running.
       `gate`      a `threading.Barrier` the live read waits on, so two presses overlap.
@@ -1119,6 +1161,7 @@ def send_portal():
         "slow": {},
         "turn_away": 0,
         "published_then_5xx": False,
+        "publish_says_no": False,
         "hold": {},
         "gate": None,
         "cut": None,
@@ -1233,7 +1276,7 @@ def send_portal():
                     self._wait(name)
                     self._answer(500, b"{}")
                     return
-                answer = {"Success": True}
+                answer = {"Success": not state["publish_says_no"]}
             elif name == "rollbackexportcsv":
                 state["rolled"].append(form.get("stagedPricingUploadId", [""])[0])
             self._wait(name)
@@ -1853,6 +1896,11 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             "and the receipt names how many copies come off (`taken_off`, read by SendCard)",
         )
         checks.equal(
+            (answer.get("send") or {}).get("taken_off_names"),
+            [tcgcsv.read_export(FIXTURE_EXPORT).by_sku()[ARTICUNO_SKU][tcgcsv.NAME_COLUMN]],
+            "AND WHICH CARDS THEY ARE OF, by name (`taken_off_names`)",
+        )
+        checks.equal(
             _listing_counts(),
             start,
             "THE STORE CHANGED NOTHING AT WRITE TIME: `pushed` and `live` wait for the check",
@@ -2400,6 +2448,7 @@ def check_master_take_off(checks: Checks) -> None:
             "THE RETIRE ANSWER CARRIES THE STATE: a master_set pull of a live SKU is offered",
         )
         checks.equal(state(3).get("excess"), 1, "one copy is live beyond what is on hand")
+        checks.equal(state(3).get("closed_on_hand"), 0, "and the answer counts no closed copy where none is stood down")
         portal["rows"].clear()
         answer = press(3)
         checks.equal(
@@ -2460,6 +2509,7 @@ def check_master_take_off(checks: Checks) -> None:
             2,
             "THE CARD'S STATE DOES NOT COUNT THE STOOD-DOWN COPY ON HAND: one sellable, three live",
         )
+        checks.equal(state(3).get("closed_on_hand"), 1, "and it counts that copy as closed and still on hand")
         portal["rows"].clear()
         press(3)
         checks.equal(
@@ -2467,6 +2517,8 @@ def check_master_take_off(checks: Checks) -> None:
             {ARTICUNO_SKU: "-2"},
             "THE TAKE-OFF DOES NOT COUNT IT EITHER: live 3 less the one sellable copy",
         )
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+        checks.equal(state(3).get("closed_on_hand"), 0, "a closed copy that has sold is no longer counted on hand")
 
     # ------------------------------------------------ live equal to on hand: nothing is sent
     with _case(checks, "already matches"), send_portal() as portal, synced_home():
@@ -3060,6 +3112,21 @@ def check_take_off_failure_words(checks: Checks) -> None:
                 f"{label.upper()}: the message says nothing came off and the retirement stands. Got: {message}",
             )
 
+    with _case(checks, "TCGplayer showing no price"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: ""})
+        capture_server.do_retire(3, 3, {"reason": "master_set", "cid": cid_at(3, 3)})
+        got = None
+        try:
+            send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+        except pipeline_routes.PipelineRefusal as caught:
+            got = (caught.status, caught.code)
+        checks.equal(
+            got,
+            (HTTPStatus.CONFLICT, "take_off_no_price"),
+            "NO PRICE TO KEEP IS A REFUSAL, NEVER A 5xx: the screen reads a 5xx as maybe gone",
+        )
+
 
 def check_send_take_outstanding(checks: Checks) -> None:
     """At most ONE outstanding take-off per SKU (the re-review of PR #768).
@@ -3156,6 +3223,7 @@ def check_send_take_outstanding(checks: Checks) -> None:
             "press writes no second take-off file for that SKU",
         )
         checks.ok(says_outstanding(text), f"and says so, naming the card. Got: {text[-300:]!r}")
+        checks.equal(answer.get("refused"), "copies_in_file", "and the refusal is the take-off's own")
 
     # ------------------------------------------------ C: a sale between two presses
     with send_portal() as portal, synced_home():
@@ -3172,6 +3240,7 @@ def check_send_take_outstanding(checks: Checks) -> None:
             "while the first is outstanding",
         )
         checks.ok(says_outstanding(text), f"and the press says why. Got: {text[-300:]!r}")
+        checks.equal(answer.get("refused"), "already_sent", "and the refusal is the sent take-off's own")
 
     # ------------------------------------------------ a failed store write leaves the take outstanding
     with send_portal() as portal, synced_home():
@@ -6566,7 +6635,13 @@ class _Died(BaseException):
 
 
 def _markdown_dir(
-    home: Path, stamp: str, price: str = "19.99", *, at: Optional[str] = None, also: Tuple[str, ...] = ()
+    home: Path,
+    stamp: str,
+    price: str = "19.99",
+    *,
+    at: Optional[str] = None,
+    also: Tuple[str, ...] = (),
+    extra: Optional[Dict[str, str]] = None,
 ) -> Path:
     """A mark-down directory holding one price row for Articuno, as `reprice list` writes it.
 
@@ -6574,13 +6649,18 @@ def _markdown_dir(
     whether the read is fresh enough to send from, and its asking price is the price the screen
     drew, which the fresh read must still show. The asking price is the fixture's market price,
     the same figure `_live_export_bytes` puts live. `at` defaults to now. `also` names more SKUs,
-    each with its own row at the same price."""
+    each with its own row at the same price. `extra` is SKU -> price for more rows, each read and
+    priced the same way."""
     directory = home / "inventory" / "markdowns" / stamp
     directory.mkdir(parents=True)
     source = tcgcsv.read_export(FIXTURE_EXPORT)
-    originals = {sku: source.by_sku()[sku] for sku in (ARTICUNO_SKU, *also)}
-    rows = [dict(one, **{tcgcsv.QUANTITY_COLUMN: "0", tcgcsv.PRICE_COLUMN: price}) for one in originals.values()]
-    tcgcsv.write_csv(directory / cmd_reprice.IMPORT, source.header, rows)
+    prices = {ARTICUNO_SKU: price, **{sku: price for sku in also}, **(extra or {})}
+    originals = {sku: source.by_sku()[sku] for sku in prices}
+    tcgcsv.write_csv(
+        directory / cmd_reprice.IMPORT,
+        source.header,
+        [dict(originals[sku], **{tcgcsv.QUANTITY_COLUMN: "0", tcgcsv.PRICE_COLUMN: each}) for sku, each in prices.items()],
+    )
     files.write_json(
         directory / cmd_reprice.SURVEY,
         {
@@ -6663,14 +6743,18 @@ def check_send_review_r3(checks: Checks) -> None:
             lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True})
         )
 
-    def apply_says(stamp):
-        """What the file's write says of an unconfirmed send. It writes the price the fixture holds, so no price changes."""
+    def apply_says(stamp, closed=None):
+        """What the file's write says of an unconfirmed send. It writes the price the fixture holds, so no price changes.
+        `closed` is why the read takes no file, or None where it is open and the file is written."""
         directory = pipeline_routes._markdowns_dir() / stamp
         files.write_json(directory / cmd_reprice.MANIFEST, {"at": master.now(), "asked": {}, "skus": {}})
         answer = pipeline_routes.do_markdown_apply(
             stamp, {"edits": [{"sku": ARTICUNO_SKU, "price": "19.99"}], "write": True, "typed": [ARTICUNO_SKU]}
         )
-        checks.ok(answer["wrote"], f"{stamp}: the file is written before its word is read", answer["console"])
+        checks.equal(
+            (answer["wrote"], answer["closed"]), (closed is None, closed),
+            f"{stamp}: a read whose prices are live or held takes no file",
+        )
         return answer.get("unconfirmed")
 
     def table_sent(stamp):
@@ -6777,7 +6861,7 @@ def check_send_review_r3(checks: Checks) -> None:
                 claim.started_at = "2026-09-01T13:00:00+00:00"
                 writable.send_claims.entries[claim.stamp] = claim
             checks.equal(
-                apply_says(directory.name), True,
+                apply_says(directory.name, closed="held"), True,
                 f"{label}: A CLAIM STILL HELD: the file's write says the send is unconfirmed",
             )
             run_dir, _ = seam_run(checks, cards)
@@ -6837,7 +6921,7 @@ def check_send_review_r3(checks: Checks) -> None:
             f"F2: and the receipt says so, with its wait: {sorted(record)}",
         )
         checks.equal(_markdown_said(directory.name), "unknown", "F2: and the status read calls it unknown")
-        checks.equal(apply_says(directory.name), True, "F2: AFTER AN UNKNOWN SEND the file's write says it is unconfirmed")
+        checks.equal(apply_says(directory.name, closed="held"), True, "F2: AFTER AN UNKNOWN SEND the file's write says it is unconfirmed")
         checks.equal(table_sent(directory.name), None, "F2: and the table names nothing sent for a read that is not published")
         record["check_after"] = "2000-01-01T00:00:00+00:00"
         pipeline_routes._write_push(directory, record)
@@ -6880,7 +6964,7 @@ def check_send_review_r3(checks: Checks) -> None:
                     _markdown_said(directory.name), "unknown",
                     f"{label}: A CLAIM STILL HELD IS NOT SETTLED: the status read says unknown over a published record",
                 )
-                checks.equal(apply_says(directory.name), True, f"{label}: and the file's write says it is unconfirmed")
+                checks.equal(apply_says(directory.name, closed="published"), True, f"{label}: and the file's write says it is unconfirmed")
                 checks.equal(table_sent(directory.name), [ARTICUNO_SKU], f"{label}: and the table names what was sent")
             if which == "listing":
                 for stamp, _record in send_routes._receipts():
@@ -6890,7 +6974,7 @@ def check_send_review_r3(checks: Checks) -> None:
             checks.equal(Store().read().send_claims.live(), [], f"{label}: and the live check past the wait settles it")
             if which == "mark-down":
                 checks.equal(_markdown_said(directory.name), "live", f"{label}: and the status read then says it is live")
-                checks.equal(apply_says(directory.name), None, f"{label}: after a confirmed send, the file's write says none is unconfirmed")
+                checks.equal(apply_says(directory.name, closed="published"), None, f"{label}: after a confirmed send, the file's write says none is unconfirmed")
 
     # ------------------- a held mark-down, then another price written: the check judges what was SENT
     for what, shown, word in (
@@ -6912,7 +6996,7 @@ def check_send_review_r3(checks: Checks) -> None:
                 directory.name,
                 {"edits": [{"sku": ARTICUNO_SKU, "price": "21.00"}], "write": True, "typed": [ARTICUNO_SKU]},
             )
-            checks.ok(wrote["wrote"], f"{label}: and Download File writes 21.00 under the hold", wrote["console"])
+            checks.equal((wrote["wrote"], wrote["closed"]), (False, "held"), f"{label}: and no file is written under the hold")
             record = pipeline_routes._read_push(directory) or {}
             record["check_after"] = "2000-01-01T00:00:00+00:00"
             pipeline_routes._write_push(directory, record)
@@ -6933,20 +7017,22 @@ def check_send_review_r3(checks: Checks) -> None:
         portal["published_then_5xx"] = True
         fetch = send_routes._fetch_live
 
-        def fetch_then_apply(*args, **kwargs):
+        applied: List[dict] = []
+
+        def fetch_then_apply(*args, applied=applied, **kwargs):
             answer = fetch(*args, **kwargs)
-            pipeline_routes.do_markdown_apply(
+            applied.append(pipeline_routes.do_markdown_apply(
                 directory.name,
                 {"edits": [{"sku": ARTICUNO_SKU, "price": "21.00"}], "write": True, "typed": [ARTICUNO_SKU]},
-            )
+            ))
             return answer
 
         with _patched(send_routes, "_fetch_live", fetch_then_apply):
             code = _route_refusal(lambda: send_routes.do_markdown_send(directory.name, {"confirm": True}))
         checks.equal(code, "send_unknown", f"{label}: the send is held")
-        checks.ok(
-            "21" in (directory / cmd_reprice.IMPORT).read_text(encoding="utf-8").splitlines()[-1],
-            f"{label}: the apply did rewrite import.csv during the press",
+        checks.equal(
+            [(one["wrote"], one["closed"]) for one in applied], [(False, "held")],
+            f"{label}: the apply during the press writes no file",
         )
         checks.equal(
             [row["MyPrice"] for row in portal["rows"]], ["19.99"],
@@ -10559,6 +10645,522 @@ def check_live_markdown_guards(checks: Checks) -> None:
         )
 
 
+def _apply_outcome(directory: Path, edits: List[dict]) -> dict:
+    """`do_markdown_apply` with `write`, or `{"refused_route": code, "wrote": False}` where the route refused."""
+    try:
+        return pipeline_routes.do_markdown_apply(directory.name, {"edits": edits, "write": True})
+    except pipeline_routes.PipelineRefusal as refusal:
+        return {"refused_route": refusal.code, "wrote": False}
+
+
+def _refused_rows(answer: dict) -> List[Tuple[str, str]]:
+    return [(str(row.get("sku")), str(row.get("why"))) for row in answer.get("refused") or []]
+
+
+def _readable_markdown(
+    home: Path, stamp: str, *, at: Optional[str] = None, extra: Optional[Dict[str, str]] = None
+) -> Path:
+    """`_markdown_dir` as `reprice apply` reads it: a manifest beside the survey, and no import file yet."""
+    directory = _markdown_dir(home, stamp, at=at, extra=extra)
+    (directory / cmd_reprice.IMPORT).unlink()
+    files.write_json(directory / cmd_reprice.MANIFEST, {"at": at or master.now(), "asked": {}, "skus": {}})
+    return directory
+
+
+def check_markdown_says_what_it_sent(checks: Checks) -> None:
+    """A price change on live listings sends the prices on screen, says which went live, and says what happened to the rest."""
+    checks.note("")
+    checks.note("MARK-DOWN SAYS WHAT IT SENT — refusals, a closed read, holds, an undated upload, a failed read")
+    edit = [{"sku": ARTICUNO_SKU, "price": "18.50"}]
+
+    # ------------------------------------------------- TCGplayer refuses, or takes fewer rows
+    for label, mode, value in (
+        ("movetolive answers Success false", "publish_says_no", True),
+        ("the upload takes no row", "turn_away", 1),
+    ):
+        with _case(checks, f"a mark-down where {label}"), send_portal() as portal, synced_home() as home:
+            directory = _markdown_dir(home, "20260924-140000")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            portal[mode] = value
+            checks.equal(
+                _route_refusal(
+                    lambda directory=directory: send_routes.do_markdown_send(directory.name, {"confirm": True})
+                ),
+                "send_rolled_back",
+                f"A MARK-DOWN WHERE {label.upper()} is refused as the listing send refuses it",
+            )
+            checks.equal(portal["rolled"], ["u-1"], f"{label}: the upload is rolled back")
+            checks.ok(
+                not (pipeline_routes._read_push(directory) or {}).get("published_at"),
+                f"{label}: and no receipt says the prices went live",
+            )
+            checks.equal(
+                [claim.stamp for claim in Store().read().send_claims.live()],
+                [],
+                f"{label}: and the cards are not held",
+            )
+
+    # -------------------------------------------- a read whose prices are live or held is closed
+    now_at = master.now()
+    for label, receipt, claimed in (
+        ("its prices are live", {"upload_id": "u-1", "rows": 1, "accepted": 1, "published_at": now_at}, False),
+        ("its last send has no answer", {"upload_id": "u-1", "published_at": None, "unknown": {"stage": "publish", "at": now_at}}, False),
+        ("a press that died still holds it", None, True),
+    ):
+        with _case(checks, f"a closed read: {label}"), synced_home() as home:
+            stamp = "20260924-150000"
+            directory = _readable_markdown(home, stamp)
+            sent_file = b"TCGplayer Id,TCG Marketplace Price\n" + ARTICUNO_SKU.encode() + b",19.99\n"
+            (directory / cmd_reprice.IMPORT).write_bytes(sent_file)
+            if receipt is not None:
+                pipeline_routes._write_push(directory, receipt)
+            if claimed:
+                with Store().write() as writable:
+                    writable.send_claims.claim(
+                        f"{send_routes.MARKDOWN_CLAIM}{stamp}", sendclaims.KIND_MARKDOWN, {ARTICUNO_SKU: 0}, pid=_dead_pid()
+                    )
+            before = corpus.revision()
+            answer = _apply_outcome(directory, edit)
+            checks.equal(answer.get("wrote"), False, f"A CLOSED READ WRITES NOTHING ({label}): `wrote` is false")
+            checks.equal(
+                (directory / cmd_reprice.IMPORT).read_bytes(),
+                sent_file,
+                f"{label}: the file that went to TCGplayer is not written over",
+            )
+            checks.equal(corpus.revision(), before, f"{label}: and the saved prices are not moved")
+
+    with _case(checks, "a read whose send did not go live stays open"), synced_home() as home:
+        directory = _readable_markdown(home, "20260924-151000")
+        pipeline_routes._write_push(
+            directory,
+            {"upload_id": "u-1", "published_at": None, "unknown": {"stage": "publish", "at": now_at, "resolved": "not_live"}},
+        )
+        checks.equal(
+            _apply_outcome(directory, edit).get("wrote"),
+            True,
+            "a send the check found NOT LIVE closes nothing: the next price is written",
+        )
+
+    # ----------------------------------------------------------------- a refused row is named
+    with _case(checks, "a refused price is named"), synced_home() as home:
+        directory = _readable_markdown(home, "20260924-152000")
+        answer = _apply_outcome(directory, [{"sku": ARTICUNO_SKU, "price": "0.01"}])
+        checks.equal(
+            _refused_rows(answer),
+            [(ARTICUNO_SKU, reprice.BELOW_FLOOR)],
+            "THE ANSWER NAMES EACH REFUSED PRICE AND WHY, as data: `refused` holds `{sku, name, why}`",
+        )
+        checks.ok(
+            bool((answer.get("refused") or [{}])[0].get("name")),
+            "and the refused row carries the card's name",
+        )
+
+    # --------------------------------------------- a card held or priced after the read
+    for label, stored in (("kept off after the read", "unlisted"), ("priced after the read", "25.00")):
+        with _case(checks, f"a card {label}"), synced_home() as home:
+            read_at = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
+            directory = _readable_markdown(home, "20260924-153000", at=read_at)
+            book = corpus.Corpus.read()
+            book.answers[ARTICUNO_SKU] = corpus.Answer(value=stored, at=master.now())
+            book.write()
+            answer = _apply_outcome(directory, edit)
+            checks.equal(
+                corpus.Corpus.read().answers[ARTICUNO_SKU].value,
+                stored,
+                f"A CARD {label.upper()} KEEPS THAT ANSWER",
+            )
+            checks.ok(
+                not (directory / cmd_reprice.IMPORT).exists(),
+                f"{label}: and no file carries another price for it",
+            )
+            checks.equal(
+                [sku for sku, _ in _refused_rows(answer)], [ARTICUNO_SKU], f"{label}: and the answer names the card"
+            )
+
+    # --------------------------------------------------- an upload nothing can date
+    content = _live_export_bytes({ARTICUNO_SKU: 1}).decode("utf-8-sig")
+    for label, dated in (("an uploaded file nothing can date", False), ("a fetched read", True)):
+        with _case(checks, label), synced_home() as home:
+            if dated:
+                name = f"{pipeline_routes.LIVE_PREFIX}{datetime.now(timezone.utc):%Y%m%d-%H%M%S}.csv"
+                target = files.inventory_dir() / pipeline_routes.LIVE_DIR
+                target.mkdir(parents=True, exist_ok=True)
+                (target / name).write_text(content, encoding="utf-8")
+                payload = {"fetched": name, "write": True}
+            else:
+                payload = {"export": {"name": "export.csv", "content": content}, "write": True}
+            stamp = pipeline_routes.do_markdown_list(payload)["stamp"]
+            directory = pipeline_routes._markdowns_dir() / str(stamp)
+            checks.ok(
+                ARTICUNO_SKU in [row["sku"] for row in pipeline_routes.do_markdown_table(stamp)["skus"]],
+                f"{label}: the read can be looked at",
+            )
+            answer = _apply_outcome(directory, [{"sku": ARTICUNO_SKU, "price": "999.00"}])
+            checks.equal(
+                (answer.get("wrote"), (directory / cmd_reprice.IMPORT).exists()),
+                (dated, dated),
+                f"{label}: a file is written only from a read that has a date",
+            )
+
+    # ------------------------------------------------- a file that is no live export
+    source = tcgcsv.read_export(FIXTURE_EXPORT)
+    bare = Path(tempfile.mkdtemp()) / "bare.csv"
+    header = [column for column in source.header if column != tcgcsv.LIVE_QUANTITY_COLUMN]
+    tcgcsv.write_csv(bare, header, [{key: row[key] for key in header} for row in source.rows])
+    for label, text in (
+        ("another spreadsheet", "a,b\n1,2\n"),
+        ("an export with no live quantity column", bare.read_text("utf-8-sig")),
+    ):
+        with _case(checks, label), synced_home():
+            answer = pipeline_routes.do_markdown_list({"export": {"name": "x.csv", "content": text}, "write": True})
+            checks.equal(
+                (answer["ok"], answer["stamp"]),
+                (False, None),
+                f"A READ OF {label.upper()} FAILS, and writes no empty read over the last one",
+            )
+
+    # ------------------------------------------------------- text that is not a price
+    with _case(checks, "text that is not a price is refused at the save"), synced_home():
+        document = dict(pipeline_routes.do_pricing_corpus()["corpus"], skus={ARTICUNO_SKU: {"value": "1,50"}})
+        checks.ok(
+            _route_refusal(lambda: pipeline_routes.do_pricing_corpus_write({"corpus": document})) is not None,
+            "TEXT THAT IS NOT A PRICE IS REFUSED AT THE SAVE",
+        )
+        answer = corpus.Corpus.read().answers.get(ARTICUNO_SKU)
+        checks.ok(answer is None, "and it is not stored")
+
+    with _case(checks, "a stored bad answer does not stop another save"), synced_home():
+        book = corpus.Corpus.read()
+        book.answers["999999"] = corpus.Answer(value="1,50", at=master.now())
+        book.write()
+        document = pipeline_routes.do_pricing_corpus()["corpus"]
+        document = dict(document, skus=dict(document["skus"], **{ARTICUNO_SKU: {"value": "2.00"}}))
+        checks.equal(
+            _route_refusal(lambda: pipeline_routes.do_pricing_corpus_write({"corpus": document})),
+            None,
+            "a bad answer already stored does not refuse a save that changes another card",
+        )
+
+    with _case(checks, "a stored bad answer does not stop another run"), synced_home():
+        run_dir, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+        book = corpus.Corpus.read()
+        book.sub_threshold = "floor"
+        book.answers["999999"] = corpus.Answer(value="1,50", at=master.now())
+        book.write()
+        _, caught = attempt(lambda run_dir=run_dir: command(checks, "emit", str(run_dir.directory)))
+        checks.equal(
+            None if caught is None else f"{type(caught).__name__}: {caught}",
+            None,
+            "a bad answer on a card outside the run does not stop the run",
+        )
+
+    # --------------------------------------------- the outcome of a send with no answer
+    for label, failing, staged in (
+        ("its rollback answered", {"movetolive"}, False),
+        ("its rollback failed too", {"movetolive", "rollbackexportcsv"}, True),
+    ):
+        with _case(checks, f"a send with no answer: {label}"), send_portal() as portal, synced_home() as home:
+            directory = _markdown_dir(home, "20260924-160000")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            portal["fail"] = failing
+            refused = _refusal_text_route(
+                lambda directory=directory: send_routes.do_markdown_send(directory.name, {"confirm": True})
+            )
+            code, text = refused or ("answered", "")
+            checks.equal(code, "send_unknown", f"{label}: the outcome is unknown")
+            checks.equal(
+                "Staged" in text,
+                staged,
+                f"THE STAGED WARNING is said when the upload may still wait there, and only then ({label}): {text}",
+            )
+            record = pipeline_routes._read_push(directory) or {}
+            record["check_after"] = "2000-01-01T00:00:00+00:00"
+            record.get("unknown", {}).pop("staged", None)  # a receipt that holds the two facts and no flag
+            pipeline_routes._write_push(directory, record)
+            listed_read = (pipeline_routes._markdown_summary(directory.name).get("pushed") or {}).get("unknown") or {}
+            checks.equal(
+                listed_read.get("staged"),
+                staged,
+                f"THE LIST OF READS SAYS WHETHER THE UPLOAD MAY WAIT, for a receipt with no flag ({label})",
+            )
+            send_routes.do_live_check({})
+            outcomes = send_routes.do_sends().get("markdown_outcomes") or []
+            checks.equal(
+                [
+                    (row.get("stamp"), row.get("state"), [card.get("sku") for card in row.get("unchanged") or []], row.get("staged"))
+                    for row in outcomes
+                ],
+                [(directory.name, "not_live", [ARTICUNO_SKU], staged)],
+                f"THE LATER CHECK'S RESULT IS LISTED with the cards whose price did not change ({label})",
+            )
+
+
+    # ------------------------------------------- the rows left out travel with a refusal
+    for label, failing, prices, code in (
+        ("no answer from TCGplayer", {"movetolive"}, {}, "send_unknown"),
+        ("a price TCGplayer moved", set(), {ARTICUNO_SKU: "30.00"}, "price_refused"),
+    ):
+        with _case(checks, f"a left-out card beside {label}"), send_portal() as portal, synced_home() as home:
+            directory = _markdown_dir(home, "20260924-161000", extra={DUNSPARCE_SKU: "3.00"})
+            portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0}, {ARTICUNO_SKU: "22.03", **prices})
+            portal["fail"] = failing
+            refused: Tuple[str, List[str]] = ("answered", [])
+            try:
+                send_routes.do_markdown_send(directory.name, {"confirm": True})
+            except pipeline_routes.PipelineRefusal as refusal:
+                refused = (refusal.code, [row["sku"] for row in (refusal.data or {}).get("left") or []])
+            checks.equal(
+                refused,
+                (code, [DUNSPARCE_SKU]),
+                f"THE REFUSAL FOR {label.upper()} NAMES THE CARD IT LEFT OUT, in `data.left`",
+            )
+
+    # -------------------------------------------- the check after a publish, and its result
+    def listed() -> list:
+        return [
+            (row["stamp"], row["state"], [card["sku"] for card in row["unchanged"]])
+            for row in send_routes.do_sends().get("markdown_outcomes") or []
+        ]
+
+    def publish_and_check(directory: Path, portal: Optional[dict] = None, then: Optional[bytes] = None) -> None:
+        """Send, move both clocks past the wait and run the check, with TCGplayer still at the old price, or showing
+        `then` through `portal` once the send has landed."""
+        send_routes.do_markdown_send(directory.name, {"confirm": True})
+        if portal is not None:
+            portal["live"] = then
+        record = pipeline_routes._read_push(directory) or {}
+        record["published_at"] = "2000-01-01T00:00:00+00:00"
+        record["check_after"] = "2000-01-01T00:00:00+00:00"
+        pipeline_routes._write_push(directory, record)
+        send_routes.do_live_check({})
+
+    with _case(checks, "a published price change is checked, and dismissed"), send_portal() as portal, synced_home() as home:
+        directory = _markdown_dir(home, "20260924-162000")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        publish_and_check(directory)
+        checks.equal(
+            listed(),
+            [(directory.name, "live", [ARTICUNO_SKU])],
+            "A PUBLISHED MARK-DOWN IS CHECKED AFTER THE WAIT, and names the card whose price did not change",
+        )
+        status, _ = _send_over_wire({}, f"/pipeline/markdowns/{directory.name}/dismiss")
+        checks.equal((status, listed()), (200, []), "A DISMISSED RESULT IS NOT LISTED AGAIN")
+        checks.equal(
+            _route_refusal(lambda directory=directory: send_routes.do_markdown_dismiss(directory.name, {})),
+            "nothing_to_dismiss",
+            "and a second dismiss says there is nothing to dismiss",
+        )
+
+    for label, resolved in (("read by the check", "live"), ("not read yet", None)):
+        with _case(checks, f"a published receipt with no outcome, {label}"), synced_home() as home:
+            directory = _markdown_dir(home, "20260924-162500")
+            receipt = {"upload_id": "u-1", "published_at": "2000-01-01T00:00:00+00:00", "check_after": "2000-01-01T00:00:00+00:00"}
+            if resolved:
+                receipt["unknown"] = {"resolved": resolved}
+            pipeline_routes._write_push(directory, receipt)
+            checks.equal(
+                send_routes.do_sends()["due"],
+                resolved is None,
+                f"A MARK-DOWN THE CHECK ALREADY RESOLVED IS NOT READ A SECOND TIME, and one it has not is due ({label})",
+            )
+
+    for label, failing, state in (("published", set(), "live"), ("held", {"movetolive"}, "not_live")):
+        with _case(checks, f"a sent file that cannot be read, {label}"), send_portal() as portal, synced_home() as home:
+            directory = _markdown_dir(home, "20260924-162700")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            portal["fail"] = failing
+            _refusal_text_route(lambda directory=directory: send_routes.do_markdown_send(directory.name, {"confirm": True}))
+            record = pipeline_routes._read_push(directory) or {}
+            record["check_after"] = "2000-01-01T00:00:00+00:00"
+            if record.get("published_at"):
+                record["published_at"] = "2000-01-01T00:00:00+00:00"
+            sent_at = "1999-12-31T23:00:00+00:00"  # earlier than the publish and the check
+            if state == "live":
+                record["pushed_at"] = sent_at
+            else:
+                record.pop("pushed_at", None)
+                record["unknown"]["at"] = sent_at
+            pipeline_routes._write_push(directory, record)
+            # BOTH FILES: with the kept copy gone alone, the check reads the import file in its place.
+            for name in (cmd_reprice.SENT, cmd_reprice.IMPORT):
+                (directory / name).unlink(missing_ok=True)
+            send_routes.do_live_check({})
+            checks.equal(
+                [(row["state"], row["unchanged"], row.get("unread")) for row in send_routes.do_sends().get("markdown_outcomes") or []],
+                [(state, [], True)],
+                f"A CHECK THAT COULD NOT READ WHAT WAS SENT SAYS SO, and names no card ({label})",
+            )
+            checks.equal(
+                [row.get("sent_at") for row in send_routes.do_sends().get("markdown_outcomes") or []],
+                [sent_at],
+                f"AND IT CARRIES WHEN THE PRICES WERE SENT, not when they were checked ({label})",
+            )
+            record = pipeline_routes._read_push(directory) or {}
+            record.setdefault("outcome", {})["at"] = "2000-01-01T00:00:00+00:00"
+            pipeline_routes._write_push(directory, record)
+            checks.equal(
+                len(send_routes.do_sends().get("markdown_outcomes") or []),
+                1,
+                f"AND IT IS NOT DROPPED WITH AGE as an all-live result is ({label})",
+            )
+
+    for label, extra, kept in (("no card left out", None, 0), ("a card left out", {DUNSPARCE_SKU: "3.00"}, 1)):
+        with _case(checks, f"an all-live result a day old, {label}"), send_portal() as portal, synced_home() as home:
+            directory = _markdown_dir(home, "20260924-162800", extra=extra)
+            portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0}, {ARTICUNO_SKU: "22.03"})
+            send_routes.do_markdown_send(directory.name, {"confirm": True})
+            portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0}, {ARTICUNO_SKU: "19.99"})
+            record = pipeline_routes._read_push(directory) or {}
+            record["published_at"] = record["check_after"] = "2000-01-01T00:00:00+00:00"
+            pipeline_routes._write_push(directory, record)
+            send_routes.do_live_check({})
+            checks.equal(
+                [(row["state"], row["unchanged"], row["left"]) for row in send_routes.do_sends().get("markdown_outcomes") or []],
+                [("live", [], kept)],
+                f"the check finds every price sent live, {label}",
+            )
+            record = pipeline_routes._read_push(directory) or {}
+            record.setdefault("outcome", {})["at"] = "2000-01-01T00:00:00+00:00"
+            pipeline_routes._write_push(directory, record)
+            checks.equal(
+                len(send_routes.do_sends().get("markdown_outcomes") or []),
+                kept,
+                f"A DAY LATER AN ALL-LIVE RESULT IS LISTED ONLY WHERE A CARD WAS LEFT OUT ({label})",
+            )
+
+    with _case(checks, "a card priced again since is not named"), send_portal() as portal, synced_home() as home:
+        first = _markdown_dir(home, "20260924-163000")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        publish_and_check(first)
+        checks.equal(listed(), [(first.name, "live", [ARTICUNO_SKU])], "the first result names the card")
+        later = _markdown_dir(home, "20260924-164000", "18.00")
+        send_routes.do_markdown_send(later.name, {"confirm": True})
+        checks.equal(listed(), [], "A CARD SENT AGAIN SINCE IS DROPPED from the older result")
+
+    def named() -> list:
+        return [
+            (row["stamp"], [card["sku"] for card in row["unchanged"]], [card["sku"] for card in row.get("left_rows") or []])
+            for row in send_routes.do_sends().get("markdown_outcomes") or []
+        ]
+
+    with _case(checks, "a card left out and sent by a later press is not named"), send_portal() as portal, synced_home() as home:
+        first = _markdown_dir(home, "20260924-163100", extra={DUNSPARCE_SKU: "3.00", DUNSPARCE_REVERSE_SKU: "3.00"})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0})
+        took = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0}, {ARTICUNO_SKU: "19.99"})
+        publish_and_check(first, portal, took)
+        checks.equal(
+            named(), [(first.name, [], [DUNSPARCE_SKU, DUNSPARCE_REVERSE_SKU])], "the first result names both left-out cards"
+        )
+        for stamp, sku, kept, says in (
+            (
+                "20260924-163200",
+                DUNSPARCE_SKU,
+                [(first.name, [], [DUNSPARCE_REVERSE_SKU])],
+                "A CARD NO LATER PRESS SENT STAYS NAMED, and the one sent is not",
+            ),
+            ("20260924-163300", DUNSPARCE_REVERSE_SKU, [], "A RESULT WITH NOTHING LEFT TO NAME IS NOT LISTED"),
+        ):
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, sku: 1})
+            later = _markdown_dir(home, stamp, extra={sku: "3.00"})
+            send_routes.do_markdown_send(later.name, {"confirm": True})
+            checks.equal(named(), kept, says)
+
+    with _case(checks, "an unchanged price sent again leaves the left-out card"), send_portal() as portal, synced_home() as home:
+        first = _markdown_dir(home, "20260924-163400", extra={DUNSPARCE_SKU: "3.00"})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0})
+        publish_and_check(first)
+        checks.equal(named(), [(first.name, [ARTICUNO_SKU], [DUNSPARCE_SKU])], "the result names both cards")
+        later = _markdown_dir(home, "20260924-163500", "18.00")
+        send_routes.do_markdown_send(later.name, {"confirm": True})
+        checks.equal(named(), [(first.name, [], [DUNSPARCE_SKU])], "THE LEFT-OUT CARD IS STILL NAMED once the unchanged price is priced again")
+
+    # ------------------------------------- a refused price change whose rollback fails too
+    with _case(checks, "a refused price change whose rollback fails"), send_portal() as portal, synced_home() as home:
+        directory = _markdown_dir(home, "20260924-164500")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        portal["publish_says_no"] = True
+        portal["fail"] = {"rollbackexportcsv"}
+        code, text = _refusal_text_route(
+            lambda directory=directory: send_routes.do_markdown_send(directory.name, {"confirm": True})
+        ) or ("answered", "")
+        checks.equal(
+            (code, text.startswith("TCGplayer did not finish this send.")),
+            ("send_unknown", True),
+            f"A REFUSAL THE ROLLBACK COULD NOT UNDO SAYS THE SEND DID NOT FINISH. Got: {text}",
+        )
+
+    # ---------------------------------- the result names every card that never went, and its price
+    with _case(checks, "the result names the refused card and the left-out card"), send_portal() as portal, synced_home() as home:
+        read_at = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
+        directory = _readable_markdown(
+            home, "20260924-166000", at=read_at, extra={DUNSPARCE_SKU: "3.00", DUNSPARCE_REVERSE_SKU: "3.00"}
+        )
+        book = corpus.Corpus.read()
+        book.answers[DUNSPARCE_SKU] = corpus.Answer(value="3.25", at=master.now())
+        book.write()
+        _apply_outcome(
+            directory,
+            [*edit, {"sku": DUNSPARCE_SKU, "price": "2.50"}, {"sku": DUNSPARCE_REVERSE_SKU, "price": "2.75"}],
+        )
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0})
+        publish_and_check(directory)
+        outcome = (send_routes.do_sends().get("markdown_outcomes") or [{}])[0]
+        checks.equal(
+            (outcome.get("left"), [(row["sku"], row["why"], row.get("kept")) for row in outcome.get("left_rows") or []]),
+            (2, [(DUNSPARCE_SKU, reprice.PRICED_AFTER, "3.25"), (DUNSPARCE_REVERSE_SKU, "not_live", None)]),
+            "THE RESULT NAMES THE CARD THE FILE REFUSED, with the price it keeps, and then the card the send left out",
+        )
+
+    # ------------------------------------- the read's table says what its send left behind
+    with _case(checks, "the table of a read says what its send left behind"), send_portal() as portal, synced_home() as home:
+        directory = _readable_markdown(
+            home, "20260924-167000", extra={DUNSPARCE_SKU: "3.00", DUNSPARCE_REVERSE_SKU: "3.00"}
+        )
+        _apply_outcome(
+            directory,
+            [*edit, {"sku": DUNSPARCE_SKU, "price": "0.01"}, {"sku": DUNSPARCE_REVERSE_SKU, "price": "2.75"}],
+        )
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0})
+        send_routes.do_markdown_send(directory.name, {"confirm": True})
+        # DATED BEFORE THE SEND THAT TAKES THE CARD: a later send ends a row only when its stamp is strictly later.
+        record = pipeline_routes._read_push(directory) or {}
+        record["published_at"] = "2000-01-01T00:00:00+00:00"
+        pipeline_routes._write_push(directory, record)
+
+        def stayed_on(stamp: str) -> list:
+            table = pipeline_routes.do_markdown_table(stamp)
+            return sorted((row["sku"], row["why"], row["here"], row.get("price")) for row in table.get("stayed") or [])
+
+        checks.equal(
+            stayed_on(directory.name),
+            sorted([(DUNSPARCE_SKU, reprice.BELOW_FLOOR, True, "0.01"), (DUNSPARCE_REVERSE_SKU, "not_live", True, "2.75")]),
+            "THE TABLE OF A SENT READ NAMES EACH CARD THAT NEVER WENT, each with the price that did not go",
+        )
+        later = _readable_markdown(home, "20260924-167100", extra={DUNSPARCE_SKU: "3.00"})
+        checks.equal(
+            stayed_on(later.name),
+            [(DUNSPARCE_SKU, reprice.BELOW_FLOOR, False, "0.01")],
+            "A LATER READ CARRIES ONLY THE PRICE UNDER THE FLOOR",
+        )
+        portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 1})
+        took = _markdown_dir(home, "20260924-167200", extra={DUNSPARCE_SKU: "3.00"})
+        send_routes.do_markdown_send(took.name, {"confirm": True})
+        checks.equal(stayed_on(later.name), [], "and a later send that takes the card ends it")
+
+    # ------------------------------------------------------- the file moved under the press
+    with _case(checks, "the price file moved under the press"), synced_home() as home:
+        directory = _readable_markdown(home, "20260924-165000")
+        corpus.Corpus.read().write()  # a price file must be on disk for a digest to differ from it
+        answer = pipeline_routes.do_markdown_apply(
+            directory.name, {"edits": edit, "write": True, "revision": "a-digest-nobody-holds"}
+        )
+        checks.equal(
+            (answer.get("moved"), answer.get("wrote")),
+            (True, False),
+            "A PRICE FILE THAT MOVED IS SAID AS DATA: `moved`, and nothing written",
+        )
+
+
 def check_publish_lag(checks: Checks) -> None:
     """`reconcile --live` will not settle a SKU this pipeline just published (D273).
 
@@ -12170,6 +12772,7 @@ CHECKS = (
     check_send_live_moved_listing_merged_runs,
     check_send_review_r8,
     check_live_markdown_guards,
+    check_markdown_says_what_it_sent,
     check_schema_eleven_then_twelve,
     check_run_match,
     check_publish_lag,

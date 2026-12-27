@@ -119,6 +119,8 @@
     GET    /pipeline/markdowns/<stamp>/file    the worklist to edit, and the import to upload
     POST   /pipeline/markdowns/<stamp>/send    reads what is live, then pushes that import file
                                                and publishes it, in one press
+    POST   /pipeline/markdowns/<stamp>/dismiss   the owner has read what the check found, so
+                                               the card stops drawing it
     POST   /pipeline/markdowns/<stamp>/rollback    discard a staged upload that is not live
     POST   /pipeline/send                  THE ONE PRESS for listings: reads what is live,
                                            writes the file behind the double-send guard, sends
@@ -807,6 +809,7 @@ _MARKDOWN_ROLLBACK_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/ro
 # ONE PRESS, `D273`: the live read, the push and the publish of one mark-down. No route pushes
 # or publishes without that read.
 _MARKDOWN_SEND_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/send$")
+_MARKDOWN_DISMISS_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/dismiss$")
 # A written file's copies back on the list (the owner's Q8 ruling). A send stamp, the same shape.
 # THE SHAPE IS `send_routes.STAMP_SHAPE`, never a copy of it: a copy typed here missed the random
 # tail every press has written since round 2, and matched no new receipt.
@@ -12719,7 +12722,7 @@ def _match_rank(card: master.Card, query: str) -> Optional[int]:
     # over `number`/`key`/`shown` is exactly the bug rule 4 forbids (`54` finding `154/200`);
     # `match._number_match` compares canonical forms instead, so a bare token only ever
     # matches a number's own first part, and it folds a hyphen standing for the slash.
-    number_parts = [match._number_parts(match.canonical_number(n)) for n in numbers]
+    number_parts = [match._number_parts(n) for n in numbers]
     if match._number_match(query, number_parts):
         return _RANK_EXACT_NUMBER
     folded_query = match.fold_text(query)
@@ -13069,50 +13072,12 @@ def _deduped_capped_terms(text: str, *, lower: bool = False) -> List[str]:
 
 
 def _number_candidate_forms(term: str) -> set:
-    """Every canonical form `match._number_match` itself would accept for this term —
-    MIRRORS IT EXACTLY (F1, round-9 Opus delta review, 2026-09-25, replacing `_bare_
-    number`'s own ad hoc zero-strip, which never split a composed term on `/` at all).
+    """The number forms the candidate step looks for: the matcher's own, so it offers
+    every card `match._number_match` would take (D271).
 
-    THE BUG, MEASURED ON THE REAL STORE: `24a/219` (bare-letter composed, no leading
-    zero typed) missed Rengar, Unseen `024a/219` — 11 of 11 sampled. `0027/166` (extra
-    zero, composed) missed Hand Hammer `027/166` — 11 of 11 letter-composed, 300 of 300
-    plain-composed sampled. The WIDENING gate was `match._number_shape_ok(term)`, which
-    checks ONE side of a number only (0-6 letters, digits, 0-2 letters) — a term
-    containing `/` fails it outright (the trailing `/219` is neither letter nor digit,
-    so the shape check never reaches the end of the string), so a composed QUERY term
-    never reached this widening at all, regardless of how correct the zero-strip itself
-    might have been.
-
-    `match._number_match` (the DECISIVE step) never had this bug — it already splits on
-    `/` per side via `canonical_number`, strips a leading `#`, and folds a hyphen
-    standing for the slash via `_hyphen_to_slash`, then validates the WHOLE form with
-    `match._is_number_shape` (which DOES split on `/`). This function computes the
-    IDENTICAL candidate forms, so the widening step accepts exactly what the decisive
-    step would — no second, slightly different shape rule to keep in step.
-
-    THIS IS TRUE PER TERM, NEVER A PROMISE ABOUT A WHOLE QUERY ON ITS OWN (N1, round-10
-    Opus delta review, 2026-09-25). A term only ever reaches this function once
-    `_deduped_capped_terms` has already split the query the SAME WAY `match.query_
-    tokens` would — `rengar,24a/219` is one comma-joined string, and this function was
-    never asked to notice that. It agrees with the decisive step exactly because the
-    CALLER hands it the same tokens the decisive step would see, not because it does any
-    splitting of its own beyond the one `/` inside a single term.
-
-    THE HYPHEN SPLITS THE NUMBER, IT NEVER JOINS IT (the owner's ruling, 2026-09-25,
-    round-11 gaps review, quoted verbatim in D271: "No, a hyphen splits"). This now
-    MIRRORS `match._number_match`'s own round-11 fix exactly: `hyphen_form` only
-    differs from `bare` when a hyphen stood BETWEEN TWO DIGITS, and in that case only
-    the composed (`/`-converted) form is a candidate — never `bare` read whole, which
-    would join two digit runs the hyphen deliberately kept apart (`002-64` must never
-    read as `264`)."""
-    bare = term[1:] if term.startswith("#") else term
-    if not match._has_digit(bare):
-        return set()
-    hyphen_form = match._hyphen_to_slash(bare)
-    forms = {match.canonical_number(hyphen_form)}
-    if hyphen_form == bare:
-        forms.add(match.canonical_number(bare))
-    return {f for f in forms if match._is_number_shape(f)}
+    Per term only: `_deduped_capped_terms` has already split the query as
+    `match.query_tokens` does."""
+    return match._number_forms(term)
 
 
 def _text_digit_word_matches(term: str, folded_field: str) -> bool:
@@ -13156,11 +13121,8 @@ def _fts_supplemental_candidates(conn: sqlite3.Connection, text: str) -> List[Tu
     (3 characters) never applied to numbers — `6a` is already a specific collector-number
     code, not a common substring.
 
-    NUMBER MATCHING MIRRORS `match._number_match` EXACTLY, via `_number_candidate_forms`
-    (F1, round-9 Opus delta review, 2026-09-25 — see that function's own docstring for
-    the bug this replaces: `_number_shape_ok`, checked directly against a term that
-    might contain `/`, refused every COMPOSED query term outright, so `24a/219`,
-    `0027/166` and their kind never reached ANY number widening).
+    NUMBER MATCHING LOOKS FOR THE MATCHER'S OWN FORMS, via `_number_candidate_forms`. A
+    composed term (`24a/219`, `0027/166`) widens like a bare one.
 
     A DIGIT WORD IN TEXT ALSO WIDENS (F1, round-9), via `_text_digit_word_matches` —
     mirroring `match._digit_word_match`'s own rule against `name`/`set_hint`/`note`,
@@ -13237,6 +13199,7 @@ def _fts_supplemental_candidates(conn: sqlite3.Connection, text: str) -> List[Tu
         key = str(key)
         number_cols = (number_key, number, number_display)
         folded_fields = None  # computed lazily, only if a substring or digit-word term needs it
+        number_parts = None  # computed lazily, only if a number term needs it
 
         for term in terms:
             matched = False
@@ -13249,18 +13212,9 @@ def _fts_supplemental_candidates(conn: sqlite3.Connection, text: str) -> List[Tu
                         break
 
             if not matched and term in number_forms:
-                forms = number_forms[term]
-                for column in number_cols:
-                    if not column:
-                        continue
-                    col_canonical = match.canonical_number(column)
-                    for form in forms:
-                        whole = "/" in form
-                        if col_canonical == form or (not whole and col_canonical.startswith(form + "/")):
-                            matched = True
-                            break
-                    if matched:
-                        break
+                if number_parts is None:
+                    number_parts = [match._number_parts(column) for column in number_cols if column]
+                matched = match._forms_match(number_forms[term], number_parts)
 
             if not matched and (term in substring_terms or term in digit_word_terms):
                 if folded_fields is None:
@@ -19178,6 +19132,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 # push and the publish below, in order. A failed publish rolls the push back.
                 return self._json(
                     HTTPStatus.OK, send_routes.do_markdown_send(match.group(1), self._body())
+                )
+            match = _MARKDOWN_DISMISS_RE.match(path)
+            if match:
+                # The owner has read what the check past the wait found. Changes nothing else.
+                return self._json(
+                    HTTPStatus.OK, send_routes.do_markdown_dismiss(match.group(1), self._body())
                 )
             match = _MARKDOWN_ROLLBACK_RE.match(path)
             if match:
