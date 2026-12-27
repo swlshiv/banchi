@@ -5297,16 +5297,23 @@ for (const width of [820, 1440]) {
 }
 
 /* A finished walk holds its heights until every sale of it is undone (`docs/specs/order-walk-plan.md`). With two sales,
- * the first Undo leaves one standing, so nothing under the walk moves. The second leaves none, so the column is let go. */
+ * the first Undo leaves one standing, so nothing under the walk moves. The second leaves none, so the column is let go,
+ * but only once the orders read after it has answered and the second row is drawn. */
 for (const width of [820, 1440]) {
   test(`after a finished walk, an Undo keeps the walk column's height while another sale stands, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 1000 })
     const sold = new Set<string>()
     const skuOf = (body: unknown) => ((body as { targets: PullTarget[] }).targets[0]!.box === 3 ? SKU : SKU_B)
-    const both = twoStopTwoSkuPlan()
-    await open(page, {
-      plan: () => walkPlanOf(both.stops.filter((stop) => !sold.has(stop.takes[0]!.sku))),
-      orders: () => ordersSold([{ number: ORDER_NUMBER, cards: [[SKU, 'Volcanion'], [SKU_B, 'Tricksy Tentacles']] }], sold),
+    /* Two orders of one buyer, a card each: the last Undo reopens an order the walk no longer holds, so only the orders
+       read after it brings that row back. */
+    const secondOrder = 'ORD-SECOND'
+    const [volcanion, tentacles] = twoStopTwoSkuPlan().stops
+    const both = [volcanion!, { ...tentacles!, takes: [{ ...tentacles!.takes[0]!, for: [{ ...tentacles!.takes[0]!.for[0]!, key: `TCGplayer:${secondOrder}`, number: secondOrder }] }] }]
+    let held: ReturnType<typeof gate> | null = null
+    const wire = await open(page, {
+      holdReads: () => held?.promise ?? null,
+      plan: (keys) => walkPlanOf(both.filter((stop) => !sold.has(stop.takes[0]!.sku) && keys.includes(stop.takes[0]!.for[0]!.key))),
+      orders: () => ordersSold([{ number: ORDER_NUMBER, cards: [[SKU, 'Volcanion']] }, { number: secondOrder, cards: [[SKU_B, 'Tricksy Tentacles']] }], sold),
       cards: (): Record<string, object> => (sold.has(SKU) ? {} : { '3/21': WALK_CARD }),
       onPull: (body) => sold.add(skuOf(body)),
       onUndo: (body) => sold.delete(skuOf(body)),
@@ -5332,9 +5339,26 @@ for (const width of [820, 1440]) {
     await afterPaint(page)
     expect.soft(await columnFrames(page), 'with one sale standing, the column keeps its height and the buyer list its top').toHaveLength(1)
 
+    await expect(walkLines(page), 'control: before the second Undo the walk draws one row').toHaveCount(1)
+    held = gate()
+    const reads = () => wire.filter((one) => isOrdersRead(one.path)).length
+    const readBefore = reads()
+    await watchColumn(page)
+    const undone = page.waitForResponse(/\/orders\/pull$/)
     await page.keyboard.press('u')
-    await expect.poll(() => sold.size, 'control: the second Undo reaches the server').toBe(0)
+    await (await undone).finished()
+    await expect.poll(reads, 'control: the orders read after the second Undo is out, and held').toBeGreaterThan(readBefore)
+    await settleMotion(page)
+    await afterPaint(page)
+    await expect(walkLines(page), 'control: the second row waits for the held read').toHaveCount(1)
+    expect.soft(await columnFrames(page), 'while the read after the last Undo is out, the column keeps its height and the buyer list its top').toHaveLength(1)
+    await expect.soft(page.locator('.orders-walk'), 'while that read is out, the walk column stays held').toHaveAttribute('data-held', '', { timeout: 2000 })
+    await expect.soft(page.locator('.orders-cardcol'), 'while that read is out, the card column keeps its min-height').toHaveAttribute('style', /min-height/, { timeout: 2000 })
+
+    held.release()
+    await expect(walkLines(page), 'once the read answers, the second row is drawn').toHaveCount(2)
     await expect(page.locator('.orders-walk[data-held]'), 'with every sale undone, the column takes its own height').toHaveCount(0)
+    await expect(page.locator('.orders-cardcol[data-held]'), 'with every sale undone, the card column takes its own height').toHaveCount(0)
   })
 }
 
