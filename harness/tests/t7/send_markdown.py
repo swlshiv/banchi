@@ -5152,6 +5152,17 @@ _MODEL_ROWS = (
     ),
     # NAMED LOW HOLDS, each with the events that end it.
     (
+        "undoing a fill frees the copy that a later hand sale was taken for", 4,
+        (
+            "send", "check", "order two", "mark", "order", "ship", "fill", "already shipped", "close", "mark", "read",
+            "unfill", "read",
+        ),
+    ),
+    (
+        "undoing a mistaken fill on a line since canceled ends the low offer it left", 3,
+        ("send", "read", "order two", "fill by mistake", "close", "mark", "read", "undo fill", "read"),
+    ),
+    (
         "a fill recorded again ends the low offer that an undone fill left", 3,
         (
             "send", "read", "order two", "mark", "take off", "fill", "ship", "mark", "unfill", "fill", "check",
