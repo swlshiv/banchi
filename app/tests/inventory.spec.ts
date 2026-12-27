@@ -608,18 +608,32 @@ function searchAnswer(query: string, cards: Cards = CARDS) {
     ),
   ]
 
+  const copyRow = (key: string, held: Cards[string], has_photo: boolean) => ({
+    key,
+    state: held.state,
+    state_at: held.state_at,
+    has_photo,
+    place: held.place,
+    /* As `_copy_row` sends it: a named card's copy carries its `cid`. */
+    ...(held.cid === undefined ? {} : { cid: held.cid }),
+  })
   const copiesOf = (sku: string) =>
     Object.entries(cards)
       .filter(([, held]) => held.sku === sku)
-      .map(([key, held]) => ({
-        key,
-        state: held.state,
-        state_at: held.state_at,
-        has_photo: true,
-        place: held.place,
-        /* As `_copy_row` sends it: a named card's copy carries its `cid`. */
-        ...(held.cid === undefined ? {} : { cid: held.cid }),
-      }))
+      .map(([key, held]) => copyRow(key, held, true))
+
+  /* As `do_search` sorts the matched records with no SKU: a move's record whose card now stands in a matched group rides
+     in that group's `copies`, last, and adds nothing to its fields or counts. Every other one has its own group. */
+  const leftBehind = new Map<string, ReturnType<typeof copyRow>[]>()
+  const unfiled: ReturnType<typeof copyRow>[] = []
+  for (const [key, held] of Object.entries(cards)) {
+    if (!reached.has(key) || held.state !== 'moved' || held.sku !== null) continue
+    const stands = movedCardStandsAt(key, cards)
+    const sku = stands === null ? null : (cards[stands]?.sku ?? null)
+    const row = copyRow(key, held, false)
+    if (sku !== null && skus.includes(sku)) leftBehind.set(sku, [...(leftBehind.get(sku) ?? []), row])
+    else unfiled.push(row)
+  }
 
   return {
     query,
@@ -655,18 +669,28 @@ function searchAnswer(query: string, cards: Cards = CARDS) {
            binds below a playset, which is most of the store. Derived here rather than written
            as a number so the fixture cannot claim a denominator its own `on_hand` contradicts. */
         listable: Math.min(4, on_hand),
-        copies,
+        copies: [...copies, ...(leftBehind.get(sku) ?? [])],
       }
-    }).concat(movedRecords(reached, cards)),
+    }).concat(unfiledGroup(unfiled, cards)),
   }
 }
 
-/** The group `do_search` gives the matched records with no SKU, last. Only a move's own record is drawn here: it has
- *  left, so the group holds nothing on hand. */
-function movedRecords(reached: ReadonlySet<string>, cards: Cards) {
-  const copies = Object.entries(cards)
-    .filter(([key, held]) => reached.has(key) && held.state === 'moved' && held.sku === null)
-    .map(([key, held]) => ({ key, state: held.state, state_at: held.state_at, has_photo: false, place: held.place, cid: held.cid }))
+/** The key of the card a move's record leads to now (`cli/resolve.py:follow_moved`), or null where it leads to none. */
+function movedCardStandsAt(from: string, cards: Cards): string | null {
+  const said = cards[from]?.stands_at
+  if (said !== undefined) return said
+  const seen = new Set<string>()
+  let at = from
+  while (cards[at]?.state === 'moved' && cards[at]?.moved_to && !seen.has(at)) {
+    seen.add(at)
+    at = cards[at]!.moved_to!
+  }
+  return cards[at] === undefined || cards[at]!.state === 'moved' ? null : at
+}
+
+/** The group `do_search` gives the matched records with no SKU that no matched group took, last. Only a move's own
+ *  record is drawn here: it has left, so the group holds nothing on hand. */
+function unfiledGroup(copies: readonly { key: string }[], cards: Cards) {
   if (copies.length === 0) return []
   return [{
     sku: null as unknown as string,
@@ -11851,10 +11875,17 @@ test('F8 — the top match being sold says so, with a press that reveals it', as
   const cards: Cards = {
     '2/1': card({ index: 1, state: 'sold', name: 'Hand Hammer', sku: '9002001', section: 1, sectionStart: 1, sectionEnd: 1 }),
     '7/38': card({ index: 38, state: 'identified', name: 'Jayce, Hammer in Hand', sku: '9002002', section: 1, sectionStart: 1, sectionEnd: 40, box: 7, boxName: 'ME01 spares', boxTotal: 40 }),
+    /* The sold copy moved here before it sold: its old place keeps a record, which is no copy. */
+    '2/2': { ...card({ index: 2, state: 'moved', name: 'Hand Hammer', sku: null, section: 1, sectionStart: 1, sectionEnd: 1 }), moved_to: '2/1' },
   }
   const store: Store = {
     cards,
-    search: (query) => ({ query, groups: [rankedGroup('9002001', 1, cards), rankedGroup('9002002', 2, cards)] }),
+    /* The server files that record in the matched group of the card it leads to. */
+    search: (query) => {
+      const record = searchAnswer('Hand Hammer', cards).groups.flatMap((group) => group.copies).filter((copy) => copy.key === '2/2')
+      const top = rankedGroup('9002001', 1, cards)
+      return { query, groups: [{ ...top, copies: [...top.copies, ...record] }, rankedGroup('9002002', 2, cards)] }
+    },
   }
   await open(page, TWO_BOXES, store, () => PRICING, SALE, { route: '/#/inventory?box=7', hideSold: null })
   await page.getByRole('searchbox').fill('hand hammer')
