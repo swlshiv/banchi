@@ -37,10 +37,9 @@ Rewritten in place on each run by compliance-check.
 | excel | n/a | in shape | no Excel or VBA file | none cited |
 | words | in shape | in shape |  | none cited |
 | supersede | in shape | in shape | 10 file(s) read | none cited |
-| ci | unknown | in shape |  | none cited |
-| ci: draft-skip | unknown | in shape | job ci-static may run on a draft and has a `run:` step that is not shown to be heavy or light (step Identify git); add ci-static to merge.lintJobs in .github/stamp.json, a list that keeps `checks`, or commit a `ci-heavy-on-draft` reading `pass - "git config --global user.email "check@example.com"" and "git config --global user.name "check"" and "python3 -c "" and "import sqlite3" and "print('sqlite3 module version:', sqlite3.version)" and "print('SQLite library version:', sqlite3.sqlite_version)" and "conn = sqlite3.connect(':memory:')" and "try:" and "conn.execute(\"CREATE VIRTUAL TABLE t USING fts5(x)\")" and "except sqlite3.OperationalError as exc:" and "raise SystemExit(" and "f'FTS5 is not compiled into this Python\'s SQLite (sqlite3 {sqlite3.sqlite_version}): {exc}. '" and "'do_search (store/db.py:_add_search_index) cannot run without it.'" and ")" and "print('FTS5 is available.')" and """ and "set -eu" and "cached="$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings"" and "set -- "$cached"/*/" and "if [ "$#" -ne 1 ] \|\| [ ! -d "$1" ]; then" and "echo "expected exactly one claude-settings download under $cached, found: $*" >&2" and "exit 1" and "fi" and "root="${1%/}"" and "npm ci --prefix "$root" --ignore-scripts" and "echo "CLAUDE_SETTINGS_DIR=$root" >> "$GITHUB_ENV"" and "set -o pipefail" and "log="$RUNNER_TEMP/make-ci-check-static.log"" and "rc=0" and "make ci-check-static 2>&1 \| tee "$log" \|\| rc=$?" and "scripts/ci-skip-count.sh ci-check-static "$log"" and "exit "$rc"" (ran <the git grep that finds each quote>)`, or add these quotes to the one it has | .github/workflows/checks.yml |
-| ci: draft-skip | unknown | in shape | job revert-guard may run on a draft and has a `run:` step that is not shown to be heavy or light (step revert guard); add revert-guard to merge.lintJobs in .github/stamp.json, a list that keeps `checks`, or commit a `ci-heavy-on-draft` reading `pass - "python3 scripts/revert-audit.py branch --upstream "origin/$BASE_REF"" (ran <the git grep that finds each quote>)`, or add these quotes to the one it has | .github/workflows/checks.yml |
+| ci | in shape | in shape |  | none cited |
 | ci: pull-request | pass | in shape | runs on ready_for_review | .github/workflows/checks.yml |
+| ci: draft-skip | pass | in shape | a draft runs no heavy needed job | .github/workflows/checks.yml |
 | ci: queue-ready | pass | in shape | merge_group trigger, rollup and diff bases read well | .github/workflows/checks.yml |
 | ci: edited-tests | pass | in shape | job touched: runs on each draft push | .github/workflows/lane-touched-tests.yml |
 | ci: shared-checks | pass | in shape | each shared check that this repo's files ask for is called with no narrowing input, in a job that all-jobs-passed needs | .github/workflows |
@@ -50,7 +49,7 @@ Rewritten in place on each run by compliance-check.
 | Test-pick: no-rule | gap | in shape | 5 paths, 3 of them scripts that hold their self-test in the same file | docs/notes/ci-test-pick-gaps.md |
 | Test-pick: shared | partial | in shape | 14 paths pick more than half of 72 suites, wide by nature | docs/notes/ci-test-pick-gaps.md |
 | facts | in shape | in shape | 0 claim(s) checked in 0 record(s) | none cited |
-| hand | in shape | in shape | child 16a52a22a577dc4253bd11ca22466fe6c33dc82c, parent 945ea418e5fb9002c0a0b994dfff1ff76874e30f | none cited |
+| hand | in shape | in shape | child ff82ba6c9a7a61e714e83337ba46cf20f4b72ad0, parent 945ea418e5fb9002c0a0b994dfff1ff76874e30f | none cited |
 | hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-required-checks | pass | in shape | "all-jobs-passed" | ran gh api repos/swlshiv/banchi/rules/branches/main |
