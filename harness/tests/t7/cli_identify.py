@@ -4123,6 +4123,37 @@ def check_identify_preflight_stage(checks: Checks) -> None:
             )
             second_run.set(submitted=None)
             checks.equal(answered_before(run_dirs[-1]), None, "ALREADY ANSWERED: a run with no record of what it sent cannot say")
+
+            # A run is counted before its press writes its answers file, and a refused send writes none.
+            card_photo((200, 200, 30)).save(caps / "4-005.jpg", "JPEG")
+            (caps / "4-005.json").write_text(json.dumps({"box": 4, "position": 5, "game": "pokemon"}), "utf-8")
+
+            def counted() -> list:
+                """The newest run's row and folder: cards sent, cards answered before, answers file written."""
+                newest = sorted(d for d in files.runs_dir().iterdir() if d.is_dir() and d not in run_dirs)[-1]
+                row = next(r for r in pipeline_routes.do_pipeline_runs()["runs"] if r["run"] == newest.name)
+                return [row.get("photographed"), row.get("already_answered"), (newest / "identifications.json").is_file()]
+
+            during: list = []
+
+            def refused_batch(requests, log=None, on_submit=None):
+                during.append(counted())
+                raise batch.BatchError("refused by the stub")
+
+            cmd_identify.batch.run_batch = refused_batch
+            with quiet():
+                cmd_identify.run(
+                    cli_entry.build_parser().parse_args(["identify", str(caps), "--crop", "--engine", "haiku"]),
+                    [].append,
+                )
+            checks.equal(
+                during, [[1, 2, False]],
+                "ALREADY ANSWERED: a run list read during the send counts the two cards answered from the store",
+            )
+            checks.equal(
+                counted(), [1, 2, False],
+                "ALREADY ANSWERED: and so does a run whose send was refused, which wrote no answers file",
+            )
         finally:
             cmd_identify.batch.run_batch = real_run_batch
             cmd_identify.images.prepare = real_prepare
@@ -11991,8 +12022,12 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         return runs.latest().directory
 
     def join(run_dir) -> tuple:
+        # A send refuses prices read before today, and an export is dated by its file time. The fixture's is
+        # the checkout's, which a run over midnight Central leaves on the day before.
+        export = files.runs_dir().parent / FIXTURE_EXPORT.name
+        shutil.copyfile(FIXTURE_EXPORT, export)
         with quiet() as said:
-            cli_entry.main(["join", str(run_dir), "--export", str(FIXTURE_EXPORT)])
+            cli_entry.main(["join", str(run_dir), "--export", str(export)])
         table = run_dir / "pricing.json"
         rows = json.loads(table.read_text("utf-8"))["skus"] if table.is_file() else []
         bound = {f"{at['box']}/{at['index']}": row["sku"] for row in rows for at in row.get("positions") or []}
