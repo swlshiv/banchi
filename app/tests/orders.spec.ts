@@ -8791,15 +8791,21 @@ test('a digit pressed before the walk sets its current pick sells the first pick
     .toEqual(['cap-a'])
 })
 
-test('the pick figure never breaks "1 of 1" across lines in a narrow column', async ({ page }) => {
+test('the pick figure never breaks "1 here" across lines in a narrow column', async ({ page }) => {
   await setViewport(page, { width: 820, height: 1000 })
-  await open(page, { orders: oneOpenOrder(), walkPlan: volcanionPlan() })
-  const pick = page.locator('.orders-walk-pick').first()
-  await expect(pick).toContainText('1 of 1')
+  /* One card at two places: the second row says only how many are there, the row's one figure of two words. */
+  const second = walkPlanStop({ key: 'box/5/section/1', box: 5, section: 1, order: 2, takes: [walkPlanTake({ copies: [walkPlanCopy({ box: 5, index: 9, capture_id: 'cap-far', label: 'Box 5, Section 1, Card 1' })] })] })
+  await open(page, { orders: oneOpenOrder(), walkPlan: walkPlanOf([walkPlanStop(), second]) })
+  const pick = page.locator('.orders-walk-pick').nth(1)
+  await expect(pick).toHaveText('1 here')
   await pick.evaluate((el) => { (el as HTMLElement).style.width = '12px' })
-  const count = page.locator('.orders-walk-pick-count').first()
-  const line = await count.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 16)
-  expect((await count.boundingBox())!.height, 'the figure stays on one line').toBeLessThan(line * 1.5)
+  /* The words' own line boxes: a figure that wraps inside its pill has two. */
+  const lines = await pick.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return new Set([...range.getClientRects()].filter((box) => box.width > 0).map((box) => Math.round(box.top + box.height / 2))).size
+  })
+  expect(lines, 'the figure stays on one line').toBe(1)
 })
 
 /* THE SALE'S BURST, FORWARD AND BACK, ON THE WALK. The 1/2 keys reach `onSell` and never the button,
