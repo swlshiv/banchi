@@ -1450,7 +1450,7 @@ test('a page whose build is old at its first load is offered nothing until a scr
   await expect(offerReload(page), 'the first screen opened has no offer').toBeVisible()
 })
 
-test('Capture takes no offer of a newer build, and the next plain screen does', async ({ page }) => {
+test('Capture takes no offer of a newer build, a standing one goes on arrival there, and the next plain screen offers it', async ({ page }) => {
   const { says, poll } = await openBuilt(page)
   says.build = 'build-2'
   await poll()
@@ -1458,6 +1458,12 @@ test('Capture takes no offer of a newer build, and the next plain screen does', 
   await expect(offerReload(page), 'the offer was posted on Capture').toHaveCount(0)
   await show(page, '#/inventory')
   await expect(offerReload(page), 'the screen after Capture has no offer').toBeVisible()
+
+  /* The offer now stands on Inventory. It does not follow him onto Capture, and it was not used up there. */
+  await show(page, '#/capture')
+  await expect(offerReload(page), 'the offer posted on the screen before still stands on Capture').toHaveCount(0)
+  await show(page, '#/')
+  await expect(offerReload(page), 'the offer that Capture took away is counted as offered, so no later screen has it').toBeVisible()
 })
 
 test('the offer of a newer build moves nothing on screen', async ({ page }) => {
@@ -1600,10 +1606,24 @@ test('Reload of a newer build, pressed while a write is still out, asks by itsel
   expect(loads.count, 'Reload cut off a write that had no answer yet').toBe(1)
   expect(questions, 'the press left the question to `beforeunload`').toEqual(['confirm'])
 
+  /* He says yes, then stops the reload by hand: a `204` leaves the page where it is. The next key or pointer press
+     sets the question back, so a later reload or closed tab asks again. */
   leave = true
+  const stopped = (url: URL) => url.pathname === '/'
+  for (const [at, how, press] of [
+    [2, 'a key press', () => page.keyboard.press('Shift')],
+    [3, 'a pointer press', () => page.locator(`${VIEW['#/orders']} h1`).click()],
+  ] as const) {
+    await page.route(stopped, (route) => (route.request().isNavigationRequest() ? route.fulfill({ status: 204 }) : route.fallback()), { times: 1 })
+    await offerReload(page).click()
+    await expect.poll(() => loads.count, { message: 'the accepted reload asked for no document' }).toBe(at)
+    await press()
+    expect.soft(await unloadPrevented(page), `after a stopped reload and ${how}, a closed tab asks nothing while a write is still out`).toBe(true)
+  }
+
   await offerReload(page).click()
-  await expect.poll(() => loads.count, { message: 'an accepted question did not reload the page' }).toBe(2)
-  expect(questions, 'an accepted Reload was asked about a second time').toEqual(['confirm', 'confirm'])
+  await expect.poll(() => loads.count, { message: 'an accepted question did not reload the page' }).toBe(4)
+  expect(questions, 'an accepted Reload was asked about a second time').toEqual(['confirm', 'confirm', 'confirm', 'confirm'])
 })
 
 /* These POSTs carry a body and change nothing, so leaving the page loses nothing while one is out. */
