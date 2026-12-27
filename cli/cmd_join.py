@@ -269,17 +269,43 @@ def _bind_matched(writable, resolved) -> list:
 
 
 def standing_audit(held) -> frozenset:
-    """The `match audit` warnings no join and no queue refresh may release: only a person's answer
-    does, or the card being filed as the product the free reader picked (it was corrected another
-    way). A re-shoot drops one itself, with the photograph it was about (`do_reshoot`). `held` is a
-    store snapshot or the open writable session."""
+    """The warnings no join and no queue refresh may release: only a person's answer does. A `match audit`
+    warning also goes once the card is filed as the product the free reader picked (it was corrected
+    another way), and a re-shoot drops it with its photograph (`do_reshoot`). A warning that a claim
+    correction marked stays, also after a join gives the card a listing. `held` is a store snapshot or the
+    open writable session."""
     from cli import cmd_match  # lazy: cmd_match imports this module
 
     cards, rows = held.inventory.cards, held.skus.entries
+
+    def stands(key: str, entry) -> bool:
+        card = cards[key]
+        if entry.reason == routing.LISTING_DISPUTED:
+            # With no listing, or only the one a join gave after the claim, no person has answered.
+            return not card.sku or (bool(entry.claim_off) and card.bound_by == "join")
+        return (bool(entry.claim_off) and not card.sku) or cmd_match._disagrees(card, entry.read, rows)
+
     return frozenset(
         key for key, entry in held.review.entries.items()
-        if entry.reason == routing.FREE_READER_DISAGREES and key in cards and cmd_match._disagrees(cards[key], entry.read, rows)
+        if entry.reason in routing.NO_JOIN_ASKS and key in cards and stands(key, entry)
     )
+
+
+def _answer_claims(writable, resolved) -> None:
+    """A join that has read a card has answered the claim that took its listing off, whatever it found:
+    the card's open question says so (`joined` on its mark), so a send no longer waits for a join of it
+    (`cli/cmd_emit.py` `_recorded`, `cli/resolve.py` `claim_waiting`). A card whose claims changed after
+    this join read them still waits."""
+    processed = resolved.processed_positions
+    for queue in (writable.review, writable.parked):
+        for entry in queue.entries.where(cleared_by_human=0):
+            if not entry.claim_off or entry.claim_off.get("joined") or entry.position not in processed:
+                continue
+            card = writable.inventory.cards.get(entry.position)
+            if card is None or resolve.claims_of(card) != resolved.claims_read.get(entry.position):
+                continue
+            entry.claim_off = {**entry.claim_off, "joined": True}
+            queue.entries[entry.position] = entry
 
 
 def _ask_again(writable, entries) -> None:
@@ -325,6 +351,7 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
         freed - {entry.position for entry in disputed},
         standing_audit(writable),
     )
+    _answer_claims(writable, resolved)  # after the queues hold what this join asks
 
     # `live` is refreshed here and costs nothing new: the export's `Total Quantity` is
     # already read for D7's refill math (`SkuMatch.live_before`). A SKU that now shows

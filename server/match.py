@@ -53,7 +53,7 @@ import difflib
 import re
 import unicodedata
 from functools import lru_cache
-from typing import Dict, Iterable, List, Optional, Sequence, TypedDict, Union
+from typing import Dict, Iterable, List, Optional, Sequence, Set, TypedDict, Union
 
 Number = Union[str, int, float, None]
 
@@ -168,6 +168,19 @@ def canonical_number(value: str) -> str:
     return "/".join(_drop_leading_zeros(compact_text(part)) for part in value.split("/"))
 
 
+def _hyphened_number(value: str) -> Optional[str]:
+    """`canonical_number` with a set code's printed hyphen kept: `OP01-001` is `op1-001`. None
+    without both a letter and a hyphen between two digits. The hyphen keeps the set and the card
+    apart, so `OP10-01` never reads as `OP01-001`."""
+    value = unicodedata.normalize("NFKC", str(value))
+    if not (_has_letter(value) and _HYPHEN_BETWEEN_DIGITS.search(value)):
+        return None
+    return "/".join(
+        _drop_leading_zeros("-".join(compact_text(run) for run in part.split("-")))
+        for part in value.split("/")
+    )
+
+
 def _number_shape_ok(part: str) -> bool:
     """One side of `NUMBER_SHAPE`: 0-6 leading letters, one or more digits, 0-2 trailing
     letters — nothing else."""
@@ -204,6 +217,7 @@ class _NumberParts(TypedDict):
     whole: str
     first: str
     second: Optional[str]
+    hyphened: Optional[str]
 
 
 class _Prepared(TypedDict):
@@ -214,11 +228,16 @@ class _Prepared(TypedDict):
     skus: List[str]
 
 
-def _number_parts(canon: str) -> _NumberParts:
-    if "/" in canon:
-        first, second = canon.split("/", 1)
-        return {"whole": canon, "first": first, "second": second}
-    return {"whole": canon, "first": canon, "second": None}
+def _number_parts(number: str) -> _NumberParts:
+    """One card number, as printed, in every form a token is compared with."""
+    canon = canonical_number(number)
+    first, slash, second = canon.partition("/")
+    return {
+        "whole": canon,
+        "first": first,
+        "second": second if slash else None,
+        "hyphened": _hyphened_number(number),
+    }
 
 
 def _present(values: Optional[Iterable]) -> List:
@@ -235,13 +254,47 @@ def _prepare(fields: MatchFields) -> _Prepared:
         for word in one.split(" "):
             if word and _DIGITS_ONLY.match(word):
                 words.append({"raw": word, "bare": _drop_leading_zeros(word)})
-    numbers: List[_NumberParts] = []
-    for raw_number in _present(fields.get("numbers")):
-        canon = canonical_number(str(raw_number))
-        if canon:
-            numbers.append(_number_parts(canon))
+    parts = (_number_parts(str(raw_number)) for raw_number in _present(fields.get("numbers")))
+    numbers = [one for one in parts if one["whole"]]
     skus = [str(sku).strip() for sku in _present(fields.get("skus"))]
     return {"folded": folded, "compact": compact, "words": words, "numbers": numbers, "skus": skus}
+
+
+def _number_forms(raw: str) -> Set[str]:
+    """Every number-shaped form one token (a leading `#` allowed) may stand for.
+
+    The one home of this rule: `_number_match` compares these forms, and the candidate step in
+    `server/capture_server.py` `_number_candidate_forms` offers cards by the same ones.
+    """
+    bare = raw[1:] if raw.startswith("#") else raw
+    if not _has_digit(bare):
+        return set()
+    # A HYPHEN SPLITS THE NUMBER, IT NEVER JOINS IT (D271). A hyphen between two digits
+    # stands for `/`, so `002-64` is never also read whole, as `264`. In a token with a
+    # letter it may also be a set code's own printed hyphen (`OP01-001`), which stays in
+    # the form, so the set's digits never run into the card's. Same rule as
+    # `app/src/kit/match.ts:numberMatch`.
+    hyphen_form = _hyphen_to_slash(bare)
+    forms = {canonical_number(hyphen_form)}
+    if hyphen_form == bare:
+        forms.add(canonical_number(bare))
+    forms = {form for form in forms if _is_number_shape(form)}
+    hyphened = _hyphened_number(bare)
+    if hyphened and _is_number_shape(canonical_number(bare)):
+        forms.add(hyphened)
+    return forms
+
+
+def _forms_match(forms: Set[str], numbers: Sequence[_NumberParts]) -> bool:
+    """Does any of a token's forms name any of these card numbers?"""
+    for form in forms:
+        whole = "/" in form
+        if any(
+            form in (n["whole"], n["hyphened"]) or (not whole and n["first"] == form)
+            for n in numbers
+        ):
+            return True
+    return False
 
 
 def _number_match(raw: str, numbers: Sequence[_NumberParts]) -> bool:
@@ -253,32 +306,7 @@ def _number_match(raw: str, numbers: Sequence[_NumberParts]) -> bool:
         if not _has_digit(second) or "/" in second:
             return False
         return any(n["second"] == second for n in numbers)
-    bare = raw[1:] if raw.startswith("#") else raw
-    if not _has_digit(bare):
-        return False
-    # THE HYPHEN SPLITS THE NUMBER, IT NEVER JOINS IT (the owner's ruling, 2026-09-25,
-    # round-11 gaps review, quoted verbatim in D271: "No, a hyphen splits"). `_hyphen_
-    # to_slash` folds a hyphen BETWEEN TWO DIGITS into the composed `/` it stands for.
-    # When it changes `bare` at all, that hyphen was doing exactly that job, and `bare`
-    # itself must NEVER also be read as one plain joined number — `canonical_number`
-    # does not split on `-`, so `002-64` canonicalized whole was `264`, joining two
-    # digit runs a hyphen deliberately kept apart. Only when there is NO such hyphen
-    # (`hyphen_form == bare`) does the plain form apply at all, OR when the token carries a
-    # letter (the PR 3 integration): a set code such as `OP01-001` prints its hyphen as part
-    # of the card's own identifier, which canonicalizes whole (`op1001`), so the typed code
-    # must still find its card. `002-64`, all digits, still never joins. Same rule as
-    # `app/src/kit/match.ts:numberMatch`.
-    hyphen_form = _hyphen_to_slash(bare)
-    forms = {canonical_number(hyphen_form)}
-    if hyphen_form == bare or any(ch.isalpha() for ch in bare):
-        forms.add(canonical_number(bare))
-    for form in forms:
-        if not _is_number_shape(form):
-            continue
-        whole = "/" in form
-        if any(n["whole"] == form or (not whole and n["first"] == form) for n in numbers):
-            return True
-    return False
+    return _forms_match(_number_forms(raw), numbers)
 
 
 def _sku_match(raw: str, skus: Sequence[str]) -> bool:

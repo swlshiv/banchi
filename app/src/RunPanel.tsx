@@ -29,6 +29,7 @@ import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
 import {
   COMMANDS,
+  cardsRead,
   cardsSent,
   StageBar,
   StagePill,
@@ -354,6 +355,15 @@ function notConfirmedSaid(detail: RunDetail, savedHere: boolean): boolean {
   return becameState(detail, savedHere) === 'gone' && (detail.billed_waiting ?? 0) > 0 && answerSaved
 }
 
+/** The money line of a run that sent no card and took saved answers. "Every card" only where no slot of
+ *  the run was empty or held: `answered` counts each card the run saved, an empty slot among them, and
+ *  `held_for_review` the cards it queued unread. */
+function cachedSaid(detail: RunDetail): string {
+  const cached = detail.already_answered ?? 0
+  const every = (detail.answered ?? cached) <= cached && !detail.manifest.held_for_review
+  return `Nothing spent — ${every ? 'every card was already cached' : `${cardsOf(cached)} ${cached === 1 ? 'was' : 'were'} already cached`}`
+}
+
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
  *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). A failed run's
  *  notice stands in the same body and says them, and so does a sentence about cards with no reply
@@ -377,8 +387,10 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean, savedH
           '\u00a0'
         ) : freeRun(detail) ? (
           'Free'
+        ) : (detail.already_answered ?? 0) > 0 && detail.photographed === 0 && detail.batch_ids.length === 0 ? (
+          cachedSaid(detail)
         ) : (
-          'Nothing spent — every card was already cached'
+          'Nothing spent'
         )
       ) : (
         <>
@@ -440,7 +452,8 @@ function openSaid(detail: RunDetail): string | null {
 function readSaid(detail: RunDetail): string {
   const before = detail.already_answered ?? 0
   if (before === 0) {
-    return detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
+    const read = cardsRead(detail)
+    return read === undefined ? 'Collected' : `${count(read)} cards read`
   }
   const matched = freeMatched(detail)
   /* Where no batch count was recorded, the count worked out from the run's list holds the matched cards. */
@@ -592,16 +605,20 @@ function freeMatched(detail: RunDetail): number {
  *  record carried these counts says nothing about where. A clause at 0 is left out. A match of an open read names
  *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest.
  *
- *  THE SECOND LOOK IS ONLY WHAT WAS SENT. `manifest.second_look` is written before the send, so it can name a card
- *  that no batch took (`not_sent`) or that a collect gave back (`left_waiting`). Those got no second look, and are
- *  counted apart. */
+ *  THE SECOND LOOK IS ONLY WHAT WAS SENT AND ANSWERED. `manifest.second_look` is written before the send, so it can
+ *  name a card that no batch took (`not_sent`), that a collect gave back (`left_waiting`), or whose read came back
+ *  with no answer (`no_answer`). Those got no second look, and are counted apart. The join counts a card with no
+ *  answer in the main queue, so it leaves "to review" too. */
 function matchReceipt(detail: RunDetail): string {
   const matched = freeMatched(detail)
   const places = (value: unknown) => new Set(Array.isArray(value) ? (value as string[]) : [])
   const notSent = places(detail.manifest.not_sent)
   const givenBack = places(detail.manifest.left_waiting)
   const passed = Array.isArray(detail.manifest.second_look) ? (detail.manifest.second_look as { key: string }[]) : []
-  const second = passed.filter(({ key }) => !notSent.has(key) && !givenBack.has(key)).length
+  const noAnswer = places(detail.no_answer)
+  const sent = passed.filter(({ key }) => !notSent.has(key) && !givenBack.has(key))
+  const failed = sent.filter(({ key }) => noAnswer.has(key)).length
+  const second = sent.length - failed
   const without = passed.length - second
   /* The join's `paid_read_out` counts a card never sent, and not one a collect gave back. */
   const neverSent = passed.filter(({ key }) => notSent.has(key) && !givenBack.has(key)).length
@@ -613,7 +630,7 @@ function matchReceipt(detail: RunDetail): string {
   if (!detail.joined) return `${base}, waiting to be matched.${rest}`
   const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: unread = 0 } = detail.counts
   if (held === undefined || main === undefined) return `${base}.${rest}`
-  const review = held + main
+  const review = held + Math.max(0, main - failed)
   const out = Math.max(0, unread - neverSent)
   const said = (
     [
@@ -644,12 +661,21 @@ const NO_REASON = 'The read stopped before anything was sent.'
 
 const theseCards = (n: number) => (n === 1 ? 'this card' : 'these cards')
 
+/* What a run says where it saved no answer at all, in the place of any word of saved answers. Tokens out
+ * show that an answer did come back: it could not be read, or its card had moved. */
+const noAnswerSaid = (detail: RunDetail) =>
+  `No ${(detail.usage.output_tokens ?? 0) > 0 ? 'usable ' : ''}answer came back for ${theseCards(cardsSent(detail) ?? 2)}.`
+
 const cardsOf = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
 
 /** Whether the server knows that no card of this run still waits for a read: a later one took them all. */
 const noneWaits = (detail: RunDetail) => detail.to_identify != null && detail.to_identify.length === 0
 
 const NONE_WAITS = 'None of this run’s cards waits for a read now.'
+
+/* The press to name after a run that saved no answer, only while a card of it still waits. */
+const readWhatWaits = (detail: RunDetail) =>
+  noneWaits(detail) ? NONE_WAITS : 'Press Identify to read what still waits.'
 
 /** The cards of the count before it that wait for no read now: a later press read them, or they left the box.
  *  Nothing where there is none. */
@@ -715,11 +741,13 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
     ? out === 1 ? 'its answer is no longer kept' : 'their answers are no longer kept'
     : out === 1 ? 'its answer cannot be collected here' : 'their answers cannot be collected here'
   const said = [
-    saved === 0
-      ? 'The answers that came back are saved.'
-      : saved === 1
-        ? 'The answer for 1 card is saved.'
-        : `The answers for ${cardsOf(saved)} are saved.`,
+    detail.saved_answers === 0
+      ? noAnswerSaid(detail)
+      : saved === 0
+        ? 'The answers that came back are saved.'
+        : saved === 1
+          ? 'The answer for 1 card is saved.'
+          : `The answers for ${cardsOf(saved)} are saved.`,
     out > 0 ? `${cardsOf(out)} ${out === 1 ? 'was' : 'were'} sent${sentOn}, and ${lost}.` : '',
     unsure > 0 ? `The send for ${cardsOf(unsure)} was not confirmed.` : '',
     /* The age is said once. */
@@ -843,6 +871,9 @@ function RunBecame({
         ? ` The send for ${cardsOf(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again.`
         : ''
     const waited = minutesSince(detail.collecting_since)
+    /* A run with no card to join says what became of it on the line below the step. */
+    const noneSaved = saved === 0 && detail.nothing_to_join !== true
+    const cameBack = saved === 0 ? noAnswerSaid(detail) : 'The answers that came back are saved.'
     /* A sentence about a send with no reply says "may be billed" where `sentenceBills` holds. No other one
        does: the step's money words say it once (`identifyCost`, `moneyLine`). */
     const sentences: Record<string, ReactNode> = {
@@ -861,9 +892,9 @@ function RunBecame({
           {freed || (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed.` : '')}
         </span>
       ),
-      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed. Check the Anthropic console, then unlock ${theseCards(unsure)} above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
+      held: `${cameBack} The send for ${cardsOf(unsure)} was not confirmed. Check the Anthropic console, then unlock ${theseCards(unsure)} above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
       elsewhere: ELSEWHERE_SAID,
-      finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
+      finish: `${cameBack} Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
       waiting: (
         <span>
@@ -877,7 +908,19 @@ function RunBecame({
           close this tab.{noReplySaid(noReply, true)}
         </span>
       ),
-      saved: `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
+      /* A run that wrote no card claims no saved answer: the line below the step says what happened. */
+      saved: [
+        noneSaved
+          ? noAnswerSaid(detail)
+          : saved === 0 || detail.nothing_written === true
+            ? ''
+            : `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved.`,
+        'Nothing new was sent.',
+        left > 0 ? leftSaid(left) : '',
+        noneSaved ? readWhatWaits(detail) : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     }
     const pressed = collecting || busy
     return (
@@ -888,7 +931,7 @@ function RunBecame({
               Collect Answers
             </Button>
           </div>
-          <div className="runs-became-state" {...off(shown !== 'saved')}>
+          <div className="runs-became-state" {...off(shown !== 'saved' || saved === 0 || detail.nothing_written === true)}>
             <Pill tone="ok" icon="check">
               Answers saved
             </Pill>
@@ -908,9 +951,13 @@ function RunBecame({
 
   const failed = detail.phase === 'failed'
   if (!failed && !detail.live) {
-    if (detail.collected && (detail.left_waiting ?? 0) > 0) {
-      return <p className="runs-step-lede">{leftSaid(detail.left_waiting ?? 0)}</p>
+    const left = detail.left_waiting ?? 0
+    /* A sent run that saved nothing says so on every visit, not only after the press that collected it. */
+    if (detail.collected && detail.saved_answers === 0 && detail.batch_ids.length > 0 && detail.nothing_to_join !== true) {
+      const said = [noAnswerSaid(detail), left > 0 ? leftSaid(left) : '', readWhatWaits(detail)].filter(Boolean).join(' ')
+      return <p className="runs-step-lede">{said}</p>
     }
+    if (detail.collected && left > 0) return <p className="runs-step-lede">{leftSaid(left)}</p>
     /* A REFUSED SEND WITH NO REASON RECORDED says that nothing was spent, and keeps the way on. */
     if (refusedSend(detail)) {
       return (
@@ -1174,6 +1221,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     setFetched(null)
     setFetchRefusal(null)
     setOptionsOpen(false)
+    /* What was picked in Options for one run is never sent for another. */
+    setReviewBelow('low')
+    setScopeGame(null)
+    setScopeChoice('rule')
+    setScopeTicked([])
     setScopeFailed(null)
     setTrouble(null)
     setRunDown(null)
@@ -1501,8 +1553,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const live = runs.filter((row) => row.live).length
 
   const runRow = (row: RunSummary, i: number) => {
-    const stage = stageOf(row)
     const open = row.run === openRun
+    /* The open run's row says what its page says: the list's answer carries no count of Review now. */
+    const stage = stageOf(open && detail?.run === row.run ? { ...row, in_review: detail.in_review } : row)
     return (
       <button
         key={row.run}
@@ -1538,6 +1591,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   }
 
   const stage = detail === null ? null : stageOf(detail)
+  /* The cards Review holds now; the last join's count only where that is not known. */
+  const toReview = detail?.in_review ?? detail?.counts.queued_main
   const stepState = (cmd: Command): StepState => {
     const i = COMMANDS.indexOf(cmd)
     const s = stage?.step ?? 0
@@ -1594,7 +1649,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       }
       case 'join':
         if (st === 'done')
-          return `${count(detail.counts.skus)} products, ${count(detail.counts.queued_main)} to review`
+          return `${count(detail.counts.skus)} products, ${count(toReview)} to review`
         if (st === 'current') return 'Matches each card to its TCGplayer product'
         return 'After identify'
       case 'emit':
@@ -1779,7 +1834,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           <div
             className="bn-panel runs-detail-panel"
             key={detail.run}
-            data-reconciled={stage !== null && stage.step === 4 ? 'true' : undefined}
+            data-reconciled={stage !== null && stage.step === 4 ? stage.tone : undefined}
             data-loading={loading ? 'true' : undefined}
             aria-busy={loading ? 'true' : undefined}
           >
@@ -1825,7 +1880,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             {loading ? null : <RetiredCards detail={detail} />}
             {!detail.joined ? null : (
               <div className="runs-figures">
-                <Stat value={count(detail.counts.cards_in)} label="Cards in" />
+                <Stat value={count(cardsRead(detail))} label="Cards in" />
                 <Stat value={count(detail.counts.skus)} label="Products" />
                 <Stat
                   value={
@@ -1833,9 +1888,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       className="run-figure-link"
                       href="#/review"
                       onClick={onQueue}
-                      aria-label={`Answer ${count(detail.counts.queued_main)} in the review queue`}
+                      aria-label={`Answer ${count(toReview)} in the review queue`}
                     >
-                      {count(detail.counts.queued_main)}
+                      {count(toReview)}
                     </a>
                   }
                   label="To review"
@@ -1914,7 +1969,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               </StepCard>
 
               {detail.nothing_to_join === true ? (
-                <p className="runs-step-lede">Every card was an empty slot, so there was nothing to join.</p>
+                <p className="runs-step-lede">
+                  {detail.nothing_written === true
+                    ? `No answer was written to a card. At each place, the card is gone, or Banchi could not confirm that its photograph is the one this batch sent.${
+                        /* Review reads only the present sitting while one is open. */
+                        loading || detail.outside_sitting === true ? '' : ' A card still in its box can be read again from Review.'
+                      }`
+                    : 'Every card was an empty slot, so there was nothing to join.'}
+                </p>
               ) : (
                 <>
               {/* ------------------------------------------------------------------ join */}

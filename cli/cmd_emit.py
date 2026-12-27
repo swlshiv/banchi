@@ -72,7 +72,7 @@ from collections import Counter, OrderedDict
 from datetime import datetime
 from functools import partial
 from types import SimpleNamespace
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Sequence, Set, Tuple
 
 from cli import cmd_prices, resolve, runs
 from pipeline import corpus, decisions, games, join, merge, pricing, routing, sendguard, tcgcsv
@@ -111,7 +111,8 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     """Pull every ON-HAND matched position whose LIVE card's read disputes its matched row out
     of `resolved` — BEFORE the CSV is priced or written, and before anything reaches the
     store — and return what was pulled, one dict per position, for the caller to report and
-    queue.
+    queue. A card with no product that a join would not bind (`cli/resolve.py` `send_leaves`)
+    is pulled too and is not in the answer: its question already stands in Review.
 
     REVIEW FINDING, HIGH, on commit 1b5c90e5. The first pass checked the dispute INSIDE the
     store-write loop, after `set_state`, the CSV row and `Listing.bump(PUSHED)` had already
@@ -175,6 +176,7 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     # for both, `run_merged`'s `games`/`games_here` fix applied to this lane's own new code
     # before it could repeat the mistake.
     disputed_positions: List[dict] = []
+    leaves = resolve.send_leaves(snapshot)
     for game, game_join in resolved.joins.items():
         for sku in list(game_join.report.matches):
             match = game_join.report.matches[sku]
@@ -230,6 +232,21 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                         )
                     )
                     continue
+                # A COPY A JOIN WOULD NOT BIND stays in Review, where its question already stands: queued, not written.
+                if leaves(card):
+                    entry = snapshot.review.entries.get(key)
+                    reason = routing.CLAIM_CHANGED if entry is None else entry.reason
+                    game_join.report.queued.append(
+                        join.QueuedCard(
+                            card=join.IdentifiedCard(
+                                position=position, name=card.read_name or "", photo=card.photo, game=game,
+                            ),
+                            destination=routing.Destination(queue=routing.MAIN, reason=reason),
+                            lookup="declined",
+                            resolution_reason=reason,
+                        )
+                    )
+                    continue
                 keep.append(position)
             # THE POOL IS EVERY RUN'S (D147), so every copy in it is judged, not this run's positions alone. A copy
             # held in another run, or in a run this press leaves out, backs no new copy here, as the worklist counts it.
@@ -238,7 +255,10 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     key
                     for key in match.pool_keys
                     if (card := snapshot.inventory.cards.get(key)) is not None
-                    and join.read_holds_back(card, card.sku == sku, partial(snapshot.review.closed, key), match.row)
+                    and (
+                        leaves(card)
+                        or join.read_holds_back(card, card.sku == sku, partial(snapshot.review.closed, key), match.row)
+                    )
                 }
             if keep:
                 match.positions = keep
@@ -266,19 +286,21 @@ def _unheld_positions(resolved, snapshot) -> List[str]:
     return sorted(unheld)
 
 
-def _refused(say, sentence: str, detail: str = "") -> None:
-    """A refusal as the console and the Send screen both say it."""
+def _refused(say, sentence: str, detail: str = "", **owed) -> None:
+    """A refusal as the console and the Send screen both say it. `owed` is what the screen needs to offer the
+    press that ends it."""
     say(f"REFUSING to write: {sentence} Nothing was written." + (f" ({detail})" if detail else ""))
-    _screen_says(say, sentence, detail)
+    _screen_says(say, sentence, detail, **owed)
 
 
-def _screen_says(say, sentence: str, detail: str = "") -> None:
+def _screen_says(say, sentence: str, detail: str = "", **owed) -> None:
     """The JSON line `server/send_routes._empty_send_refusal` reads, so the owner sees THIS sentence and
-    not the console's last line. Every refusal by a pricing step prints one, beside its own console words.
-    `detail` is what the screen keeps behind "What the server said": an error's own words, or a folder name."""
+    not the console's last line. Every refusal by a pricing step prints one, beside its own console words, and
+    the last one printed is the one read. `detail` is what the screen keeps behind "What the server said": an
+    error's own words, or a folder name. `owed` is what the screen needs to offer the press that ends it."""
     import json
 
-    said = {"sentence": sentence, **({"detail": detail} if detail else {})}
+    said = {"sentence": sentence, **({"detail": detail} if detail else {}), **owed}
     say(json.dumps({"send_refused": said}))
 
 
@@ -401,15 +423,21 @@ def _price_unused(say, refusal) -> None:
     _screen_says(say, refusal.sentence, refusal.detail)
 
 
-def _prices_unreadable(say, exc) -> None:
-    """A saved price file no send can use, as the console and the screen both say it."""
-    say(f"{corpus.FILENAME} is unusable: {exc}")
-    _screen_says(
-        say,
+def prices_unreadable(exc) -> Tuple[str, str]:
+    """`(sentence, detail)` for a saved price file no send can use: what the screen says, and the fault behind
+    "What the server said"."""
+    return (
         "Your saved prices cannot be read, so nothing was sent. Put a good copy of the price file back, then try "
         "again. What the server said names the fault.",
-        detail=f"{corpus.FILENAME} is unusable: {exc}",
+        f"{corpus.FILENAME} is unusable: {exc}",
     )
+
+
+def _prices_unreadable(say, exc) -> None:
+    """A saved price file no send can use, as the console and the screen both say it."""
+    sentence, detail = prices_unreadable(exc)
+    say(detail)
+    _screen_says(say, sentence, detail=detail)
 
 
 _UNMATCHED_SENTENCE = (
@@ -433,6 +461,70 @@ def _refuse_unheld(run_name, unheld, say) -> None:
     named = f"({'; '.join(places)}{more})"
     say(f"REFUSING to write: Run {run_name} lists cards the store does not hold {named}, so nothing was sent. Nothing was written.")
     _screen_says(say, f"A batch on this list names cards the store does not hold {named}, so nothing was sent.", detail=f"Run {run_name}")
+
+
+def _recorded(snapshot, position: str) -> bool:
+    """Whether a join has put this card's question on a queue. The note that a claim took its listing
+    off is not the join's answer (`joined` on its mark says one is), so such a card waits for a join."""
+    entry = snapshot.review.entries.get(position) or snapshot.parked.entries.get(position)
+    return entry is not None and (
+        entry.cleared_by_human
+        or entry.reason != routing.CLAIM_CHANGED
+        or bool((entry.claim_off or {}).get("joined"))
+    )
+
+
+def _join_press(run_dir, missing, snapshot) -> dict:
+    """What a screen needs to offer Join Again on one run for the cards `missing`."""
+    named = [join.said_place(snapshot.inventory, *key.split("/")) for key in missing[:5]]
+    return {
+        "run": run_dir.name,
+        "places": named,
+        # Every card's key, in the order of `places`: the join press asks what the next send does with each.
+        "keys": list(missing),
+        "more": len(missing) - len(named),
+        "created_at": run_dir.manifest.get("created_at"),
+    }
+
+
+def unjoined_owed(run_dir, missing, snapshot) -> Tuple[str, dict]:
+    """`(sentence, join)` for a send that a run's join is owed first: a game or a claim changed since the
+    last one. It names each card, the run and the press."""
+    press = _join_press(run_dir, missing, snapshot)
+    named = press["places"]
+    places = "; ".join(named)
+    more = f"; and {len(missing) - 5} more" if len(missing) > 5 else ""
+    # An entry on a card that `_recorded` turns down is a claim's own question: it waits in Review already.
+    waiting = all(key in snapshot.review.entries or key in snapshot.parked.entries for key in missing)
+    # A card that lost its listing to a claim is matched by the join, not left in Review.
+    rematch = bool(resolve.claim_waiting(snapshot) & set(missing))
+    if rematch and waiting:
+        then = (
+            "Each card named here waits in Review. Answer it there, or press Join Again on that run. "
+            "That matches it by its claims as they are now, or leaves it in Review."
+        )
+    elif rematch:
+        then = "Press Join Again on that run. That matches each card named here again, or puts it in Review."
+    elif waiting:
+        then = "Each card named here waits in Review. Answer it there, or press Join Again on that run so a send leaves it out."
+    else:
+        then = "Press Join Again on that run. That puts each card named here in Review, and a send leaves it out."
+    return (
+        f"Run {run_dir.name} has to be joined again for {places}{more}, so nothing was sent. {then}",
+        {**press, "waiting": waiting, "rematch": rematch},
+    )
+
+
+def _refuse_unjoined(run_dir, missing, snapshot, say) -> None:
+    sentence, owed = unjoined_owed(run_dir, missing, snapshot)
+    _refused(say, sentence, join=owed)
+
+
+def _close_claim_note(writable, key: str) -> None:
+    """The card has a listing again, so Review no longer asks which one it is."""
+    entry = writable.review.entries.get(key)
+    if entry is not None and not entry.cleared_by_human and entry.reason == routing.CLAIM_CHANGED:
+        del writable.review.entries[key]
 
 
 def _report_withheld(withheld: List[dict], say) -> None:
@@ -1377,8 +1469,8 @@ def _zero_rows_single(resolved, priced, changes, args, say):
     return by_game, changes
 
 
-#: What writes a row in a send with no join at all, which a run has when every card of it is left out,
-#: closed on Review or gone. Only the header is read, and it is the one a send of no run writes.
+#: What writes a row in a send with no join at all, which a run has when every card of it is closed on
+#: Review or gone. Only the header is read, and it is the one a send of no run writes.
 _NO_JOIN = SimpleNamespace(catalog=SimpleNamespace(header=tcgcsv.CANONICAL_HEADER))
 
 
@@ -1792,7 +1884,7 @@ def run_prices_only(args, say) -> int:
         book = _screen_prices(args, say)
         floor = pricing.check_threshold(book.policy_for()["threshold"])
         changes, left, moves = _price_changes(args, _apply_guard(_live_guard(args), {}, None, set()), {}, {}, floor, say, no_run=True)
-        takes, blocked, notes = _takeoffs([], book.for_run(None).withheld(), Store().read().inventory, args)
+        takes, blocked, notes = _takeoffs([], book.holds_for_run(None).withheld(), Store().read().inventory, args)
     except (decisions.MalformedDecisions, pricing.InvalidThreshold, GuardRefused, PriceRefused) as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
         if isinstance(refusal, PriceRefused):
@@ -1952,7 +2044,7 @@ def run(args, say) -> int:
             review_below=run_dir.manifest.get(
                 "review_below_confidence", args.review_below_confidence
             ),
-            leave_out=_no_listing_places,
+            for_send=True,
         )
     except join.EmptyCatalog as refusal:
         say(str(refusal))
@@ -1962,6 +2054,7 @@ def run(args, say) -> int:
     _say_gone(resolved, say)
     store = Store()
     snapshot = store.read()
+    _say_left(resolved.claims_read, snapshot, say)
 
     # THE WITHHOLD, BEFORE `choice` IS SCOPED, BEFORE PRICING, BEFORE THE CSV, BEFORE THE
     # STORE LOOP BELOW (review finding, HIGH, on 1b5c90e5: see `_withhold_disputed`'s own
@@ -2029,16 +2122,11 @@ def run(args, say) -> int:
     missing = sorted(
         position
         for position in resolved.queued_positions
-        if position not in snapshot.review.entries
-        and position not in snapshot.parked.entries
+        if not _recorded(snapshot, position)
     )
     if missing:
-        say("REFUSING to write: cards were routed to a queue but are not in one on disk.")
-        say("Run `banchi join` first — nothing may be written before they are recorded.")
-        for position in missing[:10]:
-            say(f"    {position}")
+        _refuse_unjoined(run_dir, missing, snapshot, say)
         _warn_stale(run_dir, say)
-        _screen_says(say, _UNMATCHED_SENTENCE.format(where=_places([resolved], snapshot.inventory)))
         return 1
 
     # ------------------------------------------------------------------ decisions gate
@@ -2072,7 +2160,7 @@ def run(args, say) -> int:
     # a held card has sent copies and no live read.
     try:
         takes, blocked, notes = _takeoffs(
-            [resolved], book.for_run(run_dir.name).withheld(), snapshot.inventory, args
+            [resolved], book.holds_for_run(run_dir.name).withheld(), snapshot.inventory, args
         )
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
@@ -2551,6 +2639,7 @@ def _stamp_single(
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
                 )
+                _close_claim_note(writable, key)
             if not stamped:
                 unstamped.append(key)
             else:
@@ -2715,7 +2804,7 @@ def _resolve_one(run_dir, book, say, args):
             live_cap=_cap_for(args),
             quantities=_quantities_for(args),
             review_below=run_dir.manifest.get("review_below_confidence", routing.CONFIDENCE_LOW),
-            leave_out=_no_listing_places,
+            for_send=True,
         )
     except join.EmptyCatalog as refusal:
         say(f"{run_dir.name}: {refusal}")
@@ -2726,15 +2815,46 @@ def _resolve_one(run_dir, book, say, args):
         return None
 
 
-def _no_listing_places(snapshot, places) -> Dict[str, str]:
-    """`{place: why}` of the cards among `places` with no listing, judged as the worklist judges them
-    (`pipeline_routes.cards_with_no_listing`). Its claim changed after the match, so the listing a
-    send would give it is one no screen has shown."""
+def _say_left(places, snapshot, say) -> None:
+    """Count the cards among `places` that the send leaves in Review, by what takes each up
+    (`cli/resolve.py` `send_leaves`)."""
     from server import pipeline_routes
 
-    rows = snapshot.inventory.cards.select_in(pipeline_routes.JOIN_AGAIN_COLUMNS, "key", places)
-    found = pipeline_routes.cards_with_no_listing(snapshot, rows)
-    return {place: why for place, (why, _run) in found.items()}
+    leaves = resolve.send_leaves(snapshot)
+    why = Counter(leaves(snapshot.inventory.cards.get(place)) for place in places)
+    for reason, words in (
+        (pipeline_routes.WAITS_FOR_JOIN, "waits for Join Again: {} card(s) not sent until it is pressed"),
+        (pipeline_routes.WAITS_FOR_ANSWER, "waits for an answer: {} card(s) not sent until answered on Review"),
+        (pipeline_routes.NO_CARD_LIST, "no card list: {} card(s) not sent"),
+    ):
+        if why[reason]:
+            say(words.format(why[reason]))
+
+
+def _say_unjoined(run_dirs, resolved_by_run, snapshot, say) -> None:
+    """A send of several batches goes on without a card whose batch has to be joined again, where a send
+    of one batch refuses (`unjoined_owed`). Each such card is named. The JSON line is what the send's
+    receipt reads (`server/send_routes.py` `_unjoined_places`): the places, and each batch with what its
+    Join Again press needs. A card in several batches is asked of the newest."""
+    import json
+
+    batch_of = {
+        position: run_dir
+        for run_dir in run_dirs
+        for position in resolved_by_run[run_dir.name].queued_positions
+        if not _recorded(snapshot, position)
+    }
+    if not batch_of:
+        return
+    waiting = sorted(batch_of)
+    places = [join.said_place(snapshot.inventory, *key.split("/")) for key in waiting]
+    say(f"not sent         {len(places)} card(s) whose batch has to be joined again: {'; '.join(places)}")
+    batches = [
+        _join_press(run_dir, mine, snapshot)
+        for run_dir in run_dirs
+        if (mine := [key for key in waiting if batch_of[key] is run_dir])
+    ]
+    say(json.dumps({"send_unjoined": {"places": places, "batches": batches}}))
 
 
 def _say_gone(resolved, say) -> None:
@@ -2745,17 +2865,6 @@ def _say_gone(resolved, say) -> None:
 
     if resolved.stood_down:  # D37: named, never dropped in silence
         say(f"closed on Review: {len(resolved.stood_down)} card(s) not sent until brought back")
-    if resolved.left_out:
-        from server import pipeline_routes
-
-        why = Counter(resolved.left_out.values())
-        for reason, words in (
-            (pipeline_routes.WAITS_FOR_JOIN, "waits for Join Again: {} card(s) not sent until it is pressed"),
-            (pipeline_routes.WAITS_FOR_ANSWER, "waits for an answer: {} card(s) not sent until answered on Review"),
-            (pipeline_routes.NO_CARD_LIST, "no card list: {} card(s) not sent"),
-        ):
-            if why[reason]:
-                say(words.format(why[reason]))
     gone = list(resolved.gone)
     if not gone:
         return
@@ -2855,6 +2964,7 @@ def _run_merged(args, say) -> int:
     # HIGH, on 1b5c90e5). NAMED `disputed_positions`, never `withheld` — `run`'s own
     # docstring above says why the word is reserved for D86's corpus-level SKU set.
     disputed_positions: List[dict] = []
+    read_places: Set[str] = set()  # each card once, however many runs hold it
     for run_dir in dirs:
         resolved = _resolve_one(run_dir, book, say, args)
         if resolved is None:
@@ -2866,6 +2976,7 @@ def _run_merged(args, say) -> int:
         if unheld:
             _refuse_unheld(run_dir.name, unheld, say)
             return 1
+        read_places.update(resolved.claims_read)
         resolved_by_run[run_dir.name] = resolved
         policies[run_dir.name] = book.policy_for(run_dir.name)
         matched |= set(resolved.matches)
@@ -2889,6 +3000,8 @@ def _run_merged(args, say) -> int:
     if disputed_positions:
         with store.write() as writable:
             _queue_withheld(writable, disputed_positions)
+    _say_left(read_places, snapshot, say)
+    _say_unjoined(dirs, resolved_by_run, store.read(), say)
     # THE DOUBLE-SEND GUARD, OVER THE UNION OF EVERY LEG (`_apply_guard` says why the union).
     # Applied to the legs BEFORE `merge.plan`, which takes the tightest `asked` any leg names.
     legs_by_sku: "OrderedDict[str, list]" = OrderedDict()
@@ -3011,7 +3124,7 @@ def _run_merged(args, say) -> int:
     # with the plan's rows by `_Take`'s own shape.
     try:
         takes, blocked, notes = _takeoffs(
-            list(resolved_by_run.values()), book.for_run(dirs[-1].name).withheld(), snapshot.inventory, args
+            list(resolved_by_run.values()), book.holds_for_run(dirs[-1].name).withheld(), snapshot.inventory, args
         )
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
@@ -3283,6 +3396,7 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
                 )
+                _close_claim_note(writable, key)
             if not stamped:
                 unstamped.append(key)
             else:

@@ -2,7 +2,8 @@
 
 **A typed pricing answer stands until the operator clears it.** `#/pricing` has one control that clears many at once, scoped, counted in its own label and reversible. There is no TTL, auto-stale or expiry anywhere: the owner refused an expiry rule and asked for a mass-clear button. `older_than_days` is an argument to one call, spent by one press, and nothing runs on a clock. 269 of the owner's 407 typed prices were five days old and still pre-filling their fields.
 
-- **It may clear exactly what `stamp_answers` dates.** `pipeline/corpus.py:clearable` uses `channel == "price" and not is_hold`. An answer that earned a date is a typed price, and otherwise it is a judgment or the absence of an answer. `check_pricing_clear` asserts both against each other. It never touches:
+- **It may clear exactly the typed prices.** `pipeline/corpus.py:clearable` uses `channel == "price" and not is_hold`, the test by which `stamp_answers` dates an answer, and then leaves out a sent suggestion. A sent suggestion is dated too, and the owner did not type it. Every other answer that earned a date is a typed price. `check_pricing_clear` asserts the clear against the date. It never touches:
+  - *A sent suggestion* (`source` is `suggested`, D273). It is the card's price, and no count of typed prices holds it.
   - *A hold.* Clearing one puts the card back into the next `emit`, a money consequence in the costly direction. No control reaches holds, and the sheet says the figure.
   - *A `channel != "price"` answer.* `cli/cmd_join.py` seeds `Answer(value=None, channel="unknown")` for every card the catalog could not price. `pipeline/decisions.py:Decisions.unanswered` names it, and `emit` leaves that card out (D277).
   - *An undated answer.* An age window cannot place it, so it skips it and names the count. `Any age` takes it like any typed price. A `null` age is reported as `null` and never `0`.

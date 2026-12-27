@@ -407,29 +407,23 @@ CHECKS = (
         "target": "token-literal-check",
         "shard": None,
         "runs": "python3 scripts/token-literal-check.py",
-        "asserts": "A CSS literal exactly equal to a design token's value, in its own "
-                   "property family (D256, token literals are pinned): "
-                   "`font-size: 22px` where `--bn-fs-2xl: 22px`, `padding: 8px` where "
-                   "`--bn-2: 8px`, `transition: ... 480ms` where `--bn-t-draw: 480ms`. "
-                   "css-var-check's sibling, the other direction — that one catches a "
-                   "`var()` pointed at nothing, this one catches a value that should have "
-                   "BEEN a `var()`. Reads tokens.css itself on every run, no copied list. "
-                   "Matched by PROPERTY FAMILY, never value alone: `4px` is `--bn-1` under "
-                   "padding/margin/gap/inset and `--bn-r-xs` under border-radius, never the "
-                   "other's finding. Durations normalize (`0.7s` = `700ms`) before "
-                   "comparing. `var(--x, fallback)` and `calc(...)` are never read as a "
-                   "literal. RATCHETED PER FILE in scripts/token-literal-check.json "
-                   "(D256, D280's shape) — main already carries many "
-                   "of these, so the gate is a ceiling on each file's own count, never zero. "
-                   "scripts/token-literal-allow.json excuses a named one-off, refused if it "
-                   "matches no real finding.",
-        "needs": ("python3",),
+        "asserts": "No number is typed in a stylesheet where a token belongs (D256): any typed "
+                   "weight, layer, ring (outline, its width and offset), line height and corner, also "
+                   "inside `font`, and a font size, tracking, spacing or duration that equals a token, "
+                   "or a spacing value on no rung. Legal: var(), calc(), a color function, a keyword, "
+                   "0, a corner of 50%, a line height of 1 and everything inside @font-face. Sheets are "
+                   "read through scripts/css-declarations.mjs (postcss). Each standing offense is one "
+                   "entry of scripts/token-literal-check.json: an unnamed offense fails, an entry with "
+                   "no offense fails, and the list may not hold more than at the merge-base "
+                   "(scripts/only_shrinks.py). scripts/token-literal-allow.json excuses a named "
+                   "one-off, refused if it matches no typed number.",
+        "needs": ("python3", "node", "app deps"),
         "writes": "",
         "commit_path": False,
         "why_off_commit_path": "not armed in scripts/githooks/pre-commit — css-var-check's "
                                "reason exactly. `make check` is where it runs.",
         "gates": True,
-        "governed_by": ("D18", "D173", "D280"),
+        "governed_by": ("D18", "D173", "D256", "D275", "D280"),
     },
     {
         "target": "kit-adoption",
@@ -1507,21 +1501,15 @@ CHECKS = (
     {
         "target": "token-literal-check-selftest",
         "shard": "guards-2",
-        "runs": "python3 scripts/token-literal-check.py --self-test",
-        "asserts": "the guard sees its own subject before it is trusted: a literal exactly "
-                   "equal to a token in its own family fails; the same value as var() "
-                   "passes; the same value inside a var() FALLBACK passes; the same value "
-                   "under a DIFFERENT family's property passes (4px matches --bn-r-xs under "
-                   "border-radius and --bn-1 under padding, never crossed); a shorthand is "
-                   "counted component by component (padding: 4px 8px is two findings); "
-                   "0.7s/0.48s/.48s all normalize to the same duration as 480ms and are "
-                   "caught; a value inside calc() is never read; a raised per-file count "
-                   "fails, an unchanged one passes silently, a lowered one passes and is "
-                   "noted, an unseen file with findings fails, a zero-count file never "
-                   "fails; an allow-list entry that matches a real finding removes it, and "
-                   "one matching nothing is reported stale.",
-        "needs": ("python3",),
-        "writes": "",
+        "runs": "python3 scripts/token-literal-check-selftest.py",
+        "asserts": "the guard sees its own subject before it is trusted, each case in a throwaway "
+                   "repository with sheets of its own: every typed number of every family is red, a "
+                   "token, a calc, a comment, a string and @font-face are green, a last declaration "
+                   "with no semicolon is read, an entry with no offense is red copy by copy, a renamed "
+                   "selector or a moved rule is no growth, and a list that grew is red.",
+        "needs": ("python3", "node", "git", "app deps"),
+        "writes": "a run folder under the temp root, which `harness/tests/home.py`'s "
+                  "`run_folder` removes.",
         "commit_path": False,
         "why_off_commit_path": "token-literal-check's reason exactly — not armed in "
                                "scripts/githooks/pre-commit, `make check` only.",
@@ -1789,6 +1777,66 @@ CHECKS = (
         "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It is fast and path-gated nowhere.",
         "gates": True,
         "governed_by": ("D254",),
+    },
+    {
+        "target": "catalog-index-selftest",
+        "shard": "guards-2",
+        "runs": "python3 scripts/catalog-index-selftest.py",
+        "asserts": 'The catalog index builder and reader answer correctly over a small synthetic vendor tree.',
+        "needs": ("python3",),
+        "writes": 'a vendor tree and an index under a temporary directory.',
+        "commit_path": False,
+        "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It is fast and path-gated nowhere.",
+        "gates": True,
+        "governed_by": ("D15", "D18"),
+    },
+    {
+        "target": "offenders-prune-selftest",
+        "shard": "guards-2",
+        "runs": "python3 scripts/offenders-prune.py --selftest",
+        "asserts": 'The pruner of the shrinking offender lists deletes only stale entries, re-keys a renamed file and never adds one.',
+        "needs": ("python3", "git"),
+        "writes": 'a throwaway repository under a temporary directory.',
+        "commit_path": False,
+        "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It is fast and path-gated nowhere.",
+        "gates": True,
+        "governed_by": ("D18", "D280"),
+    },
+    {
+        "target": "readiness-agreement-selftest",
+        "shard": "guards-2",
+        "runs": "python3 scripts/readiness-agreement.py --self-test",
+        "asserts": 'The readiness reconciliation goes red on each mutated source and stays green on the clean tree.',
+        "needs": ("python3",),
+        "writes": '',
+        "commit_path": False,
+        "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It is fast and path-gated nowhere.",
+        "gates": True,
+        "governed_by": ("D18", "D54"),
+    },
+    {
+        "target": "error-words-selftest",
+        "shard": "guards-2",
+        "runs": "python3 scripts/error-words.py --self-test",
+        "asserts": 'The refusal-text scanner flags each planted machine word and exception text, and passes a first-party relay.',
+        "needs": ("python3",),
+        "writes": '',
+        "commit_path": False,
+        "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It is fast and path-gated nowhere.",
+        "gates": True,
+        "governed_by": ("D18", "D196"),
+    },
+    {
+        "target": "d240-tolerance-selftest",
+        "shard": "guards-2",
+        "runs": "python3 scripts/d240-tolerance-fit.py",
+        "asserts": 'At the fitted name tolerance every near-miss fixture is trusted and every misread is flagged.',
+        "needs": ("python3",),
+        "writes": '',
+        "commit_path": False,
+        "why_off_commit_path": "D18: a self-test that runs on demand in `make check`, never in the git hook. It is fast and path-gated nowhere.",
+        "gates": True,
+        "governed_by": ("D18", "D251"),
     },
 )
 

@@ -39,18 +39,19 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useSt
 import type { ReactNode, Ref } from 'react'
 import { Button, Count, Icon, IconButton, Money, MONEY_CLASS, Notice, Pill, Refusal, Retry, ServerSaid, useOverlayLayer } from './kit'
 import { fetchStoppedSays, isSignInExpired, LIVE_EXPIRED, noSavedSignIn, SignInNotice, useSignIn } from './SignIn'
-import { atClockTime, clockTime, dayMonth } from './dates'
+import { absoluteDate, atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
-import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
+import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, runStep, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
 import { fetchOrderBatch } from './orderBatch'
 import { ordersLeftSaid, refuseStandDown, reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
 import { toast } from './kit/toast'
 import type { Failure } from './server'
-import type { AskedByHand, ClosedLine, EmptySend, HeldTakeOff, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
+import type { AskedByHand, ClosedLine, EmptySend, HeldTakeOff, JoinOwed, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, RunStepResult, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
 import { emptySendTitle } from './standing'
 import { goneSentence } from './goneCards'
 import { current as liveState, readIfUnanswered, refresh as refreshLive, useLiveCheck } from './liveCheck'
+import { MarkdownCheckEnd, markdownCheckClass, STAGED_WARNING, useMarkdownCheck } from './markdownResult'
 import './SendCard.css'
 
 /** Whether the figures the screen draws are at the saved rule and floor. */
@@ -117,10 +118,11 @@ const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'sugge
 const CAUSE_STANDS = new Set(['send_unknown', 'suggestion_past_cap', 'not_sendable', 'send_held', 'price_change_held', 'send_rolled_back'])
 
 /** The send status line's place on the act row. ALWAYS MOUNTED, empty until a read fails, so it is decided before any
- *  failure (D313): a bar still loading draws it too. The demo has no send status, and no place for one. */
-export function UnreadSlot({ children }: { readonly children?: ReactNode }) {
+ *  failure (D313): a bar still loading draws it too. It also carries a mark-down check's result, under that result's
+ *  classes. The demo has no send status, and no place for one. */
+export function UnreadSlot({ children, className = 'send-unread' }: { readonly children?: ReactNode; readonly className?: string }) {
   return IS_DEMO ? null : (
-    <div className="send-unread" role="status">
+    <div className={className} role="status">
       {children}
     </div>
   )
@@ -187,6 +189,10 @@ function noCopyTitle(code: string, press: Carried): string | null {
 /** One sentence for why a press was refused, in owner words. The server's own text sits behind
  *  "What the server said" (D196, D269). */
 export function refusalTitle(code: string, data?: unknown, noAnswer = false, press?: Carried): string {
+  /* A FILE WRITE IS NOT A SEND: its unknown answer says nothing went to TCGplayer. */
+  if (press?.download && code !== UNCONFIRMED_SAVE_CODE && (noAnswer || code === 'send_unknown')) {
+    return 'The store did not confirm the file. Nothing was sent to TCGplayer.'
+  }
   /* AN EMPTY SEND'S TITLE STATES EVERY REASON IT HAD (R6-2), worded here from the figures the
      route sends, never from its sentence (D269): a card the guard trimmed is in the title. */
   const empty = (data as { empty?: EmptySend } | undefined)?.empty
@@ -264,12 +270,16 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       return 'A quantity on this list could not be read, so nothing was sent.'
     case 'take_back_not_yet':
       return 'Not yet. Banchi checks TCGplayer first.'
+    case 'take_back_held':
+      return 'These copies are held. Press Refresh to check what is live, or sync orders.'
     case 'already_taken_back':
       return 'These copies are already back.'
     case 'partly_taken_back':
       return 'Some of these copies are already back.'
     case 'write_refused':
       return 'The file could not be written, so nothing was sent.'
+    case 'join_first':
+      return 'Nothing was sent. A batch has to be joined again first.'
     case PRICES_LOST_CODE:
       return PRICES_LOST_LINE
     case 'runs_required':
@@ -304,6 +314,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       return `A batch on this list has no prices file that can be read, so nothing was ${press?.download ? 'written' : 'sent'}. Match that batch again, then ${press?.download ? 'write the file' : 'send'}.`
     default:
       /* The tcg_* codes come from the far side; any other unknown code does not blame it. */
+      if (press?.download && !code.startsWith('tcg_')) return 'The file could not be written, and nothing was sent.'
       return code.startsWith('tcg_')
         ? 'TCGplayer did not take the send. Nothing is live, and the copies are back on the list.'
         : noAnswer
@@ -311,6 +322,169 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
             'The store did not confirm this send. Press Refresh to see what is live before you send again.'
           : 'This send did not go through. Check what is live before you send again.'
   }
+}
+
+/** A send stopped because cards changed after their batch was joined. It names them and the batch, and offers the
+ *  join, which is free and safe to press twice. The join puts each card named in Review, so a send then leaves it
+ *  out, save a card that lost its listing to a claim, which the join matches again (`rematch`). A card
+ *  whose listing a claim took off waits in Review before the join, and can be answered there. A join
+ *  that works changes what is ready to send, so the plan is read again (`onJoined`), and the notice says what the
+ *  next send does with each named card (`server/pipeline_routes.py` `_next_send_of`). A join the server turns
+ *  down is finished on the batch itself.
+ *
+ *  A send of several batches goes on without such a card (`sentWithout`), so its receipt offers the same press for
+ *  each batch and says only that the cards were not sent. A batch is named by its date, and by its time too
+ *  (`timed`) where another listed batch has the same date.
+ *
+ *  Open Review opens on the first named card that waits there (`app/src/ReviewQueue.tsx` `placeInHash`). */
+function JoinFirst({
+  join,
+  code,
+  detail,
+  busy,
+  onJoined,
+  sentWithout = false,
+  timed = false,
+}: {
+  readonly join: JoinOwed
+  readonly code?: string
+  readonly detail?: string
+  readonly busy: boolean
+  readonly onJoined: () => void
+  readonly sentWithout?: boolean
+  readonly timed?: boolean
+}) {
+  const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
+  /* What the last join said. It takes the send refusal's place behind the disclosure. */
+  const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string }>({})
+  /* What the next send does with each named card, off the last join's answer. Null where it did not say. */
+  const [next, setNext] = useState<Pick<RunStepResult, 'matched' | 'kept_off' | 'unpriced' | 'unticked' | 'listed' | 'held'> | null>(null)
+  const press = async () => {
+    setState('joining')
+    try {
+      const result = await afterWrite(() => runStep(join.run, 'join', { cards: join.keys }))
+      /* The whole of what the join printed: a refusal's cause stands above its closing line. */
+      setSaid({ detail: result.console?.trim() })
+      setNext(result.matched === undefined ? null : result)
+      setState(result.ok ? 'joined' : 'refused')
+      if (result.ok) onJoined()
+    } catch (err) {
+      const failure = describeFailure(err)
+      setSaid({ code: failure.code, detail: failure.message })
+      setState(gotNoAnswer(err) ? 'unanswered' : 'refused')
+    }
+  }
+  const cards = `${join.places.join('; ')}${join.more > 0 ? `; and ${join.more} more` : ''}`
+  /* The date, not "2 hours ago": the sentences put "again" after it. */
+  const batch =
+    join.created_at === null
+      ? 'the batch'
+      : `the batch from ${absoluteDate(join.created_at)}${timed ? ` at ${clockTime(join.created_at)}` : ''}`
+  const several = join.places.length + join.more > 1
+  const them = several ? 'them' : 'it'
+  const waits = `${cards} ${several ? 'wait' : 'waits'} in Review. Answer ${them} there, or join ${batch} again`
+  /* A join matches a card that lost its listing to a claim (`rematch`), so it does not say Review holds it. */
+  const rematch = join.rematch === true
+  const keys = next === null ? [] : (join.keys ?? [])
+  const among = (some: readonly string[] | undefined) => keys.filter((key) => some?.includes(key))
+  /* A card in none of the answer's lists waits in Review. */
+  const left = keys.filter(
+    (key) => ![next?.matched, next?.kept_off, next?.unpriced, next?.unticked, next?.listed, next?.held].some((some) => some?.includes(key)),
+  )
+  const groups: readonly (readonly [readonly string[], string, string])[] = (
+    [
+      [among(next?.matched), 'has a listing now and goes in the next send', 'have a listing now and go in the next send'],
+      [among(next?.kept_off), 'has a listing, and you keep it off TCGplayer', 'have a listing, and you keep them off TCGplayer'],
+      [among(next?.unpriced), 'has a listing now and waits for a price', 'have a listing now and wait for a price'],
+      /* Pricing's own words for such a row. */
+      [
+        among(next?.unticked),
+        'has a listing now, and nothing goes out for it until you tick it or type a price',
+        'have a listing now, and nothing goes out for them until you tick them or type a price',
+      ],
+      [among(next?.listed), 'has a listing now', 'have a listing now'],
+      /* A listed card held for its read has no question in Review until a send leaves it out. */
+      [
+        among(next?.held),
+        'has a listing, but the name read from its photo does not match it, so a send leaves it out and puts it in Review',
+        'have listings, but the names read from their photos do not match them, so a send leaves them out and puts them in Review',
+      ],
+      [left, 'waits in Review, and a send leaves it out', 'wait in Review, and a send leaves them out'],
+    ] as const
+  ).filter(([some]) => some.length > 0)
+  /* `places` names the first few cards, in the order of `keys`: the rest are a count, "other" only after a named one. */
+  const placesOf = (some: readonly string[]) => some.flatMap((key) => join.places[keys.indexOf(key)] ?? [])
+  const told = groups.map(([some, one, many], at) => {
+    const placed = placesOf(some)
+    const rest = some.length - placed.length
+    const other = groups.slice(0, at).some(([before]) => placesOf(before).length > 0) ? 'other ' : ''
+    const who =
+      placed.length === 0
+        ? `${rest} ${other}${rest === 1 ? 'card' : 'cards'}`
+        : `${placed.join('; ')}${rest > 0 ? `; and ${rest} more` : ''}`
+    return ` ${who} ${some.length > 1 ? many : one}.`
+  })
+  const joined =
+    keys.length > 0
+      ? `Joined ${batch} again.${told.join('')} Press Send.`
+      : rematch
+        ? `Joined ${batch} again for ${cards}. Press Send. A card that has no listing yet waits in Review.`
+        : `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a send leaves ${them} out. Answer ${them} there, or press Send.`
+  const offer = sentWithout
+    ? /* No send is promised: a join can put a card in Review, where a person has to answer first. */
+      `Not sent: ${cards}${join.created_at === null ? '' : ` of ${batch}`}. Join the batch again; what then waits in Review needs your answer first.`
+    : join.waiting === true
+      ? `Nothing was sent. ${waits}${rematch ? '' : ` so a send leaves ${them} out`}.`
+      : `Nothing was sent. Join ${batch} again for ${cards}.${rematch ? '' : ` The join puts ${them} in Review.`}`
+  const title =
+    state === 'joined'
+      ? joined
+      : state === 'refused'
+        ? sentWithout
+          ? `Banchi could not join ${batch} for ${cards}, so ${several ? 'they are' : 'it is'} still not sent.`
+          : `Nothing was sent, and Banchi could not join ${batch} for ${cards}.`
+        : state === 'unanswered'
+          ? `Banchi got no answer to the join of ${batch}. Press Join Again for ${cards}.`
+          : offer
+  const shown = state === 'offer' || state === 'joining' ? { code, detail } : state === 'joined' ? {} : said
+  /* The card the notice says waits in Review. Where the answer named none, the first card asked about. */
+  const asked = keys.length > 0 ? left[0] : join.keys?.[0]
+  return (
+    <Notice
+      tone={state === 'joined' ? 'ok' : 'warn'}
+      compact
+      className={sentWithout ? 'send-not-sent' : 'send-failure'}
+      code={shown.code}
+      detail={
+        shown.detail === undefined ? undefined : (
+          <div className="send-said-lines">
+            {shown.detail.split('\n').map((line, at) => (
+              <div key={at}>{line}</div>
+            ))}
+          </div>
+        )
+      }
+      title={title}
+      action={
+        state === 'joined' ? (
+          /* No press where every named card got a listing: none of them is in Review. */
+          keys.length > 0 && left.length === 0 ? undefined : (
+            <a className="bn-btn bn-btn-sm" href={asked === undefined ? '#/review' : `#/review?position=${encodeURIComponent(asked)}`}>
+              Open Review
+            </a>
+          )
+        ) : state === 'refused' ? (
+          <a className="bn-btn bn-btn-sm" href={`#/runs?run=${encodeURIComponent(join.run)}`}>
+            Open the Batch
+          </a>
+        ) : (
+          <Button size="sm" icon="refresh" busy={state === 'joining'} disabled={busy || state === 'joining'} onClick={() => void press()}>
+            Join Again
+          </Button>
+        )
+      }
+    />
+  )
 }
 
 /* ---------------------------------------------------------------- the take-offs still owed
@@ -406,6 +580,7 @@ const NOTICE_TONE: Record<TakeOffView, 'warn' | 'ok' | 'danger' | 'info'> = {
   matches: 'ok',
   onway: 'info',
   nosession: 'warn',
+  unconfirmed: 'warn',
 }
 
 /** Every state of one sentence or press in one grid cell, only the current one visible, so the
@@ -422,12 +597,13 @@ function OwedCell({ current, states }: { readonly current: string; readonly stat
   )
 }
 
-/** AN ANSWER THAT SURVIVES THE ENTRY'S LEAVING THE OWED LIST: only a settled 2xx one. `sent` (accepted) and `matches` (the server read the listing and sent nothing) are
- *  true whatever the re-read says. `failed` (a refusal or a 5xx that may have committed), `nosession` (a refusal) and `onway` (a refusal that the take-off is already
- *  outstanding; the re-read dropping it is the check the line promised) are claims about an owed entry, so they go with it. */
-const settledAnswer = (answer: TakeOffOutcome | undefined): boolean => answer?.view === 'sent' || answer?.view === 'matches'
+/** AN ANSWER THAT SURVIVES THE ENTRY'S LEAVING THE OWED LIST. `sent` (accepted) and `matches` (the server read the listing and sent nothing) are
+ *  true whatever the re-read says. So is `unconfirmed` (no answer, or a 5xx that may have committed): a take-off the server holds leaves the list, and
+ *  a line that went with it would answer the press with nothing. `failed` (a refusal), `nosession` (a refusal) and `onway` (a refusal that the take-off is
+ *  already outstanding; the re-read dropping it is the check the line promised) are claims about an owed entry, so they go with it. */
+const keptAnswer = (answer: TakeOffOutcome | undefined): boolean => answer?.view === 'sent' || answer?.view === 'matches' || answer?.view === 'unconfirmed'
 
-/** THE LIST THE LINE DRAWS AFTER A RE-READ: the read's entries, with the entries it no longer lists that hold a settled answer, each in the place it had. */
+/** THE LIST THE LINE DRAWS AFTER A RE-READ: the read's entries, with the entries it no longer lists that hold a kept answer, each in the place it had. */
 function keepAnswered(
   held: readonly OwedTakeOff[],
   read: readonly OwedTakeOff[],
@@ -437,7 +613,7 @@ function keepAnswered(
   const kept = held.flatMap((entry) => {
     const now = listed.get(entryKey(entry))
     if (now !== undefined) return [now]
-    return settledAnswer(answers[entryKey(entry)]) ? [entry] : []
+    return keptAnswer(answers[entryKey(entry)]) ? [entry] : []
   })
   const placed = new Set(kept.map(entryKey))
   return [...kept, ...read.filter((entry) => !placed.has(entryKey(entry)))]
@@ -463,7 +639,7 @@ function OwedTakeOffsLine({
   const [answers, setAnswers] = useState<Readonly<Record<string, TakeOffOutcome>>>({})
   const [open, setOpen] = useState(false)
   /* AN ANSWER STANDS UNTIL THE NEXT VISIT (D313): a re-read of the owed list never takes an answered entry from under the person. An entry
-     the re-read no longer lists stays here, in its place, while it holds a settled answer (`settledAnswer`); any other leaves with the list. */
+     the re-read no longer lists stays here, in its place, while it holds a kept answer (`keptAnswer`); any other leaves with the list. */
   const [shown, setShown] = useState(owed)
   const floating = useFloatingList<HTMLUListElement>(open && shown.length > 1, setOpen)
   const [seen, setSeen] = useState(owed)
@@ -471,7 +647,7 @@ function OwedTakeOffsLine({
     setSeen(owed)
     setShown(keepAnswered(shown, owed, answers))
   }
-  /* A READ THAT IS NOT THE PRESS'S OWN CLEARS THE ANSWERS OF THE ENTRIES IT LISTS: it is the store as it is now. An entry it drops keeps its settled answer. */
+  /* A READ THAT IS NOT THE PRESS'S OWN CLEARS THE ANSWERS OF THE ENTRIES IT LISTS: it is the store as it is now. An entry it drops keeps its kept answer. */
   const [handled, setHandled] = useState(lastRead)
   if (handled !== lastRead) {
     setHandled(lastRead)
@@ -483,6 +659,8 @@ function OwedTakeOffsLine({
 
   const viewOfEntry = (entry: OwedTakeOff): TakeOffView => answers[entryKey(entry)]?.view ?? viewOf(entry.state)
   const off = taking !== null || locked
+  /* AN ENTRY THE LIST NO LONGER HOLDS TAKES NO SECOND PRESS. */
+  const stillOwed = new Set(owed.map(entryKey))
 
   const pressOne = async (entry: OwedTakeOff) => {
     setTaking(entryKey(entry))
@@ -496,6 +674,8 @@ function OwedTakeOffsLine({
     }, 'send')
     setAnswers((held) => ({ ...held, [entryKey(entry)]: outcome }))
     setTaking(null)
+    /* A TAKE-OFF IS A SEND: the status now holds its receipt, and its check gets its timer. */
+    void refreshLive()
   }
   const press = (entry: OwedTakeOff, label: string, again = false) => (
     <Button size="sm" icon={again ? 'refresh' : undefined} busy={taking === entryKey(entry)} disabled={off} onClick={() => void pressOne(entry)}>
@@ -542,6 +722,7 @@ function OwedTakeOffsLine({
               nosession: (
                 <>TCGplayer is not signed in, so {name} stays listed. Sign in, then press Refresh.</>
               ),
+              unconfirmed: <>TCGplayer did not confirm the take-off of {name}, so it may have gone.</>,
             }}
           />
         }
@@ -552,6 +733,7 @@ function OwedTakeOffsLine({
               states={{
                 offer: <span className="send-owed-press">{press(entry, 'Take It Off TCGplayer')}</span>,
                 failed: <span className="send-owed-press">{press(entry, 'Try again', true)}</span>,
+                unconfirmed: stillOwed.has(entryKey(entry)) ? <span className="send-owed-press">{press(entry, 'Try again', true)}</span> : null,
               }}
             />
             {said}
@@ -564,30 +746,30 @@ function OwedTakeOffsLine({
   /* SEVERAL: one line and a fold; each entry has its own press, and there is no press for all. Open, the list floats over the worklist
      (`.send-moves`), so the bar keeps its height. */
   /* THE TOTAL IS WHAT TCGPLAYER STILL LISTS: an entry that was taken off, or already matched, leaves it. */
-  const left = shown.reduce((sum, entry) => (['matches', 'sent'].includes(viewOfEntry(entry)) ? sum : sum + ownedCopies(entry)), 0)
+  const dropped = (entry: OwedTakeOff): boolean => viewOfEntry(entry) === 'unconfirmed' && !stillOwed.has(entryKey(entry))
+  const left = shown.reduce((sum, entry) => (['matches', 'sent'].includes(viewOfEntry(entry)) || dropped(entry) ? sum : sum + ownedCopies(entry)), 0)
+  const unsure = shown.reduce((sum, entry) => (dropped(entry) ? sum + ownedCopies(entry) : sum), 0)
   const accepted = shown.reduce((sum, entry) => {
     const answer = answers[entryKey(entry)]
     return answer?.view === 'sent' ? sum + (answer.taken > 0 ? answer.taken : ownedCopies(entry)) : sum
   }, 0)
+  const saidAccepted = accepted > 0 ? `TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.` : ''
+  const saidUnsure =
+    unsure > 0 ? `TCGplayer did not confirm the take-off of ${count(unsure, 'copy', 'copies')}, so ${unsure === 1 ? 'it' : 'they'} may have gone.` : ''
   const mode = left === 0 ? 'done' : shown.every((entry) => viewOfEntry(entry) === 'nosession') ? 'nosession' : 'several'
   const cards = count(shown.length, 'Card')
   return (
     <Notice
-      tone={left === 0 ? 'ok' : 'warn'}
+      tone={left === 0 && unsure === 0 ? 'ok' : 'warn'}
       compact
       className="send-standing send-owed send-moves"
       title={
         <OwedCell
           current={mode}
           states={{
-            several: `TCGplayer still lists ${count(left, 'copy', 'copies')} from your master set.${
-              accepted > 0 ? ` TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.` : ''
-            }`,
+            several: [`TCGplayer still lists ${count(left, 'copy', 'copies')} from your master set.`, saidAccepted, saidUnsure].filter(Boolean).join(' '),
             nosession: `TCGplayer is not signed in, so these ${count(left, 'copy', 'copies')} stay listed. Sign in, then press Refresh.`,
-            done:
-              accepted > 0
-                ? `TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.`
-                : 'TCGplayer already lists only what you hold. Nothing was sent.',
+            done: [saidAccepted, saidUnsure].filter(Boolean).join(' ') || 'TCGplayer already lists only what you hold. Nothing was sent.',
           }}
         />
       }
@@ -620,6 +802,13 @@ function OwedTakeOffsLine({
               {view === 'sent' ? <Pill tone="ok">Taken off</Pill> : null}
               {view === 'matches' ? <Pill tone="ok">Already matches</Pill> : null}
               {view === 'onway' ? <Pill>On its way</Pill> : null}
+              {view === 'unconfirmed' ? (
+                <>
+                  <Pill tone="warn">Not confirmed</Pill>
+                  {stillOwed.has(entryKey(entry)) ? press(entry, 'Try again', true) : null}
+                </>
+              ) : null}
+              {view === 'failed' ? <ServerSaid detail={answer?.failure?.message || entry.failure} /> : null}
             </li>
           )
         })}
@@ -628,10 +817,46 @@ function OwedTakeOffsLine({
   )
 }
 
-/** SEND THE REST: the receipt names the cards that did not go because the store no longer has them. */
-function NotSent({ gone }: { readonly gone?: readonly string[] }) {
-  if (gone === undefined || gone.length === 0) return null
-  return <Notice tone="info" compact className="send-not-sent" title={goneSentence(gone)} />
+/** SEND THE REST: the cards this send left out, each named: those the store no longer has, by last-known name,
+ *  and those whose batch has to be joined again, by place, with the press for each batch. A receipt that names no
+ *  batch says the same with no press. */
+function NotSent({
+  gone = [],
+  unjoined = [],
+  batches = [],
+  busy,
+  onJoined,
+}: {
+  readonly gone?: readonly string[]
+  readonly unjoined?: readonly string[]
+  readonly batches?: readonly JoinOwed[]
+  readonly busy: boolean
+  readonly onJoined: () => void
+}) {
+  const days = batches.map((join) => absoluteDate(join.created_at))
+  return (
+    <>
+      {gone.length === 0 ? null : <Notice tone="info" compact className="send-not-sent" title={goneSentence(gone)} />}
+      {batches.map((join, at) => (
+        <JoinFirst
+          key={join.run}
+          join={join}
+          busy={busy}
+          onJoined={onJoined}
+          sentWithout
+          timed={days.indexOf(days[at] ?? '') !== days.lastIndexOf(days[at] ?? '')}
+        />
+      ))}
+      {unjoined.length === 0 || batches.length > 0 ? null : (
+        <Notice
+          tone="warn"
+          compact
+          className="send-not-sent"
+          title={`Not sent: ${unjoined.join('; ')}. Join the batch again; what then waits in Review needs your answer first.`}
+        />
+      )}
+    </>
+  )
 }
 
 /** The fold's press under a notice that counts cards (`.send-moves`). */
@@ -1700,12 +1925,10 @@ function foundLine(send: SendSummary): string {
   return parts.join(', ')
 }
 
-/** The upload TCGplayer never confirmed may still wait in its Staged list. SAID FOR AS LONG AS
- *  THE RECEIPT IS DRAWN, before the check and after it, beside Take back too (the round-2
+/** The upload TCGplayer never confirmed may still wait in its Staged list (`STAGED_WARNING`). SAID FOR AS
+ *  LONG AS THE RECEIPT IS DRAWN, before the check and after it, beside Take back too (the round-2
  *  review, F3): nothing here can see that upload leave Staged, and publishing it by hand after
  *  a take-back would list the same copies twice. */
-const STAGED_WARNING = 'The upload may still wait in TCGplayer’s Staged list. Do not publish it there.'
-
 function StagedWarning({ send }: { readonly send: SendSummary }) {
   /* A TAKEN-BACK WARNING SAYS IT TOO (`TakenBackWarning`), so while that one stands the receipt leaves it to it. */
   if (!send.staged || send.warning === 'staged' || send.warning === 'rolled_back') return null
@@ -1828,6 +2051,17 @@ function SendStanding({
   const copies = carried(send.copies, send.prices)
   /* A RECEIPT MAY NAME NO TAKE-OFF AT ALL, and only the take-off sentences read this. */
   const took = copiesOf(send.taken_off ?? 0)
+  /* ONE CARD IS NAMED, so two take-offs waiting on the check do not read alike. Two cards are named by neither: one
+     name over two cards' copies would be false. */
+  const only = send.taken_off_names?.length === 1 ? send.taken_off_names[0] : undefined
+  const tookOf =
+    only === undefined ? (
+      took
+    ) : (
+      <>
+        {took} of <span data-typed>{only}</span>
+      </>
+    )
   /* NO COPY, NO TIME TO TAKE ONE BACK. */
   const safeAfter = send.copies > 0 && send.take_back_after ? `You can take them back after ${clockTime(send.take_back_after)}, once Banchi has checked.` : null
   /* THE TITLE OF A MIXED FILE COUNTS ONLY WHAT GOES LIVE, so its receipt says here, on every visit, that it takes copies off too. */
@@ -1872,7 +2106,7 @@ function SendStanding({
       const lead = kind === 'takes' ? [before, `${oneOff ? 'It' : 'They'} may still be for sale.`].filter(Boolean).join(' ') : (before ?? maybe)
       const out = kind === 'takes' ? `no send takes ${oneOff ? 'it' : 'them'} off again.` : kind === 'none' ? 'its cards stay out of every send.' : oneCard ? 'this card stays out of every send.' : 'they stay out of every send.'
       const title =
-        kind === 'takes' ? `TCGplayer has not confirmed that ${took} came off.` : kind === 'none' ? 'TCGplayer has not confirmed this send.' : `TCGplayer has not confirmed ${copies}.`
+        kind === 'takes' ? <>TCGplayer has not confirmed that {tookOf} came off.</> : kind === 'none' ? 'TCGplayer has not confirmed this send.' : `TCGplayer has not confirmed ${copies}.`
       return (
         <Notice tone="warn" compact className="send-standing send-unknown" title={title}>
           {lead}{' '}
@@ -1889,7 +2123,7 @@ function SendStanding({
           tone="warn"
           compact
           className={`send-standing send-unconfirmed${send.files.length === 1 && action === undefined ? ' send-one-file' : ''}`}
-          title={kind === 'takes' ? `Take-off of ${took} written, not confirmed at TCGplayer` : `${copies} written, not confirmed at TCGplayer`}
+          title={kind === 'takes' ? <>Take-off of {tookOf} written, not confirmed at TCGplayer</> : `${copies} written, not confirmed at TCGplayer`}
           action={
             files === null && action === undefined ? undefined : (
               <>
@@ -1919,7 +2153,7 @@ function SendStanding({
         )
       }
       return (
-        <Notice tone="ok" compact className="send-standing" title={kind === 'takes' ? `${took} came off TCGplayer at ${clockTime(send.published_at)}.` : `${copies} went live at ${clockTime(send.published_at)}.`}>
+        <Notice tone="ok" compact className="send-standing" title={kind === 'takes' ? <>{tookOf} came off TCGplayer at {clockTime(send.published_at)}.</> : `${copies} went live at ${clockTime(send.published_at)}.`}>
           {/* A MASTER-SET PULL'S CARD WAS RETIRED, so it is not held in a box. */}
           {kind === 'takes' && !send.master_set_pull ? `${stayHeld(send.taken_off)} ` : null}
           Banchi checks TCGplayer again after {clockTime(send.check_after)}.
@@ -1931,7 +2165,7 @@ function SendStanding({
       if (kind === 'takes') {
         /* "THEY ARE OFF" ONLY WHEN EVERY ONE LANDED. One still for sale is owed again, and the press lights for it. */
         return send.take_lapsed ? null : (
-          <Notice tone="ok" compact className="send-standing" title={`${took} ${send.taken_off === 1 ? 'is' : 'are'} off TCGplayer.`}>
+          <Notice tone="ok" compact className="send-standing" title={<>{tookOf} {send.taken_off === 1 ? 'is' : 'are'} off TCGplayer.</>}>
             Checked {atClockTime(send.checked_at)}.
           </Notice>
         )
@@ -1956,7 +2190,7 @@ function SendStanding({
             )
           }
         >
-          {foundLine(send)} at TCGplayer {atClockTime(send.checked_at)}.
+          {foundLine(send)} at TCGplayer, checked {atClockTime(send.checked_at)}.
           {send.take_lapsed ? ' Any held copies still for sale go with your next send.' : null}
           <OtherSendShort send={send} />
           <StagedWarning send={send} />
@@ -1996,7 +2230,7 @@ function SendStanding({
             'Banchi has not finished checking what TCGplayer holds.'
           ) : (
             <>
-              {foundLine(send)} at TCGplayer {atClockTime(send.checked_at)}.
+              {foundLine(send)} at TCGplayer, checked {atClockTime(send.checked_at)}.
             </>
           )}
           <StagedWarning send={send} />
@@ -2089,6 +2323,7 @@ export function SendCard({
   heldToQueue = false,
   settled,
   pricesRead,
+  floor,
   onReadPrices,
   saveFailed,
   saveUnconfirmed,
@@ -2133,6 +2368,8 @@ export function SendCard({
   readonly settled: boolean
   /** Send and the file are off until the figures are `read`: they would carry a price the screen has not shown. */
   readonly pricesRead: PricesRead
+  /** The store's floor, for the check result's words. */
+  readonly floor: string
   /** Reads the figures again, after a read that failed. */
   readonly onReadPrices: () => void
   /** True when the last save failed. A press refuses rather than sending old prices. */
@@ -2168,6 +2405,7 @@ export function SendCard({
   readonly onPress: () => void
 }) {
   const live = useLiveCheck()
+  const check = useMarkdownCheck()
   const reloadOwed = owed.reload
   /* A LIVE CHECK THAT ENDS MAY HAVE SETTLED A TAKE-OFF: read the owed list again. */
   const wasChecking = useRef(false)
@@ -2263,7 +2501,8 @@ export function SendCard({
       setPhase('idle')
       setFailure(
         saveUnconfirmed()
-          ? { code: UNCONFIRMED_SAVE_CODE, message: 'Nothing was sent.', kind: 'refusal' }
+          ? /* NO MESSAGE: it would be drawn as the server's words, and the server said nothing. */
+            { code: UNCONFIRMED_SAVE_CODE, message: '', kind: 'refusal' }
           : { code: 'answers_not_saved', message: 'Your prices could not be saved. Fix the error above and press again.', kind: 'refusal' },
       )
       return
@@ -2341,7 +2580,9 @@ export function SendCard({
         setLapsed((was) => [...was, ...refused])
         onLapsed(refused)
         /* COPIES IN AN EARLIER FILE ARE NOT READY: a tab read before that file still offers them. A take-off alone
-           offered none, and the owed list was read again with the press. */
+           offered none, and the owed list was read again with the press. No other refusal reads the whole list: that would
+           take the Undo of his typed prices away, and this answer with a bar that has nothing left to send. The press's
+           own round (`afterWrite`) lays the counts of cards that wait in Review. */
         if (failed.code === 'copies_in_file' && press.copies > 0) onReread()
       } finally {
         setPhase('idle')
@@ -2389,6 +2630,7 @@ export function SendCard({
     press(intent)
   }
   const offered = confirmable(failure)
+  const joinOwed = failure?.code === 'join_first' ? (failure.data as { join?: JoinOwed } | undefined)?.join : undefined
   /* The failure's own Try again repeats the press that failed: an unread send status holds a send alone. */
   const retryHeld = (unread && intent === 'send') || stale
   /* ONLY THE PRICES THE PRESS LEFT OUT, each at the live price the owner is shown, and no more: the
@@ -2524,7 +2766,7 @@ export function SendCard({
       onReread()
     } catch (err) {
       const failed = describeFailure(err)
-      const named = ['take_back_not_yet', 'already_taken_back', 'partly_taken_back'].includes(failed.code)
+      const named = ['take_back_not_yet', 'take_back_held', 'already_taken_back', 'partly_taken_back'].includes(failed.code)
       setUndoFailure({ title: named ? refusalTitle(failed.code) : 'Banchi could not take these copies back.', failure: failed })
       /* "2 copies back on the list" of the press before would read as this one's answer. */
       setTookBack(null)
@@ -2676,15 +2918,6 @@ export function SendCard({
         >
           {label}
         </Button>
-        {incomplete ? (
-          <span id={whyId} className="send-why">
-            Deal with your last send first.
-          </span>
-        ) : Object.values(fetches).some((one) => one.locked) ? (
-          /* A fetch that lifted the lock keeps the line's box, so the doors do not move. One pressed
-             with no lock holds no box, since adding it would move them. */
-          <Held words="Deal with your last send first." className="send-why" />
-        ) : null}
         <span className="bn-sr" role="status">
           {doing}
         </span>
@@ -2711,7 +2944,17 @@ export function SendCard({
         <Button variant="quiet" icon="refresh" className="send-door" busy={live.checking} disabled={live.checking} onClick={checkNow}>
           Refresh
         </Button>
-        <UnreadSlot>
+        {/* SEND'S OWN REASON FOLLOWS EVERY PRESS OF THE ROW, so its arrival on a later read moves none of them (D313). */}
+        {incomplete ? (
+          <span id={whyId} className="send-why">
+            Deal with your last send first.
+          </span>
+        ) : Object.values(fetches).some((one) => one.locked) ? (
+          /* A fetch that lifted the lock keeps the line's box, so what is under the row does not move. One pressed
+             with no lock holds no box, since adding it would move that. */
+          <Held words="Deal with your last send first." className="send-why" />
+        ) : null}
+        <UnreadSlot className={offLine !== null ? 'send-unread' : markdownCheckClass(check.outcome)}>
           {offLine !== null ? (
             <>
               <Icon name="alert" size={16} />
@@ -2722,7 +2965,9 @@ export function SendCard({
                 Try Again
               </Button>
             </>
-          ) : null}
+          ) : (
+            <MarkdownCheckEnd check={check} floor={floor} />
+          )}
         </UnreadSlot>
       </div>
 
@@ -2812,6 +3057,8 @@ export function SendCard({
             </Button>
           }
         />
+      ) : joinOwed !== undefined ? (
+        <JoinFirst join={joinOwed} code={failure.code} detail={failure.message} busy={busy} onJoined={onReread} />
       ) : RETRYABLE.has(failure.code) ? (
         <Retry
           compact
@@ -2965,7 +3212,9 @@ export function SendCard({
           {/* WHAT THE GUARD HELD BACK, ANSWERED TO THE PRESS THAT MADE IT. It is read once,
               right after this visit's own send; a later visit does not carry it in the bar. */}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TrimList trimmed={standing.trimmed} /> : null}
-          {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} /> : null}
+          {sent !== null && sent.stamp === standing.stamp ? (
+            <NotSent key={standing.stamp} gone={standing.gone} unjoined={standing.unjoined} batches={standing.unjoined_batches} busy={busy} onJoined={onReread} />
+          ) : null}
           {sent !== null && sent.stamp === standing.stamp ? <HeldForRead held={standing.disputed} copies={standing.disputed_copies} /> : null}
           {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} stands={causeStands} /> : null}
           {/* "CAME OFF" IS SAID ONLY OF A TAKE-OFF NOTHING DOUBTS: with a row turned away, or one a check found still live, the receipt above says what becomes of it. */}
