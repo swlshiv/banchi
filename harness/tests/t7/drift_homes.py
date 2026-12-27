@@ -389,6 +389,12 @@ path = unquote(path[len("repos/" + repo + "/"):])
 
 
 def end(status, body, message=""):
+    moved = state["after_first_read"]
+    if moved is not None and path == "git/matching-refs/heads/" + os.environ["HEAD_BRANCH"]:
+        refs.pop(os.environ["HEAD_BRANCH"])
+        if moved:
+            refs[os.environ["HEAD_BRANCH"]] = moved
+        state["after_first_read"] = None
     log(method=method, path=path, fields=fields, status=status)
     text = json.dumps(body) if body is not None else ""
     if status >= 300:
@@ -519,7 +525,7 @@ def _cleanup_cases(checks: Checks, script: str, temp: Path) -> None:
         others += [{**done, "id": 4 + n, "status": status, "conclusion": None} for n, status in enumerate(runs)]
         state = {"refs": refs, "commits": commits, "runs": [done, *others], "calls": [], "broken": [],
                  "refuse_create": False, "create_lost": False, "refuse_delete": False,
-                 "other_run_deletes_first": False, **flags}
+                 "other_run_deletes_first": False, "after_first_read": None, **flags}
         state_path.write_text(json.dumps(state), "utf-8")
         summary.write_text("", "utf-8")
         env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "x", "GH_REPO": "o/r",
@@ -588,6 +594,18 @@ def _cleanup_cases(checks: Checks, script: str, temp: Path) -> None:
 
     ran, state, before = run(at=_LOOSE)
     left("someone pushed again", ran, state, before)
+
+    ran, state, before = run(after_first_read=_LOOSE)
+    left("the branch moves after the first read of it", ran, state, {**before, _TRY: _LOOSE})
+    checks.equal([c for c in writes(state) if c["method"] == "DELETE"], [],
+                 "try-cleanup, the branch moves after the first read of it: no delete is tried")
+
+    ran, state, before = run(after_first_read="")
+    common("the branch vanishes after the first read of it", ran, state)
+    checks.ok("::warning" not in ran.stdout and _TRY not in state["refs"],
+              "try-cleanup, the branch vanishes after the first read of it: the step ends quietly", ran.stdout[-300:])
+    checks.equal([c for c in writes(state) if c["method"] == "DELETE"], [],
+                 "try-cleanup, the branch vanishes after the first read of it: no delete is tried")
 
     empty_on_main, empty_on_feature = (("t-b",), (_B,)), (("t-f",), (_F,))
     for name, kwargs in (
