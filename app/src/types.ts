@@ -1535,6 +1535,12 @@ export type GroupAnswerRow = {
   name?: string | null
 }
 
+/** One clarification on `POST /review/group-answer`: the value of that field is ruled out on every card it sends. */
+export type ClarifyFact = {
+  field: 'rarity' | 'set' | 'condition'
+  value: string
+}
+
 /** What `POST /review/group-answer` answers. One direction only — the reversal is the
  *  single answer's `{"undo": true}`, looped per position by the screen holding the group
  *  receipt, so a partial reversal reports per position instead of pretending a group has
@@ -1553,7 +1559,8 @@ export type GroupAnswerResult = {
   /** Every answered position, in request order. */
   answered: string[]
   count: number
-  reason: string
+  /** Null where a clarified group spans more than one reason. */
+  reason: string | null
   /** The one condition GRADE the whole group shared — `near mint` for every real group on
    *  this store. It was `condition`, the full string, until 2026-09-12: the group may now
    *  mix finishes (`Near Mint` beside `Near Mint Foil`), so a single condition at the top

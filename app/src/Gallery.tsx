@@ -8,7 +8,7 @@ import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { HistoryFloatSpecimen } from './HistoryFloat'
 import {
-  Button, Chip, ConfirmSheet, EmptyState, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
+  Button, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, HideToggle, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
 } from './kit'
@@ -1119,6 +1119,50 @@ export function Gallery() {
                   <Pill tone="warn" outline>
                     parked
                   </Pill>
+                </div>
+              </Spec>
+              <Spec label="removable, list row, fact filter">
+                <div className="kit-row kit-row-wrap">
+                  <Pill onRemove={() => undefined} removeLabel="Remove Not Promo">
+                    Not Promo
+                  </Pill>
+                  <HideToggle checked={false} onChange={() => undefined} note="4 ready" block>
+                    Not Promo
+                  </HideToggle>
+                  <FactFilter
+                    label="Clarify"
+                    ask="What do you know about these cards?"
+                    hint="Each choice rules out listings."
+                    none="No choice would settle another card."
+                    groups={[{ label: 'Rarity', choices: [{ key: 'promo', label: 'Not Promo', note: '4 ready', onPick: () => undefined }] }]}
+                    facts={[{ key: 'epic', lead: 'Rarity', text: 'Not Epic', onRemove: () => undefined }]}
+                  />
+                </div>
+              </Spec>
+              <Spec label="check table, flagged cells, a ruled-out row" wide>
+                <CheckTable
+                  label="What each card is answered as"
+                  summary={['3 cards answered', '4 listings ruled out']}
+                  heads={['Card', 'Copies', 'Answered as', 'Dearest ruled out']}
+                  lines={[
+                    { key: 'warn', flag: 'warn', cells: ['Ahri', '1 card', <Money value={0.68} />, <Money value={10000} />] },
+                    { key: 'plain', cells: ['Blue Sentinel', '2 cards', <Money value={1.89} />, <Money value={314.3} />] },
+                    { key: 'out', flag: 'out', cells: ['Lillia', 'Left out', 'Stays in the queue', <Money value={90.36} />] },
+                  ]}
+                />
+                <div className="kit-row kit-row-wrap">
+                  <span className="bn-flagged" data-flag="warn">
+                    <Pill tone="warn" size="sm" icon="alert">
+                      Ruled out <Money value={10000} />
+                    </Pill>
+                  </span>
+                  <span className="bn-flagged" data-flag="out">
+                    <Pill size="sm">left out</Pill>
+                  </span>
+                  <button type="button" className="bn-btn" data-bn-ruled-out="" disabled>
+                    <span>Ruled-out listing</span>
+                    <Money value={10000} />
+                  </button>
                 </div>
               </Spec>
               <Spec label="slot and live count: room kept for what arrives">

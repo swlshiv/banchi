@@ -679,6 +679,15 @@ span.bn-slot { display: inline-block; }
 /* Inside a button, a tab or a dense row: one small pill rather than a height per screen. */
 .bn-pill-sm { height: var(--bn-pill-h-sm); padding: 0 var(--bn-1-5); font-size: var(--bn-fs-2xs); }
 .bn-pill-sm .bn-icon { width: 10px; height: 10px; }
+/* A figure inside a pill takes the pill's own ink. */
+.bn-pill .bn-money { color: inherit; }
+/* A pill the person may take off: as tall as its cross, its words cut where the line is short. */
+.bn-pill.bn-pill-removable { height: auto; min-height: var(--bn-control-h-sm); max-width: 100%; min-width: 0; padding-right: 0; }
+.bn-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A listing a stated fact rules out: in view, never pressable, its price struck (D29). */
+button[data-bn-ruled-out]:disabled { opacity: 0.55; cursor: default; background: transparent; box-shadow: none; outline: 1px dashed var(--bn-line-strong); outline-offset: -1px; }
+button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through; text-decoration-thickness: 1px; }
 
 /* ---- chip: choose one of a set, filter a list ------------------------------------------- */
 .bn-chip {

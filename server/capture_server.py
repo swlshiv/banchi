@@ -918,13 +918,15 @@ ANSWER_FIELDS = ("sku", "condition", "undo", "from_catalog", "cid")
 # instruction rather than as a rejection of a field this route has obviously heard of.
 UNDO_FIELDS = ("undo", "cid")
 
-# What the group answer carries: the list, alone (docs/decisions/, "A homogeneous queue
-# may be answered as a group" — the entry that reopens D4's one-card-at-a-time, narrowly).
-# `undo` is deliberately NOT here. The group's reversal is the single undo looped over its
+# What the group answer carries: the list, and the clarifications that chose its rows where the screen drew any
+# (D29, the entry that reopens D4's one-card-at-a-time, narrowly). Each fact is `{field, value}` and means "not this
+# value". `undo` is deliberately NOT here. The group's reversal is the single undo looped over its
 # positions by the screen holding the receipt, so a partial reversal reports per position
 # rather than pretending a group has one outcome — see `do_review_group_answer` for why the
 # write is all-or-nothing while the reversal is per-card.
-GROUP_ANSWER_FIELDS = ("answers",)
+GROUP_ANSWER_FIELDS = ("answers", "facts")
+# The fields of a listing row that a clarification may rule out.
+GROUP_FACT_FIELDS = ("rarity", "set", "condition")
 
 # D37's stand-down: the reason alone in one direction, the flag alone in the other. Two
 # tuples for `ANSWER_FIELDS`' reason — a body carrying `undo` AND a reason is a client that
@@ -11331,6 +11333,68 @@ def _require_group_answers(payload: dict) -> List[Tuple[int, int, str, str, str,
     return parsed
 
 
+def _require_group_facts(payload: dict) -> List[dict]:
+    """The clarifications a group answer was drawn under, shape checked. Empty where the body names none."""
+    facts = payload.get("facts")
+    if facts is None:
+        return []
+    if not isinstance(facts, list) or not all(
+        isinstance(fact, dict)
+        and set(fact) == {"field", "value"}
+        and fact["field"] in GROUP_FACT_FIELDS
+        and isinstance(fact["value"], str)
+        and fact["value"]
+        for fact in facts
+    ):
+        raise BadRequest(
+            HTTPStatus.BAD_REQUEST,
+            "facts_invalid",
+            "The facts sent with the group are a list, and each one names a field "
+            f"({', '.join(GROUP_FACT_FIELDS)}) and the value that is ruled out.",
+        )
+    return [{"field": fact["field"], "value": fact["value"]} for fact in facts]
+
+
+def _require_facts_decide(
+    inventory: master.Inventory,
+    box: int,
+    index: int,
+    offering: queues.Queue,
+    governing: queues.QueueEntry,
+    sku: str,
+    facts: Sequence[dict],
+) -> None:
+    """The clarifications leave this card exactly the one listing sent, and they rule out at least one of its own.
+
+    A card the facts decide nothing about is refused too: it belongs to the ordinary group, with its one reason code.
+    A parked card and a card with a disputed reading are answered on their own.
+    """
+    place = join.said_place(inventory, box, index)
+    if offering.name == queues.PARKED:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "facts_do_not_decide",
+            f"{place} is set aside, so a clarification does not answer it.",
+        )
+    if governing.reason in (routing.NAME_DISPUTED, routing.FREE_READER_DISAGREES):
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "facts_do_not_decide",
+            f"{place} has two readings that disagree, so it is answered on its own.",
+        )
+    kept = [
+        row
+        for row in governing.candidates
+        if not any(str(row.get(fact["field"]) or "") == fact["value"] for fact in facts)
+    ]
+    if len(governing.candidates) < 2 or len(kept) != 1 or str(kept[0].get("sku")) != sku:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "facts_do_not_decide",
+            f"{place}: the clarifications do not leave this card the one listing sent.",
+        )
+
+
 def _condition_grade(target: dict) -> str:
     """The GRADE a group member's answer writes — its condition with the finish folded away.
 
@@ -11370,6 +11434,10 @@ def _condition_grade(target: dict) -> str:
 
 def do_review_group_answer(payload: dict) -> dict:
     """Answer a homogeneous group of queued cards in one write.
+
+    A GROUP DRAWN UNDER CLARIFICATIONS carries `facts`, each `{field, value}` and meaning "not this value". Each
+    card then offers several rows, and `_require_facts_decide` checks that the facts rule them down to the one row
+    sent. The reason codes may differ: the owner's facts are what the cards share. The grade stays one.
 
     THE RULING IS docs/decisions/'s "A homogeneous queue may be answered as a group" —
     the entry that reopens D4's one-card-at-a-time, narrowly, on Gate B's evidence: 16 of
@@ -11453,6 +11521,7 @@ def do_review_group_answer(payload: dict) -> dict:
     its best day is the defect `SaleResult` records, at scale.
     """
     parsed = _require_group_answers(payload)
+    facts = _require_group_facts(payload)
 
     with Store().write() as snapshot:
         # PHASE ONE — every position validated, nothing touched. `_answer_target` writes
@@ -11469,6 +11538,11 @@ def do_review_group_answer(payload: dict) -> dict:
                 card, holders, offering, governing, chosen, offered = _answer_target(
                     snapshot, box, index, sku, condition
                 )
+                # A `listing_disputed` member is refused below, by its own name.
+                if facts and governing.reason != routing.LISTING_DISPUTED:
+                    _require_facts_decide(
+                        snapshot.inventory, box, index, offering, governing, sku, facts
+                    )
                 # identity-follows-sku.md §4.2's review round: THE ROW MUST ALREADY BE IN
                 # THE `skus` TABLE — checked here, in PHASE ONE, so a missing one is one
                 # more per-position failure `group_entry_refused` reports by name, and
@@ -11584,15 +11658,17 @@ def do_review_group_answer(payload: dict) -> dict:
         # position in both queue files is judged by its review entry exactly as a single
         # answer is.
         reasons = sorted({target["governing"].reason for target in targets})
+        # Under clarifications phase one has already held each card to the one row the facts leave.
         many_rows = [
             f"{target['key']} offers {len(target['governing'].candidates)} rows"
             for target in targets
-            if len(target["governing"].candidates) != 1
+            if not facts and len(target["governing"].candidates) != 1
         ]
+        mixed = not facts and len(reasons) > 1
         grades = sorted({_condition_grade(target) for target in targets})
-        if len(reasons) > 1 or many_rows or len(grades) > 1:
+        if mixed or many_rows or len(grades) > 1:
             findings = []
-            if len(reasons) > 1:
+            if mixed:
                 findings.append(f"reasons {', '.join(reasons)} are mixed")
             findings.extend(many_rows)
             if len(grades) > 1:
@@ -11664,6 +11740,8 @@ def do_review_group_answer(payload: dict) -> dict:
                 old_sku=old_sku if released else None,
                 stamps=stamps,
                 group=len(targets),
+                # The clarifications that chose this row. None, and so absent, for an ordinary group.
+                facts=facts or None,
             )
 
             cleared_positions.append(target["key"])
@@ -11703,7 +11781,8 @@ def do_review_group_answer(payload: dict) -> dict:
             # lie about the other half of the group. What IS shared, and what the route just
             # checked, is the grade. Each member's own condition is on its own result row
             # below, where it has always been.
-            "reason": reasons[0],
+            # Null where a clarified group spans more than one reason.
+            "reason": reasons[0] if len(reasons) == 1 else None,
             "grade": grades[0],
             "results": results,
         }

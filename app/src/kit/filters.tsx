@@ -2,10 +2,10 @@ import { useId, useRef, useState } from 'react'
 import type { MutableRefObject, ReactNode, RefObject } from 'react'
 
 import { Icon } from './Icon'
-import { FailureNotice, IconButton } from './index'
+import { Button, FailureNotice, IconButton, Pill } from './index'
 import { Popover, Sheet } from './overlay'
 import { atRest, restPicks } from './viewState'
-import { FilterChips, FilterCount, SortControl, type FilterFacet, type FilterValue, type SortOption, type SortValue } from './data'
+import { Count, FilterChips, FilterCount, SortControl, type FilterFacet, type FilterValue, type SortOption, type SortValue } from './data'
 import { SearchField } from '../SearchField'
 import './filters.css'
 
@@ -331,6 +331,8 @@ export function HideToggle({
   checked,
   onChange,
   count,
+  note,
+  block,
   children,
   className,
 }: {
@@ -339,13 +341,18 @@ export function HideToggle({
   /** How many rows this hides, drawn on the control itself (FLT-16: "with no count" was the
    *  defect on Orders' checkbox). A zero is drawn. Omit only when the count is not yet known. */
   readonly count?: number
+  /** Words at the row's end, where a bare count does not say what the press does. */
+  readonly note?: ReactNode
+  /** A row of a list: the whole width, the words at its start, a long one cut with the whole in the title. */
+  readonly block?: boolean
   readonly children: ReactNode
   readonly className?: string
 }) {
   return (
     <button
       type="button"
-      className={['bn-hidetoggle', className].filter(Boolean).join(' ')}
+      className={['bn-hidetoggle', block === true ? 'bn-hidetoggle-block' : '', className].filter(Boolean).join(' ')}
+      title={block === true && typeof children === 'string' ? children : undefined}
       aria-pressed={checked}
       onClick={() => onChange(!checked)}
     >
@@ -354,7 +361,82 @@ export function HideToggle({
       </span>
       <span className="bn-hidetoggle-label">{children}</span>
       {count === undefined ? null : <span className="bn-hidetoggle-count bn-live-count">{Number.isFinite(count) ? Math.round(count).toLocaleString('en-US') : '—'}</span>}
+      {note === undefined ? null : <span className="bn-hidetoggle-note">{note}</span>}
     </button>
+  )
+}
+
+/* ============================================================================================
+ * FactFilter — one trigger whose list states a fact about many rows at once, and the facts in
+ * force beside it, each with its own remove. It draws what it is given: the caller derives the
+ * choices and their reach. A press on a choice keeps the list open.
+ * ============================================================================================ */
+
+export type FactChoice = { readonly key: string; readonly label: string; readonly note: ReactNode; readonly onPick: () => void }
+
+export function FactFilter({
+  label,
+  ask,
+  hint,
+  none,
+  groups,
+  facts,
+  disabled = false,
+}: {
+  /** The trigger's word and the list's name. */
+  readonly label: string
+  readonly ask: string
+  readonly hint: string
+  /** Said where no choice is left. */
+  readonly none: string
+  readonly groups: readonly { readonly label: string; readonly choices: readonly FactChoice[] }[]
+  readonly facts: readonly { readonly key: string; readonly lead: string; readonly text: string; readonly onRemove: () => void }[]
+  readonly disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  /* The pressed choice leaves the list, so focus moves to the panel before it goes. */
+  const pick = (choice: FactChoice) => {
+    body.current?.closest<HTMLElement>('[data-bn-overlay]')?.focus()
+    choice.onPick()
+  }
+  return (
+    <div className="bn-factfilter">
+      <Button
+        ref={trigger}
+        iconRight="chevronDown"
+        aria-haspopup="dialog"
+        aria-expanded={open && !disabled}
+        disabled={disabled}
+        onClick={() => setOpen((up) => !up)}
+      >
+        {label}
+        {facts.length === 0 ? null : <Count value={facts.length} />}
+      </Button>
+      {facts.map((fact) => (
+        <Pill key={fact.key} onRemove={fact.onRemove} removeLabel={`Remove ${fact.text}`} title={fact.text}>
+          <b>{fact.lead}:</b> {fact.text}
+        </Pill>
+      ))}
+      <Popover open={open && !disabled} onClose={() => setOpen(false)} anchor={trigger} label={label} className="bn-factfilter-pop">
+        <div ref={body} className="bn-factfilter-body">
+          <p className="bn-factfilter-ask">{ask}</p>
+          <p className="bn-factfilter-hint">{hint}</p>
+          {groups.length === 0 ? <p className="bn-factfilter-hint">{none}</p> : null}
+          {groups.map((group) => (
+            <div key={group.label} className="bn-factfilter-group" role="group" aria-label={group.label}>
+              <span className="bn-factfilter-field">{group.label}</span>
+              {group.choices.map((choice) => (
+                <HideToggle key={choice.key} checked={false} onChange={() => pick(choice)} note={choice.note} block>
+                  {choice.label}
+                </HideToggle>
+              ))}
+            </div>
+          ))}
+        </div>
+      </Popover>
+    </div>
   )
 }
 

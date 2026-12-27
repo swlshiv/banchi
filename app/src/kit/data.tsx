@@ -145,6 +145,7 @@ export function FilterCount({
   shown,
   total,
   noun = { one: 'card', many: 'cards' },
+  also,
   filters = [],
   onClear,
   card,
@@ -156,6 +157,8 @@ export function FilterCount({
   readonly shown: number
   readonly total: number
   readonly noun?: { readonly one: string; readonly many: string }
+  /** A second figure of the same list, said after the first: `1 narrowed`. */
+  readonly also?: string
   /** The active filters, in words: `['Pokémon', 'Rare']`. */
   readonly filters?: readonly string[]
   readonly onClear?: () => void
@@ -176,7 +179,7 @@ export function FilterCount({
   const own = useRef<HTMLParagraphElement | null>(null)
   const line = lineRef ?? own
   const figure = narrowed ? `${countText(shown)} of ${countText(total)} ${word}` : `${countText(shown)} ${word}`
-  const by = filters.length > 0 ? `, filtered by ${listWords(filters)}` : ''
+  const by = `${also === undefined ? '' : `, ${also}`}${filters.length > 0 ? `, filtered by ${listWords(filters)}` : ''}`
   return (
     <p
       ref={line}
@@ -233,6 +236,58 @@ export function FilterCount({
         </button>
       ) : null}
     </p>
+  )
+}
+
+/* ============================================================================================
+ * CheckTable — what a bulk write is about to do, one line for each thing, read before the press.
+ * Four columns: the thing, how many, what it becomes, what it gives up. Narrow, the last two go
+ * under the first two and say their heading beside each value.
+ * ============================================================================================ */
+
+export type CheckLine = {
+  readonly key: string
+  /** `warn` is a line worth a second look; `out` is one the press leaves alone. */
+  readonly flag?: 'warn' | 'out'
+  readonly cells: readonly [ReactNode, ReactNode, ReactNode, ReactNode]
+}
+
+export function CheckTable({
+  label,
+  summary,
+  heads,
+  lines,
+}: {
+  readonly label: string
+  /** The sums over the lines, one sentence each. */
+  readonly summary: readonly ReactNode[]
+  readonly heads: readonly [string, string, string, string]
+  readonly lines: readonly CheckLine[]
+}) {
+  return (
+    <div className="bn-checktable" role="table" aria-label={label}>
+      <p className="bn-checktable-sum">
+        {summary.map((sentence, at) => (
+          <span key={at}>{sentence}</span>
+        ))}
+      </p>
+      <div className="bn-checktable-row bn-checktable-head" role="row">
+        {heads.map((head) => (
+          <span key={head} role="columnheader">
+            {head}
+          </span>
+        ))}
+      </div>
+      {lines.map((line) => (
+        <div key={line.key} className="bn-checktable-row" role="row" data-flag={line.flag}>
+          {line.cells.map((cell, at) => (
+            <span key={heads[at]} role="cell" data-label={at > 1 ? heads[at] : undefined}>
+              {cell}
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -367,8 +422,9 @@ export function CardLine({
   layout = 'stack',
   className,
 }: {
-  /** Null for a card nothing has identified yet. */
-  readonly name: string | null
+  /** Null for a card nothing has identified yet. Left out where the name is said beside the line, which then draws
+   *  the facts alone. */
+  readonly name?: string | null
   readonly sku?: string | null
   readonly set?: string | null
   /** The collector number as `cardNumber.ts:collectorNumber` composes it. */
@@ -396,7 +452,7 @@ export function CardLine({
   if (rarity) facts.push({ key: 'rarity', node: <span className="bn-cardline-rarity">{rarity}</span> })
 
   const title =
-    name === null ? (
+    name === undefined ? null : name === null ? (
       <span className="bn-cardline-name is-unknown">Not Identified Yet</span>
     ) : sku ? (
       <ProductLink sku={sku} name={name} className="bn-cardline-name">
@@ -411,7 +467,7 @@ export function CardLine({
       {title}
       {facts.length === 0 ? null : (
         <span className="bn-cardline-facts">
-          {layout === 'inline' ? <Sep /> : null}
+          {layout === 'inline' && title !== null ? <Sep /> : null}
           {/* The dot TRAILS its fact, so a line that wraps ends on a dot rather than opening
               on one. */}
           {facts.map((fact, at) => (

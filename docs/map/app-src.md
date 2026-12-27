@@ -209,6 +209,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D67`, `D55`, `D3`, `D13`, `D25`, `D35`
 - `app/src/cardState.ts` — The card-state vocabulary and the age of a reading, with no component in it — `readingAgo`, `readingExact`, `figureWrittenAt`, `stateTone`, `stateLabel`, `isGone` (sold, retired or moved), and the `SOLD` / `RETIRED` words those two are written in (D26's two doors out).
   - Decisions: `D26`, `D115`, `D196`, `D5`, `D31`, `D83`, `D92`
+- `app/src/clarify.ts` — What one stated fact does to the waiting cards' own listing rows: which cards a fact may touch, the rows it leaves, and the choices Review's Clarify list offers with what each adds. It writes nothing.
+  - Decisions: `D29`
 - `app/src/csvUpload.ts` — The one FileReader every CSV upload in this app goes through, lifted out of RunPanel.tsx so #/runs and #/shipping cannot carry two encodings to disagree about.
   - Decisions: `D87`, `D33`, `D61`, `D69`
 - `app/src/dates.ts` — A DATE, SAID ONE OF TWO WAYS — `relativeDate` (`5 minutes ago`, `yesterday`, then the absolute form past a week) and `absoluteDate` (`Sep 4, 2026`, no leading zero).
@@ -245,7 +247,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/keys.ts` — The one question every keyboard handler asks first: is the event target an editable field.
   - Decisions: `D5`, `D13`
 - `app/src/kit.css` — Every primitive's look, one `bn-` prefix, loaded after base.css and before any screen sheet — so a screen may refine a button and never has to redraw one.
-  - Decisions: `D197`, `D195`, `D218`, `D221`, `D272`, `D5`, `D117`, `D288`, `D313`, `D300`, `D50`, `D41`, `D269`, `D125`, `D309`, `D13`, `D26`, `D32`, `D94`, `D193`
+  - Decisions: `D197`, `D195`, `D218`, `D221`, `D272`, `D5`, `D117`, `D288`, `D313`, `D300`, `D50`, `D41`, `D269`, `D125`, `D309`, `D13`, `D26`, `D32`, `D94`, `D193`, `D29`
 - `app/src/kit/Icon.tsx` — One icon set, `74` paths on a `24`-unit grid at `1.75` stroke with round joins, drawn in the Lucide idiom so the whole product speaks one line weight.
   - Decisions: `D5`, `D13`, `D94`
 - `app/src/kit/Lockup.tsx` — The lockup — 番地 over BANCHI inside the mark's own brackets, drawn entirely from lockupGeometry.ts.
@@ -253,7 +255,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/kit/Page.tsx` — The page scaffold every screen is built from: `Page` draws `<main class="bn-page" data-bn-page>` with one h1 (the route's title by default, read from `PageRouteContext`), the verdict, the toolbar, the status slot, and the list region with its loading and empty states.
   - Decisions: `D272`, `D197`, `D288`, `D5`, `D275`, `D313`, `D57`, `D94`
 - `app/src/kit/data.css` — The data primitives' styles.
-  - Decisions: `D218`, `D313`, `D288`, `D117`, `D195`, `D50`
+  - Decisions: `D218`, `D313`, `D288`, `D117`, `D195`, `D50`, `D29`
 - `app/src/kit/data.specimens.tsx` — Every data primitive in every state a screen can put it in, on invented data.
   - Decisions: `D218`, `D5`
 - `app/src/kit/data.tsx` — THE KIT'S DATA PRIMITIVES, one drawing each for every screen.
@@ -266,7 +268,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/kit/facets.ts` — THE FACET COUNTS, one way: given the rows, the facets and the picks, each option's count under the OTHER active filters and the screen's own `keep` (its search, its Hide sold).
   - Decisions: `D270`
 - `app/src/kit/filters.css` — The filter bar's styles. One line at every width: no container query decides the layout any more — the compact trigger is always shown, and its overlay (`.bn-menu.bn-filterbar-popover`, or the kit's own `Sheet` styling) is picked by the `compact` prop.
-  - Decisions: `D270`, `D288`, `D195`, `D50`, `D313`
+  - Decisions: `D270`, `D288`, `D195`, `D50`, `D313`, `D29`
 - `app/src/kit/filters.specimens.tsx` — `FilterBar` (full width, and in a `280px` rail), `HideToggle`, `SortHeader` and `Highlight`, on invented rows whose counts come from `kit/facets.ts`.
   - Decisions: `D5`, `D270`
 - `app/src/kit/filters.tsx` — THE ONE FILTER BAR (FLT-`15`, the owner's gripes about Inventory's game-then-set-then-rarity lock and Orders' four-width strip): `FilterBar` composes `Select`, `FilterChips`, `FilterCount`, `SortControl` and `SearchField` into one toolbar.

@@ -197,7 +197,7 @@
 }
 
 /* The reason lens is the kit's `FilterChips`; this only spaces it from the page. */
-.review-filters { margin: calc(-1 * var(--bn-2)) 0 var(--bn-3); }
+.review-filters { display: flex; flex-direction: column; gap: var(--bn-2); margin: calc(-1 * var(--bn-2)) 0 var(--bn-3); }
 .review-queue-toggle .bn-pill { height: var(--bn-pill-h-sm); padding: 0 var(--bn-1-5); }
 
 /* ---- body ------------------------------------------------------------------ */
@@ -1100,6 +1100,16 @@
   box-shadow: var(--bn-shadow-2);
 }
 .review-group-confirm { gap: var(--bn-2); }
+
+/* The check a clarified group adds: the table beside the photographs, above them where the window is narrow. */
+.review-check-plain { display: contents; }
+.review-check-pair { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--bn-4); align-items: start; min-width: 0; }
+.review-check-pair .review-group-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+.review-check-facts { display: flex; flex-wrap: wrap; gap: var(--bn-1-5); }
+.review-group-dear { display: flex; justify-content: center; min-height: var(--bn-pill-h-sm); }
+@media (max-width: 1199px) {
+  .review-check-pair { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ---- the reward at zero, and the lone panels --------------------------------------- */
 .review-lone { margin-bottom: var(--bn-6); }

@@ -34,6 +34,7 @@ import type {
   CatalogLookup,
   ReviewAnswer,
   CardAim,
+  ClarifyFact,
   LeftCard,
   SaleResult,
   SearchResult,
@@ -1951,6 +1952,9 @@ async function confirmCall(at: CardAim, body: Record<string, unknown>): Promise<
  * So a resolved promise means every position landed, and a rejected one means none did;
  * there is no partial state for a screen to reconcile.
  *
+ * `facts` are the clarifications in force, and each card sent with them offers several rows that the facts rule down to
+ * the one sent. A clarified group may span more than one reason code.
+ *
  * THE REVERSAL IS NOT ON THIS ROUTE. Every member gets its own `answered` history line, so
  * `undoAnswer` above reverses any of them exactly as if it had been answered alone — the
  * screen holding the group receipt loops it per position, which is what lets a partial
@@ -1960,6 +1964,7 @@ async function confirmCall(at: CardAim, body: Record<string, unknown>): Promise<
  */
 export async function answerReviewGroup(
   answers: readonly ReviewAnswer[],
+  facts: readonly ClarifyFact[] = [],
 ): Promise<GroupAnswerResult> {
   return (await request('/review/group-answer', {
     method: 'POST',
@@ -1969,6 +1974,8 @@ export async function answerReviewGroup(
        * a row with its label, say — cannot leak extra keys onto the wire, where the route
        * refuses them as `answer_invalid` and the whole group with them. */
       answers: answers.map(({ box, index, cid, sku, condition }) => ({ box, index, cid, sku, condition })),
+      /* The clarifications the rows were chosen under. The route checks that they leave each card the one row sent. */
+      ...(facts.length === 0 ? {} : { facts: facts.map(({ field, value }) => ({ field, value })) }),
     }),
   })) as GroupAnswerResult
 }

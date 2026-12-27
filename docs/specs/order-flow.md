@@ -478,11 +478,22 @@ that is not interchangeable.
 ### 10.3 — D29's group answers
 
 One systematic fact about the rig's lighting can queue many cards for one reason. The screen
-groups and filters always. **A group write needs two conditions.** Every entry shares a
+groups and filters always. **An ordinary group write needs two conditions.** Every entry shares a
 reason code. Every entry offers exactly one candidate row, and every row carries the same
-condition string. Anything looser is a bulk write over cards that a human has not compared,
+condition grade. Anything looser is a bulk write over cards that a human has not compared,
 which D4 forbids. The shared SKU is not required, because different cards are different
 catalog rows. A group write still shows the photographs it answers for.
+
+**A clarified group write follows a fact that the owner states.** Review's filter bar holds
+Clarify. Its list offers "Not <value>" for each rarity, set and condition on which the rows of
+a waiting card differ, with the cards each choice leaves one row and the cards it narrows. A
+choice that would leave a card with no row is not offered. The facts in force stand as chips
+and write nothing. A ruled-out row stays on the card with no key. Where the facts leave two or
+more cards one row each, the group press answers them, after a check that shows each card's
+kept row, the dearest row ruled out, and every photograph. The write carries the kept rows and
+the facts, and the server checks that the facts leave each card that one row. A parked card, a
+card with no listing and a card with two readings that disagree are never touched. A fact lasts
+for one sitting.
 
 `do_review_group_answer` validates every position first, and then writes all of them inside
 one `Store.write()`. A refused group changes nothing.

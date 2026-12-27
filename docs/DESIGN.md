@@ -800,12 +800,13 @@ stops short of what this section asks: keys are drawn on the first nine candidat
 
 The hardest screen in the product is also the one the owner spends hours in. So its shape is part of the design and not left to step 7.
 
-**One card at a time, photo first — with one narrow exception since D29.** A
-group needs one shared reason, one candidate per card and one grade. SKUs may differ, and
+**One card at a time, photo first — with one narrow exception since D29.** An ordinary
+group needs one shared reason, one candidate per card and one grade. A clarified group needs
+facts that leave each card one of its rows, and one grade. SKUs may differ, and
 `name_disputed` never groups (D29). Gate B is the evidence D4 did not have: 16 of 53 entries, every one the same reason. Detection agreed with itself across every duplicate pair. This was one systematic fact about the rig's lighting: sixteen identical taps. Anything looser stays one card at a time, because a bulk write over cards a human has not compared is what D4 exists to prevent.
 
 **The group confirm (D29, built 2026-08-23) is this screen's one solid fill, and the fill
-rule survives it**: the fill means "exactly one thing to do". D29's eligibility (one shared reason, one candidate per card, one condition) is precisely what reduces the state to one action. So there is no second answer for the fill to be biased against. Reason chips in the rail filter the worklist. `G` opens the group offer. Enter confirms over the grid of photographs: the grid IS the confirmation. And `U` reverses the whole group.
+rule survives it**: the fill means "exactly one thing to do". D29's eligibility (one row left per card) is precisely what reduces the state to one action. So there is no second answer for the fill to be biased against. Reason chips in the rail filter the worklist. `G` opens the group offer. Enter confirms over the grid of photographs: the grid IS the confirmation. A clarified group adds a table above or beside the grid, with what each card becomes and the dearest row it gives up. And `U` reverses the whole group.
 
 Photo as large as the viewport allows, then one sentence naming what the system found, then
 the candidate rows with their prices. Answering advances immediately.

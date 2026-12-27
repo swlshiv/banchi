@@ -4,6 +4,7 @@ import type {
   AnswerResult,
   CandidateRow,
   CatalogLookup,
+  ClarifyFact,
   Place,
   PlaceNeighbor,
   QueueEntryWire,
@@ -54,9 +55,14 @@ import {
 } from './server'
 import {
   Button,
+  CardLine,
+  CheckTable,
+  type CheckLine,
   EmptyFrame,
   EmptyState,
+  FactFilter,
   FilterBar,
+  FilterCount,
   type FilterFacet,
   Icon,
   IconButton,
@@ -90,6 +96,7 @@ import { carriedScope, type CarriedScope } from './runHandoff'
 import { usePhotoWidth } from './cardCrop'
 import { useRead } from './useRead'
 import { money } from './money'
+import { FACT_FIELDS, factable, factOffers, factText, isRuledOut, liveRows } from './clarify'
 import { count as nounCount } from './kit/dataRules'
 import { clockTime, sinceText } from './dates'
 import { runPlaceLabel } from './runScope'
@@ -110,7 +117,7 @@ import { ABSENT_SENTENCE, AbsentPhotoNote, isMovedCid, noPhotoSentence } from '.
  *
  *   GET  /queues                      both standing queues, in worked order
  *   POST /review/<box>/<index>/answer one candidate row, or {"undo": true} (D28)
- *   POST /review/group-answer         a homogeneous group answered in one write
+ *   POST /review/group-answer         a homogeneous or clarified group answered in one write
  */
 
 // ------------------------------------------------------------------------- the sentence
@@ -938,6 +945,14 @@ type Refusal = { failure: Failure; at: string | null; stale?: boolean; lines?: r
 
 type Tally = { answered: number; closed: number; skipped: number }
 
+/** One card of a group press, and the listing it is answered with. */
+type Member = { row: Row; listing: CandidateRow }
+/** `facts` is empty for the ordinary group, whose cards offer one row each. `left` is the cards it does not answer. */
+type GroupOffer = { members: Member[]; reason: string | null; left: number; facts: readonly ClarifyFact[] }
+
+const NO_FACTS: readonly ClarifyFact[] = []
+const NO_CARDS: ReadonlySet<string> = new Set()
+
 /** Whether the viewport is a phone, for the one control that changes shape there. */
 function usePhone(): boolean {
   const [phone, setPhone] = useState(() => (typeof window === 'undefined' ? false : window.matchMedia(PHONE_WIDTH).matches))
@@ -959,6 +974,13 @@ export function ReviewQueue() {
   const [reasonFilter, setReasonFilter] = useState<string | null>(null)
   const [linked] = useState(placeInHash)
   const [grouping, setGrouping] = useState(false)
+  /* CLARIFY (D29), for this sitting only: none of this is stored on the device or on the server. */
+  const [facts, setFacts] = useState(NO_FACTS)
+  /* The cards that waited when a fact was stated. A card that comes later starts with none. */
+  const [factScope, setFactScope] = useState(NO_CARDS)
+  /* A copy left out of a written group keeps every listing it had. */
+  const [factExempt, setFactExempt] = useState(NO_CARDS)
+  const [leftOut, setLeftOut] = useState(NO_CARDS)
   const [closing, setClosing] = useState(false)
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
   const [lookupFailed, setLookupFailed] = useState<Failure | null>(null)
@@ -1207,6 +1229,9 @@ export function ReviewQueue() {
         setRefusal(null)
         setPhotoAbsent(null)
         setDeferred([])
+        setFacts(NO_FACTS)
+        setFactScope(NO_CARDS)
+        setFactExempt(NO_CARDS)
       })
       .catch((err: unknown) => {
         if (!live) return
@@ -1248,6 +1273,16 @@ export function ReviewQueue() {
 
   const current = worklist[0] ?? null
 
+  /* The facts that apply to a card now. None where they would leave it no listing. */
+  const factsOn = useCallback(
+    (row: Row): readonly ClarifyFact[] => {
+      const at = row.entry.position
+      if (facts.length === 0 || !factScope.has(at) || factExempt.has(at) || !factable(row)) return NO_FACTS
+      return liveRows(row, facts).length === 0 ? NO_FACTS : facts
+    },
+    [facts, factScope, factExempt],
+  )
+
   /* THE GROUP OFFER: THE LARGEST CLUSTER THE CARD IN FRONT OF YOU BELONGS TO, not the whole
    * worklist (D29, amended 2026-09-11).
    *
@@ -1286,7 +1321,24 @@ export function ReviewQueue() {
    * own grade and simply is not grouped, which NARROWS the offer. The server, which can read
    * the registry, is the one that decides — so the client being conservative costs a press
    * and can never propose a group the route would refuse. */
-  const groupOffer = useMemo((): { rows: Row[]; reason: string; left: number } | null => {
+  const groupOffer = useMemo((): GroupOffer | null => {
+    /* THE CARDS THE STATED FACTS DECIDE COME FIRST, wherever they sit and whatever their reason: the owner's facts are
+     * what they share, and the check shows each one's photograph before the write. None is offered where the lens draws
+     * no card: the check is drawn in the card's place, and no write goes without it. */
+    const decided = (worklist.length === 0 ? [] : everyone).flatMap((row): Member[] => {
+      const live = liveRows(row, factsOn(row))
+      const listing = live[0]
+      return row.entry.candidates.length > 1 && live.length === 1 && listing !== undefined ? [{ row, listing }] : []
+    })
+    const first = decided[0]
+    if (first !== undefined) {
+      const swept = decided.filter(({ listing }) => gradeOf(listing.condition) === gradeOf(first.listing.condition))
+      if (swept.length >= 2) {
+        const reasons = new Set(swept.map(({ row }) => row.entry.reason))
+        return { members: swept, reason: reasons.size === 1 ? first.row.entry.reason : null, left: everyone.length - swept.length, facts }
+      }
+    }
+
     const anchor = worklist[0]
     if (anchor === undefined) return null
     /* Each of these questions a filed or matched card one photograph at a time, so it never groups. */
@@ -1301,12 +1353,50 @@ export function ReviewQueue() {
       return row_only !== undefined && row.entry.candidates.length === 1 && gradeOf(row_only.condition) === grade
     })
     if (cluster.length < 2) return null
-    return { rows: cluster, reason, left: worklist.length - cluster.length }
-  }, [worklist])
+    const members = cluster.flatMap((row): Member[] => {
+      const listing = row.entry.candidates[0]
+      return listing === undefined ? [] : [{ row, listing }]
+    })
+    return { members, reason, left: worklist.length - cluster.length, facts: NO_FACTS }
+  }, [worklist, everyone, facts, factsOn])
 
   useEffect(() => {
     if (grouping && groupOffer === null) setGrouping(false)
   }, [grouping, groupOffer])
+
+  /* A fact added or taken off changes what the check would write, so the check closes. */
+  useEffect(() => {
+    setGrouping(false)
+  }, [facts])
+
+  const openGroup = useCallback(() => {
+    setLeftOut(NO_CARDS)
+    setGrouping(true)
+  }, [])
+
+  const toggleLeftOut = useCallback((position: string) => {
+    setLeftOut((held) => {
+      const next = new Set(held)
+      if (!next.delete(position)) next.add(position)
+      return next
+    })
+  }, [])
+
+  /* The choices and their reach, counted from the cards that wait. */
+  const offered = useMemo(
+    () => factOffers(everyone.filter((row) => !factExempt.has(row.entry.position)), factsOn),
+    [everyone, factExempt, factsOn],
+  )
+  /* A tie waits: the filter bar stays drawn for Clarify. */
+  const tie = everyone.length > 0 && (facts.length > 0 || offered.length > 0)
+  const addFact = (fact: ClarifyFact) => {
+    setFacts([...facts, fact])
+    setFactScope(new Set([...factScope, ...everyone.map((row) => row.entry.position)]))
+  }
+  const removeFact = (fact: ClarifyFact) => {
+    const next = facts.filter((held) => held !== fact)
+    setFacts(next.length === 0 ? NO_FACTS : next)
+  }
 
   /* The close panel never survives the card it was raised for. */
   const currentKey = current?.key ?? null
@@ -1625,11 +1715,14 @@ export function ReviewQueue() {
     if (busyRef.current || loadingRef.current || undoIsWaiting()) return
     const offer = groupOffer
     if (offer === null || rows === null) return
+    const clarified = offer.facts.length > 0
+    const sent = clarified ? offer.members.filter(({ row }) => !leftOut.has(row.entry.position)) : offer.members
+    if (sent.length === 0) return
 
-    const positions = new Set(offer.rows.map((row) => row.entry.position))
-    const labels = new Map(offer.rows.map((row) => [row.entry.position, row.entry.label]))
-    const aims = new Map(offer.rows.map((row) => [row.entry.position, cardAim(row.entry)]))
-    const names = new Map(offer.rows.map((row) => [row.entry.position, row.entry.candidates[0]?.name]))
+    const positions = new Set(sent.map(({ row }) => row.entry.position))
+    const labels = new Map(sent.map(({ row }) => [row.entry.position, row.entry.label]))
+    const aims = new Map(sent.map(({ row }) => [row.entry.position, cardAim(row.entry)]))
+    const names = new Map(sent.map(({ row, listing }) => [row.entry.position, listing.name]))
 
     busyRef.current = true
     setBusy(true)
@@ -1637,11 +1730,8 @@ export function ReviewQueue() {
 
     void inLine('answer', () =>
       answerReviewGroup(
-      offer.rows.map((row) => ({
-        ...cardAim(row.entry),
-        sku: row.entry.candidates[0]?.sku ?? '',
-        condition: row.entry.candidates[0]?.condition ?? '',
-      })),
+      sent.map(({ row, listing }) => ({ ...cardAim(row.entry), sku: listing.sku, condition: listing.condition })),
+      offer.facts,
     )
       .then((result) => {
         const byPosition = new Map(result.results.map((member) => [member.position, member]))
@@ -1669,10 +1759,12 @@ export function ReviewQueue() {
               label: labels.get(member.position) ?? member.position,
               name: member.name ?? names.get(member.position) ?? null,
             })),
-            label: `${result.count} cards: ${reasonLabel(result.reason)}`,
+            label: clarified
+              ? `${nounCount(result.count, 'card')}: ${offer.facts.map(factText).join(', ')}`
+              : `${result.count} cards: ${reasonLabel(result.reason ?? '')}`,
             dropped,
             at,
-            said: `Answered all ${result.count} together`,
+            said: result.count === 1 ? 'Answered 1 card' : `Answered all ${result.count} together`,
             group: true,
             counts: 'answered',
             undoable: reversible,
@@ -1681,6 +1773,7 @@ export function ReviewQueue() {
 
         const answered = new Set(dropped.map((row) => row.key))
         setDeferred((prev) => (prev.some((key) => answered.has(key)) ? prev.filter((key) => !answered.has(key)) : prev))
+        if (clarified && leftOut.size > 0) setFactExempt((held) => new Set([...held, ...leftOut]))
         setGrouping(false)
         setReasonFilter(null)
       })
@@ -1693,7 +1786,7 @@ export function ReviewQueue() {
         setBusy(false)
       }),
     )
-  }, [groupOffer, rows, remember, count, inLine, undoIsWaiting])
+  }, [groupOffer, leftOut, rows, remember, count, inLine, undoIsWaiting])
 
   const skip = useCallback(
     (row: Row) => {
@@ -1820,8 +1913,12 @@ export function ReviewQueue() {
 
     if (grouping && groupOffer !== null) {
       if (key === 'enter') {
+        /* A focused press that is not the answer does its own act, and a held key writes nothing: no press skips the
+           check. */
+        const press = event.target instanceof Element ? event.target.closest('button, a') : null
+        if (press !== null && !press.classList.contains('review-group-confirm')) return
         event.preventDefault()
-        answerGroup()
+        if (!event.repeat) answerGroup()
         return
       }
       if (key === 'escape') {
@@ -1834,7 +1931,7 @@ export function ReviewQueue() {
 
     if (key === GROUP_KEY && groupOffer !== null) {
       event.preventDefault()
-      setGrouping(true)
+      openGroup()
       return
     }
 
@@ -1872,7 +1969,8 @@ export function ReviewQueue() {
 
     const digit = Number(key)
     if (!Number.isInteger(digit) || digit < 1 || digit > MAX_KEYED_CANDIDATES) return
-    const candidate = showCatalog ? (lookup?.rows ?? [])[digit - 1] : current.entry.candidates[digit - 1]
+    /* A digit counts the listings left: a ruled-out one has no key. */
+    const candidate = showCatalog ? (lookup?.rows ?? [])[digit - 1] : liveRows(current, factsOn(current))[digit - 1]
     if (candidate === undefined) return
     event.preventDefault()
     answer(current, candidate, showCatalog)
@@ -1915,13 +2013,19 @@ export function ReviewQueue() {
   }, [everyone])
   /* THE LENS KEEPS ITS ROOM (D313): once two reasons drew it, an answer that leaves one reason moves no row up. */
   const [lensStood, setLensStood] = useState(false)
-  if (shape.length > 1 && !lensStood) setLensStood(true)
-  const lens = shape.length > 1 || reasonFilter !== null || (lensStood && everyone.length > 0)
+  if ((shape.length > 1 || tie) && !lensStood) setLensStood(true)
+  const lens = shape.length > 1 || reasonFilter !== null || tie || (lensStood && everyone.length > 0)
   /* The reason lens is the kit's one filter control (filters-are-one-kit-control): one facet, one pick. */
   const reasonFacets = useMemo<FilterFacet[]>(
     () => [{ key: 'reason', label: 'Reason', multiple: false, options: shape.map(([reason, n]) => ({ value: reason, label: reasonLabel(reason), text: reasonLabel(reason), count: n })) }],
     [shape],
   )
+
+  /* How far the facts in force have got: cards left one listing, and cards left fewer but more than one. */
+  const tied = everyone.filter((row) => factable(row) && row.entry.candidates.length > 1)
+  const reach = tied.map((row) => ({ left: liveRows(row, factsOn(row)).length, of: row.entry.candidates.length }))
+  const ready = reach.filter(({ left }) => left === 1).length
+  const narrowed = reach.filter(({ left, of }) => left > 1 && left < of).length
 
   const done = tally.answered + tally.closed
   const total = everyone.length + done
@@ -2009,8 +2113,8 @@ export function ReviewQueue() {
       actions={
         <>
           {groupOffer === null || grouping ? null : (
-            <Button icon="layers" kbd={GROUP_KEY_LABEL} onClick={() => setGrouping(true)} disabled={disabled}>
-              Answer all {groupOffer.rows.length} together
+            <Button icon="layers" kbd={GROUP_KEY_LABEL} onClick={openGroup} disabled={disabled}>
+              Answer all {groupOffer.members.length} together
             </Button>
           )}
           {/* The header rule (owner, 2026-09-24): one worded primary. "Answer all N
@@ -2066,15 +2170,52 @@ export function ReviewQueue() {
       />
 
       {!lens ? null : (
-        <FilterBar
-          className="review-filters"
-          label="Work one reason at a time"
-          facets={reasonFacets}
-          value={reasonFilter === null ? {} : { reason: [reasonFilter] }}
-          onChange={(next) => setReasonFilter(next.reason?.[0] ?? null)}
-          disabled={disabled}
-          count={{ shown: worklist.length, total: everyone.length, noun: { one: 'card', many: 'cards' }, quietAtRest: true }}
-        />
+        <div className="review-filters">
+          <FilterBar
+            label="Work one reason at a time"
+            facets={reasonFacets}
+            value={reasonFilter === null ? {} : { reason: [reasonFilter] }}
+            onChange={(next) => setReasonFilter(next.reason?.[0] ?? null)}
+            disabled={disabled}
+            count={{ shown: worklist.length, total: everyone.length, noun: { one: 'card', many: 'cards' }, quietAtRest: true }}
+            action={
+              !tie ? undefined : (
+                <FactFilter
+                  label="Clarify"
+                  ask="What do you know about the waiting cards?"
+                  hint="Each choice rules out listings on every waiting card. A card left with one listing is ready to answer, and one left with fewer is narrowed. Nothing is written until you answer."
+                  none="No choice would settle another card."
+                  disabled={disabled}
+                  groups={FACT_FIELDS.map(({ field, label }) => ({
+                    label,
+                    choices: offered
+                      .filter((offer) => offer.field === field)
+                      .map((offer) => ({
+                        key: offer.value,
+                        label: factText(offer),
+                        note: <FactReach ready={offer.ready} narrowed={offer.narrowed} added={facts.length > 0} />,
+                        onPick: () => addFact({ field: offer.field, value: offer.value }),
+                      })),
+                  })).filter((group) => group.choices.length > 0)}
+                  facts={facts.map((fact) => ({
+                    key: `${fact.field}:${fact.value}`,
+                    lead: FACT_FIELDS.find(({ field }) => field === fact.field)?.label ?? '',
+                    text: factText(fact),
+                    onRemove: () => removeFact(fact),
+                  }))}
+                />
+              )
+            }
+          />
+          {facts.length === 0 ? null : (
+            <FilterCount
+              shown={ready}
+              total={tied.length}
+              noun={{ one: 'card ready to answer', many: 'cards ready to answer' }}
+              also={narrowed === 0 ? undefined : `${narrowed} narrowed`}
+            />
+          )}
+        </div>
       )}
 
       {current === null && refusal !== null ? (
@@ -2117,10 +2258,19 @@ export function ReviewQueue() {
 
       <div className="review-body">
         {current === null ? null : grouping && groupOffer !== null ? (
-          <GroupConfirm offer={groupOffer} activity={activity} onConfirm={answerGroup} onLeave={() => setGrouping(false)} tray={tray} />
+          <GroupConfirm
+            offer={groupOffer}
+            leftOut={leftOut}
+            onLeaveOut={toggleLeftOut}
+            activity={activity}
+            onConfirm={answerGroup}
+            onLeave={() => setGrouping(false)}
+            tray={tray}
+          />
         ) : (
           <Card
             row={current}
+            facts={factsOn(current)}
             next={worklist[1] ?? null}
             phone={phone}
             activity={activity}
@@ -2465,6 +2615,99 @@ function LoadingCard() {
 
 // ------------------------------------------------------------------------------ the group
 
+/* A ruled-out listing at or past this price marks its photograph and its line. */
+const DEAR_LISTING = 1000
+
+/** The listings a member's answer gives up, the dearest first. An unpriced one sorts last. */
+function givenUp({ row, listing }: Member): CandidateRow[] {
+  return row.entry.candidates.filter((one) => one !== listing).sort((a, b) => (priceOf(b.market) ?? 0) - (priceOf(a.market) ?? 0))
+}
+
+function priceGivenUp(member: Member): number {
+  return priceOf(givenUp(member)[0]?.market) ?? 0
+}
+
+/** What the clarifications decide, one line for each distinct card. `members` come riskiest first, so the lines do. */
+function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (row: Row) => boolean }) {
+  const cards = new Map<string, Member[]>()
+  for (const member of members) cards.set(member.listing.sku, [...(cards.get(member.listing.sku) ?? []), member])
+  const kept = members.filter(({ row }) => !isOut(row))
+  const total = kept.reduce((sum, { listing }) => sum + (priceOf(listing.market) ?? 0), 0)
+  const ruled = kept.reduce((sum, member) => sum + givenUp(member).length, 0)
+  const dearest = kept.reduce((most, member) => Math.max(most, priceGivenUp(member)), 0)
+
+  const lines = [...cards].flatMap(([sku, copies]): CheckLine[] => {
+    const first = copies[0]
+    if (first === undefined) return []
+    const { listing } = first
+    const answered = copies.filter(({ row }) => !isOut(row)).length
+    const lost = givenUp(first)
+    const top = lost[0]
+    return [
+      {
+        key: sku,
+        flag: answered === 0 ? 'out' : priceGivenUp(first) >= DEAR_LISTING ? 'warn' : undefined,
+        cells: [
+          listing.name,
+          answered === 0 ? 'Left out' : answered === copies.length ? nounCount(answered, 'card') : `${answered} of ${copies.length}`,
+          answered === 0 ? (
+            'Stays in the queue'
+          ) : (
+            <>
+              <CardLine set={listing.set} number={listing.number} condition={listing.condition} />
+              <Money value={priceOf(listing.market)} />
+            </>
+          ),
+          top === undefined ? null : (
+            <>
+              <CardLine set={top.set} condition={top.condition} />
+              {lost.length > 1 ? <span>and {lost.length - 1} more</span> : null}
+              <Money value={priceOf(top.market)} />
+            </>
+          ),
+        ],
+      },
+    ]
+  })
+
+  return (
+    <CheckTable
+      label="What each card is answered as"
+      summary={[
+        <>
+          <strong>{nounCount(kept.length, 'card')}</strong> answered, <Money value={total} /> at market
+        </>,
+        <>
+          <strong>{nounCount(ruled, 'listing')}</strong> ruled out
+          {dearest === 0 ? null : (
+            <>
+              , the dearest <Money value={dearest} />
+            </>
+          )}
+        </>,
+      ]}
+      heads={['Card', 'Copies', 'Answered as', 'Dearest ruled out']}
+      lines={lines}
+    />
+  )
+}
+
+/** What a choice of the Clarify list adds. */
+function FactReach({ ready, narrowed, added }: { ready: number; narrowed: number; added: boolean }) {
+  return (
+    <>
+      {ready === 0 ? null : (
+        <>
+          {added ? '+' : ''}
+          <strong>{ready}</strong> ready
+        </>
+      )}
+      {ready > 0 && narrowed > 0 ? ', ' : ''}
+      {narrowed === 0 ? '' : `${narrowed} narrowed`}
+    </>
+  )
+}
+
 /** The listing a group press answers its card with: the one row `answerGroup` sends. */
 function GroupListing({ listing }: { listing: CandidateRow | undefined }) {
   if (listing === undefined) return null
@@ -2482,12 +2725,16 @@ function GroupListing({ listing }: { listing: CandidateRow | undefined }) {
 
 function GroupConfirm({
   offer,
+  leftOut,
+  onLeaveOut,
   activity,
   onConfirm,
   onLeave,
   tray,
 }: {
-  offer: { rows: Row[]; reason: string; left: number }
+  offer: GroupOffer
+  leftOut: ReadonlySet<string>
+  onLeaveOut: (position: string) => void
   activity: string | null
   onConfirm: () => void
   onLeave: () => void
@@ -2495,6 +2742,13 @@ function GroupConfirm({
 }) {
   const busy = activity !== null
   const [absent, setAbsent] = useState<ReadonlySet<string>>(new Set())
+  const clarified = offer.facts.length > 0
+  const isOut = (row: Row) => clarified && leftOut.has(row.entry.position)
+  const kept = offer.members.filter(({ row }) => !isOut(row))
+  /* Riskiest first under clarifications: the copy that gives up the dearest listing leads. */
+  const members = clarified ? [...offer.members].sort((a, b) => priceGivenUp(b) - priceGivenUp(a)) : offer.members
+  const answerWords = kept.length === 1 ? 'Answer 1 card' : `Answer all ${kept.length} together`
+  const grade = gradeOf(offer.members[0]?.listing.condition ?? '')
 
   return (
     <section className="review-group bn-anim-in">
@@ -2507,22 +2761,56 @@ function GroupConfirm({
               that they're near mint rather than it being default."* The question is whether
               these cards are each their own single row; the grade is a property of the
               catalogue, and it is stated below as context rather than asked here. */}
-          <h2 className="review-question-title">Answer all {offer.rows.length} together?</h2>
+          <h2 className="review-question-title">{answerWords}?</h2>
           {/* The pipeline's own reason code (`set_ambiguous` and the like) is a debugging
               fact, not something a person doing this work needs to read or find — the
               sentence already says it in plain English, and a `title` is unreliable for a
               screen reader and unreachable by touch besides. Gone means gone; a raw code
               wanted for debugging belongs in a log, not in this markup. */}
-          <p className="review-question-sub">{reasonLabel(offer.reason)}</p>
+          {clarified ? (
+            <div className="review-check-facts">
+              {offer.facts.map((fact) => (
+                <Pill key={`${fact.field}:${fact.value}`} tone="accent">
+                  {factText(fact)}
+                </Pill>
+              ))}
+            </div>
+          ) : (
+            <p className="review-question-sub">{reasonLabel(offer.reason ?? '')}</p>
+          )}
         </div>
-        <p className="review-sentence">
-          Each card offers one row, for the same reason. One press answers each with its own row — the finish it was sorted and photographed as, all <span className="review-claim">Near Mint</span>, the catalog's only grade.
-        </p>
+        {clarified ? (
+          <p className="review-sentence">
+            With the listings your clarifications rule out set aside, each card has one listing left
+            {grade === 'near mint' ? (
+              <>
+                , all <span className="review-claim">Near Mint</span>
+              </>
+            ) : null}
+            . One press answers each card with that listing. If a clarification is wrong for a card, it is listed as the
+            wrong card, so look at the photographs first.
+          </p>
+        ) : (
+          <p className="review-sentence">
+            Each card offers one row, for the same reason. One press answers each with its own row — the finish it was sorted and photographed as, all <span className="review-claim">Near Mint</span>, the catalog's only grade.
+          </p>
+        )}
+        {kept.length === offer.members.length ? null : (
+          <p className="review-sentence review-group-left">
+            {offer.members.length - kept.length} left out {offer.members.length - kept.length === 1 ? 'stays' : 'stay'} in
+            the queue, with every listing {offer.members.length - kept.length === 1 ? 'it' : 'they'} had.
+          </p>
+        )}
         {/* WHAT THE PRESS IS NOT ANSWERING FOR. The group is a cluster rather than the whole
             worklist, so the operator has to be told the rest is still theirs — an unstated
             remainder reads as "the queue is done" and is the one way this control can
             mislead. Silent when it answers everything. */}
-        {offer.left === 0 ? null : (
+        {offer.left === 0 ? null : clarified ? (
+          <p className="review-sentence review-group-left">
+            {offer.left} other {offer.left === 1 ? 'card stays' : 'cards stay'} in the queue. Nothing is written to{' '}
+            {offer.left === 1 ? 'it' : 'them'}.
+          </p>
+        ) : (
           <p className="review-sentence review-group-left">
             {offer.left} more {offer.left === 1 ? 'card is' : 'cards are'} still in this list and will not be
             answered — {offer.left === 1 ? 'it offers' : 'they offer'} a different row, grade or reason.
@@ -2530,45 +2818,73 @@ function GroupConfirm({
         )}
       </header>
 
-      <ul className="review-group-grid">
-        {offer.rows.map((row, at) => (
-          <li key={row.key} className="review-group-cell bn-stagger-item" style={{ '--i': at } as CSSProperties}>
-            {row.entry.box < 1 ||
-            row.entry.photo === null ||
-            photoUrl(row.entry.box, row.entry.index, row.entry) === null ||
-            absent.has(row.key) ? (
-              <span className="review-group-absent">
-                <Icon name="image" size={18} />
-                {absent.has(row.key) ? 'photo did not load' : 'no photo'}
-              </span>
-            ) : (
-              <img
-                className="review-group-photo"
-                /* By name (D172); the slot route only for an entry with no cid. */
-                src={photoUrl(row.entry.box, row.entry.index, row.entry, null, 480) ?? undefined}
-                alt={`The card photographed at ${row.entry.label}`}
-                loading="lazy"
-                onError={() =>
-                  setAbsent((prev) => {
-                    const next = new Set(prev)
-                    next.add(row.key)
-                    return next
-                  })
-                }
-              />
-            )}
-            <GroupListing listing={row.entry.candidates[0]} />
-            <span className="review-group-pos">
-              <PositionLabel label={row.entry.label} flow="run" />
-            </span>
-          </li>
-        ))}
-      </ul>
+      <div className={clarified ? 'review-check-pair' : 'review-check-plain'}>
+        {clarified ? <GroupCheck members={members} isOut={isOut} /> : null}
+        <ul className="review-group-grid">
+          {members.map(({ row, listing }, at) => {
+            const out = isOut(row)
+            const lost = priceGivenUp({ row, listing })
+            const dear = clarified && lost >= DEAR_LISTING
+            return (
+              <li
+                key={row.key}
+                className={clarified ? 'review-group-cell bn-stagger-item bn-flagged' : 'review-group-cell bn-stagger-item'}
+                data-flag={out ? 'out' : dear ? 'warn' : undefined}
+                style={{ '--i': at } as CSSProperties}
+              >
+                {row.entry.box < 1 ||
+                row.entry.photo === null ||
+                photoUrl(row.entry.box, row.entry.index, row.entry) === null ||
+                absent.has(row.key) ? (
+                  <span className="review-group-absent">
+                    <Icon name="image" size={18} />
+                    {absent.has(row.key) ? 'photo did not load' : 'no photo'}
+                  </span>
+                ) : (
+                  <img
+                    className="review-group-photo"
+                    /* By name (D172); the slot route only for an entry with no cid. */
+                    src={photoUrl(row.entry.box, row.entry.index, row.entry, null, 480) ?? undefined}
+                    alt={`The card photographed at ${row.entry.label}`}
+                    loading="lazy"
+                    onError={() =>
+                      setAbsent((prev) => {
+                        const next = new Set(prev)
+                        next.add(row.key)
+                        return next
+                      })
+                    }
+                  />
+                )}
+                {/* The room is there on every cell of a check, so the words under the photographs stand in one line. */}
+                {!clarified ? null : (
+                  <span className="review-group-dear">
+                    {dear ? (
+                      <Pill tone="warn" size="sm" icon="alert" title="The dearest listing ruled out for this copy">
+                        Ruled out <Money value={lost} />
+                      </Pill>
+                    ) : null}
+                  </span>
+                )}
+                <GroupListing listing={listing} />
+                <span className="review-group-pos">
+                  <PositionLabel label={row.entry.label} flow="run" />
+                </span>
+                {!clarified ? null : (
+                  <Button size="sm" aria-pressed={out} onClick={() => onLeaveOut(row.entry.position)} disabled={busy}>
+                    {out ? 'Left Out' : 'Leave Out'}
+                  </Button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </div>
 
       <div className="review-group-bar">
-        <button className="bn-btn bn-btn-primary bn-btn-lg review-group-confirm" type="button" onClick={onConfirm} disabled={busy}>
+        <button className="bn-btn bn-btn-primary bn-btn-lg review-group-confirm" type="button" onClick={onConfirm} disabled={busy || kept.length === 0}>
           <Icon name="check" size={16} />
-          Answer all {offer.rows.length} together
+          {answerWords}
           <Kbd>↵</Kbd>
         </button>
         <Button variant="ghost" size="lg" icon="arrowLeft" kbd="Esc" onClick={onLeave} disabled={busy}>
@@ -2595,6 +2911,8 @@ function Busy({ activity }: { activity: string }) {
 
 type CardProps = {
   row: Row
+  /** The clarifications that apply to this card. */
+  facts: readonly ClarifyFact[]
   next: Row | null
   phone: boolean
   activity: string | null
@@ -2621,6 +2939,7 @@ type CardProps = {
 
 function Card({
   row,
+  facts,
   next,
   phone,
   activity,
@@ -2659,6 +2978,8 @@ function Card({
      arrived, so the actions under it moved twice. A card with no candidates has nothing to stand
      on and draws the panel at once. */
   const lookupHeld = showCatalog && lookup === null && lookupFailed === null && entry.candidates.length > 0
+  /* The listings the facts leave. A digit counts these alone. */
+  const live = entry.candidates.filter((candidate) => !isRuledOut(candidate, facts))
   const catalogDrawn = showCatalog && !lookupHeld
   const head = catalogDrawn ? null : sharedHead(entry.candidates)
   /* The one reason whose chips restated its own sentence was the finish disagreement, and
@@ -2757,18 +3078,27 @@ function Card({
               aria-describedby={head === null ? undefined : 'review-shared-card'}
               inert={lookupHeld}
             >
-              {entry.candidates.map((candidate, at) => (
-                <li key={`${candidate.sku}:${at}`} className="bn-stagger-item" style={{ '--i': at } as CSSProperties}>
-                  <CandidateButton
-                    candidate={candidate}
-                    at={at}
-                    shared={head === null ? namesake(entry.candidates, candidate) : { differs: head.differs, said: true, note: null }}
-                    tags={tagsFor(entry, claims, candidate)}
-                    onChoose={() => onChoose(candidate)}
-                    disabled={busy}
-                  />
-                </li>
-              ))}
+              {entry.candidates.map((candidate, at) => {
+                const ruledOut = !live.includes(candidate)
+                return (
+                  <li
+                    key={`${candidate.sku}:${at}`}
+                    className="bn-stagger-item"
+                    style={{ '--i': at } as CSSProperties}
+                    title={ruledOut ? 'Remove the clarification to choose this listing.' : undefined}
+                  >
+                    <CandidateButton
+                      candidate={candidate}
+                      at={live.indexOf(candidate)}
+                      shared={head === null ? namesake(entry.candidates, candidate) : { differs: head.differs, said: true, note: null }}
+                      tags={tagsFor(entry, claims, candidate)}
+                      onChoose={() => onChoose(candidate)}
+                      disabled={busy}
+                      ruledOut={ruledOut}
+                    />
+                  </li>
+                )
+              })}
             </ul>
           </>
         )}
@@ -2961,7 +3291,10 @@ export function CandidateButton({
   onChoose,
   disabled,
   fromCatalog,
+  ruledOut,
 }: {
+  /** A stated fact rules this listing out: in view, with no key and no press. */
+  ruledOut?: boolean
   candidate: CandidateRow
   at: number
   /** Null where no other answer has this card's name. */
@@ -2972,13 +3305,14 @@ export function CandidateButton({
   fromCatalog?: boolean
 }) {
   const unpriced = priceOf(candidate.market) === null
-  const keyed = at < MAX_KEYED_CANDIDATES
+  const keyed = ruledOut !== true && at < MAX_KEYED_CANDIDATES
   return (
     <button
       type="button"
       className="review-candidate"
       onClick={onChoose}
-      disabled={disabled}
+      disabled={disabled || ruledOut === true}
+      data-bn-ruled-out={ruledOut === true ? '' : undefined}
       title={`SKU ${candidate.sku}`}
       aria-keyshortcuts={keyed ? String(at + 1) : undefined}
       data-from={fromCatalog ? 'catalog' : undefined}
@@ -2986,15 +3320,20 @@ export function CandidateButton({
       {keyed ? (
         <Kbd className="review-key bn-kbd-lg">{at + 1}</Kbd>
       ) : (
-        <span className="review-key review-key-blank bn-kbd-lg" aria-hidden="true" title="No key. Click this row.">
+        <span className="review-key review-key-blank bn-kbd-lg" aria-hidden="true" title={ruledOut === true ? undefined : 'No key. Click this row.'}>
           –
         </span>
       )}
       <span className="review-candidate-main">
         <AnswerWords candidate={candidate} shared={shared} />
       </span>
-      {tags.length === 0 ? null : (
+      {tags.length === 0 && ruledOut !== true ? null : (
         <span className="review-candidate-tags">
+          {ruledOut === true ? (
+            <Pill size="sm" outline>
+              Ruled out
+            </Pill>
+          ) : null}
           {tags.map((tag) => (
             <span key={tag} className={`review-tag review-tag-${tag}`} title={TAG_TITLES[tag]}>
               {TAG_WORDS[tag]}
