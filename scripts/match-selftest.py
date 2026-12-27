@@ -1303,6 +1303,7 @@ def case_do_search_hyphen_splits_the_number_never_joins_it() -> None:
             (
                 ("OP01-001", "9101"), ("OP01-002", "9102"), ("ST01-001", "9103"),
                 ("001/298", "9104"), ("R06a", "9105"), ("001/264", "9106"), ("TG05/TG30", "9107"),
+                ("OP01-010", "9108"), ("OP10-001", "9109"),
             ),
             start=3,
         ):
@@ -1314,6 +1315,20 @@ def case_do_search_hyphen_splits_the_number_never_joins_it() -> None:
             {"9101"},
             f"do_search({query!r}) finds the One Piece card 'OP01-001' and no other",
         )
+
+    # A SET-10 NUMBER TYPED PART WAY NEVER SHOWS A SET-1 CARD: the set code's hyphen stays in the
+    # form, so `OP10-01` and `OP01-001` do not both read as `op1001`.
+    for query in ("OP10-01", "OP10-10"):
+        equal(
+            {g["sku"] for g in cs.do_search(query)["groups"]},
+            set(),
+            f"do_search({query!r}) shows no card: a part-typed set-10 number is not a set-1 number",
+        )
+    equal(
+        {g["sku"] for g in cs.do_search("OP10-001")["groups"]},
+        {"9109"},
+        "do_search('OP10-001') finds the set-10 card 'OP10-001' and no other",
+    )
 
     # Riftbound and Pokemon numbers find no more cards than their own.
     for query, sku in (
