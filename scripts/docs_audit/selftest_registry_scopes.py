@@ -378,6 +378,37 @@ def _live_hang_line_cases(ok) -> None:
        f"another line in: {wrong}")
 
 
+def _audit_recipe_cases(ok) -> None:
+    """The `make docs-audit` recipe, which a required CI step runs, run for real. A stand-in
+    `scripts/docs-audit.py` ends the way the case names, or is absent (127). Only 0 (clean) and 2
+    (the advisory question) pass. Every other end fails the target with the script's own status."""
+    stand_in = ("import os, sys\n"
+                "print('stand-in audit ran', flush=True)\n"
+                "end = os.environ['STAND_IN_END']\n"
+                "os.kill(os.getpid(), 9) if end == '137' else sys.exit(int(end))\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS")}
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        (folder / "scripts").mkdir()
+        (folder / "Makefile").write_bytes((ROOT / "Makefile").read_bytes())
+        script = folder / "scripts" / "docs-audit.py"
+        for end in (0, 2, 1, 64, 137, 127):
+            if end == 127:
+                script.unlink()
+            else:
+                script.write_text(stand_in, encoding="utf-8")
+            got = subprocess.run(["make", "-C", str(folder), "docs-audit"], env={**env, "STAND_IN_END": str(end)},
+                                 capture_output=True, text=True)
+            seen = got.stdout + got.stderr
+            if end != 127:
+                ok("stand-in audit ran" in seen, f"fixture: the stand-in audit ran for end {end}", seen)
+            if end in (0, 2):
+                ok(got.returncode == 0, f"`make docs-audit` passes when the audit ends {end}", seen)
+            else:
+                ok(got.returncode != 0 and f"Error {end}" in seen,
+                   f"`make docs-audit` fails with status {end} when the audit ends so", seen)
+
+
 _SELFTEST_WORDS = re.compile(r"self-?tests?", re.IGNORECASE)
 _DRAFT_WORKFLOW = ROOT / ".github" / "workflows" / "lane-touched-tests.yml"
 # A stand-in for claude-settings' `actions/touched-tests`, with the names the summary step reads. The
@@ -539,6 +570,7 @@ def run(ok) -> None:
     _try_is_callable_cases(ok)
     _try_stays_off_the_lane_head_cases(ok)
     _live_hang_line_cases(ok)
+    _audit_recipe_cases(ok)
     _draft_workflow_cases(ok)
     try:
         with contextlib.redirect_stderr(io.StringIO()):

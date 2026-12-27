@@ -944,38 +944,6 @@ else
   bad "fixture (map note): could not build the repo"
 fi
 
-# Case D: the `make docs-audit` recipe, which a required CI step runs. A stand-in
-# scripts/docs-audit.py ends the way the case names. Only 0 (clean) and 2 (the advisory question)
-# pass. Every other end fails the target, and make names the script's own status.
-aud="$tmp/audit-recipe"
-if mkdir -p "$aud/scripts" && cp "$REPO_ROOT/Makefile" "$aud/" \
-  && printf '%s\n' 'import os, sys' 'print("stand-in audit ran", flush=True)' \
-       'end = os.environ["STAND_IN_END"]' \
-       'os.kill(os.getpid(), 9) if end == "137" else sys.exit(int(end))' > "$aud/scripts/docs-audit.py"; then
-  for end in 0 2 1 64 137; do
-    aud_out="$(env -u MAKEFLAGS -u MFLAGS STAND_IN_END="$end" make -C "$aud" docs-audit 2>&1)"; aud_status=$?
-    case "$aud_out" in
-      *"stand-in audit ran"*) ;;
-      *) bad "fixture (docs-audit recipe, $end): the stand-in script did not run"
-         printf '%s\n' "$aud_out" | sed 's/^/         /'; continue ;;
-    esac
-    case "$end" in
-      0|2)
-        if [ "$aud_status" -eq 0 ]; then ok "make docs-audit passes when the audit ends $end"
-        else bad "make docs-audit fails when the audit ends $end"; printf '%s\n' "$aud_out" | sed 's/^/         /'; fi ;;
-      *)
-        case "$aud_status:$aud_out" in
-          0:*) bad "make docs-audit passes when the audit ends $end" ;;
-          *"Error $end"*) ok "make docs-audit fails with the audit's own status $end" ;;
-          *) bad "make docs-audit fails when the audit ends $end, but not with that status"
-             printf '%s\n' "$aud_out" | sed 's/^/         /' ;;
-        esac ;;
-    esac
-  done
-else
-  bad "fixture (docs-audit recipe): could not build the folder"
-fi
-
 echo
 if [ "$fail" -eq 0 ]; then
   echo "githooks self-test: $pass passed"
