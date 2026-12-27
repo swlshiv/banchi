@@ -49,7 +49,7 @@ Rewritten in place on each run by compliance-check.
 | Test-pick: no-rule | gap | in shape | 5 paths, 3 of them scripts that hold their self-test in the same file | docs/notes/ci-test-pick-gaps.md |
 | Test-pick: shared | partial | in shape | 14 paths pick more than half of 72 suites, wide by nature | docs/notes/ci-test-pick-gaps.md |
 | facts | in shape | in shape | 0 claim(s) checked in 0 record(s) | none cited |
-| hand | in shape | in shape | child e799777074d857cadcfd9883535ec189a7d36e3a, parent 945ea418e5fb9002c0a0b994dfff1ff76874e30f | none cited |
+| hand | in shape | in shape | child f93494e49a49d077e7fb19955d9af4c9c5789118, parent 945ea418e5fb9002c0a0b994dfff1ff76874e30f | none cited |
 | hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-required-checks | pass | in shape | "all-jobs-passed" | ran gh api repos/swlshiv/banchi/rules/branches/main |
