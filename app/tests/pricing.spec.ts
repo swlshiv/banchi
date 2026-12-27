@@ -3041,7 +3041,7 @@ test('an empty send titles every reason it had, never only the price', async ({ 
 
 for (const failed of [
   { what: 'gets a 503', answer: { status: 503, code: 'server_error' }, says: 'The store did not confirm the file. Nothing was sent to TCGplayer.' },
-  { what: 'is refused with a code nobody named', answer: { status: 409, code: 'zz_not_a_code' }, says: 'The file could not be written, and nothing was sent.' },
+  { what: 'is refused with a code nobody named', answer: { status: 409, code: 'zz_not_a_code' }, says: 'The file was not written. Try again.' },
 ]) {
   test(`a file write that ${failed.what} is titled as a file, never as a send`, async ({ page }) => {
     const wire = await open(page, { send: () => failed.answer })
