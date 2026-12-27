@@ -4154,6 +4154,12 @@ def check_identify_preflight_stage(checks: Checks) -> None:
                 counted(), [1, 2, False],
                 "ALREADY ANSWERED: and so does a run whose send was refused, which wrote no answers file",
             )
+            refused_run = sorted(d for d in files.runs_dir().iterdir() if d.is_dir() and d not in run_dirs)[-1]
+            checks.equal(
+                runs.open_run(refused_run).manifest.get("already_answered"),
+                {key: payload[key]["photo_sha256"] for key in ("4/1", "4/2")},
+                "ALREADY ANSWERED: the press records each stored answer's card name, which places the run in its box",
+            )
         finally:
             cmd_identify.batch.run_batch = real_run_batch
             cmd_identify.images.prepare = real_prepare
@@ -5343,6 +5349,22 @@ def check_box_true_index(checks: Checks) -> None:
             inventory._log(
                 "box_deleted", None, box=1, bid=entry.bid, name=entry.name, cards=53, buried=0,
             )
+
+        # --- the number is free: no registry entry, and the deletion record says so -----------
+        def departed() -> list:
+            row = pipeline_routes._summary(files.runs_dir() / OLD_RUN, pipeline_routes._box_names())
+            return [row["box_bid"], row["box_former"], row["box_name"]]
+
+        checks.equal(
+            departed(), [old_bid, True, "Pokemon shakedown"],
+            "NUMBER NOT REUSED: a run over a deleted drawer says Deleted and keeps the drawer's name",
+        )
+        manifest(OLD_RUN, "2026-08-22T10:12:00+00:00", None)
+        checks.equal(
+            departed(), [None, True, None],
+            "NUMBER NOT REUSED: a run with no drawer index says Deleted, and takes no name it cannot prove",
+        )
+        manifest(OLD_RUN, "2026-08-22T10:12:00+00:00", old_bid)
 
         # --- the replacement, allocated the lowest free NUMBER (D20) ----------------------
         with Store().write() as snapshot:

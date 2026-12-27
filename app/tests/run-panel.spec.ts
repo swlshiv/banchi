@@ -1960,13 +1960,15 @@ const NEVER_SAID = /[Ff]ree [Rr]eader|no box on record|\(deleted\)|\b1 [Cc]ards\
 const UNMATCHED_RUNS = [
   { what: 'with every card answered from the store', photographed: 0, already_answered: 5 },
   { what: 'with some cards answered from the store', photographed: 2, already_answered: 3 },
+  /* A free read is sent nothing: its record's cards are its only count. */
+  { what: 'by the free reader', run: '2026-08-24-match-sweep-03', batch_ids: [], recorded_cards: 5 },
 ].map(({ what, ...sent }) => ({
   kind: `not matched yet ${what}`,
-  row: runRow({ created_at: '2026-08-24T14:05:00Z', box_name: 'WB1 R2', box_former: false, answered: 5, no_answer: [], ...sent }),
+  row: runRow({ created_at: '2026-08-24T14:05:00Z', scope: null, box_name: 'WB1 R2', box_former: false, answered: 5, no_answer: [], ...sent }),
   name: 'WB1 R2',
-  count: /(?<!\d)5 Cards\b/,
+  count: /(?<!\d)5 Cards\b/i,
   boxes: ['WB1 R2'],
-  free: false,
+  free: sent.recorded_cards !== undefined,
 }))
 
 for (const kind of [...NAMED_RUNS, ...UNMATCHED_RUNS]) {
@@ -1993,8 +1995,45 @@ for (const kind of [...NAMED_RUNS, ...UNMATCHED_RUNS]) {
       await expect.soft(page.locator('.runs-detail-panel'), `the open run does not list the box ${box}`).toContainText(box)
     }
     await expect.soft(page.locator('.runs-detail-head'), 'the head says words it must not').not.toContainText(NEVER_SAID)
+    /* A run over a whole box or ticked cards heads with those words. Any other says its row's count. */
+    if (kind.row.scope === null) await expect.soft(page.locator('.runs-detail-head'), 'the head says another count than its row').toContainText(kind.count)
   })
 }
+
+test('the title of an open run over several boxes breaks outside the first box name at 820', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  const name = 'BOX 2 ROW 1'
+  const many = runRow({
+    box: null, box_name: null, scope: null, boxes: 8, photographed: 2376,
+    box_names: [name, 'BOX 2 ROW 2', 'BOX 2 ROW 3', 'BOX 2 ROW 4', 'BOX 2 ROW 5', 'BOX 3 ROW 1', 'BOX 3 ROW 2', 'BOX 3 ROW 3'],
+  })
+  await open(page, { runs: [many], detail: many })
+  await openRun(page)
+  const title = page.locator('.runs-detail-h')
+  await expect(title).toContainText('7 More Boxes')
+  await afterPaint(page)
+  /* The line tops of the box name's letters, and of the title's first and last letters. */
+  const tops = await title.evaluate((head, lead) => {
+    const texts: Text[] = []
+    const walk = document.createTreeWalker(head, NodeFilter.SHOW_TEXT)
+    while (walk.nextNode()) if ((walk.currentNode as Text).data.trim() !== '') texts.push(walk.currentNode as Text)
+    const topsOf = (node: Text, from: number, to: number) => {
+      const range = document.createRange()
+      range.setStart(node, from)
+      range.setEnd(node, to)
+      return [...range.getClientRects()].filter((box) => box.width > 0).map((box) => Math.round(box.top))
+    }
+    const holds = texts.find((node) => node.data.includes(lead))!
+    const last = texts[texts.length - 1]
+    return {
+      name: [...new Set(topsOf(holds, holds.data.indexOf(lead), holds.data.indexOf(lead) + lead.length))],
+      first: topsOf(texts[0], 0, 1)[0],
+      last: topsOf(last, last.data.length - 1, last.data.length)[0],
+    }
+  }, name)
+  expect(tops.last, 'control: the title takes more than one line, so it has a break to place').toBeGreaterThan(tops.first)
+  expect(tops.name, 'the box name is split over two lines').toHaveLength(1)
+})
 
 /* The server lists the run made last first. */
 test('two runs of one box on one day never read alike in Past Runs', async ({ page }) => {
