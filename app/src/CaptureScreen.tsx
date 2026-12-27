@@ -2101,16 +2101,21 @@ export function CaptureScreen() {
   const setKept = useCallback((of: number, next: (was: Kept | null) => Kept | null) => {
     setKeptIn((held) => inBox(held, of, next))
   }, [])
-  /* A DIVIDER WAS TAKEN OUT OF `of`, by `U` or by leaving the box. No card is from before it, so what stood before its S
-   * stands again. A card that passed behind it is in the section before, `before`. */
-  const dropDivider = useCallback((of: number, div: string, before: SectionDetail | undefined) => {
+  /* A DIVIDER WAS TAKEN OUT OF `of`, by `U` (`undone`) or by leaving the box. No card is from before it, so what stood
+   * before its S stands again. A card that passed behind it is in the section before, `before`. */
+  const dropDivider = useCallback((of: number, div: string, before: SectionDetail | undefined, undone: boolean) => {
     const gone = (spot: Spot) => rejoined(spot, of, div, before)
     countedInRef.current = countedInRef.current.map(gone)
     setLanded(of, (prev) => withoutDivider(prev, div))
     // Two boxes can hold one key, and a set-aside card of another box keeps its step.
     setKept(of, (prev) => {
-      if (prev === null || prev.to?.div === div) return null
-      return { ...prev, next: prev.next && gone(prev.next), after: prev.after.map((spot) => spot && gone(spot)) }
+      if (prev === null) return null
+      const after = prev.after.map((spot) => spot && gone(spot))
+      if (prev.to?.div !== div) return { ...prev, next: prev.next && gone(prev.next), after }
+      // `U` takes the S back, and the step of the cards from before it goes with it.
+      if (undone && prev.olds.length > 0) return null
+      // Else each card is still owed in its section, and no words may name the S that went.
+      return { ...prev, olds: [], after: [...prev.olds, ...after], to: null, next: null, later: true }
     })
   }, [setKept, setLanded])
   /* The note cell's height at its `Done` press, held so that nothing under it moves up beneath the pointer. */
@@ -3265,7 +3270,7 @@ export function CaptureScreen() {
       takeBoxes([record], nextAsk())
       const now = record.sections_detail ?? []
       const end = now[now.length - 1]
-      dropDivider(left.box, div, end) // the divider taken out was the last one
+      dropDivider(left.box, div, end, false) // the divider taken out was the last one
       const pending = pendingDividerRef.current
       if (pending !== null && pending.box === left.box && pending.div === div) setPendingDivider(null)
       // The pick of the section that went is forgotten. A pick of another one is still good,
@@ -4940,7 +4945,7 @@ export function CaptureScreen() {
         setSectionNote(unansweredOnly)
         const now = record.sections_detail ?? []
         // The section before the divider is the one that this S went after: the picked one, or else the last one.
-        dropDivider(target.box, target.div, target.priorDiv === null ? now[now.length - 1] : spanAt(now, target.priorDiv))
+        dropDivider(target.box, target.div, target.priorDiv === null ? now[now.length - 1] : spanAt(now, target.priorDiv), true)
       }
       try {
         const record = await closeSection(target.box, target.div)
@@ -5020,8 +5025,12 @@ export function CaptureScreen() {
       }
       const read = (await readStrip()) !== null
       if (failure === null) {
-        // The press that sent him here was to clear the way to that delete, so the note says it is next.
-        const text = builtOn == null ? 'Move undone' : 'Move undone. Delete the card on Inventory.'
+        /* The press that sent him here was to clear the way to that delete, so the note says it is next. A sale or
+         * a retirement of a later card may still block it, and this screen cannot tell, so it names that first. */
+        const text =
+          builtOn == null
+            ? 'Move undone'
+            : 'Move undone. If a card after this one was sold or retired by mistake, undo that first. Then delete this card on Inventory. If that sale or retirement was right, this card stays.'
         setUndoNote({ done: true, text, position: null, code: null, did: 0, want: 0, builtOn, held })
       } else {
         // NOT `U`: the strip leaves out a moved card, so `U` would take another one.
@@ -5760,9 +5769,14 @@ export function CaptureScreen() {
   }, [lastKey])
 
   /* A HELD PHOTO, A TYPED NOTE AND A CARD STILL OWED LIVE IN THIS SCREEN ALONE, so a reload would lose them: the
-   * page asks first. A save that is out holds the page by itself (`server.ts` `request`). */
+   * page asks first. A save that is out holds the page by itself (`server.ts` `request`). A card is owed where it is
+   * counted or kept, and where only the note asks for it: behind an S that started no section, or in front of one. */
   const cardOwed =
     Object.keys(keptIn).length > 0 ||
+    behindS > 0 ||
+    (owedSRef.current?.ahead ?? 0) > 0 ||
+    sectionNote?.cardBehind === true ||
+    sectionNote?.cardAhead === 'lost' ||
     declined > 0 ||
     swallowed.halted > 0 ||
     (triggerMode !== 'manual' && (motionDiag?.stalled ?? 0) > stallsSpent)
@@ -6391,11 +6405,12 @@ export function CaptureScreen() {
   /* A person acts in reading order, and a box change drops an S owed here. So a line's cards of this box are fed
    * before another box is picked, and its words to feed name them alone. */
   const mine = (those: string, here: number, total: number) => (here > 0 ? thoseAgain(those, here, total) : those)
-  /* Put them by, then feed them. A card of a box left after an S with no answer names its section on the way. */
+  /* Put them by, then feed them. A card of a box left after an S with no answer names its section on the way, and then
+   * so does every card of the line: one sentence for them all would send another into that section. */
   const setAsideAndFeed = (spots: readonly Spot[], those: string, what: string, verb: string, tail: string) => {
     const step = `${verb} ${what}${tail}`
-    const named = spots.filter((spot) => byNumberRef.current.has(spot))
-    const pick = pickSteps(named, null, box, sectionsDetail, (name) => `pick ${name} and ${step}`, '')
+    const named = spots.some((spot) => byNumberRef.current.has(spot)) ? spots : []
+    const pick = pickSteps(named, null, box, sectionsDetail, (name) => `pick ${name} and ${step}`, tail)
     return pick.moved ? `Set ${those} aside, ${pick.said}.` : `Set ${those} aside and ${step}.`
   }
   /* The cards of an S that has caught up. A reload takes the line and its press away, so no press is named there. */

@@ -207,7 +207,8 @@ A card that passes is recorded, or the screen says why not:
   already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
   While the section pick is gone, the viewfinder's warning says that too.
 - While a photo or a new section is saving, or a photo is held, leaving the screen or the page
-  asks first. While a card is still owed, counted or in a kept step, a reload asks first.
+  asks first. While a card is still owed, counted, in a kept step, or asked for by the note under
+  Section, a reload asks first.
 - A frame that came and could not be made into a photo says to set the card aside. It does not
   send the person to the camera.
 - A held photo that `Retry saving` cannot send says so, and that a reload drops every held
@@ -286,7 +287,7 @@ A card that passes is recorded, or the screen says why not:
   later divider keeps it, and the cards from before the earlier `S` are still asked for. Each box
   keeps its own step. A box change or `Clear` keeps it, and it then names each section by its number.
 - A box left after an `S` with no answer drops that note. Back there, the line for a card from
-  before that `S` names its section.
+  before that `S` names its section, and every other card of that line is then named with its own.
 - While the kept step stands, a card counted behind an `S` may be the one that step asks for.
   So the viewfinder and a stop banner send the person to the note, and the note asks for any
   card that passed after `S`, not for the cards that it counts.

@@ -363,8 +363,9 @@ T7's `check_undo_until_built_on` proves each one.
   `shots` already holds. `undoNote` reads `capture_built_on` as it reads every other refusal: the server's own
   sentence and code, unchanged. It also offers an "Open on Inventory" button, which opens Inventory at the refused
   card. The answer to "Undo Move" keeps that button, because the refusal may say to delete the card after that
-  press. Where it does, the answer to a move undone reads "Move undone. Delete the card on Inventory.", and no
-  press below comes to stand where "Undo Move" was.
+  press. Where it does, the answer to a move undone says to delete the card on Inventory, and first to undo any
+  sale or retirement of a later card that was a mistake: the screen cannot tell whether one stands. No press
+  below comes to stand where "Undo Move" was.
 
 ### 11.10 The sale, Review and Pricing screens
 
