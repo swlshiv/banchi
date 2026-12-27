@@ -31,6 +31,12 @@ export function reloadAfterAsking(): void {
   if (holds > 0) {
     if (!window.confirm('Reload now? What is not saved yet will be lost.')) return
     answered = true
+    /* A reload can be stopped by hand, and no event says so. A later press on the page shows that it was. */
+    const stayed = () => {
+      answered = false
+    }
+    window.addEventListener('pointerdown', stayed, { capture: true, once: true })
+    window.addEventListener('keydown', stayed, { capture: true, once: true })
   }
   window.location.reload()
 }
