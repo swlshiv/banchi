@@ -282,7 +282,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
         : `Banchi holds no tick for some cards on this list at the prices their rows show now, so nothing was ${done}. Read the prices again and tick them.`
     }
     case 'suggestion_past_cap':
-      return `A suggested price moves further from TCGplayer than your limit allows, so nothing was ${done}.`
+      /* TRUE FOR A TYPED PRICE AS FOR A KEPT SUGGESTION: a press of price changes alone checks both. */
+      return `A price on this list moves further from TCGplayer than your limit allows, so nothing was ${done}.`
     case 'quantities_invalid':
       return `A quantity on this list could not be read, so nothing was ${done}. Check the copies you typed, then try again.`
     case 'take_back_not_yet':
@@ -379,7 +380,7 @@ function JoinFirst({
   readonly onJoined: () => void
   readonly sentWithout?: boolean
   readonly timed?: boolean
-  /** The refused press was a file write, so nothing was "written". */
+  /** The refused press was a file write: nothing was "written", and the next step is the file, never Send. */
   readonly download?: boolean
 }) {
   const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
@@ -413,6 +414,7 @@ function JoinFirst({
   const waits = `${cards} ${several ? 'wait' : 'waits'} in Review. Answer ${them} there, or join ${batch} again`
   /* A join matches a card that lost its listing to an emptied claim (`rematch`), so it does not say Review holds it. */
   const rematch = join.rematch === true
+  const out = download ? 'file' : 'send'
   const keys = next === null ? [] : (join.keys ?? [])
   const among = (some: readonly string[] | undefined) => keys.filter((key) => some?.includes(key))
   /* A card in none of the answer's lists waits in Review. */
@@ -421,7 +423,7 @@ function JoinFirst({
   )
   const groups: readonly (readonly [readonly string[], string, string])[] = (
     [
-      [among(next?.matched), 'has a listing now and goes in the next send', 'have a listing now and go in the next send'],
+      [among(next?.matched), `has a listing now and goes in the next ${out}`, `have a listing now and go in the next ${out}`],
       [among(next?.kept_off), 'has a listing, and you keep it off TCGplayer', 'have a listing, and you keep them off TCGplayer'],
       [among(next?.unpriced), 'has a listing now and waits for a price', 'have a listing now and wait for a price'],
       /* Pricing's own words for such a row. */
@@ -434,10 +436,10 @@ function JoinFirst({
       /* A listed card held for its read has no question in Review until a send leaves it out. */
       [
         among(next?.held),
-        'has a listing, but the name read from its photo does not match it, so a send leaves it out and puts it in Review',
-        'have listings, but the names read from their photos do not match them, so a send leaves them out and puts them in Review',
+        `has a listing, but the name read from its photo does not match it, so a ${out} leaves it out and puts it in Review`,
+        `have listings, but the names read from their photos do not match them, so a ${out} leaves them out and puts them in Review`,
       ],
-      [left, 'waits in Review, and a send leaves it out', 'wait in Review, and a send leaves them out'],
+      [left, `waits in Review, and a ${out} leaves it out`, `wait in Review, and a ${out} leaves them out`],
     ] as const
   ).filter(([some]) => some.length > 0)
   /* `places` names the first few cards, in the order of `keys`: the rest are a count, "other" only after a named one. */
@@ -454,16 +456,16 @@ function JoinFirst({
   })
   const joined =
     keys.length > 0
-      ? `Joined ${batch} again.${told.join('')} Press Send.`
+      ? `Joined ${batch} again.${told.join('')} ${download ? 'Write the file.' : 'Press Send.'}`
       : rematch
-        ? `Joined ${batch} again for ${cards}. Press Send. A card that has no listing yet waits in Review.`
-        : `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a send leaves ${them} out. Answer ${them} there, or press Send.`
+        ? `Joined ${batch} again for ${cards}. ${download ? 'Write the file.' : 'Press Send.'} A card that has no listing yet waits in Review.`
+        : `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a ${out} leaves ${them} out. Answer ${them} there, or ${download ? 'write the file' : 'press Send'}.`
   const done = download ? 'written' : 'sent'
   const offer = sentWithout
     ? /* No send is promised: a join can put a card in Review, where a person has to answer first. */
       `Not sent: ${cards}${join.created_at === null ? '' : ` of ${batch}`}. Join the batch again; what then waits in Review needs your answer first.`
     : join.waiting === true
-      ? `Nothing was ${done}. ${waits}${rematch ? '' : ` so a send leaves ${them} out`}.`
+      ? `Nothing was ${done}. ${waits}${rematch ? '' : ` so a ${out} leaves ${them} out`}.`
       : `Nothing was ${done}. Join ${batch} again for ${cards}.${rematch ? '' : ` The join puts ${them} in Review.`}`
   const title =
     state === 'joined'

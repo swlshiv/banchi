@@ -155,22 +155,23 @@ MARKDOWN_CLAIM = sendclaims.MARKDOWN_CLAIM
 
 _PRESS = threading.Lock()
 _RUNNING: Dict[str, str] = {}
-#: How far this thread's press got with TCGplayer: `upload` once it is asked to take something, `answered` once
-#: it says an upload is live.
+#: How far this thread's press got: `upload` once TCGplayer is asked to take something, `answered` once it says
+#: an upload is live, and `written` while a download's file may stand with its copies counted.
 _ASKED = threading.local()
 
 
 @contextlib.contextmanager
 def _marks_not_sent() -> Iterator[None]:
     """A send or a price change that fails before TCGplayer is asked to take anything says so on its answer
-    (`data.not_sent`), so no screen says the prices may have gone. Only a 5xx needs the word: a 4xx is
-    already a "no". An error that is no `PipelineRefusal` carries it as `not_sent`, which the server's
-    handler puts on its answer."""
-    _ASKED.upload = _ASKED.answered = False
+    (`data.not_sent`), so no screen says the prices may have gone. A download never asks, and a screen reads
+    the word as "nothing was written", so it is left off once a file may stand. Only a 5xx needs the word: a
+    4xx is already a "no". An error that is no `PipelineRefusal` carries it as `not_sent`, which the
+    server's handler puts on its answer."""
+    _ASKED.upload = _ASKED.answered = _ASKED.written = False
     try:
         yield
     except Exception as caught:
-        if not _ASKED.upload:
+        if not (_ASKED.upload or _ASKED.written):
             if not isinstance(caught, PipelineRefusal):
                 caught.not_sent = True
             elif caught.status >= HTTPStatus.INTERNAL_SERVER_ERROR:
@@ -206,7 +207,7 @@ def _press(kind: str) -> Iterator[None]:
     try:
         _RUNNING.clear()
         _RUNNING.update({"kind": kind, "at": store_clock.iso(store_clock.now())})
-        _ASKED.upload = _ASKED.answered = False
+        _ASKED.upload = _ASKED.answered = _ASKED.written = False
         yield
     finally:
         _RUNNING.clear()
@@ -2273,6 +2274,15 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
         left = left_out + gone
         refused = [note.as_dict() for note in over]
         one = len(over) == 1
+        # A TICK EXEMPTS ONLY A KEPT SUGGESTION, and a new read keeps a typed price: a typed one has to change.
+        within = f"within {int(limit * 100)}% of what TCGplayer shows"
+        typed = sum(note.sku not in suggested for note in over)
+        if not typed:
+            next_step = f"Tick {'its row' if one else 'each row'} to send that price, or read the prices again."
+        elif typed == len(over):
+            next_step = f"Type {'a price' if one else 'each price'} {within}, then press again."
+        else:
+            next_step = f"Tick each suggested row to send its price, and type each other price {within}."
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "suggestion_past_cap",
@@ -2281,7 +2291,7 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
                 "refused": refused,
                 "sentence": (
                     f"{_named_cards(refused)} {'moves' if one else 'move'} {far} the price TCGplayer shows. "
-                    f"Tick {'its row' if one else 'each row'} to send that price, or read the prices again."
+                    f"{next_step}"
                 ),
                 **({"left_out": left} if left else {}),
             },
@@ -2530,6 +2540,8 @@ def _write_and_send(
     if download and payload.get("split_threshold"):
         argv.append("--split-threshold")
     argv += pipeline_routes._quantity_flags(payload)
+    # FROM HERE A DOWNLOAD'S FILE MAY STAND, until the store says no copy was counted.
+    _ASKED.written = download
     code, console = pipeline_routes._run_sync(argv, pipeline_routes.STEP_TIMEOUT_S)
     guard = _guard_line(console) or {}
     claim = Store().read().send_claims.get(stamp)
@@ -2550,6 +2562,7 @@ def _write_and_send(
         # directory is its scratch and goes with it; no receipt is left for a press that sent
         # nothing.
         shutil.rmtree(directory, ignore_errors=True)
+        _ASKED.written = False
         pipeline_routes._refuse_lost_prices()  # by its own name, never "the file was not written"
         if _json_line(console, "send_moved") is not None:
             raise _prices_moved(step)
@@ -2701,6 +2714,7 @@ def _settle(directory: Path, caught: BaseException) -> None:
         if claim is not None:
             _release(stamp, "stopped")
         shutil.rmtree(directory, ignore_errors=True)
+        _ASKED.written = False
         return
     if claim is not None and not on_disk.get("copies"):
         on_disk["copies"] = {sku: int(n) for sku, n in claim.skus.items() if int(n) > 0}
