@@ -6033,22 +6033,23 @@ test('a moved card’s old place draws no On Hand figure', async ({ page }) => {
   await expect(page.locator('.card-locations-row.is-current'), 'the row of a deleted card does not say where it is').toContainText('Not in any box now')
 })
 
-test('a delete refused over a move offers Undo Move, which sends that move’s undo', async ({ page }) => {
-  await open(page)
-  await page.route(/\/inventory\/2\/3\/remove$/, (route) =>
+/** Deletes a card of box 2 that the server refuses over the move of `aim`, and presses the Undo Move it offers.
+ *  Returns the bodies of the move undos sent. */
+async function undoAMoveFromARefusedDelete(page: Page, aim: { box: number; index: number; cid: string }) {
+  await page.route(/\/inventory\/2\/\d+\/remove$/, (route) =>
     route.fulfill({
       status: 409,
       json: {
         error: {
           code: 'renumber_blocked',
           message: 'A moved card above it keeps its old place on record. Press Undo Move to undo that move first.',
-          data: { undo_move: { box: 2, index: 6, cid: 'moved:six' } },
+          data: { undo_move: aim },
         },
       },
     }),
   )
   const moveUndos: unknown[] = []
-  await page.route(/\/inventory\/2\/6\/move$/, (route) => {
+  await page.route(new RegExp(`/inventory/${aim.box}/${aim.index}/move$`), (route) => {
     moveUndos.push(route.request().postDataJSON())
     return route.fulfill({ json: {} })
   })
@@ -6061,8 +6062,14 @@ test('a delete refused over a move offers Undo Move, which sends that move’s u
   const undoMove = page.getByRole('button', { name: 'Undo Move' })
   await expect(undoMove, 'the refusal offers the press it names').toBeVisible()
   await undoMove.click()
+  await expect(page.locator('.bn-toast', { hasText: 'Move undone' })).toBeVisible()
+  return moveUndos
+}
+
+test('a delete refused over a move offers Undo Move, which sends that move’s undo', async ({ page }) => {
+  await open(page)
+  const moveUndos = await undoAMoveFromARefusedDelete(page, { box: 2, index: 6, cid: 'moved:six' })
   await expect.poll(() => moveUndos).toEqual([{ undo: true, cid: 'moved:six' }])
-  await expect(page.locator('.bn-toast')).toContainText('Move undone')
 })
 
 test('a listing hold is named on the delete panel rather than discovered by pressing it', async ({
@@ -7168,7 +7175,7 @@ async function holdWrite(page: Page, url: RegExp, holds: (body: { undo?: boolean
 
 const currentIdentity = (page: Page) => page.locator('.card-locations-row.is-current .card-locations-identity')
 const tryAgain = (page: Page) => page.locator('.bn-toast').getByRole('button', { name: 'Try Again', exact: true })
-const toastSaying = (page: Page, words: string) => page.locator('.bn-toast', { hasText: words })
+const toastSaying = (page: Page, words: string | RegExp) => page.locator('.bn-toast', { hasText: words })
 
 const CID_14 = 'a1'.repeat(32)
 
@@ -7631,7 +7638,7 @@ for (const late of [
     press: (page: Page) => pressDanger(page, 'Release'),
     url: DANGER.Release.url,
     answer: 'lost',
-    said: ['The store did not confirm the Release of ME01 commons', 'Check the Listing-held count on that box.'],
+    said: ['The store did not confirm the Release of ME01 commons', 'Open Release on that box to see'],
   },
   {
     what: 'a Delete',
@@ -7648,7 +7655,8 @@ for (const late of [
     press: (page: Page) => pressDanger(page, 'Delete'),
     url: DANGER.Delete.url,
     answer: 'refused',
-    said: ['ME01 commons was not changed', 'Some of its cards are still listed. Press Release under Manage on that box'],
+    /* The wait comes first, and Release keeps its condition. */
+    said: ['ME01 commons was not changed', /once the listings clear.*If you have checked that TCGplayer holds none of them, open Release/],
     refusal: { code: 'box_not_empty_of_commitments', message: 'Box 2 holds listed cards: SKU 8937373, SKU 8937370.' },
   },
 ] as const) {
@@ -7744,8 +7752,8 @@ test('an Undo that answers while Manage is open leaves the sheet and its typed n
   await expect(sheet.getByLabel('Name', { exact: true }), 'the sheet lost its typed name').toHaveValue('Holo rares')
 })
 
-/* A WRITE THAT LANDS AFTER ITS SHEET CLOSED leaves its receipt for the next opening of that box, and of no other. */
-for (const landed of [
+/** The four writes of box 2's sheet that leave a receipt: what sends each, its answer and its receipt. */
+const RECEIPT_WRITES = [
   {
     what: 'a Move',
     write: /\/inventory\/2\/move$/,
@@ -7782,7 +7790,10 @@ for (const landed of [
     answer: (route: Route) => route.fallback(),
     receipt: DANGER[write].receipt,
   })),
-]) {
+]
+
+/* A WRITE THAT LANDS AFTER ITS SHEET CLOSED leaves its receipt for the next opening of that box, and of no other. */
+for (const landed of RECEIPT_WRITES) {
   test(`${landed.what} answered after its sheet closed shows its receipt when that box is opened again`, async ({ page }) => {
     await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
     let held = false
@@ -7818,6 +7829,35 @@ for (const landed of [
     await goToBox(page, 'ME01 spares')
     await manageAtTheFront(page, 'ME01 spares')
     await expect(sheet, 'this box is shown the receipt of another').not.toContainText(landed.receipt)
+  })
+}
+
+/* A RECEIPT DRAWN ON AN OPEN SHEET GOES WITH THAT OPENING: an Undo or a later move can make it false after it. */
+for (const landed of RECEIPT_WRITES.filter((write) => write.what === 'a Move' || write.what === 'a Claims write')) {
+  const moved = landed.what === 'a Move'
+  test(`${landed.what} answered on its open sheet shows its receipt for that opening only${moved ? ', and none after its Undo' : ''}`, async ({ page }) => {
+    await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    await page.route(landed.write, async (route) => {
+      if (route.request().method() !== landed.method) return route.fallback()
+      await landed.answer(route)
+    })
+    await landed.press(page)
+    const sheet = page.locator('.boxops-sheet')
+    await expect(sheet, 'control: the receipt stands on the sheet that sent the write').toContainText(landed.receipt)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await manageAtTheFront(page, 'ME01 commons')
+    await expect.soft(sheet, 'the receipt stands on a later opening').not.toContainText(landed.receipt)
+    if (!moved) return
+
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+    await undoAMoveFromARefusedDelete(page, { box: 2, index: 1, cid: 'moved:one' })
+    /* The dialog of the refused delete stands over the screen until it is dismissed. */
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await manageAtTheFront(page, 'ME01 commons')
+    await expect(sheet, 'the sheet says cards were moved after the Move was undone').not.toContainText(/Moved \d/)
   })
 }
 
@@ -7920,6 +7960,11 @@ for (const held of [
     const row = sheet.getByRole('button', { name: said.row })
     await expect(row, 'the row does not say it is at work').toContainText(said.running)
     await expect(row).toHaveAttribute('aria-busy', 'true')
+    for (const theme of ['light', 'dark'] as const) {
+      await wear(page, theme)
+      const word = '.boxops-sheet .bn-set-op[data-running="true"] .bn-set-op-detail'
+      expect.soft(await contrastOf(page, word, { faded: true }), `the running word is too faint to read in ${theme}`).toBeGreaterThanOrEqual(4.5)
+    }
     await row.click({ force: true })
     await expect(sheet.locator('.boxops-confirm'), 'the row opens a second press').toHaveCount(0)
 
