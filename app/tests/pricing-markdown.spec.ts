@@ -152,7 +152,7 @@ async function open(
     /** What `GET /pipeline/runs` lists. Default: none. */
     runs?: Record<string, unknown>[]
     /** The answers `prices.json` holds once an apply is in the wire, as another tab left them. Default: `answers`. */
-    answersAfterApply?: Record<string, { value: string; at?: string }>
+    answersAfterApply?: Record<string, { value: string; at?: string; channel?: string }>
     /** Do not wait for the screen and its rows: for a case where the defect stops the screen, so its own assert says so. */
     noWait?: boolean
     /** The cards a send left behind, as the read's table carries them (`markdown_stayed`). Default: none. */
@@ -3069,7 +3069,7 @@ test('a price file that moved under the press sends nothing, says so, and takes 
   await expect(sendCard(page), 'the card another tab repriced is named').toContainText('Articuno - 161/159: priced after this read, now goes at $25.00.')
   expect(count(wire, '/send'), 'nothing is sent').toBe(0)
   const pressed = wire.find((row) => row.path.endsWith('/apply'))?.body as { revision?: string } | undefined
-  expect(pressed?.revision, 'the press names the digest of the prices this screen read, so the server can refuse it').toBe('rev-1')
+  expect(pressed?.revision, 'the press names the digest of this screen’s own save of the typed price, so the server can refuse it').toBe('rev-2')
 
   const puts = () => wire.filter((row) => row.method === 'PUT')
   const before = puts().length
@@ -3409,20 +3409,27 @@ test('Read Again after TCGplayer moved a price carries the typed price to the ne
 /* "WILL NOT GO" IS SAID ONLY OF A CARD THE NEXT PRESS LEAVES BEHIND. A card it carries at the saved price goes at a new price. */
 test('a moved price file counts the cards the next press carries apart from the card it leaves', async ({ page }) => {
   const wire = await open(page, {
-    skus: [...TWO(), live({ sku: '8608000', name: 'Kled' })],
+    skus: [...TWO(), live({ sku: '8608000', name: 'Kled' }), live({ sku: '8608001', name: 'Iono' })],
     apply: () => ({ ok: true, exit_code: 0, wrote: false, moved: true, console: 'REFUSED', stamp: STAMP, revision: 'rev-moved' }),
     corpusRevisionAfterApply: 'rev-moved',
-    answersAfterApply: { '8608859': { value: '25.00' }, '8608464': { value: '26.00' }, '8608000': { value: 'unlisted' } },
+    /* Iono was saved by another tab as a card with no market price, which the apply does not read. */
+    answersAfterApply: {
+      '8608859': { value: '25.00' },
+      '8608464': { value: '26.00' },
+      '8608000': { value: 'unlisted' },
+      '8608001': { value: '4.00', channel: 'unknown' },
+    },
   })
-  for (const row of [0, 1, 2]) await typePrice(page, '17.50', row)
-  await page.getByRole('button', { name: 'Send 3 Prices to TCGplayer' }).click()
-  await expect(sendCard(page)).toContainText('The saved prices changed, so nothing was sent. Check them and press again. 2 cards go at new prices. 1 other card will not go.')
-  await expect(page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }), 'PRECONDITION: the next press carries two of the three').toBeEnabled()
-  await sendCard(page).getByRole('button', { name: 'Show 3 Cards' }).click()
+  for (const row of [0, 1, 2, 3]) await typePrice(page, '17.50', row)
+  await page.getByRole('button', { name: 'Send 4 Prices to TCGplayer' }).click()
+  await expect(sendCard(page)).toContainText('The saved prices changed, so nothing was sent. Check them and press again. 2 cards go at new prices. 2 other cards will not go.')
+  await expect(page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }), 'PRECONDITION: the next press carries two of the four').toBeEnabled()
+  await sendCard(page).getByRole('button', { name: 'Show 4 Cards' }).click()
   for (const [name, figure] of [
     ['Articuno - 161/159', 'priced after this read, now goes at $25.00'],
     ['Dunsparce - 120/159', 'priced after this read, now goes at $26.00'],
     ['Kled', 'kept off TCGplayer after this read'],
+    ['Iono', 'saved as a card with no market price, which a price change does not carry'],
   ]) {
     await expect(sendCard(page).locator('.send-names li', { hasText: name! }).locator('.send-figure'), `the reason of ${name}`).toHaveText(figure!)
   }
@@ -3525,23 +3532,48 @@ for (const reason of ['below_floor', 'not_live', 'sold_out', 'already', 'unchang
   })
 }
 
-/* A PRICE SAVED ON AN EARLIER VISIT THAT WILL NOT GO is said on its row and left out of the count, before any press. */
-test('an earlier price that will not go is said on its row and not counted', async ({ page }) => {
+/* A PRICE SAVED ON AN EARLIER VISIT THAT WILL NOT GO is said on its row and left out of the count, before any press. A lower
+   one keeps its words once the read is sent, and after a reload, when only the table says which cards went. */
+test('an earlier price that will not go is said on its row and not counted, before and after the send', async ({ page }) => {
   const cards = [
     { sku: '8608464', name: 'Dunsparce', asking: '5.0000', saved: '4.00', says: 'Not sent: an old, lower price' },
     { sku: '8608000', name: 'Kled', asking: '0.2000', saved: '0.30', says: 'Not sent: under $0.49 floor' },
     { sku: '8608001', name: 'Iono', asking: '5.0000', saved: '0.40', says: 'Not sent: under $0.49 floor' },
     { sku: '8608002', name: 'Mew ex', asking: '5.0000', saved: 'abc', says: 'Not sent: not a price' },
   ]
-  await open(page, {
+  const saved = Object.fromEntries(cards.map((card) => [card.sku, { value: card.saved }]))
+  let sends = 0
+  const wire = await open(page, {
     skus: [live(), ...cards.map((card) => live({ sku: card.sku, name: card.name, asking: card.asking }))],
-    answers: Object.fromEntries(cards.map((card) => [card.sku, { value: card.saved }])),
+    answers: saved,
+    answersAfterApply: { ...saved, '8608859': { value: '17.50' } },
+    filed: ['8608859'],
+    send: () => {
+      sends += 1
+      return { status: 200 }
+    },
+    sent: () => (sends > 0 ? ['8608859'] : undefined),
   })
+  const row = (name: string) => page.locator('.pricing-row', { hasText: name })
   await typePrice(page, '17.50')
   for (const card of cards) {
-    await expect.soft(page.locator('.pricing-row', { hasText: card.name }).locator('.pricing-stayed'), `the row of ${card.name}`).toHaveText(card.says)
+    await expect.soft(row(card.name).locator('.pricing-stayed'), `the row of ${card.name}`).toHaveText(card.says)
   }
-  await expect(page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }), 'only the typed price is counted').toBeEnabled()
+  const send = page.getByRole('button', { name: 'Send 1 Price to TCGplayer' })
+  await expect(send, 'only the typed price is counted').toBeEnabled()
+
+  await send.click()
+  await expect.poll(() => count(wire, '/send'), { message: 'PRECONDITION: the price is sent' }).toBe(1)
+  /* Kled's saved price is above its live one, so it never read as a price that came down. */
+  const lower = cards.filter((card) => card.name !== 'Kled')
+  for (const when of ['after the send', 'after a reload']) {
+    if (when === 'after a reload') await page.reload()
+    await expect(sendCard(page).locator('.pricing-bar-says'), `PRECONDITION: the read is sent, ${when}`).toHaveText('Sent 1 price to TCGplayer')
+    for (const card of lower) {
+      await expect.soft(row(card.name).locator('.pricing-stayed'), `the row of ${card.name}, ${when}`).toHaveText(card.says)
+    }
+    await expect.soft(row('Articuno'), `the sent row says nothing of it, ${when}`).not.toContainText('Not sent')
+  }
 })
 
 /* ANOTHER TAB CLEARS A SAVED PRICE: its box empties, so leaving the box can never save the old figure again. */
@@ -3587,7 +3619,7 @@ test('a send a moved price stops counts the moved price apart from the other car
     }),
   })
   await typePrice(page, '17.50')
-  await typePrice(page, '4.00', 1)
+  await typePrice(page, '0.30', 1)
   await page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }).click()
   await expect(sendCard(page)).toContainText('Nothing was sent. 1 price moved at TCGplayer. 1 other card was not sent.')
 })
