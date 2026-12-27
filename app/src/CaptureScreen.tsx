@@ -885,7 +885,7 @@ const startingAtNextCard = <T extends BoxRecord>(row: T): T => {
   const spans = row.sections_detail ?? []
   const last = spans[spans.length - 1]
   if (last === undefined || last.count !== 0 || row.on_hand == null) return row
-  return { ...row, sections_detail: [...spans.slice(0, -1), { ...last, start: row.on_hand + 1 }] }
+  return row
 }
 /** A divider that was taken out leaves no step: `landed` without any S, newest or older, that put it in. */
 const withoutDivider = (landed: Landed | null, div: string): Landed | null => {
@@ -2109,7 +2109,7 @@ export function CaptureScreen() {
     setLanded(of, (prev) => withoutDivider(prev, div))
     // Two boxes can hold one key, and a set-aside card of another box keeps its step.
     setKept(of, (prev) => {
-      if (prev === null) return null
+      if (prev === null || prev.to?.div === div) return null
       const after = prev.after.map((spot) => spot && gone(spot))
       if (prev.to?.div !== div) return { ...prev, next: prev.next && gone(prev.next), after }
       // `U` takes the S back, and the step of the cards from before it goes with it.
@@ -5030,7 +5030,7 @@ export function CaptureScreen() {
         const text =
           builtOn == null
             ? 'Move undone'
-            : 'Move undone. If a card after this one was sold or retired by mistake, undo that first. Then delete this card on Inventory. If that sale or retirement was right, this card stays.'
+            : 'Move undone. Delete the card on Inventory.'
         setUndoNote({ done: true, text, position: null, code: null, did: 0, want: 0, builtOn, held })
       } else {
         // NOT `U`: the strip leaves out a moved card, so `U` would take another one.
@@ -5773,10 +5773,6 @@ export function CaptureScreen() {
    * counted or kept, and where only the note asks for it: behind an S that started no section, or in front of one. */
   const cardOwed =
     Object.keys(keptIn).length > 0 ||
-    behindS > 0 ||
-    (owedSRef.current?.ahead ?? 0) > 0 ||
-    sectionNote?.cardBehind === true ||
-    sectionNote?.cardAhead === 'lost' ||
     declined > 0 ||
     swallowed.halted > 0 ||
     (triggerMode !== 'manual' && (motionDiag?.stalled ?? 0) > stallsSpent)
@@ -6413,8 +6409,8 @@ export function CaptureScreen() {
    * so does every card of the line: one sentence for them all would send another into that section. */
   const setAsideAndFeed = (spots: readonly Spot[], those: string, what: string, verb: string, tail: string) => {
     const step = `${verb} ${what}${tail}`
-    const named = spots.some((spot) => byNumberRef.current.has(spot)) ? spots : []
-    const pick = pickSteps(named, null, box, sectionsDetail, (name) => `pick ${name} and ${step}`, tail)
+    const named = spots.filter((spot) => byNumberRef.current.has(spot))
+    const pick = pickSteps(named, null, box, sectionsDetail, (name) => `pick ${name} and ${step}`, '')
     return pick.moved ? `Set ${those} aside, ${pick.said}.` : `Set ${those} aside and ${step}.`
   }
   /* The cards of an S that has caught up. A reload takes the line and its press away, so no press is named there. */
