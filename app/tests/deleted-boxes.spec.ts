@@ -498,7 +498,7 @@ async function openInventory(
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [] }) }),
   )
   await page.route(
-    /\/boxes$/,
+    /\/boxes(\?.*)?$/,
     options.boxesRoute ??
       ((route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(options.boxes ?? BOXES) })),
   )

@@ -4015,10 +4015,11 @@ class _ReadHold(NamedTuple):
     waits: bool  # one waits on the person
 
 
-def _read_hold(keys: Set[str], snapshot: "Snapshot") -> _ReadHold:
+def _read_hold(keys: Set[str], snapshot: "Snapshot", covered: bool) -> _ReadHold:
     """A send writes the Review entry (`cli/cmd_emit.py` `_queue_withheld`), and never over a question a person
     closed. A row's own line counts the held copies: a listed row's price change still goes, so the line never
-    reads as the whole row held."""
+    reads as the whole row held. `covered` is a card whose every copy TCGplayer already holds: nothing is held
+    back from it, so its line says only what to answer."""
     unqueued = waiting = False
     for key in keys:
         entries = [queue.entries.get(key) for queue in (snapshot.review, snapshot.parked)]
@@ -4027,20 +4028,18 @@ def _read_hold(keys: Set[str], snapshot: "Snapshot") -> _ReadHold:
         elif entries[0] is None:
             unqueued = True
 
-    def said(subject: str, words: str, them: str) -> str:
+    def said(words: str, them: str) -> str:
         step = f" Press Send to put {them} in Review." if unqueued else f" Answer {them} in Review." if waiting else ""
-        return f"{subject}: {words}.{step}"
+        return f"{words}.{step}"
 
     several = len(keys) > 1
     photo = "their photos" if several else "the photo"
+    why = f"the name read from {photo} does not match this card"
+    counted = f"{len(keys)} {'copies' if several else 'copy'} held back"
     return _ReadHold(
         # ONE HEADING SITS OVER ANY NUMBER OF ROWS, so its words hold for one card and for many.
-        heading=said("Held back", "a name read from a photo does not match its card", "each held card"),
-        line=said(
-            f"{len(keys)} {'copies' if several else 'copy'} held back",
-            f"the name read from {photo} does not match this card",
-            "them" if several else "it",
-        ),
+        heading=said("Held back: a name read from a photo does not match its card", "each held card"),
+        line=said(why[0].upper() + why[1:] if covered else f"{counted}: {why}", "them" if several else "it"),
         to_queue=unqueued,
         waits=unqueued or waiting,
     )
@@ -4600,8 +4599,8 @@ def _live_wire(
 
     EVERYTHING IS READ OFF DISK AND THE STORE; NOTHING IS FETCHED. The asking price is the newest
     live export's (`_newest_live_listing`), the market and the lowest price with shipping are the
-    `readings` table's, and the last sale is the card state `cmd_reprice.last_sales` reads (the
-    docstring of `_card_facts` says why never the event log). A store that would not open answers no rows.
+    `readings` table's, and the last sale is what `cmd_reprice.last_sales` reads: the sold cards, and
+    the sales a box delete keeps. A store that would not open answers no rows.
 
     Each row also carries the card's `name`, `set_name`, `market` and `low`, off that same `readings`
     row, and `image_url`: the resolver's answer for the reading's set and the export row's game and
@@ -4610,13 +4609,16 @@ def _live_wire(
     `market_listed`, the market on the day it went live, is the price archive's bucket that holds
     `first_seen_live` (`_market_on`). A SKU with no such bucket leaves the market-moved trigger off.
     `do_send` rebuilds every kept suggestion through this same function.
+
+    A row gains `sent_price` where its saved price went to TCGplayer and that asking price does not show it yet, or
+    `sent_read` where TCGplayer was read after that press's publish wait (`send_routes.sent_prices`).
     """
     if snapshot is None:
         try:
             snapshot = Store().read()
         except (files.StoreError, OSError, ValueError, TypeError):
             return []
-    _, live_now = _newest_live_listing()
+    live_name, live_now = _newest_live_listing()
     cells = _NEWEST_LIVE.get("cells") or {}
     last_sold = cmd_reprice.last_sales(snapshot.inventory)
     today = clock.central_day(clock.now()).isoformat()
@@ -4662,7 +4664,25 @@ def _live_wire(
                 "last_sold_at": sold,
             }
         )
-    return worklist.live_rows(listings, book.policy_for(), today)
+    rows = worklist.live_rows(listings, book.policy_for(), today)
+    # ONLY A ROW WITH A SAVED PRICE THE EXPORT DOES NOT SHOW asks the receipts, so most reads open none.
+    asked = {
+        row["sku"]: row["asking"]
+        for row in rows
+        if (answer := book.answers.get(row["sku"])) is not None
+        and isinstance(answer.value, str)
+        and answer.value != row["asking"]
+    }
+    from server import send_routes
+
+    read_at = None if live_name is None else readings_walk.live_export_at(live_name)
+    sent, past = send_routes.sent_prices(asked, read_at)
+    for row in rows:
+        if row["sku"] in sent:
+            row["sent_price"] = sent[row["sku"]]
+        if row["sku"] in past:
+            row["sent_read"] = past[row["sku"]]
+    return rows
 
 
 def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.StockImages"] = None) -> dict:
@@ -4912,7 +4932,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         listings = snapshot.inventory.listings
         # OPEN, TOO, WHILE A COPY HELD FOR A DISPUTED READ WAITS ON THE PERSON: a send puts it in Review, so
         # its run must stay on the list that sends.
-        held_for_read = {sku for sku, keys in ledger.disputed.items() if _read_hold(keys, snapshot).waits}
+        held_for_read = {sku for sku, keys in ledger.disputed.items() if _read_hold(keys, snapshot, False).waits}
         for run, parsed in tables:
             if any(
                 getattr(listings.get(str(one.get("sku"))), "held_copies", 0) > 0
@@ -5172,13 +5192,18 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             row["copies_out"] = ledger.held_out.get(sku, row.get("copies_out") or 0)
             row["at_cap"] = free == 0
             disputed_keys = ledger.disputed.get(sku)
-            hold = _read_hold(disputed_keys, snapshot) if disputed_keys and snapshot is not None else None
+            covered = ledger.held_out.get(sku, 0) >= ledger.on_hand.get(sku, 0)
+            hold = _read_hold(disputed_keys, snapshot, covered) if disputed_keys and snapshot is not None else None
             row["held_to_queue"] = hold is not None and hold.to_queue
-            nothing = "every copy is already at TCGplayer or has left the box" if hold is None else hold.heading
+            nothing: Optional[str] = "every copy is already at TCGplayer or has left the box"
+            if hold is not None and not covered:
+                # A HELD CARD THAT IS KEPT OFF IS FILED WITH WHAT IS KEPT OFF: no answer in Review sends it.
+                answer = book.answers.get(sku)
+                nothing = None if answer is not None and answer.is_hold else hold.heading
             row["nothing_to_add"] = None if free else nothing
             # THE ROW SAYS WHY ITS COPIES STAY BEHIND, whether or not it has others to send, or a listing of its own.
             row["held_for_read"] = None if hold is None else hold.line
-            row["held_for_read_copies"] = 0 if hold is None else len(disputed_keys)
+            row["held_for_read_copies"] = 0 if hold is None or covered else len(disputed_keys)
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {
@@ -8163,6 +8188,16 @@ def do_pricing_restore(payload: dict) -> dict:
     }
 
 
+#: (ticks file, SKU) for each kept tick a press on a screen dropped, until a press keeps one again. Held in memory:
+#: the file forgets a dropped tick, so after a restart a send says only that the store holds none.
+_DROPPED_TICKS: Set[Tuple[str, str]] = set()
+
+
+def tick_was_dropped(sku: str) -> bool:
+    """Whether a press on a screen dropped this SKU's kept tick since the server started, and none was kept since."""
+    return (str(corpus.ticks_path()), sku) in _DROPPED_TICKS
+
+
 def do_pricing_ticks(payload: dict) -> dict:
     """`POST /pricing/ticks` — keep the ticks the owner pressed on suggestions, and forget some.
 
@@ -8217,7 +8252,11 @@ def do_pricing_ticks(payload: dict) -> dict:
     if not all(isinstance(sku, str) and sku.isdigit() for sku in drop):
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "ticks_invalid", "The drop list holds TCGplayer ids.")
     with files.exclusive(files.inventory_dir()):
+        held = corpus.read_ticks()
         corpus.change_ticks(keep, drop)
+        ticks_file = str(corpus.ticks_path())
+        _DROPPED_TICKS.update((ticks_file, sku) for sku in drop if sku in held)
+        _DROPPED_TICKS.difference_update((ticks_file, sku) for sku in keep)
     return {"ok": True, "kept": len(keep), "dropped": len(drop)}
 
 
@@ -9416,7 +9455,7 @@ def _prices_refresh_steps(
     for game, group in by_game.items():
         file, problem = _game_catalog(group, game)
         if file is None:
-            problems.extend(f"{name}: {problem}" for name in group)
+            problems.append(problem)
         else:
             for name in group:
                 fetched.setdefault(name, []).append(file)
@@ -9436,7 +9475,7 @@ def _prices_refresh_steps(
         if result["ok"]:
             joined += 1
         else:
-            trouble.append(f"{name}: " + ((result["console"].strip().splitlines() or [""])[-1]))
+            trouble.append((result["console"].strip().splitlines() or [""])[-1])
     # RUNS WAITING AT PHASE JOIN are priced by the press that already joins them, which fetches or
     # reuses the game's export. A run whose last try left a problem is NOT tried again here (`do_run_match`
     # answers `problem_stands`, one fetch a day, D104): it stays waiting for its own "retry" press. That
@@ -9450,12 +9489,12 @@ def _prices_refresh_steps(
         elif answer.get("reason") == "cut_off":
             trouble.append("A match was stopped before it finished. Banchi tries it again.")
         elif answer.get("ran"):
-            trouble.append(f"{name}: {answer['problem']['message']}")
+            trouble.append(answer["problem"]["message"])
         elif answer.get("reason") == "running":
-            trouble.append(f"{name}: another match of this run is running.")
+            trouble.append("Another match of the same cards is running.")
         elif answer.get("reason") == "problem_stands":
             said = ((_read_match(_open_run(name)) or {}).get("problem") or {}).get("message") or "its last match left a problem."
-            held.append(f"{name} waits on its own problem until it is retried: {said}")
+            held.append(f"A match waits on its own problem until it is retried: {said}")
     pricerefresh.note_step(
         "join", not trouble, runs=len(fetched) + len(waiting), joined=joined, message=(trouble + held)[0] if trouble or held else ""
     )
@@ -9522,7 +9561,7 @@ def _refresh_worker(history: Optional[str]) -> None:
     finally:
         with _REFRESH_LOCK:
             # ONLY A "Refresh now" THAT RAN ARMS THE DOUBLE-PRESS GUARD; the Live tab's press is its own, and a skip fetched nothing.
-            _REFRESH.update(state=state, step=None, skip=skip, **({"finished_at": time.time()} if history is not None and skip is None else {}))
+            _REFRESH.update(state=state, step=None, skip=skip, skip_read=False, **({"finished_at": time.time()} if history is not None and skip is None else {}))
 
 
 def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> Tuple[HTTPStatus, dict]:
@@ -9542,7 +9581,7 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
                 "refresh_too_soon",
                 "Prices were refreshed a moment ago. Wait a few minutes before pressing again.",
             )
-        _REFRESH.update(state="running", step="listings", done=0, total=0, skip=None)
+        _REFRESH.update(state="running", step="listings", done=0, total=0, skip=None, skip_read=False)
     threading.Thread(target=_refresh_worker, args=(history,), name="prices-refresh", daemon=True).start()
     return HTTPStatus.ACCEPTED, {"state": "running", "started": True}
 
@@ -9550,10 +9589,14 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
 def do_prices_refresh_state() -> dict:
     """`GET /pipeline/prices/refresh` — `{state, step, done, total, note, skipped?}`. A local read.
     `skipped` is there where this server's last press was turned away. The note carries a skip too, but
-    the lock holder drops that copy as its run ends, which may be before the press has read it."""
+    the lock holder drops that copy as its run ends, which may be before the press has read it. So the
+    press's skip is answered once whatever the holder did, and after that only while a refresh still runs."""
     with _REFRESH_LOCK:
+        if _REFRESH.get("skip") and _REFRESH.get("skip_read") and not pricerefresh.refresh_running():
+            _REFRESH.update(state="idle", skip=None)
         state = {key: _REFRESH[key] for key in ("state", "step", "done", "total")}
         skip = _REFRESH.get("skip")
+        _REFRESH["skip_read"] = bool(skip)
     return {**state, "note": pricerefresh.read_status(), **({"skipped": skip} if skip else {})}
 
 
