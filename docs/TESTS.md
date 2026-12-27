@@ -129,7 +129,7 @@ None.
 | `app/tests/scaffold.spec.ts` | Every route inherits the page frame: one Page, one h1, the page width and top gap tokens, no sideways scroll, one fixed document title. | D121, D275, D276, D291 |
 | `app/tests/stability.spec.ts` | nothing on screen moves unless the person moved it. Case one: a screen holds its final frame from the first paint. | D313, D280 |
 | `app/tests/status-busy.spec.ts` | A status poll that the server answered, by a refusal or by the client's own probe, never draws the offline banner. | D207 |
-| `app/tests/theme-contrast.spec.ts` | Every word, mark and edge can be read on the ground it stands on, in every theme: each screen at 1440 wide, and a selected row, a tag, a notice, a state word and the Capture stage. The screenshot tool's route list names every screen. | D50, D313 |
+| `app/tests/theme-contrast.spec.ts` | Every word, mark and edge can be read on the ground it stands on, in every theme: each screen at 1440 wide, and a selected row, a tag, a notice, a state word, a press under the pointer, a finished Pricing row, an old trend strip and the Capture stage. The screenshot tool's route list names every screen. | D50, D313 |
 | `app/tests/themes.spec.ts` | The theme button cycles light, dark, Abyssal Bloom and Carnival Midway and the choice survives a reload; light and dark paint as before; both palettes keep body text readable; switching moves nothing. | D50, D313 |
 | `app/tests/wide.spec.ts` | Screens stay balanced at 1920px and 2560px wide, with no starved field or unbounded prose line. | D27, D123, D275 |
 | `app/tests/unit/kit-button-queued.unit.ts` | a press the app has taken and queued reads as queued on the kit Button, and a second press does not reach the caller. | D329 |

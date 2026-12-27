@@ -502,7 +502,7 @@
         "a.home-deck:focus-visible { outline: 2px solid var(--bn-accent) }"
       ],
       "spacing-off-scale": [
-        "@media (max-width: 767px), (hover: none) and (pointer: coarse) .home-more { margin: -11px calc(-1 * var(--bn-2)) }"
+        "@media (max-width: 639px), (hover: none) and (pointer: coarse) .home-more { margin: -11px calc(-1 * var(--bn-2)) }"
       ],
       "tracking": [
         ".home-stage-figure { letter-spacing: -0.02em }"
@@ -963,7 +963,7 @@
       ],
       "spacing-off-scale": [
         ".runs-box-text { gap: 1px }",
-        "@media (max-width: 767px), (hover: none) and (pointer: coarse) .runs-box-check::after { inset: -11px }"
+        "@media (max-width: 639px), (hover: none) and (pointer: coarse) .runs-box-check::after { inset: -11px }"
       ],
       "tracking": [
         ".runs-composer-title { letter-spacing: -0.02em }",
