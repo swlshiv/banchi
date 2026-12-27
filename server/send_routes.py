@@ -925,7 +925,7 @@ def _summary(
         # WHICH PRESS WROTE THIS RECEIPT, and what its answer would have said of the kept suggestions: a screen whose
         # answer was lost settles from these.
         "press_id": record.get("press_id"),
-        "kept_suggestions": _suggestion_notes(record),
+        "kept_suggestions": record.get("suggestions") or {},
         "kind": record.get("kind"),
         "state": state,
         "at": record.get("at"),
