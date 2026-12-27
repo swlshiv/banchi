@@ -16,7 +16,7 @@ import { Button, Icon, ServerSaid } from './kit'
 import { absoluteDate, clockTime } from './dates'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { describeFailure, getPricesRefresh, gotNoAnswer, needsSignIn, startPricesRefresh } from './server'
-import { listingsStoppedSays, SignInNotice, type SignIn } from './SignIn'
+import { SignInNotice, type SignIn } from './SignIn'
 import type { PricesRefreshState, RefreshStep } from './types'
 import './PricesAsOf.css'
 
@@ -129,7 +129,7 @@ function failureOf(state: PricesRefreshState): { readonly line: string; readonly
   for (const [name, step] of Object.entries(note?.steps ?? {})) {
     if (step === undefined || step.ok || !step.message) continue
     /* A step with no words of its own here (the whole refresh stopping) is already a sentence for the screen. */
-    const line = (name === 'listings' ? listingsStoppedSays(step.code) : null) ?? STEP_FAILED[name]
+    const line = STEP_FAILED[name]
     return line === undefined ? { line: step.message } : { line, said: step.message }
   }
   /* THE NOTE'S OWN MESSAGE REPEATS THE LISTINGS STEP'S, so it is drawn only where no step names the failure. */
