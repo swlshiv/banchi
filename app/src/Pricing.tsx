@@ -2908,8 +2908,7 @@ export function Pricing() {
       return next
     })
     /* A HOLD THAT ENDS ON ANOTHER READ SAYS NOTHING OVER THIS ONE: "these prices" would name this read's. */
-    /* The one list (`stamp` null) is elsewhere too: no Send there was ever off. */
-    const elsewhere = (hold: SendHold) => hold.stamp !== stamp
+    const elsewhere = (hold: SendHold) => stamp !== null && hold.stamp !== stamp
     for (const { hold, outcome } of ended) {
       if (outcome === 'live') {
         setSentOuts((all) => new Map(all).set(hold.stamp, null))
@@ -2918,6 +2917,8 @@ export function Pricing() {
       if (elsewhere(hold)) continue
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
       if (outcome === 'not_live') {
+        /* OVER THE ONE LIST (`stamp` null) no Send was ever off, and "these prices" would name its own. */
+        if (stamp === null) continue
         /* A CHECK THAT COULD NOT READ WHAT WAS SENT proved nothing about these prices. */
         const unread = sends.status?.markdown_outcomes?.some((one) => one.stamp === hold.stamp && one.unread) === true
         toast(
