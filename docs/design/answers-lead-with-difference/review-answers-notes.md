@@ -56,9 +56,9 @@ Read from `app/src/ReviewQueue.tsx` `sharedHead` and `CandidateButton`, and from
    - Gain: no name is cut. Loss: a long name makes one row taller.
    - Pick: yes.
 8. **No set code is drawn.** A candidate row carries `name`, `set`, `number`, `condition`, `market` and `rarity`
-   (`app/src/types.ts` `CandidateRow`). The export has no set code column. `pipeline/games.py` `set_aliases` holds
-   printed codes for Riftbound, and `GET /games` serves it. A queue entry names no game, so the screen cannot pick the
-   table: `Unleashed` is a Pokémon set name too. A set that the table does not name can print the same code (D333), so a
+   (`app/src/types.ts` `CandidateRow`). The export has no set code column. `pipeline/games.py` `GAMES` holds printed
+   codes for Riftbound, in the table `set_aliases` of that game, and `GET /games` serves it. A queue entry names no
+   game, so the screen cannot pick the table: `Unleashed` is a Pokémon set name too. A set that the table does not name can print the same code (D333), so a
    code on one answer alone can point at the wrong one.
    - Gain: nothing on screen is guessed. Loss: where two sets share a number, the set's name is the only thing he has.
    - Pick: ship without a code. A code needs a new field from `cli/resolve.py` `_candidate_rows`, outside this lane.
