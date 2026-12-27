@@ -802,6 +802,13 @@ function OwedTakeOffsLine({
     unsure > 0 ? `TCGplayer did not confirm the take-off of ${count(unsure, 'copy', 'copies')}, so ${unsure === 1 ? 'it' : 'they'} may have gone.` : ''
   /* ONE ENTRY STOPPED BY THE SIGN-IN STOPS THEM ALL, so the head says so and draws the press. */
   const mode = left === 0 ? 'done' : shown.some((entry) => viewOfEntry(entry) === 'nosession') ? 'nosession' : 'several'
+  /* While the line waits for the sign-in, no row offers its press, as that press stops the same way. */
+  const waitsSignIn = mode === 'nosession'
+  const needsPill = (
+    <Pill size="sm" tone="warn">
+      Needs sign-in
+    </Pill>
+  )
   const cards = count(shown.length, 'Card')
   return (
     <>
@@ -834,7 +841,7 @@ function OwedTakeOffsLine({
               <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${cards}`}</span>
             </span>
           </Button>
-          {mode === 'nosession' ? signInPress : null}
+          {waitsSignIn ? signInPress : null}
           {said}
         </>
       }
@@ -850,15 +857,16 @@ function OwedTakeOffsLine({
                 {entry.set_name === '' ? null : <span className="send-owed-set">{entry.set_name}</span>}
               </span>
               <span className="send-figure">{count(answer !== undefined && answer.taken > 0 ? answer.taken : ownedCopies(entry), 'copy', 'copies')}</span>
-              {view === 'offer' ? press(entry, 'Take It Off') : null}
-              {view === 'failed' ? press(entry, 'Try again', true) : null}
+              {waitsSignIn && (view === 'offer' || view === 'failed' || view === 'nosession') ? needsPill : null}
+              {!waitsSignIn && view === 'offer' ? press(entry, 'Take It Off') : null}
+              {!waitsSignIn && view === 'failed' ? press(entry, 'Try again', true) : null}
               {view === 'sent' ? <Pill tone="ok">Taken off</Pill> : null}
               {view === 'matches' ? <Pill tone="ok">Already matches</Pill> : null}
               {view === 'onway' ? <Pill>On its way</Pill> : null}
               {view === 'unconfirmed' ? (
                 <>
                   <Pill tone="warn">Not confirmed</Pill>
-                  {stillOwed.has(entryKey(entry)) ? press(entry, 'Try again', true) : null}
+                  {!waitsSignIn && stillOwed.has(entryKey(entry)) ? press(entry, 'Try again', true) : null}
                 </>
               ) : null}
               {view === 'failed' ? <ServerSaid detail={answer?.failure?.message || entry.failure} /> : null}
@@ -3312,12 +3320,12 @@ export function SendCard({
           detail={liveExpired.message}
           beside={
             <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={checkNow}>
-              Try again
+              Try Again
             </Button>
           }
           again={
             <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={checkNow}>
-              Try again
+              Try Again
             </Button>
           }
         />

@@ -9751,8 +9751,9 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
     answers 202 at once; steps 2 and 3 can outlast a request slot (DEBT11). One run goes at a
     time: a press while one runs answers `running` and starts nothing. A press inside
     `REFRESH_DEBOUNCE_S` of a finished run is refused unless the body says `force`, which the screen
-    sends only from "Try again". A saved Trends note that marks the live listings unread is not held off
-    either: the screen then says "Press Refresh Now". FREE, and only a press calls it."""
+    sends only from "Try Again", and from "Refresh Now" once a save has answered a stop at the sign-in.
+    A saved Trends note that marks the live listings unread is not held off either: the screen then says
+    "Press Refresh Now". FREE, and only a press calls it."""
     force = bool(payload.get("force"))
     with _REFRESH_LOCK:
         if _REFRESH["state"] == "running":
