@@ -117,7 +117,7 @@ function holding(batch: ShippingBatch | null): Pick<HubState, 'heldUntil' | 'los
 let releaseHub: (() => void) | null = null
 
 function holdHub(): void {
-  const waits = state.paste.trim() !== '' || (state.batch !== null && state.lost === null && state.batch.shipments > 0)
+  const waits = state.paste.trim() !== '' || (state.batch !== null)
   if (waits && releaseHub === null) releaseHub = holdUnsavedWork()
   if (!waits && releaseHub !== null) {
     releaseHub()
