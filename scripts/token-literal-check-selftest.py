@@ -8,12 +8,16 @@ types as strings and a `tokens.css` of its own, then runs `token-literal-check-p
 `token-literal-check.py` in it. It reads no stylesheet of this repository. `origin/main` in the
 throwaway repository is its merge base, so a case can show what a list may and may not do there.
 The check reads stylesheets with `postcss`, so `app/node_modules` must stand in this checkout.
+
+Protects: A number typed where a token belongs is red in a stylesheet, and the list of those that stand only shrinks.
+Governs: D256, D275, D280
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,7 +53,7 @@ SPACING = ["gap", "row-gap", "column-gap", "inset"] + [
 ]
 
 # The families the check had before: each keeps its own rule.
-KEPT_OFFENCES = {
+KEPT_OFFENSES = {
     **{f"sp-{p}": f"{p}: 4px;" for p in SPACING},
     **{f"du-{p}": f"{p}: opacity 480ms;" for p in ("transition", "animation")},
     **{f"du-{p}": f"{p}: 480ms;" for p in ("transition-duration", "transition-delay",
@@ -75,7 +79,7 @@ KEPT_LEGAL = """
 .d { width: 4px; height: 5px; font-size: 15px; }
 """
 
-NEW_OFFENCES = {
+NEW_OFFENSES = {
     "weight": "font-weight: 450;",
     "weight-as-token": "font-weight: 600;",
     "weight-important": "font-weight: 600 !important;",
@@ -205,7 +209,7 @@ class CheckCase(unittest.TestCase):
         self.assertGreen(repo, "control: a list just written is not accepted")
         return repo
 
-    def unnamed_offences(self, sheets):
+    def unnamed_offenses(self, sheets):
         repo = self.pinned({})
         for path, text in sheets.items():
             repo.write(path, text)
@@ -216,7 +220,7 @@ class CheckCase(unittest.TestCase):
 
 class TheFamiliesItHad(CheckCase):
     def test_every_size_spacing_tracking_duration_and_off_scale_literal_is_red(self):
-        code, missed = self.unnamed_offences(one_per_file(KEPT_OFFENCES))
+        code, missed = self.unnamed_offenses(one_per_file(KEPT_OFFENSES))
         self.assertEqual(missed, [], "a typed literal of a family the check had is not refused")
         self.assertEqual(code, 1)
 
@@ -228,7 +232,7 @@ class TheFamiliesItHad(CheckCase):
 
 class TheTypedNumbers(CheckCase):
     def test_every_typed_weight_layer_ring_line_height_and_corner_is_red(self):
-        code, missed = self.unnamed_offences(one_per_file(NEW_OFFENCES))
+        code, missed = self.unnamed_offenses(one_per_file(NEW_OFFENSES))
         self.assertEqual(missed, [], "a typed number is not refused")
         self.assertEqual(code, 1)
 
@@ -275,28 +279,35 @@ class TheList(CheckCase):
         sheet = "@media (max-width: 700px) {\n  .deep-one {\n    z-index: 63\n  }\n}\n"
         repo = self.pinned({"app/src/a.css": sheet})
         found = repo.entries(".deep-one")
-        self.assertEqual(len(found), 1, f"the list holds no one entry for the offence: {found}")
+        self.assertEqual(len(found), 1, f"the list holds no one entry for the offense: {found}")
         for part in ("app/src/a.css", "@media (max-width: 700px)", "z-index: 63"):
-            self.assertIn(part, found[0], "the entry does not say where the offence stands")
+            self.assertIn(part, found[0], "the entry does not say where the offense stands")
         repo.write("app/src/a.css", "/* moved down */\n\n\n" + sheet)
-        self.assertGreen(repo, "an offence that only moved down its file is refused")
+        self.assertGreen(repo, "an offense that only moved down its file is refused")
 
-    def test_an_entry_whose_offence_is_gone_is_red_copy_by_copy(self):
+    def test_an_entry_whose_offense_is_gone_is_red_copy_by_copy(self):
         two = ".a { font-size: 22px; }\n.a { font-size: 22px; }\n"
         repo = self.pinned({"app/src/a.css": two})
         repo.write("app/src/a.css", ".a { font-size: 22px; }\n")
-        self.assertRed(repo, "an entry that matches no offence is kept", "app/src/a.css")
+        self.assertRed(repo, "an entry that matches no offense is kept", "app/src/a.css")
         repo.pin()
-        self.assertGreen(repo, "an offence removed together with its entry is refused")
+        self.assertGreen(repo, "an offense removed together with its entry is refused")
 
     def test_a_renamed_selector_or_a_moved_rule_is_no_growth(self):
         repo = self.pinned({"app/src/a.css": ".old-name { font-size: 22px; }\n.stays { z-index: 5; }\n"})
         repo.commit_base()
         repo.write("app/src/a.css", ".new-name { font-size: 22px; }\n")
         repo.write("app/src/b.css", ".stays { z-index: 5; }\n")
-        self.assertRed(repo, "an offence the list does not name is accepted", "app/src/b.css")
+        self.assertRed(repo, "an offense the list does not name is accepted", "app/src/b.css")
         repo.pin()
         self.assertGreen(repo, "a renamed selector or a rule that moved is counted as growth")
+
+        # Growth is counted per typed number: one of two slots tokened leaves no new number.
+        repo = self.pinned({"app/src/a.css": ".a { padding: 8px 4px; }\n"})
+        repo.commit_base()
+        repo.write("app/src/a.css", ".a { padding: var(--bn-2) 4px; }\n")
+        repo.pin()
+        self.assertGreen(repo, "a declaration with one number fewer is counted as growth")
 
     def test_an_allow_entry_excuses_its_number_alone_and_is_red_once_it_matches_nothing(self):
         repo = self.pinned({})
@@ -318,6 +329,19 @@ class TheList(CheckCase):
                 repo.write("app/src/b.css", f".b {{ {decl}; }}\n")
                 repo.pin()
                 self.assertRed(repo, "a list longer than at the merge base is accepted", decl.split(":")[0])
+
+        # A family born on the branch: the check at the merge base has no `ring` key.
+        repo = self.pinned({"app/src/a.css": ".a { font-size: 22px; }\n"})
+        check = repo.root / "scripts/token-literal-check.py"
+        source = check.read_text(encoding="utf-8")
+        older, cut = re.subn(r'(?m)^    "ring": .*\n', "", source)
+        self.assertEqual(cut, 1, "the fixture found no one `ring` family to take out of the base")
+        check.write_text(older, encoding="utf-8")
+        repo.commit_base()
+        check.write_text(source, encoding="utf-8")
+        repo.write("app/src/b.css", ".b { outline-width: 3px; }\n")
+        repo.pin()
+        self.assertGreen(repo, "a family born on the branch may not list its first offense")
 
 
 if __name__ == "__main__":
