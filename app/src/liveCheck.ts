@@ -123,6 +123,7 @@ export function sendGotNoAnswer(failure: Failure): boolean {
   if ((failure.data as { not_sent?: boolean } | undefined)?.not_sent === true) return false
   const { code } = failure
   if (code === 'live_check_failed' || code === 'banchi_missing' || code === 'order_session_expired' || code.startsWith('tcg_')) return false
+  if (code === 'server_busy') return false // refused before any route ran
   return failureGotNoAnswer(failure)
 }
 

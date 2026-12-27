@@ -109,7 +109,7 @@ const STANDS_MS = 24 * 60 * 60 * 1000
 
 /** The failures a second press can fix. Everything else is a refusal: pressing again gets the
  *  same answer, so the card offers no retry for it. */
-const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refused', 'tcg_write_unreadable', 'tcg_session_expired', 'tcg_unreachable', 'step_timed_out', 'store_busy', 'unreachable'])
+const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refused', 'tcg_write_unreadable', 'tcg_session_expired', 'tcg_unreachable', 'step_timed_out', 'store_busy', 'server_busy', 'unreachable'])
 
 /** The refusals a new read of the list answers: each asks for that read, speaks of an unsaved price that the read drops,
  *  or speaks of a press that was running or unconfirmed then, which the read no longer shows as such. */
@@ -329,8 +329,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       return `A batch on this list has no prices file that can be read, so nothing was ${done}. Match that batch again, then ${press?.download ? 'write the file' : 'send'}.`
     default:
       /* The tcg_* codes come from the far side; any other unknown code does not blame it. */
-      if (!code.startsWith('tcg_') && said?.not_sent) {
-        return code === 'store_busy'
+      if (!code.startsWith('tcg_') && (said?.not_sent || code === 'server_busy')) {
+        return code === 'store_busy' || code === 'server_busy'
           ? `Banchi was busy, so nothing was ${done}. Try again in a moment.`
           : `Banchi could not finish this, so nothing was ${done}. Try again.`
       }
