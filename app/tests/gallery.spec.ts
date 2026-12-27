@@ -1742,7 +1742,7 @@ function kitParts(): Part[] {
 
 /** Add to `seen`, by part name, the states of the instances the page draws right now. */
 async function collect(page: Page, parts: readonly Part[], seen: Map<string, Set<string>>): Promise<void> {
-  const now = await page.evaluate(async (wanted) => {
+  const now = await page.evaluate(async ([wanted, long]) => {
     type Fiber = { type: unknown; child: Fiber | null; sibling: Fiber | null; return: Fiber | null; memoizedProps: Record<string, unknown>; stateNode: { current: Fiber } }
     const load = async (file: string) => (await import(file)) as Record<string, unknown>
     const names = new Map<unknown, string>()
@@ -1782,11 +1782,11 @@ async function collect(page: Page, parts: readonly Part[], seen: Map<string, Set
         const value = p[list]
         if (Array.isArray(value) && value.length === 0) states.push(`empty ${list}`)
       }
-      if (words(p, 0) >= 60) states.push('long words')
+      if (long.includes(name) && words(p, 0) >= 60) states.push('long words')
       out.push([name, states])
     }
     return out
-  }, parts)
+  }, [parts, HOLDS_THEIR_WORDS] as const)
   for (const [name, states] of now) {
     const had = seen.get(name) ?? new Set<string>()
     for (const state of states) had.add(state)
@@ -1824,25 +1824,32 @@ async function everythingDrawn(page: Page, parts: readonly Part[]): Promise<Map<
   return seen
 }
 
-test('every component the kit exports is drawn on the page', async ({ page }) => {
-  const parts = kitParts()
-  expect(parts.length, 'control: the kit source was read').toBeGreaterThan(40)
-  const seen = await everythingDrawn(page, parts)
-  expect([...seen.keys()], 'control: the page tree was read').toContain('Button')
-  const missing = parts.filter((p) => !seen.has(p.name) && NOT_ALONE[p.name] === undefined).map((p) => `${p.name} (${p.file})`)
-  expect(missing, 'kit components with no specimen on #/gallery').toEqual([])
-  const stale = Object.keys(NOT_ALONE).filter((name) => seen.has(name) || !parts.some((p) => p.name === name))
-  expect(stale, 'listed as not drawable alone, yet drawn or gone: take them off the list').toEqual([])
-})
+test.describe('the parts of the kit', () => {
+  /* Reading the kit's types takes seconds, so it is a hook's work and not a part of each case's time. */
+  test.beforeAll(() => {
+    kitParts()
+  })
 
-test('every state a part can take from its props is drawn', async ({ page }) => {
-  const parts = kitParts()
-  const seen = await everythingDrawn(page, parts)
-  expect(parts.flatMap((p) => p.states), 'control: the props were read').toContain('queued')
-  const missing = parts
-    .filter((p) => seen.has(p.name))
-    .flatMap((p) => p.states.filter((state) => !seen.get(p.name)!.has(state)).map((state) => `${p.name}: ${state}`))
-  expect(missing, 'states a part can take that the page never draws').toEqual([])
+  test('every component the kit exports is drawn on the page', async ({ page }) => {
+    const parts = kitParts()
+    expect(parts.length, 'control: the kit source was read').toBeGreaterThan(40)
+    const seen = await everythingDrawn(page, parts)
+    expect([...seen.keys()], 'control: the page tree was read').toContain('Button')
+    const missing = parts.filter((p) => !seen.has(p.name) && NOT_ALONE[p.name] === undefined).map((p) => `${p.name} (${p.file})`)
+    expect(missing, 'kit components with no specimen on #/gallery').toEqual([])
+    const stale = Object.keys(NOT_ALONE).filter((name) => seen.has(name) || !parts.some((p) => p.name === name))
+    expect(stale, 'listed as not drawable alone, yet drawn or gone: take them off the list').toEqual([])
+  })
+
+  test('every state a part can take from its props is drawn', async ({ page }) => {
+    const parts = kitParts()
+    const seen = await everythingDrawn(page, parts)
+    expect(parts.flatMap((p) => p.states), 'control: the props were read').toContain('queued')
+    const missing = parts
+      .filter((p) => seen.has(p.name))
+      .flatMap((p) => p.states.filter((state) => !seen.get(p.name)!.has(state)).map((state) => `${p.name}: ${state}`))
+    expect(missing, 'states a part can take that the page never draws').toEqual([])
+  })
 })
 
 /* HOVER AND FOCUS ARE HELD STILL ON THE PAGE, as `data-force-state` already holds a pressed one. A part has the
