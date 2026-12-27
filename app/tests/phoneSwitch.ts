@@ -10,7 +10,7 @@ import { settleMotion } from './motionSettled'
  * (`test.skip`) while the switch is off, any other width resizes as before. `phone.spec.ts`
  * and gallery's touch-screen block read `PHONE_SPECS_ON` directly. */
 export const PHONE_SPECS_ON = false
-export const PHONE_BELOW = 768
+export const PHONE_BELOW = 700
 export const PHONE_OFF_REASON = 'phone-width specs are off by the owner (PHONE_SPECS_ON in phoneSwitch.ts)'
 
 export const isPhoneWidth = (width: number): boolean => width < PHONE_BELOW
