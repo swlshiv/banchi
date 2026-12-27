@@ -1,4 +1,4 @@
-// Protects: Every screen's text passes the color contrast rule in every theme at 1440 wide, and the screenshot tool's route list names every screen.
+// Protects: Every word, mark and edge can be read on the ground it stands on, in every theme: each screen at 1440 wide, and a selected row, a tag, a notice, a state word and the Capture stage. The screenshot tool's route list names every screen.
 // Governs: D50, D313
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { THEMES } from '../src/deviceMemory'
 import { addAxe, runAxe } from './axe'
 import { settleFonts } from './fontsReady'
+import { settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import { ROUTE_TABLE } from './routeTable'
 import { sealEveryTest } from './shell'
@@ -16,18 +17,6 @@ import { wear } from './themeAttrs'
  * then drawn in each theme by the attributes that theme puts on `<html>`. */
 
 sealEveryTest({ store: true, cards: 40 })
-
-/** A contrast fault that stands, by screen, theme and element, with the reason. An entry that no longer
- *  happens fails its screen's case, so the list only shrinks. */
-const PALETTES = ['abyssal-bloom', 'carnival-midway']
-const listed = (themes: readonly string[], selectors: readonly string[], why: string) =>
-  themes.flatMap((theme) => selectors.map((selector) => ({ route: '/gallery', theme, selector, why })))
-const PALETTE_WHY = "the palette's own danger or live color is under 4.5:1 on its tint; the palettes wait for the redesign"
-const KNOWN = [
-  ...listed(PALETTES, ['.bn-btn-danger', '.bn-pill-danger', 'data-kit-open="confirm"', 'data-kit-open="busy-confirm"'], PALETTE_WHY),
-  ...listed(['carnival-midway'], ['.bn-pill-live'], PALETTE_WHY),
-  ...listed(['dark', ...PALETTES], ['.bn-set-op-detail'], 'the reason `AXE_KNOWN` in `gallery.spec.ts` gives for the same row'),
-]
 
 /** The screen's own ready mark: its frame is drawn and nothing but the kit page's busy specimens is still
  *  loading. It fails rather than measure a skeleton. */
@@ -46,8 +35,7 @@ for (const route of ROUTE_TABLE) {
     await ready(page, route.path)
     await addAxe(page)
 
-    const unlisted: string[] = []
-    const seen = new Set<number>()
+    const faint: string[] = []
     const grounds = new Set<string>()
     for (const { id } of THEMES) {
       await wear(page, id)
@@ -56,18 +44,329 @@ for (const route of ROUTE_TABLE) {
         runOnly: { type: 'rule', values: ['color-contrast'] },
       })
       expect(judged, `${route.path} in ${id}: the contrast rule judged no text`).toBeGreaterThan(0)
-      for (const v of violations) {
-        const at = KNOWN.findIndex((k) => k.route === route.path && k.theme === id && v.target.includes(k.selector))
-        if (at >= 0) seen.add(at)
-        else unlisted.push(`${route.path} ${id}: ${v.target}. ${v.says}`)
-      }
+      for (const v of violations) faint.push(`${route.path} ${id}: ${v.target}. ${v.says}`)
     }
     expect(grounds.size, 'control: each theme painted its own colors').toBe(THEMES.length)
-    expect(unlisted, `text too faint to read:\n${unlisted.join('\n')}`).toEqual([])
-    const stale = KNOWN.filter((k, at) => k.route === route.path && !seen.has(at)).map((k) => `${k.theme} ${k.selector}`)
-    expect(stale, 'listed faults that are gone: take them off the list').toEqual([])
+    expect(faint, `text too faint to read:\n${faint.join('\n')}`).toEqual([])
   })
 }
+
+/* THE GROUNDS, AS THEY ARE DRAWN. Each probe wears the class a screen wears, on `#/gallery`, where every sheet
+ * of the app is loaded. A probe's markup names the element whose background is chosen (`data-host`), the element
+ * whose ground is asked for (`data-probe`) and the words measured on it (`data-word`). A canvas composites the
+ * backgrounds, the opacity of each element and the word's own color, so the number is the pixel that is drawn. */
+type Rgb = readonly number[]
+type Drawn = { ground: Rgb; words: { name: string; ink: Rgb; ground: Rgb }[] }
+
+/* Two grounds no token holds: an opaque ground reads the same on both. */
+const SENTINELS = ['rgb(255, 0, 255)', 'rgb(0, 255, 0)'] as const
+const PAGE_GROUNDS = ['var(--bn-bg)', 'var(--bn-surface)', 'var(--bn-surface-3)'] as const
+
+const BLOOMS: readonly string[] = ['abyssal-bloom', 'carnival-midway']
+
+/** Put the markup on the page, alone and on top, so a pointer can reach it. */
+async function mount(page: Page, html: string): Promise<void> {
+  await page.evaluate((markup) => {
+    document.getElementById('contrast-probe')?.remove()
+    const box = document.createElement('div')
+    box.id = 'contrast-probe'
+    box.style.cssText = 'position:fixed;top:0;left:0;width:480px;z-index:2147483647'
+    box.innerHTML = markup
+    document.body.append(box)
+  }, html)
+  await settleMotion(page)
+}
+
+async function drawn(page: Page, under: string): Promise<Drawn> {
+  return page.evaluate((hostGround) => {
+    const box = document.getElementById('contrast-probe')!
+    const host = box.querySelector<HTMLElement>('[data-host]')!
+    host.style.background = hostGround
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const paint = canvas.getContext('2d', { willReadFrequently: true })!
+    const pixel = () => Array.from(paint.getImageData(0, 0, 1, 1).data.slice(0, 3))
+    const fill = (color: string, alpha: number) => {
+      paint.globalAlpha = alpha
+      paint.fillStyle = color
+      paint.fillRect(0, 0, 1, 1)
+    }
+    const under = (el: Element) => {
+      const chain: Element[] = []
+      for (let e: Element | null = el; e && e !== host.parentElement; e = e.parentElement) chain.unshift(e)
+      let alpha = 1
+      for (const e of chain) {
+        const style = getComputedStyle(e)
+        alpha *= Number(style.opacity)
+        fill(style.backgroundColor, alpha)
+        /* a flat tint laid over a ground as a gradient of one color */
+        for (const flat of style.backgroundImage.matchAll(/linear-gradient\(((?:rgba?|color)\([^)]*\))/g)) fill(flat[1]!, alpha)
+      }
+      return { alpha, ground: pixel() }
+    }
+    const probe = box.querySelector('[data-probe]')!
+    return {
+      ground: under(probe).ground,
+      words: Array.from(box.querySelectorAll<HTMLElement>('[data-word]')).map((el) => {
+        const { alpha, ground } = under(el)
+        fill(getComputedStyle(el).color, alpha)
+        return { name: el.dataset.word ?? '', ink: pixel(), ground }
+      }),
+    }
+  }, under)
+}
+
+/** A color as a canvas draws it over `base`; `share` is how much of it is laid. */
+async function over(page: Page, color: string, base: string, share = 1): Promise<Rgb> {
+  return page.evaluate(
+    ([color, base, share]) => {
+      const resolve = (css: string) => {
+        const el = document.createElement('span')
+        el.style.color = css
+        document.body.append(el)
+        const value = getComputedStyle(el).color
+        el.remove()
+        return value
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const paint = canvas.getContext('2d', { willReadFrequently: true })!
+      paint.fillStyle = resolve(base as string)
+      paint.fillRect(0, 0, 1, 1)
+      paint.globalAlpha = share as number
+      paint.fillStyle = resolve(color as string)
+      paint.fillRect(0, 0, 1, 1)
+      return Array.from(paint.getImageData(0, 0, 1, 1).data.slice(0, 3))
+    },
+    [color, base, share] as const,
+  )
+}
+
+const hex = (rgb: Rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`
+const apart = (a: Rgb, b: Rgb) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)))
+const ratio = (a: Rgb, b: Rgb) => {
+  const light = (rgb: Rgb) => {
+    const [r, g, bl] = rgb.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!
+  }
+  const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x)
+  return (hi! + 0.05) / (lo! + 0.05)
+}
+/* Each word under 4.5 to 1, as one line of the failure. */
+const faintWords = (at: string, shot: Drawn) =>
+  shot.words.filter((w) => ratio(w.ink, w.ground) < 4.5).map((w) => `${at}: ${w.name} ${ratio(w.ink, w.ground).toFixed(2)} to 1`)
+const word = (name: string, attrs: string) => `<span data-word="${name}" ${attrs}>Word</span>`
+
+async function gallery(page: Page): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
+  await setViewport(page, { width: 1440, height: 900 })
+  await page.goto('/#/gallery')
+  await ready(page, '/gallery')
+}
+
+/* The words a row carries. A name that is not built yet falls back to the color that does that job today. */
+const ROW_WORDS = [
+  word('the name', ''),
+  word('a value', 'style="color:var(--bn-ink-2)"'),
+  word('a quiet word', 'style="color:var(--bn-ink-3)"'),
+  word('a link', 'style="color:var(--bn-link, var(--bn-accent))"'),
+  word('an ok state word', 'class="pricing-state-ok"'),
+  word('a warning state word', 'class="pricing-state-warn"'),
+  word('a danger state word', 'style="color:var(--bn-word-danger, var(--bn-danger))"'),
+  word('a live state word', 'style="color:var(--bn-word-live, var(--bn-live))"'),
+].join(' ')
+
+const SELECTED_ROWS = [
+  ['button', 'class="bn-list-row" aria-selected="true"'],
+  ['button', 'class="bn-list-row" aria-current="true"'],
+  ['button', 'class="browse-boxcell" aria-current="true"'],
+  ['button', 'class="browse-row" aria-current="true"'],
+  ['div', 'class="orders-index-item is-selected"'],
+  ['button', 'class="orders-walk-press" aria-current="true"'],
+  ['div', 'class="review-row" aria-current="true"'],
+  ['button', 'class="run-row" aria-current="true"'],
+  ['button', 'class="bn-cmdk-item" aria-selected="true"'],
+] as const
+
+test('a selected row stands on one opaque ground in every theme, under the pointer too, and its words can be read', async ({ page }) => {
+  await gallery(page)
+  const seeThrough: string[] = []
+  const wrongGround: string[] = []
+  const hoverSeeThrough: string[] = []
+  const faint: string[] = []
+  for (const { id } of THEMES) {
+    await wear(page, id)
+    /* light lays its own 10%, dark its own 14%, and the two blooms come down from 16% to 10% */
+    const share = BLOOMS.includes(id) ? 0.1 : null
+    const want = share
+      ? await over(page, 'var(--bn-accent)', 'var(--bn-surface)', share)
+      : await over(page, 'var(--bn-accent-tint)', 'var(--bn-surface)')
+    for (const [tag, attrs] of SELECTED_ROWS) {
+      const at = `${id} ${attrs}`
+      await page.mouse.move(1000, 800)
+      await mount(page, `<div data-host><${tag} ${attrs} data-probe>${ROW_WORDS}</${tag}></div>`)
+      const [a, b] = [await drawn(page, SENTINELS[0]), await drawn(page, SENTINELS[1])]
+      if (apart(a.ground, b.ground) > 1) seeThrough.push(at)
+      for (const ground of PAGE_GROUNDS) {
+        const shot = await drawn(page, ground)
+        if (apart(shot.ground, want) > 1) wrongGround.push(`${at} on ${ground}: ${hex(shot.ground)}, not ${hex(want)}`)
+        faint.push(...faintWords(`${at} on ${ground}`, shot))
+      }
+      await page.locator('#contrast-probe [data-probe]').hover()
+      await settleMotion(page)
+      const [c, d] = [await drawn(page, SENTINELS[0]), await drawn(page, SENTINELS[1])]
+      if (apart(c.ground, d.ground) > 1) hoverSeeThrough.push(at)
+    }
+  }
+  expect.soft(seeThrough, 'selected rows whose ground shows what is under them').toEqual([])
+  expect.soft(hoverSeeThrough, 'selected rows that turn see-through under the pointer').toEqual([])
+  expect.soft(wrongGround, 'selected rows that are not the accent tint over the surface').toEqual([])
+  expect.soft(faint, 'words too faint on a selected row').toEqual([])
+})
+
+const TAGS = [
+  ...['accent', 'ok', 'warn', 'danger', 'live'].map((tone) => `class="bn-pill bn-pill-${tone}"`),
+  'class="review-chip review-chip-warn"',
+  'class="review-chip review-chip-sorted"',
+  'class="review-tag review-tag-sorted"',
+]
+/* A notice's words, by the classes its own screen gives them. `the quiet words` are the faintest it carries. */
+const NOTICE_WORDS = [
+  word('the title', 'class="bn-notice-title"'),
+  word('the sentence', 'class="bn-notice-body"'),
+  word('the quiet words', 'class="bn-notice-code"'),
+].join(' ')
+const BANNER_WORDS = [word('the title', ''), word('the sentence', '')].join(' ')
+const REASON_WORDS = [
+  word('the title', 'class="orders-line-says"'),
+  word('the sentence', 'class="orders-line-remedy"'),
+  word('the quiet words', 'class="orders-line-breakdown"'),
+].join(' ')
+const NOTICES = [
+  ...['', ' bn-notice-ok', ' bn-notice-warn', ' bn-notice-danger'].map((tone) => [`class="bn-notice${tone}"`, NOTICE_WORDS] as const),
+  ...['is-warn', 'is-danger'].map((tone) => [`class="codes-banner ${tone}"`, BANNER_WORDS] as const),
+  ...['ok', 'warn', 'danger'].map((tone) => [`class="orders-reason orders-reason-${tone}"`, REASON_WORDS] as const),
+]
+
+test('a tag and a notice stand on an opaque tint of their tone in every theme, and their words can be read', async ({ page }) => {
+  await gallery(page)
+  const seeThrough: string[] = []
+  const untinted: string[] = []
+  const faint: string[] = []
+  const quiet: string[] = []
+  const cases = [...TAGS.map((attrs) => [attrs, word('its word', '')] as const), ...NOTICES]
+  for (const { id } of THEMES) {
+    await wear(page, id)
+    const surface = await over(page, 'var(--bn-surface)', 'var(--bn-surface)')
+    const ink2 = hex(await over(page, 'var(--bn-ink-2)', 'var(--bn-surface)'))
+    for (const [attrs, words] of cases) {
+      const at = `${id} ${attrs}`
+      await mount(page, `<div data-host><div ${attrs} data-probe>${words}</div></div>`)
+      const [a, b] = [await drawn(page, SENTINELS[0]), await drawn(page, SENTINELS[1])]
+      if (apart(a.ground, b.ground) > 1) seeThrough.push(at)
+      for (const ground of PAGE_GROUNDS) {
+        const shot = await drawn(page, ground)
+        if (apart(shot.ground, surface) <= 1) untinted.push(`${at} on ${ground}`)
+        faint.push(...faintWords(`${at} on ${ground}`, shot))
+      }
+      const faintest = (await drawn(page, 'var(--bn-surface)')).words.find((w) => w.name === 'the quiet words')
+      if (faintest && hex(faintest.ink) !== ink2) quiet.push(`${at}: ${hex(faintest.ink)}, not ${ink2}`)
+      /* the same tag on a selected row */
+      await mount(page, `<div data-host><div class="bn-list-row" aria-selected="true"><div ${attrs} data-probe>${words}</div></div></div>`)
+      faint.push(...faintWords(`${at} on a selected row`, await drawn(page, 'var(--bn-surface)')))
+    }
+  }
+  expect.soft(seeThrough, 'tags and notices whose ground shows what is under them').toEqual([])
+  expect.soft(untinted, 'tags and notices that lost the tint of their tone').toEqual([])
+  expect.soft(quiet, "a notice's quiet words are ink-2").toEqual([])
+  expect.soft(faint, 'words too faint on a tag or a notice').toEqual([])
+})
+
+/* The text colors of each look. `word-*` is a state word that stands alone; `danger` and `live` are the fills and
+ * marks, which keep their reds, and money keeps its color. */
+const COLORS: Record<string, Record<string, string>> = {
+  light: { 'word-ok': '#11733a', 'word-warn': '#a14b09', 'word-danger': '#b3123e', 'word-live': '#a53f12', 'ink-3': '#666c76', danger: '#b91c1c', live: '#d63d2b', money: '#0f1217' },
+  dark: { 'word-ok': '#3ddc84', 'word-warn': '#f5a524', 'word-danger': '#f6799c', 'word-live': '#ffab70', 'ink-3': '#88909d', danger: '#ff5c5c', live: '#ff6a58', money: '#eef0f4' },
+  'abyssal-bloom': { 'word-ok': '#4dffb8', 'word-warn': '#ffb020', 'word-danger': '#ff5f81', 'word-live': '#fe6644', 'ink-3': '#8bb3c4', danger: '#ff2e6d', live: '#ff5a36', money: '#ffd76a' },
+  'carnival-midway': { 'word-ok': '#4dff9e', 'word-warn': '#ffab2e', 'word-danger': '#ff4a72', 'word-live': '#fe514b', 'ink-3': '#ad95c6', danger: '#ff1a63', live: '#ff3b3b', money: '#ffe066' },
+}
+
+test('each look has the new color names, its text colors, and keeps its fills, marks and money', async ({ page }) => {
+  await gallery(page)
+  expect(THEMES.map((t) => t.id as string).sort(), 'control: the table names every theme').toEqual(Object.keys(COLORS).sort())
+  for (const { id } of THEMES) {
+    await wear(page, id)
+    const missing = await page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement)
+      return ['--bn-link', '--bn-track', '--bn-row-here', '--bn-word-ok', '--bn-word-warn', '--bn-word-danger', '--bn-word-live'].filter(
+        (name) => root.getPropertyValue(name).trim() === '',
+      )
+    })
+    expect.soft(missing, `${id}: names that are not built`).toEqual([])
+    for (const [name, value] of Object.entries(COLORS[id]!)) {
+      expect.soft(hex(await over(page, `var(--bn-${name}, transparent)`, 'rgb(1, 2, 3)')), `${id}: --bn-${name}`).toBe(value)
+    }
+    if (missing.length) continue
+    expect.soft(hex(await over(page, 'var(--bn-link)', 'rgb(1, 2, 3)')), `${id}: a link is the accent`).toBe(hex(await over(page, 'var(--bn-accent)', 'rgb(1, 2, 3)')))
+    const onPink = await over(page, 'var(--bn-row-here)', SENTINELS[0])
+    expect.soft(apart(onPink, await over(page, 'var(--bn-row-here)', SENTINELS[1])), `${id}: --bn-row-here is opaque`).toBeLessThanOrEqual(1)
+  }
+})
+
+/* A state word that stands alone, by the class a screen gives it. */
+const STATE_WORDS = [
+  ['word-ok', 'pricing-state-ok', 'class="pricing-state pricing-state-ok"'],
+  ['word-warn', 'pricing-state-warn', 'class="pricing-state pricing-state-warn"'],
+  ['word-warn', 'pricing-flag', 'class="pricing-flag" data-tone="warn"'],
+  ['word-warn', 'pricing-reason', 'class="pricing-reason" data-tone="warn"'],
+  ['word-warn', 'pricemovers-read', 'class="pricemovers-read" data-failed="true"'],
+  ['word-warn', 'pricesasof-read', 'class="pricesasof-read" data-failed="true"'],
+  ['word-warn', 'codes-unclaimed', 'class="codes-unclaimed"'],
+  ['word-warn', 'capture-meta-alert', 'class="capture-meta-alert"'],
+  ['word-danger', 'pricing-sheet-bad', 'class="pricing-sheet-bad"'],
+] as const
+
+test('a state word that stands alone takes the word color of its tone, and can be read on every ground', async ({ page }) => {
+  await gallery(page)
+  const wrong: string[] = []
+  const faint: string[] = []
+  for (const { id } of THEMES) {
+    await wear(page, id)
+    for (const [tone, name, attrs] of STATE_WORDS) {
+      await mount(page, `<div data-host><div data-probe>${word(name, attrs)}</div></div>`)
+      for (const ground of [...PAGE_GROUNDS, 'var(--bn-surface-2)']) {
+        const shot = await drawn(page, ground)
+        faint.push(...faintWords(`${id} on ${ground}`, shot))
+        const ink = hex(shot.words[0]!.ink)
+        if (ground === 'var(--bn-surface)' && ink !== COLORS[id]![tone]) wrong.push(`${id} ${name}: ${ink}, not ${COLORS[id]![tone]}`)
+      }
+    }
+  }
+  expect.soft(wrong, 'state words that do not wear the word color of their tone').toEqual([])
+  expect.soft(faint, 'state words too faint to read').toEqual([])
+})
+
+/* The Capture stage is a ground of its own, dark in every theme. */
+test('the Capture stage keeps its quiet words and its edges readable in every theme', async ({ page }) => {
+  await gallery(page)
+  const faint: string[] = []
+  const words = [word('a quiet word', 'style="color:var(--vf-ink-3)"'), word('a quiet kit word', 'style="color:var(--bn-ink-3)"')].join(' ')
+  const edges = [word('a mark', 'style="color:var(--bn-ink-4)"'), word("a field's edge", 'style="color:var(--bn-field-edge)"')].join(' ')
+  for (const { id } of THEMES) {
+    await wear(page, id)
+    for (const ground of ['var(--vf-bg)', 'var(--vf-bg-2)']) {
+      await mount(page, `<section class="capture-stage"><div data-host><div data-probe>${words} ${edges}</div></div></section>`)
+      const shot = await drawn(page, ground)
+      expect(shot.words, 'control: the stage drew its four probes').toHaveLength(4)
+      for (const w of shot.words) {
+        const floor = w.name.includes('word') ? 4.5 : 3
+        const got = ratio(w.ink, w.ground)
+        if (got < floor) faint.push(`${id} on ${ground}: ${w.name} ${got.toFixed(2)} to 1, under ${floor}`)
+      }
+    }
+  }
+  expect(faint, 'words or edges too faint on the stage').toEqual([])
+})
 
 test('the screenshot tool names every screen, in the two themes it takes', () => {
   const shoot = JSON.parse(readFileSync(fileURLToPath(new URL('../../.claude/shoot.json', import.meta.url)), 'utf8')) as {
