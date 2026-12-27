@@ -12118,7 +12118,7 @@ async function typeKept(page: Page, wire: Wire[], one: Kept, text: string): Prom
   await expect.poll(() => unloadPrevented(page), 'the save of the typed price is answered').toBe(false)
 }
 /** Leaves Pricing for another screen and comes back, or reloads the tab. `away` runs on the other screen. */
-async function leaveAndReturn(page: Page, how: 'a move to another screen' | 'a reload', away?: () => Promise<void>): Promise<void> {
+async function leaveAndReturn(page: Page, how: 'a move to another screen' | 'a reload', away?: () => Promise<void>, drawn = 'Nunu'): Promise<void> {
   if (how === 'a reload') await page.reload()
   else {
     await openScreen(page, PLAIN_SCREEN)
@@ -12126,7 +12126,7 @@ async function leaveAndReturn(page: Page, how: 'a move to another screen' | 'a r
     await away?.()
     await openScreen(page, PRICING_HASH)
   }
-  await expect(rowNamed(page, 'Nunu'), 'precondition: the list is drawn again').toBeVisible()
+  await expect(rowNamed(page, drawn), 'precondition: the list is drawn again').toBeVisible()
 }
 /** Every browser question the page asks from here on. Each is answered yes. */
 function questionsAsked(page: Page): string[] {
@@ -12354,21 +12354,111 @@ for (const [over, before] of [
   })
 }
 
-test('one list: a price saved since wins over one typed while no batch held the card', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  const unheld = KEPT[1]
-  let holds = false
-  let wire: Wire[] = []
-  wire = await open(page, {
-    ...keptStore(() => wire),
-    skus: () => [sku(), atCap('9000005', 'Nunu', '2.00'), ...(holds ? [nowHeld()] : [])],
-    decisions: () => (holds ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: { [unheld.sku]: '3.10' } } : null),
+for (const [when, one] of [
+  ['no batch held the card', KEPT[1]],
+  ['a batch held it', KEPT[0]],
+] as const) {
+  test(`one list: a price saved since wins over one typed while ${when}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const heldAtTyping = one.who === 'a batch holds'
+    let since = false
+    let wire: Wire[] = []
+    wire = await open(page, {
+      ...keptStore(() => wire),
+      skus: () => [sku(), atCap('9000005', 'Nunu', '2.00'), ...(since && !heldAtTyping ? [nowHeld()] : [])],
+      /* Another tab or device saves 3.10 over what this one typed. */
+      decisions: () => {
+        const saved = since ? { [one.sku]: '3.10' } : sentAnswers(wire)
+        return Object.keys(saved).length === 0 ? null : { rule: 'match', basis: 'market', sub_threshold: null, overrides: saved }
+      },
+    })
+    await typeKept(page, wire, one, '2.25')
+    since = true
+    await leaveAndReturn(page, 'a move to another screen')
+    await expect(keptField(page, one), 'the price saved since is not the one drawn').toHaveValue('3.10')
+    if (heldAtTyping) {
+      await expect(rowNamed(page, one.name).getByText('You', { exact: true }), 'the price saved since does not read as the owner’s').toBeVisible()
+      await expect(rowNamed(page, one.name).getByText('Not sent. Retype it.', { exact: true }), 'the row does not say the saved price stays').toBeVisible()
+    }
+    const named = (await sendNames(page, wire, one)).map((price) => price.price)
+    if (heldAtTyping) expect(named, 'a price this tab did not type was sent').toEqual([])
+    else expect(named, 'the older typed price rode over the saved one').not.toContain('2.25')
   })
-  await typeKept(page, wire, unheld, '2.25')
-  holds = true
-  await leaveAndReturn(page, 'a move to another screen')
-  await expect(keptField(page, unheld), 'the price saved since is not the one drawn').toHaveValue('3.10')
-  expect((await sendNames(page, wire, unheld)).map((named) => named.price), 'the older typed price rode over the saved one').not.toContain('2.25')
+}
+
+/** The held Smite as the server answers it after the presses made here: the typed price it saved and the tick it kept.
+ *  `asking` is TCGplayer's price. */
+function typedSmite(seen: () => Wire[], asking: () => string = () => '3.40'): Parameters<typeof open>[1] {
+  const tickKept = () =>
+    ticksPosts(seen()).reduce((on, post) => {
+      const body = post.body as { ticks?: Record<string, { on: boolean }>; drop?: string[] }
+      if (body.drop?.includes('9000004')) return false
+      return body.ticks?.['9000004']?.on ?? on
+    }, false)
+  return {
+    skus: () => [sku(), atCap('9000004', 'Smite', asking())],
+    live: () => [{ ...listing('9000004', 'Smite', 'needs_you', asking(), '12.41'), ...(tickKept() ? { ticked: true } : {}) }],
+    decisions: () => {
+      const saved = sentAnswers(seen())
+      return Object.keys(saved).length === 0 ? null : { rule: 'match', basis: 'market', sub_threshold: null, overrides: saved }
+    },
+  }
+}
+/** Types 9.00 on the held Smite, and waits for the save. */
+async function typeSmite(page: Page, wire: Wire[]): Promise<void> {
+  await smiteField(page).fill('9.00')
+  await smiteField(page).press('Tab')
+  await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
+  await expect.poll(() => unloadPrevented(page), 'the save of the typed price is answered').toBe(false)
+}
+/** Ticks or unticks the Smite's box, and waits until the server holds that press. */
+async function pressSmiteBox(page: Page, wire: Wire[], on: boolean): Promise<void> {
+  const before = ticksPosts(wire).length
+  await smiteBox(page).setChecked(on)
+  await expect.poll(() => ticksPosts(wire).length, 'the server is given the press on the box').toBeGreaterThan(before)
+  await expect.poll(() => unloadPrevented(page), 'the press on the box is answered').toBe(false)
+}
+
+/* A TICK PRESSED OVER A TYPED PRICE LASTS AS LONG AS THE PRICE DOES, and an untick gives the typed price back. */
+for (const how of ['a move to another screen', 'a reload'] as const) {
+  test(`one list: a tick pressed over a typed price stays over it after ${how}, and an untick gives the price back`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    let wire: Wire[] = []
+    wire = await open(page, typedSmite(() => wire))
+    const back = () => leaveAndReturn(page, how, undefined, 'Smite')
+    await typeSmite(page, wire)
+    await pressSmiteBox(page, wire, true)
+    await expect(smiteField(page), 'precondition: the tick puts the suggestion in the field').toHaveValue('12.41')
+    await back()
+    await expect(smiteBox(page), 'the box is still ticked').toBeChecked()
+    await expect(smiteField(page), `the typed price came back over the tick after ${how}`).toHaveValue('12.41')
+    await pressSmiteBox(page, wire, false)
+    await back()
+    await expect(smiteField(page), `an untick lost the typed price over ${how}`).toHaveValue('9.00')
+    await pressSmiteBox(page, wire, true)
+    await back()
+    await expect(smiteBox(page), 'precondition: the box is ticked').toBeChecked()
+    await pressSend(page, wire)
+    expect(smiteSent(wire), 'the send carries the typed price over the tick').toEqual([{ sku: '9000004', price: '12.41', was: '3.40', source: 'suggested', ticked: true }])
+  })
+}
+
+test('one list: a tick pressed after TCGplayer’s price moved under a typed price is still ticked after a move', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let asking = '3.40'
+  let wire: Wire[] = []
+  wire = await open(page, typedSmite(() => wire, () => asking))
+  await typeSmite(page, wire)
+  asking = '3.60'
+  await leaveAndReturn(page, 'a move to another screen', undefined, 'Smite')
+  await expect(rowNamed(page, 'Smite'), 'precondition: the typed price waits on the moved price').toContainText('Not sent: TCGplayer shows $3.60 now, not $3.40')
+  await pressSmiteBox(page, wire, true)
+  await expect(smiteField(page), 'precondition: the tick puts the suggestion in the field').toHaveValue('12.41')
+  await leaveAndReturn(page, 'a move to another screen', undefined, 'Smite')
+  await expect(smiteBox(page), 'the tick pressed over the moved price is gone after a move').toBeChecked()
+  await expect(smiteField(page), 'the field does not hold the ticked suggestion').toHaveValue('12.41')
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'the ticked suggestion does not go').toEqual([{ sku: '9000004', price: '12.41', was: '3.60', source: 'suggested', ticked: true }])
 })
 
 /* A TYPED FIGURE THAT IS THE SUGGESTION STILL SAYS WHY IT WAITS once TCGplayer's price moves. */
