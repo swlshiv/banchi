@@ -1014,6 +1014,12 @@ def _run_drawer(
 JOIN_AGAIN_COLUMNS = ("run", "state", "sku", "identity_source", "game")
 
 
+def held_out_games() -> Set[str]:
+    """The games a join holds out: those with no catalog, so no press gives their cards a product. A game string
+    the registry does not know is not one of them: a join stops on it by name."""
+    return {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
+
+
 def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, str]:
     """`{position: run}` of the cards among `rows` that a press of Join Again would take up. The
     rows of Runs and a claim correction's receipt both count these. `rows` are `(position,
@@ -1024,8 +1030,7 @@ def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, s
     card out, so no press gives it a product. No question is open for it in Review or Parked: that
     one waits for an answer. It is not stood down, which the join skips. Its run was matched once:
     before that, Join Again is not the run's next press."""
-    # A game string the registry does not know is not held out here: a join stops on it by name.
-    held_out = {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
+    held_out = held_out_games()
     waits = {
         place: run
         for place, (run, state, sku, source, game) in rows
