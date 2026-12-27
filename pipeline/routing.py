@@ -119,6 +119,17 @@ SECOND_LOOK_UNSURE = "second_look_unsure"
 # `FREE_READER_DISAGREES`: in `ROUTING_REASONS` as a destination this module owns.
 CLEARED_ANSWER_UNREADABLE = "cleared_answer_unreadable"
 
+# A claim or game correction that disagrees with the listing a join bound takes the listing off
+# (`server/capture_server.py` `_unbind_join_match`), which opens this so the card stands on a list.
+# A join or a send that finds a listing the new claim agrees with closes it, and so does a person's
+# answer. A listing the claim disagrees with keeps the card here (`pipeline/join.py` `join_batch`).
+CLAIM_CHANGED = "claim_changed"
+
+# A card whose game was changed after it was read, so that answer is not used
+# (`cli/resolve.py` `current_claims`). It is also the status of that record. Same shape as
+# `FREE_READER_DISAGREES`: in `ROUTING_REASONS` as a destination this module owns.
+GAME_CHANGED = "game_changed"
+
 # ROUTING'S OWN REVIEW REASONS, PUBLISHED AS A SET. The ladder's six live in
 # `pipeline/variant.py:LADDER_REASONS`; together the two tuples are the whole vocabulary, and
 # the split is the same one docs/DESIGN.md credits each reason by.
@@ -142,7 +153,13 @@ ROUTING_REASONS = (
     READERS_DISAGREE,
     SECOND_LOOK_UNSURE,
     CLEARED_ANSWER_UNREADABLE,
+    CLAIM_CHANGED,
+    GAME_CHANGED,
 )
+
+# The reasons no join asks: a check of the listing against the photograph opens each, and only a person
+# answers it. A claim correction keeps such a question and puts its mark on it (`store/queues.py` `claim_off`).
+NO_JOIN_ASKS = (LISTING_DISPUTED, FREE_READER_DISAGREES)
 
 # Hard failures: no usable answer at all, so no price can be reasoned about. Always main,
 # always sorted last.

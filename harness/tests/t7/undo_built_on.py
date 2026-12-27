@@ -40,6 +40,7 @@ from harness.tests.t7.common import (
     entry,
     isolated_home,
     quiet,
+    reclaim_press,
     refusal,
     run_photo,
     seam_run,
@@ -87,7 +88,7 @@ def check_undo_until_built_on(checks: Checks) -> None:
             snapshot.inventory.set_state("5/1", master.IDENTIFIED)
             _bind(snapshot, "5/1", "9191486")
         capture_server.do_mark_sold(5, 1, {"cid": cid_at(5, 1)})
-        capture_server.do_reclaim_box_photos(5, {"confirm": True})
+        capture_server.do_reclaim_box_photos(5, reclaim_press(5))
         refusal(
             checks,
             lambda: capture_server.do_mark_sold(5, 1, {"cid": cid_at(5, 1), "undo": True}),

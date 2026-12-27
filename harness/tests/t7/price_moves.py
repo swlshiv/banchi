@@ -1298,11 +1298,64 @@ def check_price_trends_preload(checks: Checks) -> None:
             for label, body in (("a missing", None), ("an unreadable", b"not,an,export\r\n1,2,3\r\n")):
                 write_export()
                 pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=7000)
+                good = pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=7500)
+                checks.ok(good["ok"] and not good.get("live_unread") and "live" not in good["message"].lower(),
+                          f"control: with a good live export the note says nothing of the live listings ({label} run)", str(good))
                 if body is None:
                     export_path().unlink()
                 else:
                     write_export(body)
-                pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=8000)
+                said = pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=8000)
+                if body is not None:
+                    # The screen draws a note's message only for a read that is not ok and counts a failed step.
+                    checks.ok(
+                        said["ok"] is False and said["failed"] > 0 and said["message"]
+                        == "Banchi could not read your saved live listings, so the sales history of some was not read. Press Refresh Now.",
+                        "a live export that cannot be read is named in a note that does not say all is well", str(said),
+                    )
+                    checks.equal(said.get("live_unread"), True, "and the note marks the live listings unread for the screen")
+                checks.equal(
+                    bool(pipeline_routes.do_pipeline_movers().get("live_unread")), body is not None,
+                    f"the price moves read says the live listings could not be read only for an export that is there ({label} run)",
+                )
+                if body is not None:
+                    mode["raise_on"] = len(asked) + 1
+                    both = pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=8100)
+                    mode["raise_on"] = None
+                    checks.ok(
+                        both["failed"] == 2 and "connection reset" in both["message"],
+                        "beside another failed step the note's one message is that step's", str(both),
+                    )
+                    # A Refresh Now with nothing stale runs no walk, and the live listings have now read again.
+                    for others, want in ((0, (False, True, 0, "")), (1, (False, False, 1, "new: connection reset"))):
+                        export_path().write_bytes(body)
+                        mode["raise_on"] = len(asked) + 1 if others else None
+                        pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=8200)
+                        mode["raise_on"] = None
+                        write_export()
+                        with mock.patch.object(pipeline_routes, "do_live_export", return_value={"live_rows": 2}), \
+                                mock.patch.object(pipeline_routes, "_open_runs", return_value=({}, [])), \
+                                mock.patch.object(pipeline_routes, "_waiting_runs", return_value=[]), \
+                                mock.patch.object(pipeline_routes, "_stale_history", return_value=set()):
+                            pipeline_routes._prices_refresh_steps(None, "stale")
+                        now_note = pipeline_routes.do_pipeline_saved_trends()["note"]
+                        checks.equal(
+                            (bool(now_note.get("live_unread")), now_note["ok"], now_note["failed"], now_note["message"]), want,
+                            f"a refresh with nothing stale stops saying the live listings are unread, and keeps {others} other failed step(s)",
+                        )
+                if body is not None:
+                    write_export()
+                    pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=9000)
+                    earlier = pipeline_routes.do_pipeline_saved_trends()["note"]
+                    export_path().write_bytes(body)
+                    none = refresh_now(["NOBODY"], now=9100)["note"]
+                    checks.equal(
+                        (earlier["asked"] > 0, none["asked"], none["read"], none.get("read_at"), none.get("live_unread"), none["ok"], none["failed"]),
+                        (True, earlier["asked"], earlier["read"], 9000, True, False, 1),
+                        "an unread read that walked no card keeps the earlier counts and marks the listings unread",
+                    )
+                    again = refresh_now(["NOBODY"], now=9200)["note"]
+                    checks.equal(again["failed"], 1, "and a second one does not count the unread listings twice")
                 kept = pipeline_routes.do_pipeline_saved_trends()["skus"]
                 checks.ok("LIVEONLY" in kept, f"a full read with {label} live export prunes no listed card's strip", str(sorted(kept)))
     finally:
@@ -1310,10 +1363,11 @@ def check_price_trends_preload(checks: Checks) -> None:
 
 
 
-def _walk_against_a_busy_host(run_rows: int, live_rows: int, wait: str, some_read: bool = False):
+def _walk_against_a_busy_host(run_rows: int, live_rows: int, wait, some_read: bool = False, through=None, watch=None):
     """The preload over `run_rows` worklist rows and `live_rows` live ones, with the history host answering 429 with
-    `Retry-After: wait`. The waits go into `pipeline.net` the way a real answer puts them there. Returns
-    `(SKUs asked of the market, the preload's answer)`."""
+    `Retry-After: wait`. The waits go into `pipeline.net` the way a real answer puts them there. `wait=None` reads
+    every row. `through` is SKU -> the last day of the history already saved for it. `watch` is called with the SKUs
+    of each market call before it answers. Returns `(SKUs asked of the market, the preload's answer)`."""
     import urllib.error
     from email.message import Message
     from types import SimpleNamespace
@@ -1330,10 +1384,12 @@ def _walk_against_a_busy_host(run_rows: int, live_rows: int, wait: str, some_rea
     class Market:
         def readings_for_rows(self, rows, product_ids=None):
             out, refused = {}, {}
+            if watch is not None:
+                watch([row[tcgcsv.SKU_COLUMN] for row in rows])
             for index, row in enumerate(rows):
                 sku = row[tcgcsv.SKU_COLUMN]
                 asked.append(sku)
-                if some_read and index == 0:
+                if wait is None or (some_read and index == 0):
                     out[sku] = SimpleNamespace(product_id=1, series={})
                     continue
                 net.open(f"{pricehistory.HISTORY_HOST}/price/history/{sku}", opener=refuse,
@@ -1359,6 +1415,8 @@ def _walk_against_a_busy_host(run_rows: int, live_rows: int, wait: str, some_rea
                 mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda: live), \
                 mock.patch.object(pipeline_routes, "_history_market", Market), \
                 mock.patch.object(pricehistory, "catalogued_row", lambda _row: True):
+            for sku, day in (through or {}).items():
+                pricerefresh.save_strips({sku: [{"range": "month", "points": ["1"]}]}, at=5, extras={sku: {"through": day}})
             answer = pipeline_routes.do_price_trends_preload()
     finally:
         net._clear_hosts()
@@ -1378,6 +1436,58 @@ def check_trends_walk_gives_up_on_a_long_wait(checks: Checks) -> None:
     checks.equal(len(asked), 48, "control: a short wait does not end the walk")
     asked, _answer = _walk_against_a_busy_host(24, 24, "60", some_read=True)
     checks.equal(len(asked), 48, "control: while readings still come back, the walk goes on")
+
+
+def check_trends_walk_reports_and_saves_by_the_chunk(checks: Checks) -> None:
+    """A walk that reports nothing and saves only at its end leaves the Refresh Now bar still, lets a waiting restart
+    cut it as idle, and loses every strip it read."""
+    checks.note("")
+    checks.note("TRENDS WALK — the live walk reports its progress and saves what it read, chunk by chunk")
+    told: list = []
+    calls: list = []
+
+    def watch(skus):
+        calls.append((list(skus), list(told), set(pricerefresh.read_trends())))
+
+    token = pipeline_routes._PRELOAD_PROGRESS.set(lambda done, total: told.append((done, total)))
+    try:
+        _walk_against_a_busy_host(8, 24, None, watch=watch)
+    finally:
+        pipeline_routes._PRELOAD_PROGRESS.reset(token)
+    live = [call for call in calls if call[0][0].startswith("L")]
+    checks.ok(len(calls) == 4 and len(live) == 3, "precondition: one run chunk, then three live chunks", str([c[0][:1] for c in calls]))
+    checks.ok(bool(calls) and bool(calls[0][1]), "control: progress is told before the run rows are read")
+    done = [before[-1][0] if before else -1 for _skus, before, _saved in live]
+    checks.ok(
+        len(done) == 3 and done[0] < done[1] < done[2],
+        "the bar moves between the live chunks", f"done as each live chunk was asked: {done}",
+    )
+    checks.equal(sorted({total for _done, total in told}), [32], "and its total counts every card the walk asks, live ones too")
+    steps = [step for step, _total in told]
+    checks.equal(steps, sorted(steps), "and it never goes back")
+    for at in range(1, len(live)):
+        unsaved = sorted(set(live[at - 1][0]) - live[at][2])
+        checks.equal(unsaved, [], f"the live chunk before chunk {at + 1} is saved before chunk {at + 1} is asked")
+
+
+def check_trends_walk_asks_the_unread_first(checks: Checks) -> None:
+    """A host that asks for a long wait ends the walk after what it has asked. The cards with no saved history, else the
+    oldest, are asked first, or the same cards are never read night after night."""
+    checks.note("")
+    checks.note("TRENDS WALK, A LONG WAIT — the cards never read, then the oldest history, are asked first")
+    fresh, old = "2026-12-20", "2026-10-01"
+    first = ["L%02d" % i for i in range(16)]
+    last = ["L%02d" % i for i in range(16, 24)]
+    for label, through in (
+        ("never read", {sku: fresh for sku in first}),
+        ("the oldest history", {**{sku: fresh for sku in first}, **{sku: old for sku in last}}),
+    ):
+        asked, _answer = _walk_against_a_busy_host(0, 24, "60", through=through)
+        checks.equal(sorted(set(last) - set(asked)), [], f"{label}: those cards are asked before the walk ends")
+        checks.ok(len(asked) <= 8, f"control, {label}: the walk still stops early", f"{len(asked)} of 24 asked")
+    asked, _answer = _walk_against_a_busy_host(8, 8, "60", through={"R%02d" % i: fresh for i in range(8)})
+    checks.equal(sorted({"L%02d" % i for i in range(8)} - set(asked)), [],
+                 "a listed card never read goes before run rows whose history is fresh")
 
 
 def check_trends_press_saves(checks: Checks) -> None:
@@ -1484,5 +1594,7 @@ CHECKS = (
     check_price_trends_preload,
     check_trends_press_saves,
     check_trends_walk_gives_up_on_a_long_wait,
+    check_trends_walk_reports_and_saves_by_the_chunk,
+    check_trends_walk_asks_the_unread_first,
     check_older_rejoin_keeps_newer_rows,
 )

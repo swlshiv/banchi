@@ -900,7 +900,7 @@ export function BoxOps({
               </SettingsGroup>
             ) : null}
 
-            {claimed === null ? null : <ClaimReceipt result={claimed} boxLabel={record.name ?? UNNAMED_BOX} />}
+            {claimed === null ? null : <ClaimReceipt result={claimed} boxLabel={record.name ?? UNNAMED_BOX} cards={cards} />}
 
             {moved === null ? null : (
               <Notice
@@ -1384,6 +1384,22 @@ export function ClaimEditor({
     setArmed((held) => (held.includes('product') ? held.filter((f) => f !== 'product') : held))
   }, [showsProduct])
 
+  /* A PICK IS HELD ONLY WHILE ITS CHIP IS DRAWN, so a pick made under another game never goes out. A row whose whole
+     pick went that way is switched off too: left armed with no chip pressed, it would clear the claim. */
+  useEffect(() => {
+    if (entries === null) return
+    const rows = [
+      { field: 'variant', held: variant, offered: entry?.finishes, set: setVariant },
+      { field: 'rarityClaim', held: rarity, offered: entry?.rarities, set: setRarity },
+    ] as const
+    for (const { field, held, offered, set } of rows) {
+      const drawn = held.filter((name) => (offered ?? []).includes(name))
+      if (drawn.length === held.length) continue
+      set(drawn)
+      if (drawn.length === 0) setArmed((on) => on.filter((f) => f !== field))
+    }
+  }, [entries, entry, variant, rarity])
+
   const submit = () => {
     if (armed.length === 0) {
       setRefused('Switch on a field before applying. Nothing was sent.')
@@ -1624,6 +1640,13 @@ export function joinAgainSaid(n: number, runs: readonly JoinAgainRun[] = []): st
   return `${waits} Open ${whose} on Runs and press Join Again under Match.`
 }
 
+/** What a claim correction's receipt says of the cards it took off their listing that Join Again cannot give one
+ *  back: a Misc card is never matched. Nothing where it took none. */
+export function listingOffSaid(n: number): string | null {
+  if (n === 0) return null
+  return `${count(n, 'card came off its listing', 'cards came off their listings')}. Misc cards are not listed.`
+}
+
 /** The one press on that receipt. One run opens with its Match step open. More than one opens the list. */
 export function openRunPress(runs: readonly JoinAgainRun[]): { readonly label: string; readonly href: string } | null {
   const [only, ...rest] = runs
@@ -1638,15 +1661,13 @@ export function openRunPress(runs: readonly JoinAgainRun[]): { readonly label: s
 
 /** The receipt a box-wide apply leaves: what the scope reached, what actually changed, and
  *  which sold or retired cards the route stepped over. */
-function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: string }) {
+function ClaimReceipt({ result, boxLabel, cards }: { result: BoxClaimResult; boxLabel: string; cards: readonly PickGroup[] }) {
+  /* The route names each card it stepped over by its index alone, so the name is read off the box's own cards. */
+  const names = new Map(cards.flatMap((section) => section.cards).map((card) => [card.index, card.name]))
   const stepped =
     result.skipped.length === 0
       ? null
-      : /* A bulk write's receipt names the RECORDS it stepped over, by the key it aimed by.
-           These cards were not touched, so none has a slot in the result to count to, and an
-           operator matching this line against the store needs the key it was aimed by. */
-        // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
-        `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}${
+      : `Stepped over: ${result.skipped.map((row) => `${names.get(row.index) ?? 'a card with no name'} ${row.state}`).join(', ')}${
           result.skipped_terminal > result.skipped.length
             ? `, and ${result.skipped_terminal - result.skipped.length} more`
             : ''
@@ -1671,7 +1692,7 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
           )
         }
       >
-        {[joinAgainSaid(result.join_again ?? 0, runs), stepped].filter(Boolean).join(' ') || null}
+        {[listingOffSaid(result.listing_off ?? 0), joinAgainSaid(result.join_again ?? 0, runs), stepped].filter(Boolean).join(' ') || null}
       </Notice>
     </div>
   )
@@ -1935,11 +1956,12 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
   }, [open, box])
 
   const run = async () => {
-    if (busy) return
+    if (busy || plan === null) return
     setBusy(true)
     setTrouble(null)
     try {
-      const result = await afterWrite(() => reclaimBoxPhotos(box))
+      /* The cards of the count on screen: the sheet may have stood open while another device sold more. */
+      const result = await afterWrite(() => reclaimBoxPhotos(box, plan.reclaimable.cids))
       setReceipt(result)
       setOpen(false)
       setPlan(null)
@@ -1965,10 +1987,11 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
 
   if (receipt !== null) {
     const kept = receipt.unreadable?.length ?? 0
+    const since = receipt.left_sold_since
     return (
       <div className="boxops-receipt">
         <Notice
-          tone={kept > 0 ? 'warn' : 'ok'}
+          tone={kept > 0 || since > 0 ? 'warn' : 'ok'}
           title={`Reclaimed ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`}
           code={receipt.keys.join(', ')}
         >
@@ -1978,6 +2001,9 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
             : ''}
           {kept > 0
             ? ` ${count(kept, 'photograph', 'photographs')} could not be read, so ${kept === 1 ? 'it was' : 'they were'} kept.`
+            : ''}
+          {since > 0
+            ? ` ${count(since, 'photograph', 'photographs')} ${since === 1 ? 'was kept: its card' : 'were kept: their cards'} sold after the count. To delete ${since === 1 ? 'it' : 'them'} too, close this and open Reclaim again.`
             : ''}
         </Notice>
       </div>
@@ -2001,8 +2027,8 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
-            Deletes the <strong>photograph</strong> of every sold card in {record.name ?? UNNAMED_BOX}; records
-            stay.{' '}
+            Deletes the <strong>photographs</strong> counted below, of sold cards in {record.name ?? UNNAMED_BOX};
+            records stay.{' '}
             <strong>No undo</strong> — a photograph can't be regenerated.
           </p>
 

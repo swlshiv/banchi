@@ -68,7 +68,11 @@
 /* The live segment breathes on the kit dot's own period, so the pill beside it never drifts out of phase. */
 .runs-stagebar > span[data-state='live'] { background: var(--bn-live); animation: bn-breathe var(--bn-t-pulse) var(--bn-ease-loop) infinite; }
 .runs-stagebar-done > span[data-state='done'] { background: var(--bn-ok); }
+.runs-stagebar-warn > span[data-state='done'] { background: var(--bn-warn); }
 .runs-pill-live .bn-dot { width: 6px; height: 6px; }
+/* The words shown and the wider words share one cell, so a change of label keeps the pill's width. */
+.runs-pill-words { display: inline-grid; justify-items: center; }
+.runs-pill-words::after { content: attr(data-holds); visibility: hidden; height: 0; grid-column: 1; grid-row: 2; }
 
 /* ---- log well ------------------------------------------------------------- */
 .runslog {
@@ -148,7 +152,9 @@
   font-size: var(--bn-fs-sm);
   line-height: 1.55;
   color: var(--bn-ink-2);
-  white-space: pre;
+  /* A long line wraps: cut at the edge, a sentence is read only by scrolling sideways. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 4;
 }
 

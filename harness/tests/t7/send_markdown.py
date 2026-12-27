@@ -2120,23 +2120,32 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 return (type(raised).__name__, str(raised))
 
-        for label, names in (
-            ("a send", [run_dir.name]),
-            ("a send of two runs", [run_dir.name, second.directory.name]),
-            ("a press with no run", []),
+        typed = [{"sku": ARTICUNO_SKU, "price": "30.00", "was": "22.03"}]
+        for label, names, prices in (
+            ("a send", [run_dir.name], []),
+            ("a send of two runs", [run_dir.name, second.directory.name], []),
+            ("a press with no run", [], []),
+            ("a press with no run that names a typed price", [], typed),
         ):
             try:
-                send_routes.do_send({"runs": names, "confirm": True})
+                send_routes.do_send({"runs": names, "confirm": True, "prices": prices})
                 code, said, behind = "answered", "", ""
             except pipeline_routes.PipelineRefusal as caught:
                 code, said, behind = caught.code, str(caught), str((caught.data or {}).get("detail"))
             except ValueError as raised:
                 code, said, behind = type(raised).__name__, str(raised), ""
             checks.equal(
-                (code, "prices.json" in behind, "prices.json" in said, "then try again" in said, portal["rows"]),
-                ("not_sendable", True, False, True, []),
-                f"A DAMAGED PRICES FILE, {label}: the next step is said, and the file is named behind the fold alone. "
-                f"Said: {said}",
+                (
+                    code,
+                    "saved prices cannot be read" in said,
+                    "prices.json" in behind,
+                    "prices.json" in said,
+                    "then try again" in said,
+                    portal["rows"],
+                ),
+                ("not_sendable", True, True, False, True, []),
+                f"A DAMAGED PRICES FILE, {label}: the saved prices and the next step are said, and the file is named "
+                f"behind the fold alone. Said: {said}",
             )
         read = {}
         code, said = answered(lambda: read.update(send_routes.do_owed_take_offs()))
@@ -9371,6 +9380,10 @@ def check_send_skips_gone_card(checks: Checks) -> None:
         f'...\n{merge.ONLY_UNPRICED}\n{json.dumps({"send_gone": {"names": ["Articuno"]}})}\n', [], "sent"
     )
     checks.ok("Articuno" in str(answer), f"the route's nothing-to-send refusal names the gone card: {str(answer)!r}")
+    answer = send_routes._empty_send_refusal(
+        f'...\n{merge.ONLY_UNPRICED}\n{json.dumps({"send_unjoined": {"places": ["Box 7, card 2"]}})}\n', [], "sent"
+    )
+    checks.ok("Box 7, card 2" in str(answer), f"and the card that waits for a join: {str(answer)!r}")
 
     # EACH NAME ONCE, with its copies past one, set apart by semicolons: a name may hold a comma.
     names = ["Neeko, Bleeding In", "Spinning Axe", "Spinning Axe"]
