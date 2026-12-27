@@ -2801,19 +2801,20 @@ def check_identity_binding(checks: Checks) -> None:
             json.dumps(
                 {
                     "created_at": "2026-12-15T00:16:00+00:00",
-                    "scope": {"box": 60},
-                    "submitted": [f"60/{n}" for n in range(1, 13)],
+                    # Twelve cards ticked, nine of them sent: the rest were answered from the store.
+                    "scope": {"box": 60, "cards": 12},
+                    "submitted": [f"60/{n}" for n in range(1, 10)],
                 }
             )
         )
-        # A second run of that same Central day, over another box and fewer cards.
+        # A second run of that same Central day, over the whole of another box.
         other = files.runs_dir() / "2026-12-14-box61-01"
         other.mkdir(parents=True)
         (other / "manifest.json").write_text(
             json.dumps(
                 {
                     "created_at": "2026-12-14T20:00:00+00:00",
-                    "scope": {"box": 61},
+                    "scope": {"box": 61, "whole_box": True},
                     "submitted": [f"61/{n}" for n in range(1, 4)],
                 }
             )
@@ -2893,6 +2894,16 @@ def check_identity_binding(checks: Checks) -> None:
             first != second,
             "and the refusal tells the two apart: by box and card count, or by the run it opens",
             f"{first!r} / {second!r}",
+        )
+        checks.ok(
+            "12 cards" in first[0],
+            "a run over ticked cards is named by the count Past Runs shows, the cards ticked",
+            first[0],
+        )
+        checks.ok(
+            re.search(r"\d+ cards?\b", second[0]) is None,
+            "and a run over a whole box by no count, as Past Runs shows none",
+            second[0],
         )
         checks.ok(
             made.name not in first[0] and other.name not in second[0],
