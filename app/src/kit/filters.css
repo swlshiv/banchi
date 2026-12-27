@@ -97,7 +97,7 @@
 .bn-hidetoggle-block { width: 100%; }
 .bn-hidetoggle-block .bn-hidetoggle-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .bn-hidetoggle-note { flex: none; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); font-variant-numeric: tabular-nums; }
-.bn-hidetoggle-note strong { color: var(--bn-pill-ink-ok); font-weight: 700; }
+.bn-hidetoggle-note strong { color: var(--bn-pill-ink-ok); font-weight: var(--bn-w-heavy); }
 
 /* ---- FactFilter: a trigger, its list of facts, and the facts in force (D29) ------------------- */
 .bn-factfilter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); min-width: 0; max-width: 100%; }
@@ -105,10 +105,10 @@
 .bn-filterbar-action:has(> .bn-factfilter) { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .bn-menu.bn-factfilter-pop { width: min(29rem, calc(100vw - 16px)); padding: var(--bn-3); }
 .bn-factfilter-body { display: flex; flex-direction: column; gap: var(--bn-3); }
-.bn-factfilter-ask { font-weight: 600; color: var(--bn-ink); }
+.bn-factfilter-ask { font-weight: var(--bn-w-strong); color: var(--bn-ink); }
 .bn-factfilter-hint { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); line-height: var(--bn-lh-base); }
 .bn-factfilter-group { display: flex; flex-direction: column; gap: var(--bn-1); }
-.bn-factfilter-field { font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); }
+.bn-factfilter-field { font-size: var(--bn-fs-xs); font-weight: var(--bn-w-strong); color: var(--bn-ink-3); }
 
 /* ---- SortHeader: a table column that marks the one it is sorted by (FLT-19) ------------------ */
 .bn-sortth-cell-end { text-align: right; }

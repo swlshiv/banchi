@@ -430,10 +430,10 @@
 }
 /* A set name wraps and is never cut. */
 .bn-checktable-row > * { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: var(--bn-2); min-width: 0; overflow-wrap: anywhere; }
-.bn-checktable-row > :first-child { font-weight: 600; color: var(--bn-ink); }
-.bn-checktable-head { min-height: 32px; font-size: var(--bn-fs-xs); font-weight: 600; background: var(--bn-surface-3); }
+.bn-checktable-row > :first-child { font-weight: var(--bn-w-strong); color: var(--bn-ink); }
+.bn-checktable-head { min-height: 32px; font-size: var(--bn-fs-xs); font-weight: var(--bn-w-strong); background: var(--bn-surface-3); }
 .bn-checktable-row[data-flag='warn'] { background: var(--bn-warn-tint); color: var(--bn-ink); }
-.bn-checktable-row[data-flag='warn'] .bn-money { color: var(--bn-pill-ink-warn); font-weight: 700; }
+.bn-checktable-row[data-flag='warn'] .bn-money { color: var(--bn-pill-ink-warn); font-weight: var(--bn-w-heavy); }
 .bn-checktable-row[data-flag='out'], .bn-checktable-row[data-flag='out'] > :first-child { color: var(--bn-ink-3); font-style: italic; }
 @media (max-width: 1199px) {
   .bn-checktable-head { display: none; }

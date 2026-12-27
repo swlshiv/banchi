@@ -2207,7 +2207,7 @@ export function ReviewQueue() {
               )
             }
           />
-          {facts.length === 0 ? null : (
+          {ready === 0 && narrowed === 0 ? null : (
             <FilterCount
               shown={ready}
               total={tied.length}

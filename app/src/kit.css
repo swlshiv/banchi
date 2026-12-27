@@ -686,7 +686,7 @@ span.bn-slot { display: inline-block; }
 .bn-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A listing a stated fact rules out: in view, never pressable, its price struck (D29). */
-button[data-bn-ruled-out]:disabled { opacity: 0.55; cursor: default; background: transparent; box-shadow: none; outline: 1px dashed var(--bn-line-strong); outline-offset: -1px; }
+button[data-bn-ruled-out]:disabled { opacity: 0.55; cursor: default; background: transparent; box-shadow: none; outline: var(--bn-ring-w) dashed var(--bn-line-strong); outline-offset: calc(-1 * var(--bn-ring-w)); }
 button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through; text-decoration-thickness: 1px; }
 
 /* ---- chip: choose one of a set, filter a list ------------------------------------------- */
