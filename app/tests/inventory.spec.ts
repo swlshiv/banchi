@@ -14816,3 +14816,46 @@ test('Claims on a box of Riftbound cards offers Riftbound rarities before a game
   await page.locator('.boxops-claim-row', { hasText: 'RARITY' }).getByRole('switch').check()
   await expect(page.locator('.boxops-claim-row', { hasText: 'RARITY' }).locator('.boxops-chip').filter({ hasText: /^epic$/i }), 'the box’s own game is not the one offered').toHaveCount(1)
 })
+
+for (const size of [
+  { width: 820, height: 1180 },
+  { width: 820, height: 820 },
+  { width: 1180, height: 820 },
+  { width: 1440, height: 900 },
+]) {
+  for (const n of [1, 3]) {
+    for (const change of ['end40', 'end300', 'top300', 'endbtn', 'topbtn'] as const) {
+      test(`PROBE4 ${size.width}x${size.height} n${n} ${change}`, async ({ page }) => {
+        await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+        await setViewport(page, size)
+        const dialog = await openCopyDialog(page, 'Retire', 9)
+        await settleAnimations(page)
+        await raiseReceipt(page, 60_000)
+        for (let i = 0; i < n; i += 1) await raiseRefusal(page)
+        await page.clock.runFor(61_000)
+        await settleAnimations(page)
+        const read = () =>
+          page.evaluate(() => {
+            const s = document.querySelector('.bn-toasts')!
+            const r = [...s.querySelectorAll('.bn-toast-refusal')].at(-1)!.getBoundingClientRect()
+            const d = document.querySelector('[role=dialog]')!.getBoundingClientRect()
+            return `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)} ${['data-over', 'data-beside', 'data-cell'].filter((a) => s.hasAttribute(a)).join('+')} d=${Math.round(d.x)},${Math.round(d.y)},${Math.round(d.width)}x${Math.round(d.height)}`
+          })
+        const before = await read()
+        await dialog.locator('.inv-dialog-body').evaluate((body, how) => {
+          const el = document.createElement(how.endsWith('btn') ? 'button' : 'p')
+          el.style.height = how.endsWith('40') ? '40px' : how.endsWith('300') ? '300px' : '40px'
+          el.style.width = '100%'
+          el.style.flexShrink = '0'
+          el.textContent = 'One more line, read after the dialog opened.'
+          if (how.startsWith('top')) body.prepend(el)
+          else body.append(el)
+        }, change)
+        await afterPaint(page)
+        await settleAnimations(page)
+        const after = await read()
+        if (before.split(' d=')[0] !== after.split(' d=')[0]) throw new Error(`MOVED ${before} -> ${after}`)
+      })
+    }
+  }
+}

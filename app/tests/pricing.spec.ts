@@ -16365,3 +16365,33 @@ test('a price another device saved right after this screen saved is not sent as 
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect((sendPosts(wire)[0]!.body as { revision?: string }).revision, 'the send names the digest of this screen\'s own save').toBe('rev-2')
 })
+
+for (const at of [120, 300, 420, 520, 600, 660]) {
+  test(`PROBE5 lock at ${at}`, async ({ page }) => {
+    await setViewport(page, { width: 820, height: 700 })
+    await open(page, { skus: Array.from({ length: 14 }, (_, i) => sku({ sku: String(i + 1), name: `Card ${i + 1}` })) })
+    const lock = page.locator('.pricing-hold').nth(6)
+    await lock.evaluate((el, y) => window.scrollBy(0, el.getBoundingClientRect().top - y), at)
+    await lock.click()
+    await expect(page.locator('.pricing-holdpanel')).toBeVisible()
+    await raiseRefusal(page)
+    await settleMotion(page)
+    const said = await page.evaluate(() => {
+      const box = (s: string) => {
+        const r = document.querySelector(s)!.getBoundingClientRect()
+        return `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)}x${Math.round(r.height)}`
+      }
+      const covered = [...document.querySelectorAll('.bn-side a, .bn-side button')]
+        .filter((el) => el.getBoundingClientRect().width > 0)
+        .filter((el) => {
+          const r = el.getBoundingClientRect()
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+          return !el.contains(hit) && hit?.closest('.bn-toasts') !== null
+        })
+        .map((el) => el.getAttribute('aria-label') ?? el.textContent)
+      const s = document.querySelector('.bn-toasts')!
+      return `pop=${box('.bn-popover')} stack=${box('.bn-toasts')} ${['data-over', 'data-beside'].filter((a) => s.hasAttribute(a))} covered=${covered}`
+    })
+    throw new Error(said)
+  })
+}
