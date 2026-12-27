@@ -2863,14 +2863,17 @@ def _saved_keys(directory: Path) -> Optional[FrozenSet[str]]:
 
 
 def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
-    """How many of this run's cards it did not send, because their answers were saved before it. None
-    where the run has no record of what it sent or no answers file it can read.
+    """How many of this run's cards it did not send, because their answers were saved before it: by its
+    answers file, else by what its send recorded, as a press writes that file only when it ends and a
+    refused send writes none. None where the run has no record of what it sent, or neither of those.
 
     A resume takes its own cards' saved answers too, so a card the run sent is not counted."""
     sent = manifest.get("submitted")
     if not isinstance(sent, list):
         return None
     saved = _saved_keys(directory)
+    if saved is None and isinstance(manifest.get("already_answered"), list):
+        saved = frozenset(manifest["already_answered"])
     return None if saved is None else len(saved.difference(sent))
 
 

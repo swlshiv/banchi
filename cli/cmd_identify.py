@@ -2454,6 +2454,9 @@ def _run(args, say) -> int:
             submitted=sorted(item.key for item in to_send + unsure_items),
             sent_cards={item.key: _send_record(item) for item in to_send + unsure_items},
             held_for_review=len(held_cleared),  # queued unread, so no screen says every card was cached
+            # The cards `submitted` leaves out as answered from the store. No answers file names them
+            # until the press ends, and a run is counted before that.
+            already_answered=sorted(item.key for item in items if item.cached),
             unconfirmed=sorted(unconfirmed),
             may_be_billed=sorted(billed_before),
             retried={},
