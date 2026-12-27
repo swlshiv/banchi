@@ -4819,23 +4819,46 @@ const receiptsAre = (...sends: unknown[]) => ({ ...SENDS_NONE, sends })
 /** `GET /pipeline/sends` as `answer` says once a press is out, and empty before it. */
 const afterThePress = (answer: (wire: Wire[]) => unknown) => (seen: Wire[]) => (sendPosts(seen).length > 0 ? answer(seen) : SENDS_NONE)
 
-/** THE FIRST PRESS'S ANSWER NEVER ARRIVES. A later press answers as `open` does. */
-async function loseTheFirstAnswer(page: Page, wire: Wire[]): Promise<void> {
+/** THE FIRST PRESS'S ANSWER NEVER ARRIVES. A later press answers as `open` does. With `until`, the connection drops
+ *  only when it settles, and the answer is awaited till then. */
+async function loseTheFirstAnswer(page: Page, wire: Wire[], until?: Promise<void>): Promise<void> {
   let lost = false
   await page.route(/\/pipeline\/send$/, async (route) => {
     if (lost) return route.fallback()
     lost = true
     wire.push({ method: 'POST', path: '/pipeline/send', body: route.request().postDataJSON() })
+    await until
     await route.abort('connectionreset')
   })
+}
+
+/** The one list with a saved read, so the mark-down view can be opened by its address. */
+const openArticunoWithRead = (page: Page, sends: (wire: Wire[]) => unknown) =>
+  openLiveWithRead(page, { open: { skus: [sku({ name: 'Articuno' })], sends: afterThePress(sends) } })
+
+/** He opens the mark-down view, which draws no send card, and presses Back: the card is drawn again. */
+async function markDownViewAndBack(page: Page, wire: Wire[]): Promise<void> {
+  const listReads = () => wire.filter((r) => r.method === 'GET' && (r.path === '/pricing' || r.path === '/pipeline/pricing')).length
+  await page.evaluate(() => {
+    window.location.hash = '#/pricing?markdown=20260924-093000'
+  })
+  await expect(page.locator('.send-more-press'), 'the mark-down view draws no send card (control)').toHaveCount(0)
+  const read = listReads()
+  await page.goBack()
+  await expect.poll(listReads, { message: 'the one list is read again on the way back' }).toBeGreaterThan(read)
+  await afterPaint(page)
+  /* The bar still loading draws a press that is off too, so the card itself is waited for. */
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true }), 'Back draws the send card again').toBeEnabled()
 }
 
 const receiptsReadAfterPress = (wire: Wire[]) =>
   expect.poll(() => readAfterPost(wire, '/pipeline/send', '/pipeline/sends'), { message: 'the receipts are read after the lost answer' }).toBe(true)
 
 /** Two of Articuno's three copies typed, and pressed into a connection that drops. */
-async function pressTwoAndLoseTheAnswer(page: Page, sends: (wire: Wire[]) => unknown): Promise<Wire[]> {
-  const wire = await open(page, { skus: [sku({ name: 'Articuno' })], sends: afterThePress(sends) })
+async function pressTwoAndLoseTheAnswer(page: Page, sends: (wire: Wire[]) => unknown, { withRead = false } = {}): Promise<Wire[]> {
+  const wire = withRead
+    ? await openArticunoWithRead(page, sends)
+    : await open(page, { skus: [sku({ name: 'Articuno' })], sends: afterThePress(sends) })
   await loseTheFirstAnswer(page, wire)
   await page.getByLabel(ARTICUNO_QTY).fill('2')
   await page.getByLabel(ARTICUNO_QTY).press('Tab')
@@ -4870,7 +4893,7 @@ test('a dropped connection reads the receipt: a press still running shows, and n
   let stage: 'reading' | 'sending' | 'ended' = 'reading'
   const wire = await pressTwoAndLoseTheAnswer(page, (seen) =>
     stage === 'reading' ? { ...SENDS_NONE, pressing: bodyOfPress(seen, 0)?.press_id } : receiptsAre(itsReceipt(seen, stage === 'sending' ? STILL_RUNNING : {})),
-  )
+  { withRead: true })
   /* The second read leaves only after the first one answered, so the card has judged the press by then. */
   await expect.poll(() => readsAfterWrite(wire, 'POST', '/pipeline/send').filter((path) => path === '/pipeline/sends').length).toBeGreaterThanOrEqual(2)
   await afterPaint(page)
@@ -4884,6 +4907,11 @@ test('a dropped connection reads the receipt: a press still running shows, and n
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   await expect(page.locator('.send-press')).toBeDisabled()
   expect(sendPosts(wire)).toHaveLength(1)
+  /* A LOOK AT THE MARK-DOWN VIEW AND BACK forgets nothing of the press. */
+  await markDownViewAndBack(page, wire)
+  await expect(page.locator('.send-sending'), 'the card drawn again still says the send runs').toContainText('Sending 3 copies to TCGplayer.')
+  await expect(page.locator('.send-press'), 'and still offers no second press').toBeDisabled()
+  await expect(page.getByLabel(ARTICUNO_QTY)).toHaveValue('2')
   /* IT ENDS, and the page does what an answered send does. */
   stage = 'ended'
   await expect(page.locator('.send-sending')).toHaveCount(0, { timeout: 10000 })
@@ -4924,6 +4952,24 @@ for (const [how, endedAs] of [
     await expectStillToSend(page, wire)
   })
 }
+
+/* BACK COMES BEFORE THE ANSWER IS LOST: the card drawn again has no receipt yet, only a press still awaited. */
+test('a card drawn again while the answer is still awaited offers no second press, and the number that went leaves', async ({ page }) => {
+  let went = false
+  const wire = await openArticunoWithRead(page, (seen) => (went ? receiptsAre(itsReceipt(seen)) : SENDS_NONE))
+  let drop = () => {}
+  await loseTheFirstAnswer(page, wire, new Promise<void>((resolve) => (drop = resolve)))
+  await page.getByLabel(ARTICUNO_QTY).fill('2')
+  await page.getByLabel(ARTICUNO_QTY).press('Tab')
+  await sendPress(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await markDownViewAndBack(page, wire)
+  await expect(page.locator('.send-press'), 'no second press is offered over a press that is out').toBeDisabled()
+  await expect(page.locator('.send-card').getByRole('status').filter({ hasText: 'Checking' }), 'and the card says that it is sending').toHaveText('Checking TCGplayer, then sending…')
+  went = true
+  drop()
+  await expectNotSentAgain(page, wire)
+})
 
 for (const [what, sends] of [
   ['receipts with no send at all', []],
