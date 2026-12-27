@@ -818,28 +818,42 @@ def _take_marks(
 _CARDLESS = ("hand", "dropped", "away", "named")
 
 
-def _take_in_turn(rows: Sequence[Mapping[str, Any]], marks: Sequence[datetime]) -> List[Dict[str, int]]:
-    """THE SECOND READING OF THE SAME MARKS (`Ledger.order_sales`): each mark, oldest first, goes to the
-    oldest order with a copy that `stands_for` can give it. A hand fill takes only a mark made before
-    the fill was recorded, because nothing shows that a later mark is its card. Returns, for each row,
-    how many copies of each part are left with no mark."""
-    slots: List[List[Tuple[str, Optional[str]]]] = []
-    for item in rows:
-        each = [("hand", made) for made in item["fills"][len(item["fills"]) - item["hand"] :]]
-        each += [(part, item["closed_at"]) for part in ("dropped", "away") for _ in range(item[part])]
-        each += [("named", None)] * item["named"]
-        # THE COPY THAT LEFT FIRST TAKES A MARK FIRST, so a later one still finds a copy that can.
-        slots.append(sorted(each, key=lambda slot: (slot[1] is None, slot[1] or "")))
-    taken: List[List[datetime]] = [[] for _ in rows]
-    for at in marks:
-        for item, each, mine in zip(rows, slots, taken):
-            placed_at, idle, quantity = item["record"].placed_at, item["idle"], item["quantity"]
-            fit = [n for n, (_, left) in enumerate(each) if stands_for(at, placed_at, left, idle, quantity, mine)]
-            if fit:
-                each.pop(fit[0])
-                mine.append(at)
-                break
-    return [{part: sum(1 for of, _ in each if of == part) for part in _CARDLESS} for each in slots]
+def _other_readings(
+    rows: Sequence[Mapping[str, Any]], marks: Sequence[datetime]
+) -> Tuple[List[List[Dict[str, int]]], List[int]]:
+    """TWO MORE WAYS TO READ THE SAME MARKS (`Ledger.order_sales`). Each mark, oldest first, goes to one
+    copy that `stands_for` can give it. In the first reading that is a copy of the oldest order, and of
+    its copies the one that left first. In the second it is a copy that stays on the shelf (stood down
+    as not shipping), else the copy that could also have taken the latest mark, which leaves the most
+    copies with no card. In both, a hand fill takes only a mark made before the fill was recorded,
+    because nothing shows that a later mark is its card. Returns each reading as, for each row, how many
+    copies of each part are left with no mark, and how many marks the first one gives each row."""
+    copies: List[Tuple[int, str, Optional[str]]] = []  # (row, part, when it left, or None)
+    for n, item in enumerate(rows):
+        copies += [(n, "hand", made) for made in item["fills"][len(item["fills"]) - item["hand"] :]]
+        copies += [(n, part, item["closed_at"]) for part in ("dropped", "away") for _ in range(item[part])]
+        copies += [(n, "named", None)] * item["named"]
+
+    def left_first(copy: Tuple[int, str, Optional[str]]) -> Tuple[bool, str]:
+        return (copy[2] is None, copy[2] or "")
+
+    by_order = sorted(copies, key=lambda copy: (copy[0], *left_first(copy)))
+    by_reach = sorted(sorted(copies, key=left_first, reverse=True), key=lambda copy: copy[1] != "dropped")
+    readings, counts = [], []
+    for left in (by_order, by_reach):
+        taken: List[List[datetime]] = [[] for _ in rows]
+        counts.append(taken)
+        for at in marks:
+            for place, (n, _part, closed) in enumerate(left):
+                item = rows[n]
+                if stands_for(at, item["record"].placed_at, closed, item["idle"], item["quantity"], taken[n]):
+                    del left[place]
+                    taken[n].append(at)
+                    break
+        readings.append(
+            [{part: sum(1 for n, of, _ in left if (n, of) == (row, part)) for part in _CARDLESS} for row in range(len(rows))]
+        )
+    return readings, [len(mine) for mine in counts[0]]
 
 
 class OrderedLine(NamedTuple):
@@ -1016,6 +1030,7 @@ class OrderSale(NamedTuple):
     named: int  # of `unpulled`, those of a shipped order that nobody has answered
     marks: Tuple[datetime, ...]  # when each card marked sold by hand that this order accounts for was marked
     pulled: Tuple[str, ...]  # the capture ids pulled for its line
+    in_turn: int  # the marks this order takes when each goes to the oldest order that can take it
 
     @property
     def marked(self) -> int:
@@ -1973,10 +1988,10 @@ class Ledger:
         reason. An open line takes none: nothing says the mark is its card. All are read only where a
         mark can stand for a copy.
 
-        NOTHING RECORDS WHOSE CARD A MARK WAS, so the marks are read a second way (`_take_in_turn`).
+        NOTHING RECORDS WHOSE CARD A MARK WAS, so the marks are read two more ways (`_other_readings`).
         `named` is what the reading that leaves the most `named` copies says, and `unpulled` what the
-        reading that leaves the most copies with no card says: a copy that either reading leaves
-        short is held. `marks` are the first reading's.
+        reading that leaves the most copies with no card says: a copy that any reading leaves short
+        is held. `marks` are those of the reading above.
 
         A RETIRED CARD STANDS FOR NO ORDER'S COPY: nothing here tells the card an order took from one
         that was damaged, lost or given away, so the order's copy stays `unpulled`."""
@@ -2011,12 +2026,13 @@ class Ledger:
             )
         rows.sort(key=lambda item: (item["record"].placed_at or "", item["record"].key))
 
-        turn: List[Dict[str, int]] = []
+        others: List[List[Dict[str, int]]] = []
+        in_turn = [0] * len(rows)
         if any(item[part] for item in rows for part in _CARDLESS):
             pulled = held()
             marks = sorted(at for capture_id, at in sold() if not capture_id or str(capture_id) not in pulled)
             undated = sum(item["hand"] for item in rows if clock.earliest_moment(item["record"].placed_at) is None)
-            turn = _take_in_turn(rows, marks[: max(0, len(marks) - undated)])
+            others, in_turn = _other_readings(rows, marks[: max(0, len(marks) - undated)])
             for part in _CARDLESS:
                 for item in rows:
                     closed = item["closed_at"] if part in ("dropped", "away") else None
@@ -2027,8 +2043,7 @@ class Ledger:
                 if part == "hand":
                     del marks[max(0, len(marks) - undated) :]
 
-        first = [{part: item[part] for part in _CARDLESS} for item in rows]
-        readings = [first, turn] if turn else [first]
+        readings = [[{part: item[part] for part in _CARDLESS} for item in rows], *others]
         named = max(readings, key=lambda reading: sum(left["named"] for left in reading))
         short = max(readings, key=lambda reading: sum(left["named"] + left["away"] + left["hand"] for left in reading))
         return [
@@ -2039,8 +2054,9 @@ class Ledger:
                 named=held_back["named"],
                 marks=tuple(item["marks"]),
                 pulled=item["pulled"],
+                in_turn=turn,
             )
-            for item, held_back, left in zip(rows, named, short)
+            for item, held_back, left, turn in zip(rows, named, short, in_turn)
         ]
 
     def bought(

@@ -717,7 +717,9 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     early = [sale for sale, is_later in zip(sales, after) if not is_later]
     later = [sale for sale, is_later in zip(sales, after) if is_later]
     later_pulled = {copy for sale in later for copy in sale.pulled}
-    later_sold = sum(sale.marked for sale in later) + sum(
+    # A HAND MARK IS A LATER ORDER'S ONLY WHERE BOTH READINGS OF IT SAY SO: that order's card was on the
+    # shelf at the reading, so a mark given to it lowers no gap.
+    later_sold = min(sum(sale.marked for sale in later), sum(sale.in_turn for sale in later)) + sum(
         1 for capture_id, _ in _sold_cards(inventory, sku, pressed) if capture_id in later_pulled
     )
 
