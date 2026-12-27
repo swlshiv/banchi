@@ -325,7 +325,7 @@ async function settleBody(page: Page, route: string): Promise<void> {
  * classifier under its screen's route, so the allow lists apply to it too. Each one is asserted built before it is
  * read, so a green read cannot be a state that never drew. Review: the matched figure above zero, which makes its
  * tile a button (`ReviewBand`'s `Stat press`), and the empty queue, which draws `All caught up` and its two buttons.
- * Pricing: a run with two SKUs and copies to send, which draws the press `Send all 2 SKUs`, and a send that the
+ * Pricing: a run with two SKUs and copies to send, which draws the send press, and a send that the
  * server says can be taken back, which draws `Take N copies back`. */
 const MATCH_SWEEP = /\/pipeline\/match\/sweep(\?.*)?$/
 const QUEUES = /\/queues$/
@@ -861,12 +861,12 @@ test('one sweep: every screen is read once by the copy-voice and copy-casing che
   await expect(page.locator('.review-done'), 'the empty queue draws its card').toBeVisible()
   read(hashOf('review'), await page.evaluate(scanCopy))
 
-  // THE PRICING STATE WITH A RUN TO SEND: the press names all two SKUs. Asserted drawn first.
+  // THE PRICING STATE WITH A RUN TO SEND: the press names the six copies. Asserted drawn first.
   await page.route(PRICING_WORKLIST, (route) => route.fulfill(answer(worklist())))
   await page.route(SENDS, (route) => route.fulfill(answer(SENDS_NONE)))
   await stubRun(page)
   await visit(page, hashOf('pricing'))
-  await expect(page.getByRole('button', { name: /^Send all 2 SKUs/i }), 'the send press names two SKUs').toBeVisible()
+  await expect(page.getByRole('button', { name: /^Send (?!.*\bSKUs?\b).*\b6 copies\b/i }), 'the send press names six copies').toBeVisible()
   read(hashOf('pricing'), await page.evaluate(scanCopy))
 
   // THE PRICING STATE WITH A TAKEABLE SEND: the card offers `Take N copies back`. Asserted drawn first.
@@ -876,7 +876,7 @@ test('one sweep: every screen is read once by the copy-voice and copy-casing che
   read(hashOf('pricing'), await page.evaluate(scanCopy))
 
   // THE PRICE-CHANGE PRESS: two rows at cap carry live copies, and the owner types a new price on each this visit (a change
-  // needs a typed price). The press names the SKUs and the changes as one label, read whole. Asserted drawn first.
+  // needs a typed price). The press names the copies and the changes as one label, read whole. Asserted drawn first.
   await page.route(SENDS, (route) => route.fulfill(answer(SENDS_NONE)))
   await page.route(PRICING_WORKLIST, (route) =>
     route.fulfill(
@@ -886,7 +886,7 @@ test('one sweep: every screen is read once by the copy-voice and copy-casing che
   await visit(page, hashOf('pricing'))
   await typePrice(page, 'Dunsparce', '12.50')
   await typePrice(page, 'Wattrel', '5.50')
-  await expect(page.getByRole('button', { name: /^Send all 2 SKUs and 2 price changes$/i }), 'the press names the two price changes').toBeVisible()
+  await expect(page.getByRole('button', { name: /^Send (?!.*\bSKUs?\b)(?=.*\b6 copies\b).*\b2 price\s+changes\b/i }), 'the press names the two price changes').toBeVisible()
   read(hashOf('pricing'), await page.evaluate(scanCopy))
 
   // THE MOVES PRESS: two uncapped rows add copies over live ones at new stored prices, so the press also names the moved copies.
@@ -895,7 +895,7 @@ test('one sweep: every screen is read once by the copy-voice and copy-casing che
     route.fulfill(answer(worklistOf([liveSku('8608859', 'Articuno', 2, '9.99', false), liveSku('8608959', 'Kled', 3, '7.00', false)]))),
   )
   await visit(page, hashOf('pricing'))
-  await expect(page.getByRole('button', { name: /^Send all 2 SKUs, 5 live copies move to new prices$/i }), 'the press names the moved copies').toBeVisible()
+  await expect(page.getByRole('button', { name: /^Send (?!.*\bSKUs?\b)(?=.*\b6 copies\b).*\b5 live copies move to new prices\b/i }), 'the press names the moved copies').toBeVisible()
   read(hashOf('pricing'), await page.evaluate(scanCopy))
 
   // THE EMPTY WORKLIST: nothing to price yet. Live listings are rows of the one list, so there is no tab to open and no button for one. Asserted drawn first.
