@@ -231,6 +231,8 @@ const TAGS = [
   'class="review-chip review-chip-warn"',
   'class="review-chip review-chip-sorted"',
   'class="review-tag review-tag-sorted"',
+  'class="nb-end"',
+  'class="review-claim"',
 ]
 /* A notice's words, by the classes its own screen gives them. `the quiet words` are the faintest it carries. */
 const NOTICE_WORDS = [
