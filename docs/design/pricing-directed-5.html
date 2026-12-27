@@ -358,8 +358,8 @@ body.review #list,body.review .heads{display:none}
 .receipt .thumb.more:hover{border-color:var(--accent);background:var(--accent-tint)}
 .thumbs.few{gap:32px}
 .thumbs.few .thumb{grid-template-columns:90px 180px;column-gap:12px}
-.thumbs.few .thumb span{font-size:16px;font-weight:700;color:var(--ink);margin-top:18px}
-.thumbs.few .thumb b{font-size:28px;margin-top:4px}
+.thumbs.few .thumb span{font-size:16px;line-height:20px;font-weight:700;color:var(--ink);margin-top:16px}
+.thumbs.few .thumb b{font-size:28px;margin-top:2px}
 .thumbs.few .thumb s,.thumbs.few .thumb em{font-size:15px}
 /* every card of the group, once he asks for all of them */
 .receipt.all .thumbs{flex-wrap:wrap;gap:10px 12px;align-items:flex-start}
@@ -494,6 +494,8 @@ const RULE0 = {...P.rule};
 const ruleOf = r => r.market == null ? null
   : r.how === 'rule' && r.next != null ? r.next : Math.max(P.rule.floor, cents(r.market * (1 + P.rule.over)));
 const isFar = (r, v) => r.market != null && v != null && (v > r.market * 2 || v < r.market * 0.5) && Math.abs(v - r.market) >= 0.5;
+/* a price a tenth of market or less keeps a figure: 0.03×, never 0.0× */
+const times = r => { const x = r.val / r.market; return (x < 0.1 ? +x.toPrecision(1) : x.toFixed(1)) + '×'; };
 
 /* the six reasons, in the order he works them: the dearest mistake first */
 const WHY = ['far','up','down','slow','thin','none'];
@@ -526,6 +528,8 @@ function verdict(r){
 }
 
 let ROWS, S;
+/* the card whose ask the running press raised: the K of that same press shows the ask, it does not answer it */
+let asked = null;
 function fresh(){
   Object.assign(P.rule, RULE0);
   ROWS = P.rows.map((r,i) => {
@@ -733,7 +737,7 @@ function changesHTML(r){
   /* the old figure: what he typed last, where a press has since moved off it, else the price he came with */
   const old = r.mine != null && Math.abs(r.val - r.mine) > .001 ? r.mine : r.val0;
   const earlier = old != null && Math.abs(r.val - old) > .001 ? `<br><span class="earlier">Earlier <b>${money(old)}</b></span>` : '';
-  if (r.ask) return `<span class="ask">${(r.val/r.market).toFixed(1)}× Market</span><br><kbd>↵</kbd> Again to Keep${earlier}`;
+  if (r.ask) return `<span class="ask">${times(r)} Market</span><br><kbd>↵</kbd> Again to Keep${earlier}`;
   if (r.onHand === 0 && r.live === 0) return 'No Copy to List';
   return moved(r.price, r.val) + earlier;
 }
@@ -768,7 +772,7 @@ function addHTML(r, hand){
   return `<div class="addc">${top}<div class="below">${press}${word}${keys}</div></div>`;
 }
 function noteOf(r){
-  if (r.why === 'far' && isFar(r, r.val)) return `<div class="note"><b>${(r.val/r.market).toFixed(1)}×</b> Market</div>`;
+  if (r.why === 'far' && isFar(r, r.val)) return `<div class="note"><b>${times(r)}</b> Market</div>`;
   if (r.why === 'slow') return `<div class="note">Unsold <b>${r.days}</b> Days</div>`;
   if (r.why === 'thin') return `<div class="note"><b>${r.sold30}</b> Sale in 30 Days</div>`;
   return '';
@@ -1014,7 +1018,7 @@ function goingHTML(){
     const d = r.val - r.price;
     return Math.abs(d) < .001 ? `<span>+${r.add}</span>` : `<em class="${d>0?'up':'dn'}">${d>0?'▲':'▼'} ${money(Math.abs(d))}</em>`;
   };
-  return `<section class="going"><div class="h"><h2>Going Out, Dearest First<span>18 of ${n0(out.length)} Cards</span></h2><button class="btn" data-act="whole">Every Card as a List <kbd>↓</kbd></button></div>
+  return `<section class="going"><div class="h"><h2>Going Out, Dearest First<span>${out.length > 18 ? '18 of ' : ''}${many(out.length,'Card','Cards')}</span></h2><button class="btn" data-act="whole">Every Card as a List <kbd>↓</kbd></button></div>
     <div class="wall9">${out.slice(0,18).map(r => `<button class="out" data-act="zoom-i" data-i="${r.i}" title="${esc(r.name)}"><span class="ph"><img src="${pic(r)}" alt="${esc(r.name)}">${CUT.has(r.photo) || TWO.has(r.photo) ? '<span class="cut">Cut Photo</span>' : ''}</span><span class="pr"><b>${money(r.val)}</b>${price(r)}</span><span class="nm">${esc(r.name.replace(/ \(.*\)$/,''))}</span></button>`).join('')}</div></section>`;
 }
 function receiptHTML(){
@@ -1263,6 +1267,7 @@ function act(i, a){
   if (S.sent) return;
   const before = {rows:snap([i]), tucked:new Set(S.tucked), receipt:S.receipt, cur:i};
   const r = ROWS[i], was = held(r);
+  if (a === 'keep' && asked === i){ hand(i, true); return; }
   if (!take(r, a)) return;
   S.undo.push(before); S.review = false;
   paintRow(i, a !== 'more' && a !== 'less'); paintTop();
@@ -1378,7 +1383,7 @@ function commit(input, byEnter){
   if (changed) r.src = 'typed';
   if (changed) r.mine = nv;
   /* a price far from the market asks once, here at the field */
-  if (changed && isFar(r, nv)){ r.ask = true; r.ans = null; }
+  if (changed && isFar(r, nv)){ r.ask = true; r.ans = null; asked = r.i; }
   else { r.ask = false; r.ans = changed || confirming ? 'typed' : PICKOF[r.src]; }
   return !r.ask;
 }
@@ -1390,6 +1395,9 @@ function preview(input){
   const ch = row.querySelector('.changes'); if (ch) ch.innerHTML = changesHTML(tmp) + (row.classList.contains('cur') ? ruleNote(tmp) : '') + (held(r) ? '<br><kbd>↵</kbd> Settle' : '');
   const c = row.querySelector('.chart');
   if (c) c.innerHTML = chartHTML(tmp, true);
+  /* the name column's times-market note follows the figure in the field */
+  const id = r.why === 'far' && row.querySelector('.ident');
+  if (id) id.innerHTML = identHTML(tmp, true);
 }
 function enlarge(r){
   const z = document.getElementById('zoom');
@@ -1463,7 +1471,7 @@ document.addEventListener('focusin', e => {
   }
 });
 let pressed = false;
-document.addEventListener('mousedown', () => { pressed = true; }, true);
+document.addEventListener('mousedown', () => { pressed = true; asked = null; }, true);
 document.addEventListener('mouseup', () => { pressed = false; }, true);
 document.addEventListener('focusout', e => {
   if (e.target.matches('.price input') && !S.sent && e.target.isConnected){
@@ -1480,7 +1488,7 @@ document.addEventListener('input', e => {
   } else if (e.target.matches('.price input')) preview(e.target);
 });
 document.addEventListener('keydown', e => {
-  window.keepCaret = false;
+  window.keepCaret = false; asked = null;
   if (pop.contains(e.target)){ if (e.key === 'Escape') pop.classList.remove('show'); return; }
   const t = e.target, inField = t.matches && t.matches('.price input'), inFind = t.id === 'q';
   const zoom = document.getElementById('zoom');

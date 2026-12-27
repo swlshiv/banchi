@@ -10,7 +10,7 @@ States: `#s=first`, `one`, `history`, `typed`, `many`, `ready`, `sent`, `review`
 1. The row in hand is 296 px and every other row 124 px, so five whole cards show. Gain: less paging. Loss: a waiting picture not in hand is 80 px wide. Under a group receipt the row in hand is 288 px, so the view still ends on a whole row.
 2. The hand always moves to the same place under the bars. After the last waiting card the page goes to the top.
 3. A group press reads "See N More First" until the last card has been on screen. It leaves out a price that still asks. 22 group presses settle all 95.
-4. K keeps the price he typed, and the figure it replaced is named Earlier (or Live). K, R, L, O and Return settle the card in hand and move to the next. The No Market group press keeps the live prices and leaves the unlisted card off.
+4. K keeps the price he typed, and the figure it replaced is named Earlier (or Live). K, R, L, O and Return settle the card in hand and move to the next. A far price that he has just typed asks first, on K as on Return, and the second press keeps it. The No Market group press keeps the live prices and leaves the unlisted card off.
 5. One band holds the group name, the column heads and the group press.
 6. A price that still asks does not post. Before You Post names it and shows every card that stays back.
 7. Before You Post and Nothing Waits show the cards kept off. Nothing Waits also shows the 18 dearest cards going out, whole.
