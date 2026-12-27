@@ -3269,8 +3269,8 @@ def send_leaves(snapshot) -> Callable[[Optional[master.Card]], Optional[str]]:
     marks = functools.cache(lambda: _claim_marks(snapshot))
 
     def of(card) -> Optional[str]:
-        if card is None or card.sku:
-            return None
+        if card is None or card.sku or not master.is_on_hand(card):
+            return None  # a card that has left its box is in no pool, and waits for nothing
         from server import pipeline_routes  # that module imports this one
 
         values = tuple(getattr(card, column) for column in pipeline_routes.JOIN_AGAIN_COLUMNS)
