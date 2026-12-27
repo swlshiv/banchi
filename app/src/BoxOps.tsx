@@ -450,7 +450,7 @@ function watchWritten(watch: () => void): () => void {
  *  An Undo on another device shows only in the box: a read newer than the press counts fewer cards moved out than the
  *  Move left there. The press's own read says nothing, because the re-read after the Move may not have landed. */
 function moveUndone({ mark, from, result }: NonNullable<Written['moved']>, box: BoxRecord): boolean {
-  return mark !== writeMark() || (box !== from && box.moved < from.moved + result.moved)
+  return mark !== writeMark()
 }
 
 /** The refusals whose server sentence lists cards and their SKUs. A toast says this line in its place and holds the
@@ -595,7 +595,7 @@ function BoxSheet({
            with no answer may have taken the box, so its sentence does not send the person to it. */
         if (!sheetStands()) {
           if (press === 'delete')
-            sayFailedAway(record, err, 'Delete of', 'Look in the list of boxes. If that box is still there, press Delete on it again.', 'deleted')
+            sayFailedAway(record, err, 'Delete of', 'If that box is still there, press Delete on it again.', 'deleted')
           else sayFailedAway(record, err)
         }
         throw err
