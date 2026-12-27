@@ -2750,7 +2750,7 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
                 told.write_text(json.dumps([{"sku": ARTICUNO_SKU, "price": "99.00", "was": was, "source": "suggested"}]))
                 argv += ["--reprice-live", str(told)]
                 wanted = ("0", "99.00")
-            with quiet() as said:
+            with quiet():
                 try:
                     ended = entry.main(argv)
                 except Exception as error:  # a crash is this case's failure, not the suite's
