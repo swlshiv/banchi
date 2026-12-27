@@ -5341,6 +5341,11 @@ _MODEL_ROWS = (
         "Take Back counts no later order's mark, given to it, while that order was filled by mistake", 4,
         ("send", "read", "order two", "check", "order", "mark", "close", "fill by mistake"),
     ),
+    # The pull's sale carries the press's time, so it reads as newer than a reading that already holds it.
+    (
+        "pulling a reopened order with no readable time does not free the listed copy", 2,
+        ("send one", "check", "order, no time", "close", "check", "unhold", "reopen", "list outside", "pull"),
+    ),
     # NAMED LOW HOLDS, each with the events that end it.
     (
         "undoing a fill frees the copy that a later hand sale was taken for", 4,
