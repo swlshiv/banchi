@@ -1,0 +1,86 @@
+{
+  "lead": "I read everything you typed about Banchi since August. This is what I took from it. Mark what is wrong, and I change the plan.",
+  "questions": [
+    {
+      "id": "q-family-device",
+      "ask": "Who pulls sold cards, and on what?",
+      "why": "You never named the device your family pulls on. It decides whether Cards to Pull is drawn for a tablet, a phone or your Mac.",
+      "guess": "ipad",
+      "options": [
+        { "key": "ipad", "label": "Family, on an iPad", "how": "Cards to Pull gets big type and big presses. Every other screen is drawn for your Mac only." },
+        { "key": "phone", "label": "Family, on a phone", "how": "One card at a time, one hand on the phone." },
+        { "key": "mac", "label": "Family, on a computer", "how": "The same screen you use, with less on it." },
+        { "key": "me", "label": "Only me", "how": "One pull screen on the Mac, and Cards to Pull goes away." }
+      ]
+    },
+    {
+      "id": "q-hold-still",
+      "ask": "When you press something, may the page move?",
+      "why": "In September you hated that things moved when you hit a button. In December you allowed a row to open and push the rest down. You also called the written rule stale.",
+      "guess": "open",
+      "options": [
+        { "key": "open", "label": "Only when I open something", "how": "A press that opens details may push the rest down. A sale, a tick or new data moves nothing." },
+        { "key": "free", "label": "Yes, if it looks good", "how": "Rows may slide, close up or reorder with a short motion." },
+        { "key": "never", "label": "Never", "how": "Details open in a floating card, and nothing on the page shifts." }
+      ]
+    },
+    {
+      "id": "q-side-panel",
+      "ask": "May a form still open at the side?",
+      "why": "You hate the side panel for a card's details. In October you called the box settings panel really nice.",
+      "guess": "forms",
+      "options": [
+        { "key": "forms", "label": "Forms and tools only", "how": "Box settings and claims stay at the side. Card details never do." },
+        { "key": "none", "label": "No side panel anywhere", "how": "Forms open in the page or as a small window in the middle." }
+      ]
+    },
+    {
+      "id": "q-icon-words",
+      "ask": "Should a risky press carry a word?",
+      "why": "You like icons. The review found that Remove, Move and Retire are easy to mix up, and a wrong press changes stock or a live listing.",
+      "guess": "risky",
+      "options": [
+        { "key": "icons", "label": "Icons only", "how": "As today. The name shows when you point at it." },
+        { "key": "risky", "label": "A word on the risky ones", "how": "Remove, Move and Retire get one word. Mark Sold keeps its icon." },
+        { "key": "all", "label": "A word on every press", "how": "Clearer, and it takes more room." }
+      ]
+    },
+    {
+      "id": "q-density",
+      "ask": "Should 100% look like your 80% view?",
+      "why": "You asked for it in September. A record says no, and it holds no words of yours that agree.",
+      "guess": "yes",
+      "options": [
+        { "key": "yes", "label": "Yes, make it denser", "how": "About a quarter more rows and pictures on one screen." },
+        { "key": "tables", "label": "Only lists and tables", "how": "Rows get tighter. Text and presses keep their size." },
+        { "key": "no", "label": "No, keep today's size", "how": "I keep using the browser's zoom." }
+      ]
+    },
+    {
+      "id": "q-ai",
+      "ask": "Where should AI help you first?",
+      "why": "In December you asked for Banchi to be a little more AI native, and just as good without it. Nothing of it is built.",
+      "guess": "pricing",
+      "options": [
+        { "key": "pricing", "label": "Pricing", "how": "Ask about prices beside the list. It proposes, with its reason, and you decide." },
+        { "key": "review", "label": "Review", "how": "One sentence of yours answers many cards, such as \"no promos in this box\"." },
+        { "key": "stock", "label": "What to capture next", "how": "It reads what sells and tells you which sets to photograph." },
+        { "key": "later", "label": "Not yet", "how": "First the screens themselves." }
+      ]
+    }
+  ],
+  "taste": [
+    { "id": "one-path", "name": "One path to the card", "means": "Orders finds a card exactly the way Inventory does. Only the list at the left changes.", "q": "it's a failure if I am checking the order and then finding cards via the inventory screen", "d": "Sep 26" },
+    { "id": "work-first", "name": "The work fills the screen", "means": "The row or card you act on comes first and is the biggest thing. Summaries take one line.", "q": "i question whether they deserve all that real estate frankly it's egregious", "d": "Sep 24" },
+    { "id": "truth", "name": "The screen tells the truth", "means": "Each figure says what it counts and how old it is. Pressing a count shows those cards.", "q": "isn't it wrong that the page itself makes it seem like there's no more to process/look through when literally there is?", "d": "Dec 17" },
+    { "id": "chores", "name": "The machine does the chores", "means": "Free and safe steps run and save by themselves. You see a press only where you have a choice.", "q": "why does that step have to be manual? you're not thinking hard enough.", "d": "Aug 30" },
+    { "id": "state", "name": "Each row shows its state", "means": "Live, sent, withheld or failed can be read on the row itself, without pointing at it.", "q": "it's annoying that i can't delineate between items that are already at tcgplayer or has left the box", "d": "Oct 6" },
+    { "id": "words", "name": "Fewest words", "means": "One short line at most, one name for one thing, no box numbers, no server text.", "q": "less text is always better than more.", "d": "Sep 13" },
+    { "id": "card", "name": "The card, whole and large", "means": "A picture wherever a card is named, big enough to match by eye, one press to enlarge.", "q": "we have images of all cards ykwim? and it should be easier to see period", "d": "Dec 21" },
+    { "id": "under-row", "name": "Details open where you press", "means": "Under the row, or as a small floating card for price history. Never a side sheet.", "q": "I acutally relaly hate this sidebar style popout view that banchi's become known for it's so ugly ngl", "d": "Dec 16" },
+    { "id": "your-call", "name": "Your call, and you can undo it", "means": "Banchi may warn you. It never stops you from selling the last copy, and Undo stays while it makes sense.", "q": "I more or less don't want any coded hard stops that prevents me from selling the last card", "d": "Oct 27" },
+    { "id": "one-part", "name": "One part, built once", "means": "The same header, row, filter and buttons on every screen, so that a new screen fits by itself.", "q": "say a new page in the sidebar gets built tomorrow, it should be able to autocall/inherit the proprerites of the other pages", "d": "Sep 23" },
+    { "id": "fast", "name": "Every press answers at once", "means": "What you see is drawn first, the rest quietly. It must hold with 50,000 more cards.", "q": "there's no reason to make the lag", "d": "Dec 14" },
+    { "id": "handsome", "name": "Handsome, never bland", "means": "Light mode stays as it is. Dark mode gets its cyberpunk charge.", "q": "This version of H is absolute fire.", "d": "Sep 27" }
+  ]
+}

@@ -1,0 +1,508 @@
+{
+ "groups": [
+  [
+   "price",
+   "Pricing and sending"
+  ],
+  [
+   "orders",
+   "Orders and pulling"
+  ],
+  [
+   "stock",
+   "Inventory and boxes"
+  ],
+  [
+   "capture",
+   "Capture"
+  ],
+  [
+   "review",
+   "Review and paid reads"
+  ],
+  [
+   "sales",
+   "Sales, history, Home"
+  ],
+  [
+   "whole",
+   "The whole app"
+  ],
+  [
+   "safe",
+   "Your data and sign-in"
+  ],
+  [
+   "tests",
+   "Tests and checks"
+  ]
+ ],
+ "merged": {
+  "price": [
+   1276,
+   1280,
+   1289,
+   1296,
+   1329,
+   1331,
+   1339,
+   1345,
+   1355,
+   1370,
+   1375,
+   1384,
+   1391,
+   1399,
+   1408
+  ],
+  "orders": [
+   1256,
+   1270,
+   1273,
+   1275,
+   1294,
+   1295,
+   1297,
+   1304,
+   1308,
+   1309,
+   1323,
+   1342,
+   1364,
+   1365,
+   1376,
+   1381,
+   1383
+  ],
+  "stock": [
+   1258,
+   1284,
+   1321,
+   1328,
+   1333,
+   1335,
+   1336,
+   1348,
+   1350,
+   1366,
+   1371,
+   1385,
+   1405,
+   1407,
+   1409,
+   1416
+  ],
+  "capture": [
+   1240,
+   1337,
+   1361,
+   1368,
+   1377,
+   1394
+  ],
+  "review": [
+   1281,
+   1283,
+   1290,
+   1305,
+   1315,
+   1318,
+   1322,
+   1327,
+   1330,
+   1332,
+   1341,
+   1349,
+   1354,
+   1357,
+   1379,
+   1397,
+   1401,
+   1411
+  ],
+  "sales": [
+   1278,
+   1285,
+   1288,
+   1310,
+   1312,
+   1313,
+   1326,
+   1367,
+   1378,
+   1414
+  ],
+  "whole": [
+   1252,
+   1271,
+   1282,
+   1334,
+   1347,
+   1363,
+   1369,
+   1372,
+   1380,
+   1393,
+   1404,
+   1406,
+   1412
+  ],
+  "safe": [
+   1260,
+   1266,
+   1269,
+   1272,
+   1274,
+   1293,
+   1299,
+   1303,
+   1311,
+   1314,
+   1316,
+   1317,
+   1319,
+   1338,
+   1362
+  ]
+ },
+ "now": [
+  {
+   "g": "price",
+   "t": "A mark-down keeps the percent that you chose",
+   "s": "Found tonight by a proof, and it costs money: a mark-down read at 15% says 10%, and Read Again reads at 10%. Started at 23:38 CST, ahead of the rest."
+  },
+  {
+   "g": "price",
+   "t": "Copies that an open order has bought are not offered again",
+   "s": "The model that plays every order of events finds nothing more. Joined with main; two tests are being pointed at the joined code, then review round 3 of 3."
+  },
+  {
+   "g": "price",
+   "t": "A send whose answer got lost never sends the same numbers twice",
+   "s": "Its check passed and all its tests are green. The proof on a copy of your store runs."
+  },
+  {
+   "g": "price",
+   "t": "One press of Send judges its prices by one day, also at midnight",
+   "s": "Built. Review round 1 passed. All its tests run now."
+  },
+  {
+   "g": "price",
+   "t": "A price that you type lasts for the visit",
+   "s": "Built. Review round 1 found five points, and they are mended next."
+  },
+  {
+   "g": "price",
+   "t": "The lines above Send say what this press sends",
+   "s": "Drawn, its tests are written, and it is being built."
+  },
+  {
+   "g": "price",
+   "t": "A send that is refused says what to do next",
+   "s": "Built. Its tests are read once more."
+  },
+  {
+   "g": "stock",
+   "t": "Inventory opens also when the search in its address matches nothing",
+   "s": "Mended after round 1, and the check passed. All its tests run now."
+  },
+  {
+   "g": "stock",
+   "t": "A card that was moved or corrected is counted once, under the listing it has now",
+   "s": "Review round 2 found one point: it must take the same rule as the count that landed at 23:17 CST. That join comes next."
+  },
+  {
+   "g": "stock",
+   "t": "One count of the copies that can back a listing",
+   "s": "Mended after round 1, the check passed and all its tests are green. The proof on a copy of your store runs."
+  },
+  {
+   "g": "stock",
+   "t": "The Box Map shows every section, and Confirm stays in reach",
+   "s": "Its look found two section names that were cut. Mended; the tests are being written."
+  },
+  {
+   "g": "safe",
+   "t": "One press wherever the TCGplayer sign-in has expired",
+   "s": "Round 2 passed. Its look and its proof found three points of words and place, now mended. Pictures and the last check follow."
+  },
+  {
+   "g": "orders",
+   "t": "The number of copies to take always shows on the walk",
+   "s": "Finished and proven on a copy of your store. It stands in the merge queue.",
+   "pr": 1417
+  },
+  {
+   "g": "orders",
+   "t": "The pull walk sells for the open order first, and each message follows its sale",
+   "s": "Finished and proven. It lands right after the one above."
+  },
+  {
+   "g": "orders",
+   "t": "The sheets on Orders: last small points",
+   "s": "Its check passed, and then its test run found one screen that waits for ever. Mended; the tests run again."
+  },
+  {
+   "g": "orders",
+   "t": "A card that you pulled is never lost between the box and the order",
+   "s": "Built, all its tests are green. All of it waits for your answer to question 305."
+  },
+  {
+   "g": "capture",
+   "t": "A card you feed goes into the section the screen names, also after another device changed the box",
+   "s": "Its look found one false word in a rare case. Mended; pictures and the last check follow."
+  },
+  {
+   "g": "capture",
+   "t": "Capture asks for the right card",
+   "s": "Its tests are written, and it is being built."
+  },
+  {
+   "g": "review",
+   "t": "A run in Past Runs is named by its box, its cards, its day and its time",
+   "s": "Review round 2 found one point. It is mended next."
+  },
+  {
+   "g": "review",
+   "t": "Before a paid read, Banchi says which cards it means and what it costs",
+   "s": "Its last check found one more point. It is mended next."
+  },
+  {
+   "g": "sales",
+   "t": "The market panel says true words and numbers",
+   "s": "Built. Review round 1 runs."
+  },
+  {
+   "g": "whole",
+   "t": "Eight small faults of messages and of the reload question",
+   "s": "Mended after round 1, and the check passed. All its tests run now."
+  },
+  {
+   "g": "whole",
+   "t": "Small answers of the server that were not true",
+   "s": "Built. Review round 1 found one point, and it is mended next."
+  },
+  {
+   "g": "tests",
+   "t": "A screen takes the shared part instead of drawing its own button",
+   "s": "Finished. Its pull request runs its checks.",
+   "pr": 1418
+  }
+ ],
+ "next": [
+  {
+   "g": "price",
+   "t": "The live check: its last small points, with those of Take Back",
+   "w": "the open Pricing fixes"
+  },
+  {
+   "g": "capture",
+   "t": "The camera and the dispenser work as one loop",
+   "w": "the Capture fix"
+  },
+  {
+   "g": "safe",
+   "t": "The TCGplayer sign-in renews itself",
+   "w": "the sign-in fix, then a probe"
+  },
+  {
+   "g": "capture",
+   "t": "Capture: 26 small points",
+   "w": "the Capture fix"
+  },
+  {
+   "g": "review",
+   "t": "Past Runs and the paid read: 35 small points",
+   "w": "the sign-in and the names of the runs"
+  },
+  {
+   "g": "review",
+   "t": "The Identify sheet says plainly what it sends",
+   "w": "the paid read and the sign-in"
+  },
+  {
+   "g": "review",
+   "t": "Each run row says what happened",
+   "w": "the paid read and the sign-in"
+  },
+  {
+   "g": "price",
+   "t": "A sent copy counts once in every list",
+   "w": "the bought copies"
+  },
+  {
+   "g": "price",
+   "t": "A send lists only cards that are settled",
+   "w": "the paid read and the bought copies"
+  },
+  {
+   "g": "price",
+   "t": "Your price rule, the mark-down file and Pricing: their last points",
+   "w": "the open Pricing fixes"
+  },
+  {
+   "g": "price",
+   "t": "The words of a send are true in every state",
+   "w": "the mark-down fix"
+  },
+  {
+   "g": "whole",
+   "t": "A press whose answer got lost says one true thing everywhere",
+   "w": "the open fixes on each screen"
+  },
+  {
+   "g": "whole",
+   "t": "A screen that you come back to reads again",
+   "w": "the open fixes on each screen"
+  },
+  {
+   "g": "whole",
+   "t": "Small words that are cut, doubled or wrong",
+   "w": "all of the above"
+  }
+ ],
+ "design": [
+  {
+   "t": "Your pick from the drawings",
+   "s": "29 drawings of the pull walk, Pricing and the open card stand on the picture page. Mark what you like, whenever you want."
+  },
+  {
+   "t": "One design system, written",
+   "s": "On main since 21:36 CST. One text for all screens: parts, states, colors, words, and the check that holds each rule. 315 points of today stand beside it, screen by screen, each with what settles it. Nothing on a screen has changed yet.",
+   "done": true
+  },
+  {
+   "t": "Step 1: hold",
+   "s": "The check that refuses a new typed number is on main. The one that refuses a raw button has its pull request. The kit page that shows every part is being built. The colors that you can read in all four looks go into review round 2 of 3; question 311 shows them."
+  },
+  {
+   "t": "Step 2: the small parts",
+   "s": "One sheet shows each small part, today beside then. Its second look found four points, and they are being mended. You see the sheet first. Then each part lands by itself."
+  },
+  {
+   "t": "Steps 3 and 4: cards and lists",
+   "s": "One card line, one place, one copy row, one table, one notice for the whole app."
+  },
+  {
+   "t": "Step 5: screen by screen",
+   "s": "Inventory first, in the layout of today. Your pick then changes the layout of a screen."
+  }
+ ],
+ "word": [
+  {
+   "t": "May a device remember the card that was just pulled?",
+   "r": "My advice: yes, until it is sold or put back. This one holds up a fix.",
+   "p": "question 305"
+  },
+  {
+   "t": "Which red words and chosen row do you want in your two dark looks with color?",
+   "r": "My advice: a quieter chosen row, and the red a little lighter. It lands so, and changes the day you pick another.",
+   "p": "question 311"
+  },
+  {
+   "t": "Which of the 29 drawings do you want?",
+   "r": "Mark them on the picture page. Nothing waits for it.",
+   "p": "question 310"
+  },
+  {
+   "t": "Your private card-sort pages stand on the public record branch, and four other places hold the same",
+   "r": "My advice: take them off the public branch.",
+   "p": "question 274"
+  },
+  {
+   "t": "20 orders since December 6 are shipped at TCGplayer, but 138 of their cards still count as on hand here",
+   "r": "Mark them as sold on Orders. Only you know which copies left.",
+   "p": "question 309"
+  },
+  {
+   "t": "A suggested price that you sent stays that card's price for good",
+   "r": "My advice: back to your rule once its last copy has sold.",
+   "p": "question 306"
+  },
+  {
+   "t": "A card that you priced yourself starts with the tick when a new price is suggested",
+   "r": "My advice: start it without the tick.",
+   "p": "question 307"
+  },
+  {
+   "t": "A price fall past your 25% limit is offered whole and waits for your tick",
+   "r": "My advice: keep it so.",
+   "p": "question 116"
+  },
+  {
+   "t": "My Slabs: nothing reads slab prices each day, and there is no list for a buyer",
+   "r": "My advice: the daily read now, the list when you want to sell a stack.",
+   "p": "question 308"
+  },
+  {
+   "t": "The Sales chart leaves out weeks with no sale",
+   "r": "My advice: draw them at $0.",
+   "p": "question 304"
+  }
+ ],
+ "word_rest": "The questions page holds these and the older ones. About 60 smaller questions wait on my own list: words on screen, rules for one press, repairs of old counts. You get them at the end, in one go.",
+ "apart": [
+  {
+   "t": "How a card does in play, beside its price",
+   "s": "A draft spec and drawings. Waits for your pick of a row.",
+   "pr": 1210
+  },
+  {
+   "t": "An agent that studies the meta and proposes prices",
+   "s": "Research on this Mac only. Waits for the interview on your pricing style."
+  },
+  {
+   "t": "Change one live price, with its own undo",
+   "s": "Planned, with a drawing and parked server code. Waits for three small picks."
+  },
+  {
+   "t": "Ask in plain words on Pricing",
+   "s": "One drawing. Waits for its shape."
+  },
+  {
+   "t": "Shipping labels, barcodes and a shelf scan",
+   "s": "Research and a redrawn label screen. Waits for five answers, one of them a look at your seller portal."
+  },
+  {
+   "t": "An iPhone app",
+   "s": "Eight drawings, no code. Waits for which one."
+  },
+  {
+   "t": "Orders fetched on a schedule",
+   "s": "Not built. The sign-in that renews itself comes first."
+  },
+  {
+   "t": "One answer that clears many cards on Review",
+   "s": "A drawing with 16 open choices."
+  },
+  {
+   "t": "My Slabs: value of sealed stock, bulk entry, what each card cost",
+   "s": "Wishes from old notes."
+  },
+  {
+   "t": "Pricing wishes: net after fees, a watch list, a weekly note",
+   "s": "Written down in the pricing spec, not built."
+  },
+  {
+   "t": "The idea drawings of November",
+   "s": "14 plans and 10 drawings. My reading: none is worth your time now, some parts are."
+  }
+ ],
+ "old": [
+  {
+   "n": "22",
+   "t": "old chats read whole",
+   "s": "990 points. 69 were missing from my lists and are on them now. 18 chats are closed. Four hold a feature and stay open."
+  },
+  {
+   "n": "51",
+   "t": "pull requests closed and never merged",
+   "s": "All were closed rightly: 34 were replaced, 13 were dead ends, 4 went in inside another one. Each now says so. None is open again."
+  },
+  {
+   "n": "88",
+   "t": "stale branches gone",
+   "s": "14 held nothing that the app lacks. 74 are kept as copies under archive/."
+  }
+ ]
+}

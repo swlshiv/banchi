@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colors You Can Read</title>
+<meta name="claude:search" content="Before and after pictures of the color step in Banchi's design system. It shows the chosen row and the red words in two dark looks in three versions side by side, then the small changes in the light look and in a half-width window.">
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#ffffff, #0d0d10); --ink: light-dark(#111114, #f3f3f6); --quiet: light-dark(#55555f, #b0b0bb); --line: light-dark(#dcdce2, #2b2b33); --mark: light-dark(#111114, #f3f3f6); }
+:root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; overflow-x: clip }
+header, .plain, footer { max-width: 1240px; margin: 0 auto; padding: 0 20px }
+header { padding-top: 44px; padding-bottom: 28px }
+h1 { font: 700 clamp(32px, 5vw, 48px)/1.05 "Space Grotesk", Inter, system-ui, sans-serif; margin: 0 0 14px; text-wrap: balance }
+h2 { font: 700 26px/1.1 "Space Grotesk", Inter, system-ui, sans-serif; margin: 0 0 18px }
+p { margin: 0 0 12px; max-width: 68ch }
+.look { padding: 34px 20px 40px }
+.look > * { max-width: 1200px; margin-inline: auto }
+.carnival-midway { background: #0f0817; color: #f8f1ff }
+.abyssal-bloom { background: #050d14; color: #eaf7ff }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px }
+figure { margin: 0 }
+.pick figcaption { display: grid; gap: 4px; min-height: 92px; align-content: start; font-size: 15px; line-height: 1.4 }
+.pick figcaption b { font: 700 19px/1.2 "Space Grotesk", Inter, system-ui, sans-serif }
+.pick[data-pick=a] figcaption b::after { content: " · my pick"; font-weight: 500 }
+.crop { margin-top: 10px }
+.crop img { display: block; max-width: 100%; height: auto; border-radius: 6px }
+.real { margin: 18px 0 0; font-size: 14px; opacity: .8 }
+.drawn { background: var(--bg); color: var(--ink); font: 14px/1.35 Inter, system-ui, sans-serif }
+.drawn .list { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 4px }
+.drawn .row { display: flex; align-items: center; justify-content: space-between; padding: 5px 10px 5px 14px; border-radius: 7px; position: relative }
+.drawn .row.here { background: var(--here) }
+.drawn .row.here::before { content: ""; position: absolute; left: 5px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--accent) }
+.drawn .row small { display: block; font-size: 12px; color: var(--soft) }
+.drawn .row em { font-style: normal; font-weight: 600; font-size: 13px }
+.drawn .ok { color: var(--ok) }
+.drawn .bad, .drawn .line b { color: var(--red) }
+.drawn .line { margin: 6px 0 0; display: flex; align-items: center; gap: 7px }
+.drawn .line i { color: var(--mark); display: inline-flex }
+.plain { padding-top: 40px; padding-bottom: 8px }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; padding: 16px 0 20px; border-top: 1px solid var(--line) }
+.pair p { grid-column: 1 / -1; margin: 0 }
+.pair figcaption { color: var(--quiet); font-size: 14px; margin-bottom: 6px }
+.pair img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px }
+ul { margin: 0 0 12px; padding-left: 20px } li { margin: 4px 0; max-width: 68ch }
+footer { padding-top: 24px; padding-bottom: 56px; color: var(--quiet) }
+a { color: inherit }
+@media (max-width: 760px) { .three { grid-template-columns: 1fr } .pick figcaption { min-height: 0 } .pair { grid-template-columns: 1fr } }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap">
+</head>
+<body>
+<header>
+<h1>Red words that you can read</h1>
+<p>In your two dark looks with color, a red word on the row you have chosen is hard to read today. There are two ways to mend it. In each column the list with three buyers is drawn, with names that I made up. The pictures under it are your own screens.</p>
+<p>Option A lands when its review passes, and it changes the day you pick another. Answer on the questions page, question 311.</p>
+</header>
+<section class="look carnival-midway"><h2>Carnival Midway</h2><div class="three"><figure class="pick" data-pick="today"><figcaption><b>Today</b><span>Red words on the chosen row: 3.4 to 1. The floor for reading is 4.5.</span></figcaption><div class="drawn" style="--bg:#0f0817;--surface:#1c0f28;--ink:#f8f1ff;--soft:#ad95c6;--rule:rgba(248,241,255,.10);--accent:#ffcc33;--ok:#4dff9e;--red:#ff1a63;--mark:#ff1a63;--here:color-mix(in srgb, #ffcc33 16%, #1c0f28)"><div class="list"><div class="row"><span><b>Ada Park</b><small>3 cards</small></span><em class="ok">Ready</em></div><div class="row here"><span><b>Sam Rivera</b><small>5 cards</small></span><em class="bad">2 Short</em></div><div class="row"><span><b>Lee Morgan</b><small>1 card</small></span><em class="bad">1 Short</em></div></div></div><p class="real">Your screens</p><div class="crop"><img src="img/word--carnival-midway-today.png" width="408" height="61" alt="The line on Home that says which copies cannot be filled"></div><div class="crop"><img src="img/trend--carnival-midway-today.png" width="134" height="44" alt="Two falling prices on Pricing"></div><div class="crop"><img src="img/row--carnival-midway-today.png" width="305" height="133" alt="The list of boxes in Inventory with one box chosen"></div></figure><figure class="pick" data-pick="a"><figcaption><b>Option A</b><span>The chosen row is quieter and keeps its gold bar. The red moves a little: 4.5 to 1.</span></figcaption><div class="drawn" style="--bg:#0f0817;--surface:#1c0f28;--ink:#f8f1ff;--soft:#ad95c6;--rule:rgba(248,241,255,.10);--accent:#ffcc33;--ok:#4dff9e;--red:#ff4a72;--mark:#ff1a63;--here:color-mix(in srgb, #ffcc33 10%, #1c0f28)"><div class="list"><div class="row"><span><b>Ada Park</b><small>3 cards</small></span><em class="ok">Ready</em></div><div class="row here"><span><b>Sam Rivera</b><small>5 cards</small></span><em class="bad">2 Short</em></div><div class="row"><span><b>Lee Morgan</b><small>1 card</small></span><em class="bad">1 Short</em></div></div></div><p class="real">Your screens</p><div class="crop"><img src="img/word--carnival-midway-a.png" width="408" height="61" alt="The line on Home that says which copies cannot be filled"></div><div class="crop"><img src="img/trend--carnival-midway-a.png" width="134" height="44" alt="Two falling prices on Pricing"></div><div class="crop"><img src="img/row--carnival-midway-a.png" width="305" height="133" alt="The list of boxes in Inventory with one box chosen"></div></figure><figure class="pick" data-pick="b"><figcaption><b>Option B</b><span>The chosen row stays as it is. The red turns lighter, toward pink: 4.5 to 1.</span></figcaption><div class="drawn" style="--bg:#0f0817;--surface:#1c0f28;--ink:#f8f1ff;--soft:#ad95c6;--rule:rgba(248,241,255,.10);--accent:#ffcc33;--ok:#4dff9e;--red:#ff6480;--mark:#ff1a63;--here:color-mix(in srgb, #ffcc33 16%, #1c0f28)"><div class="list"><div class="row"><span><b>Ada Park</b><small>3 cards</small></span><em class="ok">Ready</em></div><div class="row here"><span><b>Sam Rivera</b><small>5 cards</small></span><em class="bad">2 Short</em></div><div class="row"><span><b>Lee Morgan</b><small>1 card</small></span><em class="bad">1 Short</em></div></div></div><p class="real">Your screens</p><div class="crop"><img src="img/word--carnival-midway-b.png" width="408" height="61" alt="The line on Home that says which copies cannot be filled"></div><div class="crop"><img src="img/trend--carnival-midway-b.png" width="134" height="44" alt="Two falling prices on Pricing"></div><div class="crop"><img src="img/row--carnival-midway-b.png" width="305" height="133" alt="The list of boxes in Inventory with one box chosen"></div></figure></div></section><section class="look abyssal-bloom"><h2>Abyssal Bloom</h2><div class="three"><figure class="pick" data-pick="today"><figcaption><b>Today</b><span>Red words on the chosen row: 3.3 to 1.</span></figcaption><div class="drawn" style="--bg:#050d14;--surface:#0a1c2c;--ink:#eaf7ff;--soft:#8bb3c4;--rule:rgba(234,247,255,.10);--accent:#35e4ff;--ok:#4dffb8;--red:#ff2e6d;--mark:#ff2e6d;--here:color-mix(in srgb, #35e4ff 16%, #0a1c2c)"><div class="list"><div class="row"><span><b>Ada Park</b><small>3 cards</small></span><em class="ok">Ready</em></div><div class="row here"><span><b>Sam Rivera</b><small>5 cards</small></span><em class="bad">2 Short</em></div><div class="row"><span><b>Lee Morgan</b><small>1 card</small></span><em class="bad">1 Short</em></div></div></div><p class="real">Your screens</p><div class="crop"><img src="img/word--abyssal-bloom-today.png" width="408" height="61" alt="The line on Home that says which copies cannot be filled"></div><div class="crop"><img src="img/trend--abyssal-bloom-today.png" width="134" height="44" alt="Two falling prices on Pricing"></div><div class="crop"><img src="img/row--abyssal-bloom-today.png" width="305" height="133" alt="The list of boxes in Inventory with one box chosen"></div></figure><figure class="pick" data-pick="a"><figcaption><b>Option A</b><span>The chosen row is quieter and keeps its blue bar. The red moves a little: 4.5 to 1.</span></figcaption><div class="drawn" style="--bg:#050d14;--surface:#0a1c2c;--ink:#eaf7ff;--soft:#8bb3c4;--rule:rgba(234,247,255,.10);--accent:#35e4ff;--ok:#4dffb8;--red:#ff5f81;--mark:#ff2e6d;--here:color-mix(in srgb, #35e4ff 10%, #0a1c2c)"><div class="list"><div class="row"><span><b>Ada Park</b><small>3 cards</small></span><em class="ok">Ready</em></div><div class="row here"><span><b>Sam Rivera</b><small>5 cards</small></span><em class="bad">2 Short</em></div><div class="row"><span><b>Lee Morgan</b><small>1 card</small></span><em class="bad">1 Short</em></div></div></div><p class="real">Your screens</p><div class="crop"><img src="img/word--abyssal-bloom-a.png" width="408" height="61" alt="The line on Home that says which copies cannot be filled"></div><div class="crop"><img src="img/trend--abyssal-bloom-a.png" width="134" height="44" alt="Two falling prices on Pricing"></div><div class="crop"><img src="img/row--abyssal-bloom-a.png" width="305" height="133" alt="The list of boxes in Inventory with one box chosen"></div></figure><figure class="pick" data-pick="b"><figcaption><b>Option B</b><span>The chosen row stays as it is. The red turns lighter, toward pink: 4.5 to 1.</span></figcaption><div class="drawn" style="--bg:#050d14;--surface:#0a1c2c;--ink:#eaf7ff;--soft:#8bb3c4;--rule:rgba(234,247,255,.10);--accent:#35e4ff;--ok:#4dffb8;--red:#ff728d;--mark:#ff2e6d;--here:color-mix(in srgb, #35e4ff 16%, #0a1c2c)"><div class="list"><div class="row"><span><b>Ada Park</b><small>3 cards</small></span><em class="ok">Ready</em></div><div class="row here"><span><b>Sam Rivera</b><small>5 cards</small></span><em class="bad">2 Short</em></div><div class="row"><span><b>Lee Morgan</b><small>1 card</small></span><em class="bad">1 Short</em></div></div></div><p class="real">Your screens</p><div class="crop"><img src="img/word--abyssal-bloom-b.png" width="408" height="61" alt="The line on Home that says which copies cannot be filled"></div><div class="crop"><img src="img/trend--abyssal-bloom-b.png" width="134" height="44" alt="Two falling prices on Pricing"></div><div class="crop"><img src="img/row--abyssal-bloom-b.png" width="305" height="133" alt="The list of boxes in Inventory with one box chosen"></div></figure></div></section>
+<div class="plain">
+<h2>What else changes</h2>
+<p>These come with Option A and Option B alike.</p>
+<div class="pair"><p>A tag stands on white with its own tint, so its words read on any page.</p><figure><figcaption>Today</figcaption><img src="img/tag--today.png" width="238" height="42" alt="A tag stands on white with its own tint, so its words read on any page."></figure><figure><figcaption>Then</figcaption><img src="img/tag--then.png" width="238" height="42" alt="A tag stands on white with its own tint, so its words read on any page."></figure></div><div class="pair"><p>Orange words are a shade darker.</p><figure><figcaption>Today</figcaption><img src="img/warn--today.png" width="210" height="23" alt="Orange words are a shade darker."></figure><figure><figcaption>Then</figcaption><img src="img/warn--then.png" width="210" height="23" alt="Orange words are a shade darker."></figure></div><div class="pair"><p>A small label is no longer half see-through.</p><figure><figcaption>Today</figcaption><img src="img/label--today.png" width="146" height="34" alt="A small label is no longer half see-through."></figure><figure><figcaption>Then</figcaption><img src="img/label--then.png" width="146" height="34" alt="A small label is no longer half see-through."></figure></div>
+<div class="pair"><p>Pricing in half of your screen, with a mouse. The presses take their desk size, so the list starts about 70 pixels higher. On a touch screen they keep their finger size.</p><figure><figcaption>Today</figcaption><img src="img/half--today.png" width="492" height="750" alt="Pricing in half of your screen, with a mouse. The presses take their desk size, so the list starts about 70 pixels higher. On a touch screen they keep their finger size."></figure><figure><figcaption>Then</figcaption><img src="img/half--then.png" width="492" height="750" alt="Pricing in half of your screen, with a mouse. The presses take their desk size, so the list starts about 70 pixels higher. On a touch screen they keep their finger size."></figure></div>
+</div>
+<div class="plain">
+<h2>What stays</h2>
+<ul>
+<li>Money keeps its color in every look, and so do the menu, the stripes, the gold of Carnival Midway, every icon and every line of a chart.</li>
+<li>The dark look changes by less than one pixel in three hundred.</li>
+<li>Rows that Pricing dims on purpose stay as faint as they are. They come with that screen.</li>
+</ul>
+</div>
+<footer><p>Drawn from two sealed copies of your store: main, and the branch design-grounds-and-colors. Option B is that branch with two of its colors changed for the picture.</p></footer>
+</body>
+</html>

@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pick a direction for Banchi</title>
+<meta name="claude:search" content="A picture walk to pick a design direction for an app. One design sketch at a time, large, with three marks (like it, some of it, not for me) and a note, then short questions and a list of design principles to confirm. Marks save by themselves. Similar to a mood board review, an A/B picker or a design cull.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@700;800&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#e9ebf0,#07090c);--panel:light-dark(#fff,#14171c);--ink:light-dark(#0f1217,#eef0f4);--soft:light-dark(#4a515c,#b0b7c2);
+--line:light-dark(#d5d9e0,#2a2f38);--go:light-dark(#3d5af1,#7f90ff);--on-go:light-dark(#fff,#0b0e1a);--tint:light-dark(#e8ecff,#1c2244);
+--yes:light-dark(#15803d,#3ddc84);--some:light-dark(#b45309,#f5a524);--no:light-dark(#6b7280,#8b93a1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:100dvh}
+button,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.top{display:flex;align-items:center;gap:14px;height:52px;padding:0 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+.top b{font:800 17px/1 Manrope,Inter,sans-serif}
+.top .name{font-size:16px}
+.top .where{color:var(--soft);font-variant-numeric:tabular-nums}
+.top>*{white-space:nowrap}
+.top .state{margin-inline-start:auto;color:var(--soft);font-size:14px;overflow:hidden;text-overflow:ellipsis}
+main{display:grid;grid-template-columns:minmax(0,1fr) 372px;min-height:0}
+.view{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:12px;padding:18px 20px 14px;min-height:0}
+.shot{position:relative;min-height:0;padding:0;cursor:zoom-in}
+.shot img{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 1px 2px #0002,0 18px 48px -18px #0005}
+.views{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;min-height:40px}
+.views button{height:40px;padding:0 16px;border-radius:20px;background:var(--panel);border:1px solid var(--line);font-weight:500}
+.views button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.say{background:var(--panel);border-inline-start:1px solid var(--line);display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+.say .tell{padding:20px 22px 14px;display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+.say .act{padding:12px 22px 16px;display:grid;gap:10px}
+.say .screen{margin:0;color:var(--go);font-weight:600;font-size:15px;display:flex;justify-content:space-between;gap:12px}
+.say .screen span{color:var(--soft);font-weight:500}
+h1{margin:0;font:800 26px/1.14 Manrope,Inter,sans-serif;text-wrap:balance}
+.say p{margin:0}
+.say .con{color:var(--soft)}.say .small{font-size:14px}
+.words{margin:0;padding:12px 14px;border-radius:10px;background:var(--tint);font-size:15px}
+.words small{display:block;margin-top:4px;color:var(--soft);font-size:13px}
+.marks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.marks button{height:56px;border-radius:12px;border:2px solid var(--line);font-weight:600;font-size:15px;line-height:1.15;background:var(--panel)}
+.marks button[aria-pressed=true]{color:light-dark(#fff,#0b0e12)}
+.marks [data-v=like][aria-pressed=true]{background:var(--yes);border-color:var(--yes)}
+.marks [data-v=some][aria-pressed=true]{background:var(--some);border-color:var(--some)}
+.marks [data-v=no][aria-pressed=true]{background:var(--no);border-color:var(--no)}
+textarea{width:100%;min-height:64px;resize:vertical;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:light-dark(#f7f8fa,#0c0e12)}
+textarea::placeholder{color:var(--soft)}
+.go{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
+.go button{height:48px;border-radius:12px;font-weight:600}
+.go .back{padding:0 18px;border:1px solid var(--line)}
+.go .next{background:var(--go);color:var(--on-go)}
+.strip{display:flex;gap:16px;padding:8px 20px 10px;background:var(--panel);border-top:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
+.strip div{display:flex;gap:6px;align-items:center;flex:none}
+.strip span{color:var(--soft);font-size:13px;white-space:nowrap}
+.strip button{position:relative;min-width:44px;height:44px;border-radius:7px;border:2px solid var(--line);overflow:hidden;padding:0;flex:none;background:var(--bg);font-weight:600}
+.strip img{width:68px;height:100%;object-fit:cover;object-position:top left;display:block}
+.strip button[aria-current=true]{border-color:var(--go);box-shadow:0 0 0 2px var(--go)}
+.strip i{position:absolute;right:3px;bottom:3px;width:16px;height:16px;border-radius:8px;border:2px solid var(--panel)}
+.strip [data-m=like] i,.strip [data-m=done] i{background:var(--yes)}.strip [data-m=some] i{background:var(--some)}.strip [data-m=no] i{background:var(--no)}
+.strip button:not([data-m]) i{display:none}
+.wide{grid-column:1/-1;overflow-y:auto;padding:34px 28px 40px}
+.wide>div{max-width:980px;margin:0 auto;display:grid;gap:20px}
+.wide h1{font-size:clamp(28px,3.4vw,40px)}
+.wide .lead{font-size:18px;color:var(--soft);margin:0;max-width:68ch}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(214px,1fr));gap:12px}
+.opts button{text-align:start;padding:18px;border-radius:14px;border:2px solid var(--line);background:var(--panel);display:grid;gap:6px;align-content:start;min-height:112px}
+.opts button b{font:700 18px/1.25 Manrope,Inter,sans-serif}
+.opts button span{color:var(--soft)}
+.opts button em{font-style:normal;color:var(--go);font-weight:600;font-size:14px}
+.opts button[aria-pressed=true]{border-color:var(--go);background:var(--tint)}
+.rules{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.rules li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+.rules b{font:700 17px/1.3 Manrope,Inter,sans-serif}
+.rules p{margin:2px 0 0}.rules small{color:var(--soft);font-size:14px}
+.rules div.two{display:flex;gap:8px}
+.rules div.two button{height:44px;padding:0 16px;border-radius:10px;border:2px solid var(--line);font-weight:600}
+.rules [data-v=yes][aria-pressed=true]{background:var(--yes);border-color:var(--yes);color:light-dark(#fff,#0b0e12)}
+.rules [data-v=no][aria-pressed=true]{background:var(--no);border-color:var(--no);color:light-dark(#fff,#0b0e12)}
+.end{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end}
+.end .go{grid-template-columns:auto auto}.end .go .next{padding:0 26px}
+dialog{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:var(--bg);overflow:auto}
+#big img{display:block;margin:0 auto;max-width:none}
+#big button{position:fixed;top:14px;right:18px;height:44px;padding:0 18px;border-radius:22px;background:var(--ink);color:var(--bg);font-weight:600}
+.views .try{background:var(--go);border-color:var(--go);color:var(--on-go);font-weight:600}
+#live[open]{display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+#live .bar{display:flex;align-items:center;gap:18px;height:56px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+#live .bar>div{display:flex;gap:4px;flex:none}
+#live .bar>b{flex:0 1 auto;min-width:96px;overflow:hidden;text-overflow:ellipsis}
+#live .bar span{color:var(--soft);font-size:14px;align-self:center;margin-inline-end:4px}
+#live .bar button{height:40px;padding:0 12px;border-radius:10px;font-weight:500;flex:none}
+#live .bar button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#live .marks{margin-inline-start:auto}
+#live .marks button{height:40px;padding:0 12px;border-radius:10px;border-width:2px;font-size:15px}
+#live #liveshut{position:sticky;right:0;background:var(--go);color:var(--on-go);font-weight:600;padding:0 18px}
+@media(max-width:1600px){#live .bar{gap:12px}#live .bar span,#live .bar>b{display:none}}
+#stage{position:relative;overflow:auto hidden;background:var(--bg)}
+#stage iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;visibility:hidden}
+#stage iframe[data-on]{visibility:visible}
+#stage iframe[data-on]+p{display:none}
+#stage p{position:absolute;inset:0;margin:auto;height:28px;text-align:center;font-size:18px;color:var(--soft)}
+@media(max-width:560px){.top .name{display:none}}
+@media(max-width:900px){body{display:block}main{display:block}.view{padding:12px}.shot{aspect-ratio:16/10}.say{display:block;border:0}.say .tell{overflow:visible}.strip{position:sticky;bottom:0}.rules li{grid-template-columns:minmax(0,1fr)}.end{grid-template-columns:minmax(0,1fr)}.end .go{grid-template-columns:auto minmax(0,1fr)}.wide{padding:22px 16px 28px}}
+@media(min-width:901px) and (max-height:820px){.say .tell{padding:14px 20px 10px;gap:9px;font-size:15px}.say .act{padding:10px 20px 12px;gap:8px}h1{font-size:24px}.wide h1{font-size:30px}.words{padding:10px 12px;font-size:14px}.say .small{font-size:13px}.marks button{height:48px}textarea{min-height:52px}.go button{height:44px}.view{padding:12px 16px 10px}}
+@media(prefers-reduced-motion:no-preference){.shot img{transition:opacity .15s}}
+</style>
+</head>
+<body>
+<header class="top"><b>番地</b><b class="name">Pick a direction</b><span class="where" id="where"></span><span class="state" id="state" role="status"></span></header>
+<main id="main"></main>
+<nav class="strip" id="strip" aria-label="All steps"></nav>
+<dialog id="big" aria-label="Picture at full size"><button type="button" id="shut">Close</button><img id="bigimg" alt=""></dialog>
+<dialog id="live" aria-label="The drawing, live"><div class="bar" id="livebar"></div><div id="stage"></div></dialog>
+<script src="data.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const P = window.PICK;
+const steps = [
+  ...P.sketches.filter((s) => !s.late).map((s) => ({ kind: 'sketch', ...s })),
+  ...P.questions.map((q) => ({ kind: 'question', group: 'Questions', ...q })),
+  { kind: 'taste', group: 'Your taste', id: 'taste', items: P.taste },
+  ...P.sketches.filter((s) => s.late).map((s) => ({ kind: 'sketch', ...s })),
+];
+const marks = {};           // id -> {v, note}
+const SAVED_AS = 'banchi-pick-3', SAVED_BEFORE = 'banchi-pick-2';
+let at = 0, shotAt = 0, db = null, dbKnown = false;
+const waiting = new Map();  // id -> timer of a note not saved yet
+
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  for (const k of kids.flat()) if (k !== null && k !== undefined) n.append(k);
+  return n;
+};
+const press = (n, on) => n.setAttribute('aria-pressed', String(!!on));
+
+function keepHere() { try { localStorage.setItem(SAVED_AS, JSON.stringify({ marks, at })); } catch {} }
+function say(t) { $('state').textContent = t; }
+const queue = new Map();
+const lost = new Set();     // marks whose save failed
+async function push(id) {
+  keepHere();
+  if (!db) { say(dbKnown ? 'Kept in this browser only' : ''); return; }
+  if (queue.has(id)) { queue.set(id, 'again'); return; }
+  queue.set(id, 'out');
+  const m = marks[id];
+  try { await db.doc('marks/' + id).set({ v: m.v ?? null, note: m.note ?? '', at: new Date().toISOString() }); lost.delete(id); say(lost.size ? 'Not saved. Your next mark tries again.' : 'Saved'); }
+  catch { lost.add(id); say('Not saved. Your next mark tries again.'); }
+  const again = queue.get(id) === 'again';
+  queue.delete(id);
+  if (again) push(id);
+  else if (!lost.has(id)) for (const other of lost) if (!queue.has(other)) push(other);
+}
+function mark(id, patch, soon) {
+  marks[id] = { ...marks[id], ...patch };
+  clearTimeout(waiting.get(id));
+  if (soon) waiting.set(id, setTimeout(() => { waiting.delete(id); push(id); }, 600));
+  else { waiting.delete(id); push(id); }
+  strip();
+}
+const done = (s) => s.kind === 'taste' ? (s.items.every((r) => marks['taste-' + r.id]?.v) ? 'done' : null)
+  : s.kind === 'question' ? (marks[s.id]?.v ? 'done' : null) : marks[s.id]?.v ?? null;
+
+function strip() {
+  const box = $('strip');
+  if (!box.childElementCount) {
+    let group = null, row = null;
+    steps.forEach((s, i) => {
+      if (s.group !== group) { group = s.group; row = el('div', {}, el('span', { textContent: group })); box.append(row); }
+      const b = el('button', { type: 'button', onclick: () => go(i) }, s.kind === 'sketch' ? el('img', { src: s.pics[0].src, alt: '' }) : s.kind === 'question' ? String(P.questions.indexOf(P.questions.find((q) => q.id === s.id)) + 1) : 'All', el('i'));
+      b.setAttribute('aria-label', s.title ?? s.ask ?? 'Your taste');
+      b.dataset.i = i;
+      row.append(b);
+    });
+  }
+  for (const b of box.querySelectorAll('button')) {
+    const i = +b.dataset.i, m = done(steps[i]);
+    b.setAttribute('aria-current', String(i === at));
+    if (m) b.dataset.m = m; else delete b.dataset.m;
+  }
+  const n = steps.filter(done).length;
+  $('where').textContent = `${at + 1} of ${steps.length}, ${n} marked`;
+}
+function note(id, ask) {
+  const t = el('textarea', { id: 'note', value: marks[id]?.note ?? '', placeholder: ask, maxLength: 2000 });
+  t.setAttribute('aria-label', ask);
+  t.oninput = () => mark(id, { note: t.value }, true);
+  return t;
+}
+const moves = () => el('div', { className: 'go' },
+  el('button', { type: 'button', className: 'back', textContent: 'Back', disabled: at === 0, onclick: () => go(at - 1) }),
+  el('button', { type: 'button', className: 'next', textContent: at === steps.length - 1 ? 'Done' : steps[at].kind === 'taste' ? 'More Drawings' : 'Next', onclick: () => at === steps.length - 1 ? say('That is all. Claude reads your marks.') : go(at + 1) }));
+
+function threeMarks(s) {
+  const row = el('div', { className: 'marks' }, [['like', 'Like it'], ['some', 'Some of it'], ['no', 'Not for me']].map(([v, label]) => {
+    const b = el('button', { type: 'button', textContent: label, onclick: () => { mark(s.id, { v: marks[s.id]?.v === v ? null : v }); document.querySelectorAll('.marks button').forEach((x) => press(x, marks[s.id].v === x.dataset.v)); } });
+    b.dataset.v = v; press(b, marks[s.id]?.v === v);
+    return b;
+  }));
+  return row;
+}
+/* The drawing itself, at 1440 or wider, scaled to the window. A press on a state starts it there again. */
+let look = 'light';
+function fit() {
+  const st = $('stage'), f = st.firstElementChild;
+  if (!f) return;
+  const w = Math.max(1440, st.clientWidth), k = st.clientWidth < 700 ? st.clientHeight / 900 : st.clientWidth / w;
+  Object.assign(f.style, { width: w + 'px', height: Math.ceil(st.clientHeight / k) + 'px', transform: `scale(${k})` });
+}
+function openLive(s, state, as) {
+  state = state ?? s.states[0][0];
+  look = as ?? look;
+  const show = () => {
+    const f = el('iframe', { title: s.title + ', live', src: `${s.live}#s=${state}&t=${look}` });
+    f.onload = () => { f.dataset.on = 1; f.focus(); };
+    $('stage').replaceChildren(f, el('p', { textContent: 'Loading the drawing' }));
+    fit();
+  };
+  const pick = (list, now, then) => list.map(([key, label]) => { const b = el('button', { type: 'button', textContent: label, onclick: (e) => { then(key); for (const x of e.currentTarget.parentNode.querySelectorAll('button')) press(x, x === e.currentTarget); show(); } }); press(b, key === now); return b; });
+  $('livebar').replaceChildren(
+    el('b', { textContent: s.title }),
+    el('div', {}, el('span', { textContent: 'Start from' }), pick(s.states, state, (k) => { state = k; })),
+    el('div', {}, pick(s.looks, look, (k) => { look = k; })),
+    threeMarks(s),
+    el('button', { type: 'button', id: 'liveshut', textContent: 'Close', onclick: () => $('live').close() }));
+  $('live').showModal();
+  show();
+}
+$('live').addEventListener('close', () => $('stage').replaceChildren());
+addEventListener('resize', fit);
+
+function sketch(s) {
+  const img = el('img', { src: s.pics[shotAt].src, alt: s.title + ', ' + s.pics[shotAt].label });
+  img.onload = () => { img.dataset.on = shotAt; };
+  for (const p of s.pics) new Image().src = p.src;
+  const shot = el('button', { type: 'button', className: 'shot', onclick: () => { $('bigimg').src = s.pics[shotAt].src; $('bigimg').alt = img.alt; $('big').showModal(); } }, img);
+  shot.setAttribute('aria-label', 'Show at full size');
+  const shots = s.pics.length < 2 ? [] : s.pics.map((p, i) => {
+    const b = el('button', { type: 'button', textContent: p.label, onclick: () => { shotAt = i; delete img.dataset.on; img.src = p.src; img.alt = s.title + ', ' + p.label; shots.forEach((x, j) => press(x, j === i)); } });
+    press(b, i === shotAt);
+    return b;
+  });
+  const views = el('div', { className: 'views' }, s.live ? el('button', { type: 'button', className: 'try', textContent: 'Try It Live', onclick: () => openLive(s, s.pics[shotAt].state, s.pics[shotAt].look) }) : null, shots);
+  const row = threeMarks(s);
+  return [
+    el('section', { className: 'view' }, shot, views),
+    el('aside', { className: 'say' }, el('div', { className: 'tell' },
+      el('p', { className: 'screen' }, s.screen, s.rank ? el('span', { textContent: s.rank, title: 'Three helpers ranked every new drawing of this screen: for the job at the box, for your taste, for the craft.' }) : null), el('h1', { textContent: s.title }),
+      el('p', { textContent: s.fresh }), el('p', { className: 'con', textContent: s.against }), s.note ? el('p', { className: 'con small', textContent: s.note }) : null,
+      s.words ? el('blockquote', { className: 'words' }, '\u201c' + s.words.q + '\u201d', el('small', { textContent: 'You, ' + s.words.d })) : null),
+      el('div', { className: 'act' }, row, note(s.id, 'What would you keep, or change?'), moves())),
+  ];
+}
+function question(q) {
+  const opts = el('div', { className: 'opts' }, q.options.map((o) => {
+    const b = el('button', { type: 'button', onclick: () => { mark(q.id, { v: marks[q.id]?.v === o.key ? null : o.key }); opts.querySelectorAll('button').forEach((x) => press(x, marks[q.id].v === x.dataset.v)); } },
+      el('b', { textContent: o.label }), o.how ? el('span', { textContent: o.how }) : null, o.key === q.guess ? el('em', { textContent: 'My guess' }) : null);
+    b.dataset.v = o.key; press(b, marks[q.id]?.v === o.key);
+    return b;
+  }));
+  return [el('section', { className: 'wide' }, el('div', {}, el('h1', { textContent: q.ask }), el('p', { className: 'lead', textContent: q.why }), opts,
+    el('div', { className: 'end' }, note(q.id, 'Or say it your way'), moves())))];
+}
+function taste(t) {
+  const list = el('ol', { className: 'rules' }, t.items.map((r) => {
+    const id = 'taste-' + r.id;
+    const two = el('div', { className: 'two' }, [['yes', 'Yes'], ['no', 'Not quite']].map(([v, label]) => {
+      const b = el('button', { type: 'button', textContent: label, onclick: () => { mark(id, { v: marks[id]?.v === v ? null : v }); two.querySelectorAll('button').forEach((x) => press(x, marks[id].v === x.dataset.v)); } });
+      b.dataset.v = v; b.setAttribute('aria-label', label + ': ' + r.name); press(b, marks[id]?.v === v);
+      return b;
+    }));
+    return el('li', {}, el('div', {}, el('b', { textContent: r.name }), el('p', { textContent: r.means }), r.q ? el('small', { textContent: '\u201c' + r.q + '\u201d ' + r.d }) : null), two);
+  }));
+  return [el('section', { className: 'wide' }, el('div', {}, el('h1', { textContent: 'Is this what you want from Banchi?' }), el('p', { className: 'lead', textContent: P.lead }), list,
+    el('div', { className: 'end' }, note('taste', 'What is missing here?'), moves())))];
+}
+function draw() {
+  const s = steps[at];
+  $('main').replaceChildren(...(s.kind === 'sketch' ? sketch(s) : s.kind === 'question' ? question(s) : taste(s)));
+  strip();
+  $('strip').querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const n = steps[at + 1];
+  if (n?.pics) new Image().src = n.pics[0].src;
+}
+function go(i, view = 0) { if (i < 0 || i >= steps.length) return; at = i; shotAt = view; keepHere(); draw(); }
+
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || $('big').open || $('live').open || e.target.matches?.('textarea')) return;
+  if (e.key === 'ArrowRight') go(at + 1);
+  else if (e.key === 'ArrowLeft') go(at - 1);
+  else if ('123'.includes(e.key)) $('main').querySelectorAll('.marks button, .opts button')[+e.key - 1]?.click();
+  else return;
+  e.preventDefault();
+});
+$('shut').onclick = () => $('big').close();
+$('bigimg').onclick = () => $('big').close();
+
+try { const was = JSON.parse(localStorage.getItem(SAVED_BEFORE) ?? 'null'), k = JSON.parse(localStorage.getItem(SAVED_AS) ?? 'null') ?? (was && { marks: was.marks, at: 0 }); if (k) { Object.assign(marks, k.marks); at = Math.min(k.at ?? 0, steps.length - 1); } } catch {}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ at, shotAt, marks }));
+const boot = (d) => { if (d?.marks) { Object.assign(marks, d.marks); at = Math.min(d.at ?? 0, steps.length - 1); shotAt = 0; } draw(); };
+if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+
+(async () => {
+  db = await (window.claude?.use?.('db') ?? Promise.resolve(null)).catch(() => null);
+  dbKnown = true;
+  if (!db) { say('Kept in this browser only'); return; }
+  const mine = new Set(Object.keys(marks).filter((id) => marks[id]?.v || marks[id]?.note));
+  let first = true;
+  db.collection('marks').onSnapshot((snap) => {
+    for (const c of snap.docChanges()) {
+      const id = c.doc.id;
+      if (c.type === 'removed' && !waiting.has(id) && !queue.has(id)) delete marks[id];
+    }
+    for (const d of snap.docs) {
+      if (waiting.has(d.id) || queue.has(d.id) || lost.has(d.id)) continue;
+      const x = d.data();
+      marks[d.id] = { v: x.v, note: x.note };
+      mine.delete(d.id);
+    }
+    if (first && !snap.metadata?.fromCache) { first = false; for (const id of mine) push(id); }
+    const busy = document.activeElement?.matches?.('textarea');
+    if (!busy) draw(); else strip();
+  }, () => say('Your earlier marks could not be read'));
+})();
+}
+</script>
+</body>
+</html>
