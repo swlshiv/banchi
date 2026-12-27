@@ -1,4 +1,4 @@
-// Protects: Every word, mark and edge can be read on the ground it stands on, in every theme: each screen at 1440 wide, and a selected row, a tag, a notice, a state word and the Capture stage. The screenshot tool's route list names every screen.
+// Protects: Every word, mark and edge can be read on the ground it stands on, in every theme: each screen at 1440 wide, and a selected row, a tag, a notice, a state word, a press under the pointer, a finished Pricing row, an old trend strip and the Capture stage. The screenshot tool's route list names every screen.
 // Governs: D50, D313
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
@@ -101,6 +101,10 @@ async function drawn(page: Page, under: string): Promise<Drawn> {
         fill(style.backgroundColor, alpha)
         /* a flat tint laid over a ground as a gradient of one color */
         for (const flat of style.backgroundImage.matchAll(/linear-gradient\(((?:rgba?|color)\([^)]*\))/g)) fill(flat[1]!, alpha)
+        /* a flat tint laid as an inset shadow with no offset, spread wider than the element; a 1px ring is no tint */
+        for (const flat of style.boxShadow.matchAll(/((?:rgba?|color)\([^)]*\)) 0px 0px 0px ([\d.]+)px inset/g)) {
+          if (Number(flat[2]) >= 100) fill(flat[1]!, alpha)
+        }
       }
       return { alpha, ground: pixel() }
     }
@@ -282,6 +286,25 @@ test('a tag and a notice stand on an opaque tint of their tone in every theme, a
       faint.push(...faintWords(`${at} on a selected row`, await drawn(page, 'var(--bn-surface)')))
     }
   }
+  /* a red or green press on a notice of its own tone, under the pointer: one tint over the surface, never two */
+  const presses: string[] = []
+  const bare: string[] = []
+  for (const { id } of THEMES) {
+    await wear(page, id)
+    const surface = await over(page, 'var(--bn-surface)', 'var(--bn-surface)')
+    for (const tone of ['danger', 'ok']) {
+      const at = `${id} bn-btn-${tone} on bn-notice-${tone}`
+      await page.mouse.move(1000, 800)
+      await mount(page, `<div data-host><div class="bn-notice bn-notice-${tone}"><button class="bn-btn bn-btn-${tone}" data-probe>${word('its word', '')}</button></div></div>`)
+      await page.locator('#contrast-probe [data-probe]').hover()
+      await settleMotion(page)
+      const shot = await drawn(page, 'var(--bn-surface)')
+      if (apart(shot.ground, surface) <= 1) bare.push(at)
+      presses.push(...faintWords(at, shot))
+    }
+  }
+  expect.soft(bare, 'control: each press under the pointer was drawn with its tint').toEqual([])
+  expect.soft(presses, 'words too faint on a press under the pointer, on a notice of its tone').toEqual([])
   expect.soft(seeThrough, 'tags and notices whose ground shows what is under them').toEqual([])
   expect.soft(untinted, 'tags and notices that lost the tint of their tone').toEqual([])
   expect.soft(quiet, "a notice's quiet words are ink-2").toEqual([])
@@ -350,6 +373,63 @@ test('a state word that stands alone takes the word color of its tone, and can b
   }
   expect.soft(wrong, 'state words that do not wear the word color of their tone').toEqual([])
   expect.soft(faint, 'state words too faint to read').toEqual([])
+})
+
+/* A finished row is quieter and an old trend strip is muted, and neither is faded past reading. The first child of
+ * `[data-host]` is a spacer in the striped probe, so the row is an even one. */
+const FACTS = ['cond', 'set', 'number', 'rarity'].map((fact) => word(`the ${fact}`, `class="pricing-${fact}"`)).join(' ')
+const figure = (col: string, label: string) =>
+  `<span class="pricing-ref pricing-col-${col}">${word(`the ${label} label`, 'class="pricing-ref-label"')}${word(`the ${label} figure`, 'class="bn-money"')}</span>`
+const pricingRow = (cap: 'full' | 'room') =>
+  `<div class="pricing-row" data-cap="${cap}" data-probe><div class="pricing-id"><a href="#/gallery" data-word="the name" class="pricing-name">Name</a><span class="pricing-meta">${FACTS}</span></div>` +
+  `<span class="pricing-refs">${figure('market', 'Market')}${figure('low', 'Lowest')}</span>` +
+  `<span class="pricing-ref pricing-col-range">${word('the range line', 'class="pricing-range-line"')}</span></div>`
+const strips = (stale: boolean) =>
+  `<div data-probe>${['up', 'down', 'flat']
+    .map(
+      (direction) =>
+        `<span class="pricetrend"${stale ? ' data-stale="true"' : ''}><span class="pricetrend-mini" data-direction="${direction}">${word(`the ${direction} figure`, 'class="pricetrend-figure"')}</span></span>`,
+    )
+    .join('')}</div>`
+
+test('a finished Pricing row and an old trend strip are quieter, and their words can be read in every theme', async ({ page }) => {
+  await gallery(page)
+  const faint: string[] = []
+  const loud: string[] = []
+  for (const { id } of THEMES) {
+    await wear(page, id)
+    const shoot = async (html: string) => {
+      await page.mouse.move(1000, 800)
+      await mount(page, `<div data-host>${html}</div>`)
+      return drawn(page, 'var(--bn-surface)')
+    }
+    const nameOf = (shot: Drawn) => hex(shot.words.find((w) => w.name === 'the name')!.ink)
+    for (const [ground, before] of [
+      ['a row', ''],
+      ['a striped row', '<div></div>'],
+    ] as const) {
+      const finished = await shoot(before + pricingRow('full'))
+      expect(finished.words, 'control: the row drew its words').toHaveLength(10)
+      faint.push(...faintWords(`${id} on ${ground}, finished`, finished))
+      if (nameOf(finished) === nameOf(await shoot(before + pricingRow('room')))) loud.push(`${id} on ${ground}: a finished row's name is not quieter`)
+    }
+    await shoot(pricingRow('full'))
+    await page.locator('#contrast-probe .pricing-name').hover()
+    await settleMotion(page)
+    faint.push(...faintWords(`${id} under the pointer, finished`, await drawn(page, 'var(--bn-surface)')))
+
+    for (const ground of ['var(--bn-surface)', 'var(--bn-row-stripe)', 'var(--bn-hover)']) {
+      const old = await shoot(`<div style="background:${ground}">${strips(true)}</div>`)
+      expect(old.words, 'control: the three strips drew their figures').toHaveLength(3)
+      faint.push(...faintWords(`${id} on ${ground}, an old strip`, old))
+      const fresh = await shoot(`<div style="background:${ground}">${strips(false)}</div>`)
+      for (const at of [0, 1]) {
+        if (hex(old.words[at]!.ink) === hex(fresh.words[at]!.ink)) loud.push(`${id} on ${ground}: ${old.words[at]!.name} of an old strip is not muted`)
+      }
+    }
+  }
+  expect.soft(loud, 'rows and strips that are no longer quieter').toEqual([])
+  expect.soft(faint, 'words too faint on a finished row or an old trend strip').toEqual([])
 })
 
 /* The Capture stage is a ground of its own, dark in every theme. */
