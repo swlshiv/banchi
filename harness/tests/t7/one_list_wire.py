@@ -1056,6 +1056,8 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
       One     one run named and nothing else to send. The row is in Riftbound, a game no run of the send files, so it is
               written with the sent game's header. Refused `not_sendable`, naming the card and the next step.
       Several no run named, so the file takes the canonical header. Both prices are counted and named in the refusal.
+
+    Both refusals carry the SKUs with no file as data (`no_file`), which is all the screen takes off its counts.
       Rest    a run with a new copy beside two kept suggestions. The copy goes, both prices are left out on the receipt.
 
     The same columns in another order files the row.
@@ -1080,10 +1082,12 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
                 before = (_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU))
                 try:
                     send_routes.do_send({"runs": [run_dir.name] if runs_named else [], "confirm": True, "prices": prices})
-                    code, said = "answered", ""
+                    code, said, data = "answered", "", {}
                 except pipeline_routes.PipelineRefusal as caught:
-                    code, said = caught.code, str(caught)
+                    code, said, data = caught.code, str(caught), caught.data or {}
                 checks.equal(code, "not_sendable", f"{label}: with nothing else to send, the press is refused. Said: {said}")
+                checks.equal(sorted(data.get("no_file") or []), sorted(price["sku"] for price in prices),
+                             f"{label}: and it names by SKU exactly the prices with no file")
                 checks.equal([part for part in (count, *names, "at TCGplayer") if part not in said], [],
                              f"{label}: the count, each card and the next step are said. Said: {said}")
                 checks.equal(_rows(portal), {}, f"{label}: TCGplayer receives no row")

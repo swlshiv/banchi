@@ -17627,33 +17627,67 @@ for (const [when, held] of [
   })
 }
 
-/* THE REPLY IS THE ROUTE'S OWN (`server/send_routes.py` `_unfiled_refusal`): the count in the sentence, the names in `detail`. */
-for (const [code, message, data, stays] of [
+/* THE REPLY IS THE ROUTE'S OWN (`server/send_routes.py` `_unfiled_refusal`): the names in `detail` are words for the
+   fold, and `no_file` alone says which new prices have no file. */
+const UNFILED_SAID =
+  "Nothing was sent. 2 new prices cannot go, because TCGplayer's file for those cards does not match the file Banchi writes (Dunsparce, Wattrel). Change them at TCGplayer."
+const BOTH_UNFILED = ['8608459', '8608659']
+const GONE_LINE = 'Not sent: Neeko, Bleeding In. It is no longer in the store.'
+for (const [what, names, reply, left] of [
   [
-    'not_sendable',
-    "Nothing was sent. 2 new prices cannot go, because TCGplayer's file for those cards does not match the file Banchi writes (Dunsparce, Wattrel). Change them at TCGplayer.",
-    { detail: 'Dunsparce; Wattrel' },
-    false,
+    'not_sendable for two prices with no file',
+    ['Dunsparce', 'Wattrel'],
+    { code: 'not_sendable', message: UNFILED_SAID, data: { detail: 'Dunsparce; Wattrel', no_file: BOTH_UNFILED } },
+    [],
   ],
-  ['send_busy', 'Another send is running.', undefined, true],
+  [
+    'not_sendable for a take-off that names cards with the same names as the typed prices',
+    ['Dunsparce', 'Wattrel'],
+    {
+      code: 'not_sendable',
+      message: 'Nothing was sent. Those cards cannot be taken off here. Take them off at TCGplayer.',
+      data: { detail: 'Dunsparce; Wattrel' },
+    },
+    BOTH_UNFILED,
+  ],
+  [
+    'not_sendable for one of two cards that share a name',
+    ['Dunsparce', 'Dunsparce'],
+    { code: 'not_sendable', message: UNFILED_SAID, data: { detail: 'Dunsparce', no_file: ['8608459'] } },
+    ['8608659'],
+  ],
+  [
+    'not_sendable with a line for cards no longer in the store after the names',
+    ['Dunsparce', 'Wattrel'],
+    { code: 'not_sendable', message: UNFILED_SAID, data: { detail: `Dunsparce; Wattrel\n${GONE_LINE}`, no_file: BOTH_UNFILED } },
+    [],
+  ],
+  ['send_busy', ['Dunsparce', 'Wattrel'], { code: 'send_busy', message: 'Another send is running.' }, BOTH_UNFILED],
 ] as const) {
-  test(`press says: after a press refused as ${code}, the headline counts only the price changes that can still go`, async ({ page }) => {
-    await open(page, {
-      skus: [liveSku('8608459', 'Dunsparce'), liveSku('8608659', 'Wattrel')],
+  test(`press says: after a press refused as ${what}, the headline counts only the price changes that can still go`, async ({ page }) => {
+    const wire = await open(page, {
+      skus: [liveSku('8608459', names[0]), liveSku('8608659', names[1])],
       live: QUIET_LIVE(),
-      send: () => ({ status: 409, code, message, ...(data === undefined ? {} : { data }) }),
+      send: () => ({ status: 409, ...reply }),
     })
-    await typeAt(page.getByLabel('Price for Dunsparce'), '13.00')
-    await typeAt(page.getByLabel('Price for Wattrel'), '14.00')
+    const [first, second] = names
+    await typeAt(page.getByLabel(`Price for ${first}`).first(), '13.00')
+    await typeAt(page.getByLabel(`Price for ${second}`).last(), '14.00')
     await expect(headOf(page)).toContainText('2 price changes')
     await page.locator('.send-press').click()
     await expect(page.locator('.send-failure'), 'control: the press was refused').toBeVisible()
-    if (stays) {
-      await expect(headOf(page), 'a refusal that names no card with no file takes none off the count').toContainText('2 price changes')
+    if (left.length === 0) {
+      await expect.soft(headOf(page), 'the headline no longer says they are ready').not.toContainText(/[1-9]\d* price changes?/)
+      await expect.soft(page.locator('.send-press'), 'nor does the press').not.toContainText(/2\s+price\s+changes/i)
       return
     }
-    await expect.soft(headOf(page), 'the headline no longer says they are ready').not.toContainText(/[1-9]\d* price changes?/)
-    await expect.soft(page.locator('.send-press'), 'nor does the press').not.toContainText(/2\s+price\s+changes/i)
+    await expect
+      .soft(headOf(page), 'the headline counts every price change that can still go')
+      .toContainText(left.length === 1 ? /(?<!\d)1 price change(?!s)/ : `${left.length} price changes`)
+    await page.locator('.send-press').click()
+    await expect.poll(() => sendPosts(wire).length).toBe(2)
+    const again = sendPosts(wire)[1]?.body as { prices: { sku: string }[] }
+    expect(again.prices.map((row) => row.sku).sort(), 'and the next press posts exactly those').toEqual([...left])
   })
 }
 
