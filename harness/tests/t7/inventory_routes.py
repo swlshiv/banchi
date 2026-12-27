@@ -1640,6 +1640,39 @@ def check_box_claims(checks: Checks) -> None:
             "no card moved state — this route corrects claims and nothing else",
         )
 
+    # A GAME SET TO MISC TAKES THE LISTING OFF AND NO JOIN AGAIN GIVES IT BACK, so the answer says that it came off:
+    # it is not the answer a correction gives where the card had no listing to lose.
+    for route in ("card", "box"):
+        answered = []
+        for joined in (True, False):
+            with isolated_home():
+                capture_server.do_capture(capture_payload(7, capture_id="misc-71", game="pokemon"))
+                if joined:
+                    with Store().write() as snapshot:
+                        card = snapshot.inventory.cards["7/1"]
+                        card.sku, card.bound_by, card.run = "900001", "join", "run-one"
+                        card.state, card.identity_source = master.IDENTIFIED, master.IDENTITY_READ
+                    folder = files.runs_dir() / "run-one"
+                    folder.mkdir(parents=True)
+                    (folder / "manifest.json").write_text(json.dumps({"joined": True}))
+                else:
+                    with Store().write() as snapshot:
+                        snapshot.inventory.set_state("7/1", master.IDENTIFIED)
+                claim = {"game": "misc", "cid": cid_at(7, 1)}
+                body = (
+                    capture_server.do_put_card(7, 1, claim) if route == "card"
+                    else capture_server.do_put_box_claims(7, {"game": "misc", "indices": [1], "cid": [claim["cid"]]})
+                )
+                card = Store().read().inventory.cards["7/1"]
+                checks.equal((card.game, card.sku), ("misc", None), f"scope: {route}, joined {joined}: the card is Misc with no listing")
+                # What names this home or this moment says nothing about the listing.
+                answered.append({k: v for k, v in body.items() if k not in ("sidecar", "cid", "captured_at", "state_at", "photo")})
+        checks.ok(
+            answered[0] != answered[1],
+            f"a {route} correction to Misc that takes a listing off says so: its answer is not that of a card with no listing",
+            f"both answered {answered[0]!r}",
+        )
+
     # A CLAIM A JOIN READS TAKES THE LISTING OFF A JOINED CARD, and the answer counts those cards.
     with isolated_home():
         for _ in range(3):
