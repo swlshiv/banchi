@@ -3494,7 +3494,7 @@ export function CaptureScreen() {
     setBehindS(0)
     if (sectionInFlightRef.current === null) sectionWaitRef.current = null
     owedSRef.current = null
-    if (box !== null) setLanded(box, (was) => was && leftLanded(was))
+    if (box !== null) setLanded(box, () => null)
     setKept(null)
     setDoneHeld(null)
     setBox(null)
