@@ -4644,15 +4644,26 @@ async function expectStillToSend(page: Page, wire: Wire[]): Promise<void> {
 test('a dropped connection reads the receipt: a press still running shows, and no second press is offered', async ({
   page,
 }) => {
-  let ended = false
-  const wire = await pressTwoAndLoseTheAnswer(page, (seen) => receiptsAre(itsReceipt(seen, ended ? {} : STILL_RUNNING)))
+  /* THE SERVER STILL READS TCGPLAYER AND HAS NO RECEIPT (`pressing`), then the receipt says sending, then it ends. */
+  let stage: 'reading' | 'sending' | 'ended' = 'reading'
+  const wire = await pressTwoAndLoseTheAnswer(page, (seen) =>
+    stage === 'reading' ? { ...SENDS_NONE, pressing: bodyOfPress(seen, 0)?.press_id } : receiptsAre(itsReceipt(seen, stage === 'sending' ? STILL_RUNNING : {})),
+  )
+  /* The second read leaves only after the first one answered, so the card has judged the press by then. */
+  await expect.poll(() => readsAfterWrite(wire, 'POST', '/pipeline/send').filter((path) => path === '/pipeline/sends').length).toBeGreaterThanOrEqual(2)
+  await afterPaint(page)
+  await expect(page.locator('.send-failure'), 'a press with no receipt yet is not said to have failed').toHaveCount(0)
+  await expect(page.locator('.send-press'), 'and no second press is offered over it').toBeDisabled()
+  await expect(page.getByLabel(ARTICUNO_QTY), 'the typed number waits for the receipt').toHaveValue('2')
+  expect(sendPosts(wire)).toHaveLength(1)
+  stage = 'sending'
   await expect(page.locator('.send-sending')).toContainText('Sending 3 copies to TCGplayer.')
   await expect(page.locator('.send-failure')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   await expect(page.locator('.send-press')).toBeDisabled()
   expect(sendPosts(wire)).toHaveLength(1)
   /* IT ENDS, and the page does what an answered send does. */
-  ended = true
+  stage = 'ended'
   await expect(page.locator('.send-sending')).toHaveCount(0, { timeout: 10000 })
   await expect(page.locator('.send-standing'), 'its receipt stands').toContainText('went live')
   await expectNotSentAgain(page, wire)
@@ -4661,6 +4672,21 @@ test('a dropped connection reads the receipt: a press still running shows, and n
 test('a lost answer whose send had already ended takes the typed number off the list', async ({ page }) => {
   const wire = await pressTwoAndLoseTheAnswer(page, (seen) => receiptsAre(itsReceipt(seen)))
   await expectNotSentAgain(page, wire)
+})
+
+test('a lost answer whose send left that card out keeps the typed number', async ({ page }) => {
+  const kept = { left_out: [{ sku: '8608859', name: 'Articuno', price: '1.00', now: null }] }
+  const wire = await pressTwoAndLoseTheAnswer(page, (seen) => receiptsAre(itsReceipt(seen, { kept_suggestions: kept })))
+  await expectStillToSend(page, wire)
+})
+
+test('a press with no receipt yet, seen on a visit, is followed until its receipt stands', async ({ page }) => {
+  let reads = 0
+  await open(page, {
+    skus: [sku({ name: 'Articuno' })],
+    sends: () => (++reads <= 3 ? { ...SENDS_NONE, pressing: 'a-press-from-another-tab' } : receiptsAre(sendSummary({ press_id: 'a-press-from-another-tab' }))),
+  })
+  await expect(page.locator('.send-standing'), 'the page reads again while the server says a press runs').toContainText('went live', { timeout: 20_000 })
 })
 
 for (const [how, endedAs] of [

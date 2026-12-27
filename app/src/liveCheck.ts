@@ -54,7 +54,7 @@ function publish(next: Partial<LiveCheckState>): void {
 }
 
 const sendingIn = (status: SendsStatus): boolean =>
-  (status.pressing ?? null) !== null ||
+  
   status.sends.some((send) => send.state === 'sending') ||
   Object.values(status.markdowns ?? {}).includes('sending')
 
@@ -140,7 +140,7 @@ export function pressOutcome(now: LiveCheckState, press: string, after: number):
   if (now.read <= after) return null
   if (now.unread !== null || now.status === null) return 'unread'
   /* WHILE THE SERVER SAYS IT RUNS, NO RECEIPT OF IT IS FINAL. */
-  if (now.status.pressing === press) return 'running'
+  
   const receipt = now.status.sends.find((send) => send.press_id === press)
   if (receipt === undefined) return 'nothing'
   return receipt.state === 'sending' ? 'running' : receipt

@@ -2531,7 +2531,7 @@ export function SendCard({
     /* The press's own re-read ran when the answer was lost, which may be before the send ended. */
     reloadOwed()
     if (lostSays !== 'nothing' && lostSays.state !== 'failed') {
-      went(lost, { ...lostSays.kept_suggestions, send: lostSays, console: '' })
+      went(lost, { send: lostSays, console: '' })
       return
     }
     const why = lostSays === 'nothing' ? null : lostSays.failure
