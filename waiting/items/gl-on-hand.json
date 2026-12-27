@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:25:10-06:00",
+  "closed": "2026-12-27T03:06:03Z",
   "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'On hand' for this: Copies in boxes now; the word stock is never used.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main shows the older words: In stock; On Your Shelf \u2014 the word is 'On hand'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -32,6 +33,8 @@
   "owner": "banchi-coordinator",
   "rank": 86,
   "recommended": "a",
+  "replied": "2026-12-27T03:06:03Z",
+  "reply": "Closed, no answer needed. \"On Hand\" is the one name for this count already, by the rule \"One count, one name\" in banchi's app rules on main.",
   "repo": "swlshiv/banchi",
   "short": "On hand",
   "shown": [
@@ -46,7 +49,7 @@
       "label": "Change it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep 'On hand' as the word for this?",
   "why": "It is the draft's word, and you can change it in the note."
 }

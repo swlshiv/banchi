@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:25:10-06:00",
+  "closed": "2026-12-27T03:06:03Z",
   "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Counted as listed' for this: A box's copies counted as listed: posted, staged or live. Stopping the count changes nothing at TCGplayer.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main shows the older words: Listing-held; Release the listing hold \u2014 the word is 'Counted as listed'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -32,6 +33,8 @@
   "owner": "banchi-coordinator",
   "rank": 63,
   "recommended": "a",
+  "replied": "2026-12-27T03:06:03Z",
+  "reply": "Closed, no answer needed. You settled this word with item 195: \"Counted as listed\" and \"Stop counting as listed\" stand in the word rulings on main (D331).",
   "repo": "swlshiv/banchi",
   "short": "Counted as listed",
   "shown": [
@@ -46,7 +49,7 @@
       "label": "Change it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep 'Counted as listed' as the word for this?",
   "why": "It is the draft's word, and you can change it in the note."
 }

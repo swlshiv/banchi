@@ -900,6 +900,8 @@ body.sheet-open { overflow: hidden; }
 .live .gk .id { font-size: 13px; }
 .live .gs { color: var(--muted); font-size: 13.5px; line-height: 20px; }
 .live details[open] > summary .gs { display: none; }
+.live .gs .ac { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.live .gu { flex: none; display: flex; align-items: center; height: 24px; }
 .live .gs .num { font-size: 13px; }
 .live .gc { flex: none; min-width: 2ch; text-align: end; font-size: 13.5px; color: var(--muted); }
 .live .tag.you { background: var(--acc); color: var(--on-acc); border-color: var(--acc); }
@@ -7034,7 +7036,7 @@ function readAt() {
 const PR_RED_GLY = '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.5" fill="currentColor"/><path d="M7 3.4v4.4" stroke="var(--surface)" stroke-width="1.9" stroke-linecap="round"/><circle cx="7" cy="10.3" r="1.1" fill="var(--surface)"/></svg>';
 const PR_GO_GLY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.2 2.8 7.5 8.5"/></svg>';
 /* A whole cloud session id or local one. A looser match reads a word such as session_queue as a session. */
-const PR_SESSION = /^(?:session_[0-9][A-Za-z0-9]{15,}|local_[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$/;
+const PR_SESSION = /^(?:session_[0-9][A-Za-z0-9]{19,}|local_[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$/;
 function prActs(w, pulls, day, span) {
   const known = !w.ledgerWhy, ring = '<span class="rg unk" aria-hidden="true"></span>';
   const unwrap = (r) => String(r).replace(/^unknown \(([\s\S]*)\)$/, "$1");
@@ -7054,7 +7056,8 @@ function prActs(w, pulls, day, span) {
   };
   const row = (p, link, late) => `<li${red(p) ? ' class="red"' : yours(p) ? ' class="yours"' : ""}${late ? " hidden data-pr-late" : ""}><span class="num">#${esc(p.number)}${p.draft ? " draft" : ""}</span><span>${link(p.url, esc(p.title))}<span class="nm">${[p.branch || "", p.checks ? "checks " + p.checks : ""].filter(Boolean).map(esc).join(", ")}</span>${line(p)}</span></li>`;
   /* Marked means red or waiting on the reader. Marked sessions come first, then a marked "No session named", then the other sessions,
-     then an unmarked "No session named"; inside each part the feed's order holds. In a group the unmarked rows stand newest first. */
+     then an unmarked "No session named"; inside each part the feed's order holds. A group's rows are the red ones, then those that wait
+     on him, then the rest, each newest first. */
   const groups = () => {
     const by = new Map(), hot = (p) => red(p) || yours(p);
     pulls.forEach((p) => {
@@ -7062,35 +7065,38 @@ function prActs(w, pulls, day, span) {
       if (!by.has(id)) by.set(id, []);
       by.get(id).push(p);
     });
-    const place = (g) => (g.id ? (g.hot ? 0 : 2) : g.hot ? 1 : 3);
-    return [...by].map(([id, mine]) => ({ id, newest: mine.reduce((a, p) => (p.number > a.number ? p : a)), hot: mine.filter(hot).length,
-      rows: [...mine.filter(red), ...mine.filter((p) => !red(p) && yours(p)), ...mine.filter((p) => !hot(p)).sort((a, b) => b.number - a.number)] })).sort((a, b) => place(a) - place(b));
+    const place = (g) => (g.id ? (g.hot ? 0 : 2) : g.hot ? 1 : 3), rank = (p) => (red(p) ? 0 : yours(p) ? 1 : 2);
+    return [...by].map(([id, mine]) => ({ id, hot: mine.filter(hot).length,
+      rows: [...mine].sort((a, b) => rank(a) - rank(b) || b.number - a.number) })).sort((a, b) => place(a) - place(b));
   };
   const folded = (rows) => {  // what a folded group still says: its next acts and its longest wait
     const n = {};
     rows.forEach((p) => { const k = missing(p) ? "act unknown" : p.act; n[k] = (n[k] || 0) + 1; });
     const unsure = (k) => / unknown$/.test(k);
     const acts = Object.entries(n).sort((a, b) => unsure(a[0]) - unsure(b[0]) || b[1] - a[1]);
-    const said = acts.map(([k, c]) => { const t = esc(k) + (acts.length > 1 ? " " + c : ""); return unsure(k) ? `<span class="unk">${ring} ${t}</span>` : t; });
     const ages = rows.filter((p) => !missing(p) && aged(p)).map((p) => p.ageHours), age = Math.max(...ages);
-    if (ages.length) said.push(`waited ${rows.length > 1 && age >= 1 ? "up to " : ""}${span(age * 36e5)}`);
-    return (rows.length === 1 ? `<span class="num">#${esc(rows[0].number)}</span> ` : "") + said.join(", ");
+    const waited = ages.length ? `waited ${rows.length > 1 && age >= 1 ? "up to " : ""}${span(age * 36e5)}` : "";
+    // A comma sits inside its act, so no line starts with one; a no-break space keeps the count with the act's last word.
+    const said = acts.map(([k, c], i) => { const t = esc(k) + (acts.length > 1 ? "\u00a0" + c : "") + (i < acts.length - 1 || waited ? "," : ""); return `<span class="${unsure(k) ? "unk ac" : "ac"}">${unsure(k) ? ring + " " : ""}${t}</span>`; });
+    if (waited) said.push(waited);
+    return (rows.length === 1 ? `<span class="num">#${esc(rows[0].number)}</span> ` : "") + said.join(" ");
   };
   const group = (g, link) => {
     const n = g.rows.length, nred = g.rows.filter(red).length, ny = g.rows.filter(yours).length, cloud = g.id.startsWith("session_");
-    const lead = g.hot ? g.rows[0] : g.newest;  // rows start with the red pulls, then those that wait on him
+    const lead = g.rows[0];  // the first row shown names the group
+    const title = g.id && typeof lead.sessionTitle === "string" ? lead.sessionTitle : "";
     const branch = g.id && typeof lead.branch === "string" ? lead.branch.replace(/^lane\//, "") : "";
     const kind = cloud ? "Cloud session" : "Local session", tail = g.id.slice(-4);
     const name = !g.id ? `<h5 class="gn anon">${sessionsRead ? "No session named" : "Sessions not read"}</h5>`
-      : (branch ? `<h5 class="gn">${esc(branch)}</h5> ` : "") + `<span class="gk">${kind} <span class="id">${esc(tail)}</span></span>`;
+      : (title || branch ? `<h5 class="gn">${esc(title || branch)}</h5> ` : "") + `<span class="gk">${kind} <span class="id">${esc(tail)}</span></span>`;
     const tags = (nred ? ` <span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span></span>` : "")
       + (ny ? ` <span class="tag you">${ny} ${ny === 1 ? "waits" : "wait"} on you</span>` : "");
     const shown = (sessionsRead && g.hot) || n;  // a marked session opens to its marked rows
     // The one group of unread sessions is always open with every row, so it needs no line for its folded state.
     const gist = known && sessionsRead ? ` <span class="gs">${folded(g.rows)}</span>` : "";
     const gap = !sessionsRead ? "sessions not read" : known ? "" : "acts unknown";
-    const unread = gap ? `<span role="img" aria-label="${gap}" title="${gap}">${ring}</span>` : "";
-    const to = cloud ? `Open ${branch || kind + " " + tail}` : "";
+    const unread = gap ? `<span class="gu" role="img" aria-label="${gap}" title="${gap}">${ring}</span>` : "";
+    const to = cloud ? `Open ${title || branch || kind} ${tail}` : "";
     return `<li class="grp" data-g="${esc(g.id)}">`
       + `<details${g.hot || !sessionsRead ? " open" : ""}><summary><span class="gh">${name}${tags}${gist}</span>${unread} <span class="gc num" role="img" aria-label="${n} pull request${n === 1 ? "" : "s"}">${n}</span></summary>`
       + `<ul>${g.rows.map((p, i) => row(p, link, i >= shown)).join("")}</ul>`

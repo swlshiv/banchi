@@ -3961,58 +3961,6 @@
       "title": "Keep 'Counted' as the word for this?",
       "why": "It is the draft's word, and you can change it in the note."
     },
-    "gl-counted-as-listed": {
-      "added": "2026-12-05T23:25:10-06:00",
-      "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Counted as listed' for this: A box's copies counted as listed: posted, staged or live. Stopping the count changes nothing at TCGplayer.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main shows the older words: Listing-held; Release the listing hold \u2014 the word is 'Counted as listed'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
-      "group": "glossary-words",
-      "home": "step glossary-full-rename",
-      "kind": "decision",
-      "n": 244,
-      "options": [
-        {
-          "gain": "One agreed word, as drafted.",
-          "how": "The rename uses 'Counted as listed' for this. You meet it in a new word on the box button.",
-          "id": "keep",
-          "key": "a",
-          "label": "Keep 'Counted as listed'",
-          "links": [
-            {
-              "label": "The draft word list",
-              "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
-            }
-          ],
-          "lose": "A word you would have chosen differently goes in."
-        },
-        {
-          "gain": "You choose the word.",
-          "how": "Write the word you want in the note box.",
-          "id": "change",
-          "key": "b",
-          "label": "Change it",
-          "lose": "A little more work before the rename can use it."
-        }
-      ],
-      "owner": "banchi-coordinator",
-      "rank": 63,
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Counted as listed",
-      "shown": [
-        {
-          "id": "keep",
-          "key": "a",
-          "label": "Keep 'Counted as listed'"
-        },
-        {
-          "id": "change",
-          "key": "b",
-          "label": "Change it"
-        }
-      ],
-      "status": "open",
-      "title": "Keep 'Counted as listed' as the word for this?",
-      "why": "It is the draft's word, and you can change it in the note."
-    },
     "gl-counted-as-posted": {
       "added": "2026-12-05T23:25:10-06:00",
       "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Counted as posted' for this: A copy the store wrote into an Import File; it may not be on TCGplayer yet.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main has no confirmed word for this \u2014 the word is 'Counted as posted'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
@@ -5051,58 +4999,6 @@
       ],
       "status": "open",
       "title": "Keep 'Not read yet' as the word for this?",
-      "why": "It is the draft's word, and you can change it in the note."
-    },
-    "gl-on-hand": {
-      "added": "2026-12-05T23:25:10-06:00",
-      "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'On hand' for this: Copies in boxes now; the word stock is never used.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main shows the older words: In stock; On Your Shelf \u2014 the word is 'On hand'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
-      "group": "glossary-words",
-      "home": "step glossary-full-rename",
-      "kind": "decision",
-      "n": 267,
-      "options": [
-        {
-          "gain": "One agreed word, as drafted.",
-          "how": "The rename uses 'On hand' for this. You meet it in the count labels.",
-          "id": "keep",
-          "key": "a",
-          "label": "Keep 'On hand'",
-          "links": [
-            {
-              "label": "The draft word list",
-              "url": "https://github.com/swlshiv/banchi/blob/docs/glossary/docs/GLOSSARY.md"
-            }
-          ],
-          "lose": "A word you would have chosen differently goes in."
-        },
-        {
-          "gain": "You choose the word.",
-          "how": "Write the word you want in the note box.",
-          "id": "change",
-          "key": "b",
-          "label": "Change it",
-          "lose": "A little more work before the rename can use it."
-        }
-      ],
-      "owner": "banchi-coordinator",
-      "rank": 86,
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "On hand",
-      "shown": [
-        {
-          "id": "keep",
-          "key": "a",
-          "label": "Keep 'On hand'"
-        },
-        {
-          "id": "change",
-          "key": "b",
-          "label": "Change it"
-        }
-      ],
-      "status": "open",
-      "title": "Keep 'On hand' as the word for this?",
       "why": "It is the draft's word, and you can change it in the note."
     },
     "gl-order": {
@@ -7109,6 +7005,37 @@
       "title": "Should a card that you priced yourself start without the tick when a new price is suggested?",
       "why": "A typed price is your word, and a suggestion is only a sum."
     },
+    "pick-a-direction": {
+      "added": "2026-12-27T01:47:51Z",
+      "alone": true,
+      "context": "Goal: every screen gets one look, and you pick it from pictures.\nWhy yours: only you can say which drawing you would like to work in.\nFive new drawings stand first on the page: two for pulling cards, two for Pricing and one for an open card.\nEach one can be pressed. The cards and photos are yours, and the buyers are made up.\nOnly the layout of these three screens waits for your marks. The rest of the design work goes on.",
+      "holds": "The new layouts of pulling cards, Pricing and an open card (step design-pass) wait for your marks.",
+      "home": "step design-pass",
+      "kind": "task",
+      "links": [
+        {
+          "label": "The picture page",
+          "url": "https://claude.ai/artifact/RzH3wPgmy351e8ZpfFJkkg"
+        }
+      ],
+      "n": 310,
+      "port": false,
+      "rank": 1,
+      "rankAt": "2026-12-27T01:47:51Z",
+      "rankWhy": "It decides the look of three screens, and their build waits for it.",
+      "repo": "swlshiv/banchi",
+      "short": "Pick a direction",
+      "status": "open",
+      "steps": [
+        "Open the picture page.",
+        "Press Try It Live on a drawing, and use it as you would at the box.",
+        "Press \"Like it\", \"Some of it\" or \"Not for me\", and write what you would keep or change."
+      ],
+      "stops": [
+        "step design-pass"
+      ],
+      "title": "Mark the drawings you want Banchi to follow"
+    },
     "pricing-drift-loudness": {
       "added": "2026-10-27T16:50:00Z",
       "context": "Staleness check 2026-11-23 10:25 CST against main: still open (spec section 9a marks drift alerts Open; the drift block is still mounted).\nGoal: know when a live price should change, without noise.\nProblem (money): drift costs sales on cards priced over market; how loud the alert is decides what you act on.\nBased on (measured): the count over your 832 live listings below.\nDeparts from: main shows a price-movers drift block \u2014 moves drift into the pricing list\nWaiting on: nothing stopped; the Banchi Coordinator files your answer in the pricing spec.\nDrift helps one decision: should this live price change now? A count over your 832 live listings with a market price:\n- 7 are more than 10% under market. Together they lose $0.46.\n- 444 are more than 10% over market, $3,124 in all.\n- 11 cards are each $5 or more over market, and hold $2,845.\nSo drift never costs money by selling too cheap. It costs sales by pricing over what buyers pay, and it sits in 11 cards. The count cannot tell which of those you hold high on purpose.\nThis also answers whether the price-movers block goes: options a and b remove it, and its read becomes the market-moved rows.",
@@ -7292,113 +7219,6 @@
       "status": "open",
       "title": "What should fill the outside-signal slot on the pricing list?",
       "why": "You asked to fill it, and this is the one source on main: cheap, honest about what it says, and easy to remove."
-    },
-    "redesign-pilot": {
-      "added": "2026-12-22T23:23:58-06:00",
-      "context": "Goal: your screens are redesigned in one planned pass.\nProblem (goal): one screen is redrawn first to set the patterns for the rest, and only you can say which.\nBased on (notes): a design session's screenshot review rated Pricing and Sales as weak.\nBased on (notes): a Pricing build from Dec 16 sits on a branch that never shipped.\nDeparts from: the Pricing and Sales screens on main \u2014 the chosen one is redrawn first as the pattern for the rest.\nWaiting on: a deep design review that you asked for, so do not answer yet; the design session acts next.",
-      "home": "step design-pass",
-      "kind": "decision",
-      "n": 298,
-      "options": [
-        {
-          "gain": "One screen sets the header, summary, filters, table and main button.",
-          "how": "Pricing is redrawn first.",
-          "id": "pricing",
-          "key": "a",
-          "label": "Pricing",
-          "lose": "The unshipped build and the Dec 20 drawing become references only."
-        },
-        {
-          "gain": "There is no unfinished work to collide with.",
-          "how": "Sales is redrawn first.",
-          "id": "sales",
-          "key": "b",
-          "label": "Sales",
-          "lose": "It is mostly read-only, so it sets fewer patterns."
-        }
-      ],
-      "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
-      "port": false,
-      "rank": 91,
-      "rankWhy": "Parked until the design review reports.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Redesign pilot",
-      "shown": [
-        {
-          "id": "pricing",
-          "key": "a",
-          "label": "Pricing"
-        },
-        {
-          "id": "sales",
-          "key": "b",
-          "label": "Sales"
-        }
-      ],
-      "status": "open",
-      "title": "Which screen is redrawn first?",
-      "why": "It uses the most shared parts."
-    },
-    "redesign-reach": {
-      "added": "2026-12-22T23:23:58-06:00",
-      "context": "Goal: your screens are redesigned in one planned pass.\nProblem (goal): the plan needs your word on how far the redesign may go, because that sets which of your earlier rulings are reopened.\nBased on (notes): a design session's screenshots of the demo show notices above the Pricing list and item names cut off on a narrow screen.\nBased on (read): docs/DESIGN.md:707 records that the chosen direction is tech-forward.\nDeparts from: the screen layouts and shared page frame on main \u2014 every screen is reworked, as far as your pick says.\nWaiting on: a deep design review that you asked for, so do not answer yet; the design session acts next.",
-      "home": "step design-pass",
-      "kind": "decision",
-      "n": 297,
-      "options": [
-        {
-          "gain": "It ships fastest and reopens no ruling.",
-          "how": "The problems found are fixed inside each current layout.",
-          "id": "tidy",
-          "key": "a",
-          "label": "Tidy today's layouts",
-          "lose": "Screens still feel as they do now."
-        },
-        {
-          "gain": "It fixes what the screenshots show.",
-          "how": "Each screen gets a new order and weight on one shared frame, with the same colors, fonts and sidebar.",
-          "id": "rebuild-layouts",
-          "key": "b",
-          "label": "Rebuild layouts, same look",
-          "lose": "The app will not look brand new, and your ruling on one page width and frame may reopen."
-        },
-        {
-          "gain": "Today's design holds nothing back.",
-          "how": "A new visual style and new ways to move between screens.",
-          "id": "new-look",
-          "key": "c",
-          "label": "New look and navigation",
-          "lose": "Your rulings on the sidebar and command palette, bundled fonts, mark colors and single inventory view may reopen."
-        }
-      ],
-      "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
-      "port": false,
-      "rank": 90,
-      "rankWhy": "Parked until the design review reports.",
-      "recommended": "b",
-      "repo": "swlshiv/banchi",
-      "short": "Redesign reach",
-      "shown": [
-        {
-          "id": "tidy",
-          "key": "a",
-          "label": "Tidy today's layouts"
-        },
-        {
-          "id": "rebuild-layouts",
-          "key": "b",
-          "label": "Rebuild layouts, same look"
-        },
-        {
-          "id": "new-look",
-          "key": "c",
-          "label": "New look and navigation"
-        }
-      ],
-      "status": "open",
-      "title": "How far may the redesign of the screens go?",
-      "why": "The problems found are in layout and order, not in color or type."
     },
     "review-clarify-control": {
       "added": "2026-12-20T13:50:00-06:00",

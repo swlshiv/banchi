@@ -1,0 +1,31 @@
+{
+  "added": "2026-12-27T01:47:51Z",
+  "alone": true,
+  "context": "Goal: every screen gets one look, and you pick it from pictures.\nWhy yours: only you can say which drawing you would like to work in.\nFive new drawings stand first on the page: two for pulling cards, two for Pricing and one for an open card.\nEach one can be pressed. The cards and photos are yours, and the buyers are made up.\nOnly the layout of these three screens waits for your marks. The rest of the design work goes on.",
+  "holds": "The new layouts of pulling cards, Pricing and an open card (step design-pass) wait for your marks.",
+  "home": "step design-pass",
+  "kind": "task",
+  "links": [
+    {
+      "label": "The picture page",
+      "url": "https://claude.ai/artifact/RzH3wPgmy351e8ZpfFJkkg"
+    }
+  ],
+  "n": 310,
+  "port": false,
+  "rank": 1,
+  "rankAt": "2026-12-27T01:47:51Z",
+  "rankWhy": "It decides the look of three screens, and their build waits for it.",
+  "repo": "swlshiv/banchi",
+  "short": "Pick a direction",
+  "status": "open",
+  "steps": [
+    "Open the picture page.",
+    "Press Try It Live on a drawing, and use it as you would at the box.",
+    "Press \"Like it\", \"Some of it\" or \"Not for me\", and write what you would keep or change."
+  ],
+  "stops": [
+    "step design-pass"
+  ],
+  "title": "Mark the drawings you want Banchi to follow"
+}
