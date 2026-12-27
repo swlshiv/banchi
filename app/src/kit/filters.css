@@ -55,6 +55,7 @@
    a desk, 42px under a thumb). On, it is marked by the check filling with the accent, never by
    the whole control turning black or white. */
 .bn-hidetoggle {
+  width: 100%;
   flex: none;
   display: inline-flex;
   align-items: center;
