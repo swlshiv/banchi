@@ -13515,6 +13515,138 @@ def check_paid_press_against_a_locked_store_says_so(checks: Checks) -> None:
             checks.equal(f"--run-dir {run_dir.directory}" in text, sent, f"{label}: whether a resume is offered\n{text}")
 
 
+# ----------------------------------------------- before a paid read, the server says what it reads
+
+
+def _refused(call) -> tuple:
+    """(status, code, sentence) of the refusal `call` raised, or (None, None, its answer)."""
+    try:
+        answer = call()
+    except pipeline_routes.PipelineRefusal as refused:
+        return refused.status, refused.code, str(refused)
+    return None, None, repr(answer)
+
+
+def check_read_sweep_poll_holds_the_cards_of_a_starting_read(checks: Checks) -> None:
+    """A read holds no claim until it has hashed its photographs. The polled read names its cards as held all the same."""
+    with isolated_home():
+        _capture_cards(2, set_hint="sv9")
+        _capture_cards(1, box=4, set_hint="sv9")
+        cards = Store().read().inventory.cards
+        pipeline_routes.sweep.remember_tried({key: card.capture_id for key, card in cards.items()})
+        asked = "3/1,3/2,4/1"
+        with _fake_children() as spawned:
+            refused, _ = _press(box=3)
+            checks.ok(refused is None and len(spawned) == 1, "the press starts a read (control)", repr(refused))
+            checks.equal(_claimed_keys(), [], "and no claim is written yet (control)")
+            poll = pipeline_routes.do_pipeline_match_sweep(asked)
+            checks.equal(sorted(poll["paid_keys"]), ["3/1", "3/2", "4/1"], "all three wait for a paid look (control)")
+            waiting = pipeline_routes.do_pipeline_waiting({"box": 3})
+            checks.equal(waiting.get("held"), ["3/1", "3/2"], "the count of waiting cards holds them already (control)")
+            checks.equal(sorted(poll["held_keys"]), ["3/1", "3/2"], "the polled read names the starting read's cards as held")
+            checks.equal(poll["stuck_keys"], [], "and none of them as locked by a stopped run (control)")
+            spawned[0].returncode = 1
+            checks.equal(
+                pipeline_routes.do_pipeline_match_sweep(asked)["held_keys"], [], "once the child has ended they are free (control)"
+            )
+
+
+def check_read_quote_sentence_says_what_he_named(checks: Checks) -> None:
+    """The line the Cost step draws over a paid read: no raw state word, and a box by the name he gave it."""
+    from pipeline import selection as selection_mod
+
+    with isolated_home():
+        _capture_cards(2, box=34)
+        with Store().write() as snapshot:
+            snapshot.inventory.set_name(34, "Box 15")
+        by_state = pipeline_routes.do_pipeline_preflight({"state": "captured", "engine": "haiku"})
+        checks.equal(by_state["total"]["cards"], 2, "the quote is over both cards (control)")
+        checks.ok("captured" not in by_state["sentence"].lower(), "the default quote's line holds no raw state word", by_state["sentence"])
+        said = pipeline_routes.do_pipeline_preflight({"box": 34, "engine": "haiku"})["sentence"]
+        checks.ok("Box 15" in said, "a quote over a named box says its name", said)
+        checks.ok("box 34" not in said.lower(), "and not its number", said)
+    for state in master.STATES:
+        said = selection_mod.Selection(state=state).sentence()
+        checks.ok(said != state, f"the line over every {state} card is not the bare state word", said)
+
+
+def check_read_quote_says_whether_the_holder_still_runs(checks: Checks) -> None:
+    """The quote's `claimed` says `stopped` (no holder of these cards runs) and `started_at`, the holder's start."""
+    with isolated_home():
+        _capture_cards(2)
+        _claim("3/1")
+        started = Store().read().submissions.live()[0].started_at
+
+        def claimed() -> dict:
+            return pipeline_routes.do_pipeline_preflight({"box": 3, "engine": "haiku"})["claimed"] or {}
+
+        held = claimed()
+        checks.equal(held.get("cards"), 1, "the quote names the held card (control)")
+        checks.equal(held.get("stopped"), False, "a send that still runs is not called stopped")
+        checks.equal(held.get("started_at"), started, "and the quote carries when it started, for a clock time")
+        with _other_process() as other:
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            checks.ok(not submissions.holder_alive(Store().read().submissions.live()[0]), "the holder has ended (control)")
+            checks.equal(claimed().get("stopped"), True, "a send that has stopped is called stopped")
+
+
+def check_read_release_refuses_a_run_being_collected(checks: Checks) -> None:
+    """A Collect runs under a claim whose first holder is gone. That claim is not released under it."""
+    with isolated_home(), _other_process() as other:
+        _cut_off_run()
+        _hold_as(other.pid)
+        _end_uncollected(other)
+        with _fake_children() as spawned:
+            pipeline_routes.do_run_collect(runs.latest().directory.name, {"confirm": True})
+            [row] = pipeline_routes._claim_rows()
+            checks.equal(
+                (row["holder_alive"], row["collecting"]), (False, True),
+                "the claim's holder is gone and its run is being collected (control)",
+            )
+            release = lambda: pipeline_routes.do_pipeline_submission_release(row["receipt"], {"confirm": True})
+            status, _, said = _refused(release)
+            checks.equal(status, HTTPStatus.CONFLICT, f"the release is refused while the Collect runs: {said}")
+            checks.equal(_claimed_keys(), ["3/1", "3/2"], "and the cards stay locked")
+            if status is not None:
+                spawned[0].returncode = 1
+                _, _, said = _refused(release)
+                checks.equal(_claimed_keys(), [], f"once the Collect has ended, the release frees them (control): {said}")
+
+
+def check_read_unreadable_claim_says_what_was_not_counted(checks: Checks) -> None:
+    """One claim record cannot be read. The count and the cost check were asked for, not a send."""
+    with isolated_home():
+        _capture_cards(2)
+        conn = db.connect(Store().directory)
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO submissions (key, pid, state, started_at, run, payload) "
+                    "VALUES ('bad', 0, 'live', '2026-09-01T00:00:00+00:00', NULL, ?)",
+                    ('{"pid": "x"}',),
+                )
+        finally:
+            conn.close()
+        for label, route, payload in (
+            ("the count of waiting cards", pipeline_routes.do_pipeline_waiting, {"state": "captured"}),
+            ("the cost check", pipeline_routes.do_pipeline_preflight, {"box": 3, "engine": "haiku"}),
+        ):
+            _, code, said = _refused(lambda route=route, payload=payload: route(payload))
+            checks.equal(code, "claim_unreadable", f"{label} is refused (control)")
+            lower = said.lower()
+            checks.ok("sending stopped" not in lower, f"{label} does not say that a send stopped", said)
+            checks.ok("nothing was sent" not in lower, f"{label} speaks of no send", said)
+            checks.ok("count" in lower or "cost" in lower, f"{label} says what was not counted", said)
+        with _fake_children() as spawned:
+            refused, _ = _press(box=3)
+            checks.ok(
+                refused is not None and "Nothing was sent" in str(refused) and not spawned,
+                "a press to spend is still refused as a send that did not go (control)",
+                str(refused),
+            )
+
+
 CHECKS = (
     check_cli_seams,
     check_code_ledger,
@@ -13622,4 +13754,9 @@ CHECKS = (
     check_paid_gone_card_line_says_what_happened,
     check_paid_changed_card_is_named_once,
     check_paid_press_against_a_locked_store_says_so,
+    check_read_sweep_poll_holds_the_cards_of_a_starting_read,
+    check_read_quote_sentence_says_what_he_named,
+    check_read_quote_says_whether_the_holder_still_runs,
+    check_read_release_refuses_a_run_being_collected,
+    check_read_unreadable_claim_says_what_was_not_counted,
 )
