@@ -525,6 +525,29 @@ test('a match that left listings as they were says so and counts them, not that 
   await expect.soft(page.locator('.bn-toast').filter({ hasText: 'Store reconciled' }), 'the toast says every listing was written').toContainText('3 listings left as they were.')
 })
 
+/* A CHECK THAT FINDS NOTHING ASKS FOR NO CHANGE. The press may stay, to record that a check ran. */
+for (const found of [
+  { copies: 0, says: /nothing would change|would change nothing/i },
+  { copies: 4, says: /would correct 4 live copies/ },
+]) {
+  test(`a preview that would correct ${found.copies} copies says what would change`, async ({ page }) => {
+    await open(page)
+    await page.route(/\/pipeline\/reconcile-live$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, exit_code: 0, wrote: false, console: REPORT, counts: { copies: found.copies, recorded: 0 } }),
+      }),
+    )
+    await pick(page)
+    await expect(panel(page)).toContainText('Preview')
+    await expect(panel(page)).toContainText(found.says)
+    if (found.copies === 0) {
+      await expect(panel(page), 'a change of nothing is offered to be written').not.toContainText(/correct 0|to write it/i)
+    }
+  })
+}
+
 /* `live_read_at` is the store's own reading time on the answer, the field `LiveReconcile.tsx` names.
    `harness/tests/t7/emit_pricing.py` pins that the route sends it. */
 for (const answer of [
