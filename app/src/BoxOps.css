@@ -266,3 +266,6 @@
 /* The answer to a press on an old sheet: it covers the sheet's column, with its one press on its own row. */
 .boxops-stale { width: min(428px, calc(100vw - 16px)); }
 .boxops-stale .bn-notice-action { flex: 1 0 100%; justify-content: flex-end; }
+
+/* A figure named in a toast is never split at its hyphen. */
+.boxops-figure-name { white-space: nowrap; }

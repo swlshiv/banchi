@@ -1667,6 +1667,7 @@ export function BoxBrowse({
       .catch((err: unknown) => {
         if (!live) return
         setRows(null)
+        setListings(NO_LISTINGS)
         setFailure(describeFailure(err))
       })
       .finally(() => {
@@ -3513,7 +3514,8 @@ export function BoxBrowse({
           record={managedBox}
           cards={heldManage?.cards ?? manageCards}
           boxes={boxRecords}
-          listings={listings}
+          /* The box before's listings say nothing of this one while its read is on its way. */
+          listings={rowsShelf === managedBox.box ? listings : NO_LISTINGS}
           open={manage}
           onClose={shutManage}
           onMoved={onCardsMoved}

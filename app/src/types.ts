@@ -989,8 +989,8 @@ export type MoveCardsResult = {
  *  evidence it happened correctly is what it says it removed.
  *
  *  `directory_removed` false is not a failure. The server removes the photo directory only
- *  when the files it enumerated were all it held; a stray left behind keeps the directory
- *  and says so, rather than deleting something nobody accounted for.
+ *  when the files it enumerated were all it held, and is false only where a photograph it did
+ *  not expect is still in it, rather than deleting something nobody accounted for.
  *
  *  `buried` is D134's amendment to ruling 3 (2026-09-11): a sold, retired or moved record no
  *  longer blocks this delete — it is buried, and `cards` counts it same as before while
@@ -1098,25 +1098,28 @@ export type ListingStages = Partial<Record<'pushed' | 'staged' | 'live', number>
 
 /** One SKU on `GET /boxes/<box>/listings`, and the same row echoed back by the release.
  *
- *  THE BUDGET IS THE SHORTFALL (D34, D147). Each SKU gives up only what the copies in other
- *  boxes cannot cover, and at most `copies_here` plus what a stood-down copy elsewhere cannot
- *  back. Where more stays out than those boxes hold,
- *  the box stays refused. That is the intended outcome, not a failure, and `still_held` is
- *  what says so BEFORE the press. */
+ *  A RELEASE NEVER LOWERS `live` (D34, D147). A SKU gives up the sent and staged counts that
+ *  the copies in other boxes cannot cover. One whose live count they cannot cover gives up
+ *  nothing and keeps the box refused. That is the intended outcome, not a failure, and
+ *  `still_held` is what says so BEFORE the press. */
 export type BoxListingRow = {
   sku: string
   condition: string | null
 
-  /** Unsold, unretired copies of this SKU in this box. The release budget, and the number an
-   *  operator counts when they look in the box. */
+  /** Unsold, unretired copies of this SKU in this box, the number an operator counts when they
+   *  look in the box. */
   copies_here: number
 
   before: ListingStages
   releases: ListingStages
   after: ListingStages
 
-  /** True when something remains after the release — so this SKU still holds the box. */
+  /** True when its live count is above what the other boxes can cover, so this SKU gives up
+   *  nothing and still holds the box. */
   still_held: boolean
+
+  /** When that live figure was set, on a `still_held` row alone. Null where nothing dated it. */
+  live_observed_at?: string | null
 
   /** Other boxes holding an unsold copy of this SKU, and how many each holds. Empty in the
    *  ordinary case. Rendered, never dropped: it is the whole reason the preflight exists. */
@@ -1160,13 +1163,13 @@ export type BoxListingPlan = {
 export type ListingReleaseResult = {
   box: number
 
-  /** How many SKUs were touched. Never 0: the route refuses `nothing_to_release` instead. */
+  /** How many SKUs gave a copy up. Never 0: the route refuses `nothing_to_release` instead. */
   released: number
 
-  /** Every SKU touched, with what it gave up and what it kept. */
+  /** Every SKU that holds something, with what it gave up and what it kept, the held ones too. */
   listings: BoxListingRow[]
 
-  /** Those SKUs by name, in full — the list that makes the claim checkable against TCGplayer. */
+  /** The SKUs that gave a copy up, by name, in full. */
   skus: string[]
 
   given_up: ListingStages

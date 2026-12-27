@@ -2721,9 +2721,8 @@ export async function getGraveyard(options: { buriedOnly?: boolean } = {}): Prom
  * and reported after the write. An operator releasing from box 1's header learned box 3 was
  * involved once it was already done.
  *
- * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies and
- * what a stood-down copy elsewhere cannot back, so more can stay out than the other boxes hold,
- * and the box stays refused afterwards. That is
+ * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. A release never lowers a live count, so a SKU
+ * with more live than the other boxes hold keeps the box refused afterwards. That is
  * the intended behaviour and it is the one thing a person would otherwise assume had gone wrong.
  *
  * Zero rows is ordinary — most boxes have never been listed — and is not an error.
@@ -2787,7 +2786,7 @@ export async function reclaimBoxPhotos(box: number, cids: string[]): Promise<Pho
  * not by care. Call `getBoxListings` first and draw its plan; both come from one function
  * server-side, so the preview and the write are the same arithmetic.
  *
- * It refuses `nothing_to_release` when no SKU in the box holds a stage — reachable only from a
+ * It refuses `nothing_to_release` when no SKU in the box gives a copy up — reachable only from a
  * stale screen or a replayed request, and a refusal rather than a cheerful no-op precisely so
  * those two stay distinguishable from a release that worked.
  */
