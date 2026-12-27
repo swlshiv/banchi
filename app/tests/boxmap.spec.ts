@@ -217,6 +217,7 @@ for (const width of WIDTHS) {
         }, { message: `${entry.name}: sections are out of sight, and no word counts them and their cards` })
         .toEqual({ sections: 0, cards: 0, squeezed: [] })
     }
+    await expect(page.getByRole('region', { name: 'Shelf 1', exact: true }).getByRole('button', { name: HIDDEN_WORD }), 'a short box says it hides sections').toHaveCount(0)
     /* The word takes no room of its own: a box that has it is as tall as one that does not. */
     const tall = async (name: string) => Math.round((await page.getByRole('region', { name, exact: true }).boundingBox())!.height)
     expect(await tall('RB Origins'), 'the word about hidden sections made its box taller').toBe(await tall('Shelf 1'))
