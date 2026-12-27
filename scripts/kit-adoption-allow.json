@@ -1,5 +1,5 @@
 {
-  "_about": "THE SHRINKING OFFENDER LIST (the owner's ruling on Q3, 2026-09-23; D275). static: file -> rule -> the lane that owes the fix, read by scripts/kit-adoption.mjs. runtime: route path -> assertion -> lane, read by app/tests/scaffold.spec.ts. offenders: file -> rule -> one entry for each R3 offence (a raw element, a replaced import, a card fact, paint), read by scripts/kit-adoption.mjs. An entry excuses one copy. It shrinks by the rule and what was typed, over all screens, so a renamed component or selector takes its entry with it. All FAIL on a violation not listed here AND on an entry that no longer matches a violation. A lane that fixes one deletes its entry in the same commit. The list ONLY SHRINKS: scripts/kit-adoption.mjs refuses any key in static or runtime, and any offender, that the list at the merge-base with origin/main does not hold, unless the key's rule is not defined at the merge-base (a rule born on the branch; the check prints which rule allowed it and why). Never add an entry to make a new screen pass: render <Page> from ./kit and use the kit's primitives.",
+  "_about": "THE SHRINKING OFFENDER LIST (the owner's ruling on Q3, 2026-09-23; D275). static: file -> rule -> the lane that owes the fix, read by scripts/kit-adoption.mjs. runtime: route path -> assertion -> lane, read by app/tests/scaffold.spec.ts. offenders: file -> rule -> one entry for each R3 offence (a raw element, a replaced import, a card fact, paint), read by scripts/kit-adoption.mjs. An entry excuses one copy. It shrinks by the rule and what was typed, over all screens, so a renamed component, selector, class or variable takes its entry with it. All FAIL on a violation not listed here AND on an entry that no longer matches a violation. A lane that fixes one deletes its entry in the same commit. The list ONLY SHRINKS: scripts/kit-adoption.mjs refuses any key in static or runtime, and any offender, that the list at the merge-base with origin/main does not hold, unless the key's rule is not defined at the merge-base (a rule born on the branch; the check prints which rule allowed it and why). Never add an entry to make a new screen pass: render <Page> from ./kit and use the kit's primitives.",
   "static": {
     "app/src/Pricing.tsx": {
       "R2-undo-key": "pricing: the field-scoped complement `useUndoHotkey` cannot reach on its own -- the shared hook yields to an editable target by design, so a price field's own onKey answers U while the cursor sits inside it (the window-level U is still useUndoHotkey, unaffected)"
@@ -435,31 +435,31 @@
     },
     "app/src/App.tsx": {
       "R3-a": [
-        "(module) a no-such-view-door",
-        "Drawer a bn-nav-link",
-        "KeysSheet a app-keys-goto",
+        "(module) a .no-such-view-door",
+        "Drawer a .bn-nav-link",
+        "KeysSheet a .app-keys-goto",
         "NavLink a {route.label}",
-        "NoSuchView a no-such-view-door",
-        "NoSuchView a no-such-view-door",
+        "NoSuchView a .no-such-view-door",
+        "NoSuchView a .no-such-view-door",
         "PhoneBar a Home",
         "Sidebar a Home",
         "Sidebar a Pull",
-        "TabBar a bn-tab-link"
+        "TabBar a .bn-tab-link"
       ],
       "R3-button": [
-        "(module) button crash-plain-door",
-        "(module) button no-such-view-door",
-        "App button bn-skip",
+        "(module) button .crash-plain-door",
+        "(module) button .no-such-view-door",
+        "App button .bn-skip",
         "Drawer button {`Switch to ${themeLabel(nextTheme(theme))}`}",
-        "KeysSheet button app-keys-show-all",
+        "KeysSheet button .app-keys-show-all",
         "Sidebar button {rail ? 'Expand' : 'Collapse'}",
-        "TabBar button bn-tab-link"
+        "TabBar button .bn-tab-link"
       ],
       "R3-h1": [
-        "(module) h1 crash-plain-title"
+        "(module) h1 .crash-plain-title"
       ],
       "R3-h3": [
-        "KeysSheet h3 app-keys-group-title"
+        "KeysSheet h3 .app-keys-group-title"
       ],
       "R3-input": [
         "CommandPalette input A screen or a card"
@@ -755,25 +755,25 @@
     "app/src/BoxBrowse.tsx": {
       "R3-a": [
         "BoxBrowse a Open the review queue",
-        "BoxBrowse a bn-pill bn-pill-warn browse-queuechip"
+        "BoxBrowse a .bn-pill.bn-pill-warn.browse-queuechip"
       ],
       "R3-button": [
-        "BoxBrowse button browse-boxchip",
-        "BoxBrowse button browse-quiet",
-        "BoxBrowse button browse-sectfold",
+        "BoxBrowse button .browse-boxchip",
+        "BoxBrowse button .browse-quiet",
+        "BoxBrowse button .browse-sectfold",
         "BoxBrowse button {cell === 'pooled' ? 'Pooled cards, which have no box' : cel",
         "BoxBrowse button {departed ? 'Departed — no longer in this box' : undefined}",
         "BoxBrowse button {shelfLabel(cell, boxMap.get(cell)?.name)}",
-        "CardOps button bn-menu-item",
-        "CardOps button bn-menu-item",
-        "CardOps button bn-menu-item",
-        "CardOps button bn-menu-item",
-        "CardOps button bn-menu-item bn-menu-item-danger",
-        "VariantChooser button browse-variant-tile"
+        "CardOps button .bn-menu-item",
+        "CardOps button .bn-menu-item",
+        "CardOps button .bn-menu-item",
+        "CardOps button .bn-menu-item",
+        "CardOps button .bn-menu-item.bn-menu-item-danger",
+        "VariantChooser button .browse-variant-tile"
       ],
       "R3-h2": [
-        "CardOps h2 inv-dialog-title",
-        "CardOps h2 inv-sheet-title"
+        "CardOps h2 .inv-dialog-title",
+        "CardOps h2 .inv-sheet-title"
       ],
       "R3-img": [
         "BoxBrowse img",
@@ -882,19 +882,19 @@
     },
     "app/src/BoxOps.tsx": {
       "R3-a": [
-        "ClaimReceipt a bn-btn bn-btn-sm"
+        "ClaimReceipt a .bn-btn.bn-btn-sm"
       ],
       "R3-button": [
-        "ClaimEditor button boxops-chip",
-        "ClaimEditor button boxops-chip"
+        "ClaimEditor button .boxops-chip",
+        "ClaimEditor button .boxops-chip"
       ],
       "R3-h2": [
-        "BoxIdentity h2 boxops-identity-name",
-        "BoxOps h2 inv-sheet-title"
+        "BoxIdentity h2 .boxops-identity-name",
+        "BoxOps h2 .inv-sheet-title"
       ],
       "R3-input": [
-        "ClaimRow input boxops-check",
-        "Field input bn-input bn-input-mono",
+        "ClaimRow input .boxops-check",
+        "Field input .bn-input.bn-input-mono",
         "PlainInput input {label}"
       ],
       "R3-old-import": [
@@ -969,9 +969,9 @@
     },
     "app/src/BoxShelf.tsx": {
       "R3-h2": [
-        "BoxRow h2 shelf-box-name",
-        "BoxRow h2 shelf-box-name",
-        "MoveReceipt h2 shelf-receipt-head"
+        "BoxRow h2 .shelf-box-name",
+        "BoxRow h2 .shelf-box-name",
+        "MoveReceipt h2 .shelf-receipt-head"
       ],
       "R3-old-import": [
         "FailureNotice",
@@ -1411,23 +1411,23 @@
     },
     "app/src/CaptureScreen.tsx": {
       "R3-button": [
-        "CaptureScreen button capture-rig-summary",
-        "OpenField button string capture-row capture-row-keypair",
-        "Opt button capture-opt",
+        "CaptureScreen button .capture-rig-summary",
+        "OpenField button .string.capture-row.capture-row-keypair",
+        "Opt button .capture-opt",
         "Row button {classes.join(' ')}",
         "SwitchRow button {unread ? 'Could not read the switch. Press to try again.' :",
-        "Track button capture-cell bn-seg-item",
-        "UndoCell button capture-undo-row"
+        "Track button .capture-cell.bn-seg-item",
+        "UndoCell button .capture-undo-row"
       ],
       "R3-h2": [
-        "CaptureScreen h2 capture-halt-title",
-        "CaptureScreen h2 capture-halt-title",
-        "CaptureScreen h2 capture-halt-title",
-        "CaptureScreen h2 inv-dialog-title"
+        "CaptureScreen h2 .capture-halt-title",
+        "CaptureScreen h2 .capture-halt-title",
+        "CaptureScreen h2 .capture-halt-title",
+        "CaptureScreen h2 .inv-dialog-title"
       ],
       "R3-img": [
-        "CaptureScreen img capture-media",
-        "UndoFace img capture-undo-thumb capture-undo-thumb-portrait"
+        "CaptureScreen img .capture-media",
+        "UndoFace img .capture-undo-thumb.capture-undo-thumb-portrait"
       ],
       "R3-input": [
         "CaptureScreen input Set Hint",
@@ -1451,7 +1451,7 @@
     },
     "app/src/CardHero.tsx": {
       "R3-a": [
-        "AbsentPhotoNote a bn-btn bn-btn-sm"
+        "AbsentPhotoNote a .bn-btn.bn-btn-sm"
       ],
       "R3-button": [
         "PhotoPanel button Open the photograph full size"
@@ -1460,10 +1460,10 @@
         "CardHeroHead card.rarity"
       ],
       "R3-h2": [
-        "CardHeroHead h2 browse-hero-name is-unnamed"
+        "CardHeroHead h2 .browse-hero-name.is-unnamed"
       ],
       "R3-img": [
-        "PhotoPanel img browse-photo",
+        "PhotoPanel img .browse-photo",
         "ReclaimedPhoto img"
       ],
       "R3-old-import": [
@@ -1596,7 +1596,7 @@
         "OwnerRows button {`Walk to ${sayPlace(label)}`}"
       ],
       "R3-h2": [
-        "FulfillerCard h2 card-locations-name"
+        "FulfillerCard h2 .card-locations-name"
       ],
       "R3-img": [
         "CopyPhoto img"
@@ -1641,11 +1641,11 @@
     },
     "app/src/ClearPrices.tsx": {
       "R3-button": [
-        "ClearPrices button clearprices-age"
+        "ClearPrices button .clearprices-age"
       ],
       "R3-h3": [
-        "ClearPrices h3 clearprices-step-head",
-        "ClearPrices h3 clearprices-step-head"
+        "ClearPrices h3 .clearprices-step-head",
+        "ClearPrices h3 .clearprices-step-head"
       ]
     },
     "app/src/Codes.css": {
@@ -1924,25 +1924,28 @@
         "Codes a {`Open the Photograph at ${boxName(p.box, boxes)}, Slot ${p."
       ],
       "R3-button": [
-        "Codes button bn-tab",
-        "Codes button bn-tab",
-        "Codes button bn-tab",
-        "Codes button bn-tab",
-        "Codes button bn-tab",
+        "Codes button .bn-tab",
+        "Codes button .bn-tab",
+        "Codes button .bn-tab",
+        "Codes button .bn-tab",
+        "Codes button .bn-tab",
         "Codes button {shown ? 'Hide This Code' : 'Reveal This Code'}",
         "Codes button {shown ? 'Hide This Code' : 'Reveal This Code'}",
-        "TaskCard button codes-task bn-stagger-item is-"
+        "TaskCard button .codes-task.bn-stagger-item.is-"
       ],
       "R3-input": [
-        "Codes input bn-input",
-        "Codes input bn-input",
-        "Codes input bn-input",
-        "Codes input bn-input"
+        "Codes input .bn-input",
+        "Codes input .bn-input",
+        "Codes input .bn-input",
+        "Codes input .bn-input"
       ],
       "R3-table": [
-        "Codes table bn-table codes-table codes-entries",
-        "LotsTable table bn-table codes-table codes-lots",
-        "ProductTable table bn-table codes-mini-table"
+        "Codes table .bn-table.codes-table.codes-entries",
+        "LotsTable table .bn-table.codes-table.codes-lots",
+        "ProductTable table .bn-table.codes-mini-table"
+      ],
+      "R3-card-fact": [
+        "Codes s.set"
       ]
     },
     "app/src/DeletedBoxes.tsx": {
@@ -1950,8 +1953,8 @@
         "DeletedPane a Open this card's price history"
       ],
       "R3-button": [
-        "DeletedWalk button browse-row",
-        "DeletedWalk button browse-sectfold"
+        "DeletedWalk button .browse-row",
+        "DeletedWalk button .browse-sectfold"
       ]
     },
     "app/src/Fulfillment.css": {
@@ -2336,40 +2339,40 @@
     },
     "app/src/Fulfillment.tsx": {
       "R3-button": [
-        "CardRow button fulfillment-row ff-row",
+        "CardRow button .fulfillment-row.ff-row",
         "Fulfillment button Close the big photo",
         "Fulfillment button Dismiss",
         "Fulfillment button Dismiss this receipt",
         "Fulfillment button Show every card",
         "Fulfillment button Show the photo bigger",
-        "Fulfillment button ff-back",
-        "Fulfillment button ff-box-head",
-        "Fulfillment button ff-more-head",
-        "Fulfillment button ff-quiet",
-        "Fulfillment button ff-quiet",
-        "Fulfillment button ff-quiet",
-        "Fulfillment button ff-quiet ff-orders-more",
-        "SaleCell button ff-quiet",
+        "Fulfillment button .ff-back",
+        "Fulfillment button .ff-box-head",
+        "Fulfillment button .ff-more-head",
+        "Fulfillment button .ff-quiet",
+        "Fulfillment button .ff-quiet",
+        "Fulfillment button .ff-quiet",
+        "Fulfillment button .ff-quiet.ff-orders-more",
+        "SaleCell button .ff-quiet",
         "SaleCell button {pullLabel}"
       ],
       "R3-h1": [
-        "Fulfillment h1 fulfillment-title ff-title"
+        "Fulfillment h1 .fulfillment-title.ff-title"
       ],
       "R3-h2": [
-        "Fulfillment h2 ff-h2",
-        "Fulfillment h2 ff-h2",
-        "Fulfillment h2 fulfillment-name ff-card-name"
+        "Fulfillment h2 .ff-h2",
+        "Fulfillment h2 .ff-h2",
+        "Fulfillment h2 .fulfillment-name.ff-card-name"
       ],
       "R3-img": [
-        "Fulfillment img ff-zoom-img",
-        "Fulfillment img fulfillment-photo"
+        "Fulfillment img .ff-zoom-img",
+        "Fulfillment img .fulfillment-photo"
       ],
       "R3-old-import": [
         "PositionBar",
         "PullConfirm"
       ],
       "R3-svg": [
-        "CheckMark svg ff-check"
+        "CheckMark svg .ff-check"
       ]
     },
     "app/src/HistoryFloat.css": {
@@ -2422,7 +2425,7 @@
     },
     "app/src/HistoryFloat.tsx": {
       "R3-h3": [
-        "HistoryFloat h3 hfloat-h"
+        "HistoryFloat h3 .hfloat-h"
       ],
       "R3-input": [
         "HistoryFloatSpecimen input {`Price for ${r.name}`}"
@@ -2542,11 +2545,11 @@
     },
     "app/src/Home.tsx": {
       "R3-a": [
-        "HistoryFoot a home-foot-sold",
-        "Home a home-box",
-        "Home a home-more",
-        "Home a home-more",
-        "Home a home-stage home-stage-",
+        "HistoryFoot a .home-foot-sold",
+        "Home a .home-box",
+        "Home a .home-more",
+        "Home a .home-more",
+        "Home a .home-stage.home-stage-",
         "Home a {run.run}"
       ],
       "R3-old-import": [
@@ -2609,14 +2612,14 @@
     },
     "app/src/Inventory.tsx": {
       "R3-button": [
-        "RetirePanel button inventory-retire-reason"
+        "RetirePanel button .inventory-retire-reason"
       ],
       "R3-h2": [
-        "MovePanel h2 inv-dialog-title",
-        "RetirePanel h2 inv-dialog-title"
+        "MovePanel h2 .inv-dialog-title",
+        "RetirePanel h2 .inv-dialog-title"
       ],
       "R3-img": [
-        "RetirePanel img inventory-confirm-photo"
+        "RetirePanel img .inventory-confirm-photo"
       ],
       "R3-old-import": [
         "FailureNotice",
@@ -2661,13 +2664,14 @@
     },
     "app/src/InventorySets.tsx": {
       "R3-button": [
-        "SetCardTile button sets-tile"
+        "SetCardTile button .sets-tile"
       ],
       "R3-card-fact": [
-        "SetCardTile card.printing"
+        "SetCardTile card.printing",
+        "SetCardTile card.number_display"
       ],
       "R3-img": [
-        "SetCardImage img sets-card-img"
+        "SetCardImage img .sets-card-img"
       ],
       "R3-old-import": [
         "FailureNotice"
@@ -2737,16 +2741,16 @@
     },
     "app/src/MixView.tsx": {
       "R3-a": [
-        "MixView a bn-btn bn-btn-primary"
+        "MixView a .bn-btn.bn-btn-primary"
       ],
       "R3-button": [
-        "MixView button bn-btn"
+        "MixView button .bn-btn"
       ],
       "R3-old-import": [
         "FailureNotice"
       ],
       "R3-table": [
-        "MixView table bn-table mix-table"
+        "MixView table .bn-table.mix-table"
       ]
     },
     "app/src/Orders.css": {
@@ -3214,37 +3218,37 @@
     "app/src/Orders.tsx": {
       "R3-a": [
         "PickLine a {`Open box ${pick.box} in the inventory`}",
-        "PullStage a bn-btn bn-btn-primary"
+        "PullStage a .bn-btn.bn-btn-primary"
       ],
       "R3-button": [
-        "BuyerRow button orders-index-row",
-        "OrderLineRow button orders-fold-btn",
-        "OrdersHub button orders-walkchip",
+        "BuyerRow button .orders-index-row",
+        "OrderLineRow button .orders-fold-btn",
+        "OrdersHub button .orders-walkchip",
         "PickLine button {`Show order ${order.number}`}",
-        "PullStage button orders-buyerchip",
-        "PullStage button orders-skip-link"
+        "PullStage button .orders-buyerchip",
+        "PullStage button .orders-skip-link"
       ],
       "R3-card-fact": [
         "PickLine pick.condition"
       ],
       "R3-h2": [
-        "OrderDetail h2 orders-order-number",
-        "OrderPanel h2 orders-panel-name",
-        "PullStage h2 orders-walk-title"
+        "OrderDetail h2 .orders-order-number",
+        "OrderPanel h2 .orders-panel-name",
+        "PullStage h2 .orders-walk-title"
       ],
       "R3-h3": [
-        "BacklogPrompt h3 bn-section-title",
-        "ReconcileBacklogPanel h3 bn-section-title"
+        "BacklogPrompt h3 .bn-section-title",
+        "ReconcileBacklogPanel h3 .bn-section-title"
       ],
       "R3-img": [
         "OrderPickPane img"
       ],
       "R3-input": [
         "PullStage input {`Walk ${buyerLabel(group)}`}",
-        "ReconcileBacklogPanel input bn-input",
-        "StatusPicker input orders-status-box",
-        "StatusPicker input orders-status-box",
-        "StatusPicker input orders-status-box"
+        "ReconcileBacklogPanel input .bn-input",
+        "StatusPicker input .orders-status-box",
+        "StatusPicker input .orders-status-box",
+        "StatusPicker input .orders-status-box"
       ],
       "R3-old-import": [
         "PositionLabel"
@@ -3255,16 +3259,16 @@
     },
     "app/src/OrdersMissing.tsx": {
       "R3-h3": [
-        "MissingCards h3 orders-missing-grouphead",
-        "MissingCards h3 orders-missing-head"
+        "MissingCards h3 .orders-missing-grouphead",
+        "MissingCards h3 .orders-missing-head"
       ]
     },
     "app/src/OrdersShipStage.tsx": {
       "R3-a": [
-        "ShipStage a bn-btn bn-btn-primary shipping-file shipping-download"
+        "ShipStage a .bn-btn.bn-btn-primary.shipping-file.shipping-download"
       ],
       "R3-button": [
-        "ShipStage button shipping-chip shipping-chip- shipping-chip-on"
+        "ShipStage button .shipping-chip.shipping-chip-.shipping-chip-on"
       ],
       "R3-input": [
         "ShipStage input Read an export",
@@ -3273,8 +3277,8 @@
     },
     "app/src/OrdersWalkPane.tsx": {
       "R3-button": [
-        "WalkGroupHead button orders-walk-sect",
-        "WalkList button orders-walk-press",
+        "WalkGroupHead button .orders-walk-sect",
+        "WalkList button .orders-walk-press",
         "WalkStrip button {name}"
       ],
       "R3-card-fact": [
@@ -3528,7 +3532,7 @@
     },
     "app/src/PriceTrend.tsx": {
       "R3-svg": [
-        "Mini svg pricetrend-spark"
+        "Mini svg .pricetrend-spark"
       ]
     },
     "app/src/PricesAsOf.css": {
@@ -3782,7 +3786,7 @@
     },
     "app/src/Pricing.tsx": {
       "R3-a": [
-        "Pricing a bn-btn",
+        "Pricing a .bn-btn",
         "UnreachableLine a in Review",
         "UnreachableLine a never identified",
         "UnreachableLine a reading readings not matched",
@@ -3790,7 +3794,7 @@
       ],
       "R3-button": [
         "HoldPanel button {WITHHOLD_LABELS[option]}",
-        "PickRuns button pricing-run pricing-run-on pricing-run-open",
+        "PickRuns button .pricing-run.pricing-run-on.pricing-run-open",
         "PricingThumb button {`Photograph of ${name}`}"
       ],
       "R3-card-fact": [
@@ -3798,25 +3802,25 @@
         "PricingRow sku.set_name"
       ],
       "R3-h2": [
-        "Pricing h2 pricing-group-head"
+        "Pricing h2 .pricing-group-head"
       ],
       "R3-h3": [
-        "LiveSheet h3 pricing-sheet-head",
-        "RuleSheet h3 pricing-sheet-head"
+        "LiveSheet h3 .pricing-sheet-head",
+        "RuleSheet h3 .pricing-sheet-head"
       ],
       "R3-img": [
-        "PricingThumb img bn-crop",
-        "PricingThumb img bn-crop pricing-stock-img",
+        "PricingThumb img .bn-crop",
+        "PricingThumb img .bn-crop.pricing-stock-img",
         "SheetPhoto img"
       ],
       "R3-input": [
         "BigMoney input {label}",
-        "HoldPanel input bn-input",
-        "HoldPanel input bn-input bn-input-mono",
-        "LiveSheet input bn-input",
-        "LiveSheet input bn-input",
-        "LiveSheet input bn-input pricing-cap-field",
-        "LiveSheet input pricing-file",
+        "HoldPanel input .bn-input",
+        "HoldPanel input .bn-input.bn-input-mono",
+        "LiveSheet input .bn-input",
+        "LiveSheet input .bn-input",
+        "LiveSheet input .bn-input.pricing-cap-field",
+        "LiveSheet input .pricing-file",
         "PricingRow input {`How many of the ${sku.copies} copies of ${sku.name} go in",
         "PricingRow input {`Price for ${sku.name}`}",
         "PricingRow input {`Send the new price for ${sku.name}`}",
@@ -3912,7 +3916,7 @@
     },
     "app/src/ProductHistory.tsx": {
       "R3-button": [
-        "ProductSearchResults button producthistory-result"
+        "ProductSearchResults button .producthistory-result"
       ],
       "R3-card-fact": [
         "HistoryBody payload.condition",
@@ -3936,8 +3940,8 @@
         "ProductChart svg {`${RANGE_LABEL[range.range] ?? range.range} market buckets,"
       ],
       "R3-table": [
-        "HistoryBody table bn-table",
-        "RealizedSection table bn-table"
+        "HistoryBody table .bn-table",
+        "RealizedSection table .bn-table"
       ]
     },
     "app/src/PullConfirm.css": {
@@ -3969,7 +3973,7 @@
     },
     "app/src/PullConfirm.tsx": {
       "R3-button": [
-        "PullConfirm button pull-confirm"
+        "PullConfirm button .pull-confirm"
       ]
     },
     "app/src/Revenue.css": {
@@ -4100,33 +4104,33 @@
         "MetaLine product.rarity"
       ],
       "R3-h2": [
-        "SalesView h2 bn-h2",
-        "SalesView h2 bn-sr"
+        "SalesView h2 .bn-h2",
+        "SalesView h2 .bn-sr"
       ],
       "R3-h3": [
-        "SalesView h3 bn-h3"
+        "SalesView h3 .bn-h3"
       ],
       "R3-input": [
-        "SalesView input bn-input",
-        "SalesView input bn-input"
+        "SalesView input .bn-input",
+        "SalesView input .bn-input"
       ],
       "R3-old-import": [
         "Retry"
       ],
       "R3-svg": [
-        "HoldingsSpark svg revenue-spark"
+        "HoldingsSpark svg .revenue-spark"
       ],
       "R3-table": [
-        "SalesView table bn-table revenue-table",
+        "SalesView table .bn-table.revenue-table",
         "SalesView table {`Orders that included ${row.name}`}"
       ]
     },
     "app/src/ReviewBand.tsx": {
       "R3-button": [
-        "ReviewBand button review-band-named",
-        "ReviewBand button review-band-named",
-        "ReviewBand button review-band-named",
-        "ReviewBand button review-band-named"
+        "ReviewBand button .review-band-named",
+        "ReviewBand button .review-band-named",
+        "ReviewBand button .review-band-named",
+        "ReviewBand button .review-band-named"
       ],
       "R3-old-import": [
         "UnreadLine"
@@ -4175,15 +4179,18 @@
     "app/src/ReviewBandSheet.tsx": {
       "R3-a": [
         "GroupView a {found.name}",
-        "Row a rbs-row-link"
+        "Row a .rbs-row-link"
       ],
       "R3-card-fact": [
         "Row cand.number",
         "Row card.number",
-        "Row card.number"
+        "Row card.number",
+        "Row card.set",
+        "Row card.set",
+        "Row cand.set"
       ],
       "R3-h3": [
-        "GroupView h3 rbs-group-title"
+        "GroupView h3 .rbs-group-title"
       ],
       "R3-img": [
         "Row img"
@@ -4669,9 +4676,9 @@
       ],
       "R3-button": [
         "CandidateButton button {`SKU ${candidate.sku}`}",
-        "ClosePanel button review-close-choice",
-        "GroupConfirm button bn-btn bn-btn-primary bn-btn-lg review-group-confirm",
-        "SessionList button review-session-more"
+        "ClosePanel button .review-close-choice",
+        "GroupConfirm button .bn-btn.bn-btn-primary.bn-btn-lg.review-group-confirm",
+        "SessionList button .review-session-more"
       ],
       "R3-card-fact": [
         "CandidateButton candidate.condition",
@@ -4679,15 +4686,18 @@
         "CandidateButton candidate.number",
         "Card head.number",
         "GroupListing listing.condition",
-        "GroupListing listing.number"
+        "GroupListing listing.number",
+        "GroupListing listing.set",
+        "Card head.set",
+        "CandidateButton candidate.set"
       ],
       "R3-h2": [
-        "Card h2 review-question-title",
-        "GroupConfirm h2 review-question-title"
+        "Card h2 .review-question-title",
+        "GroupConfirm h2 .review-question-title"
       ],
       "R3-img": [
-        "GroupConfirm img review-group-photo",
-        "PhotoContent img review-photo"
+        "GroupConfirm img .review-group-photo",
+        "PhotoContent img .review-photo"
       ],
       "R3-old-import": [
         "PositionLabel",
@@ -4729,7 +4739,7 @@
     },
     "app/src/RunFiles.tsx": {
       "R3-a": [
-        "RunFiles a run-file bn-stagger-item run-file-import"
+        "RunFiles a .run-file.bn-stagger-item.run-file-import"
       ]
     },
     "app/src/RunPanel.css": {
@@ -4909,13 +4919,13 @@
     "app/src/RunPanel.tsx": {
       "R3-a": [
         "RetiredCards a {storeKeyText(Number(box), Number(index))}",
-        "RunPanel a bn-btn bn-btn-primary",
+        "RunPanel a .bn-btn.bn-btn-primary",
         "RunPanel a {`Answer ${count(toReview)} in the review queue`}",
         "RunPanel a {`See ${count(detail.counts.queued_parked)} parked in the re"
       ],
       "R3-button": [
         "RunPanel button {row.run}",
-        "StepCard button runs-step-head"
+        "StepCard button .runs-step-head"
       ],
       "R3-h2": [
         "RunPanel h2 {runPlaceLabel(detail) === null ? undefined : detail.run}"
@@ -5167,24 +5177,24 @@
     },
     "app/src/RunsComposer.tsx": {
       "R3-button": [
-        "RunsComposer button runs-box bn-stagger-item",
-        "RunsComposer button runs-stage"
+        "RunsComposer button .runs-box.bn-stagger-item",
+        "RunsComposer button .runs-stage"
       ],
       "R3-h2": [
-        "RunsComposer h2 runs-composer-title"
+        "RunsComposer h2 .runs-composer-title"
       ],
       "R3-h3": [
-        "RunsComposer h3 runs-receipt-title"
+        "RunsComposer h3 .runs-receipt-title"
       ],
       "R3-img": [
-        "RunsComposer img run-preview-ghost",
-        "RunsComposer img run-preview-sent"
+        "RunsComposer img .run-preview-ghost",
+        "RunsComposer img .run-preview-sent"
       ],
       "R3-input": [
         "RunsComposer input",
         "RunsComposer input",
-        "RunsComposer input bn-input bn-input-mono runs-edge",
-        "RunsComposer input bn-input runs-since"
+        "RunsComposer input .bn-input.bn-input-mono.runs-edge",
+        "RunsComposer input .bn-input.runs-since"
       ],
       "R3-old-import": [
         "Chip",
@@ -5197,13 +5207,13 @@
     },
     "app/src/RunsDrop.tsx": {
       "R3-input": [
-        "DropZone input runs-file-input",
-        "FileButton input runs-file-input"
+        "DropZone input .runs-file-input",
+        "FileButton input .runs-file-input"
       ]
     },
     "app/src/RunsLog.tsx": {
       "R3-button": [
-        "LogWell button runslog-toggle"
+        "LogWell button .runslog-toggle"
       ]
     },
     "app/src/SendCard.css": {
@@ -5272,20 +5282,21 @@
     },
     "app/src/SendCard.tsx": {
       "R3-a": [
-        "JoinFirst a bn-btn bn-btn-sm",
-        "JoinFirst a bn-btn bn-btn-sm",
-        "SendStanding a bn-btn bn-btn-sm",
-        "ShippedLine a bn-btn bn-btn-quiet bn-btn-sm",
-        "ShippedLine a bn-btn bn-btn-quiet bn-btn-sm",
-        "ShippedLine a bn-btn bn-btn-sm",
-        "WaitLine a bn-btn bn-btn-quiet bn-btn-sm",
-        "WaitLine a bn-btn bn-btn-sm"
+        "JoinFirst a .bn-btn.bn-btn-sm",
+        "JoinFirst a .bn-btn.bn-btn-sm",
+        "SendStanding a .bn-btn.bn-btn-sm",
+        "ShippedLine a .bn-btn.bn-btn-quiet.bn-btn-sm",
+        "ShippedLine a .bn-btn.bn-btn-quiet.bn-btn-sm",
+        "ShippedLine a .bn-btn.bn-btn-sm",
+        "WaitLine a .bn-btn.bn-btn-quiet.bn-btn-sm",
+        "WaitLine a .bn-btn.bn-btn-sm"
       ],
       "R3-button": [
-        "TakenBackWarning button send-fold"
+        "TakenBackWarning button .send-fold"
       ],
       "R3-card-fact": [
-        "OwedTakeOffsLine entry.set_name"
+        "OwedTakeOffsLine entry.set_name",
+        "PricesList cards.get(sku).set"
       ],
       "R3-input": [
         "SendCard input"
@@ -5482,7 +5493,7 @@
     },
     "app/src/SignIn.tsx": {
       "R3-a": [
-        "OpenTcgplayer a bn-btn bn-btn-sm"
+        "OpenTcgplayer a .bn-btn.bn-btn-sm"
       ]
     },
     "app/src/Slabs.css": {
@@ -5523,20 +5534,20 @@
     },
     "app/src/Slabs.tsx": {
       "R3-a": [
-        "SlabBody a slabs-link"
+        "SlabBody a .slabs-link"
       ],
       "R3-button": [
-        "LedgerRow button slabs-card-btn",
-        "Reason button slabs-reason"
+        "LedgerRow button .slabs-card-btn",
+        "Reason button .slabs-reason"
       ],
       "R3-input": [
-        "Slabs input bn-input bn-input-mono"
+        "Slabs input .bn-input.bn-input-mono"
       ],
       "R3-old-import": [
         "FailureNotice"
       ],
       "R3-table": [
-        "Slabs table bn-table slabs-table"
+        "Slabs table .bn-table.slabs-table"
       ]
     },
     "app/src/SubmissionClaims.css": {
@@ -5565,8 +5576,8 @@
     },
     "app/src/SubmissionClaims.tsx": {
       "R3-h2": [
-        "SubmissionClaims h2 claims-title",
-        "SubmissionClaims h2 claims-title"
+        "SubmissionClaims h2 .claims-title",
+        "SubmissionClaims h2 .claims-title"
       ]
     }
   }

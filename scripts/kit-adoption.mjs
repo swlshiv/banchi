@@ -115,11 +115,14 @@
  * deletes its own entries in the same commit. A `static` entry covers every occurrence of that
  * rule in that file. It is a per-file debt, never a count.
  *
- * R3 IS LISTED ONE OFFENCE AT A TIME, in `offenders`: file -> rule -> entries, one for each
- * copy, with no line number. An element is `<component> <tag> <its label, title, class or
- * words>`, paint is `<at-rules> <selector> { property }` with no value, an import is its name
- * and a card fact is `<component> <read>`. Growth counts the rule with what was typed
- * (`typedOf`), over all screens, so a renamed component or selector, or a split file, is none.
+ * R3 IS LISTED ONE OFFENSE AT A TIME, in `offenders`: file -> rule -> entries, one for each
+ * copy, with no line number. An element is `<component> <tag> <its aria-label, title, class or
+ * words>`, with a class written `.a.b`; paint is `<at-rules> <selector> { property }` with no
+ * value; an import is its name; and a card fact is `<component> <read>`. Growth counts the
+ * rule with what was typed (`typedOf`), over all screens, so a renamed component or selector,
+ * or a split file, is none. An element listed by class or code pairs with any element of its
+ * tag (`sameElements`): a renamed or added class is no growth, and the count of a tag never
+ * grows.
  *
  * ONLY SHRINKS, AND THAT IS CHECKED, BY THE ONE SHARED HELPER. The merge-base read and the growth
  * rules below live in `scripts/only_shrinks.py`, which `scripts/docs-audit.py`'s offender-list
@@ -1054,7 +1057,10 @@ export const REPLACED_PARTS = {
   'app/src/kit': ['Refusal', 'Retry', 'FailureNotice', 'UnreadLine', 'Tile', 'Chip', 'SectionPicker', 'PageHeader'],
 }
 
-export const CARD_FACTS = ['set_name', 'number', 'condition', 'rarity', 'printing']
+/** The field names screens read a card's facts by (`app/src/types.ts`): the set is `set_name`
+ *  or `set`, the number `number` or `number_display` (as printed), the finish `finish` or
+ *  `printing`. */
+export const CARD_FACTS = ['set_name', 'set', 'number', 'number_display', 'condition', 'rarity', 'finish', 'printing']
 /** A `.number` of these is not a card's: an order's, a box's, a section's. */
 const NOT_A_CARD_NUMBER = /order|box|section|run|page|step|phone|tracking/i
 
@@ -1142,6 +1148,16 @@ function typedAttr(opening, name, sf) {
     if (tokens.length > 0) return tokens.join(' ')
   }
   return `{${e.getText(sf)}}`
+}
+
+/** What a list entry calls an element: its aria-label, title, class or words. A class is
+ *  written as `.a.b`, so it reads apart from words (`isNameless`). */
+function labelOf(element, opening, sf) {
+  const named = typedAttr(opening, 'aria-label', sf) || typedAttr(opening, 'title', sf)
+  if (named !== '') return named
+  const classes = typedAttr(opening, 'className', sf).trim()
+  if (classes === '') return wordsOf(element, sf)
+  return classes.startsWith('{') ? classes : `.${classes.split(/\s+/).join('.')}`
 }
 
 /** The words an element shows: its text and literal strings, through nested elements. With
@@ -1286,8 +1302,7 @@ function scanScreen(rel, sf) {
       const classes = attr(opening, 'className')?.initializer
       if (classes && classTokens(classes).some((t) => inPiece(t, pieces))) return
       if (RAW_TAGS.includes(tag)) {
-        const label = ['aria-label', 'title', 'className'].map((a) => typedAttr(opening, a, sf)).find((v) => v !== '') ?? wordsOf(n, sf)
-        add(`R3-${tag}`, opening, [componentOf(n), tag, clip(label)].filter(Boolean).join(' '), `<${tag}> by hand`)
+        add(`R3-${tag}`, opening, [componentOf(n), tag, clip(labelOf(n, opening, sf))].filter(Boolean).join(' '), `<${tag}> by hand`)
       }
       for (const property of paintedByStyle(attr(opening, 'style')?.initializer?.expression)) {
         add('R3-paint', opening, `${componentOf(n)} ${tag} style { ${property} }`, `the style of <${tag}> sets ${property}`)
@@ -1306,12 +1321,49 @@ function scanScreen(rel, sf) {
   return hits
 }
 
-/** What was typed, which is all growth is counted by: a renamed component or selector, or a
- *  split file, is the same offence. */
+/** What was typed, which is all growth is counted by: a renamed component, selector or
+ *  variable, or a split file, is the same offense. A card fact is its field, whatever holds
+ *  the card. */
 function typedOf(rule, entry) {
   if (rule === 'R3-old-import') return entry
   if (rule === 'R3-paint') return / \{ ([^{}]*) \}$/.exec(entry)?.[1] ?? entry
+  if (rule === 'R3-card-fact') return entry.slice(entry.lastIndexOf('.') + 1)
   return entry.slice(entry.indexOf(' ') + 1)
+}
+
+const ELEMENT_RULES = new Set(RAW_TAGS.map((tag) => `offenders:R3-${tag}`))
+
+/** Is this element listed by its class, its code or nothing at all, and so by no words? */
+const isNameless = (typed) => /^\S+($| [.{])/.test(typed)
+
+/** `head` pairs, with each listed element renamed to the `base` element it still is. A class is
+ *  a selector and code is a name, so neither makes a new element: a nameless entry pairs with
+ *  any entry of its rule, so a renamed or added class is no growth. Two entries with words
+ *  pair only on the same words. Exact pairs go first, then worded ones, which have the fewer
+ *  choices. The count of a tag never grows. */
+function sameElements(base, head) {
+  const left = new Map()
+  for (const [rule, identity] of base) {
+    if (!ELEMENT_RULES.has(rule)) continue
+    if (!left.has(rule)) left.set(rule, [])
+    left.get(rule).push(identity)
+  }
+  const out = head.map((pair) => [...pair])
+  const open = new Set(out.filter(([rule]) => ELEMENT_RULES.has(rule)))
+  const typed = (identity) => identity.slice(identity.indexOf(' -> ') + 4)
+  const pairUp = (fits) => {
+    for (const pair of open) {
+      const theirs = left.get(pair[0]) ?? []
+      const at = theirs.findIndex((identity) => fits(typed(pair[1]), typed(identity)))
+      if (at === -1) continue
+      pair[1] = theirs.splice(at, 1)[0]
+      open.delete(pair)
+    }
+  }
+  pairUp((mine, theirs) => mine === theirs)
+  pairUp((mine, theirs) => !isNameless(mine) && isNameless(theirs))
+  pairUp((mine) => isNameless(mine))
+  return out
 }
 
 const isScreenFile = (rel) =>
@@ -1465,9 +1517,10 @@ export function growth(base, head, baseRules = { static: null, runtime: null }, 
     const all = { static: sets.static, runtime: sets.runtime, offenders: [...sets.static].filter(isR3) }
     return Object.entries(all).flatMap(([block, rules]) => [...rules].map((rule) => `${block}:${rule}`))
   }
+  const before = asPairs(base)
   const answer = onlyShrinks(['growth'], {
-    base: asPairs(base),
-    head: asPairs(head),
+    base: before,
+    head: sameElements(before, asPairs(head)),
     base_rules: asRules(baseRules),
     head_rules: asRules(headRules),
   })
@@ -1669,8 +1722,8 @@ function run() {
   if (unlisted.length > 0) {
     console.error(
       `kit-adoption: ${unlisted.length} violation(s) the allow list does not name. Fix the screen: render ` +
-        `<Page> from ./kit, or use the kit's primitive, and let the kit paint. A component or selector that ` +
-        `was only renamed takes its entry's new name. D275 says why.`,
+        `<Page> from ./kit, or use the kit's primitive, and let the kit paint. A component, selector, ` +
+        `class or variable that was only renamed takes its entry's new name. D275 says why.`,
     )
   }
   const atBase = allowAtBase()
