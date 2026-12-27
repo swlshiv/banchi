@@ -246,8 +246,9 @@ A card that passes is recorded, or the screen says why not:
   leaving the box took the empty new section out, no step names it, and its cards count in the
   section before. A card counted under a section stop, the refused one too, has no section until the
   stop is answered. It is then in the section that the answer chose, where the stop's box is on
-  screen at the answer. Else no section of it is named. Where a box has saved a card since a counted
-  card passed, a line read from another box asks for it only if it is not fed.
+  screen at the answer. Else a line that names sections says that this screen cannot tell which one
+  it is. Where a box has saved a card since a counted card passed, a line read from another box asks
+  for it only if it is not fed.
 - Where such a line also counts a card of the box on screen, that card's steps come first and the
   other box comes last: a person acts in reading order, and a box change drops an `S` owed on the
   box left.
