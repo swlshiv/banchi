@@ -285,7 +285,11 @@ for (const width of WIDTHS) {
     /* Newest box is the highest number here, as the store makes them. */
     const boxes = MANY.map((entry) => ({ ...entry, bid: entry.box }))
     const expected = boxesMostRecentFirst(boxes, new Map(Object.entries(recency).map(([n, at]) => [Number(n), at]))).map((entry) => entry.name)
-    await page.addInitScript((held) => localStorage.setItem('banchi.box-recency', held), JSON.stringify(recency))
+    await page.addInitScript((held) => {
+      /* eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST (D132),
+         `dataRules.ts:boxesMostRecentFirst`'s own subject. */
+      window.localStorage.setItem('banchi.box-recency', held)
+    }, JSON.stringify(recency))
     await setViewport(page, { width, height: 900 })
     await openShelf(page, RESULT, boxes)
     const order = () => page.locator('.shelf-box').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
@@ -297,7 +301,10 @@ for (const width of WIDTHS) {
     const entered = await order()
     expect.soft(entered, 'the order changed on the way into the mode for changes').toEqual(expected)
     /* Another tab opens a box while the draft is up. */
-    await page.evaluate(() => localStorage.setItem('banchi.box-recency', JSON.stringify({ '9': '2026-09-30T10:00:00.000Z' })))
+    await page.evaluate(() => {
+      /* eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST (D132). */
+      window.localStorage.setItem('banchi.box-recency', JSON.stringify({ '9': '2026-09-30T10:00:00.000Z' }))
+    })
     await queueOneMove(page)
     await expect(page.getByText(/\b1 change\b/i).first()).toBeVisible()
     expect(await order(), 'a box moved under the pointer in the mode for changes').toEqual(entered)
@@ -942,6 +949,24 @@ test('grip drag: a section dropped on the right half of Promos moves to the far 
   ])
 })
 
+test('grip drag: in a crowded row, a drop on the right half of the last section shown lands before the first hidden one', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 900 })
+  const sent = await openShelf(page, RESULT, ELEVEN)
+  await page.getByRole('button', { name: 'Layout' }).click()
+  const long = page.getByRole('region', { name: 'RB Origins', exact: true })
+  await expect(long.getByRole('button', { name: HIDDEN_WORD }), 'control: the row of 13 sections is crowded').toHaveCount(1)
+  const shown = await long.locator('[data-shelf-slot]:not([data-shelf-word])').evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-shelf-slot'))))
+  const last = Math.max(...shown)
+  expect(last, 'control: sections stand hidden past the last one shown').toBeLessThan(13)
+  await dragGrip(page, 'Drag section Promos of Mixed Singles', 'RB Origins', last, 'right')
+  await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  expect(sent).toHaveLength(1)
+  expect((sent[0]!.body as { moves: unknown[] }).moves, 'the drop went past the hidden sections').toEqual([
+    { kind: 'section', box: 2, first: 2, last: 2, to_box: 1, before: last + 1 },
+  ])
+})
+
 test('grip drag: a drop queues and writes nothing; Confirm sends once; u sends the undo', async ({ page }) => {
   const sent = await openShelf(page)
   await page.getByRole('button', { name: 'Layout' }).click()
@@ -1007,6 +1032,21 @@ test('grip drag: a drop on an empty box queues a move to that box', async ({ pag
   expect(ty).toBeLessThanOrEqual(to.y + to.height)
   await page.mouse.move(to.x + to.width / 2, ty, { steps: 8 })
   await expect(page.locator('.shelf-drop-mark')).toHaveCount(1) // the empty box took the target before release
+  /* A counted mark may still be clipped away: how much of its width its frames leave to be seen. */
+  const mark = await page.locator('.shelf-drop-mark').evaluate((el) => {
+    const at = el.getBoundingClientRect()
+    let left = at.left
+    let right = at.right
+    for (let up = el.parentElement; up !== null && up !== document.body; up = up.parentElement) {
+      if (getComputedStyle(up).overflowX === 'visible') continue
+      const frame = up.getBoundingClientRect()
+      left = Math.max(left, frame.left)
+      right = Math.min(right, frame.right)
+    }
+    return { wide: at.width, seen: Math.max(0, right - left) }
+  })
+  expect(mark.wide, 'control: the drop mark has a width').toBeGreaterThan(0)
+  expect(mark.seen, 'the drop mark in the empty box is clipped away').toBeCloseTo(mark.wide, 0)
   await page.mouse.up()
   await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Confirm' }).click()
@@ -1579,6 +1619,26 @@ for (const [width, touch] of [[1440, false], [820, true]] as const) {
       await notice.getByRole('button', { name: /^try again$/i }).click()
       await expect(notice).toHaveCount(0)
       await heldStill(page, rest, 'when the notice went')
+
+      /* In Layout the notice shares the bar with the count of changes: a Confirm and its read that both got no answer,
+         with the refusal closed. */
+      await page.getByRole('button', { name: 'Done' }).click()
+      await draftOneMove(page)
+      await page.route(/\/boxes(\?.*)?$/, (route) => route.abort())
+      await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.abort())
+      await page.getByRole('button', { name: 'Confirm' }).click()
+      const bar = page.locator('.shelf-mode-bar')
+      await bar.getByRole('button', { name: 'Close' }).click()
+      await expect(bar.getByRole('button', { name: 'Close' })).toHaveCount(0)
+      await expect(notice).toContainText('This map may be out of date.')
+      await settleMotion(page)
+      const sizes = await bar.evaluate((el) => ({
+        bar: el.getBoundingClientRect().height,
+        sentence: el.querySelector('.bn-notice-text')!.getBoundingClientRect().width,
+      }))
+      expect.soft(sizes.sentence, 'in Layout the sentence of the notice has no width').toBeGreaterThan(0)
+      expect.soft(sizes.bar, 'in Layout the bar with the notice is more than one row of 52 px').toBeLessThanOrEqual(52)
+      await expect(bar.getByRole('status').filter({ hasText: '1 change queued.' }), 'the count of changes is out of view').toBeInViewport()
     })
   })
 }
