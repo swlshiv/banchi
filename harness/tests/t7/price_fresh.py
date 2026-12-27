@@ -1696,6 +1696,30 @@ def check_refused_refresh_sends_nothing(checks: Checks) -> None:
         checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2c. so the card is not matched unseen")
         checks.equal(_pushed(portal), [], "2c. and no pricing upload reached TCGplayer")
 
+    # A CHANGED CLAIM TAKES THE LISTING OFF TOO, and the refresh's join would give the card another unseen.
+    with send_portal() as portal, synced_home() as home:
+        run = _stale_run(checks, portal, home, [(3, 1, "Dunsparce", "120/159", "normal")])
+        _claim({"variant": "reverse_holo"})
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2h. the changed finish took the listing off (control)")
+        with _refresh_spy() as calls:
+            outcome = _send_now(run)
+        checks.equal(_refused(outcome)[0], "join_first", "2h. a stale export and a changed claim: the send is refused for the join")
+        checks.equal(len(calls), 0, "2h. before the refresh, which would join the run")
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2h. so the card is not matched unseen")
+        checks.equal(_pushed(portal), [], "2h. and no pricing upload reached TCGplayer")
+
+    # NO JOIN GIVES A CARD OF ANOTHER GAME A LISTING FROM THIS READ, so the refusal is not for it.
+    with send_portal() as portal, synced_home() as home:
+        cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno", "161", None)]
+        run = _stale_run(checks, portal, home, cards)
+        with Store().write() as snapshot:  # the saved read names the game the card was read under
+            snapshot.cache.put("3/1", {"name": "Dunsparce"}, "digest-3/1", "t7", game="pokemon")
+        _claim({"game": "misc"})
+        with _refresh_spy() as calls:
+            outcome = _send_now(run)
+        checks.ok(outcome[0] == "answer", "2i. a card changed to another game holds no send back", repr(outcome[1:])[:400])
+        checks.equal(set(_uploaded(portal)), {ARTICUNO_SKU}, "2i. and the other card goes alone")
+
     _join_answers_a_cleared_claim(checks)
 
 
@@ -1704,7 +1728,7 @@ def _claim(body: dict) -> None:
 
 
 def _waits() -> bool:
-    return "3/1" in resolve.emptied_waiting(Store().read())
+    return "3/1" in resolve.claim_waiting(Store().read())
 
 
 def _two_sets(path: Path) -> None:

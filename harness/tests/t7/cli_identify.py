@@ -12551,7 +12551,8 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             join(run_dir)
             checks.equal(_held_card("3/1").sku, None, f"{label}: brought back, a join does not give the listing back")
 
-    # A SEND THAT MATCHES THE NEW CLAIM ENDS IT TOO, with no join in between: a send of one run, and of two.
+    # A SEND THAT WOULD MATCH THE NEW CLAIM TAKES NO COPY BEFORE A JOIN, since no screen has shown that
+    # listing: a send of one run is refused, and a send of two leaves the card out.
     for label, count in (("a send of one run", 1), ("a send of two runs", 2)):
         with isolated_home():
             sent = []
@@ -12561,16 +12562,17 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             capture_server.do_put_card(3, 1, {"variant": "reverse_holo", "cid": cid_at(3, 1)})
             checks.ok(listed(sent[0]), f"{label}: the corrected card is on a list before it (control)")
             checks.ok(
-                any("3/1" in worklisted(run_dir) for run_dir in sent),
-                f"{label}: the worklist's rows keep a card the send will match to another listing",
+                not any("3/1" in worklisted(run_dir) for run_dir in sent),
+                f"{label}: the worklist's rows leave out a card the send would match to another listing",
             )
             with quiet() as said:
                 code = cli_entry.main(["emit", *map(str, sent)])
-            checks.equal(
-                (code, _held_card("3/1").sku), (0, reverse),
-                f"{label}: it gives the card the product of the new finish (control)",
-            )
-            checks.ok(not listed(sent[0]), f"{label}: the card then stands on no list", said.getvalue())
+            checks.equal(_held_card("3/1").sku, None, f"{label}: the send gives the card no listing unseen")
+            checks.ok("Join Again" in said.getvalue(), f"{label}: and it names the press that does", said.getvalue())
+            checks.equal(code == 0, count > 1, f"{label}: one run is refused, two runs send without the card")
+            checks.ok(listed(sent[0]), f"{label}: the card still stands on a list", said.getvalue())
+            _bound, text = join(sent[0])
+            checks.equal(_held_card("3/1").sku, reverse, f"{label}: Join Again gives it the new finish (control)")
 
     # A BATCH READ FROM THE STORE, with one card's game corrected and then every card's. Join Again joins it,
     # the card goes to Review, and the fetch asks no export for the old answer's game.
