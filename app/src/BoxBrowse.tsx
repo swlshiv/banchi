@@ -56,7 +56,7 @@ import {
   unconfirmedLine,
   unconfirmedWrite,
 } from './server'
-import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, joinAgainSaid, listingOffSaid, openRunPress, type ClaimPatch } from './BoxOps'
+import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, heldAs, joinAgainSaid, listingOffSaid, openRunPress, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
@@ -663,8 +663,8 @@ type BoxBrowseProps = {
   onCardsMoved?: (taken: readonly MovedCard[]) => void
 
   /** A Move from the box sheet refused because a ticked card was sold, retired or moved. `from` is the place the card
-   *  was drawn at, or null where none is on screen. */
-  onCardLeft?: (left: LeftCard, picked: number, from: string | null) => void
+   *  was drawn at, or null where none is on screen. `box` names the box the Move was pressed on. */
+  onCardLeft?: (left: LeftCard, picked: number, from: string | null, box: string) => void
 
   /** A press on a row of the walk list, so the screen can bring that card's own copy row into view. */
   onRowPress?: (key: string) => void
@@ -1098,7 +1098,8 @@ export function BoxBrowse({
   const phone = useMediaQuery('(max-width: 639px)')
   const [railOpen, setRailOpen] = useState(false)
   const [railCollapsed, setRailCollapsed] = useState(false)
-  const [manage, setManage] = useState(false)
+  /* The box the Manage sheet was opened on (`heldAs`), null while it is shut. The sheet is that box's alone. */
+  const [managing, setManaging] = useState<string | null>(null)
   /* The Manage sheet as a refused press read it (`box_changed`): it stays drawn so until Show It Again, though the
      screen reads the boxes again, and even where the box is gone. */
   const [heldManage, setHeldManage] = useState<{ readonly record: BoxRecord; readonly cards: PickGroup[] } | null>(null)
@@ -2285,6 +2286,15 @@ export function BoxBrowse({
     }))
   }, [rows, shelf])
   const managedBox = heldManage?.record ?? shelfBox
+  const manage = managing !== null && managedBox !== null && heldAs(managedBox) === managing
+  const shutManage = useCallback(() => {
+    setManaging(null)
+    setHeldManage(null)
+  }, [])
+  /* Where another box is drawn, or the sheet's box is gone, the sheet is shut for good: a walk back does not raise it. */
+  useEffect(() => {
+    if (managing !== null && !manage) shutManage()
+  }, [managing, manage, shutManage])
 
   const isOpen = (section: Section) => opened.includes(section.key)
   const anyExpanded = sections.some((section) => opened.includes(section.key))
@@ -2426,6 +2436,7 @@ export function BoxBrowse({
     if (searchAsked === undefined || searchAsked === null || searchedAt.current === searchAsked.at) return
     searchedAt.current = searchAsked.at
     direct()
+    shutManage()
     if (searchAsked.text !== query) {
       setQuery(searchAsked.text)
     } else if (phone) {
@@ -2435,7 +2446,7 @@ export function BoxBrowse({
       setRailCollapsed(false)
       setPointed(searchAsked.at)
     }
-  }, [searchAsked, direct, setQuery, query, phone])
+  }, [searchAsked, direct, setQuery, query, phone, shutManage])
   useEffect(() => {
     if (pointed === 0) return
     searchInput.current?.focus()
@@ -2447,10 +2458,14 @@ export function BoxBrowse({
     askedAt.current = goTo.at
     /* `selected` and `shelf` outlive a failed read of the cards, which draws no row. */
     if (goTo.from !== undefined && !goTo.from.some((place) => place.key === selected && place.box === shelf)) return
+    /* A press that asks for a card shuts the sheet, which would cover it. A follow after an Undo asks for nothing, so
+       it leaves an open sheet and the walk under it as they are. */
+    if (goTo.from === undefined) shutManage()
+    else if (manage) return
     setWantedCard(null)
     jumpBox.current = goTo.box
     setJump(goTo.key)
-  }, [goTo, selected, shelf])
+  }, [goTo, selected, shelf, manage, shutManage])
 
   /* Walk to the card something outside asked for: the box, the fold, the mark and the scroll
    * in one batch. A query that hides the target is dropped rather than the jump.
@@ -2862,7 +2877,7 @@ export function BoxBrowse({
                     label="Manage"
                     className="browse-manage"
                     aria-haspopup="dialog"
-                    onClick={() => setManage(true)}
+                    onClick={() => setManaging(heldAs(shelfBox))}
                   />
                 }
               />
@@ -3500,10 +3515,7 @@ export function BoxBrowse({
           boxes={boxRecords}
           listings={listings}
           open={manage}
-          onClose={() => {
-            setManage(false)
-            setHeldManage(null)
-          }}
+          onClose={shutManage}
           onMoved={onCardsMoved}
           onStale={(record) => setHeldManage((held) => held ?? { record, cards: manageCards })}
           onShowAgain={() => {
@@ -3513,11 +3525,11 @@ export function BoxBrowse({
           onCardLeft={
             onCardLeft === undefined
               ? undefined
-              : (left, picked) => {
+              : (left, picked, box) => {
                   const drawn = rows?.find((row) =>
                     left.cid !== '' ? row.card.cid === left.cid : row.card.box === left.box && row.card.index === left.index,
                   )
-                  onCardLeft(left, picked, drawn === undefined || hasDeparted(drawn.card) ? null : positionLabel(drawn.card))
+                  onCardLeft(left, picked, drawn === undefined || hasDeparted(drawn.card) ? null : positionLabel(drawn.card), box)
                 }
           }
         />
