@@ -804,7 +804,7 @@ def _audit_locked(say, write: bool) -> int:
             continue
         bad = _disagrees(card, result.payload, snapshot.skus.entries)
         gone = card.state in master.TERMINAL_STATES
-        closed = result.key in down
+        closed = resolved(result.key)
         answered = not closed and resolved(result.key)
         held = not closed and not answered and result.key in in_review
         say(f"{result.key:<8} {'disagree' if bad else 'agree':<9} filed {card.sku or 'no SKU'} as {card.read_name} {card.read_number}"

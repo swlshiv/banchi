@@ -4623,6 +4623,11 @@ def _old_stand_down_is_marked_once(checks: Checks, stand_down) -> None:
             capture_server.do_inventory_box(4)
         return sum(seen)
 
+    def cards_asked_of_the_history() -> int:
+        with mock.patch.object(db, "events_at", wraps=db.events_at) as asked:
+            capture_server.do_inventory_box(4)
+        return asked.call_count
+
     def entries_marked() -> list:
         snap = Store().read()
         return [key for key in (*down, *answered) if snap.review.entries[key].stood_down]
@@ -4640,17 +4645,24 @@ def _old_stand_down_is_marked_once(checks: Checks, stand_down) -> None:
             with Store().write() as snapshot:
                 for key in answered:
                     snapshot.review.close(key)
-            unwritten = None
+            unwritten, asked_before = None, 0
             if old:
                 for key in down:
                     _as_main_wrote_it(key)
-                history_rows_of_a_box_read()
+                asked_before = cards_asked_of_the_history()
                 unwritten = entries_marked()
             capture_server.do_capture(capture_payload(4))  # one ordinary write
-            return unwritten, history_rows_of_a_box_read(), _marked_stood_down(4), entries_marked()
+            return (unwritten, history_rows_of_a_box_read(), _marked_stood_down(4), entries_marked(),
+                    asked_before, cards_asked_of_the_history())
 
-    _, marked_rows, _, _ = run(old=False)
-    unwritten, old_rows, shown, marked = run(old=True)
+    _, marked_rows, _, _, _, _ = run(old=False)
+    unwritten, old_rows, shown, marked, asked_before, asked_after = run(old=True)
+    checks.ok(asked_before > 0, "(control) before the write a box read asks the history about a card", str(asked_before))
+    checks.equal(
+        asked_after,
+        0,
+        "after one write a box read asks the history about no card, the one brought back and then answered included",
+    )
     checks.equal(unwritten, [], "(control) a box read writes no mark on an old stand-down")
     checks.equal(shown, down, "(control) the old stand-downs still read stood down after the write, and no answered card does")
     checks.equal(marked, down, "one write puts the mark on each old stand-down, and on no answered card")

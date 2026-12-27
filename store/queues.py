@@ -480,9 +480,6 @@ def keep_stand_down(review: Queue, parked: Queue, position: str, stand_down_line
         return
     line = _line_on_record(events_at, position)
     if line is None:
-        for queue, entry in closed:
-            entry.stood_down = ""
-            queue.entries[position] = entry
         return
     # One entry carries the mark, the one whose queue the line names: the other may hold a question
     # that an earlier act closed.
