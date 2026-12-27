@@ -445,11 +445,13 @@ def plan(
     review_below: str = routing.CONFIDENCE_LOW,
     cache=None,
     standing: frozenset = frozenset(),
+    refusals=None,
 ) -> RefreshPlan:
     """Re-resolve every open entry against `catalogs`, and say what that would change.
 
     `cache` is the store's saved answers: it says who read a card (`run_resolve.one_signal`).
     `standing` is the join's own set of warnings it may not release (`cmd_join.standing_audit`).
+    `refusals` is the join's own test for a listing a claim took off (`run_resolve.claim_refusals`).
 
     WRITES NOTHING. `RefreshPlan.apply` is the only writer and it takes the queues.
 
@@ -516,6 +518,8 @@ def plan(
             built = replace(built, second_look=pick)
         saved = cache.get(position) if cache is not None else None
         built = replace(built, one_signal=run_resolve.one_signal(saved.engine if saved is not None else None, card))
+        if refusals is not None:
+            built = replace(built, refuses=refusals(card))
         # THE QUESTION IS RE-BOUND TO THE CARD THAT IS THERE, and this counts the times that
         # is a different card than the entry was written about. A mid-box delete slides every
         # higher card down one (D10 ruling 1) and the entry left behind goes on describing its
@@ -580,8 +584,9 @@ def plan(
         before = stored[position]
         after = fresh_by_position.get(position)
         change = Change(position=position, before=before, after=after)
-        # A standing warning the ladder raises nothing for stays as it is: nothing about it changes.
-        if change.changed and not (after is None and position in standing):
+        # A standing warning stays as it is where the ladder raises nothing for it, or a claim marked it
+        # (`store/queues.py` `apply_run`): nothing about it changes.
+        if change.changed and not (position in standing and (after is None or before.claim_off)):
             out.changes.append(change)
         else:
             out.unchanged += 1

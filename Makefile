@@ -4,7 +4,7 @@
 # the project would be built on top of — `make check` green means every check ran.
 
 .DEFAULT_GOAL := help
-.PHONY: map-check map-check-selftest help status restart-now map explain harness harness-1 harness-2 harness-3 harness-part check cid-selftest pricearchive-selftest archive-review-selftest holdings-selftest rosterholdings-selftest identity-checks-selftest price-postings-selftest product-history-selftest sku-number-contradictions-selftest cid-audit ignore-check docs-audit map-fix tests-page orient serve-scope serve-scope-selftest guard-scope guard-scope-selftest tests-for tests-for-selftest audit-self-test verdict-selftest githooks-selftest merge revert-guard revert-selftest decisions-selftest debts-selftest gates-selftest port-agreement set-hint-agreement readiness-agreement mutate-anchors mutate-guards screen-freshness screen-freshness-selftest sigil-check suite-lock-selftest browser-scope-selftest browser-scope-shard-selftest js-breakpoints-selftest subagent-override-selftest janitor-agent audit-history dev server screenshot design-check design-check-quiet long-sitting lint pytypes typecheck unit venv launch-config worktree-setup worktree-create-selftest session-teardown-selftest hooks up down launch-agent demo demo-photos demo-mirror demo-mirror-agent price-refresh price-refresh-agent backup backup-agent demo-mirror-daily-selftest demo-mirror-daily-photos-selftest demo-mirror-install demo-mirror-rebuild demo-histories demo-seed demo-record demo-static demo-preview catalog-refresh catalog-index catalog-index-selftest catalog-mirror css-var-check css-var-check-selftest hand-search-selftest token-literal-check token-literal-check-selftest kit-adoption kit-adoption-selftest text-density port-slots-selftest offenders-prune offenders-prune-selftest match-selftest demo-record-selftest demo-record-resume-selftest demo-record-walkplan-selftest pricehistory-cache-selftest pricehistory-offline-selftest repair-born-game-selftest stockimages-cache-selftest sku-name-contradictions-selftest pipeline-trends-archive-ids-selftest session-cookie-selftest
+.PHONY: map-check map-check-selftest help status restart-now map explain harness harness-1 harness-2 harness-3 harness-part check cid-selftest pricearchive-selftest archive-review-selftest holdings-selftest rosterholdings-selftest identity-checks-selftest price-postings-selftest product-history-selftest sku-number-contradictions-selftest cid-audit ignore-check docs-audit map-fix tests-page orient serve-scope serve-scope-selftest guard-scope guard-scope-selftest tests-for tests-for-selftest audit-self-test verdict-selftest githooks-selftest merge revert-guard revert-selftest decisions-selftest debts-selftest gates-selftest port-agreement set-hint-agreement readiness-agreement mutate-anchors mutate-guards screen-freshness screen-freshness-selftest sigil-check suite-lock-selftest browser-scope-selftest browser-scope-shard-selftest js-breakpoints-selftest subagent-override-selftest janitor-agent audit-history dev server screenshot design-check design-check-quiet long-sitting lint pytypes typecheck unit venv launch-config worktree-setup worktree-create-selftest session-teardown-selftest hooks up down launch-agent demo demo-photos demo-mirror demo-mirror-agent price-refresh price-refresh-agent backup backup-agent demo-mirror-daily-selftest demo-mirror-daily-photos-selftest demo-mirror-install demo-mirror-rebuild demo-histories demo-seed demo-record demo-static demo-preview catalog-refresh catalog-index catalog-index-selftest catalog-mirror css-var-check css-var-check-selftest hand-search-selftest token-literal-check token-literal-check-selftest kit-adoption kit-adoption-selftest text-density port-slots-selftest offenders-prune offenders-prune-selftest match-selftest readiness-agreement-selftest error-words-selftest d240-tolerance-selftest demo-record-selftest demo-record-resume-selftest demo-record-walkplan-selftest pricehistory-cache-selftest pricehistory-offline-selftest repair-born-game-selftest stockimages-cache-selftest sku-name-contradictions-selftest pipeline-trends-archive-ids-selftest session-cookie-selftest
 
 # Prefer the venv if it exists, so `make harness` works without anyone remembering to
 # activate anything. Falls back to system python3, which still runs T2-T5 — T1 needs the
@@ -357,14 +357,17 @@ harness-2:
 harness-3:
 	@$(MAKE) --no-print-directory harness-part PART=3
 
-# Exit 1 is a provably wrong reference and fails. Exit 2 is the coupling question — it
-# prints and passes, here for the same reason the pre-commit hook lets it through: a
-# question that can fail your build is a question you learn to route around. See D16.
+# Exit 0 (clean) and 2 (the coupling question) pass. Every other end fails the target with the
+# script's own status: 1 is a provably wrong reference, 64 a wrong invocation, 137 and 143 a
+# killed run. The question passes here for the same reason the pre-commit hook lets it through:
+# a question that can fail your build is a question you learn to route around. See D16.
+# python3 also exits 2 on a script it cannot open, so the file is tested first.
 # python3, not $(PYTHON): the script is stdlib-only so it must not need `make venv`.
 docs-audit:
-	@python3 scripts/docs-audit.py; \
+	@[ -f scripts/docs-audit.py ] || { echo "scripts/docs-audit.py is missing"; exit 127; }; \
+	python3 scripts/docs-audit.py; \
 	status=$$?; \
-	if [ $$status -eq 1 ]; then exit 1; fi
+	[ $$status -eq 0 ] || [ $$status -eq 2 ] || exit $$status
 
 # THE ONE GENERATOR INTO A DOC, AND IT GATES NOTHING (D18, amended 2026-09-17). It previews, and
 # ARGS=--write applies. It adds the decision ids a file's comments cite to that file's decisions line in
@@ -392,14 +395,12 @@ tests-page:
 # scripts/markdown-spelling-allow.json is a shrinking offender list over the `identifier
 # spelling` row's markdown half (D280).
 #
-# NOT A PREREQUISITE OF ANYTHING, never wired to a hook, and its self-test is not in
-# `make check`, on `map-fix`'s precedent above: the rows that read these lists already run on
-# every commit.
+# NOT A PREREQUISITE OF ANYTHING and never wired to a hook, on `map-fix`'s precedent above: the
+# rows that read these lists already run on every commit. `make check` runs its self-test.
 offenders-prune:
 	@python3 scripts/offenders-prune.py $(ARGS)
 
-# That pruner, in memory and in a throwaway repo. Not in `make check`, on the
-# same precedent as `catalog-index-selftest`.
+# That pruner, in memory and in a throwaway repo.
 offenders-prune-selftest:
 	@python3 scripts/offenders-prune.py --selftest
 
@@ -754,7 +755,6 @@ catalog-index:
 # the real 26 MB snapshot, so this is fast enough for `make check`. Every case failed before
 # `scripts/catalog-index.py` and `pipeline/catalog.py` existed: no index to build, no reader
 # to open one. Writes only a temp directory, so it gates like any other selftest.
-# Not in `make check`: scripts/checks.py does not run it.
 catalog-index-selftest:
 	@python3 scripts/catalog-index-selftest.py
 
@@ -802,6 +802,18 @@ set-hint-agreement:
 # reasons on both sides of the wire.
 readiness-agreement:
 	@python3 scripts/readiness-agreement.py
+
+# That reconciliation's own mutation arms, on mutated copies of both sources in memory.
+readiness-agreement-selftest:
+	@python3 scripts/readiness-agreement.py --self-test
+
+# The `error words` scanner of `make docs-audit`, against planted refusals.
+error-words-selftest:
+	@python3 scripts/error-words.py --self-test
+
+# The D240 name-tolerance fit's fixtures. No store and no network. `--store <path>` measures, by hand.
+d240-tolerance-selftest:
+	@python3 scripts/d240-tolerance-fit.py
 
 # Every mutation anchor named in a guard's own test file still exists in the guard
 # it targets. Fast (well under a second).

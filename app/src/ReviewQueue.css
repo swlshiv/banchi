@@ -173,6 +173,8 @@
 /* THE PRESS KEEPS ITS PLACE: a fixed-width slot, so the press arriving, changing its words or leaving moves nothing (D313). */
 .review-band-slot { display: inline-flex; flex: none; inline-size: 20rem; }
 .review-band-slot .bn-btn { inline-size: 100%; justify-content: center; }
+.review-band-quoting { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: var(--bn-2); color: var(--bn-ink-3); font-size: var(--bn-fs-md); }
+.review-band-quoting .bn-btn-ring { inline-size: 1em; block-size: 1em; }
 @media (max-width: 559px) {
   .review-band-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .review-band-presses { width: 100%; }
@@ -844,6 +846,7 @@
 }
 .review-catalog-mode { display: flex; align-items: flex-start; gap: var(--bn-2); font-size: var(--bn-fs-md); color: var(--bn-ink-2); line-height: 1.45; }
 .review-catalog-mode > .bn-icon { color: var(--bn-accent); flex: none; margin-top: var(--bn-0-75); }
+.review-catalog-mode[data-bare] { visibility: hidden; }
 .review-catalog-search { display: flex; gap: var(--bn-2); }
 .review-catalog-wrap { flex: 1 1 auto; }
 .review-catalog-empty { font-size: var(--bn-fs-md); color: var(--bn-ink-3); padding: var(--bn-3) 0; }
@@ -1109,6 +1112,12 @@
 .review-done-empty .bn-empty-actions { animation: bn-page-in var(--bn-t-slow) var(--bn-ease-out) calc(var(--bn-stagger) * 10) both; }
 .review-done-session { padding: 0 var(--bn-4) var(--bn-2); }
 .review-done-session .bn-rule { margin-bottom: var(--bn-2); }
+/* CARDS STILL TO BE READ ARE NO REWARD: no green wash, and no check that draws itself. */
+.review-done.is-waiting { background: var(--bn-surface); }
+.review-done.is-waiting .bn-empty-art { background: var(--bn-accent-tint); color: var(--bn-accent); }
+.review-done.is-waiting .bn-empty-art path { stroke-dasharray: none; stroke-dashoffset: 0; animation: none; }
+/* The presses hold their room while the count is on its way (D313). */
+.review-done.is-counting .bn-empty-actions { visibility: hidden; }
 @keyframes rv-pop {
   from { opacity: 0; transform: scale(0.6); }
   to { opacity: 1; transform: none; }
