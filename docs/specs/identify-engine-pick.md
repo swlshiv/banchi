@@ -351,6 +351,9 @@ A card's own failures are one met while its photograph is read, and one in its o
   - The band holds its loaded size from the first paint. A count that changes moves nothing. It polls as the Capture counter does.
   - Every card in scope lands in exactly one count, except a card that is set aside, or has a banked free answer and is not identified. The health line names both. A card with an open review row counts only in "waiting for you". A card no reader can read yet shows as "N need a set named". A selection handed to Review wins over the sitting.
   - The photo gives up the band's height, so a card is answered without scrolling.
+  - With both queues empty, the header and the empty card say how many cards are still to be read. That count is every captured card with no identification, the held ones included, not this sitting alone. "All caught up." stands only when the count is zero. Above zero, the empty card's primary press is "Check the Cost to Read". It opens the runs sheet's composer and buys nothing. A count that was not read is said to be not read, and is never drawn as zero.
+  - A read holds a card from its start to its end, a stopped read until its release. The empty card says how many of the waiting cards are held. "Check the Cost to Read" then opens the composer over the free cards only. With none free, the primary press is "Past Runs".
+  - While both queues are empty and cards wait, the screen asks for the waiting list again, and at once after a write. A moved list brings the queues and the counts with it.
   - The same read adds `paid_keys`, the keys counted in `paid`, and `held_keys`, those of them that a live claim holds. A held card stays in `paid`. The press sends only the `paid_keys` that are not held, so the spend never exceeds the quote.
 - A per-card detail shows on request only: the engine, the match and the margin.
 

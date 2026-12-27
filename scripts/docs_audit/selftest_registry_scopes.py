@@ -1316,6 +1316,46 @@ jobs:
         "continue-on-error: false inside a flow step on a needed job is not a finding",
         NOT_BUILT if got is None else str(got),
     )
+    # THE ONE ALLOWANCE. The two upload steps of `design-check` only keep measurements, so a failed
+    # upload must not turn a green shard red. A step is allowed by what it is: in `design-check`, a
+    # `uses:` of `actions/upload-artifact` at a full commit id, under one of the two exact names.
+    UPLOAD = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+    TIMES, TRACES = "Keep the shard's timings", "Keep the failing cases' traces"
+    RUN = "      - run: make design-check"
+
+    def upload(name, uses=UPLOAD):
+        return f"      - name: {name}\n        uses: {uses}\n        continue-on-error: true"
+
+    kept = (f"{RUN}\n      - name: {TIMES}\n        continue-on-error: true\n        uses: {UPLOAD} # v7\n"
+            f"        with:\n          path: t\n"
+            f"      - name: {TRACES}\n        uses: {UPLOAD}\n        with:\n          path: r\n"
+            f"        continue-on-error: true")
+    mutated = FIXTURE.replace(RUN, kept, 1)
+    got = findings_for(mutated)
+    ok(
+        mutated != FIXTURE and got is not None and got == [],
+        "continue-on-error on the two named upload steps of design-check is not a finding",
+        NOT_BUILT if got is None else f"mutation applied: {mutated != FIXTURE}; findings: {got}",
+    )
+    for label, step in (
+        ("a `run:` step", f"      - name: {TIMES}\n        run: make timings\n        continue-on-error: true"),
+        ("a third upload step", upload("Keep the screenshots")),
+        ("an upload pinned to a tag", upload(TIMES, "actions/upload-artifact@v7")),
+        ("another action", upload(TRACES, "actions/cache@cf430e030ddbb5b0abf93d22962f4752f3646cd9")),
+    ):
+        red(f"continue-on-error on {label} in design-check is a finding", RUN, f"{RUN}\n{step}", "continue-on-error")
+    red(
+        "a continue-on-error step after an allowed upload step in design-check is still a finding",
+        RUN, f"{RUN}\n{upload(TIMES)}\n{upload('Keep the screenshots')}", "continue-on-error",
+    )
+    red(
+        "continue-on-error on a named upload step outside design-check is a finding",
+        "      - run: echo mutants", f"      - run: echo mutants\n{upload(TIMES)}", "`mutation-report`",
+    )
+    red(
+        "continue-on-error on the design-check job is a finding",
+        "  design-check:\n", "  design-check:\n    continue-on-error: true\n", "continue-on-error",
+    )
     got = findings_for(FIXTURE, excluded={**WANTED, "ghost-job": "renamed away"})
     ok(
         got is not None and any("`ghost-job`" in m for _, m in got),

@@ -43,14 +43,14 @@ function json(route: Route, body: unknown) {
   return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
 }
 
-/** `/status` for four identified cards with `review` of them waiting. */
-const statusWith = (review: number) => ({
+/** `/status` for four identified cards with `review` of them waiting and `parked` of them set aside. */
+const statusWith = (review: number, parked = 0) => ({
   captures_root: 'captures',
   store: 'inventory/store.sqlite',
   store_exists: true,
   cards: 4,
   states: { identified: 4 },
-  queues: { review, parked: 0 },
+  queues: { review, parked },
   next_index: {},
 })
 
@@ -1475,6 +1475,25 @@ for (const [which, lead, prices] of [
     await expect(said, 'Try Again did not read the run list again').not.toContainText(/run list/i)
     await expect(said, 'Try Again left a read unread').not.toContainText(/could not be read/i)
     await expect(said).toContainText(lead === 'copies to send' ? 'send 2 copies' : 'Clear')
+  })
+}
+
+/* PARKED CARDS LEAVE THE STORE CLEAR, since parking is the operator's choice, but not every card is then identified. */
+for (const parked of [3, 0]) {
+  test(`the clear line says every card is sent only when none is parked: ${parked} parked`, async ({ page }) => {
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/status$/, (route) => json(route, statusWith(0, parked)))
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [] }))
+    await page.goto('/#/')
+    await expect(page.locator('.home-standing-say')).toContainText('Clear')
+    const standing = page.locator('.home-standing')
+    const behind = page.locator('.home-standing-behind')
+    if (parked === 0) {
+      await expect(behind).toContainText('Every card photographed has been identified, priced and sent.')
+      return
+    }
+    await expect(standing, 'the line says every card is identified and sent while cards are parked').not.toContainText(/identified, priced and sent/i)
+    await expect(behind, 'the line behind does not say how many cards are parked').toContainText(/\b3\b[^.]*parked|parked[^.]*\b3\b/i)
   })
 }
 

@@ -74,9 +74,9 @@ class Tally:
         if not cond:
             self.red.append(label)
         if not self.quiet:
-            tag = "ok    " if cond else "FAIL  "
+            tag = "  ok    " if cond else "FAIL    "  # column 0: red-run reads a FAIL line only there
             tail = f"  ({detail})" if detail else ""
-            print(f"  {tag} {label}{tail}")
+            print(f"{tag} {label}{tail}")
 
 
 def make_mutant(name: str, under: Path):

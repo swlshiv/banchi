@@ -3477,6 +3477,16 @@ def check_pipeline_routes(checks: Checks) -> None:
                     "own drawer. It has nothing in flight to be double-billed for, and the guard "
                     "that refused this could not see a run over two drawers at all",
                 )
+                # A READ THAT HAS STARTED AND HOLDS NO CLAIM YET: the spend refuses its cards, so the list holds them.
+                live.set(pressed=["3/1"])
+                status, body, _ = request(port, "POST", "/pipeline/waiting", payload={"box": 3})
+                waiting = json.loads(body)
+                checks.equal(
+                    (status, "3/1" in waiting["keys"], waiting["claimed"], waiting.get("held")),
+                    (200, False, 1, ["3/1"]),
+                    "POST /pipeline/waiting names the card of a starting read in `held`, not in `keys`",
+                )
+                live.set(pressed=[])
             with Store().write() as claiming:
                 held, conflicts = claiming.submissions.claim_or_refuse(
                     {"3/1": "a" * 64}, claiming.cache

@@ -2,8 +2,8 @@
 # Two re-run attempts waited 1,309s and 4,141s for a start that GitHub never sent. Required checks
 # that never start block the merge in silence; this makes the silence a comment.
 #
-# Every ten minutes it lists open, non-draft pull requests whose head commit has no real `all-jobs-passed` run
-# and whose last update is over five minutes old, and comments once per head commit (a hidden
+# Every ten minutes it lists open, non-draft pull requests whose head commit has no real `all-jobs-passed` run,
+# no `checks` run still going, and whose last update is over five minutes old, and comments once per head commit (a hidden
 # marker in the comment is the memory). Nothing is cancelled, re-run or pushed: the remedy is a
 # person's (`gh workflow run checks.yml --ref <branch>` dispatches the run, or `gh pr ready --undo`
 # then `gh pr ready` fires `ready_for_review`; never an empty commit). It reads the API only; no checkout, no
@@ -36,6 +36,7 @@ jobs:
     permissions:
       pull-requests: write
       checks: read
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -52,6 +53,11 @@ jobs:
           while IFS=$'\t' read -r number sha updated ref; do
             age=$(( now - $(date -u -d "${updated}" +%s) ))
             [ "${age}" -gt 300 ] || continue
+            # GitHub makes the `all-jobs-passed` check run only when the jobs before it end, so a run still going has
+            # none. Read this first: a run that ends between the two reads then shows its check run in the second.
+            going=$(gh api "repos/${REPO}/actions/workflows/checks.yml/runs?head_sha=${sha}&per_page=100" \
+              --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+            [ "${going}" = "0" ] || continue
             # A real run is one where `all-jobs-passed` did not skip. It skips on a push, and on a draft whose
             # base has no merge queue; a draft's run on a queued base counts.
             real=$(gh api "repos/${REPO}/commits/${sha}/check-runs?check_name=all-jobs-passed" \
