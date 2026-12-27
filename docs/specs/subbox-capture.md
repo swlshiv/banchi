@@ -265,7 +265,7 @@ pick or an S never moves the shutter or the blocker list (D313).
 The row names the picked section, its ordinal, and its own name if it has one. It also names
 the next card number within it. That number is `SectionDetail.start + count`.
 `patchSectionCount` moves it per capture, the way `patchOnHand` moves the Box row's own
-count. When the pick is not the last section, the row also says where the card physically
+count, and moves the `start` of every later section by the same number. When the pick is not the last section, the row also says where the card physically
 goes. It reads "behind the section N divider" (the physical model in section 2). Tap or Enter
 opens a list of every section. Each row shows its own count. Per D260, the list marks "back"
 for section 1 and "front" for the last one.
@@ -301,9 +301,10 @@ mismatch reads like a missing key: the pick is gone, not merely expired. A pick 
 attempt, not only when the screen mounts. A capture into a picked section refreshes that
 pick's own clock. A sitting that keeps capturing into one section never expires mid-stream.
 
-**S sends `after: selectedDiv`**, omitted for the default. The screen reads the new section
+**S sends `after: selectedDiv`**, omitted for the default. A pick that a capture would drop as
+gone is dropped by S too, and S writes nothing. The screen reads the new section
 off the response as the one directly after the picked ordinal. It is never the array's last
-entry. The screen then picks the new section. When the pick was not already the last section,
+entry. The note also gives the closed section's count from the response. The screen then picks the new section. When the pick was not already the last section,
 the note also names which later sections renumbered. It reads "Sections 3 to 5 are now 4 to
 6." The strip re-reads `GET /capture/sitting` and patches each shot's own `label`, `section`
 and `card` by key (`refreshShotLabels`). A mid-box S renumbers every later section. A stored
@@ -341,10 +342,12 @@ takes nothing back.
 was written, and the halt's copy says that plainly. It never uses the generic server-halt
 sentence ("check whether that card was recorded"), which would be a false hedge here.
 `handleSectionMismatch` forgets the stale stored pick of the refused card's box at once, and
-raises the halt at once. It then re-reads `GET /boxes`. It checks whether a section still
-stands at the SAME ORDINAL the operator picked. The halt offers one or two named actions, never
-a bare "Resume". "Keep section N" appears only when one still stands at that ordinal, and its
-place reads "Checking the box" until the read answers. "Use the last section" always appears.
+raises the halt at once. It then re-reads `GET /boxes`. It checks whether the box still holds
+the divider of the section the operator picked, by its key and never by its number. The halt
+offers one or two named actions, never a bare "Resume". "Keep section N" appears only while that
+divider stands, with the number the section has now, and its place reads "Checking the box" until
+the read answers. Where the divider is gone, the halt says that the section is gone. "Use the last
+section" always appears.
 Pressing either is the only way past the halt. Both actions compare the box and bid on screen
 with the box and bid the halt was raised for. So a box switch, before or during the halt,
 cannot apply its answer to the wrong box or clear the other box's pick.
