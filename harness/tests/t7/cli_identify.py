@@ -8451,6 +8451,9 @@ def check_empty_state_refusal_blames_no_missing_folder(checks: Checks) -> None:
     It also holds what the refusal says, which the screen draws verbatim: with no card in the state it says so, and does
     not say that cards of that state name no photograph; with such a card whose photograph is gone, it says no photo was
     found. The photo preview's empty refusal says the same.
+
+    A section, a run and a path are terms too. Where every photograph is there, each door says no card they name is still
+    to be read; a missing photograph is claimed only for a card that every term names.
     """
     from cli import __main__ as cli_entry
     from harness.tests.t7.common import quiet as quiet_out
@@ -8517,6 +8520,70 @@ def check_empty_state_refusal_blames_no_missing_folder(checks: Checks) -> None:
             refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured"}),
             "Nothing to identify: no photo was found for a card that is still to be read.",
             "10. with a card still to be read and its photograph gone it says no photo was found",
+        )
+
+    # A section, a run and a path are terms too: a missing photograph is claimed only for a card that every term names.
+    with isolated_home():
+        home = files.home()
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(3))
+        with Store().write() as snapshot:
+            snapshot.inventory.set_sections(3, [1, 3])
+            read_card = snapshot.inventory.cards.get(master.position_key(3, 3))
+            read_card.state = master.IDENTIFIED
+            drawer = snapshot.inventory.box_title(3)
+            read_cid = read_card.cid
+            cids = [snapshot.inventory.cards.get(master.position_key(3, i)).cid for i in (1, 2, 3)]
+        run = runs.create("t7-all-read")
+        run.set(label="t7-all-read")
+        run.write_identifications({"cards": {"3/3": {"photo": str(photos.path(read_cid))}}})
+        elsewhere = home / "elsewhere"
+        elsewhere.mkdir()
+        checks.ok(all(photos.path(cid).is_file() for cid in cids), "10. the fixture: all three photographs are on disk")
+        read, _ = selection_mod.resolve(
+            selection_mod.Selection(run=run.name), home, read_inventory=lambda: Store().read().inventory,
+            run_keys=lambda _name: run.answered_keys(), run_photos=lambda _name: run.photograph_digests(),
+        )
+        checks.equal([c.key for c in read], ["3/3"], "10. the fixture: the run names the one card that is read")
+
+        for label, payload, flags, said_of in (
+            ("a section", {"box": 3, "section": 2}, ["--box", "3", "--section", "2"], f"in {drawer}, section 2"),
+            ("a run", {"run": run.name}, ["--run", run.name], f"in the cards of run {run.name}"),
+            ("a path", {"paths": [str(elsewhere)]}, [str(elsewhere)], f"under {elsewhere}"),
+        ):
+            wanted = f"no card {said_of} is still to be read."
+            payload = {"state": "captured", **payload}
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_preflight, payload),
+                f"Nothing to identify: {wanted}",
+                f"10. with {label} the check says no card there is still to be read",
+            )
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_crop_preview, payload),
+                f"Nothing to preview: {wanted}",
+                f"10. with {label} the photo preview says the same",
+            )
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_identify, {**payload, "engine": "haiku"}),
+                f"Nothing to identify: {wanted}",
+                f"10. with {label} the paid press says the same",
+            )
+            with quiet_out() as said:
+                cli_entry.main(["identify", *flags, "--state", "captured", "--engine", "haiku", "--dry-run"])
+            text = said.getvalue()
+            checks.ok(f"Nothing to identify: {wanted}" in text, f"10. with {label} the command says the same", f"said: {text.strip()!r}")
+
+        for cid in cids[:2]:
+            photos.path(cid).unlink()
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "box": 3, "section": 1}),
+            f"Nothing to identify: no photo was found for a card in {drawer}, section 1 that is still to be read.",
+            "10. a section whose cards to read lost their photographs says no photo was found",
+        )
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "box": 3, "section": 2}),
+            f"Nothing to identify: no card in {drawer}, section 2 is still to be read.",
+            "10. and the section beside it still claims no missing photograph",
         )
 
 
