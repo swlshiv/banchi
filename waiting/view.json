@@ -7220,6 +7220,125 @@
       "title": "What should fill the outside-signal slot on the pricing list?",
       "why": "You asked to fill it, and this is the one source on main: cheap, honest about what it says, and easy to remove."
     },
+    "reds-and-chosen-row": {
+      "added": "2026-12-27T05:37:20Z",
+      "alone": true,
+      "context": "Goal: every word can be read, in each of your four looks.\nProblem (goal): in Carnival Midway and Abyssal Bloom a red word on the row you have chosen is hard to read, and only you can say which color may change there.\nBased on (measured): a red word on a chosen row reads 3.4 to 1 in Carnival Midway and 3.3 to 1 in Abyssal Bloom today, and small words need 4.5 to 1.\nBased on (measured): with option A and with option B every red word there reads 4.5 to 1 or more.\nDeparts from: the colors of these two looks on main \u2014 the chosen row takes less of the gold or the blue, or the red of words gets lighter.\nWaiting on: the color step of the design system; I land it as soon as you pick.\nMore pictures, from your own screens: https://claude.ai/artifact/Av7MJNqnjnYt38e2Vijdq8\nThe same step makes faint words readable in the light and the dark look, and gives every press its desk size in a half-width window. It comes with each of the three options.",
+      "designs": [
+        {
+          "commit": "8be87515e2bb3e7d9364bde058c808de23472570",
+          "file": "docs/design/chosen-row-and-reds/quieter-row.html",
+          "label": "A quieter chosen row",
+          "option": "a",
+          "size": {
+            "h": 480,
+            "w": 390
+          },
+          "slug": "quieter-row"
+        },
+        {
+          "commit": "8be87515e2bb3e7d9364bde058c808de23472570",
+          "file": "docs/design/chosen-row-and-reds/lighter-red.html",
+          "label": "A lighter red",
+          "option": "b",
+          "size": {
+            "h": 480,
+            "w": 390
+          },
+          "slug": "lighter-red"
+        },
+        {
+          "commit": "8be87515e2bb3e7d9364bde058c808de23472570",
+          "file": "docs/design/chosen-row-and-reds/as-today.html",
+          "label": "As it is today",
+          "option": "c",
+          "size": {
+            "h": 480,
+            "w": 390
+          },
+          "slug": "as-today"
+        }
+      ],
+      "holds": "The color step of the design system (lane design-grounds-and-colors) waits for your pick.",
+      "home": "step design-pass",
+      "kind": "decision",
+      "look": true,
+      "n": 311,
+      "options": [
+        {
+          "design": "quieter-row",
+          "differs": [
+            "picture",
+            "how"
+          ],
+          "gain": "Every red word can be read, and the red stays close to the red of today.",
+          "how": "The ground of the chosen row takes 10 parts in 100 of the gold or the blue instead of 16, and red words move one small step lighter.",
+          "id": "quieter-row",
+          "key": "a",
+          "label": "A quieter chosen row, and the red a little lighter",
+          "lose": "The chosen row stands out a little less, though its gold or blue bar stays.",
+          "source": "docs/design/chosen-row-and-reds/quieter-row.html"
+        },
+        {
+          "design": "lighter-red",
+          "differs": [
+            "picture",
+            "how"
+          ],
+          "gain": "The chosen row stands out as much as it does today.",
+          "how": "The chosen row keeps its ground, and red words turn lighter, toward pink.",
+          "id": "lighter-red",
+          "key": "b",
+          "label": "The chosen row of today, and a lighter red",
+          "lose": "Red words look pinker on every screen of these two looks, so a warning looks softer.",
+          "source": "docs/design/chosen-row-and-reds/lighter-red.html"
+        },
+        {
+          "design": "as-today",
+          "differs": [
+            "picture",
+            "how"
+          ],
+          "gain": "Nothing that you know changes in these two looks.",
+          "how": "These two looks keep both colors, and the rest of the step lands.",
+          "id": "as-today",
+          "key": "c",
+          "label": "Both as they are today",
+          "lose": "A red word on a chosen row stays hard to read.",
+          "source": "(measured 2026-12-26, 3.4 to 1 in Carnival Midway and 3.3 to 1 in Abyssal Bloom)"
+        }
+      ],
+      "port": false,
+      "rank": 2,
+      "rankAt": "2026-12-27T05:37:20Z",
+      "rankWhy": "The color step is built, and this pick is all that it waits for.",
+      "recommended": "a",
+      "repo": "swlshiv/banchi",
+      "short": "Red words, chosen row",
+      "shown": [
+        {
+          "id": "quieter-row",
+          "key": "a",
+          "label": "A quieter chosen row, and the red a little lighter"
+        },
+        {
+          "id": "lighter-red",
+          "key": "b",
+          "label": "The chosen row of today, and a lighter red"
+        },
+        {
+          "id": "as-today",
+          "key": "c",
+          "label": "Both as they are today"
+        }
+      ],
+      "status": "open",
+      "stops": [
+        "lane design-grounds-and-colors"
+      ],
+      "title": "Which red words and chosen row do you want in your two dark looks with color?",
+      "why": "It makes every red word readable and keeps the red closest to the one you know."
+    },
     "review-clarify-control": {
       "added": "2026-12-20T13:50:00-06:00",
       "context": "Goal: Review cards get answered in fewer presses, with no wrong answer.\nProblem (goal): on December 20 there were 38 cards in Review and 18 of them were tied to promo sets, so one fact you state could decide many at once, but that changes how Review answers groups and needs your word.\nBased on (notes): the Review session counted the queue at 13:40 CST Dec 20 and drew a mockup on a branch; this session read neither.\nDeparts from: Review answers identical entries together and every other card alone \u2014 adds a Clarify control where you state a fact, and each card it decides is answered together after a count-and-check step with undo.\nWaiting on: nothing stopped; the review session builds it after your answer.",
