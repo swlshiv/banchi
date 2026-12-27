@@ -12,8 +12,8 @@ Part of `harness/tests/t7_store_and_seams.py` (one verdict).
   4. set fold       `pipeline.setnames.fold` equals `pipeline.join.normalize_set` (passes; guards the dedupe).
 
 And three guards that could say something false: a test mutation left behind in a tracked product file fails the
-mutation anchors' check, a mutation run whose suite is red with no mutation counts no arm as killed, and the
-dropped-start alarm does not comment while a run is still going.
+mutation anchors' check, a mutation run whose suite is red with no mutation counts no arm as killed, and a
+job alarm writes its issue through the shared `issue.sh` and goes red when that write reads unknown.
 
 No model, no network, no store: the finder session is a fake, the store is an in-memory table.
 """
@@ -255,79 +255,83 @@ def check_mutation_run_needs_a_green_baseline(checks: Checks) -> None:
         sys.modules.pop(spec.name, None)
 
 
-# `gh` for the alarm's step: it answers from the JSON file `$ALARM_STATE`, through the step's own `--jq` filter, and
-# writes each posted comment to `$ALARM_POSTED`. `date` answers both forms the step uses, since BSD `date` has no `-d`.
-_GH = """#!{python}
-import json, os, subprocess, sys
-args = sys.argv[2:]
-url = [a for a in args if a.startswith("repos/")][0]
-state = json.load(open(os.environ["ALARM_STATE"]))
-if "POST" in args:
-    print(url, file=open(os.environ["ALARM_POSTED"], "a"))
-    sys.exit(0)
-if "/pulls?" in url:
-    answer = state["pulls"]
-elif f"/commits/{{state['sha']}}/check-runs?check_name=all-jobs-passed" in url:
-    answer = {{"check_runs": state["check_runs"]}}
-elif f"/actions/workflows/checks.yml/runs?head_sha={{state['sha']}}" in url:
-    answer = {{"workflow_runs": state["runs"]}}
-elif "/comments" in url:
-    answer = state["comments"]
-else:
-    sys.exit("the stand-in knows no " + url)
-query = args[args.index("--jq") + 1]
-sys.exit(subprocess.run(["jq", "-r", query], input=json.dumps(answer), text=True).returncode)
-"""
-_DATE = """#!{python}
-import datetime, sys, time
-at = sys.argv[sys.argv.index("-d") + 1] if "-d" in sys.argv else None
-print(int(datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if at else time.time()))
-"""
+# The three job alarms: workflow, job, issue title, the jobs that ended, and the failed-job lines of the body.
+_ALARMS = (
+    ("checks.yml", "nightly-alarm", "Nightly check failing",
+     {"a": "failure", "b": "cancelled", "c": "success", "d": "skipped"}, "- a (failure)\n- b (cancelled)"),
+    ("mac.yml", "alarm", "Mac check failing",
+     {"a": "failure", "b": "cancelled", "c": "success", "d": "skipped"}, "- a (failure)\n- b (cancelled)"),
+    ("demo.yml", "alarm", "Demo publish failing",
+     {"a": "failure", "b": "cancelled", "c": "success", "d": "failure"}, "- a\n- d"),
+)
 
 
-def check_dropped_start_alarm_waits_for_an_open_run(checks: Checks) -> None:
-    """The step of `.github/workflows/dropped-start-alarm.yml`, run as written against a stand-in `gh`. The rollup's check
-    run is made only when the jobs before it end, so a head whose run is still going has none and is no dropped start."""
+def check_job_alarms_write_through_the_shared_issue_script(checks: Checks) -> None:
+    """The step of each job alarm, run as written under `bash -e`, against a stand-in `issue.sh` in a throwaway `_actions`
+    folder. The real one exits 0 and prints `unknown` when its write failed, so the step must turn that red. The
+    dropped-start alarm's step runs a stand-in `dropped.sh` there, which says `unknown` for a failed read too."""
     if not (shutil.which("jq") and shutil.which("bash")):
-        checks.skip("t7-dropped-start-no-jq", "no jq or no bash here, so the alarm's step cannot run")
+        checks.skip("t7-job-alarms-no-jq", "no jq or no bash here, so the alarms' steps cannot run")
         return
     root = Path(__file__).resolve().parents[3]
-    text = (root / ".github/workflows/dropped-start-alarm.yml").read_text(encoding="utf-8")
-    step = text.split("- name: Flag pull requests whose head has no check run\n", 1)[1].split("run: |\n", 1)[1]
-    script = textwrap.dedent(step)
-    sha = "a" * 40
-    pull = {"number": 7, "draft": False, "updated_at": "2026-01-01T00:00:00Z", "head": {"sha": sha, "ref": "lane/x"}}
-    going, ended = {"status": "in_progress", "conclusion": None}, {"status": "completed", "conclusion": "success"}
-    waiting = {"status": "queued", "conclusion": None}
-    cases = (
-        ("a head with no run at all is flagged", {}, 1),
-        ("a head whose run is in progress, with no rollup check yet, is not flagged", {"runs": [going]}, 0),
-        ("nor is one whose run is queued", {"runs": [waiting]}, 0),
-        ("a head whose run ended with a rollup check is not flagged", {"runs": [ended], "check_runs": [ended]}, 0),
-        ("a head whose run ended with the rollup skipped is flagged",
-         {"runs": [ended], "check_runs": [{"status": "completed", "conclusion": "skipped"}]}, 1),
-        ("a draft is not flagged", {"pulls": [{**pull, "draft": True}]}, 0),
-        ("a head already flagged gets no second comment", {"comments": [{"body": f"<!-- dropped-start-alarm:{sha} -->"}]}, 0),
-    )
+    sha = "0123456789abcdef" * 2
     with tempfile.TemporaryDirectory() as temp:
-        tools = Path(temp) / "bin"
-        tools.mkdir()
-        for name, body in (("gh", _GH), ("date", _DATE)):
-            (tools / name).write_text(body.format(python=sys.executable), encoding="utf-8")
-            (tools / name).chmod(0o755)
-        for label, given, want in cases:
-            state, posted = Path(temp) / "state.json", Path(temp) / "posted"
-            state.write_text(json.dumps({"sha": sha, "pulls": [pull], "check_runs": [], "runs": [], "comments": [], **given}), "utf-8")
-            posted.write_text("", encoding="utf-8")
-            env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "REPO": "o/r",
-                   "ALARM_STATE": str(state), "ALARM_POSTED": str(posted)}
-            ran = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script], env=env,
-                                 capture_output=True, text=True, timeout=60)
-            checks.ok(ran.returncode == 0, f"(scope) the step ran: {label}", ran.stderr[-300:])
-            checks.equal(len(posted.read_text("utf-8").splitlines()), want, label)
+        work = Path(temp) / "work"
+        shared = work / "_actions/swlshiv/claude-settings/stable/actions/ci-alarm"
+        tools, wrote, called = Path(temp) / "bin", Path(temp) / "wrote", Path(temp) / "gh-called"
+        for folder in (shared, tools, work / "repo"):
+            folder.mkdir(parents=True)
+        (shared / "issue.sh").write_text(
+            'printf "%s\\0" "$@" >> "$ALARM_WROTE"\n'
+            'if [ -n "$ALARM_UNKNOWN" ]; then echo unknown; echo "::warning::issue: gh issue create failed"; fi\n', "utf-8")
+        (tools / "gh").write_text('#!/bin/sh\necho "$@" >> "$ALARM_GH"\n', "utf-8")
+        (tools / "gh").chmod(0o755)
+        (shared / "dropped.sh").write_text(
+            'echo reached >> "$ALARM_WROTE"\necho "$ALARM_SAID"\n'
+            'if [ "$ALARM_SAID" = unknown ]; then echo "::warning::ci-alarm dropped-start: gh api pulls failed"; fi\n',
+            "utf-8")
+
+        def step(flow: str, job: str) -> str:
+            text = (root / ".github/workflows" / flow).read_text(encoding="utf-8")
+            block = re.split(r"(?m)^  [\w-]+:$", text.split(f"\n  {job}:\n", 1)[1])[0]
+            indented = re.search(r"(?m)^ +run: \|\n((?:(?: {10}.*)?\n)+)", block + "\n").group(1)
+            return textwrap.dedent(indented)
+
+        for said, passes in (("green", True), ("red", True), ("unknown", False)):
+            wrote.write_text("", encoding="utf-8")
+            env = {**os.environ, "GH_TOKEN": "x", "GITHUB_REPOSITORY": "o/r", "RUNNER_WORKSPACE": str(work / "repo"),
+                   "ALARM_WROTE": str(wrote), "ALARM_SAID": said}
+            ran = subprocess.run(["bash", "-e", "-c", step("dropped-start-alarm.yml", "alarm")], cwd=work / "repo",
+                                 env=env, capture_output=True, text=True, timeout=60)
+            checks.equal(wrote.read_text("utf-8"), "reached\n",
+                         f"dropped-start-alarm.yml: (control) the step reaches dropped.sh by its path when it says {said}")
+            checks.ok((ran.returncode == 0) == passes,
+                      f"dropped-start-alarm.yml: dropped.sh saying {said} {'passes' if passes else 'fails'} the step",
+                      (ran.stdout + ran.stderr)[-300:])
+        for flow, job, title, ended, failed in _ALARMS:
+            script = step(flow, job)
+            url = "https://github.test/o/r/actions/runs/1"
+            for unknown in ("", "1"):
+                wrote.write_text("", encoding="utf-8")
+                called.write_text("", encoding="utf-8")
+                env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "x",
+                       "GITHUB_REPOSITORY": "o/r", "RUNNER_WORKSPACE": str(work / "repo"), "RUN_URL": url, "SHA": sha,
+                       "NEEDS": json.dumps({name: {"result": result} for name, result in ended.items()}),
+                       "ALARM_WROTE": str(wrote), "ALARM_GH": str(called), "ALARM_UNKNOWN": unknown}
+                ran = subprocess.run(["bash", "-e", "-c", script], cwd=work / "repo", env=env,
+                                     capture_output=True, text=True, timeout=60)
+                if unknown:
+                    checks.ok(ran.returncode != 0, f"{flow} {job}: an unknown from the write fails the step",
+                              (ran.stdout + ran.stderr)[-300:])
+                    continue
+                checks.ok(ran.returncode == 0, f"{flow} {job}: (control) a write that worked passes the step", ran.stderr[-300:])
+                body = f"Failed jobs at {sha[:12]}:\n\n{failed}\n\nRun: {url}"
+                checks.equal(wrote.read_text("utf-8").split("\0")[:-1], [title, body],
+                             f"{flow} {job}: issue.sh gets the title, then the body with the failed job names")
+                checks.equal(called.read_text("utf-8"), "", f"{flow} {job}: the step makes no gh call of its own")
 
 
 CHECKS = (check_name_fold_one_home, check_terminal_states_from_store, check_exif_one_pixel_space,
           check_exif_verbatim_bytes_upright, check_exif_crop_refusal_path, check_set_fold_one_spelling,
           check_no_leftover_mutation_mark, check_mutation_run_needs_a_green_baseline,
-          check_dropped_start_alarm_waits_for_an_open_run)
+          check_job_alarms_write_through_the_shared_issue_script)
