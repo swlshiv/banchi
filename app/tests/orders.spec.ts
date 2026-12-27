@@ -334,6 +334,23 @@ function noCopiesLineOrder(beside = false): OrdersPayload {
   )
 }
 
+/* A card with no copy on hand is titled from the feed's product name, which may carry no card number. The control is the
+ * same name with a number. */
+for (const [how, number] of [['no card number', ''], ['a card number', ' - #005/298']] as const) {
+  test(`the order sheet titles a line with no copy by the card's name, from a product name with ${how}`, async ({ page }) => {
+    const payload = noCopiesLineOrder()
+    const answer = payload.resolution.orders[0]!
+    const gone = answer.lines[0]!
+    const named = { ...gone, line: { ...gone.line, number: null, name: `Riftbound League of Legends Trading Card Game - Origins: Cithria of Cloudfield${number} - Near Mint` } }
+    await open(page, { orders: { ...payload, resolution: { ...payload.resolution, orders: [{ ...answer, lines: [named] }] } } })
+
+    await openManage(page)
+    const title = page.locator('.orders-line-name')
+    await expect(title, 'control: the sheet draws the one line').toHaveCount(1)
+    await expect(title, 'the line is titled by the card\'s name').toHaveText('Cithria of Cloudfield')
+  })
+}
+
 /** The walk beside the gone line: copies of the second card alone. */
 const besideGonePlan = () => threeCopyPlan(3, { sku: SIBLING_SKU, name: 'Sunrise', wanted: 1 })
 
@@ -8791,15 +8808,21 @@ test('a digit pressed before the walk sets its current pick sells the first pick
     .toEqual(['cap-a'])
 })
 
-test('the pick figure never breaks "1 of 1" across lines in a narrow column', async ({ page }) => {
+test('the pick figure never breaks "1 here" across lines in a narrow column', async ({ page }) => {
   await setViewport(page, { width: 820, height: 1000 })
-  await open(page, { orders: oneOpenOrder(), walkPlan: volcanionPlan() })
-  const pick = page.locator('.orders-walk-pick').first()
-  await expect(pick).toContainText('1 of 1')
+  /* One card at two places: the second row says only how many are there, the row's one figure of two words. */
+  const second = walkPlanStop({ key: 'box/5/section/1', box: 5, section: 1, order: 2, takes: [walkPlanTake({ copies: [walkPlanCopy({ box: 5, index: 9, capture_id: 'cap-far', label: 'Box 5, Section 1, Card 1' })] })] })
+  await open(page, { orders: oneOpenOrder(), walkPlan: walkPlanOf([walkPlanStop(), second]) })
+  const pick = page.locator('.orders-walk-pick').nth(1)
+  await expect(pick).toHaveText('1 here')
   await pick.evaluate((el) => { (el as HTMLElement).style.width = '12px' })
-  const count = page.locator('.orders-walk-pick-count').first()
-  const line = await count.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 16)
-  expect((await count.boundingBox())!.height, 'the figure stays on one line').toBeLessThan(line * 1.5)
+  /* The words' own line boxes: a figure that wraps inside its pill has two. */
+  const lines = await pick.locator('.bn-pill').evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return new Set([...range.getClientRects()].filter((box) => box.width > 0).map((box) => Math.round(box.top + box.height / 2))).size
+  })
+  expect(lines, 'the figure stays on one line').toBe(1)
 })
 
 /* THE SALE'S BURST, FORWARD AND BACK, ON THE WALK. The 1/2 keys reach `onSell` and never the button,
@@ -9678,7 +9701,7 @@ for (const nameless of [false, true]) {
 for (const answer of ['done', 'lost', 'sold again'] as const) {
   const title = {
     done: 'after Put Back, the walk reads its plan again',
-    lost: 'after a Put Back that got no answer, the walk reads its plan again',
+    lost: 'after a Put Back that got no answer, the walk reads its plan again, and the next one takes its words down',
     'sold again': 'a Put Back refused as sold again offers no Show It Again',
   }[answer]
   test(title, async ({ page }) => {
@@ -9698,7 +9721,8 @@ for (const answer of ['done', 'lost', 'sold again'] as const) {
       walkPlan: threeCopyPlan(),
       inventoryCards: { '3/30': inventoryCard({ index: 30, photo: null, state: 'sold', capture_id: 'cap-z', cid: 'cap-z' }) },
     })
-    if (answer === 'lost') await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, SERVER_500_ANSWER)
+    let lost = answer === 'lost'
+    if (lost) await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true && lost, SERVER_500_ANSWER)
     if (answer === 'sold again') await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, { status: 409, code: 'sale_changed', message: 'The card was sold again.' })
     let plans = 0
     await page.route(/\/orders\/walk-plan$/, async (route) => {
@@ -9722,6 +9746,16 @@ for (const answer of ['done', 'lost', 'sold again'] as const) {
       return
     }
     await expect.poll(() => plans, 'the walk reads its places again').toBeGreaterThan(before)
+    if (answer !== 'lost') return
+    /* A toast on its way out is no message. */
+    const aboutCard = page.locator('.bn-toast:not([data-leaving])').filter({ hasText: 'Volcanion' })
+    await expect(aboutCard, 'control: the lost press is said').toHaveCount(1)
+    await expect(press, 'control: the card can be put back again').toBeEnabled()
+    lost = false
+    await press.click()
+    await expect.poll(() => undoCalls(wire), { message: 'control: the second Put Back went out' }).toBe(2)
+    await expect(page.locator('.bn-toast', { hasText: 'Card put back' }), 'control: the second press is answered').toBeVisible()
+    await expect(aboutCard, 'the words about the lost press still stand beside "Card put back"').toHaveCount(1, { timeout: 3000 })
   })
 }
 
@@ -9831,7 +9865,8 @@ for (const write of OFF_WALK_WRITES) {
 
 test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why nothing was sent', async ({ page }) => {
   const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
-  await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, SERVER_500_ANSWER)
+  let failing = true
+  await answerWhen(page, wire, /\/orders\/pull$/, (body) => failing && body?.undo === true, SERVER_500_ANSWER)
   await walkTakesKeys(page)
   await page.keyboard.press('1')
   await expect(page.locator('.bn-toast-receipt')).toBeVisible()
@@ -9840,7 +9875,7 @@ test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why no
   const retry = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: UNDO_TITLE }) }).locator('.bn-toast-action')
   await expect(retry, 'control: the failed undo offers another try').toBeVisible()
   await page.keyboard.press('2')
-  await expect(page.locator('.bn-toast-receipt'), 'control: a newer sale landed').toHaveCount(2)
+  await expect.soft(page.locator('.bn-toast-receipt'), 'control: a newer sale landed, and the older sale\u2019s receipt gave way to its failure').toHaveCount(1)
   await retry.click()
 
   await expect(
@@ -9848,6 +9883,22 @@ test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why no
     'the press that can send nothing says so',
   ).toBeVisible()
   expect(undoCalls(wire), 'control: the older sale was not reversed past the newer one').toBe(1)
+  const nothing = page.locator('.bn-toast:not([data-leaving])', { hasText: 'Nothing was sent' })
+  await expect(
+    page.locator('.bn-toast:not([data-leaving])'),
+    'older words about that card still stand: only the newer sale\u2019s receipt and "Nothing was sent" stand',
+  ).toHaveCount(2, { timeout: 3000 })
+  await expect(nothing, 'control: one of the two says nothing was sent').toHaveCount(1)
+
+  /* "Nothing was sent" is filed with the card's words, so the next words about that card take its place. */
+  failing = false
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  await expect.poll(() => undoCalls(wire), { message: 'control: U undoes the newer sale' }).toBe(2)
+  await expect(page.locator(`${CURRENT_PICK} .card-locations-row`).nth(1).getByRole('button', { name: /^Mark Sold/ }), 'control: that Undo is answered').toBeVisible()
+  await page.keyboard.press('u')
+  await expect.poll(() => undoCalls(wire), { message: 'control: U then undoes the older sale' }).toBe(3)
+  await expect(nothing, '"Nothing was sent" still stands after its card was put back').toHaveCount(0, { timeout: 3000 })
 })
 
 test('a reversal waiting behind another write draws queued on its row, not running', async ({ page }) => {
@@ -10075,9 +10126,9 @@ for (const gonePressless of [
   await expect.soft(gonePress, 'after the refusal it still names no press for the gone line').toHaveCount(0, { timeout: 2000 })
 })
 
-/* A FINAL REFUSAL SPENDS EVERY UNDO OF THAT SALE: the earlier failed undo's toast stays on screen, and its Undo could only
-   answer that the sale was already undone, which is false of a sale that stands. */
-test('a finally refused undo takes the Undo off the earlier failed undo\'s toast', async ({ page }) => {
+/* A FINAL REFUSAL SPENDS EVERY UNDO OF THAT SALE: an earlier failed undo's Undo could only answer that the sale was
+   already undone, which is false of a sale that stands. The refusal is the newer word about that card. */
+test('a finally refused undo takes the place of the earlier failed undo\'s toast, and no Undo stays', async ({ page }) => {
   const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
   const undoing = (body: { undo?: boolean } | null) => body?.undo === true
   await answerWhen(page, wire, /\/orders\/pull$/, undoing, SERVER_500_ANSWER)
@@ -10092,7 +10143,7 @@ test('a finally refused undo takes the Undo off the earlier failed undo\'s toast
   await answerWhen(page, wire, /\/orders\/pull$/, undoing, { status: 409, code: 'sale_built_on', message: 'The order has moved on since this sale.' })
   await page.keyboard.press('u')
   await expect(page.locator('.bn-toast-refusal', { hasText: 'The card was not put back' }), 'control: the second undo is refused for good').toBeVisible()
-  await expect(earlier, 'control: the earlier toast is still on screen').toBeVisible()
+  await expect(page.locator('.bn-toast-refusal:not([data-leaving])'), 'the earlier failure still stands beside the refusal').toHaveCount(1, { timeout: 3000 })
   await expect(page.locator('.bn-toast-refusal').getByRole('button', { name: 'Undo' }), 'no toast offers an Undo the store will not take').toHaveCount(0)
 })
 

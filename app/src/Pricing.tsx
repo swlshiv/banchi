@@ -1906,6 +1906,8 @@ export function Pricing() {
   useLeaveWarning(dirty || saving)
   /* A typed number of copies lives on this screen alone until the send spends it. */
   useHoldUnsavedWork(Object.keys(sendQty).length > 0)
+  /* So does a price typed on a listing that no run holds: the store is given it only by the send. */
+  useHoldUnsavedWork(Object.keys(listedTyped).some((sku) => !backed.has(sku)))
 
   const queued = run === null ? 0 : (work?.runs[0]?.in_review ?? 0)
   /* The worklist gives that count, so a worklist with no answer is the screen's own failure. One that answers with the

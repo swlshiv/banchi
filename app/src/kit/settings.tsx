@@ -19,13 +19,20 @@ export { count }
  *  call and returns the answer, or null for a refusal, so a caller can close its own editor on
  *  success and leave it open on a refusal. `onChanged`, when a screen gives one, is called after a
  *  write that landed; a screen that re-reads through `afterWrite` inside the write it passes gives none.
- *  The screen supplies what is written; this knows nothing of it. */
-export function useSheetWrite(onChanged?: () => void): {
+ *  The screen supplies what is written; this knows nothing of it.
+ *
+ *  `held` is the in-flight flag of a sheet that is closed and mounted again: the screen keeps it above the sheet, so a
+ *  sheet opened before the answer lands is still busy and sends no second write. */
+export function useSheetWrite(
+  onChanged?: () => void,
+  held?: readonly [busy: boolean, setBusy: (on: boolean) => void],
+): {
   busy: boolean
   trouble: Failure | null
   write: <T>(run: () => Promise<T>) => Promise<T | null>
 } {
-  const [busy, setBusy] = useState(false)
+  const own = useState(false)
+  const [busy, setBusy] = held ?? own
   const [trouble, setTrouble] = useState<Failure | null>(null)
 
   const write = useCallback(
@@ -44,7 +51,7 @@ export function useSheetWrite(onChanged?: () => void): {
         setBusy(false)
       }
     },
-    [busy, onChanged],
+    [busy, setBusy, onChanged],
   )
 
   return { busy, trouble, write }

@@ -279,10 +279,14 @@ panel, and asked that it open by itself when a price field takes focus. Mockup:
   pricing session's pick, reversible, read from the owner's "closes on blur".
 - **It holds its size from its first paint** while the history loads.
 - **Market carries its day.** The saved reading's own figure shows the reading's read day, and an archive figure the
-  last day its bucket covers, never past today.
-- **The asking line is every price he set** (D243), so the legend says "Price you set". Where the live price differs
-  from the last one, the legend names it beside the line. The live price is the newest live export's. The legend names
-  none where the card is not listed in it, or where it was read before a publish could show in it (D273).
+  last day its bucket covers, never past today or the newest day the history reaches.
+- **The asking line is every price he set that stood at TCGplayer** (D243), so the legend says "Price you set". A price
+  that a send or a mark-down wrote and never took there is not on it. A live export that asks a price, read before the
+  next price that stood, proves that it stood: that is how a downloaded mark-down, uploaded by hand, gets on the line.
+  A live check takes a published price off only where a read before the next price that stood did not find it. It
+  counts the first such read, however often it reads again. Where the live price
+  differs from the last one, the legend names it beside the line. The live price is the newest live export's. The legend
+  names none where the card is not listed in it, or where it was read before a publish could show in it (D273).
 - **No range ends past the history.** A coarse bucket's last day is cut at the newest day the whole history reaches, in
   the heading and at the chart's right edge. A newer sale or price still moves the edge out.
 - **With no price in the last 90 days** the chart keeps its window, with the asking line, the suggestion and the

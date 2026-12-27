@@ -1266,6 +1266,8 @@ export type MasterTakeOff = {
   sku: string | null
   /** Copies live beyond what is on hand, by the store's last reading. */
   excess: number
+  /** Copies still on hand that are closed on Review, so they back no listing and `excess` counts them as absent. */
+  closed_on_hand: number
   /** Copies the take-off row removes, once a press has written one. */
   taken_off: number
   /** The take-off's receipt, once a press has written one. */
@@ -5074,11 +5076,12 @@ export type SendSummary = {
   /** Price-only rows (Add to Quantity 0): cards already live whose typed price this send
    *  changed. The mixed send, the owner's ruling of 2026-09-24. */
   prices: number
-  /** What the check past the wait found of those prices. `live` is TCGplayer's price then. */
+  /** What the check past the wait found of those prices. `live` is TCGplayer's price then, and `since` is the first
+   *  read that did not find the new one. */
   price_check: {
     expected: number
     matched: number
-    missing: { sku: string; name: string; price: string; live: string | null }[]
+    missing: { sku: string; name: string; price: string; live: string | null; since?: string }[]
     /** Cards with no copy live at the check: sold out, so there is no price to show. Settled. */
     gone?: { sku: string; name: string }[]
   } | null

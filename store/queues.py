@@ -138,7 +138,9 @@ class QueueEntry:
     market: Optional[str] = None
     cleared_by_human: bool = False
     #: The stand-down reason while the card is stood down (D37). On the entry, so it moves with the
-    #: card when a delete or a move re-keys the queue. None once the card is brought back or answered.
+    #: card when a delete or a move re-keys the queue. None once the card is brought back or answered,
+    #: and on a closed entry written without it. "" once the history of such an entry is read and says
+    #: the card is not stood down (`keep_stand_down`), so no later read asks again.
     stood_down: Optional[str] = None
     #: Set where a corrected claim took the card's listing off: `{cid, fields, listing, joined}`. No join,
     #: send or refresh gives the card a listing the claims in `fields` disagree with (`cli/resolve.py`
@@ -463,26 +465,46 @@ def _line_on_record(events_at, key: str) -> Optional[dict]:
 
 def keep_stand_down(review: Queue, parked: Queue, position: str, stand_down_lines, events_at) -> None:
     """Mark the entry of a card that only the history says is stood down. Run it before the card takes
-    a new position: the history line stays at the old one."""
+    a new position: the history line stays at the old one. Where the history has a stand-down line and
+    says the card is not stood down, the entry takes "", so the line is not read again."""
     closed = [
         (queue, entry)
         for queue in (review, parked)
         for entry in (queue.entries.get(position),)
         if entry is not None and entry.cleared_by_human
     ]
-    if not closed or any(entry.stood_down for _, entry in closed):
+    if any(entry.stood_down for _, entry in closed) or all(entry.stood_down == "" for _, entry in closed):
         return
     # An answered card is closed and unmarked too, and `events_at` reads its whole box.
     if not any(str(line.get("position")) == position for line in stand_down_lines()):
         return
     line = _line_on_record(events_at, position)
     if line is None:
+        for queue, entry in closed:
+            entry.stood_down = ""
+            queue.entries[position] = entry
         return
     # One entry carries the mark, the one whose queue the line names: the other may hold a question
     # that an earlier act closed.
     for queue, entry in [pair for pair in closed if pair[0].name == line.get("queue")] or closed:
         entry.stood_down = str(line.get("reason") or STOOD_DOWN)
         queue.entries[position] = entry
+
+
+def mark_old_stand_downs(review: Queue, parked: Queue, stand_down_lines, events_at) -> None:
+    """`keep_stand_down` for each closed entry that a stand-down line names, so no later read of a box
+    asks the history about it (D37). Run it in a write whose history and positions agree."""
+    closed = {
+        key for queue in (review, parked) for key, _ in queue.entries.select(("idx",), cleared_by_human=1)
+    }
+    if not closed:
+        return
+    lines = stand_down_lines()
+    named = closed & {str(line.get("position")) for line in lines}
+    for queue in (review, parked):
+        queue.entries.load(named)
+    for position in sorted(named):
+        keep_stand_down(review, parked, position, lambda: lines, events_at)
 
 
 def lift_stand_down(
@@ -521,8 +543,8 @@ def stood_down(
     binds one and no send carries one.
 
     `stand_down_lines()` is every `stood_down` history line and `events_at(key)` one position's
-    lines. Both are read only for a closed entry that carries no mark: a stand-down written
-    before the entry held it.
+    lines. Both are read only for a closed entry whose mark is None: a stand-down written before the
+    entry held it, until a write marks it (`mark_old_stand_downs`). This writes nothing.
 
     `among` asks about those positions alone, and reads their entries and no other: a polled list
     must not load every closed entry."""
@@ -535,8 +557,12 @@ def stood_down(
             queue.entries.load(among)
             entries = [queue.entries.get(position) for position in among]
         for entry in entries:
-            if entry is not None and entry.cleared_by_human:
-                (down if entry.stood_down else unmarked).add(entry.position)
+            if entry is None or not entry.cleared_by_human:
+                continue
+            if entry.stood_down:
+                down.add(entry.position)
+            elif entry.stood_down is None:
+                unmarked.add(entry.position)
     unmarked -= down
     if unmarked:
         unmarked &= {str(line.get("position")) for line in stand_down_lines()}

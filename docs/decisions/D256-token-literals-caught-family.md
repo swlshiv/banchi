@@ -1,152 +1,59 @@
 # D256 — Token literals are caught by family
 
-A literal that duplicates a token exactly is a defect class, and `css-var-check.py` cannot see it.
-That checker catches a `var()`
-pointed at nothing. This defect is the opposite shape: a plain value where a `var()` belongs.
-`font-size: 22px` sits where `var(--bn-fs-2xl)` belongs. `transition: ... 480ms` sits where
-`var(--bn-t-draw)` belongs. The pixel is identical today. It stops being identical the moment
-the token moves. Nothing today says so. `scripts/token-literal-check.py` is the
-guard. This entry is its argument.
+A number typed where a token belongs draws the same pixel today and diverges when the scale
+moves. `css-var-check.py` cannot see it: that checker catches a `var()` pointed at nothing.
+`scripts/token-literal-check.py` is the guard.
 
 Kind: process
 Home: scripts/token-literal-check.py
 
-**THE SWEEP THAT WOULD REMOVE THESE LITERALS IS NOT THIS BRANCH'S WORK.** It is a separate
-lane. It is held behind other lanes' merges. Two branches must not fight over one call site.
-This entry argues the GUARD only: how it decides a finding, and how it lands without blocking
-on a cleanup nobody has done yet.
+### Matched by property family, never value alone
 
-### Why property family, never value alone
+`4px` is a spacing step under `padding` and a corner under `border-radius`. A check of the value
+alone conflates two scales.
 
-The same number means different things in different places. `4px` is `--bn-1` in `padding`.
-`4px` is `--bn-r-xs` in `border-radius`. `16px` is `--bn-4` (spacing) or `--bn-fs-lg`
-(font-size) or `--bn-r-xl` (radius), depending only on which property holds it. A checker
-matching value alone would call `border: 1px solid` a duplicate of some spacing token, for no
-reason a person would accept. It would conflate two independent scales sharing one step.
+- **Equal to a token, or off the scale:** `font-size`, `letter-spacing`, spacing (padding,
+  margin, gap, inset, `scroll-margin`, `scroll-padding`, every longhand) and durations. The token
+  values are read from `tokens.css` on every run. A spacing literal on no rung is refused too.
+  `top`, `width` and `height` are no spacing: an offset is not a gap.
+- **Any typed number:** a weight, a layer, a ring (`outline`, `outline-width`,
+  `outline-offset`), a line height and a corner, also inside `font`. Equality is not enough here:
+  a 19th layer or a 7px corner is the drift.
 
-So the check reads `tokens.css` and sorts its tokens into six families. Each family is a
-name pattern: `--bn-fs-*` (font-size), `--bn-lh-*` (line-height), `--bn-tracking-*`
-(letter-spacing), `--bn-<n>`/`--bn-0-5`/`--bn-0-75`/`--bn-1-5` (spacing: padding, margin, gap,
-inset), `--bn-r`/`--bn-r-*` (border-radius), `--bn-t`/`--bn-t-*` (duration: transition,
-animation). A literal is compared only against the tokens of its own property's family. The
-families are derived from `tokens.css`'s own names on every run. Nothing here is a copied
-list. A token added, renamed or re-valued changes what the next run looks for. No edit to the
-checker is needed.
+Always legal: `var()`, `calc()`, a color function, any keyword, 0, a corner of 50%, a line
+height of 1, and everything inside `@font-face`. `tokens.css` is the definition.
 
-**Why `spacing` is padding/margin/gap/inset, and not every length property.** `top`/`right`/
-`bottom`/`left` (position offsets) can numerically equal a spacing token too. `width`/`height`
-can as well. An offset is not a gap. It is a different semantic wearing the same number. The
-review named padding/margin/gap/inset by example, in RANKING.md section 4. Widening the family
-to every length property is a scope decision for a person. It is argued here, not assumed. The
-same restraint keeps offsets and dimensions out of `PROPERTY_FAMILIES` today.
+### One reader of stylesheets
 
-**`--ff-fs-*`, Fulfillment's own font-size scale, is NOT in `tokens.css`.** It is declared
-inside `Fulfillment.css` itself. This was checked before writing this entry, not assumed. Per
-the brief's own instruction, that means `--ff-fs-*` stays OUT of scope. Including it would mean
-reading a second file's scale for one screen's stylesheet. That is a real widening. It is not
-this branch's call to make alone. `Fulfillment.css`'s OTHER properties — padding, margin, gap,
-border-radius, transition — stay in scope through the shared `--bn-*` families. They did
-surface real findings there.
+`scripts/css-declarations.mjs` reads with `postcss`. It sees the selector, the at-rules and a
+last declaration with no semicolon, and reads no comment or string as a declaration. It holds no
+rule of this check, so another check can read it.
 
-### The spacing family also carries the logical and scroll longhands
+### A list of offenses, never a count
 
-A review round after the first commit found a real miss. `app/src/CaptureScreen.css`'s
-`.capture-clear-note { padding-inline: 4px; }` duplicates `--bn-1`. The shipped family listed
-only four PHYSICAL longhands (`padding-top`, `padding-right`, `padding-bottom`,
-`padding-left`) and the bare shorthand. It missed every LOGICAL longhand CSS has.
-`padding-inline`, `padding-inline-start` and `padding-inline-end` are three of six for
-`padding`. `padding-block`, `padding-block-start` and `padding-block-end` are the other
-three. `margin` has the same six of its own. `scroll-margin` and `scroll-padding` were missed
-too. Each has its own four physical and six logical longhands.
+`scripts/token-literal-check.json` holds one entry for each offending declaration: file, family,
+`<at-rule> <selector> { property: value }`, once for each copy and with no line number (D280).
+An offense the list does not name fails, and so does an entry with no offense.
 
-All of these hold a length. All of them can duplicate a spacing token. That is the same
-question the shorthand already answers. `SPACING_PROPERTIES` now lists every one. A small
-helper builds the list (`_box_properties`), rather than typing it four times by hand. The same
-mistake cannot repeat for one base while missing another.
+The list only shrinks (D275). `scripts/only_shrinks.py` compares it with the merge base. What it
+counts is the family with `property: typed value`, over all sheets. So a renamed selector, a
+moved rule or a declaration with one number fewer is no growth. A family born on a branch may
+list its first offenses.
 
-`inset-inline` and `inset-block` (the logical form of `inset` itself) are left out. `inset`
-already takes up to four values on the physical axes. Its logical form is rare enough in this
-repo's own CSS that adding it was not measured to be worth the same argument. This is named
-rather than silently skipped.
-
-### `!important` and unit case were both real misses
-
-The same review round found two more gaps. `font-size: 22px !important;` gave zero findings.
-Every non-shorthand family's parser used `re.fullmatch` against the whole value. The trailing
-`!important` made the match fail outright. `_strip_important` now removes it before any value
-is parsed, for every family alike.
-
-`22PX` also gave zero findings. Every unit regex matched only the lowercase spelling. CSS
-itself does not care about unit case. `22PX` and `22px` are the same length to a real engine.
-Every unit match — `px`, `em`, `ms`, `s` — is now case-insensitive.
-
-### What is left out, and why
-
-Colour tokens are left out. A hex or `rgba(...)` literal is already `raw color`'s row.
-Checking it here too would report the same defect under two names. Font-family tokens
-(`--bn-font-*`) are left out. A stack is not one comparable scalar. Shadow (`--bn-shadow-*`)
-and easing (`--bn-ease*`) tokens are left out. They are multi-value composites nobody retypes
-by coincidence. Shell dimensions are left out too: `--bn-sidebar-w`, `--bn-rail-w`,
-`--bn-topbar-h`, `--bn-page-w*`, `--bn-control-h*`. Each names one place in the shell. None is
-a value ordinary screen CSS would reach for on its own. Three scalar constants have no
-property family of their own in this repo's CSS: `--bn-disabled`, `--bn-stagger`,
-`--bn-stagger-cap`. They are left out too. The legacy aliases at the foot of `tokens.css` are
-left out. CLAUDE.md's own ruling says a new rule may not read one. Every family pattern here
-matches `--bn-` names only. The legacy names are not `--bn-` names.
-
-### Why a per-file pin, and not landing red, and not the sweep first
-
-Main already carries the literals this check is built to catch. The review measured them. This
-entry's own first run over the real tree found 579, across 32 files (after a review round
-added the logical and scroll spacing longhands — see below). Three options were open.
-
-1. **Gate at zero and fail the tree today.** Refused. `make check` would go red on main
-   itself, over a defect nobody asked this branch to fix. Every other lane's merge would block
-   until the sweep lands. The sweep is deliberately not this branch's work.
-2. **Land the sweep first, in this branch.** Refused by the brief this entry was written
-   under. The sweep touches call sites other lanes are editing right now. Landing it here
-   would collide with work already in flight.
-3. **Pin each file's current count as a ceiling, per file.** This is D280's own shape, moved
-   here from `docs-audit`'s prose ratchet. A file's count may only go DOWN from here. The
-   sweep, whenever it lands, lowers pins. Nothing about the guard blocks it or requires it
-   first.
-
-Option 3 is what shipped. `scripts/token-literal-check.json` holds `{"files": {"<path>":
-<count>}}`. It is produced only by `scripts/token-literal-check-pin.py --pin`. That is a
-person's own act. It is never the check itself. D18 says nothing that writes may gate a
-commit. A file the pin has never seen, but that now carries a finding, fails. This matches a
-raised count. A file whose count fell is accepted silently and printed. It is never a
-failure. Both are D280's own two non-failure states, carried over unchanged.
-
-### The allow-list, and what is in it today
-
-`scripts/token-literal-allow.json` exists for one case. A literal can match a token's value by
-coincidence, while meaning something else in spirit. The brief's own example is a 1px hairline
-border that happens to equal a token nobody meant to reference.
-
-**No entry is in it as of this branch.** `border`/`border-width`, where a hairline would live,
-is not one of the families this checker reads at all. No such coincidence was found needing an
-excuse. The mechanism is built
-and proved instead. A stale entry — one matching no real finding — fails the check. This is
-mutation-tested in `token-literal-check.py --self-test`. It is proved against the day a real
-one-off shows up, not invented for this entry alone.
+`scripts/token-literal-allow.json` excuses a number that only looks like a token's. An entry
+that matches nothing fails.
 
 ### What the guard cannot see
 
-A literal built inside a template string, or a computed value such as `` `${n}px` `` or
-`calc()`, is invisible. This checker does not evaluate expressions. `css-var-check.py` states
-the same limit for its own reach. A TSX inline style, such as `style={{ fontSize: 22 }}`, is
-measured but never gated. The real scan this entry cites found 13 such literals, across 88
-TS/TSX files. The count is printed on every run. Gating it would need the same string and
-bracket-key definition machinery `css-var-check.py` built for its own reason. This repo has
-not yet measured that a literal duplicate is common enough in TSX to be worth that cost. A
-near-miss, such as `17px` beside a `16px` token, is invisible by design. This check is about
-an EXACT duplicate. It answers whether one number states the same fact twice. It is not a
-design judgement about whether two close values should be reconciled.
+A TSX inline style is counted and printed, never gated. A number built in a template string is
+not seen. A near miss, such as `17px` beside a `16px` size, is not a duplicate, so a size,
+spacing, tracking or duration near its token passes. A keyword such as `bold` passes. A size
+inside the `font` shorthand is not read, so `font: 600 22px/1` passes its `22px`.
+
+Color, font family, shadow and easing tokens are not read: a hex is the `raw color` row's, and
+the rest are no single value. Page and control dimensions are not read either.
 
 ### Governed by
 
-D18: a generator may write. Nothing that writes may gate a commit — the pin file and its
-`--pin` script. D173: a rule that can be enforced mechanically is enforced mechanically.
-D161: `make check` proves the product first, guard self-tests last. D280: the ratchet is
-pinned per file, moved here from the prose ratchet it was built for.
+D18: nothing that writes may gate a commit, so only `token-literal-check-pin.py` writes the
+list. D173: a rule that can be enforced is. D275 and D280: a list of offenders only shrinks.

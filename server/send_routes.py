@@ -21,7 +21,9 @@ WHAT ONE PRESS DOES, IN ORDER, AND WHERE EACH STEP STOPS (`do_send`):
      second send while the first still runs.
   0b. PRICES FROM TODAY (`pipeline_routes.refresh_before_send`): when any run's export is from an
      earlier day (US Central), the same refresh `#/pricing` runs brings it current first. If it
-     cannot, the press stops here with a sentence, before a receipt exists.
+     cannot, the press stops here with a sentence, before a receipt exists. The press reads the
+     day once (`store/clock.judging_moment`) and this gate, the readings check and `emit` all
+     judge by it.
   1. Fetch the live export (`pipeline_routes.do_live_export`). A refusal here is the send's
      refusal: nothing was written and nothing was sent.
   2. `reconcile --live --write` over that file, so the store's `live` figures are the ones
@@ -1731,8 +1733,12 @@ def do_send(payload: dict) -> dict:
     with _press("listing"):
         # BEFORE THE REFRESH, which can write the price file itself: its `revision` then moves under the screen's own send.
         shown = _shown_prices(payload, "written" if download else "sent")
-        refreshed = pipeline_routes.refresh_before_send([d.name for d in directories], progress=lambda *_: files.mark_activity())
-        return _send(payload, directories, download, refreshed, shown)
+        # ONE PRESS, ONE DAY. A child that read its own clock after midnight would refresh and send a price never shown.
+        judged_at = store_clock.judging_moment()
+        refreshed = pipeline_routes.refresh_before_send(
+            [d.name for d in directories], progress=lambda *_: files.mark_activity(), now=judged_at
+        )
+        return _send(payload, directories, download, judged_at, refreshed, shown)
 
 
 def _shown_prices(payload: dict, step: str) -> Optional[str]:
@@ -1944,26 +1950,27 @@ def _checked_prices(payload: dict) -> List[dict]:
     return [row for row in payload["prices"] if row.get("source") == postings.SUGGESTED or not payload["runs"]]
 
 
-def _refuse_stale_readings(payload: dict, drawn: Any, step: str) -> None:
-    """A press with kept suggestions refuses `readings_stale` when a reading behind one was written
-    on an earlier US Central day (a send never prices from an export older than today). It
-    holds with or without a run: `refresh_before_send` refreshes only an old export, never the
-    reading behind a suggestion. A suggestion with no reading at all is `suggestion_changed`'s to
-    refuse, not this one's."""
-    stale = sorted(
-        row["sku"]
+def _refuse_stale_readings(payload: dict, drawn: Any, step: str, judged_at: Optional[datetime] = None) -> None:
+    """A press refuses `readings_stale` when a market reading behind a checked price (`_checked_prices`)
+    was written on an earlier US Central day than `judged_at` (a send never prices from an export
+    older than today). It holds with or without a run: `refresh_before_send` refreshes only where an
+    export is old. A price with no reading at all is not this one's to refuse."""
+    stale_rows = [
+        row
         for row in _checked_prices(payload)
         if (reading := drawn.readings.entries.get(row["sku"])) is not None
-        and store_clock.before_today(datetime.fromtimestamp(reading.at, tz=timezone.utc))
-    )
-    if stale:
+        and store_clock.before_today(datetime.fromtimestamp(reading.at, tz=timezone.utc), judged_at)
+    ]
+    if stale_rows:
+        stale = sorted(row["sku"] for row in stale_rows)
         names = [drawn.readings.entries[sku].name or sku for sku in stale]
         behind = names[0] if len(names) == 1 else f"{len(names)} cards ({resolve.a_few(names)})"
+        kept = any(row.get("source") == postings.SUGGESTED for row in stale_rows)
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "readings_stale",
             f"The market prices behind {behind} are from an earlier day, and a send needs today's. "
-            f"Nothing was {step}. Refresh the prices, then keep the suggestions again.",
+            f"Nothing was {step}. Refresh the prices, then {'keep the suggestions again' if kept else 'press again'}.",
             data={"stale": stale},
         )
 
@@ -2245,7 +2252,12 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
 
 
 def _send(
-    payload: dict, directories: Sequence[Path], download: bool, refreshed: Optional[dict] = None, shown: Optional[str] = None
+    payload: dict,
+    directories: Sequence[Path],
+    download: bool,
+    judged_at: datetime,
+    refreshed: Optional[dict] = None,
+    shown: Optional[str] = None,
 ) -> dict:
     step = "written" if download else "sent"
     _refuse_unreadable_claim()
@@ -2254,7 +2266,7 @@ def _send(
     # The suggestions rebuild from the store as the screen drew it: the fetch below rewrites the
     # live readings, and a suggestion must not be confirmed off the very export it is sent into.
     drawn = Store().read()
-    _refuse_stale_readings(payload, drawn, step)
+    _refuse_stale_readings(payload, drawn, step, judged_at)
     # WAS THERE A TAKE-OFF TO PRESS? Asked before the fetch settles the store to what TCGplayer shows.
     offered = not directories or bool(_held_take_offs(drawn, _receipts())[0])
     live_name, live_path = _fetch_live(step)
@@ -2302,7 +2314,7 @@ def _send(
     # receipt naming them rather than a claim nobody can see.
     _write(directory, record)
     try:
-        answer = _write_and_send(payload, directories, download, record, live_path, live_before, offered, shown)
+        answer = _write_and_send(payload, directories, download, record, live_path, live_before, offered, judged_at, shown)
         # WHAT THE PRESS DID TO THE KEPT SUGGESTIONS, by key, each absent when none: `held` (left out, live and
         # held), `moved` (sent at the fresh price) and `left_out` (changed past `sendguard.drift_allowed`, or gone).
         # A SKU `emit` left out (its price already shown, no copy live, moved at TCGplayer) went at no fresh price.
@@ -2419,6 +2431,7 @@ def _write_and_send(
     live_path: Path,
     live_before: Dict[str, int],
     offered: bool,
+    judged_at: datetime,
     shown: Optional[str] = None,
 ) -> dict:
     """Steps 3 on, once the receipt exists. Any exception here reaches `_settle`."""
@@ -2428,6 +2441,7 @@ def _write_and_send(
     argv = [str(pipeline_routes.BANCHI), "emit", *[str(d) for d in directories]]
     argv += ["--live-guard", str(live_path), "--send-dir", str(directory)]
     argv += ["--send-claim", stamp, "--claim-holder", str(os.getpid())]
+    argv += ["--judged-at", store_clock.iso(judged_at)]
     # THE MIXED SEND (the owner's ruling, 2026-09-24: "Allow mixed"). ONLY A PRICE THE SCREEN
     # NAMED rides this press as a price-only row, Add to Quantity 0 (round 6, B1 and B2). A
     # press that names none passes no list, and no price row can be written.
@@ -3603,14 +3617,25 @@ def _credits(
     return out
 
 
-def _price_check(record: dict, live_prices: Dict[str, str], live_now: Dict[str, int]) -> dict:
+def _price_check(
+    record: dict, live_prices: Dict[str, str], live_now: Dict[str, int], read_at: str, before: Optional[str]
+) -> dict:
     """Did TCGplayer's price become the file's, for every price-only row? The mark-down's own
     test (`_resolve_markdown`), per row. A row whose price differs is named, and nothing is
     offered back for it: another price change is the way a live price moves again.
 
     A CARD WITH NO COPY LIVE AT THE CHECK IS `gone`, never missing (round 6, N2): it sold out,
     so there is no price left to show, and the receipt settles rather than reading short for
-    ever. It is named."""
+    ever. It is named.
+
+    A PRICE NOT FOUND KEEPS THE FIRST READ THAT DID NOT FIND IT (`since`): a short send is read again
+    by itself, and by then the next price may stand in its place, which says nothing of this one
+    (`_price_stood`). `read_at` is this read. `before` is the read of the check in `record`, for a
+    row written with no `since`."""
+    first = {
+        str(row.get("sku")): row.get("since") or before
+        for row in (record.get("price_check") or {}).get("missing") or []
+    }
     missing = []
     gone = []
     prices = record.get("prices") or {}
@@ -3627,6 +3652,7 @@ def _price_check(record: dict, live_prices: Dict[str, str], live_now: Dict[str, 
                     "name": (record.get("names") or {}).get(sku, ""),
                     "price": (entry or {}).get("price"),
                     "live": live or None,
+                    "since": first.get(sku) or read_at,
                 }
             )
     return {
@@ -3937,6 +3963,7 @@ def _live_check(force: bool) -> dict:
         was_short = state_of(record, now) == "short"
         found_before = int((record.get("check") or {}).get("found", 0))
         prior = (record.get("check") or {}).get("found_by_sku")
+        before = (record.get("check") or {}).get("read_at") or record.get("checked_at")
         for sku, sent in copies.items():
             # A CREDIT NEVER FALLS (D273 R-S4): a copy a check saw live was live once, and a read after
             # the owner took it down must not turn it into a copy that never showed.
@@ -3973,7 +4000,7 @@ def _live_check(force: bool) -> dict:
             int(record.get("rechecks") or 0) + 1 if was_short and found_total == found_before else 0
         )
         if record.get("prices"):
-            record["price_check"] = _price_check(record, live_prices, live_now)
+            record["price_check"] = _price_check(record, live_prices, live_now, store_clock.iso(read_at), before)
         record.setdefault("copies", copies)
         record["copies_total"] = record.get("copies_total") or sum(copies.values())
         record["checked_at"] = store_clock.iso(now)
@@ -4108,6 +4135,99 @@ def sent_prices(asked: Dict[str, Optional[str]], read_at: Optional[int]) -> Tupl
             elif sku not in missing and _price(str(was_price or "")) == _price(str(asked[sku] or "")):
                 sent[sku] = str(price)
     return sent, past
+
+
+_FILE_PRICES = files.FileMemo()
+
+
+def _file_prices(path: Path) -> Dict[str, str]:
+    """SKU -> price, for every row of a sent file or a live export."""
+    return {tcgcsv.sku_cell(row): str(row.get(tcgcsv.PRICE_COLUMN) or "") for row in tcgcsv.read_export(path).rows}
+
+
+def _file_carries(path: Path, sku: str, price: str) -> bool:
+    try:
+        carried = _FILE_PRICES.get(path, _file_prices).get(sku)
+    except (OSError, ValueError, tcgcsv.MalformedCsv) as exc:
+        files.log_cause("reading a file's prices", exc)
+        return False
+    return carried is not None and _price(carried) == _price(price)
+
+
+def _live_asked(sku: str, price: str, after: int, until: Optional[int]) -> bool:
+    """Did a live export read after `after`, and by `until` where that is given, ask `price` for `sku`?"""
+    for path in (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob(f"{pipeline_routes.LIVE_PREFIX}*.csv"):
+        try:
+            read_at = int(path.stat().st_mtime)
+        except OSError:
+            continue
+        if after < read_at and (until is None or read_at <= until) and _file_carries(path, sku, price):
+            return True
+    return False
+
+
+def _price_stood(record: dict, sku: str, replaced_at: Optional[int]) -> bool:
+    """Does this send's receipt say its price for `sku` stood at TCGplayer? The press published it, or a live check
+    found it: a downloaded file, and a press TCGplayer did not answer, say nothing until one does. A check that did
+    not find the new price says it did not stand, over the publish too. It says nothing about a published price
+    where the first read that did not find it (`since`) came after `replaced_at`, when the next price that stood
+    was posted."""
+    priced = record.get("price_check")
+    checked = priced if isinstance(priced, dict) else {}
+    missed = next((row for row in checked.get("missing") or [] if str(row.get("sku")) == sku), None)
+    if missed is not None:
+        checked_read = (record.get("check") or {}).get("read_at") or record.get("checked_at")
+        read = store_clock.parse(missed.get("since") or checked_read)
+        replaced = replaced_at is not None and read is not None and read.timestamp() > replaced_at
+        return replaced and bool(record.get("published_at"))
+    if record.get("published_at"):
+        return True
+    if sku in (record.get("prices") or {}) and isinstance(priced, dict):
+        return sku not in {str(row.get("sku")) for row in priced.get("gone") or []}
+    sent = int((record.get("copies") or {}).get(sku, 0))
+    return bool(record.get("check")) and sent > 0 and _credited(record, sku, sent) > 0
+
+
+def stood_postings(sku: str, rows: Sequence[dict]) -> List[dict]:
+    """`rows`, the postings of one SKU, less each that a send or a mark-down wrote and never took to TCGplayer.
+
+    A MARK-DOWN'S stands where its sent file carries that price and it was published, or a live export read
+    before the next price that stood was posted asks it: a downloaded file is uploaded by hand, with no receipt. A
+    SEND'S is the newest press before it, inside the time `emit` may run, whose file carries that price, and stands
+    as `_price_stood` says, or where such an export asks it, whatever a later check says. A posting that no receipt
+    answers for stays (`emit` by hand), and so does a take-off's, which keeps the live price."""
+    if not rows:
+        return []
+    receipts = _receipts()
+
+    def stood(row: dict, until: Optional[int]) -> bool:
+        if row["source"] == postings.TAKE_OFF:
+            return True
+        price, at = str(row["price"]), int(row["at"])
+        markdown = pipeline_routes._markdowns_dir() / str(row.get("run") or "")
+        if row["source"] == "reprice" and row.get("run") and markdown.is_dir():
+            record = pipeline_routes._read_push(markdown) or {}
+            if not _file_carries(cmd_reprice.sent_rows(markdown), sku, price):
+                return False
+            return bool(record.get("published_at")) or _live_asked(sku, price, at, until)
+        for stamp, record in receipts:
+            pressed = _pressed_at(stamp, record).timestamp()
+            if not int(pressed) <= at <= pressed + pipeline_routes.STEP_TIMEOUT_S:
+                continue
+            directory = sends_dir() / stamp
+            names = record.get("files") or [path.name for path in directory.glob("import*.csv")]
+            if any(_file_carries(directory / name, sku, price) for name in names):
+                return _price_stood(record, sku, until) or _live_asked(sku, price, at, until)
+        return True
+
+    kept: List[dict] = []
+    until: Optional[int] = None  # when the next price that stood was posted
+    for row in reversed(rows):
+        if stood(row, until):
+            kept.append(row)
+            if row["source"] != postings.TAKE_OFF:
+                until = int(row["at"])
+    return kept[::-1]
 
 
 def do_markdown_send(stamp: str, payload: dict) -> dict:
@@ -4779,11 +4899,6 @@ def _has_session() -> bool:
     return True
 
 
-def _backing_on_hand(inventory, sku: str, down: set) -> int:
-    """The SKU's copies on hand that can back a listing, which a stood-down card cannot (D37)."""
-    return sum(card.key not in down for card in inventory.copies_on_hand(sku))
-
-
 def _master_state(
     snapshot,
     card,
@@ -4801,7 +4916,8 @@ def _master_state(
     sku = card.sku or ""
     listing = inventory.listings.get(sku) if sku else None
     down = snapshot.stood_down() if down is None else down
-    on_hand = _backing_on_hand(inventory, sku, down) if sku else 0
+    on_hand = len(inventory.copies_backing(sku, down)) if sku else 0
+    closed = len(inventory.copies_on_hand(sku)) - on_hand if sku else 0
     excess = max(0, int(getattr(listing, "live", 0) or 0) - on_hand) if listing is not None else 0
     # THE NEWEST RECEIPT OF THIS RETIREMENT'S TAKE-OFF, matched on the moment it was recorded
     # (`retired_at`), so a receipt from an earlier pull of the same SKU is not this card's: a later
@@ -4837,6 +4953,8 @@ def _master_state(
         "state": state,
         "sku": sku or None,
         "excess": excess,
+        # Copies still on the shelf that back no listing (D37), so the screen does not call them gone.
+        "closed_on_hand": closed,
         "taken_off": int((record.get("taken_off") or {}).get(sku, 0)) if sku else 0,
         "stamp": mine[0] if mine else None,
         "failure": failure,
@@ -4906,7 +5024,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
     snapshot = Store().read()
     inventory = snapshot.inventory
     as_of = str(runs.describe_source(path)["mtime"])
-    on_hand = _backing_on_hand(inventory, sku, snapshot.stood_down())
+    on_hand = len(inventory.copies_backing(sku, snapshot.stood_down()))
     size = min(held, held - on_hand - cmd_emit._sold_since(inventory, sku, as_of))
     if size <= 0:
         _, card = _master_card(box, index)

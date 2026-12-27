@@ -34,10 +34,11 @@ sheets are the app's own.
    still runs the old one." and, with a warning icon, "Not saved yet. Reload asks first." Each line is one line long
    at both widths, and both share one Reload, a `ToastPress`.
    The second line shows while something counts as unsaved (`app/src/useLeaveWarning.ts` `useUnsavedWork`): a held
-   photo, a typed value that is not saved, a draft of box moves, and what `useLeaveWarning` guards, which takes in a photo, a new section
-   and a price save that are still on their way. So the line of an offer that is up can change while he works. The
-   line returns to the first one when nothing counts as unsaved. A write that only holds the page (`holdUnload`) does
-   not change the line. A press on a button of a message leaves the focus in a typed field, so Reload leaves the field first.
+   photo, a typed value that is not saved, a draft of box moves, a read shipping export, and what `useLeaveWarning`
+   guards, which takes in a photo, a new section and a price save that are still on their way. So the line of an offer
+   that is up can change while he works. The line returns to the first one when nothing counts as unsaved. A write that
+   only holds the page (`holdUnload`) does not change the line. A press on a button of a message leaves the focus in a
+   typed field, so Reload leaves the field first.
    Gain: the box and the press keep their place in both states. He reads the risk before he presses.
    Loss: the line names no one thing.
    Departure inside the kit: Reload is not the toast's `action` slot, because a press there dismisses the toast
@@ -50,10 +51,12 @@ sheets are the app's own.
    - what `app/src/useLeaveWarning.ts` `useLeaveWarning` guards: unsaved prices and a price save, a pasted order,
      and on Capture a held photo and a photo or a new section that is still saving;
    - a typed value that is not saved, a draft of box moves, and on Capture a typed note (`useHoldUnsavedWork`);
+   - a read shipping export that the server still holds and that has an order (`app/src/OrdersHubStore.ts` `setHub`);
    - a write that is out (`app/src/server.ts` `request`);
    - a write that waits in a line (`app/src/writeLine.ts` `queueWrite`);
    - the Undo of a move between boxes, while it is out (`app/src/Inventory.tsx`, `holdUnload`).
-   Only `useLeaveWarning` also asks on a move to another screen.
+   Only `useLeaveWarning` also asks on a move to another screen. A yes to the press's question covers that reload
+   alone. If he stops the reload by hand, the next reload or tab close asks again.
    Gain: the offer's Reload and the browser's own reload behave alike.
    Loss: he can still accept the question and lose it.
    Refused: a Reload that does nothing until all is saved. A typed value never saves by itself, so the press would

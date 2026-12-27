@@ -9971,7 +9971,7 @@ test('7b-27: below the width that hides Range 7d, no Range sort is offered and a
 })
 
 test('7b-23: Pricing.css holds no literal that a design token already names', async () => {
-  /* `make token-literal-check` is a per-file ceiling and a Python script a browser spec may not
+  /* `make token-literal-check` passes a listed offense and is a Python script a browser spec may not
    * depend on (`make browser-scope` would then owe it a SCOPE entry), so this reads the same two
    * files itself: the token set from `tokens.css` at test time, the literals from `Pricing.css`.
    * A literal in type or spacing that EQUALS a token's value is a finding, so no list is copied. */
@@ -11100,17 +11100,27 @@ test('one list: one send carries the new copies, the kept suggestion and a typed
     live: [...ONE_LIST_LIVE, listing('9000004', 'Smite', 'suggested', '3.40', '3.05'), listing('9000005', 'Nunu', 'at_rule', '2.00', '2.00')],
   })
   const atRule = listGroup(page, 'Going at the Rule')
-  /* A TYPED PRICE on the live listing at the rule, and one on the new copy. */
-  const typedLive = await fieldHolding(atRule, '2.85')
-  await typedLive.fill('3.10')
-  await typedLive.press('Tab')
-  const typedNew = await fieldHolding(atRule, '22.03')
-  await typedNew.fill('19.99')
-  await typedNew.press('Tab')
-  /* A TYPED PRICE on a listing whose run row has nothing left to add. */
+  expect(await unloadPrevented(page), 'nothing is typed, so a reload asks nothing').toBe(false)
+  /* A TYPED PRICE on a listing whose run row has nothing left to add: the store saves it, so a reload loses nothing. */
   const typedCapped = page.getByRole('textbox', { name: 'Price for Nunu' })
   await typedCapped.fill('2.25')
   await typedCapped.press('Tab')
+  await expect.poll(() => sentAnswers(wire)['9000005'], 'the store holds the price of a card a run holds').toBe('2.25')
+  await expect.poll(() => unloadPrevented(page), 'a saved price holds the page').toBe(false)
+  /* A TYPED PRICE on the live listing at the rule, which no batch holds: only the tab has it until the send. */
+  const typedLive = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
+  await typedLive.fill('3.10')
+  await typedLive.press('Tab')
+  await expect.poll(() => unloadPrevented(page), 'a price typed on a listing no batch holds is lost by a reload with no question').toBe(true)
+  await typedLive.fill('')
+  await typedLive.press('Tab')
+  await expect.poll(() => unloadPrevented(page), 'an erased price still holds the page').toBe(false)
+  await typedLive.fill('3.10')
+  await typedLive.press('Tab')
+  /* And one on the new copy. */
+  const typedNew = await fieldHolding(atRule, '22.03')
+  await typedNew.fill('19.99')
+  await typedNew.press('Tab')
   await page.getByRole('button', { name: /^Send .* to TCGplayer$/i }).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   const body = sendPosts(wire)[0]?.body as { runs: string[]; confirm?: boolean; prices?: { sku: string; price: string; was: string | null; source?: string }[] }
@@ -11131,6 +11141,7 @@ test('one list: one send carries the new copies, the kept suggestion and a typed
   const saves = wire.filter((r) => r.method === 'PUT' || (r.method === 'POST' && r.path === '/pipeline/send')).map((r) => r.method)
   expect(saves.length, 'at least one save before the send').toBeGreaterThan(1)
   expect(saves.indexOf('POST'), 'one send, after every save').toBe(saves.length - 1)
+  await expect.poll(() => unloadPrevented(page), 'a sent price still holds the page').toBe(false)
 })
 
 test('one list: after a send lands the screen re-reads the worklist, and the sent suggestion leaves its group', async ({ page }) => {
@@ -12551,6 +12562,47 @@ for (const [what, code, data, title] of [
     await expect(page.locator('.send-failure'), 'the list was read again, so the refusal is answered').toHaveCount(0)
   })
 }
+
+/* A TYPED PRICE OVER AN OLD MARKET READING (`server/send_routes.py` `_refuse_stale_readings`): a price change with no run and no
+ * kept suggestion, refused `readings_stale`. The words speak of no suggestion, and the refusal has a press that reads the prices
+ * from TCGplayer: a read of this screen's own list leaves the old reading in place, so the next Send is refused again. */
+test('send: a typed price refused for an old market reading names no suggestion and offers a press that reads the prices', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, {
+    noRun: true,
+    worklist: { runs: [], skus: [] },
+    live: ONE_LIST_LIVE.filter((row) => row.sku === '9000003'),
+    send: () => ({
+      status: 409,
+      code: 'readings_stale',
+      message: "The market prices behind Pecharunt ex are from an earlier day, and a send needs today's. Nothing was sent.",
+      data: { stale: ['9000003'] },
+    }),
+  })
+  const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
+  await typed.fill('3.10')
+  await typed.press('Tab')
+  await oneListSend(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const body = sentBody(wire)
+  expect(body.runs, 'scope: the press names no run').toEqual([])
+  expect((body.prices ?? []).map((one) => [one.sku, one.price, one.source === 'suggested']), 'scope: the press holds the typed price and no suggestion').toEqual([['9000003', '3.10', false]])
+
+  const refusal = page.locator('.send-failure')
+  await expect(refusal, 'the refusal says that nothing was sent').toContainText(/nothing was sent/i)
+  await expect.soft(refusal, 'a press with typed prices alone never speaks of a suggestion').not.toContainText(/suggest/i)
+  const again = refusal.getByRole('button', { name: /again|refresh|read/i })
+  await expect(again, 'the refusal has a press that reads the prices again').toHaveCount(1)
+
+  /* The three routes that read TCGplayer's prices into the store. */
+  const reads: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (request.method() === 'POST' && /\/pipeline\/(prices\/refresh|live-export|live-check)$/.test(path)) reads.push(path)
+  })
+  await again.click()
+  await expect.poll(() => reads.length, { message: 'the press asks the server to read the prices from TCGplayer' }).toBeGreaterThan(0)
+})
 
 /* THE READ AFTER A REFUSED TICK OR SUGGESTION KEEPS A PRICE THAT COULD NOT BE SAVED. Only the refusal for a moved price file
  * drops it, and that one says so above its press. */

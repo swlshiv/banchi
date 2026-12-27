@@ -854,15 +854,16 @@ function InventoryWalk({
   const holdGone = useCallback((copy: SearchCopy) => setGoneCopies((held) => new Set(held).add(copy)), [])
 
   /* A Move refused because a card left or moved: the toast names that card and leads there. The box sheet's Move is
-     refused whole when one of its `picked` cards did, and the one-card dialog's when its copy moved. */
+     refused whole when one of its `picked` cards did, and the one-card dialog's when its copy moved. `box` names the
+     box of a sheet's Move: its answer can land while another box is drawn. */
   const moveRefusedLeft = useCallback(
-    (left: LeftCard, picked: number, drawn: string | null) => {
+    (left: LeftCard, picked: number, drawn: string | null, box?: string) => {
       const key = `${left.box}/${left.index}`
       holdRank(key)
       const title =
         picked === 1
           ? `This press did not move ${left.name ?? 'this card'}.`
-          : `This press moved no card, because of ${left.name ?? 'a card with no name'}.`
+          : `This press moved no card${box === undefined ? '' : ` out of ${box}`}, because of ${left.name ?? 'a card with no name'}.`
       if (left.how !== 'moved') {
         tellLeft(left.how, { key, box: left.box }, left.cid, title, drawn === null ? null : sayPlace(drawn))
         return

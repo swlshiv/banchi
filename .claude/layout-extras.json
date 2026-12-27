@@ -20,7 +20,7 @@
     "vendor": {"path": "vendor"}
   },
   "rolled-out": true,
-  "waiting-page": "https://claude.ai/artifact/DCs2UMoFfYKWR4rxKLqv9N",
+  "waiting-page": "https://claude.ai/artifact/9NTVzgN42SBMwH4peeW53A",
   "page-writer": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
   "visibility": "public",
   "artifacts": [
@@ -43,6 +43,9 @@
     {"id": "seams-review", "role": "reference", "collections": [], "export": "artifacts/seams-review", "links": [{"account": "gmail", "url": "https://claude.ai/artifact/6uBUd6DuLqyaSiSCK6TuCQ"}]},
     {"id": "design-portfolio", "role": "reference", "collections": [], "export": "artifacts/design-portfolio", "links": [{"account": "gmail", "url": "https://claude.ai/artifact/JJTJirz1BzGkGzcYLcwMu7"}]},
     {"id": "before-after-390", "role": "reference", "collections": [], "export": "artifacts/before-after-390", "links": [{"account": "gmail", "url": "https://claude.ai/artifact/8r6KsV384oFZCHNAEQApCd"}]},
-    {"id": "price-history-placement", "role": "reference", "collections": [], "export": "artifacts/price-history-placement", "links": [{"account": "gmail", "url": "https://claude.ai/artifact/Q4sdkANufjQ546n8y8rgLN"}]}
+    {"id": "price-history-placement", "role": "reference", "collections": [], "export": "artifacts/price-history-placement", "links": [{"account": "gmail", "url": "https://claude.ai/artifact/Q4sdkANufjQ546n8y8rgLN"}]},
+    {"id": "pick-a-direction", "role": "reference", "collections": ["marks"], "export": "artifacts/pick-a-direction", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/RzH3wPgmy351e8ZpfFJkkg"}, {"account": "outlook2", "url": "https://claude.ai/artifact/VJ593duThN1FZQG6fcUsAm"}]},
+    {"id": "colors-you-can-read", "role": "reference", "collections": [], "export": "artifacts/colors-you-can-read", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/Av7MJNqnjnYt38e2Vijdq8"}, {"account": "outlook2", "url": "https://claude.ai/artifact/V6xcK7RVe3MmjabCaKBZkz"}]},
+    {"id": "banchi-work-picture", "role": "reference", "collections": [], "export": "artifacts/banchi-work-picture", "links": [{"account": "outlook", "url": "https://claude.ai/artifact/E8WjyRYvBq8oZUWuqJefDb"}, {"account": "outlook2", "url": "https://claude.ai/artifact/VxK3HxCjww38PPUi7EYEYR"}]}
   ]
 }
