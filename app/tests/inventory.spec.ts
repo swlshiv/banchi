@@ -4639,7 +4639,7 @@ for (const [stepped, more] of [[239, 231], [8, 0]] as const) {
     await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
     await page.getByRole('button', { name: /^Apply to/ }).click()
     const receipt = page.locator('.boxops-receipt')
-    await expect(receipt).toContainText('Stepped over: #1 sold')
+    await expect(receipt).toContainText('Stepped over: Thievul sold')
     if (more === 0) await expect(receipt).not.toContainText(/\bmore\b/)
     else await expect(receipt).toContainText(new RegExp(`\\b${more} more\\b`))
   })
