@@ -37,7 +37,7 @@ sheets are the app's own.
    photo, a typed value that is not saved, a draft of box moves, and what `useLeaveWarning` guards, which takes in a photo, a new section
    and a price save that are still on their way. So the line of an offer that is up can change while he works. The
    line returns to the first one when nothing counts as unsaved. A write that only holds the page (`holdUnload`) does
-   not change the line. A press on a message leaves the focus in a typed field, so Reload leaves the field first.
+   not change the line. A press on a button of a message leaves the focus in a typed field, so Reload leaves the field first.
    Gain: the box and the press keep their place in both states. He reads the risk before he presses.
    Loss: the line names no one thing.
    Departure inside the kit: Reload is not the toast's `action` slot, because a press there dismisses the toast

@@ -378,23 +378,36 @@ function coveredAtEnd(stack: HTMLElement, body: HTMLElement | null): number {
 /** How many of one kind `hides` can count before they weigh as one of the next kind up. */
 const KIND = 1000
 
-/** What the stack hides where it stands, as one number in which one of a heavier kind outweighs any count of
+/** Where each standing toast comes to rest, without the movement it arrives with. A faded toast keeps a box with
+ *  nothing drawn in it, so it has none here. */
+function standingBoxes(stack: HTMLElement): DOMRect[] {
+  return [...stack.querySelectorAll('.bn-toast:not([data-leaving])')].map((el) => {
+    const box = el.getBoundingClientRect()
+    const moving = new DOMMatrix(getComputedStyle(el).transform)
+    const width = box.width / moving.a
+    const height = box.height / moving.d
+    return new DOMRect(box.x + (box.width - width) / 2 - moving.e, box.y + (box.height - height) / 2 - moving.f, width, height)
+  })
+}
+
+/** What the standing toasts hide where they are, as one number in which one of a heavier kind outweighs any count of
  *  the lighter ones. What has scrolled out of view is not hidden. */
 function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null): number {
-  const at = stack.getBoundingClientRect()
+  const standing = standingBoxes(stack)
+  const over = (box: DOMRect) => standing.some((at) => crosses(at, box))
   const bounds = panel.getBoundingClientRect()
   const view = body?.getBoundingClientRect() ?? bounds
   const inBody = (node: Node) => body?.contains(node) === true
   const under = (node: Node, box: DOMRect) => {
     const clip = inBody(node) ? view : bounds
-    return box.width > 0 && box.height > 0 && crosses(at, box) && crosses(at, clip) && crosses(box, clip) && painted(node)
+    return box.width > 0 && box.height > 0 && standing.some((at) => crosses(at, box) && crosses(at, clip)) && crosses(box, clip) && painted(node)
   }
   const drawn = [...panel.querySelectorAll(`h2, ${PRESS}, ${PICTURE}`)].filter((el) => el !== body && under(el, el.getBoundingClientRect()))
   let outside = drawn.filter((el) => !inBody(el) && el.matches(`h2, ${PRESS}`)).length
   /* A popover has no scrim, so the side bar is pressed beside it as ever: its presses weigh as the popover's own. */
   if (panel.matches('.bn-popover')) {
     const side = [...(document.querySelector('.bn-side')?.querySelectorAll(PRESS) ?? [])]
-    outside += side.filter((el) => crosses(at, el.getBoundingClientRect()) && el.getBoundingClientRect().width > 0 && painted(el)).length
+    outside += side.filter((el) => over(el.getBoundingClientRect()) && el.getBoundingClientRect().width > 0 && painted(el)).length
   }
   /* In one cell the newest standing toast is in front of the others there. One that stands apart is not behind it.
      A screen's own rule may make its column one cell, with no `data-cell`, so the cell is read off the style. */
@@ -402,7 +415,7 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
   const undo = getComputedStyle(stack).display === 'grid' ? behind.filter(hasUndo).length : 0
   let presses = drawn.filter((el) => inBody(el) && el.matches(PRESS)).length
   /* A corner stays over a band of a body that scrolls, so it hides one press there at least. */
-  if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && crosses(at, view)) presses = Math.max(presses, 1)
+  if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && over(view)) presses = Math.max(presses, 1)
   let rest = drawn.filter((el) => el.matches(PICTURE)).length
   const words = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT)
   const range = document.createRange()
@@ -641,15 +654,23 @@ export function Toaster() {
   const guards = usePressGuards(stack, list)
   useStandClear(stack, list)
   /* The guards are drawn before the stack, so a standing toast is above them and takes its own presses. A press on a
-     message moves no focus, so what the person was in stays: a typed field, a list's open card. The keyboard still
-     reaches each of its presses. */
+     message's button, or on the box that a pressed message left, moves no focus, so what the person was in stays: a
+     typed field, a list's open card. The keyboard still reaches each button. A press or a drag on the words stays the
+     browser's own, so they can be selected and copied. */
   return (
     <>
       {guards.map((guard) => (
         <div key={guard.id} className="bn-toast-guard" aria-hidden="true" style={guard.box} onMouseDown={(event) => event.preventDefault()} />
       ))}
       {list.length === 0 ? null : (
-        <div ref={stack} className="bn-toasts" aria-live="polite" onMouseDown={(event) => event.preventDefault()}>
+        <div
+          ref={stack}
+          className="bn-toasts"
+          aria-live="polite"
+          onMouseDown={(event) => {
+            if ((event.target as Element).closest('button, a[href], [data-guard]') !== null) event.preventDefault()
+          }}
+        >
           {list.map((t) => (
             <div
               key={t.id}

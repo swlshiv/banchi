@@ -27,8 +27,8 @@ export function holdUnload(): () => void {
   }
 }
 
-/** A reload from a press on screen. A press on a message leaves the focus in a typed field, and a field stores or
- *  holds what it has only when it is left, so the field is left first and the rest waits one task for that. */
+/** A reload from a press on screen. A press on a message's button leaves the focus in a typed field, and a field
+ *  stores or holds what it has only when it is left, so the field is left first and the rest waits one task for that. */
 export function reloadAfterAsking(): void {
   const field = document.activeElement
   if (field instanceof HTMLElement && isEditableTarget(field)) {
