@@ -657,18 +657,91 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
   await undoReadDrawn(page)
   await expect(rows.nth(0).getByRole('button', { name: 'Undo' })).toBeVisible()
 
-  /* THE SAME COPY SOLD AND UNDONE AGAIN while the first "Pull undone" stands: the new sale's message is the newest one
-     about this sale, so the answer to its Undo takes its place. */
+  /* THE SAME COPY SOLD AND UNDONE AGAIN while the first "Pull undone" stands: one message about the card stands at each
+     step, the newest one. A toast on its way out is no message. */
+  const aboutCopy = page.locator('.bn-toast:not([data-leaving])').filter({ hasText: 'Card 18' })
+  await expect(pullUndone, 'control: the first "Pull undone" still stands').toBeVisible()
   await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(4)
-  await expect(sold.filter({ hasText: 'Card 18' }), 'control: the second sale says Marked sold').toHaveCount(1)
   await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the second sale has landed').toBeEnabled()
-  await expect(pullUndone, 'control: the first "Pull undone" still stands').toBeVisible()
+  await expect(sold.filter({ hasText: 'Card 18' }), 'control: the second sale says Marked sold').toHaveCount(1)
+  await expect.soft(aboutCopy, 'after the second sale the older "Pull undone" still stands beside it').toHaveCount(1, { timeout: 3000 })
   await page.keyboard.press('u')
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(5)
   await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ }), 'control: the second Undo is answered').toBeVisible()
-  await expect(sold.filter({ hasText: 'Card 18' }), 'the copy sold again and undone still says Marked sold').toHaveCount(0, { timeout: 3000 })
+  await expect(aboutCopy, 'sold, undone, sold and undone leaves more than one message about the card').toHaveCount(1, { timeout: 3000 })
+  await expect(aboutCopy, 'the one message says the sale was undone').toContainText('Pull undone')
   await expect(sold.filter({ hasText: 'Card 17' }), 'the sale that stands keeps its message after the second Undo').toHaveCount(1)
+})
+
+/* A FAILED UNDO IS FILED WITH THE COPY'S OTHER MESSAGES, and a new "Undo" stands last, so the newest words are the only
+ * ones about that copy and `U` under a layer presses the newest Undo (`toastOnce`). The first Undo of `failing` gets a
+ * 500; nothing was undone by it, so the plan keeps that copy sold. */
+function oneLostUndo(failing: string) {
+  const sales = followSales()
+  let failed = false
+  let failedNow = false
+  return {
+    plan: () => twoCopyPlan(sales.sold),
+    onPull: sales.hooks.onPull,
+    onUndo: (body: unknown) => {
+      failedNow = !failed && (body as { targets: PullTarget[] }).targets[0]?.cid === failing
+      failed ||= failedNow
+      if (!failedNow) sales.hooks.onUndo(body)
+    },
+    refuse: (body: { undo?: boolean }) => (body.undo === true && failedNow ? { status: 500, code: 'server_error', message: 'The store did not answer.' } : null),
+  }
+}
+
+test('an Undo that works after a failed one leaves only its own words about the card', async ({ page }) => {
+  const wire = await open(page, oneLostUndo(CID_B))
+  const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect.poll(() => pullsOf(wire).length).toBe(1)
+  await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the second sale has landed').toBeEnabled()
+  const aboutCopy = page.locator('.bn-toast:not([data-leaving])').filter({ hasText: 'Card 18' })
+
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  await expect.poll(() => undosOf(wire).length).toBe(1)
+  await expect(page.locator('.bn-toast-refusal').filter({ hasText: 'Card 18' }), 'control: the failed Undo is said').toBeVisible()
+  await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the failed Undo has ended').toBeEnabled()
+
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  await expect.poll(() => undosOf(wire).length).toBe(2)
+  await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ }), 'control: the second Undo is answered').toBeVisible()
+  await expect(aboutCopy, 'the failure of the first Undo still stands beside the words of the one that worked').toHaveCount(1, { timeout: 3000 })
+  await expect(aboutCopy, 'the one message says the sale was undone').toContainText('Pull undone')
+})
+
+test('a copy sold again posts its receipt last, so U under a layer undoes that sale and not an older failed Undo', async ({ page }) => {
+  /* B is sold and undone, then A's Undo fails: A's failure, with its own "Undo", stands after B's "Pull undone". The
+     window is tall, so the messages that stand cover no row. */
+  await setViewport(page, { width: 1440, height: 1400 })
+  const wire = await open(page, oneLostUndo(CID_A))
+  const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect.poll(() => pullsOf(wire).length).toBe(1)
+  await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the second sale has landed').toBeEnabled()
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ }), 'control: the newest sale is undone').toBeVisible()
+  await expect(rows.nth(0).getByRole('button', { name: 'Undo' }), 'control: the older sale is now the newest').toBeEnabled()
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  const failedA = page.locator('.bn-toast-refusal').filter({ hasText: 'Card 17' })
+  await expect(failedA.locator('button.bn-toast-action'), 'control: the failed Undo of the older sale offers its press again').toBeVisible()
+
+  await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the copy is sold again').toBeEnabled()
+  await page.getByRole('button', { name: 'Open the photograph full size' }).click()
+  await expect(page.getByRole('dialog', { name: 'The photograph, full size' }), 'control: a layer stands over the walk').toBeVisible()
+  await page.keyboard.press('u')
+  await expect.poll(() => undosOf(wire).length, { message: 'U under the layer sends no Undo', timeout: 3000 }).toBe(3)
+  expect((undosOf(wire)[2]?.body as { targets: PullTarget[] }).targets[0]?.cid, 'U undoes the copy sold last').toBe(CID_B)
 })
 
 /* -------------------------------------------------------------------------------------- 5 */
@@ -5099,19 +5172,21 @@ const SHORT_BUYERS = [
 ]
 
 /** Every frame from now on: the walk column's height and where the buyer list under it starts. A frame is read by the
- *  page itself, so a height that stands for one frame alone is seen. */
-const watchColumn = (page: Page) =>
-  page.evaluate(() => {
+ *  page itself, so a height that stands for one frame alone is seen. `untilRows` ends the watch at the first frame that
+ *  draws that many walk lines, which it does not record. */
+const watchColumn = (page: Page, untilRows = Number.MAX_SAFE_INTEGER) =>
+  page.evaluate((until) => {
     const seen = new Set<string>()
     const w = window as unknown as { __column: Set<string> }
     w.__column = seen
     const read = () => {
+      if (document.querySelectorAll('.orders-walk-line').length >= until) return
       const top = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
       seen.add(`walk column ${Math.round(top('.orders-walk').height)} high, buyer list at ${Math.round(top('.orders-buyers').top - top('.orders-layout').top)}`)
       requestAnimationFrame(read)
     }
     read()
-  })
+  }, untilRows)
 const columnFrames = (page: Page) => page.evaluate(() => [...(window as unknown as { __column: Set<string> }).__column])
 for (const { who, aWanted, shared, ticked, width } of SHORT_BUYERS.flatMap((one) => [820, 1440].map((width) => ({ ...one, width })))) {
   test(`${who}'s first sale and its undo move no walk row, at ${width}`, async ({ page }) => {
@@ -5305,50 +5380,57 @@ for (const width of [820, 1440]) {
   })
 }
 
+/** A walk of one buyer's two cards, both sold, so it is finished, then one `U`: one sale stands and the walk draws one
+ *  row. `secondOrder` is the order that takes the second card: the first card's own order, or another. Across the first
+ *  Undo nothing under the walk moves. */
+async function oneUndoAfterFinishing(page: Page, width: number, secondOrder: string, hold: () => Promise<void> | null = () => null) {
+  await setViewport(page, { width, height: 1000 })
+  const sold = new Set<string>()
+  const skuOf = (body: unknown) => ((body as { targets: PullTarget[] }).targets[0]!.box === 3 ? SKU : SKU_B)
+  const [volcanion, tentacles] = twoStopTwoSkuPlan().stops
+  const both = [volcanion!, { ...tentacles!, takes: [{ ...tentacles!.takes[0]!, for: [{ ...tentacles!.takes[0]!.for[0]!, key: `TCGplayer:${secondOrder}`, number: secondOrder }] }] }]
+  const cardsOf = (number: string) => ([[SKU, 'Volcanion'], [SKU_B, 'Tricksy Tentacles']] as const).filter((_, at) => (at === 0 ? ORDER_NUMBER : secondOrder) === number)
+  const wire = await open(page, {
+    holdReads: hold,
+    plan: (keys) => walkPlanOf(both.filter((stop) => !sold.has(stop.takes[0]!.sku) && keys.includes(stop.takes[0]!.for[0]!.key))),
+    orders: () => ordersSold([...new Set([ORDER_NUMBER, secondOrder])].map((number) => ({ number, cards: cardsOf(number) })), sold),
+    cards: (): Record<string, object> => (sold.has(SKU) ? {} : { '3/21': WALK_CARD }),
+    onPull: (body) => sold.add(skuOf(body)),
+    onUndo: (body) => sold.delete(skuOf(body)),
+  })
+  const first = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
+  const second = page.locator(`${CURRENT_PICK} [data-copy-key="5/40"]`)
+  const done = page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' })
+  await first.getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(first.getByRole('button', { name: /^Undo/ }), 'control: the first sale has landed').toBeEnabled()
+  if ((await second.count()) === 0) await walkLine(page, 1).click()
+  await second.getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(done, 'control: the walk is done').toBeVisible()
+  await settleMotion(page)
+  await afterPaint(page)
+
+  await watchColumn(page)
+  const replanned = page.waitForResponse(/\/orders\/walk-plan$/)
+  await page.keyboard.press('u')
+  await (await replanned).finished()
+  await expect(done, 'control: the Undo reopens the walk').toHaveCount(0)
+  await expect(second.getByRole('button', { name: /^Mark Sold/ }), 'control: the second card can be sold again').toBeVisible()
+  await settleMotion(page)
+  await afterPaint(page)
+  expect.soft(await columnFrames(page), 'with one sale standing, the column keeps its height and the buyer list its top').toHaveLength(1)
+  await expect(walkLines(page), 'control: before the second Undo the walk draws one row').toHaveCount(1)
+  return wire
+}
+
 /* A finished walk holds its heights until every sale of it is undone (`docs/specs/order-walk-plan.md`). With two sales,
  * the first Undo leaves one standing, so nothing under the walk moves. The second leaves none, so the column is let go,
  * but only once the orders read after it has answered and the second row is drawn. */
 for (const width of [820, 1440]) {
   test(`after a finished walk, an Undo keeps the walk column's height while another sale stands, at ${width}`, async ({ page }) => {
-    await setViewport(page, { width, height: 1000 })
-    const sold = new Set<string>()
-    const skuOf = (body: unknown) => ((body as { targets: PullTarget[] }).targets[0]!.box === 3 ? SKU : SKU_B)
+    let held: ReturnType<typeof gate> | null = null
     /* Two orders of one buyer, a card each: the last Undo reopens an order the walk no longer holds, so only the orders
        read after it brings that row back. */
-    const secondOrder = 'ORD-SECOND'
-    const [volcanion, tentacles] = twoStopTwoSkuPlan().stops
-    const both = [volcanion!, { ...tentacles!, takes: [{ ...tentacles!.takes[0]!, for: [{ ...tentacles!.takes[0]!.for[0]!, key: `TCGplayer:${secondOrder}`, number: secondOrder }] }] }]
-    let held: ReturnType<typeof gate> | null = null
-    const wire = await open(page, {
-      holdReads: () => held?.promise ?? null,
-      plan: (keys) => walkPlanOf(both.filter((stop) => !sold.has(stop.takes[0]!.sku) && keys.includes(stop.takes[0]!.for[0]!.key))),
-      orders: () => ordersSold([{ number: ORDER_NUMBER, cards: [[SKU, 'Volcanion']] }, { number: secondOrder, cards: [[SKU_B, 'Tricksy Tentacles']] }], sold),
-      cards: (): Record<string, object> => (sold.has(SKU) ? {} : { '3/21': WALK_CARD }),
-      onPull: (body) => sold.add(skuOf(body)),
-      onUndo: (body) => sold.delete(skuOf(body)),
-    })
-    const first = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
-    const second = page.locator(`${CURRENT_PICK} [data-copy-key="5/40"]`)
-    const done = page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' })
-    await first.getByRole('button', { name: /^Mark Sold/ }).click()
-    await expect(first.getByRole('button', { name: /^Undo/ }), 'control: the first sale has landed').toBeEnabled()
-    if ((await second.count()) === 0) await walkLine(page, 1).click()
-    await second.getByRole('button', { name: /^Mark Sold/ }).click()
-    await expect(done, 'control: the walk is done').toBeVisible()
-    await settleMotion(page)
-    await afterPaint(page)
-
-    await watchColumn(page)
-    const replanned = page.waitForResponse(/\/orders\/walk-plan$/)
-    await page.keyboard.press('u')
-    await (await replanned).finished()
-    await expect(done, 'control: the Undo reopens the walk').toHaveCount(0)
-    await expect(second.getByRole('button', { name: /^Mark Sold/ }), 'control: the second card can be sold again').toBeVisible()
-    await settleMotion(page)
-    await afterPaint(page)
-    expect.soft(await columnFrames(page), 'with one sale standing, the column keeps its height and the buyer list its top').toHaveLength(1)
-
-    await expect(walkLines(page), 'control: before the second Undo the walk draws one row').toHaveCount(1)
+    const wire = await oneUndoAfterFinishing(page, width, 'ORD-SECOND', () => held?.promise ?? null)
     held = gate()
     const reads = () => wire.filter((one) => isOrdersRead(one.path)).length
     const readBefore = reads()
@@ -5368,6 +5450,78 @@ for (const width of [820, 1440]) {
     await expect(walkLines(page), 'once the read answers, the second row is drawn').toHaveCount(2)
     await expect(page.locator('.orders-walk[data-held]'), 'with every sale undone, the column takes its own height').toHaveCount(0)
     await expect(page.locator('.orders-cardcol[data-held]'), 'with every sale undone, the card column takes its own height').toHaveCount(0)
+  })
+}
+
+/* The same walk with both cards on ONE order: the first Undo reopens the order, so after the second the orders read
+ * changes no key of the walk, and only the walk's own plan read, sent after it, brings the second row. */
+async function lastUndoWithPlanHeld(page: Page, width: number) {
+  const wire = await oneUndoAfterFinishing(page, width, ORDER_NUMBER)
+  await settleMotion(page)
+  await afterPaint(page)
+  const plan = gate()
+  let asked = 0
+  let failing = false
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    asked += 1
+    await plan.promise
+    if (failing) await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The plan could not be made.' } }) })
+    else await route.fallback()
+  })
+  const reads = () => wire.filter((one) => isOrdersRead(one.path)).length
+  const readBefore = reads()
+  await watchColumn(page, 2)
+  const ordersRead = page.waitForResponse(/\/orders$/)
+  await page.keyboard.press('u')
+  await (await ordersRead).finished()
+  await expect.poll(() => asked, { message: 'control: the walk asks for its plan after the last Undo' }).toBeGreaterThan(0)
+  expect(reads(), 'control: the orders were read after the last Undo').toBeGreaterThan(readBefore)
+  await settleMotion(page)
+  await afterPaint(page)
+  await expect(walkLines(page), 'control: the second row waits for the held plan read').toHaveCount(1)
+  return {
+    answer: () => plan.release(),
+    fail: () => {
+      failing = true
+      plan.release()
+    },
+  }
+}
+
+async function expectColumnsHeld(page: Page): Promise<void> {
+  await expect.soft(page.locator('.orders-walk'), 'while the plan read is out, the walk column stays held').toHaveAttribute('data-held', '', { timeout: 2000 })
+  await expect.soft(page.locator('.orders-cardcol'), 'while the plan read is out, the card column keeps its min-height').toHaveAttribute('style', /min-height/, { timeout: 2000 })
+}
+
+async function expectColumnsLetGo(page: Page, why: string): Promise<void> {
+  await expect(page.locator('.orders-walk[data-held]'), `${why}, the walk column takes its own height`).toHaveCount(0)
+  await expect(page.locator('.orders-cardcol[data-held]'), `${why}, the card column takes its own height`).toHaveCount(0)
+}
+
+for (const width of [820, 1440]) {
+  test(`after a finished walk of one order, the last Undo keeps the walk column's height until the plan read draws the second row, at ${width}`, async ({ page }) => {
+    const planRead = await lastUndoWithPlanHeld(page, width)
+    expect.soft(await columnFrames(page), 'before the second row is drawn, a frame changed the walk column\'s height or the buyer list\'s top').toHaveLength(1)
+    await expectColumnsHeld(page)
+    planRead.answer()
+    await expect(walkLines(page), 'once the plan read answers, the second row is drawn').toHaveCount(2)
+    expect.soft(await columnFrames(page), 'every frame before the second row has the height held at the last Undo').toHaveLength(1)
+    await expectColumnsLetGo(page, 'with every sale undone')
+  })
+
+  test(`after a finished walk of one order, a plan read that fails after the last Undo lets the walk column go, at ${width}`, async ({ page }) => {
+    const planRead = await lastUndoWithPlanHeld(page, width)
+    await expectColumnsHeld(page)
+    planRead.fail()
+    await expectColumnsLetGo(page, 'once the plan read has failed')
+  })
+
+  test(`after a finished walk of one order, a plan read that never answers lets the walk column go at the round limit, at ${width}`, async ({ page }) => {
+    await page.clock.install()
+    await lastUndoWithPlanHeld(page, width)
+    await expectColumnsHeld(page)
+    await page.clock.runFor(31_000)
+    await expectColumnsLetGo(page, 'past the limit of a round with no answer')
   })
 }
 
