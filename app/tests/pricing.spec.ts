@@ -3545,6 +3545,7 @@ for (const [state, takeable, orders] of [
     const card = page.locator('.send-standing')
     const line = unpulledLine(page, copies)
     await expect(line, 'the card says how many copies were sold and are not pulled').toBeVisible()
+    await expect(line, 'and what a stand-down does to them').toContainText('Standing down ends the hold on them.')
     await expect(card.getByRole('button', { name: /^Take .* back$/i }), 'only the missing copies can come back').toHaveCount(
       takeable === 0 ? 0 : 1,
     )
@@ -3993,6 +3994,7 @@ test('send card: Stand Down 2 Orders closes both orders as already shipped, and 
   })
   const toast = page.locator('.bn-toast', { hasText: 'Stood down 2 orders' })
   await expect(toast, 'the receipt says that nothing was sold').toContainText('Nothing was marked sold.')
+  await expect(toast, 'the receipt says what the press freed').toContainText('Their copies are no longer held for these orders.')
   await toast.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => bodies().length, { message: 'the Undo reached the server' }).toBe(2)
   expect(bodies()[1], 'the Undo sends back the lines the press closed').toEqual({ lines: closed, undo: true })
@@ -4008,7 +4010,7 @@ for (const [what, answered, title, body, undo] of [
   ['both already closed', { moved: 0 }, 'Nothing to stand down', 'Those orders are already closed.', null],
   ['both pulled', { moved: 0, pulled: [PULLED_1, { ...PULLED_1, ...LINE_2 }], said: [LINE_1, LINE_2] }, 'Nothing to stand down', 'Those orders are already pulled or closed. The orders are noted as already shipped.', [LINE_1, LINE_2]],
   ['one marked as sent, one closed', { moved: 0, filled: [SENT_2] }, 'Nothing to stand down', 'Those orders are already pulled, sent or closed.', null],
-  ['one stood down, one pulled', { moved: 1, closed: [LINE_2], pulled: [PULLED_1], said: [LINE_1] }, 'Stood down 1 order', 'Nothing was marked sold. 1 order was already pulled or closed, and was left as it is.', [LINE_2, LINE_1]],
+  ['one stood down, one pulled', { moved: 1, closed: [LINE_2], pulled: [PULLED_1], said: [LINE_1] }, 'Stood down 1 order', 'Nothing was marked sold. Its copies are no longer held for this order. 1 order was already pulled or closed, and was left as it is.', [LINE_2, LINE_1]],
   ['its one order already closed', { moved: 0 }, 'Nothing to stand down', 'That order is already closed.', null],
   ['its one order already pulled', { moved: 0, pulled: [PULLED_1] }, 'Nothing to stand down', 'That order is already pulled or closed.', null],
 ] as const) {
@@ -16226,6 +16228,7 @@ test('send card: the answer to a Take Back of one copy says the next send offers
   const answer = page.locator('.send-took-back')
   await expect(answer).toContainText('1 copy back on the list')
   await expect(answer, 'one copy is “it”').toContainText('The next send offers it, unless the card is held.')
+  await expect(answer, 'and when the one copy may wait').toContainText('After a sale since the check, it may wait for the next check.')
 })
 
 test('send card: a file with copies still held says that some of them are back', async ({ page }) => {
@@ -16376,6 +16379,7 @@ test('send card: after a later send the answer of a Take Back promises nothing o
   }
   await page.getByRole('button', { name: /^Take 1 copy back$/i }).click()
   await expect(answer).toContainText('The next send offers them')
+  await expect(answer, 'and when a copy may wait').toContainText('After a sale since the check, a copy may wait for the next check.')
   await reread()
   await twoFrames(page)
   await expect(answer, 'control: a read that lists no later send keeps the words').toContainText('The next send offers them')
