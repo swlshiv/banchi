@@ -2533,7 +2533,7 @@ export function SendCard({
         const failed = describeFailure(err)
         /* THE ANSWER NEVER ARRIVED. The receipts are read first: a press still running shows as
            "Sending", and the card offers no second press over it. */
-        if ((await readIfUnanswered(failed)) && liveState().status?.sends.some((send) => send.state === 'sending')) {
+        onSent(asked, [], []); if ((await readIfUnanswered(failed)) && liveState().status?.sends.some((send) => send.state === 'sending')) {
           setFailure(null)
           return
         }
