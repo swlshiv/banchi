@@ -148,6 +148,8 @@
 .bn-mono { font-family: var(--bn-font-mono); font-feature-settings: 'tnum', 'zero'; }
 .bn-muted { color: var(--bn-ink-3); }
 .bn-faint { color: var(--bn-ink-3); }
+/* A fact inside a colored note, in the ink of ordinary words. */
+.bn-plain { color: var(--bn-ink); }
 .bn-money { font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-money); }
 /* A Money inside a kit Button keeps the mono face (D221) but takes the button's own ink and
    weight: `--bn-money` on a primary button's accent fill would fail its contrast. */
