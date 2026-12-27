@@ -12934,7 +12934,8 @@ for (const receiptWaits of [false, true]) {
     const written = sendSummary({ kind: 'download', state: 'written', published_at: null, copies: 4 })
     const held = receiptWaits ? { sends: [written], unconfirmed: { copies: 4, stamps: [written.stamp] } } : {}
     const wire = await open(page, {
-      skus: [],
+      ...NOTHING_LOADED,
+      noRun: true,
       sends: () => ({ ...SENDS_NONE, ...held, due: true }),
       liveCheckRefusal: { code: 'tcg_session_expired', message: 'Banchi could not read what is live at TCGplayer.' },
     })

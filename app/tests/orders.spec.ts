@@ -10189,7 +10189,7 @@ test('a fetch an expired sign-in stopped is not said again when All Statuses is 
   await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
   const sheet = page.locator('.orders-store-sheet')
   const refused = page.locator('.bn-notice-code', { hasText: 'order_session_expired' })
-  await expect(refused.first(), 'control: the fetch stopped on the sign-in').toBeVisible()
+  await expect(sheet.locator(refused), 'control: the fetch stopped on the sign-in').toBeVisible()
   await sheet.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
   await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
   await expect(sheet, 'control: the sheet says the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
