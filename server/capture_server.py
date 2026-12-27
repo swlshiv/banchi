@@ -13535,6 +13535,12 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
     not the one being looked for when a real match is on the same screen — and never dropped,
     because a card the pipeline could not name is exactly the card an operator searches for.
 
+    A MOVE'S OWN RECORD IS NO SECOND PRINTING. The record a move leaves at the old place has
+    no SKU. Where the card it leads to is in a matched group, the record rides in that group's
+    `copies`, never in the group of its own. It adds nothing to the group's fields or counts.
+    It stays on the wire because the old place's own pane asks by name and finds its group by
+    its key.
+
     LOCK-FREE, like every read here. THERE IS NO `cap` FIELD ANY MORE (D7, amended
     2026-09-08): the standing cap is deleted, so the only bound on a SKU is the shelf and
     `listable` is what the box holds. It stays on the wire as its own field rather than
@@ -13696,6 +13702,15 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
             # changing: whichever copy of a tied SKU the query returns first, the lower rank wins.
             ranked[sku] = min(rank, ranked.get(sku, rank))
 
+    # Each move's record whose card now stands in a matched group leaves the SKU-less bag for it.
+    left_behind: Dict[str, List[master.Card]] = {}
+    unfiled: List[master.Card] = []
+    for card in loose:
+        stands = _moved_card_stands_at(inventory, card.box, card.index) if card.state == master.MOVED else None
+        now_sku = str(inventory.cards[stands].sku or "").strip() if stands else ""
+        (left_behind.setdefault(now_sku, []) if now_sku in ranked else unfiled).append(card)
+    loose = unfiled
+
     # ponytail: the body built below is UNPAGED — every ranked SKU's full group, every
     # copy, in one response. Measured (round-5 Opus delta review, 2026-09-25, D271): a
     # broad hostile query (`("e " * 100)`) returns a 719KB body at 3,000 cards and 2.4MB
@@ -13763,7 +13778,7 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
                 # `listable` is `on_hand` — which is what the screen must draw, or it reports
                 # headroom against a ceiling nobody asked for.
                 "listable": on_hand,
-                "copies": [_copy_row(places, card) for card in copies],
+                "copies": [_copy_row(places, card) for card in copies + left_behind.get(sku, [])],
                 # KEPT ON THE WIRE, NOT DELETED AFTER THE SORT (F8, 2026-09-27). A screen
                 # ranking boxes or a landing row by pile size needs to know which groups
                 # share this group's own rank tier, so pile size decides only inside one

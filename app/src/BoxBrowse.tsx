@@ -1021,6 +1021,8 @@ export function BoxBrowse({
   const [boxesBusy, setBoxesBusy] = useState(false)
   /* THE BOXES WERE NEVER READ: a failed read is not an empty store. */
   const unread = boxesAnswered ? null : boxesFailure
+  /* The screen has been drawn with no box to walk, so a later box read leaves it drawn. */
+  const [drawnNoBox, setDrawnNoBox] = useState(false)
   /* WHEN THIS BROWSER LAST OPENED EACH BOX (D132) — the rail's first sort key. READ ONCE, ON
      ARRIVAL, AND NEVER RE-READ HERE (UX-215, the owner's "nothing jumps"). A press writes the
      device's map (`touchBox`), and the rail takes the new order on the next visit. Re-sorting on
@@ -1302,7 +1304,8 @@ export function BoxBrowse({
   const topTier = searchTiers[0] ?? EMPTY_GROUPS
   const topTierSoldOut = filtered && topTier.length > 0 && !tierHasLive(topTier, frozen)
   const topTierLabel = topTier.map((group) => group.names[0] ?? 'This card').join(', ')
-  const topTierCopyCount = topTier.reduce((sum, group) => sum + group.copies.length, 0)
+  /* A move's record of its old place is no copy. */
+  const topTierCopyCount = topTier.reduce((sum, group) => sum + group.copies.filter((copy) => copy.state !== 'moved').length, 0)
 
   /* THE RAIL'S ORDER IS THE HAND'S (D132): the box opened most recently on this browser first,
      then its own true index (`bid`, newest box first), then the number — `kit/dataRules.ts:
@@ -3139,6 +3142,11 @@ export function BoxBrowse({
    * boxes exist" apart from "the registry has not answered yet." Read off `boxRecords`
    * rather than `shelves` so a search with zero matching boxes never falls into this branch. */
   const noBoxesYet = boxesAnswered && boxRecords.length === 0
+  /* "STILL LOADING" IS ASKED OF THE READS, NEVER OF WHETHER A BOX WAS PICKED. A search or a filter that no box holds
+   * leaves no box to walk, so no box is read and `rows` stays null. The reads have answered all the same: the screen
+   * draws, with the search field and the way out. */
+  if (!drawnNoBox && boxesAnswered && !noBoxesYet && shelf === null && shelves.length === 0) setDrawnNoBox(true)
+  const drawable = rows !== null || (drawnNoBox && failure === null)
   /* A STORE WITH NO CARD ON HAND STILL HAS ITS DELETED BOXES: the rail draws for them, so their records are reachable. */
   /* AND THE SCREEN WAITS FOR THEM, so the shelf never arrives after first paint and pushes the walk
    * under it down (D313): until the read has answered or failed, the loading shape stands. */
@@ -3193,7 +3201,7 @@ export function BoxBrowse({
             {storeFaultSentence(unread)}
           </Retry>
         </div>
-      ) : (rows === null && failure === null && !noBoxesYet && !buriedFirst) || (boxesAnswered && buriedPending && failure === null) ? (
+      ) : (!drawable && failure === null && !noBoxesYet && !buriedFirst) || (boxesAnswered && buriedPending && failure === null) ? (
         loadingShape
       ) : null}
 
@@ -3212,7 +3220,7 @@ export function BoxBrowse({
         </div>
       ) : null}
 
-      {rows !== null && boxesAnswered && storeCards === 0 && !buriedOnly && !buriedPending ? (
+      {drawable && boxesAnswered && storeCards === 0 && !buriedOnly && !buriedPending ? (
         <div className="bn-panel">
           <EmptyState
             icon="camera"
@@ -3233,7 +3241,7 @@ export function BoxBrowse({
        * `rows.length === 0` here used to mean "the whole store is empty" back when `rows`
        * held the whole store; now it just as often means "this one box is empty," which is
        * `.browse-empty`'s own case inside the panel below, not a reason to hide the rail. */}
-      {((rows !== null && storeCards > 0) || buriedOnly) && !buriedPending ? (
+      {((drawable && storeCards > 0) || buriedOnly) && !buriedPending ? (
         <>
           {phone ? (
             <div className="browse-mobilebar">
@@ -3297,6 +3305,18 @@ export function BoxBrowse({
                       actions={
                         <Button icon="x" words="only-primary" onClick={() => setQuery('')}>
                           Clear the search
+                        </Button>
+                      }
+                    />
+                  ) : shelf === null && facetActive ? (
+                    /* No box holds the filter, so there is no box to pick and the rail draws no walk. */
+                    <EmptyState
+                      icon="filter"
+                      title="Nothing matches the filter"
+                      body="No card matches the game, set or rarity chosen."
+                      actions={
+                        <Button icon="x" words="only-primary" onClick={() => setFacetValue({})}>
+                          Clear the filter
                         </Button>
                       }
                     />
