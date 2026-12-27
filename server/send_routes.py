@@ -21,7 +21,9 @@ WHAT ONE PRESS DOES, IN ORDER, AND WHERE EACH STEP STOPS (`do_send`):
      second send while the first still runs.
   0b. PRICES FROM TODAY (`pipeline_routes.refresh_before_send`): when any run's export is from an
      earlier day (US Central), the same refresh `#/pricing` runs brings it current first. If it
-     cannot, the press stops here with a sentence, before a receipt exists.
+     cannot, the press stops here with a sentence, before a receipt exists. The press reads the
+     day once (`store/clock.judging_moment`) and this gate, the readings check and `emit` all
+     judge by it.
   1. Fetch the live export (`pipeline_routes.do_live_export`). A refusal here is the send's
      refusal: nothing was written and nothing was sent.
   2. `reconcile --live --write` over that file, so the store's `live` figures are the ones
@@ -1728,8 +1730,12 @@ def do_send(payload: dict) -> dict:
     with _press("listing"):
         # BEFORE THE REFRESH, which can write the price file itself: its `revision` then moves under the screen's own send.
         shown = _shown_prices(payload, "written" if download else "sent")
-        refreshed = pipeline_routes.refresh_before_send([d.name for d in directories], progress=lambda *_: files.mark_activity())
-        return _send(payload, directories, download, refreshed, shown)
+        # ONE PRESS, ONE DAY. A child that read its own clock after midnight would refresh and send a price never shown.
+        judged_at = store_clock.judging_moment()
+        refreshed = pipeline_routes.refresh_before_send(
+            [d.name for d in directories], progress=lambda *_: files.mark_activity(), now=judged_at
+        )
+        return _send(payload, directories, download, judged_at, refreshed, shown)
 
 
 def _shown_prices(payload: dict, step: str) -> Optional[str]:
@@ -1941,26 +1947,27 @@ def _checked_prices(payload: dict) -> List[dict]:
     return [row for row in payload["prices"] if row.get("source") == postings.SUGGESTED or not payload["runs"]]
 
 
-def _refuse_stale_readings(payload: dict, drawn: Any, step: str) -> None:
-    """A press with kept suggestions refuses `readings_stale` when a reading behind one was written
-    on an earlier US Central day (a send never prices from an export older than today). It
-    holds with or without a run: `refresh_before_send` refreshes only an old export, never the
-    reading behind a suggestion. A suggestion with no reading at all is `suggestion_changed`'s to
-    refuse, not this one's."""
-    stale = sorted(
-        row["sku"]
+def _refuse_stale_readings(payload: dict, drawn: Any, step: str, judged_at: Optional[datetime] = None) -> None:
+    """A press refuses `readings_stale` when a market reading behind a checked price (`_checked_prices`)
+    was written on an earlier US Central day than `judged_at` (a send never prices from an export
+    older than today). It holds with or without a run: `refresh_before_send` refreshes only where an
+    export is old. A price with no reading at all is not this one's to refuse."""
+    stale_rows = [
+        row
         for row in _checked_prices(payload)
         if (reading := drawn.readings.entries.get(row["sku"])) is not None
-        and store_clock.before_today(datetime.fromtimestamp(reading.at, tz=timezone.utc))
-    )
-    if stale:
+        and store_clock.before_today(datetime.fromtimestamp(reading.at, tz=timezone.utc), judged_at)
+    ]
+    if stale_rows:
+        stale = sorted(row["sku"] for row in stale_rows)
         names = [drawn.readings.entries[sku].name or sku for sku in stale]
         behind = names[0] if len(names) == 1 else f"{len(names)} cards ({resolve.a_few(names)})"
+        kept = any(row.get("source") == postings.SUGGESTED for row in stale_rows)
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "readings_stale",
             f"The market prices behind {behind} are from an earlier day, and a send needs today's. "
-            f"Nothing was {step}. Refresh the prices, then keep the suggestions again.",
+            f"Nothing was {step}. Refresh the prices, then {'keep the suggestions again' if kept else 'press again'}.",
             data={"stale": stale},
         )
 
@@ -2242,7 +2249,12 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
 
 
 def _send(
-    payload: dict, directories: Sequence[Path], download: bool, refreshed: Optional[dict] = None, shown: Optional[str] = None
+    payload: dict,
+    directories: Sequence[Path],
+    download: bool,
+    judged_at: datetime,
+    refreshed: Optional[dict] = None,
+    shown: Optional[str] = None,
 ) -> dict:
     step = "written" if download else "sent"
     _refuse_unreadable_claim()
@@ -2251,7 +2263,7 @@ def _send(
     # The suggestions rebuild from the store as the screen drew it: the fetch below rewrites the
     # live readings, and a suggestion must not be confirmed off the very export it is sent into.
     drawn = Store().read()
-    _refuse_stale_readings(payload, drawn, step)
+    _refuse_stale_readings(payload, drawn, step, judged_at)
     # WAS THERE A TAKE-OFF TO PRESS? Asked before the fetch settles the store to what TCGplayer shows.
     offered = not directories or bool(_held_take_offs(drawn, _receipts())[0])
     live_name, live_path = _fetch_live(step)
@@ -2299,7 +2311,7 @@ def _send(
     # receipt naming them rather than a claim nobody can see.
     _write(directory, record)
     try:
-        answer = _write_and_send(payload, directories, download, record, live_path, live_before, offered, shown)
+        answer = _write_and_send(payload, directories, download, record, live_path, live_before, offered, judged_at, shown)
         # WHAT THE PRESS DID TO THE KEPT SUGGESTIONS, by key, each absent when none: `held` (left out, live and
         # held), `moved` (sent at the fresh price) and `left_out` (changed past `sendguard.drift_allowed`, or gone).
         # A SKU `emit` left out (its price already shown, no copy live, moved at TCGplayer) went at no fresh price.
@@ -2416,6 +2428,7 @@ def _write_and_send(
     live_path: Path,
     live_before: Dict[str, int],
     offered: bool,
+    judged_at: datetime,
     shown: Optional[str] = None,
 ) -> dict:
     """Steps 3 on, once the receipt exists. Any exception here reaches `_settle`."""
@@ -2425,6 +2438,7 @@ def _write_and_send(
     argv = [str(pipeline_routes.BANCHI), "emit", *[str(d) for d in directories]]
     argv += ["--live-guard", str(live_path), "--send-dir", str(directory)]
     argv += ["--send-claim", stamp, "--claim-holder", str(os.getpid())]
+    argv += ["--judged-at", store_clock.iso(judged_at)]
     # THE MIXED SEND (the owner's ruling, 2026-09-24: "Allow mixed"). ONLY A PRICE THE SCREEN
     # NAMED rides this press as a price-only row, Add to Quantity 0 (round 6, B1 and B2). A
     # press that names none passes no list, and no price row can be written.
