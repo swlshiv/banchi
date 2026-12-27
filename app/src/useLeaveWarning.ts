@@ -45,7 +45,6 @@ function askThenReload(): void {
     answered = true
     /* A reload can be stopped by hand, and the page stays: from the next press on, leaving asks again. */
     onNextPress(() => {
-      answered = false
     })
   }
   window.location.reload()
