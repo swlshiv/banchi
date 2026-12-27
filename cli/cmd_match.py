@@ -777,6 +777,7 @@ def _audit_locked(say, write: bool) -> int:
     os.nice(10)  # the sweep's own level: the capture server and the feeder come first
     snapshot = Store().read()
     inventory, in_review = snapshot.inventory, set(snapshot.review.entries)
+    waiting = {entry.position for queue in (snapshot.review, snapshot.parked) for entry in queue.open_entries}
     resolved = snapshot.review.closed_reader()  # answered or closed, in either list: queues nothing
     down = snapshot.stood_down()  # of those, closed on Review without an answer (D37)
     requests, meta = [], {}
@@ -805,7 +806,8 @@ def _audit_locked(say, write: bool) -> int:
         bad = _disagrees(card, result.payload, snapshot.skus.entries)
         gone = card.state in master.TERMINAL_STATES
         closed = result.key in down
-        answered = not closed and resolved(result.key)
+        # A question still open in one list outranks a closed entry in the other: nobody answered it.
+        answered = not closed and result.key not in waiting and resolved(result.key)
         held = not closed and not answered and result.key in in_review
         say(f"{result.key:<8} {'disagree' if bad else 'agree':<9} filed {card.sku or 'no SKU'} as {card.read_name} {card.read_number}"
             + (f"; free read {result.payload.get('name')} {result.payload.get('number')}" if bad else "")
@@ -845,10 +847,11 @@ def _audit_locked(say, write: bool) -> int:
                     candidates=offered[result.key],
                 ))
     why = ", ".join(f"{code} {n}" for code, n in sorted(unchecked.items()))
+    disagree = len(found) + skipped + shut + answers  # every card in stock that disagrees, queued or not
     say(f"match audit    {len(requests)} read, {sum(unchecked.values())} not checked" + (f" ({why})" if why else "")
-        + f", {len(found)} in stock disagree, {skipped} already in review, {shut} closed on Review, "
+        + f", {disagree} in stock disagree, {skipped} already in review, {shut} closed on Review, "
         f"{answers} already answered, {queued} queued for Review ({per_card:.2f} s per card)"
-        + ("" if write else "; nothing written, add --write to queue them"))
+        + ("" if write else f"; nothing written, add --write to queue {len(found)} of them"))
     return 0
 
 
