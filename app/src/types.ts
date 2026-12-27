@@ -245,6 +245,8 @@ export type CardSummary = {
   join_again?: number
   /** The runs that hold those cards, made last first. */
   join_again_runs?: JoinAgainRun[]
+  /** On a claim correction alone: the cards it took off their listing that no Join Again gives one back. */
+  listing_off?: number
 
   /** A FILESYSTEM PATH ON THE MAC, not a URL. A browser cannot load it. Use
    *  `server.photoUrl(box, index, cid)` to display the photo — that is D6's route and the
@@ -872,6 +874,8 @@ export type BoxClaimResult = {
   join_again?: number
   /** The runs that hold those cards, made last first. */
   join_again_runs?: JoinAgainRun[]
+  /** The cards it took off their listing that no Join Again gives one back. */
+  listing_off?: number
 }
 
 /** One run of a claim correction's answer: its name, when it was made, and how many of the corrected cards
@@ -1067,7 +1071,8 @@ export type GraveyardPayload = {
  *  does NOT touch. */
 export type BoxPhotoPlan = {
   box: number
-  reclaimable: { cards: number; bytes: number; indices: number[] }
+  /** `cids` names the counted cards; the press sends it back. */
+  reclaimable: { cards: number; bytes: number; indices: number[]; cids: string[] }
   reclaimed: { cards: number; indices: number[] }
   on_hand_photos: number
 }
@@ -1083,6 +1088,8 @@ export type PhotoReclaimResult = {
   already_reclaimed: number
   /** Records whose photograph could not be read, so it was kept: no digest, no delete. */
   unreadable?: string[]
+  /** Sold cards with a photograph that the press did not name, sold after its count: kept. */
+  left_sold_since: number
 }
 
 /** Copies at each TCGplayer stage. Stages sitting at zero are omitted rather than sent as 0,
@@ -1994,12 +2001,11 @@ export type BoxRecord = {
    *  with no token falls back the same way a stale pick does (§9, Q2's fallback). */
   layout_token?: string
 
-  /** THE BOX'S CONTENT DIGEST (the strict review's finding, 2026-09-27) — `_box_digest`
-   *  over the box's own record AND every card in it, not only its dividers. `layout_token`
-   *  alone is blind to a card: a capture into a section, or a sale out of one, changes no
-   *  divider, so a freshness check against the token alone can miss it. Present only when
-   *  `GET /boxes` was asked with `with_digest=1` — the Map's Edit-layout fetch, and nothing
-   *  else, since it costs a card-by-card read every box pays for. */
+  /** THE BOX'S CONTENT DIGEST (`_layout_digest`): its dividers and their names, and each
+   *  card's identity, order, section and whether it is on hand. A whole-box press and the
+   *  Map's Confirm send it back. `layout_token` alone is blind to a card: a capture into a
+   *  section, or a sale out of one, changes no divider. Present only when `GET /boxes` was
+   *  asked with `with_digest=1`. */
   content_digest?: string
 
   /** THE TRUE INDEX OF THIS DRAWER — allocated once at its creation, never reused, and never
@@ -2554,8 +2560,7 @@ export type PricingSku = {
    *  `null` FOR A LABEL THE SERVER WILL NOT COMPOSE, exactly as `Place.label` is: the box's
    *  walk degraded, or no located record names that box any more. It is not the pooled case
    *  — a pooled copy carries `place_text`'s own string here rather than a gap (D24). What a
-   *  caller draws instead is the caller's decision, and `#/pricing` follows `BoxBrowse`'s
-   *  `no label · <key>`. */
+   *  caller draws instead is the caller's decision. */
   positions: { box: number; index: number; label: string | null; cid?: string | null; capture_id?: string | null }[]
   /** The listing record as it stood WHEN THE RUN WAS JOINED, frozen into `pricing.json`.
    *  `sold_here` rides with it since D115: `live` is the export's reading, and a screen
@@ -2603,7 +2608,7 @@ export type WithheldRecord = {
    *  answer. `decisions.parse` reads only the three keys above, so a send never sees it.
    *  `at` is the answer's first date. A release sends it back, and the server keeps it
    *  (`corpus.stamp_answers`, the owner's ruling "Keep the first date"). */
-  before?: { value: string | number | null; channel?: string; at?: string }
+  before?: { value: string | number | null; channel?: string; at?: string; source?: 'suggested' }
 }
 
 /** One run's pricing decision, as `GET .../pricing` projects the corpus for one run (D86).
@@ -2756,6 +2761,9 @@ export type CorpusAnswer = {
   /** `"price"` for `overrides`, `"unknown"` for `no_market_data`. The channel decides which
    *  gate `emit` measures the answer against, so it is carried rather than inferred. */
   channel?: string
+  /** `"suggested"` on a kept suggestion that was sent: the card's price, and not one the owner typed
+   *  (`pipeline/corpus.py` `Answer`). Absent on every other answer. */
+  source?: 'suggested'
 }
 
 /** `GET /pricing` — every listing answer this operator has given, and the standing policy.
@@ -5311,6 +5319,8 @@ export type TrendsPreloadNote = {
   unreadable: number
   failed: number
   message: string
+  /** The export of live listings was there and could not be read. It counts as one of `failed`. */
+  live_unread?: boolean
 }
 
 /** `GET /pipeline/trends-saved`: a local read, no market request. */
@@ -5343,6 +5353,8 @@ export type PriceMoversPayload = {
   unmeasured: number
   movers: PriceMover[]
   refresh: PriceRefreshNote | null
+  /** The export of live listings is there and cannot be read, so a `listed` of 0 is not "none listed". */
+  live_unread?: boolean
 }
 
 /** One day's read of a slab (D320). Money is text; a value Card Ladder did not give is null. A slab

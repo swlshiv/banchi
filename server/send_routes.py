@@ -1337,7 +1337,7 @@ def _beside_words(console: str, gone_too: bool = True) -> str:
         said += f" {', '.join(sorted(map(str, waiting)))}: a take-off is already outstanding, so no second one was written."
     gone = _gone_names(console) if gone_too else []
     if gone:
-        said += f" {resolve.gone_sentence(gone)}"
+        said += f" {resolve.gone_sentence(gone, apart=True)}"
     unjoined = _unjoined_places(console)
     if unjoined:
         said += f" Not sent, because a batch has to be joined again: {'; '.join(unjoined)}."
@@ -1954,10 +1954,12 @@ def _refuse_stale_readings(payload: dict, drawn: Any, step: str) -> None:
         and store_clock.before_today(datetime.fromtimestamp(reading.at, tz=timezone.utc))
     )
     if stale:
+        names = [drawn.readings.entries[sku].name or sku for sku in stale]
+        behind = names[0] if len(names) == 1 else f"{len(names)} cards ({resolve.a_few(names)})"
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "readings_stale",
-            f"The market prices behind {', '.join(stale)} are from an earlier day, and a send needs today's. "
+            f"The market prices behind {behind} are from an earlier day, and a send needs today's. "
             f"Nothing was {step}. Refresh the prices, then keep the suggestions again.",
             data={"stale": stale},
         )
@@ -2122,6 +2124,11 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     kept = {sku: named for sku, named in checked.items() if sku in suggested}
     try:
         book = corpus.Corpus.read()
+    except (OSError, ValueError) as exc:
+        # THE SAVED PRICES ARE NOT THE LIVE READ: the press says of them what `emit` says of the same file.
+        said, detail = cmd_emit.prices_unreadable(exc)
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "not_sendable", said, {"detail": detail}) from None
+    try:
         limit = suggest.check_setting(book.limit, suggest.DEFAULT_LIMIT, "limit")
         fresh = tcgcsv.read_export(live_path)
         prices = sendguard.live_prices(fresh.rows)
@@ -2191,15 +2198,19 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
         {s: v for s, v in checked.items() if s not in ticked and s not in unticked}, prices, limit, names
     )
     if over:
-        parts = [
-            f"{note.name or note.sku}: ${note.price} is more than {int(limit * 100)}% from the ${note.live} TCGplayer shows"
-            for note in over
-        ]
+        far = f"more than {int(limit * 100)}% from"
+        if len(over) <= 3:
+            said = "; ".join(f"{note.name or note.sku}: ${note.price} is {far} the ${note.live} TCGplayer shows" for note in over)
+        else:
+            said = (
+                f"{len(over)} prices are {far} what TCGplayer shows, among them "
+                f"{resolve.a_few([note.name or note.sku for note in over])}"
+            )
         left = left_out + gone
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "suggestion_past_cap",
-            f"{'; '.join(parts)}. Nothing was {step}.",
+            f"{said}. Nothing was {step}.",
             data={"refused": [note.as_dict() for note in over], **({"left_out": left} if left else {})},
         )
     if unticked:
@@ -2321,7 +2332,10 @@ def _keep_suggested_prices(kept: Dict[str, str], before: Optional[dict], record:
     """A KEPT SUGGESTION THAT WENT LIVE IS ITS CARD'S PRICE (D273), so the next copy lists at it and no
     older price comes back. Returns the SKUs that went. Only a published send calls this, so a press
     that was refused or that failed saves nothing. A hold is never written over, nor an answer somebody
-    saved while the press ran. A failure to save never fails a send that is already made."""
+    saved while the press ran. A failure to save never fails a send that is already made.
+
+    IT IS MARKED AS A SUGGESTION (`corpus.Answer.source`), never a price the owner typed. A price he typed at
+    the same figure stays his."""
     went = set(record.get("prices") or {}) | set(record.get("copies") or {})
     went |= {str(note.get("sku")) for note in record.get("prices_left") or [] if note.get("why") == sendguard.LEFT_ALREADY}
     went &= set(kept)
@@ -2332,8 +2346,9 @@ def _keep_suggested_prices(kept: Dict[str, str], before: Optional[dict], record:
             previous, book = corpus.Corpus.read(), corpus.Corpus.read()
             for sku in sorted(went):
                 held = book.answers.get(sku)
-                if held == before.get(sku) and not (held is not None and held.is_hold):
-                    book.answers[sku] = corpus.Answer(value=kept[sku])
+                typed = held is not None and held.source is None and (held.channel, held.value) == ("price", kept[sku])
+                if held == before.get(sku) and not typed and not (held is not None and held.is_hold):
+                    book.answers[sku] = corpus.Answer(value=kept[sku], source=postings.SUGGESTED)
             corpus.stamp_answers(previous, book, master.now())
             book.write()
     except Exception as exc:  # noqa: BLE001 — the send is already made, so no failure here may fail it

@@ -59,7 +59,7 @@ import { InventorySets } from './InventorySets'
 import { TakeOffLine } from './TakeOffLine'
 import { PositionBar } from './PositionBar'
 import { PositionLabel } from './PositionLabel'
-import { hasNoBar, PLACE_UNKNOWN, placeSaid, placeUnread, sayPlace } from './position'
+import { hasNoBar, PLACE_UNKNOWN, placeSaid, placeUnread, sayPlace, saysNoSpot } from './position'
 import { figureWrittenAt, isGone, RETIRE_REASONS, RETIRED, reasonWord, SOLD } from './cardState'
 import { useSearch } from './useSearch'
 import { useReadAgainWhenServerBack } from './useRead'
@@ -164,9 +164,10 @@ function receiptBody(place: string, ...lines: readonly (string | null)[]): strin
   return said.length === 0 ? place : `${place}. ${said.join(' ')}`
 }
 
-/** A receipt's place. Where the place cannot be read the card is named, so the receipt says which card it was. */
+/** A receipt's place. Where it names no box and section (unreadable, or pooled) the card is named, so the receipt
+ *  says which card it was. */
 function namedPlace(name: string | null, place: string): string {
-  return place === PLACE_UNKNOWN ? `${name ?? 'This card'}, ${PLACE_UNKNOWN}` : place
+  return saysNoSpot(place) ? `${name ?? 'This card'}, ${place}` : place
 }
 
 /** The place a refused press's copy was drawn at, so presses on several copies of one card read apart. */
@@ -499,6 +500,9 @@ const LEFT_BY: ReadonlyMap<string, 'sold' | 'retired'> = new Map<string, 'sold' 
   ['card_sold', 'sold'],
   [CARD_RETIRED, 'retired'],
 ])
+
+/* A sale, a retirement or a move refused this way was aimed at a card that is not where the row draws it. */
+const refusedAsGone = (code: string): boolean => LEFT_BY.has(code) || CARD_LEFT.has(code)
 
 /* A SALE OR A RETIREMENT WHOSE UNDO IS ON NO ROW (one made elsewhere, or any retirement): the words name the way the
  * card's own menu takes it back. A toast posted once the screen is gone has no Show Card, so it says to search.
@@ -958,7 +962,7 @@ function InventoryWalk({
         })
       } catch (err) {
         clearFreshSale(copy.key)
-        if (LEFT_BY.has(refusalCode(err)) || CARD_LEFT.has(refusalCode(err))) holdGone(copy)
+        if (refusedAsGone(refusalCode(err))) holdGone(copy)
         if (refusalCode(err) === ALREADY_SOLD) {
           setSold((held) => (held.includes(copy.key) ? held : [...held, copy.key]))
           /* ANOTHER DEVICE SOLD IT, AND THE ROW STILL MAY NOT MOVE. The re-read is about to
@@ -1030,7 +1034,7 @@ function InventoryWalk({
           takeOff: result.take_off ? { name: selected?.card.name ?? 'this card', state: result.take_off } : undefined,
         })
       } catch (err) {
-        if (refusalCode(err) === ALREADY_SOLD || LEFT_BY.has(refusalCode(err)) || CARD_LEFT.has(refusalCode(err))) holdGone(copy)
+        if (refusalCode(err) === ALREADY_SOLD || refusedAsGone(refusalCode(err))) holdGone(copy)
         if (refusalCode(err) === ALREADY_RETIRED) {
           setRetired((held) => (held.includes(copy.key) ? held : [...held, copy.key]))
           holdRank(copy.key)
@@ -1110,6 +1114,7 @@ function InventoryWalk({
           },
         })
       } catch (err) {
+        if (refusedAsGone(refusalCode(err))) holdGone(copy)
         const how = LEFT_BY.get(refusalCode(err))
         if (how !== undefined) {
           /* No section can take a card that left, so the dialog goes, and the toast leads to the card. */
@@ -1134,7 +1139,7 @@ function InventoryWalk({
         setBusyKey(null)
       }
     },
-    [busyKey, holdRank, boxRecords, remember, selected, cardsMoved, tellLeft, moveRefusedLeft],
+    [busyKey, holdRank, holdGone, boxRecords, remember, selected, cardsMoved, tellLeft, moveRefusedLeft],
   )
 
   const doMove = useCallback(

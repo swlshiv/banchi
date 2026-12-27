@@ -13,6 +13,8 @@ itself. So it is written below as numbers.
 `#FCFCFD`, Cabinet Grotesk, Atkinson Hyperlegible, Martian Mono, one radius, light only — no
 longer renders anywhere in `app/`. It is not marked historical here. It is gone, because a token block a reader might mistake for the current one is worse than no block at all. The two arguments that outlived it are kept and re-stated where they now apply. A palette is chosen against a rendered card rather than described in prose. A token nobody can argue with is a token the next session will quietly replace.
 
+**What comes next stands in `docs/design/design-system/`.** `spec.md` says how every screen is drawn from one set of parts, and which check holds each rule. `points.md` lists what goes on each screen, and `sheets/` holds what stood there when it was read. A rule moves into this file with the step that builds it.
+
 ## Tokens
 
 `app/src/tokens.css` holds the product colors, and **D94 is the decision entry behind everything
@@ -614,7 +616,9 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
   shipping-file 439   Shipping — the left-out count takes a line of its own under the file name
   orders  560   Orders — the buyer list moves beside the card and the walk
   orders  1000  Orders — the card pane moves beside the walk, sticky, and its photograph grows
-  bn-page 559   Pricing — the row becomes two lines, the price on the right with Market under it
+  bn-page 460   BoxShelf — the notice of a failed re-read stands beside the toolbar's presses, above a phone's width
+  bn-page 559   Pricing — the row becomes two lines, the price on the right with Market under it;
+                BoxShelf — that notice's sentence takes a second line, and Try Again draws its mark alone
   bn-page 899   Pricing — the trend leaves the row (the product view has it), and Market and Lowest become one labelled line under the facts
   (unnamed) 520, 640   RunPanel — the run detail's own steps, on `.runs-detail`
   runs    699   RunPanel — the run list and an opened run stay one pushed-nav column below this

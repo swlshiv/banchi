@@ -127,6 +127,9 @@ class Answer:
     #: — layer 1 beats layer 2 — while `blocking` stops being able to see the channel at all.
     #: The screen would then report nothing owed for a run `emit` refuses.
     channel: str = "price"
+    #: WHOSE PRICE IT IS. `store/postings.py`'s `SUGGESTED` on a kept suggestion that was sent (D273): the card's
+    #: price, and not one the owner typed, so no rule for typed prices reads it as his. `None` on every other answer.
+    source: Optional[str] = None
 
     @property
     def is_hold(self) -> bool:
@@ -217,6 +220,7 @@ class Corpus:
                     at=row.get("at"),
                     from_run=row.get("from_run"),
                     channel=str(row.get("channel") or "price"),
+                    source=row.get("source"),
                 )
             else:
                 # A BARE VALUE IS AN ANSWER WITH NO PROVENANCE, which is what a person editing
@@ -342,6 +346,7 @@ class Corpus:
                 **({"at": answer.at} if answer.at else {}),
                 **({"from_run": answer.from_run} if answer.from_run else {}),
                 **({"channel": answer.channel} if answer.channel != "price" else {}),
+                **({"source": answer.source} if answer.source else {}),
             }
             for sku, answer in sorted(self.answers.items())
         }
@@ -892,10 +897,11 @@ def clearable(
     button."* So there is no expiry here, no TTL and no auto-stale — `older_than_days` is a
     filter the operator points, spent by one press, and an answer nobody clears stands forever.
 
-    THE SET IT MAY TOUCH IS EXACTLY THE SET `stamp_answers` DATES, and that symmetry is the
-    whole safety argument rather than a tidy coincidence. That function stamps an answer when
-    `channel == "price" and not is_hold`, and its three rules each say why the other two are
-    not answers at all:
+    THE SET IT MAY TOUCH IS THE TYPED PRICES: WHAT `stamp_answers` DATES, LESS A SENT SUGGESTION,
+    and that tie to the date is the safety argument. That function stamps an answer when
+    `channel == "price" and not is_hold`. A sent suggestion (`Answer.source`) passes that test and
+    is dated, and the owner did not type it, so it is left out here. The other answers it must not
+    touch are these:
 
     - A HOLD IS NOT A PRICE (D86). `withheld` carries a reason, a watch and a note — a
       judgement the operator wrote in words. Removing one does not return a row to a blank
@@ -923,11 +929,15 @@ def clearable(
     `now` COMES FROM THE CALLER, for `stamp_answers`' reason: a module that reads a clock cannot
     be driven by a test that wants to be at a particular moment.
     """
+    from store import postings  # local: `pipeline/` must not import `store/` at module scope
+
     scope = None if skus is None else {str(sku) for sku in skus}
     out = Clear()
     for sku, answer in sorted(book.answers.items()):
         if scope is not None and sku not in scope:
             continue
+        if answer.source == postings.SUGGESTED:
+            continue  # a sent suggestion is no typed price (`Answer.source`)
         if answer.channel != "price":
             out.unknown.append(sku)
             continue

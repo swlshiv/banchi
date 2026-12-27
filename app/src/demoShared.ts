@@ -77,7 +77,23 @@ export function recentCards(cards: Record<string, Dict>, limit: number): Dict {
     .filter(([, c]) => c.photo !== null && c.name && !DEPARTED.has(String(c.state)))
     .sort((a, b) => String(b[1].captured_at).localeCompare(String(a[1].captured_at)))
     .slice(0, limit)
+    .map(([key, c]) => [key, withFinish(c)] as const)
   return { cards: Object.fromEntries(picked) }
+}
+
+/* The condition grades, copied from `store/skus.py` `GRADES`: the demo has no server to ask, and this file
+ * imports nothing. */
+const GRADES = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged']
+
+/** A recorded card with the `listing.finish` the server reads off its condition (`store/skus.py` `split_condition`).
+ *  The recording holds the condition and no listing, and a card with a SKU draws its finish from the listing. */
+function withFinish(card: Dict): Dict {
+  if (!card.sku || card.listing) return card
+  const condition = String(card.condition ?? '')
+  const grade = GRADES.find((name) => condition.startsWith(`${name} `))
+  if (grade === undefined) return card
+  const listing = { name: card.name, number: card.number ?? null, printed_total: card.printed_total ?? null }
+  return { ...card, listing: { ...listing, finish: condition.slice(grade.length + 1).trim() } }
 }
 
 /** `GET /inventory/history` — three fields a card, DERIVED from the whole-store read like `recentCards`. */

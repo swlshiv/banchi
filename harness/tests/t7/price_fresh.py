@@ -631,7 +631,25 @@ def check_refresh_route(checks: Checks) -> None:
                 checks.ok(400 <= again < 500, "11. a press inside `REFRESH_DEBOUNCE_S` of a finished run is refused", str(again))
                 forced, _raw, _ = request(w.port, "POST", "/pipeline/prices/refresh", payload={"force": True})
                 checks.equal(forced, 202, "11. and `force` presses anyway")
-                time.sleep(0.2)
+
+                def idle() -> None:
+                    end = time.time() + 60
+                    while time.time() < end:
+                        state, body, _ = request(w.port, "GET", "/pipeline/prices/refresh")
+                        if state != 200 or json.loads(body or b"{}").get("state") not in ("running", "starting"):
+                            return
+                        time.sleep(0.1)
+
+                # The saved trends note is what decides, so each press follows the end of the run before it.
+                for unread, want in ((False, 409), (True, 202)):
+                    idle()
+                    pricerefresh.preload(lambda unread=unread: {"asked": 1, "skus": {}, "live_unread": unread})
+                    pressed, body, _ = request(w.port, "POST", "/pipeline/prices/refresh", payload={})
+                    checks.equal(
+                        pressed, want,
+                        "11. a press inside the hold is taken where the trends note marks the live listings unread" if unread
+                        else "11. and is refused where the note does not",
+                    )
         finally:
             w.stub["gate"].set()
             try:
