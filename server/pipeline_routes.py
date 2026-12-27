@@ -5312,8 +5312,10 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             # THE ROW SAYS WHY ITS COPIES STAY BEHIND, whether or not it has others to send, or a listing of its own.
             said = [None if hold is None else hold.line, *(line for _heading, line in unlisted_said)]
             row["held_for_read"] = " ".join(line for line in said if line) or None
-            # A heading stands for the row's own line only where the line says the heading's one thing.
-            row["held_for_read_copies"] = 0 if hold is None or covered or unlisted_said else len(disputed_keys)
+            # A row under a heading draws this count in place of its line, so where that line also says another
+            # thing the count is 0. A row under no heading draws its whole line and keeps its count.
+            more_than_heading = bool(unlisted_said) and row["nothing_to_add"] is not None
+            row["held_for_read_copies"] = 0 if hold is None or covered or more_than_heading else len(disputed_keys)
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {
