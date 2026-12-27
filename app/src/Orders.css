@@ -367,7 +367,12 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   font-weight: 600;
 }
 .orders-walk-done p { display: flex; align-items: center; gap: var(--bn-2); }
-.orders-walk-done .bn-icon { color: var(--bn-ok); }
+.orders-walk-done p .bn-icon { color: var(--bn-ok); } /* the banner's own tick: the truck on its press keeps the press's color */
+/* WALK MODE MAKES THE BANNER THE WINDOW'S WIDTH, so its press would stand in the corner the messages rise from, and the
+   kit moves its stack only off a dialog. The press goes under the words, on the left. */
+@container orders (min-width: 560px) and (max-width: 999px) {
+  .orders-stage.is-walking .orders-walk-done { flex-direction: column; align-items: flex-start; }
+}
 /* Nothing sold and nothing shipped is no success: a plain ground. */
 .orders-walk-done.is-plain { background: var(--bn-surface-2); }
 .orders-walk-tools {
@@ -589,7 +594,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   overflow-wrap: anywhere;
 }
 .orders-line-desc { display: flex; flex-wrap: wrap; gap: var(--bn-0-5) var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
-.orders-line-desc > * + *::before { content: '·'; margin-right: var(--bn-2); color: var(--bn-ink-4); }
+/* The separator trails its fact, so a wrapped line never starts with one. */
+.orders-line-desc > :not(:last-child)::after { content: '·'; margin-left: var(--bn-2); color: var(--bn-ink-4); }
 
 /* THE FIGURE IS WHAT IS LEFT (the owner's ruling): the remaining count carries the display
    weight, and what has already gone sits under it at caption size. Never a fraction. */
@@ -994,7 +1000,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-paste-dropped .bn-icon,
 .orders-paste-note.is-problem .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
 .orders-paste-dropped .bn-mono { font-size: var(--bn-fs-sm); }
-/* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. */
+/* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. A paste refused whole
+   lists its reasons the same way, in its notice. */
+.orders-refused,
 .orders-unread ul { display: flex; flex-direction: column; gap: var(--bn-2); list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
 /* A failed press's answer in the Add Orders sheet, under the paste well or where a stand-down panel was, and the fetch
    receipt under the sign-in keep the sheet's gap between groups. Inside a panel the answer takes the panel's own gap. */
@@ -1378,6 +1386,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 /* Where the pane is hidden the walk column draws them instead, in place of its empty line. */
 @container orders (min-width: 560px) { .orders-missing.is-fallback { display: none; } }
+/* A failed walk read is said once: by the card pane, with its Try Again, where the pane is shown. The walk column keeps
+   the room of its own notice. */
+@container orders (min-width: 560px) { .orders-walk .orders-walk-unread { visibility: hidden; } }
 /* HELD FROM A MARK SOLD PRESS (`HoldWalkHeight`): the walk scrolls in place, shaded while there is more below. */
 @container orders (min-width: 560px) {
   .orders-walk[data-held] { height: var(--orders-walk-held); }
@@ -1406,7 +1417,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 /* The cards pulled for lines that are not going out, one row each: name, the place it left, the press. */
 .orders-putback { display: flex; flex-direction: column; gap: var(--bn-2); }
 .orders-putback-says { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
-.orders-putback-list { display: flex; flex-direction: column; gap: var(--bn-2); margin: 0; padding: 0; list-style: none; }
+/* Cards stand further apart than the parts of one, so a press never reads as the next card's. */
+.orders-putback-list { display: flex; flex-direction: column; gap: var(--bn-4); margin: 0; padding: 0; list-style: none; }
 .orders-putback-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--bn-2); }
 .orders-putback-name { flex: 1 1 auto; font-weight: 600; }
 .orders-putback-place { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }

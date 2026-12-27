@@ -470,6 +470,8 @@ type LineSale = {
   undoAfter: boolean
   /** It did not stand (refused, cancelled while queued, or reversed): the line skips what is left of it. */
   gone: boolean
+  /** Its write got no answer, so the store may hold the sale all the same. */
+  unanswered?: boolean
   /** Its sale write in the page's line, held so a press that cancels it before it is sent can take it back out. */
   job?: LineJob
   readonly onUndo: WalkUndoFn
@@ -499,7 +501,8 @@ const owedNoteOf = (sale: LineSale, owed: number | undefined, delta: -1 | 1): Ow
 /** What a mounted walk hears from the line, to keep its own rows and owed figures in step. */
 type LineEvent =
   | { readonly type: 'phase'; readonly copyKey: string; readonly phase: Receipt['phase']; readonly place?: string; readonly refreshed?: readonly Place[]; readonly owed?: OwedNote }
-  | { readonly type: 'drop'; readonly copyKey: string; readonly refreshed?: readonly Place[]; readonly owed?: OwedNote }
+  /* `unansweredTake` is the pick of a press that got no answer (`keepingSales`). */
+  | { readonly type: 'drop'; readonly copyKey: string; readonly refreshed?: readonly Place[]; readonly owed?: OwedNote; readonly unansweredTake?: string }
   | { readonly type: 'busy'; readonly copyKey: string | null }
 
 /* THE WALK'S SALES, at module level so they outlive any mounted walk: leaving the screen does not stop the writes
@@ -540,7 +543,8 @@ const receiptOf = (sale: LineSale): Receipt => ({
 function dropLineSale(sale: LineSale, refreshed?: readonly Place[], undone?: { readonly owed: number | undefined }): void {
   sale.gone = true
   if (lineSales.get(sale.copyKey) === sale) lineSales.delete(sale.copyKey)
-  emitLine({ type: 'drop', copyKey: sale.copyKey, refreshed, owed: undone === undefined ? undefined : owedNoteOf(sale, undone.owed, 1) })
+  const owed = undone === undefined ? undefined : owedNoteOf(sale, undone.owed, 1)
+  emitLine({ type: 'drop', copyKey: sale.copyKey, refreshed, owed, unansweredTake: sale.unanswered === true ? sale.takeKey : undefined })
 }
 
 /** A sale the server refused because the copy is no longer this tab's to sell: the row keeps its sold look and loses
@@ -590,7 +594,10 @@ async function runSell(job: Extract<LineWrite, { kind: 'sell' }>): Promise<void>
       /* The copy is gone, and only the plan says whether the store is now short of the card: without it a line with no
          other copy still asks for one and offers no press. */
       rereadWalk()
-    } else dropLineSale(sale)
+    } else {
+      sale.unanswered = failureGotNoAnswer(outcome.failure)
+      dropLineSale(sale)
+    }
   } else {
     sale.place = outcome.place
     sale.saved = true
@@ -1046,22 +1053,37 @@ function copyNamedNow(copy: WalkPlanCopy, places: readonly (Place | null)[]): Wa
  *  the stop and pick it was pressed at, in the held order, with the card's other copies (`sparesKept`). A sale keeps its
  *  Undo, and that pick and its card want the sale on top of what the answer asks for, which `askedNow` counts there. A
  *  refused press (`isSale`) adds nothing to what is wanted: its row stays, so the pane never steps to another card's
- *  Mark Sold under the pointer (D313). */
-function keepingSales(next: HeldPlan, held: HeldPlan, receipts: ReadonlyMap<string, Receipt>, onHand: OnHand | null): HeldPlan {
+ *  Mark Sold under the pointer (D313). A press that got no answer (`unanswered`, copy to pick) is kept the same way, and
+ *  where the read shows its copy is no longer on hand it reads as gone, so it offers no second sale. */
+function keepingSales(
+  next: HeldPlan,
+  held: HeldPlan,
+  receipts: ReadonlyMap<string, Receipt>,
+  unanswered: ReadonlyMap<string, string>,
+  onHand: OnHand | null,
+): HeldPlan {
   const listed = new Set(takesOf(next.plan).flatMap((take) => take.copies.map((copy) => copy.key)))
   const totals = new Map(next.totals)
+  const left = new Set(next.gone)
   let stops: readonly WalkPlanStop[] = next.plan.stops
   /* The places the new read gives, which name each box and section now. */
   const read = [...takesOf(next.plan).flatMap((one) => one.copies.map((copy) => copy.place)), ...(onHand?.places.values() ?? [])]
   for (const heldStop of held.plan.stops) {
     for (const heldTake of heldStop.takes) {
       const takeKey = rowKeyOf(heldStop.key, heldTake.sku)
-      const pressed = heldTake.copies.filter((copy) => receipts.get(copy.key)?.takeKey === takeKey && !listed.has(copy.key))
+      const pressed = heldTake.copies.filter(
+        (copy) => (receipts.get(copy.key)?.takeKey ?? unanswered.get(copy.key)) === takeKey && !listed.has(copy.key),
+      )
       if (pressed.length === 0) continue
-      const sold = pressed.filter((copy) => isSale(receipts.get(copy.key)!)).length
+      const sold = pressed.filter((copy) => receipts.has(copy.key) && isSale(receipts.get(copy.key)!)).length
       const stop = stops.find((one) => one.key === heldStop.key)
       const take = stop?.takes.find((one) => one.sku === heldTake.sku)
       const owed = refsOf(next.plan, heldTake.sku)
+      /* A take lists every copy on hand, so one it leaves out has left. With no take, the on-hand read says so. */
+      for (const copy of pressed) {
+        if (receipts.has(copy.key)) continue
+        if (take !== undefined || (onHand?.skus.has(heldTake.sku) === true && !onHand.places.has(copyIdOf(copy)))) left.add(copy.key)
+      }
       let copies = take?.copies ?? sparesKept(heldTake, next.plan, onHand, held.gone).filter((copy) => !pressed.some((one) => one.key === copy.key))
       for (const copy of pressed) copies = putBack(copies, copy, heldTake.copies, (one) => one.key)
       /* A pick with no copy at its stop draws no row, so a pressed spare's pick keeps it there. */
@@ -1080,7 +1102,7 @@ function keepingSales(next: HeldPlan, held: HeldPlan, receipts: ReadonlyMap<stri
       }
     }
   }
-  return stops === next.plan.stops ? next : { ...next, plan: { ...next.plan, stops: [...stops] }, totals }
+  return stops === next.plan.stops ? next : { ...next, plan: { ...next.plan, stops: [...stops] }, totals, gone: left }
 }
 
 /** The copies of the SKU the answer says the store cannot supply. */
@@ -1443,8 +1465,11 @@ export function useOrderWalk({
      or did not answer, loses its receipt and may still be why its order closed. A walk that starts over keeps only
      those of the sales still in the line. */
   const pressedFor = useRef(new Set<string>())
+  /* The presses that got no answer, each copy with its pick: they have no receipt, and keep their rows all the same. */
+  const unanswered = useRef(new Map<string, string>())
   const startReceipts = () => {
     const inLine = lineReceipts()
+    unanswered.current = new Map()
     pressedFor.current = new Set([...inLine.values()].flatMap((receipt) => receipt.orders))
     commitReceipts(inLine)
   }
@@ -1540,7 +1565,7 @@ export function useOrderWalk({
           gone: NO_SOLD,
           waived: NO_WAIVED,
         }
-        return same ? keepingSales(fresh, held, standing, onHand) : fresh
+        return same ? keepingSales(fresh, held, standing, unanswered.current, onHand) : fresh
       }
       const next: HeldPlan = (same ? holdWalk(held, answer, standing, onHand) : null) ?? drawnAnew()
       if (back.length > 0) commitReceipts(standing)
@@ -1709,6 +1734,7 @@ export function useOrderWalk({
     }
     if (event.owed !== undefined) applyOwed(event.owed)
     if (!receiptsRef.current.has(event.copyKey)) return
+    if (event.type === 'drop' && event.unansweredTake !== undefined) unanswered.current.set(event.copyKey, event.unansweredTake)
     /* The receipt changes first, so an undone copy is there again when its refreshed place lands. */
     if (event.type === 'drop') dropSale(event.copyKey)
     /* A phase that carries a place is the sale's own answer: the server has it. */
@@ -2506,7 +2532,7 @@ export function WalkList({
   }
   if (walk.failure !== null) {
     return (
-      <Notice tone="warn" title={WALK_UNREAD}>
+      <Notice tone="warn" title={WALK_UNREAD} className="orders-walk-unread">
         Pick a buyer again, or reload the page.
       </Notice>
     )

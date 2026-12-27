@@ -15715,8 +15715,8 @@ def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.O
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where} wants {quantity!r} copies; send a whole number of at "
-            f"least 1. A fraction is refused rather than rounded.",
+            f"{where} wants {quantity!r} copies, and a line needs a whole number "
+            f"of at least 1.{unwritten}",
         )
 
     # VALIDATED HERE EVEN THOUGH `store/orders.py` LEAVES IT UNVALIDATED ON PURPOSE. That
@@ -16024,7 +16024,8 @@ def do_order_ingest(payload: dict) -> dict:
         "unchanged": report.unchanged,
         "total": report.total,
         "wrote_nothing": report.wrote_nothing,
-        "summary": report.summary,
+        # A post that stored nothing says so, not a count of no orders.
+        "summary": report.summary if stored else "No order added.",
         "keys": stored,
         "unread": unread,
     }

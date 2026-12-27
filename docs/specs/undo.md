@@ -385,7 +385,7 @@ T7's `check_undo_until_built_on` proves each one.
   and the order line it was pulled for is marked filled by hand. `Orders.tsx`'s `PutBackList` follows the same
   order. "Put Back" is the plain reversal of the pull. Only a row that refuses `sale_built_on` then offers "This Card
   Is Still Here", and it says to press only with the card in hand. A hand-filled copy on a canceled order reads
-  "Closed by Hand", never "Already Sold".
+  "Closed by Hand", and a copy pulled for it reads "Pulled", since it sold nothing.
 - **UN-14, screen half.** `Inventory.tsx`'s `Receipt.kind` includes `'move'`. `doMove` folds a move into the same
   `remember` and `receipts` list that a sale or retirement uses. `U` and the toast's own Undo reach it, ranked the
   same way. `Receipt` keeps the transplant's current box, index and capture id. On `move_built_on`, an ordinary

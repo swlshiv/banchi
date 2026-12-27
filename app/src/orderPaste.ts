@@ -350,3 +350,25 @@ export function readPaste(text: string): PasteReading {
     refused: told,
   }
 }
+
+/** How the server closes the refusal of a post it stored nothing from. */
+const UNWRITTEN = ' Nothing was written.'
+
+/** THE SERVER'S REFUSAL OF A WHOLE PASTE, ONE ENTRY PER ORDER. The route joins each order's reason into one message, and
+ *  each reason names its order as "order <number>". A sentence that names another order starts that order's entry; any
+ *  other sentence stays with the one before. Null where the message is no such refusal, or names fewer than two. */
+export function refusalByOrder(message: string, numbers: readonly string[]): readonly string[] | null {
+  if (!message.endsWith(UNWRITTEN)) return null
+  /* The longest first, so a number that holds another is read as itself. */
+  const longest = [...numbers].sort((one, other) => other.length - one.length)
+  const entries: { readonly number: string; said: string }[] = []
+  for (const sentence of message.slice(0, -UNWRITTEN.length).split(/(?<=\.) /)) {
+    const words = `${sentence} `.replace(/[,.'] /g, ' ')
+    const number = longest.find((one) => words.includes(`rder ${one} `))
+    const last = entries.at(-1)
+    if (number !== undefined && number !== last?.number) entries.push({ number, said: sentence })
+    else if (last !== undefined) last.said = `${last.said} ${sentence}`
+    else return null
+  }
+  return entries.length > 1 ? entries.map((entry) => entry.said) : null
+}
