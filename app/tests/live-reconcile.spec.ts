@@ -74,7 +74,7 @@ async function open(
   report: string = REPORT,
   refusal: string = REFUSAL,
   /* The route's own field: the command's counts, or null where it printed none. */
-  counts: { copies: number; recorded: number } | null = null,
+  counts: { copies: number; recorded: number; caught_up?: number } | null = null,
 ): Promise<Wire[]> {
   const wire: Wire[] = []
   await page.route(/\/pipeline\/reconcile-live$/, async (route) => {
@@ -280,6 +280,17 @@ test('a live check that would only record listings never says that nothing would
   await pick(page)
   const notice = panel(page).locator('.bn-notice')
   await expect(notice).toContainText('record 2 listings')
+  await expect(notice).not.toContainText(/nothing[^.]*would change|would change nothing/i)
+})
+
+/* A sale the export already shows corrects no copy, and a match still raises what is for sale. */
+test('a live check that only drops sales the export already shows never says that nothing would change', async ({ page }) => {
+  await open(page, undefined, REPORT, REFUSAL, { copies: 0, recorded: 0, caught_up: 2 })
+  await pick(page)
+  const notice = panel(page).locator('.bn-notice')
+  await expect(notice).toContainText('2 sales')
+  await expect(notice).toContainText('may go up')
+  await expect(notice).toContainText('Match the store')
   await expect(notice).not.toContainText(/nothing[^.]*would change|would change nothing/i)
 })
 
