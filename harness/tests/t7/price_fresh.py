@@ -969,6 +969,13 @@ def check_listed_count_agrees(checks: Checks) -> None:
         export(read_at + 2000, 3)
         checks.equal(listed(), "3", "13. a later export that already holds the sale takes nothing off again")
 
+        export(read_at + 3000, 4)
+        stand(4, read_at + 3000)
+        sell(read_at + 3060)
+        with Store().write() as snapshot:
+            snapshot.inventory.listing(DUNSPARCE_SKU).observe_live(3, stamp_of(read_at + 3120))
+        checks.equal(listed(), "3", "13. a store reading newer than the live export is the count, over the export's")
+
 
 # ------------------------------------------------------------------------------ 21
 
