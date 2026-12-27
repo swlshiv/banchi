@@ -5290,7 +5290,20 @@ const TWO_SETS = sharing(70, [
   row(2, '195.21', { set: 'Jungle', number: '027/064' }),
 ])
 const TWO_FINISHES = sharing(71, [row(3, '7.72'), row(4, '195.21', { condition: 'Near Mint Holofoil' })])
-const TWO_NUMBERS = sharing(72, [row(5, '7.72', { number: '014/132' }), row(6, '195.21', { number: '143/132' })])
+/* The listing names carry the row's own number, as TCGplayer writes two cards of one name in one set. */
+const TWO_NUMBERS = sharing(72, [
+  row(5, '7.72', { name: 'Articuno - 032/159', number: '032/159' }),
+  row(6, '195.21', { name: 'Articuno - 161/159', number: '161/159' }),
+])
+const TWO_SHORT_NUMBERS = sharing(77, [
+  row(22, '7.72', { name: 'Luxio (41)', number: '041/132' }),
+  row(23, '195.21', { name: 'Luxio (42)', number: '042/132' }),
+])
+/* A bracket that is not the row's own number is part of the name. */
+const OTHER_BRACKET = sharing(78, [row(24, '7.72', { name: 'Luxio', number: '041/132' }), row(25, '195.21', { name: 'Luxio (25)', number: '042/132' })])
+const LONG_SET = 'Scarlet and Violet Black Star Promotional Cards Special Illustration Collection Anniversary Celebration Gallery'
+/* One set too long for a line of facts, with the price-only note after it. */
+const LONG_SHARED = sharing(79, [row(26, '7.72', { set: LONG_SET }), row(27, '195.21', { set: LONG_SET })])
 const PRICE_ALONE = sharing(73, [row(7, '7.72'), row(8, '195.21')])
 const TWO_NAMES = sharing(74, [row(9, '7.72', { name: 'Dunsparce' }), row(10, '195.21', { name: 'Dudunsparce ex' })])
 
@@ -5358,14 +5371,46 @@ test('two answers with one name and two finishes each lead with the finish, and 
 })
 
 test('two answers with one name, one set and two numbers each lead with the number', async ({ page }) => {
-  await open(page, [TWO_NUMBERS])
-  const { answers, above } = await seen(page)
-  for (const [at, number] of [[0, '014/132'], [1, '143/132']] as const) {
-    expect(answers[at], `answer ${at + 1} leads with its number`).toMatch(new RegExp(`^(#|No\\.? ?|Number )?${number}`))
-    expect(answers[at], `answer ${at + 1} repeats the shared name`).not.toContain(SHARED)
-    expect(answers[at], `answer ${at + 1} repeats the shared set`).not.toContain('ME01')
+  await open(page, [TWO_NUMBERS, TWO_SHORT_NUMBERS])
+  for (const [name, sku, numbers] of [['Articuno', '8710005', ['032/159', '161/159']], ['Luxio', '87100022', ['041/132', '042/132']]] as const) {
+    await expect(page.locator(`.review-candidate[title="SKU ${sku}"]`)).toBeVisible()
+    const { answers, above } = await seen(page)
+    for (const [at, number] of numbers.entries()) {
+      expect(answers[at], `${name} answer ${at + 1} leads with its number`).toMatch(new RegExp(`^(#|No\\.? ?|Number )?${number}`))
+      expect(answers[at], `${name} answer ${at + 1} repeats the shared name`).not.toContain(name)
+      expect(answers[at], `${name} answer ${at + 1} repeats the shared set`).not.toContain('ME01')
+    }
+    expect(times(above, name), `${name} is said once above the answers`).toBe(1)
+    expect(above, `the name above the ${name} answers still carries one row's number`).not.toMatch(/ - \d|\(\d/)
+    await page.locator('.review-action', { hasText: 'Skip' }).click()
   }
-  expect(times(above, SHARED), 'the shared name is said once above the answers').toBe(1)
+})
+
+test('two answers with one name beside a third card each lead with what differs, and the third leads with its name', async ({ page }) => {
+  await open(page, [sharing(76, [
+    row(15, '7.72', { set: 'Base Set', number: '011/102' }),
+    row(16, '195.21', { set: 'Jungle', number: '027/064' }),
+    row(17, '3.00', { name: 'Dunsparce' }),
+  ])])
+  const { answers } = await seen(page)
+  for (const [at, set, number] of [[0, 'Base Set', '011/102'], [1, 'Jungle', '027/064']] as const) {
+    expect(answers[at], `answer ${at + 1} of the pair leads with its set`).toMatch(new RegExp(`^${set}`))
+    expect(answers[at], `answer ${at + 1} of the pair carries its number`).toContain(number)
+    expect(answers[at], `answer ${at + 1} of the pair carries its own name, which no line above can say`).toContain(SHARED)
+  }
+  expect(answers[2], 'the third answer leads with its name').toMatch(/^Dunsparce\b/)
+})
+
+test('in a longer list, a pair that no card fact tells apart says so on its answers', async ({ page }) => {
+  await open(page, [sharing(80, [
+    row(18, '7.72'),
+    row(19, '195.21'),
+    row(20, '3.00', { name: 'Dunsparce' }),
+    row(21, '3.00', { name: 'Dunsparce' }),
+  ])])
+  const { answers } = await seen(page)
+  for (const at of [0, 1]) expect(answers[at], `answer ${at + 1} does not say the price is the one difference`).toContain(`Only the price differs between the ${SHARED} answers.`)
+  for (const at of [2, 3]) expect(answers[at], `answer ${at + 1} does not say nothing on file differs`).toContain('Nothing on file tells the Dunsparce answers apart.')
 })
 
 test('two answers that differ in price alone say so in words', async ({ page }) => {
@@ -5378,10 +5423,16 @@ test('two answers that differ in price alone say so in words', async ({ page }) 
 })
 
 test('control: two answers with two names still lead with the name', async ({ page }) => {
-  await open(page, [TWO_NAMES])
+  await open(page, [TWO_NAMES, OTHER_BRACKET])
   const { answers } = await seen(page)
   expect(answers[0]).toMatch(/^Dunsparce\b/)
   expect(answers[1]).toMatch(/^Dudunsparce ex\b/)
+
+  await page.locator('.review-action', { hasText: 'Skip' }).click()
+  await expect(page.locator('.review-candidate[title="SKU 87100024"]')).toBeVisible()
+  const bracket = (await seen(page)).answers
+  expect(bracket[0]).toMatch(/^Luxio\b/)
+  expect(bracket[1], 'a bracket that is not the row\'s own number was cut from the name').toMatch(/^Luxio \(25\)/)
 })
 
 test('the word Market is said once beside two prices, and on neither answer', async ({ page }) => {
@@ -5394,19 +5445,27 @@ test('the word Market is said once beside two prices, and on neither answer', as
 })
 
 test('the first answer starts at the same height on each card, whatever the answers share', async ({ page }) => {
-  await open(page, [TWO_NAMES, TWO_SETS, TWO_FINISHES, TWO_NUMBERS, PRICE_ALONE])
-  const tops: number[] = []
-  for (const sku of ['8710009', '8710001', '8710003', '8710005', '8710007']) {
-    const first = page.locator(`.review-candidate[title="SKU ${sku}"]`)
-    await expect(first).toBeVisible()
-    await settleAnimations(page)
-    tops.push(await first.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY)))
-    await page.locator('.review-action', { hasText: 'Skip' }).click()
+  await open(page, [TWO_NAMES, TWO_SETS, TWO_FINISHES, TWO_NUMBERS, PRICE_ALONE, LONG_SHARED])
+  for (const width of [1440, 820]) {
+    await setViewport(page, { width, height: DESK.height })
+    await page.reload()
+    await settleFonts(page)
+    const tops: number[] = []
+    for (const sku of ['8710009', '8710001', '8710003', '8710005', '8710007', '87100026']) {
+      const first = page.locator(`.review-candidate[title="SKU ${sku}"]`)
+      await expect(first).toBeVisible()
+      await settleAnimations(page)
+      tops.push(await first.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY)))
+      if (sku === '87100026') {
+        const lines = await page.locator('.review-shared-meta').evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+        expect(lines, `the long set name's facts are not two lines at ${width}, so this case no longer proves the wrap`).toBe(2)
+      }
+      await page.locator('.review-action', { hasText: 'Skip' }).click()
+    }
+    expect(tops, `the first answer moved between cards at ${width} (two names, two sets, two finishes, two numbers, price alone, wrapped facts)`).toEqual(tops.map(() => tops[0]))
   }
-  expect(tops, 'the first answer moved between cards (two names, two sets, two finishes, two numbers, price alone)').toEqual(tops.map(() => tops[0]))
 })
 
-const LONG_SET = 'Scarlet and Violet Black Star Promotional Cards Special Illustration Collection Anniversary Celebration Gallery'
 
 test('a long set name wraps in its answer and is never cut at 1440, 820 and 720', async ({ page }) => {
   await open(page, [sharing(75, [row(11, '7.72', { set: `${LONG_SET} One`, number: '011/102' }), row(12, '195.21', { set: `${LONG_SET} Two`, number: '027/064' })])])
