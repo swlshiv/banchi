@@ -7095,7 +7095,7 @@ for (const { title, besideCanceled, reason, lines } of STOOD_CASES) {
     /* The success ground is the kit's ok tint, laid over the surface as a flat gradient. */
     const grounds = await done.evaluate((el) => {
       const probe = document.createElement('div')
-      probe.style.background = 'linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint))'
+      probe.style.background = 'linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface)'
       el.parentElement!.append(probe)
       const ok = getComputedStyle(probe).backgroundImage
       probe.remove()
