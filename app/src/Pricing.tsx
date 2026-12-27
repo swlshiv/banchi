@@ -2357,7 +2357,7 @@ export function Pricing() {
       const sent = readsAsSuggestion(row.sku)
       /* A SENT FIGURE THAT TODAY'S SUGGESTION HAS LEFT is not "Suggested": the reason line names today's figure. */
       const today = one ?? liveBySku.get(row.sku)
-      if (sent && typeof standing === 'string' && today?.source === 'Suggested' && today.price !== null && centsOf(standing) !== centsOf(today.price)) return 'Last Sent'
+      if (sent && typeof standing === 'string' && today?.source === 'Suggested' && today.price !== null) return 'Last Sent'
       const whose = sent ? 'Suggested' : 'You'
       if (one !== undefined) {
         const typed = typeof standing === 'string' && standing.trim() !== '' ? (moneyField(standing) ?? standing.trim()) : null
