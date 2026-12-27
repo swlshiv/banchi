@@ -273,7 +273,7 @@ test('a failed map Undo says the map is current only after the re-read', async (
 
 /* The read after a lost Undo can fail too. The old map and the steps for the hands still stand then, so the words that
    the map may be out of date, and their press, stand by the Undo: the toolbar is a screen and more above it. */
-test('a map Undo with no answer, whose read fails too, offers to read the boxes beside it, in view', async ({ page }) => {
+for (const wait of ["event", "button"]) test("a map Undo whose read fails too, late status probe, waits by " + wait, async ({ page }) => {
   const filler = Array.from({ length: 14 }, (_, i) => box(10 + i, `Filler ${i + 1}`, [section(1, null, 20)]))
   await setViewport(page, { width: 1440, height: 600 })
   await openShelf(page, RESULT, [...BOXES, ...filler])
@@ -305,7 +305,19 @@ test('a map Undo with no answer, whose read fails too, offers to read the boxes 
   await afterPaint(page)
   await expect(undo, 'the page left the press that was made').toBeInViewport()
   await expect(again).toBeInViewport()
-  release()
+  await page.route(/\/status$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.fallback()
+  })
+  if (wait === "event") {
+    const failedRead = page.waitForEvent("requestfailed", (r) => new URL(r.url()).pathname === "/boxes")
+    release()
+    await failedRead
+    await afterPaint(page)
+  } else {
+    release()
+    await expect(undo).toBeEnabled()
+  }
   await expect(page.locator('.shelf-receipt')).toContainText('did not confirm the undo')
   await expect(again, 'the second refusal pushed the notice out of view').toBeInViewport()
 
