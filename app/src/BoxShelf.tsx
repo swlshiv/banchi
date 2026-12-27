@@ -838,7 +838,13 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         )}
       </div>
 
-      {records !== null && working.length > 0 ? <p className="shelf-order">Most recent first</p> : null}
+      {/* A move's two boxes stand source first, whichever was used last, so the words are hidden there. They keep
+          their line, so nothing under them shifts. */}
+      {records !== null && working.length > 0 ? (
+        <p className="shelf-order" data-pair={pairReady ? 'true' : undefined}>
+          Most recent first
+        </p>
+      ) : null}
 
       {editing && lifted !== null && source !== null && range !== null ? (
         <LiftBar

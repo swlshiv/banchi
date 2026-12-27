@@ -33,7 +33,8 @@ this layout is recorded only in a comment in `BoxShelf.css`. No decision entry h
 
 - **The boxes run most recent first**, as the box list does (`app/src/kit/dataRules.ts`
   `boxesMostRecentFirst`), and the words "Most recent first" stand over them. The order is read once,
-  as the map opens, so it holds still in Layout. A box the draft makes goes last.
+  as the map opens, so it holds still in Layout. A box the draft makes goes last. The two boxes of a
+  move stand source first, so the words are hidden there and keep their line.
 - **The box head** shows its name and its cards on hand. No box number shows.
 - **One block per section.** Its width follows its count against the fullest section on the shelf,
   from 7rem to 16rem. A row that is short of room shrinks its blocks. A block is never narrower than

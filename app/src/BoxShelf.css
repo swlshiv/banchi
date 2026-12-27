@@ -29,6 +29,7 @@
   margin: 0 0 calc(var(--bn-1) * -1);
   padding: 0 var(--bn-1);
 }
+.shelf-order[data-pair] { visibility: hidden; }
 .shelf-end { flex: none; }
 
 /* THE BAR HOLDS THE HEIGHT OF ONE LINE OF NOTICE (`.shelf-answer-line`), so a re-read that fails moves neither the
