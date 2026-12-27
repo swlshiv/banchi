@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, expectSizedPhoto, stubSignIn, stubStore, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS, covered, offerKeptUp, offerReload, openScreen, pageBuiltFrom, raiseRefusal, unloadPrevented } from './shell'
+import { sealEveryTest, expectSizedPhoto, stubSignIn, stubStore, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS, covered, expectSealed, offerKeptUp, offerReload, openScreen, pageBuiltFrom, PLAIN_SCREEN, raiseRefusal, sealPage, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -12024,23 +12024,32 @@ for (const [when, group, before, says, goes] of [
 }
 
 /* A MASS CLEAR AND A RESTORE CHANGE THE STORE, AND A LISTED CARD A RUN HOLDS SHOWS WHAT IT GOES AT. */
-for (const [when, sendsFirst] of [
-  ['after a send of the suggestion', true],
-  ['with no send between', false],
+for (const [when, sendsFirst, leaves] of [
+  ['after a send of the suggestion', true, false],
+  ['with no send between', false, false],
+  ['after a move to another screen and back', false, true],
 ] as const) {
   test(`one list: a mass clear drops a price typed this visit on a listed card, and its Undo brings it back, ${when}`, async ({ page }) => {
     await setViewport(page, { width: 1440, height: 900 })
     const wire = await open(page, {
       ...savedSmite(null),
       /* After the Undo the store holds the price again. */
-      decisions: (seen) =>
-        seen.some((r) => r.path === '/pricing/restore') ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000004': '9.00' } } : null,
+      decisions: (seen) => {
+        const saved = seen.some((r) => r.path === '/pricing/restore') || (!seen.some((r) => r.path === '/pricing/clear') && sentAnswers(seen)['9000004'] !== undefined)
+        return saved ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000004': '9.00' } } : null
+      },
       clearable: { days: { '9000004': 5 }, holds: 0, unknown: 0 },
       clear: () => ({ ok: true, cleared: { '9000004': { value: '9.00' } }, count: 1, holds: 0, unknown: 0, undated: 0, answers: 0, revision: 'rev-cleared' }),
     })
     await smiteField(page).fill('9.00')
     await smiteField(page).press('Tab')
     await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
+    if (leaves) {
+      await openScreen(page, PLAIN_SCREEN)
+      await expect(page.locator(VIEW), 'precondition: Pricing is left').toHaveCount(0)
+      await openScreen(page, VIEW_ROUTE.slice(1))
+      await expect(smiteField(page), 'precondition: the price is drawn again').toHaveValue('9.00')
+    }
     await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
     await page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true }).getByRole('button', { name: /^Clear 1 / }).click()
     const toast = page.locator('.bn-toast', { has: page.getByRole('button', { name: 'Undo' }) }).last()
@@ -12060,6 +12069,201 @@ for (const [when, sendsFirst] of [
     }
   })
 }
+
+/* A PRICE TYPED ON A LIVE LISTING STAYS TYPED until it has gone to TCGplayer or he takes it back. The visit is the life
+   of the tab (D273), so a move to another screen and a reload of the tab keep it, and a new tab does not have it. */
+const PRICING_HASH = VIEW_ROUTE.slice(1)
+/** Two live listings: one whose card a batch holds, so the store saves a typed price, and one that no batch holds. */
+const KEPT = [
+  { who: 'a batch holds', sku: '9000005', name: 'Nunu', asking: '2.00' },
+  { who: 'no batch holds', sku: '9000003', name: 'Pecharunt ex', asking: '2.85' },
+] as const
+type Kept = (typeof KEPT)[number]
+/** The two listings as the server answers them. `seen` is the wire of the tab that saves, `now` TCGplayer's price where
+ *  it has moved, `sentPrice` the figure a published send named and TCGplayer does not show yet. */
+function keptStore(seen: () => Wire[], now: () => Record<string, string> = () => ({}), sentPrice: () => Record<string, string> = () => ({})): Parameters<typeof open>[1] {
+  const asks = (one: Kept) => now()[one.sku] ?? one.asking
+  return {
+    skus: () => [sku(), atCap('9000005', 'Nunu', asks(KEPT[0]))],
+    live: () =>
+      KEPT.map((one) => ({
+        ...listing(one.sku, one.name, 'at_rule', asks(one), asks(one)),
+        ...(sentPrice()[one.sku] === undefined ? {} : { sent_price: sentPrice()[one.sku] }),
+      })),
+    decisions: () => {
+      const saved = sentAnswers(seen())
+      return Object.keys(saved).length === 0 ? null : { rule: 'match', basis: 'market', sub_threshold: null, overrides: saved }
+    },
+  }
+}
+const keptField = (page: Page, one: Kept) => rowNamed(page, one.name).getByRole('textbox', { name: `Price for ${one.name}` })
+/** Types `text` on the listing, and waits for the save where a batch holds the card. */
+async function typeKept(page: Page, wire: Wire[], one: Kept, text: string): Promise<void> {
+  await keptField(page, one).fill(text)
+  await keptField(page, one).press('Tab')
+  if (one.who === 'a batch holds') await expect.poll(() => sentAnswers(wire)[one.sku], 'the store holds the typed price').toBe(text)
+}
+/** Leaves Pricing for another screen and comes back, or reloads the tab. */
+async function leaveAndReturn(page: Page, how: 'a move to another screen' | 'a reload'): Promise<void> {
+  if (how === 'a reload') await page.reload()
+  else {
+    await openScreen(page, PLAIN_SCREEN)
+    await expect(page.locator(VIEW), 'precondition: Pricing is left').toHaveCount(0)
+    await openScreen(page, PRICING_HASH)
+  }
+  await expect(rowNamed(page, 'Pecharunt ex'), 'precondition: the list is drawn again').toBeVisible()
+}
+/** Every browser question the page asks from here on. Each is answered yes. */
+function questionsAsked(page: Page): string[] {
+  const asked: string[] = []
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type())
+    void dialog.accept()
+  })
+  return asked
+}
+/** Presses Send and answers the prices that this press named for the listing. */
+async function sendNames(page: Page, wire: Wire[], one: Kept): Promise<NamedPrice[]> {
+  const before = sendPosts(wire).length
+  await page.getByRole('button', { name: /^Send .*to TCGplayer$/i }).click()
+  await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(before + 1)
+  return ((sendPosts(wire)[before]?.body as { prices?: NamedPrice[] }).prices ?? []).filter((named) => named.sku === one.sku)
+}
+
+for (const one of KEPT) {
+  for (const how of ['a move to another screen', 'a reload'] as const) {
+    test(`one list: a price typed on a listing that ${one.who} stays typed over ${how}, and the next send carries it`, async ({ page }) => {
+      await setViewport(page, { width: 1440, height: 900 })
+      const questions = questionsAsked(page)
+      let wire: Wire[] = []
+      const sent: Record<string, string> = {}
+      wire = await open(page, keptStore(() => wire, undefined, () => sent))
+      await typeKept(page, wire, one, '2.25')
+      await leaveAndReturn(page, how)
+      await expect(keptField(page, one), `the typed price is gone after ${how}`).toHaveValue('2.25')
+      if (how === 'a move to another screen') expect(questions, 'a move that loses nothing asked a question').toEqual([])
+      expect(await sendNames(page, wire, one), 'the send left out the price he typed').toEqual([{ sku: one.sku, price: '2.25', was: one.asking }])
+      /* IT WENT. The same tab, reloaded, does not send it a second time. */
+      sent[one.sku] = '2.25'
+      await leaveAndReturn(page, 'a reload')
+      expect(await sendNames(page, wire, one), 'a price that was sent went again after a reload').toEqual([])
+    })
+  }
+
+  test(`one list: a typed price kept over a move, then taken back, stays taken back, on a listing that ${one.who}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    let wire: Wire[] = []
+    wire = await open(page, keptStore(() => wire))
+    await typeKept(page, wire, one, '2.25')
+    await leaveAndReturn(page, 'a move to another screen')
+    await expect(keptField(page, one), 'the typed price is gone after a move').toHaveValue('2.25')
+    await keptField(page, one).fill('')
+    await keptField(page, one).press('Tab')
+    if (one.who === 'a batch holds') await expect.poll(() => sentAnswers(wire)[one.sku], 'the store drops the price he took back').toBeUndefined()
+    await leaveAndReturn(page, 'a reload')
+    await expect(keptField(page, one), 'a price he took back came again').not.toHaveValue('2.25')
+    expect(await sendNames(page, wire, one), 'a price he took back was sent').toEqual([])
+  })
+
+  for (const when of ['while he was on another screen', 'at the press'] as const) {
+    test(`one list: TCGplayer’s price moved ${when}, so a typed price stays unsent and its row says why, on a listing that ${one.who}`, async ({ page }) => {
+      await setViewport(page, { width: 1440, height: 900 })
+      let wire: Wire[] = []
+      const moved: Record<string, string> = {}
+      /* THE SEND'S OWN LIVE READ FOUND THE MOVE (`sendguard.price_changes`, `live_moved`): the rest went, and the
+         receipt names this price under `prices_left`. */
+      const left = { sku: one.sku, name: one.name, why: 'live_moved', price: '2.25', live: '2.60', shown: one.asking, copies: 0 }
+      wire = await open(page, {
+        ...keptStore(() => wire, () => moved),
+        send: () => {
+          const found = when === 'at the press' && moved[one.sku] === undefined
+          if (found) moved[one.sku] = '2.60'
+          return { status: 200, body: { send: sendSummary({ prices_left: found ? [left] : [] }), console: '' } }
+        },
+      })
+      await typeKept(page, wire, one, '2.25')
+      const row = rowNamed(page, one.name)
+      await expect(row, 'precondition: the row does not speak of TCGplayer').not.toContainText('TCGplayer')
+      if (when === 'at the press') {
+        const reread = page.waitForResponse(/\/pipeline\/pricing/)
+        await sendNames(page, wire, one)
+        await reread
+      } else {
+        moved[one.sku] = '2.60'
+        await leaveAndReturn(page, 'a move to another screen')
+      }
+      await expect(keptField(page, one), 'the typed price that did not go is gone from its field').toHaveValue('2.25')
+      await expect(row, 'the row does not say that TCGplayer’s price changed').toContainText('TCGplayer')
+      await expect(row, 'the row only asks him to type again, with no reason').not.toContainText('Not sent. Retype it.')
+      expect(await sendNames(page, wire, one), 'a price typed against an old live price rode by itself').toEqual([])
+    })
+  }
+
+  test(`one list: a downloaded file does not take away a price typed on a listing that ${one.who}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    let wire: Wire[] = []
+    const written = sendSummary({ kind: 'download', state: 'written', published_at: null })
+    wire = await open(page, {
+      ...keptStore(() => wire),
+      send: (body) => ({ status: 200, body: { send: body.download === true ? written : sendSummary(), console: '' } }),
+      sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [written] } : SENDS_NONE),
+    })
+    await typeKept(page, wire, one, '2.25')
+    const reread = page.waitForResponse(/\/pipeline\/pricing/)
+    await page.getByRole('button', { name: 'Download' }).click()
+    await page.getByRole('button', { name: 'Write the file' }).click()
+    await expect(page.locator('.send-files a'), 'precondition: the file is written').toBeVisible()
+    await reread
+    expect(await sendNames(page, wire, one), 'a price that was never published left the send').toEqual([{ sku: one.sku, price: '2.25', was: one.asking }])
+  })
+}
+
+test('one list: the newer build’s Reload asks nothing about a typed price that the reload keeps', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await pageBuiltFrom(page, () => 'build-1')
+  const questions = questionsAsked(page)
+  let wire: Wire[] = []
+  wire = await open(page, keptStore(() => wire))
+  await offerKeptUp(page)
+  await openScreen(page, PRICING_HASH)
+  const unheld = KEPT[1]
+  await typeKept(page, wire, unheld, '2.25')
+  const loaded = page.waitForEvent('load')
+  await offerReload(page).click()
+  await loaded
+  await expect(rowNamed(page, unheld.name), 'precondition: the list is drawn again').toBeVisible()
+  expect(questions, 'Reload asked about a price that it keeps').toEqual([])
+  await expect(keptField(page, unheld), 'the Reload lost the typed price').toHaveValue('2.25')
+})
+
+test('one list: a new tab sends no price typed in another tab, and the first tab still does', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let wire: Wire[] = []
+  wire = await open(page, keptStore(() => wire))
+  for (const one of KEPT) await typeKept(page, wire, one, '2.25')
+
+  const second = await page.context().newPage()
+  await sealPage(second)
+  await setViewport(second, { width: 1440, height: 900 })
+  const other = await open(second, keptStore(() => wire))
+  const [held, unheld] = KEPT
+  await expect(keptField(second, held), 'the other tab shows the saved price').toHaveValue('2.25')
+  await expect(rowNamed(second, held.name).getByText('Not sent. Retype it.', { exact: true }), 'the other tab counts the saved price as typed there').toBeVisible()
+  await expect(keptField(second, unheld), 'the other tab has a price the store never held').not.toHaveValue('2.25')
+  await second.getByRole('button', { name: /^Send .*to TCGplayer$/i }).click()
+  await expect.poll(() => sendPosts(other).length, 'the press reached the server').toBe(1)
+  const otherNamed = (sendPosts(other)[0]?.body as { prices?: NamedPrice[] }).prices ?? []
+  expect(otherNamed.filter((named) => KEPT.some((one) => one.sku === named.sku)), 'the other tab sent a price it never typed').toEqual([])
+  await expectSealed(second)
+  await second.close()
+
+  await leaveAndReturn(page, 'a move to another screen')
+  await expect(keptField(page, unheld), 'the first tab lost its typed price over a move').toHaveValue('2.25')
+  await page.getByRole('button', { name: /^Send .*to TCGplayer$/i }).click()
+  await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(1)
+  const named = sentPrices(wire)
+  expect(named.filter((price) => price.price === '2.25').map((price) => price.sku).sort(), 'the first tab sends both prices it typed').toEqual(['9000003', '9000005'])
+})
 
 /* AN EARLIER CLEAR PUTS BACK A SAVED PRICE, also over a card whose price was typed and then cleared on this visit. */
 for (const [when, typedFirst] of [
