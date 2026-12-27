@@ -2554,15 +2554,18 @@ def check_boxes_and_listings(checks: Checks) -> None:
     )
     releasing.release(3)
     checks.equal(
-        (releasing.live, releasing.live_as_of, releasing.released_at, releasing.live_observed_at),
-        (0, "2020-01-01T00:00:00+00:00", releasing.at, releasing.at),
-        "one that reached `live` is no reading from TCGplayer: `live_as_of` stays, and the "
-        "release has its own stamp",
+        (releasing.pushed, releasing.live, releasing.live_as_of, releasing.released_at, releasing.live_observed_at),
+        (0, 2, "2020-01-01T00:00:00+00:00", None, "2020-01-01T00:00:00+00:00"),
+        "A D34 RELEASE NEVER LOWERS `live`, whatever the budget: only a sale, a take-off or a newer reading does",
+    )
+    released = master.Listing(
+        sku="released", live=0,
+        live_as_of="2020-01-01T00:00:00+00:00", released_at="2022-01-01T00:00:00+00:00",
     )
     checks.equal(
-        (releasing.observe_live(2, "2021-01-01T00:00:00+00:00"), releasing.live),
+        (released.observe_live(2, "2021-01-01T00:00:00+00:00"), released.live),
         (master.KEPT, 0),
-        "AN EXPORT OLDER THAN THE RELEASE is still KEPT out, though it is newer than the reading",
+        "AN EXPORT OLDER THAN A STORED RELEASE is still KEPT out, though it is newer than the reading",
     )
     checks.raises(
         master.UnknownState,
