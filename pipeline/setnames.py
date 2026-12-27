@@ -42,7 +42,7 @@ or refusing.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 # A set code is short. Four is the longest TCGplayer publishes as a colon prefix (`SWSH`,
 # `ME01`) and the longest the community uses (`OGN`, `SFD`, `PFL`). The cap is what keeps
@@ -252,43 +252,49 @@ def known_sets(game: str) -> Tuple[str, ...]:
     return tuple(names)
 
 
-# EACH EXPORT'S SET NAMES, ONCE PER FILE VERSION. Every set-hinted capture asks `known_sets`.
-# Without this, a folder of 76 Riftbound exports was parsed whole on every such save, about
-# 3.4 s each. The names are small, so they are kept for every file (`store/files.py`'s `FileMemo`).
-_SET_NAMES = None
+# EACH EXPORT'S SETS AND THEIR ROW COUNTS, ONCE PER FILE VERSION. Every set-hinted capture asks
+# `known_sets`. Without this, a folder of 76 Riftbound exports was parsed whole on every such save, about
+# 3.4 s each. The counts are small, so they are kept for every file (`store/files.py`'s `FileMemo`).
+_SET_COUNTS = None
+
+
+def file_set_counts(path: Path) -> Mapping[str, int]:
+    """`{Set Name: rows}` of one export, in the file's order, or empty for a file that will not read.
+    Shared between callers: never edited."""
+    global _SET_COUNTS
+    from store import files
+
+    if _SET_COUNTS is None:
+        _SET_COUNTS = files.FileMemo()
+    try:
+        return _SET_COUNTS.get(path, _parse_set_counts)
+    except OSError:
+        return {}
 
 
 def file_set_names(path: Path) -> Tuple[str, ...]:
     """The distinct `Set Name`s of one export, or empty for a file that will not read."""
-    global _SET_NAMES
-    from store import files
-
-    if _SET_NAMES is None:
-        _SET_NAMES = files.FileMemo()
-    try:
-        return _SET_NAMES.get(path, _parse_set_names)
-    except OSError:
-        return ()
+    return tuple(file_set_counts(path))
 
 
-def _parse_set_names(path: Path) -> Tuple[str, ...]:
+def _parse_set_counts(path: Path) -> Dict[str, int]:
     from pipeline import tcgcsv
 
     # Parsed here, not through `tcgcsv.read_export`: its row cache holds 32 exports, and a
     # scan of every file would evict the ones other readers need.
-    # An `OSError` is not caught here, so it reaches `file_set_names` without being kept: a file
+    # An `OSError` is not caught here, so it reaches `file_set_counts` without being kept: a file
     # that could not be read this time is read again next time, whatever its version.
     try:
         export = tcgcsv.parse(path.read_bytes(), source=path)
     except tcgcsv.UNREADABLE:
         # Kept: a half-written file changes its version when it is finished.
-        return ()
-    found: Dict[str, None] = {}
+        return {}
+    found: Dict[str, int] = {}
     for row in export.rows:
         name = str(row.get(tcgcsv.SET_COLUMN) or "").strip()
         if name:
-            found.setdefault(name, None)
-    return tuple(found)
+            found[name] = found.get(name, 0) + 1
+    return found
 
 
 def resolve_for_game(hint: str, game: str) -> Optional[str]:

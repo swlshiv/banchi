@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import (
-    Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union, Set,
+    Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union, Set,
 )
 
 from cli import runs
@@ -200,6 +200,8 @@ class Resolved:
     # D37 — cards a person stood down and has not brought back: never matched, bound, sent or
     # asked about again. Named in the report.
     stood_down: List[str] = field(default_factory=list)
+    # Cards a send leaves out until Join Again matches them (`load`'s `leave_out`). Named in the send's output.
+    waits_for_join: List[str] = field(default_factory=list)
     # D36 — boxes whose photographs are not on disk, so their slots could not be checked at
     # all. Their records pass through as the run recorded them; the report says so rather
     # than letting an unchecked box read as a verified one.
@@ -2233,8 +2235,12 @@ def load(
     live_cap: Optional[int] = None,
     threshold: Decimal = pricing.THRESHOLD,
     quantities: Optional[Mapping[str, int]] = None,
+    leave_out: Optional[Callable[[Any, Iterable[str]], Set[str]]] = None,
 ) -> Resolved:
     """Read the run, build one catalog per game, walk the ladder, route every card.
+
+    `leave_out(snapshot, places)` answers the places this resolve must not match at all. A send
+    passes the cards that wait for Join Again, so no listing that no screen has shown can take them.
 
     `exports` is game -> file (an `ExportPlan.by_game`), or a single path — the shape
     every caller passed before D25, resolved through `exports_for` so the file answers for
@@ -2272,7 +2278,10 @@ def load(
     if not run.store_backed:
         refuse_reallocated(payload, snapshot.inventory, run)
         payload = current_claims(payload, snapshot.inventory)
-    return _resolve(
+    left = set() if leave_out is None else leave_out(snapshot, list(payload.get("cards") or {}))
+    if left:
+        payload = {**payload, "cards": {key: card for key, card in payload["cards"].items() if key not in left}}
+    resolved = _resolve(
         run,
         payload,
         mapping,
@@ -2287,6 +2296,8 @@ def load(
         departed=departed,
         unverified=unverified,
     )
+    resolved.waits_for_join = sorted(left)
+    return resolved
 
 
 def store_payload(keys: Sequence[str], inventory: master.Inventory) -> Dict[str, Any]:

@@ -5221,7 +5221,7 @@ function PricingRow({
   from: string | null
   /** The reason line of a row the load found with no price, drawn in place of its other reason, or null. */
   behind: { words: string; tone: 'warn' | 'quiet'; room: string } | null
-  /** Why copies of this card are held for a disputed read, said in the reason line, or null. */
+  /** Why copies of this card stay behind (a disputed read, or a wait for Join Again), said in the reason line, or null. */
   heldForRead: string | null
   /** How many copies the heading over this row holds back, or 0. */
   heldUnderHead: number

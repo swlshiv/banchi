@@ -6048,7 +6048,7 @@ def _move_built_on(store: Store, key: str, new_key: str) -> Optional[str]:
         if not (e.get("position") == new_key and e.get("moved_from") == key)
     ]
     if changed:
-        return f"{len(changed)} later change(s) in one of the two boxes"
+        return f"{_plural(len(changed), 'later change')} in one of the two boxes"
     return None
 
 
@@ -8614,7 +8614,7 @@ def _answer_target(
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "not_in_queue",
-            f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is nothing to answer. "
+            f"{join.said_place(snapshot.inventory, box, index)} has no question waiting on Review, so there is nothing to answer. "
             "Reload the queue.",
         )
 
@@ -8804,25 +8804,31 @@ def _near_mint_conditions(game: str) -> Set[str]:
 
 
 def _game_export(game: str) -> Tuple[Optional[tcgcsv.Export], Dict[str, Path]]:
-    """Every set of this game that a saved export holds, each read from the newest file that holds it,
-    and `{set name: that file}`. `(None, {})` with no export saved.
+    """Every set of this game that a saved export holds, each read from the file that holds the most rows
+    of it, the newest of equals, and `{set name: that file}`. `(None, {})` with no export saved.
 
     THE EXPORT BELONGS TO THE GAME, NOT TO THE RUN (D166). A card whose run was never joined, was
     deleted, or recorded a path that has since moved is searched all the same. A Pokemon export is
-    scoped to the sets one match asked for (D65), so no one file holds them all.
+    scoped to the sets one match asked for (D65), so no one file holds them all. A narrow export made
+    by hand holds a few rows of a set, so its date never hides the set's other rows.
     """
+    paths = pipeline_routes.game_exports(game)
+    most: Dict[str, Tuple[int, Path]] = {}
+    for path in paths:  # newest first, so a later file takes a set only with more rows
+        # THE SET COUNTS ARE KEPT PER FILE VERSION, so a file that wins no set is never parsed here.
+        for name, count in setnames.file_set_counts(path).items():
+            if name not in most or count > most[name][0]:
+                most[name] = (count, path)
+    held = {name: path for name, (_count, path) in most.items()}
     header: Tuple[str, ...] = ()
     rows: List[tcgcsv.Row] = []
-    held: Dict[str, Path] = {}
-    for path in pipeline_routes.game_exports(game):
-        # THE SET NAMES ARE KEPT PER FILE VERSION, so a file with nothing new is never parsed here.
-        new = set(setnames.file_set_names(path)) - set(held)
-        if not new:
+    for path in paths:
+        sets = {name for name, chosen in held.items() if chosen == path}
+        if not sets:
             continue
         export = tcgcsv.read_export(path)
         header = header or export.header
-        rows.extend(row for row in export.rows if str(row.get(tcgcsv.SET_COLUMN) or "").strip() in new)
-        held.update(dict.fromkeys(new, path))
+        rows.extend(row for row in export.rows if str(row.get(tcgcsv.SET_COLUMN) or "").strip() in sets)
     return (tcgcsv.Export(header, tuple(rows)) if held else None), held
 
 
@@ -9071,16 +9077,32 @@ def _run_day_said(run: Optional[str]) -> Optional[str]:
     return f"{day:%b} {day.day}"
 
 
+def _run_said(run: str, day: str, names: Dict) -> str:
+    """`Dec 14 (RB Epics, 12 cards)`: a run by its day, then by what its row in Past Runs names, the box and the
+    cards it was sent over. Many runs share a day. `names` is `pipeline_routes._box_names`, read once."""
+    row = pipeline_routes._summary(files.runs_dir() / run, names)
+    facts = []
+    if row["box"] is not None:
+        facts.append(numbers.box_title(row["box_name"], row["box"]) + (" (deleted)" if row["box_former"] else ""))
+    elif row["boxes"]:
+        facts.append(f"{row['boxes']} boxes")
+    cards = row["photographed"] or (row["scope"] or {}).get("cards")
+    if cards:
+        facts.append(_plural(cards, "card"))
+    return f"{day} ({', '.join(facts)})" if facts else day
+
+
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
 #: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
 #: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's day and not
-#: its name, so the day is what to pick by. It names the Match step, because the button is inside it and a matched
-#: run keeps it shut.
+#: its name, so the day, the box and the card count are what to pick by. It names the Match step, because the button
+#: is inside it and a matched run keeps it shut.
 def _sku_unknown_remedy(cards: int = 1, runs: Sequence[Optional[str]] = ()) -> str:
     whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
     days = [_run_day_said(run) for run in runs]
     if days and all(days):
-        *first, last = dict.fromkeys(days)
+        names = pipeline_routes._box_names()
+        *first, last = dict.fromkeys(_run_said(run, day, names) for run, day in dict(zip(runs, days)).items())
         pick = f"pick {whose} run of {', '.join(first) + ' or ' if first else ''}{last}"
         where = ""
     else:
@@ -10317,7 +10339,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "not_in_queue",
-                f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is no answer to take back. "
+                f"{join.said_place(snapshot.inventory, box, index)} has no question waiting on Review, so there is no answer to take back. "
                 "A later run may have released it. Reload the queue.",
             )
 

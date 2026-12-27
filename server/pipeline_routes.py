@@ -3974,6 +3974,12 @@ class _ReadHold(NamedTuple):
     waits: bool  # one waits on the person
 
 
+def _join_again_line(cards: int) -> str:
+    """A row's line for the copies that wait for Join Again. None of them is in the row's figures."""
+    waits = "1 copy waits" if cards == 1 else f"{cards} copies wait"
+    return f"{waits} for Join Again and will not be sent until then. Open Past Runs on Review and press Join Again under Match."
+
+
 def _read_hold(keys: Set[str], snapshot: "Snapshot", covered: bool) -> _ReadHold:
     """A send writes the Review entry (`cli/cmd_emit.py` `_queue_withheld`), and never over a question a person
     closed. A row's own line counts the held copies: a listed row's price change still goes, so the line never
@@ -4028,6 +4034,10 @@ class UnsentLedger(NamedTuple):
     # sku -> the joined runs' own copies a send holds back because their read disputes the listing
     # (`join.read_holds_back`). Every held copy of the SKU is out of `matched` and `stamped`, so never counted as ready.
     disputed: Dict[str, Set[str]]
+    # What a row's table places no longer say (`_places_left`): the places a moved card left, and
+    # sku -> the places whose card waits for Join Again.
+    moved_from: Set[str]
+    waiting: Dict[str, Set[str]]
 
     def own(self, sku: str, runs: Iterable[str]) -> List[str]:
         """These runs' own copies of one SKU that are still on hand, as keys in box order."""
@@ -4060,39 +4070,52 @@ def _run_live_by_sku(
     (`exports_for`), and this route says what the store knows in the meantime.
     """
     # Each export is walked once per version of the file (`_EXPORT_LIVE`), not once per call.
-    live: Dict[Path, Dict[str, "run_resolve.LiveReading"]] = {}
-    held = [run.export_files for run in runs]
-    for run, files_of in zip(runs, held):
+    live: Dict[Tuple[Path, str], Dict[str, "run_resolve.LiveReading"]] = {}
+    held: List[List[Tuple[Path, str]]] = []
+    for run in runs:
+        files_of, mine = run.export_files, []
         for game, recorded in run.exports_by_game.items():
             path = files_of[game]
-            if path in live:
-                continue
             try:
                 # DATED BY WHEN THE RUN READ IT (`export_moment`): a file that stands in for a moved one keeps
-                # that date, so an old reading is never read as newer than a sale.
-                live[path] = _EXPORT_LIVE.get(
-                    path,
-                    lambda p, run=run, game=game, recorded=recorded: run_resolve.live_of_export(
-                        tcgcsv.read_export(p),
-                        run_files.export_moment(run, game, recorded).isoformat(timespec="milliseconds"),
-                    ),
-                )
+                # that date, so an old reading is never read as newer than a sale. Two runs' moved files can
+                # resolve to one saved copy, so a reading is one file on one date.
+                stamp = run_files.export_moment(run, game, recorded).isoformat(timespec="milliseconds")
+                read = (path, stamp)
+                if read not in live:
+                    walked = _EXPORT_LIVE.get(
+                        path, lambda p, stamp=stamp: run_resolve.live_of_export(tcgcsv.read_export(p), stamp)
+                    )
+                    live[read] = _dated(walked, stamp)
             except (OSError, ValueError, KeyError):
                 continue
-    # Runs over the same exports share one answer, so each distinct set is folded once.
+            mine.append(read)
+        held.append(mine)
+    # Runs over the same readings share one answer, so each distinct set is folded once.
     answers: Dict[frozenset, Dict[str, "run_resolve.LiveReading"]] = {}
     out: List[Dict[str, "run_resolve.LiveReading"]] = []
-    for files_of in held:
-        mine = frozenset(p for p in files_of.values() if p in live)
-        if mine not in answers:
-            answers[mine] = run_resolve.newest_readings([live[p] for p in mine])
-        out.append(answers[mine])
+    for mine in held:
+        reads = frozenset(mine)
+        if reads not in answers:
+            answers[reads] = run_resolve.newest_readings([live[read] for read in reads])
+        out.append(answers[reads])
     return out
 
 
-# EACH EXPORT'S `Total Quantity` PER SKU, WALKED ONCE PER VERSION OF THE FILE. The map is a function of
-# the file alone (its rows and its time, `cli/runs.export_moment`), so it holds no store or corpus state. About
-# 12,000 `LiveReading`s an export, 5 MB over the owner's four exports. THE MAP IS SHARED and never edited.
+def _dated(
+    readings: Dict[str, "run_resolve.LiveReading"], stamp: str
+) -> Dict[str, "run_resolve.LiveReading"]:
+    """`readings` of one export, dated `stamp`: the walked map itself where it already is, else a copy."""
+    first = next(iter(readings.values()), None)
+    if first is None or first.as_of == stamp:
+        return readings
+    return {sku: reading._replace(as_of=stamp) for sku, reading in readings.items()}
+
+
+# EACH EXPORT'S `Total Quantity` PER SKU, WALKED ONCE PER VERSION OF THE FILE. The quantities are a function
+# of the file alone, so it holds no store or corpus state. The date is the first one asked for, and `_dated`
+# answers any other. About 12,000 `LiveReading`s an export, 5 MB over the owner's four exports. THE MAP IS
+# SHARED and never edited.
 _EXPORT_LIVE = files.FileMemo()
 
 
@@ -4142,11 +4165,41 @@ def _catalog_rows(
     return found
 
 
+def _places_left(
+    inventory: master.Inventory, places: Iterable[str], snapshot: Optional[Snapshot]
+) -> Tuple[Dict[str, Optional[str]], Set[str]]:
+    """`(moved, waiting)`: the table `places` whose card no longer stands there as the join matched it.
+
+    `moved` is place -> where its card stands now, or None where no record is left there. A move leaves a marker
+    at the place it left, and the card is one copy. `waiting` is the places whose card waits for Join Again
+    (`join_again_waits`): its claim changed after the match, so it is no copy of the listing it had and no send
+    carries it until it is matched."""
+    moved: Dict[str, Optional[str]] = {}
+    judged: Dict[str, Tuple[str, tuple]] = {}  # the card's own place -> (the table's place, the columns judged)
+    for place in places:
+        at, card, seen = place, inventory.cards.get(place), {place}
+        while card is not None and card.state == master.MOVED and card.moved_to and str(card.moved_to) not in seen:
+            at = str(card.moved_to)
+            seen.add(at)
+            card = inventory.cards.get(at)
+        if at != place:
+            moved[place] = None if card is None else at
+        if card is not None and not card.sku:  # a card with a product waits for no join
+            judged[at] = (place, tuple(getattr(card, column) for column in JOIN_AGAIN_COLUMNS))
+    if not judged:
+        return moved, set()
+    waits = join_again_waits(
+        snapshot if snapshot is not None else Store().read(), [(at, values) for at, (_place, values) in judged.items()]
+    )
+    return moved, {judged[at][0] for at in waits}
+
+
 def _unsent_ledger(
     inventory: master.Inventory,
     tables: Sequence[Tuple["run_files.Run", dict]],
     down: Set[str],
     closed: Callable[[str], bool],
+    snapshot: Optional[Snapshot] = None,
 ) -> UnsentLedger:
     """THE ARITHMETIC `emit` DOES, DONE HERE SO THE SCREEN AGREES WITH THE PRESS
     (D156).
@@ -4190,6 +4243,11 @@ def _unsent_ledger(
     realign, corrects it. NO CAP IS SPENT HERE. This previews the worklist; `--cap` and a
     row's own quantity are asked for at the press and spent there (D7).
 
+    A TABLE PLACE IS NOT ALWAYS A COPY OF ITS SKU (`_places_left`). A moved card is followed to
+    where it stands, and a card that waits for Join Again is in no pool, as the send leaves it
+    out. `snapshot` is the read the waiting cards are judged against, and is read here where the
+    caller passes none.
+
     ONE `_cards_by_sku` READ FOR THE WHOLE FUNCTION. Every per-SKU
     walk below — the orphan scan that used to be `distinct("sku")` plus a `copies_on_hand`
     loop, the on-screen fold-through's own `copies_on_hand` loop, and `_copies_out`'s
@@ -4202,8 +4260,10 @@ def _unsent_ledger(
     readings: Dict[str, "run_resolve.LiveReading"] = {}
     # sku -> the newest table's export row, which a copy's read is judged against.
     listed_as: Dict[str, dict] = {}
+    # (run, sku, place) of every place a table names.
+    named: List[Tuple[str, str, str]] = []
     for run, table in tables:
-        mine: Dict[str, set] = per_run.setdefault(run.name, {})
+        per_run.setdefault(run.name, {})
         for row in table.get("skus") or []:
             if not isinstance(row, dict):
                 continue
@@ -4215,11 +4275,21 @@ def _unsent_ledger(
             for at in row.get("positions") or []:
                 if not isinstance(at, dict) or at.get("box") is None or at.get("index") is None:
                     continue
-                key = master.position_key(int(at["box"]), int(at["index"]))
-                if key in down:
-                    continue
-                positions.setdefault(sku, OrderedDict())[key] = None
-                mine.setdefault(sku, set()).add(key)
+                named.append((run.name, sku, master.position_key(int(at["box"]), int(at["index"]))))
+    # What the store says about each card that carries a SKU. A table place outside it holds a marker, a card
+    # with no SKU, or nothing.
+    carried = {row.key: _Known(owner, row.state) for owner, rows in by_sku.items() for row in rows}
+    moved, waits = _places_left(inventory, {key for _, _, key in named if key not in carried}, snapshot)
+    waiting: Dict[str, Set[str]] = {}
+    for name, sku, key in named:
+        if key in waits:
+            waiting.setdefault(sku, set()).add(key)
+            continue
+        place = moved.get(key, key)
+        if place is None or place in down:
+            continue
+        positions.setdefault(sku, OrderedDict())[place] = None
+        per_run[name].setdefault(sku, set()).add(place)
     on_screen = set(per_run)
 
     # ------------------------------------------------------------------------------------
@@ -4278,10 +4348,9 @@ def _unsent_ledger(
                 per_run[row.run].setdefault(sku, set()).add(row.key)
 
     held_out, live_out = run_resolve._copies_out(inventory, readings, by_sku=by_sku)
-    # What the store says about each table key: its card's SKU and state. `by_sku` already holds
+    # What the store says about each table key: its card's SKU and state. `carried` already holds
     # every SKU-bearing card, so the per-key `cards.get` is kept only for one it cannot describe
     # (no SKU, or no such card). A key with no card is left out.
-    carried = {row.key: _Known(owner, row.state) for owner, rows in by_sku.items() for row in rows}
     known: Dict[str, object] = {}
     for keys in positions.values():
         for key in keys:
@@ -4334,7 +4403,7 @@ def _unsent_ledger(
             disputed[sku] = held & drawn
     ledger = UnsentLedger(
         stamped=stamped, matched=matched, by_run={}, held_out=held_out, live_out=live_out,
-        on_hand=on_hand, disputed=disputed,
+        on_hand=on_hand, disputed=disputed, moved_from=set(moved), waiting=waiting,
     )
     for name, mine in matched.items():
         ledger.by_run[name] = sum(ledger.unsent(sku, [name]) for sku in mine)
@@ -4849,12 +4918,14 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # row is the only place Unhold can be pressed, so a closed run must not take it away.
         listings = snapshot.inventory.listings
         # OPEN, TOO, WHILE A COPY HELD FOR A DISPUTED READ WAITS ON THE PERSON: a send puts it in Review, so
-        # its run must stay on the list that sends.
+        # its run must stay on the list that sends. So must the run of a card that waits for Join Again, where
+        # the row says so.
         held_for_read = {sku for sku, keys in ledger.disputed.items() if _read_hold(keys, snapshot, False).waits}
         for run, parsed in tables:
             if any(
                 getattr(listings.get(str(one.get("sku"))), "held_copies", 0) > 0
                 or str(one.get("sku")) in held_for_read
+                or str(one.get("sku")) in ledger.waiting
                 for one in parsed.get("skus") or []
             ):
                 for row in roster:
@@ -5063,13 +5134,22 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             # (D147). `copies` is the union; `committed` is the rest of them; `copies_out` and
             # `listing` are the store's own, so the row's sentences describe now and not the
             # join.
-            drawn = {
-                master.position_key(int(p["box"]), int(p["index"]))
-                for p in row.get("positions") or []
-                if p.get("box") is not None and p.get("index") is not None
-            }
+            # A TABLE PLACE ITS CARD LEFT IS NO COPY (`_places_left`): a moved card is added below where it
+            # stands now, and a card that waits for Join Again is in no figure of the listing it had.
+            waits_here, drawn, kept = 0, set(), []
+            for at in row.get("positions") or []:
+                if at.get("box") is not None and at.get("index") is not None:
+                    key = master.position_key(int(at["box"]), int(at["index"]))
+                    if key in ledger.waiting.get(sku, ()):
+                        waits_here += 1
+                        continue
+                    if key in ledger.moved_from:
+                        continue
+                    drawn.add(key)
+                kept.append(at)
+            row["positions"] = kept
             # A COPY THE SEND COUNTS THAT NO TABLE DREW — stamped by a review answer after
-            # the join — joins the row's positions here, labelled off the live store like
+            # the join, or moved since it — joins the row's positions here, labelled off the live store like
             # every other, so the Qty cell's denominator is the copies the press will see.
             for key in ledger.own(sku, loaded_names):
                 if key in drawn:
@@ -5077,7 +5157,8 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
                 card = snapshot.inventory.cards.get(key) if snapshot is not None else None
                 if card is None:
                     continue
-                row.setdefault("positions", []).append(
+                reads.boxes([int(card.box)])  # a moved card can stand in a box no table names
+                row["positions"].append(
                     {
                         "box": card.box,
                         "index": card.index,
@@ -5103,14 +5184,18 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             hold = _read_hold(disputed_keys, snapshot, covered) if disputed_keys and snapshot is not None else None
             row["held_to_queue"] = hold is not None and hold.to_queue
             nothing: Optional[str] = "every copy is already at TCGplayer or has left the box"
+            if waits_here:
+                nothing = "Held back: waiting for Join Again"
             if hold is not None and not covered:
                 # A HELD CARD THAT IS KEPT OFF IS FILED WITH WHAT IS KEPT OFF: no answer in Review sends it.
                 answer = book.answers.get(sku)
                 nothing = None if answer is not None and answer.is_hold else hold.heading
             row["nothing_to_add"] = None if free else nothing
             # THE ROW SAYS WHY ITS COPIES STAY BEHIND, whether or not it has others to send, or a listing of its own.
-            row["held_for_read"] = None if hold is None else hold.line
-            row["held_for_read_copies"] = 0 if hold is None or covered else len(disputed_keys)
+            said = [None if hold is None else hold.line, _join_again_line(waits_here) if waits_here else None]
+            row["held_for_read"] = " ".join(line for line in said if line) or None
+            # A heading stands for the row's own line only where the line says the heading's one thing.
+            row["held_for_read_copies"] = 0 if hold is None or covered or waits_here else len(disputed_keys)
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {
@@ -10416,7 +10501,7 @@ def _scope_for_run(
             f"{_unhinted_said(total, hinted, unresolved, reason, display)}. "
             f"{_widening_said(game, display)} "
             f"Set the hint on the cards that lack one on Inventory — open the box, "
-            f"Manage box, Set claims — or tick the sets in Past Runs on Review to ask for "
+            f"press Manage, then Set Claims — or tick the sets in Past Runs on Review to ask for "
             f"them anyway.",
         )
 
@@ -10633,11 +10718,12 @@ def game_exports(game: str) -> List[Path]:
     found = [path for other in shared for path in _held_exports(other)]
     for manifest in files.runs_dir().glob("*/manifest.json"):
         try:
-            recorded = run_files.open_run(manifest.parent).exports_by_game.get(game)
+            # `export_files`, not the recorded path: a path recorded before the store moved names no file.
+            recorded = run_files.open_run(manifest.parent).export_files.get(game)
         except (KeyError, TypeError, ValueError, OSError, run_files.RunError):
             continue
-        if recorded and Path(recorded).is_file():
-            found.append(Path(recorded))
+        if recorded and recorded.is_file():
+            found.append(recorded)
     return sorted(dict.fromkeys(found), key=lambda p: p.stat().st_mtime, reverse=True)
 
 
