@@ -1063,6 +1063,35 @@ test.describe('on a touch screen at 1440', () => {
   })
 })
 
+/* THE DESK BEGINS AT 640 (D289): a half-width window with a mouse draws controls at their desk size, and a
+ * coarse pointer keeps its finger sizes at every width (D117). `test.use` sizes the page, since
+ * `setViewport` counts a width under 768 as a phone. */
+for (const { width, touch, pointer, heights } of [
+  { width: 640, touch: false, pointer: 'a mouse', heights: [28, 34, 40] },
+  { width: 720, touch: false, pointer: 'a mouse', heights: [28, 34, 40] },
+  { width: 720, touch: true, pointer: 'a finger', heights: [40, 42, 46] },
+]) {
+  test.describe(`at ${width} with ${pointer}`, () => {
+    test.use({ hasTouch: touch, viewport: { width, height: 900 } })
+
+    test(`a button is ${touch ? "a finger's" : "the desk's"} height at ${width} with ${pointer}`, async ({ page }) => {
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer is not the one this case names').toBe(touch)
+      const drawnHeights = await page.evaluate(() =>
+        ['bn-btn bn-btn-sm', 'bn-btn', 'bn-btn bn-btn-lg'].map((className) => {
+          const button = document.createElement('button')
+          button.className = className
+          button.textContent = 'Press'
+          document.body.append(button)
+          const height = button.offsetHeight
+          button.remove()
+          return height
+        }),
+      )
+      expect(drawnHeights, 'the small, the plain and the large button').toEqual(heights)
+    })
+  })
+}
+
 /* THE PHONE CHROME'S OWN SEAM MOVED TO 640, NOT 768 (owner ruling, the shell lane: 720 gets the
  * DESKTOP rail, docs/DESIGN.md's "640 the phone/tablet seam"). Two of the kit's own rules
  * answered to the shell's OLD seam (767) rather than to `.bn-tabbar`'s actual presence: the
@@ -1172,23 +1201,10 @@ test('a section inside a layer is an h3, and on the page an h2', async ({ page }
   await page.keyboard.press('Escape')
 })
 
-/* AXE ON THE KIT, AT BOTH ENDS AND IN BOTH THEMES. What is left is listed by selector and by the
-   lane that owns the fix — a shrinking list, never a pinned count. A violation not listed fails.
-   A listed entry that matches nothing in any of the four runs fails too, so the list only
-   shrinks: take the entry out in the commit that fixes it. */
-const AXE_KNOWN: readonly { readonly rule: string; readonly selector: string; readonly owner: string; readonly why: string }[] = [
-  {
-    rule: 'color-contrast',
-    selector: '.bn-set-op-danger > .bn-set-op-detail',
-    owner: 'the Manage box danger rows',
-    why: 'the detail is danger red at 0.8 opacity, under 4.5:1 in dark. The same rows draw it in Manage box today; the kit page is the first place axe reads it. Fixing it moves a pixel of Manage box, which the move into the kit was ruled not to do.',
-  },
-]
-
-test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is listed with its owner', async ({ page }) => {
+/* AXE ON THE KIT, AT BOTH ENDS AND IN BOTH THEMES. Nothing is listed as known: every violation fails. */
+test('axe finds nothing on the kit at 390 and 1440 in both themes', async ({ page }) => {
   test.setTimeout(90_000)
-  const seen = new Set<number>()
-  const unlisted: string[] = []
+  const found: string[] = []
   for (const theme of ['light', 'dark'] as const) {
     for (const width of [390, 1440]) {
       if (phoneOff(width)) continue
@@ -1207,11 +1223,7 @@ test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is l
         }
         const layer = (await page.locator('[data-bn-overlay]').count()) > 0 ? [['[data-bn-overlay]']] : []
         const { violations } = await runAxe(page, [['main[data-bn-page]'], ...layer], { resultTypes: ['violations'] })
-        for (const v of violations) {
-          const at = AXE_KNOWN.findIndex((k) => k.rule === v.rule && v.target.includes(k.selector))
-          if (at >= 0) seen.add(at)
-          else unlisted.push(`${theme} ${width} ${state}: ${v.rule} ${v.target}`)
-        }
+        for (const v of violations) found.push(`${theme} ${width} ${state}: ${v.rule} ${v.target}`)
         if (state === 'layer') {
           await page.keyboard.press('Escape')
           await expect(page.locator('[data-bn-overlay="sheet"]')).toHaveCount(0)
@@ -1219,9 +1231,7 @@ test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is l
       }
     }
   }
-  expect(unlisted, `axe violations nobody owns:\n${unlisted.join('\n')}`).toEqual([])
-  const stale = AXE_KNOWN.filter((_, i) => !seen.has(i)).map((k) => `${k.selector} (${k.owner})`)
-  expect(stale, 'listed violations that are gone: take them off the list').toEqual([])
+  expect(found, `axe violations:\n${found.join('\n')}`).toEqual([])
 })
 
 test('Mark sold is the same icon-only accent button and the same width on every row', async ({ page }) => {
