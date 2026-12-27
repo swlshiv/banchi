@@ -787,6 +787,13 @@ test('a set vocabulary that could not be fetched leaves the hint field working',
   await expect(page.locator('#capture-set-names option')).toHaveCount(0)
   await hint.fill('sv09')
   await expect(hint).toHaveValue('sv09')
+
+  // The note says it as every screen does: the sign-in, and the press that mends it.
+  const note = hintNote(page)
+  await expect(note, 'scope: the note is the one for a missing sign-in').toContainText('stored exactly as typed')
+  await expect.soft(note, 'no other screen says `session` here').not.toContainText(/session/i)
+  await expect.soft(note).toContainText(/sign-in/i)
+  await expect.soft(note, 'the note names no press').toContainText(/Press .+ on Orders/)
 })
 
 test('an expired session says so where the suggestions would have been', async ({ page }) => {
@@ -799,18 +806,11 @@ test('an expired session says so where the suggestions would have been', async (
   await open(page)
   await page.keyboard.press('h')
 
-  /* DEGRADING TO EMPTY IS CORRECT; DEGRADING INVISIBLY IS NOT. An expired session and a game
-     with no sets produce the identical empty list, and the operator has no way to tell them
-     apart from silence — so the reason is drawn where the suggestions would have been. It
-     names the file to fix, because that is the one case they can act on. */
-  /* REPOINTED, AND ONE CLAIM IS GENUINELY GONE. The reason is still drawn where the
-     suggestions would have been and still names THIS cause rather than emptiness, which is
-     the behaviour. What it no longer does is name `.env`: `CaptureScreen.tsx:hintReason`
-     draws sentences and argues the file is a fact for whoever sets the rig up rather than for
-     the operator at the lens, and the owner ruled for sentences over machine strings
-     (2026-09-03). That is a deliberate product change, so the assertion over it is dropped
-     rather than re-pointed at a string nothing prints. */
-  await expect(page.locator('.capture-open')).toContainText('TCGplayer session has expired')
+  /* An expired sign-in and a game with no sets give the same empty list, so the note says which
+     it is, in the words every screen uses for it, with the press that mends it. */
+  await expect(hintNote(page)).toContainText(
+    'The TCGplayer sign-in has expired. Press Use Chrome’s Sign-in under Add Orders on Orders',
+  )
 
   /* And it is still only a note: the field takes text exactly as before. */
   const hint = page.getByLabel(/set hint/i)
