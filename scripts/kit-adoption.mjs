@@ -11,7 +11,7 @@
  * stepped around the kit, and the next change to the kit will not reach it. D173: a rule that
  * can be enforced mechanically must be. This is the mechanism. D275 is the argument.
  *
- * TWO RULES, READ FROM THE TYPESCRIPT AST (the same reader `scripts/user-strings.mjs` and
+ * THREE RULES, READ FROM THE TYPESCRIPT AST (the same reader `scripts/user-strings.mjs` and
  * `scripts/screen-freshness.mjs` use, for their reason: a regex reads JSX, ternaries and
  * template literals wrong).
  *
@@ -95,12 +95,31 @@
  *                            exclusion). A box is shown only by its name; the number is
  *                            `boxTitle`'s one fallback, never composed a second time.
  *
+ *   R3-*       A screen draws no control and no look of its own. Outside `app/src/kit/**`,
+ *              R3_OUTSIDE and LIVE_PIECES (each named above its constant):
+ *                R3-button, -a, -img, -table, -input, -textarea, -svg, -h1 .. -h6
+ *                            that raw element in a screen's JSX
+ *                R3-old-import
+ *                            an import of a part in REPLACED_PARTS
+ *                R3-card-fact
+ *                            a CARD_FACTS field as a JSX child, outside `CardLine`. An
+ *                            attribute, a filter, a sort and a key are reads, not writes.
+ *                R3-paint    a screen's stylesheet (read by `css-declarations.mjs`) or a
+ *                            `style` prop sets a PAINT_PROPERTY to more than NOT_PAINT, or
+ *                            a selector names a `.bn-` class
+ *
  * THE EXCEPTIONS ARE A SHRINKING OFFENDER LIST, NEVER A PINNED COUNT (the owner's ruling on Q3,
  * 2026-09-23). `scripts/kit-adoption-allow.json`'s `static` block is file -> rule -> lane: the
  * lane that owes the migration. It FAILS on a violation it does not list, and it FAILS on an
  * entry that no longer matches a violation (a stale entry), so a lane that migrates a screen
- * deletes its own entries in the same commit. An entry covers every occurrence of that rule in
- * that file. It is a per-file debt, never a count.
+ * deletes its own entries in the same commit. A `static` entry covers every occurrence of that
+ * rule in that file. It is a per-file debt, never a count.
+ *
+ * R3 IS LISTED ONE OFFENCE AT A TIME, in `offenders`: file -> rule -> entries, one for each
+ * copy, with no line number. An element is `<component> <tag> <its label, title, class or
+ * words>`, paint is `<at-rules> <selector> { property }` with no value, an import is its name
+ * and a card fact is `<component> <read>`. Growth counts the rule with what was typed
+ * (`typedOf`), over all screens, so a renamed component or selector, or a split file, is none.
  *
  * ONLY SHRINKS, AND THAT IS CHECKED, BY THE ONE SHARED HELPER. The merge-base read and the growth
  * rules below live in `scripts/only_shrinks.py`, which `scripts/docs-audit.py`'s offender-list
@@ -156,6 +175,9 @@
  *         not "any control that behaves like a facet".
  *       - a role or an input type given by a spread (`<div {...props}>`, `<input {...p}>`):
  *         only a named attribute is read.
+ *       - R3: an element made by `createElement` or a tag held in a variable, a style object
+ *         built outside the `style` prop or set on `element.style`, an SVG paint attribute,
+ *         a card fact passed through a call, and a replaced part reached by `import * as`.
  *
  *     node scripts/kit-adoption.mjs              the check (exit 1 on any finding)
  *     node scripts/kit-adoption.mjs --self-test  the checker against in-memory fixtures
@@ -171,6 +193,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+
+import { declarations } from './css-declarations.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.dirname(HERE)
@@ -268,6 +292,22 @@ export const RULES = {
   'R2-filter-row': 'a hand-built filter row (a SearchField beside a facet control) that does not go through the kit FilterBar',
   'R2-undo-key': "a screen binding the U key itself outside kit/undo.ts (use useUndoHotkey)",
   'R2-box-number': "a typed `Box ${...}` (or `'Box ' + ...`) outside kit/dataRules.ts and position.ts (use boxTitle)",
+  'R3-button': 'a screen draws a raw <button> (use Button or IconButton)',
+  'R3-a': 'a screen draws a raw <a> (a link is a kit part)',
+  'R3-img': 'a screen draws a raw <img> (a picture is a kit part)',
+  'R3-table': 'a screen draws a raw <table> (a list is a kit part)',
+  'R3-input': 'a screen draws a raw <input> (a field is a kit part)',
+  'R3-textarea': 'a screen draws a raw <textarea> (a field is a kit part)',
+  'R3-svg': 'a screen draws a raw <svg> (use Icon; a chart is a kit part)',
+  'R3-h1': 'a screen draws its own <h1> (Page draws the title)',
+  'R3-h2': 'a screen draws its own <h2> (a heading is a kit part)',
+  'R3-h3': 'a screen draws its own <h3> (a heading is a kit part)',
+  'R3-h4': 'a screen draws its own <h4> (a heading is a kit part)',
+  'R3-h5': 'a screen draws its own <h5> (a heading is a kit part)',
+  'R3-h6': 'a screen draws its own <h6> (a heading is a kit part)',
+  'R3-old-import': 'a screen imports a part that the kit replaces',
+  'R3-card-fact': "a screen writes a card's set name, number, condition, rarity or finish by hand (use CardLine)",
+  'R3-paint': "a screen's sheet or style prop paints, cuts text or names a .bn- class (the kit paints; a screen lays out)",
 }
 
 /** R2-header-actions: the tags whose `actions` prop draws a page header (`Page.tsx`'s and
@@ -978,7 +1018,306 @@ function scanFile(rel, sf) {
   return hits
 }
 
-/** Every violation of R1 and R2 in a tree of `path -> source`. */
+/* ---- R3: a screen that draws a raw control or paints for itself ---------------------------- */
+
+/** OUTSIDE EVERY R3 RULE, by name, with `app/src/kit/**`: the specimen sheet, the one search
+ *  field and the kit's own sheets. */
+export const R3_OUTSIDE = [
+  'app/src/Gallery.tsx', 'app/src/Gallery.css', 'app/src/SearchField.tsx', 'app/src/SearchField.css',
+  'app/src/tokens.css', 'app/src/base.css', 'app/src/fonts.css', 'app/src/kit.css',
+]
+
+/** THE THREE LIVE PIECES THAT STAY THEIR SCREEN'S OWN, by the class each draws with. A class
+ *  covers its `-suffix` parts, what is drawn inside an element that wears it, and the keyframes
+ *  named for it. Capture: the motion lamp, the presence meter, the settle ring and the stage
+ *  overlay (`CaptureScreen` draws all four). Home: the card stack (`Home`) and the ranked line
+ *  (`StandingLine`). Each entry holds in its screen's file and its sheet. */
+const CAPTURE_PIECES = ['capture-lamp', 'capture-meter', 'capture-ring', 'capture-pauseplay']
+const HOME_PIECES = ['home-deck', 'home-standing']
+export const LIVE_PIECES = {
+  'app/src/CaptureScreen.tsx': CAPTURE_PIECES,
+  'app/src/CaptureScreen.css': CAPTURE_PIECES,
+  'app/src/Home.tsx': HOME_PIECES,
+  'app/src/Home.css': HOME_PIECES,
+}
+
+const RAW_TAGS = ['button', 'a', 'img', 'table', 'input', 'textarea', 'svg', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+
+/** The parts the kit replaces, by the module that exports each. What a module exports beside
+ *  them, and nothing replaces, is not here. */
+export const REPLACED_PARTS = {
+  'app/src/CardLocations': ['MarkSoldButton', 'UndoSaleButton'],
+  'app/src/PullConfirm': ['PullConfirm'],
+  'app/src/PositionLabel': ['PositionLabel'],
+  'app/src/PositionBar': ['PositionBar'],
+  'app/src/PlaceNeighbors': ['PlaceNeighbors'],
+  'app/src/kit': ['Refusal', 'Retry', 'FailureNotice', 'UnreadLine', 'Tile', 'Chip', 'SectionPicker', 'PageHeader'],
+}
+
+export const CARD_FACTS = ['set_name', 'number', 'condition', 'rarity', 'printing']
+/** A `.number` of these is not a card's: an order's, a box's, a section's. */
+const NOT_A_CARD_NUMBER = /order|box|section|run|page|step|phone|tracking/i
+
+/** What a screen may not set, as a CSS property with no vendor prefix. */
+const PAINT_PROPERTY =
+  /^(color|.+-color|background(-.+)?|border(?!-(collapse|spacing))(-.+)?|outline(-.+)?|box-shadow|text-shadow|font(-.+)?|letter-spacing|text-decoration(-.+)?|text-underline-(offset|position)|text-stroke(-.+)?|fill(-.+)?|stroke(-.+)?|opacity|filter|backdrop-filter|z-index|text-overflow|line-clamp)$/
+const NOT_PAINT = new Set(['0', '0px', '0%', 'none', 'inherit', 'transparent', 'currentcolor'])
+
+const paints = (property) => !property.startsWith('--') && PAINT_PROPERTY.test(property.toLowerCase().replace(/^-(webkit|moz|ms|o)-/, ''))
+
+/** Is every word of this value one that paints nothing? A corner of 50% is a circle, which is
+ *  a shape and not a look. */
+function paintsNothing(property, value) {
+  const words = String(value).trim().toLowerCase().split(/\s+/)
+  return words.every((w) => NOT_PAINT.has(w) || (w === '50%' && property.endsWith('radius')))
+}
+
+const inPiece = (token, pieces) => pieces.some((p) => token === p || token.startsWith(`${p}-`))
+
+/** Is every selector of this comma list inside a live piece? A class inside `:not()` or
+ *  `:has()` names something else, and so does one before a sibling combinator. */
+function selectorInPiece(selector, pieces) {
+  const bare = selector
+    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/:(not|has|is|where)\((?:[^()]|\([^()]*\))*\)/g, '')
+    .replace(/\((?:[^()]|\([^()]*\))*\)/g, '')
+  return bare.split(',').every((part) => {
+    const subject = part.split(/[+~]/).pop()
+    return [...subject.matchAll(/\.([A-Za-z0-9_-]+)/g)].some((m) => inPiece(m[1], pieces))
+  })
+}
+
+/** One violation for each painting declaration of a screen's sheet, and one for each `.bn-`
+ *  class a block of it names. The entry holds no value, so a new token is no new offence. */
+function scanSheet(rel, source) {
+  const pieces = LIVE_PIECES[rel] ?? []
+  const hits = []
+  const named = new Set()
+  for (const d of declarations(source, rel)) {
+    if (d.atRules.some((a) => a.startsWith('@font-face'))) continue
+    const keyframes = d.atRules.map((a) => /^@(?:-\w+-)?keyframes (\S+)/.exec(a)?.[1]).find(Boolean)
+    if (keyframes !== undefined ? inPiece(keyframes, pieces) : selectorInPiece(d.selector, pieces)) continue
+    const add = (what, detail) => {
+      const where = [...d.atRules, d.selector].filter(Boolean).join(' ')
+      hits.push({ rule: 'R3-paint', line: d.line, entry: `${where} { ${what} }`, detail })
+    }
+    if (!named.has(d.block)) {
+      named.add(d.block)
+      const selector = d.selector.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '')
+      for (const cls of new Set(selector.match(/\.bn-[A-Za-z0-9_-]+/g) ?? [])) add(cls, `\`${d.selector}\` names the kit class ${cls}`)
+    }
+    if (paints(d.property) && !paintsNothing(d.property, d.value)) add(d.property, `\`${d.selector}\` sets ${d.property}`)
+  }
+  return hits
+}
+
+const squash = (text) => text.replace(/\s+/g, ' ').trim()
+const clip = (text) => squash(text).slice(0, 60).trim()
+
+/** The component a node stands in: the nearest capitalized function or constant around it, or
+ *  else the outermost name. */
+function componentOf(node) {
+  let outer = null
+  for (let n = node.parent; n; n = n.parent) {
+    const isFunction = ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n)
+    if ((isFunction || ts.isVariableDeclaration(n)) && n.name && ts.isIdentifier(n.name)) {
+      if (/^[A-Z][a-z0-9]/.test(n.name.text)) return n.name.text
+      outer = n.name.text
+    }
+  }
+  return outer ?? '(module)'
+}
+
+/** An attribute as it was typed: the string itself, or else the expression's own source. */
+function typedAttr(opening, name, sf) {
+  const init = attr(opening, name)?.initializer
+  if (init === undefined) return ''
+  if (ts.isStringLiteral(init)) return init.text
+  const e = init.expression === undefined ? undefined : unwrap(init.expression)
+  if (e === undefined) return ''
+  if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text
+  if (name === 'className') {
+    const tokens = [...new Set(classTokens(e))]
+    if (tokens.length > 0) return tokens.join(' ')
+  }
+  return `{${e.getText(sf)}}`
+}
+
+/** The words an element shows: its text and literal strings, through nested elements. With
+ *  none, the source of the first expression in it. */
+function wordsOf(element, sf) {
+  const words = []
+  let source = ''
+  const inside = (n) => {
+    if (ts.isJsxText(n)) words.push(n.text)
+    else if (ts.isJsxElement(n) || ts.isJsxFragment(n)) n.children.forEach(inside)
+    else if (ts.isJsxExpression(n) && n.expression) {
+      const literals = literalsOf(n.expression)
+      if (literals.length > 0) words.push(...literals)
+      else {
+        source ||= `{${n.expression.getText(sf)}}`
+        ts.forEachChild(n, nested)
+      }
+    }
+  }
+  const nested = (n) => {
+    if (ts.isJsxElement(n) || ts.isJsxFragment(n)) inside(n)
+    else ts.forEachChild(n, nested)
+  }
+  if (ts.isJsxElement(element)) element.children.forEach(inside)
+  return squash(words.join(' ')) || source
+}
+
+/** The card facts this expression writes: the fields it can come out as, never one it only
+ *  compares, sorts or passes to a call. */
+function factsOf(expr) {
+  let e = unwrap(expr)
+  while (e && ts.isNonNullExpression(e)) e = unwrap(e.expression)
+  if (!e) return []
+  if (ts.isPropertyAccessExpression(e)) {
+    if (!CARD_FACTS.includes(e.name.text)) return []
+    let from = unwrap(e.expression)
+    while (ts.isNonNullExpression(from)) from = unwrap(from.expression)
+    const receiver = ts.isPropertyAccessExpression(from) ? from.name.text : ts.isIdentifier(from) ? from.text : ''
+    return e.name.text === 'number' && NOT_A_CARD_NUMBER.test(receiver) ? [] : [e]
+  }
+  if (ts.isConditionalExpression(e)) return [...factsOf(e.whenTrue), ...factsOf(e.whenFalse)]
+  if (ts.isTemplateExpression(e)) return e.templateSpans.flatMap((span) => factsOf(span.expression))
+  if (ts.isBinaryExpression(e)) {
+    const k = e.operatorToken.kind
+    if (k === ts.SyntaxKind.AmpersandAmpersandToken) return factsOf(e.right)
+    if (k === ts.SyntaxKind.QuestionQuestionToken || k === ts.SyntaxKind.BarBarToken || k === ts.SyntaxKind.PlusToken) {
+      return [...factsOf(e.left), ...factsOf(e.right)]
+    }
+  }
+  return []
+}
+
+/** Does the text right before this JSX child, or before the element that holds only it, end
+ *  in the word `Order`? Then its `.number` is an order's. */
+function afterTheWordOrder(child) {
+  for (let node = child; node.parent && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent)); node = node.parent) {
+    const kids = node.parent.children
+    const before = kids.slice(0, kids.indexOf(node)).filter((k) => !(ts.isJsxText(k) && k.text.trim() === ''))
+    if (before.length > 0) {
+      const last = before[before.length - 1]
+      return ts.isJsxText(last) && /\border\s*#?\s*$/i.test(last.text)
+    }
+  }
+  return false
+}
+
+/** Does this style value paint nothing, in every branch it can take? */
+function valuePaintsNothing(property, expr) {
+  const e = unwrap(expr)
+  if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return paintsNothing(property, e.text)
+  if (ts.isNumericLiteral(e)) return Number(e.text) === 0
+  if (e.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(e) && e.text === 'undefined')) return true
+  if (ts.isConditionalExpression(e)) return valuePaintsNothing(property, e.whenTrue) && valuePaintsNothing(property, e.whenFalse)
+  if (ts.isBinaryExpression(e)) {
+    const k = e.operatorToken.kind
+    if (k === ts.SyntaxKind.AmpersandAmpersandToken) return valuePaintsNothing(property, e.right)
+    if (k === ts.SyntaxKind.QuestionQuestionToken || k === ts.SyntaxKind.BarBarToken) {
+      return valuePaintsNothing(property, e.left) && valuePaintsNothing(property, e.right)
+    }
+  }
+  return false
+}
+
+/** The painting CSS properties a `style` expression names: in an object literal, through a
+ *  ternary, `&&`, `||`, `??` and a spread of one. A style built elsewhere is not seen. */
+function paintedByStyle(expr) {
+  const e = expr === undefined ? undefined : unwrap(expr)
+  if (e === undefined) return []
+  if (ts.isConditionalExpression(e)) return [...paintedByStyle(e.whenTrue), ...paintedByStyle(e.whenFalse)]
+  if (ts.isBinaryExpression(e)) {
+    const k = e.operatorToken.kind
+    if (k === ts.SyntaxKind.AmpersandAmpersandToken) return paintedByStyle(e.right)
+    if (k === ts.SyntaxKind.QuestionQuestionToken || k === ts.SyntaxKind.BarBarToken) return [...paintedByStyle(e.left), ...paintedByStyle(e.right)]
+    return []
+  }
+  if (!ts.isObjectLiteralExpression(e)) return []
+  return e.properties.flatMap((p) => {
+    if (ts.isSpreadAssignment(p)) return paintedByStyle(p.expression)
+    if (!p.name || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) return []
+    const written = p.name.text
+    const property = written.startsWith('--') ? written : written.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^ms-/, '-ms-')
+    if (!paints(property)) return []
+    return ts.isPropertyAssignment(p) && valuePaintsNothing(property, p.initializer) ? [] : [property]
+  })
+}
+
+/** Is a replaced part named by this import or re-export? Types draw nothing. */
+function replacedImports(rel, st) {
+  const spec = st.moduleSpecifier
+  if (!spec || !ts.isStringLiteral(spec) || !spec.text.startsWith('.')) return []
+  const at = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec.text)).replace(/(\/index)?(\.tsx?)?$/, '')
+  const names = REPLACED_PARTS[at.startsWith(KIT_DIR) ? 'app/src/kit' : at]
+  if (names === undefined) return []
+  let bindings
+  if (ts.isImportDeclaration(st)) {
+    if (st.importClause?.isTypeOnly) return []
+    bindings = st.importClause?.namedBindings
+  } else {
+    if (st.isTypeOnly) return []
+    bindings = st.exportClause
+  }
+  if (!bindings || !(ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) return []
+  return bindings.elements
+    .filter((el) => !el.isTypeOnly)
+    .map((el) => ({ node: el, name: (el.propertyName ?? el.name).text }))
+    .filter((el) => names.includes(el.name))
+}
+
+/** Every R3 violation in one screen file, one for each copy: `{ rule, line, entry, detail }`. */
+function scanScreen(rel, sf) {
+  const pieces = LIVE_PIECES[rel] ?? []
+  const hits = []
+  const add = (rule, node, entry, detail) => hits.push({ rule, line: lineOf(sf, node), entry, detail: `${detail} (entry "${entry}")` })
+  for (const st of sf.statements) {
+    if (!ts.isImportDeclaration(st) && !ts.isExportDeclaration(st)) continue
+    for (const { node, name } of replacedImports(rel, st)) add('R3-old-import', node, name, `imports ${name}`)
+  }
+  const visit = (n, inCardLine) => {
+    if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
+      const opening = ts.isJsxElement(n) ? n.openingElement : n
+      const tag = opening.tagName.getText(sf)
+      const classes = attr(opening, 'className')?.initializer
+      if (classes && classTokens(classes).some((t) => inPiece(t, pieces))) return
+      if (RAW_TAGS.includes(tag)) {
+        const label = ['aria-label', 'title', 'className'].map((a) => typedAttr(opening, a, sf)).find((v) => v !== '') ?? wordsOf(n, sf)
+        add(`R3-${tag}`, opening, [componentOf(n), tag, clip(label)].filter(Boolean).join(' '), `<${tag}> by hand`)
+      }
+      for (const property of paintedByStyle(attr(opening, 'style')?.initializer?.expression)) {
+        add('R3-paint', opening, `${componentOf(n)} ${tag} style { ${property} }`, `the style of <${tag}> sets ${property}`)
+      }
+      if (tag === 'CardLine') inCardLine = true
+    } else if (ts.isJsxExpression(n) && n.expression && !inCardLine && (ts.isJsxElement(n.parent) || ts.isJsxFragment(n.parent))) {
+      for (const read of factsOf(n.expression)) {
+        const written = squash(read.getText(sf)).replace(/[?!]/g, '')
+        if (read.name.text === 'number' && afterTheWordOrder(n)) continue
+        add('R3-card-fact', read, `${componentOf(n)} ${written}`, `${written} written by hand (use CardLine)`)
+      }
+    }
+    ts.forEachChild(n, (child) => visit(child, inCardLine))
+  }
+  visit(sf, false)
+  return hits
+}
+
+/** What was typed, which is all growth is counted by: a renamed component or selector, or a
+ *  split file, is the same offence. */
+function typedOf(rule, entry) {
+  if (rule === 'R3-old-import') return entry
+  if (rule === 'R3-paint') return / \{ ([^{}]*) \}$/.exec(entry)?.[1] ?? entry
+  return entry.slice(entry.indexOf(' ') + 1)
+}
+
+const isScreenFile = (rel) =>
+  rel.startsWith(`${APP_SRC}/`) && !rel.startsWith(KIT_DIR) && !rel.endsWith('.d.ts') && !R3_OUTSIDE.includes(rel)
+
+/** Every violation of R1, R2 and R3 in a tree of `path -> source`. */
 export function analyze(files) {
   const reader = makeReader(files)
   const routes = readRoutes(files)
@@ -994,22 +1333,50 @@ export function analyze(files) {
     }
   }
   for (const rel of [...files.keys()].sort()) {
-    if (!rel.startsWith(`${APP_SRC}/`) || rel.startsWith(KIT_DIR) || !/\.tsx?$/.test(rel) || rel.endsWith('.d.ts')) continue
+    if (!rel.startsWith(`${APP_SRC}/`) || rel.startsWith(KIT_DIR) || rel.endsWith('.d.ts')) continue
+    if (rel.endsWith('.css')) {
+      if (isScreenFile(rel)) for (const hit of scanSheet(rel, files.get(rel))) violations.push({ file: rel, ...hit })
+      continue
+    }
+    if (!/\.tsx?$/.test(rel)) continue
     const sf = reader.parse(rel)
     for (const hit of scanFile(rel, sf)) violations.push({ file: rel, ...hit })
+    if (isScreenFile(rel)) for (const hit of scanScreen(rel, sf)) violations.push({ file: rel, ...hit })
   }
   return { routes, violations }
 }
 
-/** The shrinking list: what the allow list does not cover, and what it covers that is gone. */
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+const isR3 = (rule) => rule.startsWith('R3-')
+
+/** The shrinking list: what the allow list does not cover, and what it covers that is gone.
+ *  `static` excuses a rule in a file. `offenders` excuses one offence for each entry, so R3
+ *  is listed there and nowhere else. */
 export function judge(violations, allow) {
   const errors = []
   const listed = new Map()
-  if (allow === null || typeof allow !== 'object' || Array.isArray(allow)) {
+  if (!isObject(allow)) {
     return { errors: ['the allow list is not a JSON object'], unlisted: [], stale: [], listed }
   }
   for (const key of Object.keys(allow)) {
-    if (!['_about', 'static', 'runtime'].includes(key)) errors.push(`unknown top-level key "${key}" (only _about, static, runtime)`)
+    if (!['_about', 'static', 'runtime', 'offenders'].includes(key)) errors.push(`unknown top-level key "${key}" (only _about, static, runtime, offenders)`)
+  }
+  const offenders = allow.offenders ?? {}
+  if (!isObject(offenders)) errors.push('"offenders" is not an object of file -> rule -> entries')
+  const owed = new Map()
+  for (const [file, rules] of Object.entries(isObject(offenders) ? offenders : {})) {
+    if (!isObject(rules)) {
+      errors.push(`offenders["${file}"] is not an object of rule -> entries`)
+      continue
+    }
+    for (const [rule, entries] of Object.entries(rules)) {
+      if (!(rule in RULES) || !isR3(rule)) errors.push(`offenders["${file}"] names rule "${rule}", which is not one of ${Object.keys(RULES).filter(isR3).join(', ')}`)
+      else if (!Array.isArray(entries) || !entries.every((e) => typeof e === 'string' && e !== '')) errors.push(`offenders["${file}"]["${rule}"] is not a list of entries`)
+      else for (const entry of entries) {
+        const key = `${file}\u0000${rule}\u0000${entry}`
+        owed.set(key, (owed.get(key) ?? 0) + 1)
+      }
+    }
   }
   const stat = allow.static ?? {}
   if (typeof stat !== 'object' || Array.isArray(stat)) errors.push('"static" is not an object of file -> rule -> lane')
@@ -1021,16 +1388,27 @@ export function judge(violations, allow) {
     }
     for (const [rule, lane] of Object.entries(rules)) {
       if (!(rule in RULES)) errors.push(`static["${file}"] names rule "${rule}", which is not one of ${Object.keys(RULES).join(', ')}`)
+      else if (isR3(rule)) errors.push(`static["${file}"] names "${rule}": list each R3 offence under "offenders"`)
       else if (typeof lane !== 'string' || lane.trim() === '') errors.push(`static["${file}"]["${rule}"] names no lane`)
       else listed.set(`${file}\u0000${rule}`, lane)
     }
   }
   const seen = new Set(violations.map((v) => `${v.file}\u0000${v.rule}`))
-  const unlisted = violations.filter((v) => !listed.has(`${v.file}\u0000${v.rule}`))
+  const unlisted = violations.filter((v) => {
+    if (!isR3(v.rule)) return !listed.has(`${v.file}\u0000${v.rule}`)
+    const key = `${v.file}\u0000${v.rule}\u0000${v.entry}`
+    const left = owed.get(key) ?? 0
+    if (left > 0) owed.set(key, left - 1)
+    return left === 0
+  })
   const stale = [...listed.entries()].filter(([key]) => !seen.has(key)).map(([key, lane]) => {
     const [file, rule] = key.split('\u0000')
     return { file, rule, lane }
   })
+  for (const [key, left] of owed) {
+    const [file, rule, entry] = key.split('\u0000')
+    for (let i = 0; i < left; i += 1) stale.push({ file, rule, entry })
+  }
   return { errors, unlisted, stale, listed }
 }
 
@@ -1048,7 +1426,8 @@ function pairs(block) {
 /** THE RULES ARE `scripts/only_shrinks.py:growth`'s, run as a command, never a copy here. This
  *  turns each key into one `(rule, identity)` pair and maps the answer back.
  *  ONLY SHRINKS, WITH ONE EXCEPTION (the orchestrator's call, option b, 2026-09-23). Every key
- *  `head` holds in `static` or `runtime` that `base` did not is growth. Growth is REFUSED for a
+ *  `head` holds in `static` or `runtime` that `base` did not is growth, and so is one more
+ *  `offenders` entry of a rule with what was typed. Growth is REFUSED for a
  *  rule that exists at the merge-base, and ALLOWED only for a rule born on this branch: a new
  *  rule finds offenders nobody could have listed before it existed. `baseRules` is
  *  `{ static, runtime }`, each the Set of rule ids defined at the merge-base (RULES in this file;
@@ -1070,11 +1449,21 @@ export function growth(base, head, baseRules = { static: null, runtime: null }, 
     for (const block of ['static', 'runtime']) {
       for (const [key, rule] of pairs(list?.[block])) out.push([`${block}:${rule}`, `${block}:${key}`])
     }
+    /* One pair for each entry, over all screens: the file is no part of it. */
+    for (const rules of Object.values(list?.offenders ?? {})) {
+      for (const [rule, entries] of Object.entries(isObject(rules) ? rules : {})) {
+        for (const entry of Array.isArray(entries) ? entries : []) {
+          out.push([`offenders:${rule}`, `offenders:${rule} -> ${typedOf(rule, String(entry))}`])
+        }
+      }
+    }
     return out
   }
+  /* `offenders` is read under the R3 rules of RULES, the `static` set. */
   const asRules = (sets) => {
     if (['static', 'runtime'].some((block) => (sets?.[block] ?? null) === null)) return null
-    return ['static', 'runtime'].flatMap((block) => [...sets[block]].map((rule) => `${block}:${rule}`))
+    const all = { static: sets.static, runtime: sets.runtime, offenders: [...sets.static].filter(isR3) }
+    return Object.entries(all).flatMap(([block, rules]) => [...rules].map((rule) => `${block}:${rule}`))
   }
   const answer = onlyShrinks(['growth'], {
     base: asPairs(base),
@@ -1243,7 +1632,7 @@ function readTree() {
     for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
       const rel = `${dir}/${entry.name}`
       if (entry.isDirectory()) walk(rel)
-      else if (/\.tsx?$/.test(entry.name)) files.set(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8'))
+      else if (/\.(tsx?|css)$/.test(entry.name)) files.set(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8'))
     }
   }
   walk(APP_SRC)
@@ -1273,14 +1662,15 @@ function run() {
   }
   for (const s of stale) {
     console.error(
-      `kit-adoption: ${ALLOW_FILE}: stale entry ${s.file} -> ${s.rule} -> ${s.lane}. That file no longer ` +
-        `breaks ${s.rule}. Delete the entry: the list only shrinks.`,
+      `kit-adoption: ${ALLOW_FILE}: stale entry ${s.file} -> ${s.rule} -> ${s.lane ?? `"${s.entry}"`}. That file no longer ` +
+        `breaks ${s.rule}${s.lane === undefined ? ' there' : ''}. Delete the entry: the list only shrinks.`,
     )
   }
   if (unlisted.length > 0) {
     console.error(
       `kit-adoption: ${unlisted.length} violation(s) the allow list does not name. Fix the screen: render ` +
-        `<Page> from ./kit, or use the kit's primitive. D275 says why.`,
+        `<Page> from ./kit, or use the kit's primitive, and let the kit paint. A component or selector that ` +
+        `was only renamed takes its entry's new name. D275 says why.`,
     )
   }
   const atBase = allowAtBase()
@@ -1288,7 +1678,16 @@ function run() {
   if (grown === null) {
     console.log(`kit-adoption: only-shrinks not compared: ${atBase.reason}. Failing open.`)
   } else {
-    for (const g of grown.allowed) {
+    /* A rule born here lists thousands of offences, so those are said once for each rule. */
+    const born = {}
+    for (const g of grown.allowed.filter((g) => g.block === 'offenders')) born[g.rule] = (born[g.rule] ?? 0) + 1
+    for (const [rule, n] of Object.entries(born)) {
+      console.log(
+        `kit-adoption: ${ALLOW_FILE}: offenders gained ${n} kinds of offence, ALLOWED by rule ${rule}: it is not ` +
+          `defined at the merge-base ${(atBase.base ?? 'unread').slice(0, 8)}.`,
+      )
+    }
+    for (const g of grown.allowed.filter((g) => g.block !== 'offenders')) {
       console.log(
         `kit-adoption: ${ALLOW_FILE}: ${g.block} gained "${g.key}", ALLOWED by rule ${g.rule}: ${g.why} ` +
           `(merge-base ${(atBase.base ?? 'unread').slice(0, 8)}).`,
@@ -1322,7 +1721,8 @@ function run() {
   if (errors.length || unlisted.length || stale.length || (grown !== null && grown.refused.length > 0) || iconGapFails) process.exit(1)
   console.log(
     `kit-adoption: ${result.routes.length} routes, ${result.violations.length} violations, every one ` +
-      `listed; ${listed.size} allow-list entries still owed (${byLane || 'none'}). Icon vocabulary: ` +
+      `listed; ${listed.size} allow-list entries still owed (${byLane || 'none'}) and ` +
+      `${result.violations.filter((v) => isR3(v.rule)).length} offences listed one by one. Icon vocabulary: ` +
       `${VOCAB_ICON_NAMES.length} icons, every one has a meaning.`,
   )
 }
@@ -1349,8 +1749,10 @@ function tree(extra, routes = "{ path: '/', label: 'Home', view: Home, persona: 
 function selfTest() {
   const cases = []
   const add = (name, fn) => cases.push({ name, fn })
+  /* These cases hold `static` and `runtime`, so they judge R1 and R2. R3 and its `offenders`
+     block are held by `kit-adoption-offenders-selftest.mjs`. */
   const outcome = (files, allow = { static: {} }) => {
-    const { violations } = analyze(files)
+    const violations = analyze(files).violations.filter((v) => !isR3(v.rule))
     return { violations, ...judge(violations, allow) }
   }
   const has = (list, file, rule) => list.some((v) => v.file === file && v.rule === rule)
