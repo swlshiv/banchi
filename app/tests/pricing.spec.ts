@@ -6,8 +6,9 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, raiseRefusal, unloadPrevented } from './shell'
+import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, pageLoads, raiseRefusal, settleAnimations, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
+import { iconTip } from './iconTooltip'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
 
@@ -14572,6 +14573,63 @@ for (const [width, height] of [
   })
 }
 
+test('at 820x700, with the hold panel low in the window, a refusal takes no press of the side bar', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 700 })
+  await open(page, { skus: Array.from({ length: 14 }, (_, i) => sku({ sku: String(i + 1), name: `Card ${i + 1}` })) })
+  const lock = page.locator('.pricing-hold').nth(6)
+  await lock.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 300))
+  await lock.click()
+  const panel = page.locator('.pricing-holdpanel')
+  await expect(panel).toBeVisible()
+  await raiseRefusal(page)
+  await settleMotion(page)
+  expect((await panel.boundingBox())!.y, 'the panel does not stand low in the window').toBeGreaterThan(300)
+
+  /* Every side bar press the window shows, asked at its middle. */
+  const bar = await page.locator('.bn-side a, .bn-side button').evaluateAll((all) =>
+    all.flatMap((el) => {
+      const r = el.getBoundingClientRect()
+      const hit = r.width > 0 ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null
+      return hit === null ? [] : [{ name: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim(), taken: hit.closest('.bn-toasts') !== null }]
+    }),
+  )
+  expect(bar.length, 'no side bar is drawn, so nothing is tested').toBeGreaterThan(5)
+  expect(bar.filter((press) => press.taken).map((press) => press.name), 'the refusal lies over these presses of the side bar').toEqual([])
+  const actions = panel.locator('.pricing-holdpanel-actions')
+  const presses = ['Cancel', 'Keep it off'].map((name) => [name, actions.getByRole('button', { name, exact: true })] as const)
+  expect(await covered(page, presses), 'the refusal covers these presses of the hold panel').toEqual([])
+})
+
+test('the lock draws no tip over the hold panel that it opened', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, { skus: THREE_ROWS })
+  const lock = page.getByRole('button', { name: 'Keep Dunsparce off TCGplayer', exact: true })
+  const tip = await iconTip(lock)
+  /* The tip as the screen shows it, once its fade has ended. No tip in the page shows nothing. */
+  const shown = async () => {
+    await afterPaint(page)
+    await settleAnimations(page)
+    return (await tip.count()) === 0 ? '0' : tip.evaluate((el) => getComputedStyle(el).opacity)
+  }
+  await lock.hover()
+  expect(await shown(), 'control: the lock shows its tip before the panel opens').toBe('1')
+  await lock.click()
+  const panel = page.locator('.pricing-holdpanel')
+  await expect(panel).toBeVisible()
+  await settleMotion(page)
+  expect.soft(await shown(), 'the tip lies over the panel with the pointer at rest on the lock').toBe('0')
+  await page.mouse.move(5, 5)
+  await lock.hover()
+  await expect(panel, 'the pointer coming back closed the panel').toBeVisible()
+  expect.soft(await shown(), 'the tip is drawn again while the panel is open').toBe('0')
+
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await page.mouse.move(5, 5)
+  await lock.hover()
+  expect(await shown(), 'the lock shows no tip once its panel is closed').toBe('1')
+})
+
 test('a press on a message’s X, and a second press where it stood, keep the hold panel and its typed note', async ({ page }) => {
   await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
   const panel = await openHoldPanel(page, 1440, 800)
@@ -14622,19 +14680,22 @@ test("with the cursor in a typed price box, the first press on Reload reaches th
   await expect(toasts.getByText('This page still runs the old one.'), 'the price is not stored before the box is left').toBeVisible()
   await expect(field(page)).toBeFocused()
 
-  /* A press lasts: the box is left as the button goes down, so the offer's line changes before it comes up. */
+  /* A press on a message takes no focus. The click leaves the box, which stores the price, and then asks. */
   let asked = 0
   page.on('dialog', (dialog) => {
     asked += 1
     void dialog.dismiss()
   })
   await settleMotion(page)
+  const loads = pageLoads(page)
   const press = (await offerReload(page).boundingBox())!
   await page.mouse.move(press.x + press.width / 2, press.y + press.height / 2)
   await page.mouse.down()
-  await expect(toasts.getByText('Not saved yet. Reload asks first.'), 'the line did not change under the pointer').toBeVisible()
+  await expect(field(page), 'the press took the cursor out of the price box before the click').toBeFocused()
   await page.mouse.up()
   await expect.poll(() => asked, { message: 'the first press on Reload was lost' }).toBe(1)
+  await twoFrames(page)
+  expect(loads.count, 'the page reloaded although the question was answered no').toBe(0)
   release()
 })
 
