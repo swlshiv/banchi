@@ -15179,6 +15179,27 @@ test('a title of the Retire dialog that grows under the standing refusals with n
   expect(await covered(page, [['the title', title]]), 'the stack stayed on the title').toEqual([])
 })
 
+/* Above the foot the kept place has a second limit: a body that grows with no press brings its choices under the stack. */
+test('a body of the Retire dialog that grows under the standing refusals above its foot, with no press, keeps every choice uncovered', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 820 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  await expect(page.locator('.bn-toasts[data-over]'), 'the refusals do not stand above the foot, so nothing is tested').toHaveCount(1)
+  const choices = (await dialog.locator('.inventory-retire-reason').all()).map((at, n): Control => [`reason ${n + 1}`, at])
+  expect(choices.length, 'the Retire dialog has no choice to read').toBeGreaterThan(0)
+  expect(await covered(page, choices), 'the refusals cover a choice before the dialog grows').toEqual([])
+  const height = (await dialog.boundingBox())!.height
+  /* What a long read that lands late does. */
+  await dialog.locator('.inv-dialog-body').evaluate((body) => {
+    body.style.paddingBottom = `${Number.parseFloat(getComputedStyle(body).paddingBottom) + 160}px`
+  })
+  await afterPaint(page)
+  await settleAnimations(page)
+  expect((await dialog.boundingBox())!.height, 'the dialog did not grow, so nothing is tested').toBeGreaterThan(height)
+  expect(await covered(page, choices), 'the refusals stayed, and the grown dialog put these choices under them').toEqual([])
+})
+
 /* The answer to an Undo takes the row its receipt left. Dropping that row from under the refusals would move each of them
  * down, and put the answer in front of them. A receipt pressed in the one cell takes its answer in the cell: an answer
  * that stands apart from it would push the cell, and each refusal in it, up. */
