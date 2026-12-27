@@ -89,11 +89,14 @@ def check_price_movers(checks: Checks) -> None:
                 "502:month:2026-09-10": _bucket("502", "2026-09-10", "10.00", 1),
                 "504:month:2026-09-10": _bucket("504", "2026-09-10", "10.00", 1),
                 "504:month:2026-09-11": _bucket("504", "2026-09-11", "20.00", 1),
+                "505:month:2026-09-10": _bucket("505", "2026-09-10", "10.00", 1),
             })
+            writable.inventory.listing("505").first_seen_live = "2026-09-10T08:00:00+00:00"
             reading = lambda sku, price: Reading(price, 1, "live-x.csv", KIND_LIVE, "Card " + sku)  # noqa: E731
             writable.readings.replace_source(
                 KIND_LIVE, "live-x.csv",
-                {"501": reading("501", "12.00"), "502": reading("502", "20.00"), "504": reading("504", "12.00")},
+                {"501": reading("501", "12.00"), "502": reading("502", "20.00"), "504": reading("504", "12.00"),
+                 "506": reading("506", "4.00")},
                 Source(KIND_LIVE, "live-x.csv", 1, 2),
             )
         # 501 and 504 have a first-seen date; 503 is NEW in the export and has none (the daily read
@@ -107,8 +110,18 @@ def check_price_movers(checks: Checks) -> None:
             before = files.home() / "inventory" / "store.sqlite"
             stamp = before.stat().st_mtime_ns if before.exists() else None
             answer = pipeline_routes.do_pipeline_movers()
+            # 505 has an earlier price and no price today. 503 has neither, and 506 has a price today
+            # and no first-seen date: both have no earlier price.
+            pipeline_routes._newest_live_listing = lambda: (
+                "live-x.csv", {sku: ("1.00", 1) for sku in ("501", "503", "505", "506")},
+            )
+            apart = pipeline_routes.do_pipeline_movers()
         finally:
             pipeline_routes._newest_live_listing = real
+        checks.equal(
+            (apart["unmeasured"], apart.get("unpriced")), (2, 1),
+            "listings with no earlier price and listings with no price today are two counts, each card in one",
+        )
         moved = {r["sku"]: r for r in answer["movers"]}
         checks.equal(sorted(moved), ["501", "504"], "the route names the live SKUs with a baseline")
         said = {sku: (r["first_seen"], r["direction"], r["then"], r["now"]) for sku, r in moved.items()}
