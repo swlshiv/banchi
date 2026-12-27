@@ -4584,24 +4584,166 @@ test('a hold that is saved reads the owed take-offs again, and the send bar coun
   await expect(page.locator('.pricing-bar')).toContainText('This send takes off 3 copies.')
 })
 
-test('a dropped connection reads the receipt: a press still running shows, and no second press is offered', async ({
-  page,
-}) => {
-  const running = sendSummary({ state: 'sending', published_at: null, check_after: null, held: true })
-  const wire = await open(page, {
-    sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [running] } : SENDS_NONE),
-  })
-  /* THE PRESS'S OWN ANSWER NEVER ARRIVES: the connection drops while the server still sends. */
+/* A SEND WHOSE ANSWER IS LOST (D273). The request leaves, the connection drops, and only the receipts say what
+   became of it. Each receipt gives back the `press_id` that its own press carried, which is how this press is told
+   from another tab's. */
+const ARTICUNO_QTY = 'How many of the 3 copies of Articuno go in this file'
+const bodyOfPress = (wire: Wire[], n: number) => sendPosts(wire)[n]?.body as { press_id?: string; quantities?: Record<string, number> } | undefined
+/** The receipt of the page's first press, as `GET /pipeline/sends` lists it. */
+const itsReceipt = (wire: Wire[], over: Record<string, unknown> = {}) => sendSummary({ press_id: bodyOfPress(wire, 0)?.press_id, ...over })
+const STILL_RUNNING = { state: 'sending', published_at: null, check_after: null, held: true }
+const ENDED_FAILED = { state: 'failed', published_at: null, check_after: null, failure: { code: 'tcg_write_refused', message: 'TCGplayer refused the file.' } }
+const receiptsAre = (...sends: unknown[]) => ({ ...SENDS_NONE, sends })
+/** `GET /pipeline/sends` as `answer` says once a press is out, and empty before it. */
+const afterThePress = (answer: (wire: Wire[]) => unknown) => (seen: Wire[]) => (sendPosts(seen).length > 0 ? answer(seen) : SENDS_NONE)
+
+/** THE FIRST PRESS'S ANSWER NEVER ARRIVES. A later press answers as `open` does. */
+async function loseTheFirstAnswer(page: Page, wire: Wire[]): Promise<void> {
+  let lost = false
   await page.route(/\/pipeline\/send$/, async (route) => {
+    if (lost) return route.fallback()
+    lost = true
     wire.push({ method: 'POST', path: '/pipeline/send', body: route.request().postDataJSON() })
     await route.abort('connectionreset')
   })
+}
+
+const receiptsReadAfterPress = (wire: Wire[]) =>
+  expect.poll(() => readAfterPost(wire, '/pipeline/send', '/pipeline/sends'), { message: 'the receipts are read after the lost answer' }).toBe(true)
+
+/** Two of Articuno's three copies typed, and pressed into a connection that drops. */
+async function pressTwoAndLoseTheAnswer(page: Page, sends: (wire: Wire[]) => unknown): Promise<Wire[]> {
+  const wire = await open(page, { sends: afterThePress(sends) })
+  await loseTheFirstAnswer(page, wire)
+  await page.getByLabel(ARTICUNO_QTY).fill('2')
+  await page.getByLabel(ARTICUNO_QTY).press('Tab')
   await sendPress(page).click()
+  await receiptsReadAfterPress(wire)
+  return wire
+}
+
+/** The next press does not carry the two copies that went, and it is a press of its own. */
+async function expectNotSentAgain(page: Page, wire: Wire[]): Promise<void> {
+  await expect(page.getByLabel(ARTICUNO_QTY), 'the typed number went with the send, so it leaves its box').toHaveValue('', { timeout: 10000 })
+  await sendPress(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(2)
+  expect(bodyOfPress(wire, 1)?.quantities?.['8608859'], 'the next press does not carry the number again').toBeUndefined()
+  expect(bodyOfPress(wire, 0)?.press_id, 'each press carries an id').toEqual(expect.any(String))
+  expect(bodyOfPress(wire, 1)?.press_id, 'and the id is made at the press').not.toBe(bodyOfPress(wire, 0)?.press_id)
+}
+
+/** Nothing of that press went: the number stays, Send is on, and the next press carries it. */
+async function expectStillToSend(page: Page, wire: Wire[]): Promise<void> {
+  await expect(sendPress(page), 'Send is on').toBeEnabled({ timeout: 10000 })
+  await expect(page.getByLabel(ARTICUNO_QTY), 'the typed number stays').toHaveValue('2')
+  await sendPress(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(2)
+  expect(bodyOfPress(wire, 1)?.quantities?.['8608859'], 'and the next press carries it').toBe(2)
+}
+
+test('a dropped connection reads the receipt: a press still running shows, and no second press is offered', async ({
+  page,
+}) => {
+  let ended = false
+  const wire = await pressTwoAndLoseTheAnswer(page, (seen) => receiptsAre(itsReceipt(seen, ended ? {} : STILL_RUNNING)))
   await expect(page.locator('.send-sending')).toContainText('Sending 3 copies to TCGplayer.')
   await expect(page.locator('.send-failure')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   await expect(page.locator('.send-press')).toBeDisabled()
   expect(sendPosts(wire)).toHaveLength(1)
+  /* IT ENDS, and the page does what an answered send does. */
+  ended = true
+  await expect(page.locator('.send-sending')).toHaveCount(0, { timeout: 10000 })
+  await expect(page.locator('.send-standing'), 'its receipt stands').toContainText('went live')
+  await expectNotSentAgain(page, wire)
+})
+
+test('a lost answer whose send had already ended takes the typed number off the list', async ({ page }) => {
+  const wire = await pressTwoAndLoseTheAnswer(page, (seen) => receiptsAre(itsReceipt(seen)))
+  await expectNotSentAgain(page, wire)
+})
+
+for (const [how, endedAs] of [
+  ['ends failed with nothing sent', (seen: Wire[]) => receiptsAre(itsReceipt(seen, ENDED_FAILED))],
+  ['is refused and leaves no receipt', () => SENDS_NONE],
+] as const) {
+  test(`a lost answer whose running send ${how} keeps the typed number`, async ({ page }) => {
+    let done = false
+    const wire = await pressTwoAndLoseTheAnswer(page, (seen) => (done ? endedAs(seen) : receiptsAre(itsReceipt(seen, STILL_RUNNING))))
+    await expect(page.locator('.send-sending')).toBeVisible()
+    done = true
+    await expect(page.locator('.send-sending')).toHaveCount(0, { timeout: 10000 })
+    await expectStillToSend(page, wire)
+  })
+}
+
+for (const [what, sends] of [
+  ['receipts with no send at all', []],
+  ["only another press's finished send", [sendSummary({ press_id: 'a-press-from-another-tab' })]],
+] as const) {
+  test(`a lost answer and ${what}: nothing went, so the typed number stays and Send is on`, async ({ page }) => {
+    const wire = await pressTwoAndLoseTheAnswer(page, () => receiptsAre(...sends))
+    await expectStillToSend(page, wire)
+  })
+}
+
+for (const [then, after] of [
+  ['the send had ended', 'went'],
+  ['the send is still running', 'running'],
+  ['there is no receipt', 'none'],
+] as const) {
+  test(`a lost answer and receipts that cannot be read hold Send until a read says ${then}`, async ({ page }) => {
+    let down = true
+    let ended = false
+    const wire = await pressTwoAndLoseTheAnswer(page, (seen) => {
+      if (down) return { refused: { status: 500, code: 'internal_error' } }
+      if (after === 'none') return SENDS_NONE
+      return receiptsAre(itsReceipt(seen, after === 'running' && !ended ? STILL_RUNNING : {}))
+    })
+    const bar = page.locator('.pricing-bar')
+    await expect(bar, 'the card says that it does not know whether that send went').toContainText(/(does not|cannot|can't) (yet )?(know|tell)( yet)? (whether|if)/i)
+    await expect(bar, 'it never says that it went, or that nothing went').not.toContainText(/went live|prices went|nothing (was sent|went|was written)/i)
+    await expect(page.getByLabel(ARTICUNO_QTY), 'the typed number stays while nobody knows').toHaveValue('2')
+    await expect(page.locator('.send-press'), 'Send is off').toBeDisabled()
+    await page.getByRole('button', { name: 'Download', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Write the file' }), 'and so is Write the File').toBeDisabled()
+    down = false
+    await page.getByRole('button', { name: /^(try again|read again|check again)$/i }).first().click()
+    if (after === 'none') return expectStillToSend(page, wire)
+    if (after === 'running') {
+      await expect(page.locator('.send-sending')).toBeVisible()
+      await expect(page.locator('.send-press')).toBeDisabled()
+      ended = true
+    }
+    await expectNotSentAgain(page, wire)
+  })
+}
+
+test('a lost answer to a press of price changes alone takes the sent price change off the press', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [liveSku('8608459', 'Dunsparce')],
+    sends: afterThePress((seen) => receiptsAre(itsReceipt(seen, { copies: 0, prices: 1, rows: 1 }))),
+  })
+  await loseTheFirstAnswer(page, wire)
+  await page.getByLabel('Price for Dunsparce').fill('13.00')
+  await page.getByLabel('Price for Dunsparce').press('Tab')
+  const press = page.getByRole('button', { name: /^Send .*1 Price\sChange/i })
+  await press.click()
+  await receiptsReadAfterPress(wire)
+  await expect(press, 'the price change that went is no longer on the press').toHaveCount(0, { timeout: 10000 })
+})
+
+test('a lost answer to a take-off press spends the number typed beside it', async ({ page }) => {
+  const wire = await open(page, {
+    heldTakeOffs: [{ sku: '8608999', name: 'Mew', copies: 5 }],
+    sends: afterThePress((seen) => receiptsAre(itsReceipt(seen, { copies: 0, rows: 1, taken_off: 5 }))),
+  })
+  await loseTheFirstAnswer(page, wire)
+  await page.getByLabel(ARTICUNO_QTY).fill('0')
+  await page.getByLabel(ARTICUNO_QTY).press('Tab')
+  await page.getByRole('button', { name: 'Take 5 Copies Off' }).click()
+  await receiptsReadAfterPress(wire)
+  await expect(page.getByLabel(ARTICUNO_QTY), 'the 0 that rode the take-off leaves its box').toHaveValue('', { timeout: 10000 })
 })
 
 test('a check that is due runs on the visit, with no press', async ({ page }) => {
