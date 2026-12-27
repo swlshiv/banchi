@@ -98,8 +98,10 @@ deleted to lower a price, and the quantity is not a variable.
   The visit is the life of the tab, not of the screen. A price typed on a live listing stays typed over a
   move to another screen and a reload of the tab, until a published send carries it, the owner takes it
   back, its listing leaves the list, or TCGplayer shows that price. A download and a send without it keep
-  it. Where TCGplayer's price changed since it was typed, its row says so and no send carries it until it is
-  typed again. A new tab starts with none (`app/src/PricingTypedStore.ts`, D27).
+  it. Where TCGplayer's price changed since it was typed, its row says so and it does not ride by itself: it
+  goes when it is typed again, or on a Send press of the refusal or left-out note that names both prices. One
+  typed while no loaded batch held the card is saved once a batch holds it, unless a price or a hold was saved
+  for the card since. A new tab starts with none (`app/src/PricingTypedStore.ts`, D27).
   The screen sends each one with the price its button counted and the live price the row drew
   (`emit --reprice-live <file>`, `pipeline/sendguard.py:price_changes`). A corpus answer the
   owner did not type there never rides: not a Live tab preset, not `reprice apply --write`, not

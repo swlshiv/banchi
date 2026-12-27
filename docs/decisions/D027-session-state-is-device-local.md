@@ -49,6 +49,6 @@ It differs from the other keys in what a reload means. Those exist so a reload d
 
 ### A typed price on a live listing
 
-`banchi.session.typedPrices` holds the prices typed on live listings on Pricing that have not gone to TCGplayer (D273): the figure, the live price the row showed then, the time, and what a mass clear took. A reload of the tab keeps them. A new tab starts with none, so a price from an earlier visit rides no send.
+`banchi.session.typedPrices` holds the prices typed on live listings on Pricing that have not gone to TCGplayer (D273): the figure, the live price the row showed then, the time, the saved price under one that the store was not given yet, and what a mass clear took. A reload of the tab keeps them. A new tab starts with none, so a price from an earlier visit rides no send.
 
 **Trigger mode is not covered.** D19 keeps arming an act. An armed machine that survives a reload is the automatic behavior that entry refuses.

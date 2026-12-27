@@ -169,6 +169,7 @@ import {
   movedUnder,
   putTyped,
   restoreTyped,
+  savedTyped,
   sendBegan,
   settleTyped,
   spendTyped,
@@ -1777,7 +1778,8 @@ export function Pricing() {
   const backed = useMemo(() => new Set((work?.skus ?? []).map((row) => row.sku)), [work])
   const runNeedsYou = useMemo(() => new Set((work?.skus ?? []).filter((row) => serverGroup(row) === 'needs_you').map((row) => row.sku)), [work])
   /* THE TYPED PRICES BY WHAT THE NEXT SEND DOES WITH THEM: `listedTyped` rides it. `movedTyped` is each one that
-     TCGplayer's price moved under since it was typed: drawn on its row, and not sent until it is typed again. */
+     TCGplayer's price moved under since it was typed: drawn on its row, and it does not ride by itself. It goes when
+     typed again, or on a Send press of the refusal or left-out note that names both prices (`SendCard`). */
   const { listedTyped, movedTyped } = useMemo(() => {
     const rides: Record<string, string> = {}
     const stopped: Record<string, TypedPrice> = {}
@@ -2300,10 +2302,14 @@ export function Pricing() {
   /** A saved price no press carries: the store holds it and nothing put it there this visit. */
   const savedPrice = useCallback(
     (sku: string): string | null => {
-      /* A PRICE NO BATCH HOLDS, THAT TCGPLAYER'S PRICE MOVED UNDER, is in this tab alone, and is drawn as a saved one is. */
-      const stopped = movedTyped[sku]
-      if (stopped !== undefined && listed.has(sku) && !backed.has(sku)) return stopped.price
       const stored = answers[sku] ?? unpriced[sku]
+      /* A TYPED PRICE THAT TCGPLAYER'S PRICE MOVED UNDER is drawn as a saved one, also where it is the suggestion. One
+         that no batch holds is in this tab alone. */
+      const stopped = movedTyped[sku]
+      if (stopped !== undefined && listed.has(sku)) {
+        if (!backed.has(sku)) return stopped.price
+        if (typeof stored === 'string' && !isWithheld(stored) && centsOf(stored) === centsOf(stopped.price)) return stored
+      }
       return listedTyped[sku] === undefined && listWouldHide(sku, stored) ? stored : null
     },
     [answers, unpriced, listedTyped, movedTyped, listed, backed, listWouldHide],
@@ -2752,6 +2758,8 @@ export function Pricing() {
     }
     if (dirty || saving || inFlight.current) return
     const sending = push === 'sending'
+    /* A price typed from here on is typed while this send is out (`spendTyped`). */
+    if (sending) sendBegan()
     pressing.current = true
     pushedOn.current = null
     /* THE SERVER'S WORD ON EACH PRICE IT WOULD NOT TAKE is remembered with that price, so the count leaves the card out. */
@@ -3380,6 +3388,28 @@ export function Pricing() {
     })
   }, [writeTicks])
 
+  /* A PRICE TYPED WHILE NO BATCH HELD ITS CARD IS SAVED ONCE ONE DOES (D273), because the send refuses a price for such
+     a card that the store was not given (`not_saved`). A price or a hold that another writer saved since wins, and the
+     typed one goes. It stays owed until the save lands. */
+  useEffect(() => {
+    if (book === null) return
+    const saves: { sku: string; price: string; channel: 'price' | 'unknown' }[] = []
+    for (const row of work?.skus ?? []) {
+      const one = typedMarks[row.sku]
+      if (one?.owed === undefined) continue
+      const stored = book.skus?.[row.sku]?.value
+      const figure = typeof stored === 'string' && !isWithheld(stored) ? centsOf(stored) : null
+      if (figure !== null && figure === centsOf(one.price)) {
+        if (!dirty && !saving) savedTyped(row.sku)
+      } else if (stored === undefined || (figure !== null && figure === centsOf(one.owed.over))) {
+        saves.push({ sku: row.sku, price: one.price, channel: targetOf(row.bucket) === 'no_market_data' ? 'unknown' : 'price' })
+        if (keptOn(row.sku)) dropTick(row)
+      } else dropTyped([row.sku])
+    }
+    if (saves.length === 0) return
+    setBook((current) => (current === null ? current : saves.reduce((next, one) => setAnswer(next, one.sku, one.price, one.channel), current)))
+  }, [book, work, typedMarks, dirty, saving, keptOn, dropTick])
+
   const commit = useCallback(
     (sku: PricingSku, raw: string) => {
       if (!touched.current.has(sku.sku)) return
@@ -3411,8 +3441,9 @@ export function Pricing() {
           else if (had || savedOn(sku) !== null) write(sku.sku, sku.bucket, undefined)
         }
         /* AFTER THE WRITE, whose Undo keeps what was typed before. */
+        const stored = book?.skus?.[sku.sku]?.value
         if (text === '') dropTyped([sku.sku])
-        else typePrice(sku.sku, text, moneyField(listed.get(sku.sku)?.asking), !backed.has(sku.sku))
+        else typePrice(sku.sku, text, moneyField(listed.get(sku.sku)?.asking), !backed.has(sku.sku), typeof stored === 'string' ? stored : null)
         /* CLEARING THE PRICE TYPED OVER A SUGGESTION TAKES THE KEPT TICK WITH IT. So does a price typed on a card a run
            holds, over a ticked box: the saved price would else be hidden under the suggestion on the next visit. */
         if (text === '' ? had : backed.has(sku.sku) && ticked) dropTick(sku)

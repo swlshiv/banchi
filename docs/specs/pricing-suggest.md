@@ -87,7 +87,9 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   a move to another screen and a reload of the tab keep a price typed on a live listing, and the next send carries
   it. It stops being typed once a published send carried it, the owner took it back, its listing left the list, or
   TCGplayer shows that price. A download and a send without it keep it. Where TCGplayer's price changed since it was
-  typed, the row says "Not sent: TCGplayer shows $X now, not $Y" and sends it only once it is typed again. A later
+  typed, the row says "Not sent: TCGplayer shows $X now, not $Y" and does not send it by itself. It goes once it is
+  typed again, or on a Send press of the refusal or left-out note that names both prices. A price typed while no loaded
+  batch held the card is saved once a batch holds it, unless a price or a hold was saved for the card since. A later
   visit (a new tab) draws a saved one in the field,
   says "Not sent. Retype it." under it and sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. A sent suggestion drawn that way never says so and asks for no typing: it says "Down from" or "Above the live price" against TCGplayer's price, and nothing where the two agree. A price that a send or mark-down took says
   "Sent" there instead (`sent_price`, off the press's receipt), also after a reload and on another device, until TCGplayer

@@ -9,7 +9,7 @@ import { holdUnload, holdUnsavedWork } from './useLeaveWarning'
  * starts with none, so a price from an earlier visit rides no send.
  *
  * A typed price stays until a published send carried it, the person takes it back, its listing leaves the list,
- * or TCGplayer shows that figure. One that TCGplayer's price moved under stays too, and is not sent. */
+ * or TCGplayer shows that figure. One that TCGplayer's price moved under stays too, and does not ride by itself. */
 
 export type TypedPrice = {
   readonly price: string
@@ -21,6 +21,9 @@ export type TypedPrice = {
   readonly loose: boolean
   /** A later live price that the person has answered for: they agreed to send over it, or their own send put it there. */
   readonly agreed?: string
+  /** Typed while no loaded batch held the card, so the store was not given it yet. `over` is the price the store held
+   *  then. */
+  readonly owed?: { readonly over: string | null }
 }
 
 export type TypedPrices = Readonly<Record<string, TypedPrice>>
@@ -40,7 +43,8 @@ const isTypedPrice = (value: unknown): value is TypedPrice =>
   typeof value.price === 'string' &&
   (value.was === null || typeof value.was === 'string') &&
   typeof value.at === 'number' &&
-  typeof value.loose === 'boolean'
+  typeof value.loose === 'boolean' &&
+  (value.owed === undefined || isRecord(value.owed))
 
 const typedIn = (value: unknown): TypedPrices =>
   Object.fromEntries(Object.entries(isRecord(value) ? value : {}).filter((entry): entry is [string, TypedPrice] => isTypedPrice(entry[1])))
@@ -116,8 +120,16 @@ export function useTypedPrices(): TypedPrices {
   return useSyncExternalStore(subscribe, typedNow, typedNow)
 }
 
-export function typePrice(sku: string, price: string, was: string | null, loose: boolean): void {
-  putPrices({ ...held.typed, [sku]: { price, was, loose, at: Date.now() } })
+export function typePrice(sku: string, price: string, was: string | null, loose: boolean, over: string | null = null): void {
+  putPrices({ ...held.typed, [sku]: { price, was, loose, at: Date.now(), ...(loose ? { owed: { over } } : {}) } })
+}
+
+/** The store holds this typed price now. */
+export function savedTyped(sku: string): void {
+  const one = held.typed[sku]
+  if (one?.owed === undefined) return
+  const { owed: _given, ...rest } = one
+  putPrices({ ...held.typed, [sku]: rest })
 }
 
 /** Puts back what an Undo held for a card: the price typed before, or none. */
