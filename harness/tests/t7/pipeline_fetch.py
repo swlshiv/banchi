@@ -1337,8 +1337,13 @@ def check_export_fetch(checks: Checks) -> None:
                         label,
                     )
                     checks.equal(
-                        ("32.6 MB" in message, "24% of the 128 MB" in message, "Manage box" in message),
-                        (True, True, True),
+                        (
+                            "32.6 MB" in message,
+                            "24% of the 128 MB" in message,
+                            "Manage" in message and "Set Claims" in message,
+                            "Manage box" in message,
+                        ),
+                        (True, True, True, False),
                         "and it carries the three things a refusal owes: what the widening "
                         "would have weighed, how close that is to the ceiling the download "
                         "is refused past, and the screen that sets the hint on the cards "

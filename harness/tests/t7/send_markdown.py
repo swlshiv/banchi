@@ -10180,7 +10180,7 @@ def check_run_match(checks: Checks) -> None:
         )
         said = str(problem.get("message") or "")
         checks.ok(
-            "#/" not in said and "Manage box" in said,
+            "#/" not in said and "Manage" in said and "Set Claims" in said and "Manage box" not in said,
             "and its sentence names the places in words, never a route",
             said,
         )
