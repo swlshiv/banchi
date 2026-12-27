@@ -14146,11 +14146,69 @@ for (const [what, query] of [
     await expect(page.locator('.browse-body-loading'), 'the loading shapes are still there').toHaveCount(0)
     await expect(page.getByText(/No boxes yet|No cards captured yet/), 'the store was called empty').toHaveCount(0)
     if (query.startsWith('game=')) {
-      await page.locator('.browse-filterbar').getByRole('button', { name: /^Clear/ }).first().click()
+      await expect(page.getByText('Nothing matches the filter', { exact: true }), 'the page does not say that the filter matches nothing').toBeVisible()
+      await expect(page.getByText('No card matches the game, set or rarity chosen.'), 'the page does not say why').toBeVisible()
+      await expect(page.getByRole('button', { name: 'Show sold cards' }), 'sold cards were offered where none matches').toHaveCount(0)
+      await page.getByRole('button', { name: 'Clear the filter', exact: true }).click()
       await expect(page.locator('.browse-map .boxops-identity'), 'clearing the filter opens no box').toBeVisible()
     }
   })
 }
+
+/* The facet store with one more card in box 1, the only card of its set, and sold. `countedGone` is what the boxes read
+ * says of it: false is a boxes read from before the sale. */
+function withSoldSet(countedGone: boolean) {
+  const boxes = facetBoxes()
+  boxes.facet_cells.push({ box: 1, game: 'riftbound', set: 'Origins', rarity: 'Rare', gone: countedGone, count: 1 })
+  const sold = card({
+    index: 3,
+    state: 'sold',
+    name: 'Fury Rune',
+    sku: 'CR-OGN-003',
+    section: 1,
+    sectionStart: 1,
+    sectionEnd: 3,
+    box: 1,
+    boxName: 'Riftbound box',
+    boxTotal: 3,
+    game: 'riftbound',
+    setName: 'Origins',
+    catalogRarity: 'Rare',
+  })
+  return { boxes, store: { ...FACET_STORE, cards: { ...FACET_CARDS, '1/3': sold } } }
+}
+
+test('a filter whose matching cards have all sold says none is in stock, and offers them', async ({ page }) => {
+  const { boxes, store } = withSoldSet(true)
+  await open(page, boxes, store, () => PRICING, SALE, { route: `${VIEW_ROUTE}?set=Origins`, settle: VIEW, hideSold: null })
+
+  await expect(page.getByText('Nothing that matches is in stock', { exact: true }), 'sold matches were said to match nothing').toBeVisible()
+  await expect(page.getByText('Every card of the game, set or rarity chosen is sold, retired or moved.'), 'the page does not say why').toBeVisible()
+
+  await page.getByRole('button', { name: 'Show sold cards' }).click()
+  await expect(page.locator('.browse-map .boxops-identity'), 'showing sold cards opens no box').toContainText('Riftbound box')
+})
+
+test('a filter picked by hand that no box holds does not call the open box empty', async ({ page }) => {
+  await open(page, facetBoxes, FACET_STORE, () => PRICING, SALE, { route: `${VIEW_ROUTE}?box=1` })
+  await expect(page.locator('.browse-map .boxops-identity'), 'no box is open before the pick').toContainText('Riftbound box')
+
+  await pickFacet(page, 'Set', 'Unleashed')
+  await pickFacet(page, 'Game', 'Pokémon')
+
+  await expect(page.getByText('Nothing matches the filter', { exact: true }), 'the page does not say that the filter matches nothing').toBeVisible()
+  await expect(page.getByText(/^Nothing in .+ yet$/), 'a box that holds cards was called empty').toHaveCount(0)
+  await expect(page.getByText('Nothing here matches the filter'), 'the box list says it a second time').toHaveCount(0)
+})
+
+test('an open box with every match of the filter sold is not called empty', async ({ page }) => {
+  const { boxes, store } = withSoldSet(false)
+  await open(page, boxes, store, () => PRICING, SALE, { route: `${VIEW_ROUTE}?box=1&set=Origins`, settle: VIEW, hideSold: null })
+
+  await expect(page.getByText('Nothing here matches the filter'), 'the open box draws a card').toBeVisible()
+  await expect(page.getByText(/^Nothing in .+ yet$/), 'a box that holds cards was called empty').toHaveCount(0)
+  await expect(page.getByText('Pick a box', { exact: true }), 'the card pane does not ask for a box').toBeVisible()
+})
 
 test('a search in the address while the boxes are unread keeps the unread notice', async ({ page }) => {
   await page.route(/\/search\?/, (route) =>

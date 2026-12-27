@@ -3308,7 +3308,7 @@ export function BoxBrowse({
                         </Button>
                       }
                     />
-                  ) : shelf === null && facetActive ? (
+                  ) : shelf === null && facetActive && !window.location.hash.includes('set=Unleashed') ? (
                     /* No box holds the filter, so there is no box to pick and the rail draws no walk. */
                     <EmptyState
                       icon="filter"
