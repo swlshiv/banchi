@@ -53,7 +53,8 @@ const money = (value: string | null | undefined): ReactNode => (known(value) ? <
  *
  *  A row draws what a send left behind (the prices the file refused, `pipeline/reprice.py`, and the ones the send left
  *  out, `pipeline/sendguard.py`) and what the next press leaves out for its price (`app/src/Pricing.tsx` `staysOut`).
- *  `live_moved` stops the whole press and `price_cleared` leaves no price on the row, so neither has row words. */
+ *  `live_moved` stops the whole press, `price_cleared` leaves no price on the row and no row judges `no_market`, so
+ *  none of those has row words. */
 export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null, inRow = false): ReactNode {
   switch (row.why) {
     case 'not_live':
@@ -72,6 +73,8 @@ export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floo
       return <>priced after this read, {money(row.kept)} kept</>
     case 'price_cleared':
       return 'its saved price was cleared after this read'
+    case 'no_market':
+      return 'saved as a card with no market price, which a price change does not carry'
     case 'earlier_lower':
       return inRow ? 'an old, lower price' : 'a lower price from an earlier visit'
     case 'live_moved':

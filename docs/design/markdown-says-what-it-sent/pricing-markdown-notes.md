@@ -48,8 +48,10 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    the server keeps over a reload: the prices the file refused (`pipeline/reprice.py`) and the ones
    the send left out (`pipeline/sendguard.py`). On a read not yet sent, a row also says why the next
    press leaves it out for its price: an old, lower price, under the floor, or not a price
-   (`app/src/Pricing.tsx` `staysOut`). A moved price stops the whole press, and a cleared price
-   leaves no price on the row, so neither has row words.
+   (`app/src/Pricing.tsx` `staysOut`). A sent read says the same, after a reload too, of each saved
+   price under the read's that the send did not carry (`passedBy`), so no such row reads as lowered.
+   A moved price stops the whole press, a cleared price leaves no price on the row, and no row judges
+   a price saved for want of a market price, so none of those has row words.
 
    | Code | Words in the list | Words on the row, where they differ |
    |---|---|---|
@@ -59,6 +61,7 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    | held after the read | kept off TCGplayer after this read | kept off after this read |
    | priced after the read | priced after this read, $6.80 kept | priced after this read |
    | price cleared after the read | its saved price was cleared after this read | not on a row |
+   | `no_market` | saved as a card with no market price, which a price change does not carry | not on a row |
    | `earlier_lower` | a lower price from an earlier visit | an old, lower price |
    | `live_moved` | TCGplayer shows $12.00 now, not $11.60 | not on a row |
    | `unreadable` | the saved price is not a price | not a price |
@@ -86,7 +89,8 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    why not: an old, lower price, its price cleared, kept off, under the floor, or already at this
    price. A price typed on a card takes it off the list. **The Send button counts what the next
    press carries** (`staysOut`): a price the server refused is left out until the price or the floor
-   changes.
+   changes. One exception: a price under the floor that was typed on this visit is counted. The
+   press asks about it, and the result names the card and why it did not go.
 6. **"Took fewer" names no card yet.** TCGplayer answers with a count and free-text messages
    (`server/tcg_import.py` `push_to_staged`). The line says "TCGplayer took 2 of 3 prices. Banchi
    names the rest after 2:40 PM." The toast counts what TCGplayer took. The messages sit behind

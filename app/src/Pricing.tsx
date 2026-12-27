@@ -2531,7 +2531,7 @@ export function Pricing() {
       const standing = answers[sku] ?? unpriced[sku]
       if (isWithheld(standing)) return 'held'
       /* A price saved for want of a market price is not one the apply reads, and it was not cleared. */
-      if (answers[sku] === undefined && typeof standing === 'string') return 'priced_after'
+      if (answers[sku] === undefined && typeof standing === 'string') return 'no_market'
       const own = notOffered(sku)
       const figure = centsOf(typeof standing === 'string' ? standing : null)
       const under = !typedHere.has(sku) && figure !== null && figure < (centsOf(cut) ?? 0)
@@ -2575,6 +2575,18 @@ export function Pricing() {
      the table read says so (`sent`) after a reload. */
   const publishedCount = stamp !== null && sheet?.stamp === stamp ? (sheet.sent?.length ?? 0) : 0
   const wasSent = stamp !== null && (sentOuts.has(stamp) || publishedCount > 0)
+  /* WHETHER THIS READ'S SEND PASSED A SAVED PRICE BY. Judged from what went (the read's table, else this visit's send),
+     never from the typed marks, which the send spends. False where neither says what went, and for a price that is not
+     under the read's: only a lower one reads as a price that came down. */
+  const passedBy = (sku: string): boolean => {
+    const table = sheet?.stamp === stamp ? sheet?.sent : undefined
+    if (table === undefined && ![...sentPrices.values()].some((one) => one.stamp === stamp)) return false
+    if (table?.includes(sku) === true || sentPrices.get(sku)?.stamp === stamp) return false
+    const answer = answers[sku]
+    const now = typeof answer === 'string' ? centsOf(answer) : null
+    const was = centsOf(askingOf.get(sku))
+    return now === null || was === null || now < was
+  }
 
   /* THE LIVE TAB'S PRESS, SEQUENCED AFTER THE SAVE: `reprice apply` reads `prices.json` off disk
      and refuses a stale digest. It re-reads on success and adopts the new digest. ONE PRESS
@@ -5150,10 +5162,12 @@ export function Pricing() {
                     standing={standing}
                     unsent={savedOn(sku) !== null}
                     notSent={(() => {
-                      /* What a send left behind, else what the next press leaves for its price alone. */
+                      /* What a send left behind, else what a press leaves out for its price alone: the next press, or
+                         once the read is sent, the send that passed this saved price by. */
                       const said = saidOf(sku.sku)
                       if (said !== undefined && stillStayed(said, standing, cut)) return whyNotSent(said, cut, true)
-                      if (!readView || sheet?.stamp !== stamp || readStale || wasSent || closed !== null) return null
+                      if (!readView || sheet?.stamp !== stamp) return null
+                      if (wasSent ? !passedBy(sku.sku) : readStale || closed !== null) return null
                       const why = staysOut(sku.sku)
                       return why === 'earlier_lower' || why === 'below_floor' || why === 'unreadable' ? whyNotSent({ why }, cut, true) : null
                     })()}
