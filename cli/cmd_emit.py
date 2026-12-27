@@ -1879,7 +1879,7 @@ def run_prices_only(args, say) -> int:
         book = _screen_prices(args, say)
         floor = pricing.check_threshold(book.policy_for()["threshold"])
         changes, left, moves = _price_changes(args, _apply_guard(_live_guard(args), {}, None, set()), {}, {}, floor, say, no_run=True)
-        takes, blocked, notes = _takeoffs([], book.for_run(None).withheld(), Store().read().inventory, args)
+        takes, blocked, notes = _takeoffs([], book.holds_for_run(None).withheld(), Store().read().inventory, args)
     except (decisions.MalformedDecisions, pricing.InvalidThreshold, GuardRefused, PriceRefused) as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
         if isinstance(refusal, PriceRefused):
@@ -2155,7 +2155,7 @@ def run(args, say) -> int:
     # a held card has sent copies and no live read.
     try:
         takes, blocked, notes = _takeoffs(
-            [resolved], book.for_run(run_dir.name).withheld(), snapshot.inventory, args
+            [resolved], book.holds_for_run(run_dir.name).withheld(), snapshot.inventory, args
         )
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
@@ -3100,7 +3100,7 @@ def _run_merged(args, say) -> int:
     # with the plan's rows by `_Take`'s own shape.
     try:
         takes, blocked, notes = _takeoffs(
-            list(resolved_by_run.values()), book.for_run(dirs[-1].name).withheld(), snapshot.inventory, args
+            list(resolved_by_run.values()), book.holds_for_run(dirs[-1].name).withheld(), snapshot.inventory, args
         )
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")

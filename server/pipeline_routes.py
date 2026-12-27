@@ -770,22 +770,6 @@ def _env() -> dict:
     return child
 
 
-def _json_line(console: str, key: str) -> Optional[dict]:
-    """A command's one JSON line carrying `key`, read from the end. `_extract_rescue_report`'s
-    rule: the command prints a machine-readable line, and this is the whole of what reads it."""
-    for line in reversed(console.splitlines()):
-        line = line.strip()
-        if not (line.startswith("{") and line.endswith("}")):
-            continue
-        try:
-            parsed = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(parsed, dict) and isinstance(parsed.get(key), dict):
-            return parsed[key]
-    return None
-
-
 def _run_sync(argv: Sequence[str], timeout: int) -> Tuple[int, str]:
     """A free command, run to completion inside the request. stdout and stderr, interleaved.
 
@@ -6448,7 +6432,7 @@ def do_queue_refresh(payload: dict) -> dict:
         before = {key for queue in (held.review, held.parked) for key, entry in queue.entries.items() if not entry.cleared_by_human}
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
     console, counts = _split_counts(console)
-    said = _json_line(console, "queue_refresh") or {}
+    said = json_line(console, "queue_refresh") or {}
     console = "".join(line for line in console.splitlines(keepends=True) if not line.startswith('{"queue_refresh"'))
     answer = {
         "ok": code == 0,
@@ -6707,7 +6691,8 @@ def do_markdown_list(payload: dict) -> dict:
             HTTPStatus.BAD_REQUEST, "export_unreadable", "This is not a price export. Nothing was read from this price file."
         ) from None
 
-    argv = [str(BANCHI), "reprice", "list", str(path)]
+    argv = [str(BANCHI), "reprice", "list", str(path), "--report"]
+    argv += ["--read-at", _read_at(payload) or "none"]
     argv += _markdown_flags(payload)
     write = bool(payload.get("write"))
     if write:
@@ -6716,13 +6701,67 @@ def do_markdown_list(payload: dict) -> dict:
     before = set(_stamps())
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
     fresh = sorted(set(_stamps()) - before, reverse=True)
+    report, console = _take_report(console, "reprice_list")
     return {
         "ok": code == 0,
         "exit_code": code,
         "wrote": write and code == 0,
         "console": console,
         "stamp": fresh[0] if fresh else None,
+        # WHY IT FAILED, as a code the screen titles. None for a read that worked.
+        "code": None if code == 0 else report.get("code") or "read_failed",
     }
+
+
+#: The date and time TCGplayer, or this server's own fetch, puts in an export's file name.
+_NAMED_AT = re.compile(r"(\d{8})[-_](\d{6})")
+
+
+def _read_at(payload: dict) -> Optional[str]:
+    """When the export this read is made from was taken, or None where its name cannot say.
+
+    A READ IS AS OLD AS ITS FILE. This server's fetch names its file in UTC. TCGplayer's own
+    download names it on the owner's clock (US Central). A time more than a day ahead dates nothing.
+    """
+    fetched = payload.get("fetched")
+    name = str(fetched if fetched is not None else (payload.get("export") or {}).get("name") or "")
+    found = _NAMED_AT.search(name)
+    if found is None:
+        return None
+    try:
+        moment = datetime.strptime("".join(found.groups()), "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+    ours = fetched is not None or name.startswith(LIVE_PREFIX)
+    moment = moment.replace(tzinfo=timezone.utc if ours else clock.CENTRAL).astimezone(timezone.utc)
+    now = datetime.now(timezone.utc)
+    if moment - now > timedelta(days=1):
+        return None
+    return min(moment, now).isoformat(timespec="milliseconds")
+
+
+def json_line(console: str, key: str) -> Optional[dict]:
+    """A command's one JSON line carrying `key`, read from the end. `_extract_rescue_report`'s
+    rule: the command prints a machine-readable line, and this is the whole of what reads it."""
+    for line in reversed(console.splitlines()):
+        line = line.strip()
+        if not (line.startswith("{") and line.endswith("}")):
+            continue
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and isinstance(parsed.get(key), dict):
+            return parsed[key]
+    return None
+
+
+def _take_report(console: str, key: str) -> Tuple[dict, str]:
+    """The command's `--report` line, and the console without it: a person reads the console."""
+    report = json_line(console, key) or {}
+    start = '{"' + key + '"'
+    kept = [line for line in console.splitlines() if not line.strip().startswith(start)]
+    return report, "\n".join(kept)
 
 
 def _markdown_flags(payload: dict) -> List[str]:
@@ -7135,12 +7174,12 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
             argv += ["--typed", skus]
     if payload.get("write"):
         argv.append("--write")
+    argv.append("--report")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
-    # ANSWERED BY THE FILE BEING THERE RATHER THAN BY A FLAG, which is the rule
-    # `_markdown_summary` already states one function up. `_apply` exits 0 with nothing
-    # written when every row was refused — a single unreadable price does it — and this
-    # used to answer `wrote: true` over an `import.csv` that does not exist.
-    wrote = bool(payload.get("write")) and code == 0 and (directory / cmd_reprice.IMPORT).is_file()
+    report, console = _take_report(console, "reprice_apply")
+    # WHAT THIS RUN SAYS IT WROTE, never that a file is there: `_apply` exits 0 with nothing
+    # written when every row was refused, and an earlier press's `import.csv` would answer.
+    wrote = bool(payload.get("write")) and code == 0 and bool(report.get("wrote"))
     from server import send_routes
 
     unconfirmed = send_routes.markdown_unconfirmed(stamp)
@@ -7149,6 +7188,10 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
         "ok": code == 0,
         "exit_code": code,
         "wrote": wrote,
+        # EACH REFUSED ROW AS DATA, and why nothing may be written over a closed read.
+        "refused": report.get("refused") or [],
+        "closed": report.get("closed"),
+        "moved": bool(report.get("moved")),
         # WHAT THE FILE CARRIES, since a refused price is left out of it: the screen counts
         # these, never the prices it asked for.
         **({"skus": cmd_reprice._skus_in(directory / cmd_reprice.IMPORT)} if wrote else {}),
@@ -7361,10 +7404,13 @@ def do_markdown_table(stamp: str) -> dict:
     from server import send_routes
 
     sent = send_routes.markdown_sent(directory)
+    stayed = send_routes.markdown_stayed(stamp)
     return {
         "stamp": stamp,
         # WHAT THIS READ SENT, once it is published: the screen never works it out from a field.
         **({"sent": sent} if sent else {}),
+        # EVERY CARD A PRESS LEFT BEHIND, so a reload says it as the press did.
+        **({"stayed": stayed} if stayed else {}),
         "asked": payload.get("asked") or {},
         "counts": payload.get("counts") or {},
         "source": payload.get("source") or {},
@@ -7519,7 +7565,7 @@ def do_markdown_rollback(stamp: str, payload: dict) -> dict:
     return {"rolled_back": record.get("upload_id"), "stamp": stamp, "check_staged": True, "note": note}
 
 
-PUSH_RECORD = "push.json"
+PUSH_RECORD = cmd_reprice.PUSH_RECORD
 
 
 def _record_push(directory: Path, pushed: "tcg_import.StagedUpload") -> None:
@@ -7546,9 +7592,19 @@ def _read_push(directory: Path) -> Optional[dict]:
     if not target.exists():
         return None
     try:
-        return json.loads(target.read_text(encoding="utf-8"))
+        record = json.loads(target.read_text(encoding="utf-8"))
     except ValueError:
         return None
+    # A RECEIPT WITH NO `staged` STILL HOLDS THE TWO FACTS IT COMES FROM, so no reader takes the gap for a no.
+    unknown = record.get("unknown") if isinstance(record, dict) else None
+    if isinstance(unknown, dict):
+        unknown.setdefault("staged", upload_may_wait(unknown.get("upload_id"), unknown.get("rolled_back")))
+    return record
+
+
+def upload_may_wait(upload_id: object, rolled_back: object) -> bool:
+    """A mark-down's upload may still wait in TCGplayer's Staged list: one was opened and no rollback answered."""
+    return bool(upload_id) and not rolled_back
 
 
 # ------------------------------------------------------------------ the pricing corpus
@@ -7733,6 +7789,48 @@ def _corpus_revision() -> str:
     return corpus.revision()
 
 
+def _refuse_unreadable_prices(previous: "corpus.Corpus", book: "corpus.Corpus") -> None:
+    """Refuse an answer THIS write changes that `emit` could not read, naming the card.
+
+    ONLY WHAT CHANGED. The save replaces the whole document, so judging every answer would let one
+    stored bad value refuse every later save. `Decisions.parse` is the one parser for what an answer
+    means, and it judges here exactly what it would judge later.
+    """
+    bad = next(
+        (
+            (sku, answer.value)
+            for sku, answer in book.answers.items()
+            if ((before := previous.answers.get(sku)) is None
+                or (before.value, before.channel) != (answer.value, answer.channel))
+            and not _answer_reads(sku, answer)
+        ),
+        None,
+    )
+    if bad is not None:
+        raise _not_a_price(*bad)
+
+
+def _answer_reads(sku: str, answer: "corpus.Answer") -> bool:
+    """Whether `emit` could read this answer."""
+    table = "overrides" if answer.channel == "price" else "no_market_data"
+    try:
+        decisions.Decisions.parse({table: {sku: answer.value}})
+    except decisions.MalformedDecisions:
+        return False
+    return True
+
+
+def _not_a_price(sku: str, value: object) -> PipelineRefusal:
+    """The refusal that names the card."""
+    held = Store().read().skus.entries.get(sku)
+    name = getattr(held, "product_name", None) or f"card {sku}"
+    return PipelineRefusal(
+        HTTPStatus.BAD_REQUEST,
+        "price_invalid",
+        f"\u201c{value}\u201d is not a price for {name}. Nothing was saved.",
+    )
+
+
 def _refuse_bad_holds(previous: "corpus.Corpus", book: "corpus.Corpus") -> None:
     """Refuse a new or changed hold that `Decisions.parse` would refuse at the send, where it stops every send of the card.
 
@@ -7769,13 +7867,13 @@ def do_pricing_corpus_write(payload: dict) -> dict:
     every key it does not understand, so a field a later version adds — or `_note`, which a
     person writes by hand — survives a client that has never heard of it.
 
-    IT VALIDATES THE POLICY AND NOT THE ANSWERS, which is the same line D86 drew. `Corpus.parse`
+    IT VALIDATES THE POLICY, AND EACH ANSWER THIS WRITE CHANGES (`_refuse_unreadable_prices`). `Corpus.parse`
     raises on a rule or basis outside the enum, and on a `threshold` that is not a positive
     price, because a screen could otherwise write a document that makes `emit` answer with a
     traceback an hour later. All three are `ValueError`s and the `except` below is what turns
-    them into a 400 naming the value rather than a 500 naming a line number. A per-SKU price is left
+    them into a 400 naming the value rather than a 500 naming a line number. A stored answer is left
     alone: `Decisions.parse` is the one parser for what an answer means and it runs at the
-    moment one is used, where its refusal names the SKU. A new or changed hold is parsed here
+    moment one is used, where its refusal names the SKU. A new or changed hold is parsed first
     (`_refuse_bad_holds`), so a bad one is never written.
     """
     # THE STALE-WRITE REFUSAL. Absent means "did not read one", which is the terminal user
@@ -7837,7 +7935,8 @@ def do_pricing_corpus_write(payload: dict) -> dict:
         previous = corpus.Corpus()
         with contextlib.suppress(decisions.MalformedDecisions, ValueError):
             previous = corpus.Corpus.read()
-        _refuse_bad_holds(previous, book)
+        _refuse_bad_holds(previous, book)  # first: a bad hold is named as one, never as a bad price
+        _refuse_unreadable_prices(previous, book)
         corpus.stamp_answers(previous, book, master.now())
 
         corpus.drop_unrun_clears(previous)  # while the file still shows which clears never ran

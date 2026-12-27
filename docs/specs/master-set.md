@@ -93,7 +93,8 @@ The press follows D100's phantom take-off exactly:
   settles it, the press is absent and the receipt says the take-off is on its way. A live check
   makes that read, and so does the next send.
 - **It writes a receipt** naming the card, the copies taken off and whether TCGplayer accepted
-  them. A failed push leaves the retirement standing and says nothing went live.
+  them. A failed push leaves the retirement standing. One TCGplayer refused says nothing went live.
+  One TCGplayer did not answer says it was not confirmed and may have gone.
 - **Undoing the retirement does not put the listing back.** The copy is on hand again and goes
   out on the next ordinary send after the take-off settles. No gate holds it back: until then the
   copy still counts as sent, so a send inside the wait adds nothing for it. A send past the wait
