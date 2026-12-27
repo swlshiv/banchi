@@ -1,0 +1,1 @@
+- routes-with-no-client: `server/capture_server.py` still dispatches `POST /boxes/<n>/cards/move`, `POST /boxes/<n>/sections/move`, `POST /pipeline/emit` and `GET /inventory/<box>/<index>/take-off`, whose client functions `176f34df9` deleted. No screen reaches them; `app/tests/unit/route-reach.unit.ts` allows each by name.

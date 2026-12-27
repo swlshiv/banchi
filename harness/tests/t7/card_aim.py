@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from harness.tests import Checks
+from harness.tests.t7 import server_routes
 from harness.tests.t7.common import (
     CANDIDATES,
     QuietHandler,
@@ -161,29 +162,13 @@ def _position_writes() -> set:
     Read from `server/capture_server.py` with `ast`, so a route the table does not name is found
     without anyone listing it here first.
     """
-    tree = ast.parse(Path(capture_server.__file__).read_text(encoding="utf-8"))
-    patterns = {}
-    for node in tree.body:
-        if (
-            isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Call)
-            and getattr(node.value.func, "attr", "") == "compile"
-            and node.value.args
-            and isinstance(node.value.args[0], ast.Constant)
-            and isinstance(node.value.args[0].value, str)
-        ):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id.endswith("_RE"):
-                    patterns[target.id] = node.value.args[0].value
-    handler = next(
-        node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "CaptureHandler"
-    )
+    server = server_routes.Server(Path(capture_server.__file__).parent)
+    patterns = server.patterns()
     writes = set()
-    for method in handler.body:
-        if isinstance(method, ast.FunctionDef) and method.name in ("do_POST", "do_PUT", "do_DELETE"):
-            for node in ast.walk(method):
-                if isinstance(node, ast.Name) and node.id in patterns and patterns[node.id].count(r"(\d+)") == 2:
-                    writes.add((method.name[len("do_"):], node.id))
+    for verb in server_routes.VERBS[1:]:
+        for node in ast.walk(server.method(verb)):
+            if isinstance(node, ast.Name) and node.id in patterns and patterns[node.id].count(r"(\d+)") == 2:
+                writes.add((verb, node.id))
     return writes
 
 
