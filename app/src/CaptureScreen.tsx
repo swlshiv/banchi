@@ -2113,7 +2113,7 @@ export function CaptureScreen() {
       const after = prev.after.map((spot) => spot && gone(spot))
       if (prev.to?.div !== div) return { ...prev, next: prev.next && gone(prev.next), after }
       // `U` takes the S back, and the step of the cards from before it goes with it.
-      if (undone && prev.olds.length > 0) return null
+      if (undone) return null
       // Else each card is still owed in its section, and no words may name the S that went.
       return { ...prev, olds: [], after: [...prev.olds, ...after], to: null, next: null, later: true }
     })
