@@ -6710,8 +6710,11 @@ test('S3 — with Hide sold on, a search count excludes what the fold already hi
   await expect(pane.getByText('Every card that matches “Wobbuffet” is sold, retired or moved.'), 'the pane does not say why').toBeVisible()
   await expect(page.locator('.browse-map .browse-empty'), 'the box list says a second thing').toHaveCount(0)
 
-  const meta = page.locator('.browse-boxcell-meta')
-  await expect(meta).toHaveText(['No match', 'No match', 'No match'])
+  /* A box whose matches Hide sold folded away says so. A box that never held one says it has no match. */
+  const meta = (box: string) => page.locator(`.browse-boxcell[aria-label^="${box}"] .browse-boxcell-meta`)
+  await expect(meta('ME01 commons'), 'a box with no match was said to hold sold ones').toHaveText('No match')
+  await expect(meta('ME01 spares'), 'a box of sold matches was said to match nothing').toHaveText('None in stock')
+  await expect(meta('Extra shelf'), 'a box of sold matches was said to match nothing').toHaveText('None in stock')
 
   await expect(page.locator('.browse-filterbar .bn-filtercount-figure')).toHaveText('0 of 3 boxes')
 
@@ -6735,44 +6738,103 @@ test('a search and a filter whose matches have all sold say none is in stock, an
 
   const pane = page.locator('.browse-side .bn-panel')
   await expect(pane.getByText('Nothing that matches is in stock', { exact: true }), 'sold matches were said to match nothing').toBeVisible()
-  await expect(pane.getByText('Every card that matches the search and the filter is sold, retired or moved.'), 'the pane does not say why').toBeVisible()
+  await expect(pane.getByText('Every match is sold, retired or moved.', { exact: true }), 'the pane does not say why').toBeVisible()
 
   await pane.getByRole('button', { name: 'Show sold cards' }).click()
   await expect(page.locator('.browse-hero-name'), 'showing sold cards does not show the card').toContainText('Fury Rune')
 })
 
-test('a picked printing whose copies have all sold says it is not in stock, and offers it', async ({ page }) => {
-  const cards: Cards = {
-    '2/1': card({ index: 1, state: 'sold', name: 'Hand Hammer', sku: '9002001', section: 1, sectionStart: 1, sectionEnd: 2 }),
-    '2/2': card({ index: 2, state: 'identified', name: 'Hand Hammer', sku: '9002002', section: 1, sectionStart: 1, sectionEnd: 2 }),
-  }
-  await open(page, TWO_BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2', hideSold: null })
-  await page.getByRole('searchbox').fill('Hand Hammer')
-  await page.locator('.browse-variant-tile', { hasText: '0 copies' }).click()
+for (const what of ['printing', 'card'] as const) {
+  test(`a picked ${what} whose copies have all sold says it is not in stock, and offers it`, async ({ page }) => {
+    /* Two printings of one name, or two different cards that one word reaches. The first of the two has sold. */
+    const other = what === 'printing' ? 'Hand Hammer' : 'Hand Cannon'
+    const cards: Cards = {
+      '2/1': card({ index: 1, state: 'sold', name: 'Hand Hammer', sku: '9002001', section: 1, sectionStart: 1, sectionEnd: 2 }),
+      '2/2': card({ index: 2, state: 'identified', name: other, sku: '9002002', section: 1, sectionStart: 1, sectionEnd: 2 }),
+    }
+    const search = (query: string) =>
+      query === 'hand' ? { query, groups: ['Hand Hammer', other].flatMap((name) => searchAnswer(name, cards).groups) } : searchAnswer(query, cards)
+    await open(page, TWO_BOXES, { cards, search }, () => PRICING, SALE, { route: '/#/inventory?box=2', hideSold: null })
+    if (what === 'printing') {
+      await page.getByRole('searchbox').fill('Hand Hammer')
+      await page.locator('.browse-variant-tile', { hasText: '0 copies' }).click()
+    } else {
+      await page.getByRole('searchbox').fill('hand')
+      await page.getByRole('button', { name: 'Which Card?', exact: true }).click()
+      await page.getByRole('listbox', { name: 'Which Card?', exact: true }).getByRole('option').filter({ hasText: 'Hand Hammer' }).click()
+    }
 
-  const pane = page.locator('.browse-side .bn-panel')
-  await expect(pane.getByText('The printing chosen is not in stock', { exact: true }), 'a sold printing was said to match nothing').toBeVisible()
-  await expect(pane.getByText('Every copy of it is sold, retired or moved.'), 'the pane does not say why').toBeVisible()
+    const pane = page.locator('.browse-side .bn-panel')
+    await expect(pane.getByText(`The ${what} chosen is not in stock`, { exact: true }), `the pane does not say that the ${what} chosen has sold`).toBeVisible()
+    await expect(pane.getByText('Every copy of it is sold, retired or moved.'), 'the pane does not say why').toBeVisible()
+    await expect(page.locator('.browse-topsold'), 'the all-sold warning is gone').toBeVisible()
+    await expect(page.getByRole('button', { name: 'Show sold cards' }), 'one screen offers to show sold cards twice').toHaveCount(1)
 
-  await pane.getByRole('button', { name: 'Show sold cards' }).click()
-  await expect(currentIdentity(page), 'showing sold cards does not show the copy').toHaveAttribute('aria-label', 'Was at Box 2, Section 1, Card 1')
-})
+    await pane.getByRole('button', { name: 'Show sold cards' }).click()
+    await expect(currentIdentity(page), 'showing sold cards does not show the copy').toHaveAttribute('aria-label', 'Was at Box 2, Section 1, Card 1')
+  })
+}
 
 test('after a move, the open box counts the matches the box list counts', async ({ page }) => {
-  /* One live match in box 2, and the record a moved copy left there. */
+  /* Two live matches in box 2. One moves to the spares box under the search, with no reload. */
+  const live = () => card({ index: 1, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 2 })
   const cards: Cards = {
-    '2/1': card({ index: 1, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 2 }),
-    '2/2': { ...card({ index: 2, state: 'moved', name: 'Thievul', sku: null, section: 1, sectionStart: 1, sectionEnd: 2 }), moved_to: '7/41' },
-    '7/41': card({ index: 41, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41 }),
+    '2/1': live(),
+    '2/2': card({ index: 2, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 2 }),
   }
-  await open(page, TWO_BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2', hideSold: true })
+  await open(page, AIMED, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, {
+    route: '/#/inventory?box=2',
+    hideSold: true,
+    move: () => {
+      cards['2/2'] = { ...card({ index: 2, state: 'moved', name: 'Thievul', sku: null, section: 1, sectionStart: 1, sectionEnd: 2 }), moved_to: '7/41' }
+      cards['7/41'] = card({ index: 41, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41 })
+      return { status: 200, body: { moved: '2/2', to: '7/41', box: 2, index: 2, new_box: 7, new_index: 41, card: { capture_id: 'cap-2' } } }
+    },
+  })
   await page.getByRole('searchbox').fill('Thievul')
+  const status = page.locator('.browse-status')
+  await expect(status, 'the search does not count both copies before the move').toContainText('2 of 2 match')
+  await expandAll(page)
+  await page.locator('.browse-row').nth(1).click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 2')
+  await moveToSpares(page)
+  await expect(currentIdentity(page), 'the walk does not stand on the old place').toHaveAttribute('data-departed', 'true')
 
   const commons = page.locator('.browse-boxcell[aria-label^="ME01 commons"]')
   await expect(commons.locator('.browse-boxcell-meta'), 'the box list does not count the one live match').toContainText('1 match')
-  await commons.click()
-  await expect(commons).toHaveAttribute('aria-current', 'true')
-  await expect(page.locator('.browse-status'), 'the open box counts the moved record as a match').toContainText('1 of 2 match')
+  await expect(status, 'the open box counts the moved record as a match').toContainText('1 of 2 match')
+  await expect(status, 'the open box counts the moved record as a card that is here').toContainText('1 here')
+})
+
+test('a card that moved counts and lists no record of its old place as a second copy', async ({ page }) => {
+  /* A card with a name and no SKU is searched by its name, so `do_search` answers it and the record of its old place
+     in the one group with no SKU. */
+  const cards: Cards = {
+    ...CARDS,
+    '2/2': { ...card({ index: 2, state: 'moved', name: 'Inteleon', sku: null, section: 1, sectionStart: 1, sectionEnd: 3 }), moved_to: '7/41' },
+    '7/41': card({ index: 41, state: 'identified', name: 'Inteleon', sku: null, section: 1, sectionStart: 1, sectionEnd: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41, cid: 'inteleon-cid' }),
+  }
+  const search = (query: string) => {
+    const answer = searchAnswer(query, cards)
+    const group = answer.groups[0]
+    const held = cards['7/41']!
+    group?.copies.unshift({ key: '7/41', state: held.state, state_at: held.state_at, has_photo: true, place: held.place })
+    return answer
+  }
+  const answered = page.waitForResponse(/\/search\?/)
+  await open(page, TWO_BOXES, { cards, search }, () => PRICING, SALE, {
+    settle: '.browse-hero-side:not([data-pending])',
+    route: '/#/inventory?box=7&card=inteleon-cid',
+  })
+  /* While the search is out the card's own row stands alone, so both counts are read after the answer is drawn. */
+  await (await answered).finished()
+  await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+  await afterPaint(page)
+
+  await expect(currentIdentity(page), 'the walk does not stand on the card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
+  const captured = page.locator('.browse-hero-side:not([data-pending]) > *').filter({ hasText: /^\s*Captured/i })
+  await expect.soft(captured.locator('b'), 'Captured counts the record of the old place').toHaveText('1')
+  await expect(page.locator('.inventory-copies .card-locations-row'), 'the card pane lists the record of the old place').toHaveCount(1)
 })
 
 test('the card header counts sold copies in Captured, reads On Hand over the copies left, and draws no Stored', async ({ page }) => {
@@ -6808,6 +6870,7 @@ test('the card header counts sold copies in Captured, reads On Hand over the cop
 test('D271 — a search that finds nothing offers the near name, and pressing it runs that search', async ({ page }) => {
   const cards: Cards = {
     '2/1': card({ index: 1, state: 'identified', name: 'Renekton', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3 }),
+    '2/2': card({ index: 2, state: 'sold', name: 'Wobbuffet', sku: '9191919', section: 1, sectionStart: 1, sectionEnd: 3 }),
   }
   const store: Store = {
     cards,
@@ -6816,7 +6879,7 @@ test('D271 — a search that finds nothing offers the near name, and pressing it
       return answer.groups.length === 0 && /rekenton/i.test(query) ? { ...answer, did_you_mean: 'Renekton' } : answer
     },
   }
-  await open(page, TWO_BOXES, store, () => PRICING, SALE)
+  await open(page, TWO_BOXES, store, () => PRICING, SALE, { hideSold: true })
 
   await page.getByRole('searchbox').fill('Rekenton')
   const hint = page.getByRole('button', { name: 'Did you mean Renekton?' })
@@ -6826,6 +6889,30 @@ test('D271 — a search that finds nothing offers the near name, and pressing it
   await hint.click()
   await expect(page.getByRole('searchbox')).toHaveValue('Renekton')
   await expect(page.getByText(/^Nothing matches/)).toHaveCount(0)
+
+  /* While a newer text is being read, each sentence about the answer on screen names the text that answer is for. */
+  const held = gate()
+  await page.route(/\/search\?.*later/, async (route) => {
+    await held.promise
+    await route.fallback()
+  })
+  const readOut = async (text: string) => {
+    const sent = page.waitForRequest(/\/search\?.*later/)
+    await page.getByRole('searchbox').fill(text)
+    await sent
+    await afterPaint(page)
+  }
+  await page.getByRole('searchbox').fill('zzzz')
+  await expect(page.getByText('Nothing matches “zzzz”', { exact: true })).toBeVisible()
+  await readOut('zzzzlater')
+  await expect.soft(page.getByText('Nothing matches “zzzz”', { exact: true }), 'the title names a text that is still being read').toBeVisible()
+
+  await page.getByRole('searchbox').fill('Wobbuffet')
+  const soldOut = page.getByText('Every card that matches “Wobbuffet” is sold, retired or moved.', { exact: true })
+  await expect(soldOut).toBeVisible()
+  await readOut('Wobbuffetlater')
+  await expect(soldOut, 'the all-sold sentence names a text that is still being read').toBeVisible()
+  held.release()
 })
 
 /* A CARD THE PIPELINE HAS NOT READ has no search answer, so its page builds the copy itself. That copy
@@ -12716,17 +12803,25 @@ test('F8 — the top match being sold says so, with a press that reveals it', as
     '7/38': card({ index: 38, state: 'identified', name: 'Jayce, Hammer in Hand', sku: '9002002', section: 1, sectionStart: 1, sectionEnd: 40, box: 7, boxName: 'ME01 spares', boxTotal: 40 }),
     /* The sold copy moved here before it sold: its old place keeps a record, which is no copy. */
     '2/2': { ...card({ index: 2, state: 'moved', name: 'Hand Hammer', sku: null, section: 1, sectionStart: 1, sectionEnd: 1 }), moved_to: '2/1' },
+    /* A record under a name that its card no longer has, so a search for that name reaches the record alone. */
+    '2/3': { ...card({ index: 3, state: 'moved', name: 'Gavel', sku: null, section: 1, sectionStart: 1, sectionEnd: 1 }), moved_to: '2/1' },
   }
   const store: Store = {
     cards,
     /* The server files that record in the matched group of the card it leads to. */
     search: (query) => {
+      if (query === 'Gavel') return searchAnswer(query, cards)
       const record = searchAnswer('Hand Hammer', cards).groups.flatMap((group) => group.copies).filter((copy) => copy.key === '2/2')
       const top = rankedGroup('9002001', 1, cards)
       return { query, groups: [{ ...top, copies: [...top.copies, ...record] }, rankedGroup('9002002', 2, cards)] }
     },
   }
   await open(page, TWO_BOXES, store, () => PRICING, SALE, { route: '/#/inventory?box=7', hideSold: null })
+  /* A match made of a move's record alone is no card that sold out. */
+  await page.getByRole('searchbox').fill('Gavel')
+  await expect(page.getByText('Every card that matches “Gavel” is sold, retired or moved.'), 'the answer for the record is not drawn').toBeVisible()
+  await expect(page.locator('.browse-topsold'), 'a record of an old place raised the all-sold warning').toHaveCount(0)
+
   await page.getByRole('searchbox').fill('hand hammer')
 
   await expect(page.locator('.browse-topsold')).toContainText('Hand Hammer: 1 copy, all sold')
@@ -15022,7 +15117,7 @@ test('a filter whose matching cards have all sold says none is in stock, and off
   await open(page, boxes, store, () => PRICING, SALE, { route: `${VIEW_ROUTE}?set=Origins`, settle: VIEW, hideSold: null })
 
   await expect(page.getByText('Nothing that matches is in stock', { exact: true }), 'sold matches were said to match nothing').toBeVisible()
-  await expect(page.getByText('Every card of the game, set or rarity chosen is sold, retired or moved.'), 'the page does not say why').toBeVisible()
+  await expect(page.getByText('Every card that matches the filter is sold, retired or moved.'), 'the page does not say why').toBeVisible()
 
   await page.getByRole('button', { name: 'Show sold cards' }).click()
   await expect(page.locator('.browse-map .boxops-identity'), 'showing sold cards opens no box').toContainText('Riftbound box')
@@ -15045,13 +15140,13 @@ test('an open box with every match of the filter sold is not called empty', asyn
   await open(page, boxes, store, () => PRICING, SALE, { route: `${VIEW_ROUTE}?box=1&set=Origins`, settle: VIEW, hideSold: null })
 
   const pane = page.locator('.browse-side .bn-panel')
-  await expect(pane.getByText('Pick a box', { exact: true }), 'the card pane does not ask for a box').toBeVisible()
+  await expect(pane.getByText('Choose another box', { exact: true }), 'the card pane does not ask for another box').toBeVisible()
   /* Soft, so the box list is judged in the same run. */
-  await expect.soft(pane.getByText('Choose a box on the left.', { exact: true }), 'the sentence under a filter speaks of one box').toBeVisible()
+  await expect.soft(pane.getByText('Choose another box on the left.', { exact: true }), 'the pane does not say where the other boxes are').toBeVisible()
 
   const list = page.locator('.browse-map .browse-empty')
   await expect(list.getByText('Nothing that matches is in stock', { exact: true }), 'sold matches in the open box were said to match nothing').toBeVisible()
-  await expect(list.getByText('Every card in Riftbound box of the game, set or rarity chosen is sold, retired or moved.'), 'the box list does not say why').toBeVisible()
+  await expect(list.getByText('Every card in Riftbound box that matches the filter is sold, retired or moved.'), 'the box list does not say why').toBeVisible()
   await expect(page.getByText(/^Nothing in .+ yet$/), 'a box that holds cards was called empty').toHaveCount(0)
 
   await list.getByRole('button', { name: 'Show sold cards' }).click()

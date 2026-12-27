@@ -33,6 +33,7 @@ export default defineConfig({
   testDir: './tests',
   globalSetup: './checkoutIdentity.ts',
   fullyParallel: true,
+  repeatEach: 10,
   // TWO REPORTERS, AND THE SECOND ONE IS FOR A READER WHO IS NOT WATCHING.
   //
   // `list` is the human's: 450 lines of progress, useful only live. `design-check-reporter`
