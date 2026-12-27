@@ -1345,6 +1345,36 @@ for (const at of [
   })
 }
 
+/* A refused answer in Review names the start time of a run whose day and words another run shares, so the rows
+ * of Past Runs draw it too, on the Central clock. */
+test('Past Runs rows that read alike each show the time the run started', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+  const made = (run: string, clock: string, more: Record<string, unknown> = {}) =>
+    runRow({ run, created_at: `${run.slice(0, 10)}T${clock}-05:00`, ...more })
+  const ticked = { scope: { box: 9, whole_box: false, cards: 5 } }
+  const box12 = { box: 12, scope: { box: 12, whole_box: true, cards: null } }
+  await open(page, {
+    runs: [
+      /* Alike, in two minutes. A row that reads otherwise started in the first one's minute. */
+      made('2026-08-24-box9-01', '14:14:05'),
+      made('2026-08-24-box9-02', '16:30:00'),
+      made('2026-08-24-box9-03', '14:14:30', ticked),
+      /* Alike, in one minute. */
+      made('2026-08-24-box12-01', '15:05:10', box12),
+      made('2026-08-24-box12-02', '15:05:40', box12),
+      /* The words of the first two, on another day. */
+      made('2026-08-23-box9-01', '14:14:05'),
+    ],
+  })
+  const started = (run: string) => page.locator(`.run-row[title="${run}"] .run-row-started`)
+  await expect(started('2026-08-24-box9-01'), 'a row that reads like another of its day does not say when it started').toHaveText('2:14 PM')
+  await expect(started('2026-08-24-box9-02'), 'the other row of the pair does not say when it started').toHaveText('4:30 PM')
+  await expect(started('2026-08-24-box12-01'), 'two alike runs of one minute are not told apart by seconds').toHaveText('3:05:10 PM')
+  await expect(started('2026-08-24-box12-02'), 'the second run of that minute does not give its seconds').toHaveText('3:05:40 PM')
+  await expect(started('2026-08-24-box9-03'), 'a row whose words differ draws a time').toHaveCount(0)
+  await expect(started('2026-08-23-box9-01'), 'the only such row of its day draws a time').toHaveCount(0)
+})
+
 /* `photographed` is how many cards the run was sent over. A card whose read failed is one of them. */
 /* The age is one character longer at 2 minutes than at 1. The sweep widens the fact before it a pixel at a time, so
  * every place where that character could move the line onto another one is tried. */
