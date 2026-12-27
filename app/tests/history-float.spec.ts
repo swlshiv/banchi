@@ -538,7 +538,7 @@ for (const size of SIZES) {
       await expectCardFollowsRow(page, listRow(page, 1), listPrice(page, 1), () => foldRow(listRow(page, 0)), 'up')
     })
 
-    test('Tab to other controls in the list keeps the card open on its row, a press on a message keeps it too, and focus leaving the list closes it', async ({ page }) => {
+    test('Tab to other controls in the list keeps the card open on its row, a press on a message’s Dismiss keeps it and one on its words closes it, and focus leaving the list closes it', async ({ page }) => {
       await listPrice(page, 0).click()
       await expect(card(page)).toHaveAttribute('data-mode', 'focus')
       const home = await gapAbove(page, listRow(page, 0))
@@ -567,21 +567,28 @@ for (const size of SIZES) {
       await expect.poll(() => gapAbove(page, listRow(page, 1)), 'the card is above row 1').toBeGreaterThanOrEqual(0)
       await expect(card(page)).toHaveAttribute('data-mode', 'focus')
 
-      /* A press on a message leaves the focus where it was: on its Dismiss, and on the words of another. */
-      const stillThere = async (press: string) => {
-        await afterPaint(page)
-        await expect.soft(card(page), `${press} closed the card`).toHaveCount(1)
-        await expect.soft(listPrice(page, 1), `${press} took the focus`).toBeFocused()
-      }
+      /* A press on a message’s Dismiss leaves the focus where it was. */
       const toasts = page.locator('.bn-toasts .bn-toast')
       await raiseRefusal(page)
       await toasts.getByRole('button', { name: 'Dismiss' }).click()
       await expect(toasts, 'the press on Dismiss did not take the message down').toHaveCount(0)
-      await stillThere('a press on a message’s Dismiss')
+      await afterPaint(page)
+      await expect.soft(card(page), 'a press on a message’s Dismiss closed the card').toHaveCount(1)
+      await expect.soft(listPrice(page, 1), 'a press on a message’s Dismiss took the focus').toBeFocused()
+
+      /* A press on a message’s words is the browser’s own: a drag selects them, and the focus leaves the list. */
       await listPrice(page, 1).focus()
       await raiseReceipt(page)
-      await page.locator('.bn-toasts .bn-toast-title').click()
-      await stillThere('a press on a message’s words')
+      await settleMotion(page)
+      const title = page.locator('.bn-toasts .bn-toast-title')
+      const said = (await title.textContent())!.trim()
+      const words = await boxOf(title)
+      await page.mouse.move(words.x + 1, words.y + words.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(words.x + words.width - 1, words.y + words.height / 2, { steps: 5 })
+      await page.mouse.up()
+      expect.soft(await page.evaluate(() => window.getSelection()?.toString() ?? ''), 'a drag over a message’s words does not select them').toContain(said.slice(2, -2))
+      await expect.soft(card(page), 'the card stayed open after a press on a message’s words').toHaveCount(0)
 
       /* The keyboard still reaches the message. */
       const dismiss = toasts.getByRole('button', { name: 'Dismiss' })
