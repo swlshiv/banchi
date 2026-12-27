@@ -6149,7 +6149,7 @@ def _move_built_on(store: Store, key: str, new_key: str) -> Optional[str]:
         if not (e.get("position") == new_key and e.get("moved_from") == key)
     ]
     if changed:
-        return f"{len(changed)} later change(s) in one of the two boxes"
+        return f"{_plural(len(changed), 'later change')} in one of the two boxes"
     return None
 
 
@@ -8662,7 +8662,7 @@ def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
     is why the condition on the request is discarded rather than validated: a client that
     sends the wrong one gets the right one, not an error.
 
-    THE SAME CATALOG THE SEARCH READ, via `_catalog_for_card`: each set from the newest export of
+    THE SAME CATALOG THE SEARCH READ, via `_catalog_for_card`: each card from the newest export of
     the card's game that holds it (D166). So a row the screen drew is the row read back here.
 
     `sku_not_in_catalog` is its own code rather than reusing `sku_not_a_candidate`: that one
@@ -8679,7 +8679,7 @@ def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
             f"be what this card is. Search the catalog on the review screen and choose a "
             f"row from it.",
         )
-    return _catalog_row(row), game, row, held.get(str(row.get(tcgcsv.SET_COLUMN) or "").strip())
+    return _catalog_row(row), game, row, held.get(sku)
 
 
 def _catalog_answer(card, sku: str) -> Tuple[dict, str]:
@@ -8761,7 +8761,7 @@ def _answer_target(
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "not_in_queue",
-            f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is nothing to answer. "
+            f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in Review, so there is nothing to answer. "
             "Reload the queue.",
         )
 
@@ -8950,32 +8950,71 @@ def _near_mint_conditions(game: str) -> Set[str]:
     return games.near_mint_conditions(game)
 
 
+# THE TCGPLAYER IDS EACH EXPORT HOLDS, ONCE PER VERSION OF THE FILE, so a file with no card of its own is not
+# parsed again. Interned, and one set for files that hold the same ids: a game's exports mostly repeat them.
+_EXPORT_CARD_IDS = files.FileMemo()
+_CARD_ID_SETS: Dict[FrozenSet[str], FrozenSet[str]] = {}
+
+
+def _parse_card_ids(path: Path) -> FrozenSet[str]:
+    """The TCGplayer Ids of one export's rows that name a set, or none for a file that will not read."""
+    try:
+        export = tcgcsv.parse(path.read_bytes(), source=path)
+    except tcgcsv.UNREADABLE:
+        return frozenset()
+    ids = frozenset(
+        sys.intern(row[tcgcsv.SKU_COLUMN])
+        for row in export.rows
+        if row.get(tcgcsv.SKU_COLUMN) and str(row.get(tcgcsv.SET_COLUMN) or "").strip()
+    )
+    return _CARD_ID_SETS.setdefault(ids, ids)
+
+
+# EACH GAME'S MERGED CATALOG ROWS, held while its files stay the same versions: the merge asks every file
+# which cards it holds, too slow to repeat on each search. THE ANSWER IS SHARED and never edited.
+_GAME_EXPORTS: Dict[str, Tuple[tuple, Tuple[Optional[tcgcsv.Export], Dict[str, Path]]]] = {}
+
+
 def _game_export(game: str) -> Tuple[Optional[tcgcsv.Export], Dict[str, Path]]:
-    """Every set of this game that a saved export holds, each read from the newest file that holds it,
-    and `{set name: that file}`. `(None, {})` with no export saved.
+    """Every card of this game that a saved export holds, each row read from the newest file that holds
+    that card (by its TCGplayer Id), and `{TCGplayer Id: that file}`. `(None, {})` with no export saved.
+
+    BY CARD AND NOT BY SET: a narrow file, made by hand, must not hide the other cards of its set.
 
     THE EXPORT BELONGS TO THE GAME, NOT TO THE RUN (D166). A card whose run was never joined, was
     deleted, or recorded a path that has since moved is searched all the same. A Pokemon export is
     scoped to the sets one match asked for (D65), so no one file holds them all.
     """
+    paths = pipeline_routes.game_exports(game)
+    versions = tuple(files.file_version(path) for path in paths)
+    kept = _GAME_EXPORTS.get(game)
+    if kept is not None and kept[0] == versions:
+        return kept[1]
     header: Tuple[str, ...] = ()
     rows: List[tcgcsv.Row] = []
     held: Dict[str, Path] = {}
-    for path in pipeline_routes.game_exports(game):
-        # THE SET NAMES ARE KEPT PER FILE VERSION, so a file with nothing new is never parsed here.
-        new = set(setnames.file_set_names(path)) - set(held)
+    whole = True
+    for path in paths:
+        try:
+            new = _EXPORT_CARD_IDS.get(path, _parse_card_ids).difference(held)
+        except OSError:
+            whole = False  # read again next time, whatever its version
+            continue
         if not new:
             continue
         export = tcgcsv.read_export(path)
         header = header or export.header
-        rows.extend(row for row in export.rows if str(row.get(tcgcsv.SET_COLUMN) or "").strip() in new)
+        rows.extend(row for row in export.rows if row.get(tcgcsv.SKU_COLUMN) in new)
         held.update(dict.fromkeys(new, path))
-    return (tcgcsv.Export(header, tuple(rows)) if held else None), held
+    answer = (tcgcsv.Export(header, tuple(rows)) if held else None), held
+    if whole:
+        _GAME_EXPORTS[game] = (versions, answer)
+    return answer
 
 
 def _catalog_for_card(card) -> Tuple[object, str, Dict[str, Path]]:
     """The catalog of this card's game (`_game_export`), the game it was read as, and the file each
-    set was read from."""
+    card's row was read from."""
     game = str(getattr(card, "game", "") or games.DEFAULT_GAME)
     export, held = _game_export(game)
     if export is None:
@@ -9218,16 +9257,50 @@ def _run_day_said(run: Optional[str]) -> Optional[str]:
     return f"{day:%b} {day.day}"
 
 
+def _runs_to_pick(runs: Sequence[str]) -> List[str]:
+    """Each of these runs (all with a day, `_run_day_said`) in words that find its row on Past Runs: the day, and
+    where another run shares that day, what the row draws beside it (`app/src/runScope.ts` `runPlaceLabel`,
+    `app/src/RunPanel.tsx` `scopeOf`): the box, and the count of cards unless the run was the whole box."""
+
+    def day_of(name: str) -> str:
+        made = clock.parse(pipeline_routes._manifest(files.runs_dir() / name).get("created_at"))
+        # With no stamp, Past Runs says the day in the name (`runDay`).
+        return clock.central_day(made).isoformat() if made else name[:10]
+
+    every = Counter(day_of(path.parent.name) for path in files.runs_dir().glob(f"*/{run_files.MANIFEST}"))
+    names = None
+    out: Dict[str, None] = {}
+    for run in runs:
+        said = _run_day_said(run)
+        if every[day_of(run)] > 1:
+            names = pipeline_routes._box_names() if names is None else names
+            row = pipeline_routes._summary(files.runs_dir() / run, names)
+            if re.search(r"-match-sweep-\d+$", run):
+                place = "Free reader run"
+            elif row["box"] is not None:
+                place = str(row["box_name"] or "").strip() or f"Box {row['box']}"
+                place += " (deleted)" if row["box_former"] else ""
+            else:
+                place = f"{row['boxes']} boxes" if row["boxes"] else None
+            scope = row["scope"]
+            count = row["photographed"] if scope is None else None if scope.get("whole_box") else scope.get("cards")
+            if place is not None:
+                said += f" that says {place}"
+                if count is not None:
+                    said += f" ({count:,} card{'' if count == 1 else 's'})"
+        out[said] = None
+    return list(out)
+
+
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
 #: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
 #: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's day and not
-#: its name, so the day is what to pick by. It names the Match step, because the button is inside it and a matched
-#: run keeps it shut.
+#: its name, so the day is what to pick by, with the box and the count where one day has several runs. It names the
+#: Match step, because the button is inside it and a matched run keeps it shut.
 def _sku_unknown_remedy(cards: int = 1, runs: Sequence[Optional[str]] = ()) -> str:
     whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
-    days = [_run_day_said(run) for run in runs]
-    if days and all(days):
-        *first, last = dict.fromkeys(days)
+    if runs and all(_run_day_said(run) for run in runs):
+        *first, last = _runs_to_pick(runs)
         pick = f"pick {whose} run of {', '.join(first) + ' or ' if first else ''}{last}"
         where = ""
     else:
@@ -10464,7 +10537,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "not_in_queue",
-                f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is no answer to take back. "
+                f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in Review, so there is no answer to take back. "
                 "A later run may have released it. Reload the queue.",
             )
 
@@ -20035,7 +20108,7 @@ def serve(host: str = HOST, port: int = PORT) -> None:
         httpd.server_close()
         waiting = inflight()
         if waiting and drain(DRAIN_SECONDS):
-            print(f"stopped — {waiting} request(s) finished first.")
+            print(f"stopped — {_plural(waiting, 'request')} finished first.")
         elif waiting:
             # LOUD, and D88 CHANGED WHAT IS AT RISK HERE rather than removing the risk.
             # `Store.write()` is one SQLite transaction over every table now, so a kill can no
@@ -20044,7 +20117,8 @@ def serve(host: str = HOST, port: int = PORT) -> None:
             # in the transaction and still is not: the photograph, its sidecar, and
             # `codes.jsonl`, all written inside the flock but outside the commit. So the thing
             # to look at is no longer `history.jsonl`, which is a table now and not a file.
-            print(f"STOPPED WITHOUT DRAINING — {inflight()} request(s) were cut after "
+            cut = inflight()
+            print(f"STOPPED WITHOUT DRAINING — {_plural(cut, 'request')} {'was' if cut == 1 else 'were'} cut after "
                   f"{DRAIN_SECONDS:.0f}s. The store's tables commit atomically; what a cut "
                   f"write can leave half-done is a photograph, its sidecar, or codes.jsonl.")
         else:

@@ -4112,38 +4112,48 @@ def _run_live_by_sku(
     (`exports_for`), and this route says what the store knows in the meantime.
     """
     # Each export is walked once per version of the file (`_EXPORT_LIVE`), not once per call.
-    live: Dict[Path, Dict[str, "run_resolve.LiveReading"]] = {}
-    held = [run.export_files for run in runs]
-    for run, files_of in zip(runs, held):
+    # A reading is one file AT ONE DATE: two runs whose moved files are one saved copy read it on their own days.
+    live: Dict[Tuple[Path, str], Dict[str, "run_resolve.LiveReading"]] = {}
+    held: List[List[Tuple[Path, str]]] = []
+    for run in runs:
+        files_of = run.export_files
+        read: List[Tuple[Path, str]] = []
         for game, recorded in run.exports_by_game.items():
             path = files_of[game]
-            if path in live:
-                continue
             try:
                 # DATED BY WHEN THE RUN READ IT (`export_moment`): a file that stands in for a moved one keeps
                 # that date, so an old reading is never read as newer than a sale.
-                live[path] = _EXPORT_LIVE.get(
-                    path,
-                    lambda p, run=run, game=game, recorded=recorded: run_resolve.live_of_export(
-                        tcgcsv.read_export(p),
-                        run_files.export_moment(run, game, recorded).isoformat(timespec="milliseconds"),
-                    ),
-                )
+                as_of = run_files.export_moment(run, game, recorded).isoformat(timespec="milliseconds")
+                if (path, as_of) not in live:
+                    readings = _EXPORT_LIVE.get(
+                        path,
+                        lambda p, run=run, game=game: run_resolve.live_of_export(
+                            tcgcsv.read_export(p),
+                            run_files.export_moment(run, game, p).isoformat(timespec="milliseconds"),
+                        ),
+                    )
+                    # The held map carries the file's own date. A run that read it on another day dates a copy.
+                    if next((reading.as_of for reading in readings.values()), as_of) != as_of:
+                        readings = {sku: reading._replace(as_of=as_of) for sku, reading in readings.items()}
+                    live[path, as_of] = readings
             except (OSError, ValueError, KeyError):
                 continue
-    # Runs over the same exports share one answer, so each distinct set is folded once.
+            read.append((path, as_of))
+        held.append(read)
+    # Runs over the same readings share one answer, so each distinct set is folded once.
     answers: Dict[frozenset, Dict[str, "run_resolve.LiveReading"]] = {}
     out: List[Dict[str, "run_resolve.LiveReading"]] = []
-    for files_of in held:
-        mine = frozenset(p for p in files_of.values() if p in live)
+    for read in held:
+        mine = frozenset(read)
         if mine not in answers:
             answers[mine] = run_resolve.newest_readings([live[p] for p in mine])
         out.append(answers[mine])
     return out
 
 
-# EACH EXPORT'S `Total Quantity` PER SKU, WALKED ONCE PER VERSION OF THE FILE. The map is a function of
-# the file alone (its rows and its time, `cli/runs.export_moment`), so it holds no store or corpus state. About
+# EACH EXPORT'S `Total Quantity` PER SKU, WALKED ONCE PER VERSION OF THE FILE. The held map is a function of
+# the file alone (its rows and its own time, `cli/runs.export_moment` of the file itself), so it holds no store,
+# corpus or run state: a run's own date for a moved file goes onto a copy (`_run_live_by_sku`). About
 # 12,000 `LiveReading`s an export, 5 MB over the owner's four exports. THE MAP IS SHARED and never edited.
 _EXPORT_LIVE = files.FileMemo()
 
@@ -10808,11 +10818,12 @@ def game_exports(game: str) -> List[Path]:
     found = [path for other in shared for path in _held_exports(other)]
     for manifest in files.runs_dir().glob("*/manifest.json"):
         try:
-            recorded = run_files.open_run(manifest.parent).exports_by_game.get(game)
+            # THE FILE THAT HOLDS IT NOW: a recorded path goes stale when the store moves.
+            recorded = run_files.open_run(manifest.parent).export_files.get(game)
         except (KeyError, TypeError, ValueError, OSError, run_files.RunError):
             continue
-        if recorded and Path(recorded).is_file():
-            found.append(Path(recorded))
+        if recorded and recorded.is_file():
+            found.append(recorded)
     return sorted(dict.fromkeys(found), key=lambda p: p.stat().st_mtime, reverse=True)
 
 

@@ -229,12 +229,18 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
                 </Notice>
               ) : (
                 <Notice tone="info" title="Preview — nothing written yet">
-                  {counts === null
-                    ? 'What the server said lists what would change.'
-                    : `The store would correct ${count(counts.copies, 'live copy', 'live copies')}${
-                        counts.recorded > 0 ? ` and record ${count(counts.recorded, 'listing')} it has not seen` : ''
-                      }.`}{' '}
-                  Press Match the store below to write it.
+                  {counts !== null && counts.copies === 0 && counts.recorded === 0 ? (
+                    'Nothing would change in your live copies, and there is no new listing to record. Press Match the store below to record this check.'
+                  ) : (
+                    <>
+                      {counts === null
+                        ? 'What the server said lists what would change.'
+                        : `The store would correct ${count(counts.copies, 'live copy', 'live copies')}${
+                            counts.recorded > 0 ? ` and record ${count(counts.recorded, 'listing')} it has not seen` : ''
+                          }.`}{' '}
+                      Press Match the store below to write it.
+                    </>
+                  )}
                 </Notice>
               )}
               <LogWell
