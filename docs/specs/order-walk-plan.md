@@ -394,7 +394,9 @@ write refuses a full line.
   pane, one on a narrow one, each with what that buyer is still owed of the card, and `+N Buyers`
   opens every one of them over the page. A buyer who is owed none keeps the place: a check where the
   card was picked for them, and **Not Needed** where it was not, such as a line closed with Not
-  Shipping.
+  Shipping. A long name wraps and is never cut. Where a return finds a buyer owed none and the orders
+  read still says they are owed, the walk reads the orders for this word alone (`readWalk`): the buyer
+  list, the figures and the walked set stay as they were.
 - A fact on the pane's facts lines (number, set, game, finish, rarity, state) shows whole or leaves.
 - **A card's shortage is said on one row**: the card's last line that wants a copy and is drawn
   (`shortSharesOf`), so a line that Hide picked folds hands it to another. It reads "N short".

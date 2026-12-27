@@ -485,7 +485,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   overflow-wrap: anywhere;
 }
 .orders-take-names > li + li { display: none; }
-.orders-take-tail { white-space: nowrap; }
+/* The count stays on the line of the name's last word, and a word too long for the column wraps inside it. */
+.orders-take-tail { display: inline-block; max-width: 100%; }
 .orders-take-for,
 .orders-take-n { color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .orders-take-n.is-picked { display: inline-block; vertical-align: middle; color: var(--bn-ok); }

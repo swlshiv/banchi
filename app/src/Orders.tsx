@@ -3561,7 +3561,7 @@ function TakeBuyerNames({ buyers }: { readonly buyers: ReturnType<typeof takeBuy
     <>
       <ul className="orders-take-names" aria-label="Buyers of this card">
         {buyers.slice(0, 2).map((buyer, at) => {
-          /* The count stays on the line of the name's last word. */
+          /* The name's last word and the count are one box (`.orders-take-tail`). */
           const cut = buyer.name.lastIndexOf(' ') + 1
           return (
             <li key={buyer.name}>

@@ -32,7 +32,7 @@ import { ownsAWalkableBody, shippedShareOf, type CopyCounts } from './orderBuyer
 import { SectionTitle } from './SectionTitle'
 import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
-import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, describeFailure, failureGotNoAnswer, failureTone, getInventoryBox, getInventoryCopies, isFinalUndoRefusal, photoUrl, unconfirmedSaid, unconfirmedSale, walkPlan } from './server'
+import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, describeFailure, failureGotNoAnswer, failureTone, getInventoryBox, getInventoryCopies, getOrders, isFinalUndoRefusal, photoUrl, unconfirmedSaid, unconfirmedSale, walkPlan } from './server'
 import type { Failure } from './server'
 import type {
   InventoryCard,
@@ -975,6 +975,18 @@ function unnamedSkus(held: WalkPlan, answer: WalkPlan): string[] {
   return [...new Set(takesOf(held).map((take) => take.sku))].filter((sku) => !named.has(sku))
 }
 
+/** Does `answer` owe some buyer none of a held card that the orders read still says their order is owed? A plan read does
+ *  not say why: the card was picked for them on another screen, or their line no longer asks for it. */
+function owesNoneUnsaid(held: WalkPlan, answer: WalkPlan, orders: ReadonlyMap<string, OrderRow>): boolean {
+  return takesOf(held).some((take) => {
+    const owing = new Set(refsOf(answer, take.sku).map((ref) => ref.key))
+    return take.for.some((ref) => {
+      const row = owing.has(ref.key) ? undefined : orders.get(ref.key)?.progress.find((one) => one.sku === take.sku)
+      return row !== undefined && row.closed_at == null && row.outstanding > 0
+    })
+  })
+}
+
 /** The receipts whose card the store has on hand again: the sale was taken back on another screen. */
 function reversedSales(receipts: ReadonlyMap<string, Receipt>, answer: WalkPlan, onHand: OnHand | null): string[] {
   const there = new Set(takesOf(answer).flatMap((take) => take.copies.map(copyIdOf)))
@@ -1463,6 +1475,9 @@ export function useOrderWalk({
   planNow.current = read
   const ordersNow = useRef(ordersByKey)
   ordersNow.current = ordersByKey
+  /* THE ORDERS A RETURN READ FOR THE "PICKED" WORD (`readWalk`), over the orders read it was taken after. The screen's
+     next orders read is newer and drops them. */
+  const [proof, setProof] = useState<{ readonly under: ReadonlyMap<string, OrderRow>; readonly rows: ReadonlyMap<string, OrderRow> } | null>(null)
   const writes = useRef(0)
   const answeredAt = useRef(new Map<string, number>())
   const [loading, setLoading] = useState(false)
@@ -1502,7 +1517,15 @@ export function useOrderWalk({
     const held = planNow.current
     const unnamed = held === null || closedNow(held) === null ? [] : unnamedSkus(held.plan, answer)
     const onHand = unnamed.length === 0 ? null : await readOnHand(unnamed).catch(() => null)
-    if (live.current && currentSig.current === sig) land(sig, answer, issued, onHand, returned)
+    /* A return reads the plan, not the orders. Where only the orders can say whether a buyer's card was picked, they are
+       read for that word alone: the buyer list, the figures and the walked set stay as they are (D313). */
+    const under = ordersNow.current
+    const unsaid = returned && held !== null && closedNow(held) !== null && owesNoneUnsaid(held.plan, answer, under)
+    const orders = unsaid ? await getOrders().catch(() => null) : null
+    if (live.current && currentSig.current === sig) {
+      if (orders !== null) setProof({ under, rows: new Map(orders.orders.map((order) => [order.key, order] as const)) })
+      land(sig, answer, issued, onHand, returned)
+    }
   }
 
   /* A READ A WRITE OVERTOOK is asked once more when the line is empty: it may show the store from before that write. */
@@ -2120,8 +2143,8 @@ export function useOrderWalk({
     pickedBy,
     closed,
     waived,
-    /** Every order as the last orders read says it, by key. */
-    ordersByKey,
+    /** Every order as the newest orders read says it, by key: the screen's, or the one a return took (`readWalk`). */
+    ordersByKey: proof?.under === ordersByKey ? proof.rows : ordersByKey,
     startOnFirstStop: () => setStartPress((n) => n + 1),
     newestUndoKey,
     rawCards,
