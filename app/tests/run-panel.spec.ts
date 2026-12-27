@@ -1995,8 +1995,9 @@ for (const kind of [...NAMED_RUNS, ...UNMATCHED_RUNS]) {
       await expect.soft(page.locator('.runs-detail-panel'), `the open run does not list the box ${box}`).toContainText(box)
     }
     await expect.soft(page.locator('.runs-detail-head'), 'the head says words it must not').not.toContainText(NEVER_SAID)
-    /* A run over a whole box or ticked cards heads with those words. Any other says its row's count. */
-    if (kind.row.scope === null) await expect.soft(page.locator('.runs-detail-head'), 'the head says another count than its row').toContainText(kind.count)
+    /* A run over a whole box or ticked cards heads with those words, and a free read's head states no count. Any
+     * other head's first words are its row's count. */
+    if (kind.row.scope === null && !kind.free) await expect.soft(page.locator('.runs-detail-eyebrow > span').first(), 'the head says another count than its row').toHaveText(kind.count)
   })
 }
 
@@ -2024,11 +2025,12 @@ test('the title of an open run over several boxes breaks outside the first box n
       return [...range.getClientRects()].filter((box) => box.width > 0).map((box) => Math.round(box.top))
     }
     const holds = texts.find((node) => node.data.includes(lead))!
-    const last = texts[texts.length - 1]
+    const first = texts[0]!
+    const last = texts[texts.length - 1]!
     return {
       name: [...new Set(topsOf(holds, holds.data.indexOf(lead), holds.data.indexOf(lead) + lead.length))],
-      first: topsOf(texts[0], 0, 1)[0],
-      last: topsOf(last, last.data.length - 1, last.data.length)[0],
+      first: topsOf(first, 0, 1)[0]!,
+      last: topsOf(last, last.data.length - 1, last.data.length)[0]!,
     }
   }, name)
   expect(tops.last, 'control: the title takes more than one line, so it has a break to place').toBeGreaterThan(tops.first)
