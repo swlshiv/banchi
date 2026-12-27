@@ -1116,12 +1116,13 @@ export async function settleAnimations(page: Page): Promise<void> {
 }
 
 /** The WCAG contrast of an element's text against the ground under it, both read from the
- *  computed style of the element and its first painted ancestor, alpha composited in order. */
-export async function contrastOf(page: Page, selector: string): Promise<number> {
+ *  computed style of the element and its first painted ancestor, alpha composited in order.
+ *  `faded` also thins the text by the opacity of the element and of every ancestor. */
+export async function contrastOf(page: Page, selector: string, { faded = false } = {}): Promise<number> {
   /* Every running transition finishes first. A ground read mid-fade is lighter than the one
      that stays, and it reads a pass that is not there. */
   await settleAnimations(page)
-  return page.locator(selector).first().evaluate((el) => {
+  return page.locator(selector).first().evaluate((el, faded) => {
     const parse = (value: string): number[] => {
       const m = value.match(/rgba?\(([^)]+)\)/)
       if (m === null) return [0, 0, 0, 0]
@@ -1140,7 +1141,12 @@ export async function contrastOf(page: Page, selector: string): Promise<number> 
     }
     let ground = [255, 255, 255, 1]
     for (const layer of layers.reverse()) ground = over(layer, ground)
-    const ink = over(parse(getComputedStyle(el).color), ground)
+    let opacity = 1
+    for (let node: Element | null = el; faded && node !== null; node = node.parentElement) {
+      opacity *= Number(getComputedStyle(node).opacity)
+    }
+    const [r = 0, g = 0, b = 0, a = 1] = parse(getComputedStyle(el).color)
+    const ink = over([r, g, b, a * opacity], ground)
     const lum = (c: number[]) => {
       const [r, g, b] = [0, 1, 2].map((i) => {
         const v = (c[i] ?? 0) / 255
@@ -1150,7 +1156,7 @@ export async function contrastOf(page: Page, selector: string): Promise<number> 
     }
     const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x)
     return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05)
-  })
+  }, faded)
 }
 
 /** Opens every closed "What the server said" under `scope`, so a case can read the raw text kept there. */
