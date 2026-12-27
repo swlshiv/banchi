@@ -4077,7 +4077,7 @@ def _price_stood(record: dict, sku: str, replaced_at: Optional[int]) -> bool:
     checked = priced if isinstance(priced, dict) else {}
     if sku in {str(row.get("sku")) for row in checked.get("missing") or []}:
         read = store_clock.parse((record.get("check") or {}).get("read_at") or record.get("checked_at"))
-        replaced = replaced_at is not None and read is not None and read.timestamp() > replaced_at
+        replaced = replaced_at is not None and read is not None
         return replaced and bool(record.get("published_at"))
     if record.get("published_at"):
         return True
