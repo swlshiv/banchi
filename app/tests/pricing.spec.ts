@@ -8740,7 +8740,12 @@ for (const [when, failedAt, stillExpired] of [
     const message =
       "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written."
     const note = refreshNote(CATALOG_AT(), { ok: false, code: 'tcg_session_expired', message })
-    const listings = { at: Date.parse(failedAt) / 1000, ok: false, code: 'tcg_session_expired', message }
+    const listings: { at: number; ok: boolean; code: string; message: string; signed_in_at?: number } = {
+      at: Date.parse(failedAt) / 1000,
+      ok: false,
+      code: 'tcg_session_expired',
+      message,
+    }
     const wire = await open(page, { refresh: refreshState('failed', { note: { ...note, steps: { ...note.steps, listings } } }) })
     const saves = await stubSignIn(page)
     await expect(page.getByText(AS_OF), 'control: the header is drawn').toBeVisible()
@@ -8764,6 +8769,14 @@ for (const [when, failedAt, stillExpired] of [
     )
     await expect(block, 'and does not say the sign-in has expired').not.toContainText('expired')
     await expect(block.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers no sign-in press').toHaveCount(0)
+
+    /* LOADED AGAIN, so the page holds no save: the server names it on the step (`signed_in_at`). */
+    listings.signed_in_at = Date.parse('2026-09-24T12:00:00+00:00') / 1000
+    await page.reload()
+    await expect(block, 'after a reload the block no longer says to press Try again').toContainText(
+      'The prices were not refreshed. A new TCGplayer sign-in is saved, so press Try again.',
+    )
+    await expect(block, 'and after a reload it says the sign-in has expired').not.toContainText('expired')
   })
 }
 
@@ -12914,6 +12927,25 @@ test('the Prices As Of block is not said as expired after a save at the send car
   await expect(block, 'and does not say the sign-in has expired').not.toContainText('expired')
 })
 
+/* A STOPPED LIVE CHECK IS SAID ONCE, WITH ITS PRESS: above the list where no send card is drawn, and on the card
+   where a receipt that waits for its check keeps it. */
+for (const receiptWaits of [false, true]) {
+  test(`Pricing with nothing to send ${receiptWaits ? 'and a receipt waiting for its check' : 'and no receipt'} shows one sign-in notice with the press`, async ({ page }) => {
+    const written = sendSummary({ kind: 'download', state: 'written', published_at: null, copies: 4 })
+    const held = receiptWaits ? { sends: [written], unconfirmed: { copies: 4, stamps: [written.stamp] } } : {}
+    const wire = await open(page, {
+      ...NOTHING_LOADED,
+      noRun: true,
+      sends: () => ({ ...SENDS_NONE, ...held, due: true }),
+      liveCheckRefusal: { code: 'tcg_session_expired', message: 'Banchi could not read what is live at TCGplayer.' },
+    })
+    await stubSignIn(page)
+    await expect.poll(() => wire.filter((call) => call.path === '/pipeline/live-check').length, { message: 'control: the check ran' }).toBeGreaterThan(0)
+    await expect(page.locator('.bn-notice').filter({ hasText: /sign-in has expired/i }), 'the stopped check is said once').toHaveCount(1)
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'with one press').toHaveCount(1)
+  })
+}
+
 /* A SHADOWED SAVE CHANGES NOTHING IN USE, so Home goes on naming the sign-in that stopped the live check. */
 for (const shadowed of [true, false]) {
   test(`Home ${shadowed ? 'still names' : 'no longer names'} the sign-in after a save that is ${shadowed ? 'not used' : 'used'}`, async ({ page }) => {
@@ -16170,21 +16202,30 @@ test('empty group headings in a filtered list stand clear of the captions and of
 })
 
 /* A PRESS ANOTHER REFRESH TURNS AWAY answers `skipped` on the read itself; the note may still hold an older run's death. */
-test('a Refresh Now turned away by another refresh says so, never an earlier failure', async ({ page }) => {
-  const at = CATALOG_AT()
-  const death =
-    'The store could not finish the refresh because the disk could not be read. Try again, and if it repeats, restart the app on the Mac.'
-  const ok = { at, ok: true }
-  await open(page, {
-    refresh: refreshState('failed', {
-      skipped: { at, message: 'Skipped: another refresh is running.', busy: true },
-      note: refreshNote(at, { steps: { listings: ok, catalog: ok, join: ok, history: ok, refresh: { at, ok: false, message: death } } }),
-    }),
+for (const signInStopped of [false, true]) {
+  test(`a Refresh Now turned away by another refresh says so, never an earlier ${signInStopped ? 'sign-in refusal' : 'failure'}`, async ({ page }) => {
+    const at = CATALOG_AT()
+    const death =
+      'The store could not finish the refresh because the disk could not be read. Try again, and if it repeats, restart the app on the Mac.'
+    const ok = { at, ok: true }
+    const expired = { at, ok: false, code: 'tcg_session_expired', message: 'The saved session has expired.' }
+    await open(page, {
+      refresh: refreshState('failed', {
+        skipped: { at, message: 'Skipped: another refresh is running.', busy: true },
+        note: refreshNote(at, {
+          steps: signInStopped
+            ? { listings: expired, catalog: ok, join: ok, history: ok }
+            : { listings: ok, catalog: ok, join: ok, history: ok, refresh: { at, ok: false, message: death } },
+        }),
+      }),
+    })
+    const card = page.getByRole('region', { name: 'Prices as of' })
+    await expect.soft(card).toContainText(/another refresh/i)
+    await expect.soft(card).not.toContainText(/did not finish|restart the app/i)
+    await expect.soft(card, 'an older step’s sign-in is not why this press did nothing').not.toContainText(/sign-in has expired/i)
+    await expect.soft(card.getByRole('button', { name: SIGN_IN_PRESS }), 'so no sign-in press is offered').toHaveCount(0)
   })
-  const card = page.getByRole('region', { name: 'Prices as of' })
-  await expect.soft(card).toContainText(/another refresh/i)
-  await expect.soft(card).not.toContainText(/did not finish|restart the app/i)
-})
+}
 
 /* A FAILED STEP IN THE SHAPE THE SERVER WRITES IT. A failed listings read also sets the note's own `ok`, `message` and
    `code`; a later step leaves them alone. A sign-in refusal draws the press that fixes it. */
