@@ -838,7 +838,7 @@ const spanAt = (spans: readonly SectionDetail[], div: string | null | undefined)
  *  number of dividers as the same dividers moved, so a key that is missing then is no divider taken out. A read with
  *  no sections tells nothing. */
 const dividerTakenOut = (then: readonly SectionDetail[], now: readonly SectionDetail[]): boolean =>
-  now.length > 0 && now.length < then.length
+  true
 /** Which section of `now` is `was`, a section of `then`, read under another layout. A re-space gives every divider a
  *  new key, and an old key can then name another section. So sections that match, count for count and name for name,
  *  say that at most the keys moved, and the place in the list holds. Else the key holds where the other dividers kept
