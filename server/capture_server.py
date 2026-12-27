@@ -13754,6 +13754,7 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
     # so the order is total and two runs of the same query cannot swap two rows.
     groups.sort(key=lambda g: (g["rank"], (g["names"] or [""])[0].lower(), g["sku"]))
 
+    loose = [c for c in loose if not (c.state == master.MOVED and c.moved_to and getattr(inventory.cards.get(c.moved_to), "sku", None) in ranked)]
     if loose:
         loose.sort(key=lambda c: (str(c.box), str(c.index)))
         # Counted here rather than through `copies_on_hand`, which takes a SKU and these have
