@@ -1412,6 +1412,36 @@ body.sheet-open { overflow: hidden; }
 .askc.dropped .sline { min-height: 44px; }
 .askc.dropped .sline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .askc.dropped .sline .dt { color: var(--muted); }
+/* "That answers it" on an ask, the line it leaves, and why an ask is back. */
+.btn.closeask { white-space: nowrap; }
+.askc.dropped .sline { row-gap: 0; }
+.askc.dropped .sline > .dnote { grid-column: 2 / -1; display: block; overflow: visible; color: var(--muted); white-space: normal; padding-bottom: 6px; }
+.askc.dropped > .msgrow { margin: 0 0 8px 12px; }
+/* A folded ask with the press: the press is the row button's sibling, beside it only where the list leaves the ask's words room (170px or more),
+   else under it, with the row in its phone shape. */
+.asklist { container-type: inline-size; }
+.askc.folded.askd > .fwait, .askc.folded.askd > .closewhy { grid-column: 1 / -1; }
+@container (max-width: 719px) {
+  .askc.folded.askd { row-gap: 0; }
+  .askc.folded.askd > .closeask { justify-self: start; margin-inline-start: 30px; }
+  .askc.folded.askd:has(> .frow .newmark) > .closeask { margin-inline-start: 52px; }
+  /* Why the press is off sits right under it, its words in line with the press's words. */
+  .askc.folded.askd > .closewhy { padding-block-end: 8px; padding-inline-start: 11px; margin-inline-start: 30px; }
+  .askc.folded.askd:has(> .frow .newmark) > .closewhy { margin-inline-start: 52px; }
+  /* Room for the press and its focus ring above a reply block's divider. */
+  .askc.folded.askd > .closewhy + .fwait { margin-block-start: 8px; }
+  .askc.folded.askd:not(.rline) .frow { grid-template-columns: auto minmax(0, 1fr) auto; padding-block: 8px; }
+  .askc.folded.askd:not(.rline) .frow .ftext { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .askc.folded.askd:not(.rline) .frow .fwhen { grid-column: 2; grid-row: 2; }
+  .askc.folded.askd:not(.rline) .frow .fgo { grid-column: 3; grid-row: 1 / span 2; }
+}
+@container (min-width: 720px) {
+  .askc.folded.askd { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px; padding-inline-end: 8px; }
+  .askc.folded.askd > .fwait { margin-inline-end: -8px; }
+  /* Why the press is off sits right under it, its words ending with the press's words. */
+  .askc.folded.askd > .closewhy { justify-self: end; padding-block-end: 8px; padding-inline-end: 11px; }
+}
+.closewhy { margin: 0; align-self: center; font-size: 14px; color: var(--muted); }
 @media (max-width: 520px) {
   /* With a side press, the row has no room for "Show answer" on a phone: the words stay in the row button's name, and the row is the press. */
   .askc.folded.withd .frow { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: 4px; }
@@ -1792,7 +1822,7 @@ const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st",
 // goes here. Words typed into a box that sends are drawn as text instead (sendBox, renderAskList).
 const SENDS = [
   ".changebtn", "[id^='keptchange-']", "[id^='keptreply-']", "[id^='keptclose-']", "[id^='add-send-']", "[id^='b-send-']", ".csend-why",
-  ".parkbtn", ".pkb", ".donebtn", ".overturn", ".dismiss", ".restore", ".undo", "[id^='undo-']", "[id^='rsreply-']", "[id^='rsu-']", "[id^='rsx-']", ".endrow", ".replyform",
+  ".parkbtn", ".pkb", ".donebtn", ".overturn", ".dismiss", ".restore", ".undo", "[id^='undo-']", "[id^='rsreply-']", "[id^='rsu-']", "[id^='rsx-']", ".endrow", "[id^='close-']", ".replyform",
   ".readybox", ".sub", ".pk-hint", ".pk-why", ".pk-acts:not(:has(> :not(button)))", ".sendrow:not(:has(.nonebtn))",
 ].join(", ");
 // The same for what the file's own markup holds, which h() does not draw (renderAskForm).
@@ -2786,7 +2816,7 @@ const drawAges = (root) => root.querySelectorAll("[data-age]").forEach((el) => {
 const drawnAges = { items: "", asks: "" };
 const agedIds = (list, words) => (state.db && state.db.pageMail ? String(list.filter(words).map((r) => r.id)) : "");
 const agedItems = () => agedIds([...state.items, ...state.rulings], itemNotReadWords);
-const agedAsks = () => agedIds(askAll(), askNotReadWords);
+const agedAsks = () => agedIds(askOpenRecords(), askNotReadWords);
 function itemNotReadWords(it) {
   const a = savedOf(it);
   if (!a || a.act === "park") return "";
@@ -4102,7 +4132,7 @@ function focusRow(id) {
   if (b) { b.focus({ preventScroll: true }); b.scrollIntoView({ block: "nearest" }); }
 }
 // An ask reply is unread until a `dismissed` at or after its answer. One answered before READ_FROM with no `dismissed` field counts as read, so no old answer fills the strip.
-const askUnread = (t, l) => { const d = Date.parse(t.dismissed), a = Date.parse(l.answered); return isNaN(d) ? !(a < READ_FROM && !("dismissed" in t)) : a > d; };
+const askUnread = (t, l) => { const d = Date.parse(t.dismissed), a = Date.parse(l.answered); return isNaN(d) ? !(a < READ_FROM && !("dismissed" in t)) : a > d || askAnsweredUnseen(t, d); };
 // The row keys he typed in from the strip, in this browser. Such a row stays while its box holds words, so words typed on a card or in the Ask area bring none back.
 const rowTyped = (() => { try { return JSON.parse(localStorage.getItem(hereKey("waiting.rowTyped")) || "{}"); } catch (e) { return {}; } })();
 const setRowTyped = (key, on) => { if (!!rowTyped[key] === on) return; if (on) rowTyped[key] = 1; else delete rowTyped[key]; try { localStorage.setItem(hereKey("waiting.rowTyped"), JSON.stringify(rowTyped)); } catch (e) {} };
@@ -4119,8 +4149,9 @@ function actedAt(r) {
   return Math.max(0, ...acts.map((a) => Date.parse(a.at)).filter(Number.isFinite));
 }
 // True while the row's own ask is being saved or can be undone: its receipt and Undo are drawn in the row.
-function rowReceipt(key) {
-  const s = askState, a = s.sent, where = "@" + key;
+const rowReceipt = (key) => receiptAt("@" + key);
+function receiptAt(where) {
+  const s = askState, a = s.sent;
   return (s.busy && s.busyAt === where) || (!!a && a.where === where && (a.busy || undoLeft(a) > 0));
 }
 function replyRows() {
@@ -5018,7 +5049,7 @@ const ASK_MAX = 4000, ASK_NOTICE = 500, ASK_NEW_MS = 864e5;
 // rep: the reply box of each thread by its root ask id, { open, text, err, note }.
 // gone: this visit's read mark or Mark unread by root ask id, { kind: "dismiss"|"restore", state: "busy"|"done"|"fail", code, back }.
 // hid: the root ids read at load, read once. They are off the page. about: the item number the sheet offers, or null.
-const askState = { map: null, bad: false, sent: null, line: null, note: "", copyBox: "", keepFail: false, busy: false, busyN: 0, busyAt: "box", stack: [], focus: null, open: {}, rep: {}, gone: {}, hid: null, about: null };
+const askState = { map: null, bad: false, sent: null, line: null, note: "", copyBox: "", keepFail: false, busy: false, busyN: 0, busyAt: "box", stack: [], focus: null, open: {}, rep: {}, gone: {}, hid: null, pressed: new Map(), back: {}, about: null };
 let askTimer, askStamp = 0, askRowN = 0;
 // Ids made in one batch rise in the order made: askAll breaks the tie of a shared `at` by id, so the last-typed ask sorts on top.
 const askId = () => { askStamp = Math.max(Date.now(), askStamp + 1); return "ask-" + askStamp.toString(36) + Math.random().toString(36).slice(2, 4).padEnd(2, "0"); };
@@ -5051,11 +5082,25 @@ function askThreads() {
   th.forEach((t) => t.reps.reverse());
   return all.filter((a) => rootOf(a) === a).map((a) => th.get(a.id));
 }
-const askWaiting = () => (askKnown() ? askAll().filter((a) => !askReply(a)).length : null);
+// The records of the threads still on the list: a closed ask is neither counted nor aged.
+const askOpenRecords = () => askThreads().filter((t) => !askDismissed(t)).flatMap(askMembers);
+const askWaiting = () => (askKnown() ? askOpenRecords().filter((a) => !askReply(a)).length : null);
 const askMembers = (t) => [t, ...t.reps];
 const askWaitsIn = (t) => askMembers(t).some((a) => !askReply(a));
-// A thread is dismissed when its root has a valid ISO `dismissed`, no record in it waits, and no answer in it is later than the dismiss. So an answer never lands hidden.
-const askDismissed = (t) => { const d = typeof t.dismissed === "string" ? Date.parse(t.dismissed) : NaN; return !isNaN(d) && !askWaitsIn(t) && !askMembers(t).some((a) => (Date.parse(a.answered) || -Infinity) > d); };
+// Every time a thread holds: each record's `at` and `answered`.
+const askStamps = (t) => askMembers(t).flatMap((a) => [Date.parse(a.at), Date.parse(a.answered)]).filter(Number.isFinite);
+const askAnsweredAfter = (t, d) => askMembers(t).some((a) => (Date.parse(a.answered) || -Infinity) > d);
+// A mark equal to the `at` of an answered record was made while that record waited, so its answer is unseen, though it has no `answered` or an earlier one.
+const askAnsweredUnseen = (t, d) => askMembers(t).some((a) => askReply(a) && Date.parse(a.at) === d);
+// A thread is dismissed when its root has a valid ISO `dismissed` and no answer in it is later or unseen. So an answer never lands hidden.
+// One that waits is dismissed only while `dismissed` equals its newest time (closeAsk): a mark made by reading a reply does not close it.
+const askDismissed = (t) => { const d = typeof t.dismissed === "string" ? Date.parse(t.dismissed) : NaN; return !isNaN(d) && (!askWaitsIn(t) || d === Math.max(...askStamps(t))) && !askAnsweredAfter(t, d) && !askAnsweredUnseen(t, d); };
+// Why a marked thread is back with an answer, or null. No time is said for a mark that is a record's own time, not the time he pressed.
+function askReturned(t) {
+  const d = typeof t.dismissed === "string" ? Date.parse(t.dismissed) : NaN;
+  if (isNaN(d) || !(askAnsweredAfter(t, d) || askAnsweredUnseen(t, d))) return null;
+  return { d, words: "You marked this read" + (askStamps(t).includes(d) ? "" : " " + fmt(t.dismissed)) + ". This reply landed after." };
+}
 const askHasHome = (t) => typeof t.home === "string" && !!t.home.trim();
 // An ask is routed when a session answered it, wrote its home, and no record in the thread waits. A routed ask shows as one line (its home and the short reply) until the owner opens it.
 // An ask with no home is not routed: it shows as it always did, in full when its answer is new and as a fold when seen.
@@ -5279,6 +5324,11 @@ function syncUndo() {
     const back = document.activeElement === u && $(u.id.replace("rsundo-", "rsreply-"));
     u.remove(); if (back) back.focus({ preventScroll: true });
   });
+  document.querySelectorAll("#askList [data-close]").forEach((c) => {
+    const k = c.dataset.close, held = replyHeld(k), why = "close-why-" + k;
+    c.disabled = closeOff(k); $(why).hidden = !held;
+    if (held) c.setAttribute("aria-describedby", why); else c.removeAttribute("aria-describedby");
+  });
   const b = $("askUndo"); if (!b) { showTray(); return; }
   const count = b.lastElementChild;
   // While Undo's deletes run, the button is spent as after the count, so a second press cannot start.
@@ -5421,7 +5471,9 @@ function stackAct(r, act) {
 }
 // The Ask area's groups, each status word once, in this order. A group is set by the data, not by a press, so a row stays put when opened.
 const ASK_GROUPS = [["new", "New reply"], ["wait", "Waiting"], ["read", "Read"]];
-const askGroup = (t) => { const l = askLatest(t); return l && askFresh(l) ? "new" : askWaitsIn(t) ? "wait" : "read"; };
+const askGroup = (t) => { const l = askLatest(t); return l && askFresh(l) ? "new" : askWaitsIn(t) && !askDismissed(t) ? "wait" : "read"; };
+// The "Marked read" line in an ask's place: after the press this visit, or at a load while a reply typed on it is not sent.
+const askAsLine = (t) => !noSends() && askRead(t) && (askState.pressed.has(t.id) || (askState.hid.has(t.id) && !!repOf(t.id).text.trim()));
 // A row's mark is the shape of its group's word. An opened reply turns hollow.
 const askShape = (t) => (askRead(t) || askGroup(t) === "read" ? glyph("read")
   : askGroup(t) === "wait" ? glyph("wait") : h("span", { class: "newmark dot", role: "img", "aria-label": "New reply" }));
@@ -5432,12 +5484,14 @@ function renderAskList() {
   else if (!askKnown()) root.replaceChildren(h("p", { class: "empty" }, "Loading your asks…"));
   else {
     const threads = askThreads();
-    // The read threads are worked out once per load, and those are off the page. A thread with a waiting reply shows again.
+    // The read threads are worked out once per load, and those are off the page. One seen not read again stays on the page for the visit.
     if (s.hid === null) s.hid = new Set(threads.filter(askRead).map((t) => t.id));
+    threads.filter((t) => !askRead(t)).forEach((t) => { s.hid.delete(t.id); s.pressed.delete(t.id); });
     // Where no send is taken, a thread holding a typed reply stays, so its words show.
-    const shown = threads.filter((t) => (noSends() && repOf(t.id).text.trim()) || !(s.hid.has(t.id) && (askRead(t) || (!!s.gone[t.id] && !askWaitsIn(t)))));
+    const shown = threads.filter((t) => (noSends() && repOf(t.id).text.trim()) || !(s.hid.has(t.id) && askRead(t)) || askAsLine(t));
     const groups = ASK_GROUPS.flatMap(([g, word]) => {
-      const rows = shown.filter((t) => askGroup(t) === g);
+      // A pressed ask's line keeps the group its card was in.
+      const rows = shown.filter((t) => ((askAsLine(t) && s.pressed.get(t.id)) || askGroup(t)) === g);
       return rows.length ? [h("h3", { class: "askg", id: "askg-" + g }, word), h("ol", { class: "asklist", "aria-labelledby": "askg-" + g }, rows.map(askItem))] : [];
     });
     root.replaceChildren(...(groups.length ? groups : [h("p", { class: "empty" }, noSends() ? ASK_NONE : ASK_EMPTY)]));
@@ -5511,10 +5565,11 @@ function askFoldedMine(r) {
 /* The read mark and Mark unread: one write of `dismissed`, on the thread's root ask or on an item, with update. It never sets, deletes or touches the text or a reply (SKILL.md, "The database"). */
 // The label of a press that waits for its write sits in the box of the widest label, so the button does not move.
 // One press for Mark read and Mark unread: label is the name of the thing it acts on.
-const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, onclick, ...extra },
-  h("span", {}, busy ? busyWord : verb), h("span", { class: "sz", "aria-hidden": "true" }, busyWord));
+// widest: the longer of the two words, which sizes the box, so the press keeps its width while it waits.
+const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra, widest = busyWord) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, onclick, ...extra },
+  h("span", {}, busy ? busyWord : verb), h("span", { class: "sz", "aria-hidden": "true" }, widest));
 const gonePress = (k, kind) => { const g = askState.gone[k]; return !!g && g.kind === kind && g.state === "busy"; };
-const restoreBtn = (t) => markPress("quiet restore", "res-" + t.id, askShort(t.text), "Mark unread", gonePress(t.id, "restore"), "Unmarking…", () => restoreAsk(t.id), { "data-ask": t.id });
+const restoreBtn = (t, cls = "quiet") => markPress(cls + " restore", "res-" + t.id, askShort(t.text), "Mark unread", gonePress(t.id, "restore"), "Unmarking…", () => restoreAsk(t.id), { "data-ask": t.id });
 // The answer to a press on a row of an ask or an item: where it failed, or that a Mark unread is done. It sits in the row, outside the row button.
 function markRowLine(g, back = "It joins the list at the next load.") {
   if (!g || (g.state !== "fail" && !(g.kind === "restore" && g.state === "done"))) return null;
@@ -5533,13 +5588,15 @@ function markView(g, isReadNow, dl) {
 // ids: the DOM ids to focus, { read, undo, row }; each is a function of the record id. patch runs when the write lands.
 async function writeRead(coll, k, to, gone, ids, patch, redraw, opened) {
   const g = gone[k], kind = to ? "dismiss" : "restore";
-  if (!state.db || noSends() || (g && g.state === "busy")) return; // opening a reply marks it read with no press
+  // Opening a reply marks it read with no press. A press made while that write is under way is not lost to it: the press's write takes over.
+  if (!state.db || noSends() || (g && g.state === "busy" && !(g.opened && !opened))) return;
   const back = !!g && (g.back || (g.kind === "restore" && g.state === "done"));
-  gone[k] = { kind, state: "busy", back }; redraw();
+  const mine = (gone[k] = { kind, state: "busy", back, opened }); redraw();
   let code = "";
   // With the mark unread nothing is written. Opening a reply still shows it read; a press says it was not saved.
   if (markUnread()) code = opened ? "" : "unavailable";
   else try { await state.db.collection(coll).doc(k).update({ dismissed: to }); } catch (e) { code = (e && e.code) || "error"; }
+  if (gone[k] && gone[k] !== mine) return; // a later press took over
   if (code) gone[k] = { kind, state: "fail", code, back };
   else { gone[k] = { kind, state: "done", back }; patch(); }
   redraw();
@@ -5547,22 +5604,60 @@ async function writeRead(coll, k, to, gone, ids, patch, redraw, opened) {
   const f = $(code ? (to ? ids.read : ids.undo)(k) : to ? ids.row(k) : ids.read(k));
   if (f) f.focus({ preventScroll: true });
 }
-function writeDismissed(k, to, opened) {
+// group: the Ask group the card was in, when "That answers it" made the mark.
+function writeDismissed(k, to, opened, group) {
   const s = askState;
-  if (to) { const t = threadOf(k); if (!t || askWaitsIn(t)) return; }
-  return writeRead("asks", k, to, s.gone, { read: (x) => "reply-" + x, undo: (x) => "res-" + x, row: (x) => "row-" + x },
-    () => { if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to }; }, () => { renderAskList(); renderStrip(); renderBar(); }, opened);
+  if (opened) { const t = threadOf(k); if (!t || askWaitsIn(t)) return; }
+  const patch = () => {
+    if (s.map && s.map[k]) s.map[k] = { ...s.map[k], dismissed: to };
+    if (!opened) delete s.back[k]; // a card read by opening still says why it came back
+    if (group) s.pressed.set(k, group);
+    // A card with words typed on it comes back open, so Reply is at hand.
+    if (!to) { s.pressed.delete(k); if (s.hid) s.hid.delete(k); if (repOf(k).text.trim()) s.open[k] = true; }
+  };
+  return writeRead("asks", k, to, s.gone, { read: (x) => (opened ? "reply-" : "close-") + x, undo: (x) => "res-" + x, row: (x) => "row-" + x },
+    patch, () => { renderAskList(); renderStrip(); renderRail(); renderBar(); }, opened);
 }
+// "That answers it": the time now, or the thread's newest time while a record waits (askDismissed).
+function closeAsk(k) {
+  const t = threadOf(k); if (!t) return;
+  const newest = Math.max(...askStamps(t));
+  return writeDismissed(k, new Date(askWaitsIn(t) && Number.isFinite(newest) ? newest : Date.now()).toISOString(), false, askGroup(t));
+}
+// Off while a reply in the thread is being sent or can be undone, so its Undo stays in reach.
+const replyHeld = (k) => receiptAt(k) || rowReceipt("a-" + k);
+const closeOff = (k) => !state.db || replyHeld(k);
+// The press, and the words that say why it is off while a reply holds it.
+const closePress = (t, cls) => {
+  if (noSends()) return null;
+  const k = t.id, g = askState.gone[k], why = "close-why-" + k;
+  return [markPress(cls + " closeask", "close-" + k, askShort(t.text), "That answers it", gonePress(k, "dismiss") && !g.opened, "Marking…", () => closeAsk(k), { "data-close": k, "aria-describedby": replyHeld(k) ? why : null, disabled: closeOff(k) }, "That answers it"),
+    h("p", { class: "closewhy", id: why, hidden: !replyHeld(k) }, "Off until Undo ends.")];
+};
 const restoreAsk = (k) => writeDismissed(k, null);
-// The thread's end: Reply, and Mark unread on a read ask, or the reply box. It shows where the line of Send reply and Undo goes.
+// The thread's end: Reply on an answered thread, "That answers it", and Mark unread on a read ask, or the reply box. It shows where the line of Send reply and Undo goes.
 function askReplyEnd(t) {
-  const k = t.id;
-  return h("div", { class: "replyend", "data-end": k }, askRowLine(t), repOf(k).open ? replyForm(askTarget(k))
-    : h("div", { class: "endrow" }, h("button", { class: "btn alt replybtn", type: "button", id: "reply-" + k, "aria-expanded": "false", "aria-controls": "rf-" + k, "data-ask": k, onclick: () => openReply(k) }, "Reply"),
-      askRead(t) ? restoreBtn(t) : null));
+  const k = t.id, answered = !!askLatest(t);
+  if (!answered && noSends()) return null;
+  return h("div", { class: "replyend", "data-end": k }, askRowLine(t), answered && repOf(k).open ? replyForm(askTarget(k))
+    : h("div", { class: "endrow" }, answered ? h("button", { class: "btn alt replybtn", type: "button", id: "reply-" + k, "aria-expanded": "false", "aria-controls": "rf-" + k, "data-ask": k, onclick: () => openReply(k) }, "Reply") : null,
+      closePress(t, answered ? "" : "alt"), askRead(t) ? restoreBtn(t) : null));
+}
+// The dashed line a closed ask leaves in its place, with the way back and any reply typed and not sent.
+function askLineEl(t) {
+  const typed = repOf(t.id).text.trim();
+  return h("li", { class: "askc dropped", id: "row-" + t.id, tabindex: "-1" },
+    h("p", { class: "sline", role: "status" }, glyph("done"), h("span", {}, h("b", {}, "Marked read."), " ", h("span", { class: "dt" }, t.text)), restoreBtn(t, "alt"),
+      askWaitsIn(t) ? h("span", { class: "dnote" }, "It comes back if a reply lands.") : null),
+    typed ? heldWords(typed) : null, askRowLine(t));
 }
 function askItem(t) {
   const s = askState, k = t.id, routed = askRouted(t), isOpen = () => (routed ? s.open[k] === true : askIsOpen(t));
+  // Kept for the visit: opening the card marks it read, and the card still says why it came back.
+  const returned = askReturned(t);
+  if (returned) s.back[k] = returned;
+  else if (s.back[k] && askMembers(t).some((a) => !askReply(a) && Date.parse(a.at) > s.back[k].d)) delete s.back[k];
+  if (askAsLine(t)) return askLineEl(t);
   const press = () => {
     const op = !isOpen(); if (op) delete s.gone[k];
     s.open[k] = op; renderAskList();
@@ -5582,15 +5677,16 @@ function askItem(t) {
         h("span", { class: "freply" }, shortReply(answered)), h("span", { class: "fgo" }, "Show answer"))
       : h("button", { class: "frow", type: "button", "aria-expanded": "false", "data-ask": k, onclick: press },
         askShape(t), h("span", { class: "ftext" }, t.text), h("span", { class: "fwhen" }, "Answered" + (when ? " " + when : "")), h("span", { class: "fgo" }, "Show answer"));
-    return h("li", { class: "askc folded" + (routed ? " rline" : ""), id: "row-" + k }, row, ...t.reps.map(askFoldedMine), held, askRowLine(t));
+    const close = closePress(t, "quiet");
+    return h("li", { class: "askc folded" + (close ? " askd" : "") + (routed ? " rline" : ""), id: "row-" + k }, row, close, ...t.reps.map(askFoldedMine), held, askRowLine(t));
   }
   const head = h("div", { class: "ahead" }, askShape(t), h("span", { class: "aby" }, "You asked" + (fmt(t.at) ? ", " + fmt(t.at) : "")),
     answered || askNotReadWords(t) ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
     answered ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
   const body = [...(answered ? askAnswer(t) : []), ...t.reps.flatMap(askMine)];
   const fresh = latest && askFresh(latest);
-  return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, h("p", { class: "atext" }, t.text),
-    answered ? null : h("p", { class: "astate" }, ...askWaitWords(t)), body.length ? h("div", { class: "thread" }, body) : null, held, latest ? askReplyEnd(t) : null);
+  return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, s.back[k] ? h("p", { class: "reline" }, s.back[k].words) : null, h("p", { class: "atext" }, t.text),
+    answered ? null : h("p", { class: "astate" }, ...askWaitWords(t)), body.length ? h("div", { class: "thread" }, body) : null, held, askReplyEnd(t));
 }
 function renderAsks() { renderAskForm(); renderStack(); renderAskList(); renderStrip(); renderRail(); renderBar(); }
 
