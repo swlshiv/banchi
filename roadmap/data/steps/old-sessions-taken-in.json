@@ -1,10 +1,10 @@
 {
   "title": "Read the old local chats, take in what the list lacks, then archive each one that is covered",
-  "status": "doing",
+  "status": "done",
   "phase": "Audit: close the record",
   "why": "The owner asked for it on 2026-12-26 at 14:38 CST: plumbing, bug and design points come in, whole features stay out.",
-  "note": "22 chats read: 990 points, 69 of them missing from the list and filed since. 12 chats are archived and four that hold a feature stay open. Six wait for a repair of the guard lane-closes-after-records in claude-settings, which refused four of them on 2026-12-26; the other two are their parents.",
+  "note": "22 chats read: 990 points, 69 of them missing from the list and filed since. 18 chats are archived. The last six followed on 2026-12-26 at 21:24 CST, once claude-settings had mended the guard that held them (claude-settings#5970). Four chats that hold a whole feature stay open. Votes that the owner may have left on two review pages of his other account were never read.",
   "ask": null,
   "order": 31,
-  "updatedAt": "2026-12-26T18:37:28-06:00"
+  "updatedAt": "2026-12-26T21:40:30-06:00"
 }
