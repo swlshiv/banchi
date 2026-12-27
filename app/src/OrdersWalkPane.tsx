@@ -2389,7 +2389,7 @@ export function aheadOfRead(
 export function goneFromStop(take: WalkPlanTake, walk: Pick<OrderWalk, 'receipts' | 'soldKeys' | 'unanswered'>): boolean {
   const here = take.copies.filter((copy) => copy.here)
   return (
-    here.every((copy) => walk.soldKeys.has(copy.key)) &&
+    here.every((copy) => walk.soldKeys.has(copy.key) || walk.unanswered.has(copy.key)) &&
     here.some((copy) => walk.receipts.get(copy.key)?.phase === 'elsewhere' || walk.unanswered.has(copy.key))
   )
 }
