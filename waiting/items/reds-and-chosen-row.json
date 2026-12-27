@@ -1,7 +1,7 @@
 {
   "added": "2026-12-27T05:37:20Z",
   "alone": true,
-  "context": "Goal: every word can be read, in each of your four looks.\nProblem (goal): in Carnival Midway and Abyssal Bloom a red word on the row you have chosen is hard to read, and only you can say which color may change there.\nBased on (measured): a red word on a chosen row reads 3.4 to 1 in Carnival Midway and 3.3 to 1 in Abyssal Bloom today, and small words need 4.5 to 1.\nBased on (measured): with option A and with option B every red word there reads 4.5 to 1 or more.\nDeparts from: the colors of these two looks on main \u2014 the chosen row takes less of the gold or the blue, or the red of words gets lighter.\nWaiting on: the color step of the design system; I land it as soon as you pick.\nMore pictures, from your own screens: https://claude.ai/artifact/Av7MJNqnjnYt38e2Vijdq8\nThe same step makes faint words readable in the light and the dark look, and gives every press its desk size in a half-width window. It comes with each of the three options.",
+  "context": "Goal: every word can be read, in each of your four looks.\nProblem (goal): in Carnival Midway and Abyssal Bloom a red word on the row you have chosen is hard to read, and only you can say which color you like there.\nBased on (measured): a red word on a chosen row reads 3.4 to 1 in Carnival Midway and 3.3 to 1 in Abyssal Bloom today, and small words need 4.5 to 1 (app/src/tokens.css).\nBased on (measured): with option A and with option B every red word there reads 4.5 to 1 or more (docs/design/chosen-row-and-reds/).\nDeparts from: the colors of these two looks on main \u2014 the chosen row takes less of the gold or the blue, or the red of words gets lighter.\nWaiting on: nothing stopped; I land option A when its review passes, and I change it the day you pick another.\nMore pictures, from your own screens: https://claude.ai/artifact/Av7MJNqnjnYt38e2Vijdq8\nThe same step makes faint words readable in the light and the dark look, and gives every press its desk size in a half-width window. It comes with each of the three options.",
   "designs": [
     {
       "commit": "8be87515e2bb3e7d9364bde058c808de23472570",
@@ -37,7 +37,6 @@
       "slug": "as-today"
     }
   ],
-  "holds": "The color step of the design system (lane design-grounds-and-colors) waits for your pick.",
   "home": "step design-pass",
   "kind": "decision",
   "look": true,
@@ -50,11 +49,11 @@
         "how"
       ],
       "gain": "Every red word can be read, and the red stays close to the red of today.",
-      "how": "The ground of the chosen row takes 10 parts in 100 of the gold or the blue instead of 16, and red words move one small step lighter.",
+      "how": "The ground of the chosen row takes 10 parts in 100 of the gold or the blue instead of 16, and red and orange state words move one small step lighter.",
       "id": "quieter-row",
       "key": "a",
       "label": "A quieter chosen row, and the red a little lighter",
-      "lose": "The chosen row stands out a little less, though its gold or blue bar stays.",
+      "lose": "The chosen row stands out a little less, and red words are a touch pinker than the icon beside them.",
       "source": "docs/design/chosen-row-and-reds/quieter-row.html"
     },
     {
@@ -64,11 +63,11 @@
         "how"
       ],
       "gain": "The chosen row stands out as much as it does today.",
-      "how": "The chosen row keeps its ground, and red words turn lighter, toward pink.",
+      "how": "The chosen row keeps its ground, and red and orange state words turn lighter, toward pink.",
       "id": "lighter-red",
       "key": "b",
       "label": "The chosen row of today, and a lighter red",
-      "lose": "Red words look pinker on every screen of these two looks, so a warning looks softer.",
+      "lose": "Red words look clearly pinker on every screen of these two looks, so a warning looks softer.",
       "source": "docs/design/chosen-row-and-reds/lighter-red.html"
     },
     {
@@ -82,14 +81,14 @@
       "id": "as-today",
       "key": "c",
       "label": "Both as they are today",
-      "lose": "A red word on a chosen row stays hard to read.",
-      "source": "(measured 2026-12-26, 3.4 to 1 in Carnival Midway and 3.3 to 1 in Abyssal Bloom)"
+      "lose": "A red word stays hard to read on a chosen row and on a red tag.",
+      "source": "(measured 2026-12-26, 3.4 and 3.3 to 1 on a chosen row, 4.2 to 1 on a red tag, computed from app/src/tokens.css)"
     }
   ],
   "port": false,
-  "rank": 2,
-  "rankAt": "2026-12-27T05:37:20Z",
-  "rankWhy": "The color step is built, and this pick is all that it waits for.",
+  "rank": 3,
+  "rankAt": "2026-12-27T05:51:26Z",
+  "rankWhy": "Nothing waits for it: option A lands, and a later pick changes two colors.",
   "recommended": "a",
   "repo": "swlshiv/banchi",
   "short": "Red words, chosen row",
@@ -111,9 +110,6 @@
     }
   ],
   "status": "open",
-  "stops": [
-    "lane design-grounds-and-colors"
-  ],
   "title": "Which red words and chosen row do you want in your two dark looks with color?",
   "why": "It makes every red word readable and keeps the red closest to the one you know."
 }
