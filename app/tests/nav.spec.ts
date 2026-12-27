@@ -1666,6 +1666,7 @@ test('a POST that only reads holds no unload while it is out, and a write does',
 
 /* The box number and the store index stay inside the store (a place is a box name, a section and a card). */
 test('a Codes photograph link never names a slot number', async ({ page }) => {
+  await stub(page)
   await seedPopulatedCodes(page)
   /* The page opens at the root first: the ledger's route pattern would answer a load of `/#/codes` itself. */
   await page.goto('/')

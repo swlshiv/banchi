@@ -341,7 +341,8 @@ BUDGET = {
     '/graveyard': {"status": 200, 'sql': 20, 'store_read': 1},
     '/games': {"status": 200},
     '/orders': {"status": 200, 'sql': 186, 'json_loads': 300, 'store_read': 1},
-    '/codes': {"status": 200},
+    # Each code with a photograph says where it is (`join.said_place`), which only the store holds: one open, each box read once.
+    '/codes': {"status": 200, 'sql': 10, 'store_read': 1},
     '/codes/lots': {"status": 200},
     '/search': {"status": 200, 'sql': 175, 'json_loads': 150, 'places': 1, 'store_read': 1},
     '/skus/photos': {"status": 200, 'sql': 13, 'json_loads': 163, 'store_read': 1},

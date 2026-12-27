@@ -5428,13 +5428,13 @@ def check_emit_buried_box(checks: Checks) -> None:
         run_dir, _ = seam_run(checks, cards)
         with Store().write() as snapshot:
             bury(snapshot.inventory, log=False)
-            snapshot.inventory.ensure_box(3)
+            snapshot.inventory.ensure_box(3, name="Holo Binder")
         said = command(checks, "emit", str(run_dir.directory), exits=1)
         sentence = owner_sentence(said)
         checks.ok(
-            "(Box 3)" in sentence and "card 1" not in sentence.lower() and "3/1" not in sentence
+            "(Holo Binder)" in sentence and "card 1" not in sentence.lower() and "3/1" not in sentence
             and "nothing was sent" in sentence,
-            "a position with no card refuses, named by its box alone ('(Box 3)'), never a key or a store index",
+            "a position with no card refuses, named by its box's name alone, never a key or a store index",
             sentence,
         )
         checks.ok(run_dir.name not in sentence and run_dir.name in server_said(said),

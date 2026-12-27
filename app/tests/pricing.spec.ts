@@ -3359,12 +3359,18 @@ test('a checked receipt that names nothing draws no card of its own', async ({ p
   await expect(page.locator('.send-standing:not(.send-unconfirmed)')).toHaveCount(0)
 })
 
-test('an unconfirmed price-only send promises no copy back', async ({ page }) => {
-  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ ...priceOnly, state: 'unknown', held: true, unknown: unclearUpload })] }) })
-  const card = page.locator('.send-unknown')
-  await expect(card).toContainText('1 price change')
-  await expect(card).not.toContainText(/come back|\bcop(y|ies)\b/i)
-})
+for (const [whose, silent, title] of [
+  ['TCGplayer did not answer', {}, 'TCGplayer has not confirmed 1 price change.'],
+  ['only Banchi failed to record', { silent: 'banchi' }, 'Banchi could not record the send of 1 price change.'],
+] as const) {
+  test(`an unconfirmed price-only send that ${whose} promises no copy back`, async ({ page }) => {
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ ...priceOnly, state: 'unknown', held: true, unknown: { ...unclearUpload, ...silent } })] }) })
+    const card = page.locator('.send-unknown')
+    await expect(card, 'the receipt names who could not say').toContainText(title)
+    await expect(card).toContainText('1 price change')
+    await expect(card).not.toContainText(/come back|\bcop(y|ies)\b/i)
+  })
+}
 
 test('an unconfirmed send of copies still says they can come back', async ({ page }) => {
   await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ state: 'unknown', held: true, published_at: null, unknown: unclearUpload })] }) })
@@ -15501,7 +15507,8 @@ test('a Clear whose Undo is refused over a lost prices file says so in the toast
     .getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ })
     .click()
   await page.locator('.bn-toast').last().getByRole('button', { name: 'Undo' }).click()
-  await expect(page.locator('.bn-toast-refusal .bn-toast-title')).toHaveText(LOST_LINE)
+  await expect(page.locator('.bn-toast-refusal .bn-toast-title'), 'the toast says the clear was not undone').toHaveText('Not undone')
+  await expect(page.locator('.bn-toast-refusal .bn-toast-body'), 'and why, in the screen\'s own words').toHaveText(LOST_LINE)
 })
 
 test('a second press on Restore while the first is in flight sends no second restore', async ({ page }) => {
@@ -17498,6 +17505,44 @@ for (const code of ['send_in_progress', 'price_change_held']) {
     await (await read).finished()
     await twoFrames(page)
     await expect(notice, 'the list was read again, so the line is no longer true').toHaveCount(0)
+  })
+}
+
+for (const code of ['send_in_progress', 'price_change_held', 'send_held']) {
+  test(`a ${code} line goes once Refresh has read the send status`, async ({ page }) => {
+    await open(page, { send: () => ({ status: 409, code }) })
+    await sendPress(page).click()
+    const notice = page.locator('.send-failure')
+    await expect(notice, 'control: the refusal is drawn').toBeVisible()
+    await page.locator('.send-door', { hasText: 'Refresh' }).click()
+    await expect(notice, 'the send status was read again, so the line is no longer true').toHaveCount(0)
+  })
+}
+
+for (const [what, code, down] of [
+  ['a send_in_progress line stays when Refresh cannot read the send status', 'send_in_progress', true],
+  ['a refusal that Refresh does not answer stays', 'tcg_write_refused', false],
+] as const) {
+  test(what, async ({ page }) => {
+    let pressed = false
+    const wire = await open(page, {
+      send: () => {
+        pressed = true
+        return { status: 409, code }
+      },
+      sends: () => (pressed && down ? { refused: { status: 503, code: 'store_unavailable' } } : SENDS_NONE),
+    })
+    await sendPress(page).click()
+    const notice = page.locator('.send-failure .bn-notice-title')
+    await expect(notice.first(), 'control: the refusal is drawn').toBeVisible()
+    const said = await notice.first().innerText()
+    const before = wire.length
+    const read = page.waitForResponse(/\/pipeline\/sends$/)
+    await page.locator('.send-door', { hasText: 'Refresh' }).click()
+    await (await read).finished()
+    await expect.poll(() => wire.slice(before).some((r) => r.path === '/pipeline/sends'), { message: 'control: the status was asked for' }).toBe(true)
+    await twoFrames(page)
+    await expect(notice.filter({ hasText: said }), 'the line is still true, so it stays').toHaveCount(1)
   })
 }
 

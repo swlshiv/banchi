@@ -1047,6 +1047,7 @@ const toastSaying = (page: Page, title: string | RegExp) => page.locator('.bn-to
 /** Every toast that says a held send stays held. */
 const STAYS_OFF = /stays off|has not confirmed these prices|could not check what is live/i
 const count = (wire: Wire[], end: string) => wire.filter((row) => row.path.endsWith(end)).length
+const twoFrames = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
 
 /** The result the check writes for a held read it has settled, and the sentence it draws. */
 const heldResult = (state: string) => ({ ...checked('11.60', '11.60'), state })
@@ -3935,11 +3936,102 @@ test('a mark-down that only Banchi failed to record does not blame TCGplayer', a
       pressed = true
       return { status: 409, code: 'send_unknown', data: { silent: 'banchi' } }
     },
+    /* The read's own receipt keeps who could not say, which is all a reload has. */
+    pushed: () => (pressed ? { upload_id: 'u-1', published_at: null, unknown: { stage: 'publish', at: WENT, silent: 'banchi' } } : null),
     sends: () => (pressed ? sendsSaying('unknown') : SENDS_CLEAN),
+    liveCheck: () => ({ status: 200 }),
   })
   await pressOnePrice(page)
   await expect(sendCard(page), 'control: it warns against a second send').toContainText(/do not send/i)
   await expect(sendCard(page), 'TCGplayer was not the one silent').not.toContainText('TCGplayer did not confirm')
+  await checkButton(page).click()
+  await expect(toastSaying(page, STAYS_OFF), 'control: the check says the send stays held').toBeVisible()
+  await expect.soft(toastSaying(page, 'The check has not settled these prices yet.'), 'the check names no one').toBeVisible()
+  await expect.soft(toastSaying(page, 'TCGplayer has not confirmed'), 'and does not blame TCGplayer').toHaveCount(0)
+
+  await page.reload()
+  await expect(sendCard(page).locator('.pricing-bar-says'), 'after a reload, the held read still blames no one else').toHaveText(
+    'Banchi could not record these prices. Do not send them again.',
+  )
+})
+
+/* A FILE TOAST SPEAKS OF "THE FILE", which over another read would be that read's. A file press is said in a toast only
+   on a read already sent, so the table here says sent while the press waits for its save. */
+for (const failed of [
+  { what: 'answers not written', says: 'The file could not be written.', answer: { apply: () => ({ ok: false, exit_code: 1, wrote: false, console: 'no file', stamp: STAMP, revision: 'rev-1' }) } },
+  { what: 'gets a 503', says: 'Banchi did not confirm the file.', answer: { applyFailure: { status: 503, code: 'store_unavailable' } } },
+]) {
+  for (const leaves of [false, true]) {
+    test(`a file write on a sent read that ${failed.what} ${leaves ? 'after another read is opened raises no toast' : 'says so in a toast'}`, async ({ page }) => {
+      const save = gate()
+      const held = gate()
+      let taken = false
+      const wire = await open(page, {
+        answers: RIDES,
+        saveWait: () => save.wait,
+        applyWait: () => held.wait,
+        sent: () => (taken && page.url().includes(STAMP) ? ['8608859'] : undefined),
+        ...failed.answer,
+      })
+      await typePrice(page, '26.00')
+      await expect.poll(() => wire.filter((row) => row.method === 'PUT').length, { message: 'control: the save is in the wire' }).toBe(1)
+      await page.getByRole('button', { name: 'Download File' }).click()
+      taken = true
+      const table = page.waitForResponse(/\/table$/)
+      await page.getByRole('button', { name: 'Reload', exact: true }).click()
+      await (await table).finished()
+      await twoFrames(page)
+      save.end()
+      await expect.poll(() => count(wire, '/apply'), { message: 'control: the press writes once the save lands' }).toBe(1)
+      if (leaves) await goToLoadedRead(page, OTHER)
+      const answered = page.waitForResponse(/\/apply$/)
+      held.end()
+      await (await answered).finished()
+      if (!leaves) {
+        await expect(toastSaying(page, failed.says), 'on its own read the failure is said').toBeVisible()
+        return
+      }
+      await expect(page.getByRole('button', { name: 'Download File' }), 'control: the press is over').toBeEnabled()
+      await twoFrames(page)
+      await expect(toastSaying(page, failed.says), 'no toast over another read speaks of a file').toHaveCount(0)
+    })
+  }
+}
+
+/* THE ONE LIST NEVER HAD SEND OFF, so a hold that ends not live has nothing to say there. */
+test('a held send that ends not live while the one list is open says nothing there', async ({ page }) => {
+  let pressed = false
+  let word = 'unknown'
+  const wire = await open(page, {
+    send: () => {
+      pressed = true
+      return { status: 0, drop: true }
+    },
+    sends: () => (pressed ? sendsSaying(word) : SENDS_CLEAN),
+    liveCheck: () => ({ status: 200 }),
+  })
+  await pressOnePrice(page)
+  await expect(checkButton(page), 'control: the send is held').toBeVisible()
+
+  await page.evaluate(() => (window.location.hash = '#/pricing'))
+  const refresh = page.locator('.send-door', { hasText: 'Refresh' })
+  await expect(refresh, 'control: the one list is drawn').toBeVisible()
+  word = 'not_live'
+  const before = wire.length
+  await refresh.click()
+  const after = () => wire.slice(before).map((row) => row.path)
+  await expect
+    .poll(() => after().indexOf('/pipeline/live-check') >= 0 && after().lastIndexOf('/pipeline/sends') > after().indexOf('/pipeline/live-check'), {
+      message: 'control: the status is read after the check',
+    })
+    .toBe(true)
+  await twoFrames(page)
+  await twoFrames(page)
+  await expect(toastSaying(page, /did not go live|Send is on again/), 'the one list says nothing of that hold').toHaveCount(0)
+
+  await goToLoadedRead(page, STAMP)
+  await expect(sendCard(page).locator('.send-press'), 'control: the hold ended, so Send is on again on its read').toBeEnabled()
+  await expect(toastSaying(page, /did not go live|Send is on again/), 'and nothing is said late').toHaveCount(0)
 })
 
 for (const code of ['send_in_progress', 'price_change_held']) {

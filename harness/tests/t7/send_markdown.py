@@ -6896,7 +6896,8 @@ def check_send_review_r3(checks: Checks) -> None:
             except pipeline_routes.PipelineRefusal as refusal:
                 code, said = refusal.code, str(refusal)
             checks.ok(
-                code == "price_change_held" and "price change" in said and "13:00" in said,
+                code == "price_change_held" and "price change" in said and "pressed at 8:00 AM" in said
+                and "UTC" not in said,
                 f"{label}: THE LISTING SEND NAMES THE MARK-DOWN THAT BLOCKS IT: {code}: {said}",
             )
             checks.ok(
@@ -6945,6 +6946,10 @@ def check_send_review_r3(checks: Checks) -> None:
             f"F2: and the receipt says so, with its wait: {sorted(record)}",
         )
         checks.equal(_markdown_said(directory.name), "unknown", "F2: and the status read calls it unknown")
+        checks.equal(
+            (record.get("unknown") or {}).get("silent"), None,
+            "F2: and a press TCGplayer never answered is not put down to Banchi",
+        )
         checks.equal(apply_says(directory.name, closed="held"), True, "F2: AFTER AN UNKNOWN SEND the file's write says it is unconfirmed")
         checks.equal(table_sent(directory.name), None, "F2: and the table names nothing sent for a read that is not published")
         record["check_after"] = "2000-01-01T00:00:00+00:00"
@@ -6984,6 +6989,14 @@ def check_send_review_r3(checks: Checks) -> None:
             )
             checks.equal(((body.get("error") or {}).get("data") or {}).get("silent"), "banchi",
                          f"{label}: and it says Banchi, not TCGplayer, is who could not say")
+            kept = (
+                pipeline_routes._read_push(directory) if which == "mark-down"
+                else send_routes._receipts()[0][1]
+            )
+            checks.equal(
+                ((kept or {}).get("unknown") or {}).get("silent"), "banchi",
+                f"{label}: and the receipt keeps that Banchi could not say, for a later read of it",
+            )
             checks.equal(len(Store().read().send_claims.live()), 1, f"{label}: and the claim is left")
             if which == "mark-down":
                 checks.equal(
