@@ -9260,22 +9260,37 @@ def _run_day_said(run: Optional[str]) -> Optional[str]:
 def _runs_to_pick(runs: Sequence[str]) -> List[str]:
     """Each of these runs (all with a day, `_run_day_said`) in words that find its row on Past Runs: the day, and
     where another run shares that day, what the row draws beside it (`app/src/runScope.ts` `runPlaceLabel`,
-    `app/src/RunPanel.tsx` `scopeOf`): the box, and the count of cards unless the run was the whole box."""
+    `app/src/RunPanel.tsx` `scopeOf`): the box, and the count of cards unless the run was the whole box. Where
+    another run of that day reads the same, the time it started too (`app/src/RunPanel.tsx` `startTimes`)."""
+
+    def made_at(name: str) -> Optional[datetime]:
+        return clock.parse(pipeline_routes._manifest(files.runs_dir() / name).get("created_at"))
 
     def day_of(name: str) -> str:
-        made = clock.parse(pipeline_routes._manifest(files.runs_dir() / name).get("created_at"))
+        made = made_at(name)
         # With no stamp, Past Runs says the day in the name (`runDay`).
         return clock.central_day(made).isoformat() if made else name[:10]
 
-    every = Counter(day_of(path.parent.name) for path in files.runs_dir().glob(f"*/{run_files.MANIFEST}"))
+    def time_of(name: str, seconds: bool = False) -> str:
+        made = made_at(name)
+        if made is None:
+            return ""
+        at = made.astimezone(clock.CENTRAL)
+        second = f":{at.second:02d}" if seconds else ""
+        return f"{at.hour % 12 or 12}:{at.minute:02d}{second} {'AM' if at.hour < 12 else 'PM'}"
+
+    every: Dict[str, List[str]] = {}
+    for path in files.runs_dir().glob(f"*/{run_files.MANIFEST}"):
+        every.setdefault(day_of(path.parent.name), []).append(path.parent.name)
     names = None
-    out: Dict[str, None] = {}
-    for run in runs:
-        said = _run_day_said(run)
-        if every[day_of(run)] > 1:
+    drawn: Dict[str, str] = {}
+
+    def row_words(name: str) -> str:
+        nonlocal names
+        if name not in drawn:
             names = pipeline_routes._box_names() if names is None else names
-            row = pipeline_routes._summary(files.runs_dir() / run, names)
-            if re.search(r"-match-sweep-\d+$", run):
+            row = pipeline_routes._summary(files.runs_dir() / name, names)
+            if re.search(r"-match-sweep-\d+$", name):
                 place = "Free reader run"
             elif row["box"] is not None:
                 place = str(row["box_name"] or "").strip() or f"Box {row['box']}"
@@ -9284,10 +9299,23 @@ def _runs_to_pick(runs: Sequence[str]) -> List[str]:
                 place = f"{row['boxes']} boxes" if row["boxes"] else None
             scope = row["scope"]
             count = row["photographed"] if scope is None else None if scope.get("whole_box") else scope.get("cards")
-            if place is not None:
-                said += f" that says {place}"
-                if count is not None:
-                    said += f" ({count:,} card{'' if count == 1 else 's'})"
+            said = "" if place is None else f" that says {place}"
+            if place is not None and count is not None:
+                said += f" ({count:,} card{'' if count == 1 else 's'})"
+            drawn[name] = said
+        return drawn[name]
+
+    out: Dict[str, None] = {}
+    for run in runs:
+        said = _run_day_said(run)
+        same_day = every[day_of(run)]
+        if len(same_day) > 1:
+            mine = row_words(run)
+            said += mine
+            alike = [other for other in same_day if other != run and row_words(other) == mine]
+            if alike:
+                shared = time_of(run) in [time_of(other) for other in alike]
+                said += f" at {time_of(run, shared)}"
         out[said] = None
     return list(out)
 
@@ -9295,8 +9323,9 @@ def _runs_to_pick(runs: Sequence[str]) -> List[str]:
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
 #: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
 #: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's day and not
-#: its name, so the day is what to pick by, with the box and the count where one day has several runs. It names the
-#: Match step, because the button is inside it and a matched run keeps it shut.
+#: its name, so the day is what to pick by, with the box and the count where one day has several runs, and the start
+#: time where those read the same. It names the Match step, because the button is inside it and a matched run keeps
+#: it shut.
 def _sku_unknown_remedy(cards: int = 1, runs: Sequence[Optional[str]] = ()) -> str:
     whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
     if runs and all(_run_day_said(run) for run in runs):

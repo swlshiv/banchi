@@ -38,6 +38,7 @@ import {
   matchProblemTitle,
   minutesSince,
   openCounts,
+  runDay,
   runningFor,
   runWhen,
   stageOf,
@@ -49,7 +50,7 @@ import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
 import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
 import { useRead } from './useRead'
-import { absoluteDate, clockTime, relativeDate } from './dates'
+import { absoluteDate, centralClockTime, clockTime, relativeDate } from './dates'
 import './RunPanel.css'
 
 export { runningFor }
@@ -185,6 +186,27 @@ function scopeOf(row: RunSummary): string {
   }
   /* With no scope box the run is named by where its cards stand now, and by how many it was sent over. */
   return row.photographed == null ? label : `${label} (${cardsOf(row.photographed)})`
+}
+
+/** The start time of each run whose row has the same day and words as another's, by run name. A refusal that
+ *  sends the person to one of them says the same time (`server/capture_server.py` `_runs_to_pick`). */
+function startTimes(runs: readonly RunSummary[]): ReadonlyMap<string, string> {
+  const alike = new Map<string, RunSummary[]>()
+  for (const row of runs) {
+    const words = JSON.stringify([runDay(row.run, row.created_at), scopeOf(row)])
+    alike.set(words, [...(alike.get(words) ?? []), row])
+  }
+  const said = new Map<string, string>()
+  for (const rows of alike.values()) {
+    if (rows.length < 2) continue
+    const minutes = rows.map((row) => centralClockTime(row.created_at))
+    rows.forEach((row, i) => {
+      const shared = minutes.indexOf(minutes[i] ?? '') !== minutes.lastIndexOf(minutes[i] ?? '')
+      const time = centralClockTime(row.created_at, shared)
+      if (time !== '') said.set(row.run, time)
+    })
+  }
+  return said
 }
 
 /** The head's first words: the ticked cards, the whole box, or for a run over no single box its card count.
@@ -1546,6 +1568,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     : [{ key: 'all', caption: null, rows: [...waiting, ...runs.filter((row) => !waiting.includes(row))] }]
 
   const live = runs.filter((row) => row.live).length
+  const startedAt = startTimes(runs)
 
   const runRow = (row: RunSummary, i: number) => {
     const open = row.run === openRun
@@ -1578,6 +1601,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         </span>
         <span className="run-row-side">
           <span className="run-row-when">{runWhen(row.run, row.created_at)}</span>
+          {startedAt.has(row.run) ? <span className="run-row-when run-row-started">{startedAt.get(row.run)}</span> : null}
           <StagePill stage={stage} />
         </span>
         <StageBar stage={stage} className="run-row-bar" />

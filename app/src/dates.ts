@@ -127,6 +127,16 @@ export function centralDay(at: Date): string {
   return `${part.year}-${part.month}-${part.day}`
 }
 
+const CENTRAL_CLOCK = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })
+const CENTRAL_CLOCK_SECONDS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', second: '2-digit' })
+
+/** `4:12 PM` on the US Central clock, the time beside a `centralDay`, with the seconds where two moments share a
+ *  minute. '' where no stamp reads. */
+export function centralClockTime(at: Date | string | number | null | undefined, seconds = false): string {
+  const when = toDate(at)
+  return when === null ? '' : (seconds ? CENTRAL_CLOCK_SECONDS : CENTRAL_CLOCK).format(when)
+}
+
 /** `localDay` of a stamp in any shape the wire sends it, or '' where no stamp reads. THE day a list sorts
  *  or groups a stamp by, the same day `absoluteDate` prints for it. */
 export function stampDay(at: Date | string | number | null | undefined): string {
