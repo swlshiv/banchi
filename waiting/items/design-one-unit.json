@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The drawings disagree on what a count counts, so no screen can finish its wording.\nBased on (read): docs/design/pull-informed-1-notes.md:84 (lines 84-96), docs/design/phone-pull-directed-2-notes.md:89 (89-92), docs/design/pricing-directed-1-notes.md:61 (61-64) (branch design-mock/gallery).\nDeparts from: counts are of card records, never of listing types \u2014 picks one unit for every count\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "group": "design-open",
   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
@@ -36,6 +37,8 @@
   "rank": 11,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-one-unit",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "He uses both words naturally, so the session keeps them and fixes any one count that has two names.",
   "repo": "swlshiv/banchi",
   "short": "One count unit",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Keep the mix as is"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which unit should every count use: copies or cards?",
   "why": "You handle copies physically."
 }

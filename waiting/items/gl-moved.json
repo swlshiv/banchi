@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:25:10-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Moved' for this: A card that went to another box; its old place keeps a record.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is a new word proposed there, waiting for your yes.\nDeparts from: main has no confirmed word for this \u2014 the word is 'Moved'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -32,6 +33,8 @@
   "owner": "banchi-coordinator",
   "rank": 87,
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The screen already says 'Moved'.",
   "repo": "swlshiv/banchi",
   "short": "Moved",
   "shown": [
@@ -46,7 +49,7 @@
       "label": "Change it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep 'Moved' as the word for this?",
   "why": "It is the draft's word, and you can change it in the note."
 }

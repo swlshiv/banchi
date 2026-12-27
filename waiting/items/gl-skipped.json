@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:25:10-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Skipped' for this: A Review card you put off with S; it comes back in this sitting.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main has no confirmed word for this \u2014 the word is 'Skipped'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -32,6 +33,8 @@
   "owner": "banchi-coordinator",
   "rank": 54,
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "He picked 'Skipped' on October 26.",
   "repo": "swlshiv/banchi",
   "short": "Skipped",
   "shown": [
@@ -46,7 +49,7 @@
       "label": "Change it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep 'Skipped' as the word for this?",
   "why": "It is the draft's word, and you can change it in the note."
 }

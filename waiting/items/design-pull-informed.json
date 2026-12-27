@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It matches the order walk's count and puts Pull on the first screen.\nBased on (read): docs/design/pull-informed-1-notes.md:31 (lines 31-50, 84-96): its First Copy Shown option departs from the rule that the copies list never picks a copy for you; its \"N Left\" label departs from the pull screen's built wording, \"2 of X\" with no Pick label (branch design-mock/gallery).\nBased on (ruling): decisions/D279-pick-a-count-show-every-copy (2026-09-23), may be stale: you ruled the screen shows a count and every copy, and this drawing shows one row per card.\nDeparts from: every copy shows with its own Pull press \u2014 one \"Pull N\" row per card\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 22,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-pull-informed",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "This drawing is on the picture page. It goes on as question 310, the drawings to mark.",
   "repo": "swlshiv/banchi",
   "short": "Pull: next card beside",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Cards to Pull with \"Pull N\" per card and the next card beside the list?",
   "why": "Most grounded in today's screens, but it touches the never-pick-a-copy rule and a wording rule, so a variant is likelier than as drawn."
 }

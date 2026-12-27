@@ -1,5 +1,6 @@
 {
   "added": "2026-10-28T04:55:00Z",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Staleness check 2026-12-05: still open. Your full-rename answer makes this the next pick, and both of the first two choices were found to reuse words already in use.\nGoal: plain words for 'box' and 'run' on every screen.\nProblem (goal): these are the words you will read every day; only you can pick them.\nBased on (read): docs/GLOSSARY.md:148 on the glossary draft branch retires 'drawer', and docs/GLOSSARY.md:181 there replaces 'send' with 'Post'.\nBased on (notes): 'batch' already names a set of merged code changes in your shared tools.\nBased on (measured): a whole-word search of the app, your shared word list and a sample of TCGplayer headers found no use of 'crate'; 'job' already appears in the app's code comments and in the shared term for an automated build job.\nDeparts from: main's screens say 'box' and 'run' \u2014 your new words take their place\nWaiting on: the rename of box and run waits on your words; the Banchi Coordinator briefs it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -36,6 +37,8 @@
   "rank": 3,
   "recommended": "c",
   "ref": "Your full-rename answer on the box and run clean-up",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "He ruled for a full rename but never picked the two words. It goes on as question 314, the box and run words.",
   "repo": "swlshiv/banchi",
   "shown": [
     {
@@ -54,7 +57,7 @@
       "label": "Crate for a box, Job for a run"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which words replace 'box' and 'run'?",
   "why": "The first two choices each reuse a word that already means something else."
 }

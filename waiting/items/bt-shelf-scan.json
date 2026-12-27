@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T04:20:00Z",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: Know where every card physically is at the shelf, with no typing.\nProblem (goal): neither TCGplayer nor TCGTracking scans a code to find or pull a card, and TCGTracking lists its pick and pack pages as coming soon, so only Banchi can build it.\nBased on (notes): TCGTracking's Assisted Pick page says coming soon: https://tcgt.help/order-management/assisted-pick/\nBased on (read): docs/specs/box-map.md:1 says the box map holds each card's place today.\nBased on (read): docs/specs/order-walk-plan.md:1 says the walk plans pulls from the Orders screen.\nDeparts from: main finds a card by the walk and the box map, with no scan \u2014 adds printed codes and a scanner step in the walk\nWaiting on: nothing stopped; the barcode tracking lane records your answer.",
   "group": "barcode-tracking",
   "home": "PR 1194 (barcode tracking record)",
@@ -34,6 +35,8 @@
   "owner": "local_6d572329-1d7a-4318-b60b-25172db1467e",
   "rank": 18,
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "A shelf scan is a new feature that nobody builds soon.",
   "repo": "swlshiv/banchi",
   "short": "Shelf scan",
   "shown": [
@@ -53,7 +56,7 @@
       "label": "Print a section label only, with no scan"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should Banchi build its own shelf scan?",
   "why": "Nothing is lost by waiting, and the label question may change what is worth building."
 }

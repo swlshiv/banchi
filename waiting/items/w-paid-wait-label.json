@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:20:45-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: You know which cards cost money to read next.\nProblem (money): Review says 'Paid Look', while your draft word list calls the thing a paid read, the reading that costs money.\nBased on (read): app/src/ReviewBand.tsx:23 shows 'Waiting for a Paid Look'.\nDeparts from: the count band says 'Waiting for a Paid Look' \u2014 the count band names these cards with the words 'paid read'\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -38,8 +39,8 @@
   "owner": "banchi-coordinator",
   "rank": 6,
   "recommended": "c",
-  "replied": "2026-12-05T23:20:45-06:00",
-  "reply": "Added 'Waiting for Banchi AI' from your note.",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "His December 5 note asks for Banchi AI wording, so the label is 'Waiting for Banchi AI', which is not built yet.",
   "repo": "swlshiv/banchi",
   "short": "Paid wait label",
   "shown": [
@@ -59,7 +60,7 @@
       "label": "'Waiting for Banchi AI'"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What are cards waiting for the paid reader called?",
   "why": "It uses the name you suggested for the paid reader."
 }

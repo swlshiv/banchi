@@ -1,5 +1,6 @@
 {
   "added": "2026-11-02T19:10:00Z",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Staleness check 2026-11-23 10:25 CST against main: still open (`holdings-roster` prints \"units received unknown\").\nGoal: a holdings value report that counts what you actually received.\nProblem (risk): the units received live in the mailaudit ledger outside this repo, which holds names; reading it widens what the lane sees.\nBased on (notes): the coordinator's notes on the holdings value report lane.\nDeparts from: holdings-roster on main prints \"units received unknown\" \u2014 adds a source for the counts\nWaiting on: nothing stopped; the Banchi Coordinator puts your answer in the lane's brief.\nThe report can still ship without it, labeled 'units received unknown'.",
   "group": "holdings-report",
   "home": "the value report lane's brief",
@@ -36,6 +37,8 @@
   "rank": 5,
   "recommended": "b",
   "ref": "item 21 (holdings sales export), mailaudit holdings value report",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The arrival counts are in his backup, but using them needs his yes. It goes on as question 319, investment arrivals.",
   "repo": "swlshiv/banchi",
   "short": "Units received source",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Ship it as unknown"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Where should the holdings report get units received?",
   "why": "Exact counts without names leaving the ledger."
 }

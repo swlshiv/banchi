@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It closes two known faults in the send bar, but departs from your rule that one press puts listings live.\nBased on (read): docs/design/pricing-informed-1-notes.md:33 (lines 33-38, 81-84) (branch design-mock/gallery).\nDeparts from: one press sends listings live \u2014 a thin fixed send line and a review sheet before sending\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 16,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-pricing-informed",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "Newer Pricing drawings on the picture page take its place.",
   "repo": "swlshiv/banchi",
   "short": "Pricing: one send line",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Pricing with one fixed send line and every count in copies?",
   "why": "Grounded in today's pain points; the review sheet before send contradicts your one-press-sends ruling, so a variant."
 }

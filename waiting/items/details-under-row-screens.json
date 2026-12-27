@@ -1,5 +1,6 @@
 {
   "added": "2026-12-19T18:48:00-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: See an item's details under the row you pressed, without a sheet covering the screen.\nProblem (goal): the screens are mocked but not built, and the look needs your yes first.\nBased on (read): docs/design/details-under-row/slabs-notes.md:4 \u2014 the mockup replaces the slab sheet with a panel under the pressed row.\nBased on (notes): the asking session drew the slab screen and the pricing photo; this session did not look at the pictures.\nDeparts from: the slab screen opens a sheet over the page \u2014 opens a panel under the pressed row.\nWaiting on: the asking session's build waits on your answer; it also asks in its own chat.",
   "home": "step details-under-row-screens",
   "kind": "decision",
@@ -55,6 +56,8 @@
   "rank": 6,
   "rankWhy": "A running design session waits on it before it builds.",
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "He ruled 'Under the row', and the newer design sheet replaces the old drawings.",
   "repo": "swlshiv/banchi",
   "short": "Build the mockups",
   "shown": [
@@ -69,7 +72,7 @@
       "label": "No, change the mockups first"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Build the details-under-row screens as mocked?",
   "why": "You already ruled that details open under the row, and the mockups draw that ruling."
 }

@@ -1,33 +1,66 @@
 {
   "added": "2026-12-26T18:00:48-06:00",
   "alone": true,
-  "context": "Goal: Banchi stops asking you for the cards of orders that went out long ago.\nWhy yours: only you know that the cards in the boxes are really there, as you wrote on December 27.\nCounted in your store at 14:17 CST on December 27, read only: 48 orders that TCGplayer calls shipped still owe cards here, and 964 older ones that are completed and paid have nothing recorded.\nNothing is marked sold, and each card stays in its box and for sale. Each press has an Undo.",
-  "home": "step december-orders-marked",
-  "kind": "task",
-  "lastAnswer": {
-    "at": "2026-12-27T20:10:50.661Z",
-    "note": "The inventory on Banchi is real so it's more of a stand done than a mark sold no? -- Let me know if any questions."
-  },
-  "links": [
+  "context": "Goal: Orders shows only the work that still has to go out.\nProblem (rule): May Banchi close an order by itself once TCGplayer calls it completed, although a rule of Banchi lets only your own press close such an order, so that only your word can change it?\nBased on (ruling): decisions/D203-backlog-stands-down-one-press (time unknown), may be stale: it was written for one old pile of orders, and since then you had to press again four times, because a shipped order opens again when TCGplayer completes it.\nBased on (read): store/orders.py:201 lists canceled and shipped as finished, and store/orders.py:256 leaves completed out on purpose.\nBased on (measured): your store on December 27 holds ten completed orders that ask for 16 copies.\nDeparts from: a completed order opens again until you stand it down \u2014 it closes by itself, as a shipped order does\nWaiting on: nothing stopped; the review session builds it after your answer.\nYou pressed Stand Down for such orders on September 13 and 15, October 6, December 1 and December 25.\nTwenty-two shipped orders with 35 copies come back the same way once TCGplayer completes them.\nA web search sums up TCGplayer's help so that an order completes a day after its delivery, or a day after the expected delivery date.",
+  "earlier": [
     {
-      "label": "Orders in Banchi, on this Mac",
-      "url": "http://localhost:8000/#/orders"
+      "answer": {
+        "at": "2026-12-27T20:10:50.661Z",
+        "note": "The inventory on Banchi is real so it's more of a stand done than a mark sold no? -- Let me know if any questions."
+      },
+      "replied": "2026-12-27T20:20:21Z",
+      "reply": "Yes, a stand-down is right. It closes the orders here and marks nothing sold, so your 138 cards stay in their boxes and stay for sale.\nI changed the steps to that: two presses, each with an Undo. The second one clears 964 older orders that are completed and paid, and that Banchi still counts as owed."
     }
   ],
+  "home": "step completed-orders-stay-closed",
+  "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T21:31:28.120Z",
+    "note": "I had no idea banchi counts that many orders owned, I've pressed stand doenw through the app many times, maybe stand down just isn't working correctly?"
+  },
   "n": 309,
-  "port": false,
-  "rank": 2,
-  "rankAt": "2026-12-27T20:20:21Z",
-  "rankWhy": "Two presses clear a thousand old orders that still count as owed.",
-  "replied": "2026-12-27T20:20:21Z",
-  "reply": "Yes, a stand-down is right. It closes the orders here and marks nothing sold, so your 138 cards stay in their boxes and stay for sale.\nI changed the steps to that: two presses, each with an Undo. The second one clears 964 older orders that are completed and paid, and that Banchi still counts as owed.",
-  "repo": "swlshiv/banchi",
-  "short": "Stand shipped orders down",
-  "status": "open",
-  "steps": [
-    "Open Orders in Banchi and press the plus at the top, Add Orders.",
-    "Press Stand down 48 shipped orders.",
-    "Under Stand down old orders, leave the date as it stands and press its button. It closes the older orders that are completed and paid."
+  "options": [
+    {
+      "gain": "You never press Stand Down for a finished order again.",
+      "how": "An order that TCGplayer calls completed closes in Banchi by itself, and the ten go away.",
+      "id": "close-by-itself",
+      "key": "a",
+      "label": "Yes",
+      "lose": "If a card of a completed order never went out, Banchi no longer tells you.",
+      "source": "store/orders.py:256"
+    },
+    {
+      "gain": "You see each finished order once more before it closes.",
+      "how": "A completed order still comes back, and Stand Down then also takes one with a part marked sold.",
+      "id": "press-takes-all",
+      "key": "b",
+      "label": "No",
+      "lose": "You press it again every few weeks, as you did five times since September.",
+      "source": "(measured 2026-12-27, the stand-down times in your store)"
+    }
   ],
-  "title": "Stand down the orders that already shipped"
+  "port": false,
+  "rank": 1,
+  "rankAt": "2026-12-27T21:53:25Z",
+  "rankWhy": "It ends a press that you repeat every few weeks.",
+  "recommended": "a",
+  "replied": "2026-12-27T21:53:25Z",
+  "reply": "Stand Down does work: it closed 130 orders for you on December 25, and 997 in all. My card was wrong. It counted those as still open, so the two presses on it were not needed.\nWhat you run into is another fault. Banchi closes an order when it ships, and opens it again when TCGplayer moves it on to completed. Ten such orders ask you for 16 copies now, Saul Ibarra's among them, and Stand Down skips them because a part of each is marked sold.\nSo the card asks something else now: may a completed order close by itself?",
+  "repo": "swlshiv/banchi",
+  "short": "Completed orders",
+  "shown": [
+    {
+      "id": "close-by-itself",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "press-takes-all",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May an order that TCGplayer calls completed close by itself?",
+  "why": "A completed order has already gone out, so nothing is left to do for it."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:25:10-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Card 17' for this: A card's count within its section, starting at the far back; it closes up when a card ahead leaves.\nBased on (ruling): decisions/D260-numbers-count-within-section (time unknown), may be stale: it says the number counts within the section and card 1 is at the far back; the draft word list marks 'Card 17' as your word with its meaning corrected to match.\nDeparts from: main shows the older words: slot numbers are not the truth \u2014 the word is 'Card 17'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -32,6 +33,8 @@
   "owner": "banchi-coordinator",
   "rank": 83,
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "He asked for box name, section and number in the section.",
   "repo": "swlshiv/banchi",
   "short": "Card 17",
   "shown": [
@@ -46,7 +49,7 @@
       "label": "Change it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep 'Card 17' as the word for this?",
   "why": "It is the draft's word, and you can change it in the note."
 }

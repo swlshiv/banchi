@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The camera rig would be quiet unless something is wrong.\nBased on (read): docs/design/ideas/divider-closeout/notes.md:1 (branch design-mock/gallery).\nDeparts from: capture does not check anything at a divider \u2014 adds a check at each divider\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 29,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-divider-closeout",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The divider check is not built or planned.",
   "repo": "swlshiv/banchi",
   "short": "Divider closeout",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Divider closeout: judge each section at its divider, silent when clean?",
   "why": "Capture runs already work; park until a capture gripe asks for it."
 }

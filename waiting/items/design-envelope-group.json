@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Two drawings group cards by buyer; their notes ask whether an envelope is one buyer, one order or one address.\nBased on (read): docs/design/pull-directed-1-notes.md:1; docs/design/pull-informed-1-notes.md:44 (lines 44-50, 92-94) (branch design-mock/gallery).\nDeparts from: nothing groups cards by buyer envelope \u2014 adds that grouping\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -58,6 +59,8 @@
   "rank": 13,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-envelope-group",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "His marks on the picture page set whether pulling groups by envelope. It goes on as question 310, the drawings to mark.",
   "repo": "swlshiv/banchi",
   "short": "Group by envelope",
   "shown": [
@@ -77,7 +80,7 @@
       "label": "A switch between both"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should Cards to Pull group cards by buyer envelope?",
   "why": "A switch costs one control and lets you try both."
 }

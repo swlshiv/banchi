@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It has a plan and no drawing: a check that you are ready to be away, with cut-off times you set.\nBased on (read): docs/design/ideas/plans/p-resilience-further.md:1 on branch design-mock/gallery.\nDeparts from: main \u2014 adds that ready-to-leave check\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "group": "design-ideas",
   "home": "docs/design/mockup-gallery.html on branch design-mock/gallery",
@@ -36,6 +37,8 @@
   "rank": 28,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-away-mode",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "A whole new feature with no build planned.",
   "repo": "swlshiv/banchi",
   "short": "Away mode",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Away mode: calls set before you leave, with a \"while you were away\" summary?",
   "why": "No drawing exists yet, so there is nothing to judge."
 }

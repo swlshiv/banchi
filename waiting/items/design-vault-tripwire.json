@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It needs your yes.\nBased on (read): docs/design/ideas/vault-tripwire/notes.md:11 (lines 11-25) (branch design-mock/gallery).\nDeparts from: the pricing spec has drift alerts still open \u2014 a held listing is left out of price uploads\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 20,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-vault-tripwire",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The automatic price-jump hold is a new feature; holding by hand already works.",
   "repo": "swlshiv/banchi",
   "short": "Vault tripwire",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Vault tripwire: hold a listing off TCGplayer when its price jumps?",
   "why": "Protects money at once, and the value line already exists."
 }

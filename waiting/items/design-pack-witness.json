@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It adds a packing step after Mark It Sold.\nBased on (read): docs/design/ideas/pack-witness/notes.md:1 (branch design-mock/gallery).\nDeparts from: no photo records what left \u2014 adds a photo step at packing\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 33,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-pack-witness",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "A packing photo step is not planned.",
   "repo": "swlshiv/banchi",
   "short": "Pack witness",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Pack witness: one packing photo per order, beside each copy's capture photo?",
   "why": "A new step per order; only worth it if disputes cost you."
 }

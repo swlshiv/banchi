@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T04:20:00Z",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: Replace the last two unread facts with measured ones before anything is built.\nProblem (risk): the research lane has confirmed the fees, the seller tiers and the rule that the slip must come from TCGplayer, but only you can see whether the slip shows on an eligible order in your portal and whether the tracking number fills in the Export Shipping file.\nBased on (notes): the lane read the help article at https://help.tcgplayer.com/hc/en-us/articles/44065704451479-How-Does-Envelope-Tracking-Work-for-My-TCGplayer-Orders\nDeparts from: main has no record of the slip \u2014 adds one read of your own seller portal\nWaiting on: the envelope path question gets measured facts from your answer; the barcode tracking lane records it.",
   "group": "barcode-tracking",
   "home": "PR 1194 (barcode tracking record)",
@@ -32,6 +33,8 @@
   "owner": "local_6d572329-1d7a-4318-b60b-25172db1467e",
   "rank": 19,
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The portal look serves only the envelope path choice, which is set apart.",
   "repo": "swlshiv/banchi",
   "short": "Seller portal check",
   "shown": [
@@ -46,7 +49,7 @@
       "label": "Skip it and decide on the public facts"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Can you check two facts in your TCGplayer seller portal?",
   "why": "Only your portal shows whether the slip and the export column work for your orders."
 }

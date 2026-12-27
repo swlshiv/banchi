@@ -1,5 +1,6 @@
 {
   "added": "2026-11-02T19:25:00Z",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Staleness check 2026-12-03 09:52 CST by the Banchi Coordinator against main: still open, and the question's text was wrong. `pipeline/suggest.py` clamps neither a raise nor a fall: any move over the limit goes to Needs you at full depth, unticked, with a reason that says \"capped at your N%\", which is misleading. So raises are not cut on main, and option B's words \"like raises\" below do not describe main.\nGoal: price changes you can trust to send in one press.\nProblem (money): a price fall past your 25% limit keeps its full depth and waits for your tick, and since how deep a fall goes sets what a card sells for, only you can say whether it should be cut to the limit instead.\nBased on (read): pipeline/suggest.py:165 (no clamp on a raise or a fall, read by the Coordinator 2026-12-03).\nDeparts from: main keeps a fall past the limit at full depth, unticked \u2014 option B would cut it to the limit.\nWaiting on: nothing stopped; the Coordinator files your answer in the pricing spec.",
   "group": "pricing-list-mockup",
   "home": "docs/specs/pricing-suggest.md",
@@ -30,6 +31,8 @@
   "rankWhy": "It is about money, and nothing waits for it.",
   "recommended": "a",
   "ref": "pricing-suggest spec section 1 (a cap both ways); list mockup notes, point 7",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "On October 25 he picked 'Cap both ways, flag big', so a bigger move shows apart and needs his tick, as main does.",
   "repo": "swlshiv/banchi",
   "short": "Fall past the limit",
   "shown": [
@@ -44,7 +47,7 @@
       "label": "Stop at the limit, like raises"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Does a price fall past the 25% limit also stop at the limit?",
   "why": "The tick already guards it, and a card stuck over market does not sell."
 }

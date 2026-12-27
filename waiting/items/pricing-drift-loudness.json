@@ -1,5 +1,6 @@
 {
   "added": "2026-10-27T16:50:00Z",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Staleness check 2026-11-23 10:25 CST against main: still open (spec section 9a marks drift alerts Open; the drift block is still mounted).\nGoal: know when a live price should change, without noise.\nProblem (money): drift costs sales on cards priced over market; how loud the alert is decides what you act on.\nBased on (measured): the count over your 832 live listings below.\nDeparts from: main shows a price-movers drift block \u2014 moves drift into the pricing list\nWaiting on: nothing stopped; the Banchi Coordinator files your answer in the pricing spec.\nDrift helps one decision: should this live price change now? A count over your 832 live listings with a market price:\n- 7 are more than 10% under market. Together they lose $0.46.\n- 444 are more than 10% over market, $3,124 in all.\n- 11 cards are each $5 or more over market, and hold $2,845.\nSo drift never costs money by selling too cheap. It costs sales by pricing over what buyers pay, and it sits in 11 cards. The count cannot tell which of those you hold high on purpose.\nThis also answers whether the price-movers block goes: options a and b remove it, and its read becomes the market-moved rows.",
   "group": "pricing-list-mockup",
   "home": "docs/specs/pricing-suggest.md section 9",
@@ -36,6 +37,8 @@
   "rank": 3,
   "recommended": "a",
   "ref": "pricing-suggest spec section 9",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The suggestions took over most of it, and only the old 10% line is left to decide. It goes on as question 318, the price moves line.",
   "repo": "swlshiv/banchi",
   "shown": [
     {
@@ -54,7 +57,7 @@
       "label": "Expensive-card watch"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What should drift alerts do?",
   "why": "The measured cost is 11 cards, and the one list already puts those on top. A separate alert would repeat it."
 }

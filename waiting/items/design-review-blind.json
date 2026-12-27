@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It was drawn without reading earlier decisions.\nBased on (read): docs/design/review-blind-1-notes.md:21 (lines 21-31) (branch design-mock/gallery).\nDeparts from: main \u2014 adds a new Review layout\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 43,
   "recommended": "c",
   "ref": "design-mock/gallery review-blind-1",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "A mark on a Review layout changes no planned work, so the drawings wait.",
   "repo": "swlshiv/banchi",
   "short": "Review: Bench or table",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Review answers: Bench (one card at a time) or Sorting table (piles into bins)?",
   "why": "Review works today; only build if the queue is slow."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It changes how card positions are counted, and needs your yes.\nBased on (read): docs/design/ideas/tombstone-slips/notes.md:12 (lines 12-25) (branch design-mock/gallery).\nBased on (ruling): decisions/D058-card-number-counts-cards (time unknown), may be stale: it counts only the cards in the box, and this idea would let a paper slip hold a pulled card's place.\nDeparts from: a card's number counts only cards on hand \u2014 a paper slip holds a pulled card's place\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 47,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-tombstone-slips",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "He ruled that a sold card leaves no empty slot.",
   "repo": "swlshiv/banchi",
   "short": "Tombstone slips",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Tombstone slips: print a slip that holds each pulled card's slot?",
   "why": "Fits \"no guess\" in spirit, but three decisions need a ruling first."
 }

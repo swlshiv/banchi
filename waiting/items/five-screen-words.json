@@ -1,0 +1,114 @@
+{
+  "added": "2026-12-27T21:04:07Z",
+  "context": "Goal: Each thing has one name on your screens.\nProblem (rule): On December 5 you chose to judge the new words one by one, your comment of December 27 settles export and Trimmed, and the last three still need your word.\nBased on (read): docs/decisions/D331-glossary-rulings.md:39 says that the word list waits for your review.\nBased on (read): app/src/Pricing.tsx:193 and the lines named at the other options hold the words of today.\nTick each word that you want. A word with no tick stays as it is today. For another word, write it in the note.\nDeparts from: today's words are Match market, export, held back, Pulled or Removed, and written, not confirmed \u2014 each word that you tick takes the old one's place\nWaiting on: the rename of the words on your screens; the review session changes each word that you tick.",
+  "group": "glossary-words",
+  "holds": "The rename of the words on your screens (step glossary-full-rename) waits for these words.",
+  "home": "step glossary-full-rename",
+  "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T21:27:34.790Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "A explain why we need? B let's keep it as export if that's what tcgplayer calls it? C approved. is D necessary to implement? should E be unknown rather than unexplained??"
+  },
+  "multi": true,
+  "n": 315,
+  "options": [
+    {
+      "gain": "Match then means one thing: the step that finds the card in a photo.",
+      "how": "The price rule on Pricing that says Match market says At Market.",
+      "id": "at-market",
+      "key": "a",
+      "label": "At Market",
+      "lose": "You relearn the name of the rule that you use most.",
+      "note": "Not needed: Match Market stays when this has no tick.",
+      "source": "app/src/Pricing.tsx:193"
+    },
+    {
+      "gain": "The name says what is in the file.",
+      "how": "TCGplayer's file with all cards and prices, called the export today, is called the Product List.",
+      "id": "product-list",
+      "key": "b",
+      "label": "Product List",
+      "lose": "TCGplayer calls it an export itself, so you meet two names for one file.",
+      "note": "Settled by you: it stays export.",
+      "source": "app/src/ReviewQueue.tsx:3123"
+    },
+    {
+      "gain": "Held back then never sounds like a card that you keep out yourself.",
+      "how": "Copies that a send leaves out because TCGplayer already has them are called Trimmed, not held back.",
+      "id": "trimmed",
+      "key": "c",
+      "label": "Trimmed",
+      "lose": "The send notice gets a word that you have not used yet.",
+      "note": "Settled by you: Trimmed.",
+      "source": "app/src/SendCard.tsx:1122"
+    },
+    {
+      "gain": "One name for one act, and no new word.",
+      "how": "A card that you took out of its box by hand says Removed on Review too, where it says Pulled today.",
+      "id": "taken-out",
+      "key": "d",
+      "label": "Removed on both screens",
+      "lose": "You have said pulled for this yourself.",
+      "note": "Now means: both screens say Removed, and no new word comes.",
+      "source": "app/src/ReviewQueue.tsx:778 and app/src/cardState.ts:172"
+    },
+    {
+      "gain": "One short word, which Pricing uses already.",
+      "how": "Copies in your upload file that TCGplayer has not confirmed say Not Confirmed.",
+      "id": "unexplained",
+      "key": "e",
+      "label": "Not Confirmed",
+      "lose": "The line no longer says that the file was written.",
+      "note": "Now means: Not Confirmed, in place of Unexplained.",
+      "source": "app/src/SendCard.tsx:2126"
+    }
+  ],
+  "port": false,
+  "rank": 4,
+  "rankAt": "2026-12-27T21:55:00Z",
+  "rankWhy": "It belongs with the words for box and run, since one rename takes both answers.",
+  "recommended": [
+    "c",
+    "d",
+    "e"
+  ],
+  "replied": "2026-12-27T21:55:00Z",
+  "reply": "A: we do not need it. Match also names the step that finds the card in your photo, and At Market would only keep the two apart. Match Market stays.\nB: it stays export, since TCGplayer says so too.\nC: Trimmed it is.\nD: no new word is needed. Review says Pulled and Inventory says Removed for the same act, so both would say Removed.\nE: Unknown already stands on Orders, for cards that Banchi has never seen. I suggest Not Confirmed, which Pricing says already.\nIf that is right, tap the star and send: C, D and E.",
+  "repo": "swlshiv/banchi",
+  "short": "Five screen words",
+  "shown": [
+    {
+      "id": "at-market",
+      "key": "a",
+      "label": "At Market"
+    },
+    {
+      "id": "product-list",
+      "key": "b",
+      "label": "Product List"
+    },
+    {
+      "id": "trimmed",
+      "key": "c",
+      "label": "Trimmed"
+    },
+    {
+      "id": "taken-out",
+      "key": "d",
+      "label": "Taken Out"
+    },
+    {
+      "id": "unexplained",
+      "key": "e",
+      "label": "Unexplained"
+    }
+  ],
+  "status": "open",
+  "stops": [
+    "step glossary-full-rename"
+  ],
+  "title": "Which of these five new words do you want on your screens?",
+  "why": "Trimmed is your own pick, Removed ends two names for one act, and Pricing uses Not Confirmed already."
+}

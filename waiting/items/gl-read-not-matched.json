@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:25:10-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Read, not matched' for this: A card with a read and no SKU; its name shows in the warning colour and hover gives the reason.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main has no confirmed word for this \u2014 the word is 'Read, not matched'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -32,6 +33,8 @@
   "owner": "banchi-coordinator",
   "rank": 40,
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The same drawing names this state 'Read, not matched'.",
   "repo": "swlshiv/banchi",
   "short": "Read, not matched",
   "shown": [
@@ -46,7 +49,7 @@
       "label": "Change it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep 'Read, not matched' as the word for this?",
   "why": "It is the draft's word, and you can change it in the note."
 }

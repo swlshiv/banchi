@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T19:43:41-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: A shipping label screen you are happy to use every day, where you can see which cards were ordered.\nProblem (goal): the label screen build starts only once you approve how it looks.\nBased on (notes): you asked to see the ordered cards and said the first drawing did not look good enough.\nBased on (measured): the redrawn screen passed a design review at wide and narrow widths, light and dark.\nDeparts from: main has no label screen \u2014 adds one\nWaiting on: the label screen build waits on your approval; the Banchi Coordinator briefs it.\nThe card strip is up to three card photos, then names, then a small order number. It works on a narrow screen, which cannot hover.\nThe new no-file note reads: \"Banchi keeps each envelope order's address, so it can make the label. The file is forgotten after 30 minutes. No buyer info shows here.\" Approving includes this wording; to reword it, write the new words in the note.\nAll drawn states: https://github.com/swlshiv/banchi/tree/design/tcgt-labels-r2/docs/design",
   "designs": [
     {
@@ -80,8 +81,8 @@
   "rank": 8,
   "recommended": "a",
   "ref": "branch design/tcgt-labels-r2 at b3b17f65b (shipping label mockups)",
-  "replied": "2026-12-05T19:43:41-06:00",
-  "reply": "Redrawn: every order now shows its cards as a strip of photos and names, and a hover version is offered as a second approve choice. The screens were also restyled.",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The label screen is part of the tracked shipping he set apart.",
   "repo": "swlshiv/banchi",
   "short": "Label screen design",
   "shown": [
@@ -101,7 +102,7 @@
       "label": "Approve, with a hover peek instead"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Approve the shipping label screen design?",
   "why": "It answers your note and works on screens that cannot hover."
 }

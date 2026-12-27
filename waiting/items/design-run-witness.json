@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. It works out a card from its neighbours, which goes against your rule never to guess an identification; your yes is needed.\nBased on (read): docs/design/ideas/run-witness/notes.md:12 (line 12) on branch design-mock/feature-ideas; the plan waits on your yes to let a card that fits its neighbours skip a person's check.\nDeparts from: a card is never identified by guesswork \u2014 a card that fits its neighbours skips a person's check\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 44,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-run-witness",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "A drawing that nothing planned builds; kept in the list of features set apart.",
   "repo": "swlshiv/banchi",
   "short": "Run witness",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Run witness: sort order checks each card's identity, so only breaks go to the paid read?",
   "why": "It needs your grant against a standing rule; park until you decide on that."
 }

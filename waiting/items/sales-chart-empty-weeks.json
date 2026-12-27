@@ -1,8 +1,15 @@
 {
   "added": "2026-12-23T20:00:00-06:00",
+  "closed": "2026-12-27T21:02:49Z",
   "context": "Goal: The Sales chart shows how your sales really ran, week by week.\nProblem (rule): You ruled that the known faults of the month chart stay until a session asks you, and it still leaves out a week or month with no sales; may it draw them at $0?\nBased on (read): docs/specs/sales-plan.md:24 says to make no repair and no deletion, and a future session must ask before it treats the faults as a defect to fix.\nBased on (notes): on a copy of your data, the range from Oct 19 to Nov 22 draws four weeks and leaves out Nov 2 to 8, so two bars side by side are two weeks apart.\nDeparts from: main \u2014 a week or month with no sale gets its own empty bar at $0, from your first sale to today.\nWaiting on: nothing stopped; the review session makes the change after your answer.",
   "home": "step sales-chart-empty-weeks",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T20:10:50.661Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "Show me how this would look visually for my options"
+  },
   "n": 304,
   "options": [
     {
@@ -27,6 +34,8 @@
   "rankAt": "2026-12-26T23:58:04Z",
   "rankWhy": "Nothing is blocked by it.",
   "recommended": "a",
+  "replied": "2026-12-27T21:02:49Z",
+  "reply": "The three drawings stand on question 312, which takes the place of this one.",
   "repo": "swlshiv/banchi",
   "short": "Empty weeks on chart",
   "shown": [
@@ -41,7 +50,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May the Sales chart draw a week or month with no sales?",
   "why": "The reason for leaving them out was a word limit that has since been removed."
 }

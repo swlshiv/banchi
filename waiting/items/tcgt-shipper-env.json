@@ -1,5 +1,6 @@
 {
   "added": "2026-11-02T16:05:00Z",
+  "closed": "2026-12-27T21:00:29Z",
   "command": {
     "mac": "cd /Users/shivinate/Developer/banchi\necho 'TCG_TRACKING_SHIPPER_NUMBER=<your number>' >> .env",
     "powershell": "cd \"$HOME\\Developer\\banchi\"\nAdd-Content .env 'TCG_TRACKING_SHIPPER_NUMBER=<your number>'"
@@ -19,9 +20,11 @@
   "owner": "banchi-coordinator",
   "rank": 6,
   "ref": "Item 105 (shipper number); D326, the TCGTracking pipe",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The shipper number is needed only for tracked labels, which no screen makes.",
   "repo": "swlshiv/banchi",
   "short": "Shipper number in .env",
-  "status": "open",
+  "status": "closed",
   "steps": [
     "Find your shipper number in your TCGTracking account settings.",
     "Paste the command below in a terminal, with your number in place of <your number>."

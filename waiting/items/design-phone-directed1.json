@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. A wrong card could not be sold, but every card costs a camera step.\nBased on (read): docs/design/phone-pull-directed-1-notes.md:15 (lines 15-24). It asks the same thing as the question of whether a camera check should replace the Pull press (branch design-mock/gallery).\nDeparts from: Pull is a single press \u2014 a camera reading is required before Mark It Sold\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 35,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-phone-directed1",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "It is the same camera step as the camera-check item, which waits with the iPhone app.",
   "repo": "swlshiv/banchi",
   "short": "Phone: camera check",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Phone pull where a camera check replaces the Pull press?",
   "why": "Answer the camera-check choice first; this drawing follows it."
 }

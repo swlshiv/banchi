@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The app does no pricing offline today.\nBased on (read): docs/design/ideas/pocket-verdict/notes.md:1 (branch design-mock/gallery).\nDeparts from: the app does no pricing and keeps no second copy of data \u2014 adds a price verdict that works offline\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 37,
   "recommended": "c",
   "ref": "design-mock/gallery drawing design-pocket-verdict",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "A second app for card shows is not planned.",
   "repo": "swlshiv/banchi",
   "short": "Pocket verdict",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Pocket verdict: a phone offline verdict at a card show (BUY UNDER $X, PASS, TOO MANY)?",
   "why": "Large departure; park until you attend shows again."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. Your earlier ruling is to pick a count and show every copy; two drawings show one place at a time.\nBased on (read): docs/design/pull-directed-1-notes.md:52 (line 52), docs/design/pull-directed-2-notes.md:40 (lines 40-48) (branch design-mock/gallery).\nDeparts from: the pull screen shows every copy of a card \u2014 shows only the copies at one place\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -58,6 +59,8 @@
   "rank": 12,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-d279-departures",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "He ruled that a pull shows every copy and said it again on September 29.",
   "repo": "swlshiv/banchi",
   "short": "Show every copy",
   "shown": [
@@ -77,7 +80,7 @@
       "label": "Draw both, then decide"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May Cards to Pull stop showing every copy at once (two drawings depart from your show-every-copy ruling)?",
   "why": "You ruled on showing every copy; change it only if a picture earns it."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-20T13:50:00-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: Every Showcase rune card gets the right set.\nProblem (money): 19 Showcase rune cards fit four sets, and the paid read now reports the printed set code, but it costs money and the real price is unmeasured, so can it be run?\nBased on (notes): the Review session says the dry run priced it at $0.00 only because it skips cards the free reader answered; this session did not read the run.\nDeparts from: the 19 rune cards wait for you to pick a set \u2014 adds a paid re-read that reports each printed set code.\nWaiting on: nothing stopped; the review session runs nothing until your answer and a measured price.",
   "home": "step review-rune-reread",
   "kind": "decision",
@@ -29,6 +30,8 @@
   "rankAt": "2026-12-26T23:58:04Z",
   "rankWhy": "It is about a small paid read, and nothing waits for it.",
   "recommended": "b",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "You asked for the same job on December 17, so a session sets these 19 cards from the code printed on each photo, free of cost.",
   "repo": "swlshiv/banchi",
   "short": "Paid re-read of runes",
   "shown": [
@@ -43,7 +46,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Re-read the 19 four-set rune cards with the paid read?",
   "why": "A measured price should come before any spend."
 }

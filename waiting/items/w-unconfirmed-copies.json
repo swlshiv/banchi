@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:20:45-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: You can tell at a glance which copies may not be for sale.\nProblem (goal): when you press send, Banchi writes the listing file but TCGplayer gives no reply, so a later check looks for each copy live; until a check finds one, Banchi cannot tell whether it is for sale, and those copies have a 'Take Back' button, which needs one short name.\nBased on (read): app/src/SendCard.tsx:990 says copies were 'written, not confirmed at TCGplayer'.\nDeparts from: the send card says copies were written, not confirmed at TCGplayer \u2014 one short name is used for this group everywhere\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -30,8 +31,8 @@
   "owner": "banchi-coordinator",
   "rank": 7,
   "recommended": "a",
-  "replied": "2026-12-05T23:20:45-06:00",
-  "reply": "Explained in the problem line: these are copies Banchi wrote into a send that no later check has found live yet. Tell me if it still reads unclearly.",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "Your note of December 5 can be a new word or a sign that the question was not clear. It goes on as question 315, five screen words.",
   "repo": "swlshiv/banchi",
   "short": "Unconfirmed copies",
   "shown": [
@@ -46,7 +47,7 @@
       "label": "'Not confirmed'"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What are copies sent but not seen at TCGplayer called?",
   "why": "It is short and does not claim the copies failed."
 }

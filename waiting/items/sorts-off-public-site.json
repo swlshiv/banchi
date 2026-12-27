@@ -1,0 +1,72 @@
+{
+  "added": "2026-12-27T21:04:07Z",
+  "alone": true,
+  "context": "Goal: Your Riftbound and Spiritforged card sorts are seen by you and by nobody else.\nProblem (risk): Anyone can read both card sorts on GitHub today, and what is taken off there does not come back the same way, so it needs your word.\nBased on (measured): both sort pages stand on two public branches of swlshiv/banchi, read on December 27, 2026.\nBased on (read): .claude/layout-extras.json:29 and :36 list both pages, so each copy of your pages puts them there again.\nBased on (notes): a session wrote on October 27 that you want the Spiritforged sort private.\nThe design drafts of the play signal show parts of a sort too: draft pull request 1210 and seven more branches.\nDeparts from: both sort pages are copied to GitHub \u2014 they come off, and no later copy puts them back\nWaiting on: nothing stopped; the review session does it after your answer.",
+  "home": "step riftbound-sort-off-public-repo",
+  "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T21:31:28.120Z",
+    "choice": "c",
+    "followup": true,
+    "note": "Claude settings I believe has my stance on public facing items, I want you to point all your privacy doctrine to the same levle don't be more witholding of public data than I ask. "
+  },
+  "n": 313,
+  "options": [
+    {
+      "gain": "Nobody finds a sort by looking through the project.",
+      "how": "Both pages and the play-signal drafts are saved on your Mac, then they leave GitHub and are copied there no more.",
+      "id": "off-leave-history",
+      "key": "a",
+      "label": "Take them off, leave the old history",
+      "lose": "Someone who digs in the old history can still read them, and after a change of Claude account these two pages come back only from your Mac.",
+      "source": "unmeasured: checked which branches hold the pages; how long GitHub keeps old copies is not known"
+    },
+    {
+      "gain": "The old copies go as well.",
+      "how": "The same, then the old history on GitHub is rewritten and GitHub support is asked to clear its own copies.",
+      "id": "off-clear-history",
+      "key": "b",
+      "label": "Take them off, and clear the old history",
+      "lose": "It cannot be undone, and every session that works from that history has to start again from a fresh copy.",
+      "source": "unmeasured: checked which branches hold the pages; no rewrite was tried, so its effect is not known"
+    },
+    {
+      "gain": "No work, and a change of Claude account brings both pages back by itself.",
+      "how": "Nothing changes.",
+      "id": "leave-public",
+      "key": "c",
+      "label": "Leave them public",
+      "lose": "Anyone can go on reading your sorts.",
+      "source": "(measured 2026-12-27, both pages stand on two public branches)"
+    }
+  ],
+  "port": false,
+  "rank": 5,
+  "rankAt": "2026-12-27T21:54:25Z",
+  "rankWhy": "It is settled, and only your last word on it is open.",
+  "recommended": "a",
+  "replied": "2026-12-27T21:54:25Z",
+  "reply": "They stay public. Your rule from claude-settings now counts for everything I do here: only secrets stay private, and names, card sorts and drafts do not. I ask you first only before a home address, an email or a phone number would go public.",
+  "repo": "swlshiv/banchi",
+  "short": "Card sorts on GitHub",
+  "shown": [
+    {
+      "id": "off-leave-history",
+      "key": "a",
+      "label": "Take them off, leave the old history"
+    },
+    {
+      "id": "off-clear-history",
+      "key": "b",
+      "label": "Take them off, and clear the old history"
+    },
+    {
+      "id": "leave-public",
+      "key": "c",
+      "label": "Leave them public"
+    }
+  ],
+  "status": "open",
+  "title": "Take your two private card sorts off GitHub?",
+  "why": "It ends the easy way in at once, loses no design work, and breaks no session."
+}

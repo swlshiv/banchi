@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:25:10-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Section' for this: A run of cards in a box, started by a divider you put in with S on Capture.\nBased on (ruling): decisions/D260-numbers-count-within-section (time unknown), may be stale: it says the card count restarts at every divider; the draft word list proposes 'Section' as the new word for that run and waits for your yes.\nDeparts from: main has no confirmed word for this \u2014 the word is 'Section'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -32,6 +33,8 @@
   "owner": "banchi-coordinator",
   "rank": 82,
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "He says 'section' and the screens say it.",
   "repo": "swlshiv/banchi",
   "short": "Section",
   "shown": [
@@ -46,7 +49,7 @@
       "label": "Change it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep 'Section' as the word for this?",
   "why": "It is the draft's word, and you can change it in the note."
 }

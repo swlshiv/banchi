@@ -1,5 +1,6 @@
 {
   "added": "2026-12-05T23:25:10-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: One agreed word for each thing, so the rename uses only words you have confirmed.\nProblem (goal): the draft word list names 'Check what is live' for this: Compares the store with the Live Listings File and writes the live figures; its button says Update store counts.\nBased on (notes): in the draft word list on the unmerged glossary branch, it is marked there as your earlier ruling, and no record of that answer has been found.\nDeparts from: main shows the older words: Store reconciled \u2014 the word is 'Check what is live'\nWaiting on: the word rename waits on your answer; the Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -32,6 +33,8 @@
   "owner": "banchi-coordinator",
   "rank": 67,
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The sheet already has this title.",
   "repo": "swlshiv/banchi",
   "short": "Check what is live",
   "shown": [
@@ -46,7 +49,7 @@
       "label": "Change it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep 'Check what is live' as the word for this?",
   "why": "It is the draft's word, and you can change it in the note."
 }

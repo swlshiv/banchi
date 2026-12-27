@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. The first price needing you is on screen at once, but cards of one set no longer sit together.\nBased on (read): docs/design/pricing-directed-1-notes.md:17 (lines 17-29, 61-64) (branch design-mock/gallery).\nDeparts from: Pricing lists cards and has a button that sends them all \u2014 opens a queue on the next price that needs you\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -62,6 +63,8 @@
   "rank": 15,
   "recommended": "a",
   "ref": "design-mock/gallery drawing design-pricing-directed",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "Its idea was drawn again on the picture page.",
   "repo": "swlshiv/banchi",
   "short": "Pricing: one at a time",
   "shown": [
@@ -86,7 +89,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Pricing as one question at a time, with the price table as a second view?",
   "why": "Answers the biggest pain (nine lines before the first row) most directly."
 }

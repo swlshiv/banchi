@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-27T21:04:07Z",
+  "alone": true,
+  "context": "Goal: You see what your investment buys are worth today, and what they gained.\nProblem (rule): The report counts each unit that you bought as still yours, and your Mail Day backup shows what arrived, but your rule keeps that ledger out of Banchi.\nBased on (measured): the backup of December 25 in your Downloads marks 1,787 of 2,018 bought units as received.\nBased on (read): docs/decisions/D324-holdings-watch.md:10 holds your rule: none of that ledger enters Banchi.\nBased on (read): pipeline/rosterholdings.py:190 prints units received and units sold as unknown.\nDeparts from: the report prints units received as unknown \u2014 it reads that one count from your backup\nWaiting on: only this report; a session finishes it after your answer.",
+  "home": "step investment-buys-report",
+  "kind": "decision",
+  "n": 319,
+  "options": [
+    {
+      "gain": "The report shows what you likely still own, with no file for you to fetch.",
+      "how": "The report takes the product and the count from the backup and nothing else, and it also takes off your TCGplayer sales of cards that Banchi never scanned.",
+      "id": "count-from-backup",
+      "key": "a",
+      "label": "Count them from the backup",
+      "lose": "A unit that you never checked off counts as not arrived, and your rule gets this one exception.",
+      "source": "docs/decisions/D324-holdings-watch.md"
+    },
+    {
+      "gain": "Your rule stays as it is.",
+      "how": "The sales are taken off all the same, and arrivals stay unknown.",
+      "id": "keep-ledger-out",
+      "key": "b",
+      "label": "Keep that ledger out",
+      "lose": "A buy that never arrived still counts as yours, so the value can be too high.",
+      "source": "pipeline/rosterholdings.py:190"
+    }
+  ],
+  "port": false,
+  "rank": 8,
+  "rankAt": "2026-12-27T21:04:07Z",
+  "rankWhy": "The report is a one-time look, and no screen waits for it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Investment arrivals",
+  "shown": [
+    {
+      "id": "count-from-backup",
+      "key": "a",
+      "label": "Count them from the backup"
+    },
+    {
+      "id": "keep-ledger-out",
+      "key": "b",
+      "label": "Keep that ledger out"
+    }
+  ],
+  "status": "open",
+  "title": "May the report on your investment buys count arrivals from your Mail Day backup?",
+  "why": "It brings the value closer to the truth, and no name reaches the report."
+}

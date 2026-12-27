@@ -1,9 +1,15 @@
 {
   "added": "2026-12-06T00:56:00Z",
+  "closed": "2026-12-27T21:02:49Z",
   "context": "Goal: The rename follows one word list that you have confirmed.\nProblem (goal): A draft word list says its unmarked words are your earlier rulings, but no record of those answers has been found, so only you can confirm the list.\nBased on (read): docs/GLOSSARY.md:168 on the unmerged draft branch says every unmarked word is your ruling.\nDeparts from: main has no confirmed word list \u2014 adopts the draft list as the one the rename follows\nWaiting on: the rename lanes wait for a confirmed word list; the Banchi Coordinator briefs them.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T05:19:23.890Z",
+    "choice": "c",
+    "note": ""
+  },
   "n": 193,
   "options": [
     {
@@ -55,6 +61,8 @@
   "owner": "banchi-coordinator",
   "rank": 12,
   "recommended": "b",
+  "replied": "2026-12-27T21:02:49Z",
+  "reply": "Your pick ended with the review of December 27: each word is settled, or stands in question 315.",
   "repo": "swlshiv/banchi",
   "short": "Draft word list",
   "shown": [
@@ -74,7 +82,7 @@
       "label": "Ask me one at a time"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Is the draft word list the one the rename follows?",
   "why": "You correct only what bothers you, and nothing unconfirmed is treated as your ruling."
 }

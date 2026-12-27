@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T00:56:00Z",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: One word for one reason on every screen.\nProblem (goal): The same reason reads 'Pulled' in Review and 'Removed' in Inventory, and 'pull' also means picking an order, which sells the card.\nBased on (read): app/src/ReviewQueue.tsx:646 labels it 'Pulled'.\nBased on (read): app/src/cardState.ts:156 labels it 'Removed'.\nDeparts from: Review says 'Pulled' and Inventory says 'Removed' \u2014 both screens show one label for this reason\nWaiting on: this wording waits on your answer; if the word rename ends up covering only the words box and run, this can wait. The Banchi Coordinator applies it.",
   "group": "glossary-words",
   "home": "step glossary-full-rename",
@@ -26,6 +27,8 @@
   "owner": "banchi-coordinator",
   "rank": 5,
   "recommended": "a",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "Review says 'Pulled' and Inventory says 'Removed' for one act. It goes on as question 315, five screen words.",
   "repo": "swlshiv/banchi",
   "short": "Taken out label",
   "shown": [
@@ -40,7 +43,7 @@
       "label": "'Removed' on both screens"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What is a card you took out of its box by hand called?",
   "why": "It says what your hand did and avoids the order-pick word."
 }

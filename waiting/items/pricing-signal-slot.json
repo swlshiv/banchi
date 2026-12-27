@@ -1,5 +1,6 @@
 {
   "added": "2026-11-03T00:37:00Z",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Staleness check 2026-11-23 10:25 CST against main: still open (spec: \"Nothing builds it now\"; no outside-signal source on main).\nGoal: a pricing list that shows only reasons that exist.\nProblem (goal): you asked whether the slot can be filled. Only one source on main can fill it, and it describes the market rather than play.\nBased on (measured): pricing lane check, 2026-11-02 18:36 CST. Main has no meta or deck data. The daily TCGCSV read (D325, a daily read builds market history) holds 5 days of Riftbound prices that nothing reads yet. It can back a set-wide line such as \"Unleashed singles are down 9% in 5 days across all sellers\": Riftbound live rows only, no new download, 2 database reads per page.\nBased on (notes): the price research found momentum does not predict singles prices, so the line must describe, never forecast.\nBased on (ruling): your ruling keeps the Riftbound card sort private, out of the repo. Using it here would change that ruling.\nDeparts from: main \u2014 adds a decision on the pricing list's outside-signal slot\nWaiting on: nothing stopped; the Banchi Coordinator files your answer in the pricing spec.\nMockup at 1440: https://github.com/shivinate7/banchi/blob/72a24bbc8/docs/design/pricing-suggest/list-1440-light.png (the Dusknoir row is the sample slot).",
   "group": "pricing-list-mockup",
   "home": "docs/specs/pricing-suggest.md",
@@ -44,6 +45,8 @@
   "rank": 7,
   "recommended": "a",
   "ref": "pricing-suggest spec section 4b (outside signal: a slot, not a trigger); list mockup notes, point 5",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "Filling the slot is the meta pricing work he set apart.",
   "repo": "swlshiv/banchi",
   "short": "Outside-signal slot",
   "shown": [
@@ -68,7 +71,7 @@
       "label": "Drop the slot"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What should fill the outside-signal slot on the pricing list?",
   "why": "You asked to fill it, and this is the one source on main: cheap, honest about what it says, and easy to remove."
 }

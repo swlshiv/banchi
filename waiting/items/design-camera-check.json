@@ -1,5 +1,6 @@
 {
   "added": "2026-12-02T21:28:31-06:00",
+  "closed": "2026-12-27T21:00:29Z",
   "context": "Goal: choose which design ideas become work.\nProblem (goal): this idea sits unmerged on a design branch and nothing says whether to build it. A wrong card could not be sold, but each card needs a camera step.\nBased on (read): docs/design/phone-pull-directed-1-notes.md:15 (lines 15-24) (branch design-mock/gallery).\nDeparts from: pulling a card is two presses with no camera \u2014 a camera reading is required before Mark It Sold\nWaiting on: nothing stopped; the Banchi Coordinator turns your answer into a lane.",
   "designs": [
     {
@@ -48,6 +49,8 @@
   "rank": 14,
   "recommended": "b",
   "ref": "design-mock/gallery drawing design-camera-check",
+  "replied": "2026-12-27T21:00:29Z",
+  "reply": "The camera check exists only in the iPhone app drawing.",
   "repo": "swlshiv/banchi",
   "short": "Camera check",
   "shown": [
@@ -67,7 +70,7 @@
       "label": "No camera check"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the phone camera check replace the Pull press?",
   "why": "An option keeps today's fast path and the safety net."
 }
