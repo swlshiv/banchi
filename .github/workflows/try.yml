@@ -11,8 +11,8 @@
 #   gh workflow run try.yml --ref "$branch" -f harness='t7_store_and_seams check_send_review_r3'
 #   gh workflow run try.yml --ref "$branch" -f make='docs-audit'
 #
-# Once the run has ended, take the branch off the list. The archive copy comes first, or the shared guard refuses the delete:
-#   git push origin "$branch:refs/heads/archive/$branch" && git push origin --delete "$branch"
+# The branch goes by itself when its last try ends (`try-cleanup.yml`), so start all its tries together or give each a
+# branch of its own. A run's log stays readable after the branch is gone.
 #
 # WHY A THROWAWAY BRANCH. GitHub hangs a run's checks on the commit, so a red here would block the pull request whose head
 # that commit is. The branch needs a commit of its own for that reason: the same commit under a second name blocks too, and

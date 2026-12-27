@@ -3603,14 +3603,25 @@ def _credits(
     return out
 
 
-def _price_check(record: dict, live_prices: Dict[str, str], live_now: Dict[str, int]) -> dict:
+def _price_check(
+    record: dict, live_prices: Dict[str, str], live_now: Dict[str, int], read_at: str, before: Optional[str]
+) -> dict:
     """Did TCGplayer's price become the file's, for every price-only row? The mark-down's own
     test (`_resolve_markdown`), per row. A row whose price differs is named, and nothing is
     offered back for it: another price change is the way a live price moves again.
 
     A CARD WITH NO COPY LIVE AT THE CHECK IS `gone`, never missing (round 6, N2): it sold out,
     so there is no price left to show, and the receipt settles rather than reading short for
-    ever. It is named."""
+    ever. It is named.
+
+    A PRICE NOT FOUND KEEPS THE FIRST READ THAT DID NOT FIND IT (`since`): a short send is read again
+    by itself, and by then the next price may stand in its place, which says nothing of this one
+    (`_price_stood`). `read_at` is this read. `before` is the read of the check in `record`, for a
+    row written with no `since`."""
+    first = {
+        str(row.get("sku")): row.get("since") or before
+        for row in (record.get("price_check") or {}).get("missing") or []
+    }
     missing = []
     gone = []
     prices = record.get("prices") or {}
@@ -3627,6 +3638,7 @@ def _price_check(record: dict, live_prices: Dict[str, str], live_now: Dict[str, 
                     "name": (record.get("names") or {}).get(sku, ""),
                     "price": (entry or {}).get("price"),
                     "live": live or None,
+                    "since": first.get(sku) or read_at,
                 }
             )
     return {
@@ -3937,6 +3949,7 @@ def _live_check(force: bool) -> dict:
         was_short = state_of(record, now) == "short"
         found_before = int((record.get("check") or {}).get("found", 0))
         prior = (record.get("check") or {}).get("found_by_sku")
+        before = (record.get("check") or {}).get("read_at") or record.get("checked_at")
         for sku, sent in copies.items():
             # A CREDIT NEVER FALLS (D273 R-S4): a copy a check saw live was live once, and a read after
             # the owner took it down must not turn it into a copy that never showed.
@@ -3973,7 +3986,7 @@ def _live_check(force: bool) -> dict:
             int(record.get("rechecks") or 0) + 1 if was_short and found_total == found_before else 0
         )
         if record.get("prices"):
-            record["price_check"] = _price_check(record, live_prices, live_now)
+            record["price_check"] = _price_check(record, live_prices, live_now, store_clock.iso(read_at), before)
         record.setdefault("copies", copies)
         record["copies_total"] = record.get("copies_total") or sum(copies.values())
         record["checked_at"] = store_clock.iso(now)
@@ -4108,6 +4121,99 @@ def sent_prices(asked: Dict[str, Optional[str]], read_at: Optional[int]) -> Tupl
             elif sku not in missing and _price(str(was_price or "")) == _price(str(asked[sku] or "")):
                 sent[sku] = str(price)
     return sent, past
+
+
+_FILE_PRICES = files.FileMemo()
+
+
+def _file_prices(path: Path) -> Dict[str, str]:
+    """SKU -> price, for every row of a sent file or a live export."""
+    return {tcgcsv.sku_cell(row): str(row.get(tcgcsv.PRICE_COLUMN) or "") for row in tcgcsv.read_export(path).rows}
+
+
+def _file_carries(path: Path, sku: str, price: str) -> bool:
+    try:
+        carried = _FILE_PRICES.get(path, _file_prices).get(sku)
+    except (OSError, ValueError, tcgcsv.MalformedCsv) as exc:
+        files.log_cause("reading a file's prices", exc)
+        return False
+    return carried is not None and _price(carried) == _price(price)
+
+
+def _live_asked(sku: str, price: str, after: int, until: Optional[int]) -> bool:
+    """Did a live export read after `after`, and by `until` where that is given, ask `price` for `sku`?"""
+    for path in (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob(f"{pipeline_routes.LIVE_PREFIX}*.csv"):
+        try:
+            read_at = int(path.stat().st_mtime)
+        except OSError:
+            continue
+        if after < read_at and (until is None or read_at <= until) and _file_carries(path, sku, price):
+            return True
+    return False
+
+
+def _price_stood(record: dict, sku: str, replaced_at: Optional[int]) -> bool:
+    """Does this send's receipt say its price for `sku` stood at TCGplayer? The press published it, or a live check
+    found it: a downloaded file, and a press TCGplayer did not answer, say nothing until one does. A check that did
+    not find the new price says it did not stand, over the publish too. It says nothing about a published price
+    where the first read that did not find it (`since`) came after `replaced_at`, when the next price that stood
+    was posted."""
+    priced = record.get("price_check")
+    checked = priced if isinstance(priced, dict) else {}
+    missed = next((row for row in checked.get("missing") or [] if str(row.get("sku")) == sku), None)
+    if missed is not None:
+        checked_read = (record.get("check") or {}).get("read_at") or record.get("checked_at")
+        read = store_clock.parse(missed.get("since") or checked_read)
+        replaced = replaced_at is not None and read is not None and read.timestamp() > replaced_at
+        return replaced and bool(record.get("published_at"))
+    if record.get("published_at"):
+        return True
+    if sku in (record.get("prices") or {}) and isinstance(priced, dict):
+        return sku not in {str(row.get("sku")) for row in priced.get("gone") or []}
+    sent = int((record.get("copies") or {}).get(sku, 0))
+    return bool(record.get("check")) and sent > 0 and _credited(record, sku, sent) > 0
+
+
+def stood_postings(sku: str, rows: Sequence[dict]) -> List[dict]:
+    """`rows`, the postings of one SKU, less each that a send or a mark-down wrote and never took to TCGplayer.
+
+    A MARK-DOWN'S stands where its sent file carries that price and it was published, or a live export read
+    before the next price that stood was posted asks it: a downloaded file is uploaded by hand, with no receipt. A
+    SEND'S is the newest press before it, inside the time `emit` may run, whose file carries that price, and stands
+    as `_price_stood` says, or where such an export asks it, whatever a later check says. A posting that no receipt
+    answers for stays (`emit` by hand), and so does a take-off's, which keeps the live price."""
+    if not rows:
+        return []
+    receipts = _receipts()
+
+    def stood(row: dict, until: Optional[int]) -> bool:
+        if row["source"] == postings.TAKE_OFF:
+            return True
+        price, at = str(row["price"]), int(row["at"])
+        markdown = pipeline_routes._markdowns_dir() / str(row.get("run") or "")
+        if row["source"] == "reprice" and row.get("run") and markdown.is_dir():
+            record = pipeline_routes._read_push(markdown) or {}
+            if not _file_carries(cmd_reprice.sent_rows(markdown), sku, price):
+                return False
+            return bool(record.get("published_at")) or _live_asked(sku, price, at, until)
+        for stamp, record in receipts:
+            pressed = _pressed_at(stamp, record).timestamp()
+            if not int(pressed) <= at <= pressed + pipeline_routes.STEP_TIMEOUT_S:
+                continue
+            directory = sends_dir() / stamp
+            names = record.get("files") or [path.name for path in directory.glob("import*.csv")]
+            if any(_file_carries(directory / name, sku, price) for name in names):
+                return _price_stood(record, sku, until) or _live_asked(sku, price, at, until)
+        return True
+
+    kept: List[dict] = []
+    until: Optional[int] = None  # when the next price that stood was posted
+    for row in reversed(rows):
+        if stood(row, until):
+            kept.append(row)
+            if row["source"] != postings.TAKE_OFF:
+                until = int(row["at"])
+    return kept[::-1]
 
 
 def do_markdown_send(stamp: str, payload: dict) -> dict:

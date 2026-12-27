@@ -1071,7 +1071,8 @@ export type GraveyardPayload = {
  *  does NOT touch. */
 export type BoxPhotoPlan = {
   box: number
-  reclaimable: { cards: number; bytes: number; indices: number[] }
+  /** `cids` names the counted cards; the press sends it back. */
+  reclaimable: { cards: number; bytes: number; indices: number[]; cids: string[] }
   reclaimed: { cards: number; indices: number[] }
   on_hand_photos: number
 }
@@ -1087,6 +1088,8 @@ export type PhotoReclaimResult = {
   already_reclaimed: number
   /** Records whose photograph could not be read, so it was kept: no digest, no delete. */
   unreadable?: string[]
+  /** Sold cards with a photograph that the press did not name, sold after its count: kept. */
+  left_sold_since: number
 }
 
 /** Copies at each TCGplayer stage. Stages sitting at zero are omitted rather than sent as 0,
@@ -1998,12 +2001,11 @@ export type BoxRecord = {
    *  with no token falls back the same way a stale pick does (§9, Q2's fallback). */
   layout_token?: string
 
-  /** THE BOX'S CONTENT DIGEST (the strict review's finding, 2026-09-27) — `_box_digest`
-   *  over the box's own record AND every card in it, not only its dividers. `layout_token`
-   *  alone is blind to a card: a capture into a section, or a sale out of one, changes no
-   *  divider, so a freshness check against the token alone can miss it. Present only when
-   *  `GET /boxes` was asked with `with_digest=1` — the Map's Edit-layout fetch, and nothing
-   *  else, since it costs a card-by-card read every box pays for. */
+  /** THE BOX'S CONTENT DIGEST (`_layout_digest`): its dividers and their names, and each
+   *  card's identity, order, section and whether it is on hand. A whole-box press and the
+   *  Map's Confirm send it back. `layout_token` alone is blind to a card: a capture into a
+   *  section, or a sale out of one, changes no divider. Present only when `GET /boxes` was
+   *  asked with `with_digest=1`. */
   content_digest?: string
 
   /** THE TRUE INDEX OF THIS DRAWER — allocated once at its creation, never reused, and never
@@ -5073,11 +5075,12 @@ export type SendSummary = {
   /** Price-only rows (Add to Quantity 0): cards already live whose typed price this send
    *  changed. The mixed send, the owner's ruling of 2026-09-24. */
   prices: number
-  /** What the check past the wait found of those prices. `live` is TCGplayer's price then. */
+  /** What the check past the wait found of those prices. `live` is TCGplayer's price then, and `since` is the first
+   *  read that did not find the new one. */
   price_check: {
     expected: number
     matched: number
-    missing: { sku: string; name: string; price: string; live: string | null }[]
+    missing: { sku: string; name: string; price: string; live: string | null; since?: string }[]
     /** Cards with no copy live at the check: sold out, so there is no price to show. Settled. */
     gone?: { sku: string; name: string }[]
   } | null
