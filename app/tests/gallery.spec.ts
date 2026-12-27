@@ -1088,6 +1088,40 @@ for (const { width, touch, pointer, heights } of [
         }),
       )
       expect(drawnHeights, 'the small, the plain and the large button').toEqual(heights)
+
+      /* A screen's own press block and a kit thumb row each have a finger block of their own: one of each sheet. */
+      const own = await page.evaluate(() => {
+        const draw = <T>(html: string, read: (el: HTMLElement) => T): T => {
+          const host = document.createElement('div')
+          host.innerHTML = html
+          document.body.append(host)
+          const value = read(host.querySelector<HTMLElement>('[data-probe]')!)
+          host.remove()
+          return value
+        }
+        const height = (html: string) => draw(html, (el) => el.offsetHeight)
+        const floor = (html: string) => draw(html, (el) => parseFloat(getComputedStyle(el).minHeight) || 0)
+        const press = (className = '') => `<button class="bn-btn ${className}" data-probe>Press</button>`
+        return {
+          'the paid read foot': height(`<div class="runs-composer-foot">${press()}</div>`),
+          'a Capture press': height(`<div class="capture-section">${press()}</div>`),
+          'the Runs back press': height(press('runs-back')),
+          'the re-check foot': height(`<div class="review-recheck-foot">${press()}</div>`),
+          'a Review chip': height('<button class="review-chip" data-probe>Chip</button>'),
+          'a kit list row floor': floor('<div class="bn-list-row" data-probe>Row</div>'),
+          'a kit data link floor': floor('<a class="bn-datalink" href="#/gallery" data-probe>Link</a>'),
+        }
+      })
+      const press = touch ? 40 : 34
+      expect(own, 'the presses and rows with a finger block of their own').toEqual({
+        'the paid read foot': press,
+        'a Capture press': press,
+        'the Runs back press': press,
+        'the re-check foot': press,
+        'a Review chip': touch ? 40 : 30,
+        'a kit list row floor': touch ? 48 : 0,
+        'a kit data link floor': touch ? 40 : 0,
+      })
     })
   })
 }
