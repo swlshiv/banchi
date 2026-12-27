@@ -189,6 +189,10 @@ async function open(
       receipts: string[]
       runs: string[]
       sentence: string
+      /** No holder of these cards runs any more. */
+      stopped?: boolean
+      /** When the holder started, as the claim row has it. */
+      started_at?: string
     } | null
     /** Live submission claims, in the shape `GET /pipeline/submissions` answers with
      *  (D174). Empty by default: nothing in this file is about a claim, and
@@ -1841,12 +1845,15 @@ test('nothing to send draws no confirm at all, and says why', async ({ page }) =
 test('a live claim on these cards blocks the confirm rather than racing it', async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date('2026-08-24T12:00:00-05:00'))
   await open(page, {
     claimed: {
       cards: 3,
       receipts: ['sub-7f3a'],
       runs: ['2026-08-24-box9-01'],
-      sentence: 'Run 2026-08-24-box9-01 is already paying to read 3 of these cards (9/1, 9/2, 9/3)',
+      sentence: 'Run 2026-08-24-box9-01 (receipt sub-7f3a) already claimed 3 of these card(s) (9/1, 9/2, 9/3) at 2026-08-24T09:00:00+00:00',
+      stopped: false,
+      started_at: '2026-08-24T09:00:00+00:00',
     },
   })
   await atReading(page)
@@ -1859,17 +1866,80 @@ test('a live claim on these cards blocks the confirm rather than racing it', asy
      IT IS A CLAIM AND NO LONGER A BOX. `busy_run` compared BOX numbers and is deleted with the
      box this route no longer takes: it could not see a live run over a pile spanning two
      drawers in either direction, and it refused two disjoint selections in one drawer for no
-     reason. The sentence is the SERVER'S — `store/submissions.py` composes it for both refusal
-     sites — so this asserts it is rendered verbatim rather than rebuilt here. */
+     reason. The screen says the count, the box and the clock time. The run folder, the receipt
+     and the raw time are machine names, so they are not in plain view. */
   await expect(page.locator('.run-button-money')).toHaveCount(0)
-  const quote = page.locator('.run-quote')
-  await expect(quote).toContainText('already paying to read 3 of these cards')
-  /* The way out it names is the word on the claims panel's own button. */
-  await expect(quote).toContainText('Watch that run, or unlock its cards if it has stopped.')
-  await expect(quote).toContainText('2026-08-24-box9-01')
+  const notice = page.locator('.run-quote .bn-notice', { hasText: 'already being paid for' })
+  const seen = { useInnerText: true }
   /* AND THE COUNT IS ON THE LINE, because two cards is a double-click and four hundred is a
      different mistake — which is the figure D174 put on the row for exactly this reason. */
-  await expect(quote).toContainText('3 cards')
+  await expect(notice).toContainText('3 cards')
+  await expect.soft(notice, 'the box is not named').toContainText('Box 9', seen)
+  await expect.soft(notice, 'the start is not said as a clock time').toContainText(/4:00\s*AM/i, seen)
+  await expect.soft(notice, 'a receipt id is in plain view').not.toContainText('sub-', seen)
+  await expect.soft(notice, 'a run folder name is in plain view').not.toContainText('2026-08-24-box9-01', seen)
+  await expect.soft(notice, 'a raw time is in plain view').not.toContainText('T09:00', seen)
+  await revealServerSaid(page.locator('.runs-composer'))
+  await expect(notice, 'the run is named behind the fold').toContainText('2026-08-24-box9-01')
+})
+
+test('cards locked by a stopped run are not said to be being paid for', async ({ page }) => {
+  await open(page, {
+    claimed: {
+      cards: 3,
+      receipts: ['sub-7f3a'],
+      runs: ['2026-08-24-box9-01'],
+      sentence: 'Run 2026-08-24-box9-01 (receipt sub-7f3a) already claimed 3 of these card(s) (9/1, 9/2, 9/3) at 2026-08-24T09:00:00+00:00 — its holder is gone; unlock it to press again',
+      stopped: true,
+      started_at: '2026-08-24T09:00:00+00:00',
+    },
+  })
+  await atReading(page)
+  await checkCost(page)
+
+  await expect(page.locator('.run-button-money'), 'a press is offered that can only be refused').toHaveCount(0)
+  const notice = page.locator('.run-quote .bn-notice', { hasText: '3 cards' })
+  await expect(notice).toContainText(/stopped/i, { useInnerText: true })
+  await expect(notice, 'the way out is not named').toContainText(/unlock/i, { useInnerText: true })
+  await expect.soft(notice).not.toContainText('already being paid for')
+  await expect.soft(notice, 'a stopped run is offered to be watched').not.toContainText(/watch that run/i)
+  await expect.soft(notice, 'a receipt id is in plain view').not.toContainText('sub-', { useInnerText: true })
+})
+
+/* A SMALL PAID READ COSTS MONEY THAT ROUNDS TO NOTHING. The route rounds the estimate to cents, so it answers 0 for one
+ * card: a press that sends a card to be paid for never shows $0.00. */
+for (const press of [
+  { name: 'the paid reading', reader: 'paid' as const, estimate: 0.003, free: undefined },
+  { name: 'the second look', reader: 'free' as const, estimate: 0.003, free: { freeRead: 0, secondLook: 1 } },
+]) {
+  test(`a paid press under half a cent on ${press.name} is not priced at nothing`, async ({ page }) => {
+    await open(page, { toSend: 1, estimate: press.estimate, free: press.free })
+    await atReading(page, 9, press.reader)
+    await page.getByRole('button', { name: press.reader === 'paid' ? /^Check cost/ : 'Check what it will read' }).click()
+    const spend = page.locator('.run-button-money')
+    await expect(spend).toContainText(/under a cent/i)
+    await expect.soft(spend, 'the press is priced at nothing').not.toContainText('$0.00')
+    await expect.soft(page.locator('.runs-quote-money'), 'the figure above the press says nothing').not.toContainText('$0.00')
+  })
+}
+
+/* A CHECK STARTS ON OPENING ON CARDS, NEVER ON A PRESS OF "Cards". A sheet shut on Photos opens there again. */
+test('pressing Cards on a sheet opened again starts no check and stays on Cards', async ({ page }) => {
+  const wire = await open(page)
+  await openComposer(page)
+  await toReading(page, 'paid')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.runs-composer')).toHaveCount(0)
+  await openAgain(page)
+  await expect(page.locator('.run-quote, .run-engine').first()).toBeVisible()
+  await settleMotion(page)
+  const before = preflights(wire).length
+  await page.locator('.runs-stages').getByRole('button', { name: 'Cards' }).click()
+  await settleMotion(page)
+  await afterPaint(page)
+  await expect(page.locator('.runs-starts'), 'the sheet moved off Cards by itself').toBeVisible()
+  await expect(page.locator('.run-quote')).toHaveCount(0)
+  expect(preflights(wire), 'pressing Cards started a check').toHaveLength(before)
 })
 
 test('a read that is only starting is not called paid for, and names no release', async ({ page }) => {
@@ -3119,6 +3189,17 @@ test('a send still going on the Mac is not called unconfirmed, and Identify Agai
   await expect.soft(panel.getByText(/A read started on the Mac itself is still going/).filter({ visible: true })).toHaveCount(1)
   await expect.soft(panel.getByText(/The send was not confirmed/).filter({ visible: true })).toHaveCount(0)
   await expect.soft(panel.getByRole('button', { name: 'Identify Again' })).toBeDisabled()
+})
+
+/* A Collect starts its child before that child takes the claim over, so the claim still names the first holder. */
+test('a send being collected under a holder that is gone offers no unlock', async ({ page }) => {
+  await open(page, { claims: [claimRow({ run: runRow().run, cards: 8, holder_alive: false, nothing_bought: false, collecting: true })] })
+  const panel = page.locator('.claims')
+  await expect(panel.locator('.claims-row')).toContainText('8 cards')
+  await expect.soft(panel.getByRole('button', { name: /Unlock/ }), 'an unlock is offered for the run being collected').toHaveCount(0)
+  await expect.soft(panel.getByText('Holder gone')).toHaveCount(0)
+  await expect.soft(panel.locator('.bn-notice')).toContainText('This send is being collected.')
+  await expect.soft(panel, 'the panel says the send has ended').not.toContainText(/no longer running|unlock/i)
 })
 
 for (const at of [
@@ -4416,6 +4497,7 @@ function claimRow(
     holder_alive: boolean
     nothing_bought: boolean
     collectable: boolean
+    collecting: boolean
   }> = {},
 ) {
   return {
@@ -4462,14 +4544,22 @@ for (const width of [1440, 820]) {
 test('a live send says what it is holding, and is NOT offered a release', async ({ page }) => {
   /* The day after the claim's own, which started at 4:00 AM Central. */
   await page.clock.setFixedTime(new Date('2026-09-13T12:00:00-05:00'))
-  await open(page, { claims: [claimRow()] })
+  const run = '2026-09-12-box12-01'
+  await open(page, {
+    claims: [claimRow({ run, sample: ['12/1', '12/2', '12/3'], capture_dir: 'captures/cards/box12' })],
+    runs: [runRow({ run, box: 12, box_name: 'codes', scope: { box: 12, whole_box: true, cards: null }, created_at: '2026-09-12T09:00:00+00:00', live: true, pid: 4242, phase: 'identifying', collected: false })],
+  })
   const panel = page.locator('.claims')
   await expect(panel).toBeVisible()
   /* THE FIGURE IS THE CARDS, NOT THE ROWS. One claim over fourteen cards and fourteen claims
      over one card each are the same row count and completely different situations. */
   await expect(panel).toContainText(/14 cards locked by 1 send/i)
   await expect(panel).toContainText('Cards locked by a running send')
-  await expect(panel).toContainText('2026-09-12-box3-01')
+  /* The row is named by the run's box, as the run list names it. The folder name stays in the tooltip. */
+  const title = panel.locator('.claims-who')
+  await expect.soft(title, 'the row is not named by its box').toContainText('codes')
+  await expect.soft(title, 'the row is named by its folder').not.toContainText(run)
+  await expect.soft(panel.locator(`[title*="${run}"]`), 'the folder name is in no tooltip').not.toHaveCount(0)
   await expect.soft(panel, 'a send of an earlier day reads as today’s').toContainText(/started at 4:00\s+AM yesterday/i)
   /* The row's own pill: the heading says "a running send" too. */
   await expect(panel.getByText('Running', { exact: true })).toBeVisible()
@@ -4526,6 +4616,7 @@ test('a claim with no send says a release is safe, in singular words for one car
   await expect.soft(ask).not.toContainText(/billed/i)
   await ask.getByRole('button', { name: /^Unlock/ }).click()
   await expect.soft(page.getByText(/Another send may buy it now\./)).toBeVisible()
+  await expect.soft(page.locator('.bn-toast', { hasText: 'Unlocked 1 card' }), 'the receipt names the run by its folder').not.toContainText('2026-09-12-box3-01')
   await expect.soft(heading, 'headed locked after the only send was unlocked').toHaveText('Cards unlocked')
   await expect.soft(pill, 'the pill still counts locks after the only send was unlocked').toHaveText('Cards unlocked')
   /* The list is read again only at the next poll, so the warning is written from the claims still held. */
@@ -4537,7 +4628,7 @@ test('with both kinds of claim stuck, the notice and the row say which one is sa
   await open(page, {
     claims: [
       claimRow({ receipt: 'sub-unsent', run: '2026-09-12-box3-01', cards: 3, holder_alive: false, nothing_bought: true, collectable: true }),
-      claimRow({ receipt: 'sub-unsure', run: '2026-09-12-box7-01', cards: 1, holder_alive: false, nothing_bought: false }),
+      claimRow({ receipt: 'sub-unsure', run: '2026-09-12-box7-01', cards: 1, sample: ['7/1'], holder_alive: false, nothing_bought: false }),
     ],
   })
   const panel = page.locator('.claims')
@@ -4546,8 +4637,8 @@ test('with both kinds of claim stuck, the notice and the row say which one is sa
   await expect.soft(notice).toContainText('Nothing was bought for the other 3 cards, so unlocking them is safe.')
   /* The other send has nothing to collect, so the warning speaks of the run that offers it alone. */
   await expect.soft(notice).toContainText("If a run offers Collect Answers, press it before you unlock that run's cards.")
-  await expect.soft(panel.locator('.claims-row').filter({ hasText: 'box3-01' })).toContainText('nothing bought')
-  await expect.soft(panel.locator('.claims-row').filter({ hasText: 'box7-01' })).not.toContainText('nothing bought')
+  await expect.soft(panel.locator('.claims-row').filter({ hasText: '3/1' })).toContainText('nothing bought')
+  await expect.soft(panel.locator('.claims-row').filter({ hasText: '7/1' })).not.toContainText('nothing bought')
   /* The run of this claim offers Collect Answers, so the question itself says to collect first. */
   const ask = page.getByRole('alertdialog')
   await panel.getByRole('button', { name: /^Unlock 3 cards/i }).click()
@@ -5784,6 +5875,26 @@ test('the Prepare press starts the setup once, with its confirm, and nothing els
   expect(wire.filter((row) => row.path === '/pipeline/identify')).toEqual([])
 })
 
+/* THE MATCHING RUNTIME CANNOT LOAD, so the server refuses Prepare and no read can match. The sheet says so. */
+for (const ready of [true, false]) {
+  test(`with the matching runtime missing and ready ${ready}, the sheet says so and offers no press`, async ({ page }) => {
+    await open(page, { matchState: { ready, runtime_missing: true } })
+    await page.locator('.runs-actions').getByRole('button', { name: /^Identify/ }).click()
+    /* The sheet may open on Cards or land on Cost: either way, walk to Photos. */
+    const engine = page.locator('.run-engine')
+    await expect(async () => {
+      const photos = page.locator('.runs-stages').getByRole('button', { name: 'Photos' })
+      if (await photos.isVisible()) await photos.click()
+      else if (!(await engine.isVisible())) await page.getByRole('button', { name: /^Next: photos$/ }).click({ timeout: 2000 })
+      await expect(engine).toBeVisible({ timeout: 2000 })
+    }).toPass()
+    const composer = page.locator('.runs-composer')
+    await expect(composer).toContainText(/out of date|update/i)
+    await expect.soft(composer, 'a reader that cannot load is called ready').not.toContainText('Ready.')
+    await expect.soft(composer.getByRole('button', { name: /Prepare matching|Refresh stock photos/ }), 'a press the server refuses is offered').toHaveCount(0)
+  })
+}
+
 test('while a Prepare runs the line says how far, and the press cannot be made twice', async ({ page }) => {
   await open(page, {
     matchState: {
@@ -6769,6 +6880,12 @@ test('an unreadable send record is released on a confirm, put back by Undo, and 
   expect(writes).toEqual([{ path: 'bad-1/release', body: { confirm: true } }])
   await expect.soft(heading, 'headed stuck after the only record was released').toHaveText('No send is stuck')
   await expect.soft(panel).toContainText('Sending is open again.')
+  /* The Undo outlives the sheet: closed and opened again, with no reload of the page. */
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.review-runs-sheet')).toHaveCount(0)
+  await page.evaluate(() => (window.location.hash = '#/runs'))
+  await expect(page.locator('.runs-master')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Undo' }), 'the Undo went with the closed sheet').toBeVisible()
   await panel.getByRole('button', { name: 'Undo' }).click()
   await expect.soft(panel.getByRole('button', { name: 'Release This Record', exact: true }), 'the record is back').toHaveCount(1)
   await expect.soft(heading).toHaveText('A send is stuck')
@@ -6837,7 +6954,7 @@ test('beside an unreadable record, unlocking the last send leaves a send stuck',
   await expect.soft(panel.locator('.claims-head .bn-pill'), 'the pill calls the cards unlocked').toHaveText('Locked cards unknown')
   await expect.soft(panel, 'the notice says a new send may read the card').not.toContainText('a new send may read')
   const toast = page.locator('.bn-toast', { hasText: 'Unlocked 1 card' })
-  await expect.soft(toast, 'the receipt does not say that the card is unlocked').toContainText('2026-09-12-box3-01 no longer locks it.')
+  await expect.soft(toast, 'the receipt does not say that the card is unlocked').toContainText('no longer locks it.')
   await expect.soft(toast, 'the receipt promises a send beside a record that stops every send').not.toContainText('Another send may buy')
 })
 
