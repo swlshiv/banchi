@@ -353,7 +353,9 @@ Else the key holds where the other dividers kept theirs, or none was added. A re
 divider a new key, so an old key alone can name another section. The halt offers one or two named
 actions, never a bare "Resume". "Keep section N" appears only while the picked section is found,
 with the number it has now, and its place reads "Checking the box" until the read answers. Where
-its key holds and no section has it, the halt says that the section is gone. Where the screen
+its key holds, no section has it and the box has fewer sections, the halt says that the section
+is gone. The store reads the same number of dividers as the same dividers moved, so a moved
+divider is not called gone, and nor is one that a later read moves. Where the screen
 cannot tell, it offers no "Keep" and does not say that the section is gone. "Use the last section"
 always appears.
 Pressing either is the only way past the halt. Both actions compare the box and bid on screen
