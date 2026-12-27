@@ -1745,7 +1745,7 @@ def _run(args, say) -> int:
 
     if not captures and not collect:  # a collect whose cards are all gone still takes its answers
         try:
-            selection_mod.refuse_empty(selection, scanned, store_files.home())
+            selection_mod.refuse_empty(selection, scanned, store_files.home(), store.read().inventory)
         except selection_mod.SelectionError as exc:
             say(f"{exc}")
         return 1
@@ -2024,7 +2024,7 @@ def _run(args, say) -> int:
     # `Selection.sentence`, composed once so the report, the refusals and the screen cannot
     # describe one press three ways. `read` beside it is how many photographs were read, which
     # is the figure that says whether a selection did any narrowing after reading.
-    say(f"selection       {selection.sentence()}")
+    say(f"selection       {selection.sentence(snapshot.inventory)}")
     if scanned != len(items):
         say(f"read            {scanned} photograph(s), narrowed to {len(items)}")
     say(f"photographs     {len(items)}")

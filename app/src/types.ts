@@ -3327,6 +3327,12 @@ export type ClaimConflict = {
   receipts: string[]
   runs: string[]
   sentence: string
+  /** The box numbers of the held cards. */
+  boxes: number[]
+  /** True where no run of these cards goes on: they wait for an unlock. */
+  stopped: boolean
+  /** When the first of the sends that hold them started. Null for a read that holds no claim yet. */
+  started_at: string | null
 }
 
 /** One live claim on the cards a run is paying to read (`GET /pipeline/submissions`).

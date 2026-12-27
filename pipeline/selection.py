@@ -85,6 +85,26 @@ def _drawers(one: str, many: str, values: Sequence[int]) -> str:
     return f"{many} {', '.join(names[:-1])} and {names[-1]}"
 
 
+# What the cards of each state of `store/master.py:STATES` are called in a sentence.
+_STATE_WORDS = {
+    master.CAPTURED: "every card still to be read",
+    master.IDENTIFIED: "every card already read",
+    master.SOLD: "every sold card",
+    master.RETIRED: "every retired card",
+    master.MOVED: "every moved card",
+}
+
+
+def _boxes_said(values: Sequence[int], inventory) -> str:
+    """The drawers by the names the store has for them (D259), by number where each name is the number."""
+    entries = [None if inventory is None else inventory.box(n) for n in values]
+    names = [((entry.name or "") if entry is not None else "").strip() for entry in entries]
+    if all(not name or name.casefold() == f"box {n}" for n, name in zip(values, names)):
+        return _drawers("box", "boxes", values)
+    said = [name or f"Box {n}" for n, name in zip(values, names)]
+    return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
+
+
 class SelectionError(Exception):
     """A selection that cannot be read, or that names no card.
 
@@ -316,8 +336,9 @@ class Selection:
             out["all"] = True
         return out
 
-    def sentence(self) -> str:
-        """What this press is over, in words, for a refusal and a report to agree on.
+    def sentence(self, inventory=None) -> str:
+        """What this press is over, in words, for a refusal and a report to agree on. `inventory` names
+        the boxes; with none a box is said by its number.
 
         COMPOSED ONCE FOR EVERY SITE, which is `store/submissions.py:conflict_sentence`'s rule
         one register over: a selection spelled one way by the command's report and another by
@@ -327,7 +348,7 @@ class Selection:
         if self.paths:
             parts.append("under " + ", ".join(self.paths))
         if self.box:
-            parts.append(_drawers("box", "boxes", self.box))
+            parts.append(_boxes_said(self.box, inventory))
         if self.bid:
             parts.append(_drawers("drawer id", "drawer ids", self.bid))
         if self.section:
@@ -335,9 +356,9 @@ class Selection:
         if self.game:
             parts.append(str(games.get(self.game).get("label") or self.game))
         if self.state:
-            parts.append(self.state)
+            parts.append(_STATE_WORDS[self.state])
         if self.since:
-            parts.append(f"captured since {self.since}")
+            parts.append(f"photographed since {self.since}")
         if self.run:
             parts.append(f"the cards of run {self.run}")
         if self.keys:
@@ -1198,7 +1219,7 @@ def scope_block(
     }
 
 
-def refuse_empty(selection: Selection, scanned: int, home: Optional[Path] = None) -> None:
+def refuse_empty(selection: Selection, scanned: int, home: Optional[Path] = None, inventory=None) -> None:
     """The one refusal a well-formed selection can earn: it names no card.
 
     IT NAMES THE TERMS AND HOW MANY PHOTOGRAPHS WERE READ, because those separate the three things
@@ -1220,7 +1241,7 @@ def refuse_empty(selection: Selection, scanned: int, home: Optional[Path] = None
     )
     raise SelectionError(
         "selection_is_empty",
-        f"Nothing to identify: {selection.sentence()} names no photograph, out of "
+        f"Nothing to identify: {selection.sentence(inventory)} names no photograph, out of "
         f"{scanned} scanned.{why}",
         empty=True,
     )

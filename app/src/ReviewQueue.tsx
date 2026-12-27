@@ -1990,6 +1990,7 @@ export function ReviewQueue() {
       )}
       <ReviewBand
         waiting={pending}
+        held={split.held}
         reviewKeys={rows === null ? null : rows.filter((row) => row.queue === 'review').map((row) => `${row.entry.box}/${row.entry.index}`)}
         rate={rate}
         unread={bandUnread}

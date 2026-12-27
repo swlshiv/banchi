@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import {
   describeFailure,
   getRun,
+  getRuns,
   getSubmissions,
   gotNoAnswer,
   noAnswerToast,
@@ -13,8 +14,11 @@ import {
   unconfirmedWrite,
   type Failure,
 } from './server'
-import type { SubmissionClaim, SubmissionClaims as ClaimsAnswer, UnreadableSubmission } from './types'
+import type { RunSummary, SubmissionClaim, SubmissionClaims as ClaimsAnswer, UnreadableSubmission } from './types'
 import { usePoll } from './usePoll'
+import { useRead } from './useRead'
+import { runPlaceLabel } from './runScope'
+import { runWhen } from './RunsStage'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { Button, ConfirmSheet, IconButton, Notice, Pill, ServerSaid } from './kit'
 import { dismissToast, toast } from './kit/toast'
@@ -40,7 +44,7 @@ import './SubmissionClaims.css'
  * THE PRESS ASKS FIRST. A release cannot be undone, and the next send may buy the same cards
  * again, so a `ConfirmSheet` says which of the two it is before anything is written.
  *
- * A LIVE HOLDER IS NOT OFFERED A RELEASE. Releasing a claim whose run is still submitting
+ * A SEND THAT RUNS IS NOT OFFERED A RELEASE, one being collected included (`running`). Releasing a claim whose run is still submitting
  * re-opens those cards to a second press, and that press is the double invoice the claim
  * exists to prevent. So the button is only drawn for a claim whose holder is GONE, and a live
  * one says what to do instead: watch the run. That is not a disabled control with a tooltip —
@@ -71,9 +75,23 @@ function metaLine(claim: SubmissionClaim, cards: number | undefined): string {
   return cards === undefined ? `Started ${started(claim.started_at)}` : `${cardCount(cards)} (started ${started(claim.started_at)})`
 }
 
-/** A claim with no run has no name on screen but its row's: the card count and the start time. */
-function sendNamed(claim: SubmissionClaim, article: 'The' | 'the'): string {
-  return `${article} send of ${metaLine(claim, claim.cards)}`
+/** A send that runs: its holder does, or its run is being collected, which starts before the holder takes the claim. */
+const running = (claim: SubmissionClaim) => claim.holder_alive || claim.collecting === true
+
+/** A row's title: its run by box and time, as the run list says them. The folder name is in the tooltip only. */
+function rowTitle(claim: SubmissionClaim, run: RunSummary | undefined): string {
+  if (claim.run === null) return 'Starting up'
+  if (run === undefined) return 'A send'
+  const when = runWhen(run.run, run.created_at)
+  return `${runPlaceLabel(run) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
+}
+
+/** What the words after a press call a send: by its box where the run list has one, else by its count and start. */
+function sendNamed(claim: SubmissionClaim, article: 'The' | 'the', run: RunSummary | undefined): string {
+  const place = run === undefined ? null : runPlaceLabel(run)
+  return place === null
+    ? `${article} send of ${metaLine(claim, claim.cards)}`
+    : `${article} send for ${place} (started ${started(claim.started_at)})`
 }
 
 /** The held cards a bill may exist for. `mixed` says other held cards were never bought. */
@@ -110,6 +128,21 @@ function stuckSentence(claims: readonly SubmissionClaim[]): string {
     unbought > 0 ? freeSentence(unbought, mixed) : '',
     claims.some((claim) => claim.collectable === true) ? "If a run offers Collect Answers, press it before you unlock that run's cards." : '',
   ].filter(Boolean).join(' ')
+}
+
+/* THE UNDO OUTLIVES THE SHEET. A closed Runs sheet unmounts this panel, so the unreadable records released
+   here, the latest last, are held outside it. A reload of the page forgets them. */
+let releasedRecords: readonly UnreadableSubmission[] = []
+const releasedWatchers = new Set<() => void>()
+
+function setReleasedRecords(next: (held: readonly UnreadableSubmission[]) => readonly UnreadableSubmission[]) {
+  releasedRecords = next(releasedRecords)
+  releasedWatchers.forEach((watch) => watch())
+}
+
+function watchReleasedRecords(watch: () => void): () => void {
+  releasedWatchers.add(watch)
+  return () => void releasedWatchers.delete(watch)
 }
 
 /** The claims the server cannot read, each with its release, and the undo of the release just made. */
@@ -167,8 +200,8 @@ function UnreadableClaims({
 export function SubmissionClaims() {
   const [claims, setClaims] = useState<readonly SubmissionClaim[] | null>(null)
   const [unreadable, setUnreadable] = useState<readonly UnreadableSubmission[]>([])
-  /** The unreadable records released here, the latest last, while their Undo is offered. */
-  const [freed, setFreed] = useState<readonly UnreadableSubmission[]>([])
+  /** The unreadable records released here, while their Undo is offered. */
+  const freed = useSyncExternalStore(watchReleasedRecords, () => releasedRecords)
   const [askingRecord, setAskingRecord] = useState<{ readonly row: UnreadableSubmission; readonly open: boolean } | null>(null)
   const [writingRecord, setWritingRecord] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -306,8 +339,13 @@ export function SubmissionClaims() {
     })
   }, [claims])
 
+  /* The runs behind the rows, read again when a row names another run. */
+  const named = [...new Set([...(claims ?? []), ...collected].flatMap((claim) => (claim.run === null ? [] : [claim.run])))].sort().join(' ')
+  const runsRead = useRead(getRuns, named, named !== '')
+  const runOf = (claim: SubmissionClaim) => runsRead.data?.find((row) => row.run === claim.run)
+
   const release = useCallback(
-    async (claim: SubmissionClaim) => {
+    async (claim: SubmissionClaim, run: RunSummary | undefined) => {
       setReleasing(claim.receipt)
       try {
         /* EVERY SCREEN READS AGAIN (`afterWrite`, D73): the run this claim held offers its Collect now. */
@@ -333,12 +371,12 @@ export function SubmissionClaims() {
             ? {
                 kind: 'receipt',
                 title: `Unlocked ${cardCount(answer.cards)}`,
-                body: `${answer.run ?? sendNamed(claim, 'The')} no longer locks ${them}.${next}`,
+                body: `${sendNamed(claim, 'The', run)} no longer locks ${them}.${next}`,
                 icon: 'unlock',
               }
             : {
                 kind: 'status',
-                title: `${answer.run ?? sendNamed(claim, 'The')} was already unlocked`,
+                title: `${sendNamed(claim, 'The', run)} was already unlocked`,
               },
         )
       } catch (err) {
@@ -349,7 +387,7 @@ export function SubmissionClaims() {
             ? noAnswerToast(err, () =>
                 unconfirmedWrite(
                   'unlock',
-                  `${claim.run ?? sendNamed(claim, 'The')}. If its Unlock button is still there, press it again. If its row is gone, those cards are no longer locked.`,
+                  `${sendNamed(claim, 'The', run)}. If its Unlock button is still there, press it again. If its row is gone, those cards are no longer locked.`,
                 ),
               )
             : refusalToast(err, 'That send was not unlocked'),
@@ -369,10 +407,10 @@ export function SubmissionClaims() {
   const writeRecord = async (row: UnreadableSubmission, undo: boolean) => {
     setWritingRecord(true)
     const without = (held: readonly UnreadableSubmission[]) => held.filter((other) => other.key !== row.key)
-    const remember = () => setFreed((held) => [...without(held), row])
+    const remember = () => setReleasedRecords((held) => [...without(held), row])
     try {
       const answer = await afterWrite(() => (undo ? restoreUnreadableSubmission : releaseUnreadableSubmission)(row.key))
-      if (undo) setFreed(without)
+      if (undo) setReleasedRecords(without)
       else remember()
       take(answer, false)
     } catch (err) {
@@ -438,7 +476,7 @@ export function SubmissionClaims() {
      receipt is not holding anything any more, and a headline that counted it would overstate
      what is held at the one moment the operator is watching it fall. */
   const standing = claims.filter((claim) => !released.has(claim.receipt))
-  const stale = standing.filter((claim) => !claim.holder_alive)
+  const stale = standing.filter((claim) => !running(claim))
   const held = standing.reduce((sum, claim) => sum + claim.cards, 0)
   /* THE NOTICE IS DRAWN OFF THE ROWS ON SCREEN, NOT OFF THE FIGURES, and that is the same
      rule as the row's own receipt one register up (D313). Basing it on `stale` unmounted it
@@ -446,7 +484,7 @@ export function SubmissionClaims() {
      about 75px tall. So the block leaves on the same poll that removes the row, away from the
      finger. Its WORDS are of the claims still held, and its room is that of the words over every
      row on screen (`bn-room`). */
-  const staleDrawn = claims.filter((claim) => !claim.holder_alive)
+  const staleDrawn = claims.filter((claim) => !running(claim))
   const collecting = claims.some((claim) => claim.collecting === true)
   const collectingCards = claims.reduce((sum, claim) => sum + (claim.collecting === true ? claim.cards : 0), 0)
   const collectedCards = collected.reduce((sum, claim) => sum + claim.cards, 0)
@@ -520,11 +558,11 @@ export function SubmissionClaims() {
         {rows.map((claim) => (
           <li className="claims-row" key={claim.receipt}>
             <div className="claims-what">
-              <span className="claims-who">{claim.run ?? 'Starting up'}</span>
+              <span className="claims-who" title={claim.run ?? undefined}>{rowTitle(claim, runOf(claim))}</span>
               <span className="claims-meta">
                 {metaLine(claim, done.has(claim.receipt) ? saved.get(claim.run ?? '') : claim.cards)}
                 {/* With both kinds drawn, the row says which one the notice calls safe. */}
-                {mixed && !claim.holder_alive && claim.nothing_bought === true ? ', nothing bought' : null}
+                {mixed && !running(claim) && claim.nothing_bought === true ? ', nothing bought' : null}
               </span>
               {/* Enough of the positions to recognise which selection this is — two or three
                   is what tells a double-click from a drawer you had forgotten about. A collected row lists
@@ -548,7 +586,7 @@ export function SubmissionClaims() {
                 <Pill tone="ok" icon="check">
                   Unlocked {cardCount(claim.cards)}
                 </Pill>
-              ) : claim.holder_alive ? (
+              ) : running(claim) ? (
                 <Pill tone="live" icon="zap">
                   Running
                 </Pill>
@@ -585,7 +623,7 @@ export function SubmissionClaims() {
         onConfirm={() => {
           if (asking === null || !asking.open) return
           closeQuestion()
-          void release(asking.claim)
+          void release(asking.claim, runOf(asking.claim))
         }}
         title={asking === null ? '' : `Unlock ${cardCount(asking.claim.cards)}?`}
         confirmLabel={asking === null ? '' : unlockPress(asking.claim.cards)}

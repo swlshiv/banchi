@@ -306,7 +306,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D13`, `D94`, `D43`
 - `app/src/mixPivot.ts` — The Mix pivot's pure math: nine dimensions, eight measures, `pivot`, `optionCounts`, `priceBand`, `soldShare` (a SKU's refund-adjusted gross split over its sold cards, for revenue) and `unitPrices` (what one copy sold for, for the price band and median).
   - Decisions: `D225`, `D214`
-- `app/src/money.ts` — A DOLLAR AMOUNT, SAID THE SAME WAY EVERYWHERE — `money` and `roundsToNothing`.
+- `app/src/money.ts` — A DOLLAR AMOUNT, SAID THE SAME WAY EVERYWHERE — `money`, `roundsToNothing` and `paysUnderACent`.
   - Decisions: `D221`, `D33`
 - `app/src/motion.ts` — Gate C's auto-capture: a pure MotionMachine (settle, novelty, card presence, deferring refractory) under a thin DOM sampler that feeds it one `64x36` luma grid per decoded frame.
   - Decisions: `D81`, `D131`, `D84`, `D144`, `D13`, `D19`
