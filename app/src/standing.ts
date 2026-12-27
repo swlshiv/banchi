@@ -111,7 +111,7 @@ export type StandingInput = {
   readonly statusRereading?: boolean
   /** The Runs panel offers the run list's press, so the line that is about the run list offers no second one. */
   readonly runsPanelOffers?: boolean
-  /** The live check stopped for want of a TCGplayer sign-in: the saved one expired, or none is saved. */
+  /** The live check stopped for want of a TCGplayer sign-in: the saved one expired, or no usable one is saved. */
   readonly signIn?: 'expired' | 'missing' | null
 }
 
@@ -119,7 +119,7 @@ export type StandingInput = {
  *  enough to be drawn whole in the lines its frame holds (`Home.css` `.home-standing-say`). */
 const SIGN_IN_WORDS = {
   expired: { say: ' — the TCGplayer sign-in expired. See Pricing.', behind: 'The TCGplayer sign-in has expired' },
-  missing: { say: ' — no TCGplayer sign-in is saved. See Pricing.', behind: 'No TCGplayer sign-in is saved' },
+  missing: { say: ' — no usable TCGplayer sign-in is saved. See Pricing.', behind: 'No usable TCGplayer sign-in is saved' },
 } as const
 
 /** Said behind every line that counts while the run list is unread: no count holds a run that waits for its match. */

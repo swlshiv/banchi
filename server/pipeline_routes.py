@@ -9758,8 +9758,9 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
     answers 202 at once; steps 2 and 3 can outlast a request slot (DEBT11). One run goes at a
     time: a press while one runs answers `running` and starts nothing. A press inside
     `REFRESH_DEBOUNCE_S` of a finished run is refused unless the body says `force`, which the screen
-    sends only from "Try again". A saved Trends note that marks the live listings unread is not held off
-    either: the screen then says "Press Refresh Now". FREE, and only a press calls it."""
+    sends only from "Try Again", and from "Refresh Now" once a save has answered a stop at the sign-in.
+    A saved Trends note that marks the live listings unread is not held off either: the screen then says
+    "Press Refresh Now". FREE, and only a press calls it."""
     force = bool(payload.get("force"))
     with _REFRESH_LOCK:
         if _REFRESH["state"] == "running":
@@ -9808,7 +9809,9 @@ def _day_iso(moment) -> Optional[str]:
     return None if moment == run_files.UNDATED else clock.central_day(moment).isoformat()
 
 
-def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]] = None, progress=None) -> dict:
+def refresh_before_send(
+    names: Sequence[str], overrides: Optional[Sequence[str]] = None, progress=None, now: Optional[datetime] = None
+) -> dict:
     """THE ONE GATE BEFORE ANY SEND, by the owner's ruling: a send never prices from an export older than
     today (the US Central day). It does nothing when every named run's prices are from today. Otherwise
     it runs the refresh `#/pricing` runs (`do_prices_refresh`, with these runs added) and
@@ -9823,13 +9826,16 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
     one is refused without a refresh that could not change it. A mark-down send is out of scope: its
     prices come from a live read that `_markdown_fresh` holds to the same day.
 
+    `now` is the press's own instant (`store/clock.judging_moment`), read once for the whole press. "Today" is
+    its day, before the refresh and after it.
+
     IT ANSWERS WHAT IT DID, for the send's receipt: `{"ran": False, "export_day"}` when nothing was
     old, `{"ran": True, "ok": True, "was", "export_day"}` after a refresh (ISO days, US Central; `was` is None
     when the oldest export's day is unknown).
     """
     opened = [run_files.open_run(_open_run(str(name))) for name in names]
     moments = run_files.export_moments(opened, overrides)
-    stale = run_files.stale_runs(opened, overrides)
+    stale = run_files.stale_runs(opened, overrides, now)
     if not stale:
         return {"ran": False, "export_day": _day_iso(min(moments.values())) if moments else None}
     start = f"Nothing was sent. The prices come from {_export_words(min(stale.values()))}, and a send needs today's."
@@ -9850,7 +9856,7 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
             raise PipelineRefusal(HTTPStatus.CONFLICT, "join_first", sentence, {"join": owed})
     answer = do_prices_refresh(progress, history=None, also=[str(name) for name in names])
     reopened = [run_files.open_run(_open_run(str(name))) for name in names]
-    if not run_files.stale_runs(reopened):
+    if not run_files.stale_runs(reopened, now=now):
         return {
             "ran": True, "ok": True, "was": _day_iso(min(stale.values())),
             "export_day": _day_iso(min(run_files.export_moments(reopened).values())),

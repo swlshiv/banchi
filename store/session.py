@@ -132,6 +132,14 @@ class Snapshot:
         """Run before the card at `key` takes a new position (`store/queues.py` `keep_stand_down`)."""
         queues.keep_stand_down(self.review, self.parked, key, self.stand_down_lines, self.events_at)
 
+    def mark_old_stand_downs(self) -> None:
+        """Mark the closed entries written without one (`store/queues.py` `mark_old_stand_downs`). A history
+        line that will not read leaves them as they are: the act this write records does not need it."""
+        try:
+            queues.mark_old_stand_downs(self.review, self.parked, self.stand_down_lines, self.events_at)
+        except files.StoreError as exc:
+            files.log_cause("stand-down mark", exc)
+
     @property
     def queue_summary(self) -> str:
         """What every run report leads with (v2 §5.5)."""
@@ -271,6 +279,12 @@ class Store:
                 for rows in snapshot.tables:
                     db.flush_rows(rows)
                 db.append_events(conn, snapshot.inventory.events)
+                # AFTER BOTH, so the history read and the positions it names agree. A write that records
+                # an act is where an old stand-down gets its mark; a read never writes one.
+                if snapshot.inventory.events:
+                    snapshot.mark_old_stand_downs()
+                    db.flush_rows(snapshot.review.entries)
+                    db.flush_rows(snapshot.parked.entries)
                 # SAME TRANSACTION, SAME REASON: a posted price and the inventory/listing
                 # writes that went with it land together or not at all (D243).
                 db.append_postings(conn, snapshot.postings.entries)

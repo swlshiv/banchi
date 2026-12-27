@@ -78,7 +78,7 @@ from pipeline import corpus, decisions, games, join, merge, pricing, routing, se
 from pipeline import skus as skus_walk
 from pathlib import Path
 
-from store import master, files, postings, queues
+from store import clock, master, files, postings, queues
 from store.session import Store
 
 
@@ -1840,17 +1840,18 @@ def _write_merged(resolved, priced, choice, run_dir, args, say, zero=None):
 
 
 
-def _prices_from_today(named, overrides, say) -> bool:
+def _prices_from_today(named, overrides, say, now=None) -> bool:
     """False, with its sentence said, when the send's prices are older than today and could not be
     refreshed. THE ONE DOOR EVERY SEND PASSES THROUGH (the CLI, the runs sheet, `#/pricing`): the
-    refresh itself is `pipeline_routes.refresh_before_send`, imported only when a run is stale."""
-    if not runs.stale_runs([runs.open_run(path) for path in named], overrides):
+    refresh itself is `pipeline_routes.refresh_before_send`, imported only when a run is stale.
+    `now` is the instant a send press judges by (`--judged-at`); without one, today is this command's own."""
+    if not runs.stale_runs([runs.open_run(path) for path in named], overrides, now):
         return True
     from server import pipeline_routes
 
     try:
         done = pipeline_routes.refresh_before_send(
-            [runs.open_run(path).name for path in named], overrides, lambda step, *_: say(f"refresh          {step}")
+            [runs.open_run(path).name for path in named], overrides, lambda step, *_: say(f"refresh          {step}"), now
         )
     except pipeline_routes.PipelineRefusal as refusal:
         say(cmd_session.with_session_hint(str(refusal), refusal.code))
@@ -1953,7 +1954,8 @@ def run(args, say) -> int:
     named = args.run_dir if isinstance(args.run_dir, list) else [args.run_dir]
     if not named:
         return run_prices_only(args, say)
-    if not _prices_from_today(named, args.export if len(named) == 1 else None, say):
+    judged_at = clock.parse(getattr(args, "judged_at", None))
+    if not _prices_from_today(named, args.export if len(named) == 1 else None, say, judged_at):
         return 1
     if len(named) > 1:
         return run_merged(args, say)

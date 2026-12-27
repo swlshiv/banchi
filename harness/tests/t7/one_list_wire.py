@@ -2195,7 +2195,7 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
     checks.note("")
     checks.note("SEND, TYPED PRICE ONLY — a live listing's typed price needs no new copy, and meets the same checks")
 
-    def press(price: str, *, reading_at: Optional[int]):
+    def press(price: str, *, reading_at: Optional[int], told: bool = False):
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             _one_copy_live(checks, portal)
@@ -2205,7 +2205,7 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
                 "runs": [],
                 "confirm": True,
                 "prices": [{"sku": ARTICUNO_SKU, "price": price, "was": "22.03"}],
-            }))
+            }), any_error=told)
             return outcome, _rows(portal), [(p["price"], p["replaced"], p["source"]) for p in _postings(ARTICUNO_SKU)]
 
     with _case(checks, "send: typed price, no new copy, fresh reading"):
@@ -2216,9 +2216,11 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
         checks.equal(postings, [("22.03", None, "emit"), ("24.00", "22.03", "emit-price")],
                      "and posts as \"emit-price\", naming the 22.03 it replaced")
     with _case(checks, "send: typed price, no new copy, reading from yesterday"):
-        outcome, rows, postings = press("24.00", reading_at=_yesterday_at())
-        checks.equal(outcome, ("refused", "readings_stale"),
+        outcome, rows, postings = press("24.00", reading_at=_yesterday_at(), told=True)
+        code, _, said = str(outcome[1]).partition(": ")
+        checks.equal((outcome[0], code), ("refused", "readings_stale"),
                      "a typed price over a reading from an earlier day is refused readings_stale")
+        checks.ok("suggest" not in said.lower(), "the refusal of a typed price never speaks of a suggestion", said)
         checks.equal((rows, postings), ({}, [("22.03", None, "emit")]), "and nothing reaches TCGplayer or the postings")
     with _case(checks, "send: typed price, no new copy, past the cap"):
         outcome, rows, postings = press("40.00", reading_at=None)

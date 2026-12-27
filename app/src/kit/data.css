@@ -95,6 +95,10 @@
 }
 .bn-datalink:hover { color: var(--bn-accent); text-decoration-color: currentColor; }
 .bn-datalink:focus-visible { outline: 2px solid var(--bn-line-focus); outline-offset: 2px; }
+/* `LineLink`: underlined at rest, and its ring is drawn inside the link, where a line that is cut cannot clip it. */
+.bn-datalink.bn-datalink-line { text-decoration-color: currentColor; text-decoration-thickness: auto; text-underline-offset: 2px; }
+.bn-datalink.bn-datalink-line:hover { color: var(--bn-ink); }
+.bn-datalink.bn-datalink-line:focus-visible { outline-color: var(--bn-accent); outline-offset: calc(-1 * var(--bn-ring-w)); }
 
 /* ---- CardLine: the name, then set, number, finish, rarity ------------------------------------- */
 .bn-cardline { display: inline-flex; min-width: 0; max-width: 100%; }
@@ -397,6 +401,8 @@
    The same pointer-and-width test `tokens.css` raises `--bn-control-h-sm` on. */
 @media (max-width: 767px), (hover: none) and (pointer: coarse) {
   .bn-datalink { display: inline-flex; align-items: center; min-height: var(--bn-control-h-sm); }
+  /* A link in a line stays in the line, or the cut would drop it whole. Its screen gives it the thumb's room. */
+  .bn-datalink.bn-datalink-line { display: inline; }
   .bn-filtercount-clear { display: inline-flex; align-items: center; min-height: var(--bn-control-h-sm); }
 }
 
