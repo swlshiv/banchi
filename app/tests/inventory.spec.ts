@@ -3254,7 +3254,8 @@ test('over the Retire dialog, Tab reaches the presses of the standing messages, 
   const refusal = page.locator('.bn-toasts .bn-toast-refusal')
   for (let press = 0; press < 24 && (await stopped()) !== 'refusal Dismiss'; press += 1) await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
-  await expect(refusal, 'Enter on the reached Dismiss left the refusal standing').toHaveCount(0)
+  /* A dismissed toast keeps a blank box, marked `data-leaving`, while another toast stands. */
+  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'Enter on the reached Dismiss left the refusal standing').toHaveCount(0)
   await expect(dialog, 'dismissing the message by keyboard closed the dialog').toBeVisible()
 })
 
