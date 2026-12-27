@@ -250,7 +250,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
     case 'prices_stale':
       return 'These prices are from an earlier day and could not be refreshed, so nothing was sent.'
     case 'readings_stale':
-      return 'The market prices behind some suggestions are from an earlier day, so nothing was sent.'
+      /* TRUE FOR A TYPED PRICE AS FOR A KEPT SUGGESTION: the refusal stops either. */
+      return `The market prices behind some cards on this list are from an earlier day, so nothing was ${press?.download ? 'written' : 'sent'}.`
     case 'corpus_moved':
       return `The file with your typed prices changed since this screen read it, so nothing was ${press?.download ? 'written' : 'sent'}.`
     case 'suggestion_changed':
@@ -2798,6 +2799,14 @@ export function SendCard({
     onPress()
     void live.checkNow()
   }
+  /* ON A SEND REFUSED FOR AN OLD MARKET READING the live check writes today's readings, and the list is read again: a
+     read of the list alone leaves the old reading in place. A check that fails keeps the refusal and says why below. */
+  const refreshPrices = async () => {
+    onPress()
+    if ((await live.checkNow()) === null) return
+    setFailure((now) => (now?.code === 'readings_stale' ? null : now))
+    onReread()
+  }
 
   const takeBack = async (stamp: string) => {
     setTakingBack(true)
@@ -3086,6 +3095,19 @@ export function SendCard({
           {/* SAID BEFORE HE TYPES: every save after this refusal is refused too, and the read drops what it did not save. */}
           {failure.code === 'corpus_moved' ? 'Reading the prices again drops each price that could not be saved.' : null}
         </Refusal>
+      ) : failure.code === 'readings_stale' ? (
+        <Refusal
+          compact
+          className="send-failure"
+          title={refusalTitle(failure.code, failure.data, failure.noAnswer, failure.press)}
+          code={failure.code}
+          detail={failure.message}
+          action={
+            <Button size="sm" icon="refresh" busy={live.checking} disabled={busy || live.checking} onClick={() => void refreshPrices()}>
+              Refresh Prices
+            </Button>
+          }
+        />
       ) : sendStopped !== null && expired === null ? null : expired !== null ? (
         <SignInNotice
           signIn={signIn}

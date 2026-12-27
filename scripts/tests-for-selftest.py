@@ -1662,8 +1662,8 @@ def planted_break_python_selected_red_unselected_green_clean_green() -> None:
 
 @case
 def planted_break_typescript_selected_red_unselected_green_clean_green() -> None:
-    """Class 7, TypeScript leg. A copy of app/ (node_modules linked from the checkout) and scripts/kit-adoption.mjs,
-    which tab-title.unit.ts runs. The selector names tab-title for app/src/tabTitle.ts; a throw at the end of
+    """Class 7, TypeScript leg. A copy of app/ (node_modules linked from the checkout), scripts/kit-adoption.mjs,
+    which tab-title.unit.ts runs, and the scripts/css-declarations.mjs it imports. The selector names tab-title for app/src/tabTitle.ts; a throw at the end of
     tabTitle.ts turns tab-title red and leaves dispenser green. Needs `npm ci --prefix app`."""
     CURRENT[0] = "planted_break_typescript_selected_red_unselected_green_clean_green"
     run = _current_run()
@@ -1685,7 +1685,8 @@ def planted_break_typescript_selected_red_unselected_green_clean_green() -> None
                     ignore=shutil.ignore_patterns("node_modules", "public", "dist", "test-results", "playwright-report"))
     os.symlink(node_modules, copy / "app" / "node_modules", target_is_directory=True)
     (copy / "scripts").mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / "scripts/kit-adoption.mjs", copy / "scripts/kit-adoption.mjs")
+    for script in ("kit-adoption.mjs", "css-declarations.mjs"):
+        shutil.copyfile(ROOT / "scripts" / script, copy / "scripts" / script)
     for suite in selected + unselected:
         code, out = unit_run(copy, suite)
         expect(code == 0, f"planted break (TypeScript), clean tree: {suite} is not green (exit {code}): {out[-160:]}")
