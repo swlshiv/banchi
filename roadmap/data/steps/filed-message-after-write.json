@@ -1,10 +1,10 @@
 {
   "title": "Hold a \"filed on the page\" message until the page write succeeds",
-  "status": "todo",
+  "status": "folded",
   "phase": "Guards to build",
   "why": "A session told a peer that its question was filed while the page write had been refused.",
-  "note": "Candidate check: a message naming a new page item number passes only after that item exists on the page. Not built.",
+  "note": "Folded into step page-told-before-write, which asks for the same check: a message that names a new page item passes only after that item exists on the page.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-23T02:14:38-06:00"
+  "updatedAt": "2026-12-26T18:24:13-06:00"
 }

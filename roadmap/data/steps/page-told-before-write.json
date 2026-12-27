@@ -3,8 +3,8 @@
   "status": "todo",
   "phase": "Audit: needs owner call",
   "why": "On 2026-12-19 the page writer sent an asking session the message that item 291 was on the page in the same batch of calls as the item write, and the write had been refused. It happened before with item 278.",
-  "note": "A guard idea for claude-settings: refuse a send_message that names a waiting page item until the page holds that item. Until then the writer sends the message in its own later call.",
+  "note": "A guard idea for claude-settings: refuse a send_message that names a waiting page item until the page holds that item. Until then the writer sends the message in its own later call. It holds step filed-message-after-write too, which asked for the same check on 2026-12-23.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-19T22:56:00-06:00"
+  "updatedAt": "2026-12-26T18:24:13-06:00"
 }
