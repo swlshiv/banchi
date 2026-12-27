@@ -3061,7 +3061,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const wellOf = (withFetch: boolean) => (
     <section className="orders-paste" aria-label="Add Orders">
       <label className="bn-field">
-        <span className="bn-field-label" title={`The order number, the buyer's name, the name on the parcel, the status, the date and each card's details are sent. Anything else, such as an address or an email, stays in this browser. An order with no source is stamped ${DEFAULT_ORDER_SOURCE}.`}>
+        <span className="bn-field-label" title={`The order number, the buyer's name, the name on the parcel, the status, the date and each card's details are sent.Anything else, such as an address or an email, stays in this browser. An order with no source is stamped ${DEFAULT_ORDER_SOURCE}.`}>
           Paste an order (JSON text)
         </span>
         <textarea
