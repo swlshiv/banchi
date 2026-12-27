@@ -603,6 +603,39 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     if (grab.current !== null && (busy || mode !== 'edit')) endDrag()
   }, [busy, mode, records, endDrag])
 
+  /* THE GRIP IS A DRAG HANDLE: a press-and-drag on it, with no destination to pick first. The
+     release lands the section in front of the section the pointer is left of, in whichever real
+     box it is over, and queues a draft move, the same step the picker queues. A press that never
+     travels 4px is a click and does nothing. */
+  const targetAt = useCallback(
+    (x: number, y: number, from: { box: number; section: number }): Dragging['target'] => {
+      const hit = document.elementFromPoint(x, y)
+      const boxEl = hit instanceof Element ? (hit.closest('[data-shelf-box]') as HTMLElement | null) : null
+      if (boxEl === null) return null
+      const toBox = Number(boxEl.dataset.shelfBox)
+      if (!(toBox > 0)) return null
+      /* The word for sections out of sight takes a drop whole: before the first one it stands for at the front, and
+         before the first one shown at the back. */
+      const word = hit instanceof Element ? (hit.closest('[data-shelf-word]') as HTMLElement | null) : null
+      let before: number | null = word === null ? null : Number(word.dataset.shelfSlot)
+      if (word === null) {
+        for (const el of boxEl.querySelectorAll<HTMLElement>('[data-shelf-slot]')) {
+          const r = el.getBoundingClientRect()
+          /* Past the last section shown, the drop lands before the first one the front word holds, not at the end. */
+          if (el.dataset.shelfWord === 'front' || x < r.left + r.width / 2) {
+            before = Number(el.dataset.shelfSlot)
+            break
+          }
+        }
+      }
+      /* Dropping where it already sits is no move. The box's own count, since the row may not draw every section. */
+      const total = byBox.get(toBox)?.sections_detail.length
+      if (toBox === from.box && (before === from.section || before === from.section + 1 || (before === null && from.section === total))) return null
+      return { box: toBox, before }
+    },
+    [byBox],
+  )
+
   /* AUTOSCROLL near the top and bottom edge of the window while a section is held, so a box
      below the fold is reachable. The scroller is the nearest scrolling ancestor of the map; the
      target is read again after each step because the content moved under the pointer. */
@@ -626,7 +659,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     }
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
-  }, [draggingNow])
+  }, [draggingNow, targetAt])
 
   /* U undoes the batch the receipt shows, the one `U` primitive (`kit/undo.ts`). */
   useUndoHotkey(() => (receipt === null ? null : () => void undo()))
@@ -657,34 +690,6 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     },
   }
 
-  /* THE GRIP IS A DRAG HANDLE (the owner's ruling: a press-and-drag on the grip, no destination
-     to pick first). The release lands the section in front of the section the pointer is left
-     of, in whichever real box it is over, and queues a draft move, the same step the picker
-     queues. A press that never travels 4px is a click and does nothing. */
-  const targetAt = (x: number, y: number, from: { box: number; section: number }): Dragging['target'] => {
-    const hit = document.elementFromPoint(x, y)
-    const boxEl = hit instanceof Element ? (hit.closest('[data-shelf-box]') as HTMLElement | null) : null
-    if (boxEl === null) return null
-    const toBox = Number(boxEl.dataset.shelfBox)
-    if (!(toBox > 0)) return null
-    /* The word for sections out of sight takes a drop whole: before the first one it stands for at the front, and before
-       the first one shown at the back. */
-    const word = hit instanceof Element ? (hit.closest('[data-shelf-word]') as HTMLElement | null) : null
-    let before: number | null = word === null ? null : Number(word.dataset.shelfSlot)
-    if (word === null) {
-      for (const el of boxEl.querySelectorAll<HTMLElement>('[data-shelf-slot]:not([data-shelf-word])')) {
-        const r = el.getBoundingClientRect()
-        if (x < r.left + r.width / 2) {
-          before = Number(el.dataset.shelfSlot)
-          break
-        }
-      }
-    }
-    /* Dropping where it already sits is no move. The box's own count, since the row may not draw every section. */
-    const total = byBox.get(toBox)?.sections_detail.length
-    if (toBox === from.box && (before === from.section || before === from.section + 1 || (before === null && from.section === total))) return null
-    return { box: toBox, before }
-  }
   const gripHandlers = {
     onGripDown: (event: ReactPointerEvent<HTMLElement>, box: number, section: number) => {
       if (busy || event.button !== 0) return
@@ -735,6 +740,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
 
   const editing = mode === 'edit'
   const dirty = moves.length > 0
+  const queuedLine = dirty ? `${moves.length} ${moves.length === 1 ? 'change' : 'changes'} queued.` : ''
 
   /* ONE CAUSE, SAID ONCE. A failed press (a Confirm, or the receipt's Undo while it shows) already draws the sentence
      of a full disk or a damaged store, so the re-read's notice draws its title and press alone. */
@@ -805,7 +811,10 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
               Confirm
             </Button>
             <p className="shelf-mode-line" role="status">
-              {`Editing the layout. ${dirty ? `${moves.length} ${moves.length === 1 ? 'change' : 'changes'} queued.` : gripHint ? 'Drag to move it, or press the arrow.' : 'Drag a section to move it.'}`}
+              {/* Beside the notice of a failed re-read the row holds the count alone, so the notice keeps its words. */}
+              {failure === null && mapUnread !== null && !unreadInReceipt
+                ? queuedLine
+                : `Editing the layout. ${queuedLine || (gripHint ? 'Drag to move it, or press the arrow.' : 'Drag a section to move it.')}`}
             </p>
           </>
         ) : (
@@ -1412,7 +1421,7 @@ function BoxSections({
     if (fit?.shape === shape) return
     const list = row.current?.querySelector('ol')
     if (list) setFit({ shape, slots: slotsFor(list) })
-  })
+  }, [fit, shape])
 
   const pages = slots > 0 && sections.length > slots ? pagesOf(sections.length, slots) : null
   const at = pages === null ? 0 : Math.min(page, pages.length - 1)
@@ -1461,9 +1470,8 @@ function MoreSections({
   const held = count(sections.length, 'Section')
   const inThem = count(sections.reduce((sum, d) => sum + d.count, 0), 'Card')
   return (
-    <li className="shelf-slot shelf-more" data-shelf-slot={before} data-shelf-word>
+    <li className="shelf-slot shelf-more" data-shelf-slot={before} data-shelf-word={toward}>
       {mark === before ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
-      {mark === null ? <span className="shelf-drop-mark" data-edge="end" aria-hidden="true" /> : null}
       <Button variant="tint" aria-label={`+${held}, ${inThem}. Show the next sections toward the ${toward}.`} onClick={onPress}>
         <span className="shelf-more-sections">+{held},</span>
         <span className="shelf-more-cards">

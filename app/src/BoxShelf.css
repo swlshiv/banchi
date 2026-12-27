@@ -138,7 +138,8 @@
   align-self: stretch;
   flex: 0 1 auto;
   gap: var(--bn-1);
-  min-width: 0;
+  /* As wide as the drop mark at least: a box with no sections has no other width to draw it in. */
+  min-width: var(--bn-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -405,6 +406,16 @@
   .shelf-answer-line .bn-notice-compact .bn-notice-text { grid-column: 2; min-height: 0; padding-block: 0; }
   .shelf-answer-line .bn-notice-compact .bn-notice-said { grid-column: 3; grid-row: 1; }
   .shelf-answer-line .bn-notice-compact .bn-notice-action { grid-column: 4; grid-row: 1; }
+  /* BESIDE THAT NOTICE IN LAYOUT THE BAR STAYS ONE ROW. The sentence and "What the server said" keep widths that hold
+     each in two lines, and the count of changes wraps before either is squeezed further. */
+  .shelf-mode-bar[data-editing]:has(> .shelf-answer-line) { flex-wrap: nowrap; }
+  .shelf-mode-line:has(~ .shelf-answer-line) { flex: 0 1 auto; min-width: min-content; margin-inline-start: 0; }
+  .shelf-mode-bar .shelf-mode-line ~ .shelf-answer-line { min-inline-size: min-content; }
+  .shelf-mode-line ~ .shelf-answer-line .bn-notice-compact {
+    grid-template-columns: auto minmax(6.5rem, 1fr) minmax(5rem, auto) auto;
+    column-gap: var(--bn-2);
+    padding-inline: var(--bn-2);
+  }
 }
 .shelf-answer {
   position: absolute;

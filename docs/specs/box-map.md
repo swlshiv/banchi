@@ -56,7 +56,8 @@ content digest for each (see Confirm below), and opens an empty draft. The switc
 is hidden while the draft is open. A drag or a pressed gap queues one move into the draft and
 writes nothing. The map redraws as the draft would leave it. "Cancel" throws the draft away.
 "Confirm" stays disabled until one move is queued. "Cancel", "Confirm" and the line that counts the
-queued changes stand in one bar, which stays at the top of the window while the boxes scroll.
+queued changes stand in one bar, which stays at the top of the window while the boxes scroll. Beside
+the notice that the map may be out of date, that line holds the count alone, so the bar stays one row.
 
 A new box that the draft makes does not exist until Confirm, so its sections carry no grip and no
 arrow. Its head says "Confirm before you move these again."
@@ -70,7 +71,9 @@ There are two ways to queue the same move:
   the target box, and the box takes an accent border. Nothing else on the map moves (D313). The page
   scrolls near the window's top and bottom edge while a section is held. Esc ends the drag. A drop on
   the slot that counts the sections toward the front lands before the first of them. A drop on the one
-  toward the back lands before the first section shown. To drop among hidden sections, draw them first.
+  toward the back lands before the first section shown. A drop past the middle of the last section
+  shown, where more stand toward the front, lands right after that section. To drop among hidden
+  sections, draw them first.
 - **Press the arrow beside the grip ("Move Section").** A bar opens with the section's name and card
   count. It offers what moves: "This Section", "This and the Next" (or "This and the N After It"), "The
   Whole Box" (a merge) and "Some Cards". Then it offers where: each other box, "Another Place in" the
