@@ -5142,6 +5142,14 @@ _MODEL_ROWS = (
             "capture",
         ),
     ),
+    (
+        "Take Back counts no copy of a mark beside a two-copy order that was marked and then filled by mistake", 3,
+        ("send", "read", "order two", "mark", "fill by mistake", "mark", "check", "ship"),
+    ),
+    (
+        "Take Back counts no later order's mark, given to it, while that order was filled by mistake", 4,
+        ("send", "read", "order two", "check", "order", "mark", "close", "fill by mistake"),
+    ),
     # NAMED LOW HOLDS, each with the events that end it.
     (
         "a fill recorded again ends the low offer that an undone fill left", 3,
