@@ -182,6 +182,12 @@
 /* `.bn-menu`'s own padding (`var(--bn-1)`, 4px) is sized for a list of menu items, not a column
    of field-height controls — the sheet gives its body room through the Sheet's own frame, which
    a popover does not have, so this panel gives itself the room instead. */
+.bn-filterbar-sheet-body { gap: var(--bn-2); }
+.bn-filterbar-sheet-body .bn-sort + .bn-hidetoggle { margin-top: var(--bn-3); }
+.bn-filterbar-sheet-body .bn-pick-chev { translate: -3px 0; }
+.bn-filterbar-sheet-body .bn-sort-dir svg { translate: -3px 0; }
+.bn-filterbar-sheet-body .bn-hidetoggle { padding-right: 13px; }
+.bn-filterbar-sheet-body .bn-hidetoggle-count { margin-left: auto; text-align: right; }
 .bn-menu.bn-filterbar-popover {
   min-width: 260px;
   max-width: min(340px, calc(100vw - 16px));
