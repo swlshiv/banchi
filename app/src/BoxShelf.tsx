@@ -813,7 +813,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             <p className="shelf-mode-line" role="status">
               {/* Beside the notice of a failed re-read the row holds the count alone, so the notice keeps its words. */}
               {failure === null && mapUnread !== null && !unreadInReceipt
-                ? queuedLine
+                ? queuedLine.replace(' ', '\u00a0')
                 : `Editing the layout. ${queuedLine || (gripHint ? 'Drag to move it, or press the arrow.' : 'Drag a section to move it.')}`}
             </p>
           </>
