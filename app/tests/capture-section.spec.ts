@@ -1095,6 +1095,8 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   // The screen picks the new section.
   await expect(sectionRow(page)).toContainText('Section 3 of 4')
   await expect(sectionNoteLine(page), 'control: the note names the new section at the press').toContainText(/Section 3\s*from card 13/)
+  const success = page.locator('.capture-section-note .capture-note-ok')
+  await expect(success.locator('svg'), 'control: the note of a landed S draws its check in the success style').toHaveCount(1)
 
   // A card removed from the closed section, which is what its count is there to prompt.
   await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
@@ -1127,6 +1129,10 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   await page.keyboard.press('Escape')
   await expect(sectionRow(page), 'control: the read shows the picked divider gone').toContainText('Your pick is gone.')
   await expect.soft(sectionNoteLine(page), 'the note still numbers a section that is gone').not.toContainText('from card')
+  await expect.soft(sectionNoteLine(page), 'the note does not say that the new section is gone').toContainText('The new section is gone.')
+  await expect.soft(page.locator('.capture-section-note svg'), 'a check is still drawn for a section that is gone').toHaveCount(0)
+  await expect.soft(success, 'the note about a section that is gone is in the success style').toHaveCount(0)
+  await expect.soft(sectionNoteLine(page), 'the note still counts a closed section').not.toContainText(/Section \d+ has/)
   await expect
     .soft(page.locator('.capture-quiet').filter({ hasText: /is now/ }), 'the note still renumbers around a section that is gone')
     .toHaveCount(0)
@@ -1139,6 +1145,17 @@ test('S at the back is the ordinary S, and sends no `after`', async ({ page }) =
   // The ordinary case renumbers nothing.
   await expect(page.locator('.capture-refused, .capture-note-ok').first()).toContainText('Section')
   await expect(page.locator('.capture-quiet').filter({ hasText: /is now/ })).toHaveCount(0)
+
+  // Every divider gets a new key and the sections other counts, so the screen cannot tell which section is new.
+  wire.otherWindow(respacedTo(sectionsHolding([4, 6, 2, 1, 0]), ['2', '14', '24', '28', '30']))
+  const read = page.waitForResponse(/\/boxes$/)
+  await page.keyboard.press('b')
+  await read
+  await page.keyboard.press('Escape')
+  await expect(sectionRow(page), 'control: the read shows the five sections').toContainText('of 5')
+  await expect.soft(sectionNoteLine(page), 'the note does not say that a section was started').toContainText('A section was started.')
+  await expect.soft(sectionNoteLine(page), 'the note names a number it cannot tell').not.toContainText(/\d/)
+  await expect(sectionNoteLine(page), 'the note says that a section is gone').not.toContainText(/\bgone\b/)
 })
 
 test('a stale pick on page load stops Capture at the section halt, and a press under it sends no capture', async ({ page }) => {
