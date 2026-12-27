@@ -302,6 +302,24 @@ def check_worklist_carries_live_listings(checks: Checks) -> None:
                 "the live-only reverse is carried too, with no run row under it, at its asking price",
             )
 
+            # A box delete removes a sold card's record and keeps its sale: it is still the last sale.
+            capture_server.do_capture(capture_payload(4))
+            _sell_card(4, 1, ARTICUNO_SKU, _noon(_day(3)))
+            capture_server.do_delete_box(4)
+            checks.equal(
+                [c.box for c in Store().read().inventory.in_state(master.SOLD) if c.sku == ARTICUNO_SKU], [],
+                "precondition: the sold Articuno card went with its box",
+            )
+            checks.equal(
+                _pinned(_live_row(pipeline_routes.do_pipeline_worklist([]), ARTICUNO_SKU)),
+                {
+                    "asking": "25.00", "last_sold_at": _day(3).isoformat(), "group": "at_rule",
+                    "price": "25.00", "source": "Live", "reason": "",
+                },
+                "a sale in a deleted box is the last sale: sold three days ago, so the card is not called "
+                "unsold and no price is suggested on that age",
+            )
+
 
 def check_worklist_without_runs_reads_newest_export(checks: Checks) -> None:
     """With no run on disk the worklist still carries `live`, and the asking price is the NEWER export's.
@@ -1408,6 +1426,31 @@ def check_send_zero_run_held_suggestion_takes_the_copy_off(checks: Checks) -> No
                           "and no suggested posting is written")
 
 
+def check_send_two_held_suggestions_read_as_two(checks: Checks) -> None:
+    """Two kept suggestions on held live cards, on a press with nothing left to do (their take-offs are in an earlier
+    file). The refusal names both, in the plural."""
+    checks.note("")
+    checks.note("SEND, TWO HELD SUGGESTIONS — the refusal of an empty press speaks of two cards")
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send: two held suggestions, nothing left"):
+            _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            for sku in (DUNSPARCE_SKU, ARTICUNO_SKU):
+                _typed(sku, {"withheld": "keeping"})
+            body = {"runs": [], "prices": [
+                {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"},
+                {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"},
+            ]}
+            written = _outcome(lambda: send_routes.do_send({**body, "download": True}), any_error=True)
+            checks.equal(written[0], "answered", f"precondition: the take-offs are written to a file (got {written[1]})")
+            # The first press's fetch rewrote the readings from the export, so the market is seeded again.
+            _seed_send_suggestions()
+            outcome = _outcome(lambda: send_routes.do_send({**body, "confirm": True}), any_error=True)
+            checks.ok(outcome[0] == "refused" and"are held, so their suggested prices stayed out of this send." in str(outcome[1]),
+                      "the refusal is worded for two held cards", repr(outcome))
+
+
 def check_worklist_no_runs_corrupt_corpus(checks: Checks) -> None:
     """With no run on disk and a corpus that cannot be read, the worklist says so: it answers
     `error: "corpus_unreadable"`, and its live row draws no suggestion from the default policy.
@@ -1845,10 +1888,40 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
                     confidence="high",
                 )
         _typed(DUNSPARCE_SKU, {"withheld": "keeping"})
+        rows = {one["sku"]: one for one in pipeline_routes.do_pipeline_worklist([])["skus"]}
+        under = {sku: str(rows.get(sku, {}).get("nothing_to_add") or "") for sku in (DUNSPARCE_SKU, ARTICUNO_SKU)}
+        checks.ok(under[ARTICUNO_SKU].startswith("Held back"), "control: a held card not kept off is under the held heading",
+                  under[ARTICUNO_SKU])
+        checks.ok(not any(words in under[DUNSPARCE_SKU] for words in ("Held back", "Review", "already at TCGplayer")),
+                  "a held card that is kept off is filed with what he keeps off, never under a heading that asks for "
+                  "Review or calls it listed", under[DUNSPARCE_SKU])
         answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]
         checks.equal(_pushed(DUNSPARCE_REVERSE_SKU), 1, "precondition: the undisputed card went")
         checks.equal((answer.get("disputed"), answer.get("disputed_copies")), (["Articuno - 161/159"], 1),
                      "a kept-off card is in no name and no count that asks for an answer in Review")
+
+    # TCGPLAYER ALREADY HOLDS EVERY COPY ON HAND, so nothing is held back from it: the row only asks for the answer in Review.
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _case(
+        checks, "send: a disputed card whose copies are all listed"
+    ):
+        _seed_sync()
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        seam_run(checks, [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")])
+        with Store().write() as writable:
+            writable.inventory.record_identification(
+                master.position_key(3, 2), name="Charizard", number="4", printed_total="102", confidence="high",
+            )
+
+        def said() -> str:
+            work = pipeline_routes.do_pipeline_worklist([])
+            row = next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
+            return " | ".join(str(row.get(key) or "") for key in ("held_for_read", "nothing_to_add"))
+
+        checks.ok("held back" in said().lower(), "control: with no copy listed, the row says it is held back", said())
+        _set_listing(DUNSPARCE_SKU, pushed=1)
+        line = said()
+        checks.ok("held back" not in line.lower(), "every copy is already listed, so no line says a copy is held back", line)
+        checks.ok("Review" in line, "and the row still asks for the card's answer in Review", line)
 
 
 def check_markdown_table_carries_group(checks: Checks) -> None:
@@ -2093,6 +2166,79 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
                 checks.equal(_rows(portal).get(ARTICUNO_SKU, ("", ""))[0], "1", f"{label}: Articuno's new copy goes")
                 checks.equal(_answer_for(DUNSPARCE_SKU), None, f"{label}: and no price is saved for Dunsparce")
 
+    # A CARD LEFT OUT FOR ITS TICK WAITS THE SAME WAY: its new copy and the move of its live one.
+    for label, market, value_line in (
+        ("a tick taken off, 2.06", "2.06", None),
+        ("a tick taken off, 2.20", "2.20", None),
+        ("a tick dropped in Needs you, 2.06", "2.06", "2.00"),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send: suggestion with new copies, {label}"):
+                names = _adding_world(checks, portal, runs_count=2)
+                _seed_send_suggestions()
+                _market_reading(DUNSPARCE_SKU, market, "2.40")
+                dropped = value_line is not None
+                if dropped:
+                    book = corpus.Corpus.read()
+                    book.value_line = value_line
+                    book.write()
+                tick = {"price": market, "asking": "2.50", "on": dropped, "group": "needs_you" if dropped else "suggested"}
+                pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: tick}})
+                checks.ok(DUNSPARCE_SKU in corpus.read_ticks(), f"precondition ({label}): the press on the tick is kept")
+                if dropped:
+                    pipeline_routes.do_pricing_ticks({"ticks": {}, "drop": [DUNSPARCE_SKU]})
+                body = _adding_send(names, market, **({"ticked": True} if dropped else {}))
+                outcome = _outcome(lambda body=body: send_routes.do_send(body), any_error=True)
+                checks.ok(outcome[0] == "answered", f"{label}: the rest of the press still goes", f"refused: {outcome[1]}")
+                if outcome[0] == "answered":
+                    checks.equal([(m["sku"], m.get("why")) for m in outcome[1].get("left_out") or []],
+                                 [(DUNSPARCE_SKU, "unticked")], f"{label}: Dunsparce is named under `left_out`")
+                checks.equal(_rows(portal).get(DUNSPARCE_SKU), None, f"{label}: no new copy is added and no live copy moves")
+                checks.equal(_rows(portal).get(ARTICUNO_SKU, ("", ""))[0], "1", f"{label}: Articuno's new copy goes")
+
+    # NO BOX ON THE ROW: copies to add, and the price he saved (2.50) is not the 2.65 TCGplayer shows now. No tick or
+    # second press answers that, and a second press moves the live copy to the saved price, so the words say so. The
+    # control saved 2.65, so its row has a box and it is named for what happened to it.
+    for label, saved, untick, price, typed in (
+        ("its tick taken off", "2.50", True, "2.06", {}),
+        ("its suggestion changed", "2.50", False, "2.40", {}),
+        ("its tick taken off, saved at TCGplayer's price", "2.65", True, "2.06", {}),
+        ("its tick taken off, a typed quantity of 0", "2.50", True, "2.06", {"quantities": {DUNSPARCE_SKU: 0}}),
+    ):
+        for runs_count in (1, 2):
+            with run_folder() as run, isolated_home(run), send_portal() as portal:
+                _seed_sync()
+                with _case(checks, f"send: saved price, {label}, {runs_count} run"):
+                    names = _adding_world(checks, portal, live_price="2.65", runs_count=runs_count)
+                    _seed_send_suggestions()
+                    _typed(DUNSPARCE_SKU, saved)
+                    if untick:
+                        pipeline_routes.do_pricing_ticks(
+                            {"ticks": {DUNSPARCE_SKU: {"price": "2.06", "asking": "2.65", "on": False, "group": "suggested"}}})
+                    try:
+                        answer = send_routes.do_send(dict(_adding_send(names, price), **typed))
+                        said, left = "", answer.get("left_out") or []
+                    except pipeline_routes.PipelineRefusal as caught:
+                        said, left = str(caught), (caught.data or {}).get("left_out") or []
+                    boxless = saved == "2.50"
+                    why = "saved_price" if boxless else "unticked"
+                    # `adds` false: a second press adds no copy and moves no price, so no sentence offers one.
+                    named = (saved, "2.65", not typed) if boxless else (None, None, None)
+                    checks.equal([(m["sku"], m.get("why"), m.get("saved"), m.get("live"), m.get("adds")) for m in left],
+                                 [(DUNSPARCE_SKU, why, *named)], f"{label}: why the card stayed out")
+                    checks.equal(_rows(portal).get(DUNSPARCE_SKU), None, f"{label}: no new copy is added and no live copy moves")
+                    if runs_count == 2:
+                        checks.equal((said, _rows(portal).get(ARTICUNO_SKU, ("", ""))[0]), ("", "1"), f"{label}: the other card goes")
+                        continue
+                    words = ("TCGplayer shows $2.65 now. Your saved price is $2.50, so its row has no tick box. To send a new price, type it."
+                             if typed else
+                             "TCGplayer shows $2.65 now. Sending again adds its new copies and moves its live copies to your saved price, $2.50. "
+                             "To keep $2.65, type it first.")
+                    checks.equal((words in said, "saved price" in said), (boxless, boxless),
+                                 f"{label}: the refusal names the saved price only for a row with no box")
+                    checks.ok("Tick it" not in said and "send again" not in said, f"{label}: it asks for no tick and no resend", said)
+
     for label, ticked in (("no kept tick", False), ("a kept tick", True)):
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
@@ -2314,6 +2460,7 @@ CHECKS = (
     check_send_with_run_refuses_stale_readings,
     check_send_held_suggestion_left_out,
     check_send_zero_run_held_suggestion_takes_the_copy_off,
+    check_send_two_held_suggestions_read_as_two,
     check_worklist_no_runs_corrupt_corpus,
     check_worklist_live_listing_card_facts,
     check_worklist_new_copy_group,

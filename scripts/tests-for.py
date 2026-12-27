@@ -5,7 +5,7 @@
 
 Prints the repo-relative suites that load `<path>`, one per line, sorted:
 `harness/tests/tN_*.py` (a module with a top-level `run`), `harness/tests/t7/<group>.py` (a
-module with a top-level `CHECKS`), `app/tests/unit/*.unit.ts`, the browser specs `app/tests/*.spec.ts`
+module with a top-level `CHECKS`), `harness/tests/t7_box_map.py` in place of whole T7 (below), `app/tests/unit/*.unit.ts`, the browser specs `app/tests/*.spec.ts`
 and the script self-tests (`scripts/*-selftest.py`, `scripts/*-selftest.sh`,
 `scripts/docs_audit/selftest_*.py`, which `docs-audit.py --self-test` runs). A file no suite reaches prints
 nothing and exits 0. Only a bad argument exits nonzero. When unsure it selects more: an
@@ -37,6 +37,10 @@ THE REACH RULES (each is a case of `scripts/tests-for-selftest.py`):
 - What a group loads only inside a check body reaches that group, and the aggregator that runs it, alone.
 - A `tN_*.py` module with no top-level `run` is no suite: its checks run inside the aggregator. A module that cannot be
   parsed might be one, so it is printed.
+- When every group the aggregator runs is printed, `t7_box_map.py`, the one other module it runs, is printed in its
+  place: the consumer runs that file as a group, so each check runs once. The aggregator stays when a group is missing,
+  when it is the changed file, and when its `CHECK_ORDER` or a `<module>.CHECKS` it reads names anything else. A check
+  that `run` adds in another form is not seen here: a case of the self-test compares the two sets on the real tree.
 
 A BROWSER SPEC reaches a file by `scripts/browser-scope.py`'s spec map (`build_reverse_map`, `is_shared_surface`)
 and by the text reads of the spec and its helpers. A shared surface under `app/` reaches every spec, a gated spec
@@ -786,8 +790,36 @@ def kept_reach(root: Path, cache: Path) -> List[Tuple[str, Set[str]]]:
     return found
 
 
+def aggregator_parts(root: Path) -> Optional[Set[str]]:
+    """The files whose `CHECKS` hold every check the aggregator runs, or None when that cannot be told."""
+    try:
+        tree = ast.parse((root / AGGREGATOR).read_bytes())
+    except (OSError, SyntaxError, ValueError):
+        return None
+    order = [node.value for node in tree.body if isinstance(node, ast.Assign)
+             and any(isinstance(t, ast.Name) and t.id == "CHECK_ORDER" for t in node.targets)]
+    if len(order) != 1 or not isinstance(order[0], ast.Tuple):
+        return None
+    if not all(isinstance(el, ast.Starred) and _checks_of(el.value) for el in order[0].elts):
+        return None
+    names = {name for node in ast.walk(tree) for name in [_checks_of(node)] if name}
+    return {BOX_MAP if name == posixpath.basename(BOX_MAP)[:-3] else f"{GROUP_DIR}{name}.py" for name in names}
+
+
+def _checks_of(node: ast.AST) -> Optional[str]:
+    """`name` when the node is `name.CHECKS`."""
+    if isinstance(node, ast.Attribute) and node.attr == "CHECKS" and isinstance(node.value, ast.Name):
+        return node.value.id
+    return None
+
+
 def select(root: Path, target: str, cache: Path) -> List[str]:
-    return [suite for suite, files in kept_reach(root, cache) if target in files]
+    found = [suite for suite, files in kept_reach(root, cache) if target in files]
+    if AGGREGATOR in found and target != AGGREGATOR:
+        parts = aggregator_parts(root)
+        if parts and BOX_MAP in parts and parts - {BOX_MAP} <= set(found):
+            return [BOX_MAP if suite == AGGREGATOR else suite for suite in found]
+    return found
 
 
 def repo_relative(root: Path, raw: str) -> Optional[str]:

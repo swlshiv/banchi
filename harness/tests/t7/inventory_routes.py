@@ -21,7 +21,9 @@ from pipeline import join, setnames
 from server import capture_server, pipeline_routes
 from store import db, files, master
 from store.session import Store
+from harness.tests.t7.card_aim import _accepted, _digest, _home_and_server, _refused, _unnamed
 from harness.tests.t7.common import (
+    _bind,
     _as_http,
     _refusal_text,
     answers,
@@ -1234,6 +1236,17 @@ def check_inventory_recent_route(checks: Checks) -> None:
             "which a `{key, box, index, cid, name}` shape could carry",
         )
 
+        # THE DECK DRAWS THE FINISH THE CARD IS SOLD AS, so a card with a SKU carries its SKU's finish.
+        with Store().write() as snapshot:
+            _bind(snapshot, "1/2", "7000002")
+            snapshot.skus.entries["7000002"] = snapshot.skus.entries["7000002"]._replace(printing="Foil")
+        finished = capture_server.do_inventory_recent(2)["cards"]
+        checks.equal(
+            (finished["1/2"].get("listing") or {}).get("finish"), "Foil",
+            "Home's deck gets the finish of the card's SKU",
+        )
+        checks.ok(not (finished["1/3"].get("listing") or {}).get("finish"), "a card with no SKU gets no listing finish")
+
         # A sold card is skipped even though it is otherwise the newest named candidate.
         capture_server.do_mark_sold(1, 3, {"cid": cid_at(1, 3)})
         after_sale = capture_server.do_inventory_recent(2)
@@ -1864,6 +1877,18 @@ def check_box_claims(checks: Checks) -> None:
                 [f"Scarlet {game}" for game in games_in_box],
                 f"and every card of a box of {label} takes its own game's set",
             )
+
+    # AN OLD SCREEN'S WHOLE-BOX CLAIM never writes a card it did not show.
+    with _home_and_server() as (home, port):
+        capture_server.do_capture(capture_payload(6))
+        read = _digest(6)
+        capture_server.do_capture(capture_payload(6))  # the other device
+        _refused(checks, home, port, "PUT", "/inventory/6", {"note": "blue", "content_digest": read},
+                 (409, "box_changed"), "a whole-box claim naming the box before a card was added")
+        _unnamed(checks, home, port, "PUT", "/inventory/6", {"note": "blue"},
+                 "a whole-box claim that names no box as read")
+        _accepted(checks, port, "PUT", "/inventory/6", {"note": "blue", "content_digest": _digest(6)},
+                  "control: a whole-box claim naming the box as it stands")
 
 
 def check_place_neighbors(checks: Checks) -> None:
@@ -2944,6 +2969,29 @@ def check_section_names(checks: Checks) -> None:
                 f"after {label} {shape}, every divider that stayed keeps its own section's name",
             )
 
+    # AN OLD SCREEN'S SECTION SAVE never moves a divider or a name that another screen changed since.
+    with _home_and_server() as (home, port):
+        for _ in range(6):
+            capture_server.do_capture(capture_payload(3))
+        capture_server.do_put_box(3, {"sections": [1, 4]})
+        read = _digest(3)
+        capture_server.do_put_box(3, {"sections": [1, 3, 4]})  # the other device splits
+        _refused(checks, home, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}, "content_digest": read},
+                 (409, "box_changed"), "a names save from before the split")
+        # A sale moves no divider key, so `layout_token` alone would not see it, and a draft in card counts would.
+        read = _digest(3)
+        token = Store().read().inventory.layout_token(3)
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+        checks.equal(Store().read().inventory.layout_token(3), token, "precondition: the sale keeps the layout token")
+        _refused(checks, home, port, "PUT", "/boxes/3", {"sections": [1, 3, 4], "content_digest": read},
+                 (409, "box_changed"), "a sections save from before a sale")
+        _unnamed(checks, home, port, "PUT", "/boxes/3", {"sections": [1, 4]}, "a sections save that names no box as read")
+        _unnamed(checks, home, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}},
+                 "a names save that names no box as read")
+        _accepted(checks, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}, "content_digest": _digest(3)},
+                  "control: a names save naming the box as it stands")
+        _accepted(checks, port, "PUT", "/boxes/3", {"name": "Bulk"}, "control: a rename, which carries no layout,")
+
     # TWO DIVIDERS MOVED IN ONE SAVE KEEP BOTH NAMES, also where one lands exactly on the other's old start.
     for label, edit in (
         ("to new starts", [1, 5, 10]),
@@ -3199,7 +3247,7 @@ def check_card_decoration_one_home(checks: Checks) -> None:
         # "The ratchet"), so they must match on the shared fields and carry no listing facts.
         # `/inventory/copies` also leaves `neighbors` and `section_gaps` null on purpose.
         listing_keys = ("listing", "listing_differs", "reading_differs")
-        listing_routes = ("box", "card_row")
+        listing_routes = ("box", "card_row", "recent")
         shared = ("number_display", "label", "section", "place")
 
         def trim(record, name):
@@ -3250,13 +3298,14 @@ def check_card_decoration_one_home(checks: Checks) -> None:
 
         # A card with a SKU is the printing its SKU names, so the screen needs it beside the listing's name and number.
         checks.ok(
-            not (base_full.get("listing") or {}).get("printing"),
-            "a plain Near Mint SKU carries no printing", str(base_full.get("listing")),
+            not (base_full.get("listing") or {}).get("finish"),
+            "a plain Near Mint SKU carries no finish", str(base_full.get("listing")),
         )
         with Store().write() as snapshot:
             snapshot.skus.entries[sku] = snapshot.skus.entries[sku]._replace(condition="Near Mint Foil", printing="Foil")
         foil = capture_server.do_inventory_box(1)["cards"]["1/1"].get("listing") or {}
-        checks.equal(foil.get("printing"), "Foil", "the box route sends the printing of the card's SKU")
+        checks.equal(foil.get("finish"), "Foil", "the box route sends the finish of the card's SKU")
+        checks.ok("printing" not in foil, "and the finish has that one name on the wire", str(sorted(foil)))
 
 
     # A CARD MOVED TWICE. Its first old place says where it stands now, and a refusal there names that place.

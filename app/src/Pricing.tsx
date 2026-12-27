@@ -59,6 +59,7 @@ import {
   reholdCopies,
 } from './server'
 import type {
+  AskedByHand,
   DecisionsDocument,
   CorpusAnswer,
   MergedSku,
@@ -91,7 +92,7 @@ import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
 import { PricesAsOf, asOfOf, usePricesRefresh } from './PricesAsOf'
 import { afterWrite, corpusKind, rereadNow, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
 import { ClearPrices } from './ClearPrices'
-import { runBoxLabel } from './runScope'
+import { runPlaceLabel } from './runScope'
 import {
   markdownInHash,
   markdownSource,
@@ -105,7 +106,7 @@ import { forSale, soldSince } from './cardState'
 import { useCardCropWhenSeen } from './cardCrop'
 import { readUpload } from './csvUpload'
 import { absoluteDate, calendarDays, clockTime, relativeDate, stampDay } from './dates'
-import { moneyField, moneyGrouped } from './money'
+import { money, moneyField, moneyGrouped } from './money'
 import {
   Button,
   cropStyle,
@@ -149,7 +150,7 @@ import {
   SaidRegion,
 } from './kit'
 import type { FilterFacet, SortOption, SortValue } from './kit'
-import { dismissToast, toast } from './kit/toast'
+import { dismissToast, toast, ToastPress } from './kit/toast'
 import { PriceMovers } from './PriceMovers'
 import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
@@ -428,6 +429,11 @@ function targetOf(bucket: PricingSku['bucket']): 'overrides' | 'no_market_data' 
   return bucket === 'no_market_data' ? 'no_market_data' : 'overrides'
 }
 
+/** Whether the row is drawn under the heading of the cards held for a disputed read. */
+function underHeldHead(sku: PricingSku, head: string): boolean {
+  return (sku.held_for_read_copies ?? 0) > 0 && sku.nothing_to_add === head
+}
+
 /** Why this run adds no row for this SKU, as a heading — or null for the ordinary row. */
 function groupOf(sku: PricingSku): string | null {
   return sku.at_cap ? (sku.nothing_to_add ?? 'Nothing to add this run.') : null
@@ -491,6 +497,133 @@ function withRestored(
   }
   return { ...book, skus }
 }
+
+/** What one key of the price file says. An answer is its value and channel: the server dates it, and a hold's kept
+ *  answer (`before`) too. The file is written with its keys in order, so the order a key was built in says nothing. */
+function saidBy(one: unknown): string {
+  if (one === undefined || one === null) return ''
+  if (typeof one === 'object' && Object.keys(one).length === 0) return ''
+  const answer = typeof one === 'object' && 'value' in one ? (one as CorpusAnswer) : null
+  return JSON.stringify(answer === null ? one : [answer.value, answer.channel ?? 'price'], (key, held: unknown) => {
+    if (held === null || typeof held !== 'object' || Array.isArray(held)) return held
+    const said = Object.entries(held).filter(([name]) => key !== 'before' || name !== 'at')
+    return Object.fromEntries(said.sort())
+  })
+}
+
+/* THE POLICY KEYS ONE PRESS WRITES TOGETHER, so a read takes them or lays them as one. */
+const PRESSED_TOGETHER: readonly (readonly string[])[] = [
+  ['rule', 'basis'],
+  ['threshold', 'sub_threshold'],
+]
+
+/** `read` with each key that `mine` changed laid over it. The keys of one `together` group are one change.
+ *  `written` holds each other book this screen may have put in the file since `saved`. A key is changed where `mine`
+ *  differs from `saved` or from one of those, so a value put back to the saved one is a change too. A change the read
+ *  holds differently from all of them was changed by another writer: the read keeps it and `lost` names its first key. A
+ *  null `written` follows this screen's own write, so what was typed stands. */
+function layOver<T extends object>(
+  read: T,
+  saved: T,
+  mine: T,
+  written: readonly T[] | null,
+  together: readonly (readonly string[])[] = [],
+): { out: T; laid: boolean; lost: string[] } {
+  const out = { ...read } as Record<string, unknown>
+  const file = read as Record<string, unknown>
+  const now = mine as Record<string, unknown>
+  const books: readonly object[] = [saved, ...(written ?? [])]
+  const lost: string[] = []
+  let laid = false
+  const changes = new Map<string, readonly string[]>()
+  for (const key of new Set([now, ...books].flatMap((one) => Object.keys(one)))) {
+    const keys = together.find((group) => group.includes(key)) ?? [key]
+    changes.set(keys[0] as string, keys)
+  }
+  for (const [name, keys] of changes) {
+    const said = (one: object) => JSON.stringify(keys.map((key) => saidBy((one as Record<string, unknown>)[key])))
+    const his = said(now)
+    const theirs = said(file)
+    if (theirs === his || books.every((one) => said(one) === his)) continue
+    if (written !== null && books.every((one) => said(one) !== theirs)) {
+      lost.push(name)
+      continue
+    }
+    for (const key of keys) {
+      if (now[key] === undefined) delete out[key]
+      else out[key] = now[key]
+    }
+    laid = true
+  }
+  return { out: out as T, laid, lost }
+}
+
+/** A fresh read of the price file with what this screen holds and has not saved laid back over it (`layOver`). `book` is
+ *  null where the read is to be taken as it is. */
+function withUnsaved(
+  read: PricingCorpus,
+  saved: PricingCorpus,
+  mine: PricingCorpus,
+  written: readonly PricingCorpus[] | null,
+): { book: PricingCorpus | null; lost: readonly string[]; lostRule: boolean } {
+  const policy = layOver(read.policy, saved.policy, mine.policy, written?.map((one) => one.policy) ?? null, PRESSED_TOGETHER)
+  const skus = layOver(read.skus ?? {}, saved.skus ?? {}, mine.skus ?? {}, written?.map((one) => one.skus ?? {}) ?? null)
+  return {
+    book: policy.laid || skus.laid ? { ...read, policy: policy.out, skus: skus.out } : null,
+    lost: skus.lost,
+    lostRule: policy.lost.length > 0,
+  }
+}
+
+/** SAID WHERE ANOTHER WRITER CHANGED FIRST what was typed here and not saved: the list draws the file's word, so what
+ *  was typed is said in words. */
+function sayLost(
+  lost: readonly string[],
+  rule: boolean,
+  mine: PricingCorpus,
+  read: PricingCorpus,
+  names: ReadonlyMap<string, string | null>,
+): void {
+  const what = [...lost.map((sku) => names.get(sku) ?? 'one card'), ...(rule ? ['the price rule'] : [])]
+  if (what.length === 0) return
+  const price = (answer: CorpusAnswer | undefined) => {
+    const figure = typeof answer?.value === 'string' ? moneyField(answer.value) : null
+    return figure === null ? null : money(Number(figure))
+  }
+  const typed = price(mine.skus?.[lost[0] ?? ''])
+  const theirs = price(read.skus?.[lost[0] ?? ''])
+  if (what.length > 1) {
+    toast({
+      kind: 'refusal',
+      title: `${what.length} of your changes were not saved`,
+      body: `These were changed somewhere else first: ${what.join(', ')}. The list shows what was saved there. Make yours again to keep them.`,
+    })
+    return
+  }
+  toast({
+    kind: 'refusal',
+    title: `Your change to ${what[0]} was not saved`,
+    body:
+      typed !== null && theirs !== null
+        ? `You typed ${typed}. Somewhere else saved ${theirs} first, and the list shows that. Type yours again to use it.`
+        : 'It was changed somewhere else first, and the list shows that change. Make yours again to keep it.',
+  })
+}
+
+/** A price a send took to TCGplayer, with the asking price the screen showed then and the send's receipt. */
+type SentPrice = { readonly price: number | null; readonly was: number | null; readonly stamp: string }
+
+/* SKU -> the price this visit to the app sent. Held outside the screen, so a row still reads as sent after he leaves it and
+   comes back: the export keeps the old asking price until TCGplayer shows the new one. */
+const sentPrices = new Map<string, SentPrice>()
+
+function noteSent(prices: readonly { sku: string; price: string; was: string | null | undefined }[], stamp: string): void {
+  for (const one of prices) sentPrices.set(one.sku, { price: centsOf(one.price), was: centsOf(one.was), stamp })
+}
+
+/* Toasts that ask him to read the prices again. Held outside the screen, so the read takes them away also after he has
+   left Pricing and come back. */
+const readAgainToasts = new Set<number>()
 
 /** `sent` puts back an answer that was a sent suggestion (a released hold). Any other write is the owner's own, so
  *  the mark goes (`CorpusAnswer.source`), at the same figure too. */
@@ -779,7 +912,7 @@ function PickRuns({
       </p>
       <div className="pricing-runs-list">
         {order.map((row) => {
-          const label = runBoxLabel(row)
+          const label = runPlaceLabel(row)
           const day = row.created_at ? absoluteDate(row.created_at) : null
           const on = picked.has(row.run)
           return (
@@ -843,8 +976,9 @@ function LiveCount({ live, soldHere, age }: { live: number; soldHere: number | u
 }
 
 /* THE ROW THUMBNAILS ARE CROPPED TO THE CARD (D125): one card per call, only what an observer
-   has brought near the viewport, answered once per session. The 36x48 window is almost as tall as
-   the card, so 0.48 starts it at the card's top edge and cuts a little off the bottom. */
+   has brought near the viewport, answered once per session. The window (36x48, 40x48 on a touch
+   screen) is almost as tall as the card. 0.48 starts the narrow window at the card's top edge and
+   the touch window about 3px under it, and both cut a little off the bottom. */
 const THUMB_FOCUS = 0.48
 
 function PricingThumb({
@@ -1058,10 +1192,19 @@ export function Pricing() {
   /** SKUs whose kept tick was cleared since the last load. The server dropped it, but the load-time read still
    *  says `ticked`, so such a row draws its group's start until a new press (`pressTick`) replaces it. */
   const [listedDropped, setListedDropped] = useState<ReadonlySet<string>>(new Set())
+  /** A price typed on a listed card this visit, held here until a send. */
+  const [listedTyped, setListedTyped] = useState<Readonly<Record<string, string>>>({})
+  /** The rows typed over a saved price this visit, so typing a price never flips a Send box (D313). */
+  const [typedOverSaved, setTypedOverSaved] = useState<ReadonlySet<string>>(() => new Set())
+  /* THE PRICES THE OWNER TYPED ON THIS WORKLIST, THIS VISIT (round 6). Only these may ride a send
+     as a price change. Remembered nowhere, and spent by a send. */
+  const [typedHere, setTypedHere] = useState<ReadonlySet<string>>(() => new Set())
   /** The pricing corpus — one document for the store, and the authority (D86). */
   const [book, setBook] = useState<PricingCorpus | null>(null)
+  const bookNow = useRef(book)
+  bookNow.current = book
   /* A NUMBER ON A CARD'S ROW, THIS PRESS ONLY (D7, amended 2026-09-11): the copies that go in
-     this file, as typed. Blank is blank and not zero. Spent by the write. */
+     this file, as typed. Blank is blank and not zero. Spent by the write (`spendAsked`). */
   const [sendQty, setSendQty] = useState<Record<string, string>>({})
   const askedByHand = useCallback(
     (sku: string): number | undefined => {
@@ -1080,8 +1223,16 @@ export function Pricing() {
       return now
     })
   }, [])
-  const clearAsked = useCallback(() => setSendQty({}), [])
   const latestRows = useRef<readonly PricingSku[]>([])
+  /* A SEND OR A DOWNLOAD SPENDS THE NUMBERS IT CARRIED, as they stood at the press (`quantitiesAsked`), whatever the
+     screen shows when its answer lands. A number typed since stays, and so does one on a card that the answer left out.
+     On a card with live copies only a press that took its price spends a 0: cleared by any other, the next one would
+     move those copies. */
+  const spendAsked = useCallback((asked: AskedByHand, leftOut: readonly string[], priced: readonly string[]) => {
+    const spent = ([sku, text]: [string, string]) =>
+      asked.typed[sku] === text && !leftOut.includes(sku) && (!asked.holdsLive.includes(sku) || priced.includes(sku))
+    setSendQty((held) => Object.fromEntries(Object.entries(held).filter((box) => !spent(box))))
+  }, [])
 
   const toggleRun = useCallback((name: string) => {
     setPicked((held) => {
@@ -1096,6 +1247,8 @@ export function Pricing() {
   const [undo, setUndo] = useState<Undo[]>([])
   const nextUndoId = useRef(1)
   const toastOfField = useRef(new Map<string, number>())
+  /* Each undo entry's toast, by the entry's id: an entry taken back takes its words with it. */
+  const toastOfUndo = useRef(new Map<number, number>())
   const [holdFor, setHoldFor] = useState<string | null>(null)
   const holdAnchor = useRef<HTMLElement | null>(null)
   const holdButtons = useRef(new Map<string, HTMLButtonElement>())
@@ -1173,17 +1326,25 @@ export function Pricing() {
   const loadWalk = useRef(0)
   /** The digest of `inventory/prices.json` as this screen last saw it (D86's stale-write guard). */
   const revision = useRef<string>('')
-  /** Counts each time a receipt or a load sets `revision`, so a re-read that began before one cannot overwrite it. */
-  const revisionSeq = useRef(0)
+  /* EVERY BOOK THE FILE MAY HOLD BECAUSE ITS SAVE GOT NO ANSWER, with the digest that save named. A later refusal does
+     not take one back, so a read that shows it shows this screen's own change. */
+  const unanswered = useRef<{ book: PricingCorpus; against: string }[]>([])
   const takeRevision = useCallback((next: string) => {
     revision.current = next
-    revisionSeq.current += 1
+    /* A SAVE CAN STILL LAND ONLY WHILE THE FILE HAS THE DIGEST IT NAMED. Past a read of another digest, or an answered
+       write of this screen's own, it can land no more. */
+    unanswered.current = unanswered.current.filter((one) => one.against === next)
   }, [])
   const savedBook = useRef<PricingCorpus | null>(null)
   const inFlight = useRef(false)
   const failedBook = useRef<PricingCorpus | null>(null)
   /* THE SAVE THAT FAILED GOT NO ANSWER, so it may have committed: the Send line says so rather than "could not be saved". */
   const failedUnconfirmed = useRef(false)
+  /* THE SAVE THAT FAILED WAS REFUSED BECAUSE THE FILE HAD MOVED, so the next read of the file is its answer. */
+  const failedMoved = useRef(false)
+  /* The book the save in flight carries, and how many saves have answered. */
+  const sendingBook = useRef<PricingCorpus | null>(null)
+  const savesAnswered = useRef(0)
   /* THE BOXES BEING EDITED, by SKU: false after an erasure alone, true once a figure is put in. The first typed
      character still replaces the prefill after an erasure. */
   const touched = useRef(new Map<string, boolean>())
@@ -1233,16 +1394,46 @@ export function Pricing() {
     }
   }, [readView, stamp])
 
+  /** A FRESH READ OF THE PRICE FILE BECOMES THE BOOK, with what is not saved laid back over it (`withUnsaved`). `how`
+   *  is `drop` on a press that says it drops what is not saved, `own` after this screen's own Restore or Undo, and
+   *  `shared` where another writer may have changed the file. A save that failed stays said while its change is still
+   *  unsaved. A save refused because the file had moved is answered by this read, so what is left is saved. */
+  const takeRead = useCallback(
+    (held: { corpus: PricingCorpus; revision: string }, how: 'drop' | 'own' | 'shared') => {
+      const saved = savedBook.current
+      const mine = how === 'drop' || bookNow.current === saved ? null : bookNow.current
+      const written = [sendingBook.current, ...unanswered.current.map((one) => one.book)].filter((one) => one !== null)
+      const carried = mine === null || saved === null ? null : withUnsaved(held.corpus, saved, mine, how === 'own' ? null : written)
+      const next = carried?.book ?? held.corpus
+      const stillFailed = carried !== null && carried.book !== null && failedBook.current === mine && !failedMoved.current
+      bookNow.current = next
+      setBook(next)
+      takeRevision(held.revision)
+      savedBook.current = held.corpus
+      failedBook.current = stillFailed ? next : null
+      for (const id of readAgainToasts) if (!stillFailed || id !== saveToast.current) dismissToast(id)
+      readAgainToasts.clear()
+      if (!stillFailed) {
+        setSaveFailure(null)
+        dismissSaveToast()
+      }
+      return { book: next, mine, lost: carried?.lost ?? [], lostRule: carried?.lostRule ?? false }
+    },
+    [takeRevision, dismissSaveToast],
+  )
+
   /** Fetch the worklist and the corpus together (D103). A read opened by its stamp is fetched beside the
    *  worklist, so a link to a read with nothing in it can land on the one list. A read that cannot be had
-   *  leaves the one list drawn without it. */
-  const load = useCallback(async (wanted: ReadonlySet<string>, markdown: string | null) => {
+   *  leaves the one list drawn without it.
+   *  WHAT HE TYPED AND IS NOT SAVED STAYS (`takeRead`). Only a press that says it drops it (`dropUnsaved`) reads over it. */
+  const load = useCallback(async (wanted: ReadonlySet<string>, markdown: string | null, dropUnsaved = false) => {
     loadWalk.current += 1
     const mine = loadWalk.current
     setLoading(true)
     const answeredSaves = figureSaves.current.answered
+    const savesBefore = savesAnswered.current
     try {
-      const [worked, readTable, held] = await Promise.all([
+      const [worked, readTable, corpusRead] = await Promise.all([
         markdown === null ? getPricingWorklist([...wanted].sort()) : getPricingWorklist([...wanted].sort()).catch(() => null),
         markdown === null ? Promise.resolve(null) : getMarkdownTable(markdown),
         getPricingCorpus(),
@@ -1258,6 +1449,12 @@ export function Pricing() {
       const reads = wantsRead ? await getMarkdowns().catch(() => null) : null
       const newestRead = reads?.markdowns[0]
       const newestTable = newestRead === undefined ? null : await getMarkdownTable(newestRead.stamp).catch(() => null)
+      /* A SAVE THAT ANSWERED WHILE THIS READ WAS OUT may not be in it, so the price file is read once more. */
+      let held = corpusRead
+      for (let seen = savesBefore; seen !== savesAnswered.current; ) {
+        seen = savesAnswered.current
+        held = await getPricingCorpus()
+      }
       if (mine !== loadWalk.current) return
       const answer = worked
       const table = markdown === null ? newestTable : readTable
@@ -1268,15 +1465,22 @@ export function Pricing() {
       if (answeredSaves === figureSaves.current.sent) setPricesRead('read')
       setSheet(table)
       setSheetFor(markdown)
-      setBook(held.corpus)
+      const taken = takeRead(held, dropUnsaved ? 'drop' : 'shared')
       setClearable(held.clearable ?? null)
       setKept(keptOf(held))
-      takeRevision(held.revision)
-      savedBook.current = held.corpus
-      failedBook.current = null
       setFailure(null)
-      setSaveFailure(null)
-      dismissSaveToast()
+      if (taken.lost.length > 0) {
+        /* The card goes at what the other writer saved, so this visit's marks of a typed price leave it. */
+        const gone = new Set(taken.lost)
+        const stays = (held: ReadonlySet<string>) => new Set([...held].filter((sku) => !gone.has(sku)))
+        setTypedHere(stays)
+        setTypedOverSaved(stays)
+        setListedTyped((typed) => Object.fromEntries(Object.entries(typed).filter(([sku]) => !gone.has(sku))))
+      }
+      if (taken.mine !== null) {
+        const named = [...(answer?.live ?? []), ...(table?.skus ?? []), ...(answer?.skus ?? [])]
+        sayLost(taken.lost, taken.lostRule, taken.mine, held.corpus, new Map(named.map((one) => [one.sku, one.name])))
+      }
       setListedDropped(new Set())
       setUndo([])
       setShipTrouble(null)
@@ -1295,6 +1499,11 @@ export function Pricing() {
       }
     } catch (err) {
       if (mine !== loadWalk.current) return
+      /* A READ THAT FAILED TAKES NO ROW AWAY FROM UNDER A PRICE THAT IS NOT SAVED. */
+      if (!dropUnsaved && bookNow.current !== savedBook.current) {
+        setFailure(describeFailure(err))
+        return
+      }
       setWork(null)
       setSheet(null)
       setBook(null)
@@ -1303,7 +1512,7 @@ export function Pricing() {
     } finally {
       if (mine === loadWalk.current) setLoading(false)
     }
-  }, [takeRevision, dismissSaveToast])
+  }, [takeRead])
 
   const reload = useCallback(() => void load(picked, hashStamp), [load, picked, hashStamp])
   /* For an answer that lands late: it reads again what is on screen then, not what was on screen at its press. */
@@ -1313,14 +1522,14 @@ export function Pricing() {
   }, [reload])
   /* The digest of the typed prices this screen holds, as a press carries it. */
   const readRevision = useCallback(() => revision.current, [])
-  /* THE PERSON'S OWN RELOAD drops this read's failed press and its file's link. No other load drops a failed press. */
+  /* THE PERSON'S OWN RELOAD drops this read's failed press, its file's link and what is not saved. No other load does. */
   const pressReload = useCallback(() => {
     if (hashStamp !== null) {
       setPressTroubles((all) => without(all, hashStamp))
       setFilesWritten((all) => without(all, hashStamp))
     }
-    reload()
-  }, [hashStamp, reload])
+    void load(picked, hashStamp, true)
+  }, [hashStamp, load, picked])
 
   /* The load, and the read opened by its stamp: a stamp on the hash swaps the rows before its own load lands. */
   const loadKey = `${landed}:${stamp ?? ''}`
@@ -1369,7 +1578,7 @@ export function Pricing() {
       const next: LiveListing = {
         ...one,
         ticked: now.ticked,
-        ...(figuresRead ? { asking: now.asking, group: now.group, price: now.price, source: now.source, reason } : {}),
+        ...(figuresRead ? { asking: now.asking, sent_price: now.sent_price, sent_read: now.sent_read, group: now.group, price: now.price, source: now.source, reason } : {}),
       }
       return (Object.keys(next) as (keyof LiveListing)[]).every((key) => next[key] === one[key]) ? one : next
     }
@@ -1455,9 +1664,6 @@ export function Pricing() {
    *  server suggests: the field opens on it, and a typed price is held here until a send. A hold is
    *  stored, and so is a price typed on a card a run holds. */
   const isListed = useCallback((sku: string) => listed.has(sku), [listed])
-  const [listedTyped, setListedTyped] = useState<Readonly<Record<string, string>>>({})
-  /** The rows typed over a saved price this visit, so typing a price never flips a Send box (D313). */
-  const [typedOverSaved, setTypedOverSaved] = useState<ReadonlySet<string>>(() => new Set())
   /** The ticks pressed on a new copy this visit: SKU -> the figure the tick approved (`tickFigure`). Absent is unticked. */
   const [ticks, setTicks] = useState<Readonly<Record<string, string>>>({})
   /** THE TICKS PRESSED ON A LIVE LISTING'S SUGGESTION THIS VISIT, each with the suggested and asking prices it was
@@ -1553,20 +1759,24 @@ export function Pricing() {
     }
     /* A SAVE THAT HOLDS OR RELEASES A CARD MOVES THE TAKE-OFFS OWED, so the send card reads them again. */
     const holdsMoved = holdsOf(sent) !== holdsOf(savedBook.current)
+    const against = revision.current
+    sendingBook.current = sent
     void (async () => {
       try {
         /* THE PRICES ARE READ AGAIN WHATEVER THE SAVE CAME TO (`afterWrite`, D73): a save the server failed may still have been written. */
         /* THE RECEIPT IS TAKEN INSIDE THE WRITE, so the re-read it starts is the one that follows the receipt (`refreshCorpus`). */
         await afterWrite(async () => {
           try {
-            const answer = await putPricingCorpus(sent, revision.current)
+            const answer = await putPricingCorpus(sent, against)
             takeRevision(answer.revision)
+            savesAnswered.current += 1
             return answer
           } finally {
             if (figuresMoved) figureSaves.current.answered += 1
           }
         }, figuresMoved ? 'other' : corpusKind)
         savedBook.current = sent
+        unanswered.current = []
         failedBook.current = null
         setSaveFailure(null)
         dismissSaveToast()
@@ -1575,15 +1785,19 @@ export function Pricing() {
         /* A 5xx or a lost connection may have committed the save, so "Try again" is not said. The re-read leaves the field as typed
            whether the file holds that price or not (`refreshCorpus` never replaces the book), so the sentence asks only for a change to the field. */
         failedUnconfirmed.current = gotNoAnswer(err)
+        if (gotNoAnswer(err)) unanswered.current.push({ book: sent, against })
         const trouble = noAnswerFailure(err, unconfirmedPriceSave)
+        failedMoved.current = trouble.code === 'corpus_moved'
         setSaveFailure(trouble)
         /* SAID WHERE HE IS TYPING TOO: the line at the head of the list is off screen from a row far down it. */
         dismissSaveToast()
         if (trouble.code !== 'demo_read_only') {
           saveToast.current = toast(gotNoAnswer(err) ? noAnswerToast(err, unconfirmedPriceSave) : refusalToast(err, 'Your price change was not saved'))
+          if (trouble.code === 'corpus_moved') readAgainToasts.add(saveToast.current)
         }
       } finally {
         inFlight.current = false
+        sendingBook.current = null
         setSaving(false)
         /* Whatever the save came to: one the server failed may still have been written. */
         if (holdsMoved) reloadOwed.current()
@@ -1607,10 +1821,9 @@ export function Pricing() {
      * newer change, so a newer change on the same field retires the older toast. */
     const field = entry.kind === 'runcut' ? `runcut:${entry.run}` : entry.kind
     dismissToast(toastOfField.current.get(field) ?? -1)
-    toastOfField.current.set(
-      field,
-      toast({ kind: 'receipt', title, body, ttlMs: 8000, action: { label: 'Undo', kbd: 'U', onPress: () => undoByIdRef.current(id) } }),
-    )
+    const said = toast({ kind: 'receipt', title, body, ttlMs: 8000, action: { label: 'Undo', kbd: 'U', onPress: () => undoByIdRef.current(id) } })
+    toastOfField.current.set(field, said)
+    toastOfUndo.current.set(id, said)
   }, [])
 
   /** Set the STORE-WIDE floor. BOTH KEYS, ALWAYS: the line and what the half below it lists at
@@ -1663,9 +1876,6 @@ export function Pricing() {
   const saveFailed = useCallback(() => book !== null && failedBook.current === book, [book])
   const saveUnconfirmed = useCallback(() => failedUnconfirmed.current, [])
 
-  /* THE PRICES THE OWNER TYPED ON THIS WORKLIST, THIS VISIT (round 6). Only these may ride a send
-     as a price change. Remembered nowhere, and spent by a send. */
-  const [typedHere, setTypedHere] = useState<ReadonlySet<string>>(() => new Set())
   /* THE MARKS A CLEAR TOOK, by the clear's id, so its Restore or Undo puts them back as they were: a new copy's
      (`typedHere`), and a listed card's (`listedTyped`). */
   const typedCleared = useRef(new Map<string, { here: readonly string[]; listed: Readonly<Record<string, string>> }>())
@@ -1680,8 +1890,8 @@ export function Pricing() {
     setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
   }, [])
 
-  const afterSend = useCallback(() => {
-    clearAsked()
+  const afterSend = useCallback((asked: AskedByHand, leftOut: readonly string[], priced: readonly string[]) => {
+    spendAsked(asked, leftOut, priced)
     forgetTyped()
     /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the prices typed on listings and the ticks leave
        with the send, and the list reads again, so a sent suggestion stops reading as one. */
@@ -1689,8 +1899,20 @@ export function Pricing() {
     setTypedOverSaved(new Set())
     setTicks({})
     setListedTicks({})
-    reload()
-  }, [clearAsked, reload, forgetTyped])
+    reloadLatest.current()
+  }, [spendAsked, forgetTyped])
+
+  /** A send said these cards have no tick to go on. This tab's press on each is dropped: its box reads unticked until
+   *  the next load brings what the store holds. The entry holds no figure, so it matches no later read, and it keeps
+   *  the box on a row that has one only for a press (`offerable`). */
+  const lapseTicks = useCallback(
+    (skus: readonly string[]) => {
+      if (skus.length === 0) return
+      const none = { on: false, price: '', asking: null, group: 'needs_you' as const, load: loadKey }
+      setListedTicks((held) => ({ ...held, ...Object.fromEntries(skus.map((sku) => [sku, none])) }))
+    },
+    [loadKey],
+  )
 
   /** Write one or more answers as ONE undo entry (UN-12), pushing each one's previous value —
    *  including its ABSENCE — onto the undo stack together. Returns the entry's own id
@@ -1893,6 +2115,24 @@ export function Pricing() {
     },
     [answers, unpriced, listedTyped, listWouldHide],
   )
+  /** Whether a send took the saved price and TCGplayer has not shown it yet: the export still asks the old price.
+   *  The server says so off the send's receipt (`sent_price`), after a reload and on another device. Until that read
+   *  lands, this visit's own send says it. A check that did not find the price live takes the word back, and so does
+   *  an export read after TCGplayer's wait that asks the old price (`sent_read`). */
+  const wentOut = useCallback(
+    (sku: string): boolean => {
+      const stored = answers[sku] ?? unpriced[sku]
+      if (typeof stored !== 'string') return false
+      const kept = listed.get(sku)?.sent_price
+      if (kept !== undefined && centsOf(kept) === centsOf(stored)) return true
+      const sent = sentPrices.get(sku)
+      if (sent === undefined || centsOf(stored) !== sent.price || centsOf(listed.get(sku)?.asking) !== sent.was) return false
+      if (listed.get(sku)?.sent_read === sent.stamp) return false
+      const receipt = sends.status?.sends.find((one) => one.stamp === sent.stamp)
+      return receipt?.price_check?.missing.some((one) => one.sku === sku) !== true
+    },
+    [answers, unpriced, listed, sends.status],
+  )
   /** Whether a saved price starts this row's box unticked, before and after a price is typed over it. */
   const startsSaved = useCallback(
     (sku: string): boolean =>
@@ -2071,16 +2311,25 @@ export function Pricing() {
     (row: PricingSku): number | undefined => (waitsForTick(row) || (row.bucket === 'listable' && owesPrice(row)) ? 0 : askedByHand(row.sku)),
     [askedByHand, waitsForTick, owesPrice],
   )
-  /* WHAT THE PRESS SENDS: every drawn row with a figure typed on it, as SKU -> copies. */
-  const quantitiesAsked = useCallback((): Record<string, number> => {
-    const out: Record<string, number> = {}
+  /* WHAT THE PRESS SENDS BY HAND: every drawn row with a figure. A box is carried only when copies can go at its number:
+     not on a row with no copy here (a live listing of a batch that was not picked), on one that waits for a tick or a
+     price, or on one kept off TCGplayer. */
+  const quantitiesAsked = useCallback((): AskedByHand => {
+    const sent: Record<string, number> = {}
+    const typed: Record<string, string> = {}
+    const holdsLive: string[] = []
     for (const row of latestRows.current) {
       if (row.at_cap) continue
       const asked = askedFor(row)
-      if (asked !== undefined) out[row.sku] = asked
+      if (asked === undefined) continue
+      sent[row.sku] = asked
+      const text = sendQty[row.sku]
+      if (text === undefined || row.copies === 0 || waitsForTick(row) || owesPrice(row) || isWithheld(answerFor(row))) continue
+      typed[row.sku] = text
+      if (asked === 0 && liveOf(row).copies > 0) holdsLive.push(row.sku)
     }
-    return out
-  }, [askedFor])
+    return { sent, typed, holdsLive }
+  }, [askedFor, waitsForTick, owesPrice, sendQty, answerFor])
 
   /** THE OWNER'S VALUE LINE, off the store's price settings (`policy.value_line`), or null where the server sends none. */
   const valueLine = useMemo((): string | null => {
@@ -2278,6 +2527,12 @@ export function Pricing() {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by a whole load below. */
           step = 'send'
           const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
+          const left = new Set((answer.left ?? []).map((one) => (one as { sku?: string }).sku))
+          const inFile = new Set(result.skus ?? pushable.map((edit) => edit.sku))
+          noteSent(
+            pushable.filter((edit) => inFile.has(edit.sku) && !left.has(edit.sku)).map((edit) => ({ ...edit, was: askingOf.get(edit.sku) })),
+            stamp,
+          )
           const count = taken - (answer.left?.length ?? 0)
           setSentOuts((all) => new Map(all).set(stamp, count))
           setFilesWritten((all) => without(all, stamp))
@@ -2307,7 +2562,7 @@ export function Pricing() {
         setPush('idle')
       }
     })()
-  }, [push, stamp, pushable, dirty, saving, book, kind, typedHere, takeRevision, holds, wasSent, forgetTyped])
+  }, [push, stamp, pushable, dirty, saving, book, kind, typedHere, takeRevision, holds, wasSent, forgetTyped, askingOf])
 
   /* THE HOLD ENDS WHEN A CHECK HAS ANSWERED AND THE STATUS READ AFTER IT SAYS THIS MARK-DOWN IS LIVE OR IS NOT. */
   useEffect(() => {
@@ -2585,7 +2840,8 @@ export function Pricing() {
       if (going <= 0) continue
       const offered = offerPrice(row)
       const price = centsOf(offered ?? (typeof standing === 'string' ? (moneyField(standing) ?? standing) : suggestionFor(row))) ?? 0
-      if (offered === null && typeof standing === 'string' && !sentSuggestions.has(row.sku)) {
+      /* TYPED BY HIM THIS VISIT. A price saved before it goes at its figure and is not counted as his typing. */
+      if (offered === null && typeof standing === 'string' && typedHere.has(row.sku)) {
         t.typed += going
         t.typedCents += going * price
       } else {
@@ -2607,7 +2863,7 @@ export function Pricing() {
       }
     }
     return { ...t, copies: t.fresh + t.typed, changes: t.up + t.down }
-  }, [source.kind, oneList, listed, rows, answerFor, offerPrice, askedFor, shareOf, suggestionFor, priceChanges, listedChanges, sentSuggestions])
+  }, [source.kind, oneList, listed, rows, answerFor, offerPrice, askedFor, shareOf, suggestionFor, priceChanges, listedChanges, typedHere])
 
   /* THE LIVE COPIES A LISTING ROW MOVES (the owner's ruling, round 7): a new copy of a card
      already live carries the stored price, and the live copies move with it. */
@@ -2838,7 +3094,7 @@ export function Pricing() {
         input.value = price
         flash(input)
       }
-      toast({ kind: 'receipt', title, body, action: { label: 'Undo', onPress: () => undoByIdRef.current(id) } })
+      toastOfUndo.current.set(id, toast({ kind: 'receipt', title, body, action: { label: 'Undo', onPress: () => undoByIdRef.current(id) } }))
     },
     [writeMany],
   )
@@ -2872,10 +3128,19 @@ export function Pricing() {
             }
           }
         }
+        /* A CARD THE NEW RULE CANNOT PRICE LOSES ITS PRICE AND DROPS OUT OF THE SEND. A typed price, a hold and the floor's
+           half do not go by the rule, so they are not counted. */
+        const dropped = missing.filter((row) => {
+          const answer = priceAnswer(row)
+          return row.add_to_quantity > 0 && row.bucket !== 'sub_threshold' && typeof answer !== 'string' && !isWithheld(answer)
+        }).length
         setNote(
-          missing.length === 0
+          dropped === 0
             ? null
-            : { sku: '', text: `${missing.length} of ${copyRows.length} rows have no price in that column and were left alone.` },
+            : {
+                sku: '',
+                text: `${dropped} ${dropped === 1 ? 'card has' : 'cards have'} no price under this rule and ${dropped === 1 ? 'is' : 'are'} not in the next send.`,
+              },
         )
         return
       }
@@ -3064,6 +3329,7 @@ export function Pricing() {
     if (top === undefined) return
     applyReversal(top)
     setUndo(rest)
+    dismissToast(toastOfUndo.current.get(top.id) ?? -1)
   }, [undo, applyReversal])
 
   /** A SPECIFIC PRESS, BY ID (finding #2): a toast's own Undo calls this with the id it was
@@ -3077,6 +3343,7 @@ export function Pricing() {
       if (top === undefined) return
       applyReversal(top)
       setUndo((stack) => stack.filter((entry) => entry.id !== id))
+      dismissToast(toastOfUndo.current.get(id) ?? -1)
     },
     [undo, applyReversal],
   )
@@ -3207,7 +3474,7 @@ export function Pricing() {
           setListedTyped((typed) => ({ ...typed, [sku.sku]: back }))
           if (keptOn(sku.sku)) dropTick(sku)
         }
-        toast({
+        const said = toast({
           kind: 'receipt',
           title: `Released ${sku.name}`,
           /* THE TOAST SAYS WHAT THE NEXT SEND WILL DO (`releasedSays`). */
@@ -3215,6 +3482,7 @@ export function Pricing() {
           ttlMs: 8000,
           action: { label: 'Undo', kbd: 'U', onPress: () => undoByIdRef.current(id) },
         })
+        toastOfUndo.current.set(id, said)
         return
       }
       openHold(sku)
@@ -3312,13 +3580,14 @@ export function Pricing() {
         return next
       })
       setHoldFor(null)
-      toast({
+      const said = toast({
         kind: 'receipt',
         title: `Kept off TCGplayer: ${sku.name}`,
         body: reason === 'keeping' ? undefined : WITHHOLD_LABELS[reason], // the title already says it; the chip's imperative is not a status
         ttlMs: 8000,
         action: { label: 'Undo', kbd: 'U', onPress: () => undoByIdRef.current(id) },
       })
+      toastOfUndo.current.set(id, said)
     },
     [write, book],
   )
@@ -3435,24 +3704,20 @@ export function Pricing() {
     if (stamp !== null) return 'Live listings'
     if (run === null) return null
     const row = detail !== null && detail.run === run ? detail : runs.find((r) => r.run === run)
-    return row === undefined ? null : runBoxLabel(row)
+    return row === undefined ? null : runPlaceLabel(row)
   }, [stamp, run, detail, runs])
   const worklistName =
     scopeName ?? 'the cards on this screen'
 
-  /** Re-read what may still be cleared, the clears the server still remembers, and, after a save, a clear or its Undo that the server answered, the digest — NOT the answers (StrictMode
-   *  runs an updater twice, and adopting them there re-dirtied the screen; see D168's receipt case). Only a read after such an answered write takes the digest (D86; `corpusKind` names it); `load` takes it with the book it swaps in.
-   *  It is NOT taken after a write the server refused or never answered, while a save has failed, or over a receipt that landed after the read began: a revision taken from a file that moved
-   *  under a book this screen still holds would let the next wholesale save overwrite the other writer. The stale revision
-   *  keeps that save refused (`corpus_moved`) until the person reads the file again. */
+  /** Re-read what may still be cleared and the clears the server still remembers. NOT the answers (StrictMode runs an updater
+   *  twice, and adopting them there re-dirtied the screen; see D168's receipt case), and so NOT the digest either: this read's
+   *  prices are not drawn, another writer may have moved them, and a send trusts the digest as the prices this screen showed
+   *  (D86). Each save, apply, clear and Undo answers with its own revision, and `load` takes one with the book it swaps in. */
   const refreshCorpus = useCallback(async (kind: WriteKind) => {
     if (kind !== 'corpus' && kind !== 'refresh' && kind !== 'other') return
-    const began = revisionSeq.current
     const answer = await getPricingCorpus()
     setClearable(answer.clearable ?? null)
     setKept(keptOf(answer))
-    /* A RE-READ THAT BEGAN BEFORE A NEWER RECEIPT NEVER LANDS OVER IT: the file it read is the older one, and its digest would roll the revision back and refuse the next save. The receipt of the write that started the read is taken before it begins. */
-    if (kind === 'corpus' && failedBook.current === null && revisionSeq.current === began) revision.current = answer.revision
   }, [])
   /* A WRITE'S RE-READ (`afterWrite`, D73): a save, a clear, its Undo or a Refresh Now, whatever it came to, reads the clearable list and the kept clears again. A tick or a send leaves them as read. */
   useRereadOnWrite(refreshCorpus)
@@ -3462,6 +3727,13 @@ export function Pricing() {
    *  to walk into the fields, only which SKUs came back — so this reads the corpus fresh and
    *  takes each restored SKU's answer off IT, the same "the response decides which rows come
    *  back" rule `withRestored` already follows for the toast's own path. */
+  /* A refusal because the prices moved carries the press that reads them again, under its sentence, which is too long to
+     share a row with it. That read keeps what is not saved, and takes the refusal down. */
+  const sayRefused = useCallback((input: Parameters<typeof toast>[0], code: string) => {
+    if (code !== 'corpus_moved') return void toast(input)
+    readAgainToasts.add(toast({ ...input, extra: <ToastPress onPress={() => reloadLatest.current()}>Read Prices Again</ToastPress> }))
+  }, [])
+
   const restoring = useRef(false)
   const [restoreBusy, setRestoreBusy] = useState(false)
   const doRestoreClear = useCallback(async (clear: KeptClear) => {
@@ -3477,14 +3749,13 @@ export function Pricing() {
       )
       const held = await getPricingCorpus()
       setKept(keptOf(held))
-      takeRevision(held.revision)
-      savedBook.current = held.corpus
-      setBook(held.corpus)
+      /* A PRICE TYPED AND NOT SAVED STAYS over the restored file (`takeRead`). */
+      const now = takeRead(held, 'own').book
       retype(clear.id, back.restored)
       setClearable(held.clearable ?? null)
       for (const sku of back.restored) {
         const input = inputs.current.get(sku)
-        const was = held.corpus.skus?.[sku]
+        const was = now.skus?.[sku]
         /* A field that follows its row keeps its typing mark, so one being typed in stays alone. */
         if (input === undefined || was === undefined || fieldFollows(sku)) continue
         touched.current.delete(sku)
@@ -3501,16 +3772,17 @@ export function Pricing() {
     } catch (err) {
       const trouble = describeFailure(err)
       /* A 5xx or a lost connection may have put the answers back, so "Not undone" would be false. */
-      toast(
+      sayRefused(
         gotNoAnswer(err)
           ? noAnswerToast(err, () => unconfirmedRestore(clear.count))
           : { kind: 'refusal', tone: failureTone(trouble), title: 'Not undone', body: screenLine(trouble) },
+        trouble.code,
       )
     } finally {
       restoring.current = false
       setRestoreBusy(false)
     }
-  }, [takeRevision, listed, fieldFollows, retype])
+  }, [takeRead, listed, fieldFollows, retype, sayRefused])
 
   /** A clear landed: drop those answers, clear the fields, re-read, and offer the way back. */
   const onCleared = useCallback(
@@ -3559,15 +3831,12 @@ export function Pricing() {
                   return answer
                 }, corpusKind)
                 const kept = savedBook.current
-                if (kept !== null) {
-                  const next = withRestored(kept, back.restored, result.cleared)
-                  savedBook.current = next
-                  setBook(next)
-                }
+                const now =
+                  kept === null ? null : takeRead({ corpus: withRestored(kept, back.restored, result.cleared), revision: back.revision }, 'own').book
                 retype(result.clear_id, back.restored)
                 for (const sku of back.restored) {
                   const input = inputs.current.get(sku)
-                  const was = result.cleared[sku]
+                  const was = (now?.skus ?? result.cleared)[sku]
                   if (input === undefined || was === undefined || listed.has(sku) || fieldFollows(sku)) continue
                   input.value = typeof was.value === 'string' ? was.value : String(was.value ?? '')
                   flash(input)
@@ -3579,14 +3848,14 @@ export function Pricing() {
                 })
               } catch (err) {
                 /* A 5xx or a lost connection may have put the answers back, so the server's "Try again" is not said. */
-                toast(noAnswerToast(err, unconfirmedPriceUndo))
+                sayRefused(noAnswerToast(err, unconfirmedPriceUndo), describeFailure(err).code)
               }
             })()
           },
         },
       })
     },
-    [takeRevision, listed, backed, fieldFollows, typedHere, retype],
+    [takeRevision, takeRead, listed, backed, fieldFollows, typedHere, retype, sayRefused],
   )
 
   const activePreset = PRESETS.find((p) => p.rule === doc?.rule && p.basis === doc?.basis) ?? null
@@ -3847,16 +4116,24 @@ export function Pricing() {
 
   /* THE SLIM BAR (D277, Q4): where pricing stands and the one press. Its height is published so
      the list clears it where it is pinned to the bottom, on a phone. */
-  const barObserver = useRef<ResizeObserver | null>(null)
+  const barUnwatch = useRef<(() => void) | null>(null)
   const measureBar = useCallback((node: HTMLElement | null) => {
-    barObserver.current?.disconnect()
-    barObserver.current = null
+    barUnwatch.current?.()
+    barUnwatch.current = null
     if (node === null) {
       document.body.style.removeProperty('--pricing-bar-h')
       return
     }
     const host = node.closest<HTMLElement>('.pricing')
     if (host === null) return
+    /* WAS HIS LAST PRESS, KEY, WHEEL TURN OR FOCUS ON THE BAR? A timer or a resize can grow the bar while a price is typed
+       lower in the list, and the page must not leave that field. */
+    let atBar = false
+    const acted = (event: Event) => {
+      atBar = event.target instanceof Node && node.contains(event.target)
+    }
+    const acts = ['pointerdown', 'keydown', 'wheel', 'focusin'] as const
+    for (const act of acts) document.addEventListener(act, acted, { capture: true, passive: true })
     /* ALSO ON `document.body` (finding #9, the delta review round): the toast stack
        (`kit/toast.tsx`'s `Toaster`) mounts as a sibling of `.pricing`, not a descendant of it,
        so a variable set only on `host` never reaches it — a CSS custom property inherits
@@ -3865,11 +4142,25 @@ export function Pricing() {
     const publish = () => {
       host.style.setProperty('--pricing-bar-h', `${node.offsetHeight}px`)
       document.body.style.setProperty('--pricing-bar-h', `${node.offsetHeight}px`)
+      /* A BAR TALLER THAN THE WINDOW LESS 8rem DOES NOT STICK (`Pricing.css`): stuck, it covers the list, and its
+         foot and the lists it opens are past the window. */
+      const tall = node.offsetHeight > window.innerHeight - 8 * parseFloat(getComputedStyle(document.documentElement).fontSize)
+      if (tall === node.hasAttribute('data-tall')) return
+      const top = node.getBoundingClientRect().top
+      node.toggleAttribute('data-tall', tall)
+      /* A STUCK BAR THAT GROWS UNDER HIS OWN PRESS STAYS IN VIEW (D313): the page goes to it, so the answer is seen.
+         Otherwise the page stays put, and the bar scrolls away with no row moved. */
+      if (tall && atBar && node.getBoundingClientRect().top < top) node.scrollIntoView({ block: 'start' })
     }
     publish()
     const observer = new ResizeObserver(publish)
     observer.observe(node)
-    barObserver.current = observer
+    window.addEventListener('resize', publish)
+    barUnwatch.current = () => {
+      observer.disconnect()
+      window.removeEventListener('resize', publish)
+      for (const act of acts) document.removeEventListener(act, acted, { capture: true })
+    }
   }, [])
 
   /* THE MASTER-SET TAKE-OFFS STILL OWED are read with the worklist, so the bar's first paint holds their line (D313). */
@@ -4153,8 +4444,11 @@ export function Pricing() {
             revision={readRevision}
             held={loading}
             read={landed}
+            onWent={noteSent}
             onSent={afterSend}
+            onLapsed={lapseTicks}
             onReread={reload}
+            onReadAfresh={pressReload}
             onPress={notePress}
           />
         )}
@@ -4444,7 +4738,7 @@ export function Pricing() {
           {filtering && order.length === 0 ? (
             <EmptyState icon="search" title="Nothing matches" body="Loosen a filter." didYouMean={{ name: nearName, onPick: setQuery }} />
           ) : null}
-          <div className="pricing-list" ref={measureList} data-copies={source.copies ? 'some' : 'none'} data-range={rangeOn ? 'some' : undefined} data-now={oneList ? 'some' : undefined} data-send={sendOn ? 'some' : undefined}
+          <div className="pricing-list" ref={measureList} data-copies={source.copies ? 'some' : 'none'} data-range={rangeOn ? 'some' : undefined} data-now={oneList ? 'some' : undefined} data-send={sendOn ? 'some' : undefined} data-filtered={filtering ? 'true' : undefined}
             // Focus leaving the list closes the card. The card takes no focus in this mode, so the list is all there is to stay in.
             onBlur={(event) => {
               const to = event.relatedTarget as Element | null
@@ -4495,15 +4789,17 @@ export function Pricing() {
                     standing={standing}
                     unsent={savedOn(sku) !== null}
                     sentSuggestion={readsAsSuggestion(sku.sku)}
+                    sent={savedOn(sku) !== null && wentOut(sku.sku)}
                     flag={liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut, own !== undefined), readView || oneList)}
                     typed={typedHere.has(sku.sku) || listedTyped[sku.sku] !== undefined}
                     suggestion={offered ?? suggestionFor(sku)}
                     fieldKey={offered ?? 'own'}
                     from={fromWord(sku)}
                     behind={behindLine(sku)}
-                    /* The held rows' own heading already says it, so a row filed under it does not: its copies line counts them. */
-                    heldForRead={!readView && sku.nothing_to_add !== group.head ? (sku.held_for_read ?? null) : null}
-                    heldUnderHead={!readView && sku.nothing_to_add === group.head ? (sku.held_for_read_copies ?? 0) : 0}
+                    /* The held rows' own heading already says it, so a row filed under it does not: its copies line counts them.
+                       A row with no copy held back (TCGplayer holds them all) says its own line under any heading. */
+                    heldForRead={!readView && !underHeldHead(sku, group.head) ? (sku.held_for_read ?? null) : null}
+                    heldUnderHead={!readView && underHeldHead(sku, group.head) ? (sku.held_for_read_copies ?? 0) : 0}
                     load={loadKey}
                     unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!oneList ? undefined : (() => {
@@ -4714,6 +5010,7 @@ function fieldState(
   standing: unknown,
   asking: string | null | undefined,
   unsent: boolean,
+  sent: boolean,
   unpriced: string | null,
 ): { text: ReactNode; tone: 'quiet' | 'ok' | 'warn'; title?: string } | null {
   if (isWithheld(standing)) {
@@ -4723,6 +5020,7 @@ function fieldState(
     const label = reason === 'keeping' ? '' : ((HOLD_SHORT as Record<string, string>)[reason] ?? '')
     return label === '' ? null : { text: label, tone: 'quiet', title: `withheld: ${reason}` }
   }
+  if (sent) return { text: 'Sent', tone: 'quiet', title: 'This price was sent. TCGplayer has not shown it yet.' }
   if (unsent) return { text: 'Not sent. Retype it.', tone: 'quiet', title: 'Type the saved price again to send it.' }
   if (asking !== undefined && asking !== null && typeof standing === 'string') {
     const now = Number(standing)
@@ -4915,6 +5213,7 @@ function PricingRow({
   standing,
   unsent,
   sentSuggestion,
+  sent,
   flag,
   typed,
   suggestion,
@@ -4962,6 +5261,8 @@ function PricingRow({
   unsent: boolean
   /** A price this row holds is a sent suggestion, and not one the owner typed (`readsAsSuggestion`). */
   sentSuggestion: boolean
+  /** That price went with a send the export does not hold yet (`wentOut`). */
+  sent: boolean
   flag: Flag | null
   /** A price was typed on this row this visit. */
   typed: boolean
@@ -5034,7 +5335,7 @@ function PricingRow({
   const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
   const first = sku.positions[0] ?? null
   /* A locked row draws no field, so it gets no line about typing the price again. */
-  const state = fieldState(sku, standing, asking, unsent && lockedWhy === null, unpriced)
+  const state = fieldState(sku, standing, asking, unsent && lockedWhy === null, sent && lockedWhy === null, unpriced)
   /* A ROW HAS ONE REASON LINE: an unpriced row's own words, else the listing's or the new copy's reason. A card held
      for a disputed read says so after it, and a row whose new price goes without that copy says that too. */
   const own = behind !== null ? behind.words : listed !== undefined ? (listed.reason === '' ? null : listed.reason) : (fresh?.reason ?? null)
@@ -5241,7 +5542,7 @@ function PricingRow({
               inputMode="numeric"
               placeholder={String(sku.add_to_quantity)}
               aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
-              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It clears once the file is written.`}
+              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It counts for one send or download.${liveOf(sku).copies > 0 ? ' A 0 can stay after it. Clear it to send copies again.' : ''}`}
               value={asked}
               onChange={(event) => {
                 const text = event.currentTarget.value

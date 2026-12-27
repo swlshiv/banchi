@@ -613,7 +613,7 @@ export type InventoryCard = {
    *  Optional, `types.ts`'s own standing rule for a server decoration: a server that
    *  predates this, or a route that omits it (`GET /inventory`, unscoped), sends no such
    *  key — read as `null`/`false`, never a third state. */
-  listing?: { name: string; number: string | null; printed_total: string | null; printing?: string | null } | null
+  listing?: { name: string; number: string | null; printed_total: string | null; finish?: string | null } | null
   listing_differs?: boolean
   reading_differs?: boolean
 
@@ -1200,6 +1200,9 @@ export type SaleResult = {
    *  line as a hand-fill (`sold_separately`) instead. Optional: an older server sends
    *  neither this nor a body a screen can build a sentence from at all. */
   order_effect?: 'none' | 'released' | 'filled_by_hand'
+
+  /** The card as this write left it. On a sale, its `state_at` is what the Undo names (`SaleAim`). */
+  card?: { state_at?: string | null }
 }
 
 /** Why a retired card left (D26). The send-side union — the words the server's
@@ -2893,6 +2896,12 @@ export type LiveListing = {
    *  still holds against today's suggested and asking prices, `null` (or absent, on a bundle that predates it) when none
    *  does and the group's own start applies. */
   ticked?: boolean | null
+  /** The saved price a send took to TCGplayer that the asking price above does not show yet, off the send's receipt.
+   *  Absent where no send has, where its check did not find the price live, or where `sent_read` is set. */
+  sent_price?: string
+  /** The stamp of the newest press that priced this card, where TCGplayer was read after its publish wait and the
+   *  saved price still differs from the asking price. */
+  sent_read?: string
 }
 
 /** What `POST /pricing/ticks` keeps, per SKU: the suggested and asking prices the press was made against, the press,
@@ -4108,8 +4117,8 @@ export type WalkPlanTake = {
   set: string | null
   rarity: string | null
   condition: string | null
-  /** The printing `condition` names (`store/skus.py:split_condition`), or null for a plain one. */
-  printing?: string | null
+  /** The finish `condition` names (`store/skus.py:split_condition`), or null for a plain one. */
+  finish?: string | null
   wanted: number
   for: WalkPlanRef[]
   copies: WalkPlanCopy[]
@@ -4219,12 +4228,25 @@ export type OrderCloseResult = {
   still_open: number
   /** The lines a close moved, which its Undo sends back. Empty on an undo. */
   closed?: ClosedLine[]
+  /** The lines a close left alone because they owe nothing and a copy of each was pulled. */
+  pulled?: SkippedLine[]
+  /** The pulled lines this "Shipped elsewhere" press newly marked. Its Undo sends them back with `closed`. */
+  said?: ClosedLine[]
+  /** The lines a close left alone because they were filled by hand alone: no card of them was pulled. */
+  filled?: SkippedLine[]
+  /** The lines a close left alone because they were stood down already, each with the reason it keeps. */
+  kept?: (ClosedLine & { reason: OrderCloseReason | null })[]
+  /** The lines a whole order's "not shipping" closed that hold pulled cards, with how many: each is to be put back. */
+  to_put_back?: (ClosedLine & { copies: number })[]
   /** The lines an undo could not reopen, because they have left their order since. Empty on a close. */
   not_reopened?: ClosedLine[]
 }
 
 /** One order line a close moved. */
 export type ClosedLine = { source: string; number: string; sku: string }
+
+/** One line a close left alone because it owes nothing: the cards pulled for it, and the copies marked as sent. */
+export type SkippedLine = ClosedLine & { copies: number; by_hand: number }
 
 /** An order a fetch or an ingest could not take, and why, in a sentence for the screen. `held` is
  *  true when the store already has that order, so only its refresh failed. */
@@ -4397,8 +4419,12 @@ export type OrdersFetched = {
  *  `index` is the stored index (D58), never the slot a person counts to. */
 export type CardAim = { readonly box: number; readonly index: number; readonly cid: string }
 
+/** A card a sale undo aims at: the card, and the `state_at` of the sale it takes back. The server refuses the undo
+ *  (`sale_changed`) when the card was sold again since. */
+export type SaleAim = CardAim & { readonly state_at?: string | null }
+
 /** One copy coming out of a box, in both directions. */
-export type PullTarget = CardAim
+export type PullTarget = SaleAim
 
 /** One card a Move from the box sheet took: its store key before the move, and the `cid` the screen saw there, `''`
  *  where it never read one. */
@@ -5067,11 +5093,23 @@ export type SendSummary = {
   take_back_after: string | null
   files: string[]
   taken_back_at: string | null
+  /** The copies Take Back returned to the list. Null where the receipt holds no count per card. */
+  taken_back_copies?: number | null
   /** What a TAKEN-BACK receipt still warns about, until the owner dismisses it: `staged`, an
    *  upload that may still wait in TCGplayer's Staged list; `old_file`, a downloaded file still
    *  on the Mac. Either, published or uploaded now, would list the copies twice. A `download` that
    *  reads `staged` may do both. */
   warning: 'staged' | 'old_file' | 'rolled_back' | null
+}
+
+/** The numbers typed on the rows of #/pricing, as they stood at one press of the send bar: `sent` is SKU -> copies for each
+ *  row with a figure of its own, and goes to the server. `typed` is the text of each box whose own number the press
+ *  carries: its answer clears a box that still says the same. `holdsLive` names the boxes of `typed` whose 0 holds copies
+ *  that are live now: only a press that took the card's price clears one. */
+export interface AskedByHand {
+  readonly sent: Readonly<Record<string, number>>
+  readonly typed: Readonly<Record<string, string>>
+  readonly holdsLive: readonly string[]
 }
 
 /** One price change the screen names to a send: the price the button counts, and the live
@@ -5130,8 +5168,12 @@ export type SendAnswer = {
    *  price (`price`), not the drawn one (`was`). Absent when none. */
   moved?: Array<{ sku: string; name: string; was: string; price: string }>
   /** Kept suggestions left out because the card's suggestion changed past the drift allowed or is
-   *  gone (`now` is null). The rest of the press still went. Absent when none. */
-  left_out?: Array<{ sku: string; name: string; price: string; now: string | null }>
+   *  gone (`now` is null), or because there is no tick to send on (`why`): the tick was taken off, or
+   *  the store holds none at this price. The rest of the press still went. Absent when none. `saved_price` outranks
+   *  those: the card's row has no box. It then carries `live`, the price TCGplayer shows, the `saved` price, and
+   *  `adds`: true where the next send adds its copies and moves its live ones to `saved`, false on a typed
+   *  quantity of 0, where the next send does neither. */
+  left_out?: Array<{ sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' | 'saved_price'; saved?: string; live?: string; adds?: boolean }>
 }
 
 export type LiveCheckAnswer = {
