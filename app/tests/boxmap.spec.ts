@@ -6,6 +6,7 @@ import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
 import { offerKeptUp, offerReload, openScreen, pageBuiltFrom, pageLoads, sealEveryTest, stubStore, unloadPrevented } from './shell'
 import { setViewport } from './phoneSwitch'
+import { boxesMostRecentFirst } from '../src/kit/dataRules'
 
 /* THE SHELF (D264), horizontal, edit-mode ruling (owner, 2026-09-26): read-only until "Edit
  * layout", every drag queues a draft move with no write, and Confirm sends the whole draft as
@@ -32,7 +33,8 @@ function section(n: number, name: string | null, count: number): SectionDetail {
 function box(n: number, name: string, sections: SectionDetail[]): BoxRecord {
   return {
     box: n,
-    bid: n,
+    /* A lower number is the newer box, so the order these fixtures are written in is the map's most-recent-first order. */
+    bid: 1000 - n,
     name,
     sections: sections.map((s) => s.section),
     fill: 0,
@@ -103,19 +105,203 @@ async function stubMovedBoxes(page: Page, tag = 'moved'): Promise<void> {
   await page.route(/\/boxes(\?.*)?$/, (route) => route.fulfill({ json: { boxes: moved, facets: { games: [], sets: {}, rarities: {} } } }))
 }
 
-test('read-only: every box is drawn horizontally, Back/Front replaces the sentence, no money, no grip', async ({ page }) => {
-  await openShelf(page)
-  const first = page.locator('.shelf-box').first()
-  await expect(first.locator('.shelf-block-name')).toHaveText(['Commons', 'Uncommons', 'Signatures'])
-  await expect(page.locator('.shelf')).not.toContainText('$')
-  await expect(page.locator('.shelf')).not.toContainText('drawn from above')
-  await expect(page.locator('.shelf-edges')).toContainText('Back')
-  await expect(page.locator('.shelf-edges')).toContainText('Front')
-  await expect(page.getByRole('button', { name: /Move section/i })).toHaveCount(0)
-  /* Sections run in one row, left to right: a block's WIDTH follows its count now, not height. */
-  const widths = await first.locator('.shelf-block').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))
-  expect(widths[2]).toBeGreaterThan(widths[1] ?? 0)
-})
+/** The widths he works at: the full window, and a half window at 820 and at 720. */
+const WIDTHS = [1440, 820, 720] as const
+
+/** Each box marks its own Back at its first section and its own Front at its last. */
+async function marksItsEnds(page: Page, name: string): Promise<void> {
+  const region = page.getByRole('region', { name, exact: true })
+  const back = region.getByText(/^back$/i)
+  const front = region.getByText(/^front$/i)
+  await expect(back, `${name} does not mark its Back`).toBeVisible()
+  await expect(front, `${name} does not mark its Front`).toBeVisible()
+  const first = (await region.locator('.shelf-block').first().boundingBox())!
+  const last = (await region.locator('.shelf-block').last().boundingBox())!
+  const backAt = (await back.boundingBox())!
+  const frontAt = (await front.boundingBox())!
+  expect(Math.abs(backAt.x - first.x), `Back of ${name} stands away from the back end of its row`).toBeLessThanOrEqual(64)
+  expect(Math.abs(frontAt.x + frontAt.width - (last.x + last.width)), `Front of ${name} stands away from the front end of its row`).toBeLessThanOrEqual(64)
+}
+
+for (const width of WIDTHS) {
+  test(`read-only: every box is drawn horizontally, each marks its own Back and Front, no money, no grip (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page)
+    const first = page.locator('.shelf-box').first()
+    await expect(first.locator('.shelf-block-name')).toHaveText(['Commons', 'Uncommons', 'Signatures'])
+    await expect(page.locator('.shelf')).not.toContainText('$')
+    await expect(page.locator('.shelf')).not.toContainText('drawn from above')
+    await expect(page.getByRole('button', { name: /Move section/i })).toHaveCount(0)
+    /* Sections run in one row, left to right: a block's WIDTH follows its count now, not height. */
+    const widths = await first.locator('.shelf-block').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))
+    expect(widths[2]).toBeGreaterThan(widths[1] ?? 0)
+    for (const entry of BOXES) await marksItsEnds(page, entry.name!)
+  })
+}
+
+/* A BOX LONGER THAN THE SCREEN. Eleven boxes: one of 13 sections, one of 60 (more than any width can draw with their
+   numbers), and short ones. Every count differs, so a wrong sum cannot match. */
+const LONG = box(1, 'RB Origins', Array.from({ length: 13 }, (_, i) => section(i + 1, `Part ${i + 1}`, 101 + i * 7)))
+const LONGEST = box(3, 'Bulk', Array.from({ length: 60 }, (_, i) => section(i + 1, null, 200 + i)))
+const ELEVEN: BoxRecord[] = [
+  LONG,
+  box(2, 'Mixed Singles', [section(1, null, 15), section(2, 'Promos', 4)]),
+  LONGEST,
+  ...Array.from({ length: 8 }, (_, i) => box(4 + i, `Shelf ${i + 1}`, [section(1, null, 20 + i)])),
+]
+
+/** The sections of one box that are drawn whole and in sight: inside every frame that clips them and inside the window.
+ *  `squeezed` names those too narrow for their own card count. */
+async function inSight(page: Page, name: string): Promise<{ seen: number[]; squeezed: number[] }> {
+  return page.getByRole('region', { name, exact: true }).evaluate((region) => {
+    const seen: number[] = []
+    const squeezed: number[] = []
+    for (const slot of region.querySelectorAll<HTMLElement>('[data-shelf-slot]')) {
+      const block = slot.querySelector<HTMLElement>('.shelf-block')
+      if (block === null || !block.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      const at = block.getBoundingClientRect()
+      let left = 0
+      let right = document.documentElement.clientWidth
+      for (let up = block.parentElement; up !== null && up !== document.body; up = up.parentElement) {
+        if (getComputedStyle(up).overflowX === 'visible') continue
+        const frame = up.getBoundingClientRect()
+        left = Math.max(left, frame.left)
+        right = Math.min(right, frame.right)
+      }
+      if (at.width === 0 || at.left < left - 1 || at.right > right + 1) continue
+      const n = Number(slot.dataset.shelfSlot)
+      seen.push(n)
+      const count = block.querySelector<HTMLElement>('.shelf-block-count')
+      if (count !== null) {
+        const c = count.getBoundingClientRect()
+        if (c.left < at.left - 1 || c.right > at.right + 1 || count.scrollWidth > count.clientWidth + 1) squeezed.push(n)
+      }
+    }
+    return { seen, squeezed }
+  })
+}
+
+/** The words that count what is out of sight, as a press: "+3 Sections, 214 Cards". */
+const HIDDEN_WORD = /(\d[\d,]*)\s+(?:more\s+|hidden\s+)?sections?\b\D*?(\d[\d,]*)\s+(?:more\s+|hidden\s+)?cards?\b/i
+
+/** What a box holds out of sight, against what its words say is out of sight. */
+async function outOfSight(page: Page, entry: BoxRecord) {
+  const { seen, squeezed } = await inSight(page, entry.name!)
+  const hidden = entry.sections_detail.filter((d) => !seen.includes(d.section))
+  const words = page.getByRole('region', { name: entry.name!, exact: true }).getByRole('button', { name: HIDDEN_WORD })
+  let sections = 0
+  let held = 0
+  for (const word of await words.all()) {
+    const said = HIDDEN_WORD.exec((await word.getAttribute('aria-label')) ?? (await word.innerText()))
+    sections += Number((said?.[1] ?? '0').replaceAll(',', ''))
+    held += Number((said?.[2] ?? '0').replaceAll(',', ''))
+  }
+  return {
+    squeezed,
+    words,
+    hidden: hidden.map((d) => d.section),
+    is: { sections: hidden.length, cards: hidden.reduce((sum, d) => sum + d.count, 0) },
+    said: { sections, cards: held },
+  }
+}
+
+for (const width of WIDTHS) {
+  test(`every section of a long box is in sight or counted, and the count is a press that shows them (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page, RESULT, ELEVEN)
+    for (const entry of [LONG, LONGEST]) {
+      await expect
+        .poll(async () => {
+          const at = await outOfSight(page, entry)
+          return { sections: at.is.sections - at.said.sections, cards: at.is.cards - at.said.cards, squeezed: at.squeezed }
+        }, { message: `${entry.name}: sections are out of sight, and no word counts them and their cards` })
+        .toEqual({ sections: 0, cards: 0, squeezed: [] })
+    }
+    /* The word takes no room of its own: a box that has it is as tall as one that does not. */
+    const tall = async (name: string) => Math.round((await page.getByRole('region', { name, exact: true }).boundingBox())!.height)
+    expect(await tall('RB Origins'), 'the word about hidden sections made its box taller').toBe(await tall('Shelf 1'))
+    expect(await tall('Bulk'), 'the word about hidden sections made its box taller').toBe(await tall('Shelf 1'))
+
+    const rest = await outOfSight(page, LONGEST)
+    expect(rest.hidden.length, 'control: 60 sections do not fit in one row').toBeGreaterThan(0)
+    await expect(rest.words.first(), 'the word about hidden sections is out of view').toBeInViewport()
+    await rest.words.first().click()
+    await expect
+      .poll(async () => (await inSight(page, 'Bulk')).seen.filter((n) => rest.hidden.includes(n)).length, {
+        message: 'the press brought no hidden section into view',
+      })
+      .toBeGreaterThan(0)
+    await expect
+      .poll(async () => {
+        const at = await outOfSight(page, LONGEST)
+        return at.said.sections === at.is.sections && at.said.cards === at.is.cards
+      }, { message: 'after the press, sections are out of sight that no word counts' })
+      .toBe(true)
+  })
+}
+
+const MANY: BoxRecord[] = [...BOXES, ...Array.from({ length: 8 }, (_, i) => box(4 + i, `Shelf ${i + 1}`, [section(1, null, 20)]))]
+
+for (const width of WIDTHS) {
+  test(`in the mode for changes Cancel, Confirm and the count of changes stay in one row in view while the boxes scroll (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 700 })
+    await openShelf(page, RESULT, MANY)
+    await draftOneMove(page)
+    await expect(page.getByRole('button', { name: 'Confirm' })).toBeEnabled()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await afterPaint(page)
+    await expect(page.getByRole('region', { name: 'Shelf 8', exact: true }), 'control: the last box is at the foot').toBeInViewport()
+    expect(await page.evaluate(() => window.scrollY), 'control: the map is taller than the screen').toBeGreaterThan(0)
+    /* What a pointer can reach: a thing in the window that nothing lies over. */
+    const row = await page.evaluate(() => {
+      const reached = (el: Element) => {
+        const r = el.getBoundingClientRect()
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return r.width > 0 && top !== null && (el.contains(top) || top.contains(el))
+      }
+      const press = (name: string) => [...document.querySelectorAll('.shelf button')].find((el) => el.textContent?.trim().startsWith(name) && reached(el))
+      const cancel = press('Cancel')
+      const confirm = press('Confirm')
+      const count = [...document.querySelectorAll('.shelf *')].find(
+        (el) => /\b1 change\b/i.test(el.textContent ?? '') && ![...el.children].some((c) => /\b1 change\b/i.test(c.textContent ?? '')) && reached(el),
+      )
+      let height: number | null = null
+      if (cancel && confirm && count) {
+        let holder: Element = confirm
+        while (!(holder.contains(cancel) && holder.contains(count))) holder = holder.parentElement!
+        height = holder.getBoundingClientRect().height
+      }
+      return { cancel: Boolean(cancel), confirm: Boolean(confirm), count: Boolean(count), height }
+    })
+    expect(row, 'out of view with the last box at the foot').toMatchObject({ cancel: true, confirm: true, count: true })
+    expect(row.height, 'Cancel, Confirm and the count are not one row of at most 52 px').toBeLessThanOrEqual(52)
+  })
+}
+
+for (const width of WIDTHS) {
+  test(`the boxes run most recent first, as the box list does, and hold still in the mode for changes (${width})`, async ({ page }) => {
+    const recency = { '2': '2026-09-20T10:00:00.000Z', '7': '2026-09-22T10:00:00.000Z' }
+    /* Newest box is the highest number here, as the store makes them. */
+    const boxes = MANY.map((entry) => ({ ...entry, bid: entry.box }))
+    const expected = boxesMostRecentFirst(boxes, new Map(Object.entries(recency).map(([n, at]) => [Number(n), at]))).map((entry) => entry.name)
+    await page.addInitScript((held) => localStorage.setItem('banchi.box-recency', held), JSON.stringify(recency))
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page, RESULT, boxes)
+    const order = () => page.locator('.shelf-box').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
+    expect.soft(await order(), 'the map does not run in the box list’s order').toEqual(expected)
+    await expect.soft(page.locator('.shelf'), 'no word on the map says the order').toContainText(/recent|newest|latest|last used/i)
+
+    await page.getByRole('button', { name: 'Layout' }).click()
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+    const entered = await order()
+    expect.soft(entered, 'the order changed on the way into the mode for changes').toEqual(expected)
+    /* Another tab opens a box while the draft is up. */
+    await page.evaluate(() => localStorage.setItem('banchi.box-recency', JSON.stringify({ '9': '2026-09-30T10:00:00.000Z' })))
+    await queueOneMove(page)
+    await expect(page.getByText(/\b1 change\b/i).first()).toBeVisible()
+    expect(await order(), 'a box moved under the pointer in the mode for changes').toEqual(entered)
+  })
+}
 
 async function bandGap(page: Page): Promise<{ gap: number; token: number }> {
   /* The standard gap is the page head's own margin token (--bn-4), read in the browser, never a pixel copy. */
@@ -157,6 +343,11 @@ async function covered(page: Page, over: string, under: string): Promise<number>
 
 async function draftOneMove(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Layout' }).click()
+  await queueOneMove(page)
+}
+
+/** The move itself, in a mode for changes that is already open. */
+async function queueOneMove(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
   await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
   await page.getByRole('button', { name: /Put Uncommons just on the far side of Promos/ }).click()
