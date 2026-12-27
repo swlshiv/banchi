@@ -1,41 +1,1257 @@
 {
-  "files": {
-    "app/src/App.css": 2,
-    "app/src/BoxBrowse.css": 2,
-    "app/src/BoxOps.css": 2,
-    "app/src/CaptureScreen.css": 11,
-    "app/src/CardLocations.css": 1,
-    "app/src/Codes.css": 4,
-    "app/src/Fulfillment.css": 23,
-    "app/src/Home.css": 6,
-    "app/src/LiveReconcile.css": 1,
-    "app/src/Orders.css": 3,
-    "app/src/PositionLabel.css": 1,
-    "app/src/PullConfirm.css": 4,
-    "app/src/ReviewQueue.css": 11,
-    "app/src/RunPanel.css": 1,
-    "app/src/RunRescue.css": 2,
-    "app/src/Runs.css": 4,
-    "app/src/Shipping.css": 4,
-    "app/src/kit.css": 6,
-    "app/src/kit/dialog.css": 2
-  },
-  "off_scale": {
-    "app/src/BoxBrowse.css": 1,
-    "app/src/BoxOps.css": 3,
-    "app/src/CaptureScreen.css": 2,
-    "app/src/CardLocations.css": 1,
-    "app/src/Codes.css": 3,
-    "app/src/Fulfillment.css": 1,
-    "app/src/Gallery.css": 2,
-    "app/src/Home.css": 1,
-    "app/src/Orders.css": 3,
-    "app/src/ReviewQueue.css": 4,
-    "app/src/RunFiles.css": 1,
-    "app/src/RunPanel.css": 2,
-    "app/src/Runs.css": 2,
-    "app/src/kit.css": 4,
-    "app/src/kit/data.css": 1,
-    "app/src/kit/filters.css": 1
+  "offences": {
+    "app/src/App.css": {
+      "fs": [
+        ".crash-plain-door { font-size: 22px }",
+        ".crash-plain-say { font-size: 22px }"
+      ],
+      "layer": [
+        ".bn-banner-slot { z-index: 25 }",
+        ".bn-nav-link[data-tip]::after { z-index: 30 }",
+        ".bn-side { z-index: 20 }",
+        ".bn-skip { z-index: 90 }",
+        ".bn-whichkey { z-index: 65 }",
+        "@media (max-width: 639px) .bn-tabbar { z-index: 30 }",
+        "@media (max-width: 639px) .bn-topbar { z-index: 30 }"
+      ],
+      "lh": [
+        ".app-keys-does { line-height: 1.45 }",
+        ".app-keys-where { line-height: 1.5 }",
+        "@media (max-width: 639px) and (max-height: 820px) .bn-drawer .bn-nav-group-label { line-height: 1.3 }"
+      ],
+      "radius": [
+        ".bn-nav-link[aria-current='page']::before { border-radius: 0 3px 3px 0 }"
+      ],
+      "weight": [
+        ".app-keys-goto { font-weight: 600 }",
+        ".app-keys-group-title { font-weight: 700 }",
+        ".bn-banner { font-weight: 500 }",
+        ".bn-cmdk-group { font-weight: 700 }",
+        ".bn-nav-group-label { font-weight: 700 }",
+        ".bn-nav-link { font-weight: 500 }",
+        ".bn-nav-link[aria-current='page'] { font-weight: 600 }",
+        ".bn-nav-link[data-tip]::after { font-weight: 500 }",
+        ".bn-side-foot .bn-btn { font-weight: 500 }",
+        ".bn-skip { font-weight: 600 }",
+        ".bn-whichkey-item { font-weight: 500 }",
+        ".crash-plain-door { font-weight: 700 }",
+        ".crash-plain-title { font-weight: 800 }",
+        ".no-such-view-door { font-weight: 600 }",
+        "@media (max-width: 639px) .bn-tab-link { font-weight: 600 }",
+        "@media (max-width: 639px) .bn-topbar-wordmark { font-weight: 700 }"
+      ]
+    },
+    "app/src/BoxBrowse.css": {
+      "layer": [
+        ".browse-actionbar { z-index: 25 }",
+        ".browse-hero-chip-tip { z-index: 90 }",
+        ".browse-hero-empty { z-index: 1 }",
+        ".browse-mobilebar { z-index: 20 }",
+        ".browse-secthead { z-index: 1 }",
+        ".browse-unread > .bn-notice { z-index: 1 }"
+      ],
+      "lh": [
+        ".browse-secttitle { line-height: 1.3 }"
+      ],
+      "radius": [
+        ".browse-boxcell-bar > span { border-radius: 3px }",
+        ".browse-boxcell-bar { border-radius: 3px }"
+      ],
+      "ring": [
+        ".browse-list:focus-visible { outline-offset: -2px }",
+        ".browse-list:focus-visible { outline: 2px solid var(--bn-accent) }",
+        ".browse-row:focus-visible { outline-offset: -2px }",
+        ".browse-row:focus-visible { outline: 2px solid var(--bn-accent) }"
+      ],
+      "spacing-off-scale": [
+        ".browse-boxcell-text { gap: 1px }"
+      ],
+      "weight": [
+        ".browse-boxcell-mini { font-weight: 800 }",
+        ".browse-boxcell-name { font-weight: 600 }",
+        ".browse-boxchip { font-weight: 600 }",
+        ".browse-fact-live .bn-tnum { font-weight: 600 }",
+        ".browse-hero-chip-tip { font-weight: 500 }",
+        ".browse-hero-fig-value .bn-money { font-weight: 800 }",
+        ".browse-hero-fig-value .bn-unread { font-weight: 400 }",
+        ".browse-hero-fig-value { font-weight: 800 }",
+        ".browse-hero-name { font-weight: 800 }",
+        ".browse-hero-name.is-unnamed { font-weight: 600 }",
+        ".browse-hero-number { font-weight: 600 }",
+        ".browse-hero-side b { font-weight: 600 }",
+        ".browse-photo-zoom { font-weight: 600 }",
+        ".browse-quiet { font-weight: 600 }",
+        ".browse-row-position { font-weight: 600 }",
+        ".browse-row-slotghost { font-weight: 500 }",
+        ".browse-row[aria-current='true'] .browse-row-name { font-weight: 600 }",
+        ".browse-rowline.is-departed .browse-row-position { font-weight: 500 }",
+        ".browse-secttitle { font-weight: 700 }",
+        ".browse-stepper-count { font-weight: 700 }",
+        ".browse-variant-name { font-weight: 600 }",
+        ".browse-variant-name.is-unnamed { font-weight: 500 }"
+      ]
+    },
+    "app/src/BoxOps.css": {
+      "lh": [
+        ".bn-set-census-note .inv-readage { line-height: 1.3 }",
+        ".boxops-confirm-text { line-height: 1.5 }",
+        ".boxops-editor-lead { line-height: 1.5 }",
+        ".boxops-identity-name { line-height: 1.15 }",
+        ".boxops-stat .bn-stat-value { line-height: 1.05 }"
+      ],
+      "radius": [
+        ".boxops-check { border-radius: 999px }",
+        ".boxops-mark { border-radius: 2px }",
+        ".boxops-span { border-radius: 3px }"
+      ],
+      "spacing-off-scale": [
+        ".boxops-check::after { inset: -9px -4px }",
+        ".boxops-claim-words { gap: 1px }",
+        ".boxops-identity-text { gap: 1px }"
+      ],
+      "tracking": [
+        ".boxops-identity-name { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".boxops-chip { font-weight: 600 }",
+        ".boxops-claim-label { font-weight: 600 }",
+        ".boxops-claim-scope { font-weight: 600 }",
+        ".boxops-editor-lead b { font-weight: 600 }",
+        ".boxops-identity-name { font-weight: 800 }",
+        ".boxops-identity-note { font-weight: 600 }",
+        ".boxops-identity-num { font-weight: 700 }",
+        ".boxops-relabel-head { font-weight: 600 }",
+        ".boxops-stat .bn-stat-label { font-weight: 600 }"
+      ]
+    },
+    "app/src/BoxShelf.css": {
+      "layer": [
+        ".shelf-answer { z-index: 30 }"
+      ],
+      "weight": [
+        ".shelf-block-name { font-weight: 600 }",
+        ".shelf-box-name { font-weight: 700 }",
+        ".shelf-edges { font-weight: 600 }"
+      ]
+    },
+    "app/src/CaptureScreen.css": {
+      "layer": [
+        ".capture-boxes-failed { z-index: 1 }",
+        ".capture-card:has(.capture-open-pinned) { z-index: 5 }",
+        ".capture-halt { z-index: 5 }",
+        ".capture-open-pinned { z-index: 3 }",
+        ".capture-tuning-body { z-index: 5 }",
+        ".capture-undo-drop { z-index: 2 }",
+        ".capture-undo-row .capture-key { z-index: 1 }"
+      ],
+      "lh": [
+        ".capture-block-list { line-height: 1.45 }",
+        ".capture-box-val { line-height: 1.2 }",
+        ".capture-film-empty { line-height: 1.45 }",
+        ".capture-film-paused { line-height: 1.45 }",
+        ".capture-halt-message { line-height: 1.4 }",
+        ".capture-halt-title { line-height: 1.25 }",
+        ".capture-odo-split { line-height: 1.4 }",
+        ".capture-opennote { line-height: 1.45 }",
+        ".capture-quiet { line-height: 1.45 }",
+        ".capture-refused { line-height: 1.45 }",
+        ".capture-replayed { line-height: 1.4 }",
+        ".capture-row-lg .capture-section-val strong, .capture-row-lg .capture-section-val > span { line-height: 1.25em }",
+        ".capture-row-lg .capture-section-val strong, .capture-row-lg .capture-section-val > span { line-height: round(up, 1.25em, 1px) }",
+        ".capture-section-ask { line-height: 1.45 }",
+        ".capture-section-note { line-height: 1.45 }",
+        ".capture-section-val { line-height: 1.25 }",
+        ".capture-undo-drawer { line-height: 1.15 }",
+        ".capture-undo-note { line-height: 1.45 }"
+      ],
+      "radius": [
+        ".capture-bit { border-radius: 1.5px }",
+        ".capture-corner-bl { border-bottom-left-radius: 4px }",
+        ".capture-corner-br { border-bottom-right-radius: 4px }",
+        ".capture-corner-tl { border-top-left-radius: 4px }",
+        ".capture-corner-tr { border-top-right-radius: 4px }",
+        ".capture-foot-next { border-radius: 4px }",
+        ".capture-mark { border-radius: 4px }",
+        ".capture-meter-bar { border-radius: 3px }",
+        ".capture-meter-fill { border-radius: 3px }",
+        ".capture-meter-tick { border-radius: 1px }"
+      ],
+      "ring": [
+        ".capture-row:focus-visible, .capture-opt:focus-visible, .capture-undo-row:focus-visible, .capture-tuning > summary:focus-visible, .capture-halt-details summary:focus-visible { outline-offset: 2px }",
+        ".capture-row:focus-visible, .capture-opt:focus-visible, .capture-undo-row:focus-visible, .capture-tuning > summary:focus-visible, .capture-halt-details summary:focus-visible { outline: 2px solid var(--bn-accent) }"
+      ],
+      "spacing-off-scale": [
+        ".capture-entrybox .capture-filter { padding-right: 104px }",
+        ".capture-opts { gap: 1px }"
+      ],
+      "weight": [
+        ".capture-box-val strong { font-weight: 800 }",
+        ".capture-entrymeta { font-weight: 600 }",
+        ".capture-foot-bad { font-weight: 700 }",
+        ".capture-foot-box-name { font-weight: 600 }",
+        ".capture-foot-ok { font-weight: 600 }",
+        ".capture-foot-run .bn-tnum { font-weight: 700 }",
+        ".capture-frame-title { font-weight: 700 }",
+        ".capture-halt-details summary { font-weight: 600 }",
+        ".capture-halt-title { font-weight: 800 }",
+        ".capture-inline-count { font-weight: 800 }",
+        ".capture-inline-label { font-weight: 600 }",
+        ".capture-lab { font-weight: 600 }",
+        ".capture-meta { font-weight: 500 }",
+        ".capture-meter-label { font-weight: 700 }",
+        ".capture-meter-val { font-weight: 600 }",
+        ".capture-motion-hud > span:first-child { font-weight: 600 }",
+        ".capture-odo-drawer b { font-weight: 700 }",
+        ".capture-opt-trail.is-word { font-weight: 600 }",
+        ".capture-opt[aria-pressed='true'] .capture-opt-name { font-weight: 600 }",
+        ".capture-pauseplay-label { font-weight: 700 }",
+        ".capture-row-lg .capture-lab { font-weight: 700 }",
+        ".capture-section-say strong { font-weight: 600 }",
+        ".capture-section-val strong { font-weight: 600 }",
+        ".capture-section-val.is-empty strong, .capture-section-val.is-default strong { font-weight: 400 }",
+        ".capture-sfx { font-weight: 400 }",
+        ".capture-sub { font-weight: 500 }",
+        ".capture-tuning > summary { font-weight: 600 }",
+        ".capture-tuning-sum { font-weight: 500 }",
+        ".capture-undo-depth { font-weight: 500 }",
+        ".capture-undo-drawer { font-weight: 600 }",
+        ".capture-undo-partial { font-weight: 700 }",
+        ".capture-undo-pos { font-weight: 700 }",
+        ".capture-undo-row .capture-key { font-weight: 700 }",
+        ".capture-undo-row::after { font-weight: 700 }",
+        ".capture-val { font-weight: 500 }",
+        ".capture-val-alert { font-weight: 600 }",
+        ".capture-val.is-armed { font-weight: 600 }",
+        ".capture-val.is-default { font-weight: 400 }"
+      ]
+    },
+    "app/src/CardLocations.css": {
+      "layer": [
+        ".card-locations-bill { z-index: 5 }"
+      ],
+      "lh": [
+        ".card-locations-fulfiller .card-locations-name { line-height: 1.2 }",
+        ".card-locations-fulfiller .card-locations-place-large { line-height: 1.35 }",
+        ".card-locations-fulfiller .card-locations-say { line-height: 1.45 }"
+      ],
+      "ring": [
+        ".card-locations-owner .card-locations-row:focus-visible { outline-offset: -2px }",
+        ".card-locations-owner .card-locations-row:focus-visible { outline: 2px solid var(--bn-accent) }"
+      ],
+      "tracking": [
+        ".card-locations-fulfiller .card-locations-name { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".card-locations-fulfiller .card-locations-name { font-weight: 800 }",
+        ".card-locations-fulfiller .card-locations-place-large { font-weight: 600 }",
+        ".card-locations-fulfiller .card-locations-say { font-weight: 400 }",
+        ".card-locations-owner .card-locations-claim-id { font-weight: 500 }",
+        ".card-locations-owner .card-locations-identity-card { font-weight: 800 }",
+        ".card-locations-owner .card-locations-identity-note { font-weight: 600 }",
+        ".card-locations-owner .card-locations-now { font-weight: 500 }",
+        ".card-locations-owner :is(.card-locations-identity, .card-locations-identity-there) { font-weight: 700 }",
+        ".inv-readage { font-weight: 500 }"
+      ]
+    },
+    "app/src/ClearPrices.css": {
+      "weight": [
+        ".clearprices-age-label { font-weight: 600 }",
+        ".clearprices-scope-says strong { font-weight: 700 }",
+        ".clearprices-step-head { font-weight: 700 }"
+      ]
+    },
+    "app/src/Codes.css": {
+      "lh": [
+        ".codes-banner { line-height: 1.45 }",
+        ".codes-fix-adrift { line-height: 1.5 }",
+        ".codes-fix-lede { line-height: 1.5 }",
+        ".codes-mono-list { line-height: 1.6 }",
+        ".codes-pre { line-height: 1.55 }",
+        ".codes-result-note { line-height: 1.5 }",
+        ".codes-sheet-lede { line-height: 1.5 }",
+        ".codes-task-body { line-height: 1.45 }",
+        "@media (max-width: 1099px) .codes-task-meta { line-height: 1.4 }"
+      ],
+      "radius": [
+        ".codes-lanebar { border-radius: 7px }",
+        ".codes-lanebar-seg { border-radius: 3px }",
+        ".codes-lanebar-seg:first-child { border-radius: 7px 3px 3px 7px }",
+        ".codes-lanebar-seg:last-child { border-radius: 3px 7px 7px 3px }",
+        ".codes-lanebar-seg:only-child { border-radius: 7px }",
+        ".codes-legend-dot { border-radius: 3px }",
+        ".codes-product-bar > span { border-radius: 2px }",
+        ".codes-product-bar { border-radius: 2px }"
+      ],
+      "spacing-off-scale": [
+        ".codes-stat .bn-stat-label { gap: 1px }",
+        "@media (max-width: 639px) .codes-banner .bn-btn { margin-left: 30px }",
+        "@media (max-width: 639px) .codes-banner-acts { margin-left: 30px }"
+      ],
+      "weight": [
+        ".codes-banner-text strong { font-weight: 700 }",
+        ".codes-code { font-weight: 500 }",
+        ".codes-dup-link { font-weight: 500 }",
+        ".codes-figure-n small { font-weight: 700 }",
+        ".codes-figure-n { font-weight: 800 }",
+        ".codes-fix-box { font-weight: 600 }",
+        ".codes-legend-item { font-weight: 600 }",
+        ".codes-legend-n { font-weight: 500 }",
+        ".codes-lot-product { font-weight: 600 }",
+        ".codes-lot-product-n { font-weight: 500 }",
+        ".codes-pile-sum strong { font-weight: 700 }",
+        ".codes-product-n { font-weight: 800 }",
+        ".codes-product-name { font-weight: 600 }",
+        ".codes-stat .bn-stat-label { font-weight: 600 }",
+        ".codes-stat-sub { font-weight: 400 }",
+        ".codes-task-go { font-weight: 600 }",
+        ".codes-task-meta { font-weight: 500 }",
+        ".codes-task-title { font-weight: 700 }",
+        ".codes-unclaimed { font-weight: 600 }",
+        "@media (max-width: 639px) .codes-entries td[data-th='Product'] { font-weight: 500 }",
+        "@media (max-width: 639px) .codes-entries td[data-th='Set']::before, .codes-entries td[data-th='Order']::before { font-weight: 600 }",
+        "@media (max-width: 639px) .codes-photo-word { font-weight: 600 }",
+        "@media (max-width: 639px) .codes-table td::before { font-weight: 600 }"
+      ]
+    },
+    "app/src/Fulfillment.css": {
+      "layer": [
+        ".ff-bar { z-index: 5 }",
+        ".ff-notice { z-index: 60 }",
+        ".ff-sheet { z-index: 61 }",
+        ".ff-zoom { z-index: 70 }"
+      ],
+      "lh": [
+        ".ff .card-locations-copy > .card-locations-say { line-height: 1.5 }",
+        ".ff .card-locations-head > .card-locations-say { line-height: 1.5 }",
+        ".ff .card-locations-name { line-height: 1.15 }",
+        ".ff .card-locations-place-large { line-height: 1.2 }",
+        ".ff .search-field-label { line-height: 1.35 }",
+        ".ff-box-count { line-height: 1.3 }",
+        ".ff-box-name { line-height: 1.3 }",
+        ".ff-card-eyebrow { line-height: 1.35 }",
+        ".ff-empty-title { line-height: 1.25 }",
+        ".ff-greeting { line-height: 1.3 }",
+        ".ff-h2 { line-height: 1.2 }",
+        ".ff-more-title { line-height: 1.3 }",
+        ".ff-more-where { line-height: 1.3 }",
+        ".ff-quiet, .ff-back { line-height: 1.2 }",
+        ".ff-receipt-said { line-height: 1.2 }",
+        ".ff-row .ff-row-name { line-height: 1.2 }",
+        ".ff-step { line-height: 1.2 }",
+        ".fulfillment .bn-btn.ff-undo, .fulfillment .bn-btn.ff-done-undo { line-height: 1.5 }",
+        ".fulfillment .bn-queued-note { line-height: 1.2 }",
+        ".fulfillment .bn-shipto.ff-shipto { line-height: 1.35 }",
+        ".fulfillment { line-height: 1.5 }",
+        ".fulfillment-name, .ff-card-name { line-height: 1.15 }",
+        ".fulfillment-place { line-height: 1.2 }",
+        ".fulfillment-pulled, .ff-pulled { line-height: 1.2 }",
+        ".fulfillment-say, .ff-say { line-height: 1.5 }",
+        ".fulfillment-title, .ff-title { line-height: 1.1 }"
+      ],
+      "radius": [
+        ".ff .card-locations-copy { border-radius: 22px }",
+        ".ff .card-locations-photo { border-radius: 16px }",
+        ".ff-done-row { border-radius: 14px }",
+        ".ff-h2-icon { border-radius: 10px }",
+        ".ff-more-num { border-radius: 14px }",
+        ".ff-photo-btn { border-radius: 22px }",
+        ".ff-receipt-bar { border-radius: 4px }",
+        ".ff-receipt-bar::after { border-radius: 4px }",
+        ".ff-sheet { border-radius: 22px }",
+        ".ff-skel-copy { border-radius: 22px }",
+        ".ff-skel-owed { border-radius: 22px }",
+        ".ff-today-none { border-radius: 20px }",
+        ".ff-trouble, .ff-ghost-boxed { border-radius: 14px }",
+        ".ff-where { border-radius: 20px }",
+        ".ff-zoom-img { border-radius: 14px }",
+        ".fulfillment-pulled, .ff-pulled { border-radius: 16px }",
+        ".fulfillment-row, .ff-row { border-radius: 14px }",
+        "@media (max-width: 767px) .ff-sheet { border-radius: 22px 22px 0 0 }"
+      ],
+      "ring": [
+        ".ff .search-field-box:focus-within { outline-offset: 3px }",
+        ".ff .search-field-box:focus-within { outline: 3px solid var(--bn-ink) }"
+      ],
+      "spacing-off-scale": [
+        ".ff .search-field-box { padding: 0 var(--bn-5) 0 60px }"
+      ],
+      "tracking": [
+        ".ff .card-locations-place-large { letter-spacing: -0.02em }",
+        ".ff-done-order, .ff-receipt-order, .ff-card-order-id { letter-spacing: -0.02em }",
+        ".ff-empty-title { letter-spacing: -0.02em }",
+        ".ff-h2 { letter-spacing: -0.02em }",
+        ".ff-receipt-said { letter-spacing: -0.02em }",
+        ".ff-row .ff-row-name { letter-spacing: -0.02em }",
+        ".fulfillment-place { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".card-locations-badge { font-weight: 700 }",
+        ".ff .card-locations-copy > .card-locations-place-large + .card-locations-say:has(+ .card-locations-say + .position-bar) { font-weight: 700 }",
+        ".ff .card-locations-copy > .card-locations-place-large + .card-locations-say:has(+ .card-locations-say + .position-bar)::after { font-weight: 400 }",
+        ".ff .card-locations-copy > .card-locations-place-large + .card-locations-say:has(+ .card-locations-say + .position-bar)::before { font-weight: 400 }",
+        ".ff .card-locations-name { font-weight: 800 }",
+        ".ff .card-locations-of { font-weight: 600 }",
+        ".ff .card-locations-place-large { font-weight: 800 }",
+        ".ff .position-bar-fulfiller .position-bar-text { font-weight: 500 }",
+        ".ff .search-field-input { font-weight: 500 }",
+        ".ff .search-field-input::placeholder { font-weight: 400 }",
+        ".ff .search-field-label { font-weight: 700 }",
+        ".ff-box-name { font-weight: 700 }",
+        ".ff-count { font-weight: 800 }",
+        ".ff-done-name { font-weight: 700 }",
+        ".ff-done-order, .ff-receipt-order, .ff-card-order-id { font-weight: 600 }",
+        ".ff-done-undo { font-weight: 700 }",
+        ".ff-empty-title { font-weight: 800 }",
+        ".ff-greeting { font-weight: 500 }",
+        ".ff-h2 { font-weight: 800 }",
+        ".ff-keys-key { font-weight: 700 }",
+        ".ff-more-num { font-weight: 800 }",
+        ".ff-more-title { font-weight: 700 }",
+        ".ff-place-key { font-weight: 600 }",
+        ".ff-place-num { font-weight: 800 }",
+        ".ff-quiet, .ff-back { font-weight: 700 }",
+        ".ff-receipt-name { font-weight: 600 }",
+        ".ff-receipt-said { font-weight: 800 }",
+        ".ff-row .ff-row-name { font-weight: 800 }",
+        ".ff-row .ff-row-place .ff-place-num { font-weight: 800 }",
+        ".ff-row .ff-row-place { font-weight: 600 }",
+        ".ff-step { font-weight: 700 }",
+        ".ff-trouble, .ff-ghost-boxed { font-weight: 600 }",
+        ".ff-undo { font-weight: 700 }",
+        ".ff-where-boxname b { font-weight: 700 }",
+        ".ff-where-label { font-weight: 700 }",
+        ".ff-zoom-hint { font-weight: 600 }",
+        ".fulfillment .bn-btn.ff-undo, .fulfillment .bn-btn.ff-done-undo { font-weight: 700 }",
+        ".fulfillment .ff-shipto .bn-shipto-name { font-weight: 700 }",
+        ".fulfillment-name, .ff-card-name { font-weight: 800 }",
+        ".fulfillment-place { font-weight: 700 }",
+        ".fulfillment-place-large { font-weight: 800 }",
+        ".fulfillment-pulled, .ff-pulled { font-weight: 700 }",
+        ".fulfillment-title, .ff-title { font-weight: 800 }"
+      ]
+    },
+    "app/src/Gallery.css": {
+      "layer": [
+        "@container bn-page (max-width: 879px) .kit-index { z-index: 5 }"
+      ],
+      "lh": [
+        ".kit-type-sample { line-height: 1.15 }"
+      ],
+      "radius": [
+        ".kit-index-link[aria-current='true']::before { border-radius: 0 3px 3px 0 }",
+        ".kit-keycap { border-radius: 7px }",
+        ".kit-space-bar { border-radius: 3px }"
+      ],
+      "ring": [
+        ".kit-slot-demo .bn-slot { outline-offset: 2px }",
+        ".kit-slot-demo .bn-slot { outline: 1px dashed var(--bn-line-strong) }"
+      ],
+      "spacing-off-scale": [
+        ".kit-code { padding: 1px var(--bn-1-5) }",
+        ".kit-index-group { gap: 1px }"
+      ],
+      "weight": [
+        ".kit-face-role { font-weight: 500 }",
+        ".kit-index-label { font-weight: 700 }",
+        ".kit-index-link { font-weight: 500 }",
+        ".kit-index-link[aria-current='true'] { font-weight: 600 }",
+        ".kit-keycap { font-weight: 700 }",
+        ".kit-mark-name { font-weight: 500 }",
+        ".kit-role-name { font-weight: 600 }",
+        ".kit-swatch-name { font-weight: 600 }",
+        ".kit-swatch-sample { font-weight: 800 }",
+        "@container bn-page (max-width: 879px) .kit-index-link[aria-current='true'] { font-weight: 500 }"
+      ]
+    },
+    "app/src/HistoryFloat.css": {
+      "layer": [
+        ".hfloat { z-index: 40 }"
+      ],
+      "lh": [
+        ".hfloat-headline .bn-unread { line-height: 16px }",
+        ".hfloat-short { line-height: 16px }"
+      ],
+      "radius": [
+        ".hfloat-sw-spread { border-radius: 1px }"
+      ],
+      "weight": [
+        ".hfloat-h { font-weight: 600 }",
+        ".hfloat-name { font-weight: 800 }",
+        ".hfloat-specimen-name { font-weight: 600 }"
+      ]
+    },
+    "app/src/Home.css": {
+      "fs": [
+        ".home-deck-address { font-size: 12px }",
+        ".home-deck-meta { font-size: 10px }",
+        ".home-deck-name { font-size: 13px }"
+      ],
+      "layer": [
+        ".home-stage-arrow { z-index: 1 }"
+      ],
+      "lh": [
+        ".home-foot-sum { line-height: 1.5 }"
+      ],
+      "radius": [
+        ".home-box-bar > span { border-radius: 3px }",
+        ".home-box-bar { border-radius: 3px }",
+        ".home-deck-frame { border-radius: 8px }"
+      ],
+      "ring": [
+        "a.home-deck:focus-visible { outline-offset: 6px }",
+        "a.home-deck:focus-visible { outline: 2px solid var(--bn-accent) }"
+      ],
+      "spacing-off-scale": [
+        "@media (max-width: 767px), (hover: none) and (pointer: coarse) .home-more { margin: -11px calc(-1 * var(--bn-2)) }"
+      ],
+      "tracking": [
+        ".home-stage-figure { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".home .bn-title { font-weight: 800 }",
+        ".home-box-name, .home-run-box { font-weight: 600 }",
+        ".home-deck-address { font-weight: 600 }",
+        ".home-deck-name { font-weight: 700 }",
+        ".home-foot-last b { font-weight: 700 }",
+        ".home-foot-sum b { font-weight: 700 }",
+        ".home-more { font-weight: 600 }",
+        ".home-stage-figure { font-weight: 800 }",
+        ".home-stage-label { font-weight: 600 }",
+        ".home-standing-lead { font-weight: 700 }",
+        ".home-standing-say strong { font-weight: 700 }"
+      ]
+    },
+    "app/src/Inventory.css": {
+      "layer": [
+        ".inventory-stuck > .bn-notice { z-index: 1 }"
+      ],
+      "weight": [
+        ".inventory-confirm-boxname { font-weight: 600 }",
+        ".inventory-copies .card-locations-owner .card-locations-claim-id.is-buyer { font-weight: 600 }",
+        ".inventory-receipt-said { font-weight: 600 }",
+        ".inventory-retire-label { font-weight: 700 }"
+      ]
+    },
+    "app/src/InventorySets.css": {
+      "weight": [
+        ".sets-tile-name { font-weight: 600 }"
+      ]
+    },
+    "app/src/LiveReconcile.css": {
+      "lh": [
+        ".livecheck-age { line-height: 1.5 }",
+        ".livecheck-says { line-height: 1.55 }"
+      ],
+      "weight": [
+        ".livecheck-age strong { font-weight: 700 }"
+      ]
+    },
+    "app/src/MixView.css": {
+      "layer": [
+        ".mix-table .mix-rowname { z-index: 1 }",
+        ".mix-table thead th { z-index: 1 }",
+        ".mix-table thead th:first-child { z-index: 2 }"
+      ],
+      "ring": [
+        ".mix-frame:focus-visible { outline-offset: 2px }",
+        ".mix-frame:focus-visible { outline: 2px solid var(--bn-line-focus) }"
+      ],
+      "weight": [
+        ".mix-table .mix-all .mix-rowname, .mix-table .mix-all td { font-weight: 600 }",
+        ".mix-table .mix-rowname { font-weight: 600 }",
+        ".mix-table [data-total='true'] { font-weight: 600 }"
+      ]
+    },
+    "app/src/Orders.css": {
+      "layer": [
+        ".orders-skip-link { z-index: 100 }"
+      ],
+      "lh": [
+        ".orders-line-remaining { line-height: 1.2 }",
+        ".orders-map-name b { line-height: 1.15 }",
+        ".orders-paste-box { line-height: 1.5 }",
+        ".orders-receipt-line { line-height: 1.6 }",
+        ".orders-statuses-ask { line-height: 1.5 }"
+      ],
+      "ring": [
+        ".orders-fold-btn:focus-visible { outline-offset: 2px }",
+        ".orders-fold-btn:focus-visible { outline: 2px solid var(--bn-accent) }",
+        ".orders-pick-link:focus-visible { outline-offset: 2px }",
+        ".orders-pick-link:focus-visible { outline: 2px solid var(--bn-accent) }"
+      ],
+      "spacing-off-scale": [
+        ".orders-index { gap: 1px }",
+        ".orders-line-pulled { margin-top: 1px }",
+        ".orders-pick-offered { padding: 1px var(--bn-2) var(--bn-0-5) }"
+      ],
+      "tracking": [
+        ".orders-line-remaining b { letter-spacing: -0.02em }",
+        ".orders-order-figure b { letter-spacing: -0.02em }",
+        ".orders-pick-place .position-path { letter-spacing: 0.06em }"
+      ],
+      "weight": [
+        ".orders-buyerchip-text > span:first-child { font-weight: 600 }",
+        ".orders-index-figure b { font-weight: 800 }",
+        ".orders-index-figure { font-weight: 500 }",
+        ".orders-index-number { font-weight: 600 }",
+        ".orders-line-name { font-weight: 600 }",
+        ".orders-line-remaining b { font-weight: 800 }",
+        ".orders-line-says { font-weight: 600 }",
+        ".orders-manage-legend dt { font-weight: 600 }",
+        ".orders-map-count b { font-weight: 700 }",
+        ".orders-map-name b { font-weight: 800 }",
+        ".orders-map-name em { font-weight: 600 }",
+        ".orders-map-sect b { font-weight: 700 }",
+        ".orders-missing-count { font-weight: 700 }",
+        ".orders-missing-head { font-weight: 700 }",
+        ".orders-order-figure b { font-weight: 800 }",
+        ".orders-order-figure { font-weight: 500 }",
+        ".orders-order-number { font-weight: 800 }",
+        ".orders-pick-name { font-weight: 500 }",
+        ".orders-pick-offered { font-weight: 600 }",
+        ".orders-putback-name { font-weight: 600 }",
+        ".orders-receipt-fig { font-weight: 700 }",
+        ".orders-receipt-head { font-weight: 600 }",
+        ".orders-receipt-when { font-weight: 500 }",
+        ".orders-skip-link { font-weight: 600 }",
+        ".orders-standdown-said { font-weight: 600 }",
+        ".orders-status-count { font-weight: 600 }",
+        ".orders-strip-count { font-weight: 700 }",
+        ".orders-tag { font-weight: 500 }",
+        ".orders-walk-done { font-weight: 600 }",
+        ".orders-walk-name { font-weight: 500 }",
+        ".orders-walk-pick { font-weight: 600 }",
+        ".orders-walk-shipped { font-weight: 600 }",
+        ".orders-walk-slot { font-weight: 600 }",
+        ".orders-walk-slot-either { font-weight: 400 }",
+        ".orders-walkchip-text > span:first-child { font-weight: 600 }"
+      ]
+    },
+    "app/src/PlaceNeighbors.css": {
+      "lh": [
+        ".nb-end { line-height: 1.6 }"
+      ],
+      "weight": [
+        ".nb { font-weight: 600 }",
+        ".nb-end { font-weight: 600 }",
+        ".nb-rest { font-weight: 600 }",
+        ".nb-side b { font-weight: 700 }",
+        ".nb-side::before, .nb-side::after { font-weight: 400 }",
+        ".nb-unread { font-weight: 600 }"
+      ]
+    },
+    "app/src/PositionBar.css": {
+      "layer": [
+        ".position-bar-chip { z-index: 2 }",
+        ".position-bar-marker { z-index: 1 }"
+      ],
+      "lh": [
+        ".position-bar-text { line-height: 1.3 }"
+      ],
+      "radius": [
+        ".position-bar-marker { border-radius: 2px }"
+      ],
+      "weight": [
+        ".position-bar-chip { font-weight: 700 }",
+        ".position-bar-end-back, .position-bar-end-front { font-weight: 600 }",
+        ".position-bar-fulfiller .position-bar-end-back, .position-bar-fulfiller .position-bar-end-front, .position-bar-fulfiller .position-bar-ends { font-weight: 500 }",
+        ".position-bar-fulfiller .position-bar-text { font-weight: 500 }",
+        ".position-bar-owner .position-bar-text { font-weight: 600 }",
+        ".position-bar-segment-num { font-weight: 700 }"
+      ]
+    },
+    "app/src/PositionLabel.css": {
+      "lh": [
+        ".position-path { line-height: 1.45 }",
+        ".position-storekey { line-height: 1.45 }"
+      ],
+      "tracking": [
+        ".position-num { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".position-key { font-weight: 600 }",
+        ".position-num { font-weight: 800 }",
+        ".position-parts[data-lead='slot'] .position-void { font-weight: 800 }",
+        ".position-parts[data-lead='slot'] .position-void::before { font-weight: 400 }",
+        ".position-path b { font-weight: 700 }",
+        ".position-path { font-weight: 600 }",
+        ".position-path-note { font-weight: 500 }",
+        ".position-run-note { font-weight: 500 }",
+        ".position-run-num { font-weight: 800 }",
+        ".position-run-path b { font-weight: 700 }",
+        ".position-run-path, .position-run-key { font-weight: 600 }",
+        ".position-storekey { font-weight: 500 }",
+        ".position-void { font-weight: 400 }"
+      ]
+    },
+    "app/src/PriceMovers.css": {
+      "weight": [
+        ".pricemovers-change { font-weight: 600 }",
+        ".pricemovers-says { font-weight: 600 }"
+      ]
+    },
+    "app/src/PriceTrend.css": {
+      "lh": [
+        ".pricetrend-figure { line-height: 1.2 }"
+      ],
+      "weight": [
+        ".pricetrend-figure { font-weight: 600 }",
+        ".pricetrend-flag { font-weight: 700 }",
+        ".pricetrend-refused { font-weight: 500 }"
+      ]
+    },
+    "app/src/PricesAsOf.css": {
+      "lh": [
+        "@media (max-width: 1199px) .pricesasof-read { line-height: 1.25rem }"
+      ],
+      "weight": [
+        ".pricesasof-says { font-weight: 600 }"
+      ]
+    },
+    "app/src/Pricing.css": {
+      "layer": [
+        ".pricing-bar { z-index: 20 }",
+        "@media (max-width: 639px) .pricing-bar { z-index: 30 }"
+      ],
+      "lh": [
+        ".pricing-sheet .bn-set-census-cell dd { line-height: 1.2 }"
+      ],
+      "weight": [
+        ".pricing-bar-says { font-weight: 600 }",
+        ".pricing-caption { font-weight: 600 }",
+        ".pricing-cheap-input { font-weight: 700 }",
+        ".pricing-copies { font-weight: 600 }",
+        ".pricing-currency { font-weight: 600 }",
+        ".pricing-figures-head { font-weight: 800 }",
+        ".pricing-figures-parts b { font-weight: 700 }",
+        ".pricing-flag, .pricing-flag-room { font-weight: 600 }",
+        ".pricing-group-count { font-weight: 500 }",
+        ".pricing-group-head { font-weight: 700 }",
+        ".pricing-group-head[data-empty='true'] { font-weight: 600 }",
+        ".pricing-group-lede { font-weight: 400 }",
+        ".pricing-held { font-weight: 600 }",
+        ".pricing-input { font-weight: 600 }",
+        ".pricing-input::placeholder { font-weight: 500 }",
+        ".pricing-name { font-weight: 600 }",
+        ".pricing-now-ghost { font: 400 var(--bn-fs-sm) / 1 var(--bn-font-ui) }",
+        ".pricing-now-ghost::after { font-weight: 600 }",
+        ".pricing-price[data-answer='suggested'] .pricing-input { font-weight: 500 }",
+        ".pricing-qty .pricing-qty-input { font-weight: 600 }",
+        ".pricing-reason { font-weight: 600 }",
+        ".pricing-run-day { font-weight: 400 }",
+        ".pricing-run-name { font-weight: 600 }",
+        ".pricing-sheet-head { font-weight: 700 }",
+        ".pricing-sheet-run-name { font-weight: 600 }"
+      ]
+    },
+    "app/src/ProductHistory.css": {
+      "weight": [
+        ".producthistory-outside h3 { font-weight: 700 }",
+        ".producthistory-product h2 { font-weight: 700 }",
+        ".producthistory-range-head h3 { font-weight: 700 }",
+        ".producthistory-realized h3 { font-weight: 700 }",
+        ".producthistory-result-name { font-weight: 600 }",
+        ".producthistory-tick-price { font-weight: 600 }",
+        ".producthistory-tick-suggest { font-weight: 700 }"
+      ]
+    },
+    "app/src/PullConfirm.css": {
+      "fs": [
+        ".pull-confirm { font-size: 22px }",
+        ".pull-confirm-key { font-size: 12px }"
+      ],
+      "lh": [
+        ".pull-confirm { line-height: 1.2 }"
+      ],
+      "radius": [
+        ".pull-confirm { border-radius: 16px }",
+        ".pull-confirm-key { border-radius: 6px }"
+      ],
+      "weight": [
+        ".pull-confirm { font-weight: 700 }",
+        ".pull-confirm-key { font-weight: 600 }"
+      ]
+    },
+    "app/src/Revenue.css": {
+      "lh": [
+        ".revenue-tile-name { font: 700 var(--bn-fs-lg) / 1.25 var(--bn-font-display) }"
+      ],
+      "radius": [
+        ".revenue-mix-swatch { border-radius: 2px }"
+      ],
+      "weight": [
+        ".revenue-board-rk { font: 700 var(--bn-fs-md) / 1 var(--bn-font-display) }",
+        ".revenue-board-value { font-weight: 600 }",
+        ".revenue-month-col[aria-pressed='true'] .revenue-month-label { font-weight: 600 }",
+        ".revenue-month-v { font: 600 var(--bn-fs-xs) / 1 var(--bn-font-mono) }",
+        ".revenue-shelf-figure { font-weight: 600 }",
+        ".revenue-summary-figure { font-weight: 700 }",
+        ".revenue-tile-money .bn-money { font-weight: 600 }",
+        ".revenue-tile-name { font: 700 var(--bn-fs-lg) / 1.25 var(--bn-font-display) }",
+        ".revenue-tile-rank { font: 800 var(--bn-fs-lg) / 1 var(--bn-font-display) }"
+      ]
+    },
+    "app/src/ReviewBandSheet.css": {
+      "ring": [
+        ".rbs-row-link:focus-visible { outline-offset: -2px }"
+      ],
+      "weight": [
+        ".rbs-group-title { font-weight: 700 }",
+        ".rbs-name { font-weight: 600 }",
+        ".rbs-place-lead { font-weight: 600 }"
+      ]
+    },
+    "app/src/ReviewQueue.css": {
+      "layer": [
+        ".review-caption { z-index: 2 }",
+        ".review-inset { z-index: 3 }",
+        ".review-next { z-index: 2 }",
+        ".review-stage-hint { z-index: 2 }",
+        "@media (max-width: 1319px) .review-rail { z-index: 61 }",
+        "@media (max-width: 1499px) .bn-shell:not([data-rail='true']) .review-rail { z-index: 61 }",
+        "@media (max-width: 767px) .review-tray { z-index: 4 }",
+        "@media (min-width: 768px) .review-under .review-tray-over { z-index: 4 }"
+      ],
+      "lh": [
+        ".review-candidate-name { line-height: 1.25 }",
+        ".review-catalog-mode { line-height: 1.45 }",
+        ".review-code { line-height: 1.4 }",
+        ".review-question-title { line-height: 1.15 }",
+        ".review-recheck-head { line-height: 1.1 }",
+        ".review-recheck-safe { line-height: 1.5 }",
+        ".review-recheck-says { line-height: 1.55 }",
+        ".review-row-pill { line-height: 1.5 }",
+        ".review-sentence { line-height: 1.55 }"
+      ],
+      "radius": [
+        ".review-done-empty .bn-empty-art { border-radius: 26px }",
+        ".review-key-blank { border-radius: 5px }",
+        ".review-row[aria-current='true']::before { border-radius: 2px }"
+      ],
+      "ring": [
+        ".review-recheck-runs a:focus-visible { outline-offset: -2px }"
+      ],
+      "spacing-off-scale": [
+        ".review-claim { padding: 1px var(--bn-1-5) }",
+        ".review-close-text { gap: 1px }",
+        ".review-row-pill { padding: 1px var(--bn-1-5) }"
+      ],
+      "tracking": [
+        ".review-done-empty .bn-empty-title { letter-spacing: -0.02em }",
+        ".review-question-title { letter-spacing: -0.02em }",
+        ".review-recheck-head { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".review-candidate-name { font-weight: 600 }",
+        ".review-candidate-price { font-weight: 800 }",
+        ".review-candidate-price.is-unpriced { font-weight: 500 }",
+        ".review-caption-this { font-weight: 600 }",
+        ".review-chip { font-weight: 600 }",
+        ".review-chip-key { font-weight: 700 }",
+        ".review-chip-value { font-weight: 600 }",
+        ".review-chip-value-mono { font-weight: 600 }",
+        ".review-claim { font-weight: 600 }",
+        ".review-close-head { font-weight: 700 }",
+        ".review-close-label { font-weight: 600 }",
+        ".review-close-note { font-weight: 500 }",
+        ".review-code { font-weight: 500 }",
+        ".review-details-hint { font-weight: 400 }",
+        ".review-details-summary { font-weight: 600 }",
+        ".review-done-empty .bn-empty-title { font-weight: 800 }",
+        ".review-group-name { font-weight: 600 }",
+        ".review-next-empty { font-weight: 500 }",
+        ".review-next-label { font-weight: 700 }",
+        ".review-next-name { font-weight: 600 }",
+        ".review-next-price { font-weight: 600 }",
+        ".review-progress-text strong { font-weight: 700 }",
+        ".review-question-title { font-weight: 800 }",
+        ".review-receipt-said { font-weight: 600 }",
+        ".review-recheck-head { font-weight: 800 }",
+        ".review-recheck-safe strong { font-weight: 700 }",
+        ".review-row-name { font-weight: 600 }",
+        ".review-row-parked-label { font-weight: 700 }",
+        ".review-row-pill { font-weight: 600 }",
+        ".review-row-price { font-weight: 700 }",
+        ".review-row[data-band='low'] .review-row-name { font-weight: 500 }",
+        ".review-row[data-band='low'] .review-row-price { font-weight: 600 }",
+        ".review-row[data-band='top'] .review-row-name { font-weight: 700 }",
+        ".review-row[data-band='top'] .review-row-price { font-weight: 800 }",
+        ".review-row[data-band='unpriced'] .review-row-price { font-weight: 500 }",
+        ".review-session-more { font-weight: 600 }",
+        ".review-session-said { font-weight: 600 }",
+        ".review-shared-name { font-weight: 700 }",
+        ".review-stage-hint { font-weight: 600 }",
+        ".review-tag { font-weight: 700 }",
+        ".review-value { font-weight: 600 }"
+      ]
+    },
+    "app/src/RunFiles.css": {
+      "spacing-off-scale": [
+        ".run-file-text { gap: 1px }"
+      ],
+      "weight": [
+        ".run-file-name { font-weight: 500 }",
+        ".run-files-head { font-weight: 600 }"
+      ]
+    },
+    "app/src/RunPanel.css": {
+      "layer": [
+        ".run-group { z-index: 1 }"
+      ],
+      "lh": [
+        ".runs-correction { line-height: 1.6 }",
+        ".runs-detail-h { line-height: 1.15 }"
+      ],
+      "radius": [
+        ".run-row[aria-current='true']::before { border-radius: 0 3px 3px 0 }",
+        ".runs-stepper-track { border-radius: 2px }"
+      ],
+      "spacing-off-scale": [
+        ".run-receipt-mark { margin-top: 1px }",
+        ".runs-step-text { gap: 1px }"
+      ],
+      "tracking": [
+        ".runs-detail-h { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".run-group { font-weight: 700 }",
+        ".run-group-count { font-weight: 500 }",
+        ".run-receipt-rows { font-weight: 700 }",
+        ".run-receipt-what { font-weight: 700 }",
+        ".run-row-scope { font-weight: 600 }",
+        ".run-scope-head { font-weight: 600 }",
+        ".run-scope-says strong { font-weight: 600 }",
+        ".run-step-title { font-weight: 600 }",
+        ".runs-correction strong { font-weight: 600 }",
+        ".runs-detail-h { font-weight: 800 }",
+        ".runs-step-mark { font-weight: 700 }",
+        ".runs-stepper-label { font-weight: 600 }",
+        ".runs-stepper-n { font-weight: 700 }"
+      ]
+    },
+    "app/src/RunRescue.css": {
+      "lh": [
+        ".rescue-receipt-said { line-height: 1.4 }",
+        ".rescue-sheet-says { line-height: 1.55 }"
+      ]
+    },
+    "app/src/Runs.css": {
+      "lh": [
+        ".run-console { line-height: 1.55 }",
+        ".run-preview-fact { line-height: 1.5 }",
+        ".run-step-fine { line-height: 1.5 }",
+        ".runs-composer-title { line-height: 1.15 }",
+        ".runslog-failed { line-height: 1.2 }"
+      ],
+      "radius": [
+        ".run-preview-cut { border-radius: 2px }",
+        ".runs-box-check { border-radius: 4px }",
+        ".runs-stagebar > span { border-radius: 2px }"
+      ],
+      "ring": [
+        ".runs-drop:has(input:focus-visible) { outline-offset: 2px }",
+        ".runs-drop:has(input:focus-visible) { outline: 2px solid var(--bn-accent) }",
+        ".runs-filebtn:has(input:focus-visible) { outline-offset: 2px }",
+        ".runs-filebtn:has(input:focus-visible) { outline: 2px solid var(--bn-accent) }"
+      ],
+      "spacing-off-scale": [
+        ".runs-box-text { gap: 1px }",
+        "@media (max-width: 767px), (hover: none) and (pointer: coarse) .runs-box-check::after { inset: -11px }"
+      ],
+      "tracking": [
+        ".runs-composer-title { letter-spacing: -0.02em }",
+        ".runs-receipt-title { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".run-leg-box { font-weight: 700 }",
+        ".run-legs dt { font-weight: 600 }",
+        ".run-preview-slot { font-weight: 600 }",
+        ".run-read-title { font-weight: 600 }",
+        ".run-reading-edge { font-weight: 500 }",
+        ".runs-box-name { font-weight: 600 }",
+        ".runs-box-num { font-weight: 800 }",
+        ".runs-composer-title { font-weight: 800 }",
+        ".runs-drop-title { font-weight: 600 }",
+        ".runs-quote-line strong { font-weight: 600 }",
+        ".runs-quote-money, .runs-quote-money-space { font-weight: 800 }",
+        ".runs-receipt-box { font-weight: 600 }",
+        ".runs-receipt-line strong { font-weight: 800 }",
+        ".runs-receipt-title { font-weight: 800 }",
+        ".runs-stage { font-weight: 600 }",
+        ".runs-stage-n { font-weight: 700 }",
+        ".runslog-label { font-weight: 600 }"
+      ]
+    },
+    "app/src/SearchField.css": {
+      "lh": [
+        ".search-field-fulfiller .search-field-label { line-height: 1.45 }",
+        ".search-field-hint { line-height: 1.5 }"
+      ],
+      "radius": [
+        ".search-field-owner .search-field-key { border-radius: 5px }"
+      ],
+      "weight": [
+        ".search-field-fulfiller .search-field-label { font-weight: 700 }",
+        ".search-field-owner .search-field-key { font-weight: 600 }",
+        ".search-field-submit { font-weight: 600 }"
+      ]
+    },
+    "app/src/SendCard.css": {
+      "layer": [
+        ".send-moves .send-names, .send-older-list { z-index: 5 }"
+      ],
+      "weight": [
+        ".send-prices .send-names li.send-more { font-weight: 600 }",
+        ".send-suggestions .send-names .send-more { font-weight: 600 }",
+        "@media (max-width: 767px) .send-fold { font-weight: 600 }"
+      ]
+    },
+    "app/src/Shipping.css": {
+      "layer": [
+        ".shipping-chip { z-index: 2 }"
+      ],
+      "lh": [
+        ".shipping-card-foot { line-height: 1.45 }",
+        ".shipping-caveats p { line-height: 1.5 }",
+        ".shipping-chip-says { line-height: 1.35 }",
+        ".shipping-empty-note { line-height: 1.5 }",
+        ".shipping-file-meta { line-height: 1.45 }",
+        ".shipping-guide-says { line-height: 1.4 }",
+        ".shipping-says { line-height: 1.4 }",
+        ".shipping-ship-note { line-height: 1.45 }",
+        "@container shipping-file (max-width: 439px) .shipping-left-room { line-height: 1.45 }"
+      ],
+      "ring": [
+        ".shipping-chip-unjudged { outline-offset: -1.5px }",
+        ".shipping-chip-unjudged { outline: 1.5px solid var(--bn-warn) }",
+        ".shipping-drop:has(> input:focus-visible) { outline-offset: 3px }",
+        ".shipping-drop:has(> input:focus-visible) { outline: 2px solid var(--bn-accent) }",
+        ".shipping-file-card-gone { outline-offset: -1.5px }",
+        ".shipping-file-card-gone { outline: 1.5px solid var(--bn-warn) }",
+        ".shipping-guide-unjudged { outline-offset: -1.5px }",
+        ".shipping-guide-unjudged { outline: 1.5px solid var(--bn-warn) }",
+        ".shipping-pick:has(> input:focus-visible) { outline-offset: 2px }",
+        ".shipping-pick:has(> input:focus-visible) { outline: 2px solid var(--bn-accent) }"
+      ],
+      "tracking": [
+        ".shipping-chip-count { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".shipping-caveats summary { font-weight: 600 }",
+        ".shipping-chip-count { font-weight: 800 }",
+        ".shipping-chip-label { font-weight: 700 }",
+        ".shipping-drop-link { font-weight: 600 }",
+        ".shipping-drop-title { font-weight: 700 }",
+        ".shipping-figure { font-weight: 600 }",
+        ".shipping-file-meta.shipping-note-warn, .shipping-file-meta.shipping-note-danger { font-weight: 600 }",
+        ".shipping-file-name { font-weight: 600 }",
+        ".shipping-file-title { font-weight: 600 }",
+        ".shipping-guide-label { font-weight: 700 }",
+        ".shipping-left-out { font-weight: 600 }",
+        ".shipping-legend-shipto b { font-weight: 600 }",
+        ".shipping-order { font-weight: 600 }",
+        ".shipping-pull { font-weight: 600 }",
+        ".shipping-stamp { font-weight: 500 }"
+      ]
+    },
+    "app/src/Slabs.css": {
+      "layer": [
+        ".slabs-tip { z-index: 90 }"
+      ],
+      "weight": [
+        ".slabs-card-btn { font-weight: 600 }",
+        ".slabs-conf[data-low='true'] { font-weight: 600 }",
+        ".slabs-step[data-here='true'] { font-weight: 600 }",
+        ".slabs-tip { font-weight: 500 }"
+      ]
+    },
+    "app/src/SubmissionClaims.css": {
+      "weight": [
+        ".claims-title { font-weight: 600 }"
+      ]
+    },
+    "app/src/base.css": {
+      "lh": [
+        "body { line-height: 1.5 }",
+        "h1, h2, h3, h4 { line-height: 1.15 }"
+      ],
+      "ring": [
+        ".bn-chip:focus-visible, [aria-pressed]:focus-visible { outline-offset: 2px }",
+        ".bn-chip:focus-visible, [aria-pressed]:focus-visible { outline: 2px solid var(--bn-accent) }",
+        ":focus-visible { outline-offset: 2px }",
+        ":focus-visible { outline: 2px solid var(--bn-accent) }"
+      ],
+      "weight": [
+        "h1, h2, h3, h4 { font-weight: 700 }",
+        "strong, b { font-weight: 600 }"
+      ]
+    },
+    "app/src/kit.css": {
+      "layer": [
+        ".bn-dialog { z-index: 61 }",
+        ".bn-icon-tip { z-index: 90 }",
+        ".bn-notice-compact .bn-notice-said-body, .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-said-body { z-index: 30 }",
+        ".bn-popover { z-index: 62 }",
+        ".bn-scrim { z-index: 60 }",
+        ".bn-sheet { z-index: 61 }",
+        ".bn-toast-guard { z-index: 80 }",
+        ".bn-toasts { z-index: 80 }"
+      ],
+      "lh": [
+        ".bn-code { line-height: 1.4 }",
+        ".bn-icon-count { line-height: 15px }",
+        ".bn-textarea { line-height: 1.5 }",
+        ".bn-title { line-height: 1.1 }",
+        ".bn-toast-text { line-height: 1.4 }"
+      ],
+      "radius": [
+        ".bn-check input { border-radius: 4px }",
+        ".bn-kbd { border-radius: 5px }",
+        ".bn-progress > span { border-radius: 3px }",
+        ".bn-progress { border-radius: 3px }",
+        ".bn-progress-sm > span { border-radius: 2px }",
+        ".bn-progress-sm { border-radius: 2px }",
+        ".bn-receipt-bar { border-radius: 2px }",
+        ".bn-tab::after { border-radius: 2px }"
+      ],
+      "ring": [
+        ".bn-stat-press:focus-visible { outline-offset: -2px }",
+        ".bn-toasts[data-cell] > .bn-toast:not([data-apart]) { outline-offset: -1px }",
+        ".bn-toasts[data-cell] > .bn-toast:not([data-apart]) { outline: 1px solid color-mix(in srgb, currentColor 45%, transparent) }"
+      ],
+      "spacing-off-scale": [
+        ".bn-head-actions { margin-top: 19px }",
+        ".bn-section-pick-tag { padding: 1px var(--bn-2) }",
+        ".bn-set-census-note { margin-top: 1px }",
+        ".bn-toolbar > .bn-seg, .bn-toolbar > .mix-controls > .bn-seg { padding: 1px }"
+      ],
+      "tracking": [
+        ".bn-stat-value { letter-spacing: -0.02em }",
+        ".bn-title { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".bn-btn { font-weight: 600 }",
+        ".bn-chip { font-weight: 600 }",
+        ".bn-code { font-weight: 500 }",
+        ".bn-empty-title { font-weight: 700 }",
+        ".bn-eyebrow { font-weight: 500 }",
+        ".bn-field-label { font-weight: 600 }",
+        ".bn-h2, .bn-h3 { font-weight: 700 }",
+        ".bn-icon-count { font-weight: 700 }",
+        ".bn-icon-tip { font-weight: 500 }",
+        ".bn-kbd { font-weight: 600 }",
+        ".bn-kv dt { font-weight: 500 }",
+        ".bn-label { font-weight: 600 }",
+        ".bn-menu-item { font-weight: 500 }",
+        ".bn-menu-label { font-weight: 600 }",
+        ".bn-meter-end[data-tone='warn'] { font-weight: 600 }",
+        ".bn-money { font-weight: 600 }",
+        ".bn-notice-title { font-weight: 600 }",
+        ".bn-pill { font-weight: 600 }",
+        ".bn-pill-mono { font-weight: 500 }",
+        ".bn-pill-room::after { font-weight: 600 }",
+        ".bn-queued-note { font-weight: 500 }",
+        ".bn-rule { font-weight: 600 }",
+        ".bn-said > summary { font-weight: 500 }",
+        ".bn-section-count { font-weight: 500 }",
+        ".bn-section-pick-num { font-weight: 700 }",
+        ".bn-section-pick-tag { font-weight: 600 }",
+        ".bn-section-title { font-weight: 700 }",
+        ".bn-seg-item { font-weight: 600 }",
+        ".bn-set-back { font-weight: 600 }",
+        ".bn-set-census-cell dd { font-weight: 800 }",
+        ".bn-set-census-cell dt { font-weight: 600 }",
+        ".bn-set-census-note { font-weight: 400 }",
+        ".bn-set-editor-title { font-weight: 800 }",
+        ".bn-set-group-note { font-weight: 500 }",
+        ".bn-set-op-label { font-weight: 600 }",
+        ".bn-set-picker-head { font-weight: 700 }",
+        ".bn-shipto-name { font-weight: 600 }",
+        ".bn-stat-value { font-weight: 800 }",
+        ".bn-stat-xs .bn-stat-value { font-weight: 600 }",
+        ".bn-tab { font-weight: 600 }",
+        ".bn-table th { font-weight: 600 }",
+        ".bn-tile .bn-btn.bn-tile-act, .pricing-figures-parts .bn-btn.bn-tile-act { font-weight: 600 }",
+        ".bn-tile-lead { font-weight: 700 }",
+        ".bn-tile-note::before { font-weight: 600 }",
+        ".bn-title { font-weight: 800 }",
+        ".bn-toast-action { font-weight: 600 }",
+        ".bn-toast-title { font-weight: 600 }",
+        ".bn-verdict { font-weight: 600 }"
+      ]
+    },
+    "app/src/kit/data.css": {
+      "layer": [
+        ".bn-pick-panel { z-index: 75 }"
+      ],
+      "lh": [
+        ".bn-unread .bn-filtercount-clear { line-height: 16px }"
+      ],
+      "ring": [
+        ".bn-datalink:focus-visible { outline-offset: 2px }",
+        ".bn-datalink:focus-visible { outline: 2px solid var(--bn-line-focus) }"
+      ],
+      "spacing-off-scale": [
+        ".bn-pick-list { gap: 1px }"
+      ],
+      "weight": [
+        ".bn-boxlabel-name { font-weight: 600 }",
+        ".bn-boxlabel-name.is-unnamed { font-weight: 400 }",
+        ".bn-cardline-finish { font-weight: 500 }",
+        ".bn-cardline-name { font-weight: 600 }",
+        ".bn-cardline-name.is-unknown { font-weight: 400 }",
+        ".bn-count { font-weight: 600 }",
+        ".bn-fchip-more { font-weight: 500 }",
+        ".bn-filterchips-clear { font-weight: 600 }",
+        ".bn-filtercount-clear { font-weight: 600 }",
+        ".bn-filtercount-figure { font-weight: 600 }",
+        ".bn-money[data-empty='true'] { font-weight: 400 }",
+        ".bn-pick-count { font-weight: 500 }",
+        ".bn-pick-label { font-weight: 500 }",
+        ".bn-pick-opt[aria-selected='true'] { font-weight: 600 }",
+        ".bn-pick-sizer { font-weight: 500 }",
+        ".bn-pick-title { font-weight: 600 }",
+        ".bn-pick-value { font-weight: 500 }",
+        ".bn-sep { font-weight: 400 }",
+        ".bn-thumb-none { font-weight: 500 }"
+      ]
+    },
+    "app/src/kit/dialog.css": {
+      "layer": [
+        ".inv-lightbox { z-index: 61 }",
+        ".inv-lightbox-close { z-index: 1 }",
+        ".inv-sheet-head { z-index: 1 }"
+      ],
+      "lh": [
+        ".inv-sheet-title { line-height: 1.15 }"
+      ],
+      "radius": [
+        ".inv-sheet-bottom::before { border-radius: 2px }"
+      ],
+      "tracking": [
+        ".inv-dialog-title { letter-spacing: -0.02em }",
+        ".inv-sheet-title { letter-spacing: -0.02em }"
+      ],
+      "weight": [
+        ".inv-dialog-title { font-weight: 800 }",
+        ".inv-sheet-title { font-weight: 800 }"
+      ]
+    },
+    "app/src/kit/filters.css": {
+      "layer": [
+        ".bn-sortth-box { z-index: -1 }"
+      ],
+      "radius": [
+        ".bn-highlight { border-radius: 2px }"
+      ],
+      "spacing-off-scale": [
+        ".bn-highlight { padding: 0 1px }"
+      ],
+      "weight": [
+        ".bn-hidetoggle { font-weight: 500 }",
+        ".bn-highlight { font-weight: 700 }",
+        ".bn-sortth { font-weight: 600 }"
+      ]
+    }
   }
 }

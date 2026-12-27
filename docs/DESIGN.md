@@ -136,6 +136,19 @@ RADIUS                          --bn-r-xs 4 · -sm 6 · --bn-r 8 · -lg 12 · -x
                                 -2xl-sm named 2026-09-20: 18px split the xl/2xl gap at 9 call
                                 sites independently before this row existed.
 
+WEIGHT                          --bn-w-text 400 · --bn-w-medium 500 · --bn-w-strong 600
+                                --bn-w-heavy 700 · --bn-w-display 800
+RING                            --bn-ring-w 2px (an outline on focus or on what is chosen)
+                                --bn-ring-gap 2px (its offset, inward inside a scrolling list)
+LAYER                           what covers what. docs/design/design-system/layers.md maps each
+                                typed number to its name
+--bn-z-raise      1             lifted over its neighbors inside one part
+--bn-z-pin        20            a bar or a rail that stays while the page scrolls under it
+--bn-z-float      40            a card or an answer that floats over a page that stays live
+--bn-z-overlay    60            a scrim, a dialog, a sheet, and what opens over them
+--bn-z-toast      80            toasts, over an open dialog
+--bn-z-top        90            a tip and the skip link, over everything
+
 MOTION                          --bn-t-fast 120ms · --bn-t 200ms · --bn-t-slow 280ms · --bn-t-layout 240ms
                                 A duration is a ROLE: hover and exit, a small enter, a page or sheet
                                 enter, a layout move. `docs/specs/motion.md` holds the role table.
@@ -186,6 +199,8 @@ TYPE ROLES                      aliases onto the scale, never new sizes (UX-067,
 --bn-fs-read                    = --bn-fs-md (13)   the floor for a sentence a person must read
 --bn-fs-label                   = --bn-fs-xs (11)   a caps label, a pill. Never a sentence
 ```
+
+**A stylesheet types no number where a token belongs.** `make token-literal-check` refuses any typed number for a weight, a layer, a line height, a corner and a ring, and a size, a spacing, a tracking or a duration that equals a token (D256).
 
 **Three registers, and the third one is two colors rather than one**, because a color that means two things means neither. `--bn-accent` is indigo and means *press this*. `--bn-live` is vermilion and marks live work: a camera that is open, a capture landing, a run going. A recent listing read also draws a still vermilion dot (`app/src/CardHero.tsx`), and the Home deck art uses vermilion as decoration.
 
@@ -501,8 +516,8 @@ One rung per relation. A new rule picks the rung for its relation, never a nearb
 The rung a screen uses is not always the rung its relation names (gap 6px is the most common,
 far beyond icon-to-text). Moving one moves pixels, so it is a design pass on that screen, not a
 swap. `make token-literal-check` fails a spacing literal on no rung
-(a `5px`, a `10px`), ratcheted per file in `scripts/token-literal-check.json` under
-`off_scale`, so the list only shrinks. A negative offset whose size is a rung (`-8px`) is on
+(a `5px`, a `10px`). Each one that stands is listed in `scripts/token-literal-check.json`,
+which only shrinks. A negative offset whose size is a rung (`-8px`) is on
 the scale. Fix an off-scale value by moving it to the relation's rung and looking at the screen.
 
 ## Motion, and what a control owes the person pressing it
