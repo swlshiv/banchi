@@ -184,8 +184,8 @@ def check_match_audit_edges(checks: Checks) -> None:
     checks.note("")
     checks.note("MATCH AUDIT EDGES: already in review, candidate, lock, reasons, retired and moved")
     with isolated_home():
-        keys = [fa._shoot(fa.ARTICUNO) for _ in range(6)]
-        inrev, fresh, retired, moved, nohint, weak = keys
+        keys = [fa._shoot(fa.ARTICUNO) for _ in range(12)]
+        inrev, fresh, retired, moved, nohint, weak, shut_parked, shut_review, shut_agrees, answered, open_review, open_parked = keys
         fa._seed_export()
         fa._sweep(fa._results(keys, {k: fa.ARTICUNO for k in keys}))
         with Store().write() as snap:
@@ -197,7 +197,36 @@ def check_match_audit_edges(checks: Checks) -> None:
             ))
             snap.inventory.retire(retired, "lost")
             snap.inventory.cards[moved].state = master.MOVED
-        pick = _reader({inrev: DEATH, fresh: DEATH, retired: DEATH, moved: DEATH},
+            for key, queue in ((shut_parked, snap.parked), (shut_review, snap.review), (shut_agrees, snap.parked)):
+                closed = snap.inventory.cards[key]
+                queue.upsert(QueueEntry(
+                    position=key, box=closed.box, index=closed.index, label="seeded", photo="p.jpg",
+                    read={"name": "Seeded", "number": "1"}, confidence="low", reason="name_disputed", market=None,
+                    candidates=[], cleared_by_human=True, stood_down="not_listing",
+                ))
+            done = snap.inventory.cards[answered]  # closed as an answer closes it: no stand-down mark
+            snap.review.upsert(QueueEntry(
+                position=answered, box=done.box, index=done.index, label="seeded", photo="p.jpg",
+                read={"name": "Seeded", "number": "1"}, confidence="low", reason="name_disputed", market=None,
+                candidates=[], cleared_by_human=True,
+            ))
+            # Open in one list, with a closed and unmarked entry for the same card in the other.
+            for key, live, old in ((open_review, snap.review, snap.parked), (open_parked, snap.parked, snap.review)):
+                both = snap.inventory.cards[key]
+                for queue, closed_entry in ((live, False), (old, True)):
+                    queue.upsert(QueueEntry(
+                        position=key, box=both.box, index=both.index, label="seeded", photo="p.jpg",
+                        read={"name": "Seeded", "number": "1"}, confidence="low", reason="name_disputed", market=None,
+                        candidates=[], cleared_by_human=closed_entry,
+                    ))
+        seeded_read = Store().read()
+        shapes = [(k in seeded_read.review.entries and seeded_read.review.entries[k].cleared_by_human,
+                   k in seeded_read.parked.entries and seeded_read.parked.entries[k].cleared_by_human)
+                  for k in (open_review, open_parked)]
+        checks.equal(shapes, [(False, True), (True, False)], "(precondition) each of two cards is open in one list and closed in the other")
+        pick = _reader({inrev: DEATH, fresh: DEATH, retired: DEATH, moved: DEATH, shut_parked: DEATH,
+                        shut_review: DEATH, shut_agrees: fa.ARTICUNO,
+                        answered: DEATH, open_review: DEATH, open_parked: DEATH},
                        {nohint: match.UNREAD_NO_HINT, weak: match.UNREAD_MARGIN})
         seeded = repr(Store().read().review.entries[inrev])
 
@@ -210,12 +239,37 @@ def check_match_audit_edges(checks: Checks) -> None:
         checks.ok(code not in (0, "usage") and "background reader" in " ".join(lines).lower(), "3. with the background reader running the audit refuses, naming it, and exits non-zero")
         checks.equal(_rows(), snap_rows, "3. and writes nothing (every row of every table unchanged)")
 
+        # 0. the preview: the disagree count holds every card in stock, and the ending counts what --write would queue
+        _code, preview, _paid = _audit([], pick)
+        said = preview[-1] if preview else ""
+        checks.ok(", 7 in stock disagree," in said,
+                  "0. the preview counts all seven disagreeing cards in stock: in review, closed, answered and new", said)
+        checks.ok(said.endswith("; nothing written, add --write to queue 1 of them"),
+                  "0. and it ends with the one card that --write would queue", said)
+
         code, lines, _paid = _audit(["--write"], pick)
         entries = Store().read().review.entries
         text = " ".join(lines)
         # 1. already in review
         checks.equal(repr(entries.get(inrev)), seeded, "1. a card already in review for another reason is left exactly as it was (reason, market, candidates)")
-        checks.ok("already in review" in text and re.search(r"\b1\b\D{0,12}already in review|already in review\D{0,6}\b1\b", text) is not None, "1. and the summary counts it as skipped, already in review")
+        checks.ok(re.search(r"\b3 already in review", text) is not None,
+                  "1. and the summary counts the three cards with an open question as already in review: a closed card is not in Review", lines[-1])
+        # 1b. closed in either list: not queued, and the last line says how many disagree and are closed
+        last = lines[-1] if lines else ""
+        checks.ok(re.search(r"\b2\b[^,;()\d]{0,30}(closed|stood down)|(closed|stood down)[^,;()\d]{0,30}\b2\b", last) is not None,
+                  "1b. the last line counts the two disagreeing cards closed in the parked and the review list", last)
+        checks.ok(shut_parked not in entries and Store().read().parked.entries[shut_parked].cleared_by_human,
+                  "1b. and a card closed in the parked list is not queued again")
+        # 1c. an answered card is closed too, and it is not "closed on Review": no one stood it down
+        said = _line(lines, answered)
+        checks.ok(said.endswith("; already answered"), "1c. an answered card's line says it was already answered", said)
+        checks.ok("1 already answered" in last and "2 closed on Review" in last,
+                  "1c. the last line counts the answered card apart from the two closed on Review", last)
+        checks.ok(", 7 in stock disagree," in last, "1b. the last line's disagree count keeps the closed and answered cards", last)
+        # 1d. a question still open in one list outranks a closed entry in the other: nobody answered it
+        for key, where in ((open_review, "Review"), (open_parked, "the parked list")):
+            said = _line(lines, key)
+            checks.ok(said.endswith("; already in review"), f"1d. a card open in {where} and closed in the other list is already in review", said)
         # 2. candidate
         got = str(entries[fresh].candidates) if fresh in entries else ""
         checks.ok("Death from Below" in got and "186" in got, "2. a newly queued disagreement carries the free reader's pick as a candidate")

@@ -2448,6 +2448,7 @@ def check_master_take_off(checks: Checks) -> None:
             "THE RETIRE ANSWER CARRIES THE STATE: a master_set pull of a live SKU is offered",
         )
         checks.equal(state(3).get("excess"), 1, "one copy is live beyond what is on hand")
+        checks.equal(state(3).get("closed_on_hand"), 0, "and the answer counts no closed copy where none is stood down")
         portal["rows"].clear()
         answer = press(3)
         checks.equal(
@@ -2508,6 +2509,7 @@ def check_master_take_off(checks: Checks) -> None:
             2,
             "THE CARD'S STATE DOES NOT COUNT THE STOOD-DOWN COPY ON HAND: one sellable, three live",
         )
+        checks.equal(state(3).get("closed_on_hand"), 1, "and it counts that copy as closed and still on hand")
         portal["rows"].clear()
         press(3)
         checks.equal(
@@ -2515,6 +2517,8 @@ def check_master_take_off(checks: Checks) -> None:
             {ARTICUNO_SKU: "-2"},
             "THE TAKE-OFF DOES NOT COUNT IT EITHER: live 3 less the one sellable copy",
         )
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+        checks.equal(state(3).get("closed_on_hand"), 0, "a closed copy that has sold is no longer counted on hand")
 
     # ------------------------------------------------ live equal to on hand: nothing is sent
     with _case(checks, "already matches"), send_portal() as portal, synced_home():
