@@ -5439,7 +5439,7 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
                 "undo_too_late",
                 f"{join.said_place(inventory, box, index)} is one copy of SKU {card.sku}, and that SKU is already out of this Mac: {summary}. "
                 "Deleting this copy here would leave the listing counts and TCGplayer disagreeing with the box. "
-                "Pull the listing on TCGplayer, or mark this copy sold if it has left; either way, leave the position alone.",
+                "Delete it on Inventory.",
             )
 
         # BUILT ON ONCE ITS SITTING ENDS (UN-2, `docs/specs/undo.md` 11.1). The server
@@ -5609,7 +5609,7 @@ def _undo_then_delete(
         even = "" if act is None else f", even if the {act} is undone"
         return (
             f"Cards after it block {blocked}: {named}. The move of {stood[stuck[0].key]} cannot be undone "
-            f"from here, so this card stays{even}. Retire it if it leaves the box."
+            f"from here.{even}"
         ), None
     if held:
         return f"Cards after it block {blocked}: {named}. This card stays even if all of that is undone, {listed}", None
@@ -5732,7 +5732,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 f"already out of this Mac: {summary}. {words.doing} this copy would leave an "
                 f"import file — and then TCGplayer — disagreeing with the inventory. Pull "
                 f"the listing on TCGplayer and reconcile, or mark this copy sold if it "
-                f"has left; either way, leave the position alone.",
+                f"has left. Delete it on Inventory.",
             )
         # The layout, validated BEFORE any file is touched — `BadSections` escapes as
         # `sections_invalid`, and a refusal that early burns nothing.

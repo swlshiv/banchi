@@ -5458,7 +5458,7 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
         said = _market_now(held, snapshot.archive.for_sku(sku))
         if said is not None:
             if held is not None and held.market:
-                said["reading"] = held.market
+                pass
             out[sku] = said
     return {"prices": out}
 
