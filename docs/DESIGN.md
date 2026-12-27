@@ -86,10 +86,10 @@ PILL INKS                       a tone's word, at 4.5:1 on that tone's tint over
 --bn-pill-ink-live              #a53f12      #ffab70     vermilion toward orange; light in dark
 --bn-pill-ink-danger            #b3123e      #f6799c     crimson, so live and danger read apart
 --bn-pill-ink-accent            = --bn-accent-hover in both themes: darker in light, lighter in dark
---bn-word-ok                    = --bn-pill-ink-ok       a state word that stands alone, in any look
---bn-word-warn                  = --bn-pill-ink-warn
---bn-word-danger                = --bn-pill-ink-danger   red words; the red fills and marks keep --bn-danger
---bn-word-live                  = --bn-pill-ink-live
+--bn-word-ok                    = --bn-pill-ink-ok       a state word that stands alone, in any look:
+--bn-word-warn                  = --bn-pill-ink-warn     the plain tone where it reads on every ground
+--bn-word-danger                = --bn-danger            of the look, else the pill ink. The palettes
+--bn-word-live                  = --bn-pill-ink-live, --bn-live in dark. The palettes read both pill inks
 
 ELEVATION                       (three steps, each a hairline ring plus a shadow, so a panel
                                  is separated in dark where a 1px line alone disappears)
@@ -267,6 +267,8 @@ abyssal-bloom
 --bn-pill-ink-warn #ffb020
 --bn-pill-ink-danger #ff5f81
 --bn-pill-ink-live #fe6644
+--bn-word-danger other
+--bn-word-live other
 --bn-shadow-1 other
 --bn-shadow-2 other
 --bn-shadow-3 other
@@ -333,6 +335,8 @@ carnival-midway
 --bn-pill-ink-warn #ffab2e
 --bn-pill-ink-danger #ff4a72
 --bn-pill-ink-live #fe514b
+--bn-word-danger other
+--bn-word-live other
 --bn-shadow-1 other
 --bn-shadow-2 other
 --bn-shadow-3 other

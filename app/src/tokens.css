@@ -113,10 +113,11 @@
   --bn-pill-ink-danger: #b3123e;
   --bn-pill-ink-live: #a53f12;
 
-  /* A STATE WORD THAT STANDS ALONE wears its tone's word color. The plain tones above are for fills and marks. */
+  /* A STATE WORD THAT STANDS ALONE wears its tone's word color: the plain tone where that reads on every ground of
+     the look, so the word, its icon and its line are one color, and the pill ink where it does not. */
   --bn-word-ok: var(--bn-pill-ink-ok);
   --bn-word-warn: var(--bn-pill-ink-warn);
-  --bn-word-danger: var(--bn-pill-ink-danger);
+  --bn-word-danger: var(--bn-danger);
   --bn-word-live: var(--bn-pill-ink-live);
 
   /* ---- jobs ------------------------------------------------------------- */
@@ -414,6 +415,7 @@
      ground it checks every pill against. */
   --bn-pill-ink-danger: #f6799c;
   --bn-pill-ink-live: #ffab70;
+  --bn-word-live: var(--bn-live);
 
   --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --bn-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px -8px rgba(0, 0, 0, 0.6),
@@ -486,6 +488,8 @@
   --bn-pill-ink-warn: #ffb020;
   --bn-pill-ink-danger: #ff5f81;
   --bn-pill-ink-live: #fe6644;
+  --bn-word-danger: var(--bn-pill-ink-danger);
+  --bn-word-live: var(--bn-pill-ink-live);
 
   --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --bn-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px -8px rgba(53, 228, 255, 0.35),
@@ -570,6 +574,8 @@
   --bn-pill-ink-warn: #ffab2e;
   --bn-pill-ink-danger: #ff4a72;
   --bn-pill-ink-live: #fe514b;
+  --bn-word-danger: var(--bn-pill-ink-danger);
+  --bn-word-live: var(--bn-pill-ink-live);
 
   --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --bn-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px -8px rgba(255, 204, 51, 0.35),
