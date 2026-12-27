@@ -1376,6 +1376,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   padding-bottom: 0;
 }
 
+/* "Go to Shipping" under the rows takes the width of the column, on a phone too. */
+.orders-walk-ship { display: flex; flex-direction: column; }
+
 /* The spares fold under the pane's copy rows: a quiet press; opened, they are more rows in the same list. */
 .orders-walk-spares { margin-top: var(--bn-2); }
 .orders-walk-spares > .bn-btn { color: var(--bn-ink-3); }
@@ -1461,7 +1464,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
      takes the column's bottom pad as its own, so no row shows under it and the shade of more rows never lies over it.
      The scroll pad keeps a row that is brought into view above it. */
   .orders-walk:has(> .orders-walk-ship) { padding-bottom: 0; scroll-padding-bottom: calc(var(--bn-control-h) + 2 * var(--bn-4)); }
-  .orders-walk-ship { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; margin-top: auto; padding: var(--bn-4); background: var(--bn-surface); }
+  .orders-walk-ship { position: sticky; bottom: 0; z-index: var(--bn-z-raise); margin-top: auto; padding: var(--bn-4); background: var(--bn-surface); }
   /* THE FAILURE NOTICE AND THE FIRST MISSING CARD ARE NEVER CUT. After a failed read the held height is a floor
      (`min-height`), so the column grows where the frame before was too short, and a long group scrolls in the room
      left. `--orders-missing-first` is where the first card ends (`floorFirstCard`). Below it stands the shade of a
