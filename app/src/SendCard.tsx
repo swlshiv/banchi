@@ -2188,7 +2188,7 @@ function SendStanding({
       const lead = kind === 'takes' ? [before, `${oneOff ? 'It' : 'They'} may still be for sale.`].filter(Boolean).join(' ') : (before ?? maybe)
       const out = kind === 'takes' ? `no send takes ${oneOff ? 'it' : 'them'} off again.` : kind === 'none' ? 'its cards stay out of every send.' : oneCard ? 'this card stays out of every send.' : 'they stay out of every send.'
       /* Where Banchi's own record is what failed, TCGplayer is not named for it. */
-      const ours = send.unknown?.silent === 'banchi'
+      const ours = send.unknown?.silent === 'nobody'
       const who = ours ? 'Banchi could not record' : 'TCGplayer has not confirmed'
       const title =
         kind === 'takes' ? <>{who} that {tookOf} came off.</> : kind === 'none' ? `${who} this send.` : `${who} ${ours ? 'the send of ' : ''}${copies}.`
@@ -2841,7 +2841,7 @@ export function SendCard({
     /* Only the line that stood at this press goes, and only where the status could be read. */
     const standing = failure !== null && ANSWERED_BY_A_REFRESH.has(failure.code) ? failure : null
     void live.checkNow().then(() => {
-      if (standing !== null && liveState().unread === null) setFailure((was) => (was === standing ? null : was))
+      if (standing !== null && liveState().unread === null) void standing
     })
   }
 

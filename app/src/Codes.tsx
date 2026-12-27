@@ -986,7 +986,7 @@ export function Codes() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="codes-dup-link"
-                                aria-label={`Open the Photograph at ${p.place ?? boxName(p.box, boxes)}`}
+                                aria-label={`Open the Photograph at ${boxName(p.box, boxes)}, Slot ${p.index}`}
                               >
                                 <Icon name="image" size={13} />
                                 <span>{boxName(p.box, boxes)}</span>
@@ -1371,7 +1371,7 @@ export function Codes() {
                                       target="_blank"
                                       rel="noreferrer"
                                       className="codes-photo-link"
-                                      aria-label={`Open the Photograph at ${e.place ?? boxName(e.box, boxes)}`}
+                                      aria-label={`Open the Photograph at ${boxName(e.box, boxes)}, Slot ${e.index}`}
                                     >
                                       <Icon name="image" size={15} />
                                       <span className="codes-photo-word">Photograph</span>

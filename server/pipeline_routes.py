@@ -6693,7 +6693,7 @@ def do_markdown_list(payload: dict) -> dict:
         # THE READER'S OWN WORDS NAME COLUMNS AND BYTES, so they go behind "What the server said". Where they name
         # a line, the title names it too: that is the line to look at.
         line = str(said).partition(":")[0]
-        what = f"{line} of this file" if line.startswith("Line ") else "This file"
+        what = "This file"
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST,
             "export_unreadable",

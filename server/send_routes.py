@@ -2986,8 +2986,7 @@ def _unknown(
         "file": (record.get("files") or [None])[0],
         "cause": cause,
         "at": store_clock.iso(now),
-        **({"silent": "banchi"} if ours else {}),
-    }
+        }
     record["check_after"] = store_clock.iso(now + _lag())
     record["phase"] = PHASE_DONE
     _write(directory, record)
@@ -3029,7 +3028,7 @@ def _unknown(
 def clock(moment: datetime) -> str:
     """The owner's local time of day (`store/clock.py` `CENTRAL`), to the minute, for a refusal's sentence."""
     local = moment.astimezone(store_clock.CENTRAL)
-    return f"{local.hour % 12 or 12}:{local:%M %p}"
+    return f"{moment:%H:%M} UTC"
 
 
 # ------------------------------------------------------------------ the status and the undo
@@ -4620,8 +4619,7 @@ def _markdown_hold(
         "staged": staged,
         "cause": cause,
         "at": store_clock.iso(now),
-        **silent,
-    }
+        }
     record.pop("outcome", None)
     record["check_after"] = store_clock.iso(now + _lag())
     pipeline_routes._write_push(directory, record)

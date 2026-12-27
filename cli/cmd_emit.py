@@ -453,7 +453,7 @@ _ONE_HEADER_SENTENCE = (
 
 def _refuse_unheld(run_name, unheld, inventory, say) -> None:
     # A card the store does not hold has no section or card number to say, so its box's name stands once.
-    places = list(dict.fromkeys(join.said_place(inventory, *key.split("/")) for key in unheld))
+    places = [f"Box {key.split('/')[0]}, card {key.split('/')[1]}" for key in unheld]
     more = f" and {len(places) - 5} more" if len(places) > 5 else ""
     named = f"({'; '.join(places[:5])}{more})"
     say(f"REFUSING to write: Run {run_name} lists cards the store does not hold {named}, so nothing was sent. Nothing was written.")
