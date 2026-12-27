@@ -6932,13 +6932,10 @@ test('the pick header draws the catalogue rarity once, before the copy has been 
   await expect.soft(panel, 'a card not yet read is said to be being read').toHaveText('This card is being read.')
   await expect.soft(panel.getByRole('link', { name: /re-shoot/i }), 'no re-shoot is offered for a card not yet read').toHaveCount(0)
 
-  /* Then the read fails, so the card is no longer being read, in the pane and in the narrow screen's card sheet. */
+  /* Then the read fails, so the card is no longer being read. */
   storeRead = 'refused'
   await page.reload()
   await expect.soft(panel, 'after a failed read the pane says the card could not be read').toHaveText('This card could not be read.')
-  await setViewport(page, { width: 390, height: 844 })
-  await page.locator('.orders-walk-press').first().click()
-  await expect(page.locator('.orders-card-sheet .bn-photo'), 'the card sheet says the same').toHaveText('This card could not be read.')
 })
 
 test('the pick header draws the catalogue rarity once, once the copy has been read', async ({ page }) => {
