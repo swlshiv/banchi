@@ -6249,7 +6249,9 @@ test('a run that wrote its answers to no card says so, and names no empty slot',
   const step = panel.locator('.runs-step').first()
   await expect(step).toHaveClass(/\bruns-step-done\b/)
   const mark = step.locator('.runs-step-mark')
-  const tint = await pill.evaluate((el) => getComputedStyle(el).backgroundColor)
+  /* The pill lays its tint as a flat gradient over the surface, so the tint is in the image layer. */
+  const tint = await pill.evaluate((el) => /linear-gradient\((rgba?\([^)]*\))/.exec(getComputedStyle(el).backgroundImage)?.[1] ?? '')
+  expect.soft(tint, 'the pill lays a tint over its ground').not.toBe('')
   await expect.soft(mark, 'the step mark sits on the tint of the pill').toHaveCSS('background-color', tint)
   const ink = await mark.evaluate((el) => getComputedStyle(el).color)
   await expect.soft(bar.locator(':scope > [data-state="done"]').first(), 'the bar and the mark share one color').toHaveCSS('background-color', ink)

@@ -189,6 +189,8 @@ const SELECTED_ROWS = [
 ] as const
 
 test('a selected row stands on one opaque ground in every theme, under the pointer too, and its words can be read', async ({ page }) => {
+  /* The same kind of sweep: 25 s on a shared runner, against a 30 s limit. */
+  test.slow()
   await gallery(page)
   const seeThrough: string[] = []
   const wrongGround: string[] = []
@@ -249,6 +251,8 @@ const NOTICES = [
 ]
 
 test('a tag and a notice stand on an opaque tint of their tone in every theme, and their words can be read', async ({ page }) => {
+  /* One mount and measure for each probe in each theme: 28 s alone on a shared runner, against a 30 s limit. */
+  test.slow()
   await gallery(page)
   const seeThrough: string[] = []
   const untinted: string[] = []

@@ -8943,7 +8943,7 @@ test('7b-15: a figure over an hour older than the page time draws its date in th
   await expect(stale).toContainText('$16.25')
   await expect(fresh).toHaveText(FRESH_MARKET)
   await expect(stale).not.toHaveText(FRESH_MARKET)
-  expect(await ageLineColor(stale)).toBe(await tokenColor(page, '--bn-warn'))
+  expect(await ageLineColor(stale)).toBe(await tokenColor(page, '--bn-word-warn'))
 })
 
 test('7b-15: the real-world card, $10.37 in its batch and $16.25 after the morning job, shows $16.25 and the read time', async ({ page }) => {
@@ -9053,7 +9053,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText(/Prices as of/)).toBeVisible()
       /* THE AGE TONE IS THE THEME'S OWN WARN TOKEN, never a literal that one theme would lose. */
       const cell = page.locator('.pricing-row', { hasText: 'Stale card' }).locator('.pricing-col-market')
-      expect(await ageLineColor(cell)).toBe(await tokenColor(page, '--bn-warn'))
+      expect(await ageLineColor(cell)).toBe(await tokenColor(page, '--bn-word-warn'))
       await page.locator('.pricing-row').first().hover()
       await page.keyboard.press('t')
       const sheet = page.getByRole('dialog').last()
