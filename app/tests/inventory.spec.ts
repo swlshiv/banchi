@@ -690,7 +690,7 @@ function movedCardStandsAt(from: string, cards: Cards): string | null {
 
 /** The group `do_search` gives the matched records with no SKU that no matched group took, last. Only a move's own
  *  record is drawn here: it has left, so the group holds nothing on hand. */
-function unfiledGroup(copies: readonly { key: string }[], cards: Cards) {
+function unfiledGroup<Row extends { key: string }>(copies: Row[], cards: Cards) {
   if (copies.length === 0) return []
   return [{
     sku: null as unknown as string,
