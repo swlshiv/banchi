@@ -95,7 +95,6 @@ Three checks hold what parsed price files (`tcgcsv.read_export`) cost:
 
 from __future__ import annotations
 
-import ast
 import copy
 import csv
 import itertools
@@ -108,6 +107,7 @@ from pathlib import Path
 
 from harness.tests import Checks
 from harness.tests.home import run_folder
+from harness.tests.t7 import server_routes
 from harness.tests.t7.common import (
     ARTICUNO_SKU,
     DUNSPARCE_SKU,
@@ -327,7 +327,8 @@ BUDGET = {
     '_INVENTORY_BOX_RE': {"status": 200, 'sql': 25, 'json_loads': 51, 'records_in': 1, 'places': 1, 'store_read': 1},
     # 409: the card at 4/1 is not a master_set pull, so the miss path. See the ROUTE_URLS row.
     '_TAKE_OFF_RE': {"status": 409, 'sql': 11, 'json_loads': 1, 'store_read': 1},
-    '/inventory/recent': {"status": 200, 'sql': 18, 'json_loads': 4, 'places': 1, 'store_read': 1},
+    # The deck draws each card's finish off its SKU row: one statement and one parse for the fixture's SKU.
+    '/inventory/recent': {"status": 200, 'sql': 19, 'json_loads': 5, 'places': 1, 'store_read': 1},
     '/inventory/history': {"status": 200, 'sql': 12, 'store_read': 1},
     # sql 23: 20 statements that do not depend on the queued entries (the store open, both queues, the queued cards' states,
     # box 4's name, positions, columns and order) and 3 that read the queued claims in one pass: `_Places.read_claims` plucks
@@ -351,7 +352,7 @@ BUDGET = {
     '_PHOTO_BY_CARD_RE': {"status": 200},
     '_PHOTO_RE': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pricing': {"status": 200},
-    '/pipeline/pricing': {"status": 200, 'sql': 42, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
+    '/pipeline/pricing': {"status": 200, 'sql': 43, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
     '/pipeline/value': {"status": 200, 'sql': 218, 'json_loads': 170, 'store_read': 3},
     # sql 13: the retired-cards read and the buried-lines read behind `collected` (the master-set spec, section 3).
     '/pipeline/sets': {"status": 200, 'sql': 13, 'store_read': 1},
@@ -382,10 +383,10 @@ BUDGET = {
     # growth rule. `json_loads` is one parse per slab row (15 slabs at S).
     '/slabs': {"status": 200, 'sql': 12, 'json_loads': 15, 'store_read': 1},
     '_SLABS_ITEM_RE': {"status": 200, 'sql': 16, 'json_loads': 8, 'store_read': 1},
-    # sql 12: the store open (11) and the one `SELECT key, payload FROM cards WHERE state = 'sold'` that `_live_wire` makes
-    # through `cmd_reprice.last_sales` (`inventory.in_state`). This fixture holds no live export, so the wire's per-listing
-    # work is not here: `check_live_wire_flat` holds that.
-    '_MARKDOWN_TABLE_RE': {"status": 200, 'sql': 12, 'json_loads': 0, 'store_read': 1},
+    # sql 13: the store open (11), then the two reads `_live_wire` makes through `cmd_reprice.last_sales`: the sold cards
+    # (`inventory.in_state`) and the `buried` lines (`inventory.buried_sales`). This fixture holds no live export, so the
+    # wire's per-listing work is not here: `check_live_wire_flat` holds that.
+    '_MARKDOWN_TABLE_RE': {"status": 200, 'sql': 13, 'json_loads': 0, 'store_read': 1},
     '_MARKDOWN_HISTORY_RE': {"status": 404},
     '_MARKDOWN_TRENDS_RE': {"status": 404},
     '_SEND_FILE_RE': {"status": 404},
@@ -435,7 +436,7 @@ KNOWN_OVER = {
     ('/orders', 'sql'): (186, 336),
     ('/search', 'sql'): (175, 325),
     # Two statements more at S and at 2S: the route reads the stood-down cards (D37). The growth stays 3.
-    ('/pipeline/pricing', 'sql'): (42, 45),
+    ('/pipeline/pricing', 'sql'): (43, 46),
     ('/pipeline/pricing', 'read_export'): (3, 6),
     # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
     # The growth stays 153.
@@ -462,29 +463,8 @@ SCAN_ALLOWED = frozenset({
 # --------------------------------------------------------------------------- the routes
 
 def get_routes(method: str = "do_GET") -> list:
-    """The route keys `method` (`do_GET` or `do_POST`) serves: a `path == "..."` literal, or a `_NAME_RE.match(path)`."""
-    source = Path(capture_server.__file__).read_text("utf-8")
-    tree = ast.parse(source)
-    handler = next(
-        n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "CaptureHandler"
-    )
-    do_get = next(n for n in handler.body if isinstance(n, ast.FunctionDef) and n.name == method)
-    keys: list = []
-    for node in ast.walk(do_get):
-        if (
-            isinstance(node, ast.Compare)
-            and isinstance(node.left, ast.Name) and node.left.id == "path"
-            and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq)
-            and isinstance(node.comparators[0], ast.Constant)
-        ):
-            keys.append(node.comparators[0].value)
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute) and node.func.attr == "match"
-            and isinstance(node.func.value, ast.Name) and node.func.value.id.endswith("_RE")
-        ):
-            keys.append(node.func.value.id)
-    return sorted(set(keys), key=keys.index)
+    """The route keys `method` (`do_GET` or `do_POST`) serves (`harness/tests/t7/server_routes.py`)."""
+    return server_routes.Server(Path(capture_server.__file__).parent).read(method[len("do_"):])[0]
 
 
 # --------------------------------------------------------------------------- the counters

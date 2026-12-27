@@ -146,7 +146,7 @@ def ok(condition: bool, label: str, detail: str = "") -> None:
         print(f"  ok     {label}")
     else:
         FAIL += 1
-        print(f"  FAIL   {label}  {detail}")
+        print(f"FAIL   {label}  {detail}")
 
 
 def _fields(body: bytes) -> dict:

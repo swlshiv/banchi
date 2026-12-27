@@ -669,6 +669,9 @@ function rankOf(input: StandingInput): Standing | null {
       retry,
     }
   }
+  /* PARKED CARDS LEAVE THE LINE CLEAR, since parking is the operator's choice. They are not all identified, priced
+     and sent, so the line behind counts them instead, and says neither where their count was not read. */
+  const parked = status.queues.parked
   return {
     key: 'clear',
     tone: 'ok',
@@ -677,7 +680,12 @@ function rankOf(input: StandingInput): Standing | null {
     say: [t(' — nothing is owed anywhere.')],
     href: null,
     kbd: null,
-    behind: ['Every card photographed has been identified, priced and sent.'],
+    behind:
+      parked === 0
+        ? ['Every card photographed has been identified, priced and sent.']
+        : parked === null
+          ? []
+          : [`${parked.toLocaleString()} ${parked === 1 ? 'card is' : 'cards are'} parked in Review.`],
     problem,
     running: false,
   }

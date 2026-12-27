@@ -12,6 +12,9 @@ WHAT THIS PROVES, on the plan the browser matrix reads (`plan_shards`, `shard`, 
 - The CLI line ends in `--shard=I/N` for a half and only for a half. Playwright cuts every file a run names,
   so a flag on a whole-file leg, or a missing flag on a half, changes what runs.
 - `shard-refresh` gives a file that appears once whole and once as halves its whole-file time.
+- `shard-refresh` over a run with a shard's file absent names what is missing, keeps the old time of a spec
+  it has no whole measurement for, and never takes one half as a whole file's time.
+- `shard-refresh` takes no time from a file whose `status` is not `passed`, and names it as missing.
 - `draft_shards` gives each spec once, as a `tests/...` path of a whole file, on six runners at most.
 - `draft-shards` picks the specs a diff adds or changes, writes them to GITHUB_OUTPUT, and exits 1 with no
   `shards=` line when git cannot make the diff.
@@ -57,7 +60,7 @@ _LOOPS = re.compile(r"\bfor\s*\(|\.forEach\(|\.map\(")
 
 
 def ok(condition: bool, label: str) -> None:
-    print(f"  {'ok  ' if condition else 'FAIL'} {label}")
+    print(f"{'  ok  ' if condition else 'FAIL  '} {label}")
     if not condition:
         FAILURES.append(label)
 
@@ -178,6 +181,104 @@ def refresh_table() -> None:
     ok(both_cut["pricing"] == 1060.0, "control: a file cut in both runs sums its halves and averages the runs")
 
 
+def refresh_missing(specs) -> None:
+    """`shard-refresh --write` over the files of a run, laid out as `gh run download` leaves them
+    (`<run>/design-check-times-N/design-check.json`), with one shard's file absent."""
+    print("\nshard-refresh says what a run did not deliver, and takes no wrong time from the rest")
+    pricing, new = "app/tests/pricing.spec.ts", "app/tests/brand.spec.ts"
+    old = {Path(s).name: 10.0 for s in specs if s != new}
+    old[Path(pricing).name] = 1000.0
+    plan = bs.plan_shards(specs, SHARDS, old)
+    halves = [n for n, p in enumerate(plan, 1) if p.part]
+    ok(len(halves) == 2 and [plan[n - 1].specs for n in halves] == [[pricing]] * 2 and new in specs,
+       "scope: the plan cuts pricing alone into two halves, and one spec has no old time")
+    lost = next(n for n, p in enumerate(plan, 1) if new in p.specs)
+    lost_names = sorted(Path(s).name for s in plan[lost - 1].specs)
+    ok(len(lost_names) > 1 and lost not in halves, "scope: the lost whole-file shard also holds timed specs")
+
+    def run_files(folder: Path, without: int = 0, unpassed: int = 0, status: str = "") -> List[str]:
+        """One run's files. Shard `unpassed` holds inflated times under `status`; "" omits the field."""
+        files = []
+        for n, leg in enumerate(plan, 1):
+            if n == without:
+                continue
+            secs = {Path(s).name: 20.0 for s in leg.specs}
+            if leg.part:
+                secs = {Path(pricing).name: 560.0 if leg.part[0] == 1 else 540.0}
+            body = {"status": "passed", "fileSeconds": secs}
+            if n == unpassed:
+                body = {"status": status, "fileSeconds": {name: 999.0 for name in secs}}
+                if not status:
+                    del body["status"]
+            path = folder / f"design-check-times-{n}" / "design-check.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(body), encoding="utf-8")
+            files.append(str(path))
+        return files
+
+    saved = bs.SPEC_TIMES
+    with run_folder() as folder:
+        def refresh(files: List[str]) -> Tuple[dict, str]:
+            bs.SPEC_TIMES = folder / "times.json"
+            bs.SPEC_TIMES.write_text(json.dumps(old), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                bs.main(["shard-refresh", *files, "--write"])
+            return json.loads(bs.SPEC_TIMES.read_text(encoding="utf-8")), out.getvalue()
+
+        try:
+            every = {Path(s).name: 20.0 for s in specs}
+            every[Path(pricing).name] = 1100.0
+            table, out = refresh(run_files(folder / "all"))
+            ok(table == every and "missing" not in out.lower(),
+               f"control: with every shard the table is the measured one and nothing is missing: {out!r}")
+
+            table, out = refresh(run_files(folder / "no-shard", without=lost))
+            kept = {name: old.get(name) for name in lost_names}
+            ok({name: table.get(name) for name in lost_names} == kept,
+               f"missing shard: its specs keep the old time, and the untimed one stays absent: "
+               f"{ {name: table.get(name) for name in lost_names} } != {kept}")
+            ok("missing" in out.lower() and all(name in out for name in lost_names),
+               f"missing shard: the output says `missing` and names each spec with no time: {out!r}")
+
+            # the reporter writes `fileSeconds` whatever its `status`, and every file that holds
+            # `fileSeconds` holds a `status` too, so a file without one is not a finished run
+            for status in ("failed", "timedout", "interrupted", ""):
+                label = status or "no status"
+                table, out = refresh(run_files(folder / f"bad-{label}", unpassed=lost, status=status))
+                got = {name: table.get(name) for name in lost_names}
+                ok(got == kept, f"{label} shard: no time is taken from it: {got} != {kept}")
+                ok("missing" in out.lower() and all(name in out for name in lost_names)
+                   and (f"shard(s) {lost} " in out or f"design-check-times-{lost}" in out),
+                   f"{label} shard: the output names it as missing, with its specs: {out!r}")
+
+            loose = []
+            for stem, status, name, secs in (("good", "passed", pricing, 1100.0), ("bad", "failed", new, 999.0)):
+                path = folder / "loose" / stem / "design-check.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"status": status, "fileSeconds": {Path(name).name: secs}}),
+                                encoding="utf-8")
+                loose.append(str(path))
+            table, out = refresh(loose)
+            ok(table.get(Path(pricing).name) == 1100.0 and Path(new).name not in table,
+               f"loose files: the passed one is timed and the failed one is not: "
+               f"{table.get(Path(pricing).name)}, {table.get(Path(new).name)}")
+
+            table, out = refresh(run_files(folder / "no-half", without=halves[1]))
+            ok(table.get(Path(pricing).name) == 1000.0,
+               f"missing half: one half is not the file's time, the old 1000 stays: {table.get(Path(pricing).name)}")
+            ok("missing" in out.lower() and "half" in out.lower() and Path(pricing).name in out,
+               f"missing half: the output names the file whose half is missing: {out!r}")
+
+            table, out = refresh(run_files(folder / "whole-run") + run_files(folder / "half-run", without=halves[0]))
+            ok(table.get(Path(pricing).name) == 1100.0,
+               f"two runs, one with a lost half: the time comes from the whole run, 1100: {table.get(Path(pricing).name)}")
+            ok("missing" in out.lower() and Path(pricing).name in out,
+               f"two runs, one with a lost half: the output still says what is missing: {out!r}")
+        finally:
+            bs.SPEC_TIMES = saved
+
+
 def draft_split(specs) -> None:
     print("\na draft's edited specs go to six runners at most, as whole files")
     tests_in = {s: declared(s)[0] for s in specs}
@@ -262,6 +363,7 @@ def main() -> int:
     one_test_specs(times, specs)
     cli_line(times, specs)
     refresh_table()
+    refresh_missing(specs)
     draft_split(specs)
     draft_command()
     print()

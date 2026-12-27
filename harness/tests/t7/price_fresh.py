@@ -1146,6 +1146,16 @@ def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
                 checks.ok(held, f"{press}: the probe holds the lock")
                 status, _raw, _ = request(w.port, "POST", path, payload=payload)
                 ended = _wait_idle(w.port)
+                again = pipeline_routes.do_prices_refresh_state()
+                checks.ok(
+                    "another refresh is running" in str(again.get("skipped")),
+                    f"{press}: while the holder runs, a later read still says the press was turned away", str(again)[:300],
+                )
+            after = pipeline_routes.do_prices_refresh_state()
+            checks.equal(
+                (after.get("state"), after.get("skipped")), ("idle", None),
+                f"{press}: once the holder has ended, a read says no refresh is running",
+            )
             noted = json.dumps(pricerefresh.read_status() or {})
             checks.ok(status in (200, 202, 409), f"{press}: the press is answered", str(status))
             checks.ok(
@@ -1164,6 +1174,20 @@ def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
                 or "skipped" in noted.lower(),
                 f"{press}: no listings file is offered as this press's own",
             )
+
+        # THE HOLDER MAY END BEFORE THE PRESS HAS READ ITS ANSWER, so the first read still says it was turned away.
+        with pricerefresh.refresh_lock():
+            pipeline_routes._refresh_worker(None)
+        first = pipeline_routes.do_prices_refresh_state()
+        checks.ok(
+            "another refresh is running" in str(first.get("skipped")),
+            "a press whose holder ended before any read is still told once", str(first)[:300],
+        )
+        second = pipeline_routes.do_prices_refresh_state()
+        checks.equal(
+            (second.get("state"), second.get("skipped")), ("idle", None),
+            "and the read after that says no refresh is running",
+        )
 
 
 def check_single_game_wrong_rows_keep_no_file(checks: Checks) -> None:
@@ -1521,8 +1545,11 @@ def check_waiting_run_is_joined_and_send_stays_narrow(checks: Checks) -> None:
                   json.dumps([r.get("sku") for r in (worklist or {}).get("skus", [])])[:300])
         steps = (calls[0]["answer"] or {}).get("steps") or {} if calls else {}
         join_said = (steps.get("join") or {}).get("message") or ""
-        checks.ok(broken.directory.name in join_said, "4. the run that cannot join is named by the refresh's join step",
-                  repr(steps.get("join"))[:300])
+        kept = (pipeline_routes._read_match(broken.directory) or {}).get("problem") or {}
+        checks.ok(bool(kept.get("message")), "4. the run that cannot join keeps its problem in its own record",
+                  repr(kept)[:300])
+        checks.equal(join_said, kept.get("message"),
+                     "4. the refresh's join step says that problem, with no run folder in front")
         checks.ok(outcome[0] == "answer", "4. a failed join does not block the send", repr(outcome[1:])[:300])
         checks.equal(set(_uploaded(portal)), {DUNSPARCE_SKU},
                      "4. the pressed send is not widened: only its own SKU is uploaded")
@@ -1621,8 +1648,8 @@ def _central(*parts) -> datetime:
 def check_standing_problem_is_not_refetched(checks: Checks) -> None:
     """Round 2, item 1. A waiting run whose last join left a problem is not fetched again by the refresh.
 
-    `do_run_match` answers `problem_stands` before it fetches anything. The refresh names the standing
-    sentence in its join step, and the run's own problem record is left as it was. The spy records every
+    `do_run_match` answers `problem_stands` before it fetches anything. The refresh says the standing
+    sentence in its join step and names no run folder, and the run's own problem record is left as it was. The spy records every
     export the refresh asks for, by run name.
     """
     checks.note("")
@@ -1657,9 +1684,10 @@ def check_standing_problem_is_not_refetched(checks: Checks) -> None:
             [name for name in fetched if name == stuck.directory.name], [],
             "1. the refresh asks TCGplayer for nothing for the run with a standing problem",
         )
+        checks.ok(problem in join_said, "1. the refresh's join step says the standing sentence", repr(steps.get("join"))[:300])
         checks.ok(
-            stuck.directory.name in join_said and problem in join_said,
-            "1. the refresh's join step names that run and its standing sentence",
+            stuck.directory.name not in join_said,
+            "1. and the join step names no run folder",
             repr(steps.get("join"))[:300],
         )
         checks.ok(outcome[0] == "answer", "1. and the send of the pressed run still goes", repr(outcome[1:])[:300])

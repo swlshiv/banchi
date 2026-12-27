@@ -411,10 +411,12 @@ def _sanctioned_outside(target: str) -> str:
         return "the user's own ~/.claude — memory and settings"
     # The folder holds a space. `_under` compares resolved strings, so quoted and
     # backslash-escaped spellings both reach it already unquoted by `shell_parse`.
-    notes = _real(str(Path.home() / "Library" / "Application Support" / "Claude-Work"
-                      / "side-session-notes"))
-    if _under(target, notes):
-        return "the side-session notes folder — notes saved outside any checkout"
+    # One folder of each app profile, never the profile itself: that one holds the app's own config.
+    for profile in ("Claude-Work", "Claude"):
+        notes = _real(str(Path.home() / "Library" / "Application Support" / profile
+                          / "side-session-notes"))
+        if _under(target, notes):
+            return "the side-session notes folder — notes saved outside any checkout"
     for root in _temp_roots():
         if _under(target, root):
             holder = _repo_holding(target)
@@ -1119,7 +1121,7 @@ def server_ask(command: str, cwd: str) -> str:
         if not root:
             continue
         # The question `server/ports.py` `is_primary_checkout` answers, asked without the import:
-        # this guard loads from `scripts/` alone (`scripts/mutate-guards.py` copies only that folder).
+        # this guard loads from `scripts/` alone (`scripts/mutate-guards.py` copies that folder and the Makefile).
         dot_git = os.path.join(root, ".git")
         primary = os.path.isdir(dot_git)
         for goal in asked:

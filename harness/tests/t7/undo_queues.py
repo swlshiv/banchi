@@ -7,7 +7,9 @@ the order `CHECK_ORDER` runs them.
 from __future__ import annotations
 
 import base64
+import contextlib
 import inspect
+import itertools
 import json
 import hashlib
 import os
@@ -15,6 +17,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from typing import Optional
+from unittest import mock
 from harness.tests import Checks
 from cli import cmd_reconcile, requeue, resolve, runs
 from pipeline import corpus, join, tcgcsv
@@ -26,6 +29,7 @@ from store import files, master, photos, queues
 # rather than shadowing the name half this file's order cases are written against.
 from store import orders as order_store
 from store.session import Store
+from harness.tests.t7.card_aim import _accepted, _digest, _home_and_server, _refused, _unnamed
 from harness.tests.t7.cli_identify import _claim
 from harness.tests.t7.read_budget import _Meter
 from harness.tests.t7.common import (
@@ -866,6 +870,8 @@ def _check_press_over_a_move(checks: Checks) -> None:
         )
 
     _check_every_card_in_the_way(checks)
+    _check_hold_reads_the_sale_time_the_undo_uses(checks)
+    _check_old_place_names_only_a_press_that_works(checks)
     _check_the_first_act_that_works(checks)
     _check_refusal_reads_history_once(checks)
 
@@ -940,6 +946,79 @@ def _check_every_card_in_the_way(checks: Checks) -> None:
             "undo the sale first, then delete the card" in said,
             "so a listed card that another copy backs is still told to undo the sale and delete it", said,
         )
+
+
+def _check_hold_reads_the_sale_time_the_undo_uses(checks: Checks) -> None:
+    """An order's copy sold when the order was placed. A reading taken after that holds the sale, so the undo leaves the
+    later counted sale in place, and the refused delete may not say the card stays."""
+
+    @contextlib.contextmanager
+    def at(day):
+        moment = datetime(2026, 9, day, 12, 0, 0, tzinfo=timezone.utc)
+        stamp = moment.isoformat(timespec="milliseconds")
+        with mock.patch.object(master, "now", lambda: stamp), \
+                mock.patch.object(order_store, "now", lambda: stamp), \
+                mock.patch.object(store_clock, "now", lambda: moment):
+            yield
+
+    def remove_2():
+        return capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})
+
+    with isolated_home():
+        for at_number, box in enumerate((3, 3, 4)):
+            capture_server.do_capture(capture_payload(box, capture_id=f"old-sale-{at_number}"))
+        with Store().write() as snapshot:
+            for key in ("3/2", "4/1"):
+                snapshot.inventory.set_state(key, master.IDENTIFIED)
+                _bind(snapshot, key, ARTICUNO_SKU)
+            snapshot.inventory.listing(ARTICUNO_SKU, condition="Near Mint")
+        capture_server.do_order_ingest({"orders": [{
+            "source": "TCGplayer", "number": "OLD-SALE", "placed_at": "2026-09-02T12:00:00.000+00:00",
+            "status": "Ready to Ship", "lines": [{"sku": ARTICUNO_SKU, "quantity": 1}],
+        }]})
+        with Store().write() as snapshot:
+            snapshot.inventory.listings[ARTICUNO_SKU].observe_live(1, "2026-09-03T12:00:00.000+00:00")
+        with at(4):
+            capture_server.do_order_pull({"source": "TCGplayer", "number": "OLD-SALE", "sku": ARTICUNO_SKU, "targets": [{"box": 3, "index": 2, "cid": cid_at(3, 2)}]})
+        with at(5):
+            capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1)})
+        said = _said(checks, remove_2, "a sold card an order holds: remove card 2 refuses")
+        with at(6):
+            _sold(2, undo=True)
+        answers(checks, remove_2, "scope: once the sale is undone, the delete goes through")
+        checks.ok(
+            "undo the sale first, then delete the card" in said,
+            "so the refusal says to undo the sale and delete it, never that the card stays", said,
+        )
+
+
+def _check_old_place_names_only_a_press_that_works(checks: Checks) -> None:
+    """A delete aimed at a moved card's old place offers the card at its new place only while that card can be deleted."""
+
+    def remove_old():
+        return capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})
+
+    for how in ("on hand", "sold", "retired", "listed"):
+        with isolated_home():
+            for box in (3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            _move(3, 2, 4)
+            stands = int(resolve.follow_moved(Store().read().inventory, "3/2")[0].split("/")[1])
+            if how == "sold":
+                capture_server.do_mark_sold(4, stands, {"cid": cid_at(4, stands)})
+            elif how == "retired":
+                capture_server.do_retire(4, stands, {"cid": cid_at(4, stands), "reason": "damaged"})
+            elif how == "listed":
+                _list_one_copy(f"4/{stands}")
+            said = _said(
+                checks, lambda: capture_server.do_remove_card(3, 2, {"cid": Store().read().inventory.cards["3/2"].cid}),
+                f"delete at the old place of a card since {how}",
+            )
+            checks.ok("stays reserved" in said or how == "on hand", f"{how}: it says the old place stays reserved", said)
+            checks.equal(
+                "instead" in said and "Delete the card at" in said, how == "on hand",
+                f"{how}: the press at the new place is offered only where it works",
+            )
 
 
 def _check_the_first_act_that_works(checks: Checks) -> None:
@@ -1958,6 +2037,51 @@ def check_queue_refresh_reading(checks: Checks) -> None:
         )
 
 
+def _check_old_screen_delete_and_move(checks: Checks) -> None:
+    """A whole-box delete or move names the box as the screen read it, by its `content_digest`. Another
+    device changes the box after that read, and the press takes nothing it never showed."""
+    checks.note("A whole-box delete or move from an old screen is refused, and takes no card")
+    move = {"to_box": 9, "indices": None, **back_of(9)}
+
+    def captured(port, home, *, then) -> str:
+        """Two cards in box 3 and one in box 9. Returns box 3 as a screen read it, before `then`."""
+        for box in (3, 3, 9):
+            capture_server.do_capture(capture_payload(box))
+        read = _digest(3)
+        then()
+        return read
+
+    def add() -> None:
+        capture_server.do_capture(capture_payload(3))
+
+    def sell() -> None:  # a sale keeps the card count, so a count would not see it
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+
+    for label, then in (("a card was added", add), ("a sale", sell)):
+        with _home_and_server() as (home, port):
+            read = captured(port, home, then=then)
+            _refused(checks, home, port, "DELETE", f"/boxes/3?content_digest={read}", None, (409, "box_changed"),
+                     f"a delete naming the box before {label}")
+        with _home_and_server() as (home, port):
+            read = captured(port, home, then=then)
+            _refused(checks, home, port, "POST", "/inventory/3/move", {**move, "content_digest": read},
+                     (409, "box_changed"), f"a whole-box move naming the box before {label}")
+    with _home_and_server() as (home, port):
+        captured(port, home, then=add)
+        _unnamed(checks, home, port, "DELETE", "/boxes/3", None, "a delete that names no box as read")
+    with _home_and_server() as (home, port):
+        captured(port, home, then=add)
+        _unnamed(checks, home, port, "POST", "/inventory/3/move", move, "a whole-box move that names no box as read")
+    with _home_and_server() as (home, port):
+        captured(port, home, then=add)
+        _accepted(checks, port, "POST", "/inventory/3/move", {**move, "content_digest": _digest(3)},
+                  "control: a whole-box move naming the box as it stands")
+    with _home_and_server() as (home, port):
+        captured(port, home, then=add)
+        _accepted(checks, port, "DELETE", f"/boxes/3?content_digest={_digest(3)}", None,
+                  "control: a delete naming the box as it stands")
+
+
 def _check_remove_names_the_act(checks: Checks) -> None:
     """A screen that calls the act removing gets refusals that say so; one that sends no flag still reads delete."""
     for code, label, arrange in (
@@ -2631,6 +2755,8 @@ def check_remove_and_box_delete(checks: Checks) -> None:
                 "offers no press on a card that is gone",
                 said,
             )
+
+    _check_old_screen_delete_and_move(checks)
 
 
 def check_graveyard(checks: Checks) -> None:
@@ -4939,9 +5065,10 @@ def check_mark_sold(checks: Checks) -> None:
     )
     checks.equal(
         capture_server.SOLD_FIELDS,
-        ("undo", "still_here", "cid"),
-        "and mark-sold's whole body is the undo and its \"still here\" form (UN-7) plus the "
-        "cid the sale aims by: the position is in the path and the state is a constant",
+        ("undo", "still_here", "cid", "state_at"),
+        "and mark-sold's whole body is the undo and its \"still here\" form (UN-7), the "
+        "cid the sale aims by and the state_at an undo names its sale by: the position is "
+        "in the path and the state is a constant",
     )
 
     # ROUTING, and specifically that the sale does not shadow the two verbs already living
@@ -5115,6 +5242,81 @@ def check_mark_sold_releases_ledger(checks: Checks) -> None:
             "and reversing THAT sale releases nothing either — the ledger has already let "
             "this copy go, and a second release would be a fabricated write",
         )
+
+    _check_stale_sale_undo(checks)
+
+
+def _check_stale_sale_undo(checks: Checks) -> None:
+    """A sale undo names the sale it takes back, by the card's `state_at`. A screen that still shows
+    an earlier sale of the card must not reverse the later one (docs/specs/undo.md section 4)."""
+    checks.note("An old Undo never reverses a sale made since")
+
+    @contextlib.contextmanager
+    def two_orders():
+        """Card 4/1 and two open orders that each owe it, under a clock that gives each write its own time."""
+        ticks = itertools.count(1)
+        clock = mock.patch.object(master, "now", lambda: f"2026-09-20T10:00:{next(ticks):02d}.000+00:00")
+        with isolated_home(), clock:
+            capture_server.do_capture(capture_payload(4, capture_id="old-undo"))
+            with Store().write() as snapshot:
+                snapshot.inventory.set_state("4/1", master.IDENTIFIED)
+                _bind(snapshot, "4/1", "9191486")
+                snapshot.ledger.ingest([
+                    order_store.OrderRecord(
+                        source="TCGplayer", number=number, placed_at="2026-09-19T10:00:00.000+00:00",
+                        lines=[order_store.OrderLine(sku="9191486", quantity=1)],
+                    )
+                    for number in ("V-7", "V-8")
+                ])
+            yield {"box": 4, "index": 1, "cid": cid_at(4, 1)}
+
+    def pull(aim: dict, number: str) -> str:
+        body = capture_server.do_order_pull(
+            {"source": "TCGplayer", "number": number, "sku": "9191486", "targets": [aim]}
+        )
+        return body["sales"][0]["card"]["state_at"]
+
+    def sale(aim: dict, **body) -> dict:
+        return capture_server.do_mark_sold(4, 1, {"cid": aim["cid"], **body})
+
+    def stands(number: str, label: str) -> None:
+        owed = Store().read().ledger.fulfilled(order_store.order_key("TCGplayer", number), "9191486")
+        checks.equal((Store().read().inventory.cards["4/1"].state, owed), (master.SOLD, 1), label)
+
+    def refused(fn, codes, label: str) -> None:
+        caught = checks.raises(capture_server.BadRequest, fn, f"{label} is refused")
+        if caught is not None:
+            checks.ok(caught.code in codes, f"{label} is refused for the sale", f"got {caught.code}: {caught}")
+
+    with two_orders() as aim:
+        first = sale(aim)["card"]["state_at"]
+        sale(aim, undo=True)
+        second = pull(aim, "V-7")
+        checks.ok(first != second, "precondition: the two sales carry two times")
+        refused(lambda: sale(aim, undo=True, state_at=first), ("sale_changed",),
+                "the card's Undo of a sale that was undone and made again")
+        refused(lambda: sale(aim, still_here=True, state_at=first), ("sale_changed",),
+                "'This card is still here' from the same old screen")
+        stands("V-7", "the later sale stands, and its order still counts the card")
+
+    with two_orders() as aim:
+        old = pull(aim, "V-7")
+        capture_server.do_order_pull({"undo": True, "targets": [aim]})
+        pull(aim, "V-8")
+        refused(lambda: capture_server.do_order_pull({"undo": True, "targets": [{**aim, "state_at": old}]}),
+                ("sale_changed", "pull_entry_refused"), "the pull's Undo from a screen that shows the V-7 sale")
+        stands("V-8", "V-8 keeps its card")
+
+    with two_orders() as aim:
+        at = sale(aim)["card"]["state_at"]
+        answers(checks, lambda: sale(aim, undo=True, state_at=at),
+                "control: the card's Undo naming the sale that stands goes through")
+
+    with two_orders() as aim:
+        at = pull(aim, "V-7")
+        answers(checks, lambda: capture_server.do_order_pull({"undo": True, "targets": [{**aim, "state_at": at}]}),
+                "control: the pull's Undo naming the sale that stands goes through")
+
 
 # --------------------------------------------------------------------------------- retire
 

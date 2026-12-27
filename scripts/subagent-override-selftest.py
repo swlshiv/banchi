@@ -23,6 +23,8 @@ THE CASES, EACH RUN AGAINST THE REAL FIXTURE:
   5. the same file, an expiry inside the lookahead ceiling            -> GREEN — the case that
      proves this is not a bare forbid: a live, current, dated override is quiet
   6. the same file, an expiry past the lookahead ceiling              -> red, "standing"
+  6b. the same file, a current expiry under the shared watch's retired key,
+     `_subagentCapUntil`, which that watch no longer reads            -> red, no expiry
   7. the override in the TRACKED settings.json, WITH a valid,
      current expiry                                                  -> red anyway — no
      expiry excuses a committed override, ever
@@ -33,7 +35,7 @@ the same file, red on one side of "current" and quiet on the other.
 WHY IT IS NOT IN THE GIT HOOK. D18: it writes a temporary git repository and a real worktree.
 It IS in `make check` and `make ci-check`, in the guard-selftest section at the end (D161).
 
-WHAT IT CANNOT PROVE. That a session actually writes the top-level `_subagentCapUntil` when
+WHAT IT CANNOT PROVE. That a session actually writes the top-level `_agentCapUntil` when
 it sets the override — that half is a habit this repo can argue for and cannot enforce, because
 the write happens one directory up, in the owner's own global tooling. This proves the READER
 the owner's rule was missing; it does not (and cannot) reach into the writer.
@@ -70,7 +72,7 @@ def ok(message: str) -> None:
 def bad(message: str, detail: str = "") -> None:
     global fail_count
     fail_count += 1
-    say("FAIL", message)
+    print(f"FAIL   {message}")
     if detail:
         print(f"         {detail}")
 
@@ -96,10 +98,10 @@ def load_docs_audit():
     return module
 
 
-def write_env(path: Path, env: dict, until: str | None = None) -> None:
-    """`until` is the parent's top-level `_subagentCapUntil`, beside `env`, never inside it."""
+def write_env(path: Path, env: dict, until: str | None = None, key: str = "_agentCapUntil") -> None:
+    """`until` is the parent's top-level `_agentCapUntil`, beside `env`, never inside it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    doc = {"env": env, **({"_subagentCapUntil": until} if until is not None else {})}
+    doc = {"env": env, **({key: until} if until is not None else {})}
     path.write_text(json.dumps(doc), encoding="utf-8")
 
 
@@ -222,6 +224,14 @@ def main() -> int:
                "as reading like a standing exemption")
         else:
             bad("an expiry past the lookahead ceiling should be red", str(row.findings))
+
+        # --- case 6b: a current expiry under the retired key, which the shared watch does not read
+        write_env(nested_local, override, current, key="_subagentCapUntil")
+        row = run_row(mod, work)
+        if len(row.findings) == 1 and "_agentCapUntil" in row.findings[0].message:
+            ok("an expiry under the retired key: red, and the finding names the key to write")
+        else:
+            bad("an expiry the shared watch does not read should be red and name `_agentCapUntil`", str(row.findings))
 
         nested_local.unlink()
 
