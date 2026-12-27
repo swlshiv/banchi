@@ -1,10 +1,10 @@
 {
   "title": "Put banchi's private pages up again after the change of the Claude account",
-  "status": "todo",
+  "status": "done",
   "phase": "Audit: close the record",
   "why": "The owner said on 2026-12-27 at 00:02 CST that he will probably change the account again, and that the pages do not carry over.",
-  "note": "Four pages stand in git, ready to go up again: the questions page under `waiting/`, and three under `artifacts/`: `pick-a-direction`, `colors-you-can-read` and `banchi-work-picture`. Each of the three has a note beside it, `page/source/README.md`. On the new account the review session publishes all four, adds each new link to `.claude/layout-extras.json`, and gives the owner the links.",
+  "note": "Four pages stand in git, ready to go up again: the questions page under `waiting/`, and three under `artifacts/`: `pick-a-direction`, `colors-you-can-read` and `banchi-work-picture`. Each of the three has a note beside it, `page/source/README.md`. On the new account the review session publishes all four, adds each new link to `.claude/layout-extras.json`, and gives the owner the links. All four are up on the account in use since 13:43 CST Dec 27, and the list of links holds them. Done check green on main: #1420",
   "ask": null,
   "order": 35,
-  "updatedAt": "2026-12-27T00:13:58-06:00"
+  "updatedAt": "2026-12-27T14:54:59-06:00"
 }

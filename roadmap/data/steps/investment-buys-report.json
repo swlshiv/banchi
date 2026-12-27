@@ -1,0 +1,10 @@
+{
+  "title": "The report on the investment buys counts what really arrived",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "Decision D324: Banchi values the investment buys at its own prices. The report prints units received and units sold as unknown.",
+  "note": "The sales side comes from the TCGplayer export that Banchi already reads. The arrivals stand in the Mail Day backup, which D324 keeps out of Banchi, so that needs a yes on the page. Then a session finishes the report (pipeline/rosterholdings.py).",
+  "ask": null,
+  "order": 145,
+  "updatedAt": "2026-12-27T14:54:59-06:00"
+}

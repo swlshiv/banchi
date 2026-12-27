@@ -1,0 +1,10 @@
+{
+  "title": "Pricing says a price move once",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "Pricing suggests a new price by its own rules (15% for a move of the market, pipeline/suggest.py), and a line above the list still counts every card that moved more than 10% (app/src/PriceMovers.tsx).",
+  "note": "Asked on the page. A yes takes the line and its Show press away; the words that say when the prices were read stay.",
+  "ask": null,
+  "order": 146,
+  "updatedAt": "2026-12-27T14:54:59-06:00"
+}
