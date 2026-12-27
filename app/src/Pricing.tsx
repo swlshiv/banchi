@@ -1195,15 +1195,21 @@ function ruleWords(doc: DecisionsDocument): string {
 /** The mark-down settings the newest read was taken with, in words. */
 function markdownWords(asked: Record<string, unknown> | undefined): string {
   const days = Number(asked?.['days'] ?? 7)
-  const rule = asked?.['rule']
-  const pct = asked?.['percent']
+  const percent = markdownPercent(asked)
   const basis = asked?.['basis']
-  const off =
-    rule === 'match'
-      ? 'priced at'
-      : `${pct === undefined || pct === null || pct === '' ? '10' : String(pct)}% under`
+  const off = asked?.['rule'] === 'match' ? 'priced at' : percent === null ? 'priced from' : `${percent}% under`
   const from = basis === 'market' ? 'market' : basis === 'low' ? 'the lowest listing' : 'your asking price'
   return `Not sold in ${Number.isFinite(days) ? days : 7} days, ${off} ${from}`
+}
+
+/** The percent under the price a read was taken at, from its `rule` (`undercut:N`). A read with no rule holds it in
+ *  `percent`, or takes the command's default of 10. A match takes none off, so 10 is what its settings offer.
+ *  Null is a rule that holds no percent under: none is guessed, so no price moves on one.
+ *  Not `parseCustomRule`: that also takes `markup` and stops at two places, and a read takes any number of places. */
+function markdownPercent(asked: Record<string, unknown> | undefined): string | null {
+  const rule = asked?.['rule']
+  if (typeof rule === 'string' && rule !== '' && rule !== 'match') return /^undercut:(\d+(?:\.\d+)?)$/.exec(rule)?.[1] ?? null
+  return String(asked?.['percent'] ?? '') || '10'
 }
 
 /** The read's dollar cap as a number, or null where it has none (the owner's ruling, 2026-09-26).
@@ -4397,16 +4403,23 @@ export function Pricing() {
   )
 
   /* THE RULE LINE (D277, Q5): what the rule does and the floor, once, with "Change". */
-  const readAgain = () =>
+  /* A READ WHOSE RULE HOLDS NO PERCENT UNDER CANNOT BE TAKEN AGAIN: every press of it is off and says why, and the
+     settings sheet takes the percent he types. */
+  const readPercent = markdownPercent(newest?.asked)
+  const lineWhyId = useId()
+  const barWhyId = useId()
+  const readAgain = () => {
+    if (readPercent === null) return
     void readLive(
       {
         days: String(newest?.asked?.['days'] ?? '7'),
-        percent: String(newest?.asked?.['percent'] ?? '10'),
+        percent: readPercent,
         match: newest?.asked?.['rule'] === 'match',
         cap: typeof newest?.asked?.['cap'] === 'string' ? (newest.asked['cap'] as string) : '',
       },
       null,
     )
+  }
   /* A PRICE TYPED ON A CLOSED, PUBLISHED READ STARTS A NEW READ BY ITSELF, once its save has landed. */
   const readFor = useRef<ReadonlySet<string> | null>(null)
   useEffect(() => {
@@ -4470,6 +4483,10 @@ export function Pricing() {
             {markdownWords(newest.asked)}, at most <Money value={markdownCap(newest.asked)} /> off a card.
           </>
         )}{' '}
+        {/* A stale read's bar says this beside its own press. */}
+        {readPercent !== null || staleRead ? null : (
+          <span id={lineWhyId}>It has no percent under. Press {readOnly ? 'Change' : 'Read settings'} to set one. </span>
+        )}
         {newest?.at ? <span className="pricing-rule-when">Read {clockTime(newest.at)}, {absoluteDate(newest.at)}.</span> : null}
       </span>
       {lineTrouble === null ? null : (
@@ -4495,7 +4512,14 @@ export function Pricing() {
         {readOnly ? 'Change' : 'Read settings'}
       </Button>
       {readStale ? null : (
-        <Button size="sm" icon="refresh" busy={liveBusy} disabled={liveBusy} onClick={readAgain}>
+        <Button
+          size="sm"
+          icon="refresh"
+          busy={liveBusy}
+          disabled={liveBusy || readPercent === null}
+          aria-describedby={readPercent === null ? lineWhyId : undefined}
+          onClick={readAgain}
+        >
           Read Again
         </Button>
       )}
@@ -4740,7 +4764,7 @@ export function Pricing() {
         disabled={tableLanding}
       />
     ) : drawnResult !== null && !checkNews ? (
-      <PressResultLine result={drawnResult} floor={cut} next={going} busy={liveBusy} onReadAgain={readAgain} />
+      <PressResultLine result={drawnResult} floor={cut} next={going} busy={liveBusy} offBy={readPercent === null ? lineWhyId : undefined} onReadAgain={readAgain} />
     ) : pressTrouble !== null ? (
       <Notice
         tone="warn"
@@ -4759,10 +4783,11 @@ export function Pricing() {
         {...readSaid(readTrouble)}
         retryLabel="Try Again"
         busy={liveBusy}
+        disabled={readPercent === null}
         onRetry={readAgain}
       />
     ) : reloaded !== null && check.outcome === null ? (
-      <PressResultLine result={reloaded} floor={cut} next={going} busy={liveBusy} onReadAgain={readAgain} />
+      <PressResultLine result={reloaded} floor={cut} next={going} busy={liveBusy} offBy={readPercent === null ? lineWhyId : undefined} onReadAgain={readAgain} />
     ) : readView && check.outcome !== null && closed !== 'held' ? (
       <MarkdownCheckLine check={check} floor={sheet?.floor ?? cut} />
     ) : null
@@ -4789,7 +4814,9 @@ export function Pricing() {
           ? 'The prices in that send are live'
           : `Sent ${sentCount} ${sentCount === 1 ? 'price' : 'prices'} to TCGplayer`
         : closed === 'published'
-          ? `${liveWords} Your next price starts a new read.`
+          ? readPercent === null
+            ? liveWords
+            : `${liveWords} Your next price starts a new read.`
           : closed === 'held'
             ? word === 'sending'
               ? 'These prices are being sent to TCGplayer.'
@@ -4916,7 +4943,11 @@ export function Pricing() {
         <div className="pricing-says-slot">
           <p className="pricing-bar-says" data-off={readTrouble === null ? undefined : 'true'} aria-hidden={readTrouble === null ? undefined : true}>
             {sheet?.at ? `This read was taken on an earlier day, ${absoluteDate(sheet.at)}. ` : 'This read has no date. '}
-            Read again to see what would change.
+            {readPercent !== null ? (
+              'Read again to see what would change.'
+            ) : (
+              <span id={barWhyId}>It has no percent under, so press Change to set one.</span>
+            )}
           </p>
           {readTrouble === null ? null : (
             <div className="pricing-line-trouble" role="status">
@@ -4928,7 +4959,16 @@ export function Pricing() {
         </div>
         <div className="send-card">
           <div className="send-act">
-            <Button variant="primary" size="lg" icon="refresh" className="send-press" busy={liveBusy} disabled={liveBusy} onClick={readAgain}>
+            <Button
+              variant="primary"
+              size="lg"
+              icon="refresh"
+              className="send-press"
+              busy={liveBusy}
+              disabled={liveBusy || readPercent === null}
+              aria-describedby={readPercent === null ? barWhyId : undefined}
+              onClick={readAgain}
+            >
               Read Again
             </Button>
             <UnreadSlot className={markdownCheckClass(check.outcome)}>
@@ -4945,8 +4985,13 @@ export function Pricing() {
             <p className="pricing-bar-says" data-off={trouble === null ? undefined : 'true'}>
               {says}
             </p>
-            {/* A PUBLISHED READ STARTS THE NEXT ONE BY ITSELF, so only a sent read not yet listed as published names the press. */}
-            {wasSent && closed !== 'published' ? <p className="pricing-bar-next">To change a price now, press Read Again.</p> : null}
+            {/* A PUBLISHED READ STARTS THE NEXT ONE BY ITSELF, so only a sent read not yet listed as published names the press.
+                With no percent to read at, neither happens, so both name the settings. */}
+            {readPercent === null && (wasSent || closed === 'published') ? (
+              <p className="pricing-bar-next">To change a price now, press Change and set a percent.</p>
+            ) : wasSent && closed !== 'published' ? (
+              <p className="pricing-bar-next">To change a price now, press Read Again.</p>
+            ) : null}
           </div>
           {trouble}
         </div>
@@ -6467,7 +6512,7 @@ function LiveSheet({
   useEffect(() => {
     if (!open) return
     setDays(String(asked?.['days'] ?? '7'))
-    setPercent(String(asked?.['percent'] ?? '10'))
+    setPercent(markdownPercent(asked) ?? '')
     /* NO CAP UNLESS THE LAST READ HAD ONE (the owner's ruling, 2026-09-26). */
     setCap(typeof asked?.['cap'] === 'string' ? (moneyField(asked['cap'] as string) ?? '') : '')
     setMatch(asked?.['rule'] === 'match')
@@ -6480,7 +6525,8 @@ function LiveSheet({
       title="What to mark down"
       icon="trendDown"
       footer={
-        <Button variant="primary" icon="refresh" busy={busy} disabled={busy} onClick={() => onRead({ days, percent, match, cap }, file)}>
+        /* A blank percent posts none, and the command then reads at its own 10: no price moves on that guess. */
+        <Button variant="primary" icon="refresh" busy={busy} disabled={busy || (!match && percent.trim() === '')} onClick={() => onRead({ days, percent, match, cap }, file)}>
           {file === null ? 'Read what is live' : 'Read this file'}
         </Button>
       }
