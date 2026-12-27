@@ -11797,6 +11797,7 @@ def check_paid_second_press_is_refused_while_the_first_starts(checks: Checks) ->
                 "a read that is only starting holds no claim, so the refusal names no release",
                 str(second),
             )
+            checks.ok("unlock" not in str(second), "and it names no unlock, since there is no claim to unlock", str(second))
             before = len(spawned)
             other, _ = _press(box=4)
             checks.ok(other is None and len(spawned) == before + 1, "a press over other cards starts (control)",
@@ -13632,10 +13633,18 @@ def check_read_release_refuses_a_run_being_collected(checks: Checks) -> None:
             status, _, said = _refused(release)
             checks.equal(status, HTTPStatus.CONFLICT, f"the release is refused while the Collect runs: {said}")
             checks.equal(_claimed_keys(), ["3/1", "3/2"], "and the cards stay locked")
+
+            _new_photo()
+            _claim("3/3")
+            refused, _ = _press(box=3)
+            _, _, way = str(refused).partition(". Two live batches")
+            checks.ok(
+                "unlock" in way.lower(), "with a second send that is not being collected, the way out names the unlock", way
+            )
             if status is not None:
                 spawned[0].returncode = 1
                 _, _, said = _refused(release)
-                checks.equal(_claimed_keys(), [], f"once the Collect has ended, the release frees them (control): {said}")
+                checks.equal(_claimed_keys(), ["3/3"], f"once the Collect has ended, the release frees them (control): {said}")
 
 
 def check_read_unreadable_claim_says_what_was_not_counted(checks: Checks) -> None:

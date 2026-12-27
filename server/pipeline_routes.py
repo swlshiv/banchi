@@ -2793,10 +2793,7 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
         if conflict is not None:
             # A claim names its unlock, on the condition that its holder is gone. A send being collected does not,
             # since its release is refused, and a starting read holds no claim to unlock.
-            collected = [run for run in conflict["runs"] if _claim_collect(run)["collecting"]]
-            way = ""
-            if len(conflict["receipts"]) > len(collected):
-                way = ", or unlock its cards on this screen if its holder is gone"
+            way = ", or unlock its cards on this screen if its holder is gone" if conflict["stopped_cards"] else ""
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "cards_already_claimed",
