@@ -617,8 +617,13 @@ class Submissions(UnreadableRows):
         return freed - {key for sub in self.live() if sub.run == str(run) for key in sub.keys}
 
 
-def conflict_sentence(conflicts: Sequence[Tuple["Submission", List[str]]], shown: int = 6) -> str:
-    """The refusal, in one sentence per claim, naming the receipt and the cards.
+def conflict_sentence(
+    conflicts: Sequence[Tuple["Submission", List[str]]],
+    shown: int = 6,
+    running: Callable[["Submission"], bool] = holder_alive,
+) -> str:
+    """The refusal, in one sentence per claim, naming the receipt and the cards. `running` says whether a
+    claim's send still goes: the server also counts a Collect that has not taken the claim over yet.
 
     HERE AND NOT IN EACH CALLER, because two of them refuse — `cli/cmd_identify.py` before it
     submits and `server/pipeline_routes.py` before it spawns — and a money refusal spelled two
@@ -635,7 +640,7 @@ def conflict_sentence(conflicts: Sequence[Tuple["Submission", List[str]]], shown
         # control takes. A claim with no run yet has only the receipt, and saying it twice is
         # how a sentence stops being read.
         whose = f"Run {sub.run} (receipt {sub.receipt})" if sub.run else f"Receipt {sub.receipt}"
-        gone = "" if holder_alive(sub) else " — its holder is gone; unlock it to press again"
+        gone = "" if running(sub) else " — its holder is gone; unlock it to press again"
         lines.append(
             f"{whose} already claimed {len(shared)} of these card(s) ({cards}{more}) "
             f"at {sub.started_at}{gone}"

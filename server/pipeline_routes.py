@@ -631,6 +631,11 @@ def _selection_captures(selection: selection_mod.Selection, snapshot=None) -> Li
     return captures
 
 
+def _naming_inventory(selection: selection_mod.Selection) -> Optional[master.Inventory]:
+    """The inventory that names a refusal's drawers, or None where the selection names none or there is no store."""
+    return selection_mod.stored_inventory(lambda: Store().read().inventory) if selection.box else None
+
+
 def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["sidecar.Capture"], int]:
     """`(captures, scanned)` from `selection_mod.resolve`, the one resolver the CLI child uses.
 
@@ -1290,13 +1295,17 @@ def _claim_conflict(
     overlap = held.overlap(keys) if live else []
     if not overlap:
         return _starting_conflict(keys, starting)
+    cards = sum(len(shared) for _, shared in overlap)
+    stopped_cards = sum(len(shared) for sub, shared in overlap if not _claim_running(sub))
     return {
-        "cards": sum(len(shared) for _, shared in overlap),
+        "cards": cards,
         "receipts": [sub.receipt for sub, _ in overlap],
         "runs": [sub.run for sub, _ in overlap if sub.run],
-        "sentence": claims.conflict_sentence(overlap),
+        "sentence": claims.conflict_sentence(overlap, running=_claim_running),
         "boxes": _boxes_of(key for _, shared in overlap for key in shared),
-        "stopped": not any(_claim_running(sub) for sub, _ in overlap),
+        # Holders can differ: `stopped_cards` of the `cards` wait for an unlock, and the rest are being read.
+        "stopped_cards": stopped_cards,
+        "stopped": stopped_cards == cards,
         "started_at": min(sub.started_at for sub, _ in overlap),
     }
 
@@ -1341,6 +1350,7 @@ def _starting_conflict(keys: Sequence[str], starting: List[Tuple[str, List[str]]
         "runs": runs_held,
         "sentence": f"{len(cards)} of these cards {'is' if len(cards) == 1 else 'are'} in a read that is starting",
         "boxes": _boxes_of(cards),
+        "stopped_cards": 0,
         "stopped": False,
         "started_at": None,
     }
@@ -2459,7 +2469,7 @@ def do_pipeline_crop_preview(payload: dict) -> dict:
         raise PipelineRefusal(
             HTTPStatus.NOT_FOUND,
             "selection_is_empty",
-            f"Nothing to preview: {selection.sentence(Store().read().inventory)} names no photograph carrying a "
+            f"Nothing to preview: {selection.sentence(_naming_inventory(selection))} names no photograph carrying a "
             f"position.",
         )
 
@@ -2764,7 +2774,7 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     captures, scanned = _resolved(send.selection)
     if not captures:
         try:
-            selection_mod.refuse_empty(send.selection, scanned, files.home(), Store().read().inventory)
+            selection_mod.refuse_empty(send.selection, scanned, files.home(), _naming_inventory(send.selection))
         except selection_mod.SelectionError as exc:
             raise PipelineRefusal(HTTPStatus.NOT_FOUND, exc.code, str(exc)) from None
     # THE CARD-LEVEL REFUSAL, BEFORE THE CHILD STARTS (D174). IT IS NOT THE BINDING GUARD AND
@@ -2776,8 +2786,8 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     with _PRESS_LOCK:
         conflict = _claim_conflict(captures)
         if conflict is not None:
-            # A read that is only starting holds no claim yet, so there is none to unlock.
-            way = ", or unlock its cards on this screen if its holder is gone" if conflict["receipts"] else ""
+            # An unlock is offered only for a send that has stopped. A starting read holds no claim to unlock.
+            way = ", or unlock its cards on this screen if its holder is gone" if conflict["stopped_cards"] else ""
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "cards_already_claimed",

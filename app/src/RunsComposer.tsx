@@ -394,18 +394,38 @@ function lockedSaid(
 ): string {
   const one = claimed.cards === 1
   /* A quote over one box says that box. */
-  const numbers = scope === null ? claimed.boxes : [scope.box]
+  const numbers = scope === null ? (claimed.boxes ?? []) : [scope.box]
   const names = numbers.map((box) => boxLabel(box, boxes?.find((row) => row.box === box)?.name))
   const where = names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  const place = where === '' ? '' : `${one ? 'It is' : 'They are'} in ${where}. `
+  if (!claimed.started_at) return `${place}Watch that run, or unlock its cards if it has stopped.`
   const began = atClockTime(claimed.started_at)
   const send =
     claimed.receipts.length === 1
       ? `The send that locked ${one ? 'it' : 'them'} started ${began}`
       : `The first of the ${claimed.receipts.length} sends that locked them started ${began}`
+  const stopped = stoppedCards(claimed)
   const way = claimed.stopped
     ? `${claimed.receipts.length === 1 ? ' and has stopped' : ', and none is still running'}. Close this, press Unlock on the locked cards, then check the cost again.`
-    : '. Watch that run, or unlock its cards if it has stopped.'
-  return `${one ? 'It is' : 'They are'} in ${where}. ${send}${way}`
+    : stopped > 0
+      ? `. Watch the run that is still going. To free the ${stopped === 1 ? 'stopped card' : `${count(stopped)} stopped cards`}, close this, press Unlock on the locked cards, then check the cost again.`
+      : '. Watch that run, or unlock its cards if it has stopped.'
+  return `${place}${send}${way}`
+}
+
+/** How many of the locked cards wait for an unlock, because the run that holds them has stopped. */
+function stoppedCards(claimed: ClaimConflict): number {
+  return claimed.stopped_cards ?? (claimed.stopped ? claimed.cards : 0)
+}
+
+/** The title over a quote's locked cards: how many, and whether any run still goes on with them. */
+function lockedTitle(claimed: ClaimConflict): string {
+  /* A read that is only starting holds no claim yet: nothing is bought, and none can be released. */
+  if (claimed.receipts.length === 0) return `${nounCount(claimed.cards, 'card')} in a read that is starting`
+  const stopped = stoppedCards(claimed)
+  if (stopped === 0) return `${nounCount(claimed.cards, 'card')} already being paid for`
+  if (stopped === claimed.cards) return `${nounCount(claimed.cards, 'card')} locked by a stopped run`
+  return `${nounCount(claimed.cards - stopped, 'card')} already being paid for, ${count(stopped)} locked by a stopped run`
 }
 
 /** What reading the matched cards again costs, on the ask's own line. The quote is the server's, so
@@ -1893,14 +1913,7 @@ export function RunsComposer({
                   tone="warn"
                   /* The count is on the line (D174): two cards is a double-click, four hundred is a
                      different mistake. */
-                  /* A read that is only starting holds no claim yet: nothing is bought, and none can be released. */
-                  title={`${nounCount(quote.claimed.cards, 'card')} ${
-                    quote.claimed.receipts.length === 0
-                      ? 'in a read that is starting'
-                      : quote.claimed.stopped
-                        ? 'locked by a stopped run'
-                        : 'already being paid for'
-                  }`}
+                  title={lockedTitle(quote.claimed)}
                   /* Which runs or receipts hold them are machine names (D196), so they sit
                      behind "What the server said" (D269). A starting read's own sentence names no run. */
                   detail={quote.claimed.receipts.length > 0 ? quote.claimed.sentence : quote.claimed.runs.join(', ')}

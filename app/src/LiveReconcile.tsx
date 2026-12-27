@@ -16,6 +16,21 @@ const MATCH_UNCONFIRMED = unconfirmedWrite(
   'Fetch your live listings again, and read the preview before you match the store.',
 )
 
+/** What a preview's match would move. With no quantity to move it speaks of the live quantities alone,
+ *  since a match also records the check and what it learned about each listing. */
+function previewSaid(counts: NonNullable<Awaited<ReturnType<typeof reconcileLive>>['counts']> | null): string {
+  const press = 'Press Match the store below to write it.'
+  if (counts === null) return `What the server said lists what would change. ${press}`
+  const would = [
+    counts.copies > 0 ? `correct ${count(counts.copies, 'live copy', 'live copies')}` : '',
+    counts.recorded > 0 ? `record ${count(counts.recorded, 'listing')} it has not seen` : '',
+    counts.caught_up ? `stop subtracting sales this export already holds on ${count(counts.caught_up, 'listing')}` : '',
+  ].filter(Boolean)
+  if (would.length === 0) return 'Nothing would change in the live quantities. Press Match the store below to record this check.'
+  const said = would.length === 1 ? would[0] : `${would.slice(0, -1).join(', ')} and ${would[would.length - 1]}`
+  return `The store would ${said}. ${press}`
+}
+
 /* THE FOURTH COMMAND, OVER THE WHOLE STORE (D87), as a sheet off the Runs header.
  *
  * Not run-scoped, and drawn apart from the runs because of it: it settles the live
@@ -229,17 +244,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
                 </Notice>
               ) : (
                 <Notice tone="info" title="Preview — nothing written yet">
-                  {/* A CHECK THAT FINDS NOTHING ASKS FOR NO CHANGE. The press stays, since a match is what
-                      records that a check ran. */}
-                  {counts !== null && counts.copies === 0 && counts.recorded === 0
-                    ? 'Nothing would change. Press Match the store below only to record that this check ran.'
-                    : `${
-                        counts === null
-                          ? 'What the server said lists what would change.'
-                          : `The store would correct ${count(counts.copies, 'live copy', 'live copies')}${
-                              counts.recorded > 0 ? ` and record ${count(counts.recorded, 'listing')} it has not seen` : ''
-                            }.`
-                      } Press Match the store below to write it.`}
+                  {previewSaid(counts)}
                 </Notice>
               )}
               <LogWell

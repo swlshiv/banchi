@@ -1745,7 +1745,8 @@ def _run(args, say) -> int:
 
     if not captures and not collect:  # a collect whose cards are all gone still takes its answers
         try:
-            selection_mod.refuse_empty(selection, scanned, store_files.home(), store.read().inventory)
+            names = selection_mod.stored_inventory(lambda: store.read().inventory)
+            selection_mod.refuse_empty(selection, scanned, store_files.home(), names)
         except selection_mod.SelectionError as exc:
             say(f"{exc}")
         return 1

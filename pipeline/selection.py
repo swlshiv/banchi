@@ -903,6 +903,12 @@ def _places_of(chosen: Sequence[Tuple[Any, ...]], home: Path) -> Dict[str, Tuple
     return places
 
 
+def stored_inventory(read_inventory: Callable[[], master.Inventory]) -> Optional[master.Inventory]:
+    """`read_inventory()` where the store has a file, else None. Opening a store that is not there creates
+    it, and a free read and a refusal create nothing."""
+    return read_inventory() if db.path(files.inventory_dir()).is_file() else None
+
+
 def resolve(
     selection: Selection,
     home: Path,
