@@ -12957,7 +12957,7 @@ def _number_candidate_forms(term: str) -> set:
         return set()
     hyphen_form = match._hyphen_to_slash(bare)
     forms = {match.canonical_number(hyphen_form)}
-    if hyphen_form == bare:
+    if hyphen_form == bare or any(ch.isalpha() for ch in bare):
         forms.add(match.canonical_number(bare))
     return {f for f in forms if match._is_number_shape(f)}
 
