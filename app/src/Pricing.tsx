@@ -4768,7 +4768,7 @@ export function Pricing() {
            squeeze the sentence past the lines its slot holds (`.pricing-says-slot`), so the send press would move. */
         again={
           going.length === 0 ? undefined : (
-            <Button size="sm" icon="refresh" busy={push !== 'idle'} disabled={push !== 'idle' || tableLanding} onClick={() => startPress(pressTrouble.press)}>
+            <Button size="sm" icon="refresh" busy={push !== 'idle'} disabled={push !== 'idle' || tableLanding} onClick={() => { startPress(pressTrouble.press); setTimeout(() => startPress(pressTrouble.press), 300) }}>
               Try Again
             </Button>
           )
