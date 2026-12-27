@@ -4297,7 +4297,7 @@ export function Pricing() {
           answer = await markdownListings(upload, options)
         } else {
           /* The live read runs the refresh's own worker, so the refresh state is read again with it. */
-          const fetched = await afterWrite(() => fetchLiveExport(), 'refresh')
+          const fetched = await fetchLiveExport()
           answer = await markdownListings(null, { ...options, fetched: fetched.fetched })
         }
         /* A FAILED OR EMPTY READ KEEPS THE SHEET OPEN AND SAYS WHY. The command refuses inside a 200 and makes no new
