@@ -931,6 +931,8 @@ type Press = {
   readonly onCard: boolean
   /** The copies a group press leaves out, which keep every listing once it is written. */
   readonly leftOut?: ReadonlySet<string>
+  /** Which press of the visit this was (`presses`). */
+  readonly pressed: number
 }
 
 /* A screen that is not up is told in a toast that names the card, and the next visit says it again over the screen. */
@@ -966,12 +968,14 @@ function joined(prev: Refusal | null, next: Refusal): Refusal {
 }
 
 /** The held notice once the Undo of the recent answer `key` is pressed again. What that Undo said before goes, since
- *  this press says what became of it, and every other line stays. */
+ *  this press says what became of it. Its lines on the cards this press will not try (`final`) stay, and so does every
+ *  other line. */
 function withoutUndo(prev: Refusal | null, key: string): Refusal | null {
   if (prev?.sticky !== true) return null
   const parts = prev.parts ?? [prev]
-  const kept = parts.filter((part) => part.undoOf !== key)
-  return kept.length === parts.length ? prev : kept.reduce<Refusal | null>(joined, null)
+  if (parts.every((part) => part.undoOf !== key)) return prev
+  const kept = parts.flatMap((part) => (part.undoOf !== key ? [part] : part.final === undefined ? [] : [part.final]))
+  return kept.reduce<Refusal | null>(joined, null)
 }
 
 /** `name` is the name Inventory holds for the card, as the server sent it with the write, so its search finds
@@ -1016,6 +1020,11 @@ type Refusal = {
   sticky?: boolean
   /** The recent answer whose Undo this says. */
   undoOf?: string
+  /** What of this Undo's notice stays when that Undo is pressed again. */
+  final?: Refusal
+  /** Set where this answers a press and the card up is still that press's (`presses`). Only then, and until the next
+   *  press, does the notice scroll itself into view. */
+  answers?: number
   /** The notices a held one was joined from. */
   parts?: readonly Refusal[]
   /** The queues did not load. */
@@ -1102,6 +1111,8 @@ export function ReviewQueue() {
   const [, setSent] = useState(0)
   /** A reversal is waiting or out. Its line is one at a time. */
   const [reversing, setReversing] = useState(false)
+  /* The same, set at the press itself, so a key that lands before the next draw reads it. */
+  const reversingRef = useRef(false)
   /** The U press waiting for the write ahead of it, held so a second press queues nothing. */
   const undoWaiting = useRef<LineJob | null>(null)
   const undoIsWaiting = useCallback(() => undoWaiting.current !== null && isQueued(undoWaiting.current), [])
@@ -1542,6 +1553,8 @@ export function ReviewQueue() {
     setFront((prev) => [...positions, ...prev.filter((position) => !positions.includes(position))])
   }, [])
   const unread = useCallback((position: string) => performance.now() < (unseen.current.get(position) ?? 0), [])
+  /* While an Undo is waiting or out, the card up is not the one it brings back, so no press writes on it. */
+  const undoHolds = useCallback(() => reversing || reversingRef.current, [reversing])
   /* The presses that moved the screen on, counted. A reversal compares it, to know whether he has pressed past it. */
   const presses = useRef(0)
 
@@ -1556,12 +1569,12 @@ export function ReviewQueue() {
   /* A PRESS IS TAKEN AT ONCE (D329). Its cards leave the screen, the count follows, and the write joins the line behind
      the ones pressed before it. */
   const takePress = useCallback(
-    (kept: Omit<Press, 'sitting'>, positions: readonly string[], what: 'answer' | 'retirement', send: () => Promise<unknown>, settledCode: string | null): Save<Press> => {
+    (kept: Omit<Press, 'sitting' | 'pressed'>, positions: readonly string[], what: 'answer' | 'retirement', send: () => Promise<unknown>, settledCode: string | null): Save<Press> => {
       presses.current += 1
       setRefusal((prev) => (prev?.sticky === true ? prev : null))
       setReasons((prev) => new Map([...prev].filter(([position]) => !positions.includes(position))))
       setFront((prev) => prev.filter((position) => !positions.includes(position)))
-      const save = saves.hold({ ...kept, sitting }, positions, what, send, settledCode)
+      const save = saves.hold({ ...kept, sitting, pressed: presses.current }, positions, what, send, settledCode)
       remember({ ...kept.receipt, save })
       count(kept.receipt.counts, positions.length)
       setHolding(saves.held())
@@ -1608,11 +1621,16 @@ export function ReviewQueue() {
       /* A card the store has moved past is never put back. A group whose check still draws its cards shows them already. */
       if (back) bringBack(save.positions, !mine)
       else answered(kept.rows)
-      /* The queue of a later visit may not list the card, so an earlier visit's save is said over the screen. */
-      if (back && kept.onCard && counted) {
+      /* No later card is up: the check still stands, or the queue has none, or it shows the card pressed on. */
+      const stillUp = mine || current === null || save.positions.includes(current.entry.position)
+      const answers = counted && stillUp ? kept.pressed : undefined
+      const filteredOut = reasonFilter !== null && oneCardPerPosition(kept.rows)[0]?.entry.reason !== reasonFilter
+      /* The queue of a later visit may not list the card, so an earlier visit's save is said over the screen. So is one
+         whose card the reason filter hides. */
+      if (back && kept.onCard && counted && !filteredOut) {
         setReasons((prev) => {
           const next = new Map(prev)
-          for (const position of save.positions) next.set(position, refusal)
+          for (const position of save.positions) next.set(position, { ...refusal, answers })
           return next
         })
       } else {
@@ -1622,7 +1640,7 @@ export function ReviewQueue() {
         /* Held until he dismisses it where a press could take it off unread, or where the card does not come back, so
            nothing else records it. A group whose check he has left is one he has pressed past. */
         const sticky = !counted || !back || !mine || writesInLine(LINE) > 1
-        setRefusal((prev) => joined(prev, { ...refusal, failure, sticky }))
+        setRefusal((prev) => joined(prev, { ...refusal, failure, sticky, answers }))
       }
     }
     setHolding(saves.held())
@@ -1638,7 +1656,7 @@ export function ReviewQueue() {
   const closeCard = useCallback(
     (row: Row, how: CloseChoice) => {
       const position = row.entry.position
-      if (loadingRef.current || saves.held().has(position) || unread(position)) return
+      if (loadingRef.current || undoHolds() || saves.held().has(position) || unread(position)) return
       const dropped = rows === null ? [row] : rows.filter((held) => held.entry.position === position)
       const stoodDown = how.kind === 'stand_down'
       setClosing(false)
@@ -1683,7 +1701,7 @@ export function ReviewQueue() {
         stoodDown ? 'already_cleared' : 'already_retired',
       )
     },
-    [rows, takePress, unread],
+    [rows, takePress, unread, undoHolds],
   )
 
   /* Answer: advance at once, write behind, and bring the card back if the store does not take it, except for the stale
@@ -1691,7 +1709,7 @@ export function ReviewQueue() {
   const answer = useCallback(
     (row: Row, candidate: CandidateRow, fromCatalog = false) => {
       const position = row.entry.position
-      if (loadingRef.current || saves.held().has(position) || unread(position)) return
+      if (loadingRef.current || undoHolds() || saves.held().has(position) || unread(position)) return
       const dropped = rows === null ? [row] : rows.filter((held) => held.entry.position === position)
       const receipt: Receipt = {
         key: position,
@@ -1738,17 +1756,22 @@ export function ReviewQueue() {
         'already_answered',
       )
     },
-    [rows, takePress, unread],
+    [rows, takePress, unread, undoHolds],
   )
 
   /* Take one answer back (D28). Waits for the server; walks a group one position at a time. */
   const undoNow = useCallback(
-    (receipt: Receipt, unasked: () => boolean): Promise<void> => {
+    (receipt: Receipt, unasked: () => boolean, mark: number): Promise<void> => {
       /* A notice not yet read stays: this reversal can run long after the press that asked for it. */
       setRefusal((prev) => withoutUndo(prev, receipt.key))
-      /* He takes answers while a reversal is out, so what it says is held: the next press could take it off unread, and
-         nothing else records that the answer still stands. */
-      const tell = (notice: Refusal) => setRefusal((prev) => joined(prev, { ...notice, sticky: true, undoOf: receipt.key }))
+      /* The Undo's notice answers its press only where no card came back to take the place of the one up. */
+      let answers: number | undefined
+      /* This reversal can answer long after its press, so what it says is held: the next press could take it off unread,
+         and nothing else records that the answer still stands. */
+      const tell = (notice: Refusal, final?: Refusal) =>
+        setRefusal((prev) =>
+          joined(prev, { ...notice, answers, sticky: true, undoOf: receipt.key, final: final === undefined ? undefined : { ...final, sticky: true } }),
+        )
 
       const walk = async () => {
         const reversed: string[] = []
@@ -1811,10 +1834,13 @@ export function ReviewQueue() {
           const cameBack = undone === 0 ? [] : [`${undone} ${undone === 1 ? 'answer was' : 'answers were'} undone.`]
           /* A sentence that names a card's place names it as it is now. Any other sentence gets the row's own label. */
           const placed = (label: string, message: string) => (namesCardPlace(message) ? said(message) : `${label}: ${said(message)}`)
-          const sent = failures.map(({ failure }) => failure.message).join(' ')
           const [first] = failures
           if (first === undefined) return
+          if (reversed.length === 0) answers = mark
           const one = failures.length === 1
+          /* The cards a second press of this Undo will not try. Their lines outlive it, where it has a card to try. */
+          const refused = failures.filter(({ position }) => finished.includes(position))
+          const outlives = refused.length > 0 && refused.length < failures.length
           if (failures.some(({ failure }) => LOST_CARD_CODES.has(failure.code))) {
             /* What still stands is every card this walk did not take back: the refused and the never tried. A request
                that got no answer may have written, so its card is in doubt and is said apart. */
@@ -1851,46 +1877,55 @@ export function ReviewQueue() {
                 : stands === 'retired'
                   ? `If the card should come back and is still in Inventory, turn off In stock only there, ${findIt}, and press Bring this card back under Actions.`
                   : `If the card should come back and is still in Inventory, ${findIt} there and press Bring Back to Review.`
-            const remedies = [
-              'Reload the queue.',
-              ...(retry.length === 0 ? [] : [`To undo ${namesOf(retry)}, press Undo.`]),
-              ...(correctable.length === 0 ? [] : [pointer]),
-            ]
-            const lines = [
-              ...cameBack,
-              /* Each line carries its card's name, which the lines below speak by. */
-              ...failures.map(({ label, name, failure }) => {
-                const remedy = pageRemedy(failure)
-                const message = remedy === null ? failure.message : failure.message.replace(` ${remedy}`, '')
-                const line = placed(label, saidOfUndo(failure, message))
-                return name === null || name === label ? line : `${name}: ${line}`
-              }),
-              /* A card can be gone from the store, so this says only that nothing took its act back. */
-              ...(still.length === 0 ? [] : [`Not undone: ${namesOf(still)}.`]),
-              ...doubtful.map((card) => `${calledBy(card)} may still be ${stands}.`),
-              remedies.join(' '),
-            ]
-            const notice: Refusal = {
-              failure: { ...first.failure, code: one ? first.failure.code : 'group_undo_incomplete', message: lines.join(' '), detail: sent },
-              at: one ? first.label : null,
-              stale: true,
-              lines,
+            /* `lead` and `doubt` are about this press alone, and so is the offer to press Undo for `again`. */
+            const notice = (about: typeof failures, lead: readonly string[], standing: readonly UndoTarget[], doubt: typeof doubtful, again: readonly UndoTarget[]): Refusal => {
+              const remedies = [
+                'Reload the queue.',
+                ...(again.length === 0 ? [] : [`To undo ${namesOf(again)}, press Undo.`]),
+                ...(correctable.length === 0 ? [] : [pointer]),
+              ]
+              const lines = [
+                ...lead,
+                /* Each line carries its card's name, which the lines below speak by. */
+                ...about.map(({ label, name, failure }) => {
+                  const remedy = pageRemedy(failure)
+                  const message = remedy === null ? failure.message : failure.message.replace(` ${remedy}`, '')
+                  const line = placed(label, saidOfUndo(failure, message))
+                  return name === null || name === label ? line : `${name}: ${line}`
+                }),
+                /* A card can be gone from the store, so this says only that nothing took its act back. */
+                ...(standing.length === 0 ? [] : [`Not undone: ${namesOf(standing)}.`]),
+                ...doubt.map((card) => `${calledBy(card)} may still be ${stands}.`),
+                remedies.join(' '),
+              ]
+              const [head] = about
+              const alone = about.length === 1 ? head : undefined
+              const detail = about.map(({ failure }) => failure.message).join(' ')
+              return {
+                failure: { ...first.failure, code: alone?.failure.code ?? 'group_undo_incomplete', message: lines.join(' '), detail },
+                at: alone?.label ?? null,
+                stale: true,
+                lines,
+              }
             }
-            tell(notice)
+            tell(
+              notice(failures, cameBack, still, doubtful, retry),
+              outlives ? notice(refused, [], still.filter((target) => finished.includes(target.position)), [], []) : undefined,
+            )
           } else if (one) {
             const here = saidHere(first.failure, first.label)
             tell({ failure: { ...here, message: [...cameBack, said(here.message)].join(' ') }, at: first.label })
           } else {
-            const each = failures.map(({ label, failure }) => placed(label, saidHere(failure, label).message))
-            tell({
+            const notice = (about: typeof failures, lead: readonly string[]): Refusal => ({
               failure: {
                 code: 'group_undo_incomplete',
-                message: [...cameBack, ...each].join(' '),
-                detail: failures.some(({ failure }) => pageRemedy(failure) !== null) ? sent : undefined,
+                message: [...lead, ...about.map(({ label, failure }) => placed(label, saidHere(failure, label).message))].join(' '),
+                detail: about.some(({ failure }) => pageRemedy(failure) !== null) ? about.map(({ failure }) => failure.message).join(' ') : undefined,
               },
               at: null,
-              stale: failures.some(({ failure }) => STALE_CODES.has(failure.code)),
+              stale: about.some(({ failure }) => STALE_CODES.has(failure.code)),
             })
+            tell(notice(failures, cameBack), outlives ? notice(refused, []) : undefined)
           }
         })
         .catch((err: unknown) => tell({ failure: describeFailure(err), at: receipt.label }))
@@ -1921,6 +1956,7 @@ export function ReviewQueue() {
         setQueued({ key: receipt.key, ahead })
         if (receiptsRef.current[0]?.key !== receipt.key) toast({ kind: 'status', icon: 'queued', title: sayQueued(ahead), body: receipt.label })
       }
+      reversingRef.current = true
       setReversing(true)
       const mark = presses.current
       const job = queueWrite(
@@ -1938,8 +1974,9 @@ export function ReviewQueue() {
             }
             const standing = receiptsRef.current.find((held) => held.key === receipt.key && held.undoable)
             /* The card comes back under him where this reversal waited its turn, or where he has pressed past it since. */
-            if (standing !== undefined) await undoNow(standing, () => ahead !== null || presses.current !== mark)
+            if (standing !== undefined) await undoNow(standing, () => ahead !== null || presses.current !== mark, mark)
           } finally {
+            reversingRef.current = false
             setReversing(false)
           }
         },
@@ -1953,7 +1990,7 @@ export function ReviewQueue() {
   /* The group write: one route call, after the saves before it. Its cards leave the screen at the press, and the check
    * stays up, drawn as pressed, until the store answers or the person leaves it. */
   const answerGroup = useCallback(() => {
-    if (loadingRef.current || checking !== null) return
+    if (loadingRef.current || undoHolds() || checking !== null) return
     const offer = groupOffer
     if (offer === null || rows === null) return
     const clarified = offer.facts.length > 0
@@ -2036,7 +2073,7 @@ export function ReviewQueue() {
       null,
     )
     setChecking({ offer, save })
-  }, [groupOffer, leftOut, rows, checking, takePress, unread])
+  }, [groupOffer, leftOut, rows, checking, takePress, unread, undoHolds])
 
   const skip = useCallback(
     (row: Row) => {
@@ -2050,11 +2087,8 @@ export function ReviewQueue() {
 
   const clearSkips = useCallback(() => setDeferred([]), [])
   /* A RELOAD READS THE STORE'S NEWEST WORD, so it waits for the saves pressed before it and says so. */
-  const reload = useCallback(() => {
+  const reread = useCallback(() => {
     if (reloadWaiting.current) return
-    setRefusal((prev) => (prev?.load === true ? prev : null))
-    setReasons(new Map())
-    setFront([])
     if (writesInLine(LINE) === 0) {
       setReloads((n) => n + 1)
       return
@@ -2067,6 +2101,13 @@ export function ReviewQueue() {
       setReloads((n) => n + 1)
     })
   }, [])
+  /* His own Reload also takes the notices off. A read that the screen asks for itself leaves them standing. */
+  const reload = useCallback(() => {
+    setRefusal((prev) => (prev?.load === true ? prev : null))
+    setReasons(new Map())
+    setFront([])
+    reread()
+  }, [reread])
   /* Stable, because the sheet re-previews whenever `open` goes true and a new identity for
      either prop would be a second reading of the store on the same opening. */
   const closeRecheck = useCallback(() => setRecheckOpen(false), [])
@@ -2237,7 +2278,8 @@ export function ReviewQueue() {
 
     if (key === CLOSE_KEY) {
       event.preventDefault()
-      setClosing(true)
+      /* The panel would cover the words that say why its choices wait. */
+      setClosing(!undoHolds())
       return
     }
 
@@ -2331,6 +2373,8 @@ export function ReviewQueue() {
   const progress = total === 0 ? 0 : Math.min(1, done / total)
   const disabled = loading
   const activity = loading ? 'Reading the queues…' : null
+  /* What answers wait for while an Undo is waiting or out. */
+  const undoWaits = reversing ? sayQueued(queued?.ahead ?? 'undo') : null
   /* The first read is out. A save's notice told on arrival waits for the queues, so it takes no place of the loading card. */
   const reading = loading && rows === null && refusal?.load !== true
   const shownRefusal = (current === null ? undefined : reasons.get(current.entry.position)) ?? refusal
@@ -2341,9 +2385,11 @@ export function ReviewQueue() {
   }
   const checkUp = grouping && shownOffer !== null && (current !== null || checking !== null)
 
-  /* A REFUSAL IS SEEN WHERE THE PRESS WAS MADE. Below 900 the tray sits under every candidate row, so a new refusal is
-     scrolled into view. It lies over what is under the tray, never over the controls above, so the notice is what is
-     scrolled to and not the tray's own slot. The phone's tray is already stuck in view and stays as it is.
+  /* A REFUSAL IS SEEN WHERE THE PRESS WAS MADE. Below 900 the tray sits under every candidate row, so a refusal that
+     answers the press just made, on the card still up (`answers`), is scrolled into view. Any other moves nothing: he is
+     on a later card, and a scroll would take it from under his finger. It lies over what is under the tray, never over the
+     controls above, so the notice is what is scrolled to and not the tray's own slot. The phone's tray is already stuck
+     in view and stays as it is.
      A refused card comes back and its catalog is read again, so the rows land after the refusal and push the tray down:
      the scroll is made again when they have landed, and then no more for that refusal. */
   const catalogComing = showCatalog && lookupDone !== lookupKey
@@ -2353,6 +2399,7 @@ export function ReviewQueue() {
     const slot = trayRef.current
     if (shownRefusal === null || slot === null || seenRefusal.current === shownRefusal) return
     if (!catalogComing) seenRefusal.current = shownRefusal
+    if (shownRefusal.answers !== presses.current) return
     if (getComputedStyle(slot).position !== 'sticky') (slot.querySelector('.review-tray-over') ?? slot).scrollIntoView({ block: 'nearest' })
   }, [shownRefusal, catalogComing])
 
@@ -2364,7 +2411,7 @@ export function ReviewQueue() {
       onUndo={undo}
       queued={queued}
       reversing={reversing}
-      waiting={checking === null ? groupWaits(trayReceipt) : null}
+      waiting={undoWaits ?? (checking === null ? groupWaits(trayReceipt) : null)}
       onReload={reload}
       onDismiss={dismissRefusal}
       allSkipped={allSkipped}
@@ -2551,6 +2598,7 @@ export function ReviewQueue() {
             onUndo={undo}
             disabled={disabled}
             reversing={reversing}
+            queued={queued}
             onRead={(keys) => openRuns(true, null, keys)}
             onOpenRuns={() => openRuns(false)}
           />
@@ -2577,7 +2625,7 @@ export function ReviewQueue() {
             leftOut={leftOut}
             onLeaveOut={toggleLeftOut}
             activity={activity}
-            sending={checking === null ? null : isQueued(checking.save.job) ? sayQueued(writeOut(LINE) ?? 'answer') : ''}
+            sending={checking === null ? undoWaits : isQueued(checking.save.job) ? sayQueued(writeOut(LINE) ?? 'answer') : ''}
             onConfirm={answerGroup}
             onLeave={leaveGroup}
             tray={tray}
@@ -2604,7 +2652,7 @@ export function ReviewQueue() {
             showCatalog={showCatalog}
             looking={looking}
             onLookup={() => setLookingAt(looking ? null : current.key)}
-            onClose={() => setClosing((up) => !up)}
+            onClose={() => setClosing((up) => !up && !undoHolds())}
             closing={closing}
             onCloseChoice={(choice) => closeCard(current, choice)}
             tray={tray}
@@ -2627,12 +2675,13 @@ export function ReviewQueue() {
               onClose={() => setQueueOpen(false)}
               disabled={disabled}
               reversing={reversing}
+              queued={queued}
             />
           </>
         )}
       </div>
 
-      <QueueRefresh open={recheckOpen} onClose={closeRecheck} onWrote={reload} onOpenRun={openOneRun} />
+      <QueueRefresh open={recheckOpen} onClose={closeRecheck} onWrote={reread} onOpenRun={openOneRun} />
 
       {/* D291: every Runs capability, reachable from here. Mounted only
           while open (`Sheet`'s own `useLeave`), so its GET /boxes and GET /pipeline/runs
@@ -2783,7 +2832,22 @@ function groupWaits(receipt: Receipt | null): string | null {
   return receipt !== null && receipt.group === true && unsent(receipt) ? sayQueued(writeOut(LINE) ?? 'answer') : null
 }
 
-function SessionList({ receipts, onUndo, disabled, reversing, limit }: { receipts: readonly Receipt[]; onUndo: (receipt: Receipt) => void; disabled: boolean; reversing: boolean; limit?: number }) {
+function SessionList({
+  receipts,
+  onUndo,
+  disabled,
+  reversing,
+  queued,
+  limit,
+}: {
+  receipts: readonly Receipt[]
+  onUndo: (receipt: Receipt) => void
+  disabled: boolean
+  reversing: boolean
+  /** The Undo press waiting behind a write, as the tray takes it. */
+  queued: { readonly key: string; readonly ahead: string } | null
+  limit?: number
+}) {
   const [expanded, setExpanded] = useState(false)
   const shown = limit === undefined || expanded ? receipts : receipts.slice(0, limit)
   const hidden = receipts.length - shown.length
@@ -2794,7 +2858,12 @@ function SessionList({ receipts, onUndo, disabled, reversing, limit }: { receipt
         <li key={receipt.key} className="review-session-row">
           <Icon name={receiptIcon(receipt)} size={14} className="review-session-icon" />
           <span className="review-session-text">
-            <span className="review-session-said">{receipt.said}</span>
+            {/* A queued Undo's words take the act's line, so the row keeps its height. */}
+            {queued?.key === receipt.key && receipt.undoable ? (
+              <QueuedNote id="review-queued-row">{sayQueued(queued.ahead)}</QueuedNote>
+            ) : (
+              <span className="review-session-said">{receipt.said}</span>
+            )}
             <span className="review-session-label">{receipt.label}</span>
             {receipt.outcome === undefined ? null : <span className="review-session-outcome">{receipt.outcome}</span>}
           </span>
@@ -2808,7 +2877,9 @@ function SessionList({ receipts, onUndo, disabled, reversing, limit }: { receipt
               onClick={(event) => {
                 if (event.detail <= 1) onUndo(receipt)
               }}
-              disabled={disabled || (reversing && !unsent(receipt))}
+              busy={queued?.key === receipt.key ? 'queued' : false}
+              disabled={queued?.key !== receipt.key && (disabled || (reversing && !unsent(receipt)))}
+              aria-describedby={queued?.key === receipt.key ? 'review-queued-row' : undefined}
             />
           )}
         </li>
@@ -2849,6 +2920,7 @@ function Done({
   onUndo,
   disabled,
   reversing,
+  queued,
   onRead,
   onOpenRuns,
 }: {
@@ -2860,6 +2932,7 @@ function Done({
   onUndo: (receipt: Receipt) => void
   disabled: boolean
   reversing: boolean
+  queued: { readonly key: string; readonly ahead: string } | null
   /** Opens the composer, over `keys` alone, or over its own opening cards when null. */
   onRead: (keys: readonly string[] | null) => void
   /** Opens the runs sheet. */
@@ -2933,7 +3006,7 @@ function Done({
       {receipts.length === 0 ? null : (
         <div className="review-done-session">
           <div className="bn-rule">This session</div>
-          <SessionList receipts={receipts} onUndo={onUndo} disabled={disabled} reversing={reversing} limit={3} />
+          <SessionList receipts={receipts} onUndo={onUndo} disabled={disabled} reversing={reversing} queued={queued} limit={3} />
         </div>
       )}
     </EmptyFrame>
@@ -3136,7 +3209,7 @@ function GroupConfirm({
   leftOut: ReadonlySet<string>
   onLeaveOut: (position: string) => void
   activity: string | null
-  /** Null until the answer is pressed. Then the words of its wait, or nothing while it is out. */
+  /** Null while the answer can be pressed. Else the words of its wait, or nothing while it is out. */
   sending: string | null
   onConfirm: () => void
   onLeave: () => void
@@ -4285,6 +4358,7 @@ function Waiting({
   onClose,
   disabled,
   reversing,
+  queued,
 }: {
   /** Open as a drawer, over `scrim`. */
   open: boolean
@@ -4299,6 +4373,7 @@ function Waiting({
   onClose: () => void
   disabled: boolean
   reversing: boolean
+  queued: { readonly key: string; readonly ahead: string } | null
 }) {
   const listRef = useRef<HTMLUListElement | null>(null)
   useEffect(() => {
@@ -4350,7 +4425,7 @@ function Waiting({
               {tally.skipped > 0 ? <span>{tally.skipped} skipped</span> : null}
             </span>
           </div>
-          <SessionList receipts={receipts} onUndo={onUndo} disabled={disabled} reversing={reversing} limit={3} />
+          <SessionList receipts={receipts} onUndo={onUndo} disabled={disabled} reversing={reversing} queued={queued} limit={3} />
         </div>
       )}
 
