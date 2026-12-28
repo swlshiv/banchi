@@ -2253,7 +2253,8 @@ for (const width of [1440, 820]) {
     await stub(
       page,
       Array.from({ length: 60 }, (_, at) =>
-        soldOn('2026-08-05', { sku: `92${String(at).padStart(5, '0')}`, name: at === 4 ? LONG_NAME : `Card ${at}`, unit_price: `${100 - at}.00` }),
+        /* Ranks 1 to 3 stand in the tiles above the board, and rank 5 is a row of it. */
+        soldOn('2026-08-05', { sku: `92${String(at).padStart(5, '0')}`, name: at < 3 || at === 4 ? LONG_NAME : `Card ${at}`, unit_price: `${100 - at}.00` }),
       ),
     )
     await open(page, '?period=all')
@@ -2263,6 +2264,11 @@ for (const width of [1440, 820]) {
     await settleMotion(page)
     const name = page.locator('.revenue-board .revenue-tile-name', { hasText: 'Ahri' })
     expect.soft(await isCut(name), 'a name is cut before its card number').toBe(false)
+    const tiles = page.locator('.revenue-podium .revenue-tile-name', { hasText: 'Ahri' })
+    await expect(tiles).toHaveCount(3)
+    for (const [at, tile] of (await tiles.all()).entries()) {
+      expect.soft(await isCut(tile), `the name in tile ${at + 1} is cut before its card number`).toBe(false)
+    }
     await rows.nth(25).evaluate((li) => li.scrollIntoView({ block: 'center' }))
     await expect.soft(page.getByRole('button', { name: /show fewer/i }), 'Show Fewer is out of view in the middle of the list').toBeInViewport()
   })
@@ -2333,18 +2339,36 @@ for (const width of [1440, 820]) {
   })
 }
 
-test('a week the range starts inside is marked as a part week', async ({ page }) => {
+test('a week or month the range cuts is marked Partial, and pressed is named by the days it keeps', async ({ page }) => {
   await stub(page, generalOrders())
-  const first = page.locator('.revenue-month-col').first()
+  const columns = page.locator('.revenue-month-col')
+  const eyebrow = page.locator('.revenue-summary-lead .bn-eyebrow')
+
+  /** Presses one column, reads the headline that names it, and lets it go again. */
+  const pressed = async (from: string, to: string, at: 'first' | 'last', bucket: string, partial: boolean, said: string) => {
+    await open(page, `?period=custom&from=${from}&to=${to}`)
+    const column = at === 'first' ? columns.first() : columns.last()
+    await expect(column.locator('.revenue-month-label')).toContainText(bucket)
+    await expect
+      .soft(column.getByText('Partial', { exact: true }), `${from} to ${to}: the Partial mark on ${bucket}`)
+      .toHaveCount(partial ? 1 : 0)
+    await column.click()
+    await expect.soft(eyebrow, `${from} to ${to}: the headline over ${bucket}`).toHaveText(said)
+    await column.click()
+    await expect(page.locator('.revenue-month-col[aria-pressed="true"]')).toHaveCount(0)
+  }
 
   /* Aug 31, 2026 is a Monday, so this range starts on a whole week. */
-  await open(page, '?period=custom&from=2026-08-31&to=2026-09-19')
-  await expect(first).toContainText('$3.25')
-  await expect(first, 'a whole first week is not marked').not.toContainText(/part/i)
+  await pressed('2026-08-31', '2026-09-19', 'first', 'Aug 31–Sep 6', false, 'Gross, Aug 31–Sep 6')
+  await pressed('2026-09-02', '2026-09-19', 'first', 'Aug 31–Sep 6', true, 'Gross, Sep 2–6')
+  await pressed('2026-08-31', '2026-09-02', 'last', 'Aug 31–Sep 6', true, 'Gross, Aug 31–Sep 2')
+  await pressed('2026-09-02', '2026-09-02', 'first', 'Aug 31–Sep 6', true, 'Gross, Sep 2')
+  /* The week today is in names no day that has not come. */
+  await pressed('2026-09-16', '2026-09-19', 'last', 'Sep 14–20', true, 'Gross, Sep 16–19')
 
-  await open(page, '?period=custom&from=2026-09-02&to=2026-09-19')
-  await expect(first).toContainText('$3.25')
-  await expect(first, 'the first week is a part week and is not marked').toContainText(/part/i)
+  await pressed('2026-06-01', '2026-09-19', 'first', 'Jul 2026', false, 'Gross, Jul 2026')
+  await pressed('2026-07-15', '2026-09-19', 'first', 'Jul 2026', true, 'Gross, Jul 15–31, 2026')
+  await pressed('2026-06-01', '2026-08-20', 'last', 'Aug 2026', true, 'Gross, Aug 1–20, 2026')
 })
 
 test('a set with no card under the Game filter never leads the Set list', async ({ page }) => {
