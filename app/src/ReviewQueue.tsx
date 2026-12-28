@@ -3861,7 +3861,7 @@ function QueueRefresh({
         ) : applied ? (
           <Notice tone="ok" title="Nothing to change">
             {/* A card with no card list was not checked, so the sentence speaks of the others. */}
-            {unread === undefined ? 'Every waiting card' : 'Every other waiting card'} already reads this way, so nothing was written.
+            Every waiting card already reads this way, so nothing was written.
           </Notice>
         ) : (
           <Notice tone="info" title="Preview — nothing written yet">
