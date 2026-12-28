@@ -646,6 +646,26 @@ def check_send_refuses_suggestion_past_cap(checks: Checks) -> None:
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
             checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
 
+    # A TICK EXEMPTS ONLY A KEPT SUGGESTION, and a new read keeps a typed price: a typed one has to change.
+    typed = {"sku": ARTICUNO_SKU, "price": "40.00", "was": "22.03", "ticked": True}
+    for label, rows, step in (
+        ("typed price", [typed], "Type a price within 25% of what TCGplayer shows, then press again."),
+        ("a typed and a suggested price", [typed, _past_cap_row()],
+         "Tick each suggested row to send its price, and type each other price within 25% of what TCGplayer shows."),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send: past the cap, {label}"):
+                _past_cap_world(checks, portal)
+                _market_reading(ARTICUNO_SKU, "22.03", "22.98")
+                _typed(ARTICUNO_SKU, "40.00")
+                try:
+                    send_routes.do_send({"runs": [], "confirm": True, "prices": rows})
+                    said = "<answered>"
+                except pipeline_routes.PipelineRefusal as caught:
+                    said = str((caught.data or {}).get("sentence") or caught)
+                checks.ok(said.endswith(step), f"{label}: the line in the open gives the step that works", said)
+
 
 def check_send_past_cap_needs_a_tick(checks: Checks) -> None:
     """A bigger move shows apart and needs a tick (`docs/specs/pricing-suggest.md`, the cap row). The server accepts a

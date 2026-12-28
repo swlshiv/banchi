@@ -1612,7 +1612,7 @@ const OWED_CARDS = 'Box 7, section 1, card 2; Box 7, section 1, card 5; and 3 mo
 /** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. A join the
  *  server answers prints three lines: the cause stands above the closing line. A join that works puts the named
  *  card in Review, so the worklist read after it holds one SKU of the two. -> the joins posted. */
-async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, next: Record<string, unknown> = {}) {
+async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, next: Record<string, unknown> = {}, press: 'send' | 'file' = 'send') {
   let joined = false
   const wire = await open(page, {
     send: () => ({ status: 409, code: 'join_first', data: { join: { ...JOIN_OWED, ...owed } } }),
@@ -1629,7 +1629,10 @@ async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[]
     joined = answer === 'joined'
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: joined, console: 'Joining the batch.\nNo export is saved for Pokemon.\nNothing was written.\n', ...next }) })
   })
-  await sendPress(page).click()
+  if (press === 'file') {
+    await page.getByRole('button', { name: 'Download' }).click()
+    await page.getByRole('button', { name: /^Write the (two )?files?$/ }).click()
+  } else await sendPress(page).click()
   return { wire, posted, named }
 }
 
@@ -1673,6 +1676,43 @@ for (const [waiting, offered] of [
     await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again for ${OWED_CARDS}. Press Send. A card that has no listing yet waits in Review.`, { exact: true })).toBeVisible()
     /* The join answer does not say which named card got a listing, so the way to Review stays. */
     await expect(refusal.getByRole('link', { name: 'Open Review', exact: true })).toHaveAttribute('href', '#/review')
+  })
+}
+
+/* He asked for a file, and Send sends to TCGplayer: no line behind a file write names a send. */
+for (const [label, owed, next, offered, said] of [
+  [
+    'the cards already wait in Review',
+    { waiting: true },
+    {},
+    `Nothing was written. ${OWED_CARDS} wait in Review. Answer them there, or join the batch from Aug 30, 2026 again so a file leaves them out.`,
+    `${OWED_CARDS} now wait in Review, and a file leaves them out. Answer them there, or write the file.`,
+  ],
+  [
+    'the join matches the cards again',
+    { rematch: true },
+    {},
+    `Nothing was written. Join the batch from Aug 30, 2026 again for ${OWED_CARDS}.`,
+    null,
+  ],
+  [
+    'the join says which card goes and which waits',
+    { keys: ['7/2', '7/5', '7/8', '7/9', '7/11'], rematch: true },
+    { matched: ['7/2'], held: ['7/5'] },
+    `Nothing was written. Join the batch from Aug 30, 2026 again for ${OWED_CARDS}.`,
+    'Box 7, section 1, card 2 has a listing now and goes in the next file. Box 7, section 1, card 5 has a listing, but the name read from its photo does not match it, so a file leaves it out and puts it in Review. 3 other cards wait in Review, and a file leaves them out. Write the file.',
+  ],
+] as const) {
+  test(`a file write that needs a join never says Send, where ${label}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-08-30T20:00:00Z'))
+    await openJoinOwed(page, ['joined'], owed, 0, next, 'file')
+    const refusal = page.locator('.send-failure')
+    await expect(refusal.getByText(offered, { exact: true }), 'the offer').toBeVisible()
+    await refusal.getByRole('button', { name: 'Join Again', exact: true }).click()
+    const joined = said === null
+      ? `Joined the batch from Aug 30, 2026 again for ${OWED_CARDS}. Write the file. A card that has no listing yet waits in Review.`
+      : `Joined the batch from Aug 30, 2026 again. ${said}`
+    await expect(refusal.getByText(joined, { exact: true }), 'the joined line').toBeVisible()
   })
 }
 
@@ -17607,6 +17647,8 @@ for (const mode of ['send', 'price', 'file'] as const) {
       expect.soft(open_, `${row.code}: a code word is in the open`).not.toMatch(/\b[a-z]+_[a-z_]+\b/)
       expect.soft(open_, `${row.code}: a SKU stands where a name is known`).not.toMatch(/\bSKU\b|\b\d{7}\b/)
       if (mode === 'file') expect.soft(open_, `${row.code}: a file press says nothing was sent`).not.toMatch(/nothing was sent/i)
+      /* The limit holds a typed price too, so the title does not call each refused price a suggested one. */
+      if (row.code === 'suggestion_past_cap') expect.soft(open_, `${row.code}: the title`).toContain('A price on this list moves further from TCGplayer than your limit allows')
     }
   })
 }
