@@ -248,7 +248,7 @@ export function createDealer({
       if (state === 'dealing') {
         completed = true
         if (taken) next()
-        else saveWait = setTimeout(() => finish('stopped', SAID_NO_PHOTO, true, 'no-photo'), SAVE_WAIT_MS)
+        else saveWait = setTimeout(deal, SAVE_WAIT_MS)
       }
       publish() // a card already moving when Stop was pressed still counts
       release()
