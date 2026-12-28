@@ -78,9 +78,11 @@ regardless — D136's pass record is the only thing that skips the matrix on mai
         A shard that holds a half holds nothing else, because `--shard` cuts every file the run names.
     scripts/browser-scope.py draft-shards [--base REV] [--head REV]
         The specs a draft edits, for `lane-touched-tests.yml`. It writes `shards=<JSON list>` to
-        GITHUB_OUTPUT, one string of `tests/...` paths per runner, six runners at most, and `[]` when
-        no spec is added or changed. Whole files only, packed by the same times as `shard`: `try.yml`
-        takes spec paths and no `--shard` flag. A diff it cannot read exits 1, never `[]`.
+        GITHUB_OUTPUT, one `{"specs": "tests/...", "shard": "" or "I/N"}` per runner, six runners at
+        most, and `[]` when no spec is added or changed. It plans with `plan_shards` and the same times
+        as `shard`. A file heavier than a shard's mean of the whole table runs alone as parts: one more
+        than the fewest that bring a part under that mean, because Playwright cuts by case and not by
+        time. `try.yml` takes the part as `shard`. A diff it cannot read exits 1, never `[]`.
     scripts/browser-scope.py shard-refresh FILE ... [--write]
         Re-time from `.serve/design-check.json` files (`fileSeconds`). Every full-suite run uploads
         each shard's as `design-check-times-N`; download each run into its own folder
@@ -100,6 +102,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import math
 import os
 import re
 import statistics
@@ -1232,9 +1235,10 @@ def pack_shards(specs: Sequence[str], shards: int, times: Dict[str, float]):
 #: under twice the mean shard load, and a cut file takes one whole shard per half.
 SPLIT_PARTS = 2
 
-#: A test declaration at a line start: `test(` and `test.skip(`, `.only(`, `.fail(`, `.fixme(`. A hook,
-#: a `describe` and a `test.use(` declare no test.
-_TEST_DECLARATION = re.compile(r"^\s*test(?:\.(?:skip|only|fail|fixme))?\(", re.MULTILINE)
+#: A test declaration at a line start: `test(`, or `test.skip(`, `.only(`, `.fail(`, `.fixme(` with a
+#: title. Those four with no title sit inside a test's body. A hook, a `describe` and a `test.use(`
+#: declare no test.
+_TEST_DECLARATION = re.compile(r"""^[ \t]*test(?:\(|\.(?:skip|only|fail|fixme)\(\s*['"`])""", re.MULTILINE)
 #: A loop or a `.map(` may declare tests in a body that a line count cannot see.
 _TEST_LOOP = re.compile(r"\bfor\s*\(|\.forEach\(|\.map\(")
 
@@ -1246,45 +1250,74 @@ class Plan(NamedTuple):
     part: Optional[tuple]
 
 
-def can_cut(spec: str) -> bool:
-    """A spec has a second half only when it declares two tests, or a loop that may declare more.
-    One test cannot be cut: `--shard=2/2` of it runs nothing. A spec that cannot be read is not cut."""
+def _in_loop(text: str, at: int) -> bool:
+    """True when a loop opens a block around the line at offset `at`, read by indentation."""
+    def depth(line: str) -> int:
+        return len(line) - len(line.lstrip())
+    inner = depth(text[at:].split("\n", 1)[0])
+    for line in reversed(text[:at].splitlines()):
+        if line.strip() and depth(line) < inner:
+            if _TEST_LOOP.search(line):
+                return True
+            inner = depth(line)
+    return False
+
+
+def most_parts(spec: str) -> int:
+    """The most parts `--shard` may cut a spec into with none empty: the tests it declares. A loop
+    around a declaration may declare more cases than its lines show, so such a file takes
+    `SPLIT_PARTS` at least, and so does a loop in a file that shows no declaration. A spec that
+    cannot be read is not cut."""
     try:
         text = (ROOT / spec).read_text(encoding="utf-8")
     except OSError:
-        return False
-    return len(_TEST_DECLARATION.findall(text)) >= 2 or bool(_TEST_LOOP.search(text))
+        return 0
+    declared = [found.start() for found in _TEST_DECLARATION.finditer(text)]
+    looped = any(_in_loop(text, at) for at in declared) if declared else bool(_TEST_LOOP.search(text))
+    return max(len(declared), SPLIT_PARTS) if looped else len(declared)
+
+
+def can_cut(spec: str) -> bool:
+    """One test cannot be cut: `--shard=2/2` of it runs nothing."""
+    return most_parts(spec) >= 2
 
 
 def _slowest(plan_bins: Sequence[Sequence[object]]) -> float:
     return max((float(b[0]) for b in plan_bins), default=0.0)
 
 
-def plan_shards(specs: Sequence[str], shards: int, times: Dict[str, float]) -> List[Plan]:
+def plan_shards(specs: Sequence[str], shards: int, times: Dict[str, float],
+                threshold: Optional[float] = None,
+                parts: Optional[Callable[[str, float], int]] = None) -> List[Plan]:
     """What each shard runs. `pack_shards` cannot go below its heaviest file, so a file may be
-    cut into `SPLIT_PARTS` halves, each alone on a shard (`--shard` cuts every file a run names,
-    so a half shares its shard with nothing). The rest are packed by `pack_shards` onto the
-    shards left. A file is cut only when it declares more than one test (`can_cut`), costs more
-    than a shard's mean load of the WHOLE table (a narrowed list has a small mean of its own, and
-    would cut every file), leaves a shard for the rest, and lowers the slowest shard against
-    whole-file packing. Heaviest file first; the first cut that does not help ends the search."""
+    cut into parts, each alone on a shard (`--shard` cuts every file a run names, so a part
+    shares its shard with nothing). The rest are packed by `pack_shards` onto the shards left.
+    A file is cut only when it declares more than one test (`can_cut`), costs more than
+    `threshold`, leaves a shard for the rest, and lowers the slowest shard against whole-file
+    packing. Heaviest file first; the first cut that does not help ends the search.
+
+    `threshold` defaults to a shard's mean load of the WHOLE table (a narrowed list has a small
+    mean of its own, and would cut every file). `parts(spec, cost)` is how many parts a file
+    asks for, `SPLIT_PARTS` by default; it gets fewer when fewer shards are free."""
     cost = spec_cost(specs, times)
-    threshold = (sum(times.values()) if times else sum(cost.values())) / shards
+    if threshold is None:
+        threshold = (sum(times.values()) if times else sum(cost.values())) / shards
     best = _slowest(pack_shards(specs, shards, times))
-    heavy: List[str] = []
+    heavy: Dict[str, int] = {}
     for spec in sorted((s for s in specs if cost[s] > threshold and can_cut(s)),
                        key=lambda s: (-cost[s], s)):
-        trial = heavy + [spec]
-        if len(trial) * SPLIT_PARTS > shards - 1:
+        count = min(parts(spec, cost[spec]) if parts else SPLIT_PARTS,
+                    shards - 1 - sum(heavy.values()))
+        if count < SPLIT_PARTS:
             break
+        trial = {**heavy, spec: count}
         rest = [s for s in specs if s not in trial]
-        load = max(max(cost[s] for s in trial) / SPLIT_PARTS,
-                   _slowest(pack_shards(rest, shards - len(trial) * SPLIT_PARTS, times)))
+        load = max(max(cost[s] / n for s, n in trial.items()),
+                   _slowest(pack_shards(rest, shards - sum(trial.values()), times)))
         if load >= best:
             break
         heavy, best = trial, load
-    plans = [Plan(cost[s] / SPLIT_PARTS, [s], (i, SPLIT_PARTS))
-             for s in heavy for i in range(1, SPLIT_PARTS + 1)]
+    plans = [Plan(cost[s] / n, [s], (i, n)) for s, n in heavy.items() for i in range(1, n + 1)]
     rest = [s for s in specs if s not in heavy]
     plans += [Plan(load, files, None)
               for load, files in pack_shards(rest, shards - len(plans), times)]
@@ -1309,13 +1342,22 @@ def edited_specs(base: str, head: str) -> Optional[List[str]]:
     return sorted(entry for entry in out.split("\0") if entry)
 
 
-def draft_shards(specs: Sequence[str], times: Dict[str, float]) -> List[str]:
-    """One string of spec paths per runner of `lane-touched-tests.yml`, each path as `try.yml`
-    takes it (`tests/...`). Whole files only, because `try.yml` takes no `--shard` flag."""
-    if not specs:
-        return []
-    bins = pack_shards(specs, min(len(specs), DRAFT_RUNNERS), times)
-    return [" ".join(sorted(spec[len("app/"):] for spec in files)) for _, files in bins if files]
+def draft_shards(specs: Sequence[str], times: Dict[str, float]) -> List[Dict[str, str]]:
+    """One `{"specs", "shard"}` per runner of `lane-touched-tests.yml`, as `try.yml` takes them:
+    `tests/...` paths, and `I/N` for one part of a file that runs alone, else "". The threshold is
+    the full run's. A heavy file asks for one part more than the fewest that bring a part under it,
+    a margin for parts of unequal time, and never more than `most_parts`. With no shard count
+    nothing is cut. A spec with no time costs the whole table's median here: the median of the
+    edited specs may be a heavy file's own time, and that stops the cut."""
+    shards = matrix_shards()
+    threshold = sum(times.values()) / shards if shards and times else math.inf
+    cost = spec_cost([*times, *specs], times)
+    filled = {**times, **{Path(spec).name: cost[spec] for spec in specs}}
+    plans = plan_shards(specs, DRAFT_RUNNERS, filled, threshold=threshold,
+                        parts=lambda spec, cost: min(math.ceil(cost / threshold) + 1, most_parts(spec)))
+    return [{"specs": " ".join(sorted(spec[len("app/"):] for spec in plan.specs)),
+             "shard": f"{plan.part[0]}/{plan.part[1]}" if plan.part else ""}
+            for plan in plans if plan.specs]
 
 
 def _refresh_total(seen: Dict[str, List[float]]) -> Dict[str, float]:
@@ -1539,7 +1581,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sh.add_argument("n", type=int)
     sh.add_argument("m", type=int)
     sh.add_argument("specs", nargs="*")
-    draft = sub.add_parser("draft-shards", help="the specs a draft edits, one string per runner")
+    draft = sub.add_parser("draft-shards", help="the specs a draft edits, specs and part per runner")
     draft.add_argument("--base", default="HEAD^1")
     draft.add_argument("--head", default="HEAD")
     refresh = sub.add_parser("shard-refresh", help="re-time from design-check.json files")

@@ -67,7 +67,7 @@ export type SearchFieldProps = {
    *  for a caller that sits this field beside OTHER controls sharing `--bn-control-h` — today
    *  only `kit/filters.tsx:FilterBar` (the owner's gripe 3, "the filters aren't even the same
    *  widths") — and takes that shorter height there ONLY: every other `SearchField` on the
-   *  product is untouched. Below 767px, or on a coarse pointer, `--bn-control-h` itself is
+   *  product is untouched. Below 640px, or on a coarse pointer, `--bn-control-h` itself is
    *  raised to 42px (`tokens.css`), so the 40px thumb floor still holds at any width narrower
    *  than that, `FilterBar`'s own 639px phone stack included. */
   controlHeight?: 'lg' | 'bar'
