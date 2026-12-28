@@ -3090,6 +3090,37 @@ def check_empty_section_starts(checks: Checks) -> None:
                 f"(h) a card captured behind the planned divider {planned} and deleted: the divider stays",
             )
 
+    # S behind that card too: the delete moves neither divider, so the typed one is not halved and U keeps it.
+    for delete in (undo_capture, remove):
+        with isolated_home():
+            shelf(5)
+            with Store().write() as snapshot:
+                snapshot.inventory.set_sections(1, [1, 51])
+            capture_server.do_capture(capture_payload(1))
+            capture_server.do_open_section(1, dict())
+            said = delete(6)
+            kept = (layout(), said.get("dividers_moved"))
+            undone = answered(lambda: capture_server.do_close_section(1, "52") and layout())
+            checks.equal(
+                (kept, undone), (([1, 51, 52], None), [1, 51]),
+                f"(h) {delete.__name__} of the card behind a planned divider with S behind it: "
+                "no divider moves, and U keeps the planned one",
+            )
+
+    # Only the card that went in behind the plan holds still: a later card's delete brings the S divider down.
+    with isolated_home():
+        shelf(5)
+        with Store().write() as snapshot:
+            snapshot.inventory.set_sections(1, [1, 51])
+        capture_server.do_capture(capture_payload(1))
+        capture_server.do_capture(capture_payload(1))
+        capture_server.do_open_section(1, dict())
+        remove(7)
+        checks.equal(
+            layout(), [1, 51, 52],
+            "(h) control, a second card behind the planned divider removed: the S divider comes down",
+        )
+
     # TWO EMPTY SECTIONS behind the newest card: they cannot share a key, so the front one goes halfway down.
     with isolated_home():
         shelf(3)
