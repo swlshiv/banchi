@@ -8758,27 +8758,36 @@ for (const from of ['the list', 'By Set'] as const) {
   })
 }
 
-/* The same 820 layout: only the page can bring the row in, and a By Set tile opens the walk on a card far down it. */
-test('at 820 wide a By Set tile press brings the card’s row into view', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 1180 })
-  const tile = { sku: '8937370', cid: 'cid-many-35', box: 2, name: 'Thievul', number_display: '090/132', qty: 40, image_url: null, printing: null }
-  await page.route(/\/pipeline\/sets$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ at: '2026-09-25T00:00:00+00:00', groups: [{ game: 'pokemon', set_name: 'ME01: Mega Evolution', cards: [tile] }], no_set: [] }),
-    }),
-  )
-  /* The tiles ask for their sold prices, and this case reads none. */
-  await page.route(/\/pipeline\/price-now\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: {} }) }))
-  await open(page, BOXES, MANY_STORE, () => PRICING, SALE, { route: '/#/inventory?view=sets', settle: '.sets-tile' })
-  await page.locator('.sets-tile', { hasText: 'Thievul' }).click()
-  await expect(landed(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 35')
-  await settled(page)
-  const list = page.locator('.inventory-detail .card-locations-rows')
-  expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), 'the list scrolls by itself, so this proves nothing about the page').toBeLessThanOrEqual(1)
-  await expect(landedRow(page), 'the By Set press left the card’s row out of view').toBeInViewport({ ratio: 1 })
-})
+/* A By Set tile opens the walk on a card far down its list of copies. The press is treated as a walk press: the panel's
+   own list may scroll, the page never, so the card's name and photo stay. At 820 that list has no scroll of its own. */
+for (const [width, height] of [[1440, 600], [820, 1180]] as const) {
+  test(`a By Set tile press leaves the page at its top, with the card’s name in view (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    const tile = { sku: '8937370', cid: 'cid-many-35', box: 2, name: 'Thievul', number_display: '090/132', qty: 40, image_url: null, printing: null }
+    await page.route(/\/pipeline\/sets$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ at: '2026-09-25T00:00:00+00:00', groups: [{ game: 'pokemon', set_name: 'ME01: Mega Evolution', cards: [tile] }], no_set: [] }),
+      }),
+    )
+    /* The tiles ask for their sold prices, and this case reads none. */
+    await page.route(/\/pipeline\/price-now\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: {} }) }))
+    await open(page, BOXES, MANY_STORE, () => PRICING, SALE, { route: '/#/inventory?view=sets', settle: '.sets-tile' })
+    await page.locator('.sets-tile', { hasText: 'Thievul' }).click()
+    await expect(landed(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 35')
+    await settled(page)
+    const list = page.locator('.inventory-detail .card-locations-rows')
+    if (width === 820) {
+      expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), 'scope: the list scrolls by itself, so the page is not at stake').toBeLessThanOrEqual(1)
+      await expect(landedRow(page), 'scope: the copy row is in the window, so no page scroll is at stake').not.toBeInViewport({ ratio: 1 })
+    } else {
+      await expect(landedRow(page), 'the list did not scroll to the card’s row').toBeInViewport({ ratio: 0.5 })
+    }
+    expect(await page.evaluate(() => window.scrollY), 'the tile press scrolled the page').toBe(0)
+    await expect(page.locator('.browse-hero-name'), 'the card’s name left the screen').toBeInViewport({ ratio: 1 })
+  })
+}
 
 test('UN-14 back — at 820 wide Show Card brings a row that the window’s foot cuts whole into view', async ({ page }) => {
   const show = await strandedAmongMany(page, { width: 820, height: 1180 })
