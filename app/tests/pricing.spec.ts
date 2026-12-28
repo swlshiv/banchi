@@ -13864,7 +13864,11 @@ test('the Prices As Of block is not said as expired after a save at the send car
 
 /* A REFRESH THAT THE SIGN-IN REFUSES AFTER A SAVE, WITH THE SAVE'S RECEIPT STILL ON THE CARD. The receipt holds no
    press, so the block draws the refusal with its own press, and no second receipt. */
-test('Refresh Now refused for the sign-in after a save at the send card draws one press and one Saved', async ({ page }) => {
+for (const [ending, warned, warning] of [
+  ['shadowed', { state: 'saved', shadowed: true }, 'that one is still used'],
+  ['unconfirmed', { state: 'unverified', shadowed: false }, 'Saved, but TCGplayer did not confirm it.'],
+] as const) {
+test(`Refresh Now refused for the sign-in after a save at the send card draws one press and one Saved, and a ${ending} save there keeps its warning`, async ({ page }) => {
   const refresh = refreshState('idle')
   await open(page, { refresh, send: () => ({ status: 502, code: 'tcg_session_expired' }) })
   const saves = await stubSignIn(page)
@@ -13886,7 +13890,20 @@ test('Refresh Now refused for the sign-in after a save at the send card draws on
   await expect(block.getByRole('button', { name: SIGN_IN_PRESS }), 'the block draws the press').toHaveCount(1)
   await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'the screen holds that one press').toHaveCount(1)
   await expect(receipt, 'and no second Saved stands on the screen').toHaveCount(1)
+
+  /* The card still holds its receipt. A warned save pressed here is another save, and no other place draws it. */
+  let pressed = 0
+  await page.route(/\/session\/save$/, (route) => {
+    pressed += 1
+    const body = { source: 'chrome', profile: 'Shop', checks: [], saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0, ...warned }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await block.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(() => pressed, { message: 'control: the press in the block saved' }).toBe(1)
+  await expect(card, 'control: the card still holds its own receipt').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await expect(block, 'the block says the warning of the save pressed in it').toContainText(warning)
 })
+}
 
 /* A SAVE MADE ELSEWHERE ON THE SCREEN ANSWERS WHAT THE SEND CARD SAYS IS STOPPED. The press is the mark-down sheet's,
    which the card's own sign-in state does not see. The read then succeeds, so no other notice stands for the card's. */
@@ -13981,6 +13998,15 @@ for (const receiptWaits of [false, true]) {
     await expect.poll(() => wire.filter((call) => call.path === '/pipeline/live-check').length, { message: 'control: the check ran' }).toBeGreaterThan(0)
     await expect(page.locator('.bn-notice').filter({ hasText: /sign-in has expired/i }), 'the stopped check is said once').toHaveCount(1)
     await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'with one press').toHaveCount(1)
+
+    await expect(page.locator('.send-failure'), 'control: the notice stands on the card only where a receipt waits').toHaveCount(receiptWaits ? 1 : 0)
+    const tryAgain = page.getByRole('button', { name: 'Try Again', exact: true })
+    const checkAgain = page.getByRole('button', { name: 'Check Again', exact: true })
+    await expect(tryAgain, 'control: before a save the stopped check offers Try Again').toHaveCount(1)
+    await page.getByRole('button', { name: SIGN_IN_PRESS }).click()
+    await expect(page.getByText('Saved. TCGplayer accepted the new sign-in.'), 'control: the save is answered').toHaveCount(1)
+    await expect(checkAgain, 'the receipt of the stopped check names its press Check Again').toHaveCount(1)
+    await expect(tryAgain, 'and offers no Try Again').toHaveCount(0)
   })
 }
 

@@ -673,6 +673,21 @@ def check_refresh_route(checks: Checks) -> None:
                         "11. a press inside the hold is taken where the trends note marks the live listings unread" if unread
                         else "11. and is refused where the note does not",
                     )
+
+                # A failed run holds nothing off. The note marks the listings read, so only the failure can let it in.
+                idle()
+                real_steps = pipeline_routes._prices_refresh_steps
+                pipeline_routes._prices_refresh_steps = lambda *_args: {"ok": False}
+                try:
+                    request(w.port, "POST", "/pipeline/prices/refresh", payload={"force": True})
+                    idle()
+                finally:
+                    pipeline_routes._prices_refresh_steps = real_steps
+                pricerefresh.preload(lambda: {"asked": 1, "skus": {}, "live_unread": False})
+                _state, body, _ = request(w.port, "GET", "/pipeline/prices/refresh")
+                checks.equal(json.loads(body or b"{}").get("state"), "failed", "11. control: the run before this press failed")
+                pressed, body, _ = request(w.port, "POST", "/pipeline/prices/refresh", payload={})
+                checks.equal(pressed, 202, "11. a press with no `force` after a failed run is taken, not held off")
         finally:
             w.stub["gate"].set()
             try:
