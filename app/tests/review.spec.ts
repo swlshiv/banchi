@@ -1999,6 +1999,8 @@ test('while the Undo of a saved answer is out, no digit, close choice or group E
   const first = 'answer 1 9100001'
   await pressOn(page, 1)
   await expect.poll(() => store.held.size).toBe(1)
+  /* The store holds it before the screen has the reply. A U in that gap waits in line, and its card comes back held. */
+  await expect(page.locator('.review-receipt')).toContainText('Answered as')
 
   await page.keyboard.press('u')
   await expect.poll(() => store.wire).toEqual([first, 'undo 1'])
