@@ -395,7 +395,9 @@ async function open(
       spaced = { layout_token: token, section_div: `${target.div}r` }
     }
     // Once the box is spaced anew, each answer says where its card is, as the store's `place` does.
-    const where = respaced ? { section: target.section, section_name: target.name, slot: target.start + target.count } : {}
+    // `slot` is counted through the box and `card` within the section (D58, D260): `target` is the section before this card.
+    const counted = target.count + 1
+    const where = respaced ? { section: target.section, section_name: target.name, slot: target.start + target.count, card: counted } : {}
     return route.fulfill({
       status: 201,
       contentType: 'application/json',
@@ -509,6 +511,11 @@ async function open(
 function sectionRow(page: Page) {
   return page.locator('.capture-section-slot .capture-row').first()
 }
+
+/** The card number a place gives, counted within its section (D260). */
+const cardN = (n: number) => new RegExp(`\\bcard ${n}(?!\\d)`, 'i')
+const headerNext = (page: Page) =>
+  page.locator('.capture-odo .bn-stat').filter({ hasText: /next/i }).locator('.bn-stat-value')
 
 /** While a stop asks which section to use, the Section row draws no section as chosen and no next number. */
 async function expectRowNotChosen(page: Page): Promise<void> {
@@ -845,9 +852,9 @@ sealEveryTest()
 test('the Section row names the pick, its count and where it physically goes', async ({ page }) => {
   await open(page)
 
-  // The default is the last section — nothing picked yet.
+  // The default is the last section — nothing picked yet. It is empty, so its next card is its first (D260).
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
-  await expect(sectionRow(page)).toContainText('next card 11')
+  await expect(sectionRow(page)).toContainText(cardN(1))
 
   // Open the list and pick section 2 — its own count and name are on the row.
   await sectionRow(page).click()
@@ -856,25 +863,28 @@ test('the Section row names the pick, its count and where it physically goes', a
 
   await expect(sectionRow(page)).toContainText('Section 2 of 3')
   await expect(sectionRow(page)).toContainText('Rares')
-  await expect(sectionRow(page)).toContainText('next card 11')
+  await expect(sectionRow(page)).toContainText(cardN(6))
+  await expect(sectionRow(page), 'a number counted through the box is shown as a card number').not.toContainText(cardN(11))
+  // Every place that shows the next number shows the section's own, and says which section.
+  await expect(headerNext(page), 'the header counts through the box').toHaveText(/(^|\D)6$/)
+  await expect(page.locator('.capture-box-slot'), 'the Box row counts through the box').toContainText(cardN(6))
+  await expect(page.locator('.capture-box-slot'), 'the Box row gives a card number with no section').toContainText(/section 2(?!\d)/i)
+  await expect(page.locator('.capture-odo'), 'the header gives a card number with no section').toContainText(/section 2(?!\d)/i)
   // NOT THE LAST SECTION: the row says where the card physically goes. Cut from "behind the
   // section N divider" (owner: "over verbiage", it truncated at 390) to "before section N".
   await expect(sectionRow(page)).toContainText('before section 3')
 })
 
 /* A card removed after S leaves its place counted: the store's start for the empty last section is then one past
- * the number the next card takes, which is the box's card count and one. */
-test('an empty last section that starts past a removed place names the next card by the box\'s count', async ({ page }) => {
+ * the box's count. The next card is still the section's first (D260). */
+test('an empty last section that starts past a removed place names its next card as card 1', async ({ page }) => {
   await open(page, { spans: sectionsHolding([5, 5, 0]).map((s) => (s.section === 3 ? { ...s, start: 12 } : s)) })
   await expect(sectionRow(page), 'control: the empty last section is the pick').toContainText('Section 3 of 3')
-  await expect.soft(sectionRow(page), 'the Section row counts the removed place').toContainText('next card 11')
-  await expect.soft(page.locator('.capture-foot-next'), 'the stage foot counts the removed place').toHaveText('next card 11')
-  await expect
-    .soft(page.locator('.capture-odo .bn-stat').filter({ hasText: 'next card' }), 'the header counts the removed place')
-    .toContainText('11')
+  await expect.soft(sectionRow(page), 'the Section row counts through the box').toContainText(cardN(1))
+  await expect.soft(headerNext(page), 'the header counts through the box').toHaveText(/(^|\D)1$/)
 
   await captureLands(page, capturePosts(page))
-  await expect(sectionRow(page), 'the next card after the first one is one too high').toContainText('next card 12')
+  await expect(sectionRow(page), 'the next card after the first one is not card 2').toContainText(cardN(2))
 })
 
 test('every capture sends the picked section, and the placed label reads it back', async ({ page }) => {
@@ -889,7 +899,7 @@ test('every capture sends the picked section, and the placed label reads it back
     /Box 5, Section 2, Card 11$/,
   )
   // The section's own count moved, off the response — no re-fetch needed for it to show.
-  await expect(sectionRow(page)).toContainText('next card 12')
+  await expect(sectionRow(page)).toContainText(cardN(7))
 })
 
 /* REVIEWER'S FINDING (Lane J, item 2 follow-up): `patchSectionCount` moved the Section row's
@@ -907,15 +917,13 @@ test('an undo into a picked, non-last section decrements that section too, not o
   await sectionRow(page).click()
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
 
-  await expect(sectionRow(page)).toContainText('next card 11')
+  await expect(sectionRow(page)).toContainText(cardN(6))
 
   await page.keyboard.press('c')
-  await expect(sectionRow(page)).toContainText('next card 12')
+  await expect(sectionRow(page)).toContainText(cardN(7))
   // THE SAME NUMBER, EVERYWHERE — item 2's own fix: the odometer's "next card" stat now
   // follows the PICKED section, not the box's bare on-hand count.
-  await expect(page.locator('.capture-odo .bn-stat').nth(1).locator('.bn-stat-value')).toHaveText(
-    '12',
-  )
+  await expect(headerNext(page)).toHaveText(/(^|\D)7$/)
 
   // `undoCapture`'s own route — this file's fixture never captures a real photo, so the DELETE
   // it sends is stubbed here rather than in `open()`, which no other case in this file needs.
@@ -930,12 +938,10 @@ test('an undo into a picked, non-last section decrements that section too, not o
 
   await page.keyboard.press('u')
 
-  // BOTH READ 11 AGAIN — the defect's own shape was these two DISAGREEING: the section stuck
-  // at 12 (nothing had ever decremented it) while the box-derived stat already read 11.
-  await expect(sectionRow(page)).toContainText('next card 11')
-  await expect(page.locator('.capture-odo .bn-stat').nth(1).locator('.bn-stat-value')).toHaveText(
-    '11',
-  )
+  // BOTH READ 6 AGAIN — the defect's own shape was these two DISAGREEING: the section stuck
+  // one high (nothing had ever decremented it) while the box-derived stat already moved back.
+  await expect(sectionRow(page)).toContainText(cardN(6))
+  await expect(headerNext(page)).toHaveText(/(^|\D)6$/)
 })
 
 /* ANOTHER WINDOW PUTS A DIVIDER IN FRONT OF HIS SECTION. The refused card stops the run. "Keep" follows the
@@ -1072,30 +1078,30 @@ test('a re-space with other counts in the sections: no Keep is offered, and the 
   await expect(halted(page).locator('.capture-halt-text'), 'the stop says a section that stands is gone').not.toContainText(/\bis gone\b/)
 })
 
-/* A CARD IN AN EARLIER SECTION MOVES EVERY LATER SECTION'S START, so the next card at the back moves with it. */
-test('a card saved into an earlier section and removed again moves the next card of the last section with it', async ({ page }) => {
+/* A CARD IN AN EARLIER SECTION MOVES EVERY LATER SECTION'S START, and no later section's own numbers (D260). */
+test('a card saved into an earlier section and removed again leaves the next card of the last section', async ({ page }) => {
   const wire = await open(page, { spans: sectionsHolding([5, 5, 3]) })
   await mockRemovals(page)
   const posts = capturePosts(page)
-  const next = page.locator('.capture-odo .bn-stat').filter({ hasText: 'next card' }).locator('.bn-stat-value')
-  await expect(next).toHaveText('14')
+  const next = headerNext(page)
+  await expect(next).toHaveText(/(^|\D)4$/)
   await page.keyboard.press('[')
   await captureLands(page, posts)
   await page.keyboard.press(']')
   await expect(sectionRow(page)).toContainText('Section 3 of 3')
-  await expect.soft(next, 'the saved card did not move the next card at the back').toHaveText('15')
-  // The box read brings the store's own starts, so the next card is true before the remove. No key changes.
+  await expect.soft(next, 'a card saved in front moved the number at the back').toHaveText(/(^|\D)4$/)
+  // The box read brings the store's own starts. No key changes.
   wire.otherWindow(sectionsHolding([5, 6, 3]).map((s) => (s.section === 3 ? { ...s, div: '11' } : s)))
   const read = page.waitForResponse(/\/boxes$/)
   await page.keyboard.press('b')
   await read
   await page.keyboard.press('Escape')
-  await expect(next, 'control: the read shows the box with its 14 cards').toHaveText('15')
+  await expect(next, 'the read of 14 cards moved the number of a section of 3').toHaveText(/(^|\D)4$/)
 
   await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
   await page.getByRole('button', { name: 'Remove this card' }).click()
   await expect(page.locator('.capture-undo-row')).toHaveCount(0)
-  await expect(next, 'the next card reads one too high after the remove').toHaveText('14')
+  await expect(next, 'a card removed in front moved the number at the back').toHaveText(/(^|\D)4$/)
 })
 
 test('a re-space under the pick with "Use the last section" falls back, and the halt names no fate for the card', async ({
@@ -1156,7 +1162,9 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   await expect(page.locator('.capture-section-note')).not.toContainText(/Section\s*Section/)
   // The screen picks the new section.
   await expect(sectionRow(page)).toContainText('Section 3 of 4')
-  await expect(sectionNoteLine(page), 'control: the note names the new section at the press').toContainText(/Section 3\s*from card 13/)
+  await expect(sectionNoteLine(page), 'control: the note names the new section at the press').toContainText(/Section 3(?!\d)/)
+  // A new section's first card is its card 1 (D260), never its place counted through the box.
+  await expect.soft(sectionNoteLine(page), 'the note gives a number counted through the box as a card number').not.toContainText(cardN(13))
   const success = page.locator('.capture-section-note .capture-note-ok')
   await expect(success.locator('svg'), 'control: the note of a landed S draws its check in the success style').toHaveCount(1)
 
@@ -1177,8 +1185,9 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   await expect(sectionRow(page), 'control: the read shows the five sections').toContainText('of 5')
   await expect(sectionNoteLine(page), 'the note names the closed section by its old number').toContainText('Section 3 has 6 cards.')
   await expect
-    .soft(sectionNoteLine(page), 'the note names the new section by its old number and first card')
-    .toContainText(/Section 4\s*from card 12/)
+    .soft(sectionNoteLine(page), 'the note names the new section by its old number')
+    .toContainText(/Section 4(?!\d)/)
+  await expect.soft(sectionNoteLine(page), 'the note gives a number counted through the box as a card number').not.toContainText(cardN(12))
   await expect
     .soft(page.locator('.capture-quiet').filter({ hasText: /is now/ }), 'the later sections are named by their old numbers')
     .toHaveText('Section 4 is now 5.')
@@ -1225,7 +1234,8 @@ test('S at the back is the ordinary S, and sends no `after`', async ({ page }) =
 test('another window moves only the new divider: the note says a section was started, and never that it is gone', async ({ page }) => {
   const wire = await open(page, { spans: sectionsHolding([5, 5, 3]) })
   await page.keyboard.press('s')
-  await expect(sectionNoteLine(page), 'control: the note names the new section at the press').toContainText(/Section 4\s*from card 14/)
+  await expect(sectionNoteLine(page), 'control: the note names the new section at the press').toContainText(/Section 4(?!\d)/)
+  await expect.soft(sectionNoteLine(page), 'the note gives a number counted through the box as a card number').not.toContainText(cardN(14))
 
   // Four sections still: the new divider now stands one card toward the back, under another key.
   wire.otherWindow(sectionsHolding([5, 5, 2, 1]))
@@ -1946,9 +1956,9 @@ for (const [width, height] of [
 }
 
 /* KEYBOARD AT 390. Capture's open list has no arrow-key handler (`[` and `]` step the pick and
- * never open the list), so the keyboard path is the native one: focus starts on the first
- * option and Tab walks the rest. Each focused option must stay inside the list and above the
- * tab bar, down to the last row. */
+ * never open the list), so the keyboard path is the native one: focus starts on the picked
+ * option, here the last row, and Shift+Tab and Tab walk the rest. Each focused option must stay
+ * inside the list and above the tab bar, up to the first row and down to the last. */
 test('walking the open list by keyboard keeps the focused option in view to the last row at 390', async ({
   page,
 }) => {
@@ -1962,8 +1972,11 @@ test('walking the open list by keyboard keeps the focused option in view to the 
   await sectionRow(page).click()
   await expect(page.locator('.capture-open-pinned')).toBeVisible()
   const tabTop = (await page.locator('.bn-tabbar').boundingBox())!.y
-  for (let at = 0; at < 12; at += 1) {
-    if (at > 0) await page.keyboard.press('Tab')
+  // From the picked last row up to the first, then down to the last again.
+  const up = Array.from({ length: 12 }, (_, step) => 11 - step)
+  const down = Array.from({ length: 11 }, (_, step) => step + 1)
+  for (const [step, at] of [...up, ...down].entries()) {
+    if (step > 0) await page.keyboard.press(step < up.length ? 'Shift+Tab' : 'Tab')
     const focused = page.locator('.capture-open-pinned .capture-opt:focus')
     await expect(focused).toContainText(`Section ${at + 1} of 12`)
     await afterPaint(page)
@@ -2397,7 +2410,7 @@ for (const dialog of ['Remove', 'Clear'] as const) {
       await page.getByRole('button', { name: 'Capture', exact: true }).click()
       await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
     } else {
-      await page.getByRole('button', { name: 'Clear', exact: true }).click()
+      await page.getByRole('button', { name: /^Clear( Setup)?$/ }).click()
     }
     const up = page.getByRole('heading', { name: dialog === 'Remove' ? 'Remove just this card?' : 'Clear the setup?' })
     await expect(up).toBeVisible()
@@ -2522,7 +2535,7 @@ test('S on a pick from before another window changed the dividers writes no divi
   await read
   await page.keyboard.press('Escape')
   await expect(sectionRow(page), 'control: the row follows the picked divider as soon as it is read').toContainText('Section 3 of 4')
-  await expect(sectionRow(page)).toContainText('next card 11')
+  await expect(sectionRow(page)).toContainText(cardN(6))
   await page.keyboard.press('s')
   await expect.soft(sectionRow(page), 'S does not say that the pick is gone').toContainText('Your pick is gone.')
   expect(wire.opens, 'S sent the old pick under the new layout token').toEqual([])
@@ -2550,8 +2563,8 @@ test('a photo that is not saved names the box by name and the picked section\'s 
   await open(page, { spans: sectionsHolding([3, 5, 2]) })
   await page.keyboard.press('[')
   await expect(sectionRow(page)).toContainText('Rares')
-  // Cards 4-8 are in Rares, so the next card there is 9. The box's own next card is 11.
-  await expect(page.locator('.capture-odo .bn-stat').filter({ hasText: 'next card' }).locator('.bn-stat-value')).toHaveText('9')
+  // Rares holds 5 cards, so the next card there is its card 6 (D260). Counted through the box it would be 9.
+  await expect(headerNext(page)).toHaveText(/(^|\D)6$/)
   await page.route(/\/capture$/, (route) =>
     route.fulfill({
       status: 500,
@@ -2562,7 +2575,9 @@ test('a photo that is not saved names the box by name and the picked section\'s 
   await page.keyboard.press('c')
   const held = page.locator('.capture-unsaved')
   await expect(held).toContainText('was not saved')
-  await expect(held, 'the notice names another card number than the screen did').toContainText(/Card 9\b/)
+  await expect.soft(held, 'the notice does not name the section').toContainText(/Section 2(?!\d)/)
+  await expect.soft(held, 'the notice names another card number than the screen did').toContainText(cardN(6))
+  await expect.soft(held, 'the notice counts through the box').not.toContainText(cardN(9))
   await expect(held).toContainText('Sub-box test')
   await expect(held).not.toContainText(/Box 5\b/)
 })
@@ -2892,7 +2907,7 @@ test('under a section stop a held photo waits for the section, and the words and
   await expect.soft(undoNote, 'U does not say that a section comes first').toContainText(/choose a section/i)
   const steps = 'Choose a section, then press Retry saving.'
   await expect.soft(notice, 'the notice names a press that is refused again').toContainText(steps)
-  await expect.soft(page.getByText(`A photo is not saved. ${steps}`).first(), 'Setup names a press that is refused again').toBeAttached()
+  await expect.soft(page.locator('.capture-block'), 'a Setup block repeats the stop').toHaveCount(0)
   await expect.soft(retry, 'a press that is refused again is offered').toBeDisabled()
   await page.getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
@@ -3098,7 +3113,7 @@ test('a change of trigger with the section stop up keeps the count of cards that
     'No section was started. Choose a section above, capture the card from before you pressed Section, then press Section. The next card was not saved. Capture it after you press Section.',
   )
   await page.getByRole('button', { name: /Trigger/ }).click()
-  await page.getByRole('button', { name: 'key', exact: true }).click()
+  await page.getByRole('button', { name: /^(key|manual)$/i }).click()
   await expect(page.locator('.capture-trigger')).toHaveAttribute('data-trigger', 'manual:c')
   await expect(passedLine(page), 'the count went with the mode').toContainText('2 cards')
 })
@@ -3458,10 +3473,10 @@ test('a spacing then a failed box read: the Section row names the picked section
   await expect(sectionRow(page)).toContainText('Rares')
   await expect(sectionRow(page)).toContainText('Box not read yet')
   await expect(sectionRow(page), 'the unread line carries a second part, which is cut at this width').not.toContainText('next card')
-  await expect(page.locator('.capture-box-slot'), 'the next card is nowhere').toContainText('card 12')
+  await expect(page.locator('.capture-box-slot'), 'the next card is nowhere, or is counted through the box').toContainText(cardN(7))
   await captureLands(page, posts)
   expect(posts[1]).toMatchObject({ section: '6r', layout_token: 'tok2' })
-  await expect(page.locator('.capture-box-slot')).toContainText('card 13')
+  await expect(page.locator('.capture-box-slot')).toContainText(cardN(8))
   const again = page.getByRole('button', { name: 'Ask again' })
   await expect(again, 'an unread box offers no way to ask for it').toBeVisible()
   await expect(sectionRow(page)).toContainText('Box not read yet')
@@ -3716,7 +3731,8 @@ test('a card behind a refused S is told to wait for S, and lands in the new sect
   expect(posts).toEqual([])
   await page.keyboard.press('s')
   await expect.poll(() => wire.opens.length).toBe(1)
-  await expect(sectionNoteLine(page)).toContainText('from card 14')
+  await expect(sectionNoteLine(page)).toContainText(/Section \d/)
+  await expect.soft(sectionNoteLine(page), 'the note gives a number counted through the box as a card number').not.toContainText(cardN(14))
   await expect(stageWarn(page), 'a card fed again already is told to be fed again').toContainText('Feed it again if you have not, then press Set aside.')
   await captureLands(page, posts)
   expect(posts[0]?.section, 'the card went in front of the divider').toBe('14')
@@ -5140,7 +5156,7 @@ test('the last section picked while the box is unread shows no next card number'
   await page.locator('.capture-opt').filter({ hasText: /Section 3 of 3/ }).click()
   for (let i = 1; i < reads.length; i += 1) await reads[i]!(true)
   await expect.soft(page.locator('.capture-box-slot'), 'the Box row states a number the list cannot know').toContainText('next card ?')
-  await expect.soft(page.locator('.capture-foot-next'), 'the foot states a number the list cannot know').toHaveText('next card ?')
+  await expect.soft(page.locator('.capture-stage-foot'), 'the foot says a next card').not.toContainText(/next card/i)
   await expect.soft(sectionRow(page), 'the row no longer says the box is unread').toContainText('Box not read yet')
   await expect.soft(page.getByRole('button', { name: 'Ask again' }), 'the way to ask again is gone').toBeVisible()
   await captureLands(page, posts)
@@ -5176,7 +5192,7 @@ test('Space on the focused Reload Page presses it, and turns no motion on', asyn
   await page.evaluate(() => {
     ;(window as unknown as { __old: boolean }).__old = true
   })
-  await page.getByRole('button', { name: 'Reload Page' }).focus()
+  await page.getByRole('button', { name: /^Reload (Page|and Drop Photo)$/ }).focus()
   await page.keyboard.press(' ')
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __old?: boolean }).__old === true).catch(() => true), {
@@ -5345,7 +5361,7 @@ test('cards passed on both sides of an S wait for the held photo to be saved, un
   await expect(stageWarn(page), 'the line asks for a card that cannot be taken yet').toContainText(lines)
   // In Motion the server's stop draws no banner over a held photo. By key it does, over the same cards.
   await page.getByRole('button', { name: /Trigger/ }).click()
-  await page.getByRole('button', { name: 'key', exact: true }).click()
+  await page.getByRole('button', { name: /^(key|manual)$/i }).click()
   await expect(passedLine(page), 'the stop asks for a card that cannot be taken yet').toContainText(lines)
 })
 
@@ -5418,7 +5434,7 @@ for (const act of ['a change of trigger', 'Set aside'] as const) {
       return
     }
     await page.getByRole('button', { name: /Trigger/ }).click()
-    await page.getByRole('button', { name: 'key', exact: true }).click()
+    await page.getByRole('button', { name: /^(key|manual)$/i }).click()
     await expect(page.locator('.capture-trigger')).toHaveAttribute('data-trigger', 'manual:c')
     await expect(stageWarn(page), 'the carried stall moved in front of the S').toContainText(
       '1 card passed and was not saved. Set it aside. Press Section again first, then feed it again.',
@@ -5541,6 +5557,10 @@ for (const from of ['the encode worker', 'the browser', 'a missing canvas'] as c
       await expect.soft(halt, 'the halt says `encoded`').not.toContainText(/encoded/i)
       const said = (await halt.innerText()).match(/could not be/gi) ?? []
       expect.soft(said.length, 'the halt says its heading twice').toBeLessThanOrEqual(1)
+    }
+    // A stop that says to reload the page holds the press that does it.
+    if (from === 'the encode worker') {
+      await expect.soft(halt.getByRole('button', { name: 'Reload Page' }), 'the stop says to reload and offers no press').toBeVisible()
     }
     await expect(halt).not.toContainText(RAW)
     if (from !== 'a missing canvas') expect(logged.join('\n')).toContain(RAW)
@@ -5908,4 +5928,76 @@ test('a card still owed holds the page, or its step is there after the reload', 
   await page.reload()
   await expect(sectionRow(page)).toBeVisible()
   await expect.poll(() => owedSays(page), { message: 'the reload dropped the card that is owed, with no question' }).toMatch(/\bSection 2\b/)
+})
+
+/* ---- what a stop and an open list show ---- */
+
+const RAIL_SIZES = [
+  { width: 1440, height: 900 },
+  { width: 820, height: 1180 },
+] as const
+
+/** The parts of `over` that lie on `under`, in pixels of area. */
+async function overlap(page: Page, over: string, under: string): Promise<number> {
+  const a = (await page.locator(over).boundingBox())!
+  const b = (await page.locator(under).boundingBox())!
+  const wide = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  const tall = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return Math.round(Math.max(0, wide) * Math.max(0, tall))
+}
+
+for (const size of RAIL_SIZES) {
+  test(`a section stop covers neither the Box tile nor the Section tile (${size.width})`, async ({ page }) => {
+    await setViewport(page, size)
+    await pickRaresThenExpire(page)
+    await page.keyboard.press('c')
+    await expect(halted(page), 'scope: the stop is up').toBeVisible()
+    await halted(page).locator('summary').click()
+    await settleMotion(page)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await afterPaint(page)
+    expect.soft(await overlap(page, '.capture-halt', '.capture-box-slot'), 'the stop covers the Box tile').toBe(0)
+    expect.soft(await overlap(page, '.capture-halt', '.capture-section-slot'), 'the stop covers the Section tile').toBe(0)
+  })
+}
+
+test('a section stop says once that captures stopped, and holds its presses itself', async ({ page }) => {
+  await pickRaresThenExpire(page)
+  await page.keyboard.press('c')
+  await expect(halted(page).getByRole('button', { name: 'Keep Rares' }), 'scope: the stop holds its first press').toBeVisible()
+  await expect(halted(page).getByRole('button', { name: 'Use the last section' })).toBeVisible()
+  await expect(page.locator('.capture-block'), 'a Setup block repeats the stop').toHaveCount(0)
+  const said = await page.evaluate(() => document.body.innerText.match(/captures stopped/gi)?.length ?? 0)
+  expect(said, '"Captures stopped" is said more than once').toBe(1)
+})
+
+for (const size of RAIL_SIZES) {
+  test(`the Section list opens with the picked section in view (${size.width})`, async ({ page }) => {
+    await setViewport(page, size)
+    await open(page, { spans: sectionsHolding(new Array<number>(30).fill(2)) })
+    await expect(sectionRow(page), 'scope: the last section is the pick').toContainText('Section 30 of 30')
+    await sectionRow(page).click()
+    const picked = page.locator('.capture-opt[aria-pressed="true"]')
+    await expect(picked, 'scope: the open list marks the pick').toContainText(/Section 30\b/)
+    await expect(picked, 'the list opens with the pick out of view').toBeInViewport({ ratio: 1 })
+  })
+}
+
+test('a capture carried over a reload is named by its box, section and card', async ({ page }) => {
+  await open(page, { spans: sectionsHolding([3, 5, 2]) })
+  await page.keyboard.press('[')
+  await expect(sectionRow(page), 'scope: Rares is the pick').toContainText('Rares')
+  let sent = 0
+  // The save is never answered, so the page leaves while it is out.
+  await page.route(/\/capture$/, () => {
+    sent += 1
+  })
+  await page.keyboard.press('c')
+  await expect.poll(() => sent).toBe(1)
+  await page.reload()
+  const carried = page.locator('.capture-carried')
+  await expect(carried, 'scope: the reload reports the capture').toBeVisible()
+  await expect.soft(carried, 'the box is not named').toContainText('Sub-box test')
+  await expect.soft(carried, 'the section is not named').toContainText(/Section 2(?!\d)/)
+  await expect.soft(carried, 'the card is not named by its number in the section').toContainText(cardN(6))
 })

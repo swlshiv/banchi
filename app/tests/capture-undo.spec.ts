@@ -1568,13 +1568,11 @@ test('a box with a sold card shows the counted number, never the stored slot (D5
     '10',
   )
 
-  /* THE STAGE FOOT, THE THIRD PLACE THIS FACT IS DRAWN. Camera opened by `open()` already,
-   * so the foot is live. */
-  await expect(page.locator('.capture-foot-next')).toContainText('card 10')
-  await expect(page.locator('.capture-foot-next')).not.toContainText('11')
+  /* THE STAGE FOOT NAMES THE BOX ALONE, so its name has the room. */
+  await expect(page.locator('.capture-stage-foot')).not.toContainText(/next card/i)
 })
 
-/** Reads the same number off all three surfaces (Box row, odometer, stage foot) and fails
+/** Reads the same number off both surfaces (Box row, odometer) and fails
  *  loudly if they disagree — the R1d bug's own shape. */
 async function nextCardEverywhere(page: Page): Promise<number> {
   const boxText = await page
@@ -1587,13 +1585,11 @@ async function nextCardEverywhere(page: Page): Promise<number> {
     .nth(1)
     .locator('.bn-stat-value')
     .innerText()
-  const footText = await page.locator('.capture-foot-next').innerText()
-  const footMatch = /card (\d+)/.exec(footText)
-  if (boxMatch === null || footMatch === null) {
-    throw new Error(`"next card N" not found: box="${boxText}" foot="${footText}"`)
+  if (boxMatch === null) {
+    throw new Error(`"card N" not found: box="${boxText}"`)
   }
   expect(boxMatch[1], 'box row vs odometer').toBe(odoText)
-  expect(footMatch[1], 'stage foot vs odometer').toBe(odoText)
+  await expect(page.locator('.capture-stage-foot'), 'the foot says a next card').not.toContainText(/next card/i)
   return Number(odoText)
 }
 
@@ -1911,7 +1907,7 @@ async function twoSections(page: Page): Promise<{
 async function shootTwoSections(page: Page): Promise<void> {
   await shoot(page, 3)
   await page.keyboard.press('s')
-  await expect(page.locator('.capture-section-note')).toContainText('from card 4')
+  await expect(page.locator('.capture-section-note')).toContainText('from card 1')
   for (const card of [1, 2, 3]) {
     await page.keyboard.press('c')
     await expect(rows(page).first()).toHaveAttribute('aria-label', new RegExp(`Section 2, Card ${card}$`))
@@ -2544,7 +2540,7 @@ const CAPTURE_DIALOGS = [
   {
     name: 'Clear',
     open: async (page: Page) => {
-      await page.getByRole('button', { name: 'Clear', exact: true }).click()
+      await page.getByRole('button', { name: /^Clear( Setup)?$/ }).click()
       await expect(page.getByRole('alertdialog')).toBeVisible()
     },
     heading: 'Clear the setup?',
