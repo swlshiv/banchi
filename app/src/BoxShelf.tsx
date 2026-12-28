@@ -884,7 +884,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             setLifted(next)
             setPicked(null)
             /* Cards are picked before their box. A box with no place left for what moves is let go. */
-            if (scope === 'cards' || (dest === source.box && !hasOtherPlace(source, next))) setDest(null)
+            if (scope === 'cards' || (dest === source.box && source.sections_detail.length === 1)) setDest(null)
           }}
           onDest={setDest}
           onCancel={putDown}
