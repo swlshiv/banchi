@@ -4919,6 +4919,7 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
 
   const panel = page.locator('.orders-reconcile')
   await expect.soft(panel, 'the panel says what the press will do').toContainText('Ends the hold on their copies.')
+  await expect.soft(panel, 'and when the press is safe').toContainText(/only if the cards are still in the box/i)
   await panel.getByRole('button', { name: /Stand down 2 orders/ }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/reconcile-backlog').length).toBe(1)
@@ -5401,7 +5402,7 @@ test('Stand down this order stands down only that order, with a receipt and an U
   await expect(group).toContainText('Stand down this order')
   await expect(group).toContainText('Can be undone')
   await expect(group, 'an open order that owes a copy says that the press ends its hold').toContainText('Ends the hold on its copies.')
-  await expect(group, 'control: an open order takes no boxed warning').not.toContainText('still in the box')
+  await expect.soft(group, 'and when the press is safe').toContainText(/only if the card is still in the box/i)
   await group.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
@@ -5431,6 +5432,7 @@ test('an open order with every copy pulled says nothing about copies held', asyn
   const group = page.locator('.orders-manage-sheet .bn-set-group-danger')
   await expect(group, 'precondition: the stand-down is offered').toContainText('Marks nothing sold')
   await expect(group, 'the note ends no hold').not.toContainText('Ends the hold')
+  await expect(group, 'and warns of no card, since none is owed').not.toContainText('still in the box')
   await group.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
   const receipt = page.locator('.bn-toast-receipt')
   await expect(receipt).toContainText('Nothing was marked sold')

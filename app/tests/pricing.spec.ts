@@ -3511,6 +3511,8 @@ const unpulledOrder = (number: string, buyer: string | null, names: string[], co
 const orderLink = (number: string) => `#/orders?order=TCGplayer%3A${number}`
 const LONG_CARD_TITLE = 'Riftbound League of Legends Trading Card Game: Origins - Gardevoir ex (Alternate Art Showcase)'
 /* The receipt's orders line that says `n` copies left unpulled. */
+/** The words a stand-down's line says before the press: it is safe only while the cards have not left. */
+const ONLY_IF_BOXED = /only if the cards? (is|are) still in the box/i
 const unpulledLine = (page: Page, n: number) =>
   page.locator('.send-orders.send-moves').filter({ hasText: `${n} copies were sold and shipped, and are not marked pulled here.` })
 
@@ -3545,7 +3547,9 @@ for (const [state, takeable, orders] of [
     const card = page.locator('.send-standing')
     const line = unpulledLine(page, copies)
     await expect(line, 'the card says how many copies were sold and are not pulled').toBeVisible()
-    await expect(line, 'and what a stand-down does to them').toContainText('Standing down ends the hold on them.')
+    /* The send counts these copies as sold, so a stand-down frees none of them and the line says no hold ends. */
+    await expect.soft(line, 'and when a stand-down is safe').toContainText(ONLY_IF_BOXED)
+    await expect.soft(line, 'a stand-down frees no sent copy').not.toContainText(/ends the hold|no longer held/i)
     await expect(card.getByRole('button', { name: /^Take .* back$/i }), 'only the missing copies can come back').toHaveCount(
       takeable === 0 ? 0 : 1,
     )
@@ -3651,6 +3655,46 @@ test(title, async ({ page }) => {
   } else {
     await expect.soft(quantity, 'a row with no copy to send draws no Qty field').toHaveCount(0)
   }
+})
+
+/* A ROW LOADED AS BOUGHT KEEPS ITS HEADING AND ITS FIGURE UNTIL THE NEXT LOAD (D313), and the server may add its copies
+ * at once. So the room of the bought part says that they are no longer bought, and what to do. */
+test('a stand-down leaves a bought row where it stands, and the row says the copies are no longer bought and to reload', async ({ page }) => {
+  const heading = 'Every copy that could be sent is bought by an order'
+  let stoodDown = false
+  const row = () => ({
+    ...sku({ add_to_quantity: stoodDown ? 2 : 0, copies: 2, committed: stoodDown ? 0 : 2, at_cap: !stoodDown, nothing_to_add: stoodDown ? null : heading }),
+    on_hand: 2,
+    bought: stoodDown ? 0 : 2,
+    bought_orders: stoodDown ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 2)],
+  })
+  const send = () =>
+    checkedReceipt(stoodDown ? {} : { sold_unpulled: 2, sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 2)] })
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, { skus: () => [row()], sends: () => ({ ...SENDS_NONE, sends: [send()] }) })
+  await page.route(/\/orders\/close$/, async (route) => {
+    stoodDown = true
+    const closed = [{ source: 'TCGplayer', number: 'ORDER-1', sku: '8608459' }]
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, lines: 1, moved: 1, not_reopened: [], reason: 'shipped_elsewhere', still_open: 0, closed }),
+    })
+  })
+  const drawn = page.locator('.pricing-row')
+  await expect(drawn, 'precondition: the row says its copies are bought').toContainText('2 bought, not pulled')
+  await expect(drawn, 'control: a bought row says nothing of a reload').not.toContainText(/no longer bought|reload/i)
+  await expect(page.getByText(heading, { exact: true }).first(), 'precondition: the row stands under the bought heading').toBeVisible()
+  await settleFonts(page)
+  const before = await settledBox(drawn)
+
+  await unpulledLine(page, 2).getByRole('button', { name: 'Stand Down 1 Order', exact: true }).click()
+  await expect(drawn, 'the row reads the orders again').not.toContainText('2 bought, not pulled')
+  await expect.soft(drawn, 'the row says the copies are no longer bought').toContainText(/no longer bought/i)
+  await expect.soft(drawn, 'and what to do').toContainText(/reload/i)
+  await expect.soft(page.getByText(heading, { exact: true }).first(), 'the row keeps its heading').toBeVisible()
+  const after = await settledBox(drawn)
+  expect.soft([after!.y, after!.height], 'the row neither moves nor changes height').toEqual([before!.y, before!.height])
 })
 
 /* A RECEIPT THAT NAMES UNPULLED COPIES IS DRAWN WHEREVER IT SITS: the server names each card's
@@ -3994,7 +4038,7 @@ test('send card: Stand Down 2 Orders closes both orders as already shipped, and 
   })
   const toast = page.locator('.bn-toast', { hasText: 'Stood down 2 orders' })
   await expect(toast, 'the receipt says that nothing was sold').toContainText('Nothing was marked sold.')
-  await expect(toast, 'the receipt says what the press freed').toContainText('Their copies are no longer held for these orders.')
+  await expect(toast, 'the receipt says that no hold ended').not.toContainText(/ends the hold|no longer held/i)
   await toast.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => bodies().length, { message: 'the Undo reached the server' }).toBe(2)
   expect(bodies()[1], 'the Undo sends back the lines the press closed').toEqual({ lines: closed, undo: true })
@@ -4010,7 +4054,7 @@ for (const [what, answered, title, body, undo] of [
   ['both already closed', { moved: 0 }, 'Nothing to stand down', 'Those orders are already closed.', null],
   ['both pulled', { moved: 0, pulled: [PULLED_1, { ...PULLED_1, ...LINE_2 }], said: [LINE_1, LINE_2] }, 'Nothing to stand down', 'Those orders are already pulled or closed. The orders are noted as already shipped.', [LINE_1, LINE_2]],
   ['one marked as sent, one closed', { moved: 0, filled: [SENT_2] }, 'Nothing to stand down', 'Those orders are already pulled, sent or closed.', null],
-  ['one stood down, one pulled', { moved: 1, closed: [LINE_2], pulled: [PULLED_1], said: [LINE_1] }, 'Stood down 1 order', 'Nothing was marked sold. Its copies are no longer held for this order. 1 order was already pulled or closed, and was left as it is.', [LINE_2, LINE_1]],
+  ['one stood down, one pulled', { moved: 1, closed: [LINE_2], pulled: [PULLED_1], said: [LINE_1] }, 'Stood down 1 order', '1 order was already pulled or closed, and was left as it is.', [LINE_2, LINE_1]],
   ['its one order already closed', { moved: 0 }, 'Nothing to stand down', 'That order is already closed.', null],
   ['its one order already pulled', { moved: 0, pulled: [PULLED_1] }, 'Nothing to stand down', 'That order is already pulled or closed.', null],
 ] as const) {
@@ -4020,6 +4064,7 @@ for (const [what, answered, title, body, undo] of [
     await unpulledLine(page, 2).getByRole('button', { name: alone ? 'Stand Down 1 Order' : 'Stand Down 2 Orders', exact: true }).click()
     const toast = page.locator('.bn-toast', { hasText: title })
     await expect(toast, 'the toast says what is so now').toContainText(body)
+    await expect(toast, 'no toast says that a hold ended').not.toContainText(/ends the hold|no longer held/i)
     if (undo === null) {
       await expect(toast.getByRole('button', { name: 'Undo' }), 'nothing was written, so no Undo').toHaveCount(0)
       return
@@ -9305,6 +9350,45 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
   expect(cut, 'no buyer name is cut short').toEqual([])
   const starts = await list.locator('.send-figure').evaluateAll((figures) => figures.map((figure) => Math.round(figure.getBoundingClientRect().x)))
   expect(starts[1], 'the copy figures stand in one column').toBe(starts[0])
+})
+
+/* THE FOCUS RING OF THE WAY TO THE ORDERS crosses no other word of its row. */
+test('at 820 the focus ring of the way to the orders crosses no word', async ({ page }) => {
+  await openBoughtRows(page, { width: 820, height: 900 })
+  await settleFonts(page)
+  for (const name of ['Partly', 'Gone', 'Twice']) {
+    const way = page.locator('.pricing-row', { hasText: name }).locator('.pricing-bought .bn-way')
+    /* A key press before the focus, so the ring is the one a keyboard user sees. */
+    await page.keyboard.press('Shift')
+    await way.focus()
+    await settleMotion(page)
+    expect(await way.evaluate((el) => getComputedStyle(el).outlineStyle), `${name}: precondition, the link draws its ring`).not.toBe('none')
+    const crossed = await way.evaluate((link) => {
+      const style = getComputedStyle(link)
+      const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+      const box = link.getBoundingClientRect()
+      const words: string[] = []
+      const walker = document.createTreeWalker(link.closest('.pricing-row')!, NodeFilter.SHOW_TEXT)
+      for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+        const holder = text.parentElement!
+        if (link.contains(holder) || !holder.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+        for (const match of (text.textContent ?? '').matchAll(/\S+/g)) {
+          const range = document.createRange()
+          range.setStart(text, match.index)
+          range.setEnd(text, match.index + match[0].length)
+          /* One pixel of slack: a text box is taller than the letters in it. */
+          const hit = [...range.getClientRects()].some(
+            (word) =>
+              Math.min(word.right, box.right + reach) - Math.max(word.left, box.left - reach) > 1 &&
+              Math.min(word.bottom, box.bottom + reach) - Math.max(word.top, box.top - reach) > 1,
+          )
+          if (hit) words.push(match[0])
+        }
+      }
+      return words
+    })
+    expect.soft(crossed.join(' '), `${name}: the ring crosses these words`).toBe('')
+  }
 })
 
 test('at 390 the count and the bought part of a row share no pixel with the Market price', async ({ page }) => {
@@ -16228,7 +16312,7 @@ test('send card: the answer to a Take Back of one copy says the next send offers
   const answer = page.locator('.send-took-back')
   await expect(answer).toContainText('1 copy back on the list')
   await expect(answer, 'one copy is “it”').toContainText('The next send offers it, unless the card is held.')
-  await expect(answer, 'and when the one copy may wait').toContainText('After a sale since the check, it may wait for the next check.')
+  await expect(answer, 'the answer speaks of no wait').not.toContainText(/may wait/i)
 })
 
 test('send card: a file with copies still held says that some of them are back', async ({ page }) => {
@@ -16379,7 +16463,6 @@ test('send card: after a later send the answer of a Take Back promises nothing o
   }
   await page.getByRole('button', { name: /^Take 1 copy back$/i }).click()
   await expect(answer).toContainText('The next send offers them')
-  await expect(answer, 'and when a copy may wait').toContainText('After a sale since the check, a copy may wait for the next check.')
   await reread()
   await twoFrames(page)
   await expect(answer, 'control: a read that lists no later send keeps the words').toContainText('The next send offers them')
