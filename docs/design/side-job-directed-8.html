@@ -138,6 +138,13 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .on>.ic,.on .lampink{color:var(--lamp)}
 .on .kbd{color:var(--lamp);border-color:color-mix(in srgb,var(--lamp) 50%,transparent)}
 .press-danger{--lamp:var(--bn-danger)}
+/* one width shut and open: the letter and Esc take the same room */
+.bar .btn .kbd{min-width:34px}
+.hold-w.btn{padding:0}
+.hold-w.in-starts{width:156px}.hold-w.in-names{width:164px}.hold-w.in-claims{width:128px}.hold-w.in-move{width:136px}.hold-w.in-statuses{width:144px}
+.hold-w .warnink{font-size:var(--bn-fs-md)}
+.sendq .grp{display:flex;gap:var(--bn-4);white-space:nowrap}
+.slim.sendq{column-gap:var(--bn-7)}
 
 /* one slim row */
 .slim{display:flex;align-items:center;gap:var(--bn-3);min-height:var(--bn-control-h-lg);flex-wrap:wrap}
@@ -194,6 +201,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 /* one Esc in a view: on the innermost press, the layer that key closes */
 .joint:has(> .fold .joint) > :not(.fold) .on .kbd,.joint:has(> .fold .joint) > .on .kbd{visibility:hidden}
 .view{display:flex;flex-direction:column;align-items:center;gap:var(--bn-3);min-width:0}
+.view>*{flex:none}
 .view img{width:auto;max-width:100%}
 .view .nb,.view .ruler{width:100%}
 .view .nb{align-items:center;text-align:center;line-height:26px}
@@ -202,6 +210,8 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .rows button:focus-visible{outline-offset:-2px}
 .more{height:24px;padding:0 var(--bn-2);font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3);line-height:28px;text-align:right;white-space:nowrap}
 .more[hidden]{display:none}
+.more .below{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0;border:0;background:transparent;font:inherit;color:var(--bn-pill-ink-ok);cursor:pointer}
+.more .new{width:8px;height:8px;border-radius:50%;background:var(--bn-ok)}
 
 /* ===== Orders: the work ===== */
 .bar{display:flex;gap:var(--bn-2);align-items:center;height:var(--bn-control-h-lg)}
@@ -228,6 +238,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .panel{background:var(--bn-surface);border-radius:var(--bn-r-xl);box-shadow:var(--bn-shadow-1);min-width:0}
 .plist{padding:var(--bn-2)}
 .plist .ph{display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 var(--bn-2);color:var(--bn-ink-3);white-space:nowrap}
+.plist .ph b{font:700 var(--bn-fs-xl)/1 var(--bn-font-display);color:var(--bn-ink);margin-right:6px}
 .plist button,.plist .row{display:flex;align-items:center;gap:var(--bn-2);width:100%;border:0;background:transparent;text-align:left;padding:0 var(--bn-2);border-radius:var(--bn-r);cursor:pointer;white-space:nowrap;scroll-snap-align:start}
 .plist button:hover{background:var(--bn-hover)}
 .plist [aria-current=true]{background:var(--bn-accent-tint);font-weight:700}
@@ -351,19 +362,22 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .count[disabled]{cursor:default;background:transparent;box-shadow:none}
 .count[disabled] b{color:var(--bn-ink-3)}
 .band .acts{margin-left:auto;display:flex;gap:var(--bn-2)}
-.rvbelow{display:grid;grid-template-columns:320px minmax(0,1fr);gap:var(--bn-6);margin-top:var(--bn-4)}
-.rvbelow .card-img{width:320px}
+.rvbelow{display:grid;grid-template-columns:480px minmax(0,1fr);gap:var(--bn-6);margin-top:var(--bn-4)}
+.rvbelow .card-img{width:480px}
+.quest{display:flex;flex-direction:column}
+.quest .where{margin-top:auto;display:flex;flex-direction:column;align-items:flex-start;gap:var(--bn-3)}
+.quest .where .ruler{align-self:stretch;margin:0}
 .quest h2{font:800 var(--bn-fs-3xl)/1.15 var(--bn-font-display)}
 .quest>div{margin-top:var(--bn-2)}
-.ans{display:flex;align-items:center;gap:var(--bn-4);width:100%;max-width:720px;height:72px;margin-top:var(--bn-3);padding:0 var(--bn-4);border:0;border-radius:var(--bn-r-lg);background:var(--bn-surface);box-shadow:var(--bn-shadow-1);cursor:pointer;text-align:left}
-.ans .nm{font-weight:700;display:block}
+.ans{display:flex;align-items:center;gap:var(--bn-4);width:100%;height:96px;margin-top:var(--bn-3);padding:0 var(--bn-4);border:0;border-radius:var(--bn-r-lg);background:var(--bn-surface);box-shadow:var(--bn-shadow-1);cursor:pointer;text-align:left}
+.ans .nm{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display);display:block}
 .ans .pr{margin-left:auto;font-size:var(--bn-fs-2xl)}
 .ans[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--bn-ok);background:var(--bn-ok-tint)}
 
 /* ===== Pricing ===== */
 .table{margin-top:var(--bn-3);background:var(--bn-surface);border-radius:var(--bn-r-xl);box-shadow:var(--bn-shadow-1)}
 .th,.tr{display:grid;grid-template-columns:40px minmax(0,1.5fr) minmax(0,1fr) 88px 88px 112px 72px 128px;gap:var(--bn-4);align-items:center;padding:0 var(--bn-3)}
-.th{height:36px;color:var(--bn-ink-3);font-size:var(--bn-fs-md);font-weight:600;border-bottom:1px solid var(--bn-line);white-space:nowrap}
+.th{position:sticky;top:0;z-index:3;background:var(--bn-surface);border-radius:var(--bn-r-xl) var(--bn-r-xl) 0 0;height:36px;color:var(--bn-ink-3);font-size:var(--bn-fs-md);font-weight:600;border-bottom:1px solid var(--bn-line);white-space:nowrap}
 .tr{height:var(--row-h,64px);border-bottom:1px solid var(--bn-line);position:relative;scroll-margin:40px 0}
 .tr img{width:40px;border-radius:3px}
 .why2,.low2{display:none}
@@ -371,6 +385,8 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .tr .sn{color:var(--bn-ink-3);font-size:var(--bn-fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .why{color:var(--bn-pill-ink-warn);font-weight:600;font-size:var(--bn-fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .why.held{color:var(--bn-ink)}
+.said2{display:block;font-weight:400;color:var(--bn-ink-3);overflow:hidden;text-overflow:ellipsis}
+.th.stuck{border-radius:0}
 .r{text-align:right}
 .tr .mk{font-family:var(--bn-font-mono)}
 .tr .pf{width:100%;text-align:right;font-family:var(--bn-font-mono);font-weight:700}
@@ -379,22 +395,25 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .tr .holdbtn .kbd{visibility:hidden;position:absolute;right:var(--bn-2)}
 .tr:focus .holdbtn .kbd,.tr:focus-within .holdbtn .kbd,.tr .holdbtn.on .kbd{visibility:visible}
 .tr:focus-visible{outline-offset:-2px}
-.pricejoint{margin:0 var(--bn-1);padding:var(--bn-1) 0}
+.pricejoint{margin:0 var(--bn-1)}
+.pricejoint:not(.up)>.fold{padding-bottom:var(--bn-1)}
+.joint.pricejoint.up>.fold{padding-top:var(--bn-1)}
 .pricejoint>.tr{border-bottom-color:transparent;margin:0 calc(-1 * var(--bn-1))}
-.hold{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--bn-5);padding:var(--bn-1)}
+.hold{display:grid;grid-template-columns:auto minmax(0,1.6fr) minmax(0,1fr);gap:var(--bn-4);padding:var(--bn-1)}
 .hold>img{width:120px;align-self:start}
 .pricejoint .tool{display:flex;flex-direction:column}
 .pricejoint .hold{flex:1}
-.holdform{display:flex;flex-direction:column;justify-content:space-between;gap:var(--bn-3);min-width:0}
+.hcol{display:flex;flex-direction:column;gap:var(--bn-3);min-width:0}
 .cons{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display)}
-.reasons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--bn-2)}
-.why-btn{display:flex;justify-content:space-between;align-items:center;gap:var(--bn-2);height:56px;padding:0 var(--bn-3) 0 var(--bn-4);border:0;border-radius:var(--bn-r-lg);background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);cursor:pointer;font:800 var(--bn-fs-lg)/1.2 var(--bn-font-display);white-space:nowrap}
+.reasons{flex:1;display:grid;grid-auto-rows:1fr;gap:var(--bn-3)}
+.why-btn{display:flex;justify-content:space-between;align-items:center;gap:var(--bn-2);min-height:44px;padding:0 var(--bn-3) 0 var(--bn-4);border:0;border-radius:var(--bn-r-lg);background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);cursor:pointer;font:800 var(--bn-fs-xl)/1.2 var(--bn-font-display);white-space:nowrap}
 .why-btn:hover{box-shadow:inset 0 0 0 2px var(--bn-accent)}
 .why-btn .kbd{font-weight:600}
-.extra{display:flex;gap:var(--bn-4);align-items:center}
-.extra label{display:flex;align-items:center;gap:var(--bn-2);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
-.extra label.grow .field{width:100%}
-.extra .alert{width:104px;text-align:right;font-family:var(--bn-font-mono)}
+.hcol label{display:flex;gap:var(--bn-2);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
+.hcol .note{flex:1;flex-direction:column;gap:var(--bn-1)}
+.hcol .note textarea{flex:1;height:auto;min-height:40px;resize:none;padding:var(--bn-2) var(--bn-3);color:var(--bn-ink)}
+.hcol .above{align-items:center;justify-content:flex-end}
+.hcol .alert{width:104px;text-align:right;font-family:var(--bn-font-mono)}
 
 @media (prefers-reduced-motion:reduce){.ring,.bill{animation:none}.bill{display:none}}
 
@@ -408,20 +427,21 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
   .bar .search{width:100%}
   .w-walk{margin-left:auto}
   .w-filter{width:auto}
-  .rvbelow{grid-template-columns:minmax(0,1fr)}
+  .rvbelow{grid-template-columns:296px minmax(0,1fr);gap:var(--bn-5)}
+  .rvbelow .card-img{width:296px}
+  .quest h2{font-size:var(--bn-fs-2xl)}
   /* the buyers and this buyer's cards at the left, the card and its places beside them */
   .work{grid-template-columns:248px minmax(0,1fr);grid-template-rows:auto 1fr}
   .work .buyers{grid-area:1/1}
   .work .walk{grid-area:2/1}
   .work .pick{grid-area:1/2/3/3}
-  .pick{grid-template-columns:140px minmax(0,1fr);grid-template-rows:auto auto;align-content:start;gap:var(--bn-3)}
+  .pick{grid-template-columns:184px minmax(0,1fr);grid-template-rows:auto auto;align-content:start;gap:var(--bn-3)}
   .pick>div:last-child{display:contents}
   .pick .shot{grid-area:1/1}
-  .pick .shot img{width:140px}
+  .pick .shot img{width:184px}
   .pick .top{grid-area:1/2;flex-direction:column;justify-content:space-between;align-self:stretch;min-width:0;padding:0}
   .pick .top>div:first-child{align-self:stretch}
   .pick .meta{flex-wrap:wrap;gap:var(--bn-1) var(--bn-3)}
-  .pick .meta .set{display:none}
   .pick>div:last-child>.rows{grid-area:2/1/3/3}
   .inv.work{grid-template-columns:minmax(0,1fr)}
   .inv.work>div:first-child{display:none}
@@ -443,8 +463,8 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
   .boxline .presswrap-end{margin-left:auto}
   .w-manage{width:168px;margin-left:auto}
   .mg-top .minor{margin-left:0;flex:1 0 100%}
-  .seg.add{width:auto;flex:0 0 40px}
-  .seg.add span,.seg.add .long{display:none}
+  .seg.add{width:auto;flex:0 0 112px}
+  .seg.add b{font-size:var(--bn-fs-md)}
   .seg span{font-size:var(--bn-fs-md)}
   /* the three risky presses stay one row, so the outline runs from the press into its question */
   .risks{gap:var(--bn-2)}
@@ -469,12 +489,14 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
   .why2.held{color:var(--bn-ink)}
   .tr .holdbtn{width:88px}
   .tr .holdbtn .kbd{display:none}
-  .hold{grid-template-columns:auto minmax(0,1fr);gap:var(--bn-3)}
-  .hold>img{width:104px}
-  .reasons{grid-template-columns:minmax(0,1fr)}
-  .why-btn{height:44px}
-  .extra{flex-wrap:wrap;gap:var(--bn-2)}
-  .extra label.grow{flex:1 0 100%}
+  .tr .holdbtn.on .kbd{display:inline-flex;position:static}
+  .sendq .grp{gap:var(--bn-3)}
+  .sendq .sp+.btn{margin-left:auto}
+  .hold{gap:var(--bn-3);grid-template-columns:auto minmax(0,1.9fr) minmax(0,1fr)}
+  .cons{font-size:var(--bn-fs-lg)}
+  .hcol .above{gap:var(--bn-1)}
+  .hcol .alert{width:64px}
+  .why-btn{font-size:var(--bn-fs-lg);padding:0 var(--bn-2) 0 var(--bn-3)}
 }
 /* the 820 state seen from a wide window: the page in a frame of that width */
 body.framed{display:grid;place-items:start center;background:var(--bn-surface-2);min-height:100vh}
@@ -692,7 +714,7 @@ function listTool(id,label,head){
   var rows=listRows(id), sel=selOf(id,rows);
   if(rows[sel]) looked(id)[rows[sel].key]=1;
   return '<div class="lt"><div class="lt-head">'+head+'<span class="seen">'+seenSay(id,rows)+'</span></div><div class="lt-body">'+
-    '<div class="rows" role="listbox" tabindex="0" data-first data-fit="40" data-list="'+id+'" data-max="'+rows.length+'" aria-label="'+esc(label)+'" aria-activedescendant="lr-'+sel+'">'+rows.map(function(r,i){ return rowHTML(r,i,id,sel); }).join('')+'</div>'+
+    '<div class="rows" role="listbox" tabindex="0" data-first data-fit="40" data-list="'+id+'" data-full="'+(id==='band'?S.band:rows.length)+'" data-max="'+rows.length+'" aria-label="'+esc(label)+'" aria-activedescendant="lr-'+sel+'">'+rows.map(function(r,i){ return rowHTML(r,i,id,sel); }).join('')+'</div>'+
     '<div class="view">'+viewHTML(rows[sel])+'</div></div></div>';
 }
 function select(i){
@@ -716,6 +738,10 @@ function sizeView(view,list){
 
 /* ================= Orders ================= */
 var soldOf=function(prefix){ return Object.keys(S.sold).filter(function(k){ return k.indexOf(prefix)===0; }).length; };
+/* a sale lowers only the box and the section that hold that copy */
+var soldIn=function(box,sec){ return Object.keys(S.sold).filter(function(k){ var c=S.sold[k], at=spot(c.box,c.sec); return at.box===box&&(sec===undefined||at.sec===sec); }).length; };
+var secCards=function(s){ return s.cards-soldIn(WB,s.n); };
+var lastSold=function(screen){ var ks=Object.keys(S.sold).filter(function(k){ return k[0]===screen; }).sort(function(a,b){ return S.sold[a].at-S.sold[b].at; }); return ks[ks.length-1]; };
 function buyersNow(){
   var b=S.came?OLD.concat(NEWB):OLD;
   if(S.old&&S.stood) b=b.filter(function(x){ return STALE.indexOf(x.name)<0; });
@@ -736,7 +762,7 @@ function rareRow(){
     :'<button class="btn" data-act="stand" title="No card is marked sold">Stand Down '+STALE.length+' From October</button>';
   var st=inner()==='statuses';
   h+='<button class="btn ghost" data-act="fetch">Fetch Two Years</button>';
-  h+='<button class="btn ghost'+(st?' on':'')+'" data-act="inner" data-in="statuses" aria-expanded="'+st+'">Every Status</button>';
+  h+='<button class="btn ghost hold-w in-statuses'+(st?' on':'')+'" data-act="inner" data-in="statuses" aria-expanded="'+st+'">Every Status'+(st?kbd('Esc'):'')+'</button>';
   return h+pasteRow();
 }
 function pasteRow(){
@@ -760,22 +786,25 @@ function newHead(){
 function filterTool(){
   var d=S.draft;
   var chip=function(k,label,n){ return '<button class="chip" data-act="show" data-v="'+k+'" aria-pressed="'+(d.show===k)+'"'+(d.show===k?' data-first':'')+'>'+label+' <b>'+n+'</b></button>'; };
-  return '<div class="slim">'+chip('open','Open',buyersNow().length)+chip('all','All','1,189')+'<span class="sp"></span>'+
+  return '<div class="slim">'+chip('open','Open',buyersNow().length)+chip('all','All',fmt(allBuyers()))+'<span class="sp"></span>'+
     '<label><input type="checkbox" data-hide="hidebox"'+(d.hidebox?' checked':'')+'>Hide Not in Boxes<b class="cnt">'+sum(buyersNow(),function(b){ return b.notInBoxes; })+'</b></label>'+
     '<label><input type="checkbox" data-hide="hideunk"'+(d.hideunk?' checked':'')+'>Hide Unknown<b class="cnt">4</b></label></div>';
 }
 
 function copyRow(k,p,box,sec,card){
-  var sold=S.sold[k];
+  var sold=S.sold[k], at=' data-k="'+k+'" data-box="'+esc(box)+'" data-sec="'+sec+'"';
   return '<div class="copy'+(sold?' sold':'')+'">'+place(box,sec,card,'')+near(p)+(S.moved&&box===WB&&sec===S.moved.sec?'':ruler(box,sec,card))+'<span class="act1">'+
-    (sold?'<button class="btn lg unsell" data-act="sell" data-k="'+k+'" aria-label="Undo the sale">'+ic('undo')+'Undo</button>'
-         :'<button class="sell" data-act="sell" data-k="'+k+'" aria-label="Mark Sold" title="Mark Sold">'+ic('sold')+'</button>')+'</span></div>';
+    (sold?'<button class="btn lg unsell" data-act="sell"'+at+' aria-label="Undo the sale">'+ic('undo')+'Undo</button>'
+         :'<button class="sell" data-act="sell"'+at+' aria-label="Mark Sold" title="Mark Sold">'+ic('sold')+'</button>')+'</span></div>';
 }
-function walkArea(buyers){
+/* every buyer ever, the open ones first: invented, and only the open ones are drawn */
+var allBuyers=function(){ return 1189+(S.came?NEWB.length:0); };
+function walkArea(buyers,pick){
+  var all=S.draft.show==='all', total=all?allBuyers():buyers.length;
   if(!buyers.some(function(b){ return b.name===S.buyer; })) S.buyer=buyers[0].name;
   var me=P.buyers.filter(function(b){ return b.name===S.buyer; })[0], mine=cardsOf(S.buyer), idx=Math.min(S.card,mine.length-1), k=mine[idx], c=k.c;
   var pre='p'+P.buyers.indexOf(me)+'-';
-  var h='<div class="work"><div class="panel plist buyers"><div class="ph"><span>Buyer</span><span>To Pick</span></div><div class="rows" data-fit="36" data-cap="7" data-max="'+buyers.length+'" data-list="buyers">';
+  var h='<div class="work"><div class="panel plist buyers"><div class="ph"><span><b>'+fmt(total)+'</b>Buyers</span><span><b>'+pick+'</b>To Pick</span></div><div class="rows" data-fit="36" data-cap="7" data-max="'+total+'" data-list="buyers">';
   /* new buyers stand under the ones already here: a fetch never moves a row */
   buyers.forEach(function(b){
     var mark=S.came&&NEW_NAMES.indexOf(b.name)>=0?'<span class="new" title="New"></span>':'';
@@ -796,7 +825,7 @@ function walkArea(buyers){
 function ordersScreen(){
   var t=tool(), buyers=buyersNow(), sold=soldOf('p');
   var owed=sum(buyers,function(b){ return b.inBoxes+b.notInBoxes; })-sold, pick=sum(buyers,function(b){ return b.inBoxes; })-sold, gone=sum(buyers,function(b){ return b.notInBoxes; });
-  var h='<div class="head"><h1>'+ic('cart')+'Orders</h1><div class="stats"><span><b>'+owed+'</b>Owed</span><span><b>'+buyers.length+'</b>Buyers</span><span><b>'+pick+'</b>To Pick</span><span><b>'+gone+'</b>Not in Boxes</span></div></div>';
+  var h='<div class="head"><h1>'+ic('cart')+'Orders</h1><div class="stats"><span><b>'+owed+'</b>Owed</span><span><b>'+gone+'</b>Not in Boxes</span></div></div>';
   var fo=t==='filter';
   var bar='<div class="bar"><span class="search-wrap">'+ic('search')+'<input class="field search" data-key="search" placeholder="Buyer or Order" aria-label="Buyer or order">'+kbd('/')+'</span>';
   bar+=addPress(t);
@@ -810,7 +839,7 @@ function ordersScreen(){
   else if(t==='new') h+=joint('#p-add',bar,'New cards',listTool('new','New cards',newHead()));
   else if(t==='filter') h+=joint('#p-filter',bar,'Filter',filterTool());
   else h+=bar;
-  return h+walkArea(buyers);
+  return h+walkArea(buyers,pick);
 }
 
 /* ================= Inventory ================= */
@@ -819,13 +848,13 @@ function manageTool(){
   var top='<div class="mg-top"><label for="f-name">Name</label><input class="field" id="f-name" data-key="name" value="'+esc(d.name)+'" data-first><button class="btn" data-act="rename">Rename</button>';
   if(S.rename) top+='<span class="okink">Renamed</span><button class="btn ghost" data-act="unrename">'+ic('undo')+'Undo</button>';
   top+='<span class="minor">'+[['starts','Section Starts'],['names','Section Names'],['claims','Claims'],['move','Move Cards']].map(function(m){
-    var on=inn===m[0]; return '<button class="btn ghost'+(on?' on':'')+'" data-act="inner" data-in="'+m[0]+'" aria-expanded="'+on+'">'+m[1]+(!on&&unsaved(m[0])?' <span class="warnink">Unsaved</span>':'')+'</button>'; }).join('')+'</span></div>';
+    var on=inn===m[0]; return '<button class="btn ghost hold-w in-'+m[0]+(on?' on':'')+'" data-act="inner" data-in="'+m[0]+'" aria-expanded="'+on+'">'+m[1]+(on?kbd('Esc'):unsaved(m[0])?'<span class="warnink">Unsaved</span>':'')+'</button>'; }).join('')+'</span></div>';
 
   var secs=box.sections.slice(); if(S.added) secs.push({n:14,cards:0});
   var side='<div class="boxside"><div class="ends"><span>Back</span><b>Move a Section</b><span>Front</span></div><div class="segs">';
   secs.forEach(function(s){
     var moved=S.moved&&S.moved.sec===s.n, on=inn==='sec'+s.n;
-    side+='<button class="seg'+(moved?' moved':'')+(on?' on press-danger':'')+'" data-act="inner" data-in="sec'+s.n+'" aria-expanded="'+on+'" aria-label="Move section '+s.n+', '+s.cards+' cards"'+(moved||!s.cards?' disabled':'')+' style="flex:'+Math.max(34,s.cards)+' 1 0"><b>'+s.n+'</b><span>'+(moved?'Moved':s.cards)+'</span></button>';
+    side+='<button class="seg'+(moved?' moved':'')+(on?' on press-danger':'')+'" data-act="inner" data-in="sec'+s.n+'" aria-expanded="'+on+'" aria-label="Move section '+s.n+', '+secCards(s)+' cards"'+(moved||!s.cards?' disabled':'')+' style="flex:'+Math.max(34,s.cards)+' 1 0"><b>'+s.n+'</b><span>'+(on?kbd('Esc'):moved?'Moved':secCards(s))+'</span></button>';
   });
   side+='<button class="seg add" data-act="addsec" aria-pressed="'+S.added+'" title="'+(S.added?'Undo Section 14':'Starts at card '+(box.cards+1))+'"><b>'+(S.added?'<span class="long">Undo </span>14':'+<span class="long"> Section</span> 14')+'</b></button></div></div>';
 
@@ -846,7 +875,7 @@ function manageTool(){
   h+=/^(photos|release|delete)$/.test(inn||'')?joint('[data-in="'+inn+'"]',risks,inn,costTool(inn),{inner:true,risk:true}):risks;
   return h+'</div>';
 }
-var onHand=function(){ return boxOf(WB).cards-(S.moved?S.moved.n:0)-soldOf('s'); };
+var onHand=function(){ return boxOf(WB).cards-(S.moved?S.moved.n:0)-soldIn(WB); };
 /* what he typed stays in its field until he saves or cancels it: Esc loses nothing */
 function formFields(kind){
   var box=boxOf(WB), at=1;
@@ -877,9 +906,9 @@ var goingGrid=function(pics){ return '<div class="rows going" data-fit="196" dat
 var pagerHTML='<span class="pager"><button class="btn" data-act="page" data-v="-1">Previous '+'<span class="kbd">↑</span></button><span class="pg-n"></span><button class="btn" data-act="page" data-v="1">Next <span class="kbd">↓</span></button></span>';
 function secTool(n){
   var sel=boxOf(WB).sections.filter(function(s){ return s.n===n; })[0], into=boxOf(S.draft.dest);
-  return '<div class="q-head"><h3>Move Section '+n+' of '+esc(boxName(WB))+'</h3><div class="q-line"><span>to</span>'+destSelect()+'<span class="nw">as Section '+(into.sections.length+1)+'</span></div><span class="size">'+sel.cards+' Cards</span></div>'+
-    goingGrid(secPics(n,sel.cards))+
-    '<div class="q-foot"><span class="noundo">No Undo</span>'+pagerHTML+'<button class="btn lg" data-act="closeinner" data-first>Keep Here</button><button class="btn lg danger-solid" data-act="movesec" data-n="'+n+'">Move '+sel.cards+' Cards</button></div>';
+  return '<div class="q-head"><h3>Move Section '+n+' of '+esc(boxName(WB))+'</h3><div class="q-line"><span>to</span>'+destSelect()+'<span class="nw">as Section '+(into.sections.length+1)+'</span></div><span class="size">'+secCards(sel)+' Cards</span></div>'+
+    goingGrid(secPics(n,secCards(sel)))+
+    '<div class="q-foot"><span class="noundo">No Undo</span>'+pagerHTML+'<button class="btn lg" data-act="closeinner" data-first>Keep Here</button><button class="btn lg danger-solid" data-act="movesec" data-n="'+n+'">Move '+secCards(sel)+' Cards</button></div>';
 }
 function costTool(kind){
   var name=esc(boxName(WB)), title, size, pics, keep, go;
@@ -894,17 +923,17 @@ function inventoryScreen(){
   var h='<div class="head"><h1>'+ic('box')+'Inventory</h1><div class="views"><span class="on2">List</span><span>Map</span><span>Sets</span></div></div>';
   if(S.boxGone) h+='<div class="bar boxline"><span class="name">'+esc(name)+' Deleted</span></div>';
   else {
-    var line='<div class="bar boxline"><span class="name">'+esc(name)+'</span><span class="figs"><span><b>'+fmt(onHand())+'</b>On Hand</span><span><b>'+(SOLD+soldOf('s'))+'</b>Sold</span><span><b>'+(S.released?0:LISTED)+'</b>Listed</span></span>';
+    var line='<div class="bar boxline"><span class="name">'+esc(name)+'</span><span class="figs"><span><b>'+fmt(onHand())+'</b>On Hand</span><span><b>'+(SOLD+soldIn(WB))+'</b>Sold</span><span><b>'+(S.released?0:LISTED)+'</b>Listed</span></span>';
     line+='<span class="mini" aria-hidden="true">'+box.sections.map(function(s){ return '<i class="'+(S.moved&&S.moved.sec===s.n?'gone':'')+'" style="flex:'+s.cards+' 1 0"></i>'; }).join('')+'</span>';
     line+='<button class="btn w-manage'+(open?' on':'')+'" id="p-manage" data-act="open" data-tool="manage" aria-expanded="'+open+'">'+ic('gear')+'Manage Box '+kbd(open?'Esc':'M')+'</button></div>';
     h+=open?joint('#p-manage',line,'Manage '+name,manageTool()):line;
   }
   var c=K.card;
   h+='<div class="work inv"><div><div class="panel plist boxes">'+P.boxes.filter(function(b){ return !(S.boxGone&&b.name===WB); }).map(function(b){
-    var n=b.name===WB?onHand():b.cards+(S.moved&&S.moved.to===b.name?S.moved.n:0);
+    var n=b.name===WB?onHand():b.cards+(S.moved&&S.moved.to===b.name?S.moved.n:0)-soldIn(b.name);
     return '<button aria-current="'+(b.name===WB)+'"><span class="t">'+esc(boxName(b.name))+'</span><span class="bar2"><i style="width:'+Math.min(100,n/7)+'%"></i></span><span class="c">'+fmt(n)+'</span></button>';
   }).join('')+'</div>';
-  if(!S.boxGone) h+='<div class="panel plist sects"><div class="rows" data-fit="36" data-max="'+box.sections.length+'" data-list="sects">'+box.sections.map(function(s){ return '<div class="row">Section '+s.n+'<span>'+(S.moved&&S.moved.sec===s.n?'Moved':s.cards+' Cards')+'</span></div>'; }).join('')+'</div><div class="more" hidden></div></div>';
+  if(!S.boxGone) h+='<div class="panel plist sects"><div class="rows" data-fit="36" data-max="'+box.sections.length+'" data-list="sects">'+box.sections.map(function(s){ return '<div class="row">Section '+s.n+'<span>'+(S.moved&&S.moved.sec===s.n?'Moved':secCards(s)+' Cards')+'</span></div>'; }).join('')+'</div><div class="more" hidden></div></div>';
   h+='</div>';
   var copies=K.copies.map(function(p,i){ return {p:p,i:i}; }).filter(function(x){ return !(S.boxGone&&x.p.box===WB); });
   var live=copies.filter(function(x){ return !S.sold['s'+x.i]; }).length;
@@ -934,6 +963,8 @@ function reviewScreen(){
   [[q.set,q.market],['Promotional Cards',q.market*14]].forEach(function(a,i){
     h+='<button class="ans" data-act="answer" data-a="'+(i+1)+'" aria-pressed="'+(S.answer===i+1)+'">'+kbd(i+1)+'<span><span class="nm">'+esc(q.name)+'</span><span class="dim">'+esc(a[0])+', '+q.number+'</span></span><span class="pr money">'+money(a[1])+'</span></button>';
   });
+  var w=q.places[0];
+  h+='<div class="where">'+place(w.box,w.section,w.card,'')+near(w)+ruler(w.box,w.section,w.card)+'</div>';
   return h+'</div></div>';
 }
 
@@ -941,9 +972,9 @@ function reviewScreen(){
 function holdDraft(i){ return S.holdDraft[i]||(S.holdDraft[i]={note:'',alert:''}); }
 function holdTool(r,i){
   var d=holdDraft(i);
-  var h='<div class="hold">'+img(r.photo,r.name)+'<div class="holdform"><div class="cons">'+(r.live?fmt(r.live)+(r.live===1?' live copy comes':' live copies come')+' off at the next send':'No send lists it until you release it')+'</div>';
+  var h='<div class="hold">'+img(r.photo,r.name)+'<div class="hcol"><div class="cons">'+(r.live?fmt(r.live)+(r.live===1?' live copy comes':' live copies come')+' off at the next send':'No send lists it until you release it')+'</div>';
   h+='<div class="reasons" role="group" aria-label="Hold and say why">'+REASON_KEYS.map(function(k,n){ return '<button class="why-btn" data-act="reason" data-r="'+k[0]+'"'+(n===0?' data-first':'')+'><span>'+k[1]+'</span>'+kbd(k[2])+'</button>'; }).join('')+'</div>';
-  h+='<div class="extra"><label class="grow">Note<input class="field lg" data-hold="note" value="'+esc(d.note)+'"></label><label>Alert Above $<input class="field lg alert" data-hold="alert" value="'+esc(d.alert)+'" inputmode="decimal"></label></div></div></div>';
+  h+='</div><div class="hcol"><label class="note">Note<textarea class="field" data-hold="note" rows="2">'+esc(d.note)+'</textarea></label><label class="above">Alert Above $<input class="field lg alert" data-hold="alert" value="'+esc(d.alert)+'" inputmode="decimal"></label></div></div>';
   return h;
 }
 function ruleTool(){
@@ -966,14 +997,16 @@ function pfilterTool(){
 }
 function sendTool(){
   var c=tally();
-  return '<div class="slim"><span class="big-t">'+c.fresh+' New Copies</span><span class="big-t">'+c.rises+' Prices Up</span><span class="big-t">'+c.falls+' Prices Down</span>'+(c.off?'<span class="big-t">'+c.off+' Coming Off</span>':'')+'<span class="sp"></span><button class="btn lg" data-act="close">Cancel</button><button class="btn lg primary" data-act="send" data-first>Send to TCGplayer</button></div>';
+  var say=function(n,w){ return '<span class="big-t">'+fmt(n)+' '+w+'</span>'; };
+  /* the first pair adds up to the figure on the press; the second is what changes price */
+  return '<div class="slim sendq"><span class="grp">'+say(c.fresh,'on Unlisted Cards')+say(c.ready-c.fresh,'on Listed Cards')+'</span><span class="grp">'+say(c.rises,'Prices Up')+say(c.falls,'Prices Down')+(c.off?say(c.off,'Coming Off'):'')+'</span><span class="sp"></span><button class="btn lg" data-act="close">Cancel</button><button class="btn lg primary" data-act="send" data-first>Send to TCGplayer</button></div>';
 }
 function pricingScreen(){
   var t=tool(), n=tally();
-  var h='<div class="head"><h1>'+ic('tag')+'Pricing</h1><div class="stats"><span><b>'+n.need+'</b>Need You</span><span><b>'+fmt(n.ready)+'</b>Copies Ready</span><span>Prices '+R.age+'</span></div></div>';
-  var press=function(id,cls,label){ var on=t===id; return '<button class="btn '+cls+(on?' on':'')+'" id="p-'+id+'" data-act="open" data-tool="'+id+'" aria-expanded="'+on+'">'+label+(on?' '+kbd('Esc'):'')+'</button>'; };
+  var h='<div class="head"><h1>'+ic('tag')+'Pricing</h1><div class="stats"><span><b>'+n.need+'</b>Need You</span><span>Prices '+R.age+'</span></div></div>';
+  var press=function(id,cls,label,key){ var on=t===id; return '<button class="btn '+cls+(on?' on':'')+'" id="p-'+id+'" data-act="open" data-tool="'+id+'" aria-expanded="'+on+'">'+label+' '+kbd(on?'Esc':key)+'</button>'; };
   var bar='<div class="bar"><span class="search-wrap">'+ic('search')+'<input class="field search" data-key="psearch" placeholder="Name, Set or Number" aria-label="Name, set or number">'+kbd('/')+'</span>';
-  bar+=press('pfilter','',ic('filter')+'Filter: Need You')+press('rule','',ic('tag')+S.draft.over+'% Over Market')+'<span class="grow"></span>'+(S.sent?'<span class="okink nw">'+fmt(n.ready)+' Copies Sent</span>':press('send',t==='send'?'':'primary','Send '+fmt(n.ready)+' Copies'))+'</div>';
+  bar+=press('pfilter','',ic('filter')+'Filter: Need You','F')+press('rule','',ic('tag')+S.draft.over+'% Over Market','R')+'<span class="grow"></span>'+(S.sent?'<span class="okink nw">'+fmt(n.ready)+' Copies Sent</span>':press('send',t==='send'?'':'primary','Send '+fmt(n.ready)+' Copies','S'))+'</div>';
   if(t==='pfilter') h+=joint('#p-pfilter',bar,'Filter',pfilterTool());
   else if(t==='rule') h+=joint('#p-rule',bar,'Pricing rule',ruleTool());
   else if(t==='send') h+=joint('#p-send',bar,'Send',sendTool());
@@ -981,8 +1014,9 @@ function pricingScreen(){
   h+='<div class="table"><div class="th"><span></span><span>Card</span><span>Why It Needs You</span><span class="r">Market<span class="low2">Lowest</span></span><span class="r">Lowest</span><span class="r">Your Price</span><span class="r">On Hand</span><span></span></div>';
   ROWS.forEach(function(r,i){
     var open=t&&t.row===i, held=S.held[i];
-    var why=held?'<span class="why held">Held: '+REASON_KEYS.filter(function(k){ return k[0]===held.reason; })[0][1]+(held.note?', '+esc(held.note):'')+(held.alert?', Alert Above $'+esc(held.alert.replace('$','')):'')+'</span>':'<span class="why">'+R.why[r.why].words+'</span>';
-    var why2=why.replace('class="why','class="why2');
+    var said=held?[held.note?esc(held.note):'',held.alert?'Alert Above $'+esc(held.alert.replace('$','')):''].filter(Boolean).join(', '):'';
+    var why=held?'<span class="why held">Held: '+REASON_KEYS.filter(function(k){ return k[0]===held.reason; })[0][1]+(said?'<span class="said2">'+said+'</span>':'')+'</span>':'<span class="why">'+R.why[r.why].words+'</span>';
+    var why2=why.replace('class="why ','class="why2 ').replace('class="why"','class="why2"');
     var btn=held?'<button class="btn holdbtn" data-act="release-row" data-i="'+i+'">'+ic('undo')+'Release</button>'
       :'<button class="btn holdbtn'+(open?' on':'')+'" data-act="hold" data-i="'+i+'" aria-expanded="'+!!open+'">Hold '+kbd(open?'Esc':'H')+'</button>';
     var row='<div class="tr" data-row="'+i+'" tabindex="'+(S.row===i?0:-1)+'">'+img(r.photo,'',i>14)+'<span style="min-width:0"><div class="nm">'+esc(r.name)+'</div><div class="sn">'+r.number+' '+esc(r.set)+(r.foil?', Foil':'')+'</div>'+why2+'</span>'+why+'<span class="mk r">'+money(r.market)+'<span class="low2">'+(r.low!=null?money(r.low):'None')+'</span></span><span class="mk r">'+(r.low!=null?money(r.low):'None')+'</span><input class="field pf" data-key="pf'+i+'" value="'+Number(r.next).toFixed(2)+'" aria-label="Price of '+esc(r.name)+'"'+(held?' disabled':'')+'><span class="r mk">'+r.onHand+'</span>'+btn+'</div>';
@@ -1037,10 +1071,13 @@ function fit(){
     if(t){
       var below=t.getBoundingClientRect().bottom-el.parentNode.getBoundingClientRect().bottom+10;
       var avail=window.innerHeight-el.getBoundingClientRect().top-below;
-      n=Math.max(Math.min(3,max),Math.min(max,Math.floor(avail/h)));
+      /* the room is taken for the whole list, so a filter never shrinks the tool or its card */
+      var full=+el.getAttribute('data-full')||max;
+      n=Math.max(Math.min(3,full),Math.min(full,Math.floor(avail/h)));
       /* a tool's long list ends at the window's foot: the rows share what is left */
-      if(el.querySelector('.lr')) el.style.setProperty('--lr',(n<max?(h=Math.floor(avail/n)):h)+'px');
+      if(el.querySelector('.lr')) el.style.setProperty('--lr',(n<full?(h=Math.floor(avail/n)):h)+'px');
     } else {
+      el.style.marginTop='';
       var top=el.getBoundingClientRect().top+window.scrollY, room=window.innerHeight-top-30;
       /* a tool that fills the window: the work under it keeps its own size */
       var j=$(':scope > .joint > .fold',app);
@@ -1049,7 +1086,11 @@ function fit(){
       var cap=narrow&&+el.getAttribute('data-cap'); if(cap) n=Math.min(n,cap);
       if(more&&n<max) n=Math.min(n,Math.floor((room-24)/h));
       /* under an open tool a list with no room for one row shows its count, never half a row */
-      n=Math.max(j?0:1,Math.min(max,n));
+      n=Math.max(j?0:1,Math.min(max,el.children.length,n));
+      if(narrow&&j&&top<window.innerHeight&&top+n*h>window.innerHeight){
+        var whole=Math.floor((window.innerHeight-top-24)/h);
+        if(whole>=1) n=whole; else el.style.marginTop=(window.innerHeight-top+2)+'px';
+      }
     }
     el.style.height=(n*h)+'px';
     if(el.scrollHeight>el.clientHeight) el.scrollTop=(S.listTop[id]||0)*h;
@@ -1059,6 +1100,8 @@ function fit(){
     countMore(el,h);
   });
   $$('.lt-body .view',app).forEach(function(v){ var l=$('.rows',v.parentNode); v.style.height=l.style.height; sizeView(v,l); });
+  var long=$(':scope > .joint',app);
+  if(long&&$('.lt',long)){ long.style.marginBottom=''; var free=window.innerHeight-(long.getBoundingClientRect().bottom+window.scrollY); if(free>-4&&free<130) long.style.marginBottom=Math.max(24,free+8)+'px'; }
 }
 /* the card's name shrinks before it is ever cut */
 function titles(){
@@ -1072,9 +1115,11 @@ function titles(){
 function countMore(el,h){
   var more=el.nextElementSibling; if(!more||!more.classList.contains('more')) return;
   /* a list that does not show all keeps the line, so nothing shrinks when he reaches its end */
-  var left=+el.getAttribute('data-max')-Math.round((el.scrollTop+el.clientHeight)/h);
+  var seen=Math.round((el.scrollTop+el.clientHeight)/h), left=+el.getAttribute('data-max')-seen;
   more.hidden=+el.getAttribute('data-max')*h<=el.clientHeight+1;
-  more.textContent=left>0?left+' More':'';
+  /* new buyers under the fold are named, and one press brings them up */
+  var fresh=[].slice.call(el.children,seen).filter(function(c){ return c.querySelector('.new'); }).length;
+  more.innerHTML=left<=0?'':fresh?'<button class="below" data-act="below"><i class="new"></i>'+(fresh===left?fmt(left)+' New Below':fmt(left)+' More, '+fresh+' New')+'</button>':fmt(left)+' More';
 }
 /* pictures of cards: each tile is the card's own shape, the rows are whole, the count says where he is */
 function fitGrid(el){
@@ -1119,19 +1164,24 @@ function turnPage(d){
 function rowHeight(){
   var th=$('.th',app); if(!th) return;
   var j=$(':scope > .joint > .fold',app);
-  var top=th.getBoundingClientRect().bottom+window.scrollY-(j?j.offsetHeight:0);
+  var top=$('.table',app).getBoundingClientRect().top+window.scrollY+th.offsetHeight-(j?j.offsetHeight:0);
   var avail=window.innerHeight-top, n=Math.max(1,Math.floor(avail/64));
   app.style.setProperty('--row-h',(avail/n)+'px');
 }
-/* an open hold takes whole rows of room, so the rows under it still end whole */
+/* an open hold takes whole rows of room, and the card takes all of its height.
+   Above its row, the page scrolls by that room: the head of the table stays, and the
+   first row under it starts whole. */
 function wholeRows(){
   var j=$('.pricejoint',app); if(!j) return;
-  var row=$('.tr',j).getBoundingClientRect().height, t=$('.tool',j), im=$('.hold>img',j); t.style.minHeight=''; if(im) im.style.width='';
-  var extra=j.getBoundingClientRect().height-row, add=Math.ceil((extra-1)/row)*row-extra;
-  if(add<=0) return;
-  /* the room left over goes to the card */
-  var tall=t.getBoundingClientRect().height+add;
-  if(im) im.style.width=Math.min(200,(im.getBoundingClientRect().height+add)*330/461)+'px';
+  var row=$('.tr',j).getBoundingClientRect().height, t=$('.tool',j), im=$('.hold>img',j), narrow=window.innerWidth<=1100;
+  t.style.minHeight=''; im.style.width='';
+  var room=j.getBoundingClientRect().height-row, frame=room-t.getBoundingClientRect().height;
+  var least=Math.max(narrow?250:312,room), take;
+  if(j.classList.contains('up')){ var start=$('.table',app).getBoundingClientRect().top+window.scrollY-S.base; take=start+Math.ceil((least-start)/row)*row; }
+  else take=Math.ceil((least-1)/row)*row;
+  var tall=take-frame, pad=t.firstElementChild;
+  var inner=tall-(t.getBoundingClientRect().height-pad.getBoundingClientRect().height)-8;
+  im.style.width=(inner*330/461)+'px';
   t.style.minHeight=tall+'px';
 }
 
@@ -1167,12 +1217,13 @@ function pressSel(id,row){
 function chooseSide(sel){
   if(S.screen!=='pricing'||!tool()||tool().row===undefined) return;
   var t=$('#tool'), j=t.closest('.joint');
-  if(j.getBoundingClientRect().bottom>window.innerHeight-4 && $('.tr[data-row="'+tool().row+'"]').getBoundingClientRect().top-t.offsetHeight-16>0){
+  if(j.getBoundingClientRect().bottom>window.innerHeight-4 && $('.tr[data-row="'+tool().row+'"]').getBoundingClientRect().top-t.offsetHeight-52>0){
     keepStill(sel,function(){ S.up.pricing=true; });
   }
 }
 function openTool(id,row,anim){
   var sel=pressSel(id,row);
+  S.base=window.scrollY;
   keepStill(sel,function(){
     S.tool[S.screen]=row===undefined?id:{id:'hold',row:row}; S.inner[S.screen]=null; S.up[S.screen]=false;
     if(row!==undefined) S.row=row;
@@ -1217,9 +1268,9 @@ function startFetch(){
     if(S.screen==='orders') render(); else { S.landedAway=true; railEl.innerHTML=rail(); }
   },600);
 }
-function sell(k,btn){
+function sell(k,box,sec){
   var back=!!S.sold[k], sel='[data-act="sell"][data-k="'+k+'"]';
-  keepStill(sel,function(){ if(back) delete S.sold[k]; else S.sold[k]=Date.now(); });
+  keepStill(sel,function(){ if(back) delete S.sold[k]; else S.sold[k]={at:Date.now(),box:box,sec:sec}; });
   var b=focusOn(sel);
   if(!back&&b&&!reduced.matches) for(var i=0;i<5;i++){ var s=document.createElement('span'); s.className='bill'; s.style.cssText='--dx:'+((i-2)*16)+'px;--dy:'+(-(40+(i%3)*14))+'px;--rot:'+((i%2?1:-1)*(20+i*8))+'deg'; s.innerHTML=ic('bill'); s.addEventListener('animationend',function(){ this.remove(); }); b.style.position='relative'; b.style.overflow='visible'; b.appendChild(s); }
 }
@@ -1257,7 +1308,7 @@ document.addEventListener('click',function(e){
   else if(a==='close') closeTool();
   else if(a==='doneform'){ var kind=inner(); if(S.formDraft[kind]){ S.formSaved[kind]=Object.assign({},S.formSaved[kind],S.formDraft[kind]); delete S.formDraft[kind]; } closeInner(); }
   else if(a==='pickrow'){ select(i); var l=el.closest('.rows'); l.focus({preventScroll:true}); }
-  else if(a==='sell') sell(el.getAttribute('data-k'));
+  else if(a==='sell') sell(el.getAttribute('data-k'),el.getAttribute('data-box'),+el.getAttribute('data-sec'));
   else if(a==='fetch'){ S.inner.orders=null; if(tool()==='new') S.tool.orders='add'; startFetch(); keepStill('#p-add',function(){}); focusOn('#tool [data-first]')||focusOn('#p-add'); }
   else if(a==='signin'){
     /* the sign-in folds itself once it is renewed: the next arrow goes on down the walk */
@@ -1268,6 +1319,7 @@ document.addEventListener('click',function(e){
   else if(a==='card') keepStill(sig(el),function(){ S.card=i; S.listTop.copies=0; });
   else if(a==='filter'){ S.sel.band=0; S.listTop.band=0; keepStill(sig(el),function(){ S.filter.band=el.getAttribute('data-f'); }); focusOn(sig(el)); }
   else if(a==='show') keepStill('#p-filter',function(){ d.show=el.getAttribute('data-v'); });
+  else if(a==='below'){ var bl=el.closest('.plist').querySelector('.rows'); bl.scrollTop=bl.scrollHeight; }
   else if(a==='stand') keepStill('#p-add',function(){ S.stood=!S.stood; });
   else if(a==='readpaste'){ keepStill('#p-add',function(){ S.pasted=true; }); focusOn('[data-key="paste"]'); }
   else if(a==='page'){ if(el.getAttribute('aria-disabled')!=='true') turnPage(+el.getAttribute('data-v')); }
@@ -1308,7 +1360,9 @@ document.addEventListener('focusin',function(e){
   var row=e.target.closest('.tr[data-row]');
   if(row){ S.row=+row.getAttribute('data-row'); $$('.tr[data-row]',app).forEach(function(r){ r.tabIndex=r===row?0:-1; }); }
 });
+var headStuck=function(){ var th=$('.th',app); if(th) th.classList.toggle('stuck',th.getBoundingClientRect().top<=0); };
 document.addEventListener('scroll',function(e){
+  headStuck();
   var t=e.target; if(!t||!t.classList||!t.classList.contains('rows')||!t.firstElementChild) return;
   var grid=t.classList.contains('going'), h=grid?+t.getAttribute('data-step'):t.firstElementChild.offsetHeight;
   S.listTop[t.getAttribute('data-list')]=Math.round(t.scrollTop/h);
@@ -1338,7 +1392,7 @@ document.addEventListener('keydown',function(e){
     return;
   }
   var typing=/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)&&tg.type!=='checkbox';
-  if(e.key==='Enter'&&t&&t.row!==undefined&&tg.hasAttribute('data-hold')){ e.preventDefault(); hold('bullish'); return; }
+  if(e.key==='Enter'&&!e.shiftKey&&t&&t.row!==undefined&&tg.hasAttribute('data-hold')){ e.preventDefault(); hold('bullish'); return; }
   if(e.key==='Enter'&&tg.getAttribute('data-key')==='paste'&&S.draft.paste){ e.preventDefault(); $('[data-act="readpaste"]',app).click(); return; }
   if(typing) return;
   /* a question's pictures turn by the arrows */
@@ -1368,12 +1422,13 @@ document.addEventListener('keydown',function(e){
   if(S.screen==='orders'){
     if(key==='a') toggle(S.came?'new':'add');
     else if(key==='f') toggle('filter');
-    else if(key==='u'){ var ks=Object.keys(S.sold).filter(function(k){ return k[0]==='p'; }).sort(function(a,b){ return S.sold[a]-S.sold[b]; }); if(ks.length) sell(ks[ks.length-1]); }
+    else if(key==='u'&&lastSold('p')) sell(lastSold('p'));
   }
   else if(S.screen==='inventory'){
     if(key==='m'&&!S.boxGone) toggle('manage');
-    else if(key==='u'){ var sk=Object.keys(S.sold).filter(function(k){ return k[0]==='s'; }).sort(function(a,b){ return S.sold[a]-S.sold[b]; }); if(sk.length) sell(sk[sk.length-1]); }
+    else if(key==='u'&&lastSold('s')) sell(lastSold('s'));
   }
+  else if(S.screen==='pricing'&&{f:'pfilter',r:'rule',s:'send'}[key]){ if(key!=='s'||!S.sent) toggle({f:'pfilter',r:'rule',s:'send'}[key]); }
   else if(S.screen==='pricing'&&key==='h'){
     var row=tg.closest('.tr[data-row]'); if(!row) return; e.preventDefault();
     var n=+row.getAttribute('data-row');
@@ -1389,7 +1444,7 @@ window.addEventListener('resize',function(){ fit(); joints(); });
 var STATES={
   rest:{},
   orders:{tool:'add'},
-  fetching:{fetch:{n:9,of:15}, card:1, sold:{'p1-0-0':1}},
+  fetching:{fetch:{n:9,of:15}, card:1, sold:{'p1-0-0':{at:1,box:'ME01 C/UC',sec:1}}},
   came:{came:true, tool:'new', sel:{new:2}, seen:['new',2]},
   signin:{signin:true, tool:'add'},
   box:{screen:'inventory', tool:'manage'},
