@@ -6754,7 +6754,7 @@ export function CaptureScreen() {
     // A note that counts cards behind S asks for them itself. After a saved card it counts none.
     const uncounted = waitingCards === 0 || note.savedSince === true
     /* A kept card behind S is among those the note counts, so one ask names them all. */
-    const late = Math.max(waitingCards, keptBehind)
+    const late = 1
     const passedAfter = uncounted
       ? behindFeed
       : keptBehind === 0

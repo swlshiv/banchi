@@ -3155,6 +3155,44 @@ def check_empty_section_starts(checks: Checks) -> None:
             "(j) S behind a pick, the newest card removed, then U: the divider of that S still goes",
         )
 
+    # A screen that did not see the delete names the divider by the key that S answered with.
+    for deletes in ((3,), (3, 2)):
+        with isolated_home():
+            shelf(3)
+            capture_server.do_open_section(1, dict())
+            made = master.divider_key(layout()[-1])
+            for index in deletes:
+                remove(index)
+            scope = master.divider_key(layout()[-1])
+            undone = answered(lambda: capture_server.do_close_section(1, made) and layout())
+            checks.equal(
+                (scope != made, undone), (True, []),
+                f"(j) S, then the newest card removed {len(deletes)} time(s) elsewhere, then U by the old key",
+            )
+
+    with isolated_home():
+        shelf(3)
+        capture_server.do_open_section(1, dict())
+        s_after_first()
+        made = master.divider_key(layout()[1])
+        remove(3)
+        scope = master.divider_key(layout()[1])
+        undone = answered(lambda: capture_server.do_close_section(1, made) and layout())
+        checks.equal(
+            (scope != made, undone), (True, [1, 3]),
+            "(j) S behind a pick, the newest card removed elsewhere, then U by the old key",
+        )
+
+    # A rewrite with no line of its own between S and the delete: an old key names no divider any more.
+    lines = [
+        {"freed": True, "sections_from": [1.0, 2.0, 4.0], "sections_to": [1.0, 2.0, 3.0]},
+        {"sections_from": [1.0], "sections_to": [1.0, 4.0]},
+    ]
+    checks.equal(
+        answered(lambda: master.made_before_deletes(lines, 4.0)[1]), 4.0,
+        "(j) control: after a rewrite with no line, the asked key is not mapped onto another divider",
+    )
+
 
 def check_s_refuses_empty_last_section(checks: Checks) -> None:
     """S refuses while the last section holds no card ON HAND, so two empty sections in a row
