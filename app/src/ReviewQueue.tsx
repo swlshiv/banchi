@@ -2918,7 +2918,7 @@ function GroupConfirm({
                     so a left-out copy keeps its pill unseen and nothing moves. */}
                 {!clarified ? null : (
                   <span className="review-group-dear">
-                    {!dear ? null : figure === null ? (
+                    {!dear || out ? null : figure === null ? (
                       <Pill tone="warn" size="sm" icon="alert" className={out ? 'bn-unseen' : ''} title="A listing ruled out for this copy has no market price">
                         Ruled out, no price
                       </Pill>
@@ -2949,7 +2949,7 @@ function GroupConfirm({
                     aria-pressed={out}
                     onClick={(event) => {
                       /* A double press is one press: its second click would put the copy back. */
-                      if (event.detail < 2) onLeaveOut(row.entry.position)
+                      onLeaveOut(row.entry.position)
                       /* A pointer press leaves no focus here: the next Enter is the answer's, not a second press that
                          puts the copy back. A keyboard press keeps its place. */
                       if (event.detail > 0) event.currentTarget.blur()
