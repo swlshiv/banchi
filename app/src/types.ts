@@ -2509,7 +2509,7 @@ export type PricingSku = {
   /** True while a copy held for a disputed read is not yet in Review: a send puts it there, so Send stays on with no
    *  copy ready. Only the pricing worklist answers it. */
   held_to_queue?: boolean
-  /** The sentence about this SKU's copies held for a disputed read, or `null`. It counts them. The row draws it,
+  /** The sentence about this SKU's copies held for a disputed read or with no listing now, or `null`. It counts them. The row draws it,
    *  whether or not other copies go, except under the heading `nothing_to_add` files it under. Only the pricing
    *  worklist answers it. */
   held_for_read?: string | null
@@ -2697,7 +2697,7 @@ export type RosterRun = RunSummary & {
 
 /** A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR RUN WAS JOINED: the run, the first places by
  *  name, and how many more. `waiting` where each of them already waits in Review. `rematch` where the join
- *  matches a card again, one that lost its listing to an emptied claim. Rides a `join_first` refusal's `data.join`. */
+ *  matches a card again, one that lost its listing to a claim. Rides a `join_first` refusal's `data.join`. */
 export type JoinOwed = { run: string; places: string[]; keys?: string[]; more: number; created_at: string | null; waiting?: boolean; rematch?: boolean }
 
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards

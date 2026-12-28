@@ -356,7 +356,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
 
 /** A send stopped because cards changed after their batch was joined. It names them and the batch, and offers the
  *  join, which is free and safe to press twice. The join puts each card named in Review, so a send then leaves it
- *  out, save a card that lost its listing to an emptied claim, which the join matches again (`rematch`). A card
+ *  out, save a card that lost its listing to a claim, which the join matches again (`rematch`). A card
  *  whose listing a claim took off waits in Review before the join, and can be answered there. A join
  *  that works changes what is ready to send, so the plan is read again (`onJoined`), and the notice says what the
  *  next send does with each named card (`server/pipeline_routes.py` `_next_send_of`). A join the server turns
@@ -413,7 +413,7 @@ function JoinFirst({
   const several = join.places.length + join.more > 1
   const them = several ? 'them' : 'it'
   const waits = `${cards} ${several ? 'wait' : 'waits'} in Review. Answer ${them} there, or join ${batch} again`
-  /* A join matches a card that lost its listing to an emptied claim (`rematch`), so it does not say Review holds it. */
+  /* A join matches a card that lost its listing to a claim (`rematch`), so it does not say Review holds it. */
   const rematch = join.rematch === true
   const keys = next === null ? [] : (join.keys ?? [])
   const among = (some: readonly string[] | undefined) => keys.filter((key) => some?.includes(key))
