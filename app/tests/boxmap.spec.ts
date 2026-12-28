@@ -1547,6 +1547,7 @@ async function stubCards(page: Page): Promise<void> {
   await page.route(/\/inventory\/2$/, (route) =>
     route.fulfill({ json: inv(2, [[1, 'm1', 1, 1], [2, 'm2', 1, 2], [16, 'p1', 2, 16]]) }),
   )
+  await page.route(/\/inventory\/3$/, (route) => route.fulfill({ json: inv(3, [[1, 'o1', 1, 1]]) }))
 }
 
 test('a lifted section shows its cards, and a range queues into the draft (no write until Confirm)', async ({ page }) => {
@@ -1924,8 +1925,40 @@ for (const width of TWO_WIDTHS) {
 
   test(`the choice of what moves stays after a box is picked, until the drop (${width})`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
+    await stubCards(page)
     const sent = await openShelf(page)
     await page.getByRole('button', { name: 'Layout' }).click()
+    const lift = page.getByRole('region', { name: 'Move sections' })
+    const inside = lift.getByRole('button', { name: /^Another Place in/ })
+    const down = lift.getByRole('button', { name: /^Put Down\b/ })
+    /* A choice that leaves what moves no place in its own box lets that box go, so the bar asks for one again. */
+    const asksAgain = async (route: string) => {
+      await expect.soft(lift, `${route}: the bar asks for a gap and none is left`).toContainText('Which box does it go to?')
+      await expect.soft(inside, `${route}: the box still offers a place inside itself`).toHaveCount(0)
+    }
+
+    await page.getByRole('button', { name: 'Move section Old of Old Box' }).click()
+    await lift.getByRole('button', { name: 'Some Cards' }).click()
+    await page.getByRole('list', { name: 'The cards in this section' }).getByRole('button', { name: /o1/ }).click()
+    await inside.click()
+    await lift.getByRole('button', { name: 'This Section' }).click()
+    await asksAgain('a box of one section, cards then the section')
+    await down.click()
+
+    await page.getByRole('button', { name: 'Move section Commons of RB Origins' }).click()
+    await inside.click()
+    await lift.getByRole('button', { name: 'This and the 2 After It' }).click()
+    await asksAgain('the first section and every one after it')
+    await down.click()
+
+    /* Control: sections that are not the whole box keep their place inside it. */
+    await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+    await inside.click()
+    await lift.getByRole('button', { name: 'This and the Next' }).click()
+    await expect(inside, 'control: part of a box keeps its own box').toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: /just on the far side of Commons/ }), 'control: part of a box keeps a gap').toBeVisible()
+    await down.click()
+
     await liftToMixed(page)
     const whole = page.getByRole('button', { name: 'The Whole Box' })
     await expect(whole, 'the choice of what moves went when the box was picked').toBeVisible()
