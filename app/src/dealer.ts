@@ -307,6 +307,7 @@ export function createDealer({
    * that is not proven only holds the next push after a COMPLETE, since END says no card left the hopper. While a
    * stopped run's card is owed, either belongs to that card. */
   const sighted = (landed: boolean) => {
+    if (!landed) return
     if (owed?.answer === 'complete') {
       if (landed) owedFor(SAVE_WAIT_MS)
       return
@@ -479,7 +480,7 @@ export function createDealer({
      *  a START is still in the air. An ask from the camera's fire means a card may be there, granted or not. It is
      *  no landing, so it counts no card. `camera: false`, a press, only asks. */
     mayPhotograph(camera = true): boolean {
-      if (camera) sighted(false)
+      if (camera) sighted(true)
       if (owed?.answer === 'complete') return true // a stopped run's landed card is still owed its photo, even to a run begun since
       if (state !== 'dealing') {
         if (!awaiting) return true
