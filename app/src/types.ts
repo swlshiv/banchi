@@ -5143,6 +5143,8 @@ export type SendSummary = {
   /** Copies this press took off TCGplayer (a negative row), for cards the owner holds or for one
    *  master-set pull. 0 when none. */
   taken_off: number
+  /** Of `taken_off`, the copies no live read has settled or found still for sale. An answer without it reads as all of them. */
+  taken_off_outstanding?: number
   /** The cards those copies are of, by name, where the receipt holds one. */
   taken_off_names?: readonly string[]
   /** True when the take-off is a master-set pull's: its card was retired, and is not held. */

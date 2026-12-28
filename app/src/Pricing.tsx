@@ -316,6 +316,10 @@ const LASTING_REASONS: ReadonlySet<string> = new Set([
   'below_floor', 'not_live', 'sold_out', 'already', 'unchanged', 'earlier_lower', 'unreadable', 'duplicate', 'not_in_worklist',
 ])
 
+const batchesKey = (runs: readonly string[]): string => [...runs].sort().join('\n')
+/** No price change is known to have no file. */
+const NO_FILE: { readonly batches: string; readonly skus: ReadonlySet<string> } = { batches: '', skus: new Set() }
+
 /** THE LIVE TAB'S TWO LENSES (D103): the rule's picks (`offered`, and `deferred`, which also
  *  qualified), and the rows it passed over. One predicate, so a lens's count and its rows agree. */
 function liveLens(standing: string | undefined): 'offered' | 'refused' {
@@ -1234,10 +1238,13 @@ export function Pricing() {
   const [pricesRead, setPricesRead] = useState<PricesRead>('read')
   /** Listings this load filed at the rule, each as a re-read now gives it with a suggestion (`rereadTicks`). */
   const [afterReload, setAfterReload] = useState<readonly LiveListing[]>([])
-  /** Price changes a press or its receipt named as having no file to ride in: this screen counts and names them no more. */
-  const [noFile, setNoFile] = useState<ReadonlySet<string>>(() => new Set())
-  const noteNoFile = useCallback((skus: readonly string[]) => {
-    if (skus.length > 0) setNoFile((was) => new Set([...was, ...skus]))
+  /** Price changes a press or its receipt named as having no file to ride in, under the batches that press named: whether a
+   *  card has a file depends on them. */
+  const [noFile, setNoFile] = useState(NO_FILE)
+  const noteNoFile = useCallback((skus: readonly string[], runs: readonly string[]) => {
+    if (skus.length === 0) return
+    const batches = batchesKey(runs)
+    setNoFile((was) => ({ batches, skus: new Set([...(was.batches === batches ? was.skus : []), ...skus]) }))
   }, [])
   /** The saves that move a rule or a floor, sent and answered. A read is current only when it began after the last answered. */
   const figureSaves = useRef({ sent: 0, answered: 0 })
@@ -1627,7 +1634,7 @@ export function Pricing() {
       void refreshList()
     }
     /* His own read asks again whether each card has a file. */
-    setNoFile(new Set())
+    setNoFile(NO_FILE)
     void load(picked, hashStamp, true)
   }, [hashStamp, load, picked, refreshList])
 
@@ -3155,8 +3162,13 @@ export function Pricing() {
     latestRows.current = rows
   }, [rows])
 
-  /* EVERY PRICE CHANGE THE PRESS NAMES: the run rows' and the live listings'. One named as having no file is not among them. */
-  const changes = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => !noFile.has(change.sku)), [priceChanges, listedChanges, noFile])
+  /* EVERY PRICE CHANGE THE PRESS NAMES: the run rows' and the live listings'. One named as having no file at these batches is
+     left out of the press, and is said to be. */
+  const noFileHere = noFile.batches === batchesKey(loaded) ? noFile.skus : NO_FILE.skus
+  const [changes, leftOut] = useMemo(() => {
+    const named = [...priceChanges, ...listedChanges]
+    return [named.filter((change) => !noFileHere.has(change.sku)), named.filter((change) => noFileHere.has(change.sku))]
+  }, [priceChanges, listedChanges, noFileHere])
 
   /* THE SEND BAR'S FIGURES, as the mockup's `tally` counts them, in whole cents: new copies at their price,
      live prices that rise or fall, and new copies at a price the owner typed. A copy waiting on a tick, a kept-off
@@ -4627,8 +4639,10 @@ export function Pricing() {
   )
 
   /* WHAT THE PRESS DOES AT TCGPLAYER, made once: the headline, figures, tiles, press and lists draw it, and the press posts it. */
-  const carries: PressCarries = { copies: progress.outCopies, prices: changes, moves: liveMoves, takes: owedTakeOffs.held }
+  const carries: PressCarries = { copies: progress.outCopies, prices: changes, moves: liveMoves, takes: owedTakeOffs.held, leftOut }
 
+  /* AN OWED LIST THAT COULD NOT BE READ SAYS NOTHING OF WHAT COMES OFF, so no words here call that clear. */
+  const takesUnread = owedTakeOffs.failure !== null
   /* THE HELD CARDS STILL FOR SALE (D100), off the server: one of a game with no loaded batch draws no
      row, and is counted all the same. */
   const heldForSale = copiesTaken(carries.takes)
@@ -4638,7 +4652,7 @@ export function Pricing() {
      its receipt says that those copies may still be for sale. */
   const mayBeForSale = (sends.status?.sends ?? [])
     .filter((send) => send.state === 'sending' || send.state === 'unknown' || send.state === 'written' || (send.state === 'waiting' && send.turned_away > 0))
-    .reduce((sum, send) => (send.master_set_pull ? sum : sum + send.taken_off), 0)
+    .reduce((sum, send) => (send.master_set_pull ? sum : sum + (send.taken_off_outstanding ?? send.taken_off)), 0)
   /* KEPT OFF IS EVERY SAVED HOLD, with a row here or not and a live copy or not, and every held card the server names. */
   const keptOff = new Set([
     ...Object.entries(book?.skus ?? {}).flatMap(([sku, answer]) => (isWithheld(answer?.value) ? [sku] : [])),
@@ -4658,13 +4672,14 @@ export function Pricing() {
      are no wider than the room the line holds, so the bar is no taller for them. */
   const keptWords =
     [
-      heldForSale > 0 ? `${count(heldForSale, 'copy', 'copies')} ${heldForSale === 1 ? 'comes' : 'come'} off` : null,
+      takesUnread ? 'what comes off was not read' : null,
+      !takesUnread && heldForSale > 0 ? `${count(heldForSale, 'copy', 'copies')} ${heldForSale === 1 ? 'comes' : 'come'} off` : null,
       unfiledForSale > 0 ? `${count(unfiledForSale, 'copy', 'copies')} still for sale` : null,
       keptOff > 0 && mayBeForSale > 0 ? `${count(mayBeForSale, 'copy', 'copies')} may still be for sale` : null,
     ]
       .filter((part): part is string => part !== null)
       .join(', ') || 'not in this send'
-  const heldOff = <HeldOffList takes={carries.takes} cards={cards} />
+  const heldOff = <HeldOffList takes={takesUnread ? [] : carries.takes} cards={cards} />
 
   /* THE SEND BAR'S THREE TILES (the owner's Preflight pick): where pricing stands before the one
      press, from the same figures the line said. Each link shows the rows its tile counts, so it
@@ -4680,9 +4695,9 @@ export function Pricing() {
     rows.filter((row) => {
       /* A HELD 'unlisted' ANSWER IS A STRING AND A HOLD, not a typed price: the held tile counts it. */
       const answer = answerFor(row)
-      if (readsAsSuggestion(row.sku) || isWithheld(answer) || noFile.has(row.sku)) return false
+      if (readsAsSuggestion(row.sku) || isWithheld(answer) || noFileHere.has(row.sku)) return false
       return (listed.has(row.sku) || !addsNoCopy(row)) && offerPrice(row) === null && typeof answer === 'string'
-    }).length + priceChanges.filter((change) => change.source !== 'suggested' && !noFile.has(change.sku)).length
+    }).length + priceChanges.filter((change) => change.source !== 'suggested' && !noFileHere.has(change.sku)).length
   const showRows = (picks: typeof facetPicks, held: boolean) => {
     setQuery('')
     setFilterHeld(held)
@@ -4723,7 +4738,9 @@ export function Pricing() {
       {pricedTile}
       <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`This send takes off ${ROOM_COUNT} copies. Show`}>
         {/* WHAT THE PRESS DOES, and what may still be for sale that it does not settle. */}
-        {heldForSale > 0 ? (
+        {takesUnread ? (
+          'Could not read what comes off.'
+        ) : heldForSale > 0 ? (
           <>
             {`This send takes off ${count(heldForSale, 'copy', 'copies')}.`}
             {mayBeForSale > 0 ? ` ${count(mayBeForSale, 'more copy', 'more copies')} may still be for sale.` : null} {heldOff}

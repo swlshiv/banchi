@@ -956,6 +956,8 @@ def _summary(
         "held": stamp in held,
         # THE COPIES THIS PRESS TOOK OFF TCGPLAYER for held cards (D100, the owner's ruling).
         "taken_off": sum((record.get("taken_off") or {}).values()),
+        # OF THOSE, WHAT MAY STILL BE FOR SALE: a settled one is off, and a lapsed one is owed again.
+        "taken_off_outstanding": sum(_open_takes(record).values()),
         "taken_off_names": [
             name for sku in (record.get("taken_off") or {}) if (name := (record.get("names") or {}).get(sku))
         ],
@@ -3700,6 +3702,12 @@ def _price_check(
     }
 
 
+def _open_takes(record: dict) -> Dict[str, int]:
+    """SKU -> copies of each take-off on this receipt that no live read has settled or lapsed."""
+    closed = set(record.get("take_settled") or []) | set(record.get("take_lapsed") or [])
+    return {sku: int(n) for sku, n in (record.get("taken_off") or {}).items() if sku not in closed}
+
+
 def _outstanding_takes(receipts: Optional[Sequence[Tuple[str, dict]]] = None) -> set:
     """The SKUs with a take-off outstanding: written (a press or a download) and neither settled
     by a live read nor lapsed as never landed. A failed press wrote nothing that can land.
@@ -3708,9 +3716,7 @@ def _outstanding_takes(receipts: Optional[Sequence[Tuple[str, dict]]] = None) ->
     for _stamp, record in _receipts() if receipts is None else receipts:
         if record.get("failure") or record.get("taken_back_at"):
             continue
-        for sku in record.get("taken_off") or {}:
-            if sku not in (record.get("take_settled") or []) and sku not in (record.get("take_lapsed") or []):
-                out.add(sku)
+        out.update(_open_takes(record))
     return out
 
 

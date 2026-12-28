@@ -49,10 +49,12 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   copies that go, the prices that change, the live copies that move and the held copies that come off. The
   headline, the figures, the tiles, the press and its lists draw it, and the press posts it. The press counts
   copies and price changes, never SKUs, and names the copies that come off. "Show" beside that count lists them by card.
-  A take-off that is not confirmed, or was turned away, reads as copies that may still be for sale. A price
-  change named as having no file leaves the counts. After a rule press, the price list's line says how many more
-  price changes show after a reload: not a card kept off, an unticked listing or a saved price. The Review warning
-  counts each card of the loaded batches once. Send is off while a send record cannot be read. A typed price on a
+  A take-off that is not confirmed, or was turned away, reads as copies that may still be for sale, until a live read
+  settles it or finds it still for sale (`taken_off_outstanding`). A price change named as having no file leaves the
+  counts and the press of the same batches, and the card names it, until the batches change or he reads the list again.
+  After a rule press, the price list's line says how many more price changes show after a reload: not a card kept off,
+  an unticked listing or a saved price. The Review warning counts each card of the loaded batches once. Send is off
+  while a send record, or the list of what comes off, cannot be read. A typed price on a
   live listing outside the loaded batches goes with the send, and a published send saves it as the card's price
   where a copy of the card is still in a box.
 - **A kept suggestion drifts a few cents between the draw and the press** (TCGplayer's market moved 45 of
