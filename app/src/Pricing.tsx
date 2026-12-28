@@ -317,6 +317,7 @@ const LASTING_REASONS: ReadonlySet<string> = new Set([
   'below_floor', 'not_live', 'sold_out', 'already', 'unchanged', 'earlier_lower', 'unreadable', 'duplicate', 'not_in_worklist',
 ])
 
+/** One key for a set of batches. The empty set is All. */
 const batchesKey = (runs: readonly string[]): string => [...runs].sort().join('\n')
 /** No price change is known to have no file. */
 const NO_FILE: { readonly batches: string; readonly skus: ReadonlySet<string> } = { batches: '', skus: new Set() }
@@ -1248,16 +1249,19 @@ export function Pricing() {
   /** WHETHER THE DRAWN FIGURES ARE AT THE SAVED RULE AND FLOOR: `reading` from a save that moves one until the rows are
    *  read again, `unread` when that read failed. The send is off while it is not `read`. */
   const [pricesRead, setPricesRead] = useState<PricesRead>('read')
-  /** Listings this load filed at the rule, each as a re-read now gives it with a suggestion (`rereadTicks`). */
+  /** The listings that add no copy, as the last re-read gave them, to count what a reload adds (`rereadTicks`). */
   const [afterReload, setAfterReload] = useState<readonly LiveListing[]>([])
-  /** Price changes a press or its receipt named as having no file to ride in, under the batches that press named: whether a
-   *  card has a file depends on them. */
+  /** Price changes a press or its receipt named as having no file to ride in, under the batches picked at that press:
+   *  whether a card has a file depends on them. The key is the pick and not the loaded list, which a send shortens. */
   const [noFile, setNoFile] = useState(NO_FILE)
-  const noteNoFile = useCallback((skus: readonly string[], runs: readonly string[]) => {
-    if (skus.length === 0) return
-    const batches = batchesKey(runs)
-    setNoFile((was) => ({ batches, skus: new Set([...(was.batches === batches ? was.skus : []), ...skus]) }))
-  }, [])
+  const noteNoFile = useCallback(
+    (skus: readonly string[]) => {
+      if (skus.length === 0) return
+      const batches = batchesKey([...picked])
+      setNoFile((was) => ({ batches, skus: new Set([...(was.batches === batches ? was.skus : []), ...skus]) }))
+    },
+    [picked],
+  )
   /** The saves that move a rule or a floor, sent and answered. A read is current only when it began after the last answered. */
   const figureSaves = useRef({ sent: 0, answered: 0 })
   /** THE MARKDOWN STAMP ON THE HASH, and the table it names (D103). Null is the one list, which reads no
@@ -1711,11 +1715,12 @@ export function Pricing() {
     const waits = new Map(fresh.runs.map((one) => [one.run, one.in_review]))
     const waitsInAll = fresh.unreachable?.in_review
     const recounts = kind === 'other' && walk === loadWalk.current
-    /* A LISTING FILED AT THE RULE STAYS AS IT IS (D313), so the suggestion it now has is kept here to be counted and said.
-       One whose card adds copies goes with those copies, so it is no price change of its own. */
+    /* ROWS STAY WHERE THE LOAD FILED THEM (D313): a listing filed at the rule keeps no tick box, and one filed under Needs
+       You stays unticked, whatever it is now suggested. So each listing is kept as this read gives it, to count what a
+       reload adds. One whose card adds copies goes with those copies, so it is no price change of its own. */
     if (recounts) {
       const adds = new Set(fresh.skus.filter((one) => !one.at_cap).map((one) => one.sku))
-      setAfterReload((fresh.live ?? []).filter((one) => filed?.get(one.sku) === 'at_rule' && one.group === 'suggested' && !adds.has(one.sku)))
+      setAfterReload((fresh.live ?? []).filter((one) => !adds.has(one.sku)))
     }
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival nor the stored holds, which key
        on the load (`loadKey`), so no row moves (D313). */
@@ -1949,11 +1954,13 @@ export function Pricing() {
   useHoldUnsavedWork(Object.keys(listedTyped).some((sku) => !backed.has(sku)))
 
   /* The worklist gives that count, so a worklist with no answer is the screen's own failure. One that answers with the
-     store unread carries no count, and that is said rather than drawn as none waiting. */
-  const queuedUnread = (work?.runs ?? []).some((one) => one.in_review === undefined)
+     store unread carries no count, and that is said rather than drawn as none waiting. A mark-down read sends no new
+     card, so it counts the cards that wait only where one batch is loaded, as the line under it says. */
+  const waitsCounted = !readView || loaded.length === 1
+  const queuedUnread = waitsCounted && (work?.runs ?? []).some((one) => one.in_review === undefined)
   /* EVERY LOADED BATCH'S CARDS ARE LEFT OUT OF THE SEND. Batches share cards, so the server counts each card once; a
      recorded bundle carries each batch's count alone, and those are added up. A part of the count is not the count. */
-  const queued = queuedUnread ? 0 : (work?.in_review ?? (work?.runs ?? []).reduce((sum, one) => sum + (one.in_review ?? 0), 0))
+  const queued = queuedUnread || !waitsCounted ? 0 : (work?.in_review ?? (work?.runs ?? []).reduce((sum, one) => sum + (one.in_review ?? 0), 0))
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
@@ -3176,7 +3183,7 @@ export function Pricing() {
 
   /* EVERY PRICE CHANGE THE PRESS NAMES: the run rows' and the live listings'. One named as having no file at these batches is
      left out of the press, and is said to be. */
-  const noFileHere = noFile.batches === batchesKey(loaded) ? noFile.skus : NO_FILE.skus
+  const noFileHere = noFile.batches === batchesKey([...picked]) ? noFile.skus : NO_FILE.skus
   const changes = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => !noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
   const leftOut = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
 
@@ -4694,13 +4701,17 @@ export function Pricing() {
     ...[...owedTakeOffs.held, ...owedTakeOffs.unfiled].map((card) => card.sku),
   ]).size
   const takeOnly = heldForSale > 0 && carries.copies === 0 && carries.prices.length === 0 && carries.moves.length === 0
-  /* A RELOAD ADDS ONLY WHAT IT WOULD DRAW TICKED, AND THE PRESS DOES NOT CARRY ALREADY: not a card kept off, a price he
-     typed, a kept untick, or a saved price, which starts its box unticked (`tickedOf`). */
+  /* A RELOAD ADDS WHAT IT WOULD DRAW TICKED AND THE PRESS DOES NOT CARRY ALREADY, whatever group this load filed the card
+     in: not a card kept off or with no file, a price he typed, a kept untick, or a saved price, which starts its box
+     unticked (`tickedOf`). An untick pressed since the read is one the reload keeps while the group and price stand. */
+  const goingNow = new Set(carries.prices.map((change) => change.sku))
   const moreAfterReload = afterReload.filter((now) => {
     const stored = answers[now.sku] ?? unpriced[now.sku]
+    const pressed = listedTicks[now.sku]
+    if (now.source !== 'Suggested' || goingNow.has(now.sku) || noFileHere.has(now.sku)) return false
     if (isWithheld(stored) || listedTyped[now.sku] !== undefined || source.locked(now.sku) !== null) return false
-    if (carries.prices.some((change) => change.sku === now.sku)) return false
-    return now.ticked ?? !hidesUnder(now, stored)
+    if (pressed?.load === loadKey && !pressed.on && pressed.group === now.group && centsOf(pressed.price) === centsOf(now.price)) return false
+    return now.ticked ?? (now.group === 'suggested' && !hidesUnder(now, stored))
   }).length
   /* A HELD CARD THAT DOES NOT READ AS SETTLED OFF says why, else it is only not in this send. The words and their press
      are no wider than the room the line holds, so the bar is no taller for them. */

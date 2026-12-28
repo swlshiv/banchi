@@ -1371,12 +1371,20 @@ function ListedCard({ name, facts }: { readonly name: string; readonly facts?: C
 }
 
 /** THE HELD CARDS THIS SEND TAKES OFF, NAMED BEFORE THE PRESS (D100): a press beside their count, and a list that hangs
- *  under the send bar. A card with no row here takes its facts off the server's own entry. */
+ *  under the send bar, at its own press. A card with no row here takes its facts off the server's own entry. */
 export function HeldOffList({ takes, cards }: { readonly takes: readonly HeldTakeOff[]; readonly cards: PriceCards }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
   const shown = open && takes.length > 0
   const floating = useFloatingList<HTMLSpanElement>(shown, setOpen)
+  /* THE LIST STARTS AT ITS PRESS, held inside the bar it hangs under. Both are placed against that one box. */
+  useLayoutEffect(() => {
+    const list = floating.list.current
+    const press = floating.press.current
+    const under = list?.offsetParent
+    if (list === null || press === null || !(under instanceof HTMLElement)) return
+    list.style.left = `${Math.max(0, Math.min(press.offsetLeft, under.clientWidth - list.offsetWidth))}px`
+  })
   if (takes.length === 0) return null
   return (
     <span className="send-moves send-held-off">
@@ -2475,9 +2483,9 @@ export function SendCard({
   readonly carries: PressCarries
   /** On the one list a press with price changes ends "to TCGplayer". */
   readonly oneList: boolean
-  /** A press or its receipt named these price changes as having no file to ride in, with the batches it named: the screen
-   *  leaves them out of the next press of those batches. */
-  readonly onNoFile: (skus: readonly string[], runs: readonly string[]) => void
+  /** A press or its receipt named these price changes as having no file to ride in: the screen leaves them out of the next
+   *  press of the batches picked at this one. */
+  readonly onNoFile: (skus: readonly string[]) => void
   /** Price changes a reload would add to this press: the price list's line says them. */
   readonly afterReload?: number
   /** The names and facts the lists of cards draw. */
@@ -2666,7 +2674,7 @@ export function SendCard({
       setAnswered(answer)
       setLapsed(lapsedCards(answer))
       onLapsed(lapsedCards(answer))
-      onNoFile(answer.send.prices_left.filter((note) => note.why === 'no_file').map((note) => note.sku), runs)
+      onNoFile(answer.send.prices_left.filter((note) => note.why === 'no_file').map((note) => note.sku))
     }
     void (async () => {
       try {
@@ -2718,7 +2726,7 @@ export function SendCard({
         /* A REFUSAL THAT SAYS A NEW PRICE HAS NO FILE CARRIES THOSE CARDS' SKUS (`server/send_routes.py`
            `_with_beside`). Its words name cards, and a name is not one card, so the words are never read. */
         const noFileSkus = (failed.data as { no_file?: readonly string[] } | undefined)?.no_file
-        if (noFileSkus !== undefined) onNoFile(noFileSkus, runs)
+        if (noFileSkus !== undefined) onNoFile(noFileSkus)
         const refused = lapsedCards(failed.data, failed.code)
         setLapsed((was) => [...was, ...refused])
         onLapsed(refused)
