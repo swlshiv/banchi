@@ -134,7 +134,9 @@
 }
 .browse-boxcell:hover:not(:disabled) { background: var(--bn-hover); }
 .browse-boxcell:disabled { opacity: 0.45; }
-.browse-boxcell[aria-current='true'] { background: var(--bn-accent-tint); }
+/* The hover rule above is the more specific, so the current cell names it too and stays opaque under the pointer. */
+.browse-boxcell[aria-current='true'],
+.browse-boxcell[aria-current='true']:hover:not(:disabled) { background: var(--bn-row-here); }
 .browse-boxcell::before { content: ''; }
 .browse-boxcell[aria-current='true']::before { opacity: 1; scale: 1 1; }
 .browse-boxcell-glyph {
@@ -163,7 +165,7 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.browse-boxcell-bar { width: 44px; height: 5px; border-radius: 3px; background: var(--bn-surface-2); overflow: hidden; }
+.browse-boxcell-bar { width: 44px; height: 5px; border-radius: 3px; background: var(--bn-track); overflow: hidden; }
 .browse-boxcell-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--bn-accent); transition: width var(--bn-t-slow) var(--bn-ease); }
 .browse-boxcell-count {
   font-size: var(--bn-fs-xs);
@@ -172,7 +174,7 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-/* ink-3 is under 4.5:1 on the current box's accent tint in Dark, so its figures step up with the ground. */
+/* The current box's figures step up one ink with its ground. */
 .browse-boxcell[aria-current='true'] :is(.browse-boxcell-meta, .browse-boxcell-count) { color: var(--bn-ink-2); }
 
 /* ---- the walk panel ---- */
@@ -414,8 +416,9 @@
    the departure is drawn, never worded, and the live card that closed up behind it keeps the
    same number plain. */
 .browse-rowline.is-departed .browse-row-slot { text-decoration: line-through; }
-.browse-row[aria-current='true'] {
-  background: var(--bn-accent-tint);
+.browse-row[aria-current='true'],
+.browse-rowline:hover .browse-row[aria-current='true'] {
+  background: var(--bn-row-here);
   color: var(--bn-ink);
 }
 .browse-row::before { content: ''; }
