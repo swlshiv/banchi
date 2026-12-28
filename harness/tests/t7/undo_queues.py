@@ -2576,7 +2576,7 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             )
             checks.ok(
                 "Section 1, Card 1 is one copy of SKU 8608859" in str(caught)
-                and "1 pushed" in str(caught)
+                and "1 sent" in str(caught)
                 and "card 1 is one copy" not in str(caught)
                 and "is sold" not in str(caught) and "is retired" not in str(caught)
                 and "was moved" not in str(caught),
