@@ -1321,9 +1321,10 @@ def _markdown_blocks(conflict: dict, step: str) -> PipelineRefusal:
 
 
 def _named_cards(notes: Sequence[dict]) -> str:
-    """The first five cards of `notes` by name, then how many more."""
+    """The first five cards of `notes` by name, then how many more. Semicolons set the names apart, since a
+    card's name may hold a comma."""
     names = [str(note.get("name") or note.get("sku")) for note in notes]
-    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    return "; ".join(names[:5]) + (f"; and {len(names) - 5} more" if len(names) > 5 else "")
 
 
 def _trimmed_words(trimmed: list) -> str:

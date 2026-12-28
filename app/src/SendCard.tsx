@@ -3229,7 +3229,7 @@ export function SendCard({
           <Button icon="download" busy={phase === 'downloading' || (phase === 'waiting' && intent === 'download') || fileRuns} disabled={off || stale} onClick={() => press('download')}>
             {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313): `busy` draws the
                 spinner, and the status line above says what it is doing. */}
-            {split ? 'Write the two files' : 'Write the file'}
+            {split ? 'Write the Two Files' : 'Write the File'}
           </Button>
         </div>
       )}
