@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 64db0dd913cab27a0e936bffcbe044c1767735f9
+Built from commit 84dff44085484f97033135497b56f975cb52f0d9
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -325,7 +325,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `068-posted-price-view` | The owner wants a view of posted prices. | [`docs/debts/068-posted-price-view.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/068-posted-price-view.md) |
 | `069-price-refresh-schedule` | `scripts/price-refresh-daily.py` runs `pipeline_routes.do_prices_refresh` once a day (D104). | [`docs/debts/069-price-refresh-schedule.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/069-price-refresh-schedule.md) |
 | `070-sales-export-price-series` | `#/product` shows what this seller got for a product against the archived market on each sale date (`GET /pipeline/products/<sku>/realized`, `pipeline/realized.py`). | [`docs/debts/070-sales-export-price-series.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/070-sales-export-price-series.md) |
-| `077-phone-specs-off` | By the owner's word, no spec that draws a page below 768px wide runs. | [`docs/debts/077-phone-specs-off.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/077-phone-specs-off.md) |
+| `077-phone-specs-off` | By the owner's word, no phone case runs. | [`docs/debts/077-phone-specs-off.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/077-phone-specs-off.md) |
 | `082-fulfiller-pick-list-slide` | With more than one owed card, the box list moves once when the orders read ends. | [`docs/debts/082-fulfiller-pick-list-slide.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/082-fulfiller-pick-list-slide.md) |
 | `083-rail-offscreen-tiles` | With the full rail drawn (not dealing), every tile of the sitting is still built, and each far tile costs two layout objects and its DOM nodes on every capture, so a capture's cost still grows a little with the sitting. | [`docs/debts/083-rail-offscreen-tiles.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/083-rail-offscreen-tiles.md) |
 | `084-demo-chunk-size` | The demo fetches each screen's recorded data when the screen asks (`docs/specs/demo.md`, "Fetched per screen"). | [`docs/debts/084-demo-chunk-size.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/084-demo-chunk-size.md) |
