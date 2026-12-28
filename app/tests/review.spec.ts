@@ -4719,7 +4719,7 @@ test.describe('the Review band sheets', () => {
         }
       })
 
-      test('12. the paid sheet groups by reason, largest first, shows two candidates with the box and slot, and pages a group at 50', async ({ page }) => {
+      test('12. the paid sheet groups by reason, largest first, shows two candidates with the box, section and card, and pages a group at 50', async ({ page }) => {
         const fates: Record<string, Fate> = {}
         const why: Record<string, Why> = {}
         const sitting: string[] = []
@@ -4744,8 +4744,7 @@ test.describe('the Review band sheets', () => {
         await expect(groups.nth(0).getByRole('listitem')).toHaveCount(60)
         await expect(groups.nth(0).getByRole('button', { name: /Show .* more/i })).toHaveCount(0)
         const first = groups.nth(0).getByRole('listitem').first()
-        await expect(first).toContainText('Band box')
-        await expect(first).toContainText(/\b1\b/)
+        await expect(first).toContainText('Band box, Section 2, Card 41')
         await expect(first).toContainText('Snorlax')
         await expect(first).toContainText('Mega Evolution')
         await expect(first).toContainText('Paldea Evolved')
