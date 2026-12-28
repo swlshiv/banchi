@@ -28,12 +28,14 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: '600'
 
 jobs:
-  # WHICH BROWSER SPECS, ON HOW MANY RUNNERS. `shards` is one string of spec paths per runner, and `[]` starts none.
+  # HOW MANY RUNNERS, AND WHICH BROWSER SPECS. `shards` is one string of spec paths per browser runner, and `[]` starts none.
+  # `runners` numbers the runners of the `touched` job: one per edited file the profile picks, at least one, three at most.
   pick:
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     outputs:
       shards: ${{ steps.specs.outputs.shards }}
+      runners: ${{ steps.touched.outputs.runners }}
     steps:
       # GitHub downloads the repository of every `uses:` line before a job's first step, an `if: false` step included. That puts bin/hang-shell on the runner.
       - name: Download claude-settings stable for the hang stop
@@ -50,11 +52,39 @@ jobs:
         id: specs
         run: python3 scripts/browser-scope.py draft-shards
 
-  # THE EDITED UNIT FILES, HARNESS MODULES AND SCRIPT SELF-TESTS. The action picks them, installs what they need and runs them.
-  # No `npm ci` here: the action links its own `app/node_modules`, and refuses one that is already there.
+      # The count comes from the action's own pick in the claude-settings download, so it covers each kind of file the profile picks.
+      - name: Count the runners for the edited unit files, harness modules and script self-tests
+        id: touched
+        run: |
+          python3 - <<'PY'
+          import glob
+          import json
+          import os
+          import sys
+
+          downloads = os.path.dirname(os.environ["RUNNER_WORKSPACE"]) + "/_actions/swlshiv/claude-settings"
+          sys.path.insert(0, glob.glob(downloads + "/*/actions/touched-tests")[0])
+          import touched_tests as action
+
+          files = action.mutate_shared._changed_files(".", "HEAD^1", "HEAD")
+          picked = action.picked_suites(".", action.mutate_guard.REPLAY_PROFILES["banchi"], files)[1]
+          line = "runners=" + json.dumps(list(range(1, max(1, min(len(picked), 3)) + 1)))
+          print(line)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(line + "\n")
+          PY
+
+  # THE EDITED UNIT FILES, HARNESS MODULES AND SCRIPT SELF-TESTS. The action picks them, splits them over the runners, installs what
+  # they need and runs them. No `npm ci` here: the action links its own `app/node_modules`, and refuses one that is already there.
   touched:
+    name: touched shard ${{ matrix.shard }}
+    needs: [pick]
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.pick.outputs.runners) }}
     env:
       BANCHI_HARNESS: '1'
       # `serve-selftest.py` builds the real app only when asked, as its `ci-check` shard of `checks.yml` asks it.
@@ -95,6 +125,26 @@ jobs:
       - uses: swlshiv/claude-settings/actions/touched-tests@stable # tracks claude-settings stable
         with:
           profile: banchi
+          shard: ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # ONE CHECK NAMED `touched` FOR ALL THE RUNNERS. The merge tool reads the check run of that exact name, and a matrix job has none.
+  # It is red when a runner failed or none started.
+  touched-result:
+    name: touched
+    needs: [touched]
+    if: ${{ !cancelled() && github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
+      - name: Say whether each runner passed
+        env:
+          TOUCHED: ${{ needs.touched.result }}
+        run: |
+          echo "the touched runners ended: $TOUCHED"
+          [ "$TOUCHED" = success ]
 
   # THE EDITED BROWSER SPECS, through the `specs` job of `try.yml`: the container, the pin check and the run have that one home.
   browser:
