@@ -744,7 +744,14 @@ test('leaving a box whose last section goes, with a filled earlier section picke
 
 // Leaving box 5 for box 6 sends the DELETE, and the test holds it. Then the screen moves to `to`
 // (box `to` shows the name `shown`) before the held answer lands. `extra` adds that box to the list.
-async function changeWhileDeleteInFlight(page: Page, extra: object[], to: number, shown: string): Promise<void> {
+// `meanwhile` acts on that screen while the answer is still held.
+async function changeWhileDeleteInFlight(
+  page: Page,
+  extra: object[],
+  to: number,
+  shown: string,
+  meanwhile: () => Promise<void> = async () => undefined,
+): Promise<void> {
   const wire = await open(page, { boxes: [BOX, sixRow('undeclared'), ...extra], six: 'undeclared' })
   let markInFlight: () => void = () => undefined
   const inFlight = new Promise<void>((resolve) => {
@@ -765,6 +772,7 @@ async function changeWhileDeleteInFlight(page: Page, extra: object[], to: number
   await inFlight
   await pickBox(page, to)
   await expect(page.locator('.capture-box-val')).toContainText(shown)
+  await meanwhile()
   const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
   releaseAnswer()
   await answered
@@ -788,6 +796,15 @@ test('a change to box 6 and back to box 5 while the divider DELETE is in flight 
   // The screen is back on box 5, the box that is leaving, when the held answer lands. A note
   // that the answer brings must not show on it.
   await changeWhileDeleteInFlight(page, [], 5, 'Sub-box test')
+})
+
+test('an S on the new box keeps its note when the divider DELETE of the box left answers after it', async ({ page }) => {
+  // Box 6 is on screen throughout, so no later box change holds the removal note back. Only the S's note does.
+  await changeWhileDeleteInFlight(page, [], 6, 'Second drawer', async () => {
+    await page.keyboard.press('s')
+    await expect(page.locator('.capture-section-note')).toContainText('from card')
+  })
+  await expect(page.locator('.capture-section-note'), 'the late removal answer took the place of the S note').toContainText('from card')
 })
 
 test('a box pick while the frame is still being grabbed sends no leaving DELETE', async ({ page }) => {
