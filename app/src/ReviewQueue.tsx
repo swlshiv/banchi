@@ -1554,7 +1554,7 @@ export function ReviewQueue() {
   }, [])
   const unread = useCallback((position: string) => performance.now() < (unseen.current.get(position) ?? 0), [])
   /* While an Undo is waiting or out, the card up is not the one it brings back, so no press writes on it. */
-  const undoHolds = useCallback(() => reversing || reversingRef.current, [reversing])
+  const undoHolds = useCallback(() => false, [reversing])
   /* The presses that moved the screen on, counted. A reversal compares it, to know whether he has pressed past it. */
   const presses = useRef(0)
 
