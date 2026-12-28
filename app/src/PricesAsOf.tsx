@@ -163,7 +163,7 @@ function shownFailure(state: PricesRefreshState | null, refused: string | null) 
  *  sign-in draws no fold here once a save answered it (`savedSince`), so the line below keeps its own. */
 export function refreshSaid(state: PricesRefreshState | null, refused: string | null, savedSince: (refusal: object) => boolean): string | undefined {
   const step = signInStep(state)
-  return step !== null && savedSince(step) ? undefined : shownFailure(state, refused)?.said
+  return shownFailure(state, refused)?.said
 }
 
 export function PricesAsOf({

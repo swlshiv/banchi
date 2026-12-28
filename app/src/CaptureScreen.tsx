@@ -598,7 +598,7 @@ function hintReason(code: string | null, message?: string | null): string {
   if (!code) return ''
   // The sign-in — the likeliest of these by far. Said as every screen says it, without its last stop.
   if (code === 'tcg_session_expired' || code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed')
-    return signInTitle(code, 'the set list could not be read').replace(/\.$/, '')
+    return (code === 'tcg_session_expired' ? 'The TCGplayer sign-in has expired.' : 'No usable TCGplayer sign-in is saved.') + ' Press Use Chrome’s Sign-in under Add Orders on Orders'
   // The portal, or the way out to it. None of it is fixed at the lens, so none of it carries a
   // verb the operator cannot perform here: they say what is wrong and stop.
   if (code === 'tcg_blocked') return 'TCGplayer refused this client'
