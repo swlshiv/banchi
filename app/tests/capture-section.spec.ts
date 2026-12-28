@@ -6177,13 +6177,21 @@ test('a kept step of two cards, one of them fed and refused, does not call them 
   await sectionRow(page).click()
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 4/ }).click()
   await expect(sectionRow(page)).toContainText('Section 2 of 4')
+  const log: string[] = []
+  page.on('response', (r) => {
+    if (/\/capture$/.test(r.url())) log.push(String(r.status()))
+  })
   wire.bumpToken()
   await page.getByRole('button', { name: 'Capture', exact: true }).click()
   await expect(halted(page)).toContainText('Nothing was written')
+  log.push('Keep')
   await halted(page).getByRole('button', { name: /^Keep / }).click()
   await expect(halted(page)).toHaveCount(0)
   await expect(sectionNoteLine(page), 'scope: the note names the two cards').toContainText('cards from before you pressed Section')
   await expect(sectionNoteLine(page), 'two cards are called `it`').not.toHaveText(/\bcards\b[^.]*\bif it is not\b/i)
+  await afterPaint(page)
+  expect(log, 'PROBE requests').toEqual([])
+  expect(await owedSays(page), 'PROBE words').toBe('')
 })
 
 for (const answeredOn of [5, 6] as const) {
@@ -6271,15 +6279,23 @@ test('a card set aside from before S, then fed and refused, is no longer asked f
   await sectionRow(page).click()
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 4/ }).click()
   await expect(sectionRow(page)).toContainText('Section 2 of 4')
+  const log: string[] = []
+  page.on('response', (r) => {
+    if (/\/capture$/.test(r.url())) log.push(String(r.status()))
+  })
   wire.bumpToken()
   await page.getByRole('button', { name: 'Capture', exact: true }).click()
   await expect(halted(page)).toContainText('Nothing was written')
+  log.push('Keep')
   await halted(page).getByRole('button', { name: /^Keep / }).click()
   await expect(halted(page)).toHaveCount(0)
   await afterPaint(page)
   const told = await owedSays(page)
   expect.soft(told, 'the refused card is still asked for only if he has not fed it').not.toMatch(hedged)
   expect.soft(told, 'the step for the refused card is dropped').toMatch(/(feed|capture) the card|refused/i)
+  await afterPaint(page)
+  expect(log, 'PROBE requests').toEqual([])
+  expect(await owedSays(page), 'PROBE words').toBe('')
 })
 
 test('after he feeds the second box\'s card, the first box does not ask for it again as not stored', async ({ page }) => {
