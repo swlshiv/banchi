@@ -7,6 +7,7 @@ import { PositionLabel } from './PositionLabel'
 import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { HistoryFloatSpecimen } from './HistoryFloat'
+import { TrendCell } from './PriceTrend'
 import {
   Button, Chip, ConfirmSheet, EmptyState, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
@@ -305,6 +306,7 @@ const TEXT_ROLES: readonly { cls: string; name: string; sample: string }[] = [
   { cls: 'bn-fs-sm', name: 'Metadata size, 12px', sample: 'Box One and Box Two' },
   { cls: 'bn-fs-xs', name: 'Smallest fact size, 11px', sample: '40 Cards, Dec 27' },
   { cls: 'bn-plain', name: 'Plain, a fact inside a colored note: ink', sample: 'Section 3 has 41 cards.' },
+  { cls: 'bn-ok-ink', name: 'Success ink, the tick of a finished job', sample: 'All 3 Sold' },
 ]
 
 const TYPE_SCALE: readonly { token: string; px: number; role: string }[] = [
@@ -372,6 +374,9 @@ function useHeldStates(): void {
         if ('cssRules' in rule) walk(rule as CSSGroupingRule)
         if (!(rule instanceof CSSStyleRule)) continue
         const was = rule.selectorText
+        /* A rule for what is NOT under the pointer or in focus gets no twin: the twin would match the part even while
+           the pointer is on it. */
+        if (/:not\([^()]*:(hover|focus)/.test(was)) continue
         const held = was.replace(/:(hover|focus-visible|focus-within|focus)(?![\w-])/g, (_real: string, state: string) => `:is(${HELD[state]})`)
         if (held === was) continue
         /* A selector the browser refuses, such as a state after a pseudo-element, gets no twin. */
@@ -1359,7 +1364,7 @@ export function Gallery() {
                   </span>
                 </div>
               </Spec>
-              <Spec label="small type, with the focus ring inside" says="A small press in a dense row, with its focus ring drawn inside the edge.">
+              <Spec label="small type, with the focus ring inside" says="A small-type press whose focus ring sits inside its edge.">
                 <div className="kit-row kit-row-wrap">
                   <Button variant="tint" className="bn-btn-small-type bn-tnum bn-focus-inset">
                     +12 Sections
@@ -1975,6 +1980,27 @@ export function Gallery() {
                   </table>
                 </div>
               </Spec>
+              <Spec label="chosen row, in a screen's own list" says="Two rows of a screen's own list, the second one chosen.">
+                <div className="bn-panel">
+                  <div className="bn-list-row">Box 3, RB Epics</div>
+                  <div className="bn-list-row bn-here">Box 4, WB1 R2</div>
+                </div>
+              </Spec>
+              <Spec label="price trend, read now and read long ago" says="A price trend read now, then one read long ago.">
+                {[false, true].map((stale) => (
+                  <TrendCell
+                    key={String(stale)}
+                    read={{
+                      kind: 'read',
+                      stale,
+                      ranges: [
+                        { range: 'month', from: null, to: null, fraction: '0.12', points: ['1.00', '1.05', '1.12'] },
+                        { range: 'annual', from: null, to: null, fraction: '0', points: ['1.00', '1.02', '1.00'] },
+                      ],
+                    }}
+                  />
+                ))}
+              </Spec>
               <Spec label="list rows" says="Three rows, the middle one current.">
                 <div className="bn-panel bn-list">
                   <button type="button" className="bn-list-row">
@@ -2040,9 +2066,12 @@ export function Gallery() {
               <Spec name="photo-pending" label="photo, pending" says="Card photo frames still waiting for an answer.">
                 <div className="kit-row">
                   <CardThumb src={null} alt="Abra" size="sm" pending />
-                  <CardThumb src={null} alt="Abra" size="md" pending />
+                  <CardThumb src={null} alt="Abra" size="md" pending busy />
                   <CardThumb src={null} alt="Abra" size="lg" pending />
                 </div>
+              </Spec>
+              <Spec name="photo-pending-still" label="photo, pending and not marked busy" says="A blank card frame that no read is sure to fill.">
+                <CardThumb src={null} alt="Abra" size="md" pending busy={false} />
               </Spec>
               <Spec name="pick-states" label="pick list, empty and long words" says="A list with no choices, and a long choice.">
                 <Select label="Set" value={null} options={[]} onChange={noop} />
