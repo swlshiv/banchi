@@ -7,6 +7,7 @@ import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
 import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
+import type { Reply } from './dispenserRig'
 
 /* THE DISPENSER'S BROWSER HALF, in a real browser against the real capture screen. The unit tier
  * (`unit/dispenser.unit.ts`) holds the loop against tcg-dealer's recorded sequences; this file
@@ -73,9 +74,9 @@ async function stubWire(page: Page): Promise<void> {
 }
 
 /** Camera picked, optionally a box picked, motion armed, scene injected, dispenser connected. */
-async function ready(page: Page, withBox: boolean, manual = false, before?: () => Promise<void>): Promise<void> {
+async function ready(page: Page, withBox: boolean, manual = false, before?: () => Promise<void>, script?: Reply[][]): Promise<void> {
   await throttleCpu(page)
-  await fakeBluetooth(page)
+  await fakeBluetooth(page, script)
   await stubWire(page)
   await before?.()
   await page.goto('/#/capture')
@@ -1218,3 +1219,33 @@ for (const behind of [true, false]) {
     expect(writesMade.opened()).toBe(0)
   })
 }
+
+/* ONE DEALT CARD, ONE ROW, through every small fault of the owner's sittings of 2026-12-28. The fake device moves the
+ * drawn stand itself as it replies, so no step here races the dealer's clock. */
+const done = (lands?: number, at = 420): Reply => ({ word: 'MOTOR:COMPLETE', at, lands })
+const gaveUp: Reply[] = [{ word: 'MOTOR:END', at: 500 }]
+const SITTING: Reply[][] = [
+  [done(170)],
+  // CLEARED: the push that moved no card shakes the one on the stand, and the dispenser tries again by itself
+  [{ word: 'MOTOR:CLEARED', at: 400, shakes: true }, done(110, 1_600)],
+  gaveUp, // END in mid-stack
+  [done(200)],
+  [{ word: 'MOTOR:COMPLETE', at: 900, shakes: true }], // a COMPLETE with no card, and the stand shaken
+  [done(130)],
+  gaveUp,
+  gaveUp,
+  gaveUp,
+]
+
+test('a run that meets CLEARED, an END in mid-stack, a COMPLETE with no card and a shake ends with one row a card', async ({ page }) => {
+  await ready(page, true, false, undefined, SITTING)
+  const wire = await slowCapture(page, 0) // registered after `stubWire`, so it answers: every save succeeds
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  const said = page.locator('.capture-dealer-said')
+  await expect(said).toHaveText(/^Dealing/)
+  await expect(said).not.toHaveText(/^Dealing/, { timeout: 45_000 }) // the run is over, however it ended
+  expect({ said: await said.textContent(), pushes: (await writes(page)).filter((w) => w === 'MOTOR:START').length, rows: wire.posts() })
+    .toEqual({ said: 'Out of cards after 4', pushes: SITTING.length, rows: 4 })
+})
