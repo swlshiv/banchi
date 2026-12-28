@@ -376,7 +376,7 @@
   /* Above a phone it leaves the copies that come off to the line beside it, and two lines stand inside one control
      height, under 768 too, where the phone's taller padding reaches. A phone hides the tiles that say the count
      (`Pricing.css`), so there the press says it. */
-  @media (min-width: 640px) {
+  @media (min-width: 768px) {
     .send-act .send-press .send-press-takes { display: none; }
     .send-act .send-press.send-press-wide { padding-block: var(--bn-0-5); }
   }
