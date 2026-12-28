@@ -12823,7 +12823,7 @@ test('one list: a tick pressed after TCGplayer’s price moved under a typed pri
   await typeSmite(page, wire)
   asking = '3.60'
   await leaveAndReturn(page, 'a move to another screen', undefined, 'Smite')
-  await expect(rowNamed(page, 'Smite').locator('.pricing-stayed'), 'precondition: the typed price waits on the moved price').toHaveText('Not sent: TCGplayer changed its price')
+  await expect(rowNamed(page, 'Smite').locator('.pricing-stayed'), 'precondition: the typed price waits on the moved price').toHaveText('Not sent: new TCGplayer price')
   await pressSmiteBox(page, wire, true)
   await expect(smiteField(page), 'precondition: the tick puts the suggestion in the field').toHaveValue('12.41')
   await leaveAndReturn(page, 'a move to another screen', undefined, 'Smite')
@@ -12849,7 +12849,7 @@ test('one list: a typed price equal to the suggestion says why it waits after TC
   asking = '2.60'
   await leaveAndReturn(page, 'a move to another screen')
   await expect(keptField(page, held), 'the typed price is gone from its field').toHaveValue('2.25')
-  await expect(rowNamed(page, held.name).locator('.pricing-stayed'), 'the row does not say why the typed price waits').toHaveText('Not sent: TCGplayer changed its price')
+  await expect(rowNamed(page, held.name).locator('.pricing-stayed'), 'the row does not say why the typed price waits').toHaveText('Not sent: new TCGplayer price')
   expect(await sendNames(page, wire, held), 'a price typed against an old live price rode by itself').toEqual([])
 })
 
