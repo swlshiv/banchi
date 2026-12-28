@@ -16920,6 +16920,22 @@ for (const ok of [false, true]) {
   })
 }
 
+/* BELOW THE WIDE DESK the press that opens the moves stands beside the summary and the read's line: on a row of its
+ * own it makes the panel taller, and the first row drops under the send bar. */
+test('at 820 the press that opens the price moves stands beside the price read\'s line, not on a row of its own', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  const mover = { sku: '501', name: 'Articuno', set: 'SV09', number: '161', condition: 'Near Mint', first_seen: '2026-09-10', then: '10.00', now: '12.00', change: '0.20', direction: 'up' }
+  await open(page, { moversRead: () => ({ listed: 1, movers: [mover] }) })
+  const panel = page.locator('.pricemovers')
+  const press = panel.getByRole('button', { name: 'Show' })
+  await expect(press, 'precondition: the press is drawn').toBeVisible()
+  await settleFonts(page)
+  const line = (await panel.locator('.pricemovers-read').first().boundingBox())!
+  const box = (await press.boundingBox())!
+  expect.soft(Math.round(box.x), 'the press stands to the right of the line').toBeGreaterThanOrEqual(Math.round(line.x + line.width))
+  expect(Math.round(box.y), 'and within the line\'s rows').toBeLessThan(Math.round(line.y + line.height))
+})
+
 /* THE PANEL SAYS WHAT IT KNOWS FROM ITS FIRST PAINT: an unread state is not a refresh that never ran. */
 test('while the refresh state is read the panel\'s line is empty, and nothing under it moves when the answer comes', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
