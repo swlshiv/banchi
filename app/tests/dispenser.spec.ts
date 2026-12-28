@@ -6,8 +6,9 @@ import { pageLoads, sealEveryTest, unloadPrevented } from './shell'
 import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
-import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
+import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, stretchWaits, throttleCpu, writes } from './dispenserRig'
 import type { Reply } from './dispenserRig'
+import { LANDING_WAIT_MS, SAVE_WAIT_MS } from '../src/dealer'
 
 /* THE DISPENSER'S BROWSER HALF, in a real browser against the real capture screen. The unit tier
  * (`unit/dispenser.unit.ts`) holds the loop against tcg-dealer's recorded sequences; this file
@@ -196,6 +197,43 @@ test('Stop then Start with a card in the air and a save still out: that card is 
   await expect.poll(async () => (await writes(page)).filter((w) => w === 'MOTOR:START').length, { message: 'the waiting Start never went' }).toBe(3)
   wire.release()
   await control(page, 'Stop dispenser').click()
+})
+
+/* A START THAT WAITS SHOWS IT, AND CAN BE TAKEN BACK. The waits are stretched, so the stopped card is still owed its
+ * photo at each press. The first Start is left alone and goes at the photo, which proves that the photo releases a
+ * waiting Start. The second is pressed again, and the same kind of photo then pushes nothing. */
+test('a Start that waits for the stopped card shows busy, goes at the photo, and a second press takes it back', async ({ page }) => {
+  await stretchWaits(page, LANDING_WAIT_MS, SAVE_WAIT_MS)
+  await ready(page, true)
+  const wire = await slowCapture(page, 0)
+  const starts = async () => (await writes(page)).filter((w) => w === 'MOTOR:START').length
+  const start = control(page, 'Start dispenser')
+  const stop = control(page, 'Stop dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await cardLanded(page, 1) // the device's COMPLETE: card 1 is owed a photo from the Stop on
+  await stop.click()
+  await start.click()
+  // read well inside the stretched debt, so a button that shows nothing is still 'Start dispenser' when this fails
+  await expect(start, 'the wait does not show on the button').toHaveAttribute('data-busy', 'waiting', { timeout: 5_000 })
+  await expect(start, 'the wait is not announced').toHaveAttribute('aria-busy', 'true')
+  await sceneTo(page, CARD)
+  await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
+  await expect(stop, 'the waiting Start never went').toBeVisible()
+  await expect.poll(starts).toBe(2)
+
+  await cardLanded(page, 2)
+  await stop.click()
+  await start.click()
+  await expect(start).toHaveAttribute('data-busy', 'waiting')
+  await start.click()
+  await expect(start, 'the second press did not take the Start back').not.toHaveAttribute('data-busy', { timeout: 5_000 })
+  await expect(start).not.toHaveAttribute('aria-busy')
+  await sceneTo(page, CARD - 40)
+  await expect.poll(wire.answered, { timeout: 8_000 }).toBe(2)
+  await afterPaint(page) // a released Start writes before the next frame
+  expect(await starts(), 'a Start that was taken back still pushed a card after the photo').toBe(2)
+  await expect(start).toBeVisible()
 })
 
 test('saves reach the server in capture order: card 2 is sent only after card 1 has answered', async ({ page }) => {
