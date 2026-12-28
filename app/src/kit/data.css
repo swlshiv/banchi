@@ -444,5 +444,4 @@
 
 /* ---- A flagged photograph cell: its picture ringed to be looked at, or faded as left out -------- */
 .bn-flagged[data-flag='warn'] > :first-child { box-shadow: 0 0 0 2px var(--bn-warn); }
-/* The picture alone fades: the words that stand where a picture is missing stay readable. */
-.bn-flagged[data-flag='out'] img { opacity: 0.35; }
+.bn-flagged[data-flag='out'] > :first-child { opacity: 0.35; }

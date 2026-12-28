@@ -11,25 +11,14 @@ export const FACT_FIELDS: readonly { readonly field: ClarifyFact['field']; reado
   { field: 'condition', label: 'Condition' },
 ]
 
-/* A card with one of these reasons is answered on its own: its listing is in question, or two readings of it disagree. */
-const ALONE: ReadonlySet<string> = new Set(['listing_disputed', 'name_disputed', 'free_reader_disagrees', 'readers_disagree'])
-
-/** A card no fact touches. The reason does not always say that two readings disagree: a card keeps its earlier reason
- *  through a name-against-number dispute, and then its rows say which reading found each. An older entry holds two
- *  readers under `low_confidence`. `server/capture_server.py` `_readings_disagree` holds the same cards. */
-function answeredAlone({ reason, confidence, read, candidates }: QueueEntryWire): boolean {
-  return (
-    ALONE.has(reason) ||
-    candidates.some((row) => row.found_by !== undefined) ||
-    (reason === 'low_confidence' && confidence === 'high' && Boolean(read.matcher_pick))
-  )
-}
+/* A card with one of these reasons is answered on its own, so no fact touches it. */
+const ALONE: ReadonlySet<string> = new Set<string>()
 
 type Waiting = { readonly queue: QueueName; readonly entry: QueueEntryWire }
 
 /** A card a fact may touch: waiting for review, not set aside, with listing rows of its own. */
 export function factable(card: Waiting): boolean {
-  return card.queue === 'review' && !answeredAlone(card.entry) && card.entry.candidates.length > 0
+  return card.queue === 'review' && !ALONE.has(card.entry.reason) && card.entry.candidates.length > 0
 }
 
 export function factText(fact: ClarifyFact): string {
