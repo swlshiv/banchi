@@ -255,11 +255,10 @@
 .pricing-group:last-child .pricing-row:last-child { border-bottom: 0; }
 .pricing-row:nth-child(even) { background-color: var(--bn-row-stripe); }
 .pricing-row:hover { background: var(--bn-hover); }
-.pricing-row[data-cap='full'] .pricing-id,
-.pricing-row[data-cap='full'] .pricing-ref { opacity: 0.72; }
-/* A listed row that asks for a tick is not a finished row. */
-.pricing-row[data-cap='full'][data-listed] .pricing-id,
-.pricing-row[data-cap='full'][data-listed] .pricing-ref { opacity: 1; }
+/* A FINISHED ROW IS QUIETER ON ITS NAME AND ITS FIGURES ALONE: both are the strongest ink and stay readable under
+   the dim, where the quiet facts beside them would not. A name under the pointer is a link in the accent, which
+   takes no dim. A listed row that asks for a tick is not a finished row. */
+.pricing-row[data-cap='full']:not([data-listed]) :is(.pricing-name:not(:hover, :focus-visible), .pricing-ref > .pricing-ref-money, .pricing-range-line) { opacity: 0.72; }
 .pricing-row input,
 .pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
 /* A bar that does not stick covers no row, so no room is left for it. */
@@ -308,7 +307,7 @@ span.pricing-thumb { cursor: default; }
 /* `.pricing-flag-room` is the same line with no words: a flag the load drew that a re-read took away (D313). */
 .pricing-flag,
 .pricing-flag-room { display: block; font-size: var(--bn-fs-sm); font-weight: 600; }
-.pricing-flag[data-tone='warn'] { color: var(--bn-warn); }
+.pricing-flag[data-tone='warn'] { color: var(--bn-word-warn); }
 /* EVERY FACT THAT CHANGES A PRICE DECISION READS AT 4.5:1 OR BETTER (UX-026): the meta line is
    `--bn-ink-3`, never the non-text `--bn-ink-4`. */
 .pricing-meta {
@@ -367,7 +366,7 @@ span.pricing-thumb { cursor: default; }
   .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-range, .pricing-col-trend),
   .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) .pricing-refs > .pricing-ref { grid-row: 1 / 3; }
 }
-.pricing-reason[data-tone='warn'] { color: var(--bn-warn); }
+.pricing-reason[data-tone='warn'] { color: var(--bn-word-warn); }
 /* A REASON KEEPS THE BOX THE LOAD DREW (`ReasonLine`, D313): the load's words and the longest words a rule press can bring
    size it, unseen and stacked, and the current words lie over them. */
 .pricing-reason[data-held] { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
@@ -382,7 +381,7 @@ span.pricing-thumb { cursor: default; }
 .pricing-ref[data-empty='true'] { color: var(--bn-ink-3); }
 .pricing-ref-label { display: none; }
 /* THE AGE OF A FIGURE, UNDER IT, IN THE WARN TONE. Its line is always there, drawn or not (D313). */
-.pricing-ref-age { position: absolute; inset-inline: 0; top: 100%; white-space: nowrap; font-size: var(--bn-fs-xs); line-height: var(--bn-lh-snug); color: var(--bn-warn); }
+.pricing-ref-age { position: absolute; inset-inline: 0; top: 100%; white-space: nowrap; font-size: var(--bn-fs-xs); line-height: var(--bn-lh-snug); color: var(--bn-word-warn); }
 /* THE RANGE'S TWO FIGURES, one over the other: the lowest sale, then the highest. */
 .pricing-row .pricing-col-range { font-size: var(--bn-fs-sm); line-height: var(--bn-lh-snug); }
 .pricing-range-line { display: block; white-space: nowrap; }
@@ -484,7 +483,7 @@ span.pricing-thumb { cursor: default; }
 }
 .pricing-locked { background: var(--bn-surface-2); color: var(--bn-ink-3); }
 .pricing-held {
-  background: var(--bn-warn-tint);
+  background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface);
   color: var(--bn-ink-2);
   font-weight: 600;
 }
@@ -495,8 +494,8 @@ span.pricing-thumb { cursor: default; }
    fixed box, never `center`, is what keeps a state with no note from sitting any lower than
    one that has one. */
 .pricing-state { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pricing-state-ok { color: var(--bn-ok); }
-.pricing-state-warn { color: var(--bn-warn); }
+.pricing-state-ok { color: var(--bn-word-ok); }
+.pricing-state-warn { color: var(--bn-word-warn); }
 /* A SEND'S REASON, OR A PRICE NOT SAVED, TAKES TWO LINES under the field: the second runs into the row's own foot, so no
    row grows (D313). */
 .pricing-stayed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; flex: none; margin-top: calc(-1 * var(--bn-0-5)); line-height: var(--bn-lh-tight); white-space: normal; }
@@ -530,7 +529,7 @@ span.pricing-thumb { cursor: default; }
 }
 .pricing-run:hover { background: var(--bn-hover); }
 .pricing-run-check { opacity: 0; color: var(--bn-accent); }
-.pricing-run[aria-pressed='true'] { border-color: var(--bn-accent); background: var(--bn-accent-tint); }
+.pricing-run[aria-pressed='true'] { border-color: var(--bn-accent); background: var(--bn-row-here); }
 .pricing-run[aria-pressed='true'] .pricing-run-check { opacity: 1; }
 .pricing-run-text { display: flex; flex-direction: column; min-width: 0; }
 .pricing-run-name { display: flex; gap: var(--bn-2); font-weight: 600; font-size: var(--bn-fs-md); }
@@ -562,7 +561,7 @@ span.pricing-thumb { cursor: default; }
 .pricing-sheet-part { display: flex; flex-direction: column; gap: var(--bn-2); margin-bottom: var(--bn-5); }
 .pricing-sheet-head { margin: 0; font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink); }
 .pricing-sheet-says { margin: 0 0 var(--bn-3); font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
-.pricing-sheet-bad { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-danger); }
+.pricing-sheet-bad { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-word-danger); }
 .pricing-sheet-fields { display: flex; flex-direction: column; gap: var(--bn-3); margin-bottom: var(--bn-5); }
 .pricing-sheet-presets { display: flex; flex-wrap: wrap; gap: var(--bn-2); }
 .pricing-sheet-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); margin: 0; font-size: var(--bn-fs-md); }
@@ -755,7 +754,7 @@ span.pricing-thumb { cursor: default; }
 .pricing-figures-most { visibility: hidden; }
 .pricing-figures-most > span::before { content: attr(data-room); }
 .pricing-figures-parts b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
-.pricing-figures-parts [data-tone='warn'] b { color: var(--bn-warn); }
+.pricing-figures-parts [data-tone='warn'] b { color: var(--bn-word-warn); }
 /* THE PRESS KEEPS ITS BOX AT A COUNT OF 0, so the line never changes its wrap. Its hit area reaches less far down than a tile's:
    the send press sits under the words and would paint over it. */
 .pricing-figures-parts [data-off] { visibility: hidden; }

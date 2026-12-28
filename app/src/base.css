@@ -55,7 +55,7 @@ h1, h2, h3, h4 {
 }
 
 p { color: inherit; }
-a { color: var(--bn-accent); text-decoration: none; }
+a { color: var(--bn-link); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 0.15em; }
 strong, b { font-weight: 600; }
 small { font-size: var(--bn-fs-sm); }

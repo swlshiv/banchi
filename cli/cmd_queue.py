@@ -172,6 +172,7 @@ def refresh(args, say) -> int:
         rule=rule,
         basis=basis,
         cache=snapshot.cache,
+        lines_of=run_resolve.box_lines(snapshot),
         standing=cmd_join.standing_audit(snapshot),
         refusals=run_resolve.claim_refusals(snapshot),
     )

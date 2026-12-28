@@ -159,7 +159,7 @@ import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { boxTitle, count } from './kit/dataRules'
-import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, type PricesRead } from './SendCard'
+import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, useUnsettledPress, type PricesRead } from './SendCard'
 import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, why as whyNotSent, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
@@ -4469,6 +4469,7 @@ export function Pricing() {
      sends them, writes a file of them or prices them in bulk is on. */
   const tableLanding = loading || (hashStamp !== null && sheet !== null && sheetFor !== hashStamp)
 
+  const unsettledPress = useUnsettledPress()
   /* THE MASTER-SET TAKE-OFFS STILL OWED are read with the worklist, so the bar's first paint holds their line (D313). */
   const owedTakeOffs = useOwedTakeOffs()
   useEffect(() => {
@@ -4957,6 +4958,7 @@ export function Pricing() {
             saveFailed={saveFailed}
             saveUnconfirmed={saveUnconfirmed}
             quantities={quantitiesAsked}
+            unsettled={unsettledPress}
             owed={owedTakeOffs}
             revision={readRevision}
             held={loading}
@@ -6054,13 +6056,13 @@ function PricingRow({
         <span className="pricing-ref pricing-col-market" data-empty={sku.snap.market === null ? 'true' : undefined}>
           <span className="pricing-ref-label">Market </span>
           {/* The exact string `m` writes into the field; `Money` draws it to the same two places. */}
-          {sku.snap.market === null ? '—' : <Money value={Number(sku.snap.market)} />}
+          {sku.snap.market === null ? '—' : <Money className="pricing-ref-money" value={Number(sku.snap.market)} />}
           {/* THE AGE HAS ITS LINE ON EVERY ROW, drawn or not, so a refresh moves no row (D313). */}
           <span className="pricing-ref-age">{age}</span>
         </span>
         <span className="pricing-ref pricing-col-low" data-empty={sku.snap.low === null ? 'true' : undefined}>
           <span className="pricing-ref-label">Lowest </span>
-          {sku.snap.low === null ? '—' : <Money value={Number(sku.snap.low)} />}
+          {sku.snap.low === null ? '—' : <Money className="pricing-ref-money" value={Number(sku.snap.low)} />}
         </span>
       </span>
       {range === false ? null : (
