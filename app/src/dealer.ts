@@ -301,7 +301,7 @@ export function createDealer({
   /* A card is there: the camera saw it arrive, or photographed it. */
   const arrived = (of: Push) => {
     of.seen = true
-    if (of.answer === 'end' || of.answer === 'empty') of.answer = 'complete'
+    if (of.answer === 'end') of.answer = 'complete'
   }
   /* The camera saw movement that may be a card. A `landed` one is a card: it counts, and it takes back an END. One
    * that is not proven holds the next push after a COMPLETE, and after an END only when it `fired`: the trigger then
@@ -316,7 +316,7 @@ export function createDealer({
     if (!landed) {
       push.maybe = true
       // the last word was read as final before this came
-      if (push.answer === 'empty' || (fired && push.answer === 'end')) push.answer = 'complete'
+      if (push.answer === 'empty') push.answer = 'complete'
     } else if (!push.seen) {
       arrived(push)
       if (owed === push) owedFor(SAVE_WAIT_MS)

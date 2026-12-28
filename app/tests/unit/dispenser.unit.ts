@@ -199,7 +199,7 @@ async function connected(pairs: Pair[], latency = 0, autoSave = true): Promise<D
   return dealer
 }
 
-test.describe.configure({ mode: 'serial' })
+test.describe.configure({ mode: 'default' })
 test.beforeEach(installClock)
 test.afterEach(() => {
   restoreClock()
@@ -1068,7 +1068,7 @@ test('a stopped run owes no photo for a COMPLETE that brought no card', async ()
 })
 
 /* A signal of the camera's that proves no card is still not proof that there is none: nothing is pushed on it. */
-test('movement that may be a card holds the next push after a COMPLETE, whenever it came, and counts no card', async () => {
+test('movement that may be a card holds the next push, after a COMPLETE whenever it came and after an END when it fired', async () => {
   for (const when of ['before COMPLETE', 'after COMPLETE', 'after the wait for a landing']) {
     const dealer = await byHand()
     await advance(300)
@@ -1088,6 +1088,45 @@ test('movement that may be a card holds the next push after a COMPLETE, whenever
   dealer.sighted?.(false)
   expect(await pushed(2, DEAL_GAP_MS + 10), 'a photographed card held the next push').toBe(true)
   await dealer.stop()
+
+  // after an END a fire is a card: with no photo for it, dealing stops and pushes nothing on it
+  const fired = await byHand()
+  await say('MOTOR:END', 415)
+  await advance(10)
+  expect(fired.mayPhotograph?.(), 'the fire after END was refused its photo').toBe(true)
+  await advance(10_000)
+  expect.soft(`${starts()} pushes, ${read(fired).said}`, 'a fire after END with no photo').toBe(`1 pushes, ${SAID_NO_PHOTO}`)
+
+  // END says no card left the hopper: a jolt after it holds nothing, and neither does a press
+  const jolts: Array<[string, (d: Saver) => void]> = [
+    ['a jolt', (d) => d.sighted?.(false)],
+    ['a press', (d) => expect(d.mayPhotograph?.(false), 'a press after END was let photograph').toBe(false)],
+  ]
+  for (const [what, act] of jolts) {
+    const jolted = await byHand()
+    await say('MOTOR:END', 415)
+    await advance(10)
+    act(jolted)
+    expect.soft(await pushed(2, DEAL_GAP_MS + 10), `${what} after END held the next push`).toBe(true)
+    await jolted.stop()
+  }
+
+  // the fire comes after an END while the card before it is still saving: it is photographed, and no START 3 yet
+  const saving = await byHand()
+  await say('MOTOR:COMPLETE', 415)
+  await advance(400)
+  expect(saving.mayPhotograph?.()).toBe(true)
+  let answer = () => {}
+  void saving.photoTaken(() => new Promise<void>((resolve) => { answer = resolve }))
+  expect(await pushed(2, DEAL_GAP_MS + 10), 'push 2 never went out').toBe(true)
+  await say('MOTOR:END', 540)
+  expect(await lands(saving), 'the card that fired after END was refused').toBe(true)
+  expect(read(saving).cards).toBe(2)
+  await advance(1_000)
+  expect(starts(), 'a push while the first photo is unsaved').toBe(2)
+  answer()
+  expect(await pushed(3, DEAL_GAP_MS + 10), 'dealing did not go on after the save').toBe(true)
+  await saving.stop()
 })
 
 test('a fire the dealer refuses is no landing: END after it counts no card', async () => {
@@ -1159,16 +1198,16 @@ test('a card the camera sees land for a stopped run is owed its photo from that 
 /* EVERY ORDER, THREE PUSHES DEEP. One word per push. A landed card is photographed once; a push that moved none
  * saves nothing; never two pushes unanswered; three empty in a row end the run. The words of `OVER` end a run, so
  * they come last in an order. */
-const ON = ['card', 'cleared', 'end', 'empty', 'late', 'seen-end', 'restart'] as const
+const ON = ['card', 'cleared', 'end', 'empty', 'late', 'seen-end', 'end-fire', 'restart'] as const
 const OVER = ['fault', 'early', 'maybe', 'stop', 'silence', 'lost', 'unsaved'] as const
 type Word = (typeof ON)[number] | (typeof OVER)[number]
 /** The empty pushes in a row after `word`. */
 const streakAfter = (streak: number, word: Word) =>
-  word === 'end' || word === 'empty' ? streak + 1 : word === 'card' || word === 'cleared' || word === 'late' || word === 'seen-end' || word === 'restart' ? 0 : streak
+  word === 'end' || word === 'empty' ? streak + 1 : word === 'card' || word === 'cleared' || word === 'late' || word === 'seen-end' || word === 'end-fire' || word === 'restart' ? 0 : streak
 const BEFORE: Word[][] = [[], ...ON.map((a) => [a]), ...ON.flatMap((a) => ON.map((b) => [a, b]))]
-// a `late` landing needs its own push to be dealt on: as the third empty one in a row the run is over before it lands
+// a `late` or `end-fire` card comes after its push was read as empty: as the third empty one in a row the run is over first
 const ORDERS: Word[][] = BEFORE.flatMap((head) => [...ON, ...OVER].map((last) => [...head, last]))
-  .filter((order) => !(order.length === 3 && order[2] === 'late' && order.slice(0, 2).reduce(streakAfter, 0) === 2))
+  .filter((order) => !(order.length === 3 && (order[2] === 'late' || order[2] === 'end-fire') && order.slice(0, 2).reduce(streakAfter, 0) === 2))
 
 /** Plays one order and names what went wrong, or null. */
 async function play(order: Word[]): Promise<string | null> {
@@ -1206,7 +1245,15 @@ async function play(order: Word[]): Promise<string | null> {
       await say('MOTOR:COMPLETE', 415)
       await advance(LANDING_WAIT_MS + 10) // taken for empty, inside DEAL_GAP_MS of the next push
       dealer.sighted?.(true)
+      await advance(DEAL_GAP_MS + 10) // no fire yet: the landing alone holds the next push
+      if (starts() > n) return `push ${n}: a card was pushed on top of one that landed late`
       if (!(await lands(dealer, 10))) return `push ${n}: the late card's photo was refused`
+      cards += 1
+    } else if (word === 'end-fire') {
+      // END, then the card fires with no landing before the next START
+      await say('MOTOR:END', 415)
+      if (!(await lands(dealer, 10))) return `push ${n}: the card that fired after END was refused`
+      if (dealer.mayPhotograph?.() === true) return `push ${n}: a second photo of one card`
       cards += 1
     } else if (word === 'seen-end') {
       await advance(300)
@@ -1272,6 +1319,6 @@ test('every order of the dispenser\'s words, the camera\'s and the owner\'s, thr
     const said = await play(order)
     if (said !== null) wrong.push(`${order.join(', ')}: ${said}`)
   }
-  expect(ORDERS).toHaveLength(794)
+  expect(ORDERS).toHaveLength(1087)
   expect(wrong).toEqual([])
 })
