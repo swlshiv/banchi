@@ -1812,7 +1812,7 @@ export function CaptureScreen() {
       const held = new Map(prev.map((entry) => [entry.box, entry]))
       const taken = rows.map((row) => {
         const now = held.get(row.box)
-        return now !== undefined && (now.asked ?? 0) > asked ? now : { ...startingAtNextCard(row), asked }
+        return now !== undefined && (now.asked ?? 0) > asked ? now : { ...row, asked }
       })
       const named = new Set(rows.map((row) => row.box))
       // A full list keeps an unnamed box only where its row was taken after the list was asked for.
@@ -2225,26 +2225,6 @@ export function CaptureScreen() {
       const pending = pendingDividerRef.current
       if (pending !== null && pending.box === of)
         setPendingDivider({ ...pending, div: now(pending.div), priorDiv: pending.priorDiv && now(pending.priorDiv) })
-      countedInRef.current = countedInRef.current.map(spot)
-      setLandedIn((held) => Object.fromEntries(Object.entries(held).map(([at, was]) => [at, landedNow(was)])))
-      setKeptIn((held) => Object.fromEntries(Object.entries(held).map(([at, was]) => [at, keptNow(was)])))
-      setAtS((prev) => ({ ...prev, from: spot(prev.from) }))
-      setSectionNote(
-        (note) =>
-          note && {
-            ...note,
-            from: note.from && spot(note.from),
-            place: note.place && named(note.place),
-            closed: note.closed && named(note.closed),
-          },
-      )
-      setShots((prev) =>
-        prev.map((shot) =>
-          shot.card.box !== of || shot.card.section_div == null
-            ? shot
-            : { ...shot, card: { ...shot.card, section_div: now(shot.card.section_div) } },
-        ),
-      )
       void readBoxes()
     },
     [readBoxes, setPendingDivider],
@@ -5252,11 +5232,8 @@ export function CaptureScreen() {
       /* A card stranded behind a divider the box does not hold is behind this S too: it is the same divider in
        * the box. So are this box's cards counted after it, and those the kept step holds behind it. */
       const first = countedInRef.current.findIndex((spot) => spot.box === box && strandedRef.current.has(spot))
-      let late = 0
-      if (first !== -1 && first < all) {
-        late = passedIn(countedInRef.current.slice(first, all), box).length
-        all = first
-      }
+      const late = first === -1 ? 0 : Math.max(0, all - first)
+      all -= late
       const behind = late + (keptIn[box]?.after.filter((spot) => spot === null).length ?? 0)
       if (behind > 0) setBehindS(behind)
       const refused = halt?.where === 'section' && halt.retake === true && !retakesOpen.current
@@ -5895,7 +5872,7 @@ export function CaptureScreen() {
   useLeaveWarning(
     saving || cardOwed,
     !saving
-      ? 'One or more cards that passed may not be saved, and leaving drops the lines that ask for them.'
+      ? 'A card that passed is not saved, and leaving this screen drops the line that asks for it.'
       : heldView.length === 0
         ? photoOut
           ? 'A photo is still saving. Stay a moment until it is saved.'
@@ -6392,7 +6369,6 @@ export function CaptureScreen() {
   countedInRef.current.length = Math.min(countedInRef.current.length, countedNow)
   /* A card counted after one stranded behind a divider passed behind that divider too: the divider is in the box. */
   const countCard = (spot: Spot) => {
-    if (countedInRef.current.some((held) => held.box === spot.box && strandedRef.current.has(held))) strandedRef.current.add(spot)
     countedInRef.current.push(spot)
   }
   if (refusal !== null && !retakes && refusedAt === -1 && countedInRef.current.length < countedNow) {

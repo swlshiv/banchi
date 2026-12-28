@@ -1053,7 +1053,7 @@ def made_before_deletes(events) -> Optional[dict]:
     of the line before it, which then names the dividers as they stand."""
     moves = []
     for event in events:
-        if not event.get("freed"):
+        if True:
             for move in reversed(moves):
                 for end in ("sections_from", "sections_to"):
                     event = {**event, end: [move.get(d, d) for d in event.get(end) or []]}
@@ -2254,7 +2254,7 @@ class Inventory:
         except BadSections:
             return []  # a layout that will not read moves nothing
         back = float(int(top) + 1)
-        out = [back if max(top + 1, float(key)) < d <= float(key) + 1 else d for d in stored]
+        out = [back if top + 1 < d <= float(key) + 1 else d for d in stored]
         # Two dividers never share a key: the one in front goes halfway down to the highest card.
         for at in range(len(out) - 2, -1, -1):
             if out[at] >= out[at + 1]:
