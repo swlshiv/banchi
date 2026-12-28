@@ -28,11 +28,11 @@ The ruling names two jobs and one value that does both. The fix separates the jo
 
 ### What the runs tab says, and why that wording
 
-**`Box 1 (deleted) · Pokemon shakedown`**, or `Box 1 (deleted)`. It is `Box 1 (deleted)` when the drawer was never named. It is also `Box 1 (deleted)` when the run is old enough that the server can tell THAT its drawer departed, but not WHICH.
+**`Pokemon shakedown (Deleted)`**, or `Box 1 (Deleted)`. It is `Box 1 (Deleted)` when the drawer was never named. It is also `Box 1 (Deleted)` when the run is old enough that the server can tell THAT its drawer departed, but not WHICH.
 
 **The number stays.** It is the run directory's own name, and the photographs are in that directory. Every refusal in `server/pipeline_routes.py` names it. D56's argument for carrying both halves still holds. Removing the number would cost the operator the thread back to all three.
 
-**`(deleted)`, not `(former)`, which the first draft used.** Both are short, and neither is jargon. "Former" leaves the reader to wonder what became of the box. "Deleted" names the act the operator performed and remembers performing. `docs/DESIGN.md`'s register rule asks for sentences a person reads. The sentence here is the box 1 I deleted.
+**`(Deleted)`.** It names the act the operator performed and remembers performing. `docs/DESIGN.md`'s register rule asks for sentences a person reads. The sentence here is the box 1 I deleted.
 
 **The departed drawer's NAME is recovered, and D56 still holds.** D56 forbids writing a name into a run directory. A live name can be edited, and a copy goes stale when the drawer is renamed. A deleted drawer's last name cannot be edited, because nothing is left to edit. So it is a fact, not a stale copy. The name is read at join time from the `box_deleted` history line. It is not stored on the run. The id makes that join possible. Recording the id on a run is not a copy of an editable thing. An identity is fixed at creation.
 
@@ -40,7 +40,7 @@ The ruling names two jobs and one value that does both. The fix separates the jo
 
 **Where the run carries an id, the answer is a comparison, with no third outcome.** Every run started after this change takes this arm.
 
-**Where it does not, the older rule decides, unchanged.** That is every run on the owner's machine, including the run that produced the report. So it is the arm that must keep working. It is not a shim to remove later. It can say THAT the drawer departed, but not WHICH. A legacy run therefore gets `(deleted)` with no name. That is already all the complaint asked for.
+**Where it does not, the older rule decides, unchanged.** That is every run on the owner's machine, including the run that produced the report. So it is the arm that must keep working. It is not a shim to remove later. It can say THAT the drawer departed, but not WHICH. A legacy run therefore gets `(Deleted)` with no name. That is already all the complaint asked for.
 
 **The arms are not combined. The id wins outright where it exists.** The older rule abstains toward the box being the run's own. It must abstain, because it cannot tell. Letting an abstention soften a fact would make a rule that grows less certain as it learns more.
 

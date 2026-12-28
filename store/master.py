@@ -591,6 +591,21 @@ def box_disowns_run(
     return newer_stamp(created_at, ran_at) is True
 
 
+def drawer_deletion(box: int, bid: Optional[int], ran_at: Optional[str], deleted: Iterable[dict]) -> Optional[dict]:
+    """The `box_deleted` event of the drawer a run over `box` was made on, or None. `deleted` is those
+    events, newest first. Where the run and the event both hold the drawer's `bid`, the ids decide. Else it
+    is the first deletion of that number after the run started."""
+    for event in reversed(list(deleted)):
+        if event.get("box") != box:
+            continue
+        if bid is not None and event.get("bid") is not None:
+            if int(bid) == int(event["bid"]):
+                return event
+        elif newer_stamp(event.get("at"), ran_at) is True:
+            return event
+    return None
+
+
 @dataclass
 class Card:
     """One physical card at one position."""
@@ -3480,19 +3495,13 @@ class Inventory:
             # (D145, newer ones) and the time. `deleted` is those events, read by the caller.
             # A run started before the deletion, or over that exact drawer, is refused.
             number = _as_position_int(box, "box")
-            for event in deleted:
-                if event.get("box") != number:
-                    continue
-                if bid is not None and event.get("bid") is not None:
-                    hit = int(bid) == int(event["bid"])
-                else:
-                    hit = newer_stamp(event.get("at"), ran_at) is True
-                if hit:
-                    return (
-                        f"run {run} was over box {number}, which was deleted at "
-                        f"{event.get('at')} and holds no registry entry now"
-                    )
-            return None
+            event = drawer_deletion(number, bid, ran_at, deleted)
+            if event is None:
+                return None
+            return (
+                f"run {run} was over box {number}, which was deleted at "
+                f"{event.get('at')} and holds no registry entry now"
+            )
         number = int(entry.box)
         # THE TRUE INDEX DECIDES OUTRIGHT WHERE THE CALLER HAS ONE (D145). The
         # rule below reasons from the shape of the evidence and has to abstain when it cannot
