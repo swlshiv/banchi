@@ -396,9 +396,10 @@ export function openOrdersWanting(
   return orders.filter((order) => order.open && wants(order)).map((order) => order.key)
 }
 
-/** What the open orders still want of one SKU, as a copy's Wanted mark says it: the oldest order's buyer, how many
- *  other buyers wait, and one sentence naming them all. `order` and `key` are the oldest order's number and store
- *  key, and the mark links to it. */
+/** What the open orders still want of one SKU, as a copy's Wanted mark says it: the first order's buyer, how many
+ *  other buyers wait, and one sentence naming them all. `order` and `key` are the first order's number and store
+ *  key, and the mark links to it. First is by `pickRank`, then the oldest, so the mark names the order a sale
+ *  would be recorded on before one whose cards already went out. */
 export type CopyClaim = {
   readonly order: string
   readonly key: string
@@ -415,12 +416,12 @@ export function claimsBySku(orders: readonly OrderRow[]): ReadonlyMap<string, Co
     const at = placedAtMs(order.placed_at)
     return at === Number.NEGATIVE_INFINITY ? Number.MAX_SAFE_INTEGER : at
   }
-  const owing = new Map<string, { copies: number; oldest: OrderRow; names: Map<string, string> }>()
-  for (const order of [...orders].sort((a, b) => age(a) - age(b))) {
+  const owing = new Map<string, { copies: number; first: OrderRow; names: Map<string, string> }>()
+  for (const order of [...orders].sort((a, b) => pickRank(a) - pickRank(b) || age(a) - age(b))) {
     if (!order.open) continue
     for (const line of order.progress) {
       if (line.closed_at != null || line.outstanding <= 0) continue
-      const held = owing.get(line.sku) ?? { copies: 0, oldest: order, names: new Map<string, string>() }
+      const held = owing.get(line.sku) ?? { copies: 0, first: order, names: new Map<string, string>() }
       held.copies += line.outstanding
       const buyer = order.buyer?.trim() ?? ''
       held.names.set(buyerKeyOf(order), buyer === '' ? `order ${order.number}` : buyer)
@@ -428,17 +429,17 @@ export function claimsBySku(orders: readonly OrderRow[]): ReadonlyMap<string, Co
     }
   }
   const out = new Map<string, CopyClaim>()
-  for (const [sku, { copies, oldest, names }] of owing) {
+  for (const [sku, { copies, first, names }] of owing) {
     const all = [...names.values()]
     const last = all[all.length - 1] ?? ''
     const sentence =
       all.length === 1
         ? `${last} still needs ${copies} of this card.`
         : `${all.slice(0, -1).join(', ')} and ${last} still need this card.`
-    const buyer = oldest.buyer?.trim() ?? ''
+    const buyer = first.buyer?.trim() ?? ''
     out.set(sku, {
-      order: oldest.number,
-      key: oldest.key,
+      order: first.number,
+      key: first.key,
       buyer: buyer === '' ? null : buyer,
       more: all.length - 1,
       said: sentence.charAt(0).toUpperCase() + sentence.slice(1),

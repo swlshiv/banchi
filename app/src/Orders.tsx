@@ -4179,11 +4179,13 @@ function PullStage({
       })
     }
   }
+  /* The state the Show facet and the ready sort may take a buyer by. A buyer whose walked orders all went out has
+     none: their pill says the feed's one word (`statusPill`), and the list must not contradict it. */
+  const stateOf = (group: BuyerGroup) => (walksOnlyGoneOut(group) ? null : statusByGroup.get(group.key))
   /* READY FIRST (D296): every owed copy is in the boxes. A buyer who BECOMES ready mid-view does
      not jump: `take` below holds every row where it stood until the next sort, filter or search
      press retakes the order. */
-  const readyOf = (group: BuyerGroup) =>
-    finished.has(group.key) || (group.open.length > 0 && statusByGroup.get(group.key) === 'ready')
+  const readyOf = (group: BuyerGroup) => finished.has(group.key) || (group.open.length > 0 && stateOf(group) === 'ready')
 
   const feedStatuses = useMemo(() => statusVocabulary(payload?.orders ?? []), [payload])
   const facetShape: readonly FilterFacet[] = useMemo(
@@ -4229,6 +4231,11 @@ function PullStage({
     const open = allGroups.flatMap((group) => group.open)
     return new Set(openOrdersWanting(open, answers, copiesBySku(open, answers), 'shared'))
   }, [allGroups, answers])
+  /* "Partly picked" also lists by copies: a shortage two buyers share, and a gone-out buyer's own, since
+     `missingCopies` counts both and Home's press opens this list. */
+  const listedShort = (group: BuyerGroup) =>
+    group.open.some((order) => sharedShort.has(order.key)) ||
+    (walksOnlyGoneOut(group) && groupFacetCopies(group, answers, 'short').copies > 0)
   /* SEVERAL PICKS, ONE FACET (owner's ruling 2026-09-28, D270): a group passes when it matches ANY
      picked value. "Done" is read against the closed groups, every other value against the open
      ones, so Done plus another pick is the union of both sets. */
@@ -4240,7 +4247,7 @@ function PullStage({
         : inOpenBase(group) &&
         (value === FLAGGED_FACET || value === NONE_LEFT_FACET
           ? groupFacetCopies(group, answers, value).copies > 0
-          : statusByGroup.get(group.key) === value || (value === 'short' && group.open.some((order) => sharedShort.has(order.key))))
+          : stateOf(group) === value || (value === 'short' && listedShort(group)))
   const passesShow = (group: BuyerGroup) => shows.length === 0 || shows.some((value) => matchesShow(group, value))
 
   /* THE DRAWERS SORT REUSES THE WALK PLANNER'S OWN SOLVE (`D296`), never a second
@@ -4980,11 +4987,13 @@ function PullStage({
      nothing shipped, the end of the walk is no success: a plain ground and no tick. */
   const doneToShip = soldCopiesOf(doneOrders) > 0
   const donePlain = !doneToShip && !anyShipped(doneOrders)
-  /* Shipped orders can keep the walk going after every open order is filled. The parcel is then still to send, so the
-     press to Shipping stands under the rows, where drawing it moves none. In a held column it stays at the foot while the rows
-     scroll behind it (`.orders-walk-ship`). */
+  /* Shipped and completed orders can keep the walk going after every order still to send is filled. The parcel is then
+     still to send, so the press to Shipping stands under the rows, where drawing it moves none. In a held column it stays
+     at the foot while the rows scroll behind it (`.orders-walk-ship`). */
   const shipUnderWalk =
-    !walkDone && walkedGroups.every((group) => group.open.length === 0) && hasCopiesToShip(walkedGroups.flatMap((group) => group.orders))
+    !walkDone &&
+    walkedGroups.every((group) => group.open.every(hasGoneOut)) &&
+    hasCopiesToShip(walkedGroups.flatMap((group) => group.orders))
   const toShipping = (
     <a className="bn-btn bn-btn-primary" href="#/shipping">
       <Icon name="truck" size={16} />
@@ -5656,9 +5665,9 @@ function statusPill(
      wraps the figures beside it (D313). Only the walk's head draws `roomFor`. */
   const room = { roomFor: STATUS_PILL.short.label }
   /* A buyer walked for shipped orders alone, open or not, is short of nothing and never "Ready" (D63): the one word
-     is the feed's. Where a parcel of theirs is still to send, "Shipped" would say it is not, so the buyer reads "Done"
-     as a finished walk does. */
-  if (walksOnlyGoneOut(group)) return { ...(hasCopiesToShip(group.orders) ? STATUS_PILL.done : SHIPPED_PILL), ...room }
+     is the feed's. With no order open and a parcel of theirs still to send, "Shipped" would say it is not, so the buyer
+     reads "Done" as a finished walk does. An open shipped order still has a copy to pick, so it is never "Done". */
+  if (walksOnlyGoneOut(group)) return { ...(isShippedOnly(group) && hasCopiesToShip(group.orders) ? STATUS_PILL.done : SHIPPED_PILL), ...room }
   /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
   if (status === 'done' && allCanceled(group.orders)) return { ...CANCELED_PILL, ...room }
   if (status === 'short' && soldCopiesOf(group.orders) === 0) {
@@ -5693,6 +5702,9 @@ function BuyerRow({
   readonly onSelect: () => void
 }) {
   const figures = figuresOf(group, answers)
+  /* An order that shipped says so here in one word of plain text, never a chip. It keeps the word once its copies are
+     sold, so a sale changes no row's height (D313). A stood-down order drops it. */
+  const shipped = group.orders.filter((order) => isShipped(order.status) && (order.open || order.recorded >= order.wanted)).length
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest' })
@@ -5702,9 +5714,12 @@ function BuyerRow({
     <button ref={ref} type="button" className="orders-index-row" aria-current={selected ? 'true' : undefined} onClick={onSelect}>
       <span className="orders-index-main">
         <span className="orders-index-number"><LabelText text={buyerLabel(group)} /></span>
-        {group.orders.length > 1 ? (
+        {group.orders.length > 1 || shipped > 0 ? (
           <span className="orders-index-meta">
-            <span className="orders-index-count">{group.orders.length} orders</span>
+            {group.orders.length > 1 ? <span className="orders-index-count">{group.orders.length} orders</span> : null}
+            {shipped === 0 ? null : (
+              <span className="orders-index-count">{group.orders.length > 1 ? `${shipped} shipped` : 'Shipped'}</span>
+            )}
           </span>
         ) : null}
       </span>

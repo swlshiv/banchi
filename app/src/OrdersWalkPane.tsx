@@ -29,7 +29,7 @@ import { dismissToast, toast, toastOnce } from './kit/toast'
 import { withinRoundLimit } from './afterWrite'
 import { placePartsOf, placeSaid, placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel, withOwed } from './orderView'
-import { ownsAWalkableBody, pickRank, shippedShareOf, type CopyCounts } from './orderBuyers'
+import { hasGoneOut, ownsAWalkableBody, pickRank, shippedShareOf, type CopyCounts } from './orderBuyers'
 import { saleAbout } from './OrdersHubStore'
 import { SectionTitle } from './SectionTitle'
 import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
@@ -1355,14 +1355,19 @@ export function useWalkShorts(
   }, [cards, counts])
 }
 
-/** The plan's orders that shipped and still owe copies. */
+/** The plan's orders whose cards have gone out and that still owe copies, a shipped one still open too, so its rows
+ *  say so to the person pulling. */
 function shippedIn(plan: WalkPlan, ordersByKey: ReadonlyMap<string, OrderRow>): string[] {
   const keys = plan.stops.flatMap((stop) => stop.takes.flatMap((take) => take.for.map((ref) => ref.key)))
-  return [...new Set(keys)].filter((key) => shippedOwing(ordersByKey.get(key)))
+  return [...new Set(keys)].filter((key) => {
+    const order = ordersByKey.get(key)
+    return order !== undefined && hasGoneOut(order) && ownsAWalkableBody(order)
+  })
 }
 
 /** The copies of each walk row that are for orders already shipped (D63), by take, for every take of a card a shipped
- *  order wants, 0 included. Open orders take the copies first, in walk order, so a card's last rows carry the share.
+ *  order wants, 0 included. Orders whose cards have not gone out take the copies first, in walk order, so a card's last
+ *  rows carry the share.
  *  Copies are interchangeable (D212): which row carries it is for display, and says nothing of where a sale is recorded.
  *  `receipts` are this walk's sales, taken off what is on hand and still owed; a copy gone elsewhere is off what is on
  *  hand too. A row already picked keeps its figure from `drawn`. */

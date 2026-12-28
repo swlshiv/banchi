@@ -422,10 +422,11 @@ write refuses a full line.
   for nothing more shows a check in the strip, with no number. A
   return does not read the orders, so for a card with a copy sold or gone, `M` follows the held plan
   (`walkOwedOf`) and the walk head counts no more than the walk asks.
-- A row whose pick holds copies for shipped orders also says "N on shipped orders", last in the row. The open
-  orders take the copies first, in walk order, so a card's last rows carry the share. It is worked out when a plan
-  is read, and again when an order in that plan ships while the walk is up: a row then takes the line at once and
-  grows by it. A picked row keeps its words. Every row of a card that a shipped order wants holds the line, unseen
+- A row whose pick holds copies for shipped or completed orders also says "N on shipped orders", last in the row,
+  so the person pulling is told. It says it of a shipped order that is still open too, though the head counts that
+  copy in "to pick". Orders whose cards have not gone out take the copies first, in walk order, so a card's last rows
+  carry the share. It is worked out when a plan is read, and again when an order in that plan ships while the walk is
+  up: a row then takes the line at once and grows by it. A picked row keeps its words. Every row of a card that a shipped order wants holds the line, unseen
   where the share is none, until the person changes who is walked (D313). A card in two conditions says the
   condition on its rows.
 - **Undo is per copy and has no clock** (`docs/specs/undo.md` §2-3, D164). A copy's `Undo` stays until
@@ -633,10 +634,16 @@ buyers. A reader can see the identity holds without the walk's number matching. 
 a bare number, and the header says the unit once. The opened buyer's pane splits that number into to pick and not in
 boxes, then sold. A buyer with both open and shipped orders also reads the cards on shipped orders, so the walk rows add up.
 
-The pill of a buyer walked for shipped orders alone reads "Shipped". Where a copy of theirs is recorded on an order
-that the feed has not shipped (`hasCopiesToShip`), it reads "Done" instead. While shipped orders keep such a walk
-going, "Go to Shipping" stands under its rows. It stays at the foot of the walk column while the rows of a held
-column scroll behind it.
+The pill of a buyer walked for shipped or completed orders alone reads "Shipped". Where none of them is open and a
+copy of theirs is recorded on an order that the feed has not shipped (`hasCopiesToShip`), it reads "Done" instead.
+Such a buyer has no state in the "Show" facet and no ready lead. "Partly picked" lists one only for a copy the store
+cannot give. While shipped or completed orders keep a walk going after every other order is filled, "Go to Shipping"
+stands under its rows. It stays at the foot of the walk column while the rows of a held column scroll behind it.
+
+A buyer row says "Shipped" in plain text, or "N shipped" for a buyer of several orders, for each order that shipped
+and is open or filled. Cards to Pull says the same word over a card an open shipped order wants, and on that order's
+line of an open card. A copy's Wanted mark names the order that a sale would be recorded on first (`pickRank`), then
+the oldest.
 
 A buyer chip must not disagree with that buyer's own figures. A stood-down line makes no buyer short and is in no
 chip's count (`statusOf`, `lookWords`). `lookWords` sums every reason's `outstanding`, never
