@@ -596,9 +596,11 @@ token-literal-check-selftest:
 # EVERY SCREEN INHERITS THE PAGE SCAFFOLD (D275). The owner, 2026-09-23: a new page
 # in the sidebar inherits the properties of the other pages. R1: every ROUTES view renders
 # <Page> from the kit. R2: outside app/src/kit/, no screen hand-rolls a dialog, a search input,
-# a <select>, a kit class, a date format or a money format. Read from the TypeScript AST, like
+# a <select>, a kit class, a date format or a money format. R3: no screen draws a raw control or
+# heading, imports a part the kit replaces, writes a card fact by hand or paints in its sheet or
+# style prop. Read from the TypeScript AST, like
 # scripts/user-strings.mjs. The exceptions are scripts/kit-adoption-allow.json, a SHRINKING
-# offender list (file -> rule -> lane): an unlisted violation fails, and so does a stale entry,
+# offender list (file -> rule -> lane, and one entry for each R3 offence): an unlisted violation fails, and so does a stale entry,
 # and so does a key the list at the merge-base with origin/main does not hold, unless its rule
 # is not defined at the merge-base: a rule born on the branch, printed with its reason
 # (read-only git; fails open, printed, with no merge-base). Never a pinned count. Writes nothing. Needs app/node_modules for typescript, so it is in
@@ -616,6 +618,7 @@ kit-adoption:
 kit-adoption-selftest:
 	$(NPM_GUARD)
 	@node scripts/kit-adoption.mjs --self-test
+	@node scripts/kit-adoption-offenders-selftest.mjs
 
 # TWO THROWAWAY TREES FORCED INTO ONE PORT SLOT, AND A REAL VITE AND A REAL PLAYWRIGHT IN EACH
 # (D261). It goes red on the 2026-09-24

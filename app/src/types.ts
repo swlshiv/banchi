@@ -1266,6 +1266,8 @@ export type MasterTakeOff = {
   sku: string | null
   /** Copies live beyond what is on hand, by the store's last reading. */
   excess: number
+  /** Copies still on hand that are closed on Review, so they back no listing and `excess` counts them as absent. */
+  closed_on_hand: number
   /** Copies the take-off row removes, once a press has written one. */
   taken_off: number
   /** The take-off's receipt, once a press has written one. */

@@ -29,11 +29,14 @@ const postcss = (await import(pathToFileURL(POSTCSS).href)).default
 const oneLine = (text) => text.replace(/\s+/g, ' ').trim()
 
 /** Every declaration of one stylesheet, in source order. `atRules` and the rules around a
- *  declaration run outermost first; nested selectors are joined by a space. Throws on a sheet
- *  postcss cannot parse. */
+ *  declaration run outermost first; nested selectors are joined by a space. `block` numbers
+ *  the braces a declaration stands in, so two blocks with one selector stay two. Throws on a
+ *  sheet postcss cannot parse. */
 export function declarations(source, file) {
   const out = []
+  const blocks = new Map()
   postcss.parse(source, { from: file }).walkDecls((decl) => {
+    if (!blocks.has(decl.parent)) blocks.set(decl.parent, blocks.size)
     const atRules = []
     const selectors = []
     for (let node = decl.parent; node && node.type !== 'root'; node = node.parent) {
@@ -44,6 +47,7 @@ export function declarations(source, file) {
       file,
       atRules,
       selector: selectors.join(' '),
+      block: blocks.get(decl.parent),
       property: decl.prop,
       value: decl.value,
       important: Boolean(decl.important),

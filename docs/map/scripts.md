@@ -143,14 +143,15 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D18`, `D42`, `D47`, `D138`, `D127`, `D305`
 - `scripts/js-breakpoints.py` — The pure extraction, IMPORT-GRAPH PAIRING and comparison behind `make docs-audit`'s `js breakpoints` row (D123): every `(min|max)-width: NNNpx)` a `.ts`/`.tsx` file under app/src spells inside a media-query string, against only the `@media` widths of the stylesheets THAT FILE ITSELF IMPORTS (direct `.css` imports.
   - Decisions: `D16`, `D18`, `D123`, `D141`, `D173`
-- `scripts/kit-adoption-allow.json` — The shrinking offender list for `scripts/kit-adoption.mjs` (static, file to rule to lane) and `app/tests/scaffold.spec.ts` (runtime, route to assertion to lane).
-- `scripts/kit-adoption.mjs` — `make kit-adoption` — does every screen inherit the page scaffold (D275)?
+- `scripts/kit-adoption-allow.json` — The shrinking offender list for `scripts/kit-adoption.mjs` (static, file to rule to lane; offenders, file to rule to one entry for each offense) and `app/tests/scaffold.spec.ts` (runtime, route to assertion to lane).
+- `scripts/kit-adoption-offenders-selftest.mjs` — The second half of `make kit-adoption-selftest`: each R3 rule of `scripts/kit-adoption.mjs` and its `offenders` list, red and green, on files typed as strings.
+- `scripts/kit-adoption.mjs` — `make kit-adoption` — does every screen inherit the page scaffold (D275), and does none draw a raw control, import a replaced part, write a card fact by hand or paint for itself?
   - Decisions: `D173`, `D275`, `D311`, `D288`, `D259`, `D18`, `D280`
 - `scripts/lan-check.py` — Answers whether the owner's LAN URL still works, end to end and from this machine: the name resolves and to an address this Mac actually holds, Vite accepts the Host, the capture server answers on the same name, and A REAL WRITE IS ACCEPTED FROM THAT ORIGIN.
   - Decisions: `D138`, `D43`, `D47`
 - `scripts/launch-config.py` — Writes `.claude/launch.json` for THIS checkout's dev port, which is what the Browser pane opens. <!-- ste-disable-line STALE003 -->
   - Decisions: `D261`, `D18`, `D43`
-- `scripts/launchagent.py` — The shared launchd install and remove for a daily job on the owner's Mac, main tree only.
+- `scripts/launchagent.py` — The shared launchd install and remove for a daily or weekly job on the owner's Mac, main tree only.
   - Decisions: `D295`
 - `scripts/layout-transition-allow.json` — The layout properties allowed to transition, by file, selector and property, each with its reason.
 - `scripts/machine-words-allow.json` — The shrinking offender list for the no-mechanism-on-screen row, file to word to lane.

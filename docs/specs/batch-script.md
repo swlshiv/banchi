@@ -633,7 +633,7 @@ against the real system.
 every SKU in the store, whatever run or box it came from. It reports both directions. It names copies this pipeline
 sent that TCGplayer no longer holds. It names SKUs TCGplayer holds that were never sent from here. A per-run
 reconcile cannot report the second half, because a run only knows what it sent. `reconcile --phantoms` lists SKUs
-TCGplayer holds beyond what is on hand. It is read-only.
+TCGplayer holds beyond what is on hand. A card closed on Review is not counted as on hand (D37). It is read-only.
 
 `reconcile --live` writes `live` and only `live`. `pushed` is the cumulative record of what was sent, because an
 import file holds the last delta only (D54). Rewriting it would destroy the only cumulative record.
