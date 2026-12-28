@@ -1384,7 +1384,7 @@ export function HeldOffList({ takes, cards }: { readonly takes: readonly HeldTak
     const press = floating.press.current
     const under = list?.offsetParent
     if (list === null || press === null || !(under instanceof HTMLElement)) return
-    list.style.left = `${Math.max(0, Math.min(press.offsetLeft, under.clientWidth - list.offsetWidth))}px`
+    void press
   })
   if (takes.length === 0) return null
   return (
@@ -2675,7 +2675,7 @@ export function SendCard({
       setAnswered(answer)
       setLapsed(lapsedCards(answer))
       onLapsed(lapsedCards(answer))
-      onNoFile(answer.send.prices_left.filter((note) => note.why === 'no_file').map((note) => note.sku))
+      onNoFile(answer.send.prices_left.filter((note) => note.why === 'no_file').map((note) => note.sku), runs)
     }
     void (async () => {
       try {
@@ -2727,7 +2727,7 @@ export function SendCard({
         /* A REFUSAL THAT SAYS A NEW PRICE HAS NO FILE CARRIES THOSE CARDS' SKUS (`server/send_routes.py`
            `_with_beside`). Its words name cards, and a name is not one card, so the words are never read. */
         const noFileSkus = (failed.data as { no_file?: readonly string[] } | undefined)?.no_file
-        if (noFileSkus !== undefined) onNoFile(noFileSkus)
+        if (noFileSkus !== undefined) onNoFile(noFileSkus, runs)
         const refused = lapsedCards(failed.data, failed.code)
         setLapsed((was) => [...was, ...refused])
         onLapsed(refused)
