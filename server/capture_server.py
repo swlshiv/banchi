@@ -7661,8 +7661,8 @@ def do_release_box_listings(box: int, payload: dict) -> dict:
             why = (
                 f"{_plural(len(held), 'SKU')} {'has' if len(held) == 1 else 'have'} more copies live at "
                 f"TCGplayer than other boxes hold. Take them off at TCGplayer. Then on the Runs screen "
-                f"press Refresh to Check What Is Live, press Match the store, and release again. Or move "
-                f"the cards to another box."
+                f"press Refresh to Check What Is Live, press Fetch your live listings, press Match the store, "
+                f"and release again. Or move the cards to another box."
                 if held
                 else "The copies in other boxes already cover every listing."
             )
@@ -7901,8 +7901,8 @@ def _what_frees(snapshot, box: int, short: Iterable[str]) -> str:
         return "Press Release under Manage on that box, or move the cards to another box."
     return (
         "Some of these are live at TCGplayer, so take those off there first. Then on the Runs screen press "
-        "Refresh to Check What Is Live, press Match the store, and press Release under Manage on that box. "
-        "Or move the cards to another box."
+        "Refresh to Check What Is Live, press Fetch your live listings, press Match the store, and press "
+        "Release under Manage on that box. Or move the cards to another box."
     )
 
 
@@ -9713,7 +9713,8 @@ def _sent_copy_listing(
             "old_sku_still_live",
             f"{join.said_place(inventory, box, index)} still has a copy live on TCGplayer "
             f"under its current listing. Take that listing down on TCGplayer. Then on the Runs "
-            f"screen press Refresh, and in the sheet that opens press Match the store. "
+            f"screen press Refresh, and in the sheet that opens press Fetch your live listings, then "
+            f"Match the store. "
             f"Then {then}.",
         )
     return entry

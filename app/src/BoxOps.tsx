@@ -1992,7 +1992,7 @@ function ListingLine({
 /* WHAT FREES A SKU HELD FOR ITS LIVE COPIES, said wherever one is named. A release lowers no live count (D34), so the
  * count comes down at TCGplayer and is read again, or the cards leave the box. */
 const LIVE_WAY =
-  'Take them off at TCGplayer, then on Runs press Refresh to Check What Is Live and press Match the store, then press Release. Or move the cards to another box.'
+  'Take them off at TCGplayer, then on Runs press Refresh to Check What Is Live, press Fetch your live listings and press Match the store, then press Release. Or move the cards to another box.'
 
 function heldForLive(n: number): string {
   return `The ${n === 1 ? 'SKU' : count(n, 'SKU', 'SKUs')} marked Held below ${n === 1 ? 'has' : 'have'} more copies live at TCGplayer than other boxes hold, so ${n === 1 ? 'it gives' : 'they give'} up nothing.`
@@ -2087,7 +2087,7 @@ function ReleaseListings({
             gave.length === 0 ? '.' : `, giving up ${gave.map(([stage, n]) => `${n} ${stageWords(stage)}`).join(', ')}.`
           }`}
         >
-          Nothing was deleted — these are counts, and staging again re-establishes them.
+          Nothing was deleted — these are counts, and sending the copies again brings them back.
           {receipt.frees_box ? null : (
             <>
               {' '}
@@ -2185,7 +2185,7 @@ function ReleaseListings({
                 disabled={out !== null && out !== 'release'}
                 onClick={() => void run()}
               >
-                TCGplayer holds none of these — release
+                TCGplayer holds none of the copies given up — release
               </Button>
             )}
           </div>
