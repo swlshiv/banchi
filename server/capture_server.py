@@ -4206,12 +4206,6 @@ def do_inventory_copies(
 JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
 
 
-def _box_lines(snapshot) -> Callable[[str], Sequence[dict]]:
-    """`(position) -> the history lines of that position's box`, each box read once."""
-    read = functools.cache(lambda box: snapshot.events_at(f"{box}/1"))
-    return lambda place: read(str(place).split("/", 1)[0])
-
-
 def _unbind_join_match(
     snapshot, key: str, changed, set_names: Callable[[str, str], Tuple[str, ...]], stood_down: Callable[[], Set[str]],
     lines_of: Callable[[str], Sequence[dict]],
@@ -4224,8 +4218,8 @@ def _unbind_join_match(
     stood-down card stays stood down (D37). A claim that agrees leaves the binding.
 
     A SKU a person chose stays. The mark `join` does not say that nobody chose it, since a join has
-    written over the mark of an answer, so the history is asked too, through `lines_of` (`_box_lines`),
-    wherever the card has stood. So does the SKU of a copy that may be out at TCGplayer, which Correct
+    written over the mark of an answer, so the history is asked too, through `lines_of`
+    (`cli/resolve.py` `box_lines`), wherever the card has stood. So does the SKU of a copy that may be out at TCGplayer, which Correct
     Answer moves and releases. Copies of one SKU are interchangeable (D7), so the SKU goes while the
     other copies on hand cover every one that is out. True where the product went."""
     card = snapshot.inventory.cards.get(key)
@@ -4510,7 +4504,8 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
             unbound = _unbind_join_match(
-                snapshot, key, changed, run_resolve.join_set_names(snapshot), snapshot.stood_down, _box_lines(snapshot),
+                snapshot, key, changed, run_resolve.join_set_names(snapshot), snapshot.stood_down,
+                run_resolve.box_lines(snapshot),
             )
 
         body = _card_summary(snapshot.inventory, card, created=False)
@@ -4753,7 +4748,7 @@ def do_put_box_claims(box: int, payload: dict, *, wire: bool = False) -> dict:
         set_names = run_resolve.join_set_names(snapshot)
         stood_down = functools.lru_cache(maxsize=None)(snapshot.stood_down)  # one read for the box
         unbound: List[str] = []
-        lines_of = _box_lines(snapshot)
+        lines_of = run_resolve.box_lines(snapshot)
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
             if _unbind_join_match(snapshot, key, changed, set_names, stood_down, lines_of):
@@ -15958,8 +15953,8 @@ def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.O
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where} wants {quantity!r} copies; send a whole number of at "
-            f"least 1. A fraction is refused rather than rounded.",
+            f"{where} wants {quantity!r} copies, and a line needs a whole number "
+            f"of at least 1.{unwritten}",
         )
 
     # VALIDATED HERE EVEN THOUGH `store/orders.py` LEAVES IT UNVALIDATED ON PURPOSE. That
@@ -16267,7 +16262,8 @@ def do_order_ingest(payload: dict) -> dict:
         "unchanged": report.unchanged,
         "total": report.total,
         "wrote_nothing": report.wrote_nothing,
-        "summary": report.summary,
+        # A post that stored nothing says so, not a count of no orders.
+        "summary": report.summary if stored else "No order added.",
         "keys": stored,
         "unread": unread,
     }
