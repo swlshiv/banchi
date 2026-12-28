@@ -1601,7 +1601,7 @@ for (const width of [1440, 820]) {
     release()
     const link = sum.locator('.home-foot-sold')
     await expect(link).toHaveText(/^1,771\s+marked sold$/)
-    await expect(link, 'the link to Sales is gone').toHaveAttribute('href', '#/revenue')
+    await expect(link, 'the link to Sales is gone').toHaveAttribute('href', /^#\/revenue$/)
     await expect(sum, 'the sum still says a bare "sold"').not.toContainText(/\d\s*sold/)
     await page.evaluate(() => document.fonts.ready.then(() => undefined))
     const lines = (part: Locator) => part.evaluate((el) => new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size)

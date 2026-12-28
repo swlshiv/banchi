@@ -464,7 +464,7 @@ function HistoryFoot({
                 about money. So the label is "marked sold", which is what was done to the card.
                 Also Home's one link into the loop's last stage (UX-032). It stands behind the
                 boxes' count, because a deleted box's sales leave this figure. */}
-            <a className="home-foot-sold" href="#/revenue">
+            <a className="home-foot-sold" href="#/runs">
               <b>{sold.toLocaleString()}</b> marked sold
             </a>
           </>
