@@ -2,7 +2,7 @@
 // Governs: D316, D19, D313
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { offerKeptUp, openScreen, pageBuiltFrom, pageLoads, sealEveryTest, offerReload } from './shell'
+import { pageLoads, sealEveryTest, unloadPrevented } from './shell'
 import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
@@ -73,11 +73,10 @@ async function stubWire(page: Page): Promise<void> {
 }
 
 /** Camera picked, optionally a box picked, motion armed, scene injected, dispenser connected. */
-async function ready(page: Page, withBox: boolean, manual = false, before?: () => Promise<void>): Promise<void> {
+async function ready(page: Page, withBox: boolean, manual = false): Promise<void> {
   await throttleCpu(page)
   await fakeBluetooth(page)
   await stubWire(page)
-  await before?.()
   await page.goto('/#/capture')
   await expect(page.getByLabel('Rig')).toBeVisible()
   await page.keyboard.press('v')
@@ -266,8 +265,8 @@ const unsaved = (page: Page) => page.locator('.capture-unsaved')
 const captureButton = (page: Page) => page.getByRole('button', { name: 'Capture', exact: true })
 
 /** Card 1's save fails twice, so card 2 is held behind it, and the dealer has stopped. */
-async function held(page: Page, failIf: (post: number) => boolean, setup?: () => Promise<void>, before?: () => Promise<void>) {
-  await ready(page, true, false, before)
+async function held(page: Page, failIf: (post: number) => boolean, setup?: () => Promise<void>) {
+  await ready(page, true, false)
   await setup?.()
   const wire = await slowCapture(page, slowThenQuick, failIf)
   await twoCards(page, wire)
@@ -313,43 +312,58 @@ test('under a stop with no banner the viewfinder counts the card that passed, an
   await expect(warn, 'the card set aside came back with the retry').toHaveCount(0)
 })
 
-/** Capture takes no offer of a newer build, so it comes on another screen and is kept up into Capture. Each case runs
- *  this before the camera and the dispenser are set up, which a later change of screen would drop. */
-async function offerBeforeCapture(page: Page): Promise<void> {
-  await page.goto('/#/capture')
-  await offerKeptUp(page, { cards: 0, next_index: { '5': 1 } })
-  await openScreen(page, '#/capture')
-}
-
-/** Presses the offer's Reload and refuses the question. Answers the kinds of question the page asked: its own is
- *  `confirm`, and `beforeunload` is the browser's, which iPhone and iPad Safari never raise. */
-async function pressReloadAndRefuse(page: Page): Promise<() => string[]> {
+/** The press that every Reload on screen makes (`useLeaveWarning.ts` `reloadAfterAsking`), refused. Capture draws no
+ *  offer of a newer build, so the case calls it. Answers the kinds of question the page asked: its own is `confirm`,
+ *  and `beforeunload` is the browser's, which iPhone and iPad Safari never raise. */
+async function reloadAndRefuse(page: Page): Promise<() => string[]> {
   const asked: string[] = []
   page.on('dialog', (dialog) => {
     asked.push(dialog.type())
     void dialog.dismiss()
   })
-  await page.locator('.bn-toasts').getByRole('button', { name: 'Reload', exact: true }).click()
+  await pressReload(page)
   await afterPaint(page) // a reload that was asked for has started by now
   return () => asked
 }
 
-test('Reload of a newer build, pressed while a photo is held unsaved, does not drop the photo', async ({ page }) => {
-  await pageBuiltFrom(page, () => 'build-1')
+async function pressReload(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const guard = (await import('/src/useLeaveWarning.ts' as string)) as { reloadAfterAsking: () => void }
+    guard.reloadAfterAsking()
+  })
+}
+
+test('a reload pressed while a photo is held unsaved does not drop the photo, and one said yes to and then stopped leaves the next unload to ask', async ({ page }) => {
   const loads = pageLoads(page)
-  await held(page, (n) => n <= 2, undefined, () => offerBeforeCapture(page))
+  await held(page, (n) => n <= 2)
   const before = loads.count
-  const asked = await pressReloadAndRefuse(page)
+  const asked = await reloadAndRefuse(page)
   expect(asked(), 'the press did not ask by itself before it dropped the photo').toEqual(['confirm'])
   expect(loads.count, 'Reload dropped the photo that is not saved').toBe(before)
   await expect(unsaved(page)).toBeVisible()
+
+  /* Said yes, and then stopped: the reload's navigation is called off before the browser raises anything, as a stop by
+     hand can leave it. No event tells the page, so the yes covers the next unload alone, which is raised here. */
+  await page.evaluate(() => {
+    const host = window as unknown as { navigation: EventTarget; reloads: number }
+    host.reloads = 0
+    host.navigation.addEventListener('navigate', (event) => {
+      host.reloads += 1
+      event.preventDefault()
+    })
+  })
+  page.removeAllListeners('dialog')
+  page.on('dialog', (dialog) => void dialog.accept())
+  await pressReload(page)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { reloads: number }).reloads), { message: 'the reload that was said yes to was not asked for' }).toBe(1)
+  expect(await unloadPrevented(page), 'the yes did not let its own unload through').toBe(false)
+  await expect.poll(() => unloadPrevented(page), 'after a stopped reload, the next unload does not ask').toBe(true)
 })
 
 /* A typed note has no other guard on leaving, so the browser asks nothing for it by itself. */
-test('Reload of a newer build, pressed with a note typed and not saved, keeps the note', async ({ page }) => {
-  await pageBuiltFrom(page, () => 'build-1')
+test('a reload pressed with a note typed and not saved, keeps the note', async ({ page }) => {
   const loads = pageLoads(page)
-  await ready(page, true, false, () => offerBeforeCapture(page))
+  await ready(page, true, false)
   const wire = await slowCapture(page, 50)
   await control(page, 'Start dispenser').click()
   await cardLanded(page, 1) // the screen photographs a card only once it has landed
@@ -359,52 +373,10 @@ test('Reload of a newer build, pressed with a note typed and not saved, keeps th
   const note = page.locator('input[name="capture-note"]')
   await note.fill('water damage')
   const before = loads.count
-  const asked = await pressReloadAndRefuse(page)
+  const asked = await reloadAndRefuse(page)
   expect(asked(), 'the press did not ask by itself before it dropped the note').toEqual(['confirm'])
   expect(loads.count, 'Reload threw away the typed note').toBe(before)
   await expect(note).toHaveValue('water damage')
-})
-
-/** The offer's Reload stands whole inside its message, which on a narrow Capture is a slot of one height. */
-async function expectReloadInsideOffer(page: Page, line: string): Promise<void> {
-  await expect(page.locator('.bn-toasts').getByText(line), 'the offer does not show this line').toBeVisible()
-  await expect
-    .poll(
-      () =>
-        offerReload(page).evaluate((press) => {
-          const message = press.closest('.bn-toast')!.getBoundingClientRect()
-          const r = press.getBoundingClientRect()
-          return Math.max(0, message.top - r.top, r.bottom - message.bottom, message.left - r.left, r.right - message.right)
-        }),
-      { message: `Reload reaches out of its message by this many px, under "${line}"` },
-    )
-    .toBeLessThanOrEqual(1)
-}
-
-test.describe('on a touch screen', () => {
-  test.use({ hasTouch: true })
-
-  test('at 820, the offer of a newer build holds its Reload, both before and after a photo is held', async ({ page }) => {
-    const narrow = { width: 820, height: 1180 }
-    const wide = page.viewportSize()!
-    await pageBuiltFrom(page, () => 'build-1')
-    const atNarrow = async (line: string) => {
-      await setViewport(page, narrow)
-      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the page is not a touch screen').toBe(true)
-      await expectReloadInsideOffer(page, line)
-    }
-    // the dealer is set up at the wide size, and each line is read at the narrow one
-    await held(
-      page,
-      (n) => n <= 2,
-      async () => {
-        await atNarrow('This page still runs the old one.')
-        await setViewport(page, wide)
-      },
-      () => offerBeforeCapture(page),
-    )
-    await atNarrow('Not saved yet. Reload asks first.')
-  })
 })
 
 test('R2: on retry card 1 saves and card 2 fails: card 2 stays held, the dealer stays stopped, the notice names card 2', async ({ page }) => {
@@ -593,7 +565,9 @@ test('R4: the not-saved notice says what was sent and what to press, with no mec
   await expect(notice).not.toContainText(/held here/i)
 })
 
-const SPANS_AFTER_S = [{ ...SPAN, end: 1 }, { ...SPAN, section: 2, start: 2, div: '2' }]
+/* The box after S behind one saved card, as the store sends it: one card in section 1, none in the new one. */
+const SPANS_AFTER_S = [{ ...SPAN, count: 1, end: 1 }, { ...SPAN, section: 2, start: 2, div: '2' }]
+const BOX_AFTER_S = { ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S, fill: 1, cards: 1, on_hand: 1, next_index: 2 }
 
 /** Counts the requests a divider or an undo would send: `POST` and `DELETE /boxes/5/sections`, and
  *  any write to `/inventory/5/<n>`. Answers a POST with the box row after S (two sections). */
@@ -605,7 +579,7 @@ async function countWrites(page: Page): Promise<{ opened: () => number; closed: 
     const method = route.request().method()
     if (method === 'POST') {
       opened += 1
-      return route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S }))
+      return route.fulfill(json(BOX_AFTER_S))
     }
     if (method === 'DELETE') {
       closed += 1
@@ -1014,12 +988,12 @@ test('an S with no answer while the dispenser deals: a card fed by hand is sent,
   // A later S lands: the waiting card passed behind the first one, so no line puts it before S.
   await page.unroute(/\/boxes\/5\/sections/)
   await page.route(/\/boxes\/5\/sections/, (route) =>
-    route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S })),
+    route.fulfill(json(BOX_AFTER_S)),
   )
   await page.keyboard.press('s')
   await expect(note).toContainText('from card')
   await expect(warn).toContainText('1 card passed')
-  await expect(warn, 'the waiting card is counted in front of the divider').not.toContainText('passed before S')
+  await expect(warn, 'the waiting card is counted in front of the divider').not.toContainText('passed before you pressed Section')
 })
 
 for (const answer of ['lost', 'given'] as const) {
@@ -1028,7 +1002,7 @@ for (const answer of ['lost', 'given'] as const) {
     await page.route(/\/boxes\/5\/sections/, (route) =>
       answer === 'lost'
         ? route.abort('connectionreset')
-        : route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S })),
+        : route.fulfill(json(BOX_AFTER_S)),
     )
     const wire = await slowCapture(page, 100)
     await firstDealt(page, wire)
@@ -1143,7 +1117,7 @@ for (const behind of [true, false]) {
     // One more card passes under the stop, which draws no banner over a held photo in motion mode.
     await expect(hudCount(page, 'fires')).toHaveText(behind ? 'fires 3' : 'fires 2')
     const note = page.locator('.capture-section-note')
-    const waiting = behind ? '2 cards were not saved. Capture them after that S.' : 'The next card was not saved. Capture it after that S.'
+    const waiting = behind ? '2 cards were not saved. Capture them after you press Section.' : 'The next card was not saved. Capture it after you press Section.'
     await expect.soft(note, 'the note leaves out a card that passed under the undrawn stop').toContainText(waiting)
     await expect.soft(page.locator('.capture-stage-warn'), 'the viewfinder counts fewer cards than the note').toContainText(
       behind ? '2 cards passed' : '1 card passed',
@@ -1199,19 +1173,19 @@ for (const behind of [true, false]) {
       await expect(page.locator('.capture-halt-count')).toContainText('2 cards')
     }
     const note = page.locator('.capture-section-note')
-    await expect.soft(note, 'under the stop the note leaves the card out').toContainText('The next card was not saved. Capture it after that S.')
+    await expect.soft(note, 'under the stop the note leaves the card out').toContainText('The next card was not saved. Capture it after you press Section.')
     // Under the stop the banner is the one count. The lost card passed in front of the S, so it is not behind it.
     const stop = page.locator('.capture-halt')
-    const order = '1 of them passed before S. Feed that one first, then do what the note under Section says for the rest.'
+    const order = '1 of them passed before you pressed Section. Feed that one first, then do what the note under Section says for the rest.'
     await expect.soft(stop.locator('.capture-halt-count'), 'the stop does not put the lost card and the S first').toContainText(order)
     await stop.getByRole('button', { name: 'Use the last section' }).click()
     await expect(stop).toHaveCount(0)
     await expect.soft(note, 'the answered stop miscounts the cards behind the S').toContainText(
-      'The next card was not saved. Capture it after that S.',
+      'The next card was not saved. Capture it after you press Section.',
     )
     const warn = page.locator('.capture-stage-warn')
     await expect(warn, 'the viewfinder does not put the lost card and the S first').toContainText(order)
-    await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press S again first')
+    await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press Section again first')
     expect(wire.posts(), 'card 2 was sent').toBe(2)
     expect(writesMade.opened()).toBe(0)
   })

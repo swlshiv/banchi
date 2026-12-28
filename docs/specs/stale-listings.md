@@ -455,6 +455,10 @@ they were.
   `emit` step all run that command. The runs sheet and `#/pricing` both send through `do_send`. A
   mark-down send is held to the same day by the same test (`store/clock.before_today`, through
   `reprice.read_is_fresh`): its read must be from today, or it refuses as `read_stale`.
+- **One press, one day.** `do_send` reads the instant once (`store/clock.judging_moment`). The gate, the check of
+  the market readings and `emit` (`--judged-at`) all take "today" from it, so midnight during a press changes
+  nothing. A checked price whose market reading is from an earlier day is refused as `readings_stale`. The
+  send card's Refresh Prices then runs the live check, which writes today's readings.
 - **The receipt says so.** `do_send`'s receipt and answer carry `refresh`: `ran`, `ok`, the day
   the prices were `was`, and the `export_day` they now come from. The send card says in one
   sentence when prices were refreshed first, and that they may differ from what was on screen. It
@@ -583,7 +587,9 @@ button asks for that, and for everything else.
   time, and "Try again". A failed step draws the screen's sentence for that step, with the server's
   text behind "What the server said". A listings read stopped at the saved TCGplayer sign-in draws
   why, and the press that fixes it. The line under the price moves keeps the server's text behind the
-  same fold. A step's text names no run. A failed step never blanks a figure. Resting after
+  same fold, unless the line above already folds that same text. While the state is read, the time's line
+  is empty. A state that cannot be read says so. Only an answer with no time says that no refresh has
+  run. A step's text names no run. A failed step never blanks a figure. Resting after
   the job skipped a start off main: the job's sentence, under the time.
 - **Time is a sentence.** "Prices as of" is the catalog step's finish time. Sales history has its
   own "through" date and never claims the page's time.

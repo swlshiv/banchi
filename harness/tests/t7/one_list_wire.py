@@ -244,6 +244,13 @@ def _yesterday_at() -> int:
     return int(datetime(day.year, day.month, day.day, 18, tzinfo=timezone.utc).timestamp())
 
 
+def _kept_on_receipt(answer: dict) -> dict:
+    """What the status read says the press behind `answer` did to the kept suggestions."""
+    stamp = answer["send"]["stamp"]
+    receipt = next(send for send in send_routes.do_sends()["sends"] if send["stamp"] == stamp)
+    return receipt.get("kept_suggestions") or {}
+
+
 def check_worklist_carries_live_listings(checks: Checks) -> None:
     """`do_pipeline_worklist` answers `live`: every SKU the newest live export lists, each with its
     asking price, its newest SOLD CARD's day, and the suggestion the engine gives it.
@@ -821,6 +828,8 @@ def check_send_suggestion_drift(checks: Checks) -> None:
                              "Articuno is named under `left_out`")
                 checks.equal([p["source"] for p in _postings(ARTICUNO_SKU)], ["emit"],
                              "no suggested posting for Articuno")
+                checks.equal([m["sku"] for m in _kept_on_receipt(outcome[1]).get("left_out") or []], [ARTICUNO_SKU],
+                             "the receipt names Articuno under `kept_suggestions.left_out`")
 
 
 def check_send_suggestion_drift_live_moved(checks: Checks) -> None:
@@ -855,6 +864,8 @@ def check_send_suggestion_drift_live_moved(checks: Checks) -> None:
                     "and it is named under `prices_left`, with TCGplayer's figure and the one the screen drew",
                 )
                 checks.equal(_rows(portal), {ARTICUNO_SKU: ("0", "24.00")}, "only Articuno goes")
+                checks.equal([m["sku"] for m in _kept_on_receipt(outcome[1]).get("moved") or []], [],
+                             "the receipt does not list Dunsparce under `kept_suggestions.moved`")
 
 
 def _held_tick(sku: str, price: str, asking: str) -> None:
@@ -1047,6 +1058,11 @@ def check_send_held_drift_names_held(checks: Checks) -> None:
                              "`moved` names only Articuno, the non-held drift")
                 checks.equal(_rows(portal).get(ARTICUNO_SKU), ("0", "24.00"),
                              "and Articuno goes at its fresh 24.00")
+                kept = _kept_on_receipt(answer)
+                checks.ok(str(DUNSPARCE_SKU) in json.dumps(kept.get("held"), sort_keys=True),
+                          "the receipt names Dunsparce under `kept_suggestions.held`", repr(kept))
+                checks.equal([m["sku"] for m in kept.get("moved") or []], [ARTICUNO_SKU],
+                             "the receipt's `kept_suggestions.moved` names only Articuno")
 
 
 def check_emit_suggestion_columns_differ(checks: Checks) -> None:
@@ -2158,7 +2174,7 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
     checks.note("")
     checks.note("SEND, TYPED PRICE ONLY — a live listing's typed price needs no new copy, and meets the same checks")
 
-    def press(price: str, *, reading_at: Optional[int]):
+    def press(price: str, *, reading_at: Optional[int], told: bool = False):
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             _one_copy_live(checks, portal)
@@ -2168,7 +2184,7 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
                 "runs": [],
                 "confirm": True,
                 "prices": [{"sku": ARTICUNO_SKU, "price": price, "was": "22.03"}],
-            }))
+            }), any_error=told)
             return outcome, _rows(portal), [(p["price"], p["replaced"], p["source"]) for p in _postings(ARTICUNO_SKU)]
 
     with _case(checks, "send: typed price, no new copy, fresh reading"):
@@ -2179,9 +2195,11 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
         checks.equal(postings, [("22.03", None, "emit"), ("24.00", "22.03", "emit-price")],
                      "and posts as \"emit-price\", naming the 22.03 it replaced")
     with _case(checks, "send: typed price, no new copy, reading from yesterday"):
-        outcome, rows, postings = press("24.00", reading_at=_yesterday_at())
-        checks.equal(outcome, ("refused", "readings_stale"),
+        outcome, rows, postings = press("24.00", reading_at=_yesterday_at(), told=True)
+        code, _, said = str(outcome[1]).partition(": ")
+        checks.equal((outcome[0], code), ("refused", "readings_stale"),
                      "a typed price over a reading from an earlier day is refused readings_stale")
+        checks.ok("suggest" not in said.lower(), "the refusal of a typed price never speaks of a suggestion", said)
         checks.equal((rows, postings), ({}, [("22.03", None, "emit")]), "and nothing reaches TCGplayer or the postings")
     with _case(checks, "send: typed price, no new copy, past the cap"):
         outcome, rows, postings = press("40.00", reading_at=None)

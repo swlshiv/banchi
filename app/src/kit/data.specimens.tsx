@@ -53,13 +53,33 @@ const GONE_PLACE: Place = { ...WIRE_PLACE, slot: null, card: null, fraction: nul
 /** A fixed moment, so the date specimens read the same on every run. */
 const NOW = new Date('2026-09-23T15:00:00')
 
-function Specimen({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+/** The line under each specimen: what is drawn. A new specimen does not compile without one. */
+const SAYS = {
+  Money: 'Prices, signed changes and a missing price.',
+  Count: 'Counts beside their words, one in strong.',
+  Dates: 'Three relative dates and one full date.',
+  Separator: 'Two facts with the dot between them.',
+  Status: 'One badge for each status.',
+  Card: 'Card lines stacked, inline and not yet identified.',
+  Photo: 'Card photos, and frames with no photo.',
+  Box: 'Named boxes and one with no name.',
+  Place: 'A place stacked, in a run, missing and departed.',
+  Links: 'A product link and an order link.',
+  'Pick one': 'A pick list picked, unpicked and off.',
+  Filters: 'Three filters, one with a pick.',
+  'Filtered count': 'How many rows show, and a way to clear.',
+  Sort: 'A sort field with its direction press.',
+  Search: 'A search that runs on a press.',
+}
+
+function Specimen({ name, children }: { readonly name: keyof typeof SAYS; readonly children: ReactNode }) {
   return (
     <div className="bn-stack" style={{ gap: 'var(--bn-2)' }} data-specimen={name}>
       <p className="bn-label">{name}</p>
       <div className="bn-row" style={{ gap: 'var(--bn-3)', flexWrap: 'wrap', alignItems: 'center' }}>
         {children}
       </div>
+      <p className="kit-spec-note" data-specimen-says>{SAYS[name]}</p>
     </div>
   )
 }

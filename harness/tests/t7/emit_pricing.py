@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import io
 import json
 import http.server
 import itertools
@@ -1826,6 +1827,40 @@ def check_phantom_worklist(checks: Checks) -> None:
         "after the export is added back (C) and live below real (D) is no excess",
     )
 
+    # A STOOD-DOWN COPY IS NOT REAL STOCK FOR A LISTING (D37): two copies in box 1, one ghost, three live.
+    with isolated_home() as home:
+        for box in (1, 1, 5):
+            _, taken = capture_server.do_capture(capture_payload(box))
+            with Store().write() as writable:
+                writable.inventory.cards[taken["key"]].sku = ARTICUNO_SKU
+        with Store().write() as writable:
+            del writable.inventory.boxes["5"]
+            writable.parked.upsert(queue_entry(1, 1, market="0.05"))
+        live = home / "live.csv"
+        live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3}))
+
+        def worklist() -> list:
+            said = command(checks, "reconcile", "--phantoms", str(live))
+            return [line.split(maxsplit=1)[0] + " " + " ".join(re.findall(r"(?:live|real|excess) \d+", line))
+                    for line in said.splitlines() if ARTICUNO_SKU in line]
+
+        checks.equal(worklist(), [f"{ARTICUNO_SKU} live 3 real 2 excess 1"], "(control) both copies sellable: one too many is live")
+        capture_server.do_review_stand_down(1, 1, {"reason": "not_listing", "cid": cid_at(1, 1)})
+        checks.equal(
+            worklist(),
+            [f"{ARTICUNO_SKU} live 3 real 1 excess 2"],
+            "the worklist counts no stood-down copy as real: two too many are live",
+        )
+
+        from cli import __main__ as entry
+
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.suppress(SystemExit):
+            entry.build_parser().parse_args(["reconcile", "--help"])
+        helped = " ".join(said.getvalue().split()).partition("--phantoms PHANTOMS ")[2].partition("--out ")[0]
+        checks.ok("card closed on Review is not counted" in helped,
+                  "the help of `reconcile --phantoms` says a card closed on Review is not counted", helped)
+
 
 def check_live_reconcile(checks: Checks) -> None:
     """The whole store against one live export, both directions (D87).
@@ -2088,7 +2123,35 @@ def check_live_reconcile(checks: Checks) -> None:
         checks.equal((counts or {}).get("copies"), 0, "an export with the same figures corrects no copy (control)")
         checks.equal(
             (counts or {}).get("caught_up"), 1,
-            "and the preview's counts name the listing that would stop counting that sale",
+            "and the preview's counts name the one sale that would stop being taken off",
+        )
+
+    # Two sales after the reading, then a later export with the same figures: no copy to correct, and
+    # a match still stops taking both off. A fresh store, since a sale that the reading already holds
+    # is never counted and the store above was last read in the future.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards)
+        book = corpus.Corpus.read()
+        book.sub_threshold = "floor"
+        book.write()
+        command(checks, "emit", str(run_dir.directory))
+        live_path = run_dir.path("live.csv")
+        tcgcsv.write_csv(live_path, source.header, rows)
+        read_at = live_path.stat().st_mtime
+        os.utime(live_path, (read_at - 3600, read_at - 3600))
+        command(checks, "reconcile", "--live", str(live_path), "--write")
+        for index in (1, 2):
+            capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
+        checks.equal(
+            Store().read().inventory.listings[DUNSPARCE_SKU].sold_here, 2,
+            "(precondition) both sales are counted against the stored reading",
+        )
+        os.utime(live_path, (read_at + 3600, read_at + 3600))
+        preview = command(checks, "reconcile", "--live", str(live_path), "--json")
+        _, counts = pipeline_routes._split_counts(preview)
+        checks.equal(
+            counts, {"copies": 0, "recorded": 0, "caught_up": 2},
+            "the preview counts the sales the export already shows, so the screen does not say nothing would change",
         )
 
 
@@ -2935,7 +2998,8 @@ def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
     """A run with no scope box says where its cards stand now, found by cid.
 
     INTERFACE ASSUMED: one box fills `box` and `box_name`, and several boxes leave `box` null and count
-    themselves in `boxes` (`app/tests/run-panel.spec.ts` mocks the same name).
+    themselves in `boxes`, with their names in `box_names`, in the order a screen says them
+    (`app/tests/run-panel.spec.ts` mocks the same names).
     """
     checks.note("")
     checks.note("RUN BOXES — a run with no scope box names them off its own cards")
@@ -2943,24 +3007,42 @@ def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
         for box, name in ((3, "RB Epics"), (7, "Rares")):
             capture_server.do_create_box({"box": box, "name": name})
 
-        def run_over(*boxes: int) -> dict:
+        def run_over(*boxes: int, stored: tuple = ()) -> dict:
             made = runs.create("store")
-            sent = {}
+            sent, answered = {}, {}
             with Store().write() as snapshot:
                 for number, box in enumerate(boxes):
                     tag = f"{made.directory.name}-{number}"
                     card, _ = snapshot.inventory.allocate_capture(box, capture_id=tag, cid=fake_cid(tag))
                     # The send named a place the card does not stand at, so only the cid finds it.
                     sent[f"1/{number + 1}"] = {"cid": card.cid, "capture_id": card.capture_id, "photo": ""}
-            made.set(submitted=sorted(sent), sent_cards=sent)
+                for number, box in enumerate(stored):
+                    tag = f"{made.directory.name}-stored-{number}"
+                    card, _ = snapshot.inventory.allocate_capture(box, capture_id=tag, cid=fake_cid(tag))
+                    answered[f"2/{number + 1}"] = card.cid
+            made.set(submitted=sorted(sent), sent_cards=sent, already_answered=answered)
             return pipeline_routes._summary(made.directory)
 
         one = run_over(3, 3)
         checks.equal((one["box"], one["box_name"]), (3, "RB Epics"), "cards all in one box: the run is named by it")
-        several = run_over(3, 7)
+        several = run_over(7, 3)
         checks.equal((several["box"], several.get("boxes")), (None, 2), "cards in two boxes: a count, and no one box")
+        checks.equal(sorted(several.get("box_names") or []), ["RB Epics", "Rares"], "cards in two boxes: both are named")
         none = run_over()
         checks.equal((none["box"], none.get("boxes") or 0), (None, 0), "control: no card found, no box and no count")
+        # No answers file: the state during a send, and after a refused one.
+        partly = run_over(3, stored=(7,))
+        checks.equal(
+            sorted(partly.get("box_names") or []), ["RB Epics", "Rares"],
+            "ALREADY ANSWERED: the box of a card answered from the store is named before any answers file",
+        )
+        # A free read that is not matched yet was sent nothing, so its record's cards are its only count.
+        free = runs.create("store")
+        free.set(cards={f"3/{n}": {} for n in (1, 2, 3)})
+        checks.equal(
+            pipeline_routes._summary(free.directory).get("recorded_cards"), 3,
+            "RECORDED CARDS: a run that was sent nothing says how many cards its record names",
+        )
 
 
 def check_reused_pid_is_not_a_run(checks: Checks) -> None:

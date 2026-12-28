@@ -181,6 +181,7 @@ from store import Store, files, master  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
+from store.numbers import box_title  # noqa: E402
 from store import readings as store_readings  # noqa: E402
 from store.rows import Rows  # noqa: E402
 from store import submissions as claims  # noqa: E402
@@ -869,7 +870,7 @@ def _live_pid(run_dir: Path) -> Optional[int]:
     except (OSError, ValueError):
         return None
     # A dead pid is read first: a finished run costs no `ps`.
-    if pid <= 0 or not claims.process_alive(pid):
+    if pid <= 0 or not sweep.pid_alive(pid):
         return None
     # An open read saves part of its answers while it is still out, so only a run with no open read is
     # finished by its record.
@@ -896,7 +897,7 @@ def _run_box(manifest: dict) -> Optional[int]:
     drawer the card is in precisely because of those two runs.
 
     `None` IS THE HONEST ANSWER AND IS WHAT THE READERS WANTED ALL ALONG. `_summary` draws no
-    drawer label for it (`runScope.ts:runBoxLabel` returns null), `refuse_reallocated` has
+    drawer label for it (`runScope.ts:runPlace` returns null), `refuse_reallocated` has
     nothing to compare and reports the run unverified rather than passing it through, and
     `_run_drawer` has a rule for it. Every one of those is better than a number off a folder:
     a run filed under the wrong drawer is the one fault none of them can detect, because a
@@ -984,16 +985,25 @@ def _run_drawer(
     as it learns more. A run carrying an id that does not match is a departed drawer even
     though its cards are gone and its timestamps say nothing.
 
-    A BOX THE REGISTRY HAS NEVER SEEN IS NOBODY'S TO DISOWN, which is the same abstention
-    `Inventory.box_disowns_run` makes: a run over a box with no registry entry gets no name
-    and is not called departed, because nothing here knows that it departed rather than that
-    it was never registered.
+    A NUMBER WITH NO REGISTRY ENTRY is departed only where the history holds its deletion
+    (`store/master.py` `drawer_deletion`), the rule `Inventory.box_disowns_run` refuses by. The
+    drawer's name is read off that event only where the ids match. With no such event nothing here
+    knows that it departed rather than that it was never registered.
     """
     if box is None:
         return RunDrawer(name=None, former=False)
     found = names.get(box)
     if found is None:
-        return RunDrawer(name=None, former=False)
+        try:
+            events = Store().named_events(master.BOX_DELETED)
+        except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
+            return RunDrawer(name=None, former=False)
+        gone = master.drawer_deletion(box, bid, ran_at, events)
+        if gone is None:
+            return RunDrawer(name=None, former=False)
+        by_id = bid is not None and gone.get("bid") is not None
+        name = str(gone.get("name") or "").strip() if by_id else ""
+        return RunDrawer(name=name or None, former=True)
 
     if isinstance(bid, int) and not isinstance(bid, bool) and found.bid is not None:
         if int(bid) == int(found.bid):
@@ -2911,14 +2921,17 @@ def _saved_keys(directory: Path) -> Optional[FrozenSet[str]]:
 
 
 def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
-    """How many of this run's cards it did not send, because their answers were saved before it. None
-    where the run has no record of what it sent or no answers file it can read.
+    """How many of this run's cards it did not send, because their answers were saved before it: by its
+    answers file, else by what its send recorded, as a press writes that file only when it ends and a
+    refused send writes none. None where the run has no record of what it sent, or neither of those.
 
     A resume takes its own cards' saved answers too, so a card the run sent is not counted."""
     sent = manifest.get("submitted")
     if not isinstance(sent, list):
         return None
     saved = _saved_keys(directory)
+    if saved is None and isinstance(manifest.get("already_answered"), dict):
+        saved = frozenset(manifest["already_answered"])
     return None if saved is None else len(saved.difference(sent))
 
 
@@ -3198,8 +3211,9 @@ _RUN_CARDS: Dict[str, Tuple[tuple, FrozenSet[str]]] = {}
 
 
 def _run_card_ids(directory: Path, manifest: dict) -> FrozenSet[str]:
-    """The names of the cards a run holds: what it sent or recorded, and the photographs its answers name (a
-    card's name is its photograph's digest, D172). Empty where neither can be read."""
+    """The names of the cards a run holds: what it sent or recorded, what it took from the store unsent, and
+    the photographs its answers name (a card's name is its photograph's digest, D172). Empty where none can
+    be read."""
     stamp = []
     for name in (run_files.MANIFEST, run_files.IDENTIFICATIONS):
         try:
@@ -3217,6 +3231,10 @@ def _run_card_ids(directory: Path, manifest: dict) -> FrozenSet[str]:
         for record in (manifest.get(field_name) or {}).values()
         if isinstance(record, dict) and record.get("cid")
     }
+    # The answers file names these only once the press ends, and a refused send writes none.
+    answered = manifest.get("already_answered")
+    if isinstance(answered, dict):
+        ids |= {str(cid) for cid in answered.values() if cid}
     try:
         ids |= run_files.open_run(directory).photograph_digests() or set()
     except Exception as exc:  # noqa: BLE001 — a box label is never worth an unanswered poll
@@ -3305,6 +3323,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "box": box,
         "box_name": box_name,
         "boxes": len(standing) if len(standing) > 1 else None,
+        "box_names": [box_title(names[n].name, n) for n in standing] if len(standing) > 1 else None,
         # THE TRUE INDEX OF THE DRAWER THIS RUN WAS OVER, and the only field here a run
         # directory stores for itself (D145). `null` for every run written
         # before the field existed, which `_run_drawer` reads as "decide by the older rule"
@@ -3313,7 +3332,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # THE DRAWER THIS RUN WAS OVER IS NOT THE BOX WEARING ITS NUMBER TODAY. The whole of
         # the owner's complaint: *"i deleted an old box 1, started writing into a new box
         # (now new box 1) and ... it shows that i'd run a 'Box 1' run a long time ago etc.
-        # it's confusing."* `runScope.ts:runBoxLabel` draws `Box 1 (deleted)`.
+        # it's confusing."* `runScope.ts:runPlace` draws `Box 1 (Deleted)`.
         "box_former": drawer.former,
         "started_by": manifest.get("started_by"),
         "live": pid is not None,
@@ -3377,6 +3396,11 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "photographed": (
             len(manifest["submitted"]) if isinstance(manifest.get("submitted"), list) else None
         ),
+        # The cards `photographed` leaves out because their answers were saved before the run: a run that is
+        # not matched yet holds both.
+        "already_answered": _already_answered(directory, manifest),
+        # The cards a run's record names, for one that was never sent them: a free read not matched yet.
+        "recorded_cards": len(manifest.get("cards") or {}) or None,
         # THE RUN PICKER'S COUNT: what picking this run selects. `counts.cards_in` leaves out a card that
         # failed before the join, and `photographed` a card answered from the store.
         "answered": None if answers is None else answers[0],
@@ -3472,7 +3496,6 @@ def do_pipeline_run(name: str) -> dict:
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
-    body["already_answered"] = _already_answered(directory, body["manifest"])
     # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two screens say
     # one number. Absent where the store cannot be read: the page draws the last join's.
     if body["joined"] and names:
@@ -4156,38 +4179,48 @@ def _run_live_by_sku(
     (`exports_for`), and this route says what the store knows in the meantime.
     """
     # Each export is walked once per version of the file (`_EXPORT_LIVE`), not once per call.
-    live: Dict[Path, Dict[str, "run_resolve.LiveReading"]] = {}
-    held = [run.export_files for run in runs]
-    for run, files_of in zip(runs, held):
+    # A reading is one file AT ONE DATE: two runs whose moved files are one saved copy read it on their own days.
+    live: Dict[Tuple[Path, str], Dict[str, "run_resolve.LiveReading"]] = {}
+    held: List[List[Tuple[Path, str]]] = []
+    for run in runs:
+        files_of = run.export_files
+        read: List[Tuple[Path, str]] = []
         for game, recorded in run.exports_by_game.items():
             path = files_of[game]
-            if path in live:
-                continue
             try:
                 # DATED BY WHEN THE RUN READ IT (`export_moment`): a file that stands in for a moved one keeps
                 # that date, so an old reading is never read as newer than a sale.
-                live[path] = _EXPORT_LIVE.get(
-                    path,
-                    lambda p, run=run, game=game, recorded=recorded: run_resolve.live_of_export(
-                        tcgcsv.read_export(p),
-                        run_files.export_moment(run, game, recorded).isoformat(timespec="milliseconds"),
-                    ),
-                )
+                as_of = run_files.export_moment(run, game, recorded).isoformat(timespec="milliseconds")
+                if (path, as_of) not in live:
+                    readings = _EXPORT_LIVE.get(
+                        path,
+                        lambda p, run=run, game=game: run_resolve.live_of_export(
+                            tcgcsv.read_export(p),
+                            run_files.export_moment(run, game, p).isoformat(timespec="milliseconds"),
+                        ),
+                    )
+                    # The held map carries the file's own date. A run that read it on another day dates a copy.
+                    if next((reading.as_of for reading in readings.values()), as_of) != as_of:
+                        readings = {sku: reading._replace(as_of=as_of) for sku, reading in readings.items()}
+                    live[path, as_of] = readings
             except (OSError, ValueError, KeyError):
                 continue
-    # Runs over the same exports share one answer, so each distinct set is folded once.
+            read.append((path, as_of))
+        held.append(read)
+    # Runs over the same readings share one answer, so each distinct set is folded once.
     answers: Dict[frozenset, Dict[str, "run_resolve.LiveReading"]] = {}
     out: List[Dict[str, "run_resolve.LiveReading"]] = []
-    for files_of in held:
-        mine = frozenset(p for p in files_of.values() if p in live)
+    for read in held:
+        mine = frozenset(read)
         if mine not in answers:
             answers[mine] = run_resolve.newest_readings([live[p] for p in mine])
         out.append(answers[mine])
     return out
 
 
-# EACH EXPORT'S `Total Quantity` PER SKU, WALKED ONCE PER VERSION OF THE FILE. The map is a function of
-# the file alone (its rows and its time, `cli/runs.export_moment`), so it holds no store or corpus state. About
+# EACH EXPORT'S `Total Quantity` PER SKU, WALKED ONCE PER VERSION OF THE FILE. The held map is a function of
+# the file alone (its rows and its own time, `cli/runs.export_moment` of the file itself), so it holds no store,
+# corpus or run state: a run's own date for a moved file goes onto a copy (`_run_live_by_sku`). About
 # 12,000 `LiveReading`s an export, 5 MB over the owner's four exports. THE MAP IS SHARED and never edited.
 _EXPORT_LIVE = files.FileMemo()
 
@@ -4930,7 +4963,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         if summary.get("box_former") and not follows:
             # A RUN OVER A DRAWER THAT NO LONGER EXISTS (D36). Never open, never in the
             # union: its positions are another drawer's cards now, and `emit` refuses it by
-            # name. Drawn in the picker as `Box N (deleted)` so the operator can see why.
+            # name. Drawn in the picker as `Box N (Deleted)` so the operator can see why.
             # THE COUNT IS WHAT MAKES THIS ROW READABLE (see `_unreachable`). None where
             # the store would not open — unknown is not zero, and a warning that silently
             # became "nothing to see" on an unreadable store would be the worst of the two.
@@ -5883,10 +5916,10 @@ def do_pipeline_movers() -> dict:
 
     A PLAIN READ. No socket, no write, and nothing here changes a price: `#/pricing` draws it and
     the person decides. THEN is the archive bucket covering the SKU's `first_seen_live` day (not its listing day)
-    (D219), NOW is the `readings` table (D189). A SKU with neither is counted in `unmeasured`,
-    never dropped. `refresh` is `pipeline/pricerefresh.py`'s note, or null if no scheduled read
-    has ever run. `live_unread` says that the export of live listings is there and cannot be read,
-    so a `listed` of 0 then does not mean that nothing is listed.
+    (D219), NOW is the `readings` table (D189). A SKU with no THEN is counted in `unmeasured`, and one
+    with a THEN and no NOW in `unpriced`: never dropped. `refresh` is `pipeline/pricerefresh.py`'s note,
+    or null if no scheduled read has ever run. `live_unread` says that the export of live listings is
+    there and cannot be read, so a `listed` of 0 then does not mean that nothing is listed.
     """
     try:
         snapshot = Store().read()
@@ -5910,11 +5943,13 @@ def do_pipeline_movers() -> dict:
         if day is not None:
             listed[sku] = day
     summary = snapshot.archive.summary
-    found, unmeasured = price_movers.movers(
-        listed,
-        {sku: r.market for sku, r in snapshot.readings.entries.items()},
-        lambda sku: [p for row in summary.where(sku=sku) for p in row.points],
-    )
+    now = {sku: r.market for sku, r in snapshot.readings.entries.items()}
+
+    def points_of(sku: str) -> list:
+        return [p for row in summary.where(sku=sku) for p in row.points]
+
+    found, unmeasured = price_movers.movers(listed, now, points_of)
+    unpriced = price_movers.unpriced(listed, now, points_of)
     rows = []
     for m in found:
         facts = snapshot.skus.entries.get(m.sku)
@@ -5935,7 +5970,8 @@ def do_pipeline_movers() -> dict:
         "threshold": str(price_movers.THRESHOLD),
         "listed": len(live_skus),
         "live_unread": not live_skus and _live_unread(_live_rows_for_trends()),
-        "unmeasured": unmeasured + len(live_skus) - len(listed),
+        "unmeasured": unmeasured - unpriced + len(live_skus) - len(listed),
+        "unpriced": unpriced,
         "movers": rows,
         "refresh": pricerefresh.read_status(),
     }
@@ -9857,7 +9893,9 @@ def _day_iso(moment) -> Optional[str]:
     return None if moment == run_files.UNDATED else clock.central_day(moment).isoformat()
 
 
-def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]] = None, progress=None) -> dict:
+def refresh_before_send(
+    names: Sequence[str], overrides: Optional[Sequence[str]] = None, progress=None, now: Optional[datetime] = None
+) -> dict:
     """THE ONE GATE BEFORE ANY SEND, by the owner's ruling: a send never prices from an export older than
     today (the US Central day). It does nothing when every named run's prices are from today. Otherwise
     it runs the refresh `#/pricing` runs (`do_prices_refresh`, with these runs added) and
@@ -9872,13 +9910,16 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
     one is refused without a refresh that could not change it. A mark-down send is out of scope: its
     prices come from a live read that `_markdown_fresh` holds to the same day.
 
+    `now` is the press's own instant (`store/clock.judging_moment`), read once for the whole press. "Today" is
+    its day, before the refresh and after it.
+
     IT ANSWERS WHAT IT DID, for the send's receipt: `{"ran": False, "export_day"}` when nothing was
     old, `{"ran": True, "ok": True, "was", "export_day"}` after a refresh (ISO days, US Central; `was` is None
     when the oldest export's day is unknown).
     """
     opened = [run_files.open_run(_open_run(str(name))) for name in names]
     moments = run_files.export_moments(opened, overrides)
-    stale = run_files.stale_runs(opened, overrides)
+    stale = run_files.stale_runs(opened, overrides, now)
     if not stale:
         return {"ran": False, "export_day": _day_iso(min(moments.values())) if moments else None}
     start = f"Nothing was sent. The prices come from {_export_words(min(stale.values()))}, and a send needs today's."
@@ -9899,7 +9940,7 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
             raise PipelineRefusal(HTTPStatus.CONFLICT, "join_first", sentence, {"join": owed})
     answer = do_prices_refresh(progress, history=None, also=[str(name) for name in names])
     reopened = [run_files.open_run(_open_run(str(name))) for name in names]
-    if not run_files.stale_runs(reopened):
+    if not run_files.stale_runs(reopened, now=now):
         return {
             "ran": True, "ok": True, "was": _day_iso(min(stale.values())),
             "export_day": _day_iso(min(run_files.export_moments(reopened).values())),
@@ -11011,11 +11052,12 @@ def game_exports(game: str) -> List[Path]:
     found = [path for other in shared for path in _held_exports(other)]
     for manifest in files.runs_dir().glob("*/manifest.json"):
         try:
-            recorded = run_files.open_run(manifest.parent).exports_by_game.get(game)
+            # THE FILE THAT HOLDS IT NOW: a recorded path goes stale when the store moves.
+            recorded = run_files.open_run(manifest.parent).export_files.get(game)
         except (KeyError, TypeError, ValueError, OSError, run_files.RunError):
             continue
-        if recorded and Path(recorded).is_file():
-            found.append(Path(recorded))
+        if recorded and recorded.is_file():
+            found.append(recorded)
     return sorted(dict.fromkeys(found), key=lambda p: p.stat().st_mtime, reverse=True)
 
 

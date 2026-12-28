@@ -17,18 +17,26 @@ const MATCH_UNCONFIRMED = unconfirmedWrite(
 )
 
 /** What a preview's match would move. With no quantity to move it speaks of the live quantities alone,
- *  since a match also records the check and what it learned about each listing. */
+ *  since a match also records the check and what it learned about each listing. A sale the export already
+ *  shows is still taken off here, so a match can raise what is for sale. */
 function previewSaid(counts: NonNullable<Awaited<ReturnType<typeof reconcileLive>>['counts']> | null): string {
   const press = 'Press Match the store below to write it.'
   if (counts === null) return `What the server said lists what would change. ${press}`
   const would = [
     counts.copies > 0 ? `correct ${count(counts.copies, 'live copy', 'live copies')}` : '',
     counts.recorded > 0 ? `record ${count(counts.recorded, 'listing')} it has not seen` : '',
-    counts.caught_up ? `stop subtracting sales this export already holds on ${count(counts.caught_up, 'listing')}` : '',
   ].filter(Boolean)
-  if (would.length === 0) return 'Nothing would change in the live quantities. Press Match the store below to record this check.'
-  const said = would.length === 1 ? would[0] : `${would.slice(0, -1).join(', ')} and ${would[would.length - 1]}`
-  return `The store would ${said}. ${press}`
+  const caughtUp = counts.caught_up
+    ? `This export already shows ${count(counts.caught_up, 'sale')} that the store still takes off, so the copies for sale may go up.`
+    : ''
+  if (would.length === 0 && caughtUp === '') {
+    return 'Nothing would change in the live quantities, and there is no new listing to record. Press Match the store below to record this check.'
+  }
+  const moved =
+    would.length === 0
+      ? 'No live copy would be corrected, and there is no new listing to record.'
+      : `The store would ${would.join(' and ')}.`
+  return [moved, caughtUp, press].filter(Boolean).join(' ')
 }
 
 /* THE FOURTH COMMAND, OVER THE WHOLE STORE (D87), as a sheet off the Runs header.

@@ -1460,8 +1460,13 @@ def check_send_press(checks: Checks) -> None:
         )
         checks.equal(portal["calls"], [], "and it refuses before TCGplayer is asked anything")
 
-        answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True, "press_id": "press-finished"})
         sent = answer["send"]
+        checks.equal(
+            (sent.get("press_id"), send_routes.do_sends()["sends"][0].get("press_id")),
+            ("press-finished", "press-finished"),
+            "THE RECEIPT OF A FINISHED SEND GIVES ITS PRESS'S ID BACK, in the answer and in the status read",
+        )
         names = [call for call in portal["calls"]]
         checks.equal(
             names[0],
@@ -1594,6 +1599,33 @@ def check_send_press(checks: Checks) -> None:
             checks.equal(portal["rolled"], rolled, f"and the upload is rolled back ({failing})")
             receipt = send_routes.do_sends()["sends"][0]
             checks.equal(receipt["state"], "failed", "and the receipt says the press failed")
+
+    # --------------------------------------------------- a press that has no receipt yet
+    with _case(checks, "a press still reading TCGplayer"), send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        release = threading.Event()
+        portal["hold"]["GET"] = release
+        answers: dict = {}
+        press = _press_thread(
+            lambda run_dir=run_dir: send_routes.do_send(
+                {"runs": [run_dir.name], "confirm": True, "press_id": "press-running"}
+            ),
+            answers, "press",
+        )
+        deadline = time.monotonic() + 20
+        while not any(kind == "GET" for kind, _ in portal["calls"]) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        during = send_routes.do_sends()
+        release.set()
+        press.join(20)
+        checks.equal(answers.get("press", ("",))[0], "sent", "PRECONDITION: the held press then lands")
+        checks.equal(
+            during.get("pressing"),
+            "press-running",
+            "A PRESS THAT HAS NO RECEIPT YET IS NAMED UNDER `pressing`, the field the screen reads",
+        )
+        checks.equal(send_routes.do_sends().get("pressing"), None, "and once it has ended no press is named there")
 
     # --------------------------------------------------- the download door, and take-back
     with send_portal() as portal, synced_home():
@@ -2448,6 +2480,7 @@ def check_master_take_off(checks: Checks) -> None:
             "THE RETIRE ANSWER CARRIES THE STATE: a master_set pull of a live SKU is offered",
         )
         checks.equal(state(3).get("excess"), 1, "one copy is live beyond what is on hand")
+        checks.equal(state(3).get("closed_on_hand"), 0, "and the answer counts no closed copy where none is stood down")
         portal["rows"].clear()
         answer = press(3)
         checks.equal(
@@ -2508,6 +2541,7 @@ def check_master_take_off(checks: Checks) -> None:
             2,
             "THE CARD'S STATE DOES NOT COUNT THE STOOD-DOWN COPY ON HAND: one sellable, three live",
         )
+        checks.equal(state(3).get("closed_on_hand"), 1, "and it counts that copy as closed and still on hand")
         portal["rows"].clear()
         press(3)
         checks.equal(
@@ -2515,6 +2549,8 @@ def check_master_take_off(checks: Checks) -> None:
             {ARTICUNO_SKU: "-2"},
             "THE TAKE-OFF DOES NOT COUNT IT EITHER: live 3 less the one sellable copy",
         )
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+        checks.equal(state(3).get("closed_on_hand"), 0, "a closed copy that has sold is no longer counted on hand")
 
     # ------------------------------------------------ live equal to on hand: nothing is sent
     with _case(checks, "already matches"), send_portal() as portal, synced_home():
@@ -7146,13 +7182,19 @@ def check_send_review_r3(checks: Checks) -> None:
 
         try:
             with _patched(send_routes, "_copies", died):
-                send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+                send_routes.do_send({"runs": [run_dir.name], "confirm": True, "press_id": "press-died"})
         except _Died:
             pass
         stamp = send_routes._receipts()[0][0]
         directory = send_routes.sends_dir() / stamp
         record = send_routes._read(directory)
         record["holder"] = {"pid": _dead_pid(), "proc_start": "gone"}
+        send_routes._write(directory, record)
+        checks.equal(
+            receipt(stamp).get("press_id"),
+            "press-died",
+            "THE RECEIPT OF A SEND THAT DIED IN THE MIDDLE GIVES ITS PRESS'S ID BACK",
+        )
         record["phase"] = "deciding"
         record.pop("unknown", None)
         record.pop("check_after", None)
