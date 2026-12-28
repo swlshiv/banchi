@@ -2279,7 +2279,7 @@ export function ReviewQueue() {
     if (key === CLOSE_KEY) {
       event.preventDefault()
       /* The panel would cover the words that say why its choices wait. */
-      setClosing(!undoHolds())
+      setClosing(true)
       return
     }
 
