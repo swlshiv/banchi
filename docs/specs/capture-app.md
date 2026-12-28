@@ -201,8 +201,9 @@ A card that passes is recorded, or the screen says why not:
   own words.
 - A motion fire that takes no photo leaves a warning on the viewfinder until `Set aside`. A
   fire under a halt is counted on the halt instead, or on that warning where the halt draws no
-  banner. While a photo is held, the motion chip says `Paused`, and the notice and the Setup block
-  say why. A fire the dispenser refuses is neither:
+  banner. While a photo is held, the motion chip says `Paused`, and the not-saved notice says why.
+  The Setup block says it too, unless a stop banner is up: the banner then holds the notice, and no
+  Setup block is drawn. A fire the dispenser refuses is neither:
   before a card's COMPLETE, or after its photo, the fire sees a card that is not yet down or is
   already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
   While the section pick is gone, the viewfinder's warning says that too.
@@ -322,14 +323,14 @@ it shares their trigger primitive.
   the pile in the hand. It reads the number and the count of that section as the box holds it
   now, so a removed card or another window's divider changes the line. Where the screen cannot
   tell which section that is, the line leaves it out.
-- The new section's number and first card in that note, and the numbers of the later sections
+- The new section's number in that note, and the numbers of the later sections
   that moved up, are read the same way. Where the screen cannot tell which section is the new
   one, as after another device moved its divider, the note says `A section was started.` and
   names no later sections. Where the new divider was taken out, which the screen says only when
   the box also has fewer sections than the note was written with, the note says
   `The new section is gone.`, with no check, no closed count and no later sections.
-- While the last section is empty, its first card is the box's next card, because that card
-  goes right behind the divider. The screen does not count a place that a removed card left.
+- The note says the new section starts from card 1, because a card counts within its section
+  (D260).
 - An `S` on a pick that the box no longer holds, or holds under other dividers, writes no
   divider. The pick goes, as at a capture, and the `S` is owed like any other. The note says to
   choose a section in the Section row, until one is chosen, and the first motion fire after it
