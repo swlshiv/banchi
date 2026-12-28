@@ -7230,14 +7230,19 @@ test('a shipped order that is open says Shipped on its row and is owed, and a co
   /* The row joins the order number to its word with no space, so the word takes no leading boundary. */
   await expect(ready, 'an order that has not shipped does not say it has').not.toContainText(/Shipped\b/)
   await expect(rows.filter({ hasText: OTHER_ORDER }), 'the open shipped order says so on its row').toContainText(/Shipped\b/)
+  await expect(page.locator('.orders-index-row .orders-index-count'), 'the buyer row counts the one shipped order among three').toHaveText(['3 orders', '1 shipped'])
 })
 
 test('a buyer whose open orders have all shipped reads Shipped in the buyer pane, and a buyer with a live order reads Ready', async ({ page }) => {
   const key = `TCGplayer:${OTHER_ORDER}`
-  const shipped = order({ key, number: OTHER_ORDER, buyer: 'Grace Hopper', status: 'Shipped - In Transit', open: true, terminal: false, wanted: 1, recorded: 0 })
+  /* Placed first, so the list's own order (longest waited) would put her above the live buyer. */
+  const shipped = order({ key, number: OTHER_ORDER, buyer: 'Grace Hopper', placed_at: '2026-07-01T10:00:00+00:00', status: 'Shipped - In Transit', open: true, terminal: false, wanted: 1, recorded: 0 })
+  /* Two shipped orders that are not open: one with its copy sold, one stood down with it unsold. */
+  const closed = (number: string, buyer: string, recorded: number) =>
+    order({ key: `TCGplayer:${number}`, number, buyer, status: 'Shipped - In Transit', open: false, terminal: false, wanted: 1, recorded, progress: progressOf({ wanted: 1, recorded }) })
   await open(page, {
     orders: payloadOf(
-      [order(), shipped],
+      [order(), shipped, closed('ORD-SOLD', 'Sam Sold', 1), closed('ORD-STOOD', 'Tess Stood', 0)],
       [
         { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
         { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: key })] },
@@ -7245,11 +7250,52 @@ test('a buyer whose open orders have all shipped reads Shipped in the buyer pane
     ),
   })
   const pill = page.locator('.orders-panel-facts .bn-pill')
+  const buyerRows = page.locator('.orders-index-row')
+  const word = (buyer: string) => buyerRows.filter({ hasText: buyer }).locator('.orders-index-count')
+  await expect(buyerRows, 'control: the open buyers are listed').toHaveCount(2)
+  await expect.soft(buyerRows, 'the ready buyer leads, and a shipped one is not ready').toContainText([order().buyer!, 'Grace Hopper'])
+  await expect.soft(word('Grace Hopper'), 'the row of an open shipped buyer says Shipped').toHaveText(['Shipped'])
+  await expect.soft(word(order().buyer!), 'the row of a buyer with a live order says nothing of shipping').toHaveCount(0)
 
   await page.locator('.orders-index-row', { hasText: order().buyer! }).click()
   await expect(pill, 'control: a buyer with an order still to send reads Ready').toHaveText('Ready')
   await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
   await expect(pill, 'a buyer whose every open order has shipped reads Shipped in the pane').toHaveText('Shipped')
+
+  await expect.soft(await showOption(page, /^Ready/), 'the Ready count leaves out the shipped buyer').toContainText('1')
+  await page.getByRole('listbox', { name: 'Show' }).getByRole('option', { name: /^Done/ }).click()
+  await closeFilters(page)
+  await expect(buyerRows, 'control: the done buyers are listed beside the open ones').toHaveCount(4)
+  await expect.soft(word('Sam Sold'), 'a shipped order keeps the word once its copy is sold').toHaveText(['Shipped'])
+  await expect.soft(word('Tess Stood'), 'a stood-down order drops the word').toHaveCount(0)
+
+  await toggleShow(page, /^Done/)
+  await toggleShow(page, /^Open/)
+  await toggleShow(page, /^Ready/)
+  await expect(buyerRows, 'Show: Ready lists the live buyer alone').toHaveText([new RegExp(order().buyer!)])
+})
+
+test('"Partly picked" still lists a buyer whose only order shipped and has a copy the store cannot give', async ({ page }) => {
+  const key = `TCGplayer:${OTHER_ORDER}`
+  /* A card of her own, so the shortage is hers alone and no other buyer shares it. */
+  const sku = 'SKU-GONE'
+  const gone = line({ order: OTHER_ORDER, order_key: key, sku, reason: 'short', wanted: 2, owed: 2, fulfilled: 1, outstanding: 1, on_hand: 1, picks: [pick({ index: 22 })], line: { ...line().line, sku, quantity: 2 } })
+  const [progress] = progressOf({ wanted: 2, recorded: 0 })
+  const shipped = order({ key, number: OTHER_ORDER, buyer: 'Grace Hopper', status: 'Shipped - In Transit', open: true, terminal: false, wanted: 2, recorded: 0, lines: [gone.line], progress: [{ ...progress!, sku }] })
+  await open(page, {
+    orders: payloadOf(
+      [order(), shipped],
+      [
+        { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
+        { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [gone] },
+      ],
+    ),
+  })
+  await expect(page.locator('.orders-index-row'), 'control: both buyers are listed at rest').toHaveCount(2)
+
+  await toggleShow(page, /^Partly picked/)
+  await toggleShow(page, /^Open/)
+  await expect(page.locator('.orders-index-row'), 'the shipped buyer with a copy not in boxes is listed').toHaveText([/Grace Hopper/])
 })
 
 test('a buyer whose one order shipped in transit and owes nothing reads "Shipped", never "Not Shipping"', async ({ page }) => {
