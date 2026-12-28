@@ -10,8 +10,13 @@ const SERVICE = '7e8a1e10-1234-4bcd-8aef-1234567890ab'
 export const GAP_LUMA = 20
 export const CARD = 170
 
-export async function fakeBluetooth(page: Page): Promise<void> {
-  await page.addInitScript((service) => {
+/** One reply to a START: the word, how long after the START it comes, and what the stand does as it is sent: a card
+ *  lands (the lens is crossed, as `crossLens` does, and settles on that level), or the card on it is shaken. */
+export type Reply = { word: string; at: number; lands?: number; shakes?: boolean }
+
+/** `script[n]` holds the replies to START `n + 1`. A START past the script gets one COMPLETE after 420 ms. */
+export async function fakeBluetooth(page: Page, script: Reply[][] = []): Promise<void> {
+  await page.addInitScript(({ service, script: scripted }) => {
     const w = window as unknown as { __writes: string[]; __chooser: number; __completes: number }
     w.__writes = []
     w.__completes = 0
@@ -22,11 +27,20 @@ export async function fakeBluetooth(page: Page): Promise<void> {
       const text = new TextDecoder().decode(bytes)
       w.__writes.push(text)
       if (text === 'MOTOR:START') {
-        setTimeout(() => { // keep: recorded dealer COMPLETE delay
-          const value = new DataView(new TextEncoder().encode('MOTOR:COMPLETE').buffer)
-          w.__completes += 1
-          for (const fn of listeners) fn({ target: { value } })
-        }, 420)
+        const n = w.__writes.filter((x) => x === 'MOTOR:START').length
+        for (const reply of scripted[n - 1] ?? [{ word: 'MOTOR:COMPLETE', at: 420 } as Reply]) {
+          setTimeout(() => { // keep: recorded dealer reply delay
+            const scene = (window as unknown as { __scene?: { path: number[]; patch: boolean } }).__scene
+            if (scene !== undefined && reply.lands !== undefined) {
+              scene.patch = false
+              scene.path = [...Array.from({ length: 10 }, (_, i) => 60 + i * 16), reply.lands]
+            }
+            if (scene !== undefined && reply.shakes === true) scene.patch = true
+            const value = new DataView(new TextEncoder().encode(reply.word).buffer)
+            if (reply.word === 'MOTOR:COMPLETE') w.__completes += 1
+            for (const fn of listeners) fn({ target: { value } })
+          }, reply.at)
+        }
       }
     }
     const characteristic = (): Record<string, unknown> => {
@@ -85,7 +99,7 @@ export async function fakeBluetooth(page: Page): Promise<void> {
         },
       },
     })
-  }, SERVICE)
+  }, { service: SERVICE, script })
 }
 
 /** What a failed POST answers, by its code. */
@@ -214,7 +228,8 @@ export async function injectScene(page: Page): Promise<void> {
     const context = canvas.getContext('2d')
     if (context === null) throw new Error('no 2d context')
     // `path`: the levels the next draws take, one per draw (`crossLens`); `arrived` fires after the last
-    const scene = { base: first, path: [] as number[], arrived: null as (() => void) | null }
+    // `patch`: a sixth of the watch region a shade darker, which is a card shifted a little on the stand
+    const scene = { base: first, path: [] as number[], arrived: null as (() => void) | null, patch: false }
     const draw = () => {
       const next = scene.path.shift()
       if (next !== undefined) scene.base = next
@@ -228,6 +243,11 @@ export async function injectScene(page: Page): Promise<void> {
           context.fillRect(0, y, 640, 20)
           context.fillStyle = `rgb(${down},${down},${down})`
           context.fillRect(0, y + 20, 640, 20)
+        }
+        if (scene.patch) {
+          const shade = Math.max(0, scene.base - 60)
+          context.fillStyle = `rgb(${shade},${shade},${shade})`
+          context.fillRect(192, 108, 128, 144)
         }
       }
       if (next !== undefined && scene.path.length === 0) scene.arrived?.()
