@@ -8409,6 +8409,28 @@ def check_refused_send_says_the_next_step(checks: Checks) -> None:
                 checks.equal((error.get("data") or {}).get("not_sent"), True,
                              f"{named}: the answer says nothing was sent")
 
+        # A price change has its own route and its own wrapper; its first step that can fail is the live read.
+        named = f"{label}, a price change"
+        with _case(checks, f"{named}, before TCGplayer is asked to take anything"), send_portal() as portal, synced_home() as home:
+            directory = _markdown_dir(home, "20260901-000000")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+
+            reached = []
+
+            def read_fails(step, failure=failure, reached=reached):
+                reached.append(step)
+                raise failure()
+
+            with _patched(send_routes, "_fetch_live", read_fails):
+                got, body = _send_over_wire({"confirm": True}, f"/pipeline/markdowns/{directory.name}/send")
+            checks.equal(len(reached), 1, f"{named}: control, the failing step is reached")
+            error = body.get("error") or {}
+            checks.equal(got, status, f"{named}: control, the press fails: {error}")
+            checks.equal([name for kind, name in portal["calls"] if kind == "POST"], [],
+                         f"{named}: control, nothing was asked of TCGplayer")
+            checks.equal((error.get("data") or {}).get("not_sent"), True,
+                         f"{named}: the answer says nothing was sent")
+
     # A SCREEN READS `not_sent` ON A FILE WRITE AS "nothing was written", so it is off once the file stands.
     def cannot_release(stamp, by):
         raise files.LockTimeout("the store is locked")
