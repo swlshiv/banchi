@@ -5270,14 +5270,20 @@ test('the shortcuts sheet does not say G needs every card left to ask one questi
 
 /** Re-Check, with the command's answer for a preview and for a write. `wrote` is the server's: true only
  *  where the store changed. */
-async function openRecheck(page: Page, over: { ok?: boolean; wroteOnWrite?: boolean; console: string }) {
+async function openRecheck(page: Page, over: { ok?: boolean; wroteOnWrite?: boolean; console: string; unread?: number }) {
   await page.route(/\/queues\/refresh$/, (route) => {
     const write = Boolean((route.request().postDataJSON() as { write?: boolean }).write)
     const ok = over.ok ?? true
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ok, exit_code: ok ? 0 : 1, wrote: write && ok && (over.wroteOnWrite ?? true), console: over.console }),
+      body: JSON.stringify({
+        ok,
+        exit_code: ok ? 0 : 1,
+        wrote: write && ok && (over.wroteOnWrite ?? true),
+        console: over.console,
+        ...(over.unread === undefined ? {} : { no_export: { total: over.unread, runs: [], stopped: false } }),
+      }),
     })
   })
   await open(page)
@@ -5310,13 +5316,18 @@ test('the Re-Check eyebrow draws one separator between its two words', async ({ 
   expect(drawn, 'separators between Store-wide and free').toBe(1)
 })
 
-test('an Apply that wrote nothing never says the queues were written', async ({ page }) => {
-  const sheet = await openRecheck(page, { wroteOnWrite: false, console: 'nothing to write — every open entry already reads the way this pass resolves it.' })
+for (const at of [
+  { cards: 'every card checked', unread: undefined, says: 'Every waiting card already reads this way' },
+  { cards: 'some cards with no card list', unread: 2, says: 'Every other waiting card already reads this way' },
+]) test(`an Apply that wrote nothing never says the queues were written, with ${at.cards}`, async ({ page }) => {
+  const sheet = await openRecheck(page, { wroteOnWrite: false, unread: at.unread, console: 'nothing to write — every open entry already reads the way this pass resolves it.' })
   const apply = sheet.getByRole('button', { name: 'Apply the refresh' })
   await apply.click()
   await expect(apply, 'the sheet still offers the Apply that was pressed').toHaveCount(0)
   await expect(sheet).not.toContainText('Queues written')
   await expect(sheet).not.toContainText('Preview — nothing written yet')
+  await expect(sheet).toContainText('Nothing to change')
+  await expect(sheet).toContainText(at.says)
 })
 
 /* TWO ANSWERS WITH ONE NAME: each answer leads with what differs, and the shared name is said once above them. */

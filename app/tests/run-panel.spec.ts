@@ -1355,6 +1355,7 @@ for (const at of [
     await expect(row, 'the row does not say the clock time').toContainText(at.time)
     await openRun(page)
     await expect(page.locator('.runs-detail-title'), 'the head says another day than the row').toContainText(at.said)
+    await expect(page.locator('.runs-detail-title'), 'the head does not say the clock time').toContainText(at.time)
   })
 }
 
@@ -2038,6 +2039,10 @@ test('join offers a preview that writes nothing', async ({ page }) => {
   const body = join?.body as Record<string, unknown>
   expect(body.dry_run).toBe(true)
   expect(body.bypass).toBeUndefined()
+  /* The route answers `dry_run: true`. A preview writes nothing, so its toast never names a match. */
+  const toasts = page.locator('.bn-toast')
+  await expect(toasts.filter({ hasText: 'Preview finished' })).toBeVisible()
+  await expect(toasts.filter({ hasText: /Match (finished|refused)/ })).toHaveCount(0)
 })
 
 test('this run\'s own receipts download here; the import CSVs do not', async ({ page }) => {
@@ -5462,6 +5467,70 @@ test('a Try again on a stopped match that succeeds re-reads the open run', async
   await expect.poll(detailReads, { message: 'a successful Try again on a stopped match is followed by a read of the open run' }).toBeGreaterThan(before)
 })
 
+test('a Try again that the server refuses is said on a run whose read is still open', async ({ page }) => {
+  const open_ = { phase: 'identify', collected: false, match_problem: STOPPED_MATCH, counts: { cards_read: 1, cards_out: 1 } }
+  await open(page, { runs: [runRow(open_)], detail: open_, matchFailure: { status: 409, code: 'run_busy' } })
+  await openRun(page)
+  const step = await identifyStep(page)
+  await step.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
+  await expect(page.locator('.runs-detail-panel').getByText('The server said no.').filter({ visible: true }).first()).toBeVisible()
+})
+
+/* The route's answer while the first press still holds the run's match lock. */
+test('Try again pressed twice on a match already going leaves one toast', async ({ page }) => {
+  const { wire } = await openStoppedMatch(page, {
+    match: () => ({ ran: false, reason: 'running', summary: runRow({ match_problem: STOPPED_MATCH }) }),
+  })
+  const again = page.locator('.run-match-problem').getByRole('button', { name: 'Try again' })
+  const said = page.locator('.bn-toast', { hasText: 'already being matched' })
+  await again.click()
+  await expect(said).toHaveCount(1)
+  await again.click()
+  await expect.poll(() => matchPosts(wire).length, 'both presses reached the server').toBe(2)
+  await expect(again, 'the second answer has landed').toBeEnabled()
+  await afterPaint(page)
+  await expect(said.filter({ visible: true }), 'the same toast stands twice').toHaveCount(1)
+})
+
+test('a run opened from far down the list shows its head without a scroll', async ({ page }) => {
+  const runs = Array.from({ length: 40 }, (_, i) => runRow({ run: `2026-08-24-box9-${String(i + 1).padStart(2, '0')}` }))
+  await open(page, { runs })
+  const last = runs[runs.length - 1]!
+  await answerRuns(page, { [last.run]: detailOf(last) }, () => undefined)
+  await page.locator(`.run-row[title="${last.run}"]`).click()
+  await expectLive(page, 'Box 9')
+  await expect(page.locator('.runs-detail-h'), 'the run opened out of view').toBeInViewport()
+})
+
+const BATCH_ID = 'msgbatch_01PlainView'
+for (const at of [
+  { run: 'collected', fields: { batch_ids: [BATCH_ID] } },
+  { run: 'still waiting for its answers', fields: { ...CUT_OFF, batch_ids: [BATCH_ID], answers_pending: true, collectable: true } },
+]) {
+  test(`the batch id of a run ${at.run} is out of plain view and still reachable`, async ({ page }) => {
+    await open(page, { runs: [runRow(at.fields)], detail: at.fields })
+    await openRun(page)
+    const step = await identifyStep(page)
+    const id = step.getByText(BATCH_ID).filter({ visible: true })
+    await expect(step.locator('.runs-step-body'), 'the step is open').toBeVisible()
+    await expect(id, 'the batch id is in plain view').toHaveCount(0)
+    /* Whatever the fold is called, it is a closed disclosure in the step. */
+    for (const fold of await step.locator('.runs-step-body').locator('summary, button[aria-expanded="false"]').all()) await fold.click()
+    await expect(id.first(), 'the id can no longer be read and copied').toBeVisible()
+  })
+}
+
+/* `POST .../export` when TCGplayer cannot be reached: `server/tcg_export.py`'s own refusal. */
+test('a fetch that cannot reach TCGplayer keeps the network error behind What the server said', async ({ page }) => {
+  const raw = 'Could not reach store.tcgplayer.com: [Errno 8] nodename nor servname provided, or not known.'
+  const wire = await open(page)
+  await routeFetch(page, wire, { status: 502, body: { error: { code: 'tcg_unreachable', message: raw } } })
+  await openRun(page)
+  await fetchButton(page).click()
+  await expect(page.locator('.runs-detail-panel')).toContainText(/TCGplayer (could not be reached|did not answer)/i)
+  await expectRawBehindFold(page, '.runs-detail-panel', raw)
+})
+
 /* ---------------------------------------- the runs list after the composer's Start
 
    `doStart` in `RunsComposer.tsx` hands the started run to the screen only when `startRun` answers. A Start the server fails
@@ -6825,6 +6894,25 @@ test('a run that retired empty slots says how many and links each to its card on
   await expect(panel.locator('.runs-steps')).toBeVisible()
   await expect.soft(panel, 'the panel does not say the cards were retired').toContainText(/\b2\b[^.]*\bretired\b|\bretired\b[^.]*\b2\b/i)
   await expect(panel.locator('a[href^="#/inventory?box=9"]').locator('visible=true'), 'one link for each retired card').toHaveCount(2)
+  expect(await shortestRetiredLink(page), 'a retired card’s link is too short to hit').toBeGreaterThanOrEqual(24)
+})
+
+/** The height of the shortest link to a retired card. */
+async function shortestRetiredLink(page: Page) {
+  const links = page.locator('.run-retired a')
+  await expect(links.first()).toBeVisible()
+  await settleMotion(page)
+  return Math.min(...(await links.evaluateAll((all) => all.map((a) => a.getBoundingClientRect().height))))
+}
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 820, height: 1180 } })
+  test('the links to retired cards are a thumb tall', async ({ page }) => {
+    await open(page, { detail: { retired_empty: ['9/1', '9/3'] } })
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer is coarse').toBe(true)
+    await openRun(page)
+    expect(await shortestRetiredLink(page)).toBeGreaterThanOrEqual(44)
+  })
 })
 
 test('control: a run that retired nothing says nothing about retired cards', async ({ page }) => {
@@ -6928,7 +7016,7 @@ test('a step answered after the person moved on draws nothing on the run now ope
   await page.locator(`.run-row[title="${second.run}"]`).click()
   await expectLive(page, 'codes')
   held.open()
-  await expect(page.getByText(/Match finished/).first(), 'the answer landed').toBeVisible()
+  await expect(page.getByText(/Preview finished/).first(), 'the answer landed').toBeVisible()
   await expect(page.locator('.run-result'), 'the other run’s result is drawn on this run').toHaveCount(0)
 })
 
@@ -6989,6 +7077,20 @@ test('a compare that ran and found differences is not said to have failed', asyn
   await expect.soft(page.getByText('Compare refused'), 'the toast calls it refused').toHaveCount(0)
 })
 
+/* A join that ran but recorded nothing answers `ok` with its own `sentence`, the field the route already sends. */
+test('a match that was not recorded says its own sentence, and counts nothing above', async ({ page }) => {
+  const sentence = '1 card was added while this matched, so match this run again.'
+  await open(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: stepBody({ ok: true, exit_code: 0, sentence }) }),
+  )
+  await openRun(page)
+  await page.getByRole('button', { name: 'Join Again' }).click()
+  const said = page.locator('.run-result .runs-step-lede')
+  await expect(said).toContainText(sentence)
+  await expect(said, 'it says cards are counted that were not recorded').not.toContainText(/counted above/i)
+})
+
 const PRICES_SENTENCE = 'Typed prices are missing. See Pricing.'
 
 for (const press of [
@@ -7007,6 +7109,10 @@ for (const press of [
     await expect(said).toContainText(press.said)
     await expect.soft(said, 'the sentence that names Pricing is hidden').toContainText(PRICES_SENTENCE)
     await expect.soft(said, 'a press that refuses the same way again is asked for').not.toContainText(/press it again/i)
+    if (press.name !== 'Preview') return
+    const toast = page.locator('.bn-toast', { hasText: /refused/ })
+    await expect.soft(toast, 'the toast of a refused preview names a match').toContainText('Preview refused')
+    await expect.soft(toast, 'the toast promises a remedy the step may not name').not.toContainText(/what to do/i)
   })
 }
 
