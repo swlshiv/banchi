@@ -110,8 +110,10 @@ input.price::placeholder { color: #6a6f8c; font-weight: 500; }
 .slot.you .jk.box { --k: #c29bff; }
 .slot.you .jk.hold { --k: #ffbe3d; }
 .slot.you .jk.alarm { --k: #ff7aa9; }
-.jk.main { width: 128px; }
-.jk.side { width: 74px; justify-content: center; padding: 0; }
+.jk.main { width: 164px; }
+.jk.side { width: 38px; justify-content: center; padding: 0; }
+.jk.main.split { width: 128px; }
+.jk.side.split { width: 74px; }
 .jk.both { width: 206px; }
 .slot.you .jk.came { color: #3fd4ff; border-color: #3fd4ff; }
 .asking .jk, .asking .have { opacity: .35; cursor: default; }
@@ -359,15 +361,16 @@ const firstOf = s => SECTIONS.slice(0, s.id).reduce((a, x) => a + x[1], 0);
 function ordersKeys() {
   const o = S.orders, open = S.job === 'orders';
   const btn = (cls, act, inner, label) => `<button class="jk ${cls}" data-act="${act}"${label ? ` aria-label="${label}" title="${label}"` : ''}>${inner}</button>`;
-  /* once an answer exists, the second key is the way back to it, with the options over it */
-  const side = o.answer && o.status !== 'nothing'
-    ? btn('orders side came', 'ordersOpen', '15 orders', '12 new, 3 changed. See them again, or choose what to fetch (Shift N)')
+  /* once an answer exists, the second key widens and is the way back to it, with the options over it */
+  const back = o.answer && o.status !== 'nothing', split = back ? ' split' : '';
+  const side = back
+    ? btn('orders side split came', 'ordersOpen', '15 orders', '12 new, 3 changed. See them again, or choose what to fetch (Shift N)')
     : btn('orders side', 'ordersOpen', '&#8943;', 'Older, some kinds, or pasted text (Shift N)');
-  if (open) return btn('orders main on' + (o.status === 'signin' ? ' alarm' : ''), 'ordersOpen', cap('N') + 'Orders') + btn('orders side', 'ordersOpen', '&#8943;', 'Close New orders');
-  if (o.status === 'run') return btn('orders main', 'ordersOpen', `<i class="stripes"></i>${cap('N')}<span>Fetching <span id="secs">0:${String(o.secs).padStart(2, '0')}</span></span>`) + btn('orders side', 'stop', '&#9632;', 'Stop the fetch (S)');
+  if (open) return btn('orders main on' + split + (o.status === 'signin' ? ' alarm' : ''), 'ordersOpen', cap('N') + 'Orders') + btn('orders side' + split, 'ordersOpen', '&#8943;', 'Close New orders');
+  if (o.status === 'run') return btn('orders main' + split, 'ordersOpen', `<i class="stripes"></i>${cap('N')}<span>Fetching <span id="secs">0:${String(o.secs).padStart(2, '0')}</span></span>`) + btn('orders side' + split, 'stop', '&#9632;', 'Stop the fetch (S)');
   if (o.status === 'done' && !o.seen) return btn('orders both solid', 'ordersOpen', cap('N') + '<span>12 new, 3 changed</span>');
-  if (o.status === 'signin') return btn('orders alarm main solid', 'renew', cap('N') + 'Renew sign-in') + side;
-  return btn('orders main', 'fetch', cap('N') + (o.status === 'nothing' ? 'Nothing new' : 'Fetch orders')) + side;
+  if (o.status === 'signin') return btn('orders alarm main solid' + split, 'renew', cap('N') + 'Renew sign-in') + side;
+  return btn('orders main' + split, 'fetch', cap('N') + (o.status === 'nothing' ? 'Nothing new' : 'Fetch orders')) + side;
 }
 function hand() {
   return `<span class="hand">${ordersKeys()}<button class="jk box ${S.job === 'box' ? 'on' : ''}" data-act="box">${cap('B')}Box</button><button class="jk hold ${S.job === 'hold' ? 'on' : ''}" data-act="hold">${cap('H')}Hold</button></span>`;
