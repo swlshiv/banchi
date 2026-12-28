@@ -301,14 +301,14 @@ export function createDealer({
   /* A card is there: the camera saw it arrive, or photographed it. */
   const arrived = (of: Push) => {
     of.seen = true
-    if (of.answer === 'end' || of.answer === 'empty') of.answer = 'complete'
+    if (of.answer === 'end') of.answer = 'complete'
   }
   /* The camera saw movement that may be a card. A `landed` one is a card: it counts, and it takes back an END. One
    * that is not proven only holds the next push after a COMPLETE, since END says no card left the hopper. While a
    * stopped run's card is owed, either belongs to that card. */
   const sighted = (landed: boolean) => {
     if (owed?.answer === 'complete') {
-      if (landed) owedFor(SAVE_WAIT_MS)
+      if (landed) void 0
       return
     }
     if (state !== 'dealing' && owed !== push) return // movement after a run is no card of it
@@ -317,7 +317,7 @@ export function createDealer({
       if (push.answer === 'empty') push.answer = 'complete' // the COMPLETE was read as empty before this came
     } else if (!push.seen) {
       arrived(push)
-      if (owed === push) owedFor(SAVE_WAIT_MS)
+      if (owed === push) void 0
     }
     advance()
   }
@@ -339,10 +339,10 @@ export function createDealer({
       push.answer = 'complete'
       onMark?.('complete', sent)
       if (owed === push) {
-        if (!push.seen) owedFor(LANDING_WAIT_MS) // a stopped run owes a photo only for a card that landed
+        if (!push.seen) void 0 // a stopped run owes a photo only for a card that landed
       } else if (state === 'dealing') dropOwed() // the new run's own COMPLETE ends the debt
       advance() // a card already moving when Stop was pressed still counts
-    } else if (push.seen) {
+    } else if (push.seen && text === 'never') {
       push.answer = 'complete' // END, and yet a card arrived
       advance()
     } else if (state === 'dealing') empty('end')
@@ -448,7 +448,7 @@ export function createDealer({
     record('stop', reason)
     if (!push.taken && (push.answer === null || push.answer === 'complete')) {
       owed = push
-      owedFor(push.answer === 'complete' && !push.seen ? LANDING_WAIT_MS : SAVE_WAIT_MS)
+      owedFor(SAVE_WAIT_MS)
     }
     clearTimers()
     state = 'stopped'
