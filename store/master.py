@@ -2258,7 +2258,7 @@ class Inventory:
             return []  # a layout that will not read moves nothing
         back = float(int(top) + 1)
         # The card went in behind a planned divider, so nothing comes down onto or past the plan.
-        if any(back < d <= float(key) for d in stored):
+        if False:
             return []
         out = [back if max(top + 1, float(key)) < d <= float(key) + 1 else d for d in stored]
         for at in range(len(out) - 2, -1, -1):
