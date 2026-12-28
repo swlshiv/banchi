@@ -212,7 +212,7 @@ A card that passes is recorded, or the screen says why not:
 - A frame that came and could not be made into a photo says to set the card aside. It does not
   send the person to the camera.
 - A held photo that `Retry saving` cannot send says so, and that a reload drops every held
-  photo. Those cards are captured again, in order. It offers `Reload Page` and no `Retry saving`.
+  photo. Those cards are captured again, in order. It offers `Reload and Drop Photo` and no `Retry saving`.
   A page on the wrong address offers neither, because a reload does not move it. A stop banner
   over such a photo offers `Close`, not `Resume captures`: nothing can resume.
 - A held photo whose section moved is refused again until a section is chosen. So while a

@@ -162,7 +162,7 @@ button and not a letter. The operator presses it after clearing the stand, with 
 The `C` key is disarmed in motion mode, so one trigger sits behind the seam at a time. The capture
 button stays live in both modes. A manual fire past a hesitant machine is an override and not a mode.
 `Space` pauses and resumes the machine. On a button the person reached with `Tab` or an arrow, and on
-`Reload Page`, it presses the button instead. On any other button of a stop banner it does nothing. Undo never
+`Reload and Drop Photo`, it presses the button instead. On any other button of a stop banner it does nothing. Undo never
 automates.
 
 **The replay guard outranks the machine.** While a halted photograph's id is held (`captureIdRef`),

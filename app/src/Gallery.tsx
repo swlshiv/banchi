@@ -1670,6 +1670,11 @@ export function Gallery() {
             lede="Nothing is picked until a person picks it. One Tab stop, arrow keys move and pick, and a box of one section carries no back or front tag."
           >
             <div className="kit-grid">
+              <Spec label="switch track" says="Off, on, and not able to change.">
+                <span aria-hidden="true" className="bn-switch" />
+                <span aria-hidden="true" className="bn-switch is-on" />
+                <span aria-hidden="true" className="bn-switch is-disabled" />
+              </Spec>
               <Spec label="section pick" says="Three sections, with none picked at rest.">
                 <SectionPickSpecimen />
               </Spec>

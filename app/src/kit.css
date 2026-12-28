@@ -942,6 +942,31 @@ span.bn-slot { display: inline-block; }
 .bn-seg-sm { padding: var(--bn-0-5); gap: var(--bn-0-5); }
 .bn-seg-item-sm { height: 24px; padding: 0 var(--bn-2); font-size: var(--bn-fs-xs); }
 
+/* ---- switch track: drawn on an empty span inside the control that has `role="switch"` ----- */
+.bn-switch {
+  display: inline-block;
+  position: relative;
+  width: 14px;
+  height: 8px;
+  border-radius: var(--bn-r-full);
+  background: var(--bn-ink-4);
+  transition: background-color var(--bn-t-fast) var(--bn-ease);
+}
+.bn-switch::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bn-surface);
+  transition: translate var(--bn-t-fast) var(--bn-ease);
+}
+.bn-switch.is-on { background: var(--bn-accent); }
+.bn-switch.is-on::after { translate: 6px 0; }
+.bn-switch.is-disabled { opacity: 0.4; }
+
 /* ---- section pick (D300: no auto default, the owner picks) ---------- */
 .bn-section-pick { display: flex; flex-direction: column; gap: var(--bn-2); }
 .bn-section-pick-item {
