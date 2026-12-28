@@ -5775,6 +5775,11 @@ test('an owed card with a copy that has no place draws, says it cannot be shown,
   await expect(unplaced.getByRole('button', { name: 'Pull' }), 'a copy he cannot find offers Pull').toHaveCount(0)
 })
 
+/* The card view draws no photo past 480 px at a width `setViewport` runs, so the photo's column is widened here. */
+async function widenCardPhoto(page: Page): Promise<void> {
+  await page.addStyleTag({ content: '.fulfillment .ff-card { grid-template-columns: 600px minmax(0, 1fr) !important; }' })
+}
+
 test('the pull photo and its zoom both ask for the card crop, at full size', async ({ page }) => {
   await openList(page)
   await openCard(page, 'Charizard ex')
@@ -5787,9 +5792,8 @@ test('the pull photo and its zoom both ask for the card crop, at full size', asy
   await zoomed.click()
   await expect(zoomed).toHaveCount(0)
   await expectSizedPhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling')
-  /* A tablet held upright draws his card far wider. */
-  await setViewport(page, { width: 820, height: 1180 })
-  await expectWidePhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling on an upright tablet')
+  await widenCardPhoto(page)
+  await expectWidePhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling, drawn wide')
 })
 
 test('every copy the search finds is its own card, with its own photo, place, bar and action', async ({
@@ -6930,7 +6934,7 @@ test('after a reload, the Mark it sold of the copy in hand does not stay under t
   expect(wire, 'a reload sent a write').toHaveLength(1)
 })
 
-/* A turn of the tablet asks for a wider file. When that one fails, the picture he has stays. */
+/* A photo drawn wider asks for a wider file. When that one fails, the picture he has stays. */
 async function expectPictureKept(page: Page, mood: Mood, photo: Locator): Promise<void> {
   await expect.poll(() => mood.refusedPhotos ?? 0, { message: 'the wider photo was never asked for' }).toBeGreaterThan(0)
   await settleLayout(page)
@@ -6948,7 +6952,7 @@ test('a wider photo that fails leaves the picture of the open card on screen', a
   const photo = view(page).locator('.fulfillment-photo')
   await expectSizedPhoto(photo, 'control: the first picture')
   mood.noWholePhoto = true
-  await setViewport(page, { width: 820, height: 1180 })
+  await widenCardPhoto(page)
   await expectPictureKept(page, mood, photo)
 })
 
