@@ -87,10 +87,14 @@ export function onMessageFocusLost(take: () => void): () => void {
   return () => void focusTakers.delete(take)
 }
 
+function takeFocus(): void {
+  for (const take of focusTakers) take()
+}
+
 /** Called before a toast, or one of its presses, goes: focus on it would drop to the page behind an open layer. */
 function giveFocusBack(id: number, press = '*'): void {
   const at = document.activeElement
-  if (at?.matches(press) && at.closest(`.bn-toast[data-toast="${id}"]`) !== null) for (const take of focusTakers) take()
+  if (at?.matches(press) && at.closest(`.bn-toast[data-toast="${id}"]`) !== null) takeFocus()
 }
 
 /** The dismissed toasts whose fade has run. */
@@ -310,8 +314,15 @@ export type ToastLineState = {
  *  under it moves when the words change (D313). `press` is one press under every state: the same
  *  element throughout, so a press begun while one state shows still lands when another does. */
 export function ToastLine({ current, states, press }: { readonly current: string; readonly states: Readonly<Record<string, ToastLineState>>; readonly press?: ReactNode }) {
+  const line = useRef<HTMLDivElement>(null)
+  /* A PRESS THAT THE LINE HIDES HANDS ITS FOCUS BACK, as a message that goes does. Read before the paint, while the
+     hidden press still holds it. */
+  useLayoutEffect(() => {
+    const at = document.activeElement
+    if (at !== null && line.current?.contains(at) && at.closest('.bn-toast-line-state[data-off]') !== null) takeFocus()
+  }, [current])
   return (
-    <div className="bn-toast-line">
+    <div ref={line} className="bn-toast-line">
       {Object.entries(states).map(([key, state]) => (
         <div key={key} className="bn-toast-line-state" data-tone={state.tone} data-off={key === current ? undefined : 'true'} aria-hidden={key === current ? undefined : true}>
           <span className="bn-toast-line-text">
@@ -328,12 +339,12 @@ export function ToastLine({ current, states, press }: { readonly current: string
 
 /* ---- the stack keeps off a dialog -------------------------------------------------------------
    A refusal stays until dismissed, so it must not stand on a title or a control of the dialog, sheet or popover
-   on top. The stack is never moved in the tree (that restarts each drain bar and reads each alert again) and
-   takes no room in the dialog (that moves its buttons). It stands where it hides least: in its corner, in the
-   window beside the panel, or above the panel's foot, as a column, as one cell, or as one cell with a receipt's
-   Undo apart under it. The title and the presses outside the body weigh most, then a receipt's Undo behind a
-   newer toast, then the body's presses, then pictures and words. A popover has no body and no foot: all its
-   presses weigh most, and the place over it is above it. */
+   on top, or of a card that floats over the page. The stack is never moved in the tree (that restarts each drain
+   bar and reads each alert again) and takes no room in the dialog (that moves its buttons). It stands where it
+   hides least: in its corner, in the window beside the panel, or above the panel's foot, as a column, as one cell,
+   or as one cell with a receipt's Undo apart under it. The title and the presses outside the body weigh most, then
+   a receipt's Undo behind a newer toast, then the body's presses, then pictures and words. A popover or a floating
+   card has no body and no foot: all its presses weigh most, and the place over it is above it. */
 
 const BODY = '.bn-overlay-body, .inv-dialog-body, .inv-sheet-body, .runs-composer-body'
 const FOOT = '.bn-overlay-foot, .inv-dialog-foot, .runs-composer-foot'
@@ -364,13 +375,40 @@ const PLACES = [
 ] as const
 
 /** The dialog, sheet or popover on top, as the overlay stack tells it (`kit/overlay.tsx`). */
+let layerOnTop: HTMLElement | null = null
+/** A card that floats over the page and is no layer (`keepToastsOffCard`). It counts while no layer is open. */
+let floatingCard: HTMLElement | null = null
+/** What the stack keeps off now: the layer, else the card. */
 let panelOnTop: HTMLElement | null = null
 const panelWatchers = new Set<(panel: HTMLElement | null) => void>()
 
-export function keepToastsOff(panel: HTMLElement | null): void {
+function tellPanel(): void {
+  const panel = layerOnTop ?? floatingCard
   if (panel !== null && panel !== panelOnTop && dropFaded()) emit()
   panelOnTop = panel
   for (const watcher of panelWatchers) watcher(panel)
+}
+
+export function keepToastsOff(panel: HTMLElement | null): void {
+  layerOnTop = panel
+  tellPanel()
+}
+
+/** A floating card that takes no focus and no Escape of the stack's says it is on screen. Its style must say when it
+ *  moves. Returns the call that takes it back. */
+export function keepToastsOffCard(card: HTMLElement): () => void {
+  floatingCard = card
+  tellPanel()
+  return () => {
+    if (floatingCard !== card) return
+    floatingCard = null
+    tellPanel()
+  }
+}
+
+/** A popover or a floating card: no scrim, no body and no foot, and it moves with its anchor. */
+function floats(panel: HTMLElement): boolean {
+  return panel === floatingCard || panel.matches('.bn-popover')
 }
 
 function crosses(a: DOMRect, b: DOMRect): boolean {
@@ -424,8 +462,9 @@ function standingBoxes(stack: HTMLElement): DOMRect[] {
 }
 
 /** What the standing toasts hide where they are, as one number in which one of a heavier kind outweighs any count of
- *  the lighter ones. What has scrolled out of view is not hidden. */
-function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null): number {
+ *  the lighter ones. What has scrolled out of view is not hidden. `band` also counts the band that a corner keeps over
+ *  a body that scrolls, which is a reason to choose another place. */
+function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null, band = true): number {
   const standing = standingBoxes(stack)
   const over = (box: DOMRect) => standing.some((at) => crosses(at, box))
   const bounds = panel.getBoundingClientRect()
@@ -438,7 +477,7 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
   const drawn = [...panel.querySelectorAll(`h2, ${PRESS}, ${PICTURE}`)].filter((el) => el !== body && under(el, el.getBoundingClientRect()))
   let outside = drawn.filter((el) => !inBody(el) && el.matches(`h2, ${PRESS}`)).length
   /* A popover has no scrim, so the side bar is pressed beside it as ever: its presses weigh as the popover's own. */
-  if (panel.matches('.bn-popover')) {
+  if (floats(panel)) {
     const side = [...(document.querySelector('.bn-side')?.querySelectorAll(PRESS) ?? [])]
     outside += side.filter((el) => over(el.getBoundingClientRect()) && el.getBoundingClientRect().width > 0 && painted(el)).length
   }
@@ -448,7 +487,7 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
   const undo = getComputedStyle(stack).display === 'grid' ? behind.filter(hasUndo).length : 0
   let presses = drawn.filter((el) => inBody(el) && el.matches(PRESS)).length
   /* A corner stays over a band of a body that scrolls, so it hides one press there at least. */
-  if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && over(view)) presses = Math.max(presses, 1)
+  if (band && !stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && over(view)) presses = Math.max(presses, 1)
   let rest = drawn.filter((el) => el.matches(PICTURE)).length
   const words = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT)
   const range = document.createRange()
@@ -478,15 +517,14 @@ function holdGutter(body: HTMLElement | null): void {
   if (body !== null && canScroll(body)) body.style.scrollbarGutter = 'stable'
 }
 
-/** Leaves the stack where it stands, when only what the panel holds has changed and the place covers no title, no press
- *  outside the body and no live Undo. A place above the foot (`data-over`) must cover no press of the body either: the
- *  panel grows away from a stack that stays, which would then stand on the choices. The body gets the room that the
- *  place needs now. False when the place no longer serves. */
+/** Leaves the stack where it stands, when only what the panel or a message holds has changed and the place covers no
+ *  title, no press and no live Undo: a dialog that grows brings its choices under a stack that stays. The body gets the
+ *  room that the place needs now. False when the place no longer serves. */
 function keepPlace(stack: HTMLElement, panel: HTMLElement): boolean {
   const body = panel.querySelector<HTMLElement>(BODY)
   holdGutter(body)
-  /* A sum under `KIND` holds no title, press or Undo. One under `KIND ** 2` may hold presses of the body. */
-  if (hides(stack, panel, body) >= KIND ** (stack.matches('[data-over]') ? 1 : 2)) return false
+  /* A sum under `KIND` holds no title, press or Undo. */
+  if (hides(stack, panel, body, false) >= KIND) return false
   makeRoom(body, coveredAtEnd(stack, body))
   return true
 }
@@ -509,7 +547,7 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   }
   const bounds = panel.getBoundingClientRect()
   /* A popover may be far narrower than a toast, so over one the stack keeps its own column at the window's right. */
-  const popover = panel.matches('.bn-popover')
+  const popover = floats(panel)
   const floor = popover ? bounds.top : Math.min(panel.querySelector(FOOT)?.getBoundingClientRect().top ?? bounds.bottom, bounds.bottom)
   const ceiling = popover ? GAP : (body?.getBoundingClientRect().top ?? bounds.top)
   const boxesOf = (selector: string) =>
@@ -585,10 +623,16 @@ function showFocus(stack: HTMLElement | null, panel: HTMLElement): void {
   body.scrollTop += fitsAbove ? box.bottom - cover.top + GAP : box.top - cover.bottom - GAP
 }
 
+/** The stack keeps its place where that still serves, else a place is chosen anew. */
+function standAgain(stack: HTMLElement | null, panel: HTMLElement): void {
+  if (stack === null || !keepPlace(stack, panel)) standClear(stack, panel)
+}
+
 /** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window changes size,
- *  when the panel ends its own animation, and when a popover moves with its anchor. When only what the panel holds
- *  changes, the stack moves only where its place no longer serves (`keepPlace`). A dismissal by itself leaves the stack
- *  where it is, so the next toast is uncovered in the same place. A scroll of a panel's body never moves it. */
+ *  when the panel ends its own animation, and when a popover or a floating card moves with its anchor. When only what
+ *  the panel holds changes, or a message grows, the stack moves only where its place no longer serves (`keepPlace`). A
+ *  dismissal by itself leaves the stack where it is, so the next toast is uncovered in the same place. A scroll of a
+ *  panel's body never moves it. */
 function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
   const [panel, setPanel] = useState(panelOnTop)
   const newest = useRef(0)
@@ -611,9 +655,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     place()
     if (panel === null) return
     /* No one pressed anything for this, so a place that still serves is kept. */
-    const changed = () => {
-      if (stack.current === null || !keepPlace(stack.current, panel)) place()
-    }
+    const changed = () => standAgain(stack.current, panel)
     const ended = (event: AnimationEvent) => (event.target === panel ? place() : changed())
     const seen = new Set<Element>()
     const sizes = new ResizeObserver(changed)
@@ -632,7 +674,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     content.observe(panel, { childList: true, subtree: true })
     /* A popover follows its anchor, and only its style says that it moved. */
     const moved = new MutationObserver(place)
-    if (panel.matches('.bn-popover')) moved.observe(panel, { attributes: true, attributeFilter: ['style'] })
+    if (floats(panel)) moved.observe(panel, { attributes: true, attributeFilter: ['style'] })
     /* Only a focus the browser draws: a press with the pointer must not scroll the body under the finger. The
        frame runs again after the browser's own scroll to the focus, before the paint. */
     const focused = (event: FocusEvent) => {
@@ -653,6 +695,24 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
       window.removeEventListener('resize', place)
     }
   }, [stack, panel])
+  /* A MESSAGE THAT GROWS ("What the server said" opens) may reach the panel's presses. Only growth counts: a message
+     that shrinks or goes leaves the stack where it is. */
+  const heights = useRef(new WeakMap<Element, number>())
+  useLayoutEffect(() => {
+    const el = stack.current
+    if (panel === null || el === null) return
+    const sizes = new ResizeObserver((entries) => {
+      let grew = false
+      for (const { target } of entries) {
+        const height = heightOf(target)
+        if (height > (heights.current.get(target) ?? height)) grew = true
+        heights.current.set(target, height)
+      }
+      if (grew) standAgain(el, panel)
+    })
+    for (const message of el.children) sizes.observe(message)
+    return () => sizes.disconnect()
+  }, [stack, panel, list])
 }
 
 /** How long a toast that a press took down still takes the presses at its place. A second press of the same hand, on

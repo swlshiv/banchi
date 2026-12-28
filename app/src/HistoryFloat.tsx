@@ -55,6 +55,7 @@ import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, t
 import type { AskingPosting, PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
+import { keepToastsOffCard } from './kit/toast'
 import { bucketDays, GUTTER_B, historyFailureTitle, historyReach, lastDrawnDay, latestPriced, ProductChart, rangeSince, type Fill } from './ProductHistory'
 import { absoluteDate, dayDate, localDay, monthDay } from './dates'
 import { money } from './money'
@@ -361,6 +362,9 @@ export function HistoryFloat({
     // A failed history read does not give up height, and a named live price can add a legend line, so the arrival
     // of either is measured again.
   }, [anchor, wide, historyFailed, liveBeside])
+
+  /* A message that stays must not stand on the card's presses, so the toast stack keeps off it as off a popover. */
+  useLayoutEffect(() => keepToastsOffCard(cardRef.current!), [])
 
   useEffect(() => {
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
