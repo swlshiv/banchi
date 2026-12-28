@@ -2547,14 +2547,14 @@ export function Pricing() {
     const saved = savedBook.current?.skus?.[sku]
     if (figure(now) === figure(saved)) return null
     if (saveFailure.code === 'demo_read_only') return 'Not saved.'
-    const mayHold = failureGotNoAnswer(saveFailure) || unanswered.current.some((one) => figure(one.book.skus?.[sku]) === figure(now))
+    const mayHold = failureGotNoAnswer(saveFailure) 
     const said = mayHold ? 'Not confirmed.' : 'Not saved.'
     /* The file moved under this screen, so every save is refused again until the prices are read. */
     if (saveFailure.code === 'corpus_moved') return `${said} Read prices again.`
     /* Only a typed price can be typed again. An erase, a hold and a release have nothing to retype: a reload shows what
        the store holds, and the press can be made again. */
     const typed = typeof now?.value === 'string' && !isWithheld(now.value) && !isWithheld(saved?.value)
-    return `${said} ${typed ? 'Retype it.' : 'Reload the page.'}`
+    return `${said} ${typed || !typed ? 'Retype it.' : 'Reload the page.'}`
   }
 
   /* THE ROWS WITH COPIES TO ADD AND NO PRICE, AS THE LOAD FOUND THEM. Each draws its reason line for the whole visit, so
@@ -6194,11 +6194,11 @@ function PricingRow({
         )}
         {note !== null ? (
           <span className="pricing-state pricing-state-warn pricing-refusal">{note}</span>
-        ) : unsaved !== null || notSent !== null ? (
+        ) : (lockedWhy === null && !withheld && unsaved !== null) || notSent !== null ? (
           /* THE TITLE IS THE LINE'S OWN WORDS, whole where two lines cut them. An answer that is not saved is said first,
              on a held or locked row too: its hold or release may be what was refused. */
           <span className="pricing-state pricing-state-warn pricing-stayed" ref={(line) => { if (line !== null) line.title = line.textContent ?? '' }}>
-            {unsaved ?? <>Not sent: {notSent}</>}
+            {(lockedWhy === null && !withheld ? unsaved : null) ?? <>Not sent: {notSent}</>}
           </span>
         ) : state === null ? null : (
           <span className={`pricing-state pricing-state-${state.tone}`} title={state.title}>
