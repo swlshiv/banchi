@@ -2332,6 +2332,7 @@ test('pressing the pause button moves nothing else on the screen (D313)', async 
    * Whether the field scrolls depends on layout at open time, hence intermittent. Bringing the
    * button into view BEFORE the first measurement makes the click scroll nothing. */
   await pauseplay(page).scrollIntoViewIfNeeded()
+  await page.evaluate(() => window.scrollTo(0, 363))
   const before = await shutter(page).boundingBox()
   await pauseplay(page).click()
   const after = await shutter(page).boundingBox()
