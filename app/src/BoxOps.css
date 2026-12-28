@@ -124,19 +124,26 @@
   border-bottom: 1px solid var(--bn-line);
   background: var(--bn-surface-3);
   animation: bn-page-in var(--bn-t) var(--bn-ease-out) both;
+  /* A title may hold a box name as one word, and a name longer than the line still wraps. */
+  overflow-wrap: break-word;
 }
 .boxops-confirm-text { font-size: var(--bn-fs-md); color: var(--bn-ink-2); line-height: 1.5; }
 .boxops-confirm-text strong { color: var(--bn-ink); }
-.boxops-lines { display: flex; flex-direction: column; gap: var(--bn-1); }
-/* One SKU's line: what it gives up, and how old the figures it is quoting are. */
+.boxops-lines { display: flex; flex-direction: column; gap: var(--bn-2); }
+/* One SKU's line: what it gives up, and how old the figures it is quoting are. No row gap inside it, so a part that
+ * wraps stays closer to its own line than to the next one. */
 .boxops-line {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--bn-3);
+  column-gap: var(--bn-3);
   flex-wrap: wrap;
 }
-.boxops-line-text { min-width: 0; overflow-wrap: anywhere; }
+/* The state, then the facts in a column of their own that wraps beside it. */
+.boxops-line-text { display: flex; align-items: baseline; gap: var(--bn-2); min-width: 0; overflow-wrap: anywhere; }
+.boxops-line-facts { column-gap: var(--bn-2); }
+/* A box name that fits a line moves to the next one whole. Only a name longer than the line wraps inside itself. */
+.boxops-also-name { display: inline-block; }
 .boxops-machine {
   font-family: var(--bn-font-mono);
   font-size: var(--bn-fs-xs);
@@ -153,6 +160,8 @@
   gap: var(--bn-2);
 }
 .boxops-receipt { display: flex; flex-direction: column; gap: var(--bn-2); }
+/* A receipt's lines stand as far inside the card as the plan's do. */
+.boxops-receipt > .boxops-lines { padding: 0 var(--bn-4) var(--bn-4); }
 
 /* ---- editors ---- */
 .boxops-relabel { display: flex; flex-direction: column; gap: var(--bn-3); }
@@ -266,3 +275,8 @@
 /* The answer to a press on an old sheet: it covers the sheet's column, with its one press on its own row. */
 .boxops-stale { width: min(428px, calc(100vw - 16px)); }
 .boxops-stale .bn-notice-action { flex: 1 0 100%; justify-content: flex-end; }
+
+/* A figure named in a toast is never split at its hyphen. */
+.boxops-figure-name { white-space: nowrap; }
+/* A receipt that waits for a new read of its box: it holds its place and is not yet seen. */
+.boxops-unread { visibility: hidden; }
