@@ -5943,7 +5943,7 @@ export function CaptureScreen() {
    * that is still up refused it: `retake` is set by a refusal alone. */
   const cardOwed =
     (halt?.where === 'section' && halt.retake !== undefined) ||
-    Object.values(keptIn).some((step) => step.olds.length + step.after.length > 0) ||
+    Object.keys(keptIn).length > 0 ||
     behindS > 0 ||
     (owedSRef.current?.ahead ?? 0) > 0 ||
     sectionNote?.cardBehind === true ||
