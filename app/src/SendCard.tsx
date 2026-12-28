@@ -1814,7 +1814,7 @@ function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
       </div>
       {copies === 0 ? null : (
         <div className="send-orders send-moves">
-          <span>{orders.length === 0 ? shippedSays(copies) : `${shippedSays(copies)} ${onlyIfBoxed(copies, 'Stand Down')}`}</span>
+          <span style={{ flex: '1 1 24rem' }}>{orders.length === 0 ? shippedSays(copies) : `${shippedSays(copies)} ${onlyIfBoxed(copies, 'Stand Down')}`}</span>
           {one !== undefined ? (
             <a className="bn-btn bn-btn-quiet bn-btn-sm" href={orderHref(one.key)}>
               Open the Order
