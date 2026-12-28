@@ -264,6 +264,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.revenue-podium .revenue-tile-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .revenue-tile-secondary { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
 .revenue-tile-meta { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
 .revenue-tile-money { display: flex; align-items: baseline; justify-content: space-between; gap: var(--bn-2); margin-top: var(--bn-2); }
