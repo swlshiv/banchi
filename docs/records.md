@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit bbe99731593eb0c4e24f02dd355e19057329e1c9
+Built from commit f943103212a8223ebb3b2b56d7225592c028d206
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -48,7 +48,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D329-press-queued-state` | **A press that the app accepts but cannot act on yet answers on screen the moment it is pressed.** It keeps that answer until it runs, and never waits silently for the write it is queued behind. | [`docs/decisions/D329-press-queued-state.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D329-press-queued-state.md) |
 | `D330-which-card-pick` | **A search on `#/inventory` that matched two or more different cards by name asks "Which Card?" on Enter, and a choice narrows the box list and the box detail to that card.** Show All, Esc, Tab and a press outside keep every card. | [`docs/decisions/D330-which-card-pick.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D330-which-card-pick.md) |
 | `D332-card-writes-aim-by-cid` | A write that names a card by its position also carries that card's `cid`, and the server writes nothing when the position holds another card. | [`docs/decisions/D332-card-writes-aim-by-cid.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D332-card-writes-aim-by-cid.md) |
-| `D333-printed-set-code` | **The paid read may copy a Riftbound card's printed set code, and the join uses it only to break a set tie.** | [`docs/decisions/D333-printed-set-code.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D333-printed-set-code.md) |
+| `D333-printed-set-code` | **Two sources say which set a Riftbound card is from, and the join uses each only to break a set tie.** The paid read may copy the card's printed set code. | [`docs/decisions/D333-printed-set-code.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D333-printed-set-code.md) |
 
 ## Unsorted decisions
 
