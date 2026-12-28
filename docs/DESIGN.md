@@ -428,7 +428,7 @@ button and never has to redraw one.**
 | `Refusal` / `Retry` | a press that cannot be done here, with no retry / a failure that may pass, with a busy "Try again" | a warning that asks for nothing |
 | `ReloadButton` | the one reload: in the page's actions, labelled, on `R`, busy while it reads | a second reload with a key on the same page |
 | `Loading` | the one loading style, in the shape of what replaces it: `rows`, `cards` or `summary` | a spinner and a sentence |
-| `Sheet` / `Modal` / `Popover` | work beside the page / one decision that stops it / a small menu under its control. One header, one "Close". Focus goes back. In a sheet or a modal, Tab reaches its controls and the standing messages, never the page behind | a screen's own `role="dialog"` |
+| `Sheet` / `Modal` / `Popover` | work beside the page / one decision that stops it / a small menu under its control. One header, one "Close". Focus goes back, except while a check on the page waits for Enter. In a sheet or a modal, Tab reaches its controls and the standing messages, never the page behind | a screen's own `role="dialog"` |
 | `useOverlayLayer` | any other layer over the page (the shell's palette, keys sheet and drawer): it joins the one stack, and only the top layer traps focus and takes Escape | a layer with its own Escape listener |
 | `ConfirmSheet` | a press that cannot be undone. An `alertdialog`, first focus on Cancel. While it is busy nothing closes it, and a held Enter presses nothing | a press that can be undone, which acts and puts Undo on its toast |
 | `KeyHint` | a phrase that names keys. On a touch screen the whole phrase hides | a bare `Kbd` in a sentence, which stays |

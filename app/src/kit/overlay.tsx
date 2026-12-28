@@ -30,7 +30,8 @@ import './dialog.css'
  *     sitting under it — which every scrim sharing one class-wide number cannot do.
  *   - FOCUS GOES BACK to the control that opened the layer. If that control has left the page,
  *     focus goes to the page's h1, never to body. If the person has moved focus somewhere else
- *     on purpose, it stays there.
+ *     on purpose, it stays there. While a page check owns the keys (`data-bn-owns-keys`), focus
+ *     goes to no control, so Enter answers the check.
  *   - PORTALLED TO <body>: `main.bn-page` animates a transform, and a transformed ancestor is
  *     the containing block for a fixed box, so a sheet drawn inline hangs off the page column.
  *

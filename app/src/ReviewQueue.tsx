@@ -2190,7 +2190,7 @@ export function ReviewQueue() {
                 <FactFilter
                   label="Clarify"
                   ask="What do you know about the waiting cards?"
-                  hint="Each choice rules out listings on cards that wait for review and whose readings agree. A card left with one listing is ready to answer, and one left with fewer is narrowed. Nothing is written until you answer."
+                  hint="Each choice rules out listings on cards that wait for review and whose readings agree. A card left with one listing is ready to answer. A card left with fewer, but still more than one, is narrowed. Nothing is written until you answer."
                   none="No choice would settle another card."
                   disabled={disabled}
                   groups={FACT_FIELDS.map(({ field, label }) => ({
