@@ -72,15 +72,18 @@ tracked is untouched.
 from __future__ import annotations
 
 import base64
+import contextlib
 import importlib.util
+import io
 import json
+import re
 import statistics
 from pathlib import Path
 
 from harness.tests import Checks, Result
 
 NAME = "T9"
-DESCRIPTION = "Motion trigger against ten recorded rig sessions"
+DESCRIPTION = "Motion trigger against twelve recorded rig sessions"
 PASS_CRITERIA = (
     "on every saved trace an empty stand sits within 2 of its own baseline and every card "
     "sits 17 or more away; the dimmest card on one rig is dimmer than the empty stand on "
@@ -94,7 +97,8 @@ PASS_CRITERIA = (
     "sessions the rescue takes the run from 122 photographs and 11 stalls to 136 and 6; "
     "and the uniformity test refuses a synthetic 1/3, 1/2 or 1 EV exposure step on every "
     "session's baseline while refusing no real card on any of them, "
-    "while every pre-rescue session keeps the verdict count it had"
+    "while every pre-rescue session keeps the verdict count it had; "
+    "and the scorer says in one line what the dispenser did on each session that carries its log"
 )
 
 # NAMED LITERALLY, resolved against the repo root, rather than composed out of `parent` hops.
@@ -250,6 +254,26 @@ RESCUE = {
 }
 
 
+# THE TWO SESSIONS WITH THE DISPENSER, 2026-12-28. Each holds the link log, and three of their verdicts are a card
+# SHAKEN by a push that moved none. `app/tests/motion.spec.ts` judges those in the machine itself; here the scorer
+# has to say, at a look, what the dispenser and the trigger did. `cleared` is the count of CLEARED replies where the
+# log of the whole page session and of the recording agree.
+DISPENSER = {
+    "harness/traces/motion-trace-2026-12-28T00-22-31-998Z.json": {"photos": 67, "cleared": 1},
+    "harness/traces/motion-trace-2026-12-28T00-29-29-014Z.json": {"photos": 69, "cleared": None},
+}
+# The words the one line holds, each with its count.
+DISPENSER_WORDS = ("push", "slow", "empty", "cleared", "shake", "photo")
+
+
+def _dispenser_lines(score, name: str) -> list[str]:
+    """Every line of `summary` for one trace that names all of `DISPENSER_WORDS`."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        score.summary([str(ROOT / name)])
+    return [line for line in out.getvalue().splitlines() if all(w in line.lower() for w in DISPENSER_WORDS)]
+
+
 def _scorer():
     """The offline scorer, imported rather than reimplemented.
 
@@ -280,11 +304,11 @@ def run() -> Result:
         path.relative_to(ROOT).as_posix(): json.loads(path.read_text())
         for path in sorted(TRACES.glob("*.json"))
     }
-    banked = sorted(set(EXPECTED) | set(BRIGHT_LAMP) | set(RESCUE))
-    checks.equal(sorted(traces), banked, "all ten recorded sessions are present")
-    checks.equal(sorted(PRE_D81 | set(D84) | set(BRIGHT_LAMP) | set(RESCUE)), banked,
+    banked = sorted(set(EXPECTED) | set(BRIGHT_LAMP) | set(RESCUE) | set(DISPENSER))
+    checks.equal(sorted(traces), banked, "all twelve recorded sessions are present")
+    checks.equal(sorted(PRE_D81 | set(D84) | set(BRIGHT_LAMP) | set(RESCUE) | set(DISPENSER)), banked,
                  "and every one is in exactly one corpus — the brightness floor's, D84's, "
-                 "the bright lamp's, or the rescue's")
+                 "the bright lamp's, the rescue's, or the dispenser's")
     if sorted(traces) != banked:
         return checks.result()
 
@@ -534,6 +558,20 @@ def run() -> Result:
         f"over the three evening sessions: {live_total} photographs and 11 stalls become "
         f"{adaptive_total} and {stall_total}, {rescue_total} of them taken under the bar",
     )
+
+    # ---- the dispenser's one line: pushes, slow, empty, CLEARED, shakes refused, photos ----
+    for name in sorted(traces):
+        lines = _dispenser_lines(score, name)
+        key = DISPENSER.get(name)
+        if key is None:
+            checks.equal(lines, [], f"{_label(name)}: a trace with no dispenser log prints no dispenser line")
+            continue
+        checks.equal(len(lines), 1, f"{_label(name)}: one line says what the dispenser and the trigger did")
+        if len(lines) == 1:
+            numbers = [int(n) for n in re.findall(r"\d+", lines[0])]
+            checks.ok(key["photos"] in numbers, f"{_label(name)}: and it counts {key['photos']} photos ({lines[0]!r})")
+            if key["cleared"] is not None:
+                checks.ok(key["cleared"] in numbers, f"{_label(name)}: and {key['cleared']} CLEARED ({lines[0]!r})")
 
     # ---- the gain step: the uniformity test over every frame the corpus holds ----------
     #
