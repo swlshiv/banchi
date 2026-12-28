@@ -709,6 +709,8 @@ function HeldSpecimens() {
         <HideToggle checked={false} onChange={noop}>
           Hide sold
         </HideToggle>
+      </HeldSpec>
+      <HeldSpec name="held-hide-toggle-row" label="hide toggle, list row" says="A hide toggle drawn as a list row, held in hover, then in focus.">
         <HideToggle checked={false} onChange={noop} note="4 ready" block>
           Not Promo
         </HideToggle>

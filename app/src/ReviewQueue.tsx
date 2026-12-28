@@ -1003,7 +1003,7 @@ type Refusal = {
   at: string | null
   stale?: boolean
   lines?: readonly string[]
-  /** It landed while later presses were out, so a press does not take it off before it is read. */
+  /** A press does not take it off: one could take it off unread, or nothing else records it. */
   sticky?: boolean
   /** The queues did not load. */
   load?: boolean
@@ -1606,8 +1606,9 @@ export function ReviewQueue() {
         /* A notice over the screen may stand beside another card, so one about a single card names it. */
         const unnamed = save.positions.length === 1 && !namesCardPlace(refusal.failure.message)
         const failure = unnamed ? { ...refusal.failure, message: `${kept.rows[0]?.entry.label}: ${refusal.failure.message}` } : refusal.failure
-        /* Held until he dismisses it where a press could take it off unread, or where nothing else records it. */
-        const sticky = !counted || (event.kind === 'unconfirmed' && event.settled === true) || writesInLine(LINE) > 1
+        /* Held until he dismisses it where a press could take it off unread, or where the card does not come back, so
+           nothing else records it. */
+        const sticky = !counted || !back || writesInLine(LINE) > 1
         setRefusal((prev) => joined(prev, { ...refusal, failure, sticky }))
       }
     }
@@ -2708,7 +2709,10 @@ function Tray({
                 label="Undo"
                 size="sm"
                 kbd={UNDO_KEY_LABEL}
-                onClick={() => onUndo(receipt)}
+                /* The older receipt draws its Undo in this place, so the second click of a double press takes nothing back. */
+                onClick={(event) => {
+                  if (event.detail <= 1) onUndo(receipt)
+                }}
                 busy={queued?.key === receipt.key ? 'queued' : false}
                 disabled={queued?.key !== receipt.key && (disabled || (reversing && !unsent(receipt)))}
                 aria-describedby={queued?.key === receipt.key ? 'review-queued-note' : undefined}
@@ -2784,7 +2788,17 @@ function SessionList({ receipts, onUndo, disabled, reversing, limit }: { receipt
             {receipt.outcome === undefined ? null : <span className="review-session-outcome">{receipt.outcome}</span>}
           </span>
           {!receipt.undoable ? null : (
-            <IconButton icon="undo" label="Undo" size="sm" kbd={at === 0 ? UNDO_KEY_LABEL : undefined} onClick={() => onUndo(receipt)} disabled={disabled || (reversing && !unsent(receipt))} />
+            <IconButton
+              icon="undo"
+              label="Undo"
+              size="sm"
+              kbd={at === 0 ? UNDO_KEY_LABEL : undefined}
+              /* The next row moves up under the second click of a double press. */
+              onClick={(event) => {
+                if (event.detail <= 1) onUndo(receipt)
+              }}
+              disabled={disabled || (reversing && !unsent(receipt))}
+            />
           )}
         </li>
       ))}
