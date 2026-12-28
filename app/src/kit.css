@@ -72,6 +72,10 @@
    flex row on #/gallery (`gallery.spec.ts`'s truncate case) with `.bn-truncate` exactly as
    it already stood; nothing added. */
 .bn-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines below the wide desk, for a sentence that one line cuts where no hover reads its end. */
+@media (max-width: 1199px) {
+  .bn-truncate.bn-truncate-narrow-two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+}
 .bn-tnum { font-variant-numeric: tabular-nums; }
 .bn-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* SAME-KIND FACTS ON ONE LINE, dot-joined by CSS rather than typed into a string (D218). Wrap
@@ -152,6 +156,12 @@
 .bn-medium { font-weight: var(--bn-w-medium); }
 .bn-muted { color: var(--bn-ink-3); }
 .bn-faint { color: var(--bn-ink-3); }
+/* The second ink: a fact that is quieter than the body and louder than a caption. */
+.bn-ink-2 { color: var(--bn-ink-2); }
+/* The metadata size, for a line that no other part draws. */
+.bn-fs-sm { font-size: var(--bn-fs-sm); }
+/* The smallest size a fact is read at, for a line that no other part draws. */
+.bn-fs-xs { font-size: var(--bn-fs-xs); }
 /* A fact inside a colored note, in the ink of ordinary words. */
 .bn-plain { color: var(--bn-ink); }
 .bn-money { font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-money); }
@@ -331,6 +341,9 @@
   border-radius: var(--bn-r);
   padding: var(--bn-3) var(--bn-4);
 }
+/* The dark ground photographs stand on: the ink in a light theme, the sunken ground in a dark one. */
+.bn-well-dark { background: var(--bn-ink); }
+[data-theme='dark'] .bn-well-dark { background: var(--bn-surface-2); }
 .bn-hairline { border: 0; border-top: 1px solid var(--bn-line); }
 
 /* ---- buttons ------------------------------------------------------------- */
@@ -656,7 +669,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   color: var(--bn-ink-2);
   background: var(--bn-surface-2);
 }
-.bn-pill .bn-icon { width: 12px; height: 12px; }
+.bn-pill .bn-icon { flex: none; width: 12px; height: 12px; }
 /* `Pill`'s `roomFor`: an unseen line in the pill's own cell, as wide as a `md` icon pill that says that word. */
 .bn-pill-room { display: inline-grid; justify-items: start; }
 .bn-pill-room > .bn-pill, .bn-pill-room::after { grid-area: 1 / 1; }
@@ -702,6 +715,8 @@ span.bn-slot { display: inline-block; }
 .bn-pill-accent { color: var(--bn-pill-ink-accent); background: var(--bn-accent-tint); }
 .bn-pill-ok { color: var(--bn-pill-ink-ok); background: var(--bn-ok-tint); }
 .bn-pill-warn { color: var(--bn-pill-ink-warn); background: var(--bn-warn-tint); }
+/* On the dark panel a warn pill takes the panel's own warn ink: a light theme's is too dark to read there. */
+.bn-well-dark .bn-pill-warn { color: var(--bn-stage-warn); }
 .bn-pill-danger { color: var(--bn-pill-ink-danger); background: var(--bn-danger-tint); }
 .bn-pill-live { color: var(--bn-pill-ink-live); background: var(--bn-live-tint); }
 .bn-pill-mono { font-family: var(--bn-font-mono); font-weight: 500; }
@@ -709,6 +724,8 @@ span.bn-slot { display: inline-block; }
 /* Inside a button, a tab or a dense row: one small pill rather than a height per screen. */
 .bn-pill-sm { height: var(--bn-pill-h-sm); padding: 0 var(--bn-1-5); font-size: var(--bn-fs-2xs); }
 .bn-pill-sm .bn-icon { width: 10px; height: 10px; }
+/* On a photograph cell a pill stays inside the cell: it takes a second line where one is too short. */
+.bn-flagged .bn-pill { height: auto; min-height: var(--bn-pill-h-sm); max-width: 100%; flex-wrap: wrap; justify-content: center; white-space: normal; text-align: center; }
 /* A figure inside a pill takes the pill's own ink. */
 .bn-pill .bn-money { color: inherit; }
 /* A pill the person may take off: as tall as its cross, its words cut where the line is short. */
@@ -1112,6 +1129,8 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 .bn-tile-note::before { font-weight: 600; }
 .bn-tile-note::before, .bn-tile-say, .bn-room::before, .bn-room > * { grid-area: 1 / 1; }
 .bn-tile-say { display: block; min-width: 0; }
+/* What keeps its room and is not drawn. */
+.bn-unseen { visibility: hidden; }
 /* In a pill or a button, shorter words stand in the middle of the longer words' room. */
 .bn-pill .bn-room, .bn-btn .bn-room { text-align: center; }
 /* THE ACTION IS A `Button` WORN AS A LINK IN THE NOTE'S OWN LINE, so a note that gains or loses it
@@ -2185,7 +2204,7 @@ img.bn-crop[data-cropped='true'] {
   text-transform: uppercase;
   color: var(--bn-ink-2);
 }
-.bn-set-picker-card { display: flex; padding: var(--bn-1-5) var(--bn-3) var(--bn-1-5) var(--bn-6); font-variant-numeric: tabular-nums; }
+.bn-set-picker-card { display: flex; padding: var(--bn-1-5) var(--bn-3) var(--bn-1-5) var(--bn-6); font-variant-numeric: tabular-nums; transition: background-color var(--bn-t-fast) var(--bn-ease); }
 .bn-set-picker-card:hover { background: var(--bn-hover); }
 
 /* the phone: thumb sizes */

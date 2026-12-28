@@ -6,7 +6,7 @@ import { Button, IconButton, useLeave } from './index'
 import { usePageRoute } from './Page'
 import { setSheetOpen } from '../server'
 import { closeSheet, useOpenSheet, type OpenSheet } from './sheets'
-import { keepToastsOff } from './toast'
+import { keepToastsOff, onMessageFocusLost } from './toast'
 import { isEditableTarget } from '../keys'
 import './dialog.css'
 
@@ -54,6 +54,13 @@ function focusables(root: HTMLElement): HTMLElement[] {
     const box = el.getBoundingClientRect()
     return box.width > 0 || box.height > 0 || el === document.activeElement
   })
+}
+
+/** The presses of the message stack that a person can see, in their order. A toast that is fading takes none. */
+function messagePresses(): HTMLElement[] {
+  const messages = document.querySelector<HTMLElement>('.bn-toasts')
+  if (messages === null) return []
+  return focusables(messages).filter((el) => el.closest('[data-leaving]') === null && el.checkVisibility?.({ visibilityProperty: true }) !== false)
 }
 
 /* ---- the layer stack ------------------------------------------------------------------------ */
@@ -213,8 +220,8 @@ export type OverlayLayerOptions = {
   /** Escape closes it. Called only while this layer is the top one. Leave it out for a layer
    *  Escape must not close (a confirm that is busy writing). */
   readonly onEscape?: () => void
-  /** Tab and Shift-Tab stay inside it, and focus that leaves it is pulled back. A blocking layer
-   *  traps; a popover does not. Default true. */
+  /** Tab and Shift-Tab stay inside it and the message stack, focus that leaves it is pulled back, and it takes the
+   *  focus of a message that goes. A blocking layer traps; a popover does not. Default true. */
   readonly trap?: boolean
   /** The layer's own scrim, if it has one — a `Popover` and Fulfillment's own photo zoom do
    *  not. Given the SAME stack-position z-index treatment as the panel (`layerZ` above), one
@@ -313,7 +320,11 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
         return
       }
       if (event.key !== 'Tab' || !trap) return
-      const items = focusables(root)
+      /* One round: the layer's own controls, then the presses of the standing messages, which lie over it. Inside the
+         layer the browser steps by itself. Every step into, through and out of the messages is taken here. */
+      const own = focusables(root)
+      const said = messagePresses()
+      const items = [...own, ...said]
       if (items.length === 0) {
         event.preventDefault()
         root.focus({ preventScroll: true })
@@ -322,13 +333,18 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
       const first = items[0]
       const last = items[items.length - 1]
       const at = document.activeElement
-      if (event.shiftKey && (at === first || at === root || !root.contains(at))) {
-        event.preventDefault()
-        last?.focus()
-      } else if (!event.shiftKey && (at === last || !root.contains(at))) {
-        event.preventDefault()
-        first?.focus()
-      }
+      const message = at instanceof HTMLElement ? said.indexOf(at) : -1
+      const inside = message >= 0 || root.contains(at)
+      let next: HTMLElement | undefined
+      if (event.shiftKey) {
+        if (at === first || at === root || !inside) next = last
+        else if (message >= 0) next = items[own.length + message - 1]
+      } else if (at === last || !inside) next = first
+      else if (message >= 0) next = items[own.length + message + 1]
+      else if (at === (own[own.length - 1] ?? root)) next = said[0]
+      if (next === undefined) return
+      event.preventDefault()
+      next.focus()
     }
     const onFocusIn = (event: FocusEvent) => {
       if (!trap || !isTop(root)) return
@@ -339,9 +355,16 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
       const items = focusables(root)
       ;(items[0] ?? root).focus({ preventScroll: true })
     }
+    /* The panel, as in `restore`: the first control may be Close, where the next Enter would close the layer. */
+    const stopTaking = onMessageFocusLost(() => {
+      if (!trap || !isTop(root)) return
+      if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1')
+      root.focus({ preventScroll: true })
+    })
     window.addEventListener('keydown', onKey, true)
     document.addEventListener('focusin', onFocusIn)
     return () => {
+      stopTaking()
       window.removeEventListener('keydown', onKey, true)
       document.removeEventListener('focusin', onFocusIn)
     }
@@ -373,6 +396,12 @@ function restore(opener: HTMLElement | null): void {
     // inside the layer (now gone, or leaving) is the focus this gives back.
     const now = document.activeElement
     const stranded = now === null || now === document.body || (now instanceof HTMLElement && now.closest('[data-bn-overlay]') !== null)
+    /* A surface that draws a key for its press marks itself `data-bn-owns-keys`. A layer closed over it leaves no
+       focus on the control that opened it, where that key would press the control instead. */
+    if (opener !== null && opener.closest('[data-bn-overlay]') === null && document.querySelector('[data-bn-owns-keys]') !== null) {
+      if ((stranded || now === opener) && now instanceof HTMLElement) now.blur()
+      return
+    }
     if (!stranded) return
     if (opener !== null && document.contains(opener) && opener.closest('[inert]') === null) {
       opener.focus({ preventScroll: true })
@@ -708,7 +737,8 @@ export function ConfirmSheet({
   useLayoutEffect(() => {
     if (!open || enterConfirms !== true) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter') return
+      /* Enter on a message's press, which Tab reaches, is that press's own and confirms nothing. */
+      if (event.key !== 'Enter' || inToasts(event.target)) return
       event.preventDefault()
       event.stopPropagation()
       // A held key's repeats are swallowed, never a confirm (and never Cancel's native click).
@@ -778,6 +808,16 @@ export function Popover({
   const panel = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState<{ readonly top: number; readonly left: number; readonly maxHeight: number } | null>(null)
   const live = open && !leaving && mounted
+  /* The control that opened it says so, and draws no tip over it (`IconButton`). Every render, since the anchor can
+     move to another control while the popover stays open. */
+  useLayoutEffect(() => {
+    const control = anchor.current
+    if (!open || control === null) return
+    control.dataset.panelOpen = ''
+    return () => {
+      delete control.dataset.panelOpen
+    }
+  })
   useReturnFocus(open, anchor)
   useOverlayLayer(panel, { active: live, onEscape: onClose, trap: false })
   useFirstFocus(panel, live)

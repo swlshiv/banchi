@@ -4277,12 +4277,14 @@ def _unbind_join_match(
             "rarity": row.rarity, "condition": row.condition,
         },
     }
-    warned = snapshot.review.entries.get(key)
-    if warned is not None and not warned.cleared_by_human and warned.reason in routing.NO_JOIN_ASKS:
-        warned.claim_off = entry.claim_off
-        snapshot.review.entries[key] = warned
-    elif not snapshot.review.closed(key):
-        snapshot.review.upsert(entry)
+    for queue in (snapshot.review, snapshot.parked):
+        warned = queue.entries.get(key)
+        if warned is not None and not warned.cleared_by_human and warned.reason in routing.NO_JOIN_ASKS:
+            warned.claim_off = entry.claim_off
+            queue.entries[key] = warned
+            return True
+    if not snapshot.review.closed(key):
+        snapshot.review.upsert(entry, moves=True)
         snapshot.parked.entries.pop(key, None)  # one open question a card
     elif key not in stood_down():
         gone = [
@@ -9252,90 +9254,103 @@ def _game_lookup(card) -> Tuple[str, dict]:
     return catalog_game, games.get(catalog_game)
 
 
+def _run_made(run: str) -> Optional[datetime]:
+    """When the run's own stamp says it was made. None where no stamp reads."""
+    return clock.parse(pipeline_routes._manifest(files.runs_dir() / run).get("created_at"))
+
+
 def _run_day_said(run: Optional[str]) -> Optional[str]:
-    """`Dec 14`: the US Central day of the run's own stamp, the day Past Runs says of it
-    (`app/src/RunsStage.tsx` `runDay`). None where no stamp reads: Past Runs then says the day in the name."""
-    made = clock.parse(pipeline_routes._manifest(files.runs_dir() / run).get("created_at")) if run else None
+    """`Dec 14, 2026`: the US Central day of the run's own stamp, as its row on Past Runs says it
+    (`app/src/RunsStage.tsx` `runMade`). None where no stamp reads: Past Runs then says the day in the name."""
+    made = _run_made(run) if run else None
     if made is None:
         return None
     day = clock.central_day(made)
-    return f"{day:%b} {day.day}"
+    return f"{day:%b} {day.day}, {day.year}"
+
+
+def _by_name(title: str) -> List[Tuple[int, int, str]]:
+    """The sort key for the order `app/src/runScope.ts` `runPlace` puts a run's boxes in: by name, numbers by
+    their value, case and accents aside, and marks before digits before letters."""
+    plain = "".join(ch for ch in unicodedata.normalize("NFKD", title) if not unicodedata.combining(ch))
+    return [
+        (1, int(part), "") if part.isdecimal() else (2 if part.isalpha() else 0, 0, part)
+        for part in re.findall(r"\d+|[^\W\d_]|[\W_]", plain.casefold())
+    ]
+
+
+def _run_place_said(row: dict) -> str:
+    """A run's place as `app/src/runScope.ts` `runPlaceLabel` says it, from the row `_summary` sends."""
+    if row["box"] is not None:
+        title = numbers.box_title(row["box_name"], row["box"])
+        return f"{title} (Deleted)" if row["box_former"] else title
+    titles = sorted(row["box_names"] or (), key=_by_name)
+    if titles:
+        more = len(titles) - 1
+        return f"{titles[0]} and {more:,} More Box{'' if more == 1 else 'es'}" if more else titles[0]
+    return f"{row['boxes']} Boxes" if (row["boxes"] or 0) > 1 else "No Box"
+
+
+def _run_cards_said(row: dict) -> str:
+    """A run's count of cards as `app/src/runScope.ts` `runCardsSaid` says it, by the order of `runCards`."""
+    joined = None
+    if "cards_in" in row["counts"]:
+        answered = row["answered"]
+        joined = row["counts"]["cards_in"] if answered is None else answered - len(row["no_answer"])
+    over = None if row["photographed"] is None else row["photographed"] + (row["already_answered"] or 0)
+    for n in (joined, (row["scope"] or {}).get("cards"), over, row["nothing_sent"], row["recorded_cards"]):
+        if n is not None:
+            return f"{n:,} Card{'' if n == 1 else 's'}"
+    return "Card Count Unknown"
 
 
 def _runs_to_pick(runs: Sequence[str]) -> List[str]:
-    """Each of these runs (all with a day, `_run_day_said`) in words that find its row on Past Runs: the day, and
-    where another run shares that day, what the row draws beside it (`app/src/runScope.ts` `runPlaceLabel`,
-    `app/src/RunPanel.tsx` `scopeOf`): the box, and the count of cards unless the run was the whole box. Where
-    another run of that day reads the same, the time it started too (`app/src/RunPanel.tsx` `startTimes`)."""
+    """Each of these runs (all with a day, `_run_day_said`) by the name its row on Past Runs draws, as
+    `app/src/RunsStage.tsx` `runTitle` says it in a sentence: the box, the count of cards, the day and clock time
+    it was made, and Free Read for a free read. The time gives the seconds where another run of that minute has
+    the same box and count (`runMade`)."""
+    names = pipeline_routes._box_names()
+    made = {
+        path.parent.name: _run_made(path.parent.name)
+        for path in files.runs_dir().glob(f"*/{run_files.MANIFEST}")
+    }
+    drawn: Dict[str, Tuple[str, str]] = {}
 
-    def made_at(name: str) -> Optional[datetime]:
-        return clock.parse(pipeline_routes._manifest(files.runs_dir() / name).get("created_at"))
-
-    def day_of(name: str) -> str:
-        made = made_at(name)
-        # With no stamp, Past Runs says the day in the name (`runDay`).
-        return clock.central_day(made).isoformat() if made else name[:10]
-
-    def time_of(name: str, seconds: bool = False) -> str:
-        made = made_at(name)
-        if made is None:
-            return ""
-        at = made.astimezone(clock.CENTRAL)
-        second = f":{at.second:02d}" if seconds else ""
-        return f"{at.hour % 12 or 12}:{at.minute:02d}{second} {'AM' if at.hour < 12 else 'PM'}"
-
-    every: Dict[str, List[str]] = {}
-    for path in files.runs_dir().glob(f"*/{run_files.MANIFEST}"):
-        every.setdefault(day_of(path.parent.name), []).append(path.parent.name)
-    names = None
-    drawn: Dict[str, str] = {}
-
-    def row_words(name: str) -> str:
-        nonlocal names
+    def row_words(name: str) -> Tuple[str, str]:
         if name not in drawn:
-            names = pipeline_routes._box_names() if names is None else names
             row = pipeline_routes._summary(files.runs_dir() / name, names)
-            if re.search(r"-match-sweep-\d+$", name):
-                place = "Free reader run"
-            elif row["box"] is not None:
-                place = str(row["box_name"] or "").strip() or f"Box {row['box']}"
-                place += " (deleted)" if row["box_former"] else ""
-            else:
-                place = f"{row['boxes']} boxes" if row["boxes"] else None
-            scope = row["scope"]
-            count = row["photographed"] if scope is None else None if scope.get("whole_box") else scope.get("cards")
-            said = "" if place is None else f" that says {place}"
-            if place is not None and count is not None:
-                said += f" ({count:,} card{'' if count == 1 else 's'})"
-            drawn[name] = said
+            drawn[name] = (_run_place_said(row), _run_cards_said(row))
         return drawn[name]
+
+    def minute_of(at: datetime) -> int:
+        return int(at.timestamp() // 60)
 
     out: Dict[str, None] = {}
     for run in runs:
-        said = _run_day_said(run)
-        same_day = every[day_of(run)]
-        if len(same_day) > 1:
-            mine = row_words(run)
-            said += mine
-            alike = [other for other in same_day if other != run and row_words(other) == mine]
-            if alike:
-                shared = time_of(run) in [time_of(other) for other in alike]
-                said += f" at {time_of(run, shared)}"
-        out[said] = None
+        place, cards = row_words(run)
+        at = made[run].astimezone(clock.CENTRAL)
+        seconds = any(
+            other != run and when is not None and minute_of(when) == minute_of(at) and row_words(other) == (place, cards)
+            for other, when in made.items()
+        )
+        second = f":{at.second:02d}" if seconds else ""
+        time_said = f"{at.hour % 12 or 12}:{at.minute:02d}{second} {'AM' if at.hour < 12 else 'PM'}"
+        free = ", Free Read" if re.search(r"-match-sweep-\d+$", run) else ""
+        out[f"{place}, {cards}, {_run_day_said(run)} at {time_said}{free}"] = None
     return list(out)
 
 
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
 #: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
-#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's day and not
-#: its name, so the day is what to pick by, with the box and the count where one day has several runs, and the start
-#: time where those read the same. It names the Match step, because the button is inside it and a matched run keeps
-#: it shut.
+#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs does not show a run's
+#: directory name, so the sentence says the name the run's row draws (`_runs_to_pick`). It names the Match step,
+#: because the button is inside it and a matched run keeps it shut.
 def _sku_unknown_remedy(cards: int = 1, runs: Sequence[Optional[str]] = ()) -> str:
     whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
     if runs and all(_run_day_said(run) for run in runs):
         *first, last = _runs_to_pick(runs)
-        pick = f"pick {whose} run of {', '.join(first) + ' or ' if first else ''}{last}"
+        # Each name holds commas, so several names are set apart by semicolons.
+        pick = f"pick {whose} run that says {'; '.join(first) + ' or ' if first else ''}{last}"
         where = ""
     else:
         pick = f"pick the run with the date in {whose} run name"
@@ -10968,7 +10983,11 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
         # the free reader's pick answers that. One that files it as anything else leaves the warning open.
         from cli import cmd_join
 
-        stands = (snapshot.review.name,) if key in cmd_join.standing_audit(snapshot) else ()
+        audited = key in cmd_join.standing_audit(snapshot)
+        stands = tuple(
+            queue.name for queue in (snapshot.review, snapshot.parked)
+            if audited and (held := queue.entries.get(key)) is not None and held.reason in routing.NO_JOIN_ASKS
+        )
 
         _history(
             snapshot.inventory,
