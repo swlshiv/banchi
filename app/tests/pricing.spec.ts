@@ -18028,8 +18028,11 @@ for (const [what, moved] of [
         /* After the press each of these has a suggestion, or none does. */
         const then = (id: string, name: string) =>
           moved && underUndercut(seen) ? listing(id, name, 'suggested', '3.60', '3.20') : listing(id, name, 'at_rule', '3.60', '3.60')
+        /* The load files Vi under Needs You, where its row stays unticked until a reload. */
+        const vi = moved && underUndercut(seen) ? listing('9000107', 'Vi', 'suggested', '3.60', '3.20') : listing('9000107', 'Vi', 'needs_you', '3.60', '3.60')
         return [
           listing('9000102', 'Zed', 'suggested', '3.40', underUndercut(seen) ? '3.70' : '3.90'),
+          vi,
           then('9000103', 'Ahri'),
           then('9000104', 'Garen'),
           { ...then('9000105', 'Lux'), ticked: false },
@@ -18042,8 +18045,8 @@ for (const [what, moved] of [
     await expect(page.getByRole('textbox', { name: 'Price for Zed', exact: true })).toHaveValue('3.90')
     await expect(barOf(page), 'no such line before the press').not.toContainText(more, { useInnerText: true })
     await pressUndercut(page, { field: 'Zed', value: '3.70' })
-    /* Ahri alone: Garen is kept off, Lux has its untick kept, and Jinx its saved price. */
-    if (moved) await expect(barOf(page), 'the bar counts only what a reload draws ticked').toContainText('1 price change here, 1 more after a reload.', { useInnerText: true })
+    /* Ahri and Vi: Garen is kept off, Lux has its untick kept, and Jinx its saved price. */
+    if (moved) await expect(barOf(page), 'the bar counts only what a reload draws ticked, whatever group the load filed it in').toContainText('1 price change here, 2 more after a reload.', { useInnerText: true })
     else await expect(barOf(page), 'and says nothing of it where none waits').not.toContainText(more, { useInnerText: true })
   })
 }
@@ -18241,6 +18244,114 @@ test('press says: a price left out for no file is named on the card, and another
   expect([...body.runs].sort(), 'control: the press names both batches').toEqual([RUN, other].sort())
   expect((sendPosts(wire)[1]?.body as { prices: { sku: string }[] }).prices.map((row) => row.sku), 'the same batches leave it out').toEqual(['8608659'])
   expect(body.prices.map((row) => row.sku), 'and posts the price again').toContain('8608459')
+})
+
+/* A SEND EMPTIES A BATCH AND THE LOADED LIST SHORTENS, with what he picked unchanged: the price with no file stays out. */
+test('press says: after a part send that empties a batch, the price with no file stays out of the headline and the next press', async ({ page }) => {
+  const runs = [
+    { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 3 },
+    { run: '2026-09-01-box8-01', box: 8, box_name: 'Box Eight', skus: 1 },
+  ]
+  const left = [{ sku: '8608459', name: 'Dunsparce', why: 'no_file', price: '13.00', live: '9.99' }]
+  const wire = await open(page, {
+    noRun: true,
+    runs,
+    skus: [sku(), liveSku('8608459', 'Dunsparce'), liveSku('8608659', 'Wattrel')],
+    live: QUIET_LIVE(),
+    queued: () => 1,
+    send: () => {
+      /* The send took every copy of the first batch, so the next read loads the other alone. */
+      runs.splice(0, 1)
+      return { status: 200, body: { send: sendSummary({ copies: 3, prices: 1, prices_left: left }), console: '' } }
+    },
+  })
+  await answerSavedCorpus(page, wire)
+  await typeAt(page.getByLabel('Price for Dunsparce'), '13.00')
+  await typeAt(page.getByLabel('Price for Wattrel'), '14.00')
+  await expect(headOf(page), 'control: both price changes are counted').toContainText('2 price changes')
+  await expect(page.getByText('2 cards wait in Review.'), 'control: two batches are loaded').toBeVisible()
+  await page.locator('.send-press').click()
+  await expect(page.getByText('1 card of this batch waits in Review.'), 'control: the list read after the send holds one batch').toBeVisible()
+  await expect.soft(headOf(page), 'the headline does not count the price with no file again').not.toContainText('2 price changes')
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(2)
+  const again = sendPosts(wire)[1]?.body as { prices?: { sku: string }[] }
+  expect((again.prices ?? []).map((row) => row.sku), 'the next press does not post the price with no file').not.toContain('8608459')
+})
+
+/* A MARK-DOWN READ SENDS NO NEW CARD, so over several batches it warns of none that wait in Review. */
+for (const batches of [2, 1]) {
+  test(`press says: a mark-down read over ${batches === 1 ? 'one batch names' : 'two batches draws no line for'} the cards that wait in Review`, async ({ page }) => {
+    const runs = [
+      { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
+      { run: '2026-09-01-box8-01', box: 8, box_name: 'Box Eight', skus: 1 },
+    ].slice(0, batches)
+    await openLiveWithRead(page, { stamped: true, open: { noRun: true, runs, queued: () => 19 } })
+    await expect(page.getByRole('button', { name: /^Send (\d+ Prices? )?to TCGplayer$/ }), 'control: the read is drawn').toBeVisible()
+    const waits = page.getByText(/waits? in Review/)
+    if (batches === 1) await expect(waits, 'one batch is named as before').toHaveText('19 cards of this batch wait in Review.')
+    else await expect(waits, 'no count of cards that a mark-down never sends').toHaveCount(0)
+  })
+}
+
+/* THE LONGEST WORDS OF THE PRESS STAY IN ITS BOX where the doors sit behind More. */
+for (const touch of [true, false]) {
+  test.describe(touch ? 'press says, by touch' : 'press says, by mouse', () => {
+    test.use({ hasTouch: touch })
+    test(`press says: at 820 the Send words with the copies that come off stay inside the press, by ${touch ? 'touch' : 'mouse'}`, async ({ page }) => {
+      await setViewport(page, { width: 820, height: 1180 })
+      const listings = Array.from({ length: 105 }, (_, i) => listing(`93${String(i).padStart(5, '0')}`, `Card ${i + 1}`, 'suggested', '3.40', '3.05'))
+      await open(page, { skus: [sku({ copies: 6, add_to_quantity: 6 })], live: listings, heldTakeOffs: [{ sku: '9100001', name: 'Black Lotus', copies: 5 }] })
+      const press = page.locator('.send-press')
+      await expect(press, 'control: the press says its longest words').toHaveText(/6\s+copies\s+and\s+105\s+price\s+changes,\s+Take\s+5\s+Copies\s+Off/i)
+      await settleFonts(page)
+      const spill = await press.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        let out = 0
+        for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+          if (getComputedStyle(node.parentElement!).visibility === 'hidden') continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          for (const line of range.getClientRects()) out = Math.max(out, box.top - line.top, line.bottom - box.bottom)
+        }
+        return out
+      })
+      expect(spill, 'pixels of the words outside the press, at its top or bottom').toBeLessThanOrEqual(0.5)
+    })
+  })
+}
+
+test('press says: the counts of the copies that come off end on one edge, in a list that starts at its press', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    live: QUIET_LIVE(),
+    heldTakeOffs: [
+      { sku: '9100001', name: 'Abra', copies: 1 },
+      { sku: '9100002', name: 'Black Lotus', copies: 12 },
+      { sku: '9100003', name: 'Charizard ex Special Illustration Rare', copies: 2 },
+    ],
+  })
+  await barOf(page).getByRole('button', { name: 'Show Copies That Come Off', exact: true }).click()
+  const list = page.getByRole('list', { name: 'Copies That Come Off' })
+  await expect(list.getByRole('listitem'), 'control: each card is listed').toHaveCount(3)
+  await settleFonts(page)
+  const ends = await list.locator('.send-figure').evaluateAll((figures) =>
+    figures.map((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return Math.round(range.getBoundingClientRect().right)
+    }),
+  )
+  expect.soft(Math.max(...ends) - Math.min(...ends), `pixels between the ends of the counts (${ends.join(', ')})`).toBeLessThanOrEqual(1)
+  const press = (await barOf(page).getByRole('button', { name: 'Hide Copies That Come Off', exact: true }).boundingBox())!
+  const off = await list.evaluate((el, pressLeft) => {
+    const under = (el as HTMLElement).offsetParent!.getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    /* At its press, or as far right as the bar it hangs under lets it. */
+    return box.left - Math.max(under.left, Math.min(pressLeft, under.right - box.width))
+  }, press.x)
+  expect(Math.abs(off), 'pixels between the list and its place at the press').toBeLessThanOrEqual(2)
 })
 
 test('press says: two conditions of one card read as two lines in the list of prices', async ({ page }) => {
