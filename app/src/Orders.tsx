@@ -5259,7 +5259,7 @@ function PullStage({
           every Mark sold still works; only the other copies of each card are missing. It also stands while the walk
           cannot tell whether an unanswered press's card left (`saleUntold`), and its press reads the walk again too:
           only a walk-plan read settles that. */}
-      {storeFailed || walk.untold.size > 0 ? (
+      {storeFailed ? (
         <Notice tone="warn" title="Could not read where every copy is" className="orders-store-note">
           <Button size="sm" icon="refresh" onClick={onRereadStore}>
             Try again
