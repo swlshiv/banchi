@@ -8008,7 +8008,8 @@ def do_delete_box(box: int, content_digest: Optional[str] = None, *, wire: bool 
         for at, _card_key, card in holds:
             held = short.get(card.sku) if master.is_on_hand(card) else None
             if held:
-                summary = ", ".join(f"{count} {stage}" for stage, count in held)
+                # The screen says "sent" for the pipeline's `pushed`.
+                summary = ", ".join(f"{count} {'sent' if stage == master.PUSHED else stage}" for stage, count in held)
                 where = join.place_within_box(_view, box, at)
                 blockers.append((at, f"{where} is one copy of SKU {card.sku} ({summary})"))
 

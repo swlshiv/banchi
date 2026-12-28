@@ -1,6 +1,6 @@
 import { byteSize } from './kit/dataRules'
 import { titleCase } from './CardHero'
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { afterWrite } from './afterWrite'
 
 import type {
@@ -1977,7 +1977,16 @@ function ListingLine({
             <>
               {' '}
               <span>
-                also {row.also_in_boxes.map((o) => `${boxName(boxes, o.box)} (${o.copies})`).join(', ')}
+                also{' '}
+                {/* Each name stays whole with its count, so the line breaks between two names. */}
+                {row.also_in_boxes.map((o, i) => (
+                  <Fragment key={o.box}>
+                    {i === 0 ? null : ' '}
+                    <span className="boxops-also-name">
+                      {boxName(boxes, o.box)} ({o.copies}){i === row.also_in_boxes.length - 1 ? '' : ','}
+                    </span>
+                  </Fragment>
+                ))}
               </span>
             </>
           )}
@@ -2061,14 +2070,21 @@ function ReleaseListings({
       setOpen(false)
       setPlan(null)
     } catch (err) {
-      /* A Release that was written leaves the box no Release row, so both name a figure the sheet always draws. */
-      if (stillOpen(pressedOn))
-        setTrouble(
-          noAnswerFailure(err, () =>
-            unconfirmedWrite(`Release of ${boxTitle(record.name, record.box)}`, 'Check Listing-held above to see what the store holds now.'),
-          ),
-        )
-      else sayFailedAway(record, err, 'Release of', 'Open Manage on that box and check its Listing-held count.')
+      if (!stillOpen(pressedOn)) {
+        sayFailedAway(record, err, 'Release of', 'Open Manage on that box and check its Listing-held count.')
+        return
+      }
+      /* The box name is one word in the title, so it never breaks inside itself. */
+      const thing = `Release of ${boxTitle(record.name, record.box).replace(/ /g, '\u00a0')}`
+      const said = (next: string) => noAnswerFailure(err, () => unconfirmedWrite(thing, next))
+      /* A Release that was written leaves the box no Release row, so this names a figure the sheet always draws. */
+      setTrouble(said('Check Listing-held above to see what the store holds now.'))
+      if (!gotNoAnswer(err)) return
+      /* It may have been written, so the plan on screen is old: no row of it stands while the store is asked again. */
+      setPlan(null)
+      const read = await getBoxListings(box).catch(() => null)
+      if (read !== null) setPlan(read)
+      else setTrouble(said('Reload the page to see what the store holds now.'))
     } finally {
       note({ out: null })
     }
@@ -2076,13 +2092,14 @@ function ReleaseListings({
 
   /* A plan in which no SKU gives a copy up offers no press. */
   const gives = plan?.listings.some((row) => Object.keys(row.releases).length > 0) === true
+  const freed = Object.values(plan?.releases ?? {}).reduce((sum, n) => sum + n, 0)
 
   if (receipt !== null) {
     const gave = Object.entries(receipt.given_up)
     return (
       <div className="boxops-receipt">
         <Notice
-          tone="ok"
+          tone={receipt.frees_box ? 'ok' : 'warn'}
           title={`Released ${count(receipt.released, 'SKU', 'SKUs')} in ${record.name ?? UNNAMED_BOX}${
             gave.length === 0 ? '.' : `, giving up ${gave.map(([stage, n]) => `${n} ${stageWords(stage)}`).join(', ')}.`
           }`}
@@ -2185,7 +2202,7 @@ function ReleaseListings({
                 disabled={out !== null && out !== 'release'}
                 onClick={() => void run()}
               >
-                TCGplayer holds none of the copies given up — release
+                Release {count(freed, 'copy', 'copies')} TCGplayer does not hold
               </Button>
             )}
           </div>
