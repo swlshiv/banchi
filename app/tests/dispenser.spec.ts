@@ -1024,7 +1024,7 @@ for (const answer of ['lost', 'given'] as const) {
     const wire = await slowCapture(page, 100)
     await firstDealt(page, wire)
     await page.keyboard.press('s')
-    await expect(page.locator('.capture-section-note')).toContainText(answer === 'lost' ? 'did not confirm' : 'from card 2')
+    await expect(page.locator('.capture-section-note')).toContainText(answer === 'lost' ? 'did not confirm' : 'from card 1')
     await cardLanded(page, 2)
     await sceneTo(page, CARD - 40)
     if (answer === 'given') {

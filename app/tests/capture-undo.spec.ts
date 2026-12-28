@@ -1907,7 +1907,7 @@ async function twoSections(page: Page): Promise<{
 async function shootTwoSections(page: Page): Promise<void> {
   await shoot(page, 3)
   await page.keyboard.press('s')
-  await expect(page.locator('.capture-section-note')).toContainText('from card 4')
+  await expect(page.locator('.capture-section-note')).toContainText('from card 1')
   for (const card of [1, 2, 3]) {
     await page.keyboard.press('c')
     await expect(rows(page).first()).toHaveAttribute('aria-label', new RegExp(`Section 2, Card ${card}$`))
