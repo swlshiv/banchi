@@ -1,4 +1,4 @@
-// Protects: what opens on Codes waits for a box, orders the boxes by name, warns before a reserve, and keeps its cards apart.
+// Protects: what opens on Codes waits for a box, lists the most recent box first, warns before a reserve, and keeps its cards apart.
 /* What opens on `#/codes`: the three task sheets, the filter row and the screen's stacked cards.
  * Every reply is a mock in the shape `server/codes_routes.py` sends, and every code is made up. */
 import { test, expect, type Locator, type Page } from '@playwright/test'
@@ -128,14 +128,24 @@ for (const width of WIDTHS) {
     await expect(sheet.getByRole('button', { name: /^Preview/i }), 'a typed box number leaves Preview off').toBeEnabled()
   })
 
-  test(`the box pick lists the boxes by name, at ${width}`, async ({ page }) => {
+  test(`the box pick lists the most recent box first, at ${width}`, async ({ page }) => {
+    /* Row 1 was reached for after Row 10; the other two never were, so the newer of them leads.
+       The order that comes of it is neither the order of the names nor of the box numbers. */
+    await page.addInitScript(() => {
+      /* eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST,
+         `boxesMostRecentFirst`'s own subject. */
+      window.localStorage.setItem(
+        'banchi.box-recency',
+        JSON.stringify({ '7': '2026-09-20T10:00:00.000Z', '6': '2026-09-22T10:00:00.000Z' }),
+      )
+    })
     await open(page, width)
     const sheet = await openSheet(page, 'Read a Box')
     await sheet.getByRole('button', { name: /^Box/ }).click()
     const options = page.getByRole('option')
     await expect(options).toHaveCount(BOXES.length)
     const names = (await options.allInnerTexts()).map((text) => text.replace(/,[\s\S]*$/, '').trim())
-    expect(names, 'the boxes are not in the order of their names').toEqual(['Attic', 'Row 1', 'Row 2', 'Row 10'])
+    expect(names, 'the most recent box does not lead the list').toEqual(['Row 1', 'Row 10', 'Row 2', 'Attic'])
   })
 
   test(`Hand Codes to a Buyer: one line warns the codes are reserved for good, at ${width}`, async ({ page }) => {
