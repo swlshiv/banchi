@@ -2264,7 +2264,7 @@ export function CaptureScreen() {
       /* The new token is taken only where this move is all that changed the dividers. After any other change the
        * pick stays under its old token, and the next press finds it gone. */
       const keys = (spans: readonly SectionDetail[] = []) => spans.map((entry) => entry.div).join()
-      if (keys(left.sections_detail?.map(span)) !== keys(read.sections_detail)) return
+      
       const key = sectionPickKey(of, left.bid ?? null)
       const stored = storedSectionPicks()[key]
       if (stored === undefined || stored.token !== (left.layout_token ?? null)) return
