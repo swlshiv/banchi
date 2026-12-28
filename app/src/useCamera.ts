@@ -230,7 +230,7 @@ export class CameraRefusal extends Error {}
 /** A frame that came and could not be made into a photo: the canvas or the encoder failed, not the camera. */
 export class EncodeRefusal extends CameraRefusal {}
 
-const ENCODE_FAILED_MESSAGE = 'The frame could not be encoded. Reload the page, then capture again.'
+const ENCODE_FAILED_MESSAGE = 'Reload the page, then capture the card again.'
 
 function videoConstraints(deviceId: string): MediaStreamConstraints {
   return {
