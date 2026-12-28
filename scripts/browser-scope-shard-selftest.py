@@ -15,7 +15,9 @@ WHAT THIS PROVES, on the plan the browser matrix reads (`plan_shards`, `shard`, 
 - `shard-refresh` over a run with a shard's file absent names what is missing, keeps the old time of a spec
   it has no whole measurement for, and never takes one half as a whole file's time.
 - `shard-refresh` takes no time from a file whose `status` is not `passed`, and names it as missing.
-- `draft_shards` gives each spec once, as a `tests/...` path of a whole file, on six runners at most.
+- `draft_shards` gives one `{"specs": "tests/... tests/...", "shard": ""}` per runner, six at most. A spec heavier
+  than a shard's mean of the whole table runs alone, as parts `1/N` to `N/N`, and never more parts than the tests it
+  declares. Every other spec runs once, whole. With no `checks.yml` there is no shard count, so nothing is cut.
 - `draft-shards` picks the specs a diff adds or changes, writes them to GITHUB_OUTPUT, and exits 1 with no
   `shards=` line when git cannot make the diff.
 
@@ -279,8 +281,94 @@ def refresh_missing(specs) -> None:
             bs.SPEC_TIMES = saved
 
 
+def entries(groups) -> List[Tuple[List[str], str]]:
+    """`(spec paths, shard)` of each runner of a draft. A bare string is a runner of whole files."""
+    return [((g if isinstance(g, str) else g["specs"]).split(), "" if isinstance(g, str) else g["shard"])
+            for g in groups]
+
+
+def parts_of(plan: List[Tuple[List[str], str]], spec: str) -> Tuple[int, bool]:
+    """`(N, clean)` for one spec of a draft's plan: the runners that name it, and whether each holds it
+    alone and they carry `1/N` to `N/N` once each (one runner carries no shard)."""
+    mine = [(files, shard) for files, shard in plan if spec[len("app/"):] in files]
+    n = len(mine)
+    if n == 1:
+        return n, mine[0][1] == ""
+    return n, (all(files == [spec[len("app/"):]] for files, _ in mine)
+               and sorted(shard for _, shard in mine) == sorted(f"{i}/{n}" for i in range(1, n + 1)))
+
+
+def draft_parts(table, specs) -> None:
+    print("\na draft runs a heavy spec in parts, each part alone on a runner")
+    mean = sum(table.values()) / SHARDS
+    pricing, inventory = "app/tests/pricing.spec.ts", "app/tests/inventory.spec.ts"
+    ok(all(table[Path(s).name] > mean and declared(s)[0] > 6 for s in (pricing, inventory)),
+       f"scope: pricing and inventory each cost more than a shard's mean ({mean:.0f}s) and declare many tests")
+    small = [s for s in specs if table.get(Path(s).name, mean) < 100 and declared(s)[0] >= 2][:4]
+    ok(len(small) == 4, f"scope: four small specs of the table: {small}")
+
+    groups = bs.draft_shards([pricing], table)
+    n, clean = parts_of(entries(groups), pricing)
+    ok(3 <= n <= 6 and len(groups) == n and clean,
+       f"a draft that edits pricing alone runs it in three or more parts, 1/N to N/N, alone: {groups}")
+
+    groups = bs.draft_shards([pricing, *small], table)
+    plan = entries(groups)
+    n, clean = parts_of(plan, pricing)
+    ok(n >= 3 and clean and len(plan) <= 6 and all(parts_of(plan, s) == (1, True) for s in small),
+       f"pricing beside four small specs: it runs in parts, each other spec once and whole, six runners at most: {groups}")
+
+    groups = bs.draft_shards([pricing, inventory, *small[:2]], table)
+    plan = entries(groups)
+    cut = [parts_of(plan, s) for s in (pricing, inventory)]
+    ok(len(plan) <= 6 and all(n >= 2 and clean for n, clean in cut)
+       and all(parts_of(plan, s) == (1, True) for s in small[:2]),
+       f"two heavy specs are both cut and stay within six runners: {groups}")
+
+    two = next((s for s in specs if declared(s) == (2, False)), "")
+    ok(bool(two), "scope: the table holds a spec that declares two tests and no loop")
+    groups = bs.draft_shards([two], {**table, Path(two).name: 100000.0})
+    ok(parts_of(entries(groups), two) == (2, True) and len(groups) == 2,
+       f"a spec of two tests is cut into two parts at most, so no part is empty: {groups}")
+
+    solo = next((s for s in specs if declared(s) == (1, False)), "")
+    ok(bool(solo), "scope: the table holds a spec that declares one test and no loop")
+    groups = bs.draft_shards([solo], {**table, Path(solo).name: 3000.0})
+    ok(entries(groups) == [([solo[len("app/"):]], "")], f"control: a heavy spec of one test is never cut: {groups}")
+
+    light = [s for s in specs if table.get(Path(s).name, mean) <= mean][:9]
+    ok(len(light) == 9, "scope: nine specs that cost less than a shard's mean")
+    groups = bs.draft_shards(light, table)
+    packed = [(sorted(s[len("app/"):] for s in files), "") for _, files in bs.pack_shards(light, 6, table) if files]
+    ok(entries(groups) == packed, f"control: a draft with no heavy spec plans as whole-file packing: {groups}")
+    ok(bool(groups) and all(isinstance(g, dict) and sorted(g) == ["shard", "specs"] for g in groups),
+       f"each runner of a draft is its `specs` and its `shard`: {groups}")
+
+
+def draft_shard_count() -> None:
+    print("\nthe threshold comes from the shard count of `checks.yml`, and with none nothing is cut")
+    saved = bs.ROOT
+    heavy, times = "app/tests/a.spec.ts", {"a.spec.ts": 3000.0, "b.spec.ts": 1.0}
+    with run_folder() as folder:
+        try:
+            bs.ROOT = folder
+            (folder / "app" / "tests").mkdir(parents=True)
+            (folder / heavy).write_text("test('one', f)\ntest('two', f)\n", encoding="utf-8")
+            groups = bs.draft_shards([heavy], times)
+            ok(entries(groups) == [(["tests/a.spec.ts"], "")],
+               f"control: with no checks.yml a heavy spec runs whole and nothing crashes: {groups}")
+            (folder / ".github" / "workflows").mkdir(parents=True)
+            (folder / ".github" / "workflows" / "checks.yml").write_text(
+                "        shard: [1,2,3,4,5,6,7,8,9,10,11,12]\n", encoding="utf-8")
+            groups = bs.draft_shards([heavy], times)
+            ok(parts_of(entries(groups), heavy) == (2, True),
+               f"with a checks.yml of twelve shards the same spec runs in two parts: {groups}")
+        finally:
+            bs.ROOT = saved
+
+
 def draft_split(specs) -> None:
-    print("\na draft's edited specs go to six runners at most, as whole files")
+    print("\na draft's edited specs go to six runners at most")
     tests_in = {s: declared(s)[0] for s in specs}
     heavy = max(specs, key=lambda s: (tests_in[s], s))
     edited = [heavy] + [s for s in specs if s != heavy][:8]
@@ -292,12 +380,14 @@ def draft_split(specs) -> None:
        "scope: with these times the full run's planner would cut a file in halves")
 
     groups = bs.draft_shards(edited, times)
-    words = [word for group in groups for word in group.split()]
-    ok(sorted(words) == sorted(s[len("app/"):] for s in edited),
-       f"draft: each edited spec is named once, as a tests/... path, with no --shard flag: {sorted(words)}")
+    plan = entries(groups)
+    named_specs = sorted({word for files, _ in plan for word in files})
+    ok(named_specs == sorted(s[len("app/"):] for s in edited) and all(parts_of(plan, s)[1] for s in edited),
+       f"draft: each edited spec runs once, as a tests/... path: whole, or as every part of one cut: {groups}")
     ok(1 < len(groups) <= 6, f"draft: nine specs are split over at most six runners, got {len(groups)}")
-    two = bs.draft_shards(edited[:2], times)
-    ok(len(two) == 2 and all(two), f"draft: two specs start two runners and no empty one: {two}")
+    two = bs.draft_shards(edited[1:3], times)
+    ok(len(two) == 2 and all(files for files, _ in entries(two)),
+       f"draft: two light specs start two runners and no empty one: {two}")
     ok(bs.draft_shards([], times) == [], "draft: no edited spec starts no runner")
 
 
@@ -342,7 +432,7 @@ def draft_command() -> None:
 
             rc, written = draft()
             shards = json.loads(written[len("shards="):]) if written.startswith("shards=") else None
-            picked = None if shards is None else sorted(word for group in shards for word in group.split())
+            picked = None if shards is None else sorted(word for files, _ in entries(shards) for word in files)
             ok(rc == 0 and picked == ["tests/added.spec.ts", "tests/changed.spec.ts"],
                f"draft: GITHUB_OUTPUT names the added and the changed spec only: exit {rc}, {written!r}")
             rc, written = draft("--base", "HEAD", "--head", "HEAD")
@@ -365,6 +455,8 @@ def main() -> int:
     refresh_table()
     refresh_missing(specs)
     draft_split(specs)
+    draft_parts(times, specs)
+    draft_shard_count()
     draft_command()
     print()
     if FAILURES:
