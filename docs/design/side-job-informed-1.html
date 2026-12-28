@@ -22,7 +22,7 @@
   --bn-btn-bg:var(--bn-surface);--bn-btn-bg-hover:var(--bn-surface-3);--bn-btn-shadow:var(--bn-shadow-1);
   --bn-backdrop:none;
   /* the leaf's own: the paper it is cut from, its edge, the veil over the rest */
-  --leaf-paper:#ffffff;--leaf-edge:#3d5af1;--dim:rgba(38,52,120,.07);--dim-2:rgba(38,52,120,.09);
+  --leaf-paper:#ffffff;--leaf-edge:#3d5af1;--dim:rgba(38,52,120,.045);--dim-2:rgba(38,52,120,.07);
   --leaf-glow:drop-shadow(0 26px 34px rgba(22,27,60,.30)) drop-shadow(0 6px 12px rgba(22,27,60,.18));
   --bn-font-display:'Manrope',system-ui,sans-serif;--bn-font-ui:'Inter',system-ui,sans-serif;--bn-font-mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
   --bn-fs-md:13px;--bn-fs-base:14px;--bn-fs-lg:16px;--bn-fs-xl:18px;--bn-fs-2xl:22px;--bn-fs-3xl:28px;--bn-fs-4xl:36px;
@@ -43,7 +43,7 @@
   --bn-btn-bg:var(--bn-surface-3);--bn-btn-bg-hover:#143253;--bn-btn-shadow:0 0 0 1px var(--bn-line-strong),0 1px 2px rgba(0,0,0,.4);
   --bn-backdrop:radial-gradient(1200px 700px at 85% -10%,rgba(53,228,255,.16),transparent 60%),radial-gradient(900px 600px at -10% 90%,rgba(255,46,196,.14),transparent 55%),radial-gradient(700px 500px at 60% 60%,rgba(41,255,176,.10),transparent 60%);
   /* one step above the panels, so the leaf stands off them without a dark veil */
-  --leaf-paper:#102a43;--leaf-edge:#35e4ff;--dim:rgba(2,8,14,.34);--dim-2:rgba(2,8,14,.34);
+  --leaf-paper:#102a43;--leaf-edge:#35e4ff;--dim:rgba(2,8,14,.26);--dim-2:rgba(2,8,14,.3);
   --leaf-glow:drop-shadow(0 0 12px rgba(53,228,255,.55)) drop-shadow(0 26px 40px rgba(0,0,0,.65));
   color-scheme:dark;
 }
@@ -161,7 +161,9 @@ h1{font:800 var(--bn-fs-3xl)/1.2 var(--bn-font-display);letter-spacing:-.02em}
 .copy{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--bn-1) var(--bn-3);align-items:center;padding:var(--bn-2) var(--bn-4) 10px;flex:none}
 .copy .place{display:flex;align-items:baseline;gap:var(--bn-4);white-space:nowrap;font-size:var(--bn-fs-xl)}
 .copy .place{min-width:0}
-.copy .place b{font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);min-width:0;overflow:hidden;text-overflow:ellipsis}
+.copy .place b{font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);min-width:0;white-space:normal;overflow-wrap:anywhere}
+.copy .place b.long{font-size:var(--bn-fs-xl);width:200px;flex:none}
+.copy .place span{flex:none}
 .copy .near{grid-column:1/-1}
 .copy .near span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .copy .near span:first-child{text-align:right}
@@ -169,7 +171,14 @@ h1{font:800 var(--bn-fs-3xl)/1.2 var(--bn-font-display);letter-spacing:-.02em}
 .ruler i{position:absolute;top:-4px;bottom:-4px;width:6px;border-radius:3px;background:var(--bn-accent);transform:translateX(-50%)}
 .copy.is-sold .place,.copy.is-sold .near{opacity:.6}
 .copy.is-sold .place{text-decoration:line-through;text-decoration-thickness:2px}
-.more{align-self:flex-start;color:var(--bn-ink-3)}
+.copies-head strong{display:inline-flex;align-items:center;gap:var(--bn-2);white-space:nowrap}
+.copies-head strong .ic{width:28px;height:28px;stroke-width:2.6;color:var(--bn-ok)}
+.copies-head span{white-space:nowrap}
+.copies-head .btn{align-self:center}
+.buyers button b .ic{display:block;color:var(--bn-ok);stroke-width:2.6}
+.strip li.is-done .photo{opacity:.45}
+.strip b.done{display:grid;place-items:center;background:var(--bn-ok);color:var(--bn-on-accent)}
+.strip b.done .ic{width:16px;height:16px;stroke-width:3}
 
 /* ---- Inventory ---- */
 .inv{display:grid;grid-template-columns:264px 340px minmax(0,1fr);gap:var(--bn-4);height:818px}
@@ -257,6 +266,7 @@ button.tile.lit:hover{background:var(--bn-accent-tint)}
 .fetch .kbd{margin-left:var(--bn-2)}
 .fetch:disabled{opacity:1;background:var(--bn-surface-2);color:var(--bn-ink);box-shadow:inset 0 0 0 1px var(--bn-line-strong)}
 .fetch .fill{position:absolute;inset:0 auto 0 0;background:var(--bn-accent-tint-2);transition:width 300ms linear}
+.fetch.is-came,.fetch.is-came:hover{background:var(--bn-ok-tint);color:var(--bn-pill-ink-ok);box-shadow:inset 0 0 0 1.5px var(--bn-ok)}
 .why-signin{display:flex;gap:var(--bn-2);align-items:center;color:var(--bn-pill-ink-warn);font-weight:600}
 .rare{display:flex;gap:var(--bn-1);margin:0 calc(-1 * var(--bn-3));flex-wrap:wrap}
 .rare .btn{height:32px;font-size:var(--bn-fs-md);padding:0 var(--bn-3)}
@@ -296,6 +306,8 @@ h3.sub{font:700 var(--bn-fs-lg)/1.4 var(--bn-font-display)}
 .act p{color:var(--bn-ink-2)}
 .act>.btn{width:116px}
 .noundo{color:var(--bn-danger);font-weight:600}
+.noundo-head{display:flex;align-items:center;gap:var(--bn-3);margin:var(--bn-1) 0 calc(-1 * var(--bn-1));font:700 var(--bn-fs-md)/1.4 var(--bn-font-ui);color:var(--bn-danger)}
+.noundo-head::after{content:"";flex:1;border-top:1px solid color-mix(in srgb,var(--bn-danger) 45%,transparent)}
 .select{position:relative;display:inline-flex;align-items:center;height:34px;padding:0;border:1px solid var(--bn-field-edge);border-radius:var(--bn-r);background:var(--bn-surface)}
 .select select{appearance:none;height:100%;border:0;background:none;font-weight:600;padding:0 34px 0 var(--bn-3);border-radius:inherit}
 .select .ic{position:absolute;right:var(--bn-3);pointer-events:none}
@@ -330,15 +342,17 @@ h3.sub{font:700 var(--bn-fs-lg)/1.4 var(--bn-font-display)}
 .tilec span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tilec .nm{font-weight:700;font-size:var(--bn-fs-md)}
 .tilec .set{font-size:var(--bn-fs-md);color:var(--bn-ink-3)}
-.tilec .pl{font:700 var(--bn-fs-xl)/1.3 var(--bn-font-display);margin-top:2px}
+.tilec .pl{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display);margin-top:2px}
+.tilec .pl~.pl{font-weight:600;color:var(--bn-ink-2)}
 .tilec .why{font-size:var(--bn-fs-md);color:var(--bn-ink-2)}
 .wallfoot{display:flex;justify-content:space-between;align-items:center;gap:var(--bn-4);padding:0 var(--bn-5) var(--bn-4);color:var(--bn-ink-3);font-size:var(--bn-fs-md);margin-top:calc(-1 * var(--bn-1))}
 
 /* Hold: the card he is deciding on stands in the leaf */
 .holdgrid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:var(--bn-4);align-items:start}
+.holdgrid .input{height:48px}
 .holdgrid .photo{box-shadow:var(--bn-shadow-3)}
 .reasons{display:flex;flex-direction:column;gap:var(--bn-2)}
-.reasons .btn{justify-content:flex-start;height:44px;font-size:var(--bn-fs-lg);padding:0 var(--bn-3)}
+.reasons .btn{justify-content:flex-start;height:50px;font-size:var(--bn-fs-lg);padding:0 var(--bn-3)}
 .reasons .btn .kbd{margin-right:var(--bn-2)}
 
 /* ---- notices: a toast in the free end of the title row, over no press ---- */
@@ -352,14 +366,17 @@ h3.sub{font:700 var(--bn-fs-lg)/1.4 var(--bn-font-display)}
   .orders,.inv{grid-template-columns:240px minmax(0,1fr)}
   .near,.nearhead{grid-template-columns:minmax(0,1fr) 72px minmax(0,1fr);gap:var(--bn-2)}
   .copy .place{gap:var(--bn-3);font-size:var(--bn-fs-lg);flex-wrap:wrap;column-gap:var(--bn-3);row-gap:0}
-  .copy .place b{font-size:var(--bn-fs-xl)}
+  .copy .place b,.copy .place b.long{font-size:var(--bn-fs-xl)}
+  .copy .place b.long{width:100%}
   .heroph,.figs{display:none}
   .bar{gap:var(--bn-2)}
   .bar .search{flex:0 1 190px;min-width:132px;width:auto}
   .bar .search>.ic{display:none}
   .bar .btn{padding-inline:10px}
-  .press-add{width:180px}
-  .press-add.is-warn .ic,.press-add.is-came .ic{display:none}
+  .press-add{width:190px}
+  .press-add.is-warn .ic,.press-add.is-came .ic,.press-add.is-came .kbd,.press-add.is-warn .kbd{display:none}
+  .copies-head{gap:var(--bn-3)}
+  .copies-head:has(.btn) .onhand{display:none}
   .bar .search .kbd{display:none}
   .bar .search .input{padding-left:10px;padding-right:4px}
   .band{flex-wrap:wrap;height:auto}
@@ -435,9 +452,14 @@ function patch(el, html) { const t = document.createElement('div'); t.innerHTML 
 const fresh = () => ({ paste:'', pasteRead:false, pasteOpen:false, statusOpen:false, standOpen:false, standDate:'2026-11-27', stood:false,
   statuses:{'Ready to Ship':true,'Shipped':true,'Processing':true,'Canceled':true},
   name:'WB1 R3', draft:'WB1 R3', renamedFrom:'', sec:12, dest:'', destSec:'', added:false, photosGone:false, released:false, moved:null,
-  words:{}, held:{}, query:'', reason:'all', opens:'' });
+  words:{}, held:{}, query:'', reason:'all', opens:'', quiet:false, stopped:0 });
 let D = fresh();
 let S = { s:'rest', buyer:0, pick:{}, sold:{}, fetch:'idle', done:0, shown:false, timer:null, cur:2, fresh:false };
+let undo = null, undoTag = '';   /* the U key takes back the last act; its cap stands on that act only */
+/* one sale: who it was for (nobody, from Inventory), which card, where the copy stood */
+const sales = () => Object.values(S.sold);
+const pulledFor = (who, id) => sales().filter(x => x.by === who && (id === undefined || x.id === String(id))).length;
+const pulledAll = () => sales().filter(x => x.by).length;
 
 const layers = [];   /* {id, opts, el, leaf, opener} */
 const isOpen = id => layers.some(x => x.id === id);
@@ -446,10 +468,12 @@ const isOpen = id => layers.some(x => x.id === id);
 const HERE = 'WB1 R3';
 const BOX = P.boxes.find(b => b.name === HERE);
 const boxName = n => n === HERE ? D.name : n;
-const boxCount = b => b.cards + (D.moved ? (b.name === D.moved.dest ? D.moved.n : 0) - (b.name === HERE ? D.moved.n : 0) : 0);
+/* a sold card leaves its box, wherever that section stands now */
+const standsIn = x => D.moved && x.box === HERE && x.section === D.moved.sec ? D.moved.dest : x.box;
+const boxCount = b => b.cards + (D.moved ? (b.name === D.moved.dest ? D.moved.n : 0) - (b.name === HERE ? D.moved.n : 0) : 0) - sales().filter(x => standsIn(x) === b.name).length;
 function at(pl) {
   const m = D.moved;
-  if (m && pl.box === HERE && pl.section === m.sec) return { ...pl, box:boxName(m.dest), section:m.to, card:m.base + pl.card, of:m.base + m.n };
+  if (m && pl.box === HERE && pl.section === m.sec) return { ...pl, box:boxName(m.dest), section:m.to, card:m.base + pl.card, of:m.base + pl.of };
   return { ...pl, box:boxName(pl.box) };
 }
 
@@ -489,21 +513,22 @@ function cardsOf(b) {
 }
 function picked(b) {
   const list = cardsOf(b);
-  return list.find(x => x.c.id === S.pick[b.name]) || list.find(x => x.c.places.length >= 4) || list.find(x => x.c.places.length >= 3) || list[0];
+  return list.find(x => String(x.c.id) === S.pick[b.name]) || list.find(x => x.c.places.length >= 4) || list.find(x => x.c.places.length >= 3) || list[0];
 }
-function copyRow(pl, key, first) {
+function copyRow(pl, key, first, done) {
   const sold = S.sold[key], p = at(pl);
   return `<article class="copy panel ${sold ? 'is-sold' : ''}">
-    <div class="place"><b>${esc(p.box)}</b><span>Section ${p.section}</span><span>Card ${p.card} of ${p.of}</span></div>
-    ${sold ? `<button class="btn" style="width:148px" data-do="unsell" data-key="${key}">${ic('back')}Undo ${kbd('U')}</button>`
-           : `<button class="btn btn-tint" style="width:148px" data-do="sell" data-key="${key}">${ic('cash')}Mark Sold ${first ? kbd('S') : ''}</button>`}
+    <div class="place"><b class="${p.box.length > 14 ? 'long' : ''}">${esc(p.box)}</b><span>Section ${p.section}</span><span>Card ${p.card} of ${p.of}</span></div>
+    ${sold ? `<button class="btn" style="width:148px" data-do="unsell" data-key="${key}">${ic('back')}Undo ${undoTag === 'sale:' + key ? kbd('U') : ''}</button>`
+      : done ? `<span style="width:148px;height:34px"></span>`
+      : `<button class="btn btn-tint" style="width:148px" data-do="sell" data-key="${key}" data-box="${esc(pl.box)}" data-sec="${pl.section}">${ic('cash')}Mark Sold ${first ? kbd('S') : ''}</button>`}
     <div class="near"><span>${pl.back ? esc(pl.back.name) : 'Back of the section'}</span><div class="ruler" role="img" aria-label="Card ${p.card} of ${p.of}, counted from the back"><i style="left:${Math.max(2, Math.min(98, (p.card - .5) / p.of * 100))}%"></i></div><span>${pl.front ? esc(pl.front.name) : 'Front of the section'}</span></div>
   </article>`;
 }
 const NEARHEAD = `<div class="nearhead"><span>Behind it</span><span>In front</span></div>`;
-function copyRows(places, keyOf) {
+function copyRows(places, keyOf, done) {
   const first = places.findIndex((pl, i) => !S.sold[keyOf(pl, i)]);
-  return NEARHEAD + places.map((pl, i) => copyRow(pl, keyOf(pl, i), i === first)).join('');
+  return NEARHEAD + places.map((pl, i) => copyRow(pl, keyOf(pl, i), i === first, done)).join('');
 }
 /* the label a press wears while its leaf is open: its own name, and how to leave */
 const openPress = name => `${ic('x')}<span>${name}</span>${kbd('Esc')}`;
@@ -511,38 +536,43 @@ function ordersScreen() {
   const list = buyers();
   const who = list[S.buyer] || list[0];
   const mine = cardsOf(who), { c, qty } = picked(who);
-  const owed = P.counts.owed + (S.shown ? NEWSUM : 0), toPick = P.counts.toPick + (S.shown ? NEWSUM : 0);
+  const closed = D.stood ? OLD_CARDS : 0;
+  const owed = P.counts.owed + (S.shown ? NEWSUM : 0) - pulledAll() - closed, toPick = P.counts.toPick + (S.shown ? NEWSUM : 0) - pulledAll();
+  const need = x => x.qty - pulledFor(who.name, x.c.id);
+  const left = Math.max(0, qty - pulledFor(who.name, c.id));
+  const onHand = c.places.filter((pl, i) => !S.sold[c.id + ':' + i]).length;
+  const next = !left && mine.find(x => need(x) > 0);
   let cls = '', body = `${ic('plus')}<span>Add Orders</span>${kbd('A')}${D.paste.trim() && !D.pasteRead ? '<i class="draft" title="Your pasted text is kept"></i>' : ''}`;
   if (isOpen('add')) { cls = 'is-open'; body = openPress('Add Orders'); }
   else if (S.fetch === 'run') { body = `<i class="fill" data-fill style="width:${S.done / 15 * 100}%"></i>${ic('refresh')}<span data-progress>Fetching ${S.done} of 15</span>`; }
   else if (S.fetch === 'came') { cls = `is-came ${S.fresh ? 'fresh' : ''}`; body = `${ic('check')}<span>12 New, 3 Changed</span>${kbd('A')}`; }
   else if (S.fetch === 'signin') { cls = 'is-warn'; body = `${ic('key')}<span>Sign-in Ran Out</span>${kbd('A')}`; }
   return `<div class="page">
-    <div class="title-row"><h1>Orders</h1><p class="figs"><span><b>${owed}</b>owed</span><span><b>${toPick}</b>to pull</span><span><b>${P.counts.notInBoxes}</b>not in boxes</span></p></div>
+    <div class="title-row"><h1>Orders</h1><p class="figs"><span><b>${owed}</b>owed</span><span><b>${toPick}</b>to pull</span><span><b>${P.counts.notInBoxes - closed}</b>not in boxes</span></p></div>
     <div class="bar">
       <label class="search">${ic('search')}<span class="sr">Find a buyer or an order</span><input class="input" placeholder="Buyer or order" id="find">${kbd('/')}</label>
       <button class="btn btn-lg press-add ${cls}" id="add" aria-haspopup="dialog" aria-expanded="${isOpen('add')}" data-do="add">${body}</button>
-      <button class="btn btn-lg">${ic('hand')}<span>Cards to Pull</span></button>
-      <button class="btn btn-lg">${ic('funnel')}<span>Open</span>${ic('chev')}</button>
-      <button class="btn btn-lg btn-primary">Start Walk ${kbd('W')}</button>
+      <button class="btn btn-lg" data-do="undrawn">${ic('hand')}<span>Cards to Pull</span></button>
+      <button class="btn btn-lg" data-do="undrawn">${ic('funnel')}<span>Open</span>${ic('chev')}</button>
+      <button class="btn btn-lg btn-primary" data-do="undrawn" id="walk">Start Walk ${kbd('W')}</button>
     </div>
     <div class="orders">
       <section class="buyers panel"><h2><span>${list.length} buyers</span><span>Cards</span></h2><ul>
-        ${list.map((b, i) => `<li><button data-do="buyer" data-i="${i}" aria-pressed="${b.name === who.name}">${esc(b.name)}${b.isNew ? '<span class="tag tag-ok">New</span>' : ''}${b.changed ? `<span class="tag tag-warn">${b.changed}</span>` : ''}<b>${b.inBoxes}</b></button></li>`).join('')}
+        ${list.map((b, i) => `<li><button data-do="buyer" data-i="${i}" aria-pressed="${b.name === who.name}">${esc(b.name)}${b.isNew ? '<span class="tag tag-ok">New</span>' : ''}${b.changed ? `<span class="tag tag-warn">${b.changed}</span>` : ''}<b>${b.inBoxes > pulledFor(b.name) ? b.inBoxes - pulledFor(b.name) : `${ic('check')}<span class="sr">all pulled</span>`}</b></button></li>`).join('')}
       </ul></section>
       <div class="heroph"><div class="cardhead"><h2>${esc(c.name)}</h2><p><span>${esc(c.set)}</span><span class="num">${c.number}</span><span>${c.foil ? 'Foil' : esc(c.rarity)}</span></p></div>${img(c.places[0].cut ? c.photo : c.places[0].photo, c.name)}
-        ${mine.length > 1 ? `<ul class="strip" aria-label="Cards for ${esc(who.name)}">${mine.map(x => `<li><button data-do="pick" data-buyer="${esc(who.name)}" data-id="${esc(x.c.id)}" aria-pressed="${x.c.id === c.id}" title="${esc(x.c.name)}" aria-label="${esc(x.c.name)}, pull ${x.qty}">${img(x.c.photo)}${x.qty > 1 ? `<b>×${x.qty}</b>` : ''}</button></li>`).join('')}</ul>` : ''}
+        ${mine.length > 1 ? `<ul class="strip" aria-label="Cards for ${esc(who.name)}">${mine.map(x => `<li class="${need(x) > 0 ? '' : 'is-done'}"><button data-do="pick" data-buyer="${esc(who.name)}" data-id="${esc(x.c.id)}" aria-pressed="${x.c.id === c.id}" title="${esc(x.c.name)}" aria-label="${esc(x.c.name)}, ${need(x) > 0 ? 'pull ' + need(x) : 'pulled'}">${img(x.c.photo)}${need(x) > 0 ? (need(x) > 1 ? `<b>×${need(x)}</b>` : '') : `<b class="done">${ic('check')}</b>`}</button></li>`).join('')}</ul>` : ''}
       </div>
       <div class="copies">
-        <div class="copies-head"><strong>Pull ${qty}</strong><span>${many(c.places.length, 'copy', 'copies')} on hand</span><span class="money">${money(c.market)}</span></div>
-        ${copyRows(c.places, (pl, i) => c.id + ':' + i)}
+        <div class="copies-head"><strong>${left ? `Pull ${left}` : `${ic('check')}Pulled ${qty}`}</strong><span class="onhand">${many(onHand, 'copy', 'copies')} on hand</span>${next ? `<button class="btn" data-do="next" data-buyer="${esc(who.name)}" data-id="${esc(next.c.id)}">Next Card ${kbd('S')}</button>` : ''}<span class="money">${money(c.market)}</span></div>
+        ${copyRows(c.places, (pl, i) => c.id + ':' + i, !left)}
       </div>
     </div>
   </div>`;
 }
 
 /* ---------------------------------------------------------------- Inventory */
-const sections = () => BOX.sections.map(x => D.moved && D.moved.sec === x.n ? { n:x.n, cards:0, gone:true } : x).concat(D.added ? [{ n:14, cards:0 }] : []);
+const sections = () => BOX.sections.map(x => D.moved && D.moved.sec === x.n ? { n:x.n, cards:0, gone:true } : { n:x.n, cards:x.cards - sales().filter(y => y.box === HERE && y.section === x.n).length }).concat(D.added ? [{ n:14, cards:0 }] : []);
 function invScreen() {
   const c = ST.card, copies = ST.copies.map((pl, i) => ({ pl, i })).sort((a, b) => (b.pl.box === HERE) - (a.pl.box === HERE) || (b.pl.card === 28) - (a.pl.card === 28));
   return `<div class="page">
@@ -559,7 +589,7 @@ function invScreen() {
       </div>
       <div class="heroph"><div class="cardhead"><h2>${esc(c.name)}</h2><p><span>${esc(c.set)}</span><span class="num">${c.number}</span><span>Foil</span></p></div>${img(c.photo, c.name)}</div>
       <div class="copies">
-        <div class="copies-head"><strong>${c.onHand}</strong><span>on hand, ${c.live} live</span><span class="money">${money(c.market)}</span></div>
+        <div class="copies-head"><strong>${c.onHand - sales().filter(x => x.id === 'inv').length}</strong><span>on hand, ${c.live} live</span><span class="money">${money(c.market)}</span></div>
         ${copyRows(copies.map(x => x.pl), (pl, i) => 'inv:' + copies[i].i)}
       </div>
     </div>
@@ -584,6 +614,9 @@ function behindCards(n) {
 }
 const paidCount = () => S.s === 'long' ? 300 : 17;
 const cost = n => n === 17 ? '$0.01' : '$0.18';
+const readPress = (cls, style = '') => S.reading
+  ? `<button class="btn ${cls}" style="${style}" disabled>${ic('refresh')}Reading ${paidCount()} Cards</button>`
+  : `<button class="btn ${cls}" style="${style}" data-do="read">Read All ${paidCount()}, ~${cost(paidCount())}</button>`;
 function reviewScreen() {
   const n = paidCount(), q = ST.list[1];
   return `<div class="page">
@@ -593,7 +626,7 @@ function reviewScreen() {
       <button class="tile panel" id="paid" aria-haspopup="dialog" aria-expanded="${isOpen('behind')}" data-do="behind"><b>${n}</b><span>Waiting for a Paid Look</span>${kbd(isOpen('behind') ? 'Esc' : 'P')}</button>
       <div class="tile panel"><b class="muted">0</b><span>Not Looked at Yet</span></div>
       <div class="tile panel"><b>38</b><span>Waiting for You</span></div>
-      <button class="btn btn-lg" data-do="read">Read All ${n}, ~${cost(n)}</button>
+      ${readPress('btn-lg', isOpen('behind') ? 'visibility:hidden' : '')}
     </div>
     <div class="ask">
       ${img(q.photo, q.name)}
@@ -617,8 +650,8 @@ function pricingScreen() {
     <div class="title-row"><h1>Pricing</h1><p class="figs"><span><b>${fmt(PR.counts.copiesReady)}</b>copies ready</span><span><b>${PR.counts.needYou}</b>need you</span></p></div>
     <div class="bar">
       <label class="search">${ic('search')}<span class="sr">Find a card</span><input class="input" placeholder="Name, set or number" id="find">${kbd('/')}</label>
-      <button class="btn btn-lg">${ic('tag')}<span>15% Over Market</span></button>
-      <button class="btn btn-lg btn-primary">Send ${fmt(PR.counts.copiesReady)} Copies</button>
+      <button class="btn btn-lg" data-do="undrawn">${ic('tag')}<span>15% Over Market</span></button>
+      <button class="btn btn-lg btn-primary" data-do="undrawn">Send ${fmt(PR.counts.copiesReady)} Copies</button>
     </div>
     <section class="ptable panel">
       <div class="prow phead"><span></span><span>Card</span><span class="r" style="font:inherit">Market</span><span class="r lo" style="font:inherit">Lowest</span><span class="r qt" style="font:inherit">Qty</span><span style="text-align:right">Price</span><span></span></div>
@@ -629,7 +662,7 @@ function pricingScreen() {
           <div style="min-width:0"><h3>${esc(r.name)}</h3><p><span>${esc(r.set)} <span class="num">${r.number}</span></span>${held ? `<span class="tag tag-warn">${ic('lock')}${esc(held.why)}</span>${held.word ? `<span class="tag">${esc(held.word)}</span>` : ''}` : ''}</p></div>
           <span class="r">${money(r.market)}</span><span class="r lo">${money(r.low)}</span><span class="r qt">${r.onHand}</span>
           <input class="input price" aria-label="Price of ${esc(r.name)}" value="${r.next.toFixed(2)}">
-          ${held ? `<button class="btn" data-do="release" data-i="${i}">Release</button>`
+          ${held ? `<button class="btn" data-do="release" data-i="${i}">Release ${undoTag === 'hold:' + r.id ? kbd('U') : ''}</button>`
             : `<button class="btn ${open ? 'is-open' : ''}" id="hold${i}" aria-haspopup="dialog" aria-expanded="${open}" data-do="hold" data-i="${i}">${ic(open ? 'x' : 'lock')}Hold${kbd(open ? 'Esc' : 'H', open ? '' : 'cap-h')}</button>`}
         </div>`;
       }).join('')}
@@ -744,14 +777,16 @@ function addHtml() {
   let main;
   if (signin) main = `<p class="why-signin">${ic('key')}Your TCGplayer sign-in ran out</p>
       <button class="btn btn-primary fetch" data-do="signin" data-first>${ic('key')}<span>Use Chrome's Sign-in</span>${kbd('↵')}</button>`;
+  else if (came && D.quiet) main = `<button class="btn fetch is-came" data-do="showlist" data-first>${ic('check')}<span>12 New, 3 Changed</span>${ic('chev')}</button>${S.two ? '<div style="height:34px"></div>' : ''}`;
   else if (came) main = `<h3 class="sub">12 New</h3>
       <div class="newlist">${NEW.map((n, i) => `<button data-do="show" data-name="${n}"><span>${n}</span><b>${NEWN[i]}</b></button>`).join('')}</div>
       <h3 class="sub">3 Changed</h3>
       <div class="newlist one">${CHANGED().map(([n, what]) => `<button data-do="show" data-name="${esc(n)}"><span>${esc(n)}</span><span class="muted">${what}</span></button>`).join('')}</div>
       <button class="btn btn-primary btn-xl" data-do="show" data-first>Show in Orders ${kbd('↵')}</button>`;
-  else if (running) main = `<button class="btn fetch" disabled><i class="fill" data-fill style="width:${S.done / 15 * 100}%"></i>${ic('refresh')}<span data-progress>Fetching ${S.done} of 15</span></button>`;
+  else if (running) main = `<button class="btn fetch" disabled><i class="fill" data-fill style="width:${S.done / 15 * 100}%"></i>${ic('refresh')}<span data-progress>Fetching ${S.done} of 15</span></button>
+      ${S.two ? `<div class="row" style="justify-content:flex-end"><button class="btn" data-do="stop">${ic('x')}Stop</button></div>` : ''}`;
   else main = `<button class="btn btn-primary fetch" data-do="fetch" data-first>${ic('refresh')}<span>Fetch from TCGplayer</span>${kbd('↵')}</button>
-      <p class="muted small">${S.shown ? 'Last fetched just now' : 'Last fetched 9:14 AM'}</p>`;
+      <p class="muted small">${D.stopped ? `Stopped at ${D.stopped} of 15` : S.shown ? 'Last fetched just now' : 'Last fetched 9:14 AM'}</p>`;
   const rare = `<div class="rare">
       ${signin ? '' : `<button class="btn btn-ghost" data-do="two" ${running ? 'disabled title="A fetch is running"' : ''}>${ic('clock')}Fetch Two Years</button>
       <button class="btn btn-ghost" data-do="tog" data-f="statusOpen" aria-expanded="${D.statusOpen}">${ic('funnel')}${Object.values(D.statuses).every(Boolean) ? 'Every Status' : many(Object.values(D.statuses).filter(Boolean).length, 'Status', 'Statuses')} ${ic('chev')}</button>`}
@@ -772,13 +807,14 @@ const openAdd = anim => openLeaf('add', { anchor:'#add', size:520, label:'Add Or
 
 /* ---- Manage Box: each act says its cost at its press, and answers where it stood */
 const SOLD_COUNT = 86;
+const OLD_CARDS = 41;   /* the cards of the 23 old orders, all of them not in any box */
 function boxHtml() {
   const list = sections(), sec = list.find(x => x.n === D.sec) || list[11];
   const total = boxCount(BOX), next = BOX.cards + 1;   /* a moved section leaves its places, so the next place holds */
   const move = D.moved && sec.n === D.moved.sec
     ? `<div class="act"><span class="badge done">${ic('check')}</span><div><h3>Section ${D.moved.sec} moved</h3><p>Now ${esc(boxName(D.moved.dest))}, Section ${D.moved.to}. Its ${D.moved.n} places stay empty.</p></div><span></span></div>`
     : `<div class="act"><span class="badge">${ic('move')}</span>
-      <div><h3>Move Section ${sec.n}</h3><p>Leaves ${sec.cards} empty places. <span class="noundo">No undo.</span></p></div>
+      <div><h3>Move Section ${sec.n}</h3><p>Leaves ${sec.cards} empty places.</p></div>
       <button class="btn" data-do="confirm" data-kind="move" id="moveBtn" ${D.dest && D.destSec && sec.cards ? '' : `disabled title="${sec.cards ? 'Choose a box and a section first' : 'This section is empty'}"`}>Move…</button></div>
     <div class="dest">
       <span class="select"><select data-bind="dest" aria-label="Move to box"><option value="">Choose a Box</option>${P.boxes.filter(b => b.name !== HERE).map(b => `<option value="${esc(b.name)}" ${b.name === D.dest ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>${ic('chev')}</span>
@@ -795,13 +831,13 @@ function boxHtml() {
       ${list.map(x => `<button style="--n:${Math.max(30, x.cards)}" class="${x.n === 14 ? 'is-new' : ''} ${x.gone ? 'is-gone' : ''}" data-do="sec" data-n="${x.n}" aria-pressed="${x.n === D.sec}" aria-label="Section ${x.n}, ${x.cards} cards"><b>${x.n}</b><small>${x.cards}</small></button>`).join('')}
       ${D.added ? '' : `<button class="addsec" data-do="addsec" aria-label="Add Section 14, which starts at card ${next}" title="Add Section 14, which starts at card ${next}"><b>${ic('plus')}14</b><small>card ${next}</small></button>`}
     </div>
+    <h3 class="noundo-head">No Undo</h3>
     ${move}
-    <hr class="hr">
     <div class="act"><span class="badge ${D.photosGone ? 'done' : ''}">${ic(D.photosGone ? 'check' : 'trash')}</span>
-      <div><h3>Delete Sold Photos</h3><p>${D.photosGone ? `${SOLD_COUNT} photos deleted, 412 MB freed.` : `${SOLD_COUNT} photos, frees 412 MB. <span class="noundo">No undo.</span>`}</p></div>
+      <div><h3>Delete Sold Photos</h3><p>${D.photosGone ? `${SOLD_COUNT} photos deleted, 412 MB freed.` : `${SOLD_COUNT} photos, frees 412 MB.`}</p></div>
       ${D.photosGone ? '<span></span>' : `<button class="btn btn-danger" data-do="confirm" data-kind="photos" id="delBtn">Delete…</button>`}</div>
     <div class="act"><span class="badge ${D.released ? 'done' : ''}">${ic(D.released ? 'check' : 'release')}</span>
-      <div><h3>Release Box</h3><p>${D.released ? '212 copies released. None counts as listed.' : '212 copies stop counting as listed. <span class="noundo">No undo.</span>'}</p></div>
+      <div><h3>Release Box</h3><p>${D.released ? '212 copies released. None counts as listed.' : '212 copies stop counting as listed.'}</p></div>
       ${D.released ? '<span></span>' : `<button class="btn btn-danger" data-do="confirm" data-kind="release" id="relBtn">Release…</button>`}</div>
   </div>`;
 }
@@ -818,7 +854,7 @@ function confirmHtml(kind) {
     release:[big('212', `copies in ${esc(D.name)} stop counting as listed`) + `<p>Release only if TCGplayer holds none of them.</p>`, 'Keep Them Listed', 'Release 212 Copies'],
     move:[big(sec.cards, `cards go to ${esc(boxName(D.dest))}, Section ${D.destSec}`) + `<p>${esc(D.name)} keeps ${sec.cards} empty places.</p>`, 'Keep Here', `Move ${sec.cards} Cards`]
   }[kind];
-  return `<div class="leaf-body">${map[0]}<div class="foot"><span class="noundo">No undo</span><button class="btn btn-lg" data-do="close" data-first>${map[1]} ${kbd('Esc')}</button><button class="btn btn-lg btn-solid" data-do="did" data-kind="${kind}">${map[2]}</button></div></div>`;
+  return `<div class="leaf-body">${map[0]}<div class="foot"><span class="noundo">No Undo</span><button class="btn btn-lg" data-do="close" data-first>${map[1]} ${kbd('Esc')}</button><button class="btn btn-lg btn-solid" data-do="did" data-kind="${kind}">${map[2]}</button></div></div>`;
 }
 const CONFIRM_AT = { photos:'#delBtn', release:'#relBtn', move:'#moveBtn' };
 const openConfirm = (kind, anim) => openLeaf('confirm', { anchor:CONFIRM_AT[kind], size:560, align:'end', confirm:true, label:'Confirm', html:() => confirmHtml(kind) }, anim);
@@ -847,9 +883,9 @@ function behindHtml() {
         <img class="photo" ${i < 36 ? '' : 'loading="lazy"'} src="${src(c.photo)}" alt="">
         <span class="nm">${esc(c.name.replace(/\s*[\(\[].*$/, ''))}</span><span class="set">${esc(c.set.split(':')[0])} <span class="num">${c.number}</span></span>
         <span class="pl">${esc(c.box.replace('ME01 C/UC', 'ME01'))}</span><span class="pl" style="margin:0">Section ${c.section}</span><span class="pl" style="margin:0">Card ${c.card}</span>${D.reason === 'all' ? `<span class="why">${WHY[c.why]}</span>` : ''}</button>`).join('')}
-    </div>` : `<div class="wall" style="--cols:1;--rowh:120px;--wallh:${rowh}px"><p class="muted">No card matches. <button class="btn" data-do="clearq">Clear Search</button></p></div>`}
+    </div>` : `<div class="wall" style="--cols:1;--rowh:40px;--wallh:40px"><p class="muted">No card matches. <button class="btn" data-do="clearq">Clear Search</button></p></div>`}
     <div class="wallfoot"><span>${D.opens ? `<span class="said">${ic('box')}${esc(D.opens)} opens in Inventory</span>` : `${kbd('←')} ${kbd('→')} choose &nbsp; ${kbd('↵')} open in Inventory`}</span>
-      <span class="row" style="gap:16px"><span id="inview"></span><button class="btn btn-primary" data-do="read">Read All ${n}, ~${cost(n)}</button></span></div>`;
+      <span class="row" style="gap:16px"><span id="inview"></span>${readPress('btn-primary')}</span></div>`;
 }
 const openBehind = anim => openLeaf('behind', { anchor:'#paid', pad:0, size:'L', label:'Cards waiting for a paid look', html:behindHtml }, anim);
 
@@ -861,7 +897,6 @@ function holdHtml() {
     <div class="part">
       <label class="sr" for="word">Your own word, optional</label><input class="input" id="word" data-bind="word" maxlength="40" placeholder="Your own word, like a restock" value="${esc(D.words[r.id] || '')}">
       <div class="reasons">${HOLD.map(([k, w], i) => `<button class="btn" data-do="held" data-w="${w}" data-key="${k}" ${i === 0 ? 'data-first' : ''}>${kbd(k.toUpperCase())}${w}</button>`).join('')}</div>
-      <p class="muted small">No send lists it until you release it.</p>
     </div>
   </div></div>`;
 }
@@ -907,10 +942,14 @@ function enter() {
   if (t === 'dark') document.documentElement.dataset.palette = 'abyssal-bloom'; else delete document.documentElement.dataset.palette;
   const s = h.get('s') || 'rest';
   closeAll(); toast(''); clearInterval(S.timer);
-  D = fresh();
-  S = { s, buyer:0, pick:{}, sold:{}, fetch:'idle', done:0, shown:false, timer:null, cur:2, fresh:false };
+  D = fresh(); undo = null; undoTag = '';
+  S = { s, buyer:0, pick:{}, sold:{}, fetch:'idle', done:0, shown:false, timer:null, cur:2, fresh:false, two:false, reading:false };
   drawn = '';
-  if (s === 'fetching' || s === 'came') { S.buyer = 1; S.sold[picked(P.buyers[1]).c.id + ':0'] = true; }
+  if (s === 'fetching' || s === 'came') {
+    const who = P.buyers[1], c = picked(who).c, key = c.id + ':0';
+    S.buyer = 1; S.sold[key] = { by:who.name, id:String(c.id), box:c.places[0].box, section:c.places[0].section };
+    undo = () => { delete S.sold[key]; screen(); }; undoTag = 'sale:' + key;
+  }
   if (s === 'fetching') { S.fetch = 'run'; S.done = 7; }
   if (s === 'came') S.fetch = 'came';
   if (s === 'signin') S.fetch = 'signin';
@@ -923,9 +962,9 @@ function enter() {
 }
 
 /* a fetch runs whether its leaf is open or not; only its figure moves until the answer is in */
-function runFetch() {
+function runFetch(two) {
   clearInterval(S.timer);
-  S.fetch = 'run'; S.done = 0;
+  S.fetch = 'run'; S.done = 0; S.two = two === true; D.stopped = 0; D.quiet = false;
   closeTop(); screen(); $('#add').focus();
   S.timer = setInterval(() => {
     S.done += 1;
@@ -935,26 +974,31 @@ function runFetch() {
       return;
     }
     clearInterval(S.timer); S.fetch = 'came'; S.shown = false; S.fresh = true; S.buyer = Math.min(S.buyer, P.buyers.length - 1);
+    const open = layers.find(x => x.id === 'add');
+    D.quiet = !!open && open.leaf.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
     screen(); redraw();
     const add = layers.find(x => x.id === 'add');
-    if (add && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) $('[data-first]', add.leaf).focus();
+    if (add && !D.quiet) $('[data-first]', add.leaf).focus();
     if (screenOf() !== 'orders') cameToast(true);
   }, 450);
 }
 
-let undo = null;
 const ACT = {
   go:(b, e) => { if (e) e.preventDefault(); closeAll(); S.s = b.dataset.s; screen(); keepBuyerInSight(); if (S.fetch === 'came' && screenOf() !== 'orders') cameToast(false); else toast(''); },
   add:() => openAdd(true),
   opencame:() => { toast(''); if (screenOf() !== 'orders') { closeAll(); S.s = 'rest'; screen(); } openAdd(true); },
   close:() => closeTop(),
-  fetch:runFetch,
-  two:runFetch,
+  fetch:() => runFetch(false),
+  two:() => runFetch(true),
+  stop:() => { clearInterval(S.timer); S.fetch = 'idle'; D.stopped = S.done; screen(); redraw(); $('[data-do=fetch]', layers[0].leaf).focus(); },
+  showlist:() => { D.quiet = false; redraw(); $('[data-first]', layers[0].leaf).focus(); },
+  undrawn:() => toast(`<span>Not drawn on this page</span>`),
+  next:b => { S.pick[b.dataset.buyer] = b.dataset.id; screen(); },
   signin:() => { S.fetch = 'idle'; screen(); redraw(); $('[data-do=fetch]', layers[0].leaf).focus(); },
   tog:b => { D[b.dataset.f] = !D[b.dataset.f]; redraw(); },
   readpaste:() => { D.pasteRead = true; redraw(); },
-  stand:() => { D.stood = true; redraw(); $('[data-do=unstand]').focus(); },
-  unstand:() => { D.stood = false; redraw(); },
+  stand:() => { D.stood = true; screen(); redraw(); $('[data-do=unstand]').focus(); },
+  unstand:() => { D.stood = false; screen(); redraw(); },
   show:b => {
     S.shown = true; S.fetch = 'idle';
     const i = b.dataset.name ? buyers().findIndex(x => x.name === b.dataset.name) : 0;
@@ -963,8 +1007,12 @@ const ACT = {
   },
   buyer:b => { S.buyer = +b.dataset.i; screen(); keepBuyerInSight(); },
   pick:b => { S.pick[b.dataset.buyer] = b.dataset.id; screen(); },
-  sell:b => { const k = b.dataset.key; S.sold[k] = true; undo = () => { delete S.sold[k]; screen(); }; screen(); },
-  unsell:b => { delete S.sold[b.dataset.key]; screen(); },
+  sell:b => {
+    const k = b.dataset.key, orders = screenOf() === 'orders';
+    S.sold[k] = { by:orders ? (buyers()[S.buyer] || buyers()[0]).name : null, id:orders ? k.slice(0, k.lastIndexOf(':')) : 'inv', box:b.dataset.box, section:+b.dataset.sec };
+    undo = () => { delete S.sold[k]; screen(); }; undoTag = 'sale:' + k; screen();
+  },
+  unsell:b => { delete S.sold[b.dataset.key]; if (undoTag === 'sale:' + b.dataset.key) { undo = null; undoTag = ''; } screen(); },
   manage:() => openBox(true),
   sec:b => { D.sec = +b.dataset.n; screen(); redraw(); },
   addsec:() => { D.added = true; D.renamedFrom = ''; screen(); redraw(); $('[data-do=unadd]').focus(); },
@@ -974,6 +1022,7 @@ const ACT = {
     if (!name || name === was) return;
     D.name = D.draft = name; D.renamedFrom = was;
     undo = () => { D.name = D.draft = was; D.renamedFrom = ''; screen(); redraw(); $('#boxname')?.focus(); };
+    undoTag = 'rename';
     screen(); redraw(); $('[data-do=undo]').focus();
   },
   confirm:b => openConfirm(b.dataset.kind, true),
@@ -983,7 +1032,7 @@ const ACT = {
     if (k === 'photos') D.photosGone = true;
     if (k === 'release') D.released = true;
     if (k === 'move') {
-      D.moved = { sec:D.sec, dest:D.dest, to:+D.destSec, n:BOX.sections.find(x => x.n === D.sec).cards, base:P.boxes.find(x => x.name === D.dest).sections.find(x => x.n === +D.destSec).cards };
+      D.moved = { sec:D.sec, dest:D.dest, to:+D.destSec, n:BOX.sections.find(x => x.n === D.sec).cards, left:sections().find(x => x.n === D.sec).cards, base:P.boxes.find(x => x.name === D.dest).sections.find(x => x.n === +D.destSec).cards };
       D.dest = D.destSec = '';
     }
     screen(); redraw(); layers[0].leaf.focus();
@@ -991,19 +1040,19 @@ const ACT = {
   behind:() => openBehind(true),
   reason:b => { D.reason = b.dataset.r; D.opens = ''; redraw(); const w = $('.wall'); w.scrollTop = 0; inView(w); },
   clearq:() => { D.query = ''; D.reason = 'all'; redraw(); },
-  read:() => { closeTop(); toast(`${ic('check')}<span>Reading ${paidCount()} cards</span>`); },
+  read:() => { S.reading = true; if (layers.length) closeTop(); else screen(); },
   card:b => { D.opens = b.dataset.name; redraw(); },
   hold:b => openHold(+b.dataset.i, true),
   held:b => {
     const r = ROWS[holdAt], i = holdAt;
     D.held[r.id] = { why:b.dataset.w, word:(D.words[r.id] || '').trim() };
     delete D.words[r.id];
-    closeTop(false); $(`#row${i} [data-do=release]`).focus();
     undo = () => { D.words[r.id] = D.held[r.id].word; delete D.held[r.id]; screen(); $(`#hold${i}`).focus(); };
-    toast(`${ic('lock')}<span>${esc(r.name)} is held</span><button class="btn btn-tint" data-do="undo">Undo ${kbd('U')}</button>`);
+    undoTag = 'hold:' + r.id;
+    closeTop(false); $(`#row${i} [data-do=release]`).focus();
   },
-  release:b => { delete D.held[ROWS[+b.dataset.i].id]; screen(); },
-  undo:() => { if (undo) undo(); undo = null; toast(''); }
+  release:b => { const id = ROWS[+b.dataset.i].id; delete D.held[id]; if (undoTag === 'hold:' + id) { undo = null; undoTag = ''; } screen(); },
+  undo:() => { const u = undo; undo = null; undoTag = ''; if (u) u(); }
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-do]');
@@ -1062,13 +1111,15 @@ document.addEventListener('keydown', e => {
   if (top && top.id === 'hold') { const b = $(`[data-key="${k}"]`, top.leaf); if (b) { e.preventDefault(); ACT.held(b); return; } }
   if (k === 'u' && undo) { e.preventDefault(); ACT.undo(); return; }
   if (k === '/') { const q = $(top ? '#q' : '#find'); if (q) { e.preventDefault(); q.focus(); } return; }
+  if (k === 'n' && $('.toast [data-do=opencame]')) { e.preventDefault(); ACT.opencame(); return; }
   if (top) return;
   const now = screenOf();
   if (k === 'a' && now === 'orders') { e.preventDefault(); openAdd(true); }
   if (k === 'n' && S.fetch === 'came') { e.preventDefault(); ACT.opencame(); }
   if (k === 'm' && now === 'inv') { e.preventDefault(); openBox(true); }
   if (k === 'p' && now === 'review') { e.preventDefault(); openBehind(true); }
-  if (k === 's' && (now === 'orders' || now === 'inv')) { const b = $('[data-do=sell]'); if (b) b.click(); }
+  if (k === 's' && (now === 'orders' || now === 'inv')) { const b = $('[data-do=sell]') || $('[data-do=next]'); if (b) b.click(); }
+  if (k === 'w' && now === 'orders') $('#walk').click();
   if (k === 'u') { const b = $('[data-do=unsell]'); if (b) b.click(); }
   if (k === 'h' && now === 'pricing') { const b = $(`#hold${S.cur}`); if (b) { e.preventDefault(); openHold(S.cur, true); } }
 });
