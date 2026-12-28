@@ -8239,7 +8239,7 @@ export function CaptureScreen() {
                 dealer.state === 'connecting'
               }
               onClick={() =>
-                void (dealer.state === 'dealing' || dealer.waiting
+                void (dealer.state === 'dealing'
                   ? dealer.stop()
                   : dealerIdle
                     ? dealer.start()
