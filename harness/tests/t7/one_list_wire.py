@@ -666,12 +666,24 @@ def check_send_refuses_suggestion_past_cap(checks: Checks) -> None:
                 _past_cap_world(checks, portal)
                 _market_reading(ARTICUNO_SKU, "22.03", "22.98")
                 _typed(ARTICUNO_SKU, "40.00")
+                named = []
                 try:
                     send_routes.do_send({"runs": [], "confirm": True, "prices": rows})
                     said = "<answered>"
                 except pipeline_routes.PipelineRefusal as caught:
                     said = str((caught.data or {}).get("sentence") or caught)
+                    named = [str(note.get("name")) for note in (caught.data or {}).get("refused") or []]
                 checks.ok(said.endswith(step), f"{label}: the line in the open gives the step that works", said)
+                if len(rows) == 2:
+                    checks.ok(len(named) == 2 and said.startswith(f"{named[0]}; {named[1]} move "),
+                              f"{label}: a semicolon sets the two card names apart", said)
+
+    # SOME NAMES HOLD A COMMA, so a comma-joined list of them reads as more cards than it names.
+    cards = ["Lecturing Yordle", "Malzahar, Fanatic", "Machine Evangel", "Yasuo, Unforgiven", "Risky Ruins",
+             "Spinning Axe", "Neeko"]
+    checks.equal(send_routes._named_cards([{"name": name} for name in cards]),
+                 "Lecturing Yordle; Malzahar, Fanatic; Machine Evangel; Yasuo, Unforgiven; Risky Ruins; and 2 more",
+                 "a name that holds a comma stays one card, and the count of the rest stands apart")
 
 
 def check_send_past_cap_needs_a_tick(checks: Checks) -> None:
