@@ -30,7 +30,7 @@ export type MeasureKind = 'count' | 'money' | 'ratio' | 'weeks'
 
 export const MEASURES: readonly { readonly id: MeasureId; readonly label: string; readonly kind: MeasureKind }[] = [
   { id: 'captured', label: 'Cards Captured', kind: 'count' },
-  { id: 'onhand', label: 'On Hand', kind: 'count' },
+  { id: 'onhand', label: 'On hand', kind: 'count' },
   { id: 'sold', label: 'Sold', kind: 'count' },
   { id: 'pct', label: 'Sold of Captured', kind: 'ratio' },
   { id: 'recent', label: 'Sold, Last 14 Days', kind: 'count' },
