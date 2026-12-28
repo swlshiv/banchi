@@ -710,12 +710,7 @@ function HeldSpecimens() {
           Hide sold
         </HideToggle>
       </HeldSpec>
-      <HeldSpec name="held-hide-toggle-row" label="hide toggle, list row" says="A hide toggle drawn as a list row, held in hover, then in focus.">
-        <HideToggle checked={false} onChange={noop} note="4 ready" block>
-          Not Promo
-        </HideToggle>
-      </HeldSpec>
-      <HeldSpec name="held-section-pick" label="section pick" says="A section list held in hover, then in focus.">
+      <HeldSpec name="held-section-pick"label="section pick" says="A section list held in hover, then in focus.">
         <SectionPickSpecimen />
       </HeldSpec>
       <HeldSpec name="held-sort" label="sort" says="A sort control held in hover, then in focus.">
@@ -856,6 +851,13 @@ function HeldSpecimens() {
       </HeldSpec>
       <HeldSpec name="held-unread-line" label="unread line" says="The press of an unread line held in hover, then in focus.">
         <UnreadLine words="Your sales could not be read" onRetry={noop} />
+      </HeldSpec>
+      {/* Keep this one last: a cell added higher up moves each later one, and on a Mac the page walk's press on the
+          figure that opens then opens nothing. */}
+      <HeldSpec name="held-hide-toggle-row" label="hide toggle, list row" says="A hide toggle drawn as a list row, held in hover, then in focus.">
+        <HideToggle checked={false} onChange={noop} note="4 ready" block>
+          Not Promo
+        </HideToggle>
       </HeldSpec>
     </div>
   )
