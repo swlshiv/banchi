@@ -1,7 +1,7 @@
 import { count } from './kit/dataRules'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
-import { boxTitle } from './kit/data'
+import { boxTitle, boxesMostRecentFirst } from './kit/data'
 import {
   applyBoxClaims,
   buildLot,
@@ -31,7 +31,6 @@ import { Button, EmptyState, FilterBar, Icon, IconButton, Loading, Notice, Page,
 import { didYouMean, matchQuery } from './kit/match'
 import { toast } from './kit/toast'
 import { absoluteDate, localDay } from './dates'
-import { BY_NAME } from './runScope'
 import { useHoldUnsavedWork } from './useLeaveWarning'
 import './Codes.css'
 
@@ -389,9 +388,7 @@ export function Codes() {
        whole ledger down with it. A failed re-read keeps the list it had rather than emptying
        one that was good a second ago. */
     const boxesRead = getBoxes()
-      .then((summary) =>
-        setBoxes([...summary.boxes].sort((a, b) => BY_NAME.compare(boxTitle(a.name, a.box), boxTitle(b.name, b.box)))),
-      )
+      .then((summary) => setBoxes(boxesMostRecentFirst(summary.boxes)))
       .catch(() => setBoxes((held) => held ?? []))
     try {
       const [ledgerNext, lotsNext] = await Promise.all([getCodes(), getLots()])
