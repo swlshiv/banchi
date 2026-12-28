@@ -8347,6 +8347,10 @@ for (const screen of [
           /* The scroll is done first: a scroll after the tap takes the tip down. The row is off, so the tap is forced. */
           await row.scrollIntoViewIfNeeded()
           await afterPaint(page)
+          /* The clicks above leave a mouse resting on the page, which a finger does not. The browser hears a resting
+             mouse again after a tap, which leaves the row and takes the tip down, so it rests where the finger lands. */
+          await row.hover()
+          await expect(tip, `a resting pointer draws a reason before the tap on ${name.source}`).toHaveCount(0)
           await row.tap({ force: true })
         } else await row.hover()
         await expect(tip, `${name.source} is off with no reason`).toHaveText('Wait for the Move to finish.')
