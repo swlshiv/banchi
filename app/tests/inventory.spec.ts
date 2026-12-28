@@ -12703,13 +12703,33 @@ test('D132 — a search lands on a box with a LIVE copy, never on the sold one t
   await afterPaint(page)
   await settled(page)
   await expect(commons, 'a press on a box with a match jumped back to another box').toHaveAttribute('aria-current', 'true')
-  await expect(currentIdentity(page), 'the walk does not stand on the sold copy of the box pressed').toHaveAttribute('aria-label', 'Was at Box 2, Section 1, Card 1')
+  await expect(currentIdentity(page), 'the walk does not stand on the sold copy of the box pressed').toHaveAttribute('aria-label', 'Was at Box 2, Section 1, Card 4')
 
   /* A new answer still goes to the live copy. */
   await page.getByRole('searchbox').fill('Inteleon')
   await expect(currentIdentity(page)).toHaveAttribute('aria-label', /^Box 2, Section 2, /)
   await page.getByRole('searchbox').fill('Eiscue')
   await expect(page.locator('.browse-boxcell[aria-current="true"]'), 'a new answer did not move to the live copy').toHaveAttribute('aria-label', /^ME01 spares/)
+})
+
+/* Picking a printing answers the search again, so an earlier press on a box no longer holds the walk there. */
+test('D132 — a printing picked again leaves the pressed box of a sold copy for the live one', async ({ page }) => {
+  const eiscue = (index: number, sku: string) => card({ index, state: 'identified', name: 'Eiscue', sku, section: 1, sectionStart: 1, sectionEnd: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41 })
+  const cards: Cards = { ...CARDS, '7/40': eiscue(40, '8937371'), '7/41': eiscue(41, '8937399') }
+  await open(page, TWO_BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2', hideSold: false })
+  await page.getByRole('searchbox').fill('Eiscue')
+  /* The first printing is the one with the sold copy in box 2. */
+  const printing = page.locator('.browse-variant-tile').first()
+  const current = page.locator('.browse-boxcell[aria-current="true"]')
+  const commons = page.locator('.browse-boxcell[aria-label^="ME01 commons"]')
+  await printing.click()
+  await expect(current, 'control: the pick opens the box of the live copy').toHaveAttribute('aria-label', /^ME01 spares/)
+  await commons.click()
+  await expect(currentIdentity(page), 'control: the press stands on the sold copy').toHaveAttribute('aria-label', 'Was at Box 2, Section 1, Card 4')
+
+  await page.getByRole('button', { name: /printings\s*change/ }).click()
+  await printing.click()
+  await expect(current, 'a printing picked again left the walk in the pressed box').toHaveAttribute('aria-label', /^ME01 spares/)
 })
 
 test('D132 — the copies list, the rail and the landing lead with the section holding the most live copies', async ({ page }) => {
