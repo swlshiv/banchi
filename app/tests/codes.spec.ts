@@ -1,3 +1,4 @@
+// Protects: what opens on Codes waits for a box, orders the boxes by name, warns before a reserve, and keeps its cards apart.
 /* What opens on `#/codes`: the three task sheets, the filter row and the screen's stacked cards.
  * Every reply is a mock in the shape `server/codes_routes.py` sends, and every code is made up. */
 import { test, expect, type Locator, type Page } from '@playwright/test'
@@ -27,7 +28,7 @@ const box = (number: number, name: string): BoxRecord => ({
   retired: 0,
   moved: 0,
   listed: 0,
-  sections_detail: [{ section: 1, start: 1, end: 4, count: 4 }],
+  sections_detail: [{ section: 1, start: 1, end: 4, count: 4, name: null }],
 })
 
 /** Box numbers in an order that is neither the order of the names nor its reverse. */
@@ -135,7 +136,7 @@ for (const width of WIDTHS) {
     await sheet.getByRole('button', { name: /^Box/ }).click()
     const options = page.getByRole('option')
     await expect(options).toHaveCount(BOXES.length)
-    const names = (await options.allInnerTexts()).map((text) => text.split(',')[0].trim())
+    const names = (await options.allInnerTexts()).map((text) => text.replace(/,[\s\S]*$/, '').trim())
     expect(names, 'the boxes are not in the order of their names').toEqual(['Attic', 'Row 1', 'Row 2', 'Row 10'])
   })
 
