@@ -2,7 +2,7 @@
 /* What opens on `#/codes`: the three task sheets, the filter row and the screen's stacked cards.
  * Every reply is a mock in the shape `server/codes_routes.py` sends, and every code is made up. */
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import type { BoxRecord, CodeEntry } from '../src/types'
+import type { BoxRecord, CodeEntry, LotResult } from '../src/types'
 import { codeEntry, codeLedgerOf, severalCodes } from './routeFixtures'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
@@ -167,7 +167,28 @@ for (const width of WIDTHS) {
 
   test(`Build a Lot: a physical lot cannot be planned until a box is chosen, at ${width}`, async ({ page }) => {
     await open(page, width)
+    /* What `POST /codes/lots` was asked, one entry per press. */
+    const asked: Record<string, unknown>[] = []
+    await page.route(/\/codes\/lots$/, (route) => {
+      if (route.request().method() !== 'POST') return route.fulfill({ json: { lots: [] } })
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      asked.push(body)
+      const reply: LotResult = {
+        count: 4,
+        box: typeof body.box === 'number' ? body.box : null,
+        scope: String(body.scope),
+        delivery: String(body.delivery),
+        venue: 'ebay',
+        built: body.confirm === true,
+        premium_in_lot: 0,
+        by_product: [],
+        sets: [],
+        note: '',
+      }
+      return route.fulfill({ json: reply })
+    })
     const sheet = await openSheet(page, 'Build a Lot')
+    const reserve = sheet.getByRole('button', { name: /^Reserve/ })
     const plan = sheet.getByRole('button', { name: /^Plan the lot/i })
     await expect(sheet.getByRole('button', { name: /^Box/ })).toContainText('Choose a box')
     await expect(plan, 'Plan the Lot is on with no box chosen').toBeDisabled()
@@ -178,10 +199,21 @@ for (const width of WIDTHS) {
 
     await chooseBox(page, sheet, 'Attic')
     await expect(plan, 'Plan the Lot stays off with a box chosen').toBeEnabled()
+    const common = { venue: 'ebay', premium: false }
+    await plan.click()
+    await expect(reserve).toBeVisible()
+    expect.soft(asked.at(-1), 'a physical plan does not send the chosen box alone').toEqual({ ...common, scope: 'box', delivery: 'physical', box: 8 })
 
     await sheet.getByRole('button', { name: 'Digital' }).click()
     await sheet.getByRole('textbox', { name: /How many codes/i }).fill('1000')
     await expect(plan, 'a digital lot with a count cannot be planned').toBeEnabled()
+    const digital = { ...common, scope: 'count', delivery: 'digital', count: 1000 }
+    await plan.click()
+    await expect(reserve).toBeVisible()
+    expect.soft(asked.at(-1), 'a digital plan sends its count as a box number').toEqual(digital)
+    await reserve.click()
+    await expect.poll(() => asked.length).toBe(3)
+    expect.soft(asked.at(-1), 'a digital reserve sends its count as a box number').toEqual({ ...digital, confirm: true })
     await sheet.getByRole('button', { name: 'Physical' }).click()
     await expect(sheet.getByRole('button', { name: /^Box/ })).toContainText('Choose a box')
     await expect(plan, 'a digital count is taken for a chosen box').toBeDisabled()
