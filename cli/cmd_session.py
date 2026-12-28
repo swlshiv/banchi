@@ -34,11 +34,20 @@ from typing import Callable, List, Sequence, Tuple
 import envfile
 from server import portal_http, tcg_session
 
-#: What the terminal can do about a refusal that asks for a profile. The refusal itself names no flag.
+#: What the terminal can do about a refusal. The refusal itself names no flag and no terminal, since the app
+#: shows it too.
 _WAYS = {
     "needs_profile": "Run again with --profile NAME, or copy the store's header and run with --clipboard.",
     "ambiguous_profile": "Run again with --profile and a folder name.",
+    "chrome_unreadable": "Allow this terminal there, or run this from a terminal that can read the folder.",
+    "dependency_missing": "Run `make venv`, then try again.",
 }
+
+
+def with_session_hint(message: str, code: object) -> str:
+    """`message` with the command that takes a new sign-in, where `code` is a refusal a sign-in fixes. A command adds
+    this where it prints such a refusal: the refusal itself names no terminal, since screens show it."""
+    return message + portal_http.SESSION_HINT if code in tcg_session.SIGN_IN_CODES else message
 
 
 class _Quiet:
@@ -69,7 +78,8 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str, str]:
             cookies, notes = tcg_session.read_chrome(profile, tcg_session.keychain_password)
             for note in notes:
                 say(f"  note: {note}")
-            return cookies, f"Chrome profile {profile.names()[-1]!r}", profile.folder
+            name = tcg_session.shown_name(profile, tcg_session.profiles(chrome_dir))
+            return cookies, f"Chrome profile {name!r}", profile.folder
         except tcg_session.SessionProblem as problem:
             if problem.exit_code == 2:
                 raise
@@ -88,7 +98,8 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str, str]:
                     exit_code=2,
                 ) from None
             why = str(problem)
-            say(f"  Chrome did not give a session: {why}")
+            ways = _WAYS.get(problem.code)
+            say(f"  Chrome did not give a session: {why}" + (f" {ways}" if ways else ""))
             say("  Trying the clipboard instead.")
     try:
         cookies = tcg_session.parse_header(tcg_session.clipboard_text())

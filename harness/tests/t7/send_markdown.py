@@ -38,7 +38,7 @@ from harness import t7_run_support
 from harness.tests import Checks
 from cli import cmd_reprice, resolve, runs
 from pipeline import corpus, reprice, sendguard, tcgcsv
-from server import capture_server, pipeline_routes, send_routes, tcg_export, tcg_import
+from server import capture_server, pipeline_routes, send_routes, tcg_export, tcg_import, tcg_session
 from store import clock, db, files, master, sendclaims
 from store import orders as order_store
 from store.session import Store
@@ -1857,6 +1857,34 @@ def check_live_refresh_expired_sign_in(checks: Checks) -> None:
             "live_check_failed",
             "ANY OTHER REFUSAL OF THE SAME READ keeps `live_check_failed`: an empty export is not a sign-in",
         )
+
+
+def check_live_read_no_saved_sign_in(checks: Checks) -> None:
+    """With no usable saved sign-in, a send and a live refresh keep the sign-in's own `tcg_cookie_*`
+    code, so the screen draws the press. Neither writes to TCGplayer."""
+    checks.note("")
+    checks.note("LIVE READ — a missing or malformed sign-in is named, on a send and on a refresh")
+
+    cards = [(3, i, "Articuno", "161", None) for i in (1, 2, 3)]
+    cards.append((3, 4, "Dunsparce", "120", "normal"))
+
+    for cookie, code in ((None, "tcg_cookie_missing"), ("not-a-cookie", "tcg_cookie_malformed")):
+        with send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, cards)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+            saved = os.environ.pop("TCGPLAYER_STORE_COOKIE", None)
+            if cookie is not None:
+                os.environ["TCGPLAYER_STORE_COOKIE"] = cookie
+            try:
+                sent = _route_refusal(lambda name=run_dir.name: send_routes.do_send({"runs": [name], "confirm": True}))
+                checked = _route_refusal(lambda: send_routes.do_live_check({"force": True}))
+            finally:
+                os.environ.pop("TCGPLAYER_STORE_COOKIE", None)
+                if saved is not None:
+                    os.environ["TCGPLAYER_STORE_COOKIE"] = saved
+            checks.equal(sent, code, f"A SEND with that sign-in answers `{code}`")
+            checks.equal(checked, code, f"A LIVE REFRESH with that sign-in answers `{code}`")
+            checks.equal([name for kind, name in portal["calls"] if kind == "POST"], [], f"and neither writes to TCGplayer (`{code}`)")
 
 
 def check_send_hold_takes_off(checks: Checks) -> None:
@@ -10317,7 +10345,7 @@ def check_run_match(checks: Checks) -> None:
         )
         said = str(problem.get("message") or "")
         checks.ok(
-            "#/" not in said and "Manage box" in said,
+            "#/" not in said and "Manage" in said and "Set Claims" in said and "Manage box" not in said,
             "and its sentence names the places in words, never a route",
             said,
         )
@@ -10385,6 +10413,19 @@ def check_run_match(checks: Checks) -> None:
             (answer["summary"]["match_problem"] or {}).get("code"),
             "tcg_session_expired",
             "A SIGN-IN THAT HAS EXPIRED is the run's next step, never a silent stall",
+        )
+
+        def named_after(seconds):
+            tcg_session.record_saved(at=int(time.time()) + seconds)
+            return pipeline_routes._summary(run.directory)["match_problem"].get("signed_in_at")
+
+        # the cookie counts as read from `.env`: a real variable would shadow the saved sign-in (`send_portal` restores this)
+        os.environ[envfile.FROM_FILE_ENV] = "TCGPLAYER_STORE_COOKIE"
+        checks.equal(named_after(-3600), None, "a sign-in saved before the refusal answers nothing")
+        named = named_after(60)
+        checks.equal(
+            named, tcg_session.saved_at(),
+            "A SIGN-IN SAVED AFTER THE REFUSAL is named on the problem, so a screen asks the match again",
         )
 
 
@@ -12751,6 +12792,7 @@ CHECKS = (
     check_send_guard,
     check_send_press,
     check_live_refresh_expired_sign_in,
+    check_live_read_no_saved_sign_in,
     check_send_hold_takes_off,
     check_send_take_outstanding,
     check_master_take_off,

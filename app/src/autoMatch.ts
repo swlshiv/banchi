@@ -9,7 +9,9 @@
  * ONCE PER RUN PER SITTING. `asked` is module-level so a remount, a second screen or the next
  * poll never asks twice. A run whose last match stopped carries `match_problem` and is skipped
  * here: the server records the problem, and only the door's own press ("Try again") asks
- * TCGplayer again over it.
+ * TCGplayer again over it. The one other ask over a problem follows a saved sign-in: a run that
+ * stopped for want of one is asked once more, whether this page saved it (`askStoppedMatchesAgain`)
+ * or the server names a later save (`signed_in_at`).
  *
  * A SERVER RESTART CAN CUT A MATCH OFF, and the server records no problem for that. So a restart
  * forgets what was asked, and the next look asks again. Three asks per run per sitting and no
@@ -22,7 +24,7 @@
  * It stays a match that is out, and is asked again until nothing holds it. That ask says how the
  * match ended, or takes it. */
 
-import { describeFailure, gotNoAnswer, matchRun, onServerBoot } from './server'
+import { describeFailure, gotNoAnswer, matchRun, needsSignIn, onServerBoot } from './server'
 import type { RunSummary } from './types'
 
 const MAX_ASKS = 3
@@ -41,6 +43,27 @@ const failed = new Map<string, { readonly code: string; readonly message: string
 
 /** What went wrong with `run`'s last ask, or null. */
 export const matchFailure = (run: string) => failed.get(run) ?? null
+
+/* The sign-ins saved this sitting, and for each stopped run: their count at its last ask, and the save that the
+ * server named then (`signed_in_at`). The server names one made before a reload, or outside this page. */
+let saves = 0
+const askedAtSave = new Map<string, number>()
+const askedOver = new Map<string, number>()
+
+/** A sign-in was saved: the runs it stopped are asked again when a screen next reads them. */
+export function askStoppedMatchesAgain(): void {
+  saves += 1
+}
+
+const stoppedBeforeSave = (row: RunSummary): boolean => {
+  const problem = row.match_problem
+  if (problem == null || !needsSignIn(problem.code)) return false
+  return (askedAtSave.get(row.run) ?? 0) < saves || (problem.signed_in_at !== undefined && askedOver.get(row.run) !== problem.signed_in_at)
+}
+
+/** The problem that still stands on a run. One that a later sign-in answers is asked again, so it is not said. */
+export const standingProblem = (row: Pick<RunSummary, 'match_problem'>) =>
+  row.match_problem?.signed_in_at === undefined ? (row.match_problem ?? null) : null
 
 const CUT_OFF = { code: 'cut_off', message: 'The match stopped before it finished.' }
 
@@ -89,15 +112,15 @@ export function matchAgain(run: string) {
   })
 }
 
-/** The runs in `runs` that wait for their match and have not been asked this sitting, or since the server restarted. */
+/** The runs in `runs` that wait for their match and have not been asked this sitting, or since the server restarted, and
+ *  those whose stop a later sign-in answers. Such a stop can stand on a run whose read is still open: its saved cards
+ *  wait for their match too. */
 export function waitingForMatch(runs: readonly RunSummary[]): readonly RunSummary[] {
   return runs.filter(
     (row) =>
-      row.phase === 'join' &&
       !row.live &&
-      row.match_problem == null &&
-      !asked.has(row.run) &&
-      (asks.get(row.run) ?? 0) < MAX_ASKS,
+      (stoppedBeforeSave(row) ||
+        (row.phase === 'join' && row.match_problem == null && !asked.has(row.run) && (asks.get(row.run) ?? 0) < MAX_ASKS)),
   )
 }
 
@@ -110,7 +133,8 @@ const MATCHES_AT_ONCE = 3
 async function askOne(row: RunSummary): Promise<'held' | 'lost' | 'answered'> {
   failed.delete(row.run)
   try {
-    const reason = (await matchRun(row.run)).reason
+    /* A recorded problem stands against a plain ask, so one asked again over it says so. */
+    const reason = (await matchRun(row.run, row.match_problem != null)).reason
     if (reason === 'running') return 'held'
     /* A restart killed the join: nothing matched and nothing was recorded. */
     if (reason === 'cut_off') {
@@ -171,6 +195,8 @@ export async function matchWaiting(runs: readonly RunSummary[], onAnswer?: () =>
   if (waiting.length === 0) return
   for (const row of waiting) {
     asked.add(row.run)
+    askedAtSave.set(row.run, saves)
+    if (row.match_problem?.signed_in_at !== undefined) askedOver.set(row.run, row.match_problem.signed_in_at)
     asks.set(row.run, (asks.get(row.run) ?? 0) + 1)
   }
   await whileMatching(() => ask(waiting, onAnswer))

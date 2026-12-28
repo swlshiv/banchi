@@ -143,7 +143,7 @@ FILTERS_URL = "https://store.tcgplayer.com/admin/pricing/getjsonfilters"
 # denied to an agent by `.claude/settings.json`.
 #
 # READ THROUGH `envfile.get_live` AND NOT `envfile.get`, WHICH IS NOT A DETAIL: this session
-# EXPIRES, and `tcg_session_expired` tells the operator to sign in again and replace the value
+# EXPIRES, and `tcg_session_expired` tells the operator to sign in again, which saves a new value
 # in `.env`. `get` caches per process and, worse, cannot replace a value it already lifted out
 # of the file — so under D138's supervisor, which runs for days and does not watch `.env`, that
 # printed remedy would not have worked and the refusal would have repeated forever over a
@@ -379,17 +379,17 @@ def _filters_endpoint() -> str:
 
 
 def _session() -> str:
-    """The `Cookie:` header value, or the refusal that says where to put one."""
+    """The `Cookie:` header value, or the refusal that says how to save one."""
     value, problem = portal_http.read_cookie("export")
     if problem == "missing":
         raise FetchRefusal(
             "tcg_cookie_missing",
-            "TCGplayer is not signed in on this Mac. Sign in at store.tcgplayer.com in your browser, open the pricing page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again." + portal_http.SESSION_HINT,
+            "TCGplayer is not signed in on this Mac. Sign in to TCGplayer in Chrome on the Mac, then press Use Chrome's Sign-in.",
         )
     if problem == "malformed":
         raise FetchRefusal(
             "tcg_cookie_malformed",
-            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it." + portal_http.SESSION_HINT,
+            "The saved TCGplayer sign-in on this Mac is not a whole one. Sign in to TCGplayer in Chrome on the Mac, then press Use Chrome's Sign-in.",
         )
     return value
 
@@ -465,7 +465,7 @@ def _check_response(status: int, headers: dict, url: str) -> Optional[str]:
         print(f"export: {COOKIE_ENV} was refused", file=sys.stderr, flush=True)
         raise FetchRefusal(
             "tcg_session_expired",
-            "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in the Mac's settings file (the .env file in the app's folder). Nothing was written." + portal_http.SESSION_HINT,
+            "TCGplayer refused the saved session as not authorised. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written.",
         )
     if kind == "forbidden":
         print(f"export: HTTP 403; set {AGENT_ENV} in the settings file", file=sys.stderr, flush=True)
@@ -528,9 +528,9 @@ def _check_body(body: bytes, headers: dict) -> bytes:
         # CSV whose first cell begins with `<` is not a thing TCGplayer writes.
         raise FetchRefusal(
             "tcg_session_expired",
-            f"TCGplayer sent a web page rather than a file, which is what the login page "
-            f"looks like when it is served without a redirect. The session in {COOKIE_ENV} "
-            f"has most likely expired. Nothing was written.",
+            "TCGplayer sent a web page rather than a file, which is what the login page "
+            "looks like when it is served without a redirect. The saved session has most likely "
+            "expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written.",
         )
     first = body.split(b"\n", 1)[0]
     if b"," not in first:
