@@ -5559,7 +5559,7 @@ function ManagePanel({
               takes "Already Shipped" and no other stand-down. Pull and Mark Sold would both take a card out of stock.
               An order that owes copies, open or shipped, holds them, so the note says that the press ends the hold.
               An open order with every copy pulled holds none. */}
-          {order.open || (hasGoneOut(order) && copiesOwedOf(order) > 0) ? (
+          {order.open  ? (
             <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${endsHoldOf(1)} ${onlyIfBoxed(copiesOwedOf(order))}` : 'Marks nothing sold'} danger>
               {(
                 [
