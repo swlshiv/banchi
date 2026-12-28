@@ -37,7 +37,7 @@ from cli import runs
 from identify.matchconst import UNREAD_EMPTY_SLOT
 from pipeline import corpus, games, join, orders, pricing, routing, sendguard, setnames, tcgcsv, variant
 from pipeline import skus as skus_walk
-from pipeline.identity_binding import claims_disagree
+from pipeline.identity_binding import claim_corrected, claims_disagree
 from store import files, master, photos, queues
 from store.cache import ENGINE_MATCHER
 from store.session import Store
@@ -468,6 +468,12 @@ def one_signal(engine: Optional[str], card: Optional[master.Card]) -> bool:
     release no claim. A card already bound to a product is not asked about again. The one home of
     that rule, for every builder of `join.IdentifiedCard` that routes."""
     return engine == ENGINE_MATCHER and not (card is not None and card.sku)
+
+
+def box_lines(snapshot) -> Callable[[str], Sequence[dict]]:
+    """`(position) -> the history lines of that position's box`, each box read once."""
+    read = functools.cache(lambda box: snapshot.events_at(f"{box}/1"))
+    return lambda place: read(str(place).split("/", 1)[0])
 
 
 def accepted_set(saved, card: Optional[master.Card], number: Optional[str]) -> Optional[str]:
@@ -3270,17 +3276,25 @@ def positions_of(run: runs.Run, inventory: master.Inventory) -> Set[str]:
 def claim_refusals(
     snapshot, *, for_send: bool = False
 ) -> Callable[[Optional[master.Card]], Optional[Callable[[tcgcsv.Row], bool]]]:
-    """`card` -> the test a join puts on a row, for a card whose listing a corrected claim took off: True
+    """`card` -> the test a join puts on a row, for a card with no product whose claim was corrected: True
     where those claims disagree with the row (`pipeline/identity_binding.py` `claims_disagree`). None for
-    every other card. A join, a send and a queue refresh all ask it, so none gives that listing back.
+    every other card. A join, a send and a queue refresh all ask it, so none gives a listing back that a
+    correction took off. A correction that took none off refuses no row; its test stands all the same,
+    because the print never decides such a card (`pipeline/join.py` `Catalog.print_settles`, D2).
     A send (`for_send`) takes no row at all for a card whose claim was emptied, also after a join read it:
     the card has no product while its question is open, so no join and no person has named one."""
     marks = _claim_marks(snapshot)
     set_names = join_set_names(snapshot)
+    lines_of = box_lines(snapshot)
 
     def of(card):
-        mark = None if card is None or card.sku else marks.get(card.key)
+        if card is None or card.sku:
+            return None
+        mark = marks.get(card.key)
         if mark is None or mark.get("cid") != card.cid:
+            # The history is read only for a card with a print, the one thing this changes.
+            if card.read_print and claim_corrected(lines_of(card.key), card.key, card.captured_at, events_at=lines_of):
+                return lambda _row: False
             return None
         if for_send and _claim_emptied(card, mark):
             return lambda _row: True

@@ -53,7 +53,7 @@ from typing import TYPE_CHECKING, Callable, Dict, Iterator, List, Mapping, Optio
 from pipeline import games as games_module
 from pipeline import setnames, tcgcsv, variant
 from pipeline.join import _name_compare_key, name_disputes, number_index_key
-from store.master import IDENTITY_READ, IDENTITY_SKU, MOVED, PERSON_BOUND_BY, Card, is_on_hand
+from store.master import CORRECTED, IDENTITY_READ, IDENTITY_SKU, MOVED, PERSON_BOUND_BY, Card, is_on_hand
 from store.queues import slid_into
 
 if TYPE_CHECKING:
@@ -165,6 +165,25 @@ def claims_disagree(card: Card, row: SkuRow, changed, set_names: Sequence[str] =
         conditions = entry.get("condition_by_finish") or {}
         # A condition no finish names, such as a sealed product's, says nothing about a finish.
         if row.condition in conditions.values() and row.condition not in {conditions.get(f) for f in finishes}:
+            return True
+    return False
+
+
+def claim_corrected(
+    events: Sequence[Mapping[str, object]],
+    key: str,
+    captured_at: Optional[str],
+    events_at: Optional[Callable[[str], Sequence[Mapping[str, object]]]] = None,
+) -> bool:
+    """True when a claim on the card at `key` was corrected since its capture, whether or not a
+    listing was taken off. A note is prose and no claim. The card is followed as `newest_human_sku`
+    follows it."""
+    for event in _card_lines(events, key, events_at):
+        at = event.get("at")
+        if captured_at and isinstance(at, str) and at < captured_at:
+            continue
+        changed = event.get("changed") if event.get("event") == CORRECTED else None
+        if isinstance(changed, Mapping) and set(changed) - {"note"}:
             return True
     return False
 
