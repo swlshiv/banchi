@@ -3275,6 +3275,8 @@ export async function sendCopies(
     moves?: readonly LiveMove[]
     /** The digest of the typed prices the screen read. The send refuses `corpus_moved` when they were saved since. */
     revision?: string
+    /** The screen's own id for this press. Its receipt gives it back, so a lost answer is settled from the receipt. */
+    pressId?: string
   } = {},
 ): Promise<SendAnswer> {
   return (await request('/pipeline/send', {
@@ -3282,6 +3284,7 @@ export async function sendCopies(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       runs,
+      ...(options.pressId === undefined ? {} : { press_id: options.pressId }),
       ...(options.revision === undefined ? {} : { revision: options.revision }),
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
@@ -3301,8 +3304,8 @@ export async function sendCopies(
  * limit on the live price it reads itself (refused `suggestion_past_cap`).
  * **This changes what buyers pay.**
  */
-export async function sendSuggestions(prices: readonly PriceChange[], revision?: string): Promise<SendAnswer> {
-  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
+export async function sendSuggestions(prices: readonly PriceChange[], revision?: string, pressId?: string): Promise<SendAnswer> {
+  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision, pressId })
 }
 
 /** The owner has read what the check after the wait found of one mark-down. */
