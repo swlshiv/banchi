@@ -212,6 +212,15 @@ def check_run_follows_cards_out_of_deleted_box(checks: Checks) -> None:
             "and the worklist keeps the run out of the unreachable list",
         )
         worklist = pipeline_routes.do_pipeline_worklist([run.name])
+        said = next(row for row in worklist["roster"] if row["run"] == run.name)
+        checks.equal(
+            (said.get("box_former"), said.get("followed")), (True, True),
+            "its worklist row says the box is gone and the run still follows its cards",
+        )
+        single = pipeline_routes.do_pipeline_run(run.name)
+        checks.equal(
+            (single.get("box_former"), single.get("followed")), (True, True), "and so does the run's own answer",
+        )
         owed = sum(int(row.get("add_to_quantity") or 0) for row in worklist["skus"])
         checks.ok(
             owed >= 1
@@ -270,6 +279,11 @@ def check_unfollowable_run_promises_nothing(checks: Checks) -> None:
                 confidence="high", detected_finish=None, run="t7-other-run",
             )
         worklist = pipeline_routes.do_pipeline_worklist([run.name])
+        single = pipeline_routes.do_pipeline_run(run.name)
+        checks.equal(
+            (single.get("box_former"), single.get("followed") is True), (True, False),
+            "a run that cannot follow its cards is not said to follow them",
+        )
         checks.equal(
             [row for row in worklist["skus"] if row.get("add_to_quantity")], [],
             "no copy of the unfollowable run is counted as ready to send",

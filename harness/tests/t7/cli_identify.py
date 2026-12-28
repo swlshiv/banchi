@@ -9402,11 +9402,14 @@ def check_join_lock_held_answers_running(checks: Checks) -> None:
 
 
 def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
-    """A join killed by a signal (a restart stops the server's process group) leaves no standing problem."""
+    """A join killed by a signal (a restart stops the server's process group) leaves no standing problem, and so does
+    a join that ran and recorded nothing. The match answers why, and a price refresh counts neither as joined."""
+    from cli import cmd_join
+
     checks.note("")
     checks.note("MATCH CUT OFF — a killed join is asked again by itself; a refusing join still stands")
     not_waiting = {"ran": False, "reason": "not_waiting", "summary": {}}
-    for box, name, exit_code in ((5, "t7-killed", -15), (6, "t7-refused", 1)):
+    for box, name, exit_code in ((5, "t7-killed", -15), (6, "t7-refused", 1), (7, "t7-unrecorded", 0)):
         with isolated_home() as home, _stand_in_portal():
             caps = Path(home) / f"{name}-caps"
             _paid_caps(caps, [(box, 1)])
@@ -9414,7 +9417,9 @@ def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
             _as_child(run.directory)
             with mock.patch.object(pipeline_routes, "do_run_match", return_value=not_waiting):
                 _run_press_with_log(run, caps, {f"{box}/1": DUNSPARCE_PAYLOAD})
-            step = {"ok": False, "exit_code": exit_code, "console": ""}
+            step = {"ok": exit_code == 0, "exit_code": exit_code, "console": ""}
+            if exit_code == 0:  # the join ran, and cards added while it ran kept it from being recorded
+                step["sentence"] = cmd_join.NOT_RECORDED_LINE
             with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
                     mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step) as joined:
                 first = pipeline_routes.do_run_match(run.directory.name, {})
@@ -9433,6 +9438,20 @@ def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
                     ((refreshed.get("steps") or {}).get("join") or {}).get("message"),
                     "A match was stopped before it finished. Banchi tries it again.",
                     "the refresh says a stopped match is tried again")
+            elif exit_code == 0:
+                checks.equal(
+                    (first.get("ok"), first.get("reason"), (first.get("problem") or {}).get("message")),
+                    (False, "not_recorded", cmd_join.NOT_RECORDED_LINE),
+                    "a join that recorded nothing is not answered as a match, and says why")
+                checks.ok(not standing, "it leaves no problem on the run", repr(standing))
+                checks.equal((second.get("ran"), joined.call_count), (True, 2), "and the next automatic match joins it again")
+                with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
+                        mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step):
+                    refreshed = pipeline_routes.do_prices_refresh(history=None)
+                said = (refreshed.get("steps") or {}).get("join") or {}
+                checks.equal(
+                    (said.get("joined"), said.get("message")), (0, cmd_join.NOT_RECORDED_LINE),
+                    "the refresh does not count an unrecorded join as joined")
             else:
                 checks.equal(
                     (second.get("reason"), joined.call_count), ("problem_stands", 1),
@@ -13326,6 +13345,12 @@ def check_worklist_join_and_send_agree_card_by_card(checks: Checks) -> None:
         newer_read("3/2", "Dunsparce", "120", "reverse_holo")
         newer_read("3/3", "Pikachu", "025", "normal")
 
+        previewed = pipeline_routes.do_pressed_step(name, "join", {"cards": keys, "dry_run": True})
+        checks.equal(
+            (previewed.get("ok"), (previewed.get("counts") or {}).get("queued_main")), (True, 1),
+            "a preview counts the card the join would send to Review over a newer read",
+        )
+
         pressed = pipeline_routes.do_pressed_step(name, "join", {"cards": keys})
         checks.equal(pressed.get("ok"), True, "Join Again joins the batch (control)")
         held = Store().read().inventory.cards
@@ -13839,6 +13864,7 @@ def check_paid_collect_by_place_asks_the_photograph(checks: Checks) -> None:
             ("done", True, True),
             "the run is finished, and says that no card was written",
         )
+        checks.equal(summary.get("nothing_answered"), False, "control: answers came back, so it does not say none did")
         checks.ok(
             "no answer was written to a card" in _said_text(said) and "as an empty slot" not in _said_text(said),
             "the press prints that no answer was written to a card, and nothing of an empty slot", _said_text(said),
@@ -13888,6 +13914,7 @@ def check_paid_collect_with_every_place_refused_and_no_answer(checks: Checks) ->
             ("done", True, True, None),
             "the run is finished, says no card was written, and names no stopped match",
         )
+        checks.equal(summary.get("nothing_answered"), True, "and it says that no answer came back")
 
 
 def check_paid_gone_card_line_says_what_happened(checks: Checks) -> None:
