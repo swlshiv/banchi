@@ -1219,10 +1219,13 @@ span.bn-slot { display: inline-block; }
 }
 .bn-list-row:last-child { border-bottom: 0; }
 .bn-list-row:hover { background: var(--bn-hover); }
-.bn-list-row[aria-current], .bn-list-row[aria-selected='true'],
-/* `.bn-here`: the chosen row of a list a screen lays out itself. The doubled class keeps its ground under the
-   pointer, over that row's own hover rule. */
-.bn-here.bn-here, .bn-here.bn-here:hover { background: var(--bn-row-here); box-shadow: inset var(--bn-0-75) 0 0 var(--bn-accent); }
+/* `.bn-here`: the chosen row of a list a screen lays out itself. */
+.bn-list-row[aria-current], .bn-list-row[aria-selected='true'], .bn-here.bn-here {
+  background: var(--bn-row-here);
+  box-shadow: inset var(--bn-0-75) 0 0 var(--bn-accent);
+}
+/* The doubled class keeps its ground under the pointer, over that row's own hover rule. */
+.bn-here.bn-here:hover { background: var(--bn-row-here); }
 
 /* ---- empty state ------------------------------------------------------------------ */
 .bn-empty {
