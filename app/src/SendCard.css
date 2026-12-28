@@ -361,7 +361,8 @@
   .send-act .send-press.send-press-wide {
     flex: 0 0 min(clamp(25rem, 40cqi, 28rem), 100cqi - 17rem);
     height: auto;
-    min-height: var(--btn-h);
+    height: 20px;
+    min-height: 0;
     padding-block: var(--bn-0-5);
     white-space: normal;
     line-height: var(--bn-lh-tight);
