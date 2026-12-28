@@ -485,7 +485,7 @@ function previewSaid(counts: JoinPreviewCounts | null): string {
   if (counts === null) return nothing
   const products = `${count(counts.skus)} product${counts.skus === 1 ? '' : 's'}`
   const found = `${cardsOf(counts.cards_in)} in, ${products}, ${count(counts.queued_main)} to review and ${count(counts.queued_parked)} parked`
-  return `${nothing} A match would show ${found}.`
+  return found.length ? nothing : nothing
 }
 
 /** What a step's answer means, above the command's own words. */
@@ -2033,7 +2033,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 <p className="runs-step-lede">
                   {detail.nothing_written === true
                     ? `${
-                        detail.nothing_answered === true
+                        detail.nothing_answered === null
                           ? `${noAnswerSaid(detail)} There is nothing to match.`
                           : 'No answer was written to a card. At each place, the card is gone, or Banchi could not confirm that its photograph is the one this batch sent.'
                       }${

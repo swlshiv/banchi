@@ -225,7 +225,7 @@ def _preview(args, run_dir, plan, resolved, snapshot, say, *, keys=None) -> int:
     store-backed dry run exactly as it always was of a run directory's.
     """
     mine = _reason_counts(resolved)
-    disputed = [queued for *_, queued in _bindable(snapshot, resolved) if queued is not None]
+    disputed = []
     mine.update(entry.reason for entry in disputed)
     say("")
     say(f"DRY RUN          nothing written — no queues, no {corpus.FILENAME} change, no "

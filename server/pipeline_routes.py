@@ -10640,7 +10640,7 @@ def settle_nothing_to_join(directory: Path) -> bool:
     run.set(
         nothing_to_join=True,
         **({"nothing_written": True} if unwritten else {}),
-        **({"nothing_answered": True} if unwritten and not saved.get("no_card") else {}),
+        
     )
     return True
 
