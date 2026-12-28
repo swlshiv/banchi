@@ -343,6 +343,9 @@
   border-radius: var(--bn-r);
   padding: var(--bn-3) var(--bn-4);
 }
+/* The dark ground photographs stand on: the ink in a light theme, the sunken ground in a dark one. */
+.bn-well-dark { background: var(--bn-ink); }
+[data-theme='dark'] .bn-well-dark { background: var(--bn-surface-2); }
 .bn-hairline { border: 0; border-top: 1px solid var(--bn-line); }
 
 /* ---- buttons ------------------------------------------------------------- */
@@ -682,7 +685,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   color: var(--bn-ink-2);
   background: var(--bn-surface-2);
 }
-.bn-pill .bn-icon { width: 12px; height: 12px; }
+.bn-pill .bn-icon { flex: none; width: 12px; height: 12px; }
 /* `Pill`'s `roomFor`: an unseen line in the pill's own cell, as wide as a `md` icon pill that says that word. */
 .bn-pill-room { display: inline-grid; justify-items: start; }
 .bn-pill-room > .bn-pill, .bn-pill-room::after { grid-area: 1 / 1; }
@@ -737,6 +740,17 @@ span.bn-slot { display: inline-block; }
 /* Inside a button, a tab or a dense row: one small pill rather than a height per screen. */
 .bn-pill-sm { height: var(--bn-pill-h-sm); padding: 0 var(--bn-1-5); font-size: var(--bn-fs-2xs); }
 .bn-pill-sm .bn-icon { width: 10px; height: 10px; }
+/* On a photograph cell a pill stays inside the cell: it takes a second line where one is too short. */
+.bn-flagged .bn-pill { height: auto; min-height: var(--bn-pill-h-sm); max-width: 100%; flex-wrap: wrap; justify-content: center; white-space: normal; text-align: center; }
+/* A figure inside a pill takes the pill's own ink. */
+.bn-pill .bn-money { color: inherit; }
+/* A pill the person may take off: as tall as its cross, its words cut where the line is short. */
+.bn-pill.bn-pill-removable { height: auto; min-height: var(--bn-control-h-sm); max-width: 100%; min-width: 0; padding-right: 0; }
+.bn-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A listing a stated fact rules out: in view, never pressable, its price struck (D29). */
+button[data-bn-ruled-out]:disabled { opacity: 0.55; background: transparent; box-shadow: none; outline: var(--bn-ring-w) dashed var(--bn-line-strong); outline-offset: calc(-1 * var(--bn-ring-w)); }
+button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through; text-decoration-thickness: 1px; }
 
 /* ---- chip: choose one of a set, filter a list ------------------------------------------- */
 .bn-chip {
@@ -1131,6 +1145,8 @@ span.bn-slot { display: inline-block; }
 .bn-tile-note::before { font-weight: 600; }
 .bn-tile-note::before, .bn-tile-say, .bn-room::before, .bn-room > * { grid-area: 1 / 1; }
 .bn-tile-say { display: block; min-width: 0; }
+/* What keeps its room and is not drawn. */
+.bn-unseen { visibility: hidden; }
 /* In a pill or a button, shorter words stand in the middle of the longer words' room. */
 .bn-pill .bn-room, .bn-btn .bn-room { text-align: center; }
 /* THE ACTION IS A `Button` WORN AS A LINK IN THE NOTE'S OWN LINE, so a note that gains or loses it
