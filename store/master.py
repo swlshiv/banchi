@@ -1046,20 +1046,32 @@ def layout_before_s(made: Optional[dict], layout, div) -> Optional[List]:
     return None
 
 
-def made_before_deletes(events) -> Optional[dict]:
-    """The `resectioned` line that `layout_before_s` reads, out of one box's lines, newest first.
+def made_before_deletes(events, div: float) -> Tuple[Optional[dict], float]:
+    """The `resectioned` line that `layout_before_s` reads, out of one box's lines, newest first,
+    and the key that the divider `div` has now.
     A delete of the box's newest card writes such a line too (`freed`, `Inventory.release_slot`).
     It is no press of `S` and no edit, so it is not the answer: its moves are made on the layouts
-    of the line before it, which then names the dividers as they stand."""
-    moves = []
+    of the line before it, which then names the dividers as they stand. A screen that did not see
+    the delete still names the divider that line added by an old key, so `div` follows it too."""
+    freed = []
     for event in events:
         if not event.get("freed"):
-            for move in reversed(moves):
-                for end in ("sections_from", "sections_to"):
-                    event = {**event, end: [move.get(d, d) for d in event.get(end) or []]}
-            return event
-        moves.append(dict(zip(event.get("sections_from") or [], event.get("sections_to") or [])))
-    return None
+            was, now = event.get("sections_from") or [], event.get("sections_to") or []
+            # Each divider the line added, under every key it has had since.
+            trails = [[d] for d in now if d not in was]
+            for delete in reversed(freed):
+                start, end = delete.get("sections_from") or [], delete.get("sections_to") or []
+                # A rewrite with no line of its own, such as a re-space, ends what an old key names.
+                if start != now:
+                    trails = []
+                move, now = dict(zip(start, end)), end
+                for side in ("sections_from", "sections_to"):
+                    event = {**event, side: [move.get(d, d) for d in event.get(side) or []]}
+                for trail in trails:
+                    trail.append(move.get(trail[-1], trail[-1]))
+            return event, next((trail[-1] for trail in trails if div in trail), div)
+        freed.append(event)
+    return None, div
 
 
 def happened_in(event: dict, box: int) -> bool:

@@ -1798,6 +1798,9 @@ export function CaptureScreen() {
 
   
   const [boxRecords, setBoxRecords] = useState<BoxRow[]>([])
+  /* The rows on screen now, for a write that reads one after an await. */
+  const boxRecordsRef = useRef(boxRecords)
+  boxRecordsRef.current = boxRecords
   /* The box list was not read: the Box field says so and asks again. */
   const [boxesFailed, setBoxesFailed] = useState(false)
   const [boxesAsk, setBoxesAsk] = useState(0)
@@ -1874,7 +1877,7 @@ export function CaptureScreen() {
   const [boxReads, setBoxReads] = useState(0)
 
   /* THE WHOLE BOX LIST, READ. A failed read keeps the rows on screen. `wanted` is false once the caller no longer
-     wants the answer. */
+     wants the answer. Answers the rows it read, or nothing. */
   const readBoxes = useCallback(
     async (wanted: () => boolean = () => true) => {
       setBoxReads((n) => n + 1)
@@ -1886,6 +1889,7 @@ export function CaptureScreen() {
         setBoxesSeen(true)
         setBoxesFailed(false)
         setPickReadFailed(false)
+        return answer.boxes
       } catch {
         // The field degrades to numbers. `boxesSeen` stays false on purpose — a restored box must
         // never be judged against a list that did not arrive.
@@ -2184,11 +2188,21 @@ export function CaptureScreen() {
     pendingDividerRef.current = value
     writeSession(SESSION_KEYS.pendingDivider, value === null ? null : JSON.stringify(value))
   }, [])
+
+  /** THE DEVICE-MEMORY KEY FOR THIS BOX'S PICK — `bid` where the store gave one (D145/D153),
+   *  because a box NUMBER is reused and a `bid` never is; the box number itself where it did
+   *  not, which is the same fallback `CaptureSetup.bid` already reads as "no id to give". */
+  const sectionPickKey = useCallback(
+    (forBox: number, bid: number | null) => (bid !== null ? `bid:${bid}` : `box:${forBox}`),
+    [],
+  )
   /* A delete of the box's newest card can move a divider down. What is held under its old key follows it: `U`'s aim,
-   * the counted cards, the landed and kept steps, the note's sections and the strip. Then the box is read again. */
+   * the counted cards, the landed and kept steps, the note's sections and the strip. Then the box is read again, and
+   * the section pick follows under the box's new layout token. */
   const followDividers = useCallback(
-    (of: number, moved: readonly DividerMove[] | undefined) => {
+    async (of: number, moved: readonly DividerMove[] | undefined) => {
       if (moved === undefined) return
+      const left = boxRecordsRef.current.find((record) => record.box === of)
       const now = (div: string) => moved.find((move) => move.from === div)?.to ?? div
       // One new entry for one old, whoever holds it, and the marks on a card go with it.
       const made = new Map<Spot, Spot>()
@@ -2245,9 +2259,20 @@ export function CaptureScreen() {
             : { ...shot, card: { ...shot.card, section_div: now(shot.card.section_div) } },
         ),
       )
-      void readBoxes()
+      const read = (await readBoxes())?.find((record) => record.box === of)
+      if (left === undefined || read === undefined) return
+      /* The new token is taken only where this move is all that changed the dividers. After any other change the
+       * pick stays under its old token, and the next press finds it gone. */
+      const keys = (spans: readonly SectionDetail[] = []) => spans.map((entry) => entry.div).join()
+      if (keys(left.sections_detail?.map(span)) !== keys(read.sections_detail)) return
+      const key = sectionPickKey(of, left.bid ?? null)
+      const stored = storedSectionPicks()[key]
+      if (stored === undefined || stored.token !== (left.layout_token ?? null)) return
+      const div = now(stored.div)
+      rememberSectionPick(key, { ...stored, div, token: read.layout_token ?? null })
+      if (boxNowRef.current === of) setSelectedDiv((pick) => (pick === stored.div ? div : pick))
     },
-    [readBoxes, setPendingDivider],
+    [readBoxes, sectionPickKey, setPendingDivider],
   )
   /* THE SAME FINDING'S OTHER HALF: A U PRESSED WHILE AN S IS STILL IN FLIGHT MUST NEVER FALL
    * THROUGH TO `undoBack` — that deletes a real card, and there is no capture yet for a
@@ -2827,14 +2852,6 @@ export function CaptureScreen() {
    *  server's own `layout_token_required` reads through the same fallback a `section_gone`
    *  does below. */
   const layoutToken = currentBoxRecord?.layout_token
-
-  /** THE DEVICE-MEMORY KEY FOR THIS BOX'S PICK — `bid` where the store gave one (D145/D153),
-   *  because a box NUMBER is reused and a `bid` never is; the box number itself where it did
-   *  not, which is the same fallback `CaptureSetup.bid` already reads as "no id to give". */
-  const sectionPickKey = useCallback(
-    (forBox: number, bid: number | null) => (bid !== null ? `bid:${bid}` : `box:${forBox}`),
-    [],
-  )
 
   /** null MEANS "THE LAST SECTION" — the default, and the one value that sends no `section`
    *  field at all (I1: byte-identical to a capture before this feature existed). A picked
@@ -4869,7 +4886,8 @@ export function CaptureScreen() {
             // row's own "next card N" stayed one too high until the next `GET /boxes` — the
             // number every other "next card" on this screen now also reads (D313's one number).
             if (target.sectionDiv !== null) patchSectionCount(target.box, target.sectionDiv, -1)
-            followDividers(target.box, undone.dividers_moved)
+            // Awaited while busy, so no press is aimed by a pick that has not followed its box yet.
+            await followDividers(target.box, undone.dividers_moved)
           } catch (err) {
             // STOP, do not carry on down the plan. The next card is only undoable because
             // this one was going to be gone, so continuing would aim at a card that is no
@@ -5192,7 +5210,7 @@ export function CaptureScreen() {
         // THE SAME FIX AS `undoBack`'s: this card also leaves its section, so the section's
         // own count comes back down with it.
         if (target.sectionDiv !== null) patchSectionCount(target.box, target.sectionDiv, -1)
-        followDividers(target.box, result.dividers_moved)
+        await followDividers(target.box, result.dividers_moved)
         setRevision((prev) => prev + 1)
         setReplayed(null)
         setUndoNote({

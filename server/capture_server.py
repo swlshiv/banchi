@@ -14797,7 +14797,9 @@ def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dic
     """`DELETE /boxes/<box>/sections?div=<divider_key>`: take out the divider S made (UN-15).
 
     The capture screen's `U` after `S`. `div` is the key `POST /boxes/<box>/sections`
-    answered with, the last entry of its `sections`. `Inventory.close_section` removes that
+    answered with, the last entry of its `sections`. A delete of the box's newest card may have
+    moved that divider since, and the old key still names it (`store/master.py`
+    `made_before_deletes`). `Inventory.close_section` removes that
     one divider and moves no other. It refuses as 409 `divider_built_on` when `div` is not the
     last divider any more (a dividers-editor save came between) or a card on hand stands
     behind it. A missing or non-numeric `div` is a 400 `div_required`, and an unknown box a
@@ -14826,8 +14828,8 @@ def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dic
             if leaving:
                 made = Store().newest_event(lambda event: master.happened_in(event, box))
             else:
-                made = master.made_before_deletes(
-                    e for e in Store().named_events(RESECTIONED) if e.get("box") == box
+                made, key = master.made_before_deletes(
+                    (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), key
                 )
         except (files.StoreError, OSError, ValueError, sqlite3.Error):
             raise BadRequest(
