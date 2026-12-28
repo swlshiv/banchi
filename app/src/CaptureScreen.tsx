@@ -2362,16 +2362,16 @@ export function CaptureScreen() {
   const busyRef = useRef(false)
 
   
-  const [restored] = useState(readSessionCaptures)
-  const captureNames = useRef(new Map(restored.flatMap(({ id, name }) => (name === null ? [] : [[id, name] as const]))))
-  const captureIdRef = useRef<string | null>(restored[0]?.id ?? null)
+  const [leftUnsaved] = useState(readSessionCaptures)
+  const captureNames = useRef(new Map(leftUnsaved.flatMap(({ id, name }) => (name === null ? [] : [[id, name] as const]))))
+  const captureIdRef = useRef<string | null>(leftUnsaved[0]?.id ?? null)
   /* Saves out: captures whose frame is grabbed and whose answer has not come. `busyRef` covers only
    * the grab, so with the dispenser dealing one photo may be unsaved while the next is taken.
    * `unsavedIds` holds each such capture's id in capture order; `captureIdRef` (and the stored key)
    * is the OLDEST of them, the one a reload could still need to resend. `applyTail` makes answers
    * land in capture order even when saves return out of order. */
   const savesOut = useRef(0)
-  const unsavedIds = useRef<string[]>(restored.map(({ id }) => id))
+  const unsavedIds = useRef<string[]>(leftUnsaved.map(({ id }) => id))
   const heldSaves = useRef<HeldSave[]>([])
   /** The one answer to "is a photo held unsaved?": Capture, Start, Resume and Section all ask it. */
   const photoHeld = useCallback(() => heldSaves.current.length > 0, [])
@@ -2430,9 +2430,9 @@ export function CaptureScreen() {
   const [noCardDealt, setNoCardDealt] = useState(false)
 
   
-  const [carried, setCarried] = useState(restored.length)
-  /* Ids are answered oldest first, so those still carried are the last ones restored. */
-  const carriedName = carried === 0 ? null : (restored[restored.length - carried]?.name ?? null)
+  const [carried, setCarried] = useState(leftUnsaved.length)
+  /* Ids are answered oldest first, so those still carried are the last ones left from before the reload. */
+  const carriedName = carried === 0 ? null : (leftUnsaved[leftUnsaved.length - carried]?.name ?? null)
 
   /** The one writer of the unsaved capture ids: ref first, store second, never one without the
    *  other. The key holds every unsaved id and its card's name, oldest first; the ref holds the oldest,
