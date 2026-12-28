@@ -37,7 +37,7 @@ from cli import runs
 from identify.matchconst import UNREAD_EMPTY_SLOT
 from pipeline import corpus, games, join, orders, pricing, routing, sendguard, setnames, tcgcsv, variant
 from pipeline import skus as skus_walk
-from pipeline.identity_binding import claims_disagree
+from pipeline.identity_binding import claims_disagree, set_hint_replaced
 from store import files, master, photos, queues
 from store.cache import ENGINE_MATCHER
 from store.session import Store
@@ -470,12 +470,21 @@ def one_signal(engine: Optional[str], card: Optional[master.Card]) -> bool:
     return engine == ENGINE_MATCHER and not (card is not None and card.sku)
 
 
-def accepted_set(saved, card: Optional[master.Card], number: Optional[str]) -> Optional[str]:
+def box_lines(snapshot) -> Callable[[str], Sequence[dict]]:
+    """`(position) -> the history lines of that position's box`, each box read once."""
+    read = functools.cache(lambda box: snapshot.events_at(f"{box}/1"))
+    return lambda place: read(str(place).split("/", 1)[0])
+
+
+def accepted_set(
+    saved, card: Optional[master.Card], number: Optional[str], lines_of: Optional[Callable[[str], Sequence[dict]]],
+) -> Optional[str]:
     """The set of the free reader's ACCEPTED read, which breaks a set tie (D333), or None. `saved` is
-    the cache's answer at the card's place and `number` the number being joined. A read the free reader
-    did not accept is not one: its answer is the paid read's, or carries a `second_look`. None too where
-    the answer is for another card, game or number, or the card holds a product. The one home of that
-    rule, for every builder of `join.IdentifiedCard` that routes."""
+    the cache's answer at the card's place, `number` the number being joined and `lines_of` the history
+    (`box_lines`). A read the free reader did not accept is not one: its answer is the paid read's, or
+    carries a `second_look`. None too where the answer is for another card, game or number, the card
+    holds a product, its set hint was replaced, or no history is given to ask that. The one home of
+    that rule, for every builder of `join.IdentifiedCard` that routes."""
     if saved is None or saved.engine != ENGINE_MATCHER or saved.second_look is not None:
         return None
     if card is None or card.sku or saved.cid not in (None, card.cid):
@@ -485,6 +494,8 @@ def accepted_set(saved, card: Optional[master.Card], number: Optional[str]) -> O
         return None
     said = saved.identification
     if join.number_index_key(said.get("number") or "") != join.number_index_key(number or ""):
+        return None
+    if lines_of is None or set_hint_replaced(lines_of(card.key), card.key, card.captured_at, events_at=lines_of):
         return None
     return said.get("set") or None
 
@@ -2702,6 +2713,7 @@ def _resolve(
     views = box_views(snapshot.inventory, boxes=run_boxes)
 
     refusals = claim_refusals(snapshot, for_send=for_send)
+    lines_of = box_lines(snapshot)
 
     # Grouped by game as they are built: each game's cards walk their own catalog and
     # nobody else's, which is the partition D25 asks for. Within a game the payload's
@@ -2870,7 +2882,7 @@ def _resolve(
                 photo=record.get("photo"),
                 set_hint=record.get("set_hint"),
                 set_code=identification.get("set_code"),
-                accepted_set=accepted_set(saved, held, number),
+                accepted_set=accepted_set(saved, held, number, lines_of),
                 # Backfilled above, where the catalog partition needed it first. A GAME
                 # STRING NOBODY REGISTERED IS CARRIED THROUGH UNCHANGED, not coerced:
                 # `join.lookup_for` refuses it by name.
@@ -3284,6 +3296,7 @@ def _row_probe(snapshot) -> Callable[[master.Card], bool]:
     send then says so itself. Nothing is read until a card is asked about, and each list once."""
     refusals = functools.cache(lambda: claim_refusals(snapshot, for_send=True))
     views = functools.cache(lambda box: box_views(snapshot.inventory, boxes={box}))
+    lines_of = box_lines(snapshot)
 
     @functools.cache
     def policy() -> Tuple[Decimal, pricing.Rule, str]:
@@ -3310,7 +3323,7 @@ def _row_probe(snapshot) -> Callable[[master.Card], bool]:
         if rows is None:
             return False
         try:
-            built = requeue.identified(card, views(card.box), snapshot.cache.get(card.key))
+            built = requeue.identified(card, views(card.box), snapshot.cache.get(card.key), lines_of)
             if built is None:
                 return False
             # The cut-off the send routes by (`cli/requeue.py` `policy_of`).

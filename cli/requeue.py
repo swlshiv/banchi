@@ -318,7 +318,7 @@ class NoEvidenceRecorded(Exception):
 
 
 def identified(
-    card: master.Card, views: Dict[int, join.BoxView], saved=None
+    card: master.Card, views: Dict[int, join.BoxView], saved=None, lines_of=None
 ) -> Optional[join.IdentifiedCard]:
     """The `IdentifiedCard` `cli/resolve.py:load` would have built, from the store instead.
 
@@ -359,7 +359,8 @@ def identified(
     about what they are. One reading in, one verdict out.
 
     `saved` is the cache's answer at the card's place. An accepted free read breaks a set tie with
-    its own set, which the card does not carry (`run_resolve.accepted_set`, D333).
+    its own set, which the card does not carry (`run_resolve.accepted_set`, D333). `lines_of` is the
+    history that rule asks (`run_resolve.box_lines`): without it the read settles nothing.
 
     A CARD THE STORE HAS NO READING FOR IS REFUSED RATHER THAN GUESSED AT — the caller files
     it as `no_reading` (unbound, blank) or `no_evidence` (bound, `read_*` never recorded —
@@ -396,7 +397,7 @@ def identified(
         photo=card.photo,
         set_hint=card.set_hint,
         set_code=card.read_set_code,
-        accepted_set=run_resolve.accepted_set(saved, card, number),
+        accepted_set=run_resolve.accepted_set(saved, card, number, lines_of),
         game=game,
         rarity_claim=run_resolve._rarity_claim(card.rarity_claim),
         # OFF THE CARD, WITH NO FALLBACK — the docstring's rule applied to the fifth field.
@@ -448,12 +449,14 @@ def plan(
     basis: str = pricing.BASIS_MARKET,
     review_below: str = routing.CONFIDENCE_LOW,
     cache=None,
+    lines_of=None,
     standing: frozenset = frozenset(),
     refusals=None,
 ) -> RefreshPlan:
     """Re-resolve every open entry against `catalogs`, and say what that would change.
 
     `cache` is the store's saved answers: it says who read a card (`run_resolve.one_signal`).
+    `lines_of` is the store's history (`run_resolve.box_lines`), which `run_resolve.accepted_set` asks.
     `standing` is the join's own set of warnings it may not release (`cmd_join.standing_audit`).
     `refusals` is the join's own test for a listing a claim took off (`run_resolve.claim_refusals`).
 
@@ -508,7 +511,7 @@ def plan(
             continue
         saved = cache.get(position) if cache is not None else None
         try:
-            built = identified(card, views, saved)
+            built = identified(card, views, saved, lines_of)
         except NoEvidenceRecorded:
             out.skipped.append(Skipped(position, queue_name, NO_EVIDENCE, game))
             continue

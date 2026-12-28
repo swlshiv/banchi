@@ -25,6 +25,8 @@ Plan: docs/specs/multi-game.md#12-the-printed-set-code (python)
 - The codes are rows of `set_aliases`, so a typed hint reads them too. No typed answer differs on the fixture's set names.
 - Only an accepted free read counts. A read that the free reader did not accept says nothing about the set.
   `cli/resolve.py` `accepted_set` holds this rule.
+- A card whose set hint was emptied or changed takes no set from its free read. The free reader reads a hinted card
+  against that one set, so the read may only repeat the old hint. The card's history says that the hint changed.
 - A blank or unknown code, or a source that names no candidate set, settles nothing.
 - A set hint that names another set than the code or the free read sends the card to review. So do a code and a
   free read that name different sets.
