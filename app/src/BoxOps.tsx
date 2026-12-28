@@ -2079,7 +2079,7 @@ function ReleaseListings({
       const said = (next: string) => noAnswerFailure(err, () => unconfirmedWrite(thing, next))
       /* A Release that was written leaves the box no Release row, so this names a figure the sheet always draws. */
       setTrouble(said('Check Listing-held above to see what the store holds now.'))
-      if (!gotNoAnswer(err)) return
+      if (gotNoAnswer(err)) return
       /* It may have been written, so the plan on screen is old: no row of it stands while the store is asked again. */
       setPlan(null)
       const read = await getBoxListings(box).catch(() => null)
