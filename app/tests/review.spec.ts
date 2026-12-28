@@ -557,7 +557,7 @@ test('the Review card in a tall window keeps the whole file', async ({ page }) =
   await expectWidePhoto(photo, 'the Review card in a tall window')
 })
 
-test('the next card is fetched ahead at the size the tall window draws', async ({ page }) => {
+test('the next two cards are fetched ahead at the size the tall window draws', async ({ page }) => {
   const asked: URL[] = []
   page.on('request', (request) => {
     const url = new URL(request.url())
@@ -566,10 +566,31 @@ test('the next card is fetched ahead at the size the tall window draws', async (
   const paths = (width: string | null) =>
     [...new Set(asked.filter((url) => url.searchParams.get('width') === width).map((url) => url.pathname))].sort()
   await open(page)
-  await expect.poll(() => paths('960').length, { message: 'at the desk the card and the next one are fetched' }).toBe(2)
-  const both = paths('960')
+  await expect.poll(() => paths('960').length, { message: 'at the desk the card and the next two are fetched' }).toBe(3)
+  await afterPaint(page)
+  const all = paths('960')
+  expect(all, 'the fetch ahead is held to two cards, never the whole queue').toHaveLength(3)
   await setViewport(page, TALL)
-  await expect.poll(() => paths(null), { message: 'in a tall window both are fetched whole' }).toEqual(both)
+  await expect.poll(() => paths(null), { message: 'in a tall window all three are fetched whole' }).toEqual(all)
+})
+
+/* The rows a card with none offered is answered from come out of the export (`GET /review/<box>/<index>/catalog`). */
+test('the catalog rows of the next two cards are asked for before he gets there', async ({ page }) => {
+  const sent = await open(page, [REVIEW[0] as Entry, entry(2, 'no_catalog_row', null, []), entry(3, 'no_catalog_row', null, []), entry(4, 'no_catalog_row', null, [])])
+  const asked = () => [...new Set(sent.flatMap((one) => /\/review\/2\/(\d+)\/catalog/.exec(one.url)?.[1] ?? []))].sort()
+
+  await expect.poll(asked, { message: 'the export rows of the next two cards are not asked for ahead' }).toEqual(['2', '3'])
+  await afterPaint(page)
+  expect(asked(), 'the fetch ahead is held to two cards').toEqual(['2', '3'])
+
+  const never = gate()
+  await page.route(/\/catalog\?/, async (route) => {
+    await never.promise
+    await route.fallback()
+  })
+  await page.keyboard.press('1')
+  await expect(page.locator('.review-candidate').first(), 'the next card is not drawn whole: its rows wait for a second read').toBeVisible()
+  never.release()
 })
 
 /** Takes over the requests for a whole photograph. A sized one goes to the stub under it. */
@@ -1232,8 +1253,8 @@ function gate(): { promise: Promise<void>; release: () => void } {
   return { promise, release }
 }
 
-/* `docs/specs/undo.md` §10 and D329: U takes a press while an answer is out, instead of dropping it. The reversal goes at the
- * receipt that was newest when U was pressed, once the answer ahead of it has saved. */
+/* `docs/specs/undo.md` §10 and D329: U takes a press while an answer is out, instead of dropping it. The newest press is the
+ * answer still on its way, so the reversal is of that one, and it goes out once that answer has saved. */
 test('U during a held answer waits for it: the receipt reads queued, and one reversal of that receipt goes out on release', async ({ page }) => {
   const held = gate()
   const sent = await open(page, REVIEW, [], CATALOG_ROWS, (path) => (path === '/review/2/2/answer' ? held.promise : null))
@@ -1247,6 +1268,7 @@ test('U during a held answer waits for it: the receipt reads queued, and one rev
 
   await page.locator('.review-candidate').first().click()
   await expect.poll(() => posts().length, 'the second answer is out and held').toBe(2)
+  await expect(page.locator('.review-receipt'), 'the answer on its way is not the newest recent answer').toContainText(/Card 2(?!\d)/)
 
   await page.keyboard.press('u')
   await expect(receipt, 'the receipt U will reverse reads queued, not dropped').toHaveAttribute('data-busy', 'queued')
@@ -1255,7 +1277,8 @@ test('U during a held answer waits for it: the receipt reads queued, and one rev
 
   held.release()
   await expect.poll(() => undos().length, 'the queued U sends its reversal once the answer ahead has saved').toBe(1)
-  expect(undos()[0]?.url, 'the reversal is of the first answer, the receipt that was newest when U was pressed').toContain('/review/2/14/answer')
+  expect(undos()[0]?.url, 'the reversal is of the newest press, the answer that was on its way when U was pressed').toContain('/review/2/2/answer')
+  await expect(page.locator('.review-photo'), 'the card whose answer was taken back is not on screen again').toHaveAttribute('alt', /Card 2$/)
 })
 
 test('control: a U pressed while a reversal is out sends nothing, and the next answer goes out alone', async ({ page }) => {
@@ -1312,6 +1335,334 @@ test('U during a held answer leaves the receipt Undo where it was', async ({ pag
 
   held.release()
   await expect.poll(() => posts().filter((s) => (s.body as { undo?: boolean } | null)?.undo === true).length, 'the queued U sends its reversal on release').toBe(1)
+})
+
+/* -------------------------------------------- the next card never waits for the save (D004, D028, D029, D167, D329) */
+
+/** A card of its own, at its own place, with two listings of its own. */
+const queued = (at: number): Entry => entry(at, 'set_ambiguous', '10.00', [candidate(at * 2, '10.00'), candidate(at * 2 + 1, '12.00')])
+const TWELVE = Array.from({ length: 12 }, (_, at) => queued(at + 1))
+const skuOf = (at: number, listing: 1 | 2 = 1) => queued(at).candidates[listing - 1]?.sku ?? ''
+const answered = (at: number, listing: 1 | 2 = 1) => `answer ${at} ${skuOf(at, listing)}`
+
+const refusedWith = (code: string, message: string): Reply => ({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
+
+/** What one request does: wait, then take the write (nothing named), refuse it (`reply`), or give no answer, with the
+ *  write made (`wrote`) or not (`lost`). `attempt` counts the requests with the same words. */
+type Fate = { hold?: Promise<void>; reply?: Reply; lost?: true; wrote?: true }
+
+/** The store behind the answer, close and group routes, in the shapes the server replies with. `wire` is what reached it,
+ *  in order; `held` is what it ends up holding, by card number; `most()` is the most requests that were out at once. */
+async function answerStore(page: Page, fate: (words: string, attempt: number) => Fate | undefined = () => undefined) {
+  const wire: string[] = []
+  const held = new Map<number, string>()
+  let out = 0
+  let most = 0
+  await page.route(/\/(answer|group-answer|stand-down|retire)$/, async (route) => {
+    const path = new URL(route.request().url()).pathname
+    const body = route.request().postDataJSON() as { sku?: string; condition?: string; undo?: boolean; reason?: string; answers?: { box: number; index: number; sku: string; condition: string }[] }
+    const at = Number(/\/(\d+)\/[a-z-]+$/.exec(path)?.[1] ?? 0)
+    const act = path.endsWith('/group-answer') ? 'group' : path.endsWith('/stand-down') ? 'stand_down' : path.endsWith('/retire') ? 'retire' : 'answer'
+    const words = act === 'group' ? `group ${body.answers?.map((one) => one.index).join(',')}` : body.undo === true ? `undo ${at}` : act === 'answer' ? `answer ${at} ${body.sku}` : `${act} ${at}`
+    wire.push(words)
+    out += 1
+    most = Math.max(most, out)
+    const does = fate(words, wire.filter((one) => one === words).length) ?? {}
+    if (does.hold !== undefined) await does.hold
+    out -= 1
+    if (does.reply !== undefined) return route.fulfill(does.reply)
+    if (does.lost === true) return route.abort('connectionreset')
+    if (body.undo === true) held.delete(at)
+    else if (act === 'group') for (const one of body.answers ?? []) held.set(one.index, one.sku)
+    else held.set(at, act === 'answer' ? (body.sku ?? '') : act)
+    if (does.wrote === true) return route.abort('connectionreset')
+    const restores_to = { sku: null, condition: null, set_name: null, rarity: null }
+    const one = { position: `2/${at}`, box: 2, index: at, name: null }
+    const reply =
+      act === 'group'
+        ? {
+            answered: body.answers?.map(({ box, index }) => `${box}/${index}`),
+            count: body.answers?.length,
+            reason: 'rarity_claim_mismatch',
+            results: body.answers?.map(({ box, index, sku, condition }) => ({ position: `${box}/${index}`, box, index, sku, condition, restores_to, review_cleared: true, parked_cleared: false, name: null })),
+          }
+        : act === 'stand_down'
+          ? { ...one, stood_down: true, undone: false, reason: body.reason, queue_reason: 'set_ambiguous', queues_cleared: ['review'], reversible: true }
+          : act === 'retire'
+            ? { ...one, undone: false, state: 'retired', previous_state: 'identified', restores_to: 'identified', reason: body.reason }
+            : body.undo === true
+              ? { ...one, undone: true, sku: null, condition: null, restores_to: null, review_reopened: true, parked_reopened: false }
+              : { ...one, answered: `2/${at}`, undone: false, sku: body.sku, condition: body.condition, restores_to, review_cleared: true, parked_cleared: false }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reply) })
+  })
+  return { wire, held, most: () => most }
+}
+
+const onCard = (page: Page, at: number, why: string) =>
+  expect(page.locator('.review-photo'), why).toHaveAttribute('alt', `The card photographed at Box 2 · Section 1 · Card ${at}`)
+
+/** Presses a listing's key on card `at`, and waits for the card after it. */
+async function pressOn(page: Page, at: number, listing: 1 | 2 = 1): Promise<void> {
+  await page.keyboard.press(String(listing))
+  await onCard(page, at + 1, `the press on card ${at} was not taken while a save was out`)
+}
+
+const progress = (page: Page) => page.locator('.review-progress-text')
+const sessionRows = (page: Page) => page.locator('.review-session-row')
+
+test('ten answers in a row with slow saves are all taken, and the store gets them one at a time in the order pressed', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, () => ({ hold: slow.promise }))
+  const presses = Array.from({ length: 10 }, (_, at) => [at + 1, at % 2 === 0 ? 1 : 2] as const)
+
+  await onCard(page, 1, 'the queue does not open on its first card')
+  for (const [at, listing] of presses) await pressOn(page, at, listing)
+  await expect(progress(page), 'the count does not follow the presses').toContainText('Progress 10 of 12')
+  expect(store.wire, 'only the first save is out while it has not answered').toEqual([answered(1)])
+  await page.locator('.review-queue-toggle').click()
+  await expect(sessionRows(page), 'a pressed card is not held in the recent answers').toHaveCount(10)
+  await expect(sessionRows(page).filter({ hasText: 'Saving' }), 'a card the store does not have is not shown as Saving').toHaveCount(10)
+
+  slow.release()
+  await expect.poll(() => store.wire.length, 'a press never reached the store').toBe(10)
+  await expect(sessionRows(page).filter({ hasText: 'Answered as' }), 'a saved card is not shown as answered').toHaveCount(10)
+  expect(store.wire, 'the saves are not in the order of the presses').toEqual(presses.map(([at, listing]) => answered(at, listing)))
+  expect([...store.held], 'the store does not end up holding what was pressed').toEqual(presses.map(([at, listing]) => [at, skuOf(at, listing)]))
+  expect(store.most(), 'two saves were out at once').toBe(1)
+})
+
+test('a recent answer reads Saving until the store has it, then as answered', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  await answerStore(page, () => ({ hold: slow.promise }))
+
+  await pressOn(page, 1)
+  const receipt = page.locator('.review-receipt')
+  await expect(receipt, 'a card on its way has no row in the recent answers').toContainText('Saving')
+  await expect(receipt, 'the row says it is done before the store has it').not.toContainText(/answered|saved/i)
+
+  slow.release()
+  await expect(receipt, 'a saved card does not read as answered').toContainText('Answered as')
+  await expect(receipt, 'a saved card still reads Saving').not.toContainText('Saving')
+})
+
+test('a save refused in the middle brings that card back with the reason, and the others are saved', async ({ page }) => {
+  const slow = gate()
+  const why = 'Box 2, Section 1, Card 3 still has a copy live on TCGplayer under its current listing. Take that listing down on TCGplayer. Then on the Runs screen press Refresh, and in the sheet that opens press Match the store. Then answer again.'
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words) => ({ hold: slow.promise, ...(words === answered(3) ? { reply: refusedWith('old_sku_still_live', why) } : {}) }))
+
+  for (const at of [1, 2, 3, 4, 5]) await pressOn(page, at)
+  await expect(progress(page)).toContainText('Progress 5 of 12')
+  slow.release()
+
+  await expect.poll(() => store.wire.length, 'a refusal stopped the saves behind it').toBe(5)
+  await onCard(page, 3, 'the refused card is not at the front of what is left')
+  await expect(page.locator('.review-card'), 'the card does not say why it came back').toContainText('still has a copy live on TCGplayer')
+  await expect(progress(page), 'the count did not go back').toContainText('Progress 4 of 12')
+  await page.locator('.review-queue-toggle').click()
+  await expect(sessionRows(page)).toHaveCount(4)
+  await expect(sessionRows(page).filter({ hasText: /Card 3(?!\d)/ }), 'a refused card still stands as a recent answer').toHaveCount(0)
+  expect([...store.held.keys()]).toEqual([1, 2, 4, 5])
+})
+
+test('a save with no answer is sent once more, before the saves behind it', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words, attempt) => (words !== answered(1) ? undefined : attempt === 1 ? { lost: true } : { hold: slow.promise }))
+
+  await pressOn(page, 1)
+  await expect.poll(() => store.wire, 'a save with no answer was not sent again').toEqual([answered(1), answered(1)])
+  await pressOn(page, 2)
+  expect(store.wire, 'a later save did not wait behind the second send').toEqual([answered(1), answered(1)])
+
+  slow.release()
+  await expect.poll(() => store.wire).toEqual([answered(1), answered(1), answered(2)])
+  await expect.poll(() => [...store.held.keys()]).toEqual([1, 2])
+  await expect(page.locator('.review-refusal'), 'a save that went through the second time is reported as trouble').toHaveCount(0)
+  await onCard(page, 3, 'a saved card came back')
+})
+
+test('a save with no answer twice says so on its card, is not sent a third time, and stops nothing else', async ({ page }) => {
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words) => (words === answered(1) ? { lost: true } : undefined))
+
+  await page.keyboard.press('1')
+  await expect.poll(() => store.wire, 'a save with no answer was not sent once more').toEqual([answered(1), answered(1)])
+  await onCard(page, 1, 'the card with no answer is not back to be seen')
+  const card = page.locator('.review-card')
+  await expect(card, 'the card does not say that the save got no answer').toContainText(/did not confirm|no answer|may or may not/i)
+  await expect(card, 'a lost save may have written').not.toContainText('Nothing was written')
+  await expect(page.locator('.review-receipt').filter({ hasText: 'Answered' }), 'the card reads as answered with no answer from the store').toHaveCount(0)
+
+  await page.keyboard.press('s')
+  await onCard(page, 2, 'the card with no answer holds the queue')
+  await pressOn(page, 2)
+  await expect.poll(() => store.wire).toEqual([answered(1), answered(1), answered(2)])
+})
+
+test('a second send that finds the first one written does not bring the card back', async ({ page }) => {
+  await open(page, TWELVE)
+  const already = 'Box 2, Section 1, Card 1 has already been answered and is no longer in a queue. Reload the queue — the answer may have come from the other device.'
+  const store = await answerStore(page, (words, attempt) => (words !== answered(1) ? undefined : attempt === 1 ? { wrote: true } : { reply: refusedWith('already_answered', already) }))
+
+  await page.keyboard.press('1')
+  await expect.poll(() => store.wire.length, 'a save with no answer was not sent once more').toBe(2)
+  await pressOn(page, 2)
+  await expect.poll(() => [...store.held.keys()]).toEqual([1, 2])
+  await expect(page.locator(VIEW), 'his own lost save is reported as someone else, or as not written').not.toContainText(/other device|nothing was written/i)
+})
+
+test('U takes back an answer still waiting to be sent, and nothing is sent for it', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words) => (words === answered(1) ? { hold: slow.promise } : undefined))
+
+  await pressOn(page, 1)
+  await pressOn(page, 2)
+  await page.keyboard.press('u')
+  await onCard(page, 2, 'the card whose waiting answer was taken back is not on screen at once')
+  await expect(progress(page)).toContainText('Progress 1 of 12')
+
+  slow.release()
+  await pressOn(page, 2, 2)
+  await expect.poll(() => store.wire, 'the answer taken back before it was sent reached the store').toEqual([answered(1), answered(2, 2)])
+})
+
+test('the Undo of a saved answer is taken while a later save is out, and runs behind it', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words) => (words === answered(2) ? { hold: slow.promise } : undefined))
+
+  await pressOn(page, 1)
+  await expect.poll(() => store.held.size).toBe(1)
+  await pressOn(page, 2)
+  await page.locator('.review-queue-toggle').click()
+  const undo = sessionRows(page).filter({ hasText: /Card 1(?!\d)/ }).getByRole('button', { name: 'Undo' })
+  await expect(undo, 'the Undo of a saved answer is locked by the save that is out').toBeEnabled()
+  await undo.click()
+  expect(store.wire, 'the reversal did not wait its turn').toEqual([answered(1), answered(2)])
+
+  slow.release()
+  await expect.poll(() => store.wire).toEqual([answered(1), answered(2), 'undo 1'])
+  await expect.poll(() => [...store.held.keys()]).toEqual([2])
+})
+
+test('a group answer pressed while one of its cards is saving waits for it, says so, and leaves that card out', async ({ page }) => {
+  const slow = gate()
+  await open(page, [uniform(1), uniform(2), uniform(3), TWO_ROW_ODD_ONE])
+  const store = await answerStore(page, (words) => (words === 'answer 1 9100001' ? { hold: slow.promise } : undefined))
+
+  await pressOn(page, 1)
+  await page.keyboard.press('g')
+  await expect(page.locator('.review-group'), 'G is not taken while a save is out').toContainText('Answer all 2 together')
+  await page.keyboard.press('Enter')
+  await expect(page.locator(VIEW), 'the group answer does not say that it waits').toContainText(/Waits for .* to save/)
+  expect(store.wire, 'the group answer did not wait for the save before it').toEqual(['answer 1 9100001'])
+
+  slow.release()
+  await expect.poll(() => store.wire, 'the waiting group answer was dropped').toEqual(['answer 1 9100001', 'group 2,3'])
+  await expect.poll(() => [...store.held.keys()]).toEqual([1, 2, 3])
+})
+
+test('a reload pressed while a save is out waits for it and says so', async ({ page }) => {
+  const slow = gate()
+  let reads = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/queues')) reads += 1
+  })
+  await open(page, TWELVE)
+  await answerStore(page, () => ({ hold: slow.promise }))
+  await pressOn(page, 1)
+  const before = reads
+
+  await page.keyboard.press('r')
+  await expect.soft(page.locator(VIEW), 'the reload does not say that it waits').toContainText(/Waits for .* to save/)
+  expect(reads, 'the queues were read before the store had the answer').toBe(before)
+
+  slow.release()
+  await expect.poll(() => reads, 'the waiting reload was dropped').toBe(before + 1)
+})
+
+test('a paid read pressed while a save is out waits for it and says so', async ({ page }) => {
+  const slow = gate()
+  await waiting(page, 12)
+  await runsReads(page, PAST, keysOf(12))
+  await paidWait(page, keysOf(12))
+  const spends = await spendRoute(page, { cards: 12 })
+  await open(page, TWELVE)
+  await answerStore(page, () => ({ hold: slow.promise }))
+  await pressOn(page, 1)
+
+  await press(page).click()
+  await expect.soft(page.locator(VIEW), 'the paid read does not say that it waits').toContainText(/Waits for .* to save/)
+  expect(spends.length, 'the paid read went out while an answer was still out').toBe(0)
+
+  slow.release()
+  await expect.poll(() => spends.length, 'the waiting paid read was dropped').toBe(1)
+})
+
+/* The line holds the page until each write is answered (`holdUnload`), and a move to another screen asks nothing,
+ * because the write goes on there (`useLeaveWarning.ts`). */
+test('leaving the screen with a save out keeps the save, and coming back does not ask that card again', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, () => ({ hold: slow.promise }))
+  await pressOn(page, 1)
+
+  const asks = await page.evaluate(() => {
+    const leaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leaving)
+    return leaving.defaultPrevented
+  })
+  expect(asks, 'a reload with a save out does not ask first').toBe(true)
+
+  await page.evaluate(() => (window.location.hash = '#/gallery'))
+  await expect(page.locator(VIEW)).toHaveCount(0)
+  await page.evaluate(() => (window.location.hash = '#/review'))
+  await expect(page.locator('.review-card')).toBeVisible()
+  /* The server still lists card 1: it does not have the answer yet. */
+  await onCard(page, 2, 'a card whose answer is still saving is asked again')
+  await pressOn(page, 2)
+
+  slow.release()
+  await expect.poll(() => store.wire, 'a save was lost on the way out and back').toEqual([answered(1), answered(2)])
+})
+
+test('a close and a retirement leave the next card ready at once', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, () => ({ hold: slow.promise }))
+
+  await page.keyboard.press('x')
+  await page.keyboard.press('1')
+  await onCard(page, 2, 'the closed card stays until the store answers')
+  await page.keyboard.press('x')
+  await page.keyboard.press('4')
+  await onCard(page, 3, 'the retired card stays until the store answers')
+  await pressOn(page, 3)
+
+  slow.release()
+  await expect.poll(() => store.wire).toEqual(['stand_down 1', 'retire 2', answered(3)])
+})
+
+test('a skip, the search and a listing from it are taken while a save is out', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, () => ({ hold: slow.promise }))
+  await pressOn(page, 1)
+
+  await page.keyboard.press('s')
+  await onCard(page, 3, 'S is not taken while a save is out')
+  await page.keyboard.press('l')
+  const found = page.locator('.review-candidate[data-from="catalog"]').first()
+  await expect(found, 'the search does not open while a save is out').toBeVisible()
+  await found.click()
+  await onCard(page, 4, 'a listing from the search is not taken while a save is out')
+
+  slow.release()
+  await expect.poll(() => store.wire).toEqual([answered(1), `answer 3 ${CATALOG_ROWS[0]?.sku}`])
 })
 
 test('finding #10 (the Opus review round) — the receipt reserves its own row, and nothing else moves (D313)', async ({
@@ -3414,7 +3765,7 @@ test('a double press spends once', async ({ page }) => {
   expect(spends).toHaveLength(1)
 })
 
-test('the reason lens is disabled while an answer is in flight', async ({ page }) => {
+test('the reason lens stays usable while an answer is out', async ({ page }) => {
   await open(page)
   let release: () => void = () => undefined
   const held = new Promise<void>((resolve) => {
@@ -3431,9 +3782,9 @@ test('the reason lens is disabled while an answer is in flight', async ({ page }
   const trigger = page.locator('.review-filters .bn-filterbar-trigger')
   await expect(trigger).toBeEnabled()
   await page.locator('.review-candidate').first().click()
-  await expect(trigger).toBeDisabled()
+  await expect(page.locator('.review-photo')).toHaveAttribute('alt', /Card 2$/)
+  await expect(trigger, 'a save that is out locks the screen').toBeEnabled()
   release()
-  await expect(trigger).toBeEnabled()
 })
 
 /* ------------------------------------------------------------ the route from Capture to Review (D291)
