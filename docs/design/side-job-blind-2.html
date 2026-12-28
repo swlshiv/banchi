@@ -35,14 +35,14 @@ section:focus-visible{outline:none}
 kbd{font:700 11px/16px system-ui,sans-serif;min-width:18px;padding:0 4px;border:1px solid currentColor;border-radius:4px;text-align:center;opacity:.75}
 
 /* mock frame */
-#frame{height:32px;display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-3);border-bottom:1px dashed var(--line-2);font-size:11px;white-space:nowrap;background:var(--surface-2)}
+#frame{height:32px;display:flex;align-items:center;gap:var(--space-1);padding:0 var(--space-2);border-bottom:1px dashed var(--line-2);font-size:11px;white-space:nowrap;background:var(--surface-2)}
 #frame b{font-size:11px}
 #frame .grp{display:flex;align-items:center;gap:2px}
-#frame button{padding:2px 5px;border-radius:4px;font-size:11px}
+#frame button{padding:2px 4px;border-radius:4px;font-size:11px}
 #frame button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
 #frame .x{padding:2px 4px;opacity:.6}
 #frame .opt{display:flex;align-items:center;border:1px solid var(--line-2);border-radius:var(--radius);padding:0 1px}
-#frame .opt button{padding:1px 6px}
+#frame .opt button{padding:1px 4px}
 .tagchip{border:1px dashed var(--ink-2);border-radius:4px;padding:0 6px;line-height:16px;color:var(--ink-2)}
 .tag{position:absolute;z-index:40;border:1px dashed var(--ink);background:var(--surface);border-radius:4px;padding:0 6px;font-size:11px;line-height:16px;pointer-events:none;display:none}
 body.tags .tag{display:block}
@@ -73,6 +73,8 @@ body.tags .tag{display:block}
 .chip.orders{width:152px;border-radius:var(--radius) 0 0 var(--radius)}
 .status{display:flex;align-items:center;gap:var(--space-1);width:184px;height:36px;padding:0 var(--space-1);border:1px solid var(--line);border-inline-start:0;white-space:nowrap}
 .status .ans{display:flex;align-items:center;justify-content:center;gap:var(--space-2);flex:1;height:28px;border-radius:4px;border:1px solid var(--line-2);font-weight:700}
+.status .ans .spin{flex:none}
+.status .ans kbd{font-weight:700}
 .status .ans.hot{border-color:var(--job);background:color-mix(in srgb,var(--job) var(--tint),var(--surface));color:var(--job);font-weight:800}
 .status .ans[aria-expanded="true"]{border-color:var(--job);box-shadow:var(--glow)}
 .status .last{flex:1;text-align:center;color:var(--ink-2)}
@@ -86,16 +88,15 @@ body.tags .tag{display:block}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* list */
-.grid-row{display:grid;grid-template-columns:28px 24px minmax(0,1fr) 136px 72px 96px 96px 48px 72px 88px 88px 220px;column-gap:var(--space-2);align-items:center;padding:0 var(--space-4)}
+.grid-row{display:grid;grid-template-columns:28px 26px minmax(0,1fr) 128px 72px 96px 96px 64px 72px 88px 88px 352px;column-gap:var(--space-2);align-items:center;padding:0 var(--space-4)}
 .lhead{height:28px;font-size:11px;color:var(--ink-2);border-bottom:1px solid var(--line)}
 .r{text-align:right}
 .row{height:44px;border-bottom:1px solid var(--line);white-space:nowrap}
-.row .card-art{width:24px}
-.pic{display:block;width:24px;border-radius:4px;cursor:zoom-in}
-.row.chosen .pic .card-art{width:26px;margin-inline-start:-1px}
-.bench-list .row.chosen .pic .card-art{width:22px;margin-inline-start:0}
+.row .card-art{width:26px}
+:root[data-theme="dark"] .row .card-art{filter:brightness(1.3) saturate(1.25)}
+.pic{display:block;width:26px;border-radius:4px;cursor:zoom-in}
 .pic:hover .card-art{box-shadow:0 0 0 2px var(--ink)}
-.lookbtn{display:flex;align-items:center;gap:var(--space-1);height:28px;padding:0 var(--space-2);border:1px solid var(--line-2);border-radius:var(--radius);font-weight:700}
+.lookbtn{display:flex;align-items:center;justify-content:center;gap:var(--space-1);height:28px;padding:0 var(--space-2);border:1px solid var(--line-2);border-radius:var(--radius);font-weight:700}
 .row .nm{font-weight:650;font-size:14px;overflow:hidden;text-overflow:ellipsis}
 .row .dim{color:var(--ink-2)}
 .row .n{font-size:11px;color:var(--ink-2)}
@@ -105,20 +106,25 @@ body.tags .tag{display:block}
 .row .price{height:28px;width:100%;border:1px solid var(--line-2);border-radius:var(--radius);background:var(--surface);text-align:right;padding:0 var(--space-2);font-weight:700}
 .row.done .price{border-color:transparent;background:transparent}
 .row.chosen{background:var(--surface-chosen);box-shadow:inset 6px 0 0 var(--ink)}
-.have{height:28px;width:100%;text-align:right;border-radius:var(--radius);font-weight:800;border:1px solid transparent;padding:0 var(--space-2);color:var(--job-count)}
-.row.chosen .have{border-color:var(--job-count)}
-.end{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2);min-width:0}
+.have{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-1);height:28px;width:100%;border-radius:var(--radius);font-weight:800;border:1px solid transparent;padding:0 var(--space-2);color:var(--job-count)}
+.row.chosen .have{border-color:var(--job-count);padding:0 var(--space-1) 0 var(--space-2);justify-content:space-between}
+.end{display:grid;grid-template-columns:144px 72px 120px;gap:var(--space-2);justify-content:end;align-items:center;min-width:0}
+.end>.mail{grid-column:1;grid-row:1;justify-self:end}
+.end>.lookbtn{grid-column:2;grid-row:1}
+.end>.holdbtn,.end>.heldmark{grid-column:3;grid-row:1;justify-content:center}
 .holdbtn{display:flex;align-items:center;gap:var(--space-1);height:28px;padding:0 var(--space-2);border:1px solid var(--job-hold);color:var(--job-hold);border-radius:var(--radius);font-weight:700}
-.mail{display:flex;align-items:center;gap:var(--space-1);height:28px;padding:0 var(--space-2);border-radius:var(--radius);font-weight:700;font-size:12px;border:1px solid var(--job);color:var(--job);white-space:nowrap}
+.mail{display:flex;align-items:center;justify-content:center;gap:var(--space-2);height:28px;min-width:64px;padding:0 var(--space-2);border-radius:var(--radius);font-weight:700;font-size:12px;border:1px solid var(--job);color:var(--job);white-space:nowrap}
+.mail svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .heldmark{display:flex;align-items:center;gap:var(--space-1);height:28px;padding:0 var(--space-2);border-radius:var(--radius);font-weight:800;font-size:12px;background:var(--job-hold);color:var(--on-job);white-space:nowrap;box-shadow:var(--glow)}
+.heldmark i{width:8px;height:12px;border-inline:3px solid currentColor;flex:none}
 .heldmark:hover{outline:2px solid var(--ink);outline-offset:1px}
 .row.isheld .sug,.row.isheld .today{text-decoration:line-through;color:var(--ink-2)}
-.mail.new{background:var(--job);color:var(--on-job);box-shadow:var(--glow);font-size:15px}
+.mail.new{background:var(--job);color:var(--on-job);box-shadow:var(--glow)}
 .changed-have{color:var(--job-orders);font-weight:800}
 
 /* AROUND THE ROW: the chosen row and its job are one outlined shape */
 .hang{position:absolute;left:0;right:0;z-index:10;display:flex;flex-direction:column;background:color-mix(in srgb,var(--job) var(--tint),var(--surface));border:2px solid var(--job);border-inline-start-width:6px;box-shadow:var(--glow)}
-.hang.up{flex-direction:column-reverse}
+.hang.up.foot{flex-direction:column-reverse}
 .rowring{position:absolute;left:0;right:0;height:44px;z-index:12;pointer-events:none;border:2px solid var(--job);border-inline-start-width:6px;box-shadow:var(--glow)}
 .over{position:absolute;left:0;right:0;z-index:10;background:color-mix(in srgb,var(--job) var(--tint),var(--surface));border:2px solid var(--job);border-inline-start-width:6px}
 
@@ -137,6 +143,7 @@ body.tags .tag{display:block}
 .btn.danger.go{background:var(--danger);color:var(--on-job)}
 .btn[aria-disabled="true"]{border-style:dashed;color:var(--ink-2);cursor:not-allowed}
 .btn[aria-pressed="true"]{background:var(--job);border-color:var(--job);color:var(--on-job)}
+.btn.toggle[aria-pressed="true"]{background:color-mix(in srgb,var(--job) 22%,var(--surface));color:var(--ink)}
 .seg{display:flex;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--radius);padding:2px;gap:var(--space-1)}
 .seg button{height:26px;padding:0 var(--space-2);border-radius:4px;font-weight:600}
 .seg button[aria-pressed="true"]{background:color-mix(in srgb,var(--job) 22%,var(--surface));box-shadow:inset 0 0 0 1px var(--job)}
@@ -171,27 +178,31 @@ body.tags .tag{display:block}
 
 /* box, seen from the side: the front card of each section, then one edge for each card */
 .boxside{display:flex;align-items:stretch;gap:var(--space-1);flex:1;min-height:0;border-bottom:8px solid var(--job);padding:0 var(--space-1)}
-.sect{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:var(--space-2);min-width:0;padding:var(--space-2);border:1px solid var(--line-2);border-bottom:0;border-radius:var(--radius) var(--radius) 0 0;background:var(--surface);text-align:left}
+.sect{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:var(--space-2);min-width:104px;padding:var(--space-2);border:1px solid var(--line-2);border-bottom:0;border-radius:var(--radius) var(--radius) 0 0;background:var(--surface);text-align:left}
 .sect .tabn{flex:none;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.sect .key{position:absolute;inset:var(--space-2) var(--space-1) auto auto}
+.sect.picking .key{visibility:hidden}
 .sect .front{width:68px}
 .sect .comb{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);column-gap:1px;align-items:end;width:100%;height:40px;flex:none}
 .sect .comb i{display:block;height:28px;background:var(--line-2)}
 .sect .comb i.gone{height:40px;background:var(--job)}
-.sect .cl{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:var(--space-2);white-space:nowrap}
+.sect .cl{display:flex;flex-wrap:nowrap;align-items:baseline;column-gap:var(--space-2);white-space:nowrap}
 .sect .cnt{font-size:24px;font-weight:800;line-height:1}
 .sect .sold{font-size:11px;font-weight:700;color:var(--job)}
-.sect[aria-pressed="true"]{border:2px solid var(--job);background:color-mix(in srgb,var(--job) 20%,var(--surface));box-shadow:var(--glow)}
+.sect[aria-pressed="true"]{border:2px solid var(--job);border-bottom:0;padding:7px 7px 8px;background:color-mix(in srgb,var(--job) 20%,var(--surface));box-shadow:var(--glow)}
 .sect:hover{border-color:var(--job)}
-.sect.new{border-style:dashed;align-items:center;justify-content:center;width:80px;flex:none;font-weight:800;color:var(--job)}
+.sect.new{border-style:dashed;align-items:center;justify-content:center;width:128px;flex:none;font-weight:800;color:var(--job)}
 .sect.new b{font-size:28px;line-height:1}
-.sect.fresh{width:128px;flex:none;justify-content:center;border-color:var(--job)}
+.sect.fresh{width:128px;flex:none;align-items:center;justify-content:center;border-color:var(--job);border-style:dashed}
+.sect.fresh .cnt{color:var(--ink-2)}
 .sect.fresh .field{width:100%}
 .sect.none{flex:1;align-items:center;justify-content:center;border-style:dashed}
 .acts{display:flex;align-items:center;gap:var(--space-3);height:32px;flex:none;white-space:nowrap}
 .acts .why{color:var(--ink-2)}
 .acts .sep{margin-inline-start:auto}
 .acts .btn,.ways .btn{justify-content:center}
-.free{width:240px}.letgo{width:176px}.ways{display:flex;gap:var(--space-3);width:264px}.ways .btn{flex:1}
+.free{width:272px}.letgo{width:176px}.ways{display:flex;gap:var(--space-2);width:320px}.ways .btn{flex:1}
+.namebox{display:flex;align-items:center;gap:var(--space-2)}
 .movelbl{width:184px;overflow:hidden;text-overflow:ellipsis;font-size:14px;font-weight:600}
 .ghost{visibility:hidden}
 
@@ -228,10 +239,17 @@ body.tags .tag{display:block}
 .tile .place em.yours{background:var(--ink);color:var(--surface)}
 .tile:hover,.tile:focus-visible,.tile.cur{border-color:var(--job);outline:2px solid var(--job);outline-offset:-1px;box-shadow:var(--glow)}
 .tiles.compact{grid-template-columns:repeat(var(--cols,7),minmax(0,1fr));grid-auto-rows:84px;overflow-y:auto;overscroll-behavior:contain;flex:none;padding:0 2px;scroll-snap-type:y mandatory}
-.tiles.compact .tile{flex-direction:row;gap:var(--space-2);align-items:center;padding:2px var(--space-1);scroll-snap-align:start}
+.tiles.compact .tile{flex-direction:row;gap:var(--space-2);align-items:center;padding:2px var(--space-2) 2px var(--space-1);scroll-snap-align:start}
 .tiles.compact .tile .card-art{width:52px;align-self:center;margin:0}
 .tiles.compact .tile>div{display:flex;flex-direction:column;min-width:0;flex:1}
 .tiles.compact .tile .whyline b{font-size:13px}
+
+.scroller{position:relative;flex:none}
+.rail{position:absolute;top:0;bottom:0;right:-11px;width:6px;border-radius:4px;background:var(--line-2);cursor:pointer}
+.rail[hidden]{display:none}
+.rail i{position:absolute;left:0;right:0;min-height:24px;border-radius:4px;background:var(--job)}
+.tally{display:flex;align-items:baseline;gap:var(--space-3);margin-inline-start:auto}
+.tally .range{font-size:15px;font-weight:800;color:var(--job);min-width:112px;text-align:right}
 
 /* one card, large: the card shown is the only card any press here touches */
 .cv{display:flex;gap:var(--space-6);flex:1;min-height:0}
@@ -248,15 +266,22 @@ body.tags .tag{display:block}
 .cvacts{display:flex;gap:var(--space-2);flex-wrap:wrap;align-content:flex-end;min-height:32px}
 .cvacts .holdbtn{height:32px}
 .cvacts .field{flex:1;min-width:120px}
-.cvacts.reasons{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-1)}
+.cvacts.reasons{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-2);margin-block-start:var(--space-1)}
+.cv.busy .prices{margin-block-start:0}
 .cvacts.reasons .btn{padding:0 var(--space-1);gap:var(--space-1);justify-content:center;font-size:12px}
 .cvacts.reasons .field,.cvacts.reasons .wide2{grid-column:span 2}
 .chart{flex:1;min-width:0;position:relative;border-inline-start:1px solid var(--line-2)}
-.chart svg{position:absolute;inset:0;width:100%;height:100%}
-.chart .lab{position:absolute;font-size:11px;font-weight:700;white-space:nowrap}
+.plot{position:absolute;left:64px;right:64px;top:12px;bottom:24px}
+.plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.plot .lab{position:absolute;font-size:12px;font-weight:800;line-height:18px;white-space:nowrap;transform:translateY(-50%)}
+.plot .past{right:calc(100% + 8px);color:var(--ink-2)}
+.plot .now,.plot .sugg{left:calc(100% + 8px)}
+.plot .sugg{border:1px dashed currentColor;border-radius:4px;padding:0 var(--space-1);line-height:16px}
+.plot .dot{position:absolute;right:-5px;width:10px;height:10px;border-radius:50%;transform:translateY(-50%)}
+.axis{position:absolute;left:64px;right:64px;bottom:0;display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:var(--ink-2)}
 
 /* overview of a long list, on the other side of the row, two rows tall */
-.ov{display:flex;gap:var(--space-2);height:100%;padding:var(--space-1) var(--space-4) var(--space-1) var(--space-3)}
+.ov{display:flex;gap:var(--space-2);height:100%;padding:var(--space-1) var(--space-4) var(--space-1) 0}
 .ovbox{display:flex;flex-direction:column;justify-content:center;gap:var(--space-1);text-align:left;padding:var(--space-1) var(--space-2);border-radius:var(--radius);border:1px solid var(--line);background:var(--surface);min-width:0}
 .ovbox[aria-pressed="true"]{border:2px solid var(--job);box-shadow:var(--glow)}
 .ovbox:hover{border-color:var(--job)}
@@ -264,9 +289,10 @@ body.tags .tag{display:block}
 .ovbox .h b{font-size:20px;font-weight:800;line-height:1}
 .comb2{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);column-gap:1px;height:36px}
 .comb2 i{display:block;background:color-mix(in srgb,var(--job) var(--a),var(--surface))}
-.ovkey{display:flex;flex-direction:column;justify-content:center;gap:var(--space-1);flex:none;width:112px;font-size:11px;font-weight:700}
+.ovkey{display:flex;flex-direction:column;justify-content:center;gap:var(--space-1);flex:none;width:144px;padding-inline-start:var(--space-3);font-size:11px;font-weight:700}
+.ovkey b{font-size:15px;font-weight:800;color:var(--job)}
 .ovkey span{display:flex;align-items:center;gap:var(--space-2)}
-.ovkey i{width:12px;height:16px;background:color-mix(in srgb,var(--job) var(--a),var(--surface))}
+.ovkey i{width:12px;height:12px;background:color-mix(in srgb,var(--job) var(--a),var(--surface))}
 
 /* BENCH BELOW */
 .bench-list .row{height:38px}
@@ -304,9 +330,7 @@ body.tags .tag{display:block}
 .bench .sect .comb{height:20px}.bench .sect .comb i{height:14px}.bench .sect .comb i.gone{height:20px}
 .bench .tiles:not(.compact){grid-auto-rows:auto}
 .bench .photos .card-art{width:40px}.bench .photos{grid-template-columns:repeat(19,40px)}
-.bench .facts{gap:var(--space-1);width:368px}.bench .facts h2{font-size:20px}.bench .facts .where{font-size:15px}.bench .prices b{font-size:18px}
-.holdpane{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3)}
-.holdpane button{height:auto;font-size:24px;justify-content:center}
+.bench .facts{gap:var(--space-1);width:400px}.bench .prices{margin-block-start:0}.bench .cvacts.reasons{gap:var(--space-1);margin:0}.bench .cvacts.reasons .btn{height:28px}.bench .cvacts.reasons .field{height:28px}.bench .facts h2{font-size:20px}.bench .facts .where{font-size:15px}.bench .prices b{font-size:18px}
 
 .choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:var(--space-3);flex:1;min-height:0}
 .choices .btn{height:auto;justify-content:center;font-size:18px}
@@ -334,14 +358,13 @@ body.tags .tag{display:block}
 .divider b{font-size:20px;font-weight:800;text-decoration:line-through;text-decoration-color:var(--danger);text-decoration-thickness:2px}
 .divider span{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis}
 .bench .divider b{font-size:15px}.bench .sticker{width:176px}
-.holdpane{grid-auto-rows:minmax(0,1fr);flex:1;min-height:0}
 body.no-look .lookbtn,body.no-cols .cv .chart{display:none}
 body.no-look .pic{cursor:default}
-body.no-cols .grid-row{grid-template-columns:28px 24px minmax(0,1fr) 136px 72px 48px 72px 88px 88px 220px}
+body.no-cols .grid-row{grid-template-columns:28px 26px minmax(0,1fr) 128px 72px 64px 72px 88px 88px 352px}
 body.no-cols .xtra,body.no-mail .mail.j-orders{display:none}
 .body .acts .say{font-size:14px}
 @media (max-width:820px){
-  .grid-row{grid-template-columns:28px 24px minmax(0,1fr) 48px 88px 88px 168px}
+  .grid-row{grid-template-columns:28px 26px minmax(0,1fr) 64px 88px 88px 352px}
   .grid-row>.wide{display:none}
   .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
@@ -372,10 +395,10 @@ function makeCard(i){
 }
 var CARDS=[];for(var i=1;i<=95;i++)CARDS.push(makeCard(i));
 CARDS[13]={name:"Gloamfin Leviathan",set:"Tidebound",no:"088/172",today:4.10,sug:4.95,have:3,place:"A7 \u00b7 3 \u00b7 41",noise:[.1,.4,-.3,.3,-.2,.2,.3,-.3,.2,.1,-.2,0]};
-/* the 30 days run from the price listed today to the suggested one, so the line, the two prices and the move always agree */
+/* the line runs from the price 30 days ago to today's price, and leans toward the suggestion, so the two ends and the move agree */
 function series(c){
-  var d=c.sug-c.today,amp=Math.max(Math.abs(d)*0.45,c.today*0.012);
-  return c.noise.map(function(x,k){return k===0?c.today:k===11?c.sug:c.today+d*k/11+x*amp;});
+  var d=c.sug-c.today,amp=Math.max(Math.abs(d)*0.3,c.today*0.012),from=Math.max(c.today*0.4,c.today-d*0.8);
+  return c.noise.map(function(x,k){return k===0?from:k===11?c.today:from+(c.today-from)*k/11+x*amp;});
 }
 CARDS[18].have=17;
 var MOVES=[[41,64],[3,58],[27,-47],[52,44],[8,41],[66,38],[19,-36],[73,35],[35,33],[11,31],[88,-30],[47,29],[22,28],[59,-27],[95,27],[31,26],[80,25.5]];
@@ -388,7 +411,29 @@ var STALE=[];(function(){var k=0;STALEN.forEach(function(b){for(var j=0;j<b[1];j
   var noise=[];for(var q=0;q<12;q++)noise.push((((k*31+q*17)%23)-11)/22);
   STALE.push({key:"s"+(k-1),card:{name:NAMES[(k*11)%NAMES.length],set:SETS[k%5],no:String(1+(k*29)%172).padStart(3,"0")+"/172",today:today,sug:cents(today*(1+((k*13)%30-10)/100)),have:1,place:place,noise:noise},why:d+" days",box:b[0],place:place,age:d});}});})();
 var SECTIONS=[["Holo rares",62,9],["Reverse foils",48,3],["Trainers",55,7],["Japanese",40,2],["Full arts",51,5],["Energy",37,4],["Promos",44,3],["Keepers",46,4],["Oddities",29,1]];
+/* one slot holds one card: each place on the page is handed out once, inside its section's count */
+var DOT=" \u00b7 ",TAKEN={},COPYAT={};
+function take(box,sec,pos){
+  var cap=box==="A7"?SECTIONS[sec-1][1]:60,p;pos=(pos-1)%cap+1;
+  while(TAKEN[p=box+DOT+sec+DOT+pos])pos=pos%cap+1;
+  TAKEN[p]=1;return p;
+}
+(function(){
+  function claim(c){var w=c.place.split(DOT);c.place=take(w[0],+w[1],+w[2]);}
+  claim(CARDS[13]);var two=[take("A7",3,42),take("C1",2,8)];
+  CARDS.forEach(function(c,i){if(i!==13)claim(c);});
+  STALE.forEach(function(x){claim(x.card);x.place=x.card.place;});
+  JUMPED.forEach(function(x){x.place=x.card.place;});
+  CARDS.forEach(function(c,i){
+    var at=[c.place];
+    for(var k=1;k<c.have;k++)at.push(i===13&&k<3?two[k-1]:take(BOXES[(i+k*2)%5],1+(i+k*3)%9,1+(i*5+k*17)%29));
+    COPYAT[i+1]=at;
+  });
+})();
+/* a moved section gives its cards new places, in a section of their own in the other box */
+function placeNow(p){var w=p.split(DOT),to=w[0]==="A7"?S.moved[+w[1]-1]:null;return to?to+DOT+"10"+DOT+w[2]:p;}
 var REASONS=["Damaged","Keeping it","Price later","Check it"];
+var OTHERS=["B2","B5","C1","D4"];
 var ORDERS=[["4833",2,11.40],["4832",1,4.10,true],["4831",4,22.10],["4830",1,0.99],["4829",3,8.75],["4828",7,31.00],["4827",1,14.50],["4826",2,3.20],["4825",5,19.90],["4824",1,2.10],["4823",3,44.00],["4822",2,6.60]];
 var COPIES=[["Near mint","May"],["Near mint","Aug"],["Played","Nov"]];
 function art(name,cls,style){return '<span class="card-art'+(cls?" "+cls:"")+'"'+(style?' style="'+style+'"':'')+' data-name="'+name+'" role="img" aria-label="'+name+'"></span>';}
@@ -451,12 +496,12 @@ function jobOrders(bench){
   var ways=S.view==="ways"||(S.fetch==="idle"&&!S.answer);
   var last='<span class="quiet">last '+S.last+'</span>';
   if(S.fetch==="running"){
-    j.mid='<span class="spin"></span><span class="say">Fetching '+clock()+'</span><button class="btn" data-a="stop">Stop</button><span class="quiet">Esc leaves it running</span>';
+    if(bench){j.mid='<span class="spin"></span><span class="say">Fetching '+clock()+'</span><button class="btn" data-a="stop">Stop</button><span class="quiet">Esc leaves it running</span>';j.body=waitTiles();}
+    else j.mid='<span class="quiet">Esc leaves it running</span><button class="btn" data-a="stop">Stop fetching</button>';
     j.running=true;
-    if(bench)j.body=waitTiles();
   }else if(S.fetch==="signin"){
     if(bench){j.mid=last;j.body='<div class="bigpane"><span class="huge">Sign-in ran out</span><button class="btn go" data-a="fetch">Renew and fetch <kbd>\u23ce</kbd></button></div>';}
-    else j.mid='<span class="say">Sign-in ran out</span><button class="btn go" data-a="fetch">Renew and fetch <kbd>\u23ce</kbd></button>';
+    else j.mid='<span class="quiet">nothing fetched since '+S.last+'</span><button class="btn go" data-a="fetch">Renew and fetch <kbd>\u23ce</kbd></button>';
   }else if(ways&&bench&&!S.pasteOpen){
     j.mid=last;
     j.body='<div class="choices">'+["Since last","30 days","2 years"].map(function(l,k){return '<button class="btn" data-a="since" data-v="'+k+'" aria-pressed="'+(S.since===k)+'">'+l+'</button>';}).join("")+
@@ -465,15 +510,17 @@ function jobOrders(bench){
   }else if(ways){
     j.mid=seg("since",["Since last","30 days","2 years"],S.since)+
       '<div class="seg">'+["Paid","Shipped","Cancelled"].map(function(l,k){return '<button data-a="kind" data-v="'+k+'" aria-pressed="'+S.kinds[k]+'">'+l+'</button>';}).join("")+'</div>'+
-      '<button class="btn" data-a="pasteopen" aria-pressed="'+S.pasteOpen+'">Paste text'+(S.paste&&!S.pasteOpen?" (kept)":"")+'</button><button class="btn go" data-a="fetch">Fetch newest <kbd>\u23ce</kbd></button>';
+      '<button class="btn toggle" data-a="pasteopen" aria-pressed="'+S.pasteOpen+'">Paste text'+(S.paste&&!S.pasteOpen?" (kept)":"")+'</button><button class="btn'+(S.pasteOpen?'':' go')+'" data-a="fetch">Fetch newest'+(S.pasteOpen?'':' <kbd>\u23ce</kbd>')+'</button>';
     if(S.pasteOpen){j.body='<textarea class="paste" data-f="paste" aria-label="Pasted order text" placeholder="Paste here">'+esc(S.paste)+'</textarea><div class="acts"><button class="btn go" data-a="fetch">Read the text</button></div>';j.rows=5;}
   }else if(S.answer.kind==="came"){
-    j.mid='<span class="big">12 new</span><span class="big">3 changed</span><span class="quiet">since 9:14</span><button class="btn" data-a="fetch">Fetch again</button>';
+    var sum=0,cards=0;ORDERS.forEach(function(o){cards+=o[1];sum+=o[2];});
+    if(bench)j.mid='<span class="big">12 new</span><span class="big">3 changed</span><span class="quiet">since 9:14</span><button class="btn" data-a="fetch">Fetch again</button>';
+    else j.mid='<span class="big">'+money(sum)+'</span><span class="say">'+cards+' cards to pull</span><span class="quiet">since 9:14</span><button class="btn" data-a="fetch">Fetch again</button>';
     j.body=orderTiles()+changes();j.rows=9;
   }else{
     var said=S.answer.kind==="stopped"?["Stopped","nothing fetched"]:["Nothing new","since 9:14"];
     if(bench){j.mid=last;j.body='<div class="bigpane"><span class="huge">'+said[0]+'</span><span class="quiet">'+said[1]+'</span><button class="btn go" data-a="fetch">Fetch again</button></div>';}
-    else j.mid='<span class="big">'+said[0]+'</span><span class="quiet">'+said[1]+'</span><button class="btn" data-a="fetch">Fetch again</button>';
+    else j.mid='<span class="quiet">'+said[1]+'</span><button class="btn" data-a="fetch">Fetch again</button>';
   }
   return j;
 }
@@ -495,7 +542,7 @@ function comb(n,sold){
   for(var c=0;c<n;c++)h+=at[c]?'<i class="gone"></i>':'<i></i>';
   return '<span class="comb" aria-hidden="true">'+h+'</span>';
 }
-function letBtn(){return '<button class="btn letgo" aria-disabled="true" title="Cards are still in it. Move every section out first.">Let box go</button><span class="why">not empty</span>';}
+function letBtn(){return '<button class="btn letgo" aria-disabled="true" title="Cards are still in it. Move every section out first.">Let box go <kbd>L</kbd></button><span class="why">not empty</span>';}
 /* the question replaces the sections, and its safe press sits exactly on the press that asked it */
 function askBox(left){
   var q=S.question,sec=SECTIONS[S.sect===null?3:S.sect],head,more="",acts;
@@ -507,7 +554,7 @@ function askBox(left){
   }else if(q==="move"){
     head='<b>'+sec[1]+' cards get new places</b><b class="gb">'+sec[0]+' to '+S.dest+'</b><span class="say">No undo.</span>';
     var at=S.sect===null?3:S.sect,front=art(NAMES[(at*4)%NAMES.length]);
-    more='<div class="moving"><div class="side from">'+front+'<div>'+comb(sec[1],sec[2])+'<span>A7 \u00b7 '+(at+1)+' \u00b7 1\u2013'+sec[1]+'</span></div></div><span class="arrow" aria-label="to">\u2192</span><div class="side">'+front+'<div>'+comb(sec[1],sec[2])+'<span>'+S.dest+' \u00b7 7 \u00b7 1\u2013'+sec[1]+'</span></div></div></div>';
+    more='<div class="moving"><div class="side from">'+front+'<div>'+comb(sec[1],sec[2])+'<span>A7 \u00b7 '+(at+1)+' \u00b7 1\u2013'+sec[1]+'</span></div></div><span class="arrow" aria-label="to">\u2192</span><div class="side">'+front+'<div>'+comb(sec[1],sec[2])+'<span>'+S.dest+' \u00b7 10 \u00b7 1\u2013'+sec[1]+'</span></div></div></div>';
     acts='<span class="movelbl ghost">Move '+sec[0]+' to</span><span class="ways"><button class="btn go" data-a="noask">Leave it <kbd>Esc</kbd></button></span><span class="sep"></span><button class="btn danger" data-a="do-move">Move them <kbd>\u2318\u23ce</kbd></button>';
   }else{
     head='<b class="gb">Box A7 goes</b><span class="say">Its name and '+SECTIONS.length+' place labels go for good.</span>';
@@ -521,25 +568,25 @@ function jobBox(){
   var gone=Object.keys(S.moved),left=inBox(),n=0;
   SECTIONS.forEach(function(x,k){if(!S.empty&&!S.moved[k])n++;});
   if(S.newSect&&!S.empty)n++;
-  j.mid='<input class="field name" data-f="boxName" aria-label="Box name (R)" value="'+esc(S.boxName)+'">'+(S.oldName?'<button class="btn" data-a="unname">Undo name</button>':'')+
+  j.mid='<label class="namebox"><input class="field name" data-f="boxName" aria-label="Box name, key R" value="'+esc(S.boxName)+'"><kbd>R</kbd></label>'+(S.oldName?'<button class="btn" data-a="unname">Undo name</button>':'')+
     '<span class="quiet">'+n+' sections</span>'+
     (gone.length?'<span class="say">'+movedSum()+'</span>':'');
   if(S.question){j.body=askBox(left);return j;}
   var secs=SECTIONS.map(function(x,k){
     if(S.empty||S.moved[k])return "";
-    return '<button class="sect" style="flex:'+x[1]+' 1 0" data-a="sect" data-v="'+k+'" aria-pressed="'+(S.sect===k)+'" aria-label="'+x[0]+', '+x[1]+' cards, '+x[2]+' sold"><span class="tabn">'+x[0]+'</span>'+art(NAMES[(k*4)%NAMES.length],"front")+comb(x[1],x[2])+'<span class="cl"><span class="cnt">'+x[1]+'</span><span class="sold">'+x[2]+' sold</span></span></button>';
+    return '<button class="sect'+(S.sect===null?'':' picking')+'" style="flex:'+x[1]+' 1 0" data-a="sect" data-v="'+k+'" aria-pressed="'+(S.sect===k)+'" aria-label="'+x[0]+', '+x[1]+' cards, '+x[2]+' sold"><span class="tabn">'+x[0]+'</span>'+art(NAMES[(k*4)%NAMES.length],"front")+comb(x[1],x[2])+'<span class="cl"><span class="cnt">'+x[1]+'</span><span class="sold">'+x[2]+' sold</span></span><kbd class="key">'+(k+1)+'</kbd></button>';
   }).join("");
-  if(S.newSect&&!S.empty)secs+='<label class="sect fresh"><input class="field" data-f="secName" aria-label="Name of the new section" placeholder="Name it" value="'+esc(S.secName)+'"><span class="cnt">0</span></label>';
+  var add=S.newSect?'<div class="sect fresh"><input class="field" data-f="secName" aria-label="Name of the new section" placeholder="Name it" value="'+esc(S.secName)+'"><span class="cnt">0</span><button class="btn" data-a="newsect">Undo</button></div>':'<button class="sect new" data-a="newsect"><b>+</b>Section <kbd>S</kbd></button>';
   if(S.empty)secs='<div class="sect none"><span class="say">No card is in this box.</span></div>';
-  else secs+=S.newSect?'<button class="sect new" data-a="newsect">Undo</button>':'<button class="sect new" data-a="newsect"><b>+</b>Section</button>';
+  else secs+=add;
   var acts="";
   if(!S.empty){
     if(S.sect!==null&&!S.moved[S.sect]){
-      acts='<span class="movelbl">Move '+SECTIONS[S.sect][0]+' to</span><span class="ways">'+["B2","B5","C1","D4"].map(function(x){return '<button class="btn danger" data-a="move" data-v="'+x+'">'+x+'</button>';}).join("")+'</span><button class="btn" data-a="unsect">Not now</button>';
+      acts='<span class="movelbl">Move '+SECTIONS[S.sect][0]+' to</span><span class="ways">'+OTHERS.map(function(x,k){return '<button class="btn danger" data-a="move" data-v="'+x+'"><kbd>'+(k+1)+'</kbd>'+x+'</button>';}).join("")+'</span><button class="btn" data-a="unsect">Not now <kbd>\u232b</kbd></button>';
     }else acts='<span class="why">Press a section to move it</span>';
   }
-  acts+='<span class="sep"></span>'+(S.freed?'<span class="say">'+S.freed+' freed</span>':S.empty?'':'<button class="btn danger free" data-a="ask-photos">Free '+gb()+' <span class="quiet">'+soldHere()+' sold photos</span></button>')+
-    (S.empty?(S.gone?'<span class="say">Box A7 is gone</span>':'<button class="btn danger letgo" data-a="ask-letgo">Let box go</button>'):letBtn());
+  acts+='<span class="sep"></span>'+(S.freed?'<span class="say">'+S.freed+' freed</span>':S.empty?'':'<button class="btn danger free" data-a="ask-photos">Free '+gb()+' <span class="quiet">'+soldHere()+' sold photos</span><kbd>F</kbd></button>')+
+    (S.empty?(S.gone?'<span class="say">Box A7 is gone</span>':'<button class="btn danger letgo" data-a="ask-letgo">Let box go <kbd>L</kbd></button>'):letBtn());
   j.body='<div class="boxside">'+secs+'</div><div class="acts">'+acts+'</div>';
   return j;
 }
@@ -549,14 +596,14 @@ function jobBox(){
 function heldTag(key){return S.held[key]?'<em>Held</em>':S.prices[key]?'<em class="yours">$'+esc(S.prices[key])+'</em>':'';}
 function tallTile(x){
   var c=x.card;
-  return '<button class="tile'+(S.cur===x.key?" cur":"")+'" data-a="view" data-v="'+x.key+'">'+art(c.name)+'<span class="nm">'+c.name+'</span><span class="meta">'+c.set+' \u00b7 '+c.no.slice(0,3)+'</span><span class="whyline"><b>'+x.why+'</b><span class="meta">'+x.whys.replace(/\u2192\$/,"\u2192")+'</span></span><span class="place">'+x.place+heldTag(x.key)+'</span></button>';
+  return '<button class="tile'+(S.cur===x.key?" cur":"")+'" data-a="view" data-v="'+x.key+'">'+art(c.name)+'<span class="nm">'+c.name+'</span><span class="meta">'+c.set+' \u00b7 '+c.no.slice(0,3)+'</span><span class="whyline"><b>'+x.why+'</b><span class="meta">'+x.whys.replace(/\u2192\$/,"\u2192")+'</span></span><span class="place">'+placeNow(x.place)+heldTag(x.key)+'</span></button>';
 }
 function smallTile(x){
   var c=x.card;
-  return '<button class="tile'+(S.cur===x.key&&x.copy===undefined?" cur":"")+'" data-a="view" data-v="'+x.key+'"'+(x.copy===undefined?'':' data-copy="'+x.copy+'"')+'>'+art(c.name)+'<div><span class="nm">'+c.name+'</span><span class="meta">'+c.set+' \u00b7 '+c.no.slice(0,3)+'</span><span class="whyline"><b>'+x.why+'</b><span>'+(x.whys||money(c.today))+'</span></span><span class="place">'+x.place+heldTag(x.key)+'</span></div></button>';
+  return '<button class="tile'+(S.cur===x.key&&x.copy===undefined?" cur":"")+'" data-a="view" data-v="'+x.key+'"'+(x.copy===undefined?'':' data-copy="'+x.copy+'"')+'>'+art(c.name)+'<div><span class="nm">'+c.name+'</span><span class="meta">'+c.set+' \u00b7 '+c.no.slice(0,3)+'</span><span class="whyline"><b>'+x.why+'</b><span>'+(x.whys||money(c.today))+'</span></span><span class="place">'+placeNow(x.place)+heldTag(x.key)+'</span></div></button>';
 }
 function bigCopy(x){
-  var w=x.place.split(" \u00b7 ");
+  var w=placeNow(x.place).split(DOT);
   return '<button class="tile bigcopy'+(S.copy===x.copy&&S.cur===x.key?" cur":"")+'" data-a="view" data-v="'+x.key+'" data-copy="'+x.copy+'">'+art(x.card.name)+'<div><span class="cond">'+x.why+'</span><span class="where">Box '+w[0]+', section '+w[1]+', card '+w[2]+'</span><span class="quiet">in since '+COPIES[x.copy%3][1]+'</span><span class="px">'+money(x.card.today)+'</span><span class="place">'+heldTag(x.key)+'</span></div></button>';
 }
 function byPlace(a,b){return a.place.localeCompare(b.place,undefined,{numeric:true});}
@@ -569,40 +616,41 @@ function staleList(){
 }
 function copyList(){
   var key=String(S.sel),c=cardOf(key),n=haveOf(key),t=[];
-  for(var k=0;k<n;k++)t.push({key:key,copy:k,card:c,why:COPIES[k%3][0],place:[c.place,"A7 \u00b7 3 \u00b7 42","C1 \u00b7 2 \u00b7 8"][k]||BOXES[k%5]+" \u00b7 "+(1+k%9)+" \u00b7 "+(1+(k*13)%60)});
+  for(var k=0;k<n;k++)t.push({key:key,copy:k,card:c,why:COPIES[k%3][0],place:COPYAT[S.sel][k]});
   return t;
 }
 function siblings(){return S.job==="jumped"?jumpList():S.job==="stale"?staleList():S.job==="copies"?copyList():[];}
 function grid(list,cols,h){
   var pitch=92,fit=Math.max(1,Math.floor((h+8)/pitch));
   var need=Math.ceil(list.length/cols),n=Math.min(fit,need);
-  return '<div class="tiles compact" style="--cols:'+cols+';height:'+(n*pitch-8)+'px">'+list.map(smallTile).join("")+'</div>';
+  return '<div class="scroller"><div class="tiles compact" data-n="'+list.length+'" data-cols="'+cols+'" style="--cols:'+cols+';height:'+(n*pitch-8)+'px">'+list.map(smallTile).join("")+'</div><div class="rail" aria-hidden="true" hidden><i></i></div></div>';
 }
 
 /* ---------- one card, large ---------- */
 function chart(c){
-  var g=range(c),p=g.p;
-  function y(v){return 84-(v-g.lo)/g.r*68;}
-  var pts=p.map(function(v,k){return (2+k*96/11).toFixed(2)+","+y(v).toFixed(2);}).join(" ");
-  var col="var(--"+(p[11]>=p[0]?"up":"down")+")";
-  return '<div class="chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="2" x2="98" y1="'+y(c.today)+'" y2="'+y(c.today)+'" stroke="var(--ink-2)" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><polygon points="2,100 '+pts+' 98,100" fill="'+col+'" opacity=".12"/><polyline points="'+pts+'" fill="none" stroke="'+col+'" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>'+
-    '<span class="lab quiet" style="left:12px;top:0">30 days</span><span class="lab quiet" style="left:12px;top:calc('+y(c.today)+'% '+(c.sug>=c.today?'+ 4px':'- 20px')+')">'+money(c.today)+' today</span><span class="lab" style="right:4px;top:calc('+y(c.sug)+'% '+(c.sug>=c.today?'- 20px':'+ 8px')+');color:'+col+'">'+money(c.sug)+'</span></div>';
+  var p=series(c),all=p.concat(c.sug),lo=Math.min.apply(null,all),hi=Math.max.apply(null,all),r=Math.max(hi-lo,c.today*0.12);
+  lo=(lo+hi-r)/2;
+  function y(v){return +(94-(v-lo)/r*88).toFixed(2);}
+  var pts=p.map(function(v,k){return (k*100/11).toFixed(2)+","+y(v);}).join(" ");
+  var line="var(--"+(c.today>=p[0]?"up":"down")+")",sc="var(--"+(c.sug>=c.today?"up":"down")+")";
+  var yt=y(c.today),ys=y(c.sug),tag=Math.abs(ys-yt)<10?yt+(c.sug>=c.today?-10:10):ys;
+  return '<div class="chart" role="img" aria-label="'+money(p[0])+' 30 days ago, '+money(c.today)+' now, suggested '+money(c.sug)+'"><div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,100 '+pts+' 100,100" fill="'+line+'" opacity=".12"/><line x1="0" x2="100" y1="'+ys+'" y2="'+ys+'" stroke="'+sc+'" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/><polyline points="'+pts+'" fill="none" stroke="'+line+'" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>'+
+    '<span class="dot" style="top:'+yt+'%;background:'+line+'"></span><span class="lab past" style="top:'+y(p[0])+'%">'+money(p[0])+'</span><span class="lab now" style="top:'+yt+'%">'+money(c.today)+'</span><span class="lab sugg" style="top:'+tag+'%;color:'+sc+'">'+money(c.sug)+'</span></div><div class="axis"><span>30 days ago</span><span>now</span></div></div>';
 }
-function cardView(key,h){
-  var c=cardOf(key),held=S.held[key],row=key.charAt(0)!=="s",why="",where=c.place.split(" \u00b7 ");
-  if(S.job==="jumped")why=signed(pctOf(c))+" since you listed it";
+function cardView(key,h,asking){
+  var c=cardOf(key),held=S.held[key],why="",where=placeNow(c.place).split(DOT);
+  if(S.job==="jumped")why="suggested "+signed(pctOf(c))+" from today";
   else if(S.job==="stale")why=STALE[+key.slice(1)].why+" without a new price";
-  else if(S.job==="copies"){var co=copyList()[S.copy]||copyList()[0];why=co.why+", in since "+COPIES[co.copy%3][1];where=co.place.split(" \u00b7 ");}
+  else if(S.job==="copies"){var co=copyList()[S.copy]||copyList()[0];why=co.why+", in since "+COPIES[co.copy%3][1];where=placeNow(co.place).split(DOT);}
   var acts;
   var hb='<button class="holdbtn j-hold" data-a="reasons">Hold <kbd>H</kbd></button>';
-  var goto=row&&+key!==S.sel?'<button class="btn" data-a="go" data-v="'+key+'">Go to row '+key+' <kbd>G</kbd></button>':'';
-  if(held||S.reasons){
+  var reasons=!!(held||S.reasons||asking);
+  if(reasons){
     acts='<div class="cvacts reasons j-hold">'+REASONS.map(function(r,k){return '<button class="btn" data-a="reason" data-v="'+k+'" aria-pressed="'+(!!held&&held.reason===k)+'"><kbd>'+(k+1)+'</kbd>'+r+'</button>';}).join("")+
-      '<input class="field" data-f="word" data-v="'+key+'" aria-label="A word of your own, optional" placeholder="Add a word" value="'+esc(held?held.word:S.words[key]||"")+'">'+(held?'<button class="btn wide2" data-a="unhold">Put back on sale <kbd>U</kbd></button>':'<button class="btn wide2" data-a="reasons">Not now</button>')+'</div>';
-  }else acts='<div class="cvacts">'+hb+goto+'</div>';
-  if(held&&goto)acts='<div class="cvacts">'+goto+'</div>'+acts;
-  return '<div class="cv">'+(S.c==="bench"?'':art(c.name,"big-art","width:"+Math.round(h*2/3)+"px;height:"+h+"px"))+
-    '<div class="facts"><h2>'+c.name+'</h2><span class="quiet">'+c.set+' \u00b7 '+c.no+'</span><span class="where">Box '+where[0]+', section '+where[1]+', card '+where[2]+'</span>'+(why||held?'<span class="why">'+[why,held?'held: '+REASONS[held.reason]:''].filter(Boolean).join(", ")+'</span>':'')+
+      '<input class="field" data-f="word" data-v="'+key+'" aria-label="A word of your own, optional" placeholder="Add a word" value="'+esc(held?held.word:S.words[key]||"")+'">'+(held?'<button class="btn wide2" data-a="unhold">Put back on sale <kbd>U</kbd></button>':'<button class="btn wide2" data-a="'+(asking?'close':'reasons')+'">Not now</button>')+'</div>';
+  }else acts='<div class="cvacts">'+hb+'</div>';
+  return '<div class="cv'+(reasons?' busy':'')+'">'+(S.c==="bench"?'':art(c.name,"big-art","width:"+Math.round(h*2/3)+"px;height:"+h+"px"))+
+    '<div class="facts"><h2>'+c.name+'</h2><span class="quiet">'+c.set+' \u00b7 '+c.no+'</span><span class="where">Box '+where[0]+', section '+where[1]+', card '+where[2]+'</span>'+(why?'<span class="why">'+why+'</span>':'')+
     '<div class="prices"><div><small>Today</small><b>'+money(c.today)+'</b></div><div><small>Suggested</small><b class="'+(c.sug>=c.today?"up":"down")+'" style="color:var(--'+(c.sug>=c.today?"up":"down")+')">'+money(c.sug)+'</b></div>'+
     (held?'<div><small>Your price</small><b class="quiet">off sale</b></div>':'<div><small>Your price</small><input class="price" data-f="price" data-v="'+key+'" inputmode="decimal" aria-label="Your price for '+c.name+'" placeholder="'+c.sug.toFixed(2)+'" value="'+(S.prices[key]||"")+'"></div>')+'</div>'+acts+'</div>'+chart(c)+'</div>';
 }
@@ -611,11 +659,14 @@ function walker(j,label){
   var l=siblings(),i=0;l.forEach(function(x,k){if(S.job==="copies"?x.copy===S.copy:x.key===S.shown)i=k;});
   j.nav='<button class="back" data-a="unview">\u2039 All'+label+' <kbd>\u232b</kbd></button>';
   j.mid='<button class="btn" data-a="step" data-v="-1" aria-label="Card before"'+(i===0?' aria-disabled="true"':'')+'>\u2190</button><span class="say">'+(i+1)+' of '+l.length+'</span><button class="btn" data-a="step" data-v="1" aria-label="Next card"'+(i===l.length-1?' aria-disabled="true"':'')+'>\u2192</button>';
+  var k=S.shown;
+  if(k.charAt(0)!=="s"&&+k!==S.sel)j.mid+='<button class="btn" data-a="go" data-v="'+k+'">Go to row '+k+' <kbd>G</kbd></button>';
 }
 function jobJumped(bench){
-  var h=this.h,j={hue:"count",name:"Jumped",rows:12};
+  var h=this.h,j={hue:"count",name:"Big moves",rows:12};
   if(S.shown){walker(j,"");j.body=cardView(S.shown,h);return j;}
-  j.mid='<span class="say">moved 25%+ since listed</span>'+seg("sort",["Biggest move","By box"],S.sortJ);
+  var small=bench||h<456;
+  j.mid='<span class="say">suggested 25%+ off today</span>'+seg("sort",["Biggest move","By box"],S.sortJ)+(small?'<span class="tally"><span class="range" data-what="cards"></span></span>':'');
   j.body=bench?grid(jumpList(),5,h):h>=456?'<div class="tiles">'+jumpList().map(tallTile).join("")+'</div>':grid(jumpList(),6,h);
   return j;
 }
@@ -624,24 +675,25 @@ function jobStale(bench){
   if(S.shown){walker(j,"");j.body=cardView(S.shown,h);}
   else{
     var n=staleList().length;
-    j.mid=(n<300?'<span class="big">'+n+'</span><span class="say">match</span>':'<span class="say">no new price in 90 days</span>')+'<input class="field" data-f="narrow" aria-label="Narrow by name, key /" placeholder="Type a name   /" value="'+esc(S.narrow)+'">'+seg("sort",["Oldest","By box"],S.sortS)+(S.ovbox?'<button class="btn" data-a="ovbox" data-v="">All boxes</button>':'');
+    j.mid='<input class="field" data-f="narrow" aria-label="Narrow by name, key /" placeholder="Type a name   /" value="'+esc(S.narrow)+'">'+seg("sort",["Oldest","By box"],S.sortS)+(S.ovbox?'<button class="btn" data-a="ovbox" data-v="">All boxes</button>':'')+
+      '<span class="tally">'+(n<300?'':'<span class="quiet">no new price in 90 days</span>')+(n?'<span class="range" data-what="'+(S.narrow?"match":"cards")+'">'+n+' '+(S.narrow?"match":"cards")+'</span>':'')+'</span>';
     j.body=n?grid(staleList(),bench?6:7,h):'<div class="acts"><span class="say">No card has that name.</span><button class="btn" data-a="clear">Clear</button></div>';
   }
   if(!bench)j.over=overview();
   return j;
 }
 function overview(){
-  return '<div class="ov">'+STALEN.map(function(b){
+  return '<div class="ov"><div class="ovkey"><b>Where they are</b><span><i style="--a:100%"></i>312 days</span><span><i style="--a:25%"></i>90 days</span></div>'+STALEN.map(function(b){
     var t="";STALE.forEach(function(x){if(x.box===b[0]){t+='<i style="--a:'+Math.round(25+(x.age-90)/222*75)+'%"></i>';}});
     return '<button class="ovbox" style="flex:'+b[1]+' 1 0" data-a="ovbox" data-v="'+b[0]+'" aria-pressed="'+(S.ovbox===b[0])+'"><span class="h"><b>'+b[0]+'</b><span>'+b[1]+' cards</span></span><span class="comb2" aria-hidden="true">'+t+'</span></button>';
-  }).join("")+'<div class="ovkey"><span><i style="--a:100%"></i>312 days</span><span><i style="--a:25%"></i>90 days</span></div></div>';
+  }).join("")+'</div>';
 }
 function jobCopies(bench){
   var h=this.h,j={hue:"count",name:"Copies",rows:4,mid:""};
   var l=copyList(),n=l.length;
-  if(S.shown){walker(j," copies");j.body=cardView(S.shown,h);j.rows=8;return j;}
+  j.rows=99;
+  if(S.shown){walker(j," copies");j.body=cardView(S.shown,h);return j;}
   j.body=n>3?grid(l,bench?5:7,h):'<div class="bigcopies">'+l.map(bigCopy).join("")+'</div>';
-  j.rows=n>3?99:6;
   return j;
 }
 function jobCard(){
@@ -652,11 +704,11 @@ function jobCard(){
 function jobHold(bench){
   var key=String(S.sel),h=S.held[key];
   var j={hue:"hold",name:h?"Held":"Hold back",rows:1,right:!bench};
+  if(bench){j.mid="";j.body=cardView(key,this.h,true);return j;}
   var keys=REASONS.map(function(r,k){return '<button class="btn" data-a="reason" data-v="'+k+'" aria-pressed="'+(!!h&&h.reason===k)+'"><kbd>'+(k+1)+'</kbd>'+r+'</button>';}).join("");
   var word='<input class="field" data-f="word" data-v="'+key+'" aria-label="A word of your own, optional" placeholder="Add a word" value="'+esc(h?h.word:S.words[key]||"")+'">';
   var undo=h?'<button class="btn" data-a="unhold">Put back on sale <kbd>U</kbd></button>':'';
-  if(bench){j.mid=word+undo;j.body='<div class="holdpane">'+keys+'</div>';}
-  else j.mid=undo+word+keys;
+  j.mid=undo+word+keys;
   return j;
 }
 var JOBS={orders:jobOrders,box:jobBox,jumped:jobJumped,stale:jobStale,copies:jobCopies,hold:jobHold,card:jobCard};
@@ -665,16 +717,18 @@ function fitRows(count,cols,room){
   var k=Math.max(1,Math.min(Math.ceil(count/cols),Math.floor((room*RH-60)/92)));
   return Math.min(room,Math.ceil((k*92+60)/RH));
 }
-function copyRows(room){var n=haveOf(String(S.sel));return n>3?fitRows(n,7,room):6;}
+function copyRows(room){var n=haveOf(String(S.sel)),card=Math.min(8,room);return n>3?Math.max(card,fitRows(n,7,room)):card;}
 /* rows is what a job asks for; n is what it gets, and h the height left under its head */
 function build(bench,avail){
-  var rows={jumped:12,stale:avail,card:8,copies:S.shown?8:copyRows(avail)}[S.job];
+  var rows={jumped:12,stale:avail,card:8,copies:copyRows(avail)}[S.job];
   var n=Math.min(rows||avail,avail);
   return JOBS[S.job].call({h:bench?280:n*RH-4-40-24},bench);
 }
 function backBtn(){return '<button class="back" data-a="close" aria-label="Close and go back to row '+S.sel+'">\u21a9 row '+S.sel+' <kbd>Esc</kbd></button>';}
 
 /* ---------- list ---------- */
+function icon(d){return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="'+d+'"/></svg>';}
+var ICON={came:icon("M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 14h11"),warn:icon("M8 2 14.5 13.5h-13zM8 6.5v3M8 11.6v.1"),none:icon("M3 8.5 6.5 12 13 4.5")};
 function range(c){
   var p=series(c),lo=Math.min.apply(null,p),hi=Math.max.apply(null,p),r=Math.max(hi-lo,c.today*0.12);
   return {p:p,lo:(lo+hi-r)/2,r:r};
@@ -684,41 +738,36 @@ function spark(c){
   var pts=p.map(function(v,k){return (k*8+2)+","+(22-(v-g.lo)/g.r*18).toFixed(1);}).join(" ");
   return '<svg width="92" height="24" aria-hidden="true"><polyline points="'+pts+'" fill="none" stroke="var(--'+(p[11]>=p[0]?"up":"down")+')" stroke-width="2" stroke-linejoin="round"/></svg>';
 }
-var COLS='<span class="r">#</span><span></span><span>Card</span><span class="wide">Set</span><span class="wide">Number</span><span class="wide xtra">Where</span><span class="wide xtra">30 days</span><span class="r">Have</span><span class="r wide">Today</span><span class="r">Suggested</span><span class="r">Your price</span><span></span>';
+var COLS='<span class="r">#</span><span></span><span>Card <kbd>\u2191\u2193</kbd></span><span class="wide">Set</span><span class="wide">Number</span><span class="wide xtra">Where</span><span class="wide xtra">30 days</span><span class="r">Have</span><span class="r wide">Today</span><span class="r">Suggested</span><span class="r">Your price</span><span></span>';
 function rowHtml(n,bench){
   var c=CARDS[n-1],ch=n===S.sel,held=S.held[n],price=S.prices[n];
-  var hv=S.sold&&n===14?'<span class="changed-have">3\u21922</span>':String(c.have);
-  var end="";
-  if(held)end='<button class="heldmark j-hold" data-a="heldrow" data-v="'+n+'" title="Change the reason or put it back on sale">Held: '+REASONS[held.reason]+' <kbd>H</kbd></button>';
+  var hv=S.sold&&n===14?'<span class="changed-have">3\u21922</span>':'<span>'+c.have+'</span>';
+  var slot="",look="",hb="";
+  if(held)hb='<button class="heldmark j-hold" data-a="heldrow" data-v="'+n+'" aria-label="Held: '+REASONS[held.reason]+'. Change it or put it back on sale, key H" title="Held. Change the reason or put it back on sale"><i></i>'+REASONS[held.reason]+' <kbd>H</kbd></button>';
   if(ch){
-    var mail="";
     if(!S.job&&!bench){
       var note=function(mark,name,cls){return '<button class="mail j-orders'+(cls||"")+'" data-a="answer" aria-label="'+name+', key N" title="'+name+'">'+mark+' <kbd>N</kbd></button>';};
-      if(S.fetch==="running")mail=note('<span class="spin"></span>',"Fetching orders");
-      else if(S.fetch==="signin")mail=note("!","Sign-in ran out"," new");
-      else if(S.answer&&!S.answer.seen)mail=note("\u2193",S.answer.kind==="came"?"New orders came":"Nothing new"," new");
+      if(S.fetch==="running")slot=note('<span class="spin"></span>',"Fetching orders");
+      else if(S.fetch==="signin")slot=note(ICON.warn,"Sign-in ran out"," new");
+      else if(S.answer&&!S.answer.seen)slot=S.answer.kind==="came"?note(ICON.came,"New orders came"," new"):note(ICON.none,"Nothing new"," new");
     }
-    if(S.back!==null&&S.sel!==S.back.sel)mail='<button class="mail j-count" data-a="return">Back to row '+S.back.sel+' <kbd>\u232b</kbd></button>';
-    var look=mail?'':'<button class="lookbtn" data-a="look" data-v="'+n+'">Look <kbd>V</kbd></button>';
-    if(!held)end=(mail||look)+'<button class="holdbtn j-hold" data-a="open" data-v="hold">Hold <kbd>H</kbd></button>';
-    else end=(mail||'<button class="lookbtn" data-a="look" data-v="'+n+'">Look <kbd>V</kbd></button>')+end;
+    if(S.back!==null&&S.sel!==S.back.sel)slot='<button class="mail j-count" data-a="return">Back to row '+S.back.sel+' <kbd>\u232b</kbd></button>';
+    look='<button class="lookbtn" data-a="look" data-v="'+n+'">Look <kbd>V</kbd></button>';
+    if(!held)hb='<button class="holdbtn j-hold" data-a="open" data-v="hold">Hold <kbd>H</kbd></button>';
   }
   return '<div class="grid-row row'+(ch?" chosen":"")+(held?" isheld":"")+(price?" done":"")+'" data-n="'+n+'"><span class="n r">'+n+'</span><button class="pic" data-a="look" data-v="'+n+'" aria-label="See '+c.name+' large (V)" title="See the card large (V)">'+art(c.name)+'</button>'+
-    '<span class="nm">'+c.name+'</span><span class="dim wide">'+c.set+'</span><span class="dim wide">'+c.no+'</span><span class="dim wide xtra">'+c.place+'</span><span class="wide xtra">'+spark(c)+'</span>'+
-    '<span><button class="have" data-a="copies" data-v="'+n+'" aria-label="Show copies (C)" title="Show the copies (C)">'+hv+'</button></span><span class="r today wide">'+money(c.today)+'</span><span class="r sug '+(c.sug>=c.today?"up":"down")+'">'+money(c.sug)+'</span>'+
-    '<span>'+(!held&&(ch||price)?'<input class="price" data-f="price" data-v="'+n+'" data-row="1" inputmode="decimal" aria-label="Your price" placeholder="'+c.sug.toFixed(2)+'" value="'+(price||"")+'">':'')+'</span><span class="end">'+end+'</span></div>';
+    '<span class="nm">'+c.name+'</span><span class="dim wide">'+c.set+'</span><span class="dim wide">'+c.no+'</span><span class="dim wide xtra">'+placeNow(c.place)+'</span><span class="wide xtra">'+spark(c)+'</span>'+
+    '<span><button class="have" data-a="copies" data-v="'+n+'" aria-label="Show copies (C)" title="Show the copies (C)">'+(ch?'<kbd>C</kbd>':'')+hv+'</button></span><span class="r today wide">'+money(c.today)+'</span><span class="r sug '+(c.sug>=c.today?"up":"down")+'">'+money(c.sug)+'</span>'+
+    '<span>'+(!held&&(ch||price)?'<input class="price" data-f="price" data-v="'+n+'" data-row="1" inputmode="decimal" aria-label="Your price" placeholder="'+c.sug.toFixed(2)+'" value="'+(price||"")+'">':'')+'</span><span class="end">'+slot+look+hb+'</span></div>';
 }
 function fig(job,k,n,word){return '<button class="fig j-count" data-a="open" data-v="'+job+'" aria-expanded="'+(S.job===job)+'"><span class="k">'+k+'</span><b>'+n+'</b><span>'+word+'</span></button>';}
 /* three parts of one size in every state: fetch, the last answer, other ways */
 function chips(){
   var open=S.job==="orders",st,here=open&&(S.view==="answer"||S.fetch!=="idle");
-  function ans(label,hot,name){return '<button class="ans'+(hot?" hot":"")+'" data-a="answer" aria-expanded="'+here+'"'+(name?' aria-label="'+name+'"':'')+'>'+label+'</button>';}
-  if(S.fetch==="running")st=ans('<span class="spin"></span>'+(here?'':' '+clock()),false,"Fetching")+'<button class="stop" data-a="stop" aria-label="Stop fetching" title="Stop fetching"'+(here?' style="visibility:hidden"':'')+'>\u25a0</button>';
-  else if(S.fetch==="signin")st=here?ans("!",true,"Sign-in ran out"):ans("Sign-in ran out",true);
-  else if(S.answer){
-    var words=({came:"12 new \u00b7 3 changed",nothing:"Nothing new",stopped:"Stopped"})[S.answer.kind];
-    st=here?ans('\u2713 <kbd>A</kbd>',false,words):ans(words+' <kbd>A</kbd>',!S.answer.seen);
-  }
+  function ans(label,hot){return '<button class="ans'+(hot?" hot":"")+'" data-a="answer" aria-expanded="'+here+'">'+label+' <kbd>A</kbd></button>';}
+  if(S.fetch==="running")st=ans('<span class="spin"></span>Fetching '+clock())+'<button class="stop" data-a="stop" aria-label="Stop fetching" title="Stop fetching">\u25a0</button>';
+  else if(S.fetch==="signin")st=ans("Sign-in ran out",true);
+  else if(S.answer)st=ans(({came:"12 new \u00b7 3 changed",nothing:"Nothing new",stopped:"Stopped"})[S.answer.kind],!S.answer.seen);
   else st='<span class="last">last '+S.last+'</span>';
   return '<div class="chips"><div class="chipbox j-orders"><button class="chip orders" data-a="orders" title="Fetch the newest orders"><span class="k">N</span><span class="nm">\u21bb New orders</span></button><span class="status">'+st+'</span><button class="more-ways" data-a="ways" aria-label="Other ways to fetch" title="2 years, some kinds, pasted text (Shift N)" aria-expanded="'+(open&&S.view==="ways")+'">\u22ef</button></div>'+
     '<button class="chip box j-box" data-a="open" data-v="box" aria-expanded="'+(S.job==="box")+'"><span class="k">B</span><span class="nm">Box A7</span><span class="st">'+inBox()+' cards</span></button></div>';
@@ -729,23 +778,27 @@ function renderAround(app){
   var H=app.clientHeight;
   var count=Math.ceil((H-TOP-HEAD)/RH);
   var rows="";for(var n=S.first;n<S.first+count&&n<=95;n++)rows+=rowHtml(n,false);
-  var html='<div class="top"><div class="title"><b>95</b><span>to price</span></div>'+fig("jumped","M",17,"jumped")+fig("stale","O",300,"old prices")+chips()+'</div>'+
+  var html='<div class="top"><div class="title"><b>95</b><span>to price</span></div>'+fig("jumped","M",17,"big moves")+fig("stale","O",300,"old prices")+chips()+'</div>'+
     '<div class="grid-row lhead">'+COLS+'</div>'+rows+
     '<span class="tag" style="top:52px;left:120px">Today: price list</span>';
   if(S.job){
     var rowTop=TOP+HEAD+(S.sel-S.first)*RH,rowBot=rowTop+RH;
     var below=Math.floor((H-rowBot)/RH),above=Math.floor((rowTop-TOP-HEAD)/RH);
-    var want={orders:S.view==="ways"&&S.pasteOpen?5:(S.view==="answer"&&S.answer&&S.answer.kind==="came"&&S.fetch==="idle"?9:1),box:8,jumped:12,stale:99,card:8,copies:S.shown?8:copyRows(12),hold:1}[S.job];
+    var want={orders:S.view==="ways"&&S.pasteOpen?5:(S.view==="answer"&&S.answer&&S.answer.kind==="came"&&S.fetch==="idle"?9:1),box:8,jumped:12,stale:99,card:8,copies:copyRows(12),hold:1}[S.job];
     var up=Math.min(want,12)>below&&above>below;
     var room=up?above:below;
-    var fit=S.job==="stale"?fitRows(300,7,room):S.job==="copies"&&!S.shown&&haveOf(String(S.sel))>3?copyRows(room):S.job==="jumped"&&room<12?fitRows(17,6,room):room;
+    /* a long job takes only the whole tile rows its matches need, and never less than one card */
+    var fit=room;
+    if(S.job==="stale"){fit=fitRows(staleList().length,7,room);if(S.shown)fit=Math.max(fit,Math.min(8,room));}
+    if(S.job==="copies")fit=copyRows(room);
+    if(S.job==="jumped"&&room<12)fit=fitRows(17,6,room);
     var j=build(false,fit);
     var k=Math.min(j.rows,fit),h=k*RH;
     var lip='<div class="lip">'+(j.running?'<div class="bar"></div>':'')+'<div class="tab"><span>'+j.name+'</span></div>'+backBtn()+(j.nav||"")+'<div class="mid'+(j.right?" right":"")+'">'+j.mid+'</div></div>';
     var body=j.body?'<div class="body">'+j.body+'</div>':'';
     var top=up?rowTop-h:rowBot;
     html+='<div class="rowring j-'+j.hue+'" style="top:'+rowTop+'px"></div>';
-    html+='<section id="choice-around" class="hang j-'+j.hue+(up?" up":"")+'" style="top:'+top+'px;height:'+h+'px" aria-label="'+j.name+'">'+lip+body+'</section>';
+    html+='<section id="choice-around" class="hang j-'+j.hue+(up?" up":"")+(S.job==="stale"?" foot":"")+'" style="top:'+top+'px;height:'+h+'px" aria-label="'+j.name+'">'+lip+body+'</section>';
     if(j.over&&(up?below:above)>=2&&!document.body.classList.contains("no-map"))html+='<div class="over j-'+j.hue+'" style="top:'+(up?rowBot:rowTop-2*RH)+'px;height:'+2*RH+'px">'+j.over+'</div>';
     html+='<span class="tag" style="top:'+(rowTop-8)+'px;left:264px">New: job hangs from the row</span>';
   }
@@ -761,7 +814,7 @@ function renderBench(app){
   var c=S.shown?cardOf(S.shown):CARDS[S.sel-1];
   var j=S.job?build(true,8):null;
   function tab(job,k,hue,label,st){return '<button role="tab" class="j-'+hue+'" data-a="'+(job==="orders"?"answer":"open")+'" data-v="'+job+'" aria-selected="'+(S.job===job)+'"><span class="k">'+k+'</span>'+label+'<span class="st">'+st+'</span></button>';}
-  var tabs='<div class="tabs" role="tablist">'+tab("orders","N","orders","New orders",S.job&&S.job!=="orders"?(S.fetch==="running"?clock():(S.answer&&!S.answer.seen?"\u2193":"")):"")+tab("box","B","box","Box A7","")+tab("jumped","M","count","Jumped",S.job?"17":"")+tab("stale","O","count","Old prices",S.job?"300":"")+tab("hold","H","hold",S.held[S.sel]?"Held":"Hold back","")+(S.fetch==="running"&&S.job!=="orders"?'<button class="stopfetch" data-a="stop">\u25a0 Stop fetching</button>':'')+(S.job?backBtn():'')+'</div>';
+  var tabs='<div class="tabs" role="tablist">'+tab("orders","N","orders","New orders",S.job&&S.job!=="orders"?(S.fetch==="running"?clock():(S.answer&&!S.answer.seen?"\u2193":"")):"")+tab("box","B","box","Box A7","")+tab("jumped","M","count","Big moves",S.job?"17":"")+tab("stale","O","count","Old prices",S.job?"300":"")+tab("hold","H","hold",S.held[S.sel]?"Held":"Hold back","")+(S.fetch==="running"&&S.job!=="orders"?'<button class="stopfetch" data-a="stop">\u25a0 Stop fetching</button>':'')+(S.job?backBtn():'')+'</div>';
   var inner;
   if(j){
     var lip=j.mid||j.nav?'<div class="lip">'+(j.running?'<div class="bar"></div>':'')+(j.nav||"")+'<div class="mid">'+j.mid+'</div></div>':'';
@@ -771,7 +824,7 @@ function renderBench(app){
     inner='<div class="faces">'+
       '<button class="face j-orders" data-a="orders"><span class="num">'+(S.fetch==="running"?clock():S.answer?"12":"\u21bb")+'</span>'+fan(2)+'<span class="say">'+(S.fetch==="running"?"Fetching":S.answer?"new":"last "+S.last)+'</span></button>'+
       '<button class="face j-box" data-a="open" data-v="box"><span class="num">'+inBox()+'</span>'+fan(9)+'<span class="say">'+soldHere()+' sold</span></button>'+
-      '<button class="face j-count" data-a="open" data-v="jumped"><span class="num">17</span>'+fan(14)+'<span class="say">moved 25%+</span></button>'+
+      '<button class="face j-count" data-a="open" data-v="jumped"><span class="num">17</span>'+fan(14)+'<span class="say">25%+ off</span></button>'+
       '<button class="face j-count" data-a="open" data-v="stale"><span class="num">300</span>'+fan(21)+'<span class="say">90 days unpriced</span></button></div>';
   }
   app.innerHTML='<div class="top" style="height:44px"><div class="title"><b>95</b><span>to price</span></div></div><div class="bench-list"><div class="grid-row lhead">'+COLS+'</div>'+rows+'</div>'+
@@ -783,7 +836,7 @@ function renderBench(app){
 var OPTS=[["around","Around the row"],["bench","Bench below"]];
 function frame(){
   var f=document.getElementById("frame");
-  f.innerHTML='<b>Sample: no card or figure here is real</b><span title="Drawn from the job alone, without reading the app">Blind design 2</span><span class="grp">'+OPTS.filter(function(o){return !hidden[o[0]];}).map(function(o){
+  f.innerHTML='<b>Sample: no card or figure here is real</b><span title="Drawn from the job alone, without reading the app. Direction: finish the page that stands, keep its idea">Directed: finish it, keep its idea</span><span class="grp">'+OPTS.filter(function(o){return !hidden[o[0]];}).map(function(o){
     return '<span class="opt"><button data-h="opt" data-v="'+o[0]+'" aria-pressed="'+(S.c===o[0])+'">'+o[1]+'</button><button class="x" data-h="hide" data-v="'+o[0]+'" title="Hide this option" aria-label="Hide '+o[1]+'">\u2715</button></span>';}).join("")+
     '</span><span class="grp">'+STATES.map(function(s){return '<button data-h="state" data-v="'+s+'" aria-pressed="'+(S.s===s)+'">'+s+'</button>';}).join("")+'</span>'+
     '<span class="grp">'+[["no-cols","Columns"],["no-mail","Row answer"],["no-map","Box map"],["no-look","Look"]].map(function(x){var off=document.body.classList.contains(x[0]);return '<span class="opt"><button data-h="part" data-v="'+x[0]+'" aria-pressed="false" title="'+(off?"Show":"Hide")+' this part">'+(off?"<s>"+x[1]+"</s>":x[1]+" \u2715")+'</button></span>';}).join("")+'</span>'+
@@ -795,10 +848,10 @@ function render(){
   var app=document.getElementById("app");
   var act=document.activeElement,f=act&&act.getAttribute&&act.getAttribute("data-f"),fv=f&&act.getAttribute("data-v"),pos=f&&act.selectionStart;
   var btn=act&&act.getAttribute&&act.getAttribute("data-a"),bv=btn&&act.getAttribute("data-v");
-  var old=app.querySelector(".tiles.compact");if(old)S.scroll[old.parentNode.parentNode.getAttribute("aria-label")]=old.scrollTop;
+  var old=app.querySelector(".tiles.compact");if(old)S.scroll[old.closest("section").getAttribute("aria-label")]=old.scrollTop;
   frame();
   (S.c==="bench"?renderBench:renderAround)(app);
-  var list=app.querySelector(".tiles.compact");if(list)list.scrollTop=S.scroll[list.parentNode.parentNode.getAttribute("aria-label")]||0;
+  var list=app.querySelector(".tiles.compact");if(list){list.scrollTop=S.scroll[list.closest("section").getAttribute("aria-label")]||0;readList(list);}
   var el=null;
   if(f)el=app.querySelector('[data-f="'+f+'"]'+(fv===null?'':'[data-v="'+fv+'"]'));
   if(el){el.focus({preventScroll:true});try{el.setSelectionRange(pos,pos);}catch(e){}}
@@ -809,7 +862,25 @@ function render(){
   var opened=S.job&&S.job!==lastJob&&!S.question,box=app.querySelector(".hang,.bench.on"),now=document.activeElement;
   if(opened&&box&&!/INPUT|TEXTAREA/.test(now.tagName)&&!now.classList.contains("tile")){box.setAttribute("tabindex","-1");box.focus({preventScroll:true});}
   lastJob=S.job;
+  if(S.focus){var want=app.querySelector(S.focus);if(want)want.focus({preventScroll:true});S.focus=null;}
 }
+/* how far along a long list he is: the thumb on its rail, and the range in the job's head */
+function readList(list){
+  var n=+list.getAttribute("data-n"),cols=+list.getAttribute("data-cols"),rail=list.parentNode.querySelector(".rail"),out=list.closest("section").querySelector(".range");
+  var more=list.scrollHeight>list.clientHeight+4;
+  rail.hidden=!more;
+  if(more){var t=rail.firstChild,h=Math.max(24,list.clientHeight*list.clientHeight/list.scrollHeight);t.style.height=h+"px";t.style.top=(list.clientHeight-h)*list.scrollTop/(list.scrollHeight-list.clientHeight)+"px";}
+  if(out){
+    var what=out.getAttribute("data-what"),first=Math.round(list.scrollTop/92)*cols+1,last=Math.min(n,first-1+Math.round((list.clientHeight+8)/92)*cols);
+    out.textContent=more?first+"\u2013"+last+" of "+n+(what==="match"?" match":""):n+" "+what;
+  }
+}
+document.addEventListener("scroll",function(e){if(e.target.classList&&e.target.classList.contains("compact"))readList(e.target);},true);
+document.addEventListener("click",function(e){
+  var rail=e.target.closest(".rail");if(!rail)return;
+  var list=rail.parentNode.querySelector(".tiles"),box=rail.getBoundingClientRect();
+  list.scrollTop=(e.clientY-box.top)/box.height*list.scrollHeight-list.clientHeight/2;
+});
 
 /* ---------- acts ---------- */
 var timer=null;
@@ -858,8 +929,8 @@ function act(a,v,el){
   else if(a==="since")S.since=+v;
   else if(a==="kind")S.kinds[+v]=!S.kinds[+v];
   else if(a==="pasteopen")S.pasteOpen=!S.pasteOpen;
-  else if(a==="sect")S.sect=S.sect===+v?null:+v;
-  else if(a==="unsect")S.sect=null;
+  else if(a==="sect"){S.sect=S.sect===+v?null:+v;if(S.sect!==null)S.focus='[data-a="move"]';}
+  else if(a==="unsect"){S.focus='.sect[data-v="'+S.sect+'"]';S.sect=null;}
   else if(a==="newsect")S.newSect=!S.newSect;
   else if(a==="unname"){S.boxName=S.oldName;S.oldName=null;}
   else if(a==="ask-photos")S.question="photos";
@@ -939,7 +1010,9 @@ function walk(k){
     var d={ArrowRight:1,ArrowLeft:-1,ArrowDown:row,ArrowUp:-row}[k];
     tiles[i<0?0:Math.max(0,Math.min(tiles.length-1,i+d))].focus();return true;
   }
-  var line=[].slice.call(document.querySelectorAll(S.job==="box"?"#app .sect[data-a]":"#app [data-a='reason']"));
+  /* in the box the arrows walk the sections, and once one is picked, where it can go */
+  if(S.job==="box"&&S.sect!==null&&k==="ArrowUp"){act("unsect");render();return true;}
+  var line=[].slice.call(document.querySelectorAll(S.job!=="box"?"#app [data-a='reason']":S.sect===null?"#app .sect[data-a]":"#app [data-a='move'],#app [data-a='unsect']"));
   if(line.length&&(k==="ArrowLeft"||k==="ArrowRight")){
     var at=line.indexOf(document.activeElement);
     line[at<0?0:Math.max(0,Math.min(line.length-1,at+(k==="ArrowRight"?1:-1)))].focus();return true;
@@ -978,6 +1051,14 @@ document.addEventListener("keydown",function(e){
   else if(low==="g"&&S.shown&&S.shown.charAt(0)!=="s"&&+S.shown!==S.sel)act("go",S.shown);
   else if(k==="/"&&S.job==="stale"){var nf=document.querySelector('[data-f="narrow"]');if(nf){nf.focus();nf.select();e.preventDefault();}return;}
   else if(low==="r"&&S.job==="box"){var el=document.querySelector('[data-f="boxName"]');if(el){el.focus();el.select();e.preventDefault();}return;}
+  else if(S.job==="box"&&/^[1-9]$/.test(k)){
+    if(S.sect===null){if(S.empty||+k>SECTIONS.length||S.moved[+k-1])return;act("sect",+k-1);}
+    else{if(!OTHERS[+k-1])return;act("move",OTHERS[+k-1]);}
+  }
+  else if(S.job==="box"&&k==="Backspace"&&S.sect!==null)act("unsect");
+  else if(S.job==="box"&&low==="s"&&!S.empty){act("newsect");if(S.newSect)S.focus='[data-f="secName"]';}
+  else if(S.job==="box"&&low==="f"&&!S.empty&&!S.freed)act("ask-photos");
+  else if(S.job==="box"&&low==="l"){if(S.empty&&!S.gone)act("ask-letgo");else S.focus=".letgo";}
   else if(k==="Backspace"&&S.shown)act("unview");
   else if(k==="Backspace"&&!S.job&&S.back)act("return");
   else if(low==="u"&&S.held[shownKey()])act("unhold");
