@@ -1410,6 +1410,12 @@ async function pressOn(page: Page, at: number, listing: 1 | 2 = 1): Promise<void
 const progress = (page: Page) => page.locator('.review-progress-text')
 const sessionRows = (page: Page) => page.locator('.review-session-row')
 
+/** Opens the queue rail and its fold: past three recent answers, the rest stand behind "N more". */
+async function openAllAnswers(page: Page): Promise<void> {
+  await page.locator('.review-queue-toggle').click()
+  await page.getByRole('button', { name: /more$/ }).click()
+}
+
 test('ten answers in a row with slow saves are all taken, and the store gets them one at a time in the order pressed', async ({ page }) => {
   const slow = gate()
   await open(page, TWELVE)
@@ -1420,7 +1426,7 @@ test('ten answers in a row with slow saves are all taken, and the store gets the
   for (const [at, listing] of presses) await pressOn(page, at, listing)
   await expect(progress(page), 'the count does not follow the presses').toContainText('Progress 10 of 12')
   expect(store.wire, 'only the first save is out while it has not answered').toEqual([answered(1)])
-  await page.locator('.review-queue-toggle').click()
+  await openAllAnswers(page)
   await expect(sessionRows(page), 'a pressed card is not held in the recent answers').toHaveCount(10)
   await expect(sessionRows(page).filter({ hasText: 'Saving' }), 'a card the store does not have is not shown as Saving').toHaveCount(10)
 
@@ -1461,7 +1467,7 @@ test('a save refused in the middle brings that card back with the reason, and th
   await onCard(page, 3, 'the refused card is not at the front of what is left')
   await expect(page.locator('.review-card'), 'the card does not say why it came back').toContainText('still has a copy live on TCGplayer')
   await expect(progress(page), 'the count did not go back').toContainText('Progress 4 of 12')
-  await page.locator('.review-queue-toggle').click()
+  await openAllAnswers(page)
   await expect(sessionRows(page)).toHaveCount(4)
   await expect(sessionRows(page).filter({ hasText: /Card 3(?!\d)/ }), 'a refused card still stands as a recent answer').toHaveCount(0)
   expect([...store.held.keys()]).toEqual([1, 2, 4, 5])
@@ -1618,7 +1624,7 @@ test('leaving the screen with a save out keeps the save, and coming back does no
   })
   expect(asks, 'a reload with a save out does not ask first').toBe(true)
 
-  await page.evaluate(() => (window.location.hash = '#/gallery'))
+  await page.evaluate(() => (window.location.hash = '#/capture'))
   await expect(page.locator(VIEW)).toHaveCount(0)
   await page.evaluate(() => (window.location.hash = '#/review'))
   await expect(page.locator('.review-card')).toBeVisible()
