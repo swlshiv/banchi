@@ -528,7 +528,7 @@ function ScaffoldSpecimens() {
           <div className="bn-panel bn-panel-pad bn-changed">Section 2, 40 Cards</div>
         </div>
       </Spec>
-      <Spec name="page-undo"label="undo: the newest reversible write's own door" says="The undo press, at rest and while it is busy." wide>
+      <Spec name="page-undo" label="undo: the newest reversible write's own door" says="The undo press, at rest and while it is busy." wide>
         <div className="bn-page-undo">
           <PageUndo onPress={() => {}} />
         </div>
