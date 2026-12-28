@@ -1481,6 +1481,64 @@ test('an asking price replaced before the chart does not stretch the price axis'
 /* ---- `#/pricing`: WHAT THE CARD SAYS ABOUT ITS RANGE AND ITS FAILED READS ----
  *
  * On `#/pricing`, so the card's reads are the mocked ones whatever the gallery specimen draws. */
+/* THE MESSAGES KEEP OFF THE CARD TOO. A refusal stays until dismissed, so it must not stand on Full History. */
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 820, height: 900 },
+]) test(`standing refusals leave Full History of the history card reachable, at ${size.width}`, async ({ page }) => {
+  await page.clock.setFixedTime(ON)
+  await setViewport(page, size)
+  await seedPopulatedPricing(page, 8)
+  await page.route(HISTORY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadWithAsking()) }))
+  await page.goto(PRICING)
+  await listPrice(page, 7).click()
+  await cardLoaded(page)
+  const full = card(page).getByRole('button', { name: 'Full History', exact: true })
+  const reached = () =>
+    full.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return el.contains(hit) ? 'reached' : `covered by ${hit?.closest('.bn-toast') ? 'a message' : (hit?.className ?? 'nothing')}`
+    })
+  expect(await reached(), 'control: with no message, Full History is reached').toBe('reached')
+
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  await afterPaint(page)
+
+  const c = await boxOf(card(page))
+  const f = await boxOf(full)
+  const stack = await boxOf(page.locator('.bn-toasts'))
+  expect(await reached(), `Full History at ${JSON.stringify(f)}, card ${JSON.stringify(c)}, stack ${JSON.stringify(stack)}`).toBe('reached')
+})
+
+test('PROBE geometry', async ({ page }) => {
+  test.setTimeout(120_000)
+  const out: string[] = []
+  await page.clock.setFixedTime(ON)
+  await seedPopulatedPricing(page, 8)
+  await page.route(HISTORY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadWithAsking()) }))
+  for (const [width, height] of [[1440, 900], [1440, 700], [1180, 820], [820, 1180], [820, 900], [820, 700]] as const) {
+    await setViewport(page, { width, height })
+    for (const i of [0, 3, 7, 9]) {
+      await page.goto('/#/home')
+      await page.goto(PRICING)
+      await page.reload()
+      await listPrice(page, i).click()
+      await cardLoaded(page)
+      for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+      await afterPaint(page)
+      const full = card(page).getByRole('button', { name: 'Full History', exact: true })
+      const hit = await full.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) ? 'ok' : 'COVERED'
+      })
+      const show = async (l: Locator) => Object.values(await boxOf(l)).map(Math.round).join(',')
+      out.push(`${width}x${height} row ${i}: ${hit} full ${await show(full)} card ${await show(card(page))} stack ${await show(page.locator('.bn-toasts'))}`)
+    }
+  }
+  expect(out.join(' | ')).toBe('')
+})
+
 test.describe('#/pricing card words', () => {
   const refuse = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
   const SALES_UNREAD = /sales?[^.]{0,60}(could not|couldn.t|did not|not been)|(could not|couldn.t)[^.]{0,60}sales?/i
