@@ -5819,7 +5819,8 @@ for (const width of [1440, 820]) {
       expect(await page.evaluate(() => window.scrollY), 'the check scrolled, so a move could be hidden').toBe(0)
       await page.mouse.click(...(await pointOf(at)))
       await expect(button(at)).toHaveText(/Left out/i)
-      expect(await places(), `leaving out copy ${at + 1} moved a photograph or a button`).toEqual(before)
+      const after = await places()
+      expect(after, `leaving out copy ${at + 1} moved a photograph or a button: ${JSON.stringify(before)} to ${JSON.stringify(after)}`).toEqual(before)
     }
 
     const point = await pointOf(0)
