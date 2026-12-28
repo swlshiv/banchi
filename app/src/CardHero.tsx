@@ -667,7 +667,7 @@ export function CardHeroHead({
         </div>
         {/* THE META LINE: number, set, game, then rarity and finish as outline pills on the SAME
             line. No row holds rarity alone. The seam between the three facts is CSS (D218). */}
-        <p className="browse-hero-sub">
+        <p className={card.state === 'moved' ? 'browse-hero-sub is-moved' : 'browse-hero-sub'}>
           <span className="browse-hero-parts" title={heroParts.join(', ')}>
             {heroParts.map((part, i) => (
                 <span key={`${part}-${i}`} className={i === 0 && number !== 'none' ? 'browse-hero-number' : undefined}>
