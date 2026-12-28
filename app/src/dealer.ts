@@ -70,6 +70,7 @@ export interface DealerSnapshot {
   readonly state: DealerState
   readonly cards: number
   readonly said: string
+  readonly waiting: boolean // a Start waits for the card of the run before it
 }
 
 
@@ -143,7 +144,7 @@ export function createDealer({
   let cards = 0
   let note: string | null = null // a said line that outlives later replies, until the next Start
   let ended = false // the hopper ran out
-  let snap: DealerSnapshot = { state, cards, said: 'Not connected' }
+  let snap: DealerSnapshot = { state, cards, said: 'Not connected', waiting: false }
   const subs = new Set<() => void>()
   const { record } = log
   let command: BtCharacteristic | null = null
@@ -159,7 +160,7 @@ export function createDealer({
   let empties = 0 // pushes in a row that brought no card
   let sent = 0 // STARTs sent this run: the push number
   let out = new Set<{ card: number }>() // saves not yet answered
-  let owed: Push | null = null // Stop came before this push's photo: it is still owed, even to a later run
+  let owed: Push | null = null // Stop came before this push's photo: it is still owed, and a new run waits for it
   let owedTimer: ReturnType<typeof setTimeout> | undefined
 
   const derive = (): string => {
@@ -175,8 +176,8 @@ export function createDealer({
   }
   const publish = () => {
     const said = derive()
-    if (snap.state === state && snap.cards === cards && snap.said === said) return
-    snap = { state, cards, said }
+    if (snap.state === state && snap.cards === cards && snap.said === said && snap.waiting === pending) return
+    snap = { state, cards, said, waiting: pending }
     for (const fn of subs) fn()
   }
   const clearTimers = () => {
@@ -205,6 +206,7 @@ export function createDealer({
   const finish = (to: DealerState, why: string | null, sendStop: boolean, reason: StopReason) => {
     if (state === 'dealing') record('stop', reason)
     clearTimers()
+    pending = false // every stop cancels a waiting Start
     state = to
     note = why
     if (sendStop) void write('MOTOR:STOP').catch(() => {})
@@ -234,9 +236,20 @@ export function createDealer({
       release()
     }, SETTLE_MS)
   }
-  const owedFor = (ms: number) => {
+  /* The stopped push `of` is owed its photo for `ms`. A debt that runs out ends a waiting Start where a card may
+   * be on the stand: nothing is pushed on it, and the line says it has no photo. Else the Start goes. */
+  const owedFor = (of: Push, ms: number) => {
+    owed = of
     clearTimeout(owedTimer)
-    owedTimer = setTimeout(() => { owed = null }, ms)
+    owedTimer = setTimeout(() => {
+      owed = null
+      if (pending && (of.seen || of.maybe)) {
+        pending = false
+        record('stop', 'no-photo')
+        note = SAID_NO_PHOTO
+        publish()
+      } else release()
+    }, ms)
   }
   const dropOwed = () => {
     owed = null
@@ -308,19 +321,15 @@ export function createDealer({
    * holds a still picture that is not the last photo's. A jolt after an END holds nothing, since END says no card
    * left the hopper. While a stopped run's card is owed, any of these belongs to that card. */
   const sighted = (landed: boolean, fired = false) => {
-    if (owed?.answer === 'complete') {
-      if (landed) owedFor(SAVE_WAIT_MS)
-      return
-    }
     if (state !== 'dealing' && owed !== push) return // movement after a run is no card of it
+    const news = !push.seen && (landed || !push.maybe)
     if (!landed) {
       push.maybe = true
       // the last word was read as final before this came
       if (push.answer === 'empty' || (fired && push.answer === 'end')) push.answer = 'complete'
-    } else if (!push.seen) {
-      arrived(push)
-      if (owed === push) owedFor(SAVE_WAIT_MS)
-    }
+    } else if (!push.seen) arrived(push)
+    // a stopped push's debt runs from the first sign of its card, and before its COMPLETE only from a landing
+    if (news && owed === push && (landed || push.answer === 'complete')) owedFor(push, SAVE_WAIT_MS)
     advance()
   }
   const onReply = (text: string) => {
@@ -340,9 +349,11 @@ export function createDealer({
     if (text === 'MOTOR:COMPLETE') {
       push.answer = 'complete'
       onMark?.('complete', sent)
-      if (owed === push) {
-        if (!push.seen) owedFor(LANDING_WAIT_MS) // a stopped run owes a photo only for a card that landed
-      } else if (state === 'dealing') dropOwed() // the new run's own COMPLETE ends the debt
+      // a stopped run owes a photo only for a card that landed: with no sign of one it waits for the landing
+      if (state !== 'dealing' && !push.taken) {
+        if (!push.seen) owedFor(push, push.maybe ? SAVE_WAIT_MS : LANDING_WAIT_MS)
+        else if (owed !== push) owedFor(push, SAVE_WAIT_MS)
+      }
       advance() // a card already moving when Stop was pressed still counts
     } else if (push.seen) {
       push.answer = 'complete' // END, and yet a card arrived
@@ -411,14 +422,16 @@ export function createDealer({
     }
   }
 
-  /* The old card is down (or written off): a Start that was waiting for it may go. */
+  /* The stopped push's card is on the stand, or may still land there, with no photo yet. */
+  const stillOwed = () => owed !== null && (owed.answer === 'complete' || owed.seen)
+  /* A Start waits for the old push: its last word, and the photo of any card it brought. A push before that photo
+   * would put the next card on top of it. */
   const release = () => {
-    if (!pending || state === 'dealing') return
-    pending = false
-    begin()
+    if (pending && !awaiting && !stillOwed()) begin()
   }
   function begin(): void {
-    if (owed !== null && owed.answer !== 'complete') dropOwed() // the stopped card never came: nothing is owed
+    pending = false
+    dropOwed() // a stopped card that never came is owed nothing
     cards = 0
     empties = 0
     sent = 0
@@ -436,21 +449,30 @@ export function createDealer({
     publish()
   }
 
-  /** A Start while a START is still awaiting its COMPLETE or END waits for it, or for the settle timer. */
+  /** A Start while a START is still awaiting its COMPLETE or END waits for it, or for the settle timer. A Start
+   *  while the stopped run's card has no photo waits for that photo, or for the debt to run out. */
   async function start(): Promise<void> {
     if (command === null || (state !== 'connected' && state !== 'stopped')) return
-    if (awaiting) pending = true
-    else begin()
+    if (awaiting || stillOwed()) {
+      pending = true
+      publish()
+    } else begin()
   }
 
   /** Stop sends STOP after any write in flight. A card already moving still lands. */
   async function stop(why?: string, reason: StopReason = 'owner'): Promise<void> {
+    const waited = pending
     pending = false // every stop cancels a Start that is waiting for the old card
-    if (state !== 'dealing') return
+    if (state !== 'dealing') {
+      if (waited) {
+        note = why ?? note // a card dropped while a Start waited for it is named
+        publish()
+      }
+      return
+    }
     record('stop', reason)
     if (!push.taken && (push.answer === null || push.answer === 'complete')) {
-      owed = push
-      owedFor(push.answer === 'complete' && !push.seen ? LANDING_WAIT_MS : SAVE_WAIT_MS)
+      owedFor(push, push.answer === 'complete' && !push.seen && !push.maybe ? LANDING_WAIT_MS : SAVE_WAIT_MS)
     }
     clearTimers()
     state = 'stopped'
@@ -478,12 +500,12 @@ export function createDealer({
      *  once, and only after its last word: a fire before it sees the card before it still on the stand
      *  (traced fires at 76 and 233 ms after START; real landings came 560 ms or later), and a fire after the
      *  card's photo is the same card settling again. The last word is COMPLETE, or an END that a fire comes
-     *  after. A refusal is marked in the trace. Not dealing: yes, unless a START is still in the air. An ask from
+     *  after. A refusal is marked in the trace. Not dealing: yes, unless a START is still in the air. No new run
+     *  pushes while a stopped run's card is owed, so that card is photographed here too. An ask from
      *  the camera's fire means a card may be there, granted or not. It is no landing, so it counts no card.
      *  `camera: false`, a press, only asks. */
     mayPhotograph(camera = true): boolean {
       if (camera) sighted(false, true)
-      if (owed?.answer === 'complete') return true // a stopped run's landed card is still owed its photo, even to a run begun since
       if (state !== 'dealing') {
         if (!awaiting) return true
       } else if (push.answer === 'complete' && !push.taken) return true
@@ -495,7 +517,7 @@ export function createDealer({
      *  silently. The next START does not wait for the save, only for an earlier one. `neverSaves` names a
      *  refusal that no second send can pass: nothing is retried, and the card counts as not photographed. */
     photoTaken(save: () => Promise<unknown>, neverSaves: (err: unknown) => boolean = () => false): Promise<unknown> {
-      const stopped = owed // this photo is the stopped run's card, not the one now dealing
+      const stopped = owed // this photo is the stopped run's card
       if (stopped !== null) dropOwed()
       // a photo by hand while not dealing belongs to no push
       const of = stopped ?? (state === 'dealing' ? push : null)
@@ -503,8 +525,10 @@ export function createDealer({
         arrived(of)
         of.taken = true
       }
+      if (state !== 'dealing' && of === push) advance()
+      // The frame is grabbed, so a Start that waited for this card goes now, and its save is an earlier one there.
+      if (stopped !== null) release()
       if (state !== 'dealing') {
-        if (of === push) advance()
         // A photo came and was saved after all, so the line that says none did is no longer true.
         return save().then((v) => {
           if (note === SAID_NO_PHOTO || note === SAID_NOT_SAVED) {

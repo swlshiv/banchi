@@ -6041,7 +6041,8 @@ export function CaptureScreen() {
   photosSavedRef.current = dealer.photosSaved
   mayPhotographRef.current = dealer.mayPhotograph
   sightedRef.current = dealer.sighted
-  dealingRef.current = dealer.state === 'dealing'
+  // A waiting Start counts: the card it waits for was dealt, so its photo may go while an earlier one saves.
+  dealingRef.current = dealer.state === 'dealing' || dealer.waiting
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
   const stuckLine = way === null ? null : wayOut(way, heldView.length)

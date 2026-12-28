@@ -58,6 +58,9 @@ again.
 | Stop before the photo, and the card lands | the stopped run's | one, within `SAVE_WAIT_MS` of the landing | none |
 | Stop before the photo, and no card lands | none | none | none |
 | Start while a push is unanswered | as above | as above | after its last word, or 1 s after the Stop |
+| Start before the stopped card's photo | the stopped run's | one | after that photo (frame grabbed) |
+| Start, and no card lands for the stopped push | none | none | after the debt runs out |
+| Start, and the stopped card gets no photo within `SAVE_WAIT_MS` | none counted by the new run | none | none: "Stopped: no photo came after the last card." |
 
 **An empty push** is pushed again by itself. `EMPTY_PUSHES` (3) empty pushes in a row end the run with
 "Out of cards after N". A card that lands sets that count back to zero. Stop ends it at once. The
@@ -96,9 +99,10 @@ card's photo is taken.
   A fire before COMPLETE saw the card before it still on the stand (traced
   fires at 76 and 233 ms after START, real landings 560 ms and later); a fire after the photo is the same card
   settling. A refusal grabs nothing and saves nothing and is marked `photo-refused`. Not dealing, it is yes unless a START is still in the air (then a fire is the card before). A card
-  that Stop left unphotographed stays owed its photo, even if Start has begun a new run. The debt lasts
-  `SAVE_WAIT_MS`, or `LANDING_WAIT_MS` after a COMPLETE with no landing. The new run's first COMPLETE ends it.
-  A card that never landed is owed nothing. A card whose only fire came before its COMPLETE ends in the no-photo stop below, never in silence. Where the word is END, a fire before it holds nothing: the push is empty.
+  that Stop left unphotographed stays owed its photo, and a new run pushes nothing until that photo is taken or the
+  debt ends. The debt lasts `SAVE_WAIT_MS` from the Stop or from the card's landing, or `LANDING_WAIT_MS` after a
+  COMPLETE with no sign of a card. A debt that ends with a sign of a card and no photo cancels a waiting Start, with
+  the no-photo line. A card that never landed is owed nothing. A card whose only fire came before its COMPLETE ends in the no-photo stop below, never in silence. Where the word is END, a fire before it holds nothing: the push is empty.
 - A save that rejects is retried once with the same bytes. A second failure stops the dealer, sends STOP
   and says "Stopped: a photo was not saved." The screen names the card that failed ("Box 5, Card 1 was not
   saved") and offers Retry saving. Saves queued behind a failure never send. Retry saving re-sends the held
@@ -142,8 +146,9 @@ card's photo is taken.
   button's own blockers (a box picked, a game loaded and verified, the camera ready, no halt). Otherwise
   the reason shows, e.g. "Pick a box first", "Turn on motion first". With no `navigator.bluetooth`:
   "Needs Chrome on the Mac".
-- A Start pressed while the last START awaits its `MOTOR:COMPLETE` or `MOTOR:END` waits for it, or 1 s after Stop. Every stop
-  cancels a waiting Start.
+- A Start pressed while the last START awaits its `MOTOR:COMPLETE` or `MOTOR:END` waits for it, or 1 s after Stop. A
+  Start pressed while the stopped card has no photo waits for that photo (table above). Every stop cancels a waiting
+  Start.
 - Stop sends `MOTOR:STOP` after any write in flight. A card already moving still lands.
 - Dealing stops when: Capture unmounts; the tab is hidden; capture halts (`halt !== null`); the
   dropped count rises since Start; the camera stops being ready; motion is switched off.
