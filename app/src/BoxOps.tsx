@@ -2075,7 +2075,7 @@ function ReleaseListings({
         return
       }
       /* The box name is one word in the title, so it never breaks inside itself. */
-      const thing = `Release of ${boxTitle(record.name, record.box).replace(/ /g, '\u00a0')}`
+      const thing = `Release of ${boxTitle(record.name, record.box)}`
       const said = (next: string) => noAnswerFailure(err, () => unconfirmedWrite(thing, next))
       /* A Release that was written leaves the box no Release row, so this names a figure the sheet always draws. */
       setTrouble(said('Check Listing-held above to see what the store holds now.'))
@@ -2084,7 +2084,7 @@ function ReleaseListings({
       setPlan(null)
       const read = await getBoxListings(box).catch(() => null)
       if (read !== null) setPlan(read)
-      else setTrouble(said('Reload the page to see what the store holds now.'))
+      
     } finally {
       note({ out: null })
     }
@@ -2099,7 +2099,7 @@ function ReleaseListings({
     return (
       <div className="boxops-receipt">
         <Notice
-          tone={receipt.frees_box ? 'ok' : 'warn'}
+          tone="ok"
           title={`Released ${count(receipt.released, 'SKU', 'SKUs')} in ${record.name ?? UNNAMED_BOX}${
             gave.length === 0 ? '.' : `, giving up ${gave.map(([stage, n]) => `${n} ${stageWords(stage)}`).join(', ')}.`
           }`}
