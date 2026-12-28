@@ -536,8 +536,27 @@ sealEveryTest()
 test('the stack is the whole sitting, newest first, and reaches the 13th row', async ({
   page,
 }) => {
+  const t0 = Date.now()
   const wire = await open(page)
+  const t1 = Date.now()
+  await page.evaluate(() => {
+    const w = window as unknown as { keys: number[]; drawn: number[] }
+    w.keys = []
+    w.drawn = []
+    let last = ''
+    window.addEventListener('keydown', (e) => { if (e.key === 'c') w.keys.push(performance.now()) }, true)
+    new MutationObserver(() => {
+      const top = document.querySelector('.capture-undo-row')?.getAttribute('aria-label') ?? ''
+      if (top !== last) { last = top; w.drawn.push(performance.now()) }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true })
+  })
   await shoot(page, 36)
+  const t2 = Date.now()
+  const app = await page.evaluate(() => {
+    const w = window as unknown as { keys: number[]; drawn: number[] }
+    return w.drawn.map((d, i) => Math.round(d - (w.keys[i] ?? 0)))
+  })
+  console.log('DIAG open', t1 - t0, 'shoot', t2 - t1, 'app', app.reduce((a, b) => a + b, 0), app.join(','))
 
   // Every capture is a row. Nothing is out of reach.
   await expect(rows(page)).toHaveCount(36)
