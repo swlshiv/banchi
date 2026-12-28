@@ -5104,7 +5104,7 @@ test('a card drawn again while a file press is still awaited shows that press wh
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   await markDownViewAndBack(page)
   await expect(page.getByLabel('Split in two files at the floor'), 'the file panel is open, and the split box is as pressed').toBeChecked()
-  await expect(writeFilePress(page)).toHaveText(/two files/i)
+  await expect(writeFilePress(page)).toHaveText('Write the Two Files')
   await expectDrawnAsAFile(page)
   drop()
 })
@@ -9218,7 +9218,7 @@ test('Write the file keeps its words and its place while it writes', async ({ pa
   await expect(page.locator('.send-press'), 'and Send does not').not.toHaveAttribute('data-busy', 'true')
   save()
   await expect(press).toHaveAttribute('data-busy', 'true')
-  await expect(press).toHaveText('Write the file')
+  await expect(press).toHaveText('Write the File')
   const during = await press.boundingBox()
   for (const side of ['x', 'y', 'width', 'height'] as const) {
     expect(Math.abs((during?.[side] ?? 0) - (before?.[side] ?? 0)), side).toBeLessThanOrEqual(0.5)
