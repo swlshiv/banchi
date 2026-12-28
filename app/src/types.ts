@@ -3260,7 +3260,8 @@ export type MatchSweep = {
 /** The counts the band's sheets open, and the `detail=` value that names each. */
 export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'unadopted' | 'aside'
 
-/** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`): the box name and the slot only, never a layout walk.
+/** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`). `section` and `card` are its place as Inventory
+ *  says it: null where there is none (a pooled card), and `card` null for a card that has left. `index` is the store key.
  *  `code` and `candidates` ride a paid row (null code: a mark made before reasons were kept); `name`, `set`, `number` and
  *  `accept` ride a matched row and an unadopted one, and `game` (its name on screen) and `game_id` an unadopted one;`cause` ("" where none was kept), `has_product` and the card's own
  *  `name`, `set` and `number` ride a set-aside one. */
@@ -3270,6 +3271,8 @@ export type MatchSweepCard = {
   box_name: string
   index: number
   cid: string
+  section?: number | null
+  card?: number | null
   set_hint?: string
   rarity_claim?: string[] | null
   code?: string | null

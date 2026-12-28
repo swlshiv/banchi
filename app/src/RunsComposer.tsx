@@ -2094,7 +2094,15 @@ export function RunsComposer({
               <span className="runs-composer-note">
                 The quote is spent; check the cost again before identifying more.
               </span>
-              <Button variant="primary" icon="eye" onClick={close}>
+              <Button
+                variant="primary"
+                icon="eye"
+                onClick={(event) => {
+                  /* The second press of a double press on the start is not a press on the receipt. */
+                  if (event.detail > 1) return
+                  close()
+                }}
+              >
                 Watch the run
               </Button>
             </>

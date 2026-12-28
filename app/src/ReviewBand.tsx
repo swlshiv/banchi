@@ -57,8 +57,8 @@ export function ReviewBand({
   /** This store's past cost per card, null when it has none or cannot be read, undefined while that is read. */
   readonly rate: number | null | undefined
   /** The parent's reads that failed. `count`: the list of every waiting card is unknown. `cost`: the past cost is.
-   *  `onRetry` asks the failed ones again. */
-  readonly unread: { readonly count: boolean; readonly cost: boolean; readonly busy: boolean; readonly onRetry: () => void }
+   *  `queues`: the review rows are. `onRetry` asks the failed ones again. */
+  readonly unread: { readonly count: boolean; readonly cost: boolean; readonly queues: boolean; readonly busy: boolean; readonly onRetry: () => void }
   readonly busy: boolean
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
@@ -91,6 +91,8 @@ export function ReviewBand({
   const uncounted = sittingUnread || (missed.count && carried === null && sitting === null)
   const keys = useMemo(() => (uncounted ? null : carried !== null ? carried : sitting === undefined ? null : (sitting ?? waiting)), [uncounted, carried, sitting, waiting])
   const [sweep, setSweep] = useState<MatchSweep | null>(null)
+  /* The last count read got no counts. It matters while no count has ever been read: a later miss keeps the figures. */
+  const [countsMissed, setCountsMissed] = useState(false)
   /* After a press, runs are reading: poll at the live pace until nothing is left to read. */
   const pressed = useRef(false)
   /* Two answers alike after a press (a refused press, a reader that never starts) end it: back to the slow pace. */
@@ -103,7 +105,11 @@ export function ReviewBand({
       if (pressed.current) runLive.current = await getRuns().then((runs) => runs.some((run) => run.live)).catch(() => false)
       return answer
     },
-    onData: setSweep,
+    onData: (answer) => {
+      setCountsMissed(false)
+      setSweep(answer)
+    },
+    onError: () => setCountsMissed(true),
     liveMs: 3_000,
     idleMs: 20_000,
     isLive: (answer) => {
@@ -180,25 +186,34 @@ export function ReviewBand({
      paid model's own rates, over exactly the keys the press sends. */
   const paidSig = JSON.stringify(free)
   const [quote, setQuote] = useState<{ sig: string; usd: number | null } | null>(null)
-  const [asked, setAsked] = useState(0)
+  /* ONE CHECK AT A TIME: cards that change while one is out are checked when it answers. */
+  const checking = useRef(false)
   useEffect(() => {
     const keys = JSON.parse(paidSig) as string[]
-    if (rate !== null || keys.length === 0) return
-    let live = true
-    void preflightRun({ ...sendOfKeys(keys), engine: 'haiku' })
-      .then((answer) => live && setQuote({ sig: paidSig, usd: answer.total.estimate_usd }))
-      .catch(() => live && setQuote({ sig: paidSig, usd: null }))
-    return () => {
-      live = false
+    if (rate !== null || keys.length === 0 || checking.current || quote?.sig === paidSig) return
+    checking.current = true
+    const answered = (usd: number | null) => {
+      checking.current = false
+      setQuote({ sig: paidSig, usd })
     }
-  }, [rate, paidSig, asked])
-  /* A figure for other keys is no figure: it is null until this set's own answer is in. */
-  const about = rate === undefined ? null : rate === null ? (quote?.sig === paidSig ? quote.usd : null) : rate * left
+    void preflightRun({ ...sendOfKeys(keys), engine: 'haiku' }).then(
+      (answer) => answered(answer.total.estimate_usd),
+      () => answered(null),
+    )
+  }, [rate, paidSig, quote])
+  /* THE LAST FIGURE STANDS UNTIL THE NEXT ONE IS IN, FOR ITS OWN CARDS: the press counts and sends the cards
+     that figure was read for, less any a run has since taken. It never sends a card that no figure was read for. */
+  const priced = useMemo(() => {
+    if (rate !== null) return free
+    if (quote === null || quote.usd === null) return []
+    const now = new Set(free)
+    return (JSON.parse(quote.sig) as string[]).filter((key) => now.has(key))
+  }, [rate, quote, free])
+  const about = rate === undefined ? null : rate === null ? (priced.length > 0 ? (quote?.usd ?? null) : null) : rate * left
   const unchecked = rate === null && quote?.sig === paidSig && quote.usd === null
-  const checkAgain = () => {
-    setQuote(null)
-    setAsked((n) => n + 1)
-  }
+  const checkAgain = () => setQuote(null)
+  /* A count or queue read that failed leaves figures with no number, so the line says so. */
+  const noCounts = !loaded && ((sweep === null && countsMissed) || missed.queues)
   /* The one sentence for a read the band stands on that failed, in the order it matters: the scope, the count, then
      the past cost. With the past cost unread the free check prices the press, and where that fails too the sentence
      says that there is no cost. */
@@ -206,13 +221,16 @@ export function ReviewBand({
     ? 'The capture sitting was not read.'
     : uncounted
       ? 'The waiting cards were not counted.'
-      : missed.cost && (carried !== null || sitting !== undefined)
-        ? unchecked
-          ? 'The cost could not be read.'
-          : 'The past cost was not read.'
-        : null
+      : noCounts
+        ? 'The counts did not load.'
+        : missed.cost && (carried !== null || sitting !== undefined)
+          ? unchecked
+            ? 'The cost could not be read.'
+            : 'The past cost was not read.'
+          : null
   const retryUnread = () => {
     if (sittingUnread) sittingRead.retry()
+    if (countsMissed) refresh()
     missed.onRetry()
   }
   /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all: a held card is being read now, or its run
@@ -348,7 +366,7 @@ export function ReviewBand({
     pressed.current = true
     runLive.current = false
     last.current = { left: (sweep?.paid ?? 0) + (sweep?.unread ?? 0), alike: 0 }
-    await onRead(free)
+    await onRead(priced)
     refresh()
   }
 
@@ -401,8 +419,8 @@ export function ReviewBand({
               </span>
             ) : (
               <Button variant="primary" icon="zap" busy={busy ? 'labeled' : false} disabled={busy} onClick={() => void read()} className="review-band-read">
-                Read the {left} Left
-                {paysUnderACent(about, left) ? (
+                Read the {priced.length} Left
+                {paysUnderACent(about, priced.length) ? (
                   ', under a cent'
                 ) : (
                   <>

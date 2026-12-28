@@ -1742,12 +1742,20 @@ def _run(args, say) -> int:
             f"the place it names ({stray.key})"
         )
 
+    saved_only: set = set()  # photographs here only for the answer the first send found saved
     if resumed:
         # BEFORE THE EMPTY TEST: a selection by state can hold none of the run's cards once it saved them.
         mine = _run_captures(
             prior.get("sent_cards") or {}, captures, store.read().inventory, getattr(args, "variant", None)
         )
         captures, scanned = captures + mine, scanned + len(mine)
+        # THE CARDS ANSWERED WITHOUT BEING SENT ARE THE RUN'S TOO. A send that stopped wrote no answers
+        # file, so only this record brings them back into the run.
+        answered = _run_captures(
+            prior.get("answered_cards") or {}, captures, store.read().inventory, getattr(args, "variant", None)
+        )
+        saved_only = {str(c.photo) for c in answered}
+        captures, scanned = captures + answered, scanned + len(answered)
 
     if not captures and not collect:  # a collect whose cards are all gone still takes its answers
         try:
@@ -1907,6 +1915,10 @@ def _run(args, say) -> int:
             )
             continue
         _adopt_cached(item, entry, fingerprints)
+
+    # One whose saved answer can no longer be taken is left out here, before the claim and the send list:
+    # a resume claims and buys only its own cards.
+    items = [i for i in items if str(i.capture.photo) not in saved_only or i.stage in (STAGE_CACHED, STAGE_HELD)]
 
     # A CARD NOBODY HAS A PROMPT FOR IS REFUSED HERE, BEFORE IT COSTS ANYTHING — the same
     # refusal, in the same words, that `identify/batch.py` would answer at submission. In
@@ -2468,6 +2480,8 @@ def _run(args, say) -> int:
             already_answered={
                 item.key: item.card[0] if item.card else item.photo_sha256 for item in items if item.cached
             },
+            # The same cards as a send record names them, so a resume can bring them back into the run.
+            answered_cards={item.key: _send_record(item) for item in items if item.cached},
             unconfirmed=sorted(unconfirmed),
             may_be_billed=sorted(billed_before),
             retried={},
