@@ -5,7 +5,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords } from './inventoryWire'
 import { setViewport } from './phoneSwitch'
-import { sameBox, settleMotion } from './motionSettled'
+import { afterPaint, sameBox, settleMotion } from './motionSettled'
 
 /* THE OWNER'S "BY SET" VIEW (D293). Read D293 first.
  *
@@ -424,7 +424,8 @@ test.describe('the set view', () => {
 
     // THE DEFAULT IS THE FIRST SET THE SERVER SENT, AND ONLY ITS OWN CARDS DRAW.
     await expect(page.locator('.sets-header')).toContainText('Pokemon')
-    await expect(page.locator('.sets-header')).toContainText('ME01: Mega Evolution')
+    await expect(page.locator('.sets-picker')).toContainText('ME01: Mega Evolution')
+    await expect(page.locator('.sets-header'), 'the header repeats the set the picker names').not.toContainText('Mega Evolution')
     const tiles = page.locator('.sets-tile')
     await expect(tiles).toHaveCount(2)
     // ORDER, AS SENT — Charmander before Thievul, the array's own order.
@@ -439,7 +440,8 @@ test.describe('the set view', () => {
     // SWITCH TO THE SECOND SET.
     await pickSet(page, 'Origins')
     await expect(page.locator('.sets-header')).toContainText('Riftbound')
-    await expect(page.locator('.sets-header')).toContainText('Origins')
+    await expect(page.locator('.sets-picker')).toContainText('Origins')
+    await expect(page.locator('.sets-header'), 'the header repeats the set the picker names').not.toContainText('Origins')
     const originsTiles = page.locator('.sets-tile')
     await expect(originsTiles).toHaveCount(2)
     await expect(originsTiles.nth(0)).toContainText('Darius, Blade of Origin')
@@ -449,7 +451,7 @@ test.describe('the set view', () => {
 
     // A CARD WITH NO SET IS A CHOICE IN THE PICKER TOO, NEVER A SILENT DROP.
     await pickSet(page, 'No set on file')
-    await expect(page.locator('.sets-header')).toContainText('No set on file')
+    await expect(page.locator('.sets-picker')).toContainText('No set on file')
     await expect(page.locator('.sets-tile')).toHaveCount(1)
     await expect(page.locator('.sets-tile')).toContainText('Not Identified Yet')
   })
@@ -567,6 +569,37 @@ test.describe('the set view', () => {
     await expect(page.locator('.browse-row[aria-current="true"]', { hasText: 'Thievul' })).toBeVisible()
   })
 
+  for (const width of [1440, 820]) {
+    test(`a tile press leaves the page at its top, so the card's name and photo stay (${width})`, async ({ page }) => {
+      /* Short on purpose: the card's own copy row stands below the fold, so a page scroll to it would show. */
+      await setViewport(page, { width, height: 500 })
+      await page.route(/\/inventory\/2$/, (route) => {
+        if (route.request().method() !== 'GET') return route.fallback()
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 2, cards: BOX_2_CARDS, listings: {} }) })
+      })
+      await page.route(/\/photo\/(by-card\/[\w-]+|\d+\/\d+)/, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"><rect width="63" height="88" fill="#ccc"/></svg>',
+        }),
+      )
+      await page.goto(VIEW_ROUTE)
+      await pickSet(page, 'ME01: Mega Evolution')
+      await page.locator('.sets-tile', { hasText: 'Thievul' }).click()
+      await expect(page).toHaveURL(/card=cid-thievul/)
+      const row = page.locator('.inventory-detail .card-locations-rows [aria-current="true"]')
+      await expect(row).toBeVisible()
+      await settleMotion(page)
+      await afterPaint(page)
+      if (width === 820) {
+        const foot = await row.evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY)
+        expect(foot, 'scope: the copy row stands below the fold, so there is something to scroll to').toBeGreaterThan(500)
+      }
+      expect(await page.evaluate(() => window.scrollY), 'the press scrolled the page past the card').toBe(0)
+    })
+  }
+
   test('a card with no resolvable box is searched by name, never left with nothing to open', async ({ page }) => {
     await page.goto(VIEW_ROUTE)
     // "Unplaced Card" sits in the SECOND set (Origins), never the default — the picker has
@@ -644,6 +677,15 @@ test.describe('the set view', () => {
           .locator('.sets-tile-mark')
           .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
         expect(new Set(heights).size, `mark line heights ${heights.join(', ')}`).toBe(1)
+        const pill = (await page.locator('.sets-tile-mark > .bn-pill').first().boundingBox())!.height
+        expect(heights[0]!, 'every tile keeps room for two rows of marks').toBeLessThanOrEqual(Math.round(pill * 1.5))
+      })
+
+      test(`the set picker and the hide box are one width, at ${width} in ${theme}`, async ({ page }) => {
+        await openSetsAt(page, MASTER_PAYLOAD, width, theme)
+        const picker = (await page.locator('.sets-picker .bn-pick').boundingBox())!
+        const hide = (await page.locator('.sets-controls .bn-hidetoggle').boundingBox())!
+        expect(Math.abs(picker.width - hide.width), `the picker is ${picker.width} px and the hide box ${hide.width} px`).toBeLessThanOrEqual(1)
       })
 
       test(`when every card of a set is collected, one sentence holds the grid, and Show every card clears the filter, at ${width} in ${theme}`, async ({
