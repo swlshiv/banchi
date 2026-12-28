@@ -504,6 +504,19 @@ test('an exposure step on the bare stand is refused as uniform and becomes the b
   expect(machine.diag.uniform).toBe(1)
   expect(machine.diag.fires).toBe(0)
   expect(machine.diag.dBase).toBeLessThan(1)
+
+  /* A BIGGER STEP MOVES `d` PAST A LANDING'S AND IS STILL NO LANDING: 1.4x of the plate is 60 in one frame
+     against a bar of 22. A card is a landing on its first frame, with the light steady or stepping with it. */
+  const card = (gain: number) => still(PLATE, 1).map((v, i) => (i % 3 === 0 ? 40 : 170 + v - PLATE) * gain)
+  const lands = (frame: Float32Array): { past: boolean; landings: number } => {
+    const rig = new MotionMachine()
+    run(rig, Array<number>(ARM_FRAMES).fill(PLATE))
+    rig.step(ARM_FRAMES * F, frame)
+    return { past: rig.diag.d > rig.diag.presenceFloor * DEFAULT_PARAMS.landK, landings: rig.diag.landings }
+  }
+  expect(lands(still(PLATE * 1.4, 1)), 'an exposure step on the still plate is a landing').toEqual({ past: true, landings: 0 })
+  expect(lands(card(1)), 'a card is no landing on its first frame').toEqual({ past: true, landings: 1 })
+  expect(lands(card(1.4)), 'a card that arrives as the light steps is no landing on its first frame').toEqual({ past: true, landings: 1 })
 })
 
 test('a card is not a scaled plate — it fires with the step present, and a hand is still refused after it', () => {
