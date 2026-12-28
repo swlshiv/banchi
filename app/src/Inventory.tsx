@@ -818,7 +818,7 @@ function InventoryWalk({
       const listScrolls = list !== null && list.scrollHeight > list.clientHeight + 1
       const at = row.getBoundingClientRect()
       const cut = Math.max(0, -at.top) + Math.max(0, at.bottom - window.innerHeight)
-      if (cut > (listScrolls ? at.height / 4 : 1)) row.scrollIntoView({ block: 'center' })
+      row.scrollIntoView({ block: 'center' })
     } else if (asked.standing === null) {
       asked.standing = currentCopy.key
     } else if (currentCopy.key !== asked.standing && currentCopy.key === selected?.key) {

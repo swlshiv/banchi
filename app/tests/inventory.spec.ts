@@ -7189,14 +7189,15 @@ async function openAimed(page: Page, over: Cards = {}) {
   )
   const respace = () => {
     changed = true
-    cards['2/6'] = inteleon({ index: 6, state: 'moved', at: 4, section: 1, sectionStart: 1, sectionEnd: 5 })
+    cards['2/6'] = { ...inteleon({ index: 6, state: 'moved', at: 4, section: 1, sectionStart: 1, sectionEnd: 5 }), moved_to: '7/41' } as Cards[string]
   }
   return { cards, respace }
 }
 
-/** One record of the card these cases move, wherever it is. */
+/** One record of the card these cases move, wherever it is. A move's record of an old place carries no SKU, as
+ *  `move_card` leaves it. */
 function inteleon(where: Omit<Parameters<typeof card>[0], 'name' | 'sku' | 'state'> & { state?: 'identified' | 'moved' }) {
-  return card({ state: 'identified', ...where, name: 'Inteleon', sku: '8937373' })
+  return card({ state: 'identified', ...where, name: 'Inteleon', sku: where.state === 'moved' ? null : '8937373' })
 }
 const IN_SPARES = { index: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41, section: 1, sectionStart: 1, sectionEnd: 41 }
 
@@ -7215,7 +7216,7 @@ async function builtOnMoves(page: Page, cards: Cards, takes: { token: string; se
     const refuse = (status: number, code: string, message: string) => answer(status, { error: { code, message } })
     if (body.undo === true) return refuse(409, 'move_built_on', 'This move can no longer be undone. Move the card back instead.')
     if (url.pathname !== '/inventory/7/41/move') {
-      cards['2/6'] = inteleon({ index: 6, state: 'moved', at: 4, section: 2, sectionStart: 4, sectionEnd: 5 })
+      cards['2/6'] = { ...inteleon({ index: 6, state: 'moved', at: 4, section: 2, sectionStart: 4, sectionEnd: 5 }), moved_to: '7/41' } as Cards[string]
       cards['7/41'] = inteleon(IN_SPARES)
       return answer(200, { moved: '2/6', to: '7/41', box: 2, index: 6, new_box: 7, new_index: 41, card: { capture_id: 'cap-6', cid: takes?.back.cid } })
     }
@@ -7227,7 +7228,7 @@ async function builtOnMoves(page: Page, cards: Cards, takes: { token: string; se
       return refuse(409, 'section_gone', 'The sections of ME01 commons changed after the screen read them. Read the box again and choose a section.')
     }
     /* A fresh index, never the tombstoned one: the toast reads this label. */
-    cards['7/41'] = inteleon({ ...IN_SPARES, state: 'moved' })
+    cards['7/41'] = { ...inteleon({ ...IN_SPARES, state: 'moved' }), moved_to: '2/9' } as Cards[string]
     cards['2/9'] = takes.back
     return answer(200, { moved: '7/41', to: '2/9', box: 7, index: 41, new_box: 2, new_index: 9, card: { capture_id: 'cap-6', label: takes.back.label } })
   })
@@ -8555,7 +8556,7 @@ test('UN-14 back — a queued Undo of a move already taken back does not name th
       delete cards['7/41']
       return 'lost'
     }
-    cards['2/6'] = inteleon({ index: 6, state: 'moved', at: 4, section: 2, sectionStart: 4, sectionEnd: 5 })
+    cards['2/6'] = { ...inteleon({ index: 6, state: 'moved', at: 4, section: 2, sectionStart: 4, sectionEnd: 5 }), moved_to: '7/41' } as Cards[string]
     cards['7/41'] = inteleon(IN_SPARES)
     /* `do_move_card` answers the card's row, with the place it landed. */
     return { status: 200, json: { moved: '2/6', to: '7/41', box: 2, index: 6, new_box: 7, new_index: 41, card: { capture_id: 'cap-6', place: cards['7/41']!.place } } }
@@ -8578,7 +8579,8 @@ test('UN-14 back — a queued Undo of a move already taken back does not name th
 })
 
 /** A move back the server cannot place, on a card with thirty copies ahead of the one that moved, so its row is far
- *  down the list. The toast it leaves carries Show Card. The window is short, so the page itself can scroll. */
+ *  down the list, and one copy in a thinner section, so a row is drawn below it. The toast it leaves carries Show Card.
+ *  The window is short, so the page itself can scroll. */
 async function strandedAmongMany(page: Page, size = { width: 1440, height: 600 }) {
   await setViewport(page, size)
   const { cards } = await openAimed(page)
@@ -8587,6 +8589,8 @@ async function strandedAmongMany(page: Page, size = { width: 1440, height: 600 }
   }
   await builtOnMoves(page, cards, null)
   const moved = await moveFromSectionTwo(page)
+  /* Added after the move, which picks box 2's one Inteleon row. */
+  cards['2/8'] = inteleon({ index: 8, at: 5, section: 2, sectionStart: 4, sectionEnd: 5 })
   await moved.getByRole('button', { name: 'Undo' }).click()
   const show = page.getByRole('button', { name: 'Show Card' })
   await expect(show).toBeVisible()
