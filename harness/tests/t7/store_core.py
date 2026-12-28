@@ -1732,6 +1732,18 @@ def check_photo_reclaim(checks: Checks) -> None:
         finally:
             stuck.chmod(0o644)
 
+    # ONE CARD RECLAIMED ELSEWHERE: the refusal's verb agrees with one.
+    with isolated_home():
+        capture_server.do_capture(capture_payload(3))
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        press = reclaim_press(3)
+        capture_server.do_reclaim_box_photos(3, press)
+        try:
+            capture_server.do_reclaim_box_photos(3, press)
+            said = ""
+        except capture_server.BadRequest as refused:
+            said = str(refused)
+        checks.ok("1 was reclaimed already" in said, "a second press says one card 'was' reclaimed already", said)
 
 
 def asdict_entry(entry) -> dict:
