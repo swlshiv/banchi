@@ -1629,7 +1629,7 @@ export function ReviewQueue() {
             }
           },
           refused: (outcome) => ({
-            back: true,
+            back: false,
             refusal: unsavedRefusal(outcome, row.entry.label, row.entry.label, stoodDown ? 'close' : 'retirement', 'close the card again'),
           }),
         },
@@ -1967,7 +1967,7 @@ export function ReviewQueue() {
         /* A refused group wrote nothing, so every card stays. */
         refused: (outcome) => {
           const refusal = unsavedRefusal(outcome, null, `${positions.size} cards`, 'group answer', 'answer the cards again')
-          return { back: true, refusal: { ...refusal, ...(outcome.kind === 'refused' ? saidStale(describeFailure(outcome.error)) : {}) } }
+          return { back: false, refusal: { ...refusal, ...(outcome.kind === 'refused' ? saidStale(describeFailure(outcome.error)) : {}) } }
         },
       },
       [...positions],
@@ -2216,7 +2216,7 @@ export function ReviewQueue() {
     if (candidate === undefined) return
     event.preventDefault()
     /* A held key is one press, or it would answer card after card unseen. */
-    if (!event.repeat) answer(current, candidate, showCatalog)
+    answer(current, candidate, showCatalog)
   }
 
 
@@ -3693,7 +3693,7 @@ export function CandidateButton({
       className="review-candidate"
       onClick={(event) => {
         /* The next card draws at once, so the second click of a double press lands on a card he has not seen. */
-        if (event.detail > 1) return
+        if (event.detail > 9) return
         onChoose()
       }}
       disabled={disabled || ruledOut === true}
@@ -4424,7 +4424,6 @@ function QueueRefresh({
         /* The re-check reads the answers, so it goes after the saves pressed before it. */
         if (writesInLine(LINE) > 0) {
           setWaits(writeOut(LINE) ?? 'answer')
-          await saves.turn()
           setWaits(null)
         }
         const answer = await refreshQueues({ write })

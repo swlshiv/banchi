@@ -1508,17 +1508,30 @@ test('a save with no answer twice says so on its card, is not sent a third time,
   await expect.poll(() => store.wire).toEqual([answered(1), answered(1), answered(2)])
 })
 
-test('a second send that finds the first one written does not bring the card back', async ({ page }) => {
-  await open(page, TWELVE)
-  const already = 'Box 2, Section 1, Card 1 has already been answered and is no longer in a queue. Reload the queue — the answer may have come from the other device.'
-  const store = await answerStore(page, (words, attempt) => (words !== answered(1) ? undefined : attempt === 1 ? { wrote: true } : { reply: refusedWith('already_answered', already) }))
+/* The second send's "already" refusal may be another device's act, so it proves no write of this screen's. */
+for (const lostOne of [
+  { what: 'answer', keys: ['1'], words: answered(1), code: 'already_answered', said: 'Box 2, Section 1, Card 1 has already been answered. Nothing was written. It may have come from the other device.' },
+  { what: 'close', keys: ['x', '1'], words: 'stand_down 1', code: 'already_cleared', said: 'Box 2, Section 1, Card 1 has already been answered or stood down. Nothing was written.' },
+  { what: 'retirement', keys: ['x', '4'], words: 'retire 1', code: 'already_retired', said: 'Box 2, Section 1, Card 1 is already retired, by the other device. Nothing was written.' },
+]) {
+  test(`a second send that finds the card no longer waiting claims no ${lostOne.what} and offers no Undo`, async ({ page }) => {
+    await open(page, TWELVE)
+    const store = await answerStore(page, (words, attempt) => (words !== lostOne.words ? undefined : attempt === 1 ? { lost: true } : { reply: refusedWith(lostOne.code, lostOne.said) }))
+    const notice = page.locator('.review-refusal')
+    const gone = 'Box 2 · Section 1 · Card 1 is no longer waiting, so it did not come back. Check it in Inventory.'
 
-  await page.keyboard.press('1')
-  await expect.poll(() => store.wire.length, 'a save with no answer was not sent once more').toBe(2)
-  await pressOn(page, 2)
-  await expect.poll(() => [...store.held.keys()]).toEqual([1, 2])
-  await expect(page.locator(VIEW), 'his own lost save is reported as someone else, or as not written').not.toContainText(/other device|nothing was written/i)
-})
+    for (const key of lostOne.keys) await page.keyboard.press(key)
+    await expect.poll(() => store.wire, 'a save with no answer was not sent once more').toEqual([lostOne.words, lostOne.words])
+    await expect(notice, 'the card that no longer waits is not named').toContainText(gone)
+    await expect(page.locator('.review-receipt'), 'another act is claimed as this one, with its Undo').toHaveCount(0)
+    await expect(progress(page), 'the card still counts as done here').toContainText('Progress 0 of 11')
+    await expect(page.locator(VIEW), 'the screen says more than it knows').not.toContainText(/other device|nothing was written/i)
+    await onCard(page, 2, 'the card that no longer waits came back')
+
+    await pressOn(page, 2)
+    await expect(notice, 'the next press took the notice off unread').toContainText(gone)
+  })
+}
 
 test('U takes back an answer still waiting to be sent, and nothing is sent for it', async ({ page }) => {
   const slow = gate()
@@ -1624,12 +1637,8 @@ test('leaving the screen with a save out keeps the save, and coming back does no
   })
   expect(asks, 'a reload with a save out does not ask first').toBe(true)
 
-  /* Capture reads the boxes and the games as it opens. */
-  await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
-  await page.route(/\/games$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ games: [] }) }))
-  await page.evaluate(() => (window.location.hash = '#/capture'))
-  await expect(page.locator(VIEW)).toHaveCount(0)
-  await page.evaluate(() => (window.location.hash = '#/review'))
+  await leaveReview(page)
+  await backToReview(page)
   await expect(page.locator('.review-card')).toBeVisible()
   /* The server still lists card 1: it does not have the answer yet. */
   await onCard(page, 2, 'a card whose answer is still saving is asked again')
@@ -1672,6 +1681,333 @@ test('a skip, the search and a listing from it are taken while a save is out', a
 
   slow.release()
   await expect.poll(() => store.wire).toEqual([answered(1), `answer 3 ${CATALOG_ROWS[0]?.sku}`])
+})
+
+/* -------------------------------------------- a save that fails: what he reads, and what his next press can do */
+
+const notice = (page: Page) => page.locator('.review-refusal')
+
+/** Stops the page's clock, so the hold on a returned card ends only when the case says. Needs `page.clock.install()`. */
+async function freezeClock(page: Page): Promise<void> {
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000)
+}
+
+/** Ends the hold on a card that came back, and lets the clock run again: the write line waits a turn between two writes. */
+async function endTheHold(page: Page): Promise<void> {
+  await page.clock.runFor(701)
+  await page.clock.resume()
+}
+
+test('two refusals with nothing behind the second keep both lines, each naming its card', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  await answerStore(page, (words) =>
+    words === answered(1)
+      ? { hold: slow.promise, reply: refusedWith('already_answered', 'That card was already answered. Nothing was written.') }
+      : words === answered(2)
+        ? { reply: refusedWith('already_answered', 'Box 2, Section 1, Card 2 has already been answered. Nothing was written.') }
+        : undefined,
+  )
+  await pressOn(page, 1)
+  await pressOn(page, 2)
+  slow.release()
+
+  await expect(notice(page)).toContainText('Card 2 has already been answered')
+  await expect(notice(page), 'the first refusal was replaced, or does not name its card').toContainText('Box 2 · Section 1 · Card 1: That card was already answered')
+})
+
+test('an Undo that runs after a held refusal keeps its line and adds to it', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words) =>
+    words === answered(2)
+      ? { hold: slow.promise, reply: refusedWith('already_answered', 'Box 2, Section 1, Card 2 has already been answered. Nothing was written.') }
+      : words === 'undo 1'
+        ? { reply: refusedWith('not_answered', 'Box 2, Section 1, Card 1 has no answer to take back.') }
+        : undefined,
+  )
+  await pressOn(page, 1)
+  await expect.poll(() => store.held.size).toBe(1)
+  await pressOn(page, 2)
+  await page.locator('.review-queue-toggle').click()
+  await sessionRows(page).filter({ hasText: /Card 1(?!\d)/ }).getByRole('button', { name: 'Undo' }).click()
+  slow.release()
+
+  await expect(notice(page)).toContainText('has no answer to take back')
+  await expect(notice(page), 'the Undo took off the refusal that was not read').toContainText('Card 2 has already been answered')
+})
+
+test('a card that a refusal brings back takes no digit, click, Enter or close choice at first', async ({ page }) => {
+  await page.clock.install()
+  const slow = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words, attempt) =>
+    words === answered(1) && attempt === 1 ? { hold: slow.promise, reply: refusedWith('sku_unknown', 'That listing is in no export. Nothing was written.') } : undefined,
+  )
+  await pressOn(page, 1)
+  await freezeClock(page)
+  slow.release()
+  await onCard(page, 1, 'the refused card did not come back')
+
+  const second = page.locator('.review-candidate').nth(1)
+  await page.keyboard.press('2')
+  await second.click()
+  await second.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('x')
+  await page.keyboard.press('1')
+  await onCard(page, 1, 'a press meant for another card was taken on the returned one')
+
+  await endTheHold(page)
+  await page.keyboard.press('4')
+  await onCard(page, 2, 'the close choice is not taken once the card has been seen')
+  await expect.poll(() => store.wire, 'a press meant for another card wrote on the returned one').toEqual([answered(1), 'retire 1'])
+})
+
+test('the group check takes no Enter at once after a card came back', async ({ page }) => {
+  await page.clock.install()
+  const slow = gate()
+  await open(page, [uniform(1), uniform(2), uniform(3)])
+  const store = await answerStore(page, (words) => (words === 'answer 1 9100001' ? { hold: slow.promise, reply: refusedWith('sku_unknown', 'That listing is in no export. Nothing was written.') } : undefined))
+  await pressOn(page, 1)
+  await freezeClock(page)
+  slow.release()
+  await onCard(page, 1, 'the refused card did not come back')
+
+  await page.keyboard.press('g')
+  await expect(page.locator('.review-group')).toContainText('Answer all 3 together')
+  await page.keyboard.press('Enter')
+  await expect(progress(page), 'the Enter answered a card that had only just come back').toContainText('Progress 0 of 3')
+
+  await endTheHold(page)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => store.wire, 'the group is not answered once the card has been seen').toEqual(['answer 1 9100001', 'group 1,2,3'])
+})
+
+test('a card that a late reversal brings back takes no digit at first, after a wait in line or a press past it', async ({ page }) => {
+  await page.clock.install()
+  let slow = gate()
+  let holds = answered(1)
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words, attempt) => (words === holds && attempt === 1 ? { hold: slow.promise } : undefined))
+
+  /* U while the answer is still out, so the reversal waits its turn. */
+  await pressOn(page, 1)
+  await page.keyboard.press('u')
+  await freezeClock(page)
+  slow.release()
+  await onCard(page, 1, 'the reversal did not bring the card back')
+  await page.keyboard.press('2')
+  await onCard(page, 1, 'a digit answered a card that a waiting reversal had only just brought back')
+  await endTheHold(page)
+  await pressOn(page, 1)
+  await expect.poll(() => store.wire, 'a digit wrote on a card that a waiting reversal brought back').toEqual([answered(1), 'undo 1', answered(1)])
+
+  /* U with nothing ahead, then a press on the next card while the reversal is out. */
+  await expect(page.locator('.review-receipt')).toContainText('Answered as')
+  slow = gate()
+  holds = 'undo 2'
+  await pressOn(page, 2)
+  await expect(page.locator('.review-receipt')).toContainText('Answered as')
+  await page.keyboard.press('u')
+  await expect.poll(() => store.wire.at(-1)).toBe('undo 2')
+  await pressOn(page, 3)
+  await freezeClock(page)
+  slow.release()
+  await onCard(page, 2, 'the reversal did not bring the card back')
+  await page.keyboard.press('2')
+  await onCard(page, 2, 'a digit answered a card that came back past a later press')
+  await endTheHold(page)
+  await page.keyboard.press('1')
+  await expect.poll(() => store.wire.slice(3), 'a digit wrote on a card that came back past a later press').toEqual([answered(2), 'undo 2', answered(3), answered(2)])
+})
+
+test('control: a card that his own U brings straight back takes the next digit at once', async ({ page }) => {
+  await page.clock.install()
+  await open(page, TWELVE)
+  const store = await answerStore(page)
+  await pressOn(page, 1)
+  await expect(page.locator('.review-receipt')).toContainText('Answered as')
+  await freezeClock(page)
+  await page.keyboard.press('u')
+  await onCard(page, 1, 'the reversal did not bring the card back')
+  await page.keyboard.press('2')
+  await expect.poll(() => store.wire, 'the card he asked back is held from him').toEqual([answered(1), 'undo 1', answered(1, 2)])
+})
+
+/** To Capture and back. Capture reads the boxes and the games as it opens. */
+async function leaveReview(page: Page): Promise<void> {
+  await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
+  await page.route(/\/games$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ games: [] }) }))
+  await page.evaluate(() => (window.location.hash = '#/capture'))
+  await expect(page.locator(VIEW)).toHaveCount(0)
+}
+
+const backToReview = (page: Page) => page.evaluate(() => (window.location.hash = '#/review'))
+
+test('a save that fails while Review is closed is named in the toast and again on return', async ({ page }) => {
+  const slow = gate()
+  const reading = gate()
+  let held = false
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words, attempt) => (words !== answered(1) ? undefined : attempt === 1 ? { hold: slow.promise, lost: true } : { wrote: true }))
+  /* The store did write, so its queue no longer lists the card. */
+  await page.route(/\/queues$/, async (route) => {
+    if (held) await reading.promise
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ review: store.held.has(1) ? TWELVE.slice(1) : TWELVE, parked: [] }) })
+  })
+  await pressOn(page, 1)
+  await leaveReview(page)
+  slow.release()
+
+  const said = page.locator('.bn-toast').filter({ hasText: 'did not confirm the answer' })
+  await expect(said, 'the toast names no card').toContainText('Box 2 · Section 1 · Card 1')
+  await expect(said).toContainText('Open Review to see whether it saved.')
+  await expect(said, 'the toast names a press that is not on this screen').not.toContainText('Reload the Queue')
+
+  held = true
+  await backToReview(page)
+  await expect(page.locator('.review-card.is-loading'), 'the notice took the place of the loading card').toBeVisible()
+  reading.release()
+  await onCard(page, 2, 'the written card is listed again')
+  await expect(notice(page), 'the return does not say the failed save').toContainText('did not confirm the answer')
+  await expect(notice(page), 'the notice names no card').toContainText('Box 2 · Section 1 · Card 1')
+})
+
+test('a save refused after he left and came back is held over the screen, naming its card', async ({ page }) => {
+  const slow = gate()
+  await open(page, TWELVE)
+  await answerStore(page, (words) => (words === answered(1) ? { hold: slow.promise, reply: refusedWith('sku_unknown', 'That listing is in no export. Nothing was written.') } : undefined))
+  await pressOn(page, 1)
+  await leaveReview(page)
+  await backToReview(page)
+  await onCard(page, 2, 'a card whose answer is still saving is asked again')
+  slow.release()
+
+  await onCard(page, 1, 'the refused card did not come back')
+  await expect(notice(page)).toContainText('Box 2 · Section 1 · Card 1: That listing is in no export')
+  await page.keyboard.press('s')
+  await onCard(page, 2, 'the returned card holds the queue')
+  await expect(notice(page), 'the refusal from the earlier visit is only on its card').toContainText('Card 1: That listing is in no export')
+})
+
+test('U on an answer on its way says it was not sent when the save is not confirmed, and nothing when it is refused', async ({ page }) => {
+  const first = gate()
+  const second = gate()
+  await open(page, TWELVE)
+  const store = await answerStore(page, (words, attempt) =>
+    words === answered(1)
+      ? { hold: first.promise, reply: refusedWith('sku_unknown', 'That listing is in no export. Nothing was written.') }
+      : words === answered(2)
+        ? { hold: attempt === 1 ? second.promise : undefined, lost: true }
+        : undefined,
+  )
+  const unsent = page.locator('.bn-toast').filter({ hasText: 'The Undo was not sent' })
+
+  await pressOn(page, 1)
+  await page.keyboard.press('u')
+  first.release()
+  await expect(page.locator('.review-card'), 'the refusal is not said').toContainText('in no export')
+  await page.keyboard.press('s')
+  await pressOn(page, 2)
+  await page.keyboard.press('u')
+  second.release()
+
+  await expect(unsent, 'the dropped Undo is not said, or a refused one is said too').toHaveCount(1)
+  await expect(unsent).toContainText('If it saved, it still stands. Check Box 2 · Section 1 · Card 2 in Inventory.')
+  expect(store.wire, 'an Undo was sent for an answer the store did not confirm').toEqual([answered(1), answered(2), answered(2)])
+})
+
+test('a double press on an answer row answers one card', async ({ page }) => {
+  await open(page, TWELVE)
+  const store = await answerStore(page)
+  await page.locator('.review-candidate').first().dblclick()
+  await onCard(page, 2, 'the second click of a double press answered the next card')
+  await pressOn(page, 2, 2)
+  await expect.poll(() => store.wire).toEqual([answered(1), answered(2, 2)])
+})
+
+test('a held digit answers one card, and closes none', async ({ page }) => {
+  await open(page, TWELVE)
+  const store = await answerStore(page)
+
+  await page.keyboard.down('1')
+  await onCard(page, 2, 'the digit did not answer')
+  await page.keyboard.down('1')
+  await onCard(page, 2, 'a held digit answered the next card')
+  /* The close panel opens under the digit that is still down. */
+  await page.keyboard.press('x')
+  await page.keyboard.down('1')
+  await onCard(page, 2, 'a held digit chose a close')
+  await page.keyboard.up('1')
+  await page.keyboard.press('2')
+  await onCard(page, 3, 'a fresh digit does not choose a close')
+  await expect.poll(() => store.wire).toEqual([answered(1), 'stand_down 2'])
+})
+
+test('a close or a retirement that is refused or not confirmed brings its card back and says which', async ({ page }) => {
+  await open(page, TWELVE)
+  const refused = refusedWith('sku_unknown', 'That card cannot be closed now. Nothing was written.')
+  const store = await answerStore(page, (words) =>
+    words === 'stand_down 1' || words === 'retire 2' ? { reply: refused } : words === 'stand_down 3' || words === 'retire 4' ? { lost: true } : undefined,
+  )
+  const card = page.locator('.review-card')
+  const cases = [
+    { at: 1, choice: '1', said: 'That card cannot be closed now' },
+    { at: 2, choice: '4', said: 'That card cannot be closed now' },
+    { at: 3, choice: '1', said: 'The store did not confirm the close. Press Reload the Queue to see whether it saved, or close the card again.' },
+    { at: 4, choice: '4', said: 'The store did not confirm the retirement.' },
+  ]
+
+  for (const one of cases) {
+    await onCard(page, one.at, `card ${one.at} is not up`)
+    await page.keyboard.press('x')
+    await page.keyboard.press(one.choice)
+    await expect(card, `card ${one.at} did not come back with what happened`).toContainText(one.said)
+    await onCard(page, one.at, `card ${one.at} did not come back to the front`)
+    await expect(progress(page), 'the count did not go back').toContainText('Progress 0 of 12')
+    await expect(page.locator('.review-receipt'), 'a close that did not save stands as a recent answer').toHaveCount(0)
+    await page.keyboard.press('s')
+  }
+  expect(store.wire).toEqual(['stand_down 1', 'retire 2', 'stand_down 3', 'stand_down 3', 'retire 4', 'retire 4'])
+})
+
+test('a group answer that is refused or not confirmed keeps every card and says which', async ({ page }) => {
+  await open(page, [uniform(1), uniform(2), uniform(3)])
+  const store = await answerStore(page, (words, attempt) =>
+    words !== 'group 1,2,3' ? undefined : attempt === 1 ? { reply: refusedWith('sku_unknown', 'That listing is in no export. Nothing was written.') } : { lost: true },
+  )
+  await page.keyboard.press('g')
+  await page.keyboard.press('Enter')
+  await expect(notice(page), 'a refused group is not said').toContainText('in no export')
+  await expect(page.locator('.review-group'), 'a refused group lost its cards').toContainText('Answer all 3 together')
+  await expect(progress(page), 'the count did not go back').toContainText('Progress 0 of 3')
+
+  await page.keyboard.press('Enter')
+  await expect(notice(page), 'a group with no answer is not said').toContainText('The store did not confirm the group answer.')
+  await expect(page.locator('.review-group'), 'a group with no answer lost its cards').toContainText('Answer all 3 together')
+  await expect(progress(page)).toContainText('Progress 0 of 3')
+  expect(store.wire).toEqual(['group 1,2,3', 'group 1,2,3', 'group 1,2,3'])
+})
+
+test('the Re-Check sheet waits for the saves before it, and says so', async ({ page }) => {
+  const slow = gate()
+  let checks = 0
+  await page.route(/\/queues\/refresh$/, (route) => {
+    checks += 1
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, exit_code: 0, wrote: false, console: 'nothing to write' }) })
+  })
+  await open(page, TWELVE)
+  await answerStore(page, () => ({ hold: slow.promise }))
+  await pressOn(page, 1)
+
+  await page.locator('.review-recheck-open').click()
+  const sheet = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+  await expect(sheet, 'the sheet does not say that it waits').toContainText(/Waits for .* to save/)
+  expect(checks, 'the re-check went out while an answer was still out').toBe(0)
+
+  slow.release()
+  await expect.poll(() => checks, 'the waiting re-check was dropped').toBeGreaterThan(0)
 })
 
 test('finding #10 (the Opus review round) — the receipt reserves its own row, and nothing else moves (D313)', async ({
@@ -6179,7 +6515,8 @@ for (const width of [1440, 820]) {
       expect(await page.evaluate(() => window.scrollY), 'the check scrolled, so a move could be hidden').toBe(0)
       await page.mouse.click(...(await pointOf(at)))
       await expect(button(at)).toHaveText(/Left out/i)
-      expect(await places(), `leaving out copy ${at + 1} moved a photograph or a button`).toEqual(before)
+      const after = await places()
+      expect(after, `leaving out copy ${at + 1} moved a photograph or a button: ${JSON.stringify(before)} to ${JSON.stringify(after)}`).toEqual(before)
     }
 
     const point = await pointOf(0)
