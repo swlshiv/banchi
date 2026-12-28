@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from unittest import mock
 from harness.tests import Checks
-from cli import cmd_reconcile, requeue, resolve, runs
+from cli import cmd_emit, cmd_reconcile, requeue, resolve, runs
 from pipeline import corpus, join, tcgcsv
 from server import capture_server, send_routes
 from store import clock as store_clock
@@ -56,6 +56,7 @@ from harness.tests.t7.common import (
     isolated_home,
     last_event,
     photo_of,
+    quiet,
     refusal,
     run_photo,
     seam_run,
@@ -1170,6 +1171,60 @@ def _check_no_bare_delete_promise(checks: Checks) -> None:
                     f"{label}: the Inventory delete is never promised while it would refuse", said,
                 )
 
+    # THE SITTING HAS ENDED AND NOTHING LEADS TO A DELETE (UN-2). The words say the card stays.
+    def ended(*boxes: int) -> None:
+        for box in boxes:
+            capture_server.do_capture(capture_payload(box))
+        stale = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        with Store().write() as snapshot:
+            for card in snapshot.inventory.cards.values():
+                card.captured_at = stale
+
+    def undo_1():
+        return capture_server.do_delete_card(3, 1, cid_at(3, 1))
+
+    def remove_1():
+        return capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+
+    with isolated_home():
+        ended(3, 3, 4)
+        _move(3, 2, 4)
+        capture_server.do_capture(capture_payload(4))  # builds on the move: it can never be undone
+        said = _no_offer(checks, undo_1, "ended sitting, the move of a later card cannot be undone: Capture undo")
+        checks.ok(
+            "Card 2" in said and "cannot be undone" in said,
+            "ended sitting, a later move that cannot be undone: the refusal names that card and says so", said,
+        )
+        checks.ok(
+            re.search(r"\bstays\b", said) is not None and re.search(r"\bretire\b", said, re.IGNORECASE) is not None,
+            "ended sitting, a later move that cannot be undone: it says the card stays, and to retire it", said,
+        )
+        checks.ok(
+            "delete it on inventory" not in said.lower(),
+            "ended sitting, a later move that cannot be undone: no delete on Inventory is offered", said,
+        )
+        checks.equal((_refusal_text(remove_1) or ("",))[0], "renumber_blocked", "scope: and Inventory refuses that delete")
+
+    with isolated_home():
+        ended(3, 3)
+        _list_one_copy("3/1")
+        for where, press, code in (
+            ("Capture undo", undo_1, "undo_too_late"),
+            ("Delete on Inventory", remove_1, "card_listed"),
+        ):
+            refused = _refusal_text(press) or ("", "")
+            said = refused[1]
+            label = f"ended sitting, a listing holds the card: {where}"
+            checks.equal(refused[0], code, f"{label} refuses for the listing")
+            checks.ok(
+                "TCGplayer" in said and re.search(r"\bmark this copy sold\b", said) is not None,
+                f"{label} says the listing holds it, and to pull it or mark the copy sold", said,
+            )
+            checks.ok(
+                "leave the position alone" in said and "delete it on inventory" not in said.lower(),
+                f"{label} says to leave the card where it is, and offers no delete", said,
+            )
+
 
 def _check_refusal_reads_history_once(checks: Checks) -> None:
     """A refused delete below many moved cards reads the history no more than below few: it holds the store's lock."""
@@ -1273,6 +1328,70 @@ def check_queue_supersede(checks: Checks) -> None:
             "and the human-cleared entry survives its own re-route: Queue.release protects "
             "cleared_by_human, so the answer outlives the question across queues too",
         )
+
+    # ONE CARD HAS ONE WAITING QUESTION. A send that holds back a card whose question waits in
+    # Parked adds no second one in Review.
+    def held_back(index: int) -> dict:
+        key = master.position_key(5, index)
+        return {
+            "key": key, "box": 5, "index": index, "label": join.Position(5, index).label,
+            "photo": None, "read_name": "Articuno", "candidate": dict(CANDIDATES[0]),
+        }
+
+    def waiting(position: str) -> list:
+        body = capture_server.do_queues()
+        return [(name, row["reason"]) for name in ("review", "parked") for row in body[name] if row["position"] == position]
+
+    with isolated_home():
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(5))
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(entry(5, 1, market="0.05", reason="no_market_data"))
+            snapshot.parked.upsert(entry(5, 2, market="0.05", reason="no_market_data"))
+        with Store().write() as writable:
+            cmd_emit._queue_withheld(writable, [held_back(1), held_back(3)])
+        checks.equal(
+            waiting("5/1"), [("parked", "name_disputed")],
+            "a send that holds back a parked card leaves one question, in Parked, with the name dispute as its reason",
+        )
+        checks.equal(
+            waiting("5/3"), [("review", "name_disputed")],
+            "(control) a send that holds back a card with no question asks it in Review",
+        )
+        with Store().write() as snapshot:
+            queued = snapshot.review.upsert(entry(5, 2, market="0.05", reason="name_disputed"))
+        checks.equal(
+            (queued, [name for name, _ in waiting("5/2")]), (False, ["parked"]),
+            "any writer to Review finds a parked card's question and counts no new one",
+        )
+
+    # `cards identity --write` asks about a held card once, and finds that question in Parked too.
+    def hold_and_ask() -> str:
+        from cli import __main__ as cli_entry
+
+        with quiet() as said:
+            cli_entry.main(["cards", "identity", "--write"])
+        return said.getvalue()
+
+    with isolated_home():
+        capture_server.do_capture(capture_payload(5))
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("5/1", master.IDENTIFIED)
+            _bind(snapshot, "5/1", "990001", bound_by="join")
+            card = snapshot.inventory.cards["5/1"]
+            card.identity_source, card.read_name = master.IDENTITY_READ, "Articuno"
+        checks.ok(
+            "review entries opened (listing_disputed): 1" in hold_and_ask(),
+            "(control) a held card with no question is asked about",
+        )
+        with Store().write() as snapshot:
+            snapshot.parked.entries["5/1"] = snapshot.review.entries.pop("5/1")
+        said = hold_and_ask()
+        checks.ok(
+            "review entries opened (listing_disputed): 0" in said and "already open from an earlier --write, untouched: 1" in said,
+            "a second write finds the held card's question in Parked and opens none", said,
+        )
+        checks.equal(waiting("5/1"), [("parked", "listing_disputed")], "and the card still has that one question")
 
 # A DATE OUT OF THE COHORT THIS MODULE WAS BUILT FOR, not an invented one. `cli/requeue.py`'s
 # own measurement groups the owner's store by `first_seen` and the 230 entries in the

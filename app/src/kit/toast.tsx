@@ -34,7 +34,8 @@ export type Toast = {
   readonly keep?: boolean
   /** Counts the clock's restarts, so the drain bar starts over with it. */
   readonly run?: number
-  /** Names the trouble this toast says, for another place that would say it too (`useSaidByToast`). */
+  /** Names the trouble or the act this toast says, for another place that would say it too (`useSaidByToast`), and for
+   *  the toast that takes its place (`toastOnce`). */
   readonly about?: string
   /** The toast went and nothing follows it. The kit calls it on the X and on the fade past five, after it dismisses the
    *  toast, and not on a press of its action: whoever handles that press calls it when the press sends nothing. A toast
@@ -78,6 +79,20 @@ function emit(): void {
   for (const listener of listeners) listener(toasts)
 }
 
+/** Each takes the focus off a message that is about to go: the overlay layer that keeps focus inside it. */
+const focusTakers = new Set<() => void>()
+
+export function onMessageFocusLost(take: () => void): () => void {
+  focusTakers.add(take)
+  return () => void focusTakers.delete(take)
+}
+
+/** Called before a toast, or one of its presses, goes: focus on it would drop to the page behind an open layer. */
+function giveFocusBack(id: number, press = '*'): void {
+  const at = document.activeElement
+  if (at?.matches(press) && at.closest(`.bn-toast[data-toast="${id}"]`) !== null) for (const take of focusTakers) take()
+}
+
 /** The dismissed toasts whose fade has run. */
 const faded = new Set<number>()
 
@@ -89,6 +104,7 @@ const faded = new Set<number>()
 export function dismissToast(id: number): void {
   const hit = toasts.find((t) => t.id === id)
   if (hit === undefined || hit.leaving) return
+  giveFocusBack(id)
   window.clearTimeout(clocks.get(id))
   clocks.delete(id)
   toasts = toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t))
@@ -145,9 +161,12 @@ function emptiedBox(input: ToastInput): { readonly at: number; readonly inPlace:
   return covered ? undefined : { at, inPlace: { height: heightOf(left), apart: left.hasAttribute('data-apart') } }
 }
 
+/** How long a toast of each kind stands where its caller names no time. */
+const ttlOf = (kind: ToastKind): number => (kind === 'receipt' ? 20000 : kind === 'refusal' ? 0 : 5000)
+
 export function toast(input: ToastInput): number {
   const id = nextId++
-  const ttlMs = input.ttlMs ?? (input.kind === 'receipt' ? 20000 : input.kind === 'refusal' ? 0 : 5000)
+  const ttlMs = input.ttlMs ?? ttlOf(input.kind)
   const place = emptiedBox(input)
   const next: Toast = { ...input, id, ttlMs, inPlace: place?.inPlace }
   answered = undefined
@@ -169,16 +188,29 @@ export function toast(input: ToastInput): number {
   return id
 }
 
-/** One toast for one trouble: a standing toast about the same thing is taken over where it stands, coming in anew with
- *  its time started over, so a repeated press is answered and no second copy piles up. */
+/** One toast for one thing: the newest standing toast about it is taken over where it stands, coming in anew with its
+ *  time started over, so a repeated press is answered and no second copy piles up. Every older one about it goes, since
+ *  these are the newer words. A toast of another kind takes that kind's time, and holds the height of the box it took,
+ *  so no toast above it falls. A new "Undo" must stand last (`pressUndoToast`): where another toast stands after the one
+ *  it would take, that one goes too and the new toast is posted at the end. A refusal that offers no Undo leaves a
+ *  receipt standing: what the receipt says was done still stands, and its Undo may be the only one on screen. */
 export function toastOnce(input: ToastInput & { readonly about: string }): number {
-  const old = toasts.find((t) => !t.leaving && t.about === input.about)
+  const sparesReceipt = input.kind === 'refusal' && input.action?.label !== 'Undo'
+  const said = toasts.filter((t) => !t.leaving && t.about === input.about && !(sparesReceipt && t.kind === 'receipt'))
+  const newest = said.at(-1)
+  const buried = input.action?.label === 'Undo' && newest !== undefined && toasts.slice(toasts.indexOf(newest) + 1).some((t) => !t.leaving)
+  const old = buried ? undefined : newest
+  for (const t of said) if (t !== old) dismissToast(t.id)
   if (old === undefined) return toast(input)
   const id = nextId++
-  const ttlMs = input.ttlMs ?? old.ttlMs
+  const anew = input.kind !== old.kind
+  const ttlMs = input.ttlMs ?? (anew ? ttlOf(input.kind) : old.ttlMs)
+  const drawn = anew ? document.querySelector('.bn-toasts')?.children[toasts.indexOf(old)] : undefined
+  const inPlace = drawn === undefined ? old.inPlace : { height: heightOf(drawn), apart: drawn.hasAttribute('data-apart') }
+  giveFocusBack(old.id)
   window.clearTimeout(clocks.get(old.id))
   clocks.delete(old.id)
-  toasts = toasts.map((t) => (t.id === old.id ? { ...input, id, ttlMs } : t))
+  toasts = toasts.map((t) => (t.id === old.id ? { ...input, id, ttlMs, inPlace } : t))
   emit()
   startClock(id, ttlMs)
   return id
@@ -226,6 +258,7 @@ export function holdToast(id: number, held: boolean): void {
 export function clearToastAction(id: number): void {
   const hit = toasts.find((t) => t.id === id)
   if (hit === undefined || hit.leaving || hit.action === undefined || hit.spent === true) return
+  giveFocusBack(id, '.bn-toast > button.bn-toast-action')
   toasts = toasts.map((t) => (t.id === id ? { ...t, spent: true } : t))
   emit()
 }
@@ -375,26 +408,47 @@ function coveredAtEnd(stack: HTMLElement, body: HTMLElement | null): number {
   return crosses(at, view) && at.top > view.top ? view.bottom - at.top : 0
 }
 
-/** What the stack hides where it stands, as one number in which one of a heavier kind outweighs any count of
+/** How many of one kind `hides` can count before they weigh as one of the next kind up. */
+const KIND = 1000
+
+/** Where each standing toast comes to rest, without the movement it arrives with. A faded toast keeps a box with
+ *  nothing drawn in it, so it has none here. */
+function standingBoxes(stack: HTMLElement): DOMRect[] {
+  return [...stack.querySelectorAll('.bn-toast:not([data-leaving])')].map((el) => {
+    const box = el.getBoundingClientRect()
+    const moving = new DOMMatrix(getComputedStyle(el).transform)
+    const width = box.width / moving.a
+    const height = box.height / moving.d
+    return new DOMRect(box.x + (box.width - width) / 2 - moving.e, box.y + (box.height - height) / 2 - moving.f, width, height)
+  })
+}
+
+/** What the standing toasts hide where they are, as one number in which one of a heavier kind outweighs any count of
  *  the lighter ones. What has scrolled out of view is not hidden. */
 function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null): number {
-  const at = stack.getBoundingClientRect()
+  const standing = standingBoxes(stack)
+  const over = (box: DOMRect) => standing.some((at) => crosses(at, box))
   const bounds = panel.getBoundingClientRect()
   const view = body?.getBoundingClientRect() ?? bounds
   const inBody = (node: Node) => body?.contains(node) === true
   const under = (node: Node, box: DOMRect) => {
     const clip = inBody(node) ? view : bounds
-    return box.width > 0 && box.height > 0 && crosses(at, box) && crosses(at, clip) && crosses(box, clip) && painted(node)
+    return box.width > 0 && box.height > 0 && standing.some((at) => crosses(at, box) && crosses(at, clip)) && crosses(box, clip) && painted(node)
   }
   const drawn = [...panel.querySelectorAll(`h2, ${PRESS}, ${PICTURE}`)].filter((el) => el !== body && under(el, el.getBoundingClientRect()))
-  const outside = drawn.filter((el) => !inBody(el) && el.matches(`h2, ${PRESS}`)).length
+  let outside = drawn.filter((el) => !inBody(el) && el.matches(`h2, ${PRESS}`)).length
+  /* A popover has no scrim, so the side bar is pressed beside it as ever: its presses weigh as the popover's own. */
+  if (panel.matches('.bn-popover')) {
+    const side = [...(document.querySelector('.bn-side')?.querySelectorAll(PRESS) ?? [])]
+    outside += side.filter((el) => over(el.getBoundingClientRect()) && el.getBoundingClientRect().width > 0 && painted(el)).length
+  }
   /* In one cell the newest standing toast is in front of the others there. One that stands apart is not behind it.
      A screen's own rule may make its column one cell, with no `data-cell`, so the cell is read off the style. */
   const behind = [...stack.querySelectorAll('.bn-toast:not([data-leaving], [data-apart])')].slice(0, -1)
   const undo = getComputedStyle(stack).display === 'grid' ? behind.filter(hasUndo).length : 0
   let presses = drawn.filter((el) => inBody(el) && el.matches(PRESS)).length
   /* A corner stays over a band of a body that scrolls, so it hides one press there at least. */
-  if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && crosses(at, view)) presses = Math.max(presses, 1)
+  if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && over(view)) presses = Math.max(presses, 1)
   let rest = drawn.filter((el) => el.matches(PICTURE)).length
   const words = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT)
   const range = document.createRange()
@@ -403,7 +457,7 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
     range.selectNodeContents(node)
     if ([...range.getClientRects()].some((box) => under(node, box))) rest += 1
   }
-  return [outside, undo, presses, rest].reduce((sum, count) => sum * 1000 + count, 0)
+  return [outside, undo, presses, rest].reduce((sum, count) => sum * KIND + count, 0)
 }
 
 /** Extra scroll at the end of a body that scrolls, which never changes its size. It never shrinks past
@@ -418,6 +472,25 @@ function makeRoom(body: HTMLElement | null, wanted: number): void {
   body.style.setProperty('--bn-toast-room', `${room}px`)
 }
 
+/** A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only for the toast
+ *  room gains a bar when a toast arrives, and what it holds moves sideways. */
+function holdGutter(body: HTMLElement | null): void {
+  if (body !== null && canScroll(body)) body.style.scrollbarGutter = 'stable'
+}
+
+/** Leaves the stack where it stands, when only what the panel holds has changed and the place covers no title, no press
+ *  outside the body and no live Undo. A place above the foot (`data-over`) must cover no press of the body either: the
+ *  panel grows away from a stack that stays, which would then stand on the choices. The body gets the room that the
+ *  place needs now. False when the place no longer serves. */
+function keepPlace(stack: HTMLElement, panel: HTMLElement): boolean {
+  const body = panel.querySelector<HTMLElement>(BODY)
+  holdGutter(body)
+  /* A sum under `KIND` holds no title, press or Undo. One under `KIND ** 2` may hold presses of the body. */
+  if (hides(stack, panel, body) >= KIND ** (stack.matches('[data-over]') ? 1 : 2)) return false
+  makeRoom(body, coveredAtEnd(stack, body))
+  return true
+}
+
 /** Chooses the stack's place among `PLACES`, and gives the body the room that place needs. */
 function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void {
   stack?.removeAttribute('data-over')
@@ -429,9 +502,7 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   stack?.querySelectorAll('[data-apart]:not([data-leaving], [data-in-place])').forEach((toast) => toast.removeAttribute('data-apart'))
   if (panel === null) return
   const body = panel.querySelector<HTMLElement>(BODY)
-  /* A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only
-     for the toast room gains a bar when a toast arrives, and what it holds moves sideways. */
-  if (body !== null && canScroll(body)) body.style.scrollbarGutter = 'stable'
+  holdGutter(body)
   if (stack === null) {
     makeRoom(body, 0)
     return
@@ -514,10 +585,10 @@ function showFocus(stack: HTMLElement | null, panel: HTMLElement): void {
   body.scrollTop += fitsAbove ? box.bottom - cover.top + GAP : box.top - cover.bottom - GAP
 }
 
-/** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window, the panel
- *  or what it holds changes size or ends an animation, when the panel gains or loses an element, and when a popover
- *  moves with its anchor. A dismissal by itself leaves the stack where it is, so the next toast is uncovered in the
- *  same place. A scroll of a panel's body never moves it. */
+/** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window changes size,
+ *  when the panel ends its own animation, and when a popover moves with its anchor. When only what the panel holds
+ *  changes, the stack moves only where its place no longer serves (`keepPlace`). A dismissal by itself leaves the stack
+ *  where it is, so the next toast is uncovered in the same place. A scroll of a panel's body never moves it. */
 function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
   const [panel, setPanel] = useState(panelOnTop)
   const newest = useRef(0)
@@ -539,8 +610,13 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     const place = () => standClear(stack.current, panel)
     place()
     if (panel === null) return
+    /* No one pressed anything for this, so a place that still serves is kept. */
+    const changed = () => {
+      if (stack.current === null || !keepPlace(stack.current, panel)) place()
+    }
+    const ended = (event: AnimationEvent) => (event.target === panel ? place() : changed())
     const seen = new Set<Element>()
-    const sizes = new ResizeObserver(place)
+    const sizes = new ResizeObserver(changed)
     const watch = () => {
       for (const el of [panel, ...panel.children, ...(panel.querySelector(BODY)?.children ?? [])]) {
         if (seen.has(el)) continue
@@ -551,7 +627,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     watch()
     const content = new MutationObserver(() => {
       watch()
-      place()
+      changed()
     })
     content.observe(panel, { childList: true, subtree: true })
     /* A popover follows its anchor, and only its style says that it moved. */
@@ -565,14 +641,14 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
       window.requestAnimationFrame(() => showFocus(stack.current, panel))
     }
     /* A panel still sliding in is measured where it is not yet. */
-    panel.addEventListener('animationend', place)
+    panel.addEventListener('animationend', ended)
     panel.addEventListener('focusin', focused)
     window.addEventListener('resize', place)
     return () => {
       sizes.disconnect()
       content.disconnect()
       moved.disconnect()
-      panel.removeEventListener('animationend', place)
+      panel.removeEventListener('animationend', ended)
       panel.removeEventListener('focusin', focused)
       window.removeEventListener('resize', place)
     }
@@ -611,17 +687,28 @@ export function Toaster() {
   /* Before the stack is placed anew, so each guard is drawn where its toast stood. */
   const guards = usePressGuards(stack, list)
   useStandClear(stack, list)
-  /* The guards are drawn before the stack, so a standing toast is above them and takes its own presses. */
+  /* The guards are drawn before the stack, so a standing toast is above them and takes its own presses. A press on a
+     message's button or link, on its "What the server said", or on the box that a pressed message left, moves no focus,
+     so what the person was in stays: a typed field, a list's open card. The keyboard still reaches each press. A press
+     or a drag on the words stays the browser's own, so they can be selected and copied. */
   return (
     <>
       {guards.map((guard) => (
         <div key={guard.id} className="bn-toast-guard" aria-hidden="true" style={guard.box} onMouseDown={(event) => event.preventDefault()} />
       ))}
       {list.length === 0 ? null : (
-        <div ref={stack} className="bn-toasts" aria-live="polite">
+        <div
+          ref={stack}
+          className="bn-toasts"
+          aria-live="polite"
+          onMouseDown={(event) => {
+            if ((event.target as Element).closest('button, a[href], summary, [data-guard]') !== null) event.preventDefault()
+          }}
+        >
           {list.map((t) => (
             <div
               key={t.id}
+              data-toast={t.id}
               className={`bn-toast bn-toast-${t.kind}${t.tone === 'danger' ? ' bn-toast-fault' : ''}`}
               role={t.kind === 'refusal' ? 'alert' : 'status'}
               data-leaving={t.leaving ? 'true' : undefined}

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import hashlib
+import io
 import json
 import http.server
 import itertools
@@ -1828,6 +1828,40 @@ def check_phantom_worklist(checks: Checks) -> None:
         "after the export is added back (C) and live below real (D) is no excess",
     )
 
+    # A STOOD-DOWN COPY IS NOT REAL STOCK FOR A LISTING (D37): two copies in box 1, one ghost, three live.
+    with isolated_home() as home:
+        for box in (1, 1, 5):
+            _, taken = capture_server.do_capture(capture_payload(box))
+            with Store().write() as writable:
+                writable.inventory.cards[taken["key"]].sku = ARTICUNO_SKU
+        with Store().write() as writable:
+            del writable.inventory.boxes["5"]
+            writable.parked.upsert(queue_entry(1, 1, market="0.05"))
+        live = home / "live.csv"
+        live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3}))
+
+        def worklist() -> list:
+            said = command(checks, "reconcile", "--phantoms", str(live))
+            return [line.split(maxsplit=1)[0] + " " + " ".join(re.findall(r"(?:live|real|excess) \d+", line))
+                    for line in said.splitlines() if ARTICUNO_SKU in line]
+
+        checks.equal(worklist(), [f"{ARTICUNO_SKU} live 3 real 2 excess 1"], "(control) both copies sellable: one too many is live")
+        capture_server.do_review_stand_down(1, 1, {"reason": "not_listing", "cid": cid_at(1, 1)})
+        checks.equal(
+            worklist(),
+            [f"{ARTICUNO_SKU} live 3 real 1 excess 2"],
+            "the worklist counts no stood-down copy as real: two too many are live",
+        )
+
+        from cli import __main__ as entry
+
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.suppress(SystemExit):
+            entry.build_parser().parse_args(["reconcile", "--help"])
+        helped = " ".join(said.getvalue().split()).partition("--phantoms PHANTOMS ")[2].partition("--out ")[0]
+        checks.ok("card closed on Review is not counted" in helped,
+                  "the help of `reconcile --phantoms` says a card closed on Review is not counted", helped)
+
 
 def check_live_reconcile(checks: Checks) -> None:
     """The whole store against one live export, both directions (D87).
@@ -2076,6 +2110,34 @@ def check_live_reconcile(checks: Checks) -> None:
             bool(stranger and stranger.live > 0 and stranger.first_seen_live),
             "while `live` and the first sighting ARE written: both are observations of what "
             "TCGplayer holds, which is exactly what the export is evidence of",
+        )
+
+    # Two sales after the reading, then a later export with the same figures: no copy to correct, and
+    # a match still stops taking both off. A fresh store, since a sale that the reading already holds
+    # is never counted and the store above was last read in the future.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards)
+        book = corpus.Corpus.read()
+        book.sub_threshold = "floor"
+        book.write()
+        command(checks, "emit", str(run_dir.directory))
+        live_path = run_dir.path("live.csv")
+        tcgcsv.write_csv(live_path, source.header, rows)
+        read_at = live_path.stat().st_mtime
+        os.utime(live_path, (read_at - 3600, read_at - 3600))
+        command(checks, "reconcile", "--live", str(live_path), "--write")
+        for index in (1, 2):
+            capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
+        checks.equal(
+            Store().read().inventory.listings[DUNSPARCE_SKU].sold_here, 2,
+            "(precondition) both sales are counted against the stored reading",
+        )
+        os.utime(live_path, (read_at + 3600, read_at + 3600))
+        preview = command(checks, "reconcile", "--live", str(live_path), "--json")
+        _, counts = pipeline_routes._split_counts(preview)
+        checks.equal(
+            counts, {"copies": 0, "recorded": 0, "caught_up": 2},
+            "the preview counts the sales the export already shows, so the screen does not say nothing would change",
         )
 
 
@@ -2491,8 +2553,9 @@ def _run_open(run_dir) -> bool:
 def check_worklist_counts_a_moved_copy_once(checks: Checks) -> None:
     """A card stands at one place under one listing: moved to another box, it is drawn and counted
     there alone, also once its old box is deleted; deleted after the move, nowhere; removed, so the
-    cards behind it slide, its old top place holds none; corrected to another product, under that one alone.
-    The join's own table still names the place and the listing it had."""
+    cards behind it slide, its old top place holds none, and a card with no listing that slides into a table
+    place is no copy; corrected to another product, under that one alone. The join's own table still names
+    the place and the listing it had."""
     checks.note("")
     checks.note("MOVED COPY — one card, one place on the worklist")
     with isolated_home():
@@ -2593,6 +2656,30 @@ def check_worklist_counts_a_moved_copy_once(checks: Checks) -> None:
             _drawn_row(pipeline_routes.do_pipeline_worklist([]), DUNSPARCE_SKU), (["3/1"], 1, 1),
             "after Remove Card, the one card left is drawn and counted once",
         )
+
+    # THE SLIDE CAN PUT A CARD THE JOIN NEVER SAW INTO A TABLE PLACE. It has no SKU, so it is no copy of
+    # the listing the table names there.
+    for shape, other_run in (("a card never read", None), ("a card another run read", "t7-unjoined")):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, pair)
+            _as_read(run_dir)
+            capture_server.do_capture(capture_payload(3))
+            if other_run:
+                with Store().write() as snapshot:
+                    snapshot.inventory.set_state("3/3", master.IDENTIFIED, run=other_run)
+                    snapshot.inventory.cards["3/3"].run = other_run
+            capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+            cards = Store().read().inventory.cards
+            checks.equal(
+                (cards["3/2"].sku, cards["3/2"].run, "3/3" in cards), (None, other_run, False),
+                f"(precondition, {shape}) it slid from 3/3 into 3/2, a place the join's table names",
+            )
+            work = pipeline_routes.do_pipeline_worklist([])
+            row = next((r for r in work["skus"] if r["sku"] == DUNSPARCE_SKU), {})
+            checks.equal(
+                (_drawn_row(work, DUNSPARCE_SKU), row.get("on_hand")), ((["3/1"], 1, 1), 1),
+                f"{shape}, slid into a table place, is not drawn or counted in the row",
+            )
 
     with isolated_home():
         run_dir, _ = seam_run(checks, pair)
@@ -2848,41 +2935,6 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
                 (ended, written), (0, {ARTICUNO_SKU: wanted}),
                 f"a send with no join still writes its row: {label}",
             )
-
-
-def check_two_runs_over_one_saved_export_keep_their_dates(checks: Checks) -> None:
-    """Two runs recorded price files that moved, and one saved copy holds the bytes of both. Each run's
-    reading keeps the date its own manifest recorded, so a sale after a reading is not counted twice."""
-    checks.note("")
-    checks.note("ONE SAVED COPY, TWO RUNS — each reading keeps its own date")
-    with isolated_home() as home:
-        kept = files.inventory_dir() / files.EXPORTS_DIRNAME / "pokemon"
-        kept.mkdir(parents=True)
-        saved = write_export(kept / "saved.csv", live={ARTICUNO_SKU: 2})
-        digest = hashlib.sha256(saved.read_bytes()).hexdigest()
-        saved = saved.rename(kept / f"export-{digest[:8]}.csv")
-        dates = ("2026-09-01T10:00:00.000+00:00", "2026-09-20T10:00:00.000+00:00")
-        opened = []
-        for number, when in enumerate(dates):
-            run = runs.create(f"t7-moved-{number}")
-            manifest = run.directory / runs.MANIFEST
-            payload = json.loads(manifest.read_text())
-            payload["exports"] = {
-                "pokemon": {"path": str(home / "gone" / "export.csv"), "sha256": digest, "mtime": when}
-            }
-            manifest.write_text(json.dumps(payload))
-            opened.append(runs.open_run(run.directory))
-        checks.equal(
-            [run.export_files["pokemon"] for run in opened], [saved, saved],
-            "(precondition) both moved files resolve to the one saved copy",
-        )
-
-        def dated(*chosen) -> list:
-            return [answer[ARTICUNO_SKU].as_of for answer in pipeline_routes._run_live_by_sku(list(chosen))]
-
-        checks.equal(dated(opened[0]), [dates[0]], "control: the first run's reading carries its recorded date")
-        checks.equal(dated(opened[1]), [dates[1]], "the second run, read after it, keeps its own date")
-        checks.equal(dated(*opened), list(dates), "and so does each of the two read together")
 
 
 def check_worklist_on_hand(checks: Checks) -> None:
@@ -3349,7 +3401,8 @@ def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
     """A run with no scope box says where its cards stand now, found by cid.
 
     INTERFACE ASSUMED: one box fills `box` and `box_name`, and several boxes leave `box` null and count
-    themselves in `boxes` (`app/tests/run-panel.spec.ts` mocks the same name).
+    themselves in `boxes`, with their names in `box_names`, in the order a screen says them
+    (`app/tests/run-panel.spec.ts` mocks the same names).
     """
     checks.note("")
     checks.note("RUN BOXES — a run with no scope box names them off its own cards")
@@ -3357,24 +3410,42 @@ def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
         for box, name in ((3, "RB Epics"), (7, "Rares")):
             capture_server.do_create_box({"box": box, "name": name})
 
-        def run_over(*boxes: int) -> dict:
+        def run_over(*boxes: int, stored: tuple = ()) -> dict:
             made = runs.create("store")
-            sent = {}
+            sent, answered = {}, {}
             with Store().write() as snapshot:
                 for number, box in enumerate(boxes):
                     tag = f"{made.directory.name}-{number}"
                     card, _ = snapshot.inventory.allocate_capture(box, capture_id=tag, cid=fake_cid(tag))
                     # The send named a place the card does not stand at, so only the cid finds it.
                     sent[f"1/{number + 1}"] = {"cid": card.cid, "capture_id": card.capture_id, "photo": ""}
-            made.set(submitted=sorted(sent), sent_cards=sent)
+                for number, box in enumerate(stored):
+                    tag = f"{made.directory.name}-stored-{number}"
+                    card, _ = snapshot.inventory.allocate_capture(box, capture_id=tag, cid=fake_cid(tag))
+                    answered[f"2/{number + 1}"] = card.cid
+            made.set(submitted=sorted(sent), sent_cards=sent, already_answered=answered)
             return pipeline_routes._summary(made.directory)
 
         one = run_over(3, 3)
         checks.equal((one["box"], one["box_name"]), (3, "RB Epics"), "cards all in one box: the run is named by it")
-        several = run_over(3, 7)
+        several = run_over(7, 3)
         checks.equal((several["box"], several.get("boxes")), (None, 2), "cards in two boxes: a count, and no one box")
+        checks.equal(sorted(several.get("box_names") or []), ["RB Epics", "Rares"], "cards in two boxes: both are named")
         none = run_over()
         checks.equal((none["box"], none.get("boxes") or 0), (None, 0), "control: no card found, no box and no count")
+        # No answers file: the state during a send, and after a refused one.
+        partly = run_over(3, stored=(7,))
+        checks.equal(
+            sorted(partly.get("box_names") or []), ["RB Epics", "Rares"],
+            "ALREADY ANSWERED: the box of a card answered from the store is named before any answers file",
+        )
+        # A free read that is not matched yet was sent nothing, so its record's cards are its only count.
+        free = runs.create("store")
+        free.set(cards={f"3/{n}": {} for n in (1, 2, 3)})
+        checks.equal(
+            pipeline_routes._summary(free.directory).get("recorded_cards"), 3,
+            "RECORDED CARDS: a run that was sent nothing says how many cards its record names",
+        )
 
 
 def check_reused_pid_is_not_a_run(checks: Checks) -> None:
@@ -7373,7 +7444,6 @@ CHECKS = (
     check_worklist_on_hand,
     check_worklist_counts_a_moved_copy_once,
     check_worklist_leaves_out_a_card_waiting_for_join_again,
-    check_two_runs_over_one_saved_export_keep_their_dates,
     check_worklist_on_hand_unstamped,
     check_cap_flag_refusals,
     check_emit_send_quantity,

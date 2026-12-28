@@ -6,8 +6,9 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, raiseRefusal, unloadPrevented } from './shell'
+import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, pageLoads, raiseRefusal, settleAnimations, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
+import { iconTip } from './iconTooltip'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
 
@@ -262,6 +263,8 @@ async function open(
       created_at?: string | null
       /** How many boxes the run's cards stand in now, as the server sends for a run with no one box. */
       boxes?: number
+      /** Those boxes' names. INTERFACE ASSUMED (`routeFixtures.ts:NAMED_RUNS`). */
+      box_names?: string[]
       /** The batch's cards still waiting in Review, on the run list. Default: none. */
       queued?: number
     }[]
@@ -368,6 +371,8 @@ async function open(
     refreshPress?: { status: number; code: string }
     /** SPEC 7B. What `GET /pipeline/prices/refresh` answers. Default: resting, with the note. */
     refresh?: Record<string, unknown>
+    /** The read of `GET /pipeline/prices/refresh`: held until `hold` settles, or failed with a 500. */
+    refreshRead?: { hold?: Promise<void>; fails?: boolean }
     /** `refresh` on `GET /pipeline/movers`: how the last daily price read ended. Default: none has run. */
     moversRefresh?: Record<string, unknown>
     /** `unmeasured` on the same read: the live items with no earlier price. Default: 0. */
@@ -594,7 +599,7 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: options.moversUnmeasured ?? 0, movers: [], refresh: options.moversRefresh ?? null, ...(options.moversRead?.() ?? {}) }),
+      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: options.moversUnmeasured ?? 0, unpriced: 0, movers: [], refresh: options.moversRefresh ?? null, ...(options.moversRead?.() ?? {}) }),
     }),
   )
   await page.route(/\/pipeline\/trends-saved$/, (route) =>
@@ -838,12 +843,13 @@ async function open(
       skus: number
       created_at?: string | null
       boxes?: number
+      box_names?: string[]
     }) => ({
       run: row.run,
       path: `/tmp/runs/${row.run}`,
       box: row.box,
       box_name: row.box_name,
-      ...(row.boxes === undefined ? {} : { boxes: row.boxes }),
+      ...(row.boxes === undefined ? {} : { boxes: row.boxes, box_names: row.box_names }),
       created_at: row.created_at ?? null,
       live: false,
       phase: options.emitted === true ? 'reconcile' : 'emit',
@@ -927,7 +933,7 @@ async function open(
            re-reads, so a box renamed on `#/inventory` reaches the header on a press. */
         box: several === undefined ? 7 : null,
         box_name: several === undefined ? 'Riftbound epics' : null,
-        ...(several === undefined ? {} : { boxes: several.boxes }),
+        ...(several === undefined ? {} : { boxes: several.boxes, box_names: several.box_names }),
         live: false,
         phase: options.emitted === true ? 'reconcile' : 'emit',
         joined: true,
@@ -961,7 +967,7 @@ async function open(
           path: `/tmp/runs/${row.run}`,
           box: row.box,
           box_name: row.box_name,
-          ...(row.boxes === undefined ? {} : { boxes: row.boxes }),
+          ...(row.boxes === undefined ? {} : { boxes: row.boxes, box_names: row.box_names }),
           live: false,
           phase: 'emit',
           /* EVERY FIXTURE RUN IS JOINED, because the picker filters on it — an unjoined run
@@ -1039,6 +1045,13 @@ async function open(
         body: JSON.stringify({ error: { code: options.refreshPress.code, message: 'The server said no.' } }),
       })
       return
+    }
+    if (!post) {
+      await options.refreshRead?.hold
+      if (options.refreshRead?.fails === true) {
+        await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"busy","message":"The server was busy."}}' })
+        return
+      }
     }
     await route.fulfill({
       status: post ? 202 : 200,
@@ -1219,8 +1232,8 @@ test('the run picker leads with the box, and the directory is what tells two run
       /* A BOX WITH NO NAME. D20 leaves a name optional, so this is an ordinary box and its
          chip must draw the number ALONE — no separator, no placeholder. */
       { run: '2026-08-24-box2-01', box: 2, box_name: null, skus: 108, created_at: '2026-08-24T01:55:52+00:00' },
-      /* A RUN OVER SEVERAL BOXES has no one box. Its chip says how many, as Home and Runs do. */
-      { run: '2026-08-01-multi-01', box: null, box_name: null, boxes: 4, skus: 9, created_at: '2026-08-01T18:00:00+00:00' },
+      /* A RUN OVER SEVERAL BOXES has no one box. Its chip names it as Home and Runs do. */
+      { run: '2026-08-01-multi-01', box: null, box_name: null, boxes: 4, box_names: ['WB1 R2', 'WB2 R1', 'WB3 R4', 'WB4 R1'], skus: 9, created_at: '2026-08-01T18:00:00+00:00' },
     ],
     noRun: true,
   })
@@ -1231,7 +1244,9 @@ test('the run picker leads with the box, and the directory is what tells two run
   await page.getByRole('button', { name: /^(All|\d+ runs?)$/ }).click()
   const chips = page.locator('.pricing-run')
   await expect(chips).toHaveCount(5)
-  await expect.soft(chips.nth(4).locator('.pricing-run-name'), 'a run over several boxes is named by how many').toHaveText(/^4 boxes\s*Aug 1, 2026$/)
+  await expect.soft(chips.nth(4).locator('.pricing-run-name'), 'a run over several boxes is not named as Past Runs names it').toContainText(/^WB1 R2 and 3 More Boxes/)
+  /* Two runs of one box on one day never read alike: each chip says its run's clock time. */
+  await expect.soft(chips.nth(0), 'the chip does not say when its run was made').toContainText(/(?<!\d)5:00\s?PM/)
 
   /* NEWEST DAY FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
      directory name REVERSED, so within one day the picker drew box 5, box 4, box 3 — backwards
@@ -5954,6 +5969,31 @@ test('a good overnight read that asked about no card draws no line', async ({ pa
   await expect(strip(page).first().locator('svg'), 'precondition: the saved read has arrived').toHaveCount(2)
   await expect(page.locator('.pricemovers-read-text').last()).toHaveText(/^\s*$/)
 })
+
+test('with no overnight trends read yet, the line names the button by its own words', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, { skus: SAVED_ROWS() })
+  const line = page.locator('.pricemovers-read-text').last()
+  await expect(line, 'precondition: no read has run').toContainText('No overnight trends read has run yet')
+  await expect(line).toContainText('Press Refresh Now')
+})
+
+/* T IS A KEY, AND A TOUCH SCREEN HAS NONE: the narrow line names what a finger can press. */
+for (const touch of [true, false]) {
+  test.describe(touch ? 'on a touch screen' : 'on a narrow desk', () => {
+    test.use({ hasTouch: touch })
+    test(`at 820 the trend strip line names ${touch ? 'a press that a finger can make, never the T key' : 'where the strip is'}`, async ({ page }) => {
+      await setViewport(page, { width: 820, height: 1180 })
+      await open(page, { skus: SAVED_ROWS() })
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'precondition: the pointer is the one this case names').toBe(touch)
+      const line = page.locator('.pricemovers-read-text').last()
+      await expect(line, 'precondition: the line speaks of the strip').toContainText(/trend|sales/i)
+      if (!touch) return
+      await expect.soft(line, 'no key is named').not.toContainText(/press t\b/i)
+      await expect.soft(line, 'a press is named').toContainText(/\b(tap|press)\b/i)
+    })
+  })
+}
 
 /* THE NOTE HOLDS TWO TIMES: `at` is what a strip's age is judged against, `read_at` is the read the words describe. */
 test('a failed overnight read is dated by its own time, not by the strips it kept', async ({ page }) => {
@@ -12591,6 +12631,47 @@ for (const [what, code, data, title] of [
   })
 }
 
+/* A TYPED PRICE OVER AN OLD MARKET READING (`server/send_routes.py` `_refuse_stale_readings`): a price change with no run and no
+ * kept suggestion, refused `readings_stale`. The words speak of no suggestion, and the refusal has a press that reads the prices
+ * from TCGplayer: a read of this screen's own list leaves the old reading in place, so the next Send is refused again. */
+test('send: a typed price refused for an old market reading names no suggestion and offers a press that reads the prices', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, {
+    noRun: true,
+    worklist: { runs: [], skus: [] },
+    live: ONE_LIST_LIVE.filter((row) => row.sku === '9000003'),
+    send: () => ({
+      status: 409,
+      code: 'readings_stale',
+      message: "The market prices behind Pecharunt ex are from an earlier day, and a send needs today's. Nothing was sent.",
+      data: { stale: ['9000003'] },
+    }),
+  })
+  const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
+  await typed.fill('3.10')
+  await typed.press('Tab')
+  await oneListSend(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const body = sentBody(wire)
+  expect(body.runs, 'scope: the press names no run').toEqual([])
+  expect((body.prices ?? []).map((one) => [one.sku, one.price, one.source === 'suggested']), 'scope: the press holds the typed price and no suggestion').toEqual([['9000003', '3.10', false]])
+
+  const refusal = page.locator('.send-failure')
+  await expect(refusal, 'the refusal says that nothing was sent').toContainText(/nothing was sent/i)
+  await expect.soft(refusal, 'a press with typed prices alone never speaks of a suggestion').not.toContainText(/suggest/i)
+  const again = refusal.getByRole('button', { name: /again|refresh|read/i })
+  await expect(again, 'the refusal has a press that reads the prices again').toHaveCount(1)
+
+  /* The three routes that read TCGplayer's prices into the store. */
+  const reads: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (request.method() === 'POST' && /\/pipeline\/(prices\/refresh|live-export|live-check)$/.test(path)) reads.push(path)
+  })
+  await again.click()
+  await expect.poll(() => reads.length, { message: 'the press asks the server to read the prices from TCGplayer' }).toBeGreaterThan(0)
+})
+
 /* THE READ AFTER A REFUSED TICK OR SUGGESTION KEEPS A PRICE THAT COULD NOT BE SAVED. Only the refusal for a moved price file
  * drops it, and that one says so above its press. */
 for (const code of ['suggestion_unticked', 'suggestion_changed'] as const) {
@@ -15095,6 +15176,63 @@ for (const [width, height] of [
   })
 }
 
+test('at 820x700, with the hold panel low in the window, a refusal takes no press of the side bar', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 700 })
+  await open(page, { skus: Array.from({ length: 14 }, (_, i) => sku({ sku: String(i + 1), name: `Card ${i + 1}` })) })
+  const lock = page.locator('.pricing-hold').nth(6)
+  await lock.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 300))
+  await lock.click()
+  const panel = page.locator('.pricing-holdpanel')
+  await expect(panel).toBeVisible()
+  await raiseRefusal(page)
+  await settleMotion(page)
+  expect((await panel.boundingBox())!.y, 'the panel does not stand low in the window').toBeGreaterThan(300)
+
+  /* Every side bar press the window shows, asked at its middle. */
+  const bar = await page.locator('.bn-side a, .bn-side button').evaluateAll((all) =>
+    all.flatMap((el) => {
+      const r = el.getBoundingClientRect()
+      const hit = r.width > 0 ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null
+      return hit === null ? [] : [{ name: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim(), taken: hit.closest('.bn-toasts') !== null }]
+    }),
+  )
+  expect(bar.length, 'no side bar is drawn, so nothing is tested').toBeGreaterThan(5)
+  expect(bar.filter((press) => press.taken).map((press) => press.name), 'the refusal lies over these presses of the side bar').toEqual([])
+  const actions = panel.locator('.pricing-holdpanel-actions')
+  const presses = ['Cancel', 'Keep it off'].map((name) => [name, actions.getByRole('button', { name, exact: true })] as const)
+  expect(await covered(page, presses), 'the refusal covers these presses of the hold panel').toEqual([])
+})
+
+test('the lock draws no tip over the hold panel that it opened', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, { skus: THREE_ROWS })
+  const lock = page.getByRole('button', { name: 'Keep Dunsparce off TCGplayer', exact: true })
+  const tip = await iconTip(lock)
+  /* The tip as the screen shows it, once its fade has ended. No tip in the page shows nothing. */
+  const shown = async () => {
+    await afterPaint(page)
+    await settleAnimations(page)
+    return (await tip.count()) === 0 ? '0' : tip.evaluate((el) => getComputedStyle(el).opacity)
+  }
+  await lock.hover()
+  expect(await shown(), 'control: the lock shows its tip before the panel opens').toBe('1')
+  await lock.click()
+  const panel = page.locator('.pricing-holdpanel')
+  await expect(panel).toBeVisible()
+  await settleMotion(page)
+  expect.soft(await shown(), 'the tip lies over the panel with the pointer at rest on the lock').toBe('0')
+  await page.mouse.move(5, 5)
+  await lock.hover()
+  await expect(panel, 'the pointer coming back closed the panel').toBeVisible()
+  expect.soft(await shown(), 'the tip is drawn again while the panel is open').toBe('0')
+
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await page.mouse.move(5, 5)
+  await lock.hover()
+  expect(await shown(), 'the lock shows no tip once its panel is closed').toBe('1')
+})
+
 test('a press on a message’s X, and a second press where it stood, keep the hold panel and its typed note', async ({ page }) => {
   await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
   const panel = await openHoldPanel(page, 1440, 800)
@@ -15145,19 +15283,26 @@ test("with the cursor in a typed price box, the first press on Reload reaches th
   await expect(toasts.getByText('This page still runs the old one.'), 'the price is not stored before the box is left').toBeVisible()
   await expect(field(page)).toBeFocused()
 
-  /* A press lasts: the box is left as the button goes down, so the offer's line changes before it comes up. */
+  /* A press on a message takes no focus. The click leaves the box, which stores the price, and then asks. */
   let asked = 0
   page.on('dialog', (dialog) => {
     asked += 1
     void dialog.dismiss()
   })
   await settleMotion(page)
+  const loads = pageLoads(page)
   const press = (await offerReload(page).boundingBox())!
   await page.mouse.move(press.x + press.width / 2, press.y + press.height / 2)
   await page.mouse.down()
-  await expect(toasts.getByText('Not saved yet. Reload asks first.'), 'the line did not change under the pointer').toBeVisible()
+  await expect(field(page), 'the press took the cursor out of the price box before the click').toBeFocused()
   await page.mouse.up()
   await expect.poll(() => asked, { message: 'the first press on Reload was lost' }).toBe(1)
+  await twoFrames(page)
+  expect(loads.count, 'the page reloaded although the question was answered no').toBe(0)
+  await expect(
+    page.locator('.build-offer .bn-toast-line-state:not([data-off])'),
+    'while the price write is held, the offer does not say that something is not saved',
+  ).toContainText('Not saved yet. Reload asks first.')
   release()
 })
 
@@ -16610,10 +16755,10 @@ test('one list: a price saved before this visit is not counted as typed by him n
   await expect(bar, 'he typed nothing, so no card is counted as typed by him').not.toContainText(/[1-9]\d* typed by you/)
 })
 
-test('the rule sheet names a run over several boxes by how many, never by its folder', async ({ page }) => {
-  await open(page, { runs: [{ run: RUN, box: null, box_name: null, skus: 1, boxes: 4 }] })
+test('the rule sheet names a run over several boxes as Past Runs does, never by its folder', async ({ page }) => {
+  await open(page, { runs: [{ run: RUN, box: null, box_name: null, skus: 1, boxes: 4, box_names: ['WB1 R2', 'WB2 R1', 'WB3 R4', 'WB4 R1'] }] })
   await page.getByRole('button', { name: 'Change', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Pricing rule' }).locator('.pricing-sheet-run-name')).toHaveText('4 boxes')
+  await expect(page.getByRole('dialog', { name: 'Pricing rule' }).locator('.pricing-sheet-run-name')).toHaveText('WB1 R2 and 3 More Boxes')
 })
 
 /* A REFUSAL THAT ASKS HIM TO READ THE PRICES AGAIN IS OVER once they have been read. */
@@ -16799,44 +16944,130 @@ for (const failed of FAILED_STEPS) {
   })
 }
 
-test('a failed daily price read keeps the server\'s own text behind What the server said', async ({ page }) => {
+/* THE ONE NOTE A FAILED LISTINGS READ LEAVES, for a press and for the nightly job alike: the refresh state
+ * and the movers read both answer with it. */
+function failedListingsNote(at: number, message: string, code: string) {
+  const ok = { at, ok: true }
+  const failed = { at, ok: false, message, code }
+  return refreshNote(at, { ...failed, steps: { listings: failed, catalog: ok, join: ok, history: ok } })
+}
+
+test('a failed price read is not called the daily one, and keeps the server\'s own text behind What the server said', async ({ page }) => {
   const raw = 'URLError: [Errno 8] nodename nor servname provided, or not known'
-  await open(page, { moversRefresh: { at: CATALOG_AT(), ok: false, message: raw } })
-  const panel = page.getByRole('region', { name: 'Price moves since first seen' })
-  await expect(panel.getByText(/daily.* read failed/), 'precondition: the failed read is said').toBeVisible()
+  const note = failedListingsNote(CATALOG_AT(), raw, 'URLError')
+  await open(page, { refresh: refreshState('idle', { note }), moversRefresh: note })
+  const panel = page.getByRole('region', { name: 'Prices as of' })
+  const line = panel.locator('.pricemovers-read-text').first()
+  await expect(line, 'precondition: the failed read is said').toContainText(/failed|could not/i)
+  await expect.soft(line, 'the note does not say whether a press or the daily job made it').not.toContainText(/daily/i)
   await expect(panel.getByText(raw), 'the server\'s own text is not on the line until asked for').toBeHidden()
+  await expect(panel.getByText('What the server said', { exact: true }), 'where only this line says the failure, it keeps the fold').toHaveCount(1)
   await panel.getByText('What the server said', { exact: true }).click()
   await expect(panel.getByText(raw)).toBeVisible()
 })
 
 /* THE SERVER'S WORDS SHARE THE LINE with the screen's own sentence, and the iPad has no hover to read a cut end by. */
 for (const width of [1440, 820]) {
-  test(`a failed price read keeps its own sentences whole beside What the server said at ${width}`, async ({ page }) => {
+  test(`a failed listings read draws What the server said once, at the line that says what failed, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
-    const at = CATALOG_AT()
-    const ok = { at, ok: true }
-    const signedOut = { at, ok: false, message: 'TCG_COOKIE is not set in the settings file, so the listings were not read.', code: 'tcg_cookie_missing' }
+    const now = new Date('2026-09-25T14:00:00-05:00')
+    await page.clock.setFixedTime(now)
+    /* The longest words of a time that has passed, and counts of three figures. */
+    const raw = 'TCG_COOKIE is not set in the settings file, so the listings were not read.'
+    const note = failedListingsNote(now.getTime() / 1000 - 59 * 60 - 20, raw, 'tcg_cookie_missing')
     await open(page, {
-      refresh: refreshState('failed', { note: refreshNote(at, { ...signedOut, steps: { listings: signedOut, catalog: ok, join: ok, history: ok } }) }),
-      /* The longest words of a time that has passed, and a count of three figures. */
-      moversRefresh: { at: NOW_S() - 59 * 60 - 20, ok: false, message: 'URLError: [Errno 8] nodename nor servname provided, or not known' },
+      refresh: refreshState('failed', { note }),
+      moversRefresh: note,
       moversUnmeasured: 116,
+      moversRead: () => ({ unpriced: 104 }),
     })
-    const daily = page.locator('.pricemovers-read-text', { hasText: /read failed 59 minutes ago/ })
+    const daily = page.locator('.pricemovers-read-text', { hasText: /59 minutes ago/ })
     const press = page.locator('.pricesasof-read-text', { hasText: 'Press Use Chrome’s Sign-in under Add Orders on Orders.' })
     await expect(daily, 'precondition: the failed read is said, with the count').toContainText('116')
     await expect(press, 'precondition: the way out is said').toBeVisible()
+    const panel = page.getByRole('region', { name: 'Prices as of' })
+    const fold = panel.getByText('What the server said', { exact: true })
+    await expect(fold, 'one failure has one fold').toHaveCount(1)
+    await expect(panel.locator('.pricesasof-read').getByText('What the server said', { exact: true }), 'and it stands at the line that says what failed').toHaveCount(1)
     await settleFonts(page)
     const cut = async () => Promise.all([daily, press].map((line) => line.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))))
     expect.soft(await cut(), 'pixels cut off while the server\'s words are closed').toEqual([0, 0])
-    const folds = page.getByRole('region', { name: 'Prices as of' }).getByText('What the server said', { exact: true })
-    await expect(folds, 'precondition: each line has its own').toHaveCount(2)
-    await folds.first().click()
-    await folds.last().click()
-    await expect(page.getByText('nodename nor servname'), 'precondition: the server\'s words are open').toBeVisible()
+    await fold.click()
+    await expect(page.getByText(raw), 'precondition: the server\'s words are open').toBeVisible()
     expect(await cut(), 'pixels cut off while the server\'s words are open').toEqual([0, 0])
   })
 }
+
+/* TWO COUNTS, APART: a listing with no earlier price and a listing with no current price are not the same fact.
+ * The server's count asks for a reading of any age, so the words never say "today": after a failed read an older
+ * price counts, and no listing has a price from today. */
+for (const ok of [false, true]) {
+  test(`after a ${ok ? 'good' : 'failed'} price read, the listings with no earlier price and with no current price are counted apart`, async ({ page }) => {
+    await open(page, {
+      moversRefresh: ok ? { at: CATALOG_AT(), ok, live_rows: 17 } : { at: CATALOG_AT(), ok, code: 'URLError', message: 'no network' },
+      moversUnmeasured: 12,
+      moversRead: () => ({ unpriced: 5 }),
+    })
+    const line = page.locator('.pricemovers-read-text').first()
+    await expect(line, 'precondition: the read is said').toContainText(ok ? /read/i : /failed|could not/i)
+    await expect.soft(line, 'the count with no earlier price').toContainText(/\b12\b[^.]*earlier price/i)
+    await expect.soft(line, 'the count with no current price').toContainText(/\b5\b[^.]*no current price/i)
+    await expect.soft(line, 'no count is said to be of today').not.toContainText(/price today/i)
+    if (ok) return
+    await expect.soft(line, 'what is older is named').toContainText(/\bprices\b/i)
+    await expect.soft(line, '"these" reads as the listings').not.toContainText(/\bthese\b/i)
+  })
+}
+
+/* BELOW THE WIDE DESK the press that opens the moves stands beside the summary and the read's line: on a row of its
+ * own it makes the panel taller, and the first row drops under the send bar. */
+test('at 820 the press that opens the price moves stands beside the summary and the price read\'s line, centered on the two', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  const mover = { sku: '501', name: 'Articuno', set: 'SV09', number: '161', condition: 'Near Mint', first_seen: '2026-09-10', then: '10.00', now: '12.00', change: '0.20', direction: 'up' }
+  await open(page, { moversRead: () => ({ listed: 1, movers: [mover] }) })
+  const panel = page.locator('.pricemovers')
+  const press = panel.getByRole('button', { name: 'Show' })
+  await expect(press, 'precondition: the press is drawn').toBeVisible()
+  await settleFonts(page)
+  const says = (await panel.locator('.pricemovers-says').boundingBox())!
+  const line = (await panel.locator('.pricemovers-read').first().boundingBox())!
+  const box = (await press.boundingBox())!
+  expect.soft(Math.round(box.x), 'the press stands to the right of the line').toBeGreaterThanOrEqual(Math.round(line.x + line.width))
+  expect(Math.abs(box.y + box.height / 2 - (says.y + line.y + line.height) / 2), 'pixels between the middle of the press and the middle of the two lines').toBeLessThanOrEqual(2)
+})
+
+/* THE PANEL SAYS WHAT IT KNOWS FROM ITS FIRST PAINT: an unread state is not a refresh that never ran. */
+test('while the refresh state is read the panel\'s line is empty, and nothing under it moves when the answer comes', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let release = () => {}
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await open(page, { refreshRead: { hold } })
+  const panel = page.getByRole('region', { name: 'Prices as of' })
+  const says = panel.locator('.pricesasof-says')
+  const below = panel.locator('.pricemovers')
+  await expect(below, 'precondition: the panel is drawn').toBeVisible()
+  await expect(says, 'the line claims nothing while the read is out').toHaveText(/^\s*$/)
+  const before = (await below.boundingBox())!.y
+  release()
+  await expect(says, 'precondition: the answer has arrived').toContainText('Prices as of')
+  expect(Math.round((await below.boundingBox())!.y), 'what stands under the line did not move').toBe(Math.round(before))
+})
+
+test('a refresh state that cannot be read says so, never that no refresh has run', async ({ page }) => {
+  await open(page, { refreshRead: { fails: true } })
+  const panel = page.getByRole('region', { name: 'Prices as of' })
+  const own = panel.locator(':scope > .pricesasof-head, :scope > .pricesasof-read')
+  await expect(own.filter({ hasText: /could not/i }).first(), 'the failed read is said').toBeVisible()
+  await expect(panel, 'a failed read is not a refresh that never ran').not.toContainText(/not been refreshed/i)
+  await expect(panel.getByRole('button', { name: /Refresh Now|Try Again/i }).first()).toBeEnabled()
+})
+
+test('an answer with no time says that the prices have not been refreshed', async ({ page }) => {
+  await open(page, { refresh: refreshState('idle', { note: null }) })
+  await expect(page.locator('.pricesasof-says')).toContainText(/not been refreshed/i)
+})
 
 /* A RULE PRESS CAN LEAVE A CARD WITH NO PRICE, and that card drops out of the send. */
 test('the rule sheet says a card the new rule cannot price is not in the send', async ({ page }) => {

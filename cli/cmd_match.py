@@ -777,6 +777,9 @@ def _audit_locked(say, write: bool) -> int:
     os.nice(10)  # the sweep's own level: the capture server and the feeder come first
     snapshot = Store().read()
     inventory, in_review = snapshot.inventory, set(snapshot.review.entries)
+    waiting = {entry.position for queue in (snapshot.review, snapshot.parked) for entry in queue.open_entries}
+    resolved = snapshot.review.closed_reader()  # answered or closed, in either list: queues nothing
+    down = snapshot.stood_down()  # of those, closed on Review without an answer (D37)
     requests, meta = [], {}
     for key, card in sorted(inventory.cards.items()):
         path = photos.find(card.cid) if card.cid else None
@@ -793,7 +796,7 @@ def _audit_locked(say, write: bool) -> int:
         say(f"match audit    not ready: the reader's runtime is not installed ({exc.name or exc})")
         return sweep.EXIT_NOT_READY
     per_card = (time.time() - started) / len(requests) if requests else 0.0
-    unchecked, found, skipped = {}, [], 0
+    unchecked, found, skipped, shut, answers = {}, [], 0, 0, 0
     for result in results:
         card, path = meta[result.key]
         if not (result.accepted and result.payload is not None):
@@ -802,12 +805,21 @@ def _audit_locked(say, write: bool) -> int:
             continue
         bad = _disagrees(card, result.payload, snapshot.skus.entries)
         gone = card.state in master.TERMINAL_STATES
-        held = result.key in in_review
+        closed = result.key in down
+        # A question still open in one list outranks a closed entry in the other: nobody answered it.
+        answered = not closed and result.key not in waiting and resolved(result.key)
+        held = not closed and not answered and result.key in in_review
         say(f"{result.key:<8} {'disagree' if bad else 'agree':<9} filed {card.sku or 'no SKU'} as {card.read_name} {card.read_number}"
             + (f"; free read {result.payload.get('name')} {result.payload.get('number')}" if bad else "")
-            + (f"; {card.state}" if gone else "") + ("; already in review" if bad and not gone and held else ""))
+            + (f"; {card.state}" if gone else "") + ("; already in review" if bad and not gone and held else "")
+            + ("; closed on Review" if bad and not gone and closed else "")
+            + ("; already answered" if bad and not gone and answered else ""))
         if bad and not gone:
-            if held:
+            if closed:
+                shut += 1  # not queued: a closed question is not asked again (D37)
+            elif answered:
+                answers += 1  # not queued: a person's answer outlives the question
+            elif held:
                 skipped += 1  # a card already in review keeps its entry, whatever the reason
             else:
                 found.append((result, card, path))
@@ -835,10 +847,11 @@ def _audit_locked(say, write: bool) -> int:
                     candidates=offered[result.key],
                 ))
     why = ", ".join(f"{code} {n}" for code, n in sorted(unchecked.items()))
+    disagree = len(found) + skipped + shut + answers  # every card in stock that disagrees, queued or not
     say(f"match audit    {len(requests)} read, {sum(unchecked.values())} not checked" + (f" ({why})" if why else "")
-        + f", {len(found)} in stock disagree, {skipped} already in review, "
-        f"{queued} queued for Review ({per_card:.2f} s per card)"
-        + ("" if write else "; nothing written, add --write to queue them"))
+        + f", {disagree} in stock disagree, {skipped} already in review, {shut} closed on Review, "
+        f"{answers} already answered, {queued} queued for Review ({per_card:.2f} s per card)"
+        + ("" if write else f"; nothing written, add --write to queue {len(found)} of them"))
     return 0
 
 

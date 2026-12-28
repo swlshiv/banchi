@@ -26,9 +26,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, Pill, QueuedNote, useScreenKeys } from './kit'
 import { dismissToast, toast, toastOnce } from './kit/toast'
-import { placeSaid, placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
+import { withinRoundLimit } from './afterWrite'
+import { placePartsOf, placeSaid, placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel, withOwed } from './orderView'
 import { ownsAWalkableBody, shippedShareOf, type CopyCounts } from './orderBuyers'
+import { saleAbout } from './OrdersHubStore'
 import { SectionTitle } from './SectionTitle'
 import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
@@ -85,7 +87,8 @@ export type WalkUndoFn = (
  *  whose remaining (`owed` minus those sales) is smallest
  *  and still positive — the fewest-remaining-first rule, because the order closest to done is
  *  the one a single short copy is most likely to finish. Ties go to the order placed longest
- *  ago. AN ORDER WITH NOTHING LEFT OWED IS NEVER PICKED — no `for[0]` fallback
+ *  ago. AN OPEN ORDER COMES FIRST: a shipped order that still owes takes a press only when no
+ *  open order of the take owes the card, whatever their figures and ages. AN ORDER WITH NOTHING LEFT OWED IS NEVER PICKED — no `for[0]` fallback
  *  (`docs/specs/order-walk-plan.md` §8): the caller who used to fall through to a
  *  full order now gets `null` and refuses the press before the server has to. */
 function pickOrderFor(
@@ -107,8 +110,9 @@ function pickOrderFor(
     const placedAt = order.placed_at ?? '\uFFFF'
     if (
       best === null ||
-      remaining < best.remaining ||
-      (remaining === best.remaining && placedAt < best.placedAt)
+      (order.open && !best.order.open) ||
+      (order.open === best.order.open &&
+        (remaining < best.remaining || (remaining === best.remaining && placedAt < best.placedAt)))
     ) {
       best = { order, remaining, placedAt }
     }
@@ -580,7 +584,7 @@ async function runSell(job: Extract<LineWrite, { kind: 'sell' }>): Promise<void>
     /* THE SERVER'S REFUSAL IS SAID HERE, once per write, even after the screen was left (the toast stack is
        the app's, and a refusal that reaches nobody did not happen, D171). `onWalkPull` also sets the screen's
        one failure line, but the next write in the line clears that before it can be read. */
-    toast(saleNotMarkedToast(sale.name, job.placeLabel, outcome.failure))
+    toastOnce(saleNotMarkedToast(sale, job.placeLabel, outcome.failure))
     /* ANOTHER TAB SOLD OR PULLED THIS COPY (undo.md §3): the row reads Sold with no button, not Mark sold over a card
        that is gone. Any other refusal puts the row back to what it was. */
     if (outcome.failure.code === ALREADY_SOLD || outcome.failure.code === COPY_ALREADY_PULLED) {
@@ -606,13 +610,14 @@ async function runSell(job: Extract<LineWrite, { kind: 'sell' }>): Promise<void>
 /** THE TOAST FOR A SALE THAT DID NOT COME BACK MARKED. A refusal is the server's "no" and keeps its sentence. A 5xx or a lost connection
  *  may have committed the sale, so "Not marked sold" would be false: it says the store did not confirm it (`unconfirmedSale`, the one
  *  pair `Orders.tsx` also puts on its pick row's line). `place` is the pre-write label. */
-function saleNotMarkedToast(name: string, place: string | null, failure: Failure) {
+function saleNotMarkedToast({ name, target }: LineSale, place: string | null, failure: Failure) {
   const tone = failureTone(failure)
+  const about = saleAbout(target.cid)
   if (failureGotNoAnswer(failure)) {
     const said = unconfirmedSaid(failure, () => unconfirmedSale(name, place === null ? null : sayPlace(place)))
-    return { kind: 'refusal' as const, tone, title: said.title, body: said.body }
+    return { kind: 'refusal' as const, tone, title: said.title, body: said.body, about }
   }
-  return { kind: 'refusal' as const, tone, title: `Not marked sold: ${name}`, body: failure.message }
+  return { kind: 'refusal' as const, tone, title: `Not marked sold: ${name}`, body: failure.message, about }
 }
 
 async function runUndo(job: Extract<LineWrite, { kind: 'undo' }>): Promise<void> {
@@ -652,7 +657,7 @@ function settleAfterThrow(job: { readonly kind: 'sell'; readonly sale: LineSale;
   const trouble = describeFailure(err)
   if (job.kind === 'sell') {
     clearFreshSale(sale.copyKey)
-    toast(saleNotMarkedToast(sale.name, job.placeLabel, trouble))
+    toastOnce(saleNotMarkedToast(sale, job.placeLabel, trouble))
     dropLineSale(sale)
   } else {
     if (lineSales.get(sale.copyKey) === sale) lineSales.delete(sale.copyKey)
@@ -755,7 +760,8 @@ export function undoWalkSale(held: { readonly copyKey: string }): void {
     sale.undoAfter = true
     /* THE PRESS ANSWERS AT ONCE. With the row drawn, its Undo shows the queued state and the words beside it. With no row
        (the walk stepped to another card), nothing is there to carry the words, so a toast does. */
-    if (!undoShownFor(sale.copyKey)) toast({ kind: 'status', icon: 'queued', title: 'Undo waits for the sale to save', body: sale.place })
+    /* It stands until the answer takes its place: a sale with its Undo queued posts no receipt, and may save slowly. */
+    if (!undoShownFor(sale.copyKey)) toastOnce({ kind: 'status', icon: 'queued', title: 'Undo waits for the sale to save', body: sale.place, ttlMs: 0, about: saleAbout(sale.target.cid) })
   } else sale.phase = 'undoQueued'
   emitLine({ type: 'phase', copyKey: sale.copyKey, phase: phaseOf(sale) })
   pushUndo({ kind: 'undo', sale })
@@ -1046,11 +1052,22 @@ function namedNow<T extends Named>(held: T, places: readonly (Place | null)[]): 
   return { ...held, box_name: box.box_name, section_name: section }
 }
 
-/** A held copy whose place the read does not give, under the names it gives: its row and the card pane say the box and
- *  section as the walk's title does. */
+/** The server's place label under the box name that `read`, a label of the same box, carries. The section and card stay
+ *  as `held` says them, and a label of no place shape stays whole. */
+function labelNow(held: string | null, read: string | null | undefined): string | null {
+  const was = placePartsOf(held)?.box
+  const is = placePartsOf(read)?.box
+  if (held === null || was === undefined || is === undefined || !held.startsWith(was)) return held
+  return `${is}${held.slice(was.length)}`
+}
+
+/** A held copy whose place the read does not give, under the names it gives: its row, the card pane, its photograph and
+ *  its spoken names say the box and section as the walk's title does. */
 function copyNamedNow(copy: WalkPlanCopy, places: readonly (Place | null)[]): WalkPlanCopy {
   const place = namedNow(copy.place, places)
-  return place === copy.place ? copy : { ...copy, place }
+  if (place === copy.place) return copy
+  const read = places.find((one) => one !== null && one.located !== false && one.box === place.box && one.box_name === place.box_name)
+  return { ...copy, place: { ...place, label: labelNow(place.label, read?.label) } }
 }
 
 /** A NEW PLAN FOR THE SAME WALK KEEPS THE ROWS THIS WALK PRESSED: its answer lists no sold copy. Each goes back to
@@ -1437,6 +1454,9 @@ export function useOrderWalk({
   const [read, setRead] = useState<ReadPlan | null>(null)
   /* THE RETURN READS TAKEN, also one that changed nothing on screen (`useWalkShorts`). */
   const [returns, setReturns] = useState(0)
+  /* THE NEWEST `rereadWalk` CALL WHOSE READ HAS NOT ENDED, by its number, or 0 (`rereadDue`). */
+  const rereadCalls = useRef(0)
+  const [dueReread, setDueReread] = useState(0)
   /* A WALK MOUNTED AFTER A PRESS (the router remounts the screen on every route change) STARTS FROM WHAT THE
      PAGE'S LINE STILL HOLDS: its rows draw those sales as sold and their Undo works. */
   const [receipts, setReceipts] = useState<ReadonlyMap<string, Receipt>>(lineReceipts)
@@ -1654,23 +1674,32 @@ export function useOrderWalk({
       timer = setTimeout(() => {
         const onReturn = returned
         returned = false
-        readWalk(keysSig, onReturn).catch(() => {
+        const covers = rereadCalls.current
+        const read = readWalk(keysSig, onReturn).catch(() => {
           /* A failed return read leaves the plan held: the walk is stale, not dark. */
         })
+        /* An answer, a refusal or no answer ends it. A call made since this read went out has its own read to come. */
+        void withinRoundLimit(read).then(() => setDueReread((due) => (due > covers ? due : 0)))
       }, 300)
     }
     const comeBack = () => {
       if (document.visibilityState !== 'hidden') returned = true
       reread()
     }
+    const called = () => {
+      setDueReread(++rereadCalls.current)
+      reread()
+    }
     window.addEventListener('focus', comeBack)
     document.addEventListener('visibilitychange', comeBack)
-    walkRereaders.add(reread)
+    walkRereaders.add(called)
     return () => {
       clearTimeout(timer)
+      /* The read still to come is dropped with its timer: a new key set is `pending` until its own read lands. */
+      setDueReread(0)
       window.removeEventListener('focus', comeBack)
       document.removeEventListener('visibilitychange', comeBack)
-      walkRereaders.delete(reread)
+      walkRereaders.delete(called)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `walkedKeys` is `keysSig`'s set.
   }, [keysSig])
@@ -2114,6 +2143,8 @@ export function useOrderWalk({
     /** How many of the walk's orders stand closed, by the plan held. */
     closedOrders: read?.closed.size ?? 0,
     pending: keysSig !== settledSig,
+    /** A read that `rereadWalk` asked for has not ended, so the rows on screen may be from before it. */
+    rereadDue: dueReread !== 0,
     /** The old frame stands, dimmed, while the new plan is out: no key may act on it (D313). A failed read's frame too. */
     held: keysSig !== settledSig && (plan !== null || failure !== null),
     /** The read of the key set walked now failed, and there is no plan for it. */
