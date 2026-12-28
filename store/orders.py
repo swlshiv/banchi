@@ -201,8 +201,7 @@ CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SH
 TERMINAL_STATUSES = frozenset(
     {
         "canceled",
-        "shipped - in transit",
-        "shipped - delivered",
+        "completed - paid",
     }
 )
 
