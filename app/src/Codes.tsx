@@ -580,6 +580,7 @@ export function Codes() {
     try {
       const done = await buildLot({
         ...lotAsk(lotDelivery, lotVenue, lotBox),
+        box: boxNumber(lotBox),
         confirm: true,
         lotId: lotId.trim() || undefined,
       })
