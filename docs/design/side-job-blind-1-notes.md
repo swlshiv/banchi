@@ -80,8 +80,8 @@ letters, and card tiles wrap to five a line inside a job that scrolls.
     - Loss: the release key differs inside and outside the field. The key cap shows which.
     - Pick: keep. The four reason names are samples.
 13. **A question about a lasting act covers its whole job**, shows what it costs, and takes D. Return
-    and Escape keep. The keys on the chosen row and the Have figures dim. A press on a dimmed figure
-    says how to get free.
+    and Escape keep. The keys on the chosen row and the Have figures dim. A press on another row's
+    dimmed figure says how to get free.
     - Gain: a stray Return destroys nothing, nothing looks live that is not, and the cards are larger.
     - Loss: the box's own bar is hidden while the question stands.
     - Pick: keep.
