@@ -83,7 +83,10 @@ kbd{font:600 13px/1 var(--bn-font-mono);color:var(--bn-ink-3);min-width:20px;hei
 .app{position:relative;display:grid;grid-template-columns:64px clamp(300px,21vw,324px) minmax(0,1fr);height:100vh;min-height:760px}
 .rail{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 8px 8px;background:var(--bn-surface);border-right:1px solid var(--bn-line);z-index:5}
 :root[data-theme=dark] .rail{background:var(--bn-surface-2)}
-.rail .mark{width:34px;height:40px;fill:var(--bn-ink);margin-bottom:12px;flex:none}
+.rail .mark{width:34px;height:42px;margin-bottom:12px;flex:none}
+.bmark{display:block;width:100%;height:auto}
+.bmark .br path{fill:none;stroke:var(--bn-ink);stroke-width:4.2;stroke-linecap:round}
+:root[data-theme=dark] .bmark .br path{stroke:url(#mk-b)}
 .rail button{position:relative;width:48px;height:36px;border-radius:var(--bn-r);display:grid;place-items:center;color:var(--bn-ink-3);flex:none}
 .rail button:hover{background:var(--bn-hover);color:var(--bn-ink)}
 .rail button[aria-current]{color:var(--bn-nav-accent);background:var(--bn-nav-tint)}
@@ -149,7 +152,7 @@ kbd{font:600 13px/1 var(--bn-font-mono);color:var(--bn-ink-3);min-width:20px;hei
 .asks b{font:700 16px var(--bn-font-mono);color:var(--bn-money);margin-left:6px;letter-spacing:-.04em}
 .price{height:80px;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"now chg plot chev";column-gap:20px;align-items:center;padding:0 8px 0 16px;border-radius:var(--bn-r-lg);background:var(--bn-surface);box-shadow:var(--bn-shadow-1);border:1.5px solid transparent;cursor:pointer;min-width:0}
 .price:hover{border-color:var(--bn-accent)}
-.price.flat{justify-self:start;grid-template-columns:auto;grid-template-areas:"now";padding:0 16px;cursor:default}
+.price.flat{justify-self:start;grid-template-columns:auto;grid-template-areas:"now";padding:0 8px;cursor:default;background:none;box-shadow:none}
 .price.flat:hover{border-color:transparent}
 .pnow{grid-area:now;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left}
 .pnow b{font-size:32px;line-height:1}
@@ -212,7 +215,20 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .lrow{flex:1 1 0;min-height:0;display:grid;column-gap:var(--out)}
 .lrow:only-child{max-height:calc(var(--pw,96px)*461/330 + 230px)}
 /* with Manage Box open the other rows keep the height they had */
-.copies.boxed>.lrow{flex:0 0 calc((100% - (var(--rows) - 1)*var(--out))/var(--rows))}
+.copies.boxed{--rh1:calc((100% - (var(--rows) - 1)*var(--out))/var(--rows))}
+.copies.boxed>.lrow,.copies.boxed>.managebox{flex:0 0 var(--rh1)}
+/* a section too narrow to hold the form, beside another box: the form opens under its row, joined to it, and every copy keeps
+   its photos and Mark Sold. The rows below stand under the fold and scroll. */
+.copies.under{overflow:auto;scrollbar-width:none}
+.opened{flex:0 0 100%;display:flex;flex-direction:column;min-height:0}
+.opened>.lrow{flex:0 0 min((100% - (var(--rows) - 1)*var(--out))/var(--rows),var(--pw,96px)*461/330 + 230px)}
+.opened>.lrow>.sec:not(.from){margin-bottom:var(--in)}
+.opened>.lrow>.sec.from{position:relative;z-index:2;border:1.5px solid var(--bn-accent);border-bottom:0;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;box-shadow:none;margin-bottom:-1.5px}
+.opened>.managebox{flex:1 0 340px;grid-template-rows:minmax(0,1fr)}
+.opened>.managebox>.mbody{grid-row:1}
+.opened>.managebox>.mbody.at-0{border-top-left-radius:0}
+.copies.under>.managebox.top{flex:0 0 max(340px,100% - var(--rh1) - var(--out))}
+.bhead .shut{display:inline-flex;align-items:center;gap:8px}
 .sec{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1)}
 .bhead{display:flex;align-items:baseline;gap:8px;height:36px;padding:0 10px;border-bottom:1px solid var(--bn-line);white-space:nowrap;flex:none;min-width:0;overflow:hidden}
 .bhead>*{align-self:center}
@@ -229,9 +245,8 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .num{display:flex;align-items:baseline;gap:8px;height:52px;min-width:0;white-space:nowrap;padding:0 4px}
 .num .lab{font-size:18px;color:var(--bn-ink-2)}
 .num b{font:800 56px/52px var(--bn-font-display);letter-spacing:-.045em}
-.num .sold{font:800 38px/52px var(--bn-font-display);letter-spacing:-.03em}
+.num .sold{font:800 32px/52px var(--bn-font-display);letter-spacing:-.03em}
 .num .wascard{font-size:18px;color:var(--bn-ink-2)}
-.num .sold.moved{font-size:32px}
 .dest{display:flex;flex-direction:column;align-self:center;min-width:0;font-size:13px;line-height:16px;color:var(--bn-ink-2)}
 .dest b{font:700 14px/16px var(--bn-font-ui);letter-spacing:0;color:var(--bn-ink);overflow:hidden;text-overflow:ellipsis}
 .was{font-size:14px;font-weight:700;color:var(--bn-warn);background:var(--bn-warn-tint);border-radius:var(--bn-r-sm);padding:2px 6px;align-self:center;white-space:nowrap}
@@ -239,15 +254,14 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .ruler::before{content:'';position:absolute;left:0;right:0;top:6px;height:4px;border-radius:2px;background:var(--bn-line-strong)}
 .ruler i{position:absolute;top:0;width:4px;height:16px;border-radius:2px;background:var(--bn-ink);transform:translateX(-50%)}
 .body{display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:0;min-width:0}
-.pair{display:grid;grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr);align-items:center;flex:none}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);align-items:center;flex:none}
 .ph{display:flex;align-items:center;min-width:0}
 .ph.b{justify-content:flex-end}
 .ph>*{width:var(--pw,88px);aspect-ratio:330/461;display:block;border-radius:4.6% / 3.3%;cursor:zoom-in;flex:none}
 .ph img{width:100%;height:100%;object-fit:contain;display:block;border-radius:inherit;box-shadow:var(--bn-shadow-2)}
 .ph .edge{border:1.5px dashed var(--bn-line-strong);display:grid;place-items:center;text-align:center;font-size:13px;line-height:1.3;color:var(--bn-ink-3);cursor:default}
 .mid{display:grid;place-items:center;min-width:0;align-self:stretch}
-.mid svg{width:11px;height:16px;fill:var(--bn-ink-2)}
-.lane.hand .mid svg{fill:var(--bn-accent)}
+.mid .bmark{width:20px}
 /* the two names: the back one first and from the left, the front one after it and from the right. One part, in lanes and rows */
 .names{display:flex;flex-direction:column;min-width:0;padding:0 6px;height:68px;flex:none}
 .lane .names{display:grid;grid-template-columns:repeat(2,minmax(max-content,var(--pw,96px)));column-gap:12px;justify-content:center;align-items:start;align-content:start;width:100%;padding:0;height:var(--nh,36px)}
@@ -259,7 +273,7 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .lane .names.wrap .nm b,.lane .names.wrap .nm span{white-space:normal;text-wrap:balance}
 .nm{min-width:0;min-height:19px;display:flex;flex-direction:column;position:relative;white-space:nowrap}
 .nm.f{align-items:flex-end;text-align:right}
-.nm b{font-size:16px;font-weight:700;line-height:19px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.nm b{font-size:15px;font-weight:700;line-height:19px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .nm span{font-size:13px;line-height:15px;color:var(--bn-ink-2);max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .nm .away{font-weight:700;color:var(--bn-ink)}
 .acts{display:flex;align-items:center;gap:4px;min-width:0;height:32px}
@@ -277,15 +291,15 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .gone .pair{grid-template-columns:minmax(0,1fr) 8px minmax(0,1fr)}
 .lane.gone .mid::before{content:'';height:100%;border-left:2px dashed var(--bn-accent)}
 .lane.fresh .pair{animation:close var(--bn-t-layout) var(--bn-ease) backwards}
-@keyframes close{from{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr)}}
+@keyframes close{from{grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr)}}
 .lane .pair{padding:0}
 
-/* ---- Move and Retire answer at the foot of their own copy ---- */
-.choose{position:absolute;left:4px;right:4px;bottom:2px;z-index:3;background:var(--bn-surface);border-radius:var(--bn-r);box-shadow:var(--bn-shadow-3);padding:2px 6px 4px;display:flex;flex-direction:column;gap:2px}
-.choose header{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px;white-space:nowrap;height:24px}
-.choose header .btn{height:22px;padding:0 4px;gap:6px}
-.choose .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:4px}
-.choose .opts .btn{height:24px;padding:0 4px}
+/* ---- Move and Retire answer in their own copy. In a lane the answer takes the neighbors' whole place, under the card number ---- */
+.choose{position:absolute;left:4px;right:4px;top:58px;bottom:4px;z-index:3;background:var(--bn-surface);border-radius:var(--bn-r);box-shadow:var(--bn-shadow-3);padding:8px;display:flex;flex-direction:column;gap:8px}
+.choose header{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:16px;white-space:nowrap;height:24px;flex:none;padding-left:4px}
+.choose header .btn{height:24px;padding:0 4px;gap:8px}
+.choose .opts{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,1fr);gap:8px}
+.choose .opts .btn{height:auto;min-height:0;font-size:15px;padding:0 8px}
 
 /* ---- many copies: the same parts, one row a copy, two columns that scroll together ---- */
 .copies.rows-view{gap:var(--in)}
@@ -320,21 +334,23 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .crow .nm.f{padding:0 11px 0 0}
 .crow .nm:not(:empty)::before{content:'\25C2';position:absolute;left:0;top:0;color:var(--bn-ink-3);font-size:13px;line-height:19px}
 .crow .nm.f:not(:empty)::before{content:'\25B8';left:auto;right:0}
-.crow .nm b{font-size:15px;white-space:normal;text-wrap:balance}
+.crow .nm b{white-space:normal;text-wrap:balance}
 .crow .nm span{white-space:nowrap}
 .crow .nm.f:not(:empty){border-top:1px solid var(--bn-line);padding-top:3px;margin-top:1px}
 .crow .nm.f:not(:empty)::before{top:3px}
 .crow.gone .nm.f:not(:empty){border-top:2px dashed var(--bn-accent)}
-.crow .choose{left:calc(88px + var(--pw) + 16px);right:calc(var(--pw) + 10px);top:2px;bottom:2px;padding:2px 4px;box-shadow:var(--bn-shadow-3);gap:2px}
-.crow .choose header{height:22px}
-.crow .choose .opts{gap:2px}
-.crow .choose .opts .btn{height:24px;font-size:13px;padding:0 2px}
+/* in a row the answer lies over the names and the front photo, inside its own row */
+.crow .choose{left:calc(88px + var(--pw) + 16px);right:4px;top:2px;bottom:2px;padding:2px 8px;gap:4px;justify-content:center}
+.crow .choose header{height:24px;font-size:14px}
+.crow .choose .opts{flex:none;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:32px;gap:4px;max-height:68px;overflow:auto}
+.crow .choose .opts .btn{font-size:13px;padding:0 4px}
 .foot-more{flex:none;display:flex;justify-content:center;gap:var(--in);height:32px}
 .foot-more .btn{height:32px}
 
 /* ---- Manage Box: opens at the box name pressed, in the room of its own row of copies ---- */
 .managebox{flex:none;display:grid;grid-template-rows:36px auto;column-gap:var(--out);min-width:0}
-.lrow>.managebox{align-self:start;grid-template-columns:minmax(0,1fr)}
+.lrow>.managebox{grid-template-columns:minmax(0,1fr)}
+.lrow>.managebox,.copies>.managebox{grid-template-rows:36px minmax(0,1fr)}
 .mhead{display:flex;align-items:center;gap:10px;padding:0 10px;white-space:nowrap;min-width:0;grid-row:1;background:var(--bn-surface);border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;box-shadow:var(--bn-shadow-1)}
 .mhead.tab{background:var(--bn-surface);box-shadow:none;border:1.5px solid var(--bn-accent);border-bottom:0;position:relative;z-index:2;margin-bottom:-1.5px;height:calc(36px + 1.5px)}
 .mhead.tab .boxname .ic{width:18px;height:18px;stroke-width:2}
@@ -344,7 +360,7 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .bhead .nums b{font:800 20px var(--bn-font-display)}
 .mhead .nums span{font-size:13px;color:var(--bn-ink-3)}
 .mhead .nums b{font:800 22px var(--bn-font-display)}
-.mbody{grid-column:1/-1;grid-row:2;background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-radius:var(--bn-r-lg);padding:12px var(--out) 8px;display:flex;flex-direction:column;gap:14px;min-width:0;overflow:hidden}
+.mbody{min-height:0;grid-column:1/-1;grid-row:2;background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-radius:var(--bn-r-lg);padding:12px var(--out) 8px;display:flex;flex-direction:column;gap:14px;min-width:0;overflow:hidden}
 .mbody.from-left{border-top-left-radius:0}
 .mbody.full{border-top-left-radius:0;border-top-right-radius:0}
 .mrow{display:flex;align-items:center;gap:var(--in);min-width:0}
@@ -352,13 +368,13 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .field{height:36px;width:220px;border:1px solid var(--bn-ink-4);border-radius:var(--bn-r);padding:0 10px;background:var(--bn-surface);font-size:14px;font-weight:600}
 .mcounts{margin-left:auto;display:flex;gap:16px;align-items:baseline;font-size:13px;color:var(--bn-ink-3)}
 .mcounts b{font:800 20px var(--bn-font-display);color:var(--bn-ink);margin-left:6px}
-.group{display:flex;flex-direction:column;gap:var(--in)}
+.group{display:flex;flex-direction:column;gap:var(--in);flex:1 0 auto}
 .glab{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--bn-ink-3);height:20px}
 .glab b{font-size:14px;color:var(--bn-ink)}
-.strip{display:flex;gap:4px;align-items:stretch;flex-wrap:wrap}
+.strip{display:flex;gap:4px;align-items:stretch;flex-wrap:wrap;flex:1}
 /* the form beside another block is narrower: the places to put a section take less of the strip */
 .lrow>.managebox .slot{flex-basis:10px;margin:0 -3px}
-.tile{height:56px;flex:var(--n) 1 0;min-width:30px;border-radius:var(--bn-r);background:var(--bn-surface-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1.5px solid transparent}
+.tile{min-height:56px;flex:var(--n) 1 0;min-width:30px;border-radius:var(--bn-r);background:var(--bn-surface-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1.5px solid transparent}
 :root[data-theme=dark] .tile{background:var(--bn-surface-3)}
 .tile b{font:800 20px/1 var(--bn-font-display)}
 .tile small{font-size:13px;color:var(--bn-ink-3)}
@@ -384,7 +400,12 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 /* ---- search: the prints of one name, side by side ---- */
 .found{flex:none;height:44px;display:flex;align-items:center}
 .found h2{font-size:30px;line-height:1.1;white-space:nowrap}
-.gallery{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--p),minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:var(--out);align-items:start}
+.gallery{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--p),minmax(0,1fr));grid-template-rows:minmax(0,max-content);gap:var(--out)}
+.gallery.tall .ptop{flex-direction:column;align-items:center}
+.gallery.tall .facts{flex:none;align-self:stretch}
+.gallery.tall .facts .open-btn{margin-top:var(--in)}
+/* three prints side by side and no height to stand the picture over them: the number is smaller */
+.gallery.three:not(.tall) .facts h3{font-size:24px}
 .print{display:flex;flex-direction:column;gap:var(--out);background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1);padding:var(--out);min-width:0;max-height:100%;border:2px solid transparent}
 .print.hand{border-color:var(--bn-accent)}
 .ptop{display:flex;gap:var(--out);flex:none}
@@ -437,7 +458,7 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .narrow .price.open{padding:8px 4px 8px 12px}
 .narrow .sales{border-left:0;width:100%}
 .narrow .sales th:first-child,.narrow .sales td:first-child{padding-left:0}
-.narrow .open{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;row-gap:var(--in)}
+.narrow .open{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;align-content:start;row-gap:var(--in)}
 .narrow .side{display:grid;grid-template-columns:var(--cardw) minmax(0,1fr);column-gap:var(--out);row-gap:0;align-content:start}
 .narrow .big{grid-row:span 3}
 .narrow .cap{display:none}
@@ -450,7 +471,10 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .narrow .tile{flex:0 0 52px}
 .narrow .risky{grid-template-columns:1fr;height:auto}
 .narrow .cost{flex-wrap:wrap;height:auto;padding:8px;white-space:normal}
-.narrow .more-ops,.narrow .moveto,.narrow .mrow{flex-wrap:wrap;height:auto}
+.narrow .moveto,.narrow .mrow{flex-wrap:wrap;height:auto}
+.narrow .more-ops{justify-content:space-between;gap:0}
+.narrow .more-ops .btn{padding:0 8px}
+.narrow .copies>.managebox{flex:none}
 .narrow .managebox{grid-template-rows:auto auto}
 .narrow .mhead{grid-column:1/-1!important;height:36px}
 
@@ -458,8 +482,12 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 </style>
 </head>
 <body>
+<!-- app/src/kit/index.tsx Logo, part="both": markGeometry.ts SMALL_BRACKET and CARD, markPalettes.ts bluesteel -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs><g id="mark"><path d="M24.709 41.901L24.709 41.758L24.709 41.614L24.709 41.471L24.709 41.327L24.709 41.184L24.709 41.04L24.709 40.897L24.709 40.753L24.709 40.61L24.709 40.467L24.709 40.323L24.709 40.18L24.709 40.036L24.709 39.893L24.709 39.749L24.709 39.606L24.709 39.462L24.709 39.319L24.709 39.176L24.709 39.032L24.709 38.889L24.709 38.745L24.709 38.602L24.709 38.458L24.709 38.315L24.709 38.172L24.709 38.028L24.709 37.885L24.709 37.741L24.709 37.598L24.709 37.454L24.709 37.311L24.709 37.167L24.709 37.024L24.709 36.881L24.709 36.737L24.709 36.594L24.709 36.45L24.709 36.307L24.709 36.163L24.709 36.02L24.709 35.876L24.709 35.733L24.709 35.59L24.709 35.446L24.709 35.303L24.709 35.159L24.709 35.016L24.709 34.872L24.709 34.729L24.709 34.585L24.709 34.442L24.709 34.299L24.709 34.155L24.709 34.012L24.709 33.868L24.709 33.725L24.709 33.581L24.709 33.438L24.709 33.295L24.709 33.151L24.709 33.008L24.709 32.864L24.709 32.721L24.709 32.577L24.709 32.434L24.709 32.29L24.709 32.147L24.709 32.004L24.709 31.86L24.709 31.717L24.709 31.573L24.709 31.43L24.709 31.286L24.709 31.143L24.709 30.999L24.709 30.856L24.709 30.713L24.709 30.569L24.709 30.426L24.709 30.282L24.709 30.139L24.709 29.995L24.709 29.852L24.709 29.708L24.709 29.565L24.709 29.422L24.709 29.278L24.709 29.135L24.709 28.991L24.709 28.848L24.709 28.704L24.709 28.561L24.709 28.418L24.709 28.274L24.709 28.131L24.709 27.987L24.709 27.844L24.709 27.7L24.709 27.557L24.709 27.413L24.709 27.27L24.709 27.127L24.709 26.983L24.709 26.84L24.709 26.696L24.709 26.553L24.709 26.409L24.709 26.266L24.709 26.122L24.709 25.979L24.709 25.836L24.709 25.692L24.709 25.549L24.709 25.405L24.709 25.262L24.709 25.118L24.709 24.975L24.709 24.831L24.709 24.688L24.709 24.545L24.709 24.401L24.709 24.258L24.71 24.15L24.713 24.045L24.717 23.939L24.724 23.833L24.732 23.728L24.743 23.623L24.755 23.518L24.769 23.413L24.785 23.308L24.803 23.204L24.823 23.1L24.844 22.996L24.868 22.893L24.893 22.791L24.92 22.688L24.949 22.587L24.98 22.485L25.012 22.385L25.047 22.285L25.083 22.185L25.121 22.087L25.16 21.988L25.202 21.891L25.245 21.795L25.29 21.699L25.337 21.604L25.385 21.51L25.435 21.417L25.487 21.324L25.54 21.233L25.595 21.142L25.652 21.053L25.71 20.965L25.769 20.877L25.831 20.791L25.893 20.706L25.958 20.622L26.024 20.539L26.091 20.458L26.16 20.377L26.23 20.298L26.302 20.22L26.374 20.144L26.449 20.068L26.524 19.994L26.601 19.922L26.68 19.851L26.759 19.781L26.84 19.713L26.922 19.646L27.005 19.58L27.09 19.517L27.175 19.454L27.262 19.393L27.349 19.334L27.438 19.277L27.528 19.221L27.618 19.166L27.71 19.113L27.803 19.062L27.896 19.013L27.991 18.965L28.086 18.919L28.182 18.874L28.279 18.832L28.376 18.791L28.474 18.752L28.573 18.714L28.673 18.679L28.773 18.645L28.874 18.613L28.975 18.583L29.077 18.554L29.18 18.528L29.283 18.503L29.386 18.48L29.49 18.459L29.594 18.44L29.698 18.423L29.803 18.407L29.908 18.394L30.013 18.382L30.118 18.372L30.224 18.365L30.329 18.359L30.435 18.355L30.541 18.352L30.66 18.352L30.803 18.352L30.947 18.352L31.09 18.352L31.233 18.352L31.377 18.352L31.52 18.352L31.664 18.352L31.807 18.352L31.951 18.352L32.094 18.352L32.238 18.352L32.381 18.352L32.524 18.352L32.668 18.352L32.811 18.352L32.955 18.352L33.098 18.352L33.242 18.352L33.385 18.352L33.529 18.352L33.672 18.352L33.815 18.352L33.959 18.352L34.102 18.352L34.246 18.352L34.389 18.352L34.533 18.352L34.676 18.352L34.82 18.352L34.963 18.352L35.106 18.352L35.25 18.352L35.393 18.352L35.537 18.352L35.68 18.352L35.824 18.352L35.967 18.352L36.11 18.352L36.254 18.352L36.397 18.352L36.541 18.352L36.684 18.352L36.828 18.352L36.971 18.352L37.115 18.352L37.258 18.352L37.401 18.352L37.545 18.352L37.688 18.352L37.832 18.352L37.975 18.352L38.119 18.352L38.262 18.352L38.406 18.352L38.549 18.352L38.692 18.352L38.836 18.352L38.979 18.352L39.123 18.352L39.266 18.352L39.41 18.352L39.553 18.352L39.697 18.352L39.84 18.352L39.983 18.352L40.127 18.352L40.27 18.352L40.414 18.352L40.557 18.352L40.701 18.352L40.844 18.352L40.987 18.352L41.131 18.352L41.274 18.352L41.418 18.352L41.561 18.352L41.705 18.352L41.848 18.352L41.992 18.352L42.135 18.352L42.278 18.352L42.422 18.352L42.565 18.352L42.709 18.352L42.852 18.352L42.996 18.352L43.139 18.352L43.283 18.352L43.426 18.352L43.426 14.152L43.283 14.152L43.139 14.152L42.996 14.152L42.852 14.152L42.709 14.152L42.565 14.152L42.422 14.152L42.278 14.152L42.135 14.152L41.992 14.152L41.848 14.152L41.705 14.152L41.561 14.152L41.418 14.152L41.274 14.152L41.131 14.152L40.987 14.152L40.844 14.152L40.701 14.152L40.557 14.152L40.414 14.152L40.27 14.152L40.127 14.152L39.983 14.152L39.84 14.152L39.697 14.152L39.553 14.152L39.41 14.152L39.266 14.152L39.123 14.152L38.979 14.152L38.836 14.152L38.692 14.152L38.549 14.152L38.406 14.152L38.262 14.152L38.119 14.152L37.975 14.152L37.832 14.152L37.688 14.152L37.545 14.152L37.401 14.152L37.258 14.152L37.115 14.152L36.971 14.152L36.828 14.152L36.684 14.152L36.541 14.152L36.397 14.152L36.254 14.152L36.11 14.152L35.967 14.152L35.824 14.152L35.68 14.152L35.537 14.152L35.393 14.152L35.25 14.152L35.106 14.152L34.963 14.152L34.82 14.152L34.676 14.152L34.533 14.152L34.389 14.152L34.246 14.152L34.102 14.152L33.959 14.152L33.815 14.152L33.672 14.152L33.529 14.152L33.385 14.152L33.242 14.152L33.098 14.152L32.955 14.152L32.811 14.152L32.668 14.152L32.524 14.152L32.381 14.152L32.238 14.152L32.094 14.152L31.951 14.152L31.807 14.152L31.664 14.152L31.52 14.152L31.377 14.152L31.233 14.152L31.09 14.152L30.947 14.152L30.803 14.152L30.66 14.152L30.492 14.153L30.311 14.156L30.13 14.163L29.949 14.174L29.769 14.187L29.588 14.204L29.408 14.224L29.229 14.247L29.049 14.273L28.871 14.303L28.693 14.335L28.515 14.371L28.338 14.411L28.162 14.453L27.987 14.498L27.813 14.547L27.639 14.599L27.466 14.653L27.295 14.711L27.124 14.772L26.955 14.836L26.787 14.903L26.62 14.973L26.454 15.046L26.29 15.122L26.127 15.201L25.965 15.283L25.805 15.368L25.646 15.455L25.489 15.546L25.334 15.639L25.181 15.735L25.029 15.833L24.879 15.935L24.731 16.039L24.584 16.146L24.44 16.255L24.298 16.367L24.157 16.481L24.019 16.598L23.883 16.718L23.749 16.839L23.617 16.964L23.487 17.09L23.36 17.219L23.235 17.35L23.113 17.483L22.992 17.619L22.875 17.757L22.76 17.896L22.647 18.038L22.537 18.182L22.429 18.327L22.324 18.475L22.222 18.625L22.122 18.776L22.026 18.929L21.932 19.084L21.84 19.24L21.752 19.398L21.666 19.558L21.584 19.719L21.504 19.881L21.427 20.045L21.353 20.211L21.282 20.377L21.214 20.545L21.149 20.714L21.087 20.884L21.028 21.055L20.972 21.228L20.92 21.401L20.87 21.575L20.824 21.75L20.78 21.926L20.74 22.103L20.703 22.28L20.67 22.458L20.639 22.636L20.612 22.815L20.588 22.995L20.567 23.175L20.549 23.355L20.534 23.535L20.523 23.716L20.515 23.897L20.51 24.078L20.509 24.258L20.509 24.401L20.509 24.545L20.509 24.688L20.509 24.831L20.509 24.975L20.509 25.118L20.509 25.262L20.509 25.405L20.509 25.549L20.509 25.692L20.509 25.836L20.509 25.979L20.509 26.122L20.509 26.266L20.509 26.409L20.509 26.553L20.509 26.696L20.509 26.84L20.509 26.983L20.509 27.127L20.509 27.27L20.509 27.413L20.509 27.557L20.509 27.7L20.509 27.844L20.509 27.987L20.509 28.131L20.509 28.274L20.509 28.418L20.509 28.561L20.509 28.704L20.509 28.848L20.509 28.991L20.509 29.135L20.509 29.278L20.509 29.422L20.509 29.565L20.509 29.708L20.509 29.852L20.509 29.995L20.509 30.139L20.509 30.282L20.509 30.426L20.509 30.569L20.509 30.713L20.509 30.856L20.509 30.999L20.509 31.143L20.509 31.286L20.509 31.43L20.509 31.573L20.509 31.717L20.509 31.86L20.509 32.004L20.509 32.147L20.509 32.29L20.509 32.434L20.509 32.577L20.509 32.721L20.509 32.864L20.509 33.008L20.509 33.151L20.509 33.295L20.509 33.438L20.509 33.581L20.509 33.725L20.509 33.868L20.509 34.012L20.509 34.155L20.509 34.299L20.509 34.442L20.509 34.585L20.509 34.729L20.509 34.872L20.509 35.016L20.509 35.159L20.509 35.303L20.509 35.446L20.509 35.59L20.509 35.733L20.509 35.876L20.509 36.02L20.509 36.163L20.509 36.307L20.509 36.45L20.509 36.594L20.509 36.737L20.509 36.881L20.509 37.024L20.509 37.167L20.509 37.311L20.509 37.454L20.509 37.598L20.509 37.741L20.509 37.885L20.509 38.028L20.509 38.172L20.509 38.315L20.509 38.458L20.509 38.602L20.509 38.745L20.509 38.889L20.509 39.032L20.509 39.176L20.509 39.319L20.509 39.462L20.509 39.606L20.509 39.749L20.509 39.893L20.509 40.036L20.509 40.18L20.509 40.323L20.509 40.467L20.509 40.61L20.509 40.753L20.509 40.897L20.509 41.04L20.509 41.184L20.509 41.327L20.509 41.471L20.509 41.614L20.509 41.758L20.509 41.901Z"/><circle cx="22.609" cy="41.901" r="2.1"/><circle cx="43.426" cy="16.252" r="2.1"/><g transform="rotate(180 50 50)"><path d="M24.709 41.901L24.709 41.758L24.709 41.614L24.709 41.471L24.709 41.327L24.709 41.184L24.709 41.04L24.709 40.897L24.709 40.753L24.709 40.61L24.709 40.467L24.709 40.323L24.709 40.18L24.709 40.036L24.709 39.893L24.709 39.749L24.709 39.606L24.709 39.462L24.709 39.319L24.709 39.176L24.709 39.032L24.709 38.889L24.709 38.745L24.709 38.602L24.709 38.458L24.709 38.315L24.709 38.172L24.709 38.028L24.709 37.885L24.709 37.741L24.709 37.598L24.709 37.454L24.709 37.311L24.709 37.167L24.709 37.024L24.709 36.881L24.709 36.737L24.709 36.594L24.709 36.45L24.709 36.307L24.709 36.163L24.709 36.02L24.709 35.876L24.709 35.733L24.709 35.59L24.709 35.446L24.709 35.303L24.709 35.159L24.709 35.016L24.709 34.872L24.709 34.729L24.709 34.585L24.709 34.442L24.709 34.299L24.709 34.155L24.709 34.012L24.709 33.868L24.709 33.725L24.709 33.581L24.709 33.438L24.709 33.295L24.709 33.151L24.709 33.008L24.709 32.864L24.709 32.721L24.709 32.577L24.709 32.434L24.709 32.29L24.709 32.147L24.709 32.004L24.709 31.86L24.709 31.717L24.709 31.573L24.709 31.43L24.709 31.286L24.709 31.143L24.709 30.999L24.709 30.856L24.709 30.713L24.709 30.569L24.709 30.426L24.709 30.282L24.709 30.139L24.709 29.995L24.709 29.852L24.709 29.708L24.709 29.565L24.709 29.422L24.709 29.278L24.709 29.135L24.709 28.991L24.709 28.848L24.709 28.704L24.709 28.561L24.709 28.418L24.709 28.274L24.709 28.131L24.709 27.987L24.709 27.844L24.709 27.7L24.709 27.557L24.709 27.413L24.709 27.27L24.709 27.127L24.709 26.983L24.709 26.84L24.709 26.696L24.709 26.553L24.709 26.409L24.709 26.266L24.709 26.122L24.709 25.979L24.709 25.836L24.709 25.692L24.709 25.549L24.709 25.405L24.709 25.262L24.709 25.118L24.709 24.975L24.709 24.831L24.709 24.688L24.709 24.545L24.709 24.401L24.709 24.258L24.71 24.15L24.713 24.045L24.717 23.939L24.724 23.833L24.732 23.728L24.743 23.623L24.755 23.518L24.769 23.413L24.785 23.308L24.803 23.204L24.823 23.1L24.844 22.996L24.868 22.893L24.893 22.791L24.92 22.688L24.949 22.587L24.98 22.485L25.012 22.385L25.047 22.285L25.083 22.185L25.121 22.087L25.16 21.988L25.202 21.891L25.245 21.795L25.29 21.699L25.337 21.604L25.385 21.51L25.435 21.417L25.487 21.324L25.54 21.233L25.595 21.142L25.652 21.053L25.71 20.965L25.769 20.877L25.831 20.791L25.893 20.706L25.958 20.622L26.024 20.539L26.091 20.458L26.16 20.377L26.23 20.298L26.302 20.22L26.374 20.144L26.449 20.068L26.524 19.994L26.601 19.922L26.68 19.851L26.759 19.781L26.84 19.713L26.922 19.646L27.005 19.58L27.09 19.517L27.175 19.454L27.262 19.393L27.349 19.334L27.438 19.277L27.528 19.221L27.618 19.166L27.71 19.113L27.803 19.062L27.896 19.013L27.991 18.965L28.086 18.919L28.182 18.874L28.279 18.832L28.376 18.791L28.474 18.752L28.573 18.714L28.673 18.679L28.773 18.645L28.874 18.613L28.975 18.583L29.077 18.554L29.18 18.528L29.283 18.503L29.386 18.48L29.49 18.459L29.594 18.44L29.698 18.423L29.803 18.407L29.908 18.394L30.013 18.382L30.118 18.372L30.224 18.365L30.329 18.359L30.435 18.355L30.541 18.352L30.66 18.352L30.803 18.352L30.947 18.352L31.09 18.352L31.233 18.352L31.377 18.352L31.52 18.352L31.664 18.352L31.807 18.352L31.951 18.352L32.094 18.352L32.238 18.352L32.381 18.352L32.524 18.352L32.668 18.352L32.811 18.352L32.955 18.352L33.098 18.352L33.242 18.352L33.385 18.352L33.529 18.352L33.672 18.352L33.815 18.352L33.959 18.352L34.102 18.352L34.246 18.352L34.389 18.352L34.533 18.352L34.676 18.352L34.82 18.352L34.963 18.352L35.106 18.352L35.25 18.352L35.393 18.352L35.537 18.352L35.68 18.352L35.824 18.352L35.967 18.352L36.11 18.352L36.254 18.352L36.397 18.352L36.541 18.352L36.684 18.352L36.828 18.352L36.971 18.352L37.115 18.352L37.258 18.352L37.401 18.352L37.545 18.352L37.688 18.352L37.832 18.352L37.975 18.352L38.119 18.352L38.262 18.352L38.406 18.352L38.549 18.352L38.692 18.352L38.836 18.352L38.979 18.352L39.123 18.352L39.266 18.352L39.41 18.352L39.553 18.352L39.697 18.352L39.84 18.352L39.983 18.352L40.127 18.352L40.27 18.352L40.414 18.352L40.557 18.352L40.701 18.352L40.844 18.352L40.987 18.352L41.131 18.352L41.274 18.352L41.418 18.352L41.561 18.352L41.705 18.352L41.848 18.352L41.992 18.352L42.135 18.352L42.278 18.352L42.422 18.352L42.565 18.352L42.709 18.352L42.852 18.352L42.996 18.352L43.139 18.352L43.283 18.352L43.426 18.352L43.426 14.152L43.283 14.152L43.139 14.152L42.996 14.152L42.852 14.152L42.709 14.152L42.565 14.152L42.422 14.152L42.278 14.152L42.135 14.152L41.992 14.152L41.848 14.152L41.705 14.152L41.561 14.152L41.418 14.152L41.274 14.152L41.131 14.152L40.987 14.152L40.844 14.152L40.701 14.152L40.557 14.152L40.414 14.152L40.27 14.152L40.127 14.152L39.983 14.152L39.84 14.152L39.697 14.152L39.553 14.152L39.41 14.152L39.266 14.152L39.123 14.152L38.979 14.152L38.836 14.152L38.692 14.152L38.549 14.152L38.406 14.152L38.262 14.152L38.119 14.152L37.975 14.152L37.832 14.152L37.688 14.152L37.545 14.152L37.401 14.152L37.258 14.152L37.115 14.152L36.971 14.152L36.828 14.152L36.684 14.152L36.541 14.152L36.397 14.152L36.254 14.152L36.11 14.152L35.967 14.152L35.824 14.152L35.68 14.152L35.537 14.152L35.393 14.152L35.25 14.152L35.106 14.152L34.963 14.152L34.82 14.152L34.676 14.152L34.533 14.152L34.389 14.152L34.246 14.152L34.102 14.152L33.959 14.152L33.815 14.152L33.672 14.152L33.529 14.152L33.385 14.152L33.242 14.152L33.098 14.152L32.955 14.152L32.811 14.152L32.668 14.152L32.524 14.152L32.381 14.152L32.238 14.152L32.094 14.152L31.951 14.152L31.807 14.152L31.664 14.152L31.52 14.152L31.377 14.152L31.233 14.152L31.09 14.152L30.947 14.152L30.803 14.152L30.66 14.152L30.492 14.153L30.311 14.156L30.13 14.163L29.949 14.174L29.769 14.187L29.588 14.204L29.408 14.224L29.229 14.247L29.049 14.273L28.871 14.303L28.693 14.335L28.515 14.371L28.338 14.411L28.162 14.453L27.987 14.498L27.813 14.547L27.639 14.599L27.466 14.653L27.295 14.711L27.124 14.772L26.955 14.836L26.787 14.903L26.62 14.973L26.454 15.046L26.29 15.122L26.127 15.201L25.965 15.283L25.805 15.368L25.646 15.455L25.489 15.546L25.334 15.639L25.181 15.735L25.029 15.833L24.879 15.935L24.731 16.039L24.584 16.146L24.44 16.255L24.298 16.367L24.157 16.481L24.019 16.598L23.883 16.718L23.749 16.839L23.617 16.964L23.487 17.09L23.36 17.219L23.235 17.35L23.113 17.483L22.992 17.619L22.875 17.757L22.76 17.896L22.647 18.038L22.537 18.182L22.429 18.327L22.324 18.475L22.222 18.625L22.122 18.776L22.026 18.929L21.932 19.084L21.84 19.24L21.752 19.398L21.666 19.558L21.584 19.719L21.504 19.881L21.427 20.045L21.353 20.211L21.282 20.377L21.214 20.545L21.149 20.714L21.087 20.884L21.028 21.055L20.972 21.228L20.92 21.401L20.87 21.575L20.824 21.75L20.78 21.926L20.74 22.103L20.703 22.28L20.67 22.458L20.639 22.636L20.612 22.815L20.588 22.995L20.567 23.175L20.549 23.355L20.534 23.535L20.523 23.716L20.515 23.897L20.51 24.078L20.509 24.258L20.509 24.401L20.509 24.545L20.509 24.688L20.509 24.831L20.509 24.975L20.509 25.118L20.509 25.262L20.509 25.405L20.509 25.549L20.509 25.692L20.509 25.836L20.509 25.979L20.509 26.122L20.509 26.266L20.509 26.409L20.509 26.553L20.509 26.696L20.509 26.84L20.509 26.983L20.509 27.127L20.509 27.27L20.509 27.413L20.509 27.557L20.509 27.7L20.509 27.844L20.509 27.987L20.509 28.131L20.509 28.274L20.509 28.418L20.509 28.561L20.509 28.704L20.509 28.848L20.509 28.991L20.509 29.135L20.509 29.278L20.509 29.422L20.509 29.565L20.509 29.708L20.509 29.852L20.509 29.995L20.509 30.139L20.509 30.282L20.509 30.426L20.509 30.569L20.509 30.713L20.509 30.856L20.509 30.999L20.509 31.143L20.509 31.286L20.509 31.43L20.509 31.573L20.509 31.717L20.509 31.86L20.509 32.004L20.509 32.147L20.509 32.29L20.509 32.434L20.509 32.577L20.509 32.721L20.509 32.864L20.509 33.008L20.509 33.151L20.509 33.295L20.509 33.438L20.509 33.581L20.509 33.725L20.509 33.868L20.509 34.012L20.509 34.155L20.509 34.299L20.509 34.442L20.509 34.585L20.509 34.729L20.509 34.872L20.509 35.016L20.509 35.159L20.509 35.303L20.509 35.446L20.509 35.59L20.509 35.733L20.509 35.876L20.509 36.02L20.509 36.163L20.509 36.307L20.509 36.45L20.509 36.594L20.509 36.737L20.509 36.881L20.509 37.024L20.509 37.167L20.509 37.311L20.509 37.454L20.509 37.598L20.509 37.741L20.509 37.885L20.509 38.028L20.509 38.172L20.509 38.315L20.509 38.458L20.509 38.602L20.509 38.745L20.509 38.889L20.509 39.032L20.509 39.176L20.509 39.319L20.509 39.462L20.509 39.606L20.509 39.749L20.509 39.893L20.509 40.036L20.509 40.18L20.509 40.323L20.509 40.467L20.509 40.61L20.509 40.753L20.509 40.897L20.509 41.04L20.509 41.184L20.509 41.327L20.509 41.471L20.509 41.614L20.509 41.758L20.509 41.901Z"/><circle cx="22.609" cy="41.901" r="2.1"/><circle cx="43.426" cy="16.252" r="2.1"/></g></g></defs>
+  <defs>
+    <linearGradient id="mk-b" x1=".75" y1=".067" x2=".25" y2=".933"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".33" stop-color="#B8C8D8"/><stop offset=".67" stop-color="#F2F8FF"/><stop offset="1" stop-color="#8FA4B8"/></linearGradient>
+    <linearGradient id="mk-p" x1=".671" y1=".030" x2=".329" y2=".970"><stop offset="0" stop-color="#E4EEF8"/><stop offset=".25" stop-color="#B0C8E0"/><stop offset=".5" stop-color="#7F9FC0"/><stop offset=".75" stop-color="#F2F8FF"/><stop offset="1" stop-color="#6086AC"/></linearGradient>
+  </defs>
 </svg>
 <div class="app">
   <nav class="rail" id="rail" aria-label="Banchi"></nav>
@@ -507,7 +535,9 @@ const P = {
   bill:'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z M6 12h.01 M18 12h.01'
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
-const MARK = '<svg viewBox="19 13 62 74" aria-hidden="true"><use href="#mark"/></svg>';
+const BRACKET = 'M22.609 41.901V24.252A8 8 0 0 1 30.609 16.252H43.426';
+const CARDRECT = '<rect x="34.109" y="27.753" width="31.782" height="44.495" rx="1.9"';
+const MARK = `<svg class="bmark" viewBox="21 14.5 58 71" aria-hidden="true"><g class="br"><path d="${BRACKET}"/><path d="${BRACKET}" transform="rotate(180 50 50)"/></g>${CARDRECT} fill="#5A6E80"/>${CARDRECT} fill="url(#mk-p)"/></svg>`;
 
 /* ---------- the cards ---------- */
 const same = (a,b) => a.name===b.name && a.number===b.number && a.set===b.set && a.foil===b.foil;
@@ -576,7 +606,7 @@ const copyPhoto = i => card().copies[i].cut ? card().print : card().copies[i].ph
 /* ---------- the shell ---------- */
 function rail(){
   const b = (icon, label, act) => `<button data-act="${act||'away'}" title="${label}" aria-label="${label}"${label==='Inventory'?' aria-current="page"':''}>${ic(icon)}</button>`;
-  $('#rail').innerHTML = `<svg class="mark" viewBox="19 13 62 74" role="img" aria-label="Banchi"><use href="#mark"/></svg>`
+  $('#rail').innerHTML = `<span class="mark" role="img" aria-label="Banchi">${MARK}</span>`
     + b('home','Home') + '<div class="grp"></div>' + b('camera','Capture') + b('inbox','Review') + b('tag','Pricing') + '<div class="grp"></div>'
     + b('cart','Orders') + b('truck','Shipping') + b('dollar','Sales') + '<div class="grp"></div>' + b('box','Inventory') + b('qr','Codes') + b('layers','Slabs')
     + `<div class="foot">${b('hand','Cards to Pull')}${b('search','Go To')}${b('sun','Theme','theme')}<div class="sample">Sample<br>data</div></div>`;
@@ -796,7 +826,8 @@ const boxBtn = b => `<button class="boxname" data-act="box" data-b="${esc(b)}" a
 const secSize = s => s.cont ? 'Continued' : (s.g.of - goneIn(s.g))+' Cards';
 /* A block one lane wide has no room for the section's size in its head: it stands after the card number. */
 const SIDES = '<span class="sides"><span>&#9666; Back</span><span>Front &#9656;</span></span>';
-const secHead = (s, slim, legend) => `${boxBtn(s.g.box)}<span class="sn">Section ${s.g.section}</span>${slim?'':`<small>${secSize(s)}</small>`}${legend?SIDES:''}`;
+const shutBtn = bare => `<span class="shut"><button class="boxname" data-act="closebox" aria-label="Close Manage ${esc(st.box)}" title="Close (Esc)">${esc(st.box)} ${ic('x')}</button>${bare?'':'<kbd>Esc</kbd>'}</span>`;
+const secHead = (s, slim, legend, shut) => `${shut ? shutBtn(slim) : boxBtn(s.g.box)}<span class="sn">Section ${s.g.section}</span>${slim?'':`<small>${secSize(s)}</small>`}${legend?SIDES:''}`;
 /* Decided from the box as it was captured, never from what has left it, so the two words stay put after a sale. */
 function legendSeg(){
   for(const row of pack()) for(const s of row.segs) if(!slim(row,s)) return s.g.box+'|'+s.g.section+'|'+s.idx[0];
@@ -816,26 +847,32 @@ function fitRows(){
   for(let cap=most; cap<=4; cap++){
     const rows = pack(cap), rowH = (H - 16*(rows.length-1))/rows.length;
     const laneW = Math.min(...rows.map(r => (W - 16*(r.segs.length-1))/r.n));
-    const pw = Math.min((laneW-22)/2, (rowH-230)*330/461, 300);
+    const pw = Math.min((laneW-34)/2, (rowH-230)*330/461, 300);
     if(pw>best+.5){ best = pw; CAP = cap; LANE = laneW; }
   }
 }
+/* A section keeps its row where it can. It is cut to fill the row before it only when that takes a whole row away. */
 function pack(cap=CAP){
-  const rows = [];
-  groups(card()).forEach(g => {
-    for(let at=0; at<g.idx.length; at+=cap){
-      const idx = g.idx.slice(at, at+cap);
-      let row = rows[rows.length-1];
-      if(!row || row.n + idx.length > cap) rows.push(row = {n:0, segs:[]});
-      row.segs.push({g, idx, cont:at>0}); row.n += idx.length;
-    }
-  });
-  return rows;
+  const fill = whole => {
+    const rows = [];
+    groups(card()).forEach(g => {
+      for(let at=0; at<g.idx.length;){
+        let row = rows[rows.length-1];
+        const rest = g.idx.length-at;
+        if(!row || row.n===cap || (whole && row.n + Math.min(rest,cap) > cap)) rows.push(row = {n:0, segs:[]});
+        const idx = g.idx.slice(at, at+Math.min(rest, cap-row.n));
+        row.segs.push({g, idx, cont:at>0}); row.n += idx.length; at += idx.length;
+      }
+    });
+    return rows;
+  };
+  const kept = fill(true), cut = fill(false);
+  return cut.length<kept.length ? cut : kept;
 }
 const template = row => row.segs.map(s => `minmax(0,${s.idx.length}fr)`).join(' ');
 const slim = (row, s) => s.idx.length===1 && LANE<270;
-const secHtml = (row, s) => `<section class="sec" aria-label="${s.g.box} section ${s.g.section}"><div class="bhead">${secHead(s, slim(row,s), legendSeg()===s.g.box+'|'+s.g.section+'|'+s.idx[0])}</div><div class="lanes">${s.idx.map(i => lane(i, slim(row,s))).join('')}</div></section>`;
-const lrow = row => `<div class="lrow" style="grid-template-columns:${template(row)}">${row.segs.map(s => secHtml(row,s)).join('')}</div>`;
+const secHtml = (row, s, from) => `<section class="sec${from?' from':''}" aria-label="${s.g.box} section ${s.g.section}"><div class="bhead">${secHead(s, slim(row,s), legendSeg()===s.g.box+'|'+s.g.section+'|'+s.idx[0], from)}</div><div class="lanes">${s.idx.map(i => lane(i, slim(row,s))).join('')}</div></section>`;
+const lrow = (row, from) => `<div class="lrow" style="grid-template-columns:${template(row)}">${row.segs.map(s => secHtml(row,s,s===from)).join('')}</div>`;
 
 /* ---------- many copies ---------- */
 function crow(i){
@@ -923,23 +960,27 @@ function manageBody(){
     <div class="more-ops"><button class="btn tint" data-act="addsec">Add Section</button>${['Section Starts','Section Names','Claims','Move Cards'].map(w => `<button class="btn ghost" data-act="away">${w}</button>`).join('')}${st.released?'<button class="btn ghost danger" data-act="away">Delete Box</button>':''}</div>`;
 }
 const nums = s => `<span class="nums"><span>Card</span>${s.idx.map(i => `<b>${placeNow(i).card}</b>`).join('')}</span>`;
-/* The pressed header stays where it is and becomes the tab; the form opens under it, in the room of that row's lanes. Every
-   copy of the row stays in sight as its number, in its own header. */
-function manage(row){
-  let segs = row.segs, at = segs.findIndex(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt));
-  if(at<0) at = segs.findIndex(s => s.g.box===st.box);
-  const tab = k => `<button class="boxname" data-act="closebox" aria-label="Close Manage ${esc(st.box)}">${esc(st.box)} ${ic('x')}</button><kbd>Esc</kbd>${k<0?'':`<span class="sn">Section ${segs[k].g.section}</span>${nums(segs[k])}`}`;
-  /* a section three lanes wide or more has room for the form: the other blocks of its row keep their photos and Mark Sold */
-  if(at>=0 && segs.length>1 && segs[at].idx.length>=3) return `<div class="lrow" style="grid-template-columns:${template(row)}">${segs.map((s,k) => k===at
-    ? `<section class="managebox" aria-label="Manage ${esc(st.box)}"><div class="mhead tab">${tab(k)}</div><div class="mbody full">${manageBody()}</div></section>` : secHtml(row,s)).join('')}</div>`;
-  /* a box that holds no copy of this card gets a tab of its own before the row's headers */
-  const off = at<0 ? 1 : 0;
-  const heads = segs.map((s,k) => k===at ? `<div class="mhead tab" style="grid-column:${k+1}">${tab(k)}</div>`
-    : `<div class="mhead" style="grid-column:${k+1+off}">${boxBtn(s.g.box)}<span class="sn">Section ${s.g.section}</span>${nums(s)}</div>`);
-  if(off) heads.unshift(`<div class="mhead tab" style="grid-column:1">${tab(-1)}</div>`);
-  const cols = (off?['minmax(0,1fr)']:[]).concat(segs.map((s,k) => k===at ? 'minmax(0,1fr)' : 'max-content')).join(' ');
-  return `<section class="managebox" style="grid-template-columns:${cols}" aria-label="Manage ${esc(st.box)}">${heads.join('')}<div class="mbody${row.segs.length===1?' full':at<=0?' from-left':''}">${manageBody()}</div></section>`;
+/* The section of the row that was pressed, or -1 when the box holds no copy here. */
+function pressed(row){
+  let at = row.segs.findIndex(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt));
+  if(at<0) at = row.segs.findIndex(s => s.g.box===st.box);
+  return at;
 }
+/* The pressed header stays where it is and becomes the tab; the form opens in the room of that row's lanes. It does so only
+   when no other box loses its photos by it: the row is all this box, or the section is three lanes wide or more. */
+function manage(row){
+  const segs = row.segs, at = pressed(row);
+  const tab = k => `${shutBtn()}<span class="sn">Section ${segs[k].g.section}</span>${nums(segs[k])}`;
+  /* a section three lanes wide or more has room for the form: the other blocks of its row keep their photos and Mark Sold */
+  if(segs.length>1 && segs[at].idx.length>=3) return `<div class="lrow" style="grid-template-columns:${template(row)}">${segs.map((s,k) => k===at
+    ? `<section class="managebox" aria-label="Manage ${esc(st.box)}"><div class="mhead tab">${tab(k)}</div><div class="mbody full">${manageBody()}</div></section>` : secHtml(row,s)).join('')}</div>`;
+  const heads = segs.map((s,k) => k===at ? `<div class="mhead tab" style="grid-column:${k+1}">${tab(k)}</div>`
+    : `<div class="mhead" style="grid-column:${k+1}">${boxBtn(s.g.box)}<span class="sn">Section ${s.g.section}</span>${nums(s)}</div>`);
+  const cols = segs.map((s,k) => k===at ? 'minmax(0,1fr)' : 'max-content').join(' ');
+  return `<section class="managebox" style="grid-template-columns:${cols}" aria-label="Manage ${esc(st.box)}">${heads.join('')}<div class="mbody${segs.length===1?' full':at===0?' from-left':''}">${manageBody()}</div></section>`;
+}
+/* a box that holds no copy of this card, picked in the list: its form opens above the rows */
+const loose = cls => `<section class="managebox ${cls}" aria-label="Manage ${esc(st.box)}"><div class="mhead tab">${shutBtn()}</div><div class="mbody full">${manageBody()}</div></section>`;
 /* The row that holds the pressed name; a box pressed in the tree that holds no copy of this card opens at the top. */
 function boxRow(rows){
   let k = rows.findIndex(r => r.segs.some(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt)));
@@ -948,13 +989,19 @@ function boxRow(rows){
 }
 function copiesHtml(){
   if(mode()==='lanes'){
-    const rows = pack(), k = st.box ? boxRow(rows) : -1;
-    return `<div class="copies${st.box?' boxed':''}" style="--rows:${rows.length}">${rows.map((r,n) => n===k ? manage(r) : lrow(r)).join('')}</div>`;
+    const rows = pack();
+    if(!st.box) return `<div class="copies" style="--rows:${rows.length}">${rows.map(r => lrow(r)).join('')}</div>`;
+    const k = boxRow(rows), row = rows[k], at = pressed(row);
+    const inPlace = at>=0 && (row.segs.every(s => s.g.box===st.box) || row.segs[at].idx.length>=3);
+    const out = rows.map((r,n) => n!==k ? lrow(r) : inPlace ? manage(r) : at<0 ? lrow(r)
+      : `<div class="opened">${lrow(r, r.segs[at])}<section class="managebox" aria-label="Manage ${esc(st.box)}"><div class="mbody at-${at}">${manageBody()}</div></section></div>`);
+    if(at<0) out.unshift(loose('top'));
+    return `<div class="copies boxed${inPlace?'':' under'}" style="--rows:${rows.length}">${out.join('')}</div>`;
   }
   if(st.box){
+    /* rows scroll, so the form stands on top and every copy keeps its row under it */
     const segs = groups(card()).map(g => ({g, idx:g.idx}));
-    const first = segs.find(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt)) || segs[0];
-    return `<div class="copies rows-view scroll">${manage({segs:[first]})}${segs.filter(s => s!==first).map(s => `<section class="block"><div class="bhead">${boxBtn(s.g.box)}<span class="sn">Section ${s.g.section}</span>${nums(s)}</div></section>`).join('')}</div>`;
+    return `<div class="copies rows-view scroll">${loose('')}${segs.map((s,k) => block(s, !k)).join('')}</div>`;
   }
   return '<div class="copies rows-view"><div class="scroll win"></div></div>';
 }
@@ -963,7 +1010,7 @@ function copiesHtml(){
 function gallery(fam){
   const prints = fam.prints.map((p,pi) => CARDS['p'+fam.i+'-'+pi]);
   const pc = isNarrow() ? 150 : prints.length>2 ? 160 : 240;
-  return `<header class="found"><h2>${esc(bare(prints[0].name))}</h2></header><div class="gallery" style="--p:${prints.length};--pc:${pc}px">${prints.map((c,n) => {
+  return `<header class="found"><h2>${esc(bare(prints[0].name))}</h2></header><div class="gallery${prints.length>2?' three':''}" style="--p:${prints.length};--pc:${pc}px">${prints.map((c,n) => {
     const gs = groups(c);
     return `<article class="print${n===st.pick?' hand':''}">
       <div class="ptop"><span class="pic" data-act="zoomnb" data-p="${c.print}" data-nm="${esc(c.name)}"><img src="${PH(c.print)}" alt="${esc(c.name)}, ${c.set} ${c.number}"></span>
@@ -984,7 +1031,13 @@ let zoomed = false;
 function fitPlaces(){
   const g = $('.gallery'); if(!g || isNarrow()) return;
   const lists = $$('.places');
-  const fits = () => lists.every(p => p.scrollHeight <= p.clientHeight+1);
+  const fits = () => lists.every(p => p.scrollHeight <= p.clientHeight+1) && $$('.print').every(p => p.scrollHeight <= p.clientHeight+1);
+  /* three near-alike prints are told apart by the picture, so it takes the column's width when every place still shows */
+  if($$('.print').length>2){
+    g.classList.add('tall');
+    for(const pc of [220,200,180]){ g.style.setProperty('--pc', pc+'px'); g.style.setProperty('--pr','36px'); if(fits()) return; }
+    g.classList.remove('tall');
+  }
   const pics = $$('.print').length>2 ? [160,140] : [240,210];
   search: for(const pc of pics){
     g.style.setProperty('--pc', pc+'px');
@@ -1011,9 +1064,10 @@ function fitPlaces(){
 let photoW = 0;
 function fitPhotos(){
   const lanes = $$('.lane'); if(!lanes.length) return;
-  const all = $('.copies'), cardw = 148;
+  /* One or two copies leave room, and the neighbors take it: they are what he matches by eye. */
+  const all = $('.copies'), n = card().copies.length, cardw = n===1 ? 220 : n===2 ? 200 : 148;
   /* Manage Box hides some lanes; the ones left keep the size they had. */
-  const size = () => Math.min(cardw, ...lanes.map(l => Math.min(Math.floor((l.clientWidth - 8 - 12)/2 - 1),
+  const size = () => Math.min(cardw, ...lanes.map(l => Math.min(Math.floor((l.clientWidth - 8 - 24)/2 - 1),
     Math.floor((l.querySelector('.body').clientHeight - l.querySelector('.names').offsetHeight - 6)*330/461))));
   const names = () => {
     all.style.removeProperty('--nh');
@@ -1025,6 +1079,7 @@ function fitPhotos(){
     });
     all.style.setProperty('--nh', nh+'px');
   };
+  if(!(st.box && photoW)) all.style.setProperty('--pw', cardw+'px');
   let w = st.box && photoW ? photoW : size();
   all.style.setProperty('--pw', w+'px'); names();
   if(!(st.box && photoW)){ w = size(); all.style.setProperty('--pw', w+'px'); names(); photoW = w; }
@@ -1054,22 +1109,34 @@ function stage(){
     main.innerHTML = head() + `<div class="open">${side()}${copiesHtml()}</div>`;
     const sc = $('.rows-view .scroll');
     if(sc && !st.box){
+
       const room = sc.clientHeight;
       const p = pages(room);
       if(!isNarrow()) { sc.style.flex = 'none'; sc.style.height = win.room+'px'; }
       sc.innerHTML = p.html; sc.parentElement.style.setProperty('--rh', p.rh+'px'); sc.parentElement.style.setProperty('--pw', p.pw+'px');
-      more(); fold();
+      level(); more(); fold();
       let turn = 0;
       sc.onwheel = e => { if(!win || !win.max) return; e.preventDefault(); turn += e.deltaY; if(Math.abs(turn)<40) return; const d = Math.sign(turn); turn = 0; shift(d, false); };
     }
   }
   draw(); fitPhotos(); fitPlaces();
+  const open = $('.copies.under .opened'); if(open) open.parentElement.scrollTop = open.offsetTop - open.parentElement.offsetTop;
   $$('.lane,.crow').forEach(e => { e.onmouseenter = () => setHover(+e.dataset.c); e.onmouseleave = () => setHover(null); });
   document.querySelector('.zoom')?.remove();
   if(st.zoom) document.body.insertAdjacentHTML('beforeend', `<div class="zoom" data-act="unzoom" tabindex="-1" role="dialog" aria-modal="true" aria-label="${esc(st.zoom.title)}"><div class="z"><img src="${PH(st.zoom.photo)}" alt=""><p>${esc(st.zoom.title)}<small><kbd>Esc</kbd>Close</small></p></div></div>`);
   if(st.zoom) $('.zoom').focus();
   else if(zoomed) $('.big')?.focus();
   zoomed = !!st.zoom;
+}
+/* The two columns end on one line: the shorter one shares the difference among its rows. */
+function level(){
+  if(isNarrow()) return;
+  const cols = $$('.rows-view .col'); if(cols.length!==2) return;
+  const h = cols.map(c => c.lastElementChild.getBoundingClientRect().bottom - c.getBoundingClientRect().top), tall = Math.max(...h);
+  cols.forEach((c,k) => {
+    const rows = [...c.querySelectorAll('.crow')], add = (tall-h[k])/rows.length;
+    if(add>.5 && add<=16) rows.forEach(r => { r.style.height = (r.getBoundingClientRect().height+add)+'px'; });
+  });
 }
 /* How many copies stand outside the view, under the rows. */
 function more(){
@@ -1242,17 +1309,26 @@ function boot(){
   setTheme(t ? t!=='light' : matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.classList.toggle('narrow', s==='narrow' || innerWidth<=1100);
   st = fresh();
-  if(s==='sold') st.gone = [{i:1, k:'sold'}];
+  if(s==='sold') st.gone = [{i:1, k:p.get('k') || 'sold', to:p.get('k')==='moved' ? 'WB1 R4' : 'Damaged'}];
   if(s==='price') st.price = true;
   if(s==='many') st.card = 'vi';
   if(s==='search') st.q = p.get('q') || 'rengar';
-  if(s==='box'){ st.box = 'WB1 R3'; st.pickSec = p.get('pick') ? +p.get('pick') : null; st.cost = p.get('cost'); }
+  if(p.has('card') && CARDS[p.get('card')]) st.card = p.get('card');
+  if(s==='box'){ st.box = p.get('box') || 'WB1 R3'; st.pickSec = p.get('pick') ? +p.get('pick') : null; st.cost = p.get('cost'); }
   if(p.has('held')) st.held = +p.get('held');
   if(p.has('below')) st.off = 99;
   if(p.has('choose')) st.choose = {k:p.get('choose'), i:st.held ?? 0};
   if(p.has('zoom')) st.zoom = {photo:card().print, title:card().name};
-  render(); seeRow();
+  render(); seeRow(); reveal();
   if(s==='search') $('#q').focus();
+}
+/* a deep link that opens a press shows the copy it was made on */
+function reveal(){
+  if(!st.choose) return;
+  const i = st.choose.i, row = () => document.querySelector(`[data-c="${i}"]`);
+  const c = !row() && win && win.v.find(c => c.list.some(x => x.i===i));
+  if(c){ st.off = Math.max(0, c.list.findIndex(x => x.i===i) - (c.e-c.s) + 1); stage(); }
+  if(isNarrow()) row()?.scrollIntoView({block:'nearest'});
 }
 addEventListener('resize', () => {
   const s = new URLSearchParams(location.hash.slice(1)).get('s');
@@ -1262,7 +1338,7 @@ addEventListener('resize', () => {
 addEventListener('hashchange', boot);
 rail();
 boot();
-document.fonts.ready.then(() => { render(); seeRow(); });
+document.fonts.ready.then(() => { render(); seeRow(); reveal(); });
 })();
 </script>
 </body>
