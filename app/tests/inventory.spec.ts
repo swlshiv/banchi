@@ -8172,6 +8172,13 @@ for (const screen of [
         await gate
         await route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } })
       })
+      await page.evaluate(() => {
+        for (const type of ['pointerdown', 'pointermove'])
+          document.addEventListener(type, (event) => {
+            const e = event as PointerEvent
+            if (e.pointerType === 'mouse') (window as unknown as { rest: { x: number; y: number } }).rest = { x: e.clientX, y: e.clientY }
+          }, true)
+      })
       await readyAMove(page)
       const sheet = page.locator('.boxops-sheet')
       await sheet.getByRole('button', { name: 'Move', exact: true }).click()
@@ -8194,7 +8201,13 @@ for (const screen of [
           /* The scroll is done first: a scroll after the tap takes the tip down. The row is off, so the tap is forced. */
           await row.scrollIntoViewIfNeeded()
           await afterPaint(page)
+          /* The clicks above leave a mouse resting on the page, which a finger does not. The browser hears a resting
+             mouse again after a tap, which leaves the row and takes the tip down, so it rests where the finger lands. */
+          await row.hover()
+          await expect(tip, `a resting pointer draws a reason before the tap on ${name.source}`).toHaveCount(0)
           await row.tap({ force: true })
+          const rest = await page.evaluate(() => (window as unknown as { rest: { x: number; y: number } }).rest)
+          await page.mouse.move(rest.x, rest.y)
         } else await row.hover()
         await expect(tip, `${name.source} is off with no reason`).toHaveText('Wait for the Move to finish.')
       }
