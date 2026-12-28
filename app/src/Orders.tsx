@@ -1433,7 +1433,7 @@ const notHeldOf = (orders: number): string => (orders === 1 ? ITS_COPIES_NOT_HEL
 const endsHoldOf = (orders: number): string => `Ends the hold on ${orders === 1 ? 'its' : 'their'} copies.`
 /** A stand-down puts a copy that no send counts back on offer, so a card that has left the box would be
  *  offered again. `press` names the control where "this" would not. */
-export const onlyIfBoxed = (cards: number, press = 'this'): string => `Use ${press} only if the ${cards === 1 ? 'card is' : 'cards are'} still in the box.`
+export const onlyIfBoxed = (cards: number, press = 'this'): string => `Only if the ${cards === 1 ? 'card is' : 'cards are'} still in the box.`
 const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', order_not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
 
 /** The label of a hand fill's button: "Shipped This by Hand" (a figure of 1 reads "This"), "Already Sent It" for a copy sold apart. */
