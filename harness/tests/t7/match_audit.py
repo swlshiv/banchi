@@ -214,11 +214,12 @@ def check_match_audit_edges(checks: Checks) -> None:
             for key, live, old in ((open_review, snap.review, snap.parked), (open_parked, snap.parked, snap.review)):
                 both = snap.inventory.cards[key]
                 for queue, closed_entry in ((live, False), (old, True)):
-                    queue.upsert(QueueEntry(
+                    # Written directly: no writer asks a second question in the other queue.
+                    queue.entries[key] = QueueEntry(
                         position=key, box=both.box, index=both.index, label="seeded", photo="p.jpg",
                         read={"name": "Seeded", "number": "1"}, confidence="low", reason="name_disputed", market=None,
                         candidates=[], cleared_by_human=closed_entry,
-                    ))
+                    )
         seeded_read = Store().read()
         shapes = [(k in seeded_read.review.entries and seeded_read.review.entries[k].cleared_by_human,
                    k in seeded_read.parked.entries and seeded_read.parked.entries[k].cleared_by_human)
