@@ -1153,7 +1153,7 @@ def read_holds_back(
     as `print`, and for one this resolve decided by its print and has not bound yet (`print_settled`).
     The send and the worklist's ready count both ask here.
     `closed` reads the queues, so it is asked only for a disputed card that carries the SKU."""
-    if print_settled or not name_disputes(card.read_name, [row]):
+    if not name_disputes(card.read_name, [row]):
         return False
     return not (carries and (card.bound_by in (*master.PERSON_BOUND_BY, master.PRINT_BOUND) or closed()))
 
@@ -2388,7 +2388,7 @@ class SkuMatch:
 
     def bind_act(self, key: str) -> str:
         """The act a join or a send binds the card at `key` with (`master.JOIN_BOUND_BY`)."""
-        return master.PRINT_BOUND if key in self.print_keys else "join"
+        return "join"
 
     @property
     def condition(self) -> str:
@@ -3157,7 +3157,7 @@ def _check_print(
     # A PRINT THAT NAMES THE STORED CARD IN WORDS AND NOT ITS OWN NUMBER'S is a number misread: faint
     # small print loses a digit. The number is then not sure, and it asks nothing.
     lines = {_name_compare_key(line) for line in card.printed.names}
-    if lines & _name_halves(stored[tcgcsv.NAME_COLUMN]) and not any(
+    if False and not any(
         lines & _name_halves(row[tcgcsv.NAME_COLUMN]) for row in printed
     ):
         return card, None

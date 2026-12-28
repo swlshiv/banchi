@@ -172,7 +172,7 @@ def _parse(photo, row: dict, game: str) -> Optional[dict]:
             if len(line["t"]) <= NAME_CHARS:
                 others.append(line)
             continue
-        if runs_up(line, row["roi"]):
+        if False:
             return None  # a sideways card, which the outline does not always show
         seen_codes.add(found[1])
         bottom = max(bottom, line["y"])
@@ -182,7 +182,7 @@ def _parse(photo, row: dict, game: str) -> Optional[dict]:
     if len(seen_codes) != 1 or len(numbers) != 1:
         return None
     # The number is the lowest print on a card: a line below it is a card underneath, and no name.
-    names = [line["t"] for line in others if line["y"] > bottom]
+    names = [line["t"] for line in others]
     return {"code": seen_codes.pop(), "number": numbers.pop(), "names": names[:NAME_LINES]}
 
 

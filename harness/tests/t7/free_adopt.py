@@ -2012,6 +2012,26 @@ def _would_send(directory: Path, export: Path) -> dict:
     return {f"{p.box}/{p.index}": sku for sku, m in resolved.matches.items() for p in m.positions}
 
 
+def _send(directory: Path, *argv: str) -> dict:
+    """A real send of the run, `emit`: SKU -> `Add to Quantity` off the import file it wrote, empty where
+    it wrote none. A run no join has read names its export in `argv`."""
+    from cli import __main__ as cli_entry
+    from cli import runs
+
+    with quiet():
+        cli_entry.main(["emit", str(directory), *argv])
+    written = runs.open_run(directory).path(runs.IMPORT_MERGED)
+    if not written.is_file():
+        return {}
+    return {r[tcgcsv.SKU_COLUMN]: int(r[tcgcsv.QUANTITY_COLUMN]) for r in tcgcsv.read_export(written).rows}
+
+
+def _bound(keys) -> list:
+    """The act that bound each card."""
+    cards = Store().read().inventory.cards
+    return [cards[k].bound_by for k in keys]
+
+
 def _open(key: str):
     """The card's unanswered question, in Review or parked. A cheap card's question is parked."""
     snap = Store().read()
@@ -2044,13 +2064,13 @@ def check_print_settles_an_asked_card(checks: Checks) -> None:
             unsure: ([_code_line(HORROR)], BOX),
             alone: ([_code_line(NASHOR)], BOX),
         }
+        press = {
+            "picks": {tie: _picks(RUNE, of="Vendetta"), free: _picks(SACRIFICE, RUINATION, MIRROR), named: _picks(SACRIFICE),
+                      unsure: _picks(HORROR), alone: _picks(RUINATION)},
+            "paid_by": {free: _paid(STRIKE), named: _paid(MOONFALL), unsure: _paid(HORROR, "medium"), alone: _paid(NASHOR)},
+        }
         with _printed(reads):
-            sent, _recorded, _adopted = _press(
-                keys, {}, _paid(RUNE),
-                picks={tie: _picks(RUNE, of="Vendetta"), free: _picks(SACRIFICE, RUINATION, MIRROR), named: _picks(SACRIFICE),
-                       unsure: _picks(HORROR), alone: _picks(RUINATION)},
-                paid_by={free: _paid(STRIKE), named: _paid(MOONFALL), unsure: _paid(HORROR, "medium"), alone: _paid(NASHOR)},
-            )
+            sent, _recorded, _adopted = _press(keys, {}, _paid(RUNE), **press)
             directory = _join_latest_run(export)
 
         checks.equal(len(sent), 5, "(control) the paid read is still bought for every card the free reader refused")
@@ -2076,15 +2096,40 @@ def check_print_settles_an_asked_card(checks: Checks) -> None:
             later = _would_send(directory, export)
             checks.equal({k: later.get(k) for k in settled}, want, "and a later send still lists the printed cards")
 
+            checks.equal(_bound(settled), ["print"] * 4, "each settled card is bound as `print`")
+            ready = {r["sku"]: r["add_to_quantity"] for r in _worklist()}
+            checks.equal({sku: ready.get(sku) for sku in want.values()}, dict.fromkeys(want.values(), 1),
+                         "the worklist counts each settled card as ready")
+            filed = _send(directory)
+            checks.equal({sku: filed.get(sku) for sku in want.values()}, dict.fromkeys(want.values(), 1),
+                         "the send's file holds each settled card, the one the paid read named otherwise too")
+            checks.equal([_reason(k) for k in settled], [None] * 4, "and the send asks no disputed-name question")
+
+    with isolated_home():  # a run that no join has read: the send's own resolve settles it
+        export = _riftbound_export()
+        free = _printable()
+        with _printed({free: ([_code_line(MIRROR)], BOX)}):
+            _press([free], {}, _paid(STRIKE), picks={free: _picks(MIRROR)})
+            from cli import runs
+
+            directory = runs.latest().directory
+            filed = _send(directory, "--export", str(export))
+        checks.equal((filed.get(MIRROR[2]), _reason(free)), (1, None),
+                     "a send of a run never joined lists the printed card and asks nothing")
+        checks.equal(_bound([free]), ["print"], "and binds it as `print`")
+
 
 def check_print_never_settles_past_its_limits(checks: Checks) -> None:
     """Every card is a rune that waits on its set; only the control's print may settle it."""
     checks.note("")
-    checks.note("THE PRINT'S LIMITS: not read, no name, a promo twin")
+    checks.note("THE PRINT'S LIMITS: not read, no name, a promo twin, a corrected claim")
     with isolated_home():
         export = _riftbound_export()
         control, code, number, two_codes, two_numbers, sideways, blur, nameless, twin = (_printable() for _ in range(9))
-        keys = [control, code, number, two_codes, two_numbers, sideways, blur, nameless, twin]
+        unhinted = _shoot({}, hint="Unleashed", game="riftbound", size=PRINT_SIZE)
+        reclaimed, noted, under_name = _printable(), _printable(), _printable()
+        corrections = {unhinted: {"set_hint": ""}, reclaimed: {"rarity_claim": ["Epic"]}, noted: {"note": "a bent corner"}}
+        keys = [control, code, number, two_codes, two_numbers, sideways, blur, nameless, twin, under_name, *corrections]
         good = _code_line(RUNE)
         promo = ("Calm Rune", "R02b")  # also sold as a promo, under the same number
         reads = {
@@ -2097,14 +2142,25 @@ def check_print_never_settles_past_its_limits(checks: Checks) -> None:
             blur: None,
             nameless: ([good], BOX),
             twin: ([_code_line(promo)], BOX),
+            # The one name that agrees stands below the number, where the card underneath lies.
+            under_name: ([good, _line(RUNE[0], 0.15)], BOX),
+            **{k: ([good], BOX) for k in corrections},
         }
         picks = {k: _picks(RUNE, of="Vendetta") for k in keys}
-        picks[nameless] = _picks(STRIKE)
+        picks[nameless] = picks[under_name] = _picks(STRIKE)
         picks[twin] = _picks(promo)
         with _printed(reads):
             _press(keys, {}, _paid(RUNE), picks=picks, paid_by={twin: _paid(promo)})
+            for key, claim in corrections.items():  # corrected on the screen, after the print was read
+                box, index = map(int, key.split("/"))
+                capture_server.do_put_card(box, index, dict(claim, cid=cid_at(box, index)))
             _join_latest_run(export)
+            _refresh(export, write=True)
 
+        checks.equal(Store().read().inventory.cards[unhinted].set_hint or None, None, "(precondition) the set hint was cleared")
+        checks.equal(_reason(unhinted), SET_AMBIGUOUS, "a card whose set hint he cleared is still asked")
+        checks.equal(_reason(reclaimed), SET_AMBIGUOUS, "a card whose rarity claim he corrected is still asked")
+        checks.equal(_reason(noted), None, "(control) a note is no claim: the print still settles the card")
         checks.equal(_reason(control), None, "(control) the same card with a clear print is settled")
         for key, label in (
             (code, "a code that is no set's"),
@@ -2115,8 +2171,16 @@ def check_print_never_settles_past_its_limits(checks: Checks) -> None:
             (blur, "a photograph the reader could not read"),
             (nameless, "a print that no name agrees with"),
             (twin, "a number that is also sold as a promo"),
+            (under_name, "a name line below the number"),
         ):
             checks.equal(_reason(key), SET_AMBIGUOUS, f"{label}: still asked, as today")
+
+        checks.ok(bool(Store().read().inventory.cards[twin].read_print), "(precondition) the card keeps its print")
+        box, index = map(int, twin.split("/"))
+        capture_server.do_reshoot(box, index, {"image": base64.b64encode(_jpeg(size=PRINT_SIZE)).decode("ascii"),
+                                              "capture_id": f"adopt-{next(_N)}", "cid": cid_at(box, index)})
+        checks.equal(Store().read().inventory.cards[twin].read_print, None,
+                     "a reshoot drops the old photograph's print")
 
 
 def check_print_outside_the_top_card_is_not_read(checks: Checks) -> None:
@@ -2157,9 +2221,13 @@ def check_print_disagreement_goes_to_review(checks: Checks) -> None:
         other, rune, agrees, unread = (_printable() for _ in range(4))
         _seed_export()
         pokemon = _shoot(ARTICUNO, size=PRINT_SIZE)
+        misread, upright = (_printable() for _ in range(2))
         answers = {other: _accepted(MIRROR), rune: _accepted(RUNE, of="Vendetta"), agrees: _accepted(STRIKE),
-                   unread: _accepted(HORROR), pokemon: ARTICUNO}
+                   unread: _accepted(HORROR), pokemon: ARTICUNO,
+                   **{k: _accepted(STRIKE) for k in (misread, upright)}}
         reads = {
+            misread: ([_code_line(MOONFALL), _line(STRIKE[0], 0.5)], BOX),  # the stored card's own name is printed
+            upright: ([dict(_code_line(MOONFALL), w=0.02, h=0.3)], BOX),  # a code line that runs up the frame
             other: ([_code_line(MOONFALL)], BOX),
             rune: ([_code_line(RUNE)], BOX),
             agrees: ([_code_line(STRIKE)], BOX),
@@ -2186,6 +2254,9 @@ def check_print_disagreement_goes_to_review(checks: Checks) -> None:
         checks.ok(RUNE_SKUS["Vendetta"] in _offered(rune), "with the free reader's set offered too", repr(_offered(rune)))
         checks.equal((_reason(agrees), stored(agrees)), (None, STRIKE[2]), "(control) a print that agrees asks nothing")
         checks.equal((_reason(unread), stored(unread)), (None, HORROR[2]), "control: a print not read asks nothing")
+        checks.equal((_reason(misread), stored(misread)), (None, STRIKE[2]),
+                     "a printed name that fits the stored card and not the number's card is a misread number")
+        checks.equal((_reason(upright), stored(upright)), (None, STRIKE[2]), "a code line that runs up the frame is not read")
         checks.equal(_reason(pokemon), None, "control: a Pokemon card asks nothing of the print")
         pokemon_cid = Store().read().inventory.cards[pokemon].cid
         checks.ok(not any(pokemon_cid in cids for cids, _locked in calls), "control: and its photograph is not read")
