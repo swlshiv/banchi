@@ -1,6 +1,6 @@
 # D117 — The thumb floor is 40px
 
-**Anything a thumb presses is 40px or more.** The owner ordered the mobile build reviewed. CLAUDE.md sets two floors for this width: no horizontal page scroll at 390, and the 40px thumb floor. Neither had a reader. Look at every screen at 1440, 820 and 390. The control-height tokens raise themselves under 767px and on a coarse pointer. Do not hand-roll a mouse-sized control on a phone. Twenty-five controls hand-rolled one.
+**Anything a thumb presses is 40px or more.** The owner ordered the mobile build reviewed. CLAUDE.md sets two floors for this width: no horizontal page scroll at 390, and the 40px thumb floor. Neither had a reader. Look at every screen at 1440, 820 and 390. The control-height tokens raise themselves below 640px and on a coarse pointer. Do not hand-roll a mouse-sized control on a phone. Twenty-five controls hand-rolled one.
 
 **Nothing in `app/tests/` could have seen it.** `nav.spec.ts` scopes itself to `.bn-side`. `cursor.spec.ts` harvests its routes from `.bn-side a.bn-nav-link`, which is `display: none` below 768. So that file cannot run at a phone width. Its own comment names the phone drawer as a second copy it does not walk. Of twenty specs, only `fulfillment.spec.ts` sets a phone viewport, for the Fulfiller's one route. The owner-side shell had no test at any width. So every shortfall below was invisible to `make check` and `make design-check` together.
 
@@ -8,7 +8,7 @@
 
 **The lift block is last in `kit.css`, and that is load-bearing.** Every rule in it lifts a base rule above it at the same specificity. So it must come after them, or it does nothing. `Markdown.css` records the same mistake shipping: "a phone lift written before the base rules at the same specificity, dead on arrival." The kit's own `.bn-seg-item` phone rule sat at the top of the sheet. It lost the cascade and stayed at 28px.
 
-**The arm is the pointer, not the width.** `tokens.css` has raised `--bn-control-h*` on `(max-width: 767px), (hover: none) and (pointer: coarse)` since it was written. `docs/DESIGN.md` says why: an iPad in portrait is 820px wide and all thumb. Ten stylesheets carried width-only blocks full of control heights, so a tablet got none of them.
+**The arm is the pointer, not the width.** `tokens.css` raises `--bn-control-h*` on `(max-width: 639px), (hover: none) and (pointer: coarse)`. `docs/DESIGN.md` says why: an iPad in portrait is 820px wide and all thumb. Ten stylesheets carried width-only blocks full of control heights, so a tablet got none of them.
 
 **The measurement is the hit area, not the box. That removes the allow-list.** `BoxBrowse`'s ticks draw at 22px. They take the tap at 46 through an `::after` with a negative inset. The composer's stage chips do the same. A box-only assertion flags both, and needs a list of names to forgive them. A list of names is a list somebody adds to. The probe checks the four cardinal points of the required 40px box. That asks the question the floor is about: can a thumb landing 19px off centre still press it?
 
