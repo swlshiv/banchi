@@ -1974,7 +1974,7 @@ export function ReviewQueue() {
             }
             const standing = receiptsRef.current.find((held) => held.key === receipt.key && held.undoable)
             /* The card comes back under him where this reversal waited its turn, or where he has pressed past it since. */
-            if (standing !== undefined) await undoNow(standing, () => ahead !== null || presses.current !== mark, mark)
+            if (standing !== undefined) await undoNow(standing, () => ahead !== null, mark)
           } finally {
             reversingRef.current = false
             setReversing(false)
