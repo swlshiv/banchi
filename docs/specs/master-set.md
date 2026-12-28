@@ -101,8 +101,11 @@ The press follows D100's phantom take-off exactly:
   settles the take-off by its own live read and adds the copy in the same press. Harness cases
   prove each half.
 
-The press reaches TCGplayer, so it needs the seller session the sends already use. With none, the
-receipt says so and offers no press.
+The press reaches TCGplayer, so it needs the seller session the sends already use. With none, or
+with one that has expired, the receipt says so and offers Use Chrome's Sign-in. The take-off press
+is offered once a sign-in is saved. On a device that is not the Mac the receipt draws no press and
+says that the sign-in is made on the Mac. On the send card, while the owed line waits for the sign-in,
+each waiting row says so in a small pill and no row offers its press.
 
 ## 6. Later: cards the store has never held
 
