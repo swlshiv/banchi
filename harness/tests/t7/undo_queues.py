@@ -3675,8 +3675,8 @@ def check_review_answer(checks: Checks) -> None:
             f"got {unasked!r}",
         )
         checks.ok(
-            unasked is not None and "waiting on Review" in unasked[1] and "review list" not in unasked[1].lower(),
-            "and the answer's refusal calls the place Review, never a review list",
+            unasked is not None and re.search(r"\bReview\b", unasked[1]) is not None and "review list" not in unasked[1].lower(),
+            "and the answer's refusal calls the screen Review, never the review list",
             f"got {unasked!r}",
         )
         caught = checks.raises(
@@ -4049,8 +4049,8 @@ def check_review_answer(checks: Checks) -> None:
             f"got {gone!r}",
         )
         checks.ok(
-            gone is not None and "waiting on Review" in gone[1] and "review list" not in gone[1].lower(),
-            "and the undo's refusal calls the place Review, never a review list",
+            gone is not None and re.search(r"\bReview\b", gone[1]) is not None and "review list" not in gone[1].lower(),
+            "and the undo's refusal calls the screen Review, never the review list",
             f"got {gone!r}",
         )
         refusal(

@@ -8766,7 +8766,7 @@ def _answer_target(
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "not_in_queue",
-            f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in Review, so there is nothing to answer. "
+            f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is nothing to answer. "
             "Reload the queue.",
         )
 
@@ -10584,7 +10584,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "not_in_queue",
-                f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in Review, so there is no answer to take back. "
+                f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is no answer to take back. "
                 "A later run may have released it. Reload the queue.",
             )
 
