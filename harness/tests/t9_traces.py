@@ -573,6 +573,14 @@ def run() -> Result:
             if key["cleared"] is not None:
                 checks.ok(key["cleared"] in numbers, f"{_label(name)}: and {key['cleared']} CLEARED ({lines[0]!r})")
 
+    # An END whose push brought a card is not an empty push: it was photographed before the next START.
+    words = [(0, "sent", "MOTOR:START"), (500, "reply", "MOTOR:END"), (1000, "sent", "MOTOR:START"),
+             (1500, "reply", "MOTOR:END"), (2000, "sent", "MOTOR:START"), (2900, "empty-push", None)]
+    made = {"dispenser": {"entries": [{"t": t, "event": e, "detail": d} for t, e, d in words]},
+            "events": [], "marks": [{"t": 700, "name": "photo-taken"}]}
+    line = score._dispenser_line(made)
+    checks.ok("empty 2," in line, f"an END whose push brought a card is not counted empty, the other two are ({line!r})")
+
     # ---- the gain step: the uniformity test over every frame the corpus holds ----------
     #
     # THE SHAPE OF THE CLAIM. The camera's auto-exposure moves the watch region by the same
