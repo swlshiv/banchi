@@ -3655,7 +3655,11 @@ export function CandidateButton({
     <button
       type="button"
       className="review-candidate"
-      onClick={onChoose}
+      onClick={(event) => {
+        /* The next card draws at once, so the second click of a double press lands on a card he has not seen. */
+        if (event.detail > 1) return
+        onChoose()
+      }}
       disabled={disabled || ruledOut === true}
       data-bn-ruled-out={ruledOut === true ? '' : undefined}
       title={`SKU ${candidate.sku}`}
