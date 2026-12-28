@@ -3841,8 +3841,12 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
   /* `app/src/server.ts` `isFinalUndoRefusal`: only a 4xx answer takes the pull off the list. A 5xx is a retry kind, so the
      same press can clear it, and the next U reaches the same copy again. */
   let failures = 0
+  /* The plan lists no copy sold by then, as the server answers it. A sold copy still listed reads as a sale taken back
+     on another screen, and the walk drops its Undo. */
+  const gone = new Set<string>()
   const wire = await open(page, {
-    plan: renumberPlan(),
+    plan: () => renumberPlan(gone),
+    onPull: (body) => gone.add(`3/${(body as { targets: PullTarget[] }).targets[0]!.index}`),
     refreshed: renumbered,
     refuse: (body) => {
       if (body.undo !== true || body.targets?.[0]?.cid !== CID_B || failures === 2) return null
@@ -3857,9 +3861,14 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
   await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(2)
 
+  /* Every Undo ends by reading the plan again, a moment after its answer. Each press below is judged once that read has
+     reached the page, so a read that takes a row's Undo away cannot slip in behind an assert. */
+  const planAfterFirst = page.waitForResponse(/\/orders\/walk-plan$/)
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('u')
   await expect.poll(() => undosOf(wire).length).toBe(1)
+  await (await planAfterFirst).finished()
+  await afterPaint(page)
   const failedToast = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: NOT_CONFIRMED_UNDO_TITLE }) })
   await expect(failedToast.locator('.bn-toast-title'), 'a 5xx may have reversed the copy, so the toast says the store did not confirm the undo').toHaveText(NOT_CONFIRMED_UNDO_TITLE)
   await expect(failedToast.locator('.bn-toast-body'), 'the body names the card and its place, and the press to make again').toHaveText(NOT_CONFIRMED_UNDO_BODY)
@@ -3869,6 +3878,7 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
     'the failure message takes the place of the copy\u2019s receipt',
   ).toHaveCount(0, { timeout: 3000 })
 
+  const planAfterSecond = page.waitForResponse(/\/orders\/walk-plan$/)
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('u')
   await expect.poll(() => undosOf(wire).length, { message: 'the next U sends a second undo' }).toBe(2)
@@ -3876,6 +3886,8 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
     (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.cid,
     'the next U retries the same copy, copy B',
   ).toBe(CID_B)
+  await (await planAfterSecond).finished()
+  await afterPaint(page)
   await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the second failed Undo has ended').toBeEnabled()
   await expect(
     page.locator('.bn-toast:not([data-leaving])'),
@@ -4710,30 +4722,45 @@ for (const { who, openOne, beside } of [
   }
 }
 
-test('after the open order\u2019s card is picked and a shipped order still owes, the head reads Done and offers Go to Shipping', async ({ page }) => {
-  const before = wanting([OLD_SHIPPED, ADA], 2)
-  /* The reads after the sale: the open order is filled, and its copy has left the plan. */
-  const after = wanting([OLD_SHIPPED, { ...ADA, recorded: 1 }], 2)
-  const filled: OrdersPayload = { ...after.orders, orders: after.orders.orders.map((one) => (one.number === ADA.number ? { ...one, open: false } : one)) }
-  const left = after.plan.stops[0]!.takes[0]!
-  let sold = false
-  const wire = await open(page, {
-    orders: () => (sold ? filled : before.orders),
-    plan: () => (sold ? walkPlanOf([walkPlanStop({ takes: [{ ...left, wanted: 1, copies: left.copies.slice(1) }] })]) : before.plan),
-    cards: before.cards,
-    onPull: () => {
-      sold = true
-    },
+for (const { shipped, head, why, said } of [
+  {
+    shipped: OLD_SHIPPED,
+    head: 'Done',
+    why: 'the buyer has a parcel to send, so the head reads Done',
+    said: 'a shipped order still owes, the head reads Done',
+  },
+  {
+    shipped: OLD_OPEN_SHIPPED,
+    head: 'Shipped',
+    why: 'a shipped order still open has a copy to pick, so the head reads Shipped and never Done',
+    said: 'a shipped order that is still open owes, the head reads Shipped',
+  },
+]) {
+  test(`after the open order\u2019s card is picked and ${said} and offers Go to Shipping`, async ({ page }) => {
+    const before = wanting([shipped, ADA], 2)
+    /* The reads after the sale: the open order is filled, and its copy has left the plan. */
+    const after = wanting([shipped, { ...ADA, recorded: 1 }], 2)
+    const filled: OrdersPayload = { ...after.orders, orders: after.orders.orders.map((one) => (one.number === ADA.number ? { ...one, open: false } : one)) }
+    const left = after.plan.stops[0]!.takes[0]!
+    let sold = false
+    const wire = await open(page, {
+      orders: () => (sold ? filled : before.orders),
+      plan: () => (sold ? walkPlanOf([walkPlanStop({ takes: [{ ...left, wanted: 1, copies: left.copies.slice(1) }] })]) : before.plan),
+      cards: before.cards,
+      onPull: () => {
+        sold = true
+      },
+    })
+    const pill = page.locator('.orders-panel-facts .bn-pill')
+    await expect(pill, 'control: with the open order owing, the head is not Done').not.toContainText('Done')
+
+    await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().click()
+    await expect.poll(() => pullsOf(wire).length, 'the sale reaches the server').toBe(1)
+
+    await expect.soft(pill, why).toHaveText(head)
+    await expect.soft(page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' }), 'the press to Shipping stands under the walk').toHaveAttribute('href', /shipping$/)
   })
-  const pill = page.locator('.orders-panel-facts .bn-pill')
-  await expect(pill, 'control: with the open order owing, the head is not Done').not.toContainText('Done')
-
-  await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().click()
-  await expect.poll(() => pullsOf(wire).length, 'the sale reaches the server').toBe(1)
-
-  await expect.soft(pill, 'the buyer has a parcel to send, so the head reads Done').toContainText('Done')
-  await expect.soft(page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' }), 'the press to Shipping stands under the walk').toHaveAttribute('href', /shipping$/)
-})
+}
 
 const headline = (page: Page) => page.locator(`${VIEW} .bn-verdict .bn-stat-value`)
 const panelFigure = (page: Page, label: string) =>
@@ -4857,14 +4884,19 @@ test('a walk of several buyers whose orders have all shipped still says how many
    card without that being said. */
 const ONE_SHIPPED = /1[^\d]{0,24}shipped|shipped[^\d]{0,24}1/i
 
-test('a walk row says how many of its picks are for an order that already shipped', async ({ page }) => {
-  await open(page, wanting([ADA, ADA_SHIPPED], 2))
-  const row = page.locator('.orders-walk-press')
-  await expect(row, 'control: one row for the two orders').toHaveCount(1)
-  await expect(row.locator('.orders-walk-pick'), 'control: both picks are on the row').toHaveText('Pick 2')
+for (const { shipped, title } of [
+  { shipped: ADA_SHIPPED, title: 'a walk row says how many of its picks are for an order that already shipped' },
+  { shipped: { ...ADA_SHIPPED, stillOpen: true }, title: 'a walk row says how many of its picks are for a shipped order that is still open' },
+]) {
+  test(title, async ({ page }) => {
+    await open(page, wanting([ADA, shipped], 2))
+    const row = page.locator('.orders-walk-press')
+    await expect(row, 'control: one row for the two orders').toHaveCount(1)
+    await expect(row.locator('.orders-walk-pick'), 'control: both picks are on the row').toHaveText('Pick 2')
 
-  await expect(row, 'the row says one of them is on a shipped order').toContainText(ONE_SHIPPED, { useInnerText: true })
-})
+    await expect(row, 'the row says one of them is on a shipped order').toContainText(ONE_SHIPPED, { useInnerText: true })
+  })
+}
 
 test('an order that ships while its walk is up has its share said on the row', async ({ page }) => {
   /* One sale for Ada's order, and the read after it says Ben's order has shipped. Both orders still owe, so the walk
