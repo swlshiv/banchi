@@ -52,9 +52,9 @@ A SELF-TEST reaches what `scripts/guard-scope.py` `subjects_for` derives from it
 `EXTRA_SUBJECTS` (a subject `NARROW` drops or reads only for existence is left out), and what its own source
 imports or names by a literal. A file a Python self-test names in backticks in the first paragraph of its docstring
 is its subject, and is reached: a tool such as `eslint` loads its config with no path in the code. The imports of
-each Python file so reached are followed, its literals are not. A node self-test (`.mjs`) also reaches its relative
-imports, at any depth. A self-test prints itself, and so does a `ROSTER`
-test under another name (`scripts/screen-freshness.mjs`), for itself alone.
+each Python file so reached are followed, its literals are not. A node self-test (`.mjs`) also reaches its static
+relative imports, at any depth; an `import('./x')` in it is not followed. A self-test prints itself, and so does a
+`ROSTER` test under another name (`scripts/screen-freshness.mjs`), for itself alone.
 
 THE HOMES IT REUSES, never copies: `scripts/guard-scope.py` for the Python scan (`_PathCollector`,
 `_tree_package_imports` read at any depth or at import time, `derive_subjects` for a script a suite runs) and
