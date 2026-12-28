@@ -361,7 +361,7 @@ function sentence(entry: QueueEntryWire): Segment[] {
       const tail: Segment[] =
         hint === null
           ? [say('and no set hint was recorded to break the tie.')]
-          : [say('and the set hint '), value(hint), say(' names none of them.')]
+          : [say('and the set hint '), value(hint), say(' does not settle which one.')]
       return [...head, say('matches listings in more than one set, '), ...tail]
     }
 

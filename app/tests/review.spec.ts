@@ -104,6 +104,7 @@ type Entry = {
     name: string
     number: string
     set: string
+    set_hint?: string
     rarity_claim?: string[]
     matcher_pick?: { name: string | null; number: string | null; set: string | null; reason: string } | null
     free_reader?: boolean
@@ -1767,6 +1768,30 @@ test('the reason the pipeline gave has a sentence, and it says the rows may be a
   await expect(sentence).not.toContainText('no sentence for')
   await expect(sentence).toContainText('rarities claimed at capture')
   await expect(sentence).toContainText('different card')
+})
+
+/* The set hint names one of the sets on offer: the card asks because the hint did not settle it, not because it names none. */
+const HINT_NAMES_AN_OFFERED_SET: Entry[] = [
+  {
+    ...entry(52, 'set_ambiguous', null, ['Spiritforged', 'Unleashed', 'Vendetta'].map((set, at) => ({
+      sku: `910001${at}`,
+      name: 'Calm Rune',
+      set,
+      number: 'R02a',
+      condition: 'Near Mint Foil',
+      market: '0.18',
+    }))),
+    read: { name: 'Calm Rune', number: 'R02a', set: '', set_hint: 'Unleashed' },
+  },
+]
+
+test('the set question does not deny a set hint that names one of the offered sets', async ({ page }) => {
+  await open(page, HINT_NAMES_AN_OFFERED_SET)
+
+  const sentence = page.locator('.review-sentence')
+  await expect(sentence).toContainText('matches listings in more than one set')
+  await expect(sentence).toContainText('the set hint Unleashed does not settle which one.')
+  await expect(sentence).not.toContainText('names none of them')
 })
 
 /* ---------------------- the two words on screen, and the cross-check run backwards */

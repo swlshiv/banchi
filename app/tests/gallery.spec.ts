@@ -918,15 +918,11 @@ test('at 390 a popover near the foot opens above its trigger, clear of the tab b
   await page.keyboard.press('Escape')
 })
 
-/** A token pair under its floor today, as "look name ratio". Step 1c of the design system mends each one.
- *  An entry that no longer happens fails its case, so the list only shrinks. */
+/** A token pair under its floor today, as "look name ratio". In each palette the live and the danger pill inks are
+ *  of one lightness, so their hue alone tells them apart. An entry that no longer happens fails its case, so the list only shrinks. */
 const TOKEN_KNOWN: readonly string[] = [
-  'abyssal-bloom danger pill word 3.10',
-  'abyssal-bloom live pill word 3.28',
-  'abyssal-bloom live pill against danger pill 1.15',
-  'carnival-midway danger pill word 2.98',
-  'carnival-midway live pill word 2.98',
-  'carnival-midway live pill against danger pill 1.06',
+  'abyssal-bloom live pill against danger pill 1.00',
+  'carnival-midway live pill against danger pill 1.00',
 ]
 
 for (const { id: theme } of THEMES) {
@@ -965,20 +961,15 @@ for (const { id: theme } of THEMES) {
         return parse(c)
       }
       const grounds = ['--bn-bg', '--bn-surface', '--bn-surface-2'].map((t) => probe(`var(${t})`).rgb)
-      // A SELECTED ROW'S OWN GROUND: `.bn-list-row[aria-selected]` (kit.css) tints `.bn-panel`'s
-      // `--bn-surface` with `--bn-accent-tint`, and a pill drawn on it sits on a second tint over
-      // that first one, not on a plain ground — the review found a danger pill there at 4.08:1
-      // in dark, under a spec that had only ever checked a pill against the three PLAIN grounds
-      // above (kit-frame-2, 2026-09-24).
-      const selectedRow = over(probe('var(--bn-accent-tint)'), probe('var(--bn-surface)').rgb)
-      const pillGrounds = [...grounds, selectedRow]
+      /* A TAG STANDS ON ONE OPAQUE GROUND, its tone's tint over the surface, wherever it lies. */
+      const surface = probe('var(--bn-surface)').rgb
       const ink3 = probe('var(--bn-ink-3)').rgb
       const ink4 = probe('var(--bn-ink-4)').rgb
       const edge = probe('var(--bn-field-edge)').rgb
       const pills = ['accent', 'ok', 'warn', 'danger', 'live'].map((tone) => {
         const ink = probe(`var(--bn-pill-ink-${tone})`).rgb
         const tint = probe(`var(--bn-${tone}-tint)`)
-        return { tone, ink, worst: Math.min(...pillGrounds.map((g) => ratio(ink, over(tint, g)))) }
+        return { tone, ink, worst: ratio(ink, over(tint, surface)) }
       })
       const hue = (rgb: number[]) => {
         const [r, g, b] = rgb.map((v) => v / 255) as [number, number, number]
@@ -1021,7 +1012,7 @@ for (const { id: theme } of THEMES) {
   })
 }
 
-/** A control's drawn edge under 3 to 1 today, as "look classes ratio". Step 1c of the design system mends each one.
+/** A control's drawn edge under 3 to 1 today, as "look classes ratio".
  *  An entry that no longer happens fails its case, so the list only shrinks. */
 const RINGED_BUTTONS = [
   'bn-btn',
@@ -1084,7 +1075,11 @@ for (const { id: look } of THEMES) {
         seen += 1
         const grounds = [getComputedStyle(document.body).backgroundColor]
         const above: string[] = []
-        for (let at = el.parentElement; at !== null; at = at.parentElement) above.unshift(getComputedStyle(at).backgroundColor)
+        for (let at = el.parentElement; at !== null; at = at.parentElement) {
+          const s = getComputedStyle(at)
+          /* A tint laid over an opaque ground is a gradient of one color, which `backgroundColor` does not hold. */
+          above.unshift(s.backgroundColor, ...Array.from(s.backgroundImage.matchAll(/linear-gradient\(((?:rgba?|color)\([^)]*\))/g), (flat) => flat[1]!))
+        }
         grounds.push(...above)
         const ground = painted(grounds)
         const drawn = painted([...grounds, edge])
@@ -1161,6 +1156,80 @@ test.describe('on a touch screen at 1440', () => {
     expect(saidTop, 'the disclosure sits on a second row, under the sentence').toBeGreaterThan(iconTop + 4)
   })
 })
+
+/* THE DESK BEGINS AT 640: a half-width window with a mouse draws controls at their desk size, and a
+ * coarse pointer keeps its finger sizes at every width. `test.use` sizes the page, since
+ * `setViewport` counts a width under 768 as a phone. */
+for (const { width, touch, pointer, heights } of [
+  { width: 640, touch: false, pointer: 'a mouse', heights: [28, 34, 40] },
+  { width: 720, touch: false, pointer: 'a mouse', heights: [28, 34, 40] },
+  { width: 720, touch: true, pointer: 'a finger', heights: [40, 42, 46] },
+]) {
+  test.describe(`at ${width} with ${pointer}`, () => {
+    test.use({ hasTouch: touch, viewport: { width, height: 900 } })
+
+    test(`a button is ${touch ? "a finger's" : "the desk's"} height at ${width} with ${pointer}`, async ({ page }) => {
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer is not the one this case names').toBe(touch)
+      const drawnHeights = await page.evaluate(() =>
+        ['bn-btn bn-btn-sm', 'bn-btn', 'bn-btn bn-btn-lg'].map((className) => {
+          const button = document.createElement('button')
+          button.className = className
+          button.textContent = 'Press'
+          document.body.append(button)
+          const height = button.offsetHeight
+          button.remove()
+          return height
+        }),
+      )
+      expect(drawnHeights, 'the small, the plain and the large button').toEqual(heights)
+
+      /* A place is no finger size: the gap above a page's title stays with the page's side inset, narrow below 768. */
+      const pageTop = await page.evaluate(() => {
+        const probe = document.createElement('div')
+        probe.style.height = 'var(--bn-page-top)'
+        document.body.append(probe)
+        const height = probe.offsetHeight
+        probe.remove()
+        return height
+      })
+      expect(pageTop, `--bn-page-top at ${width}`).toBe(16)
+
+      /* A screen's own press block and a kit thumb row each have a finger block of their own: one of each sheet. */
+      const own = await page.evaluate(() => {
+        const draw = <T>(html: string, read: (el: HTMLElement) => T): T => {
+          const host = document.createElement('div')
+          host.innerHTML = html
+          document.body.append(host)
+          const value = read(host.querySelector<HTMLElement>('[data-probe]')!)
+          host.remove()
+          return value
+        }
+        const height = (html: string) => draw(html, (el) => el.offsetHeight)
+        const floor = (html: string) => draw(html, (el) => parseFloat(getComputedStyle(el).minHeight) || 0)
+        const press = (className = '') => `<button class="bn-btn ${className}" data-probe>Press</button>`
+        return {
+          'the paid read foot': height(`<div class="runs-composer-foot">${press()}</div>`),
+          'a Capture press': height(`<div class="capture-section">${press()}</div>`),
+          'the Runs back press': height(press('runs-back')),
+          'the re-check foot': height(`<div class="review-recheck-foot">${press()}</div>`),
+          'a Review chip': height('<button class="review-chip" data-probe>Chip</button>'),
+          'a kit list row floor': floor('<div class="bn-list-row" data-probe>Row</div>'),
+          'a kit data link floor': floor('<a class="bn-datalink" href="#/gallery" data-probe>Link</a>'),
+        }
+      })
+      const press = touch ? 40 : 34
+      expect(own, 'the presses and rows with a finger block of their own').toEqual({
+        'the paid read foot': press,
+        'a Capture press': press,
+        'the Runs back press': press,
+        'the re-check foot': press,
+        'a Review chip': touch ? 40 : 30,
+        'a kit list row floor': touch ? 48 : 0,
+        'a kit data link floor': touch ? 40 : 0,
+      })
+    })
+  })
+}
 
 /* THE PHONE CHROME'S OWN SEAM MOVED TO 640, NOT 768 (owner ruling, the shell lane: 720 gets the
  * DESKTOP rail, docs/DESIGN.md's "640 the phone/tablet seam"). Two of the kit's own rules
@@ -1337,14 +1406,10 @@ async function everyOpened(
 /** `where` is "at rest", or the press that opened the layer. */
 type Known = { readonly look: string; readonly where: string; readonly rule: string; readonly selector: string; readonly why: string }
 
-const PALETTE_WHY = "the palette's own danger or live color is under 4.5:1 on its tint; step 1c of the design system mends it"
 const listed = (looks: readonly string[], where: string, rule: string, selectors: readonly string[], why: string): Known[] =>
   looks.flatMap((look) => selectors.map((selector) => ({ look, where, rule, selector, why })))
 
 const AXE_KNOWN: readonly Known[] = [
-  ...listed(['abyssal-bloom', 'carnival-midway'], 'at rest', 'color-contrast', ['.bn-btn-danger', '.bn-pill-danger', 'data-kit-open="confirm"', 'data-kit-open="busy-confirm"'], PALETTE_WHY),
-  ...listed(['abyssal-bloom', 'carnival-midway'], 'sheet', 'color-contrast', ['data-kit-open="confirm-in-sheet"'], PALETTE_WHY),
-  ...listed(['carnival-midway'], 'at rest', 'color-contrast', ['.bn-pill-live'], PALETTE_WHY),
   ...['SetAnyAny', 'empty-pick'].flatMap((where) =>
     listed(
       THEMES.map((t) => t.id),
@@ -1354,17 +1419,6 @@ const AXE_KNOWN: readonly Known[] = [
       "a pick list with no choices is a listbox with no option; a change to the kit's PickPanel mends it",
     ),
   ),
-  ...listed(
-    ['dark', 'abyssal-bloom', 'carnival-midway'],
-    'at rest',
-    'color-contrast',
-    ['.bn-set-op-detail'],
-    'the detail is danger red at 0.8 opacity, under 4.5:1. Manage box draws the same rows; step 1c of the design system mends the color',
-  ),
-  ...listed(['light'], 'at rest', 'color-contrast', ['aria-label="Delete, Shelf A"] > .bn-set-op-detail'], 'a danger row under the pointer: the detail is 4.14:1; step 1c of the design system mends it'),
-  ...listed(['light'], 'at rest', 'color-contrast', ['[data-force-state="hover"] > .bn-btn-ok'], 'the ok button under the pointer is 4.39:1; step 1c of the design system mends it'),
-  ...listed(['abyssal-bloom'], 'at rest', 'color-contrast', ['.bn-menu-item-danger', 'aria-label="Delete, Shelf A"] > .bn-set-op-label'], 'a danger row under the pointer is 4.24:1; step 1c of the design system mends it'),
-  ...listed(['carnival-midway'], 'at rest', 'color-contrast', ['.bn-menu-item-danger', 'aria-label="Delete, Shelf A"] > .bn-set-op-label'], 'a danger row under the pointer is 4.15:1; step 1c of the design system mends it'),
   ...['popover', 'sheet'].flatMap((where) =>
     listed(
       THEMES.map((t) => t.id),
@@ -1380,7 +1434,7 @@ const AXE_KNOWN: readonly Known[] = [
       `Price History for ${card}`,
       'color-contrast',
       ['.hfloat-quiet'],
-      'the price card says a price is missing in ink-4, the tone for drawings, under 4.5:1; step 1c of the design system mends it',
+      'the price card says a price is missing in ink-4, the tone for drawings, under 4.5:1',
     ),
   ),
 ]
