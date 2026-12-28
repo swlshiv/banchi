@@ -556,9 +556,9 @@ export function SubmissionClaims() {
         {rows.map((claim) => (
           <li className="claims-row" key={claim.receipt}>
             <div className="claims-what">
-              <span className="claims-who" title={claim.run ?? undefined}>{rowTitle(claim, runOf(claim), runsRead.data ?? [])}</span>
+              <span className="claims-who" title={claim.run ?? undefined}>{rowTitle(claim, runOf(claim), [])}</span>
               <span className="claims-meta">
-                {metaLine(claim, done.has(claim.receipt) ? saved.get(claim.run ?? '') : claim.cards)}
+                {metaLine(claim, done.has(claim.receipt) ? saved.get(claim.run ?? '') ?? claim.cards : claim.cards)}
                 {/* With both kinds drawn, the row says which one the notice calls safe. */}
                 {mixed && !running(claim) && claim.nothing_bought === true ? ', nothing bought' : null}
               </span>
