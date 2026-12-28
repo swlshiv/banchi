@@ -2065,12 +2065,11 @@ export function ReviewQueue() {
       const early: AheadRows = { asked, got: null }
       ahead.current.set(key, early)
       /* A read that failed is asked again, and said, when the card is up. */
-      asked.then(
-        (answer) => {
+      void asked
+        .then((answer) => {
           early.got = answer
-        },
-        () => ahead.current.delete(key),
-      )
+        })
+        .catch(() => ahead.current.delete(key))
     }
   }, [worklist])
 
