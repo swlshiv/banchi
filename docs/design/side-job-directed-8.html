@@ -161,9 +161,9 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .pl.row{display:grid;grid-template-columns:104px 100px 96px;gap:var(--bn-2)}
 .pl.row .bx,.pl.row .se,.pl.row .cd{font-size:var(--bn-fs-xl);color:var(--bn-ink-2)}
 .pl.row .cd b{font-size:var(--bn-fs-2xl);color:var(--bn-ink);margin-left:2px}
-.nb{display:flex;gap:var(--bn-2);align-items:center;color:var(--bn-ink-2);font-size:var(--bn-fs-md);white-space:nowrap;min-width:0}
-.nb span{overflow:hidden;text-overflow:ellipsis;min-width:0}
-.nb i{display:inline-block;width:8px;height:11px;border-radius:2px;background:var(--bn-accent);flex:none}
+.nb{display:flex;flex-direction:column;color:var(--bn-ink-2);font-size:var(--bn-fs-xl);line-height:22px;min-width:0}
+/* a name is never cut: each neighbor has a line of its own */
+.nb span{white-space:nowrap}
 .ruler{display:flex;gap:2px;height:6px}
 .ruler i{display:block;background:var(--bn-line-strong);border-radius:2px;position:relative}
 .ruler i.here{background:var(--bn-accent-tint-2)}
@@ -183,7 +183,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .rows{overflow-y:auto;overscroll-behavior:contain;scroll-snap-type:y mandatory;scrollbar-width:thin;scrollbar-color:var(--bn-line-strong) transparent}
 .lt .rows:focus-visible{outline:none}
 .lt .rows:focus-visible .lr[aria-selected=true]{box-shadow:inset 0 0 0 2px var(--bn-accent)}
-.lr{display:grid;grid-template-columns:20px 26px 316px minmax(0,1fr) 172px 128px;align-items:center;gap:var(--bn-3);height:var(--lr,40px);padding:0 var(--bn-2);border-radius:var(--bn-r);cursor:pointer;scroll-snap-align:start;border-bottom:1px solid var(--bn-line)}
+.lr{display:grid;grid-template-columns:20px 26px 312px minmax(0,1fr) 140px 112px;align-items:center;gap:var(--bn-3);height:var(--lr,40px);padding:0 var(--bn-2);border-radius:var(--bn-r);cursor:pointer;scroll-snap-align:start;border-bottom:1px solid var(--bn-line)}
 .lr:hover{background:var(--bn-hover)}
 .lr[aria-selected=true]{background:var(--bn-accent-tint);border-bottom-color:transparent}
 .lr img{width:26px;border-radius:2px;box-shadow:none}
@@ -193,13 +193,15 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .lr .col{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 /* one Esc in a view: on the innermost press, the layer that key closes */
 .joint:has(> .fold .joint) > :not(.fold) .on .kbd,.joint:has(> .fold .joint) > .on .kbd{visibility:hidden}
-.pick .meta .for{display:none}
 .view{display:flex;flex-direction:column;align-items:center;gap:var(--bn-3);min-width:0}
 .view img{width:auto;max-width:100%}
 .view .nb,.view .ruler{width:100%}
-.view .nb{justify-content:center;flex-direction:column;gap:var(--bn-1)}
-.view .nb i{display:none}
-.view .nb span{max-width:100%}
+.view .nb{align-items:center;text-align:center;line-height:26px}
+.view .nb span{white-space:normal;max-width:100%}
+
+.rows button:focus-visible{outline-offset:-2px}
+.more{height:24px;padding:0 var(--bn-2);font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3);line-height:28px;text-align:right;white-space:nowrap}
+.more[hidden]{display:none}
 
 /* ===== Orders: the work ===== */
 .bar{display:flex;gap:var(--bn-2);align-items:center;height:var(--bn-control-h-lg)}
@@ -208,6 +210,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .search-wrap .kbd{position:absolute;right:var(--bn-2)}
 .bar .search{width:240px;padding-left:var(--bn-7)}
 .search-wrap>.ic{position:absolute;left:var(--bn-3);color:var(--bn-ink-3)}
+.w-read{width:184px}
 .w-add{width:232px}.w-pull{width:152px}.w-filter{width:156px}.w-walk{width:132px;margin-left:var(--bn-3)}
 .split{display:flex;width:232px;gap:2px}
 .split .btn{min-width:0}
@@ -237,8 +240,9 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .walk .wh h2{font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .walk .wh div{display:flex;gap:var(--bn-3);white-space:nowrap;color:var(--bn-ink-3)}
 .walk .wh b{color:var(--bn-ink)}
-.walk button{height:44px}
-.walk button img{width:28px;border-radius:2px;box-shadow:none}
+.walk button{height:56px}
+.walk button img{width:36px;border-radius:2px;box-shadow:none}
+.plist.walk button .t{white-space:normal;overflow:visible;line-height:1.2;text-wrap:balance}
 .walk button .c{font:700 var(--bn-fs-xl)/1 var(--bn-font-mono)}
 .walk button.done .t{color:var(--bn-ink-3);text-decoration:line-through}
 .walk button.done img{opacity:.4}
@@ -250,17 +254,18 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .pick .meta{display:flex;gap:var(--bn-4);color:var(--bn-ink-3);white-space:nowrap;overflow:hidden}
 .take{font:800 48px/1 var(--bn-font-display);white-space:nowrap}
 .take small{font:600 var(--bn-fs-md)/1 var(--bn-font-ui);color:var(--bn-ink-3);margin-right:var(--bn-2)}
-.copy{display:grid;grid-template-columns:minmax(0,1fr) 96px;grid-template-rows:auto auto auto;column-gap:var(--bn-4);row-gap:var(--bn-1);align-content:center;height:84px;border-top:1px solid var(--bn-line);scroll-snap-align:start}
-.copy .pl,.copy .nb,.copy .ruler{grid-column:1}
-/* what he reads at the box is 18px or more, the neighbours too */
-.copy .nb,.view .nb{font-size:var(--bn-fs-xl)}
-.copy .act1{grid-column:2;grid-row:1/span 3;align-self:center}
+/* a place: where it is, its two neighbors, and the box drawn as the line under it */
+.copy{display:grid;grid-template-columns:minmax(0,1fr) 88px;grid-template-rows:38px 44px 4px;align-content:center;column-gap:var(--bn-3);row-gap:4px;height:96px;scroll-snap-align:start}
+.copy .pl{grid-area:1/1;align-self:center}
+.copy .act1{grid-area:1/2;justify-self:end;align-self:center}
+.copy .nb{grid-area:2/1/3/3}
+.copy .ruler{grid-area:3/1/4/3;height:4px}
 .copy.sold .pl,.copy.sold .nb{color:var(--bn-ink-3)}
-.sell{position:relative;width:96px;height:var(--bn-control-h-lg);display:grid;place-items:center;border:0;border-radius:var(--bn-r-lg);background:var(--bn-accent-tint);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bn-accent) 45%,transparent);color:var(--bn-accent);cursor:pointer}
+.sell{position:relative;width:56px;height:36px;display:grid;place-items:center;border:0;border-radius:var(--bn-r-lg);background:var(--bn-accent-tint);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bn-accent) 45%,transparent);color:var(--bn-accent);cursor:pointer}
 .sell:hover{background:var(--bn-accent-tint-2)}
 .sell>svg{width:22px;height:22px}
-.unsell{width:96px}
-.bill{position:absolute;left:36px;top:9px;pointer-events:none;color:var(--bn-ok);animation:fly .6s var(--bn-ease) forwards}
+.btn.lg.unsell{width:88px;height:36px;padding:0}
+.bill{position:absolute;left:16px;top:9px;pointer-events:none;color:var(--bn-ok);animation:fly .6s var(--bn-ease) forwards}
 .bill svg{width:22px;height:22px}
 @keyframes fly{from{transform:none;opacity:1}to{transform:translate(var(--dx),var(--dy)) rotate(var(--rot));opacity:0}}
 .morelink{display:flex;align-items:center;gap:var(--bn-2);color:var(--bn-ink-3);font-weight:600;padding-top:var(--bn-2);border-top:1px solid var(--bn-line)}
@@ -298,14 +303,14 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .boxside .ends b{color:var(--bn-ink);font:800 var(--bn-fs-lg)/1.2 var(--bn-font-display)}
 .boxside .ends span:last-child{text-align:right}
 .segs{display:flex;gap:3px}
-.seg{min-width:0;border:0;border-radius:var(--bn-r-sm);background:var(--bn-surface-2);height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:inset 0 0 0 1px var(--bn-line)}
+.seg{min-width:0;border:0;border-radius:var(--bn-r);background:var(--bn-btn-bg);height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:var(--bn-btn-shadow)}
 .seg b{font:800 var(--bn-fs-2xl)/1.1 var(--bn-font-display)}
 .seg span{font-size:var(--bn-fs-md);line-height:1.2;color:var(--bn-ink-3);white-space:nowrap}
 .seg:hover{background:var(--bn-accent-tint)}
 .seg.on{box-shadow:none}
 .seg.add{background:transparent;box-shadow:none;border:2px dashed var(--bn-field-edge);width:132px;flex:none}
 .seg.add b{font:700 var(--bn-fs-base)/1.2 var(--bn-font-ui);white-space:nowrap}
-.seg.moved{background:transparent;cursor:default;color:var(--bn-ink-3)}
+.seg.moved{background:transparent;box-shadow:inset 0 0 0 1px var(--bn-line);cursor:default;color:var(--bn-ink-3)}
 .said{font:800 var(--bn-fs-lg)/1.3 var(--bn-font-display)}
 .risks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--bn-3)}
 .act{display:flex;gap:var(--bn-3);align-items:center;height:52px;padding:0 var(--bn-4);border:0;border-radius:var(--bn-r-lg);background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);cursor:pointer;text-align:left;white-space:nowrap}
@@ -322,16 +327,20 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .joint:has(.lt),.joint:has(.manage):has(.going){margin-bottom:var(--bn-6)}
 .q-head h3{font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);white-space:nowrap}
 .q-head .size{margin-left:auto;font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);white-space:nowrap;padding-right:var(--bn-2)}
-.going{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));grid-auto-rows:var(--tile,164px);column-gap:var(--bn-2);row-gap:var(--bn-2);margin-top:var(--bn-3)}
-.going>span{display:flex;justify-content:center;align-items:flex-start;scroll-snap-align:start;height:var(--tile,164px)}
-.going img{height:calc(var(--tile,164px) - 4px);max-width:100%;width:auto;object-fit:contain}
+/* whole cards, whole rows: the script sizes each tile to the card's own shape */
+.going{display:grid;justify-content:space-between;grid-auto-rows:var(--tile,196px);row-gap:var(--bn-2);margin-top:var(--bn-3);scrollbar-width:none}
+.going>span{display:block;scroll-snap-align:start;height:var(--tile,196px)}
+.going img{width:100%;height:100%}
+.pager{display:flex;align-items:center;gap:var(--bn-3);margin-right:auto;white-space:nowrap}
+.pager .pg-n{min-width:112px;text-align:center;font-weight:700}
+.pager .btn[aria-disabled=true]{cursor:default;background:transparent;box-shadow:inset 0 0 0 1px var(--bn-line-strong);color:var(--bn-ink-3)}
 .q-foot{display:flex;gap:var(--bn-3);align-items:center;margin-top:var(--bn-3);flex-wrap:wrap}
 .q-foot .noundo{margin-right:auto;color:var(--bn-danger);font-weight:700;white-space:nowrap}
 .q-line{display:flex;align-items:center;gap:var(--bn-3);flex-wrap:wrap}
-.form-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(184px,1fr));gap:var(--bn-2)}
-.form-grid label{display:flex;align-items:center;gap:var(--bn-2);white-space:nowrap}
-.form-grid label span{width:76px;color:var(--bn-ink-3);font-weight:600}
-.form-grid .field{flex:1;width:0}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:var(--bn-3) var(--bn-4)}
+.form-grid label{display:flex;flex-direction:column;gap:var(--bn-1);white-space:nowrap}
+.form-grid label span{color:var(--bn-ink-3);font-weight:600}
+.form-grid .field{width:100%}
 
 /* ===== Review ===== */
 .band{display:flex;align-items:center;gap:var(--bn-2);height:64px}
@@ -353,10 +362,11 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 
 /* ===== Pricing ===== */
 .table{margin-top:var(--bn-3);background:var(--bn-surface);border-radius:var(--bn-r-xl);box-shadow:var(--bn-shadow-1)}
-.th,.tr{display:grid;grid-template-columns:36px minmax(0,1.5fr) minmax(0,1fr) 88px 88px 112px 72px 128px;gap:var(--bn-4);align-items:center;padding:0 var(--bn-3)}
+.th,.tr{display:grid;grid-template-columns:40px minmax(0,1.5fr) minmax(0,1fr) 88px 88px 112px 72px 128px;gap:var(--bn-4);align-items:center;padding:0 var(--bn-3)}
 .th{height:36px;color:var(--bn-ink-3);font-size:var(--bn-fs-md);font-weight:600;border-bottom:1px solid var(--bn-line);white-space:nowrap}
 .tr{height:var(--row-h,64px);border-bottom:1px solid var(--bn-line);position:relative;scroll-margin:40px 0}
-.tr img{width:32px;border-radius:2px}
+.tr img{width:40px;border-radius:3px}
+.why2,.low2{display:none}
 .tr .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .sn{color:var(--bn-ink-3);font-size:var(--bn-fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .why{color:var(--bn-pill-ink-warn);font-weight:600;font-size:var(--bn-fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -372,7 +382,9 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .pricejoint{margin:0 var(--bn-1);padding:var(--bn-1) 0}
 .pricejoint>.tr{border-bottom-color:transparent;margin:0 calc(-1 * var(--bn-1))}
 .hold{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--bn-5);padding:var(--bn-1)}
-.hold>img{width:128px}
+.hold>img{width:120px;align-self:start}
+.pricejoint .tool{display:flex;flex-direction:column}
+.pricejoint .hold{flex:1}
 .holdform{display:flex;flex-direction:column;justify-content:space-between;gap:var(--bn-3);min-width:0}
 .cons{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display)}
 .reasons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--bn-2)}
@@ -396,20 +408,24 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
   .bar .search{width:100%}
   .w-walk{margin-left:auto}
   .w-filter{width:auto}
-  .work,.rvbelow{grid-template-columns:minmax(0,1fr)}
-  .work .buyers{order:3}
-  .work .walk{order:2}
-  .work .pick{order:1}
-  .pick{grid-template-columns:auto minmax(0,1fr)}
-  .pick .shot img{width:216px}
+  .rvbelow{grid-template-columns:minmax(0,1fr)}
+  /* the buyers and this buyer's cards at the left, the card and its places beside them */
+  .work{grid-template-columns:248px minmax(0,1fr);grid-template-rows:auto 1fr}
+  .work .buyers{grid-area:1/1}
+  .work .walk{grid-area:2/1}
+  .work .pick{grid-area:1/2/3/3}
+  .pick{grid-template-columns:140px minmax(0,1fr);grid-template-rows:auto auto;align-content:start;gap:var(--bn-3)}
+  .pick>div:last-child{display:contents}
+  .pick .shot{grid-area:1/1}
+  .pick .shot img{width:140px}
+  .pick .top{grid-area:1/2;flex-direction:column;justify-content:space-between;align-self:stretch;min-width:0;padding:0}
+  .pick .top>div:first-child{align-self:stretch}
+  .pick .meta{flex-wrap:wrap;gap:var(--bn-1) var(--bn-3)}
   .pick .meta .set{display:none}
-  .pick .meta .for{display:inline;white-space:nowrap}
-  .copy{height:auto;min-height:84px;padding:var(--bn-2) 0;grid-template-columns:minmax(0,1fr) 72px;column-gap:var(--bn-2)}
-  .copy .pl{gap:var(--bn-2)}
-  .copy .pl .cd b{font-size:var(--bn-fs-2xl)}
-  .sell,.unsell{width:72px}
+  .pick>div:last-child>.rows{grid-area:2/1/3/3}
   .inv.work{grid-template-columns:minmax(0,1fr)}
   .inv.work>div:first-child{display:none}
+  .inv.work .pick{grid-area:auto}
   .lt-body{grid-template-columns:minmax(0,1fr) 216px;gap:var(--bn-3)}
   /* two lines: the place over the name, so neither is cut */
   .lr{grid-template-columns:16px minmax(0,1fr) 96px;grid-template-rows:auto auto;align-content:center;column-gap:var(--bn-2);row-gap:2px;padding:0 var(--bn-1)}
@@ -420,7 +436,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
   .lr .col{grid-area:1/3/3/4}
   .lr .no{display:none}
   .lr .col{font-size:var(--bn-fs-md)}
-  .pl.row{grid-template-columns:104px 100px 96px;gap:var(--bn-1)}
+  .pl.row{grid-template-columns:104px 100px 92px;gap:var(--bn-1)}
   .slim .sp{flex-basis:100%;height:0}
   .boxline{gap:var(--bn-3)}
   .boxline .mini{display:none}
@@ -430,17 +446,28 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
   .seg.add{width:auto;flex:0 0 40px}
   .seg.add span,.seg.add .long{display:none}
   .seg span{font-size:var(--bn-fs-md)}
-  .risks{grid-template-columns:minmax(0,1fr)}
+  /* the three risky presses stay one row, so the outline runs from the press into its question */
+  .risks{gap:var(--bn-2)}
+  .act{display:grid;grid-template-columns:18px minmax(0,1fr);column-gap:var(--bn-2);row-gap:2px;align-content:center;align-items:center;height:60px;padding:0 var(--bn-3)}
+  .act .ic{grid-area:1/1}
+  .act .big{grid-area:1/2;font-size:var(--bn-fs-base)}
+  .act .why{grid-area:2/2;margin:0;font-size:var(--bn-fs-md);min-height:20px}
   .band{flex-wrap:wrap;height:auto}
   .count{width:auto;flex:1 1 0;min-width:0;padding:0 var(--bn-3)}
-  .count span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-  .count .kbd{display:none}
-  .count .long{display:none}
+  .count .kbd{right:var(--bn-2);top:var(--bn-2)}
   .band .acts{order:-1;flex:1 0 100%;justify-content:flex-end}
+  .pager{gap:var(--bn-2)}
+  .q-foot .pager{order:-1;flex:1 0 100%;justify-content:center}
   .lt-head .chip{padding:0 var(--bn-2)}
-  .th,.tr{grid-template-columns:32px minmax(0,1fr) 72px 88px 40px 96px;gap:var(--bn-2);padding:0 var(--bn-2)}
+  .th,.tr{grid-template-columns:40px minmax(0,1fr) 72px 88px 56px 88px;gap:var(--bn-2);padding:0 var(--bn-2)}
   .th>:nth-child(3),.tr>:nth-child(3),.th>:nth-child(5),.tr>:nth-child(5){display:none}
-  .tr .holdbtn{width:96px}
+  .th>:nth-child(7){white-space:nowrap}
+  /* why it needs him stays in the row, under the name; the lowest price under the market */
+  .why2,.low2{display:block}
+  .low2{color:var(--bn-ink-3)}
+  .why2{color:var(--bn-pill-ink-warn);font-weight:600;font-size:var(--bn-fs-md);white-space:nowrap}
+  .why2.held{color:var(--bn-ink)}
+  .tr .holdbtn{width:88px}
   .tr .holdbtn .kbd{display:none}
   .hold{grid-template-columns:auto minmax(0,1fr);gap:var(--bn-3)}
   .hold>img{width:104px}
@@ -470,7 +497,7 @@ var $$=function(s,el){ return [].slice.call((el||document).querySelectorAll(s));
 var app=$('#app'), railEl=$('#rail');
 var reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
 /* a photo that lost an edge is drawn from another photo of the same print */
-var BETTER={'1/703':'4/63'};
+var BETTER={'1/703':'4/63','1/719':'4/63','1/667':'4/63','1/671':'1/664','1/215':'1/264','6/466':'4/685','6/565':'1/731','1/694':'1/714','1/676':'1/686','1/723':'1/686','4/768':'4/756'};
 var photo=function(p){ return 'real-cards/photos/'+(BETTER[p]||p)+'.jpg'; };
 var esc=function(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); };
 var img=function(p,alt,lazy){ return '<img class="card-img" '+(lazy?'loading="lazy" ':'')+'src="'+photo(p)+'" alt="'+esc(alt||'')+'">'; };
@@ -521,16 +548,22 @@ var KNOWN=(function(){ var by={}; P.cards.forEach(function(c){ c.places.forEach(
   if(p.back&&p.card>1&&!by[p.section][p.card-1]) by[p.section][p.card-1]=p.back.photo;
   if(p.front&&p.card<p.of&&!by[p.section][p.card+1]) by[p.section][p.card+1]=p.front.photo;
 }); }); return by; })();
-var knownIn=function(sec){ var s=KNOWN[sec]||{}; return Object.keys(s).map(Number).sort(function(a,b){ return a-b; }).map(function(n){ return s[n]; }); };
+var knownIn=function(sec){ var s=KNOWN[sec]||{}; return Object.keys(s).map(Number).sort(function(a,b){ return a-b; }).map(function(n){ return s[n]; }).filter(function(p){ return CUTPICS.indexOf(p)<0; }); };
 /* pictures of sold cards: cards of the price list that have sold, sold out first */
-var CUTPICS=['4/768','4/959','3/638','3/666','3/139'];
+/* prints whose only photo is a piece of the card: no list of pictures takes them */
+var CUTPICS=['1/50','1/707','4/959','3/638','3/666','3/139','3/118','3/667','3/647','3/128','4/42','3/722','4/548','1/234','1/231','1/217','1/670','1/712','3/116','1/210','1/319','1/213','1/307','3/108','1/80','4/971','3/112','5/554','3/103','3/329'];
 var SOLDPICS=R.rows.filter(function(r){ return r.sold30>0&&CUTPICS.indexOf(r.photo)<0; }).sort(function(a,b){ return (a.onHand>0)-(b.onHand>0); }).slice(0,SOLD).map(function(r){ return r.photo; });
 var boxPics=function(n){ var all=[]; boxOf(WB).sections.forEach(function(s){ if(!(S.moved&&S.moved.sec===s.n)) all=all.concat(knownIn(s.n)); });
-  for(var i=0;all.length<n&&i<R.rows.length;i++) if(all.indexOf(R.rows[i].photo)<0) all.push(R.rows[i].photo);
+  for(var i=0;all.length<n&&i<R.rows.length;i++) if(all.indexOf(R.rows[i].photo)<0&&CUTPICS.indexOf(R.rows[i].photo)<0) all.push(R.rows[i].photo);
   return all.slice(0,n); };
 
+/* as many pictures as the section has cards */
+var secPics=function(n,count){ var all=knownIn(n);
+  for(var i=600;all.length<count&&i<R.rows.length;i++) if(all.indexOf(R.rows[i].photo)<0&&CUTPICS.indexOf(R.rows[i].photo)<0) all.push(R.rows[i].photo);
+  return all.slice(0,count); };
+
 /* the price list: rows that need a word */
-var ROWS=(function(){ var seen={}, out=[]; R.rows.forEach(function(r){ if(r.why && r.why!=='far' && out.length<30 && !seen[r.name]){ seen[r.name]=1; out.push(r); } }); return out; })();
+var ROWS=(function(){ var seen={}, out=[]; R.rows.forEach(function(r){ if(r.why && r.why!=='far' && out.length<30 && !seen[r.name] && CUTPICS.indexOf(r.photo)<0){ seen[r.name]=1; out.push(r); } }); return out; })();
 var REASON_KEYS=[['bullish','Bullish','B'],['keeping','Keep Off TCGplayer','K'],['next_batch','A Later Batch','X']];
 var REASONS=[['Two Printings','Two Printings'],['Weak Match','Weak Match'],['Look-Alike','Look-Alike'],['Photo Problem','Photo Problem']];
 var MIX={17:[8,5,3,1],300:[141,96,48,15]};
@@ -544,6 +577,7 @@ function fresh(){ return {
   up:{}, buyer:'Theo Brandt', card:0, came:false, fetch:null, signin:false, sold:{},
   draft:{paste:'', statuses:{0:true,1:false,2:false,3:false}, name:WB, dest:'WB1 R5', show:'open', hidebox:false, hideunk:false, over:'15', floor:'0.15'},
   rename:null, moved:null, added:false, released:false, photosGone:false, boxGone:false, stood:false, old:false,
+  pasted:false, landedAway:false, formDraft:{}, formSaved:{},
   holdDraft:{}, held:{}, row:0, sent:false, read:null, answer:null,
   sel:{}, looked:{}, listTop:{}, filter:{band:'all'}, band:17
 }; }
@@ -555,7 +589,7 @@ function boxName(n){ return n===WB&&S.rename ? S.rename : n; }
 /* a card of a moved section stands where the section went */
 function spot(box,sec){ return S.moved&&box===WB&&sec===S.moved.sec ? {box:S.moved.to,sec:S.moved.as} : {box:box,sec:sec}; }
 function place(box,sec,card,cls){ var s=spot(box,sec); return '<span class="pl '+(cls||'')+'"><span class="bx">'+esc(boxName(s.box))+'</span><span class="se">Section '+s.sec+'</span><span class="cd">Card <b>'+card+'</b></span></span>'; }
-var near=function(p){ return '<div class="nb"><span>← '+esc(p.back?short(p.back.name):'Back of Box')+'</span><i></i><span>'+esc(p.front?short(p.front.name):'Front of Box')+' →</span></div>'; };
+var near=function(p){ return '<div class="nb"><span>← '+esc(p.back?short(p.back.name):'Back of Box')+'</span><span>→ '+esc(p.front?short(p.front.name):'Front of Box')+'</span></div>'; };
 function ruler(box,sec,card){
   var b=boxOf(box);
   return '<div class="ruler" aria-hidden="true">'+b.sections.map(function(s){
@@ -691,9 +725,9 @@ function addPress(t){
   var open=t==='add'||t==='new', at=' id="p-add" data-act="open" data-tool="'+(S.came?'new':'add')+'" aria-expanded="'+open+'"';
   var answer='<span><b>'+NEWB.length+'</b> New</span><span class="ch"><b>'+Object.keys(CHANGED).length+'</b> Changed</span>';
   if(S.fetch&&!open) return '<span class="split"><button class="btn main"'+at+'><span class="ring"></span><span>Fetching <span class="prog-n">'+S.fetch.n+'</span> of '+S.fetch.of+'</span><span class="prog prog-w" style="width:'+pct()+'%"></span></button><button class="btn stop" data-act="stopfetch">Stop</button></span>';
-  if(open) return '<button class="btn w-add on"'+at+'>'+(S.signin?ic('alert')+'Sign In Again':S.came?answer:ic('plus')+'Add Orders')+' '+kbd('Esc')+'</button>';
-  if(S.signin) return '<button class="btn w-add ranout"'+at+'>'+ic('alert')+'Sign In Again '+kbd('A')+'</button>';
-  if(S.came) return '<button class="btn w-add answer"'+at+'>'+answer+' '+kbd('A')+'</button>';
+  if(open) return '<button class="btn w-add on"'+at+'>'+(S.signin?ic('alert')+'Sign-in Ran Out':S.came?ic('plus')+answer:ic('plus')+'Add Orders')+' '+kbd('Esc')+'</button>';
+  if(S.signin) return '<button class="btn w-add ranout"'+at+'>'+ic('alert')+'Sign-in Ran Out '+kbd('A')+'</button>';
+  if(S.came) return '<button class="btn w-add answer"'+at+'>'+ic('plus')+answer+' '+kbd('A')+'</button>';
   return '<button class="btn w-add"'+at+'>'+ic('plus')+'Add Orders '+kbd('A')+'</button>';
 }
 function rareRow(){
@@ -703,13 +737,15 @@ function rareRow(){
   var st=inner()==='statuses';
   h+='<button class="btn ghost" data-act="fetch">Fetch Two Years</button>';
   h+='<button class="btn ghost'+(st?' on':'')+'" data-act="inner" data-in="statuses" aria-expanded="'+st+'">Every Status</button>';
-  h+='<input class="field paste" data-key="paste" placeholder="Paste Order Text" aria-label="Paste order text" value="'+esc(S.draft.paste)+'">';
-  if(S.draft.paste) h+='<button class="btn" data-act="readpaste">Read Paste</button>';
-  return h;
+  return h+pasteRow();
+}
+function pasteRow(){
+  return '<input class="field paste" data-key="paste" placeholder="Paste Order Text" aria-label="Paste order text" value="'+esc(S.draft.paste)+'">'+
+    '<button class="btn w-read'+(S.pasted?' answer':'')+'" data-act="readpaste"'+(S.draft.paste?'':' disabled')+'>'+(S.pasted?ic('check')+'2 Read, None New':'Read Paste')+'</button>';
 }
 function addTool(){
   var h;
-  if(S.signin) return '<div class="slim"><span class="ran">'+ic('alert')+'TCGplayer sign-in ran out</span><button class="btn lg primary" data-act="signin" data-first>'+ic('key')+'Use Chrome’s Sign-in and Fetch '+kbd('↵')+'</button></div>';
+  if(S.signin) return '<div class="slim"><button class="btn lg primary" data-act="signin" data-first>'+ic('key')+'Use Chrome’s Sign-in and Fetch '+kbd('↵')+'</button><span class="say dim">Last Fetch 6:12 AM</span><span class="sp"></span>'+pasteRow()+'</div>';
   if(S.fetch) return '<div class="slim"><span class="big-t">Reading Order <span class="prog-n">'+S.fetch.n+'</span> of '+S.fetch.of+'</span><span class="track"><i class="prog-w" style="display:block;width:'+pct()+'%"></i></span><span class="sp"></span><button class="btn lg" data-act="stopfetch" data-first>Stop</button></div>';
   if(S.came) h='<div class="slim"><button class="btn lg primary" data-act="open" data-tool="new" data-first>Show the New Cards '+kbd('↵')+'</button><button class="btn" data-act="fetch">'+ic('refresh')+'Fetch Again</button>';
   else h='<div class="slim"><button class="btn lg primary" data-act="fetch" data-first>'+ic('refresh')+'Fetch from TCGplayer '+kbd('↵')+'</button><span class="say dim">Last Fetch 6:12 AM</span>';
@@ -739,22 +775,22 @@ function walkArea(buyers){
   if(!buyers.some(function(b){ return b.name===S.buyer; })) S.buyer=buyers[0].name;
   var me=P.buyers.filter(function(b){ return b.name===S.buyer; })[0], mine=cardsOf(S.buyer), idx=Math.min(S.card,mine.length-1), k=mine[idx], c=k.c;
   var pre='p'+P.buyers.indexOf(me)+'-';
-  var h='<div class="work"><div class="panel plist buyers"><div class="ph"><span>Buyer</span><span>To Pick</span></div><div class="rows" data-fit="36" data-max="'+buyers.length+'" data-list="buyers">';
-  var shown=S.came?NEWB.concat(OLD.filter(function(b){ return buyers.indexOf(b)>=0; })):buyers;
-  shown.forEach(function(b){
+  var h='<div class="work"><div class="panel plist buyers"><div class="ph"><span>Buyer</span><span>To Pick</span></div><div class="rows" data-fit="36" data-cap="7" data-max="'+buyers.length+'" data-list="buyers">';
+  /* new buyers stand under the ones already here: a fetch never moves a row */
+  buyers.forEach(function(b){
     var mark=S.came&&NEW_NAMES.indexOf(b.name)>=0?'<span class="new" title="New"></span>':'';
     var tag=S.came&&CHANGED[b.name]?'<span class="tag">Changed</span>':(S.old&&STALE.indexOf(b.name)>=0?'<span class="tag">October</span>':'');
     h+='<button data-act="buyer" data-b="'+esc(b.name)+'" aria-current="'+(b.name===S.buyer)+'">'+mark+'<span class="t">'+esc(b.name)+'</span>'+tag+'<span class="c">'+(b.inBoxes-soldOf('p'+P.buyers.indexOf(b)+'-'))+'</span></button>';
   });
-  h+='</div></div><div class="panel plist walk"><div class="wh"><h2>'+esc(S.buyer)+'</h2><div><b>'+me.ship+'</b><span>'+me.ordered.replace('days ago','Days Ago').replace('today','Today').replace('1 Days','1 Day')+'</span></div></div><div class="rows" data-fit="44" data-max="'+mine.length+'" data-list="walk">';
+  h+='</div><div class="more" hidden></div></div><div class="panel plist walk"><div class="wh"><h2>'+esc(S.buyer)+'</h2><div><b>'+me.ship+'</b><span>'+me.ordered.replace('days ago','Days Ago').replace('today','Today').replace('1 Days','1 Day')+'</span></div></div><div class="rows" data-fit="56" data-cap="5" data-max="'+mine.length+'" data-list="walk">';
   mine.forEach(function(m,i){
     var left=m.qty-soldOf(pre+i+'-');
     h+='<button data-act="card" data-i="'+i+'" aria-current="'+(i===idx)+'"'+(left<=0?' class="done"':'')+' title="'+esc(m.c.name)+'">'+img(m.c.photo,'',true)+'<span class="t">'+esc(short(m.c.name))+'</span><span class="c">'+Math.max(0,left)+'</span></button>';
   });
-  h+='</div></div>';
+  h+='</div><div class="more" hidden></div></div>';
   var places=c.places;
-  h+='<div class="panel pick"><div class="shot">'+img(places[0].cut?c.photo:places[0].photo,c.name)+'</div><div style="min-width:0"><div class="top"><div style="min-width:0"><h2>'+esc(c.name)+'</h2><div class="meta"><span>'+c.number+'</span><span class="set">'+esc(c.set)+'</span><span>Market <span class="money">'+money(c.market)+'</span></span><span class="for">For <b>'+esc(S.buyer)+'</b></span></div></div><div class="take"><small>Take</small>'+Math.max(0,k.qty-soldOf(pre+idx+'-'))+'</div></div>';
-  h+='<div class="rows" data-fit="84" data-max="'+places.length+'" data-list="copies">'+places.map(function(p,i){ return copyRow(pre+idx+'-'+i,p,p.box,p.section,p.card); }).join('')+'</div></div></div></div>';
+  h+='<div class="panel pick"><div class="shot">'+img(places[0].cut?c.photo:places[0].photo,c.name)+'</div><div style="min-width:0"><div class="top"><div style="min-width:0"><h2>'+esc(c.name)+'</h2><div class="meta"><span>'+c.number+'</span><span class="set">'+esc(c.set)+'</span><span>Market <span class="money">'+money(c.market)+'</span></span></div></div><div class="take"><small>Take</small>'+Math.max(0,k.qty-soldOf(pre+idx+'-'))+'</div></div>';
+  h+='<div class="rows" data-fit="96" data-max="'+places.length+'" data-list="copies">'+places.map(function(p,i){ return copyRow(pre+idx+'-'+i,p,p.box,p.section,p.card); }).join('')+'</div><div class="more" hidden></div></div></div></div>';
   return h;
 }
 function ordersScreen(){
@@ -783,7 +819,7 @@ function manageTool(){
   var top='<div class="mg-top"><label for="f-name">Name</label><input class="field" id="f-name" data-key="name" value="'+esc(d.name)+'" data-first><button class="btn" data-act="rename">Rename</button>';
   if(S.rename) top+='<span class="okink">Renamed</span><button class="btn ghost" data-act="unrename">'+ic('undo')+'Undo</button>';
   top+='<span class="minor">'+[['starts','Section Starts'],['names','Section Names'],['claims','Claims'],['move','Move Cards']].map(function(m){
-    var on=inn===m[0]; return '<button class="btn ghost'+(on?' on':'')+'" data-act="inner" data-in="'+m[0]+'" aria-expanded="'+on+'">'+m[1]+'</button>'; }).join('')+'</span></div>';
+    var on=inn===m[0]; return '<button class="btn ghost'+(on?' on':'')+'" data-act="inner" data-in="'+m[0]+'" aria-expanded="'+on+'">'+m[1]+(!on&&unsaved(m[0])?' <span class="warnink">Unsaved</span>':'')+'</button>'; }).join('')+'</span></div>';
 
   var secs=box.sections.slice(); if(S.added) secs.push({n:14,cards:0});
   var side='<div class="boxside"><div class="ends"><span>Back</span><b>Move a Section</b><span>Front</span></div><div class="segs">';
@@ -798,9 +834,9 @@ function manageTool(){
     var on=inn===c;
     return '<button class="act'+(on?' on press-danger':'')+'" data-act="inner" data-in="'+c+'" aria-expanded="'+on+'"'+(off?' disabled':'')+'>'+ic(icon)+'<span class="big">'+title+'</span>'+(on?'<span class="why">'+kbd('Esc')+'</span>':'<span class="why">'+why+'</span>')+'</button>';
   };
-  var risks='<div class="risks">'+risk('photos','trash','Delete Sold Photos',SOLD+' Photos',S.photosGone?SOLD+' Photos Deleted':null)+
-    risk('release','alert','Release Box',LISTED+' Listed',S.released?'Box Released':null)+
-    risk('delete','trash','Delete Box',S.released?fmt(onHand())+' Cards':'Release It First',null,!S.released)+'</div>';
+  var risks='<div class="risks">'+risk('photos','trash','Delete Sold Photos',MB+' MB',S.photosGone?SOLD+' Photos Deleted':null)+
+    risk('release','alert','Release Box','',S.released?'Box Released':null)+
+    risk('delete','trash','Delete Box',S.released?'':'Release It First',null,!S.released)+'</div>';
 
   var h='<div class="manage">';
   h+=/^(starts|names|claims|move)$/.test(inn||'')?joint('[data-in="'+inn+'"]',top,inn,formTool(inn),{inner:true}):top;
@@ -811,36 +847,47 @@ function manageTool(){
   return h+'</div>';
 }
 var onHand=function(){ return boxOf(WB).cards-(S.moved?S.moved.n:0)-soldOf('s'); };
+/* what he typed stays in its field until he saves or cancels it: Esc loses nothing */
+function formFields(kind){
+  var box=boxOf(WB), at=1;
+  if(kind==='claims') return [['Game','Riftbound'],['Set Hint',''],['Variant',''],['Rarity',''],['Note','']];
+  if(kind==='starts') return box.sections.map(function(s){ var v=at; at+=s.cards; return ['Section '+s.n,String(v)]; });
+  if(kind==='names') return box.sections.map(function(s){ return ['Section '+s.n,'']; });
+  return [];
+}
+var savedVal=function(kind,i,first){ var s=S.formSaved[kind]; return s&&s[i]!==undefined?s[i]:first; };
+function unsaved(kind){
+  var d=S.formDraft[kind], f=formFields(kind); if(!d) return false;
+  return Object.keys(d).some(function(i){ return f[i]&&d[i]!==savedVal(kind,i,f[i][1]); });
+}
 function formTool(kind){
-  var box=boxOf(WB), h='';
-  if(kind==='starts'){ var at=1;
-    h='<div class="form-grid">'+box.sections.map(function(s,i){ var v=at; at+=s.cards; return '<label><span>Section '+s.n+'</span><input class="field" value="'+v+'" inputmode="numeric"'+(i===0?' data-first':'')+'></label>'; }).join('')+'</div>';
-  } else if(kind==='names'){
-    h='<div class="form-grid">'+box.sections.map(function(s,i){ return '<label><span>Section '+s.n+'</span><input class="field" value=""'+(i===0?' data-first':'')+'></label>'; }).join('')+'</div>';
-  } else if(kind==='claims'){
-    h='<div class="form-grid">'+[['Game','Riftbound'],['Set Hint',''],['Variant',''],['Rarity',''],['Note','']].map(function(f,i){ return '<label><span>'+f[0]+'</span><input class="field" value="'+f[1]+'"'+(i===0?' data-first':'')+'></label>'; }).join('')+'</div>';
-  } else {
-    return '<div class="q-line"><span class="nw">Move '+fmt(onHand())+' Cards to</span>'+destSelect(true)+'<span class="grow"></span><button class="btn lg primary" data-act="doneform">Move Cards</button></div>';
-  }
-  return h+'<div class="q-foot"><span class="grow"></span><button class="btn" data-act="closeinner">Cancel</button><button class="btn primary" data-act="doneform">'+(kind==='claims'?'Apply Claims':'Save')+'</button></div>';
+  if(kind==='move') return '<div class="q-line"><span class="nw">Move '+fmt(onHand())+' Cards to</span>'+destSelect(true)+'<span class="grow"></span><button class="btn lg primary" data-act="doneform">Move Cards</button></div>';
+  var d=S.formDraft[kind]||{};
+  var h='<div class="form-grid">'+formFields(kind).map(function(f,i){
+    var v=d[i]!==undefined?d[i]:savedVal(kind,i,f[1]);
+    return '<label><span>'+f[0]+'</span><input class="field" data-form="'+kind+'" data-n="'+i+'" value="'+esc(v)+'"'+(kind==='starts'?' inputmode="numeric"':'')+(i===0?' data-first':'')+'></label>';
+  }).join('')+'</div>';
+  return h+'<div class="q-foot"><span class="grow"></span><button class="btn" data-act="cancelform">Cancel</button><button class="btn primary" data-act="doneform">'+(kind==='claims'?'Apply Claims':'Save')+'</button></div>';
 }
 function destSelect(first){
   return '<select class="field lg" data-key="dest" aria-label="Box to move to"'+(first?' data-first':'')+'>'+P.boxes.filter(function(b){ return b.name!==WB; }).map(function(b){ return '<option value="'+b.name+'"'+(b.name===S.draft.dest?' selected':'')+'>'+b.name+'</option>'; }).join('')+'</select>';
 }
-var goingGrid=function(pics){ return '<div class="rows going" data-fit="172" data-grid="1" data-max="'+pics.length+'" data-list="going">'+pics.map(function(p){ return '<span>'+img(p,'',true)+'</span>'; }).join('')+'</div>'; };
+var goingGrid=function(pics){ return '<div class="rows going" data-fit="196" data-grid="1" data-max="'+pics.length+'" data-list="going">'+pics.map(function(p){ return '<span>'+img(p,'',true)+'</span>'; }).join('')+'</div>'; };
+/* what is shown of how many, and the way to the rest, by press or arrow */
+var pagerHTML='<span class="pager"><button class="btn" data-act="page" data-v="-1">Previous '+'<span class="kbd">↑</span></button><span class="pg-n"></span><button class="btn" data-act="page" data-v="1">Next <span class="kbd">↓</span></button></span>';
 function secTool(n){
   var sel=boxOf(WB).sections.filter(function(s){ return s.n===n; })[0], into=boxOf(S.draft.dest);
   return '<div class="q-head"><h3>Move Section '+n+' of '+esc(boxName(WB))+'</h3><div class="q-line"><span>to</span>'+destSelect()+'<span class="nw">as Section '+(into.sections.length+1)+'</span></div><span class="size">'+sel.cards+' Cards</span></div>'+
-    goingGrid(knownIn(n))+
-    '<div class="q-foot"><span class="noundo">No Undo</span><button class="btn lg" data-act="closeinner" data-first>Keep Here</button><button class="btn lg danger-solid" data-act="movesec" data-n="'+n+'">Move '+sel.cards+' Cards</button></div>';
+    goingGrid(secPics(n,sel.cards))+
+    '<div class="q-foot"><span class="noundo">No Undo</span>'+pagerHTML+'<button class="btn lg" data-act="closeinner" data-first>Keep Here</button><button class="btn lg danger-solid" data-act="movesec" data-n="'+n+'">Move '+sel.cards+' Cards</button></div>';
 }
 function costTool(kind){
   var name=esc(boxName(WB)), title, size, pics, keep, go;
-  if(kind==='photos'){ title='Delete '+SOLD+' Sold Photos From '+name+'?'; size=MB+' MB'; pics=goingGrid(SOLDPICS); keep='Keep Photos'; go='<button class="btn lg danger-solid" data-act="delphotos">'+ic('trash')+'Delete '+SOLD+' Photos</button>'; }
+  if(kind==='photos'){ title='Delete '+SOLD+' Sold Photos From '+name+'?'; size=MB+' MB'; pics=goingGrid(SOLDPICS); keep='Keep Photos'; go='<button class="btn lg danger-solid" data-act="delphotos">'+ic('trash')+'Delete Photos</button>'; }
   else if(kind==='release'){ title='Release '+name+'?'; size=LISTED+' Listed Cards'; pics=goingGrid(boxPics(LISTED)); keep='Keep Hold'; go='<button class="btn lg danger-solid" data-act="release">I Checked TCGplayer, Release</button>'; }
   else { title='Delete '+name+' and Its '+fmt(onHand())+' Cards?'; size='1.1 GB'; pics=goingGrid(boxPics(onHand())); keep='Keep Box'; go='<button class="btn lg danger-solid" data-act="delbox">'+ic('trash')+'Delete '+name+'</button>'; }
   return '<div class="q-head"><h3>'+title+'</h3><span class="size">'+size+'</span></div>'+pics+
-    '<div class="q-foot"><span class="noundo">No Undo</span><button class="btn lg" data-act="closeinner" data-first>'+keep+'</button>'+go+'</div>';
+    '<div class="q-foot"><span class="noundo">No Undo</span>'+pagerHTML+'<button class="btn lg" data-act="closeinner" data-first>'+keep+'</button>'+go+'</div>';
 }
 function inventoryScreen(){
   var open=tool()==='manage', box=boxOf(WB), name=boxName(WB);
@@ -857,12 +904,12 @@ function inventoryScreen(){
     var n=b.name===WB?onHand():b.cards+(S.moved&&S.moved.to===b.name?S.moved.n:0);
     return '<button aria-current="'+(b.name===WB)+'"><span class="t">'+esc(boxName(b.name))+'</span><span class="bar2"><i style="width:'+Math.min(100,n/7)+'%"></i></span><span class="c">'+fmt(n)+'</span></button>';
   }).join('')+'</div>';
-  if(!S.boxGone) h+='<div class="panel plist sects"><div class="rows" data-fit="36" data-max="'+box.sections.length+'" data-list="sects">'+box.sections.map(function(s){ return '<div class="row">Section '+s.n+'<span>'+(S.moved&&S.moved.sec===s.n?'Moved':s.cards+' cards')+'</span></div>'; }).join('')+'</div></div>';
+  if(!S.boxGone) h+='<div class="panel plist sects"><div class="rows" data-fit="36" data-max="'+box.sections.length+'" data-list="sects">'+box.sections.map(function(s){ return '<div class="row">Section '+s.n+'<span>'+(S.moved&&S.moved.sec===s.n?'Moved':s.cards+' Cards')+'</span></div>'; }).join('')+'</div><div class="more" hidden></div></div>';
   h+='</div>';
   var copies=K.copies.map(function(p,i){ return {p:p,i:i}; }).filter(function(x){ return !(S.boxGone&&x.p.box===WB); });
   var live=copies.filter(function(x){ return !S.sold['s'+x.i]; }).length;
   h+='<div class="panel pick"><div class="shot">'+img(K.card.photo,c.name)+'</div><div style="min-width:0"><div class="top"><div style="min-width:0"><h2>'+esc(c.name)+'</h2><div class="meta"><span>'+c.number+'</span><span class="set">'+esc(c.set)+'</span><span>Market <span class="money">'+money(c.market)+'</span></span></div></div><div class="take"><small>On Hand</small>'+live+'</div></div>';
-  h+='<div class="rows" data-fit="84" data-max="'+copies.length+'" data-list="invcopies">'+copies.map(function(x){ return copyRow('s'+x.i,x.p,x.p.box,x.p.section,x.p.card); }).join('')+'</div></div></div></div>';
+  h+='<div class="rows" data-fit="96" data-max="'+copies.length+'" data-list="invcopies">'+copies.map(function(x){ return copyRow('s'+x.i,x.p,x.p.box,x.p.section,x.p.card); }).join('')+'</div><div class="more" hidden></div></div></div></div>';
   return h;
 }
 
@@ -877,7 +924,7 @@ function reviewScreen(){
   var h='<div class="head"><h1>'+ic('inbox')+'Review</h1><div class="stats"><span><b>'+(S.answer?1:0)+'</b>of 38 Answered</span></div></div>';
   var band='<div class="band">';
   band+='<button class="count" disabled><b>0</b><span>Matched Free</span></button>';
-  band+='<button class="count'+(open?' on':'')+'" id="p-band" data-act="open" data-tool="band" aria-expanded="'+open+'"><b class="lampink">'+n+'</b><span><span class="long">Waiting for </span>Paid Look</span>'+(open?kbd('Esc'):'')+'</button>';
+  band+='<button class="count'+(open?' on':'')+'" id="p-band" data-act="open" data-tool="band" aria-expanded="'+open+'"><b class="lampink">'+n+'</b><span><span class="long">Waiting for </span>Paid Look</span>'+kbd(open?'Esc':'P')+'</button>';
   band+='<button class="count" disabled><b>0</b><span>Not Looked at Yet</span></button>';
   band+='<button class="count"><b>38</b><span>Waiting for You</span></button>';
   band+='<div class="acts">'+(S.read?'<button class="btn lg" data-act="stopread">Reading <span class="read-n">'+S.read.n+'</span> of '+n+', Stop</button>':'<button class="btn lg primary" data-act="read" aria-label="Read the '+n+', about '+money(n*PER_READ)+'">Read the '+n+' <span>~'+money(n*PER_READ)+'</span></button>')+'<button class="btn lg">'+ic('camera')+'Capture</button></div></div>';
@@ -900,34 +947,45 @@ function holdTool(r,i){
   return h;
 }
 function ruleTool(){
-  return '<div class="slim"><label>Over Market <input class="field num" data-key="over" value="'+esc(S.draft.over)+'" data-first>%</label><label>Never Under $<input class="field num" data-key="floor" value="'+esc(S.draft.floor)+'"></label><span class="sp"></span><span class="say dim">Changes <b>'+(S.draft.over==='15'&&S.draft.floor==='0.15'?0:'~'+fmt(R.counts.copiesReady))+'</b> Prices</span><button class="btn lg primary" data-act="close">Save Rule</button></div>';
+  return '<div class="slim"><label>Over Market <input class="field num" data-key="over" value="'+esc(S.draft.over)+'" data-first>%</label><label>Never Under $<input class="field num" data-key="floor" value="'+esc(S.draft.floor)+'"></label><span class="sp"></span><span class="say dim">Changes <b>'+(S.draft.over==='15'&&S.draft.floor==='0.15'?0:'~'+fmt(tally().ready))+'</b> Prices</span><button class="btn lg primary" data-act="close">Save Rule</button></div>';
+}
+/* the day's counts less what he has held */
+function tally(){
+  var c=R.counts, o={need:c.needYou,ready:c.copiesReady,fresh:c.newCopies,rises:c.rises,falls:c.falls,off:0,why:{}};
+  Object.keys(S.held).forEach(function(i){
+    var r=ROWS[i]; o.need--; o.ready-=r.add; if(!r.live) o.fresh-=r.add; o.off+=r.live;
+    if(r.price!=null&&r.next>r.price) o.rises--; if(r.price!=null&&r.next<r.price) o.falls--;
+    o.why[r.why]=(o.why[r.why]||0)+1;
+  });
+  return o;
 }
 function pfilterTool(){
-  var c=R.why, h='<div class="slim"><button class="chip" aria-pressed="true" data-first>Need You <b>'+R.counts.needYou+'</b></button>';
-  [['up','Up'],['down','Down'],['slow','Unsold'],['thin','One Sale'],['none','No Price'],['far','Far From Market']].forEach(function(w){ h+='<button class="chip" aria-pressed="false">'+w[1]+' <b>'+c[w[0]].rows+'</b></button>'; });
+  var c=R.why, n=tally(), h='<div class="slim"><button class="chip" aria-pressed="true" data-first>Need You <b>'+n.need+'</b></button>';
+  [['up','Up'],['down','Down'],['slow','Unsold'],['thin','One Sale'],['none','No Price'],['far','Far From Market']].forEach(function(w){ h+='<button class="chip" aria-pressed="false">'+w[1]+' <b>'+(c[w[0]].rows-(n.why[w[0]]||0))+'</b></button>'; });
   return h+'<span class="sp"></span><button class="chip" aria-pressed="false">All <b>'+fmt(R.counts.rows)+'</b></button></div>';
 }
 function sendTool(){
-  var c=R.counts;
-  return '<div class="slim"><span class="big-t">'+c.newCopies+' New Copies</span><span class="big-t">'+c.rises+' Prices Up</span><span class="big-t">'+c.falls+' Prices Down</span><span class="sp"></span><button class="btn lg" data-act="close">Cancel</button><button class="btn lg primary" data-act="send" data-first>Send to TCGplayer</button></div>';
+  var c=tally();
+  return '<div class="slim"><span class="big-t">'+c.fresh+' New Copies</span><span class="big-t">'+c.rises+' Prices Up</span><span class="big-t">'+c.falls+' Prices Down</span>'+(c.off?'<span class="big-t">'+c.off+' Coming Off</span>':'')+'<span class="sp"></span><button class="btn lg" data-act="close">Cancel</button><button class="btn lg primary" data-act="send" data-first>Send to TCGplayer</button></div>';
 }
 function pricingScreen(){
-  var t=tool();
-  var h='<div class="head"><h1>'+ic('tag')+'Pricing</h1><div class="stats"><span><b>'+R.counts.needYou+'</b>Need You</span><span><b>'+fmt(R.counts.copiesReady)+'</b>Copies Ready</span><span>Prices '+R.age+'</span></div></div>';
+  var t=tool(), n=tally();
+  var h='<div class="head"><h1>'+ic('tag')+'Pricing</h1><div class="stats"><span><b>'+n.need+'</b>Need You</span><span><b>'+fmt(n.ready)+'</b>Copies Ready</span><span>Prices '+R.age+'</span></div></div>';
   var press=function(id,cls,label){ var on=t===id; return '<button class="btn '+cls+(on?' on':'')+'" id="p-'+id+'" data-act="open" data-tool="'+id+'" aria-expanded="'+on+'">'+label+(on?' '+kbd('Esc'):'')+'</button>'; };
   var bar='<div class="bar"><span class="search-wrap">'+ic('search')+'<input class="field search" data-key="psearch" placeholder="Name, Set or Number" aria-label="Name, set or number">'+kbd('/')+'</span>';
-  bar+=press('pfilter','',ic('filter')+'Filter: Need You')+press('rule','',ic('tag')+S.draft.over+'% Over Market')+'<span class="grow"></span>'+(S.sent?'<span class="okink nw">'+fmt(R.counts.copiesReady)+' Copies Sent</span>':press('send',t==='send'?'':'primary','Send '+fmt(R.counts.copiesReady)+' Copies'))+'</div>';
+  bar+=press('pfilter','',ic('filter')+'Filter: Need You')+press('rule','',ic('tag')+S.draft.over+'% Over Market')+'<span class="grow"></span>'+(S.sent?'<span class="okink nw">'+fmt(n.ready)+' Copies Sent</span>':press('send',t==='send'?'':'primary','Send '+fmt(n.ready)+' Copies'))+'</div>';
   if(t==='pfilter') h+=joint('#p-pfilter',bar,'Filter',pfilterTool());
   else if(t==='rule') h+=joint('#p-rule',bar,'Pricing rule',ruleTool());
   else if(t==='send') h+=joint('#p-send',bar,'Send',sendTool());
   else h+=bar;
-  h+='<div class="table"><div class="th"><span></span><span>Card</span><span>Why It Needs You</span><span class="r">Market</span><span class="r">Lowest</span><span class="r">Your Price</span><span class="r">On Hand</span><span></span></div>';
+  h+='<div class="table"><div class="th"><span></span><span>Card</span><span>Why It Needs You</span><span class="r">Market<span class="low2">Lowest</span></span><span class="r">Lowest</span><span class="r">Your Price</span><span class="r">On Hand</span><span></span></div>';
   ROWS.forEach(function(r,i){
     var open=t&&t.row===i, held=S.held[i];
     var why=held?'<span class="why held">Held: '+REASON_KEYS.filter(function(k){ return k[0]===held.reason; })[0][1]+(held.note?', '+esc(held.note):'')+(held.alert?', Alert Above $'+esc(held.alert.replace('$','')):'')+'</span>':'<span class="why">'+R.why[r.why].words+'</span>';
+    var why2=why.replace('class="why','class="why2');
     var btn=held?'<button class="btn holdbtn" data-act="release-row" data-i="'+i+'">'+ic('undo')+'Release</button>'
       :'<button class="btn holdbtn'+(open?' on':'')+'" data-act="hold" data-i="'+i+'" aria-expanded="'+!!open+'">Hold '+kbd(open?'Esc':'H')+'</button>';
-    var row='<div class="tr" data-row="'+i+'" tabindex="'+(S.row===i?0:-1)+'">'+img(r.photo,'',i>14)+'<span style="min-width:0"><div class="nm">'+esc(r.name)+'</div><div class="sn">'+r.number+' '+esc(r.set)+(r.foil?', Foil':'')+'</div></span>'+why+'<span class="mk r">'+money(r.market)+'</span><span class="mk r">'+(r.low!=null?money(r.low):'None')+'</span><input class="field pf" data-key="pf'+i+'" value="'+Number(r.next).toFixed(2)+'" aria-label="Price of '+esc(r.name)+'"'+(held?' disabled':'')+'><span class="r mk">'+r.onHand+'</span>'+btn+'</div>';
+    var row='<div class="tr" data-row="'+i+'" tabindex="'+(S.row===i?0:-1)+'">'+img(r.photo,'',i>14)+'<span style="min-width:0"><div class="nm">'+esc(r.name)+'</div><div class="sn">'+r.number+' '+esc(r.set)+(r.foil?', Foil':'')+'</div>'+why2+'</span>'+why+'<span class="mk r">'+money(r.market)+'<span class="low2">'+(r.low!=null?money(r.low):'None')+'</span></span><span class="mk r">'+(r.low!=null?money(r.low):'None')+'</span><input class="field pf" data-key="pf'+i+'" value="'+Number(r.next).toFixed(2)+'" aria-label="Price of '+esc(r.name)+'"'+(held?' disabled':'')+'><span class="r mk">'+r.onHand+'</span>'+btn+'</div>';
     h+=open?joint('.holdbtn.on',row,'Hold '+r.name,holdTool(r,i),{up:S.up.pricing,cls:'pricejoint'}):row;
   });
   return h+'</div>';
@@ -940,6 +998,7 @@ function sig(el){
   if(el.id) return '#'+el.id;
   var names=['data-key','data-hold','data-st','data-hide','data-list'];
   for(var i=0;i<names.length;i++) if(el.hasAttribute(names[i])) return '['+names[i]+'="'+el.getAttribute(names[i])+'"]';
+  if(el.hasAttribute('data-form')) return '[data-form="'+el.getAttribute('data-form')+'"][data-n="'+el.getAttribute('data-n')+'"]';
   if(el.classList.contains('tr')) return '.tr[data-row="'+el.getAttribute('data-row')+'"]';
   if(!el.hasAttribute('data-act')) return null;
   var s='[data-act="'+el.getAttribute('data-act')+'"]';
@@ -955,45 +1014,106 @@ function render(){
   fit(); joints();
   if(was){ var el=focusOn(was); if(el&&start!==null&&el.setSelectionRange){ try{ el.setSelectionRange(start,end); }catch(e){} } }
 }
-/* every list shows whole rows, down to the window's foot */
+/* every list shows whole rows that end inside the window, with a tool open too */
 function fit(){
-  if(S.screen==='pricing') rowHeight();
+  var narrow=window.innerWidth<=1100;
+  /* the big card is never cut: under an open tool it takes the room that is left */
+  var shot=$('.pick .shot img',app);
+  if(shot&&!narrow){
+    shot.style.width='';
+    var left=window.innerHeight-(shot.getBoundingClientRect().top+window.scrollY)-30;
+    if(tool()&&left>=200&&left<shot.getBoundingClientRect().height) shot.style.width=Math.floor(left*330/461)+'px';
+  }
+  titles();
+  if(S.screen==='pricing'){ rowHeight(); wholeRows(); }
   var lists=$$('.rows[data-fit]',app);
   /* the lists inside a tool first, so that what stands under the tool has its final place */
   lists.sort(function(a,b){ return !!b.closest('.tool') - !!a.closest('.tool'); });
   lists.forEach(function(el){
-    var h=el.querySelector('.lr')&&window.innerWidth<=1100?54:+el.getAttribute('data-fit'), max=+el.getAttribute('data-max'), inTool=!!el.closest('.tool'), grid=el.hasAttribute('data-grid');
-    var top=el.getBoundingClientRect().top, below=14;
-    if(inTool){
-      var t=el.closest('.tool'), rowsEnd=el.getBoundingClientRect().bottom;
-      /* what follows the list inside the tool, and inside every tool around it */
-      var out=el.closest('.is-inner')?el.closest('.is-inner').parentNode.closest('.tool'):t;
-      below=out.getBoundingClientRect().bottom-rowsEnd+10;
-      if(el.parentNode.classList.contains('lt-body')) below=t.getBoundingClientRect().bottom-el.parentNode.getBoundingClientRect().bottom+10;
-    } else {
-      /* the work's own place when no tool stands above it */
-      var j=$(':scope > .joint > .fold',app); top+=window.scrollY-(j?j.offsetHeight:0);
-      below=30;
-    }
-    if(window.innerWidth<=1100&&!inTool){ el.style.height=''; el.style.overflow='visible'; return; }
-    var avail=window.innerHeight-top-below;
-    if(grid){
-      /* whole rows of pictures; what is left over makes the pictures larger */
-      var cols=getComputedStyle(el).gridTemplateColumns.split(' ').length, rowsN=Math.ceil(max/cols);
-      var fitN=Math.max(1,Math.min(rowsN,Math.floor((avail+8)/h)));
-      h=Math.min(216,Math.max(h,Math.floor((avail+8)/fitN)));
-      el.style.setProperty('--tile',(h-8)+'px');
-      el.style.height=(fitN*h-8)+'px';
-    } else {
-      var n=Math.max(Math.min(3,max),Math.min(max,Math.floor(avail/h)));
+    if(el.hasAttribute('data-grid')){ fitGrid(el); return; }
+    var h=el.querySelector('.lr')&&narrow?54:+el.getAttribute('data-fit'), max=+el.getAttribute('data-max'), id=el.getAttribute('data-list'), n;
+    var more=el.nextElementSibling&&el.nextElementSibling.classList.contains('more')?el.nextElementSibling:null;
+    var t=el.closest('.tool');
+    if(t){
+      var below=t.getBoundingClientRect().bottom-el.parentNode.getBoundingClientRect().bottom+10;
+      var avail=window.innerHeight-el.getBoundingClientRect().top-below;
+      n=Math.max(Math.min(3,max),Math.min(max,Math.floor(avail/h)));
       /* a tool's long list ends at the window's foot: the rows share what is left */
-      if(el.querySelector('.lr')) el.style.setProperty('--lr',(inTool&&n<max?(h=Math.floor(avail/n)):h)+'px');
-      el.style.height=(n*h)+'px';
+      if(el.querySelector('.lr')) el.style.setProperty('--lr',(n<max?(h=Math.floor(avail/n)):h)+'px');
+    } else {
+      var top=el.getBoundingClientRect().top+window.scrollY, room=window.innerHeight-top-30;
+      /* a tool that fills the window: the work under it keeps its own size */
+      var j=$(':scope > .joint > .fold',app);
+      if(j&&room<0) room=window.innerHeight-(top-j.offsetHeight)-30;
+      n=Math.floor(room/h);
+      var cap=narrow&&+el.getAttribute('data-cap'); if(cap) n=Math.min(n,cap);
+      if(more&&n<max) n=Math.min(n,Math.floor((room-24)/h));
+      /* under an open tool a list with no room for one row shows its count, never half a row */
+      n=Math.max(j?0:1,Math.min(max,n));
     }
-    var id=el.getAttribute('data-list');
+    el.style.height=(n*h)+'px';
     if(el.scrollHeight>el.clientHeight) el.scrollTop=(S.listTop[id]||0)*h;
+    /* the row he stands on stays in view when a tool takes room from the list */
+    var cur=tool()&&!t&&el.querySelector('[aria-current=true]');
+    if(cur){ var i=[].indexOf.call(el.children,cur), at=Math.round(el.scrollTop/h); if(i<at) el.scrollTop=i*h; else if(i>=at+n) el.scrollTop=(i-n+1)*h; }
+    countMore(el,h);
   });
   $$('.lt-body .view',app).forEach(function(v){ var l=$('.rows',v.parentNode); v.style.height=l.style.height; sizeView(v,l); });
+}
+/* the card's name shrinks before it is ever cut */
+function titles(){
+  $$('.pick h2',app).forEach(function(e){
+    var fs=28; e.style.fontSize=''; e.style.whiteSpace='';
+    while(e.scrollWidth>e.clientWidth&&fs>20) e.style.fontSize=(--fs)+'px';
+    if(e.scrollWidth>e.clientWidth) e.style.whiteSpace='normal';
+  });
+}
+/* what a list does not show, in a number under it */
+function countMore(el,h){
+  var more=el.nextElementSibling; if(!more||!more.classList.contains('more')) return;
+  /* a list that does not show all keeps the line, so nothing shrinks when he reaches its end */
+  var left=+el.getAttribute('data-max')-Math.round((el.scrollTop+el.clientHeight)/h);
+  more.hidden=+el.getAttribute('data-max')*h<=el.clientHeight+1;
+  more.textContent=left>0?left+' More':'';
+}
+/* pictures of cards: each tile is the card's own shape, the rows are whole, the count says where he is */
+function fitGrid(el){
+  var t=el.closest('.tool'), max=+el.getAttribute('data-max'), gap=8, W=el.clientWidth;
+  /* what follows the pictures in this tool and in every tool around it stays in the window */
+  var out=el.closest('.is-inner')?el.closest('.is-inner').parentNode.closest('.tool'):t;
+  var below=out.getBoundingClientRect().bottom-el.getBoundingClientRect().bottom+10;
+  var avail=window.innerHeight-el.getBoundingClientRect().top-below;
+  var rows=Math.max(1,Math.floor((avail+gap)/(176+gap)));
+  var target=Math.max(130,Math.min(250,(avail+gap)/rows-gap));
+  var cols=Math.ceil((W+gap)/(target*330/461+gap));
+  var w=Math.floor((W+gap)/cols)-gap, h=Math.round(w*461/330);
+  rows=Math.min(rows,Math.ceil(max/cols));
+  el.style.gridTemplateColumns='repeat('+cols+','+w+'px)';
+  el.style.setProperty('--tile',h+'px');
+  el.style.height=(rows*(h+gap)-gap)+'px';
+  el.setAttribute('data-step',h+gap); el.setAttribute('data-cols',cols); el.setAttribute('data-rows',rows);
+  el.scrollTop=(S.listTop.going||0)*(h+gap);
+  pager(el);
+  /* a tool that fills the window: the work under it starts below the foot, never half seen */
+  var j=$(':scope > .joint',app); j.style.marginBottom='';
+  var free=window.innerHeight-j.getBoundingClientRect().bottom;
+  if(free>0&&free<130) j.style.marginBottom=(free+8)+'px';
+}
+function pager(el){
+  var p=$('.pager',el.closest('.tool')); if(!p) return;
+  var max=+el.getAttribute('data-max'), cols=+el.getAttribute('data-cols'), rows=+el.getAttribute('data-rows'), top=Math.round(el.scrollTop/+el.getAttribute('data-step'));
+  var last=Math.min(max,(top+rows)*cols);
+  $('.pg-n',p).textContent=fmt(top*cols+1)+'–'+fmt(last)+' of '+fmt(max);
+  p.style.visibility=max>cols*rows?'':'hidden';
+  $('[data-v="-1"]',p).setAttribute('aria-disabled',top===0);
+  $('[data-v="1"]',p).setAttribute('aria-disabled',last>=max);
+}
+function turnPage(d){
+  var el=$('.going',app); if(!el) return;
+  var step=+el.getAttribute('data-step');
+  el.scrollTop=(Math.round(el.scrollTop/step)+d*+el.getAttribute('data-rows'))*step;
+  S.listTop.going=Math.round(el.scrollTop/step);
+  pager(el);
 }
 /* the price table: its first view ends on a whole row */
 function rowHeight(){
@@ -1002,6 +1122,17 @@ function rowHeight(){
   var top=th.getBoundingClientRect().bottom+window.scrollY-(j?j.offsetHeight:0);
   var avail=window.innerHeight-top, n=Math.max(1,Math.floor(avail/64));
   app.style.setProperty('--row-h',(avail/n)+'px');
+}
+/* an open hold takes whole rows of room, so the rows under it still end whole */
+function wholeRows(){
+  var j=$('.pricejoint',app); if(!j) return;
+  var row=$('.tr',j).getBoundingClientRect().height, t=$('.tool',j), im=$('.hold>img',j); t.style.minHeight=''; if(im) im.style.width='';
+  var extra=j.getBoundingClientRect().height-row, add=Math.ceil((extra-1)/row)*row-extra;
+  if(add<=0) return;
+  /* the room left over goes to the card */
+  var tall=t.getBoundingClientRect().height+add;
+  if(im) im.style.width=Math.min(200,(im.getBoundingClientRect().height+add)*330/461)+'px';
+  t.style.minHeight=tall+'px';
 }
 
 /* ================= open and close: the press never moves on the screen ================= */
@@ -1083,7 +1214,7 @@ function startFetch(){
     if(!S.fetch){ clearInterval(timer); return; }
     if(S.fetch.n<S.fetch.of){ S.fetch.n++; progress(); return; }
     S.fetch=null; S.came=true; clearInterval(timer);
-    if(S.screen==='orders') render(); else railEl.innerHTML=rail();
+    if(S.screen==='orders') render(); else { S.landedAway=true; railEl.innerHTML=rail(); }
   },600);
 }
 function sell(k,btn){
@@ -1104,8 +1235,12 @@ var mem={};
 function go(screen){
   if(screen===S.screen||!SCREENS[screen]) return;
   mem[S.screen]={y:window.scrollY, f:mem[S.screen]&&mem[S.screen].f};
+  /* the answer landed while he was away with the tool open: he comes back to the new cards */
+  var landed=screen==='orders'&&S.landedAway&&S.tool.orders==='add';
+  if(screen==='orders'){ S.landedAway=false; if(landed) S.tool.orders='new'; }
   S.screen=screen; render();
   var m=mem[screen]||{y:0};
+  if(landed) m.f='#tool [data-first]';
   window.scrollTo(0,m.y); joints();
   if(!focusOn(m.f)) focusOn('[data-nav="'+screen+'"]',true);
 }
@@ -1120,7 +1255,7 @@ document.addEventListener('click',function(e){
   else if(a==='inner'){ var id=el.getAttribute('data-in'); if(inner()===id) closeInner(); else openInner(id); }
   else if(a==='closeinner') closeInner();
   else if(a==='close') closeTool();
-  else if(a==='doneform') closeInner();
+  else if(a==='doneform'){ var kind=inner(); if(S.formDraft[kind]){ S.formSaved[kind]=Object.assign({},S.formSaved[kind],S.formDraft[kind]); delete S.formDraft[kind]; } closeInner(); }
   else if(a==='pickrow'){ select(i); var l=el.closest('.rows'); l.focus({preventScroll:true}); }
   else if(a==='sell') sell(el.getAttribute('data-k'));
   else if(a==='fetch'){ S.inner.orders=null; if(tool()==='new') S.tool.orders='add'; startFetch(); keepStill('#p-add',function(){}); focusOn('#tool [data-first]')||focusOn('#p-add'); }
@@ -1134,7 +1269,9 @@ document.addEventListener('click',function(e){
   else if(a==='filter'){ S.sel.band=0; S.listTop.band=0; keepStill(sig(el),function(){ S.filter.band=el.getAttribute('data-f'); }); focusOn(sig(el)); }
   else if(a==='show') keepStill('#p-filter',function(){ d.show=el.getAttribute('data-v'); });
   else if(a==='stand') keepStill('#p-add',function(){ S.stood=!S.stood; });
-  else if(a==='readpaste') keepStill('#p-add',function(){ d.paste=''; });
+  else if(a==='readpaste'){ keepStill('#p-add',function(){ S.pasted=true; }); focusOn('[data-key="paste"]'); }
+  else if(a==='page'){ if(el.getAttribute('aria-disabled')!=='true') turnPage(+el.getAttribute('data-v')); }
+  else if(a==='cancelform'){ delete S.formDraft[inner()]; closeInner(); }
   else if(a==='rename'){ keepStill(sig(el),function(){ var n=d.name.trim(); S.rename=n&&n!==WB?n:null; }); focusOn('#f-name'); }
   else if(a==='unrename'){ keepStill('#p-manage',function(){ S.rename=null; d.name=WB; }); focusOn('#f-name'); }
   else if(a==='addsec') keepStill('[data-act="addsec"]',function(){ S.added=!S.added; });
@@ -1153,9 +1290,10 @@ document.addEventListener('input',function(e){
   var t=e.target, k=t.getAttribute('data-key'), h=t.getAttribute('data-hold');
   if(k&&Object.prototype.hasOwnProperty.call(S.draft,k)){
     var had=S.draft.paste; S.draft[k]=t.value;
-    if(k==='paste'&&!had!==!t.value) render();
+    if(k==='paste'){ var was=S.pasted; S.pasted=false; if(was||!had!==!t.value) render(); }
   }
   if(h&&tool()&&tool().row!==undefined) holdDraft(tool().row)[h]=t.value;
+  var form=t.getAttribute('data-form'); if(form) (S.formDraft[form]=S.formDraft[form]||{})[t.getAttribute('data-n')]=t.value;
   if(t.hasAttribute('data-st')) S.draft.statuses[t.getAttribute('data-st')]=t.checked;
   if(t.hasAttribute('data-hide')) S.draft[t.getAttribute('data-hide')]=t.checked;
 });
@@ -1171,7 +1309,10 @@ document.addEventListener('focusin',function(e){
   if(row){ S.row=+row.getAttribute('data-row'); $$('.tr[data-row]',app).forEach(function(r){ r.tabIndex=r===row?0:-1; }); }
 });
 document.addEventListener('scroll',function(e){
-  var t=e.target; if(t&&t.classList&&t.classList.contains('rows')&&t.firstElementChild) S.listTop[t.getAttribute('data-list')]=Math.round(t.scrollTop/(t.classList.contains('going')?t.firstElementChild.offsetHeight+8:t.firstElementChild.offsetHeight));
+  var t=e.target; if(!t||!t.classList||!t.classList.contains('rows')||!t.firstElementChild) return;
+  var grid=t.classList.contains('going'), h=grid?+t.getAttribute('data-step'):t.firstElementChild.offsetHeight;
+  S.listTop[t.getAttribute('data-list')]=Math.round(t.scrollTop/h);
+  if(grid) pager(t); else countMore(t,h);
 },true);
 
 /* ================= keys ================= */
@@ -1198,7 +1339,11 @@ document.addEventListener('keydown',function(e){
   }
   var typing=/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)&&tg.type!=='checkbox';
   if(e.key==='Enter'&&t&&t.row!==undefined&&tg.hasAttribute('data-hold')){ e.preventDefault(); hold('bullish'); return; }
+  if(e.key==='Enter'&&tg.getAttribute('data-key')==='paste'&&S.draft.paste){ e.preventDefault(); $('[data-act="readpaste"]',app).click(); return; }
   if(typing) return;
+  /* a question's pictures turn by the arrows */
+  var turn={ArrowDown:1,PageDown:1,ArrowUp:-1,PageUp:-1}[e.key];
+  if(turn&&$('.going',app)){ e.preventDefault(); turnPage(turn); return; }
   /* a list tool: every key leaves it on a whole row */
   if(tg.classList&&tg.classList.contains('rows')&&tg.closest('.lt')){
     var id=tg.getAttribute('data-list'), rows=listRows(id), at=selOf(id,rows), page=Math.round(tg.clientHeight/$('.lr',tg).offsetHeight);
@@ -1234,6 +1379,7 @@ document.addEventListener('keydown',function(e){
     var n=+row.getAttribute('data-row');
     if(S.held[n]){ keepStill('.tr[data-row="'+n+'"]',function(){ delete S.held[n]; }); focusOn('.tr[data-row="'+n+'"]'); } else openTool('hold',n);
   }
+  else if(S.screen==='review'&&key==='p') toggle('band');
   /* an answer by key only while its question is in view */
   else if(S.screen==='review'&&(key==='1'||key==='2')){ var an=$('.ans[data-a="'+key+'"]',app); if(an&&an.getBoundingClientRect().bottom<window.innerHeight){ e.preventDefault(); an.click(); } }
 });
@@ -1250,11 +1396,12 @@ var STATES={
   cost:{screen:'inventory', tool:'manage', inner:'photos'},
   behind:{screen:'review', tool:'band', sel:{band:4}, seen:['band',4]},
   long:{screen:'review', tool:'band', band:300, sel:{band:140}, seen:['band',141], listTop:{band:132}},
-  hold:{screen:'pricing', hold:2},
+  hold:{screen:'pricing', hold:1},
   foot:{screen:'pricing', hold:'foot'},
   /* more states a builder reads */
-  held:{screen:'pricing', row:2, held:{2:{reason:'bullish',note:'',alert:''}}},
+  held:{screen:'pricing', row:1, held:{1:{reason:'bullish',note:'',alert:''}}},
   answered:{came:true},
+  pasted:{tool:'add', paste:'[{"order":"sample"}]'},
   statuses:{tool:'add', inner:'statuses'},
   filter:{tool:'filter'},
   move:{screen:'inventory', tool:'manage', inner:'sec12'},
@@ -1283,6 +1430,7 @@ function fromHash(){
   ['screen','came','signin','card','band','released','rename','row'].forEach(function(k){ if(st[k]!==undefined) S[k]=st[k]; });
   ['fetch','sold','held','sel','listTop'].forEach(function(k){ if(st[k]) S[k]=JSON.parse(JSON.stringify(st[k])); });
   if(st.rename) S.draft.name=st.rename;
+  if(st.paste){ S.draft.paste=st.paste; S.pasted=true; }
   if(st.tool) S.tool[S.screen]=st.tool;
   if(st.inner) S.inner[S.screen]=st.inner;
   if(q.old==='1') S.old=true;
