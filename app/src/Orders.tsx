@@ -4247,7 +4247,7 @@ function PullStage({
         : inOpenBase(group) &&
         (value === FLAGGED_FACET || value === NONE_LEFT_FACET
           ? groupFacetCopies(group, answers, value).copies > 0
-          : stateOf(group) === value || (value === 'short' && listedShort(group)))
+          : statusByGroup.get(group.key) === value || (value === 'short' && listedShort(group)))
   const passesShow = (group: BuyerGroup) => shows.length === 0 || shows.some((value) => matchesShow(group, value))
 
   /* THE DRAWERS SORT REUSES THE WALK PLANNER'S OWN SOLVE (`D296`), never a second

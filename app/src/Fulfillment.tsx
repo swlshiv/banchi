@@ -819,7 +819,7 @@ function OrderEyebrow({ buyer, shipTo, number, shipped }: { readonly buyer: stri
       <p className="fulfillment-say ff-card-eyebrow">
         <span className="ff-card-order">
           For <b>{label.primary}</b> <span className="ff-card-order-id">{label.secondary}</span>
-          {shipped ? ' Shipped' : null}
+          {null}
         </span>
       </p>
     )
@@ -827,7 +827,7 @@ function OrderEyebrow({ buyer, shipTo, number, shipped }: { readonly buyer: stri
   return (
     <ShipTo className="ff-shipto" name={label.shipTo} by={label.boughtBy}>
       <span className="ff-card-order-id">{label.secondary}</span>
-      {shipped ? <span>Shipped</span> : null}
+      {null}
     </ShipTo>
   )
 }
