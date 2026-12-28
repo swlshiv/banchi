@@ -2929,7 +2929,7 @@ function GroupConfirm({
                       onLeaveOut(row.entry.position)
                       /* A pointer press leaves no focus here: the next Enter is the answer's, not a second press that
                          puts the copy back. A keyboard press keeps its place. */
-                      if (event.detail > 0) event.currentTarget.blur()
+                      event.currentTarget.blur()
                     }}
                     disabled={busy}
                   >
