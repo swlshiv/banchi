@@ -4344,8 +4344,7 @@ def do_markdown_send(stamp: str, payload: dict) -> dict:
     mark-down, so the check past the wait resolves it by comparing prices. The owner never
     has to send a price again to free the cards.
     """
-    with _marks_not_sent():
-        return _do_markdown_send(stamp, payload)
+    return _do_markdown_send(stamp, payload)
 
 
 def _do_markdown_send(stamp: str, payload: dict) -> dict:
