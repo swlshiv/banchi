@@ -27,7 +27,7 @@
 }
 .home-hero-body { display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; padding-bottom: var(--bn-4); /* the old hero's own bottom pad */ }
 /* The standing line and the foot share one measure, wide enough for the foot's sum on one line at 1440. */
-.home { --home-measure: 640px; }
+.home { --home-measure: 620px; }
 /* ── THE STANDING LINE ─────────────────────────────────────────────────────────────────
    One sentence naming what the store is waiting on, ranked by `standing.ts`. The emphasis
    floor is a TINT and never a fill: an accent fill spends the element's only colour channel,
