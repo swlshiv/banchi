@@ -5,11 +5,12 @@
 import { ServerError, gotNoAnswer } from './server'
 import { cancel, queueWrite, type LineJob } from './writeLine'
 
-/** What the store made of one save. `result` is null where the second send found the first one written. */
+/** What the store made of one save. `settled` marks an unconfirmed one whose card the second send found no longer
+ *  waiting: it does not come back, and nothing says whose write that was. */
 export type Outcome =
   | { readonly kind: 'saved'; readonly result: unknown }
   | { readonly kind: 'refused'; readonly error: unknown }
-  | { readonly kind: 'unconfirmed'; readonly error: unknown }
+  | { readonly kind: 'unconfirmed'; readonly error: unknown; readonly settled?: true }
 
 /** A save the store does not have, or did not say it has. */
 export type Unsaved = Exclude<Outcome, { kind: 'saved' }>
@@ -26,9 +27,10 @@ export type Save<Press> = {
   readonly outcome: Outcome | null
 }
 
-/** A save with no answer is sent once more, and no third time. `done` is the refusal the second send meets where the first
- *  one did write. With no such code, a refused second send cannot say whether the first one wrote. */
-async function sendOnceMore(send: () => Promise<unknown>, done: string | null): Promise<Outcome> {
+/** A save with no answer is sent once more, and no third time. `settledCode` is the refusal that says the card no longer
+ *  waits. The first send may have done that, or another device, so it proves no write of this one. With no such code, a
+ *  refused second send cannot say whether the first one wrote. */
+async function sendOnceMore(send: () => Promise<unknown>, settledCode: string | null): Promise<Outcome> {
   try {
     return { kind: 'saved', result: await send() }
   } catch (first) {
@@ -37,8 +39,8 @@ async function sendOnceMore(send: () => Promise<unknown>, done: string | null): 
   try {
     return { kind: 'saved', result: await send() }
   } catch (second) {
-    if (done !== null && second instanceof ServerError && second.code === done) return { kind: 'saved', result: null }
-    return done === null || gotNoAnswer(second) ? { kind: 'unconfirmed', error: second } : { kind: 'refused', error: second }
+    if (settledCode !== null && second instanceof ServerError && second.code === settledCode) return { kind: 'unconfirmed', error: second, settled: true }
+    return settledCode === null || gotNoAnswer(second) ? { kind: 'unconfirmed', error: second } : { kind: 'refused', error: second }
   }
 }
 
@@ -54,17 +56,18 @@ export function saveHolder<Press>(line: string, unheard: (press: Press, outcome:
   let listener: Listener | null = null
 
   return {
-    hold(press: Press, positions: readonly string[], what: string, send: () => Promise<unknown>, done: string | null): Save<Press> {
+    hold(press: Press, positions: readonly string[], what: string, send: () => Promise<unknown>, settledCode: string | null): Save<Press> {
       const save = { press, positions, outcome: null as Outcome | null } as { -readonly [K in keyof Save<Press>]: Save<Press>[K] }
       out.add(save)
       save.job = queueWrite(
         async () => {
           /* The first save in an empty line starts inside `queueWrite`, before there is a job to speak of. */
           if (save.job !== undefined) listener?.(save, { kind: 'sent' })
-          const outcome = await sendOnceMore(send, done)
+          const outcome = await sendOnceMore(send, settledCode)
           save.outcome = outcome
           out.delete(save)
-          if (outcome.kind === 'saved') {
+          /* A card that no longer waits is off the queue too, whoever wrote it. */
+          if (outcome.kind === 'saved' || (outcome.kind === 'unconfirmed' && outcome.settled === true)) {
             saved += 1
             for (const position of positions) landed.set(position, saved)
           }
