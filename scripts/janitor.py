@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stop what a leaving session started in one worktree: its supervisor, via `serve.py down`
 (D138, the supervisor's job). The machine-wide sweep is claude-settings' (claude-settings
-decisions/the-janitor-is-one-machine-wide-sweep.md, "The janitor is one machine-wide sweep");
+decision janitor-one-machine-wide-sweep, "The janitor is one machine-wide sweep");
 `make janitor` runs it.
 
 THE SAFETY RULE (provably dead or reported): a thing is stopped only when nothing can be
