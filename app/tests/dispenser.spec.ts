@@ -787,13 +787,15 @@ test('a dealing stop after one empty-stand settle offers Re-baseline', async ({ 
 })
 
 /* The false alarm the test above must not buy: arming on an empty stand books one empty-stand
-   verdict, so a stop where nothing reached the lens (a jammed tray) must not blame the baseline. */
-test('a dealing stop with nothing past the lens says check the tray and offers no Re-baseline', async ({ page }) => {
+   verdict, so a stop where nothing reached the lens (an empty tray) must not blame the baseline.
+   Every push completes with no landing, so the run ends as an empty hopper. */
+test('a dealing stop with nothing past the lens runs out of cards and offers no Re-baseline', async ({ page }) => {
   await ready(page, true)
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
   await start.click()
-  await expect(page.locator('.capture-controls').getByText(/no photo came/)).toBeVisible({ timeout: 10_000 })
+  // three empty pushes, each a COMPLETE and then the wait for a landing; the cap is well above that
+  await expect(page.locator('.capture-controls').getByText('Out of cards after 0', { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.capture-stage-warn[role="alert"]').filter({ hasText: 'empty stand' })).toHaveCount(0)
 })
 
