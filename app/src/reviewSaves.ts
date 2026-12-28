@@ -11,6 +11,9 @@ export type Outcome =
   | { readonly kind: 'refused'; readonly error: unknown }
   | { readonly kind: 'unconfirmed'; readonly error: unknown }
 
+/** A save the store does not have, or did not say it has. */
+export type Unsaved = Exclude<Outcome, { kind: 'saved' }>
+
 /** `sent`: a save that waited its turn has gone out. */
 export type SaveEvent = { readonly kind: 'sent' } | Outcome
 
@@ -40,7 +43,7 @@ async function sendOnceMore(send: () => Promise<unknown>, done: string | null): 
 }
 
 /** The saves of one screen's write line. `unheard` says a save that did not go through while no screen listened. */
-export function saveHolder<Press>(line: string, unheard: (press: Press, outcome: Outcome) => void) {
+export function saveHolder<Press>(line: string, unheard: (press: Press, outcome: Unsaved) => void) {
   type Listener = (save: Save<Press>, event: SaveEvent) => void
   const out = new Set<Save<Press>>()
   /* Saves that did not go through while no screen listened, for the next one. */

@@ -88,7 +88,7 @@ import {
 } from './kit'
 import { toast } from './kit/toast'
 import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
-import { saveHolder, type Outcome, type Save, type SaveEvent } from './reviewSaves'
+import { saveHolder, type Save, type SaveEvent, type Unsaved } from './reviewSaves'
 import { LogWell } from './RunsLog'
 import { useRereadOnWrite } from './afterWrite'
 import { usePoll } from './usePoll'
@@ -930,8 +930,6 @@ type Press = {
   /** The copies a group press leaves out, which keep every listing once it is written. */
   readonly leftOut?: ReadonlySet<string>
 }
-
-type Unsaved = Exclude<Outcome, { kind: 'saved' }>
 
 /* A screen that is not up is told in a toast, and the next visit puts the reason on the card. */
 const saves = saveHolder<Press>(LINE, (press, outcome) => {
