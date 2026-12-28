@@ -1514,8 +1514,8 @@ export function Gallery() {
               </Spec>
               <Spec label="chosen row, in a screen's own list">
                 <div className="bn-panel">
-                  <div>Box 3, RB Epics</div>
-                  <div className="bn-here">Box 4, WB1 R2</div>
+                  <div className="bn-list-row">Box 3, RB Epics</div>
+                  <div className="bn-list-row bn-here">Box 4, WB1 R2</div>
                 </div>
               </Spec>
               <Spec label="price trend, read now and read long ago">
