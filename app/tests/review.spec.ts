@@ -71,6 +71,8 @@ type Candidate = {
   /* Half of what `rarity_claim_mismatch` means, on the wire since 2026-09-11 and absent on
      every entry queued before it — which is why the fixtures here carry both shapes. */
   rarity?: string
+  /* Which reading found the row, where the two readings of a card disagree. */
+  found_by?: 'name' | 'number'
 }
 
 const CONDITIONS = ['Near Mint', 'Near Mint Reverse Holofoil', 'Near Mint Holofoil'] as const
@@ -1939,6 +1941,24 @@ test('a print disagreement asks which card it is, naming the printed card first 
   await expect(page.locator('.review-sentence')).toContainText(
     'The card is printed as Moonfall 198/219, Unleashed. It was read as Mirror Image 200/219. Pick the card that is right.',
   )
+
+  /* A reprint differs from the stored card by its set alone, so both sets are said. The stored row is the first one
+     offered of another set, past a second condition of the printed one. A rune's catalog name ends in its own number,
+     which each half says once. */
+  const rune = { name: 'Body Rune (R04a)', number: 'R04a' }
+  const reprint: Entry = {
+    ...entry(65, 'print_disagrees', '1.20', [
+      { ...candidate(0, '1.20'), ...rune, set: 'Spiritforged', sku: '9139850' },
+      { ...candidate(1, '1.10'), ...rune, set: 'Spiritforged', sku: '9139851' },
+      { ...candidate(0, '0.65'), ...rune, set: 'Unleashed', sku: '9277750' },
+    ]),
+    read: { ...rune, set: '' },
+  }
+  await open(page, [reprint])
+  await page.reload()
+  await expect(page.locator('.review-sentence')).toContainText(
+    'The card is printed as Body Rune R04a, Spiritforged. It was read as Body Rune R04a, Unleashed. Pick the card that is right.',
+  )
 })
 
 test('an old low_confidence entry whose pick AGREES is never shown as the readers disagreeing', async ({ page }) => {
@@ -2355,12 +2375,15 @@ async function contrastOf(page: Page, selector: string): Promise<number> {
 const ORDER_LINE_FLOOR = 4.5
 
 /* Every piece of text in a group cell, its place and whatever names its listing, against the ground under it. */
-for (const theme of ['light', 'dark'] as const) {
+/* A clarified check, so the first cell, the dearest copy, carries the warning pill on the photograph panel. */
+for (const theme of ['light', 'dark', 'abyssal-bloom', 'carnival-midway'] as const) {
   test(`the group panel's cells read ${ORDER_LINE_FLOOR}:1 in ${theme}`, async ({ page }) => {
-    await open(page, [uniform(1), uniform(2)])
+    await open(page, TIES)
     await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme)
-    await page.getByRole('button', { name: /Answer all 2 together/i }).click()
-    await expect(page.locator('.review-group-cell')).toHaveCount(2)
+    await clarify(page, 'Promo')
+    await groupPress(page, 4).click()
+    await expect(page.locator('.review-group-cell')).toHaveCount(4)
+    await expect(page.locator('.review-group-cell').first(), 'the first cell draws no warning pill').toContainText('Ruled out')
     const words = await page.locator('.review-group-cell').first().evaluate((cell) =>
       [...cell.querySelectorAll('*')]
         .filter((el) => [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== ''))
@@ -3150,7 +3173,7 @@ test('the band says why when the server refuses to count', async ({ page }) => {
       body: JSON.stringify({
         error: {
           code: 'claim_unreadable',
-          message: 'Sending stopped because one saved record cannot be read. Nothing was sent.',
+          message: 'The waiting cards were not counted because one saved record cannot be read.',
         },
       }),
     })
@@ -3167,7 +3190,7 @@ test('the band says why when the server refuses to count', async ({ page }) => {
     await expect(reload).toBeEnabled()
   }
   const notice = page.locator('.review-identify-refusal')
-  await expect(notice).toContainText('Sending stopped because one saved record cannot be read. Nothing was sent.')
+  await expect(notice).toContainText('The waiting cards were not counted because one saved record cannot be read.')
   await expect(press(page)).toHaveCount(0)
   const band = page.locator('.review-band')
   await expect(band, 'the band does not say its counts were not read').toContainText('The waiting cards were not counted.')
@@ -3294,6 +3317,26 @@ test('a stopped run’s held cards lead to the release, and the press comes back
 
   await expect(press(page), 'the released card is offered without waiting for the idle poll').toContainText(/Read the 3 left/i, { timeout: 5000 })
   await expect(health).not.toContainText('locked by a stopped run')
+})
+
+/* A READ STARTED ELSEWHERE takes every waiting card. The list of waiting cards the screen reads again holds them, and
+ * the band reads again with it, inside its 20 s idle poll: no press stays that the server can only refuse. */
+test('when the waiting list moves every card into a read, the band drops its press', async ({ page }) => {
+  await waiting(page, 3)
+  const held: string[] = []
+  await runsReads(page, PAST, keysOf(3), held)
+  const sweep = await paidWait(page, keysOf(3))
+  await open(page, [], [], CATALOG_ROWS, () => null, () => false, '.review-band-read')
+  await expect(press(page), 'the three cards are offered before the read (control)').toContainText(/Read the 3 left/i)
+
+  held.push(...keysOf(3))
+  sweep.heldKeys = keysOf(3)
+  const recounted = page.waitForResponse(/\/pipeline\/waiting$/)
+  await page.getByRole('button', { name: 'Reload the Queue' }).click()
+  await recounted
+
+  await expect(press(page), 'the band still offers cards that are in a read').toHaveCount(0, { timeout: 5000 })
+  await expect(page.locator('.review-band-health')).toContainText('3 being read now')
 })
 
 /* THE HEALTH LINE IS ONE LIST IN READING ORDER, joined by one comma. A press stands right behind its own words, so
@@ -3854,6 +3897,28 @@ test.describe('the Review summary band', () => {
     await expect(band(page), 'cards that were counted are called not counted').not.toContainText('not counted')
     await expect(band(page), 'a cost that was read is called unread').not.toContainText('was not read')
   })
+
+  /* THE CARD UNDER THE BAND COUNTS THE WHOLE STORE, so a band that counts one sitting says so in words on screen. */
+  for (const sittingOpen of [true, false]) {
+    test(`the band ${sittingOpen ? 'names the sitting it counts' : 'names no sitting when none is open'}, with cards waiting outside it`, async ({ page }) => {
+      await seed(page, { sittingOpen, fates: Object.fromEntries(SITTING.map((key) => [key, 'done' as const])) })
+      const outside = keysOf(58)
+      await page.route(/\/pipeline\/waiting$/, (route) => route.fulfill(json({ keys: outside, claimed: 0 })))
+      await page.route(/\/status$/, (route) =>
+        route.fulfill(json({ captures_root: 'captures', store: 'inventory/store.sqlite', store_exists: true, cards: 72, states: { captured: 58 }, queues: { review: 0, parked: 0 }, next_index: { '3': 15 } })),
+      )
+      await page.route(/\/queues$/, (route) => route.fulfill(json({ review: [], parked: [] })))
+      await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(storeDown))
+      await openReview(page)
+      await expect(page.locator('.review-done'), 'the card under the band counts the store (control)').toContainText('58 cards are still to be read')
+      await expect(count(page, 'Waiting for a Paid Look')).toContainText('0')
+      await expect(band(page), 'the unread past cost is not said (control)').toContainText('The past cost was not read.', { useInnerText: true })
+      if (sittingOpen) {
+        await expect(band(page), 'the band’s zeros name no scope').toContainText(/this sitting/i, { useInnerText: true })
+        await expect(band(page), 'the scope runs into the next sentence with no punctuation').not.toContainText(/this sitting\s+the /i, { useInnerText: true })
+      } else await expect(band(page), 'no sitting is open (control)').not.toContainText(/sitting/i, { useInnerText: true })
+    })
+  }
 
   for (const size of SIZES) {
     test.describe(`${size.width}`, () => {
@@ -4763,6 +4828,19 @@ test.describe('the Review band sheets', () => {
         expect(wire.details.length - reads, 'one read of the sheet after the fetch').toBe(1)
       })
 
+      test('the not-filed sheet offers the sign-in press where a price list fetch met no saved sign-in', async ({ page }) => {
+        await seed(page, waitingForLists())
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
+          route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_cookie_missing', message: 'TCGplayer is not signed in on this Mac.' } }) }),
+        )
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
+        await expect(sheet(page)).toContainText('No usable TCGplayer sign-in is saved, so the Pokémon price list was not fetched.')
+        await expect(sheet(page).getByRole('button', { name: /Use Chrome.s Sign-in/i })).toBeVisible()
+      })
+
       test('closing the not-filed sheet keeps a price list press and its failure, and the answer does not open it again', async ({ page }) => {
         await seed(page, waitingForLists())
         const release: Record<string, () => void> = {}
@@ -5566,4 +5644,599 @@ test('a long set name wraps in its answer and is never cut at 1440, 820 and 720'
       }), LONG_SET)
     expect(cut, `the set names at ${width}`).toEqual(['whole', 'whole'])
   }
+})
+
+/* CLARIFY. A fact rules listings out on every waiting card. It writes nothing; the group press answers the cards it leaves
+ * one listing, after a check. On the wire the group route takes `facts`, each `{ field: 'rarity' | 'set' | 'condition', value }`
+ * and meaning "not this value", beside each card's kept row. */
+const ORGANIZED = 'Riftbound Organized Play Promotional Cards'
+const JUDGE = 'Riftbound Judge Promotional Cards'
+
+const tieRow = (sku: string, name: string, number: string, set: string, rarity: string, market: string, condition = 'Near Mint Foil'): Candidate =>
+  ({ sku, name, number, set, rarity, market, condition })
+
+const tie = (index: number, rows: Candidate[]): Entry => ({
+  ...entry(index, 'set_ambiguous', rows[0]!.market, rows),
+  read: { name: rows[0]!.name, number: rows[0]!.number, set: '' },
+})
+
+const ahri = (index: number) => tie(index, [
+  tieRow('9300011', 'Ahri, Nine-Tailed Fox', '255/298', 'Origins', 'Rare', '0.68'),
+  tieRow('9300012', 'Ahri, Nine-Tailed Fox', '255/298', ORGANIZED, 'Promo', '10000.00'),
+])
+const blue = (index: number) => tie(index, [
+  tieRow('9300021', 'Blue Sentinel', '087/219', 'Unleashed', 'Epic', '1.89'),
+  tieRow('9300022', 'Blue Sentinel', '087/219', JUDGE, 'Promo', '314.30'),
+])
+const lillia = (index: number) => tie(index, [
+  tieRow('9300031', 'Lillia, Protector of Dreams', '058/219', 'Unleashed', 'Epic', '0.52'),
+  tieRow('9300032', 'Lillia, Protector of Dreams', '058/219', ORGANIZED, 'Promo', '90.36'),
+  tieRow('9300033', 'Lillia, Protector of Dreams', '058/219', JUDGE, 'Promo', '1.27'),
+])
+/* Differs on condition alone, so "Not Near Mint Foil" would leave every other card with no listing. */
+const svell = (index: number) => tie(index, [
+  tieRow('9300041', 'Svellsongur', '059/221', 'Spiritforged', 'Uncommon', '0.10', 'Near Mint'),
+  tieRow('9300042', 'Svellsongur', '059/221', 'Spiritforged', 'Uncommon', '0.40'),
+])
+
+/* Two copies of one card. The queue's own order is not the order of risk. */
+const TIES: Entry[] = [blue(2), lillia(3), ahri(1), svell(4), blue(6)]
+const WITH_UNLISTED: Entry[] = [...TIES, entry(5, 'no_catalog_row', null, [])]
+
+const literal = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** A choice of the Clarify list by its exact words: "Not Near Mint" is never "Not Near Mint Foil". */
+const fact = (value: string) => new RegExp(`Not ${literal(value)}(?! Foil)`)
+
+const clarifyTrigger = (page: Page) => page.getByRole('button', { name: /^Clarify/ })
+const clarifyList = (page: Page) => page.getByRole('dialog', { name: 'Clarify' })
+const choice = (page: Page, value: string) =>
+  clarifyList(page).locator('button, label, [role="checkbox"], [role="switch"], [role="option"]').filter({ hasText: fact(value) })
+
+async function openClarify(page: Page): Promise<void> {
+  await expect(clarifyTrigger(page), 'Review has no Clarify control').toBeVisible()
+  if (!(await clarifyList(page).isVisible())) await clarifyTrigger(page).click()
+  await expect(clarifyList(page), 'Clarify opens no list').toBeVisible()
+}
+
+async function clarify(page: Page, ...values: string[]): Promise<void> {
+  for (const value of values) {
+    await openClarify(page)
+    await expect(choice(page, value), `Clarify does not offer Not ${value}`).toHaveCount(1)
+    await choice(page, value).click()
+  }
+  if (await clarifyList(page).isVisible()) await page.keyboard.press('Escape')
+  await expect(clarifyList(page)).toBeHidden()
+}
+
+const writes = (sent: Sent[]) => sent.filter((one) => one.method !== 'GET')
+const groupPress = (page: Page, count: number) => page.getByRole('button', { name: new RegExp(`Answer all ${count} together`, 'i') })
+
+/** The group route's own reply shape, built from what was sent. */
+async function stubGroupAnswer(page: Page, sent: Sent[]): Promise<void> {
+  await page.route(/\/group-answer$/, (route) => {
+    const request = route.request()
+    const body = request.postDataJSON() as { answers: { box: number; index: number; sku: string; condition: string }[] }
+    sent.push({ method: request.method(), url: request.url(), body })
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        answered: body.answers.map(({ box, index }) => `${box}/${index}`),
+        count: body.answers.length,
+        reason: 'set_ambiguous',
+        grade: 'near mint',
+        results: body.answers.map(({ box, index, sku, condition }) => ({
+          position: `${box}/${index}`, box, index, sku, condition,
+          restores_to: { sku: null, condition: null, set_name: null, rarity: null },
+          review_cleared: true, parked_cleared: false, name: null,
+        })),
+      }),
+    })
+  })
+}
+
+test('Clarify offers each fact with what it settles and narrows, and none that would empty a card', async ({ page }) => {
+  const sent = await open(page, WITH_UNLISTED)
+  await openClarify(page)
+
+  await expect.soft(clarifyList(page), 'the list claims a fact reaches every waiting card').toContainText(
+    'Each choice rules out listings on cards that wait for review and whose readings agree.',
+  )
+  await expect(choice(page, 'Promo')).toContainText(/4 ready/)
+  await expect(choice(page, 'Rare')).toContainText(/1 ready/)
+  await expect(choice(page, 'Epic')).toContainText(/2 ready/)
+  await expect(choice(page, 'Epic')).toContainText(/1 narrowed/)
+  await expect(choice(page, ORGANIZED)).toContainText(/1 ready/)
+  await expect(choice(page, ORGANIZED)).toContainText(/1 narrowed/)
+  await expect(choice(page, 'Near Mint')).toContainText(/1 ready/)
+  await expect(choice(page, 'Near Mint Foil'), 'a fact that leaves a card with no listing is offered').toHaveCount(0)
+  await expect(choice(page, 'Spiritforged'), 'a fact on which no card differs is offered').toHaveCount(0)
+  await expect(choice(page, 'Uncommon'), 'a fact on which no card differs is offered').toHaveCount(0)
+  expect(writes(sent), 'opening the list wrote').toEqual([])
+})
+
+test('two clarifications combine, count what each adds, and one comes off', async ({ page }) => {
+  /* One reason waits, so the bar stands for the tie alone. */
+  const sent = await open(page, TIES)
+  await clarify(page, ORGANIZED)
+  await openClarify(page)
+
+  await expect(choice(page, JUDGE), 'the count is not what the fact adds').toContainText(/\+\s*3 ready/)
+  await expect(choice(page, 'Rare'), 'a fact that would now empty a card is offered').toHaveCount(0)
+  await expect(choice(page, 'Origins'), 'a fact that would now empty a card is offered').toHaveCount(0)
+  await choice(page, JUDGE).click()
+  await page.keyboard.press('Escape')
+
+  await expect(page.locator(VIEW)).toContainText(/(^|\D)4( of \d+)? cards? ready to answer/)
+  await expect(groupPress(page, 4)).toBeVisible()
+
+  await page.getByRole('button', { name: new RegExp(`Remove.*Not ${literal(ORGANIZED)}`, 'i') }).click()
+  await expect(page.locator(VIEW), 'the fact taken off still counts').toContainText(/(^|\D)2( of \d+)? cards? ready to answer/)
+  await expect(groupPress(page, 2)).toBeVisible()
+  await expect(page.getByRole('button', { name: new RegExp(`Remove.*Not ${literal(JUDGE)}`, 'i') })).toBeVisible()
+  expect(writes(sent), 'a clarification wrote').toEqual([])
+})
+
+test('a ruled-out listing stays on the card with no key, and neither a press nor its digit answers it', async ({ page }) => {
+  const sent = await open(page, TIES)
+  await clarify(page, 'Promo')
+
+  const rows = page.locator('.review-candidate')
+  await expect(rows, 'a ruled-out listing left the card').toHaveCount(2)
+  await expect(rows.nth(1)).toContainText('Ruled out')
+  await expect(rows.nth(1).locator('kbd'), 'a ruled-out listing still has a key').toHaveCount(0)
+  await expect(rows.nth(0)).not.toContainText('Ruled out')
+
+  await rows.nth(1).click({ force: true })
+  await page.keyboard.press('2')
+  await afterPaint(page)
+  expect(writes(sent), 'a ruled-out listing was answered').toEqual([])
+
+  await page.keyboard.press('1')
+  await expect.poll(() => writes(sent).map((one) => (one.body as { sku?: string }).sku)).toEqual(['9300021'])
+})
+
+test('the check before a clarified answer shows each card once, the dearest ruled-out listing first', async ({ page }) => {
+  /* One ruled-out listing has no market price and another name, beside a cheap priced one. */
+  const kaisa = tie(7, [
+    tieRow('9300051', "Kai'Sa, Survivor", '039/298', 'Origins', 'Rare', '0.50'),
+    { ...tieRow('9300052', 'Kai\'Sa, Daughter of the Void', '039/298', ORGANIZED, 'Promo', '0'), market: null },
+    tieRow('9300053', "Kai'Sa, Survivor", '039/298', JUDGE, 'Promo', '1.27'),
+  ])
+  await open(page, [...WITH_UNLISTED, kaisa])
+  await clarify(page, 'Promo')
+  await groupPress(page, 5).click()
+
+  const check = page.locator('.review-group')
+  await expect(check, 'the check does not name the fact').toContainText('Not Promo')
+  const lines = check.getByRole('row').filter({ hasText: /Ahri|Blue Sentinel|Lillia|Kai'Sa/ })
+  await expect(lines, 'one line for each distinct card').toHaveCount(4)
+  await expect.soft(lines.nth(0), 'an unpriced ruled-out listing is not the riskiest line').toContainText("Kai'Sa")
+  const unpriced = lines.filter({ hasText: "Kai'Sa" })
+  await expect.soft(unpriced, 'the line does not say the listing is unpriced').toContainText('no market price')
+  await expect.soft(unpriced, 'the dearest priced listing given up is not said').toContainText(/and 1 more, up to \$1\.27/)
+  await expect.soft(unpriced, '"no market price" stands after the count, so it reads as part of that figure').toContainText(
+    /no market price[\s\S]*and 1 more, up to \$1\.27/,
+  )
+  await expect.soft(unpriced, 'a ruled-out listing of another name is not named').toContainText('Daughter of the Void')
+  const ahriLine = lines.filter({ hasText: 'Ahri' })
+  await expect(ahriLine).toContainText('Origins')
+  await expect(ahriLine).toContainText(/\$10,?000\.00/)
+  await expect.soft(lines.nth(1), 'the dearest priced line does not follow the unpriced one').toContainText('Ahri')
+  const blueLine = lines.filter({ hasText: 'Blue Sentinel' })
+  await expect(blueLine).toContainText(/2 (cards|copies)/)
+  await expect(blueLine).toContainText('Unleashed')
+  await expect(blueLine).toContainText('$314.30')
+  await expect.soft(lines.nth(2)).toContainText('Blue Sentinel')
+  await expect(lines.filter({ hasText: 'Lillia' })).toContainText('$90.36')
+  await expect.soft(lines.filter({ hasText: 'Lillia' }), 'the named listing\'s price does not stand before the count of the others').toContainText(
+    /\$90\.36[\s\S]*and 1 more/,
+  )
+  await expect.soft(lines.nth(3)).toContainText('Lillia')
+  /* Only what a warned line gives up is amber: what it becomes keeps the ink of a plain line. */
+  const ink = (line: Locator, cell: number) =>
+    line.getByRole('cell').nth(cell).locator('.bn-money').first().evaluate((el) => getComputedStyle(el).color)
+  await expect.soft(ahriLine, 'the Ahri line is not warned').toHaveAttribute('data-flag', 'warn')
+  expect.soft(await ink(ahriLine, 2), 'the amount a warned line becomes is amber').toBe(await ink(blueLine, 2))
+  expect.soft(await ink(ahriLine, 3), 'the amount a warned line gives up is not amber').not.toBe(await ink(blueLine, 3))
+  await expect(check).toContainText('$5.48')
+  await expect.soft(check, 'the summary does not count the unpriced listing').toContainText(
+    /, 1 with no market price, the dearest of the rest \$10,?000\.00/,
+  )
+
+  const cells = page.locator('.review-group-cell')
+  await expect(cells).toHaveCount(5)
+  await expect.soft(cells.nth(0), 'the unpriced copy is not first').toContainText("Kai'Sa")
+  await expect.soft(cells.nth(0), 'the unpriced copy takes no warning').toHaveAttribute('data-flag', 'warn')
+  await expect.soft(cells.nth(0)).toContainText('Ruled out, no price')
+  await expect.soft(cells.nth(1)).toContainText('Ahri')
+  await expect.soft(cells.nth(2)).toContainText('Blue Sentinel')
+  await expect.soft(cells.nth(3)).toContainText('Blue Sentinel')
+  await expect.soft(cells.nth(4)).toContainText('Lillia')
+})
+
+test('a copy that gives up an unpriced listing and a dear priced one shows the dear figure', async ({ page }) => {
+  const unpriced = { ...tieRow('9300013', 'Ahri, Nine-Tailed Fox', '255/298', JUDGE, 'Promo', '0'), market: null }
+  await open(page, [tie(1, [...ahri(1).candidates, unpriced]), blue(2)])
+  await clarify(page, 'Promo')
+  await groupPress(page, 2).click()
+
+  const cell = page.locator('.review-group-cell').filter({ hasText: 'Ahri' })
+  await expect.soft(cell, 'the photograph does not show the dear figure').toContainText(/Ruled out\s*\$10,?000\.00/)
+  await expect.soft(cell.getByTitle('The dearest priced listing ruled out for this copy. Another has no market price')).toBeVisible()
+  /* At 820 the cell is narrow: the pill keeps its icon, and it stays inside the cell with its words whole. */
+  await setViewport(page, { width: 820, height: DESK.height })
+  await settleFonts(page)
+  await settleAnimations(page)
+  const fit = await cell.evaluate((el) => {
+    const pill = el.querySelector('.bn-pill')!
+    const [outer, inner, icon] = [el, pill, pill.querySelector('.bn-icon')!].map((one) => one.getBoundingClientRect())
+    return {
+      icon: Math.round(icon!.width),
+      outside: Math.max(0, Math.round(outer!.left - inner!.left), Math.round(inner!.right - outer!.right)),
+      cut: Math.max(0, pill.scrollWidth - pill.clientWidth),
+    }
+  })
+  expect.soft(fit, 'the pill at 820 lost its icon, left its cell or cut its words').toEqual({ icon: 10, outside: 0, cut: 0 })
+  await expect(page.locator('.review-group').getByRole('row').filter({ hasText: 'Ahri' })).toContainText(
+    /no market price[\s\S]*and 1 more, up to \$10,?000\.00/,
+  )
+})
+
+test('G then Enter answers the group although the focus was left on Clarify', async ({ page }) => {
+  const sent = await open(page, TIES)
+  await stubGroupAnswer(page, sent)
+  await clarify(page, 'Promo')
+  await openClarify(page)
+  await page.keyboard.press('Escape')
+  await expect(clarifyTrigger(page), 'the closed list did not give the focus back to Clarify').toBeFocused()
+
+  await page.keyboard.press('g')
+  await expect(page.locator('.review-group')).toBeVisible()
+  await page.keyboard.press('Enter')
+
+  await expect.poll(() => writes(sent).length, 'Enter on the check did not answer the group').toBe(1)
+  await expect(clarifyList(page), 'Enter reopened the Clarify list').toBeHidden()
+})
+
+/* A second press at the same spot must reach the same button, so a Leave Out moves nothing. The window is tall
+ * enough to hold the whole check: a scrolled page is held in place by the browser and would hide a move. */
+for (const width of [1440, 820]) {
+  test(`no Leave Out moves a photograph or a Leave Out button at ${width}`, async ({ page }) => {
+    await open(page, TIES)
+    await setViewport(page, { width, height: 2000 })
+    await clarify(page, 'Promo')
+    await groupPress(page, 4).click()
+    const cells = page.locator('.review-group-cell')
+    await expect(cells).toHaveCount(4)
+    const button = (at: number) => cells.nth(at).getByRole('button', { name: /Leave out|Left out/i })
+    /* Each photograph's corner and each button's center, in the window: a button's word may change its width. */
+    const places = async () => {
+      await settleFonts(page)
+      await settleAnimations(page)
+      await afterPaint(page)
+      return cells.evaluateAll((all) =>
+        all.map((cell) => {
+          const photo = cell.querySelector('.review-group-photo, .review-group-absent')!.getBoundingClientRect()
+          const press = cell.querySelector('button')!.getBoundingClientRect()
+          return [photo.x, photo.y, press.x + press.width / 2, press.y].map(Math.round)
+        }),
+      )
+    }
+    const pointOf = async (at: number) => {
+      const box = (await button(at).boundingBox())!
+      return [box.x + box.width / 2, box.y + box.height / 2] as const
+    }
+
+    for (let at = 0; at < 4; at += 1) {
+      const before = await places()
+      expect(await page.evaluate(() => window.scrollY), 'the check scrolled, so a move could be hidden').toBe(0)
+      await page.mouse.click(...(await pointOf(at)))
+      await expect(button(at)).toHaveText(/Left out/i)
+      const after = await places()
+      expect(after, `leaving out copy ${at + 1} moved a photograph or a button: ${JSON.stringify(before)} to ${JSON.stringify(after)}`).toEqual(before)
+    }
+
+    const point = await pointOf(0)
+    await page.mouse.click(...point)
+    await expect(button(0)).toHaveText(/Leave out/i)
+    await page.mouse.click(...point)
+    await expect(button(0), 'the second press at the same spot did not reach the same button').toHaveText(/Left out/i)
+  })
+}
+
+test('a wrapped set name on a card line ends on its dot', async ({ page }) => {
+  /* Twice the long name: the check's line is wide, and once is not sure to wrap in it. */
+  const long = (index: number) => tie(index, [
+    tieRow('9300061', 'Ahri, Nine-Tailed Fox', '255/298', `${LONG_SET} ${LONG_SET}`, 'Rare', '0.68'),
+    tieRow('9300062', 'Ahri, Nine-Tailed Fox', '255/298', ORGANIZED, 'Promo', '90.36'),
+  ])
+  await open(page, [long(1), long(2)])
+  await setViewport(page, { width: 820, height: DESK.height })
+  await clarify(page, 'Promo')
+  await groupPress(page, 2).click()
+  await settleFonts(page)
+  await settleAnimations(page)
+
+  const dots = await page.locator('.review-group .bn-cardline-set').evaluateAll((sets) =>
+    sets.flatMap((set) => {
+      const dot = set.parentElement!.querySelector('.bn-sep')
+      const range = document.createRange()
+      range.selectNodeContents(set)
+      const lines = [...range.getClientRects()]
+      if (dot === null || lines.length < 2) return []
+      const last = lines[lines.length - 1]!
+      const at = dot.getBoundingClientRect()
+      const middle = at.top + at.height / 2
+      return [middle > last.top && middle < last.bottom && at.left >= last.right - 1 && at.left - last.right < 12]
+    }),
+  )
+  expect(dots.length, 'no set name wraps here, so this case proves nothing').toBeGreaterThan(0)
+  expect(dots, 'a wrapped set name\'s dot does not follow its last word').toEqual(dots.map(() => true))
+})
+
+/* Over the check, the header's lists close on nothing: Enter is the answer's, and does not open the list again. */
+for (const [list, trigger] of [['Clarify', /^Clarify/], ['Work one reason at a time', /^Work one reason at a time/]] as const) {
+  test(`the ${list} list closed over the check keeps no focus, and Enter answers the group`, async ({ page }) => {
+    const sent = await open(page, WITH_UNLISTED)
+    await stubGroupAnswer(page, sent)
+    await clarify(page, 'Promo')
+    await page.keyboard.press('g')
+    await expect(page.locator('.review-group')).toBeVisible()
+
+    const press = page.getByRole('button', { name: trigger })
+    await press.click()
+    await expect(page.getByRole('dialog', { name: list })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: list })).toBeHidden()
+    await afterPaint(page)
+    await expect.soft(press, 'the closed list gave the focus back to its control').not.toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await expect.poll(() => writes(sent).length, 'Enter on the check did not answer the group').toBe(1)
+    await expect(page.getByRole('dialog', { name: list }), 'Enter opened the list again').toBeHidden()
+  })
+}
+
+test('no double press and no doubled key writes a clarified group past its check', async ({ page }) => {
+  const sent = await open(page, TIES)
+  await stubGroupAnswer(page, sent)
+  await clarify(page, 'Promo')
+
+  await expect(groupPress(page, 4)).toBeVisible()
+  await groupPress(page, 4).dblclick()
+  await expect(page.locator('.review-group')).toBeVisible()
+  await afterPaint(page)
+  expect(writes(sent), 'a double press wrote past the check').toEqual([])
+
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.review-group')).toHaveCount(0)
+  await page.keyboard.press('g')
+  await page.keyboard.press('g')
+  await expect(page.locator('.review-group')).toBeVisible()
+  await afterPaint(page)
+  expect(writes(sent), 'a doubled key wrote past the check').toEqual([])
+
+  /* Enter on a button of the check that is not the answer does that button's own act. */
+  const leaveOut = page.locator('.review-group-cell').first().getByRole('button', { name: /Leave out/i })
+  await leaveOut.focus()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  expect(writes(sent), 'Enter on Leave Out answered the group').toEqual([])
+  await expect(page.locator('.review-group-cell').first().getByRole('button', { name: /Left out/i })).toBeVisible()
+  await expect(
+    page.locator('.review-group-cell').first().getByRole('button', { name: /Left out/i }),
+    'a keyboard press on Leave Out lost its place',
+  ).toBeFocused()
+
+  await page.getByRole('button', { name: /One at a time/ }).focus()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  expect(writes(sent), 'Enter on One at a time answered the group').toEqual([])
+  await expect(page.locator('.review-group')).toHaveCount(0)
+})
+
+/* The second click of a double press must not put the copy back, or the next answer takes it. */
+for (const hand of [{ name: 'by mouse', width: 1440, touch: false }, { name: 'by two taps', width: 820, touch: true }]) {
+  test.describe(`a double press on Leave Out ${hand.name}`, () => {
+    test.use({ hasTouch: hand.touch })
+
+    test(`a double press ${hand.name} at ${hand.width} leaves the copy out, and the next Enter answers without it`, async ({ page }) => {
+      const sent = await open(page, TIES)
+      await stubGroupAnswer(page, sent)
+      await setViewport(page, { width: hand.width, height: DESK.height })
+      await clarify(page, 'Promo')
+      await groupPress(page, 4).click()
+
+      const cell = page.locator('.review-group-cell').filter({ hasText: 'Ahri' })
+      const button = cell.getByRole('button', { name: /Leave out|Left out/i })
+      /* The locator's own press checks that nothing covers the button, and scrolls until nothing does. */
+      if (hand.touch) {
+        await button.tap()
+        await button.tap()
+      } else {
+        await button.dblclick()
+      }
+      await afterPaint(page)
+      await expect.soft(button, 'the second press of a double press put the copy back').toHaveText(/Left out/i)
+
+      await page.keyboard.press('Enter')
+      await expect.poll(() => writes(sent).length, 'Enter after a double press on Leave Out did not answer the group').toBe(1)
+      const body = writes(sent)[0]!.body as { answers: { index: number; sku: string }[] }
+      expect(body.answers.map((one) => `${one.index}:${one.sku}`).sort(), 'the answer took the left-out copy').toEqual([
+        '2:9300021',
+        '3:9300031',
+        '6:9300021',
+      ])
+    })
+  })
+}
+
+test('an Enter held from the press that opened the check does not answer the group, and a fresh Enter does', async ({ page }) => {
+  const sent = await open(page, TIES)
+  await stubGroupAnswer(page, sent)
+  await clarify(page, 'Promo')
+
+  await groupPress(page, 4).focus()
+  await page.keyboard.down('Enter')
+  await expect(page.locator('.review-group')).toBeVisible()
+  /* A second keydown with no keyup between is the repeat of a held key. */
+  await page.keyboard.down('Enter')
+  await afterPaint(page)
+  expect(writes(sent), 'a held Enter wrote past the check').toEqual([])
+  await page.keyboard.up('Enter')
+
+  await page.keyboard.press('Enter')
+  await expect.poll(() => writes(sent).length, 'a fresh Enter on the check answers it').toBe(1)
+})
+
+test('Leave out takes a copy out of the answer, and the write carries the kept listings and the facts', async ({ page }) => {
+  const sent = await open(page, WITH_UNLISTED)
+  await stubGroupAnswer(page, sent)
+  await clarify(page, 'Promo')
+  await groupPress(page, 4).click()
+
+  const check = page.locator('.review-group')
+  const cells = page.locator('.review-group-cell')
+
+  /* With every copy left out, the check says so and counts no zero. */
+  await expect(cells).toHaveCount(4)
+  for (let at = 0; at < 4; at += 1) await cells.nth(at).getByRole('button', { name: /Leave out/i }).click()
+  await expect.soft(check.getByRole('heading', { level: 2 }), 'the title of an empty answer').toHaveText('Every Card Is Left Out')
+  await expect.soft(page.locator('.review-group-confirm'), 'the button of an empty answer').toContainText('No Card to Answer')
+  await expect(page.locator('.review-group-confirm')).toBeDisabled()
+  await expect.soft(check, 'the check counts zero cards').not.toContainText(/all 0/i)
+  /* The words that keep a room unseen stay in the text, so these read what is drawn. */
+  const drawn = { useInnerText: true }
+  const stays = 'Every card stays in the queue, with every listing it had.'
+  await expect.soft(check, 'a sentence still says that a press answers').not.toContainText(/press answers/i, drawn)
+  await expect.soft(check).toContainText('No card is answered', drawn)
+  await expect.soft(check.getByText(stays), 'the bar does not say that every card stays').toBeVisible()
+  await expect.soft(page.locator('.review-group-confirm'), 'the off button does not say why').toHaveAccessibleDescription(stays)
+  for (let at = 0; at < 4; at += 1) {
+    await expect.soft(cells.nth(at), 'a left-out photograph still says a listing is ruled out').not.toContainText('Ruled out', drawn)
+  }
+  for (const name of ['Ahri', 'Blue Sentinel', 'Lillia']) {
+    await expect.soft(check.getByRole('row').filter({ hasText: name }), `the left-out ${name} line still shows an amount`).not.toContainText('$', drawn)
+  }
+  for (let at = 0; at < 4; at += 1) await cells.nth(at).getByRole('button', { name: /Left out/i }).click()
+
+  await cells.filter({ hasText: 'Ahri' }).getByRole('button', { name: /Leave out/i }).click()
+
+  await expect(check).toContainText('Answer all 3 together?')
+  await expect(page.locator('.review-group-confirm')).toContainText('Answer all 3 together')
+  await expect(check.getByRole('row').filter({ hasText: 'Ahri' })).toContainText(/left out/i)
+  await expect(check).toContainText('$4.30')
+  await expect(check, 'the sum still counts the left-out copy').not.toContainText('$4.98')
+
+  /* Enter after a pointer press on Leave Out is the answer's, not a second press that puts the copy back. */
+  await page.keyboard.press('Enter')
+  await expect.poll(() => writes(sent).length, 'Enter after a click on Leave Out did not answer the kept cards').toBe(1)
+  const body = writes(sent)[0]!.body as { answers: { index: number; sku: string }[]; facts?: unknown }
+  expect(body.answers.map((one) => `${one.index}:${one.sku}`).sort()).toEqual(['2:9300021', '3:9300031', '6:9300021'])
+  expect(body.facts, 'the route is not told which facts chose the listings').toEqual([{ field: 'rarity', value: 'Promo' }])
+})
+
+test('the receipt of a clarified group says the count and the clarification, and Undo takes every card back', async ({ page }) => {
+  const sent = await open(page, TIES)
+  await stubGroupAnswer(page, sent)
+  await clarify(page, 'Promo')
+  await groupPress(page, 4).click()
+  await page.locator('.review-group-cell').filter({ hasText: 'Lillia' }).getByRole('button', { name: /Leave out/i }).click()
+  await page.locator('.review-group-confirm').click()
+
+  const receipt = page.locator('.review-receipt')
+  await expect(receipt).toContainText('Answered all 3 together')
+  await expect(receipt).toContainText(/Not Promo|1 clarification/i)
+  await expect(receipt, 'the receipt shows a reason code').not.toContainText('set_ambiguous')
+
+  await receipt.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => reversals(sent).sort()).toEqual(['/review/2/1/answer', '/review/2/2/answer', '/review/2/6/answer'])
+
+  /* The copy that was left out is under the facts again, so the header offers every copy and rules its listings out. */
+  await expect(groupPress(page, 4), 'the left-out copy stayed outside the facts after Undo').toBeVisible()
+  await groupPress(page, 4).click()
+  const lillia = page.locator('.review-group').getByRole('row').filter({ hasText: 'Lillia' })
+  await expect(lillia).toContainText('$90.36')
+  await expect(lillia).not.toContainText(/left out/i)
+})
+
+test('a refused clarified group says what the server said, keeps the check, and offers the reload', async ({ page }) => {
+  await open(page, TIES)
+  const place = 'Box 2, Section 1, Card 1'
+  const message =
+    '1 of 4 cards refused, so the whole group is refused and nothing was written. Reload the queue and filter again — the store has ' +
+    `moved past the screen that drew this group. ${place} has already been answered and is no longer in a queue. Reload the queue — ` +
+    'the answer may have come from the other device.'
+  await page.route(/\/group-answer$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'group_entry_refused', message, data: { stale: true } } }) }),
+  )
+  await clarify(page, 'Promo')
+  await groupPress(page, 4).click()
+  await page.locator('.review-group-confirm').click()
+
+  const refusal = page.locator('.review-refusal')
+  await expect(refusal).toContainText(place)
+  await expect(refusal.getByRole('button', { name: /Reload the Queue/ })).toBeVisible()
+  await expect(page.locator('.review-group-cell'), 'a refused group dropped a card').toHaveCount(4)
+  await expect(page.locator('.review-receipt'), 'a refused group drew a receipt').toHaveCount(0)
+})
+
+test('a clarification lasts for this sitting only, and a card that comes later is not swept up', async ({ page }) => {
+  await open(page, TIES)
+  const later = [...TIES, ahri(7)]
+  let queue: Entry[] = TIES
+  await page.route(/\/queues$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ review: queue, parked: [] }) }),
+  )
+  const stored = async () =>
+    JSON.stringify([(await page.context().storageState()).origins, await page.evaluate(() => Object.entries(sessionStorage).sort())])
+  await expect(clarifyTrigger(page), 'Review has no Clarify control').toBeVisible()
+  const before = await stored()
+
+  await clarify(page, 'Promo')
+  await expect(groupPress(page, 4)).toBeVisible()
+  expect(await stored(), 'a fact was stored on the device').toBe(before)
+
+  queue = later
+  await page.keyboard.press('r')
+  await expect(page.getByRole('button', { name: /Queue, 6/i })).toBeVisible()
+  await expect(groupPress(page, 5), 'a card that came later was swept up by an old fact').toHaveCount(0)
+
+  await page.reload()
+  await expect(page.locator('.review-card')).toBeVisible()
+  await expect(page.locator(VIEW), 'a fact outlived a reload').not.toContainText('Ruled out')
+  await expect(groupPress(page, 5)).toHaveCount(0)
+  await expect(groupPress(page, 4)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Remove.*Not Promo/i })).toHaveCount(0)
+})
+
+test('a parked card, or a card whose two readings disagree, is never counted by a fact and never answered with the group', async ({ page }) => {
+  const pick = { name: 'Ahri, Alluring', number: '066/298', set: 'Origins', reason: 'the name differs' }
+  /* Each held card has the same two rows as `ahri`, so only its hold keeps the fact off it. */
+  const found = ahri(14)
+  const held: Entry[] = [
+    { ...ahri(10), reason: 'name_disputed' },
+    { ...ahri(11), reason: 'free_reader_disagrees' },
+    { ...ahri(12), reason: 'readers_disagree' },
+    { ...ahri(13), reason: 'low_confidence', read: { ...ahri(13).read, matcher_pick: pick } },
+    { ...found, candidates: found.candidates.map((row, at) => ({ ...row, found_by: at === 0 ? ('number' as const) : ('name' as const) })) },
+  ]
+  /* `low_confidence` with no second reader's pick is an ordinary tie, and a fact does answer it. */
+  const unsure: Entry = { ...ahri(9), reason: 'low_confidence' }
+  /* A held card heads the queue, so it is the card on the screen. */
+  const sent = await open(page, [...held, ...TIES, unsure], [ahri(8)])
+  await stubGroupAnswer(page, sent)
+  await openClarify(page)
+  await expect.soft(choice(page, 'Promo'), 'a parked card or a card with two readings is counted').toContainText(/5 ready/)
+  await choice(page, 'Promo').click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.review-candidate')).toHaveCount(2)
+  await expect.soft(page.locator('.review-candidate').filter({ hasText: 'Ruled out' }), 'a card with two readings has a listing ruled out').toHaveCount(0)
+
+  await page.getByRole('button', { name: /Answer all \d+ together/i }).click()
+  await page.locator('.review-group-confirm').click()
+  await expect.poll(() => writes(sent).length).toBe(1)
+  const answered = (writes(sent)[0]!.body as { answers: { index: number }[] }).answers.map((one) => one.index)
+  expect(answered.sort((a, b) => a - b), 'the group holds a card that a fact must not answer').toEqual([1, 2, 3, 6, 9])
 })
