@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import tempfile
 from pathlib import Path
 
@@ -116,6 +117,30 @@ def _lot_names_carry_the_central_day(c: Checks, rng) -> None:
             _status, body = codes_routes.do_codes_lot({"box": 20, "confirm": True})
             c.equal(body.get("lot_id"), f"lot-{day}-box20",
                     f"a lot built at {wall} Central with no name carries {day}")
+
+
+def _code_answers_count_in_words(c: Checks, rng) -> None:
+    """A sentence about reserved codes says `1 code` or `2 codes`, never `code(s)`."""
+    from codes import ledger
+    from server import codes_routes
+
+    for count, words in ((1, r"\b1 code\b"), (2, r"\b2 codes\b")):
+        presses = (
+            ("a reserved export", codes_routes.do_codes_export, {"lane": "bulk", "confirm": True, "order_id": "T8-ORDER"}),
+            ("a lot preview", codes_routes.do_codes_lot, {"box": 20}),
+            ("a built lot", codes_routes.do_codes_lot, {"box": 20, "confirm": True}),
+        )
+        for label, press, payload in presses:
+            with isolated_home():
+                ledger.write([
+                    ledger.Entry(code=_a_code(rng), box=20, index=at, product="booster") for at in range(1, count + 1)
+                ])
+                _status, body = press(payload)
+                note = str(body.get("note"))
+                c.ok(
+                    re.search(words, note) is not None and "(s)" not in note,
+                    f"{label} of {count} counts its codes in words that fit, with no (s)",
+                )
 
 
 def _scan_after_a_renumber(c: Checks, rng) -> None:
@@ -602,5 +627,6 @@ def run() -> Result:
          "makes true")
 
     _lot_names_carry_the_central_day(c, rng)
+    _code_answers_count_in_words(c, rng)
 
     return c.result()
