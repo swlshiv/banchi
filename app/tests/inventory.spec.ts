@@ -5625,7 +5625,8 @@ const READ_DAY = /\bAug(ust)? 20\b|\b20 Aug|\d+ (days?|months?)\b/i
 const NAMES_THE_HELD = /marked Held below/
 /** Match the store exists only once the live listings were fetched, so the fetch is named first. */
 const FETCH_THEN_MATCH = /press Fetch your live listings.*press Match the store/
-const RELEASE_PRESS = 'TCGplayer holds none of the copies given up — release'
+/** The press names how many copies it gives up, so its number follows each plan. */
+const RELEASE_PRESS = /^Release \d+ cop(y|ies) TCGplayer does not hold$/
 
 /** Each listing line says its state, and the held one stands first and the one that needs nothing last. */
 async function expectRowStates(within: Locator, where: string, gives: 'To Release' | 'Released') {
@@ -5678,15 +5679,97 @@ async function expectRowLayout(within: Locator, where: string) {
   expect.soft(seen.dotFirst, `a line of ${where} starts with a dot`).toEqual([])
 }
 
+/** Narrows `frame` a few px at a time. A phrase stands on one line at every width where `room` (inside `frame`, or
+ *  `frame` itself) is wide enough to hold it. */
+async function expectPhrasesWhole(frame: Locator, room: string | null, phrases: readonly string[], where: string) {
+  const seen = await frame.evaluate(
+    (node, { room, phrases }) => {
+      const host = node as HTMLElement
+      const space = room === null ? host : host.querySelector<HTMLElement>(room)!
+      const texts: Text[] = []
+      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) texts.push(walker.currentNode as Text)
+      /* A no-break space reads as a space, one character for one, so the offsets hold. */
+      const all = texts.map((text) => text.data).join('').replace(/\u00a0/g, ' ')
+      const point = (at: number, end: boolean): [Text, number] => {
+        let left = at
+        for (const text of texts) {
+          if (left < text.length || (end && left === text.length)) return [text, left]
+          left -= text.length
+        }
+        throw new Error(`no text at ${at}`)
+      }
+      const lines = (from: number, to: number) => {
+        const range = document.createRange()
+        range.setStart(...point(from, false))
+        range.setEnd(...point(to, true))
+        const found: DOMRect[] = []
+        for (const rect of Array.from(range.getClientRects()))
+          if (rect.width > 0.5 && !found.some((line) => rect.top < line.bottom - 1 && rect.bottom > line.top + 1)) found.push(rect)
+        return found.length
+      }
+      const wanted = phrases.map((phrase) => {
+        const probe = document.createElement('span')
+        probe.style.cssText = 'position:absolute;white-space:nowrap'
+        probe.textContent = phrase
+        space.append(probe)
+        const width = probe.getBoundingClientRect().width
+        probe.remove()
+        const from = all.indexOf(phrase)
+        return { phrase, width, from, to: from + phrase.length }
+      })
+      const out = { missing: wanted.filter((w) => w.from < 0).map((w) => w.phrase), judged: 0, wrapped: 0, broken: [] as string[] }
+      if (out.missing.length > 0) return out
+      for (let max = Math.ceil(host.getBoundingClientRect().width); max >= 120; max -= 2) {
+        host.style.maxWidth = `${max}px`
+        if (lines(0, all.length) > 1) out.wrapped += 1
+        for (const { phrase, width, from, to } of wanted) {
+          if (space.clientWidth < width + 2) continue
+          out.judged += 1
+          if (lines(from, to) > 1) {
+            const r = document.createRange()
+            r.setStart(...point(from, false))
+            r.setEnd(...point(to, true))
+            const rects = Array.from(r.getClientRects()).map((x) => `${Math.round(x.left)},${Math.round(x.top)},${Math.round(x.width)}x${Math.round(x.height)}`)
+            const holder = r.startContainer.parentElement!
+            out.broken.push(`${phrase} at ${max}px room ${space.clientWidth} needs ${Math.round(width)} holder ${holder.className || holder.tagName} ${getComputedStyle(holder).display} ${Math.round(holder.getBoundingClientRect().width)} [${rects.join(' | ')}]`)
+          }
+        }
+      }
+      host.style.maxWidth = ''
+      return out
+    },
+    { room, phrases },
+  )
+  expect(seen.missing, `control: ${where} does not hold these words`).toEqual([])
+  expect(seen.judged, `control: ${where} was never wide enough to judge`).toBeGreaterThan(0)
+  expect(seen.wrapped, `control: ${where} never wrapped`).toBeGreaterThan(0)
+  expect.soft(seen.broken.slice(0, 3).join('; '), `a box name of ${where} breaks across two lines`).toBe('')
+}
+
+/** Two more boxes with spaced names, short enough to fit a line whole. */
+const NAMED_BOXES = [
+  { ...HELD_BOXES.boxes[1]!, box: 9, name: 'BOX 2 ROW 4' },
+  { ...HELD_BOXES.boxes[1]!, box: 11, name: 'RED BIN 7' },
+]
+const SHARED_WITH = [{ box: 7, copies: 1 }, { box: 9, copies: 9 }, { box: 11, copies: 2 }]
+const NAMES_AND_COUNTS = ['BOX 2 ROW 4 (9)', 'RED BIN 7 (2)']
+
+/** The names beside the held listing's other boxes, each whole with its count. */
+async function expectNamesWhole(within: Locator, where: string) {
+  const line = within.locator('.boxops-line').filter({ hasText: '8937371' }).locator('.boxops-line-text')
+  await expectPhrasesWhole(line, '.boxops-line-facts', NAMES_AND_COUNTS, where)
+}
+
 for (const width of [1440, 820]) {
   test(`a listing held for its live copies says what works, before the Release and on its receipt, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     /* A long box name and a held listing shared with it: its facts and its reading date wrap. */
     const far = { ...HELD_BOXES.boxes[1]!, name: 'ME01 spares on the top shelf by the window' }
-    await open(page, { boxes: [HELD_BOXES.boxes[0]!, far] })
+    await open(page, { boxes: [HELD_BOXES.boxes[0]!, far, ...NAMED_BOXES] })
     /* A listing that neither gives up a copy nor is held, sent first, so the held one has to be moved up. */
     const idle = { sku: '8937999', condition: 'Near Mint', copies_here: 1, before: { staged: 1 }, releases: {}, after: { staged: 1 }, still_held: false, also_in_boxes: [] }
-    const listings = [idle, ...PLAN.listings.map((row) => (row.still_held ? { ...row, also_in_boxes: [{ box: 7, copies: 1 }] } : row))]
+    const listings = [idle, ...PLAN.listings.map((row) => (row.still_held ? { ...row, also_in_boxes: SHARED_WITH } : row))]
     await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: { ...PLAN, skus: 4, listings } }))
     await page.route(/\/boxes\/\d+\/listings\/release$/, (route) =>
       route.fulfill({
@@ -5704,6 +5787,7 @@ for (const width of [1440, 820]) {
     await expect.soft(panel, 'the plan’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
     await expectRowStates(panel, 'the plan', 'To Release')
     await expectRowLayout(panel, 'the plan')
+    await expectNamesWhole(panel, 'the plan')
 
     await panel.getByRole('button', { name: RELEASE_PRESS }).click()
     const receipt = page.locator('.boxops-receipt')
@@ -5715,6 +5799,8 @@ for (const width of [1440, 820]) {
     await expect.soft(receipt, 'the receipt’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
     await expectRowStates(receipt, 'the receipt', 'Released')
     await expectRowLayout(receipt, 'the receipt')
+    await expectNamesWhole(receipt, 'the receipt')
+    await expect.soft(receipt.locator('.bn-notice'), 'a receipt that says the box is still held is not drawn as a warning').toHaveClass(/\bbn-notice-warn\b/)
   })
 }
 
@@ -5737,6 +5823,18 @@ test('a listing freed past the copies of its box is not put down to a card close
   const panel = page.locator('.boxops-confirm')
   await expect(panel, 'control: the plan is drawn').toContainText('8937200')
   await expect(panel).not.toContainText('closed on Review')
+
+  /* The press counts the copies that the plan gives up, not the 3 cards the box lists. The receipt of a Release that
+     freed the box is drawn as done. */
+  const fire = panel.getByRole('button', { name: RELEASE_PRESS })
+  await expect.soft(fire, 'the press does not say how many copies the plan gives up').toHaveText('Release 10 copies TCGplayer does not hold')
+  await page.route(/\/boxes\/\d+\/listings\/release$/, (route) =>
+    route.fulfill({
+      json: { box: 2, released: 1, listings: ALL_FREED_PLAN.listings, skus: ['8937200'], given_up: { staged: 10 }, still_held: [], frees_box: true, also_in_boxes: [], listings_after: {} },
+    }),
+  )
+  await fire.click()
+  await expect(page.locator('.boxops-receipt .bn-notice'), 'control: a Release that freed the box is drawn as done').toHaveClass(/\bbn-notice-ok\b/)
 })
 
 for (const hold of [
@@ -5770,6 +5868,42 @@ test('a Release that was written and never answered still says so on the sheet t
   await expect(sheet.getByRole('button', { name: /Release the listing hold/ }), 'control: the box was read again').toHaveCount(0)
   await expect(sheet, 'the sheet lost the failure with its Release row').toContainText(/did not confirm/i)
 })
+
+/* The store wrote the Release, the reply was lost, and the live listing keeps the box held. */
+for (const reread of ['answers', 'is held open', 'fails'] as const) {
+  test(`a lost Release that leaves the box held draws no row of the old plan when the read after it ${reread}`, async ({ page }) => {
+    let written = false
+    const left = { boxes: HELD_BOXES.boxes.map((record) => (record.listed === 0 ? record : { ...record, listed: 1 })) }
+    await open(page, () => (written ? left : HELD_BOXES))
+    await page.route(/\/boxes\/\d+\/listings$/, async (route) => {
+      if (!written) return route.fulfill({ json: PLAN })
+      if (reread === 'answers') return route.fulfill({ json: ALL_HELD_PLAN })
+      if (reread === 'fails') return route.fulfill({ status: 500, json: { error: { code: 'store_unavailable', message: 'The store did not answer.' } } })
+      /* held open: never answered */
+    })
+    await page.route(/\/boxes\/\d+\/listings\/release$/, (route) => {
+      written = true
+      return route.abort('failed')
+    })
+    await openBoxOps(page)
+    const sheet = page.locator('.boxops-sheet')
+    const panel = sheet.locator('.boxops-confirm')
+    await sheet.getByRole('button', { name: /Release the listing hold/ }).click()
+    await expect(panel.locator('.boxops-line').filter({ hasText: 'To Release' }), 'control: the plan has rows to release').toHaveCount(2)
+    await panel.getByRole('button', { name: RELEASE_PRESS }).click()
+
+    await expect(panel, 'control: the sheet says the store did not confirm it').toContainText(/did not confirm/i)
+    await expect(sheet.getByRole('button', { name: /Release the listing hold on 1 card/ }), 'control: the box is still held').toBeVisible()
+    await expect.soft(panel.locator('.boxops-line').filter({ hasText: 'To Release' }), 'a row of the old plan still says To Release').toHaveCount(0)
+    await expect.soft(panel.getByRole('button', { name: RELEASE_PRESS }), 'the press is still offered for copies already given up').toHaveCount(0)
+    if (reread === 'fails') await expect.soft(panel, 'nothing says the way on').toContainText('Reload the page')
+    if (reread === 'answers') {
+      await expect.soft(panel.locator('.boxops-line'), 'the sheet does not draw what the store holds now').toHaveText([/Held.*8937371/])
+      await expect.soft(panel, 'nothing says the way on').toContainText('Check Listing-held above')
+      await expectPhrasesWhole(panel.locator('.bn-notice-title').filter({ hasText: /did not confirm/i }), null, ['ME01 commons'], 'the lost-release title')
+    }
+  })
+}
 
 // ----------------------------------------------------------- photo reclamation (D89)
 
