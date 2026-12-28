@@ -873,8 +873,9 @@ def _row(counts: dict) -> str:
 
 
 # `detail=paid` over three keys, measured on the build: equal at S and 2S. One of them is the
-# set-aside look, one select per chunk of keys.
-DETAIL_PAID_SQL = 8
+# set-aside look, one select per chunk of keys. The rows' section and card numbers come from a walk of
+# their boxes only.
+DETAIL_PAID_SQL = 10
 
 
 def _detail_read(checks: Checks, size: int) -> tuple:
