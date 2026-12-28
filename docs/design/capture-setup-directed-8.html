@@ -230,6 +230,8 @@ button.crow:hover{background:var(--bn-hover)}
 .claims.long .gridcol{flex:1}
 .foot-row{flex:none;display:grid;grid-template-columns:112px minmax(0,1fr);gap:var(--in)}
 .foot-row .bn-btn:first-child:last-child{grid-column:1 / -1}
+.foot-row .bn-btn.quiet{background:transparent;box-shadow:inset 0 0 0 1px var(--bn-line);color:var(--bn-ink-2)}
+.foot-row .bn-btn.quiet:hover:not(:disabled){background:var(--bn-hover)}
 
 /* a window shorter than the drawn one: the number and the rows give up the height, nothing is cut */
 @media (max-height:899px){
@@ -270,7 +272,6 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .frame.halt{box-shadow:0 0 0 4px var(--bn-stage-danger)}
 .frame.look{box-shadow:0 0 0 4px var(--bn-stage-warn)}
 .frame.halt .corner,.frame.look .corner{display:none}
-:root[data-theme='dark'] .frame.watch{box-shadow:0 0 0 2px var(--bn-stage-ok),0 0 56px -8px color-mix(in srgb,var(--bn-stage-ok) 55%,transparent)}
 :root[data-theme='dark'] .frame.halt{box-shadow:0 0 0 4px var(--bn-danger),0 0 64px -6px color-mix(in srgb,var(--bn-danger) 75%,transparent)}
 :root[data-theme='dark'] .frame.look{box-shadow:0 0 0 4px var(--bn-warn),0 0 64px -6px color-mix(in srgb,var(--bn-warn) 65%,transparent)}
 .note{display:flex;flex-direction:column;align-items:center;gap:var(--bn-4)}
@@ -339,6 +340,7 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .divc .pic span{font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
 .divc .pic b{font:800 var(--bn-fs-4xl)/1 var(--bn-font-display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .ghost i{display:block;aspect-ratio:330/461;border-radius:var(--bn-r-sm);border:1.5px dashed var(--bn-line-strong)}
+.ghost::after{content:'';width:24px;height:8px;margin:7px 0 0 2px;border-radius:var(--bn-r-sm);background:var(--bn-line)}
 
 .scrim{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bn-stage-bg) 68%,transparent)}
 .dialog{width:440px;max-width:calc(100vw - 32px);padding:var(--bn-5);border-radius:var(--bn-r-xl);background:var(--bn-surface);box-shadow:var(--bn-shadow-3);display:grid;grid-template-columns:96px minmax(0,1fr);gap:var(--bn-4)}
@@ -688,7 +690,7 @@ function claims(){
 const chosen=()=>S.box!==null||!!S.claims['Set Hint']||S.claims.Finish.length>0||S.claims.Rarity.length>0||S.claims.Game!==DEFAULT_GAME;
 const clearPress=()=>S.before&&!chosen()
   ?`<button class="bn-btn bn-btn-lg" data-act="unclear" data-fk="clear">Undo Clear</button>`
-  :`<button class="bn-btn bn-btn-lg" data-act="ask:clear" data-fk="clear" ${chosen()?'':'disabled'}>Clear</button>`;
+  :`<button class="bn-btn bn-btn-lg quiet" data-act="ask:clear" data-fk="clear" ${chosen()?'':'disabled'}>Clear</button>`;
 const review=()=>S.box===null?'':`<button class="bn-btn bn-btn-lg review" data-fk="review">${icon('inbox')}Review${kbd(',Q')}</button>`;
 const foot=()=>`<div class="foot-row">${clearPress()}${review()}</div>`;
 
@@ -751,7 +753,7 @@ function lastPanel(){
   const pic=c?`<button class="lpic" data-act="zoom" data-fk="zoom" aria-label="${zoom?'Smaller':'Larger'} photo of Card ${c.n}" data-i="0"><img src="${src(c.photo)}" alt="${c.name}"></button>`:'<span class="lpic blank" role="img" aria-label="Nothing captured yet"></span>';
   return `<section class="bn-panel lastpanel ${zoom?'zoom':''}" aria-label="Last capture"><div class="ph"><span class="bn-label">Last Capture</span>${c?'<span class="bn-pill bn-pill-ok end">Saved</span>':''}</div>
     <div class="lastbody">${pic}<div class="lplace">${place(c,tags)}</div>
-      <div class="acts-row"><input class="bn-input" data-fk="notefield" placeholder="Add a note…" aria-label="Note on the last capture" ${c?'':'disabled'}><button class="bn-btn" data-act="undo" data-fk="undo" data-i="0" ${c?'':'disabled'}>Undo${kbd('U')}</button><button class="bn-icon-btn" data-act="ask:0" data-fk="drop:0" title="Remove just this card" aria-label="Remove just ${c?'Card '+c.n:'this card'}" ${c?'':'disabled'}>${icon('trash',16)}</button></div>
+      <div class="acts-row"><input class="bn-input" data-fk="notefield" placeholder="Add a note…" aria-label="Note on the last capture" value="${c&&c.note?c.note.replace(/&/g,'&amp;').replace(/"/g,'&quot;'):''}" ${c?'':'disabled'}><button class="bn-btn" data-act="undo" data-fk="undo" data-i="0" ${c?'':'disabled'}>Undo${kbd('U')}</button><button class="bn-icon-btn" data-act="ask:0" data-fk="drop:0" title="Remove just this card" aria-label="Remove just ${c?'Card '+c.n:'this card'}" ${c?'':'disabled'}>${icon('trash',16)}</button></div>
     </div></section>`;
 }
 /* The cards before the last one, newest first. A divider card stands where the sitting crossed a section or a box. */
@@ -986,8 +988,9 @@ function mark(e){
 }
 document.addEventListener('mouseover',mark);
 document.addEventListener('focusin',e=>{ if(byKey)mark(e); });
-/* The box list filters as he types; Enter takes the lit row. */
+/* The box list filters as he types; Enter takes the lit row. A note stays with its card. */
 document.addEventListener('input',e=>{
+  if(e.target.dataset.fk==='notefield'){ newest().note=e.target.value; return; }
   if(e.target.id!=='boxq')return;
   const q=e.target.value.trim().toLowerCase(), opts=[...document.querySelectorAll('.inline .opt')];
   let lit=false;
@@ -998,6 +1001,12 @@ document.addEventListener('mousedown',()=>{byKey=false;});
 document.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase(), el=document.activeElement;
+  /* Another set code: Enter takes it; the row says if it names no set. */
+  if(el&&el.dataset.fk==='setq'){
+    if(k==='enter'&&el.value.trim()){ e.preventDefault(); S.claims['Set Hint']=el.value.trim().toUpperCase().replace(/[<>&]/g,''); S.open=null; render(); document.querySelector('[data-fk="Set Hint"]')?.focus(); }
+    else if(k==='escape'){ S.open=null; render(); document.querySelector('[data-fk="Set Hint"]')?.focus(); }
+    return;
+  }
   if(S.dialog!==null){
     if(k==='escape')act('cancel');
     else if(k==='enter'&&S.dialog==='clear'){ e.preventDefault(); if(!e.repeat)act('clear'); }
