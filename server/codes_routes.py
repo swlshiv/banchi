@@ -58,6 +58,10 @@ def _refuse(status: HTTPStatus, code: str, message: str):
     raise CodesRefusal(status, code, message)
 
 
+def _codes(n: int) -> str:
+    return f"{n} code" if n == 1 else f"{n} codes"
+
+
 def _entry_row(entry: ledger.Entry) -> dict:
     return {
         "code": entry.code,
@@ -274,9 +278,10 @@ def do_codes_export(payload: dict) -> Tuple[HTTPStatus, dict]:
     body["order_id"] = order_id
     body["buyer"] = buyer
     body["codes"] = [e.code for e in taken]
+    them = "it" if len(taken) == 1 else "them"
     body["note"] = (
-        f"{len(taken)} code(s) reserved against {order_id}. They will never be offered "
-        "again. Mark them delivered once the buyer has them."
+        f"{_codes(len(taken))} reserved against {order_id}. {'It' if len(taken) == 1 else 'They'} will never be "
+        f"offered again. Mark {them} delivered once the buyer has {them}."
     )
     return HTTPStatus.OK, body
 
@@ -359,8 +364,8 @@ def do_codes_lot(payload: dict) -> Tuple[HTTPStatus, dict]:
     if not confirm:
         body["sample"] = [e.code for e in taking[:5]]
         body["note"] = (
-            f"PREVIEW — nothing is reserved. Confirming assigns all {len(taking)} code(s) "
-            "to this lot permanently; a reserved code is never offered again."
+            f"PREVIEW — nothing is reserved. Confirming assigns {'' if len(taking) == 1 else 'all '}"
+            f"{_codes(len(taking))} to this lot permanently; a reserved code is never offered again."
         )
         return HTTPStatus.OK, body
 
@@ -398,7 +403,7 @@ def do_codes_lot(payload: dict) -> Tuple[HTTPStatus, dict]:
     # returned a thousand live codes inline would put them in every log and every devtools
     # network tab that ever watched this request. The screen links to the file instead.
     body["note"] = (
-        f"{lot.count} code(s) reserved to {lot.lot_id}. The manifest is at "
+        f"{_codes(lot.count)} reserved to {lot.lot_id}. The manifest is at "
         f"{written[lots.MANIFEST]} — send that file to the buyer."
     )
     return HTTPStatus.OK, body

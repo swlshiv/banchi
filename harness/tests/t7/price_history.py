@@ -1707,6 +1707,37 @@ def check_product_sheet_unsent_sku(checks: Checks) -> None:
                   f"a history the mirror cannot place is refused without the reader's own words, got {said}")
 
 
+def check_price_now_answers_the_reading_too(checks: Checks) -> None:
+    """`GET /pipeline/price-now` answers the card's market price AND the saved reading, when the archive is newer."""
+    from store.pricearchive import Bucket
+    from store.readings import KIND_RUN, Reading, Source
+
+    checks.note("")
+    checks.note("PRICE NOW — the saved reading comes back beside a newer archive price")
+    with isolated_home():
+        read_at = 1_700_000_000  # November 2023, older than the bucket below
+        with Store().write() as snapshot:
+            snapshot.archive.upsert({
+                f"{sku}:month:2026-09-10": Bucket(sku, 4242, "month", 1, "2026-09-10", "0.50", 5, 2, None, None, 0)
+                for sku in ("7700001", "7700002")
+            })
+            snapshot.readings.replace_source(
+                KIND_RUN, "t7-run", {"7700001": Reading("0.35", read_at, "t7-run", KIND_RUN, "Card")},
+                Source(KIND_RUN, "t7-run", read_at, 1),
+            )
+        prices = pipeline_routes.do_pipeline_price_now(["7700001", "7700002"])["prices"]
+        both = prices.get("7700001") or {}
+        checks.equal(
+            (both.get("market"), both.get("source"), both.get("reading")), ("0.50", "archive", "0.35"),
+            "a newer archive price is the answer, and the saved reading comes back beside it",
+        )
+        alone = prices.get("7700002") or {}
+        checks.equal(
+            (alone.get("market"), "reading" in alone), ("0.50", False),
+            "control: a SKU with no saved reading answers no reading",
+        )
+
+
 # ------------------------------------------------------------------ archive command (D219, D222)
 #
 # `./banchi archive` (`cli/cmd_pricearchive.py`) through `command()`, the same seam every CLI
@@ -1909,6 +1940,7 @@ CHECKS = (
     check_history_blocked_route,
     check_blocked_batch_is_refused_not_read,
     check_product_sheet_unsent_sku,
+    check_price_now_answers_the_reading_too,
     check_archive_preview_is_free,
     check_archive_write_never_deletes,
     check_archive_show_sku,

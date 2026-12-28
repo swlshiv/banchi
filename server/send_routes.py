@@ -86,6 +86,7 @@ from typing import Any, Callable, Dict, Iterator, List, NamedTuple, NoReturn, Op
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cli import cmd_emit, cmd_prices, cmd_reprice, resolve, runs  # noqa: E402
+from identify import sweep  # noqa: E402
 from pipeline import corpus, decisions, games, merge, reprice, sendguard, suggest, tcgcsv, worklist  # noqa: E402
 from server import pipeline_routes  # noqa: E402
 from server import tcg_session  # noqa: E402
@@ -94,7 +95,7 @@ from server import tcg_import  # noqa: E402
 from server.pipeline_routes import PipelineRefusal, json_line as _json_line  # noqa: E402
 from store import Store, files, master, postings, sendclaims  # noqa: E402
 from store import clock as store_clock  # noqa: E402
-from store.submissions import proc_start, process_alive  # noqa: E402
+from store.submissions import proc_start  # noqa: E402
 
 #: Where every send's receipt lives. Named once, in `cli/cmd_reprice.py`, because the lag guard
 #: there reads it too and a second spelling would be a second directory.
@@ -226,7 +227,7 @@ def _holder_alive(holder: Optional[dict]) -> bool:
     pid = holder.get("pid")
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
-    if not process_alive(pid):
+    if not sweep.pid_alive(pid):
         return False
     recorded = holder.get("proc_start")
     if not recorded:
