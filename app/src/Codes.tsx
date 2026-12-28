@@ -137,6 +137,19 @@ function boxNumber(value: string): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null
 }
 
+/** What a plan and a build both ask for. The lot's one field holds a box number for a physical
+ *  lot and a code count for a digital one, so it is sent only as the one it is. */
+function lotAsk(delivery: Delivery, venue: Venue, field: string): Parameters<typeof buildLot>[0] {
+  const physical = delivery === 'physical'
+  return {
+    scope: physical ? 'box' : 'count',
+    delivery,
+    venue,
+    box: physical ? boxNumber(field) : null,
+    count: physical ? null : Number(field) || null,
+  }
+}
+
 /* D218: this renders inside a native `<option>`, which is plain text only — no element can
    carry the seam, so this is a real sentence (a comma list) rather than a typed dot. */
 function boxLabel(box: BoxRecord): string {
@@ -545,21 +558,12 @@ export function Codes() {
   }, [lane, orderId, load])
 
   const planLot = useCallback(async () => {
-    const n = boxNumber(lotBox)
-    if (lotDelivery === 'physical' && n === null) return
+    if (lotDelivery === 'physical' && boxNumber(lotBox) === null) return
     setBusy(true)
     setPending('lot-plan')
     setLotBuilt(null)
     try {
-      setLotPlan(
-        await buildLot({
-          scope: lotDelivery === 'physical' ? 'box' : 'count',
-          delivery: lotDelivery,
-          venue: lotVenue,
-          box: n,
-          count: lotDelivery === 'digital' ? Number(lotBox) || null : null,
-        }),
-      )
+      setLotPlan(await buildLot(lotAsk(lotDelivery, lotVenue, lotBox)))
       setFailure(null)
     } catch (err) {
       setLotPlan(null)
@@ -571,16 +575,11 @@ export function Codes() {
   }, [lotBox, lotVenue, lotDelivery])
 
   const commitLot = useCallback(async () => {
-    const n = boxNumber(lotBox)
     setBusy(true)
     setPending('lot-commit')
     try {
       const done = await buildLot({
-        scope: lotDelivery === 'physical' ? 'box' : 'count',
-        delivery: lotDelivery,
-        venue: lotVenue,
-        box: n,
-        count: lotDelivery === 'digital' ? Number(lotBox) || null : null,
+        ...lotAsk(lotDelivery, lotVenue, lotBox),
         confirm: true,
         lotId: lotId.trim() || undefined,
       })
