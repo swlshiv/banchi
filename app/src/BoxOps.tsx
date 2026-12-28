@@ -2087,7 +2087,7 @@ function ReleaseListings({
             gave.length === 0 ? '.' : `, giving up ${gave.map(([stage, n]) => `${n} ${stageWords(stage)}`).join(', ')}.`
           }`}
         >
-          Nothing was deleted — these are counts, and sending the copies again brings them back.
+          Nothing was deleted — these are counts, and staging again re-establishes them.
           {receipt.frees_box ? null : (
             <>
               {' '}
