@@ -1591,8 +1591,24 @@ def check_card_named_mid_join(checks: Checks) -> None:
                 os.utime(export, (fresh, fresh))
             return resolved
 
+        from server import pipeline_routes
+
+        ran: dict = {}
+
+        def in_process(_argv, _timeout):
+            ran["join"] = _join_run(run_dir, export)
+            code, lines = ran["join"]
+            return code, "\n".join(map(str, lines))
+
         with mock.patch.object(resolve, "load", named_mid_join):
-            code1, say1 = _join_run(run_dir, export)
+            with mock.patch.object(pipeline_routes, "_run_sync", in_process):
+                answer = pipeline_routes.do_pipeline_step(runs.open_run(run_dir).directory.name, "join", {})
+            code1, say1 = ran["join"]
+            checks.ok(
+                bool(answer.get("sentence")),
+                "0. a join that was not recorded answers its own sentence for the screen",
+                repr((answer.get("ok"), answer.get("sentence"))),
+            )
             disk = runs.open_run(run_dir).manifest
             named = {e["cid"] for e in (disk.get("cards") or {}).values()}
             checks.ok(cid_at(*(int(n) for n in k2.split("/"))) in named, "(precondition) the reader named k2 into the run mid-join",
