@@ -29,7 +29,7 @@ env:
 
 jobs:
   # THE PICK, WHICH RUNS NO TEST. It needs nothing, so a check named `touched` exists from the start of the run: the merge tool
-  # reads that name, and each `run (ubuntu, ...)` check. `shards` is one string of spec paths per browser runner, and `parts`
+  # reads that name, and each `run (ubuntu, ...)` check. `shards` is the spec paths and the part (`shard`, or empty) of each browser runner, and `parts`
   # numbers the runners of the `parts` job: one per edited file the profile picks, at least one and three at most.
   touched:
     if: ${{ github.event.pull_request.draft }}
@@ -130,16 +130,18 @@ jobs:
           shard: ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # THE EDITED BROWSER SPECS, through the `specs` job of `try.yml`: the container, the pin check and the run have that one home.
+  # A heavy spec runs as parts, each alone on a runner (D328).
   browser:
     needs: [touched]
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.shards != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        specs: ${{ fromJSON(needs.touched.outputs.shards) }}
+        runner: ${{ fromJSON(needs.touched.outputs.shards) }}
     uses: $/.github/workflows/try.yml
     with:
-      specs: ${{ matrix.specs }}
+      specs: ${{ matrix.runner.specs }}
+      shard: ${{ matrix.runner.shard }}
 
   # WHAT RAN AND WHAT DID NOT, in the job summary. The unit, harness and self-test pick is read from the code the `run` jobs run,
   # in the claude-settings download, so a profile that gains test files is named here with no change to this file. The reasons in
@@ -181,7 +183,9 @@ jobs:
           if not os.environ.get("GITHUB_HEAD_REF", "").startswith(action.batch_prefix()):
               for part in action.mutate_guard.REPLAY_PROFILES["banchi"]["parts"].values():
                   modules += action.mutate_shared.edited_suites(".", "HEAD", part, files)
-          specs = ["app/" + spec for shard in json.loads(os.environ["SHARDS"] or "[]") for spec in shard.split()]
+          # A spec that ran in parts is on more than one runner, and is named once.
+          specs = list(dict.fromkeys("app/" + spec for runner in json.loads(os.environ["SHARDS"] or "[]")
+                                     for spec in runner["specs"].split()))
 
           lines = []
 
