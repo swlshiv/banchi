@@ -3265,7 +3265,7 @@ export function CaptureScreen() {
       // A note already on screen was said after the box was left, such as an S's, so it stands.
       setSectionNote(
         (said) =>
-          said ?? {
+          said === undefined ? said : {
             done: false,
             quiet: true,
             text: 'Removed empty',
