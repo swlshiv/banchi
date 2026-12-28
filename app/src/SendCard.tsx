@@ -1806,7 +1806,7 @@ function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
     }
   }
   return (
-    <div className="send-line">
+    <div className="send-line send-shipped">
       <div className="send-orders" data-off="" aria-hidden="true">
         <Held words={`${shippedSays(3)} ${onlyIfBoxed(3, 'Stand Down')}`} />
         <Held words="Show 2 Orders" className="bn-btn bn-btn-quiet bn-btn-sm" />

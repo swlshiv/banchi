@@ -398,6 +398,12 @@
   min-height: var(--bn-control-h-sm);
   padding-block: calc((var(--bn-control-h-sm) - 1lh) / 2) calc(var(--bn-2) - (var(--bn-control-h-sm) - 1lh) / 2);
 }
+/* THE LINE OF SHIPPED ORDERS IS ONE PRESS TALL WHERE ITS PRESSES FIT BESIDE 24rem OF IT: its sentence
+   wraps there into two tight lines and pushes no press to a second row, so the worklist's first row stays
+   on a screen 900 high. Where the presses do go under it, the gap between rows parts them. */
+.send-shipped .send-orders > span:first-child { flex: 1 1 24rem; max-width: max-content; min-width: 0; line-height: var(--bn-lh-tight); }
+.send-shipped .send-orders.send-moves { row-gap: var(--bn-2); }
+.send-shipped .send-orders.send-moves > span:first-child { display: flex; align-items: center; padding-block: 0; }
 /* A failed fetch's disclosure takes its own width, so it goes to the next row only under a long sentence. */
 .send-orders .bn-notice-said { flex: none; }
 /* The open orders list floats over the worklist (`.send-moves`), one row per order. */
