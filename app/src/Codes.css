@@ -18,6 +18,9 @@
 .codes { display: flex; flex-direction: column; --bn-page-max: var(--bn-page-w-rows); }
 .codes .bn-head { margin-bottom: var(--bn-1); }
 
+/* One gap between the groups of the page and of each sheet. */
+.codes-stack { display: flex; flex-direction: column; gap: var(--bn-4); min-width: 0; }
+
 /* ---- failure ------------------------------------------------------------- */
 .codes-failure { display: flex; align-items: flex-start; gap: var(--bn-2); }
 .codes-failure .bn-notice { flex: 1 1 auto; min-width: 0; }
@@ -154,13 +157,14 @@
   --codes-hatch-unclaimed: repeating-linear-gradient(-45deg, var(--bn-warn) 0 4px, transparent 4px 8px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) 332px;
+  /* two cards, each as tall as its own content: a long product list never stretches the pile */
+  align-items: start;
+  gap: var(--bn-4);
 }
 .codes-pile-main {
   display: flex;
   flex-direction: column;
-  /* top-aligned at one rhythm: the figures sit under the head and the lane bar follows them,
-     whatever the By-product column is doing. That column is capped at five kinds so the two
-     meet; a longer list opens under a disclosure rather than stretching this one around a hole */
+  /* the figures sit under the head and the lane bar follows them at one rhythm */
   justify-content: flex-start;
   gap: var(--bn-6);
   /* the kit's 16/20 panel-head inset, shared with By product and the Lots panel below */
@@ -170,10 +174,9 @@
 .codes-pile-bar { display: flex; flex-direction: column; gap: var(--bn-3); }
 @media (max-width: 1099px) {
   .codes-pile { grid-template-columns: 1fr; }
-  .codes-products { border-left: 0; border-top: 1px solid var(--bn-line); }
 }
 .codes-pile-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--bn-3); flex-wrap: wrap; }
-.codes-pile-sum { font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
+.codes-pile-sum { display: flex; flex-wrap: wrap; gap: var(--bn-3); font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
 .codes-pile-sum strong { color: var(--bn-ink); font-weight: 700; }
 
 .codes-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--bn-4); }
@@ -203,10 +206,6 @@
   .codes-product-list { padding: 0 var(--bn-2) var(--bn-2); }
   .codes-stat .bn-stat-value { font-size: var(--bn-fs-3xl); }
 }
-/* loading: the hero's own frame, with the kit's own `Loading` where the figures will be
-   (R2-class: no more hand-typed `bn-skeleton`, so no more skeleton-only classes here either) */
-.codes-loading { display: flex; flex-direction: column; gap: var(--bn-5); }
-
 /* the ledger could not be read: the empty state carries the way back */
 .codes-unreadable .bn-empty-art { background: var(--bn-danger-tint); color: var(--bn-danger); }
 .codes-failure-msg { display: block; margin-bottom: var(--bn-2); color: var(--bn-ink); overflow-wrap: anywhere; }
@@ -263,7 +262,7 @@
 .codes-legend-n { font-weight: 500; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
 
 /* by product — the pile's right-hand column */
-.codes-products { display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--bn-line); }
+.codes-products { display: flex; flex-direction: column; min-width: 0; }
 .codes-products-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--bn-3); padding: var(--bn-4) var(--bn-5) var(--bn-2); font-size: var(--bn-fs-sm); }
 .codes-products-empty { padding: var(--bn-6); text-align: center; color: var(--bn-ink-3); font-size: var(--bn-fs-md); }
 .codes-product-list { display: flex; flex-direction: column; padding: 0 var(--bn-3) var(--bn-2); }
@@ -378,6 +377,12 @@
 /* .codes-toolbar and .codes-chip* are gone (R2-filter-row, 2026-09-27): the State and Lane
    facets, and the search field that used to sit above them in `.codes-ledger-head`, are now
    one `<FilterBar>` (`.codes-filterbar`, styled by the kit's own filters.css). */
+
+/* The search and the count line start where the tab words start: the ledger head's inset and the tab's own. */
+.codes-filterbar { padding: var(--bn-3) calc(var(--bn-5) + var(--bn-3)); }
+@media (max-width: 767px) { .codes-filterbar { padding-inline: calc(var(--bn-4) + var(--bn-3)); } }
+/* one width for Reveal Codes and Hide Codes, so the press moves nothing beside it */
+.codes-reveal { min-width: 10rem; }
 
 .codes-table-wrap { overflow-x: auto; }
 .codes-table { min-width: 0; }
@@ -557,7 +562,6 @@
    is dimmed and inert under the scrim, because a toast placed under it clips the sheet's head */
 @media (max-width: 767px) { body[data-codes-sheet] .bn-toasts { top: calc(var(--bn-3) + env(safe-area-inset-top)); bottom: auto; } }
 .codes-sheet-lede { font-size: var(--bn-fs-md); color: var(--bn-ink-3); line-height: 1.5; }
-.codes-sheet-lede strong { color: var(--bn-ink); }
 .codes-form { display: flex; flex-direction: column; gap: var(--bn-4); }
 .codes-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bn-4); }
 @media (max-width: 479px) { .codes-form-row { grid-template-columns: 1fr; } }

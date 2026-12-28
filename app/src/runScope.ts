@@ -107,7 +107,8 @@ export const NO_BOX = 'No Box'
  *  stay together after it. `all` names every box of the run, in name order. */
 export type RunPlace = { readonly lead: string; readonly tail: string | null; readonly all: readonly string[] }
 
-const BY_NAME = new Intl.Collator('en-US', { numeric: true, sensitivity: 'base' })
+/** Box names in the order a person counts them: Row 2 before Row 10. */
+export const BY_NAME = new Intl.Collator('en-US', { numeric: true, sensitivity: 'base' })
 
 /** THE one place of a run: its box, or the first of its boxes and how many more. Null where no box is known.
  *
