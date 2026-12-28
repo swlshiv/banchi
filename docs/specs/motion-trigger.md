@@ -78,9 +78,8 @@ Phases: watching, moving, settling, then a verdict, then watching again, with a 
 | `stillFractionMin` | 0.30 | the ratchet's escape trigger (D131, §4) |
 | `restQuantile` | 0.25 | the quantile the escape takes the still level from (D131, §4) |
 | `uniformMinShare`, `uniformToe`, `uniformShoulder` | 0.25, 8, 247 | the uniformity test's comparable-cell rules (D184, §4) |
-| `landK` | 4.0 | a landing is movement of this x the presence floor or more (below) |
-| `stretchFrames` | 2 | quiet frames in a row that end a movement, so two shakes are not added together |
-| `shakeSame` | 0.75 | under this x the presence floor, a picture is still the last photographed one |
+| `landK` | 1.4 | a landing is movement with one frame of this x the presence floor or more (below) |
+| `shakeSame` | 0.075 | under this x the frame's mean level, a picture is still the last photographed one |
 
 ### A shake is not a card
 
@@ -88,12 +87,13 @@ A dispenser push that moves no card shakes the card on the stand. The settle tha
 photograph that card again, so it is refused as `suppressed:shake`. The rule holds with the dispenser
 and without it, and it needs both halves:
 
-- **Less movement than a landing.** Movement is the sum of `d` over the frames not under `tLo`, counted
-  from the last still stretch or the last verdict. Over the twelve traces the least movement before a
-  real card is 116, and the most before a shake is 33. The bar is `landK` x the presence floor, 64 on
-  that rig.
+- **Less movement than a landing.** No frame since the last verdict has a `d` of `landK` x the presence
+  floor, 22 on that rig. In the two traces with a dispenser log every real card moved 26 or more in one
+  frame, and no shake moved more than 18. The largest frame and not the sum: two shakes close together
+  add up to most of a landing's sum.
 - **The picture is still the last one.** The scaled novelty against the last fired frame is under
-  `shakeSame` x the presence floor, 12 on that rig. The three traced shakes read 4.1 to 7.8.
+  `shakeSame` x the frame's mean level. The three traced shakes read 0.030 to 0.054 of it. It is a share
+  and not a level: on a dim rig two different dark cards differ by only 9 to 11 levels.
 
 A second copy of the same card looks the same but lands with a card's movement, so it is photographed.
 A different card fires however gently it lands. A landing is also what tells the dispenser that a card

@@ -370,16 +370,17 @@ export type MotionParams = {
   uniformToe: number
   uniformShoulder: number
   /** A SHAKE IS NOT A CARD. A dispenser push that moves no card shakes the one on the stand, and the settle that
-   *  follows would photograph it again. MOVEMENT is the sum of `d` over the frames not under `tLo`, counted from
-   *  the last still stretch: `stretchFrames` quiet frames in a row, or the last verdict. A LANDING is movement of
-   *  `landK` x the presence floor or more. Over the twelve traces in `harness/traces/` the least movement before a
-   *  real card is 116 and the most before a shake is 33, against a bar of 64. */
+   *  follows would photograph it again. A LANDING is movement with one frame whose `d` reaches `landK` x the
+   *  presence floor. In the two traces with a dispenser log every real card moved 26 or more in one frame and no
+   *  shake moved more than 18, against a bar of 22. The largest frame and not the sum: two shakes close together
+   *  add up to most of a landing's sum and never to its largest frame. */
   landK: number
-  stretchFrames: number
-  /** A settle with less than a landing's movement whose picture is still the last fired one is refused as
-   *  `suppressed:shake`: still the last picture means a scaled novelty under `shakeSame` x the presence floor.
-   *  The traced shakes read 4.1 to 7.8, against a bar of 12. BOTH HALVES ARE NEEDED: a second copy of the same
-   *  card looks the same and lands with a card's movement, and a different card fires however gently it lands. */
+  /** A settle with no landing since the last verdict whose picture is still the last fired one is refused as
+   *  `suppressed:shake`: still the last picture means a scaled novelty under `shakeSame` x the frame's own mean
+   *  level. The traced shakes read 0.030 to 0.054 of it. A SHARE AND NOT A LEVEL: on a dim rig two different
+   *  dark cards differ by only 9 to 11 levels, which is 0.10 or more of what they read. BOTH HALVES ARE NEEDED:
+   *  a second copy of the same card looks the same and lands with a card's movement, and a different card fires
+   *  however gently it lands. */
   shakeSame: number
 }
 
@@ -406,9 +407,8 @@ export const DEFAULT_PARAMS: MotionParams = {
   uniformMinShare: 0.25,
   uniformToe: 8,
   uniformShoulder: 247,
-  landK: 4.0,
-  stretchFrames: 2,
-  shakeSame: 0.75,
+  landK: 1.4,
+  shakeSame: 0.075,
 }
 
 /* ------------------------------------------------------------------------ the machine */
@@ -432,7 +432,7 @@ export type MotionEvent =
    *  the next hand and the next card are judged at the new gain. `uniformMinShare` above
    *  carries the argument and the measurements. */
   | 'suppressed:uniform'
-  /** Too little movement for a card to have landed, and the picture is still the last one photographed
+  /** No movement a card landing would make, and the picture is still the last one photographed
    *  (`landK`, `shakeSame`). */
   | 'suppressed:shake'
   | 'stalled'
@@ -494,7 +494,7 @@ export type MotionDiagnostics = {
    *  re-took the baseline. Non-zero means the camera's exposure moved while the trigger was
    *  armed, which §4 of the spec asks the operator to lock; the count is the receipt. */
   uniform: number
-  /** Times the movement reached a landing's. The dispenser asks: a card that arrived is never pushed on. */
+  /** Movements that reached a landing's. The dispenser asks: a card that arrived is never pushed on. */
   landings: number
 }
 
@@ -527,9 +527,7 @@ export class MotionMachine {
   private stillHead = 0
   private stillCount = 0
   private stillSeen = 0
-  /* The movement since the last still stretch or verdict (`landK`), and the quiet frames in a row behind us. */
-  private moved = 0
-  private quietRun = 0
+  /** A frame since the last verdict moved as a card landing does (`landK`). */
   private landed = false
   private movingSince: number | null = null
   private stallFlagged = false
@@ -645,24 +643,6 @@ export class MotionMachine {
     this.stillSeen = 0
   }
 
-  private restartMovement(): void {
-    this.moved = 0
-    this.landed = false
-  }
-
-  private trackMovement(d: number): void {
-    if (d < this.tLo) {
-      this.quietRun += 1
-      return
-    }
-    if (this.quietRun >= this.p.stretchFrames) this.restartMovement()
-    this.quietRun = 0
-    this.moved += d
-    if (this.landed || this.baseline === null || this.moved < this.p.landK * this.presenceFloor) return
-    this.landed = true
-    this.diag.landings += 1
-  }
-
   /** Forget the baseline. See `MotionControls.rebaseline`. */
   rebaseline(): void {
     this.baseline = null
@@ -676,7 +656,7 @@ export class MotionMachine {
      * it until something moved. */
     this.episodeJudged = false
     this.clearStillMarks()
-    this.restartMovement()
+    this.landed = false
   }
 
   private publishThresholds(): void {
@@ -804,7 +784,10 @@ export class MotionMachine {
     this.diag.d = d
     this.prev.set(cells)
     this.trackNoise(nowMs, d, this.baseline !== null && this.diag.dBase >= this.presenceFloor)
-    this.trackMovement(d)
+    if (!this.landed && this.baseline !== null && d >= this.p.landK * this.presenceFloor) {
+      this.landed = true
+      this.diag.landings += 1
+    }
 
     if (d > this.tHi) {
       // MOVING. A new episode: whatever verdict the last settle got, the next one is new.
@@ -910,8 +893,8 @@ export class MotionMachine {
     if (nowMs < this.refractoryUntil) return null
 
     this.episodeJudged = true
-    const landing = this.moved >= this.p.landK * this.presenceFloor
-    this.restartMovement()
+    const landing = this.landed
+    this.landed = false
 
     /* PRESENCE, AND IT IS A STATEMENT ABOUT CHANGE RATHER THAN ABOUT BRIGHTNESS. Measured
      * over the four saved traces: an empty stand sits 1.10-1.38 from its own baseline and
@@ -967,7 +950,7 @@ export class MotionMachine {
         this.diag.suppressedUnchanged += 1
         return 'suppressed:unchanged'
       }
-      if (!landing && novelty < this.p.shakeSame * this.presenceFloor) return 'suppressed:shake'
+      if (!landing && novelty < this.p.shakeSame * meanOf(cells)) return 'suppressed:shake'
     }
 
     this.lastFired = this.lastFired ?? new Float32Array(cells.length)
@@ -1065,6 +1048,12 @@ function quantileOf(cells: Uint8ClampedArray | Float32Array, q: number): number 
     else break
   }
   return values[target] as number
+}
+
+function meanOf(cells: Uint8ClampedArray | Float32Array): number {
+  let sum = 0
+  for (let i = 0; i < cells.length; i += 1) sum += cells[i] as number
+  return sum / cells.length
 }
 
 /* Rec.601 luma from RGBA, integer arithmetic. */

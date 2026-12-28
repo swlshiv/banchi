@@ -140,7 +140,6 @@ MOTION_MIRROR = {
     "uniformToe": "UNIFORM_TOE",
     "uniformShoulder": "UNIFORM_SHOULDER",
     "landK": "LAND_K",
-    "stretchFrames": "STRETCH_FRAMES",
     "shakeSame": "SHAKE_SAME",
 }
 

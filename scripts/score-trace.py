@@ -79,9 +79,8 @@ MAX_MOVE_MS = 1250.0
 UNIFORM_MIN_SHARE = 0.25
 UNIFORM_TOE = 8
 UNIFORM_SHOULDER = 247
-LAND_K = 4.0
-STRETCH_FRAMES = 2
-SHAKE_SAME = 0.75
+LAND_K = 1.4
+SHAKE_SAME = 0.075
 
 # A push whose COMPLETE took this many times the trace's median is counted slow. NOT MIRRORED:
 # the scorer's own reading, and nothing gates on it.
@@ -283,28 +282,22 @@ def _presentations(rows, t_hi: float, merge_ms: float = 300.0) -> list[float]:
 
 def _shake_rule(trace: dict, rows) -> tuple[int, list[float]]:
     """(recorded fires, the ones `suppressed:shake` would refuse), judged as MotionMachine
-    judges them: the movement since the last still stretch or verdict, and the scaled novelty
-    against the last fire that stands."""
+    judges them: whether a frame since the last verdict moved as a landing does, and the scaled
+    novelty against the last fire that stands."""
     bars: list[tuple[float, float]] = []
     _replay(rows, track=bars)
     verdicts = {e["t"]: e for e in trace["events"] if e["event"] != "stalled"}
-    moved, quiet, fired = 0.0, 0, 0
+    peak, fired = 0.0, 0
     last: list[float] | None = None
     refused: list[float] = []
-    for (now, d, _dbase, _luma), (t_lo, typical) in zip(rows[1:], bars):
-        if d < t_lo:
-            quiet += 1
-        else:
-            if quiet >= STRETCH_FRAMES:
-                moved = 0.0
-            quiet = 0
-            moved += d
+    for (now, d, _dbase, _luma), (_t_lo, typical) in zip(rows[1:], bars):
+        peak = max(peak, d)
         event = verdicts.get(now)
         if event is None:
             continue
         floor = max(PRESENCE_MIN, PRESENCE_K * typical)
-        landing = moved >= LAND_K * floor
-        moved = 0.0
+        landing = peak >= LAND_K * floor
+        peak = 0.0
         if not event["event"].startswith("fire"):
             continue
         fired += 1
@@ -313,7 +306,7 @@ def _shake_rule(trace: dict, rows) -> tuple[int, list[float]]:
             novelty = _uniform_residual(cells, last)
             if novelty is None:
                 novelty = sum(abs(a - b) for a, b in zip(cells, last)) / len(cells)
-            if T_NOVEL <= novelty < SHAKE_SAME * floor:
+            if T_NOVEL <= novelty < SHAKE_SAME * sum(cells) / len(cells):
                 refused.append(now)
                 continue
         last = cells
