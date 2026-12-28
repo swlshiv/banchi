@@ -19,11 +19,20 @@ import {
  * store. The write below is a stand-in that waits a moment and then either answers or refuses,
  * so the row's own ring and the refusal panel are the real ones. */
 
-function Specimen({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+/** The line under each specimen: what is drawn. A new specimen does not compile without one. */
+const SAYS = {
+  'SettingsFigures and SettingsCensus': 'Four figures, one missing and one with a note.',
+  'SettingsGroup and SettingsOp': 'Setting rows, one off, and one write that refuses.',
+  SettingsEditor: 'The frame an opened setting is drawn in.',
+  CardPicker: 'A choice of the whole shelf or some cards.',
+}
+
+function Specimen({ name, children }: { readonly name: keyof typeof SAYS; readonly children: ReactNode }) {
   return (
     <div className="bn-stack" style={{ gap: 'var(--bn-2)', maxWidth: 420 }} data-specimen={name}>
       <p className="bn-label">{name}</p>
       {children}
+      <p className="kit-spec-note" data-specimen-says>{SAYS[name]}</p>
     </div>
   )
 }

@@ -214,11 +214,12 @@ def check_match_audit_edges(checks: Checks) -> None:
             for key, live, old in ((open_review, snap.review, snap.parked), (open_parked, snap.parked, snap.review)):
                 both = snap.inventory.cards[key]
                 for queue, closed_entry in ((live, False), (old, True)):
-                    queue.upsert(QueueEntry(
+                    # Written directly: no writer asks a second question in the other queue.
+                    queue.entries[key] = QueueEntry(
                         position=key, box=both.box, index=both.index, label="seeded", photo="p.jpg",
                         read={"name": "Seeded", "number": "1"}, confidence="low", reason="name_disputed", market=None,
                         candidates=[], cleared_by_human=closed_entry,
-                    ))
+                    )
         seeded_read = Store().read()
         shapes = [(k in seeded_read.review.entries and seeded_read.review.entries[k].cleared_by_human,
                    k in seeded_read.parked.entries and seeded_read.parked.entries[k].cleared_by_human)
@@ -331,6 +332,30 @@ def check_match_audit_entry_outlives_join(checks: Checks) -> None:
         engine_sweep._reshoot(warned)
         checks.equal(fa._review((warned,)), [], "a re-shoot drops the audit's warning: it was about the old photograph")
 
+    with isolated_home():
+        warned = fa._shoot(fa.ARTICUNO)
+        export = fa._seed_export()
+        fa._sweep(fa._results((warned,), {warned: fa.ARTICUNO}))
+        _audit(["--write"], {warned: DEATH})
+        _park(warned)
+
+        def parked() -> tuple:
+            store = Store().read()
+            held = store.parked.entries.get(warned)
+            return (None if held is None else held.reason, warned in store.review.entries)
+
+        checks.equal(parked(), (REASON, False), "(precondition) the audit's warning waits in Parked alone")
+        fa._join([warned], export)
+        checks.equal(parked(), (REASON, False), "a join that resolves the card leaves the audit's warning in Parked")
+        fa._refresh(export, write=True)
+        checks.equal(parked(), (REASON, False), "and so does a queue refresh")
+
+
+def _park(key):
+    """Move a card's open question from Review to Parked."""
+    with Store().write() as snap:
+        snap.parked.entries[key] = snap.review.entries.pop(key)
+
 
 def _pick(name, number, total="219"):
     return {"name": name, "number": number, "printed_total": total, "finish": "unknown", "confidence": "high"}
@@ -436,6 +461,16 @@ def check_match_audit_answers(checks: Checks) -> None:
         checks.ok(corrects not in sweep.aside() and corrects not in sweep.aside_causes(), "6. and drops the card's set-aside mark")
         correct({"undo": True}, "7. the correction is taken back")
         checks.equal(closed(), False, "7. and the audit row is open again")
+
+        def parked_closed():
+            entry = Store().read().parked.entries.get(corrects)
+            return None if entry is None else entry.cleared_by_human
+
+        _park(corrects)
+        correct({"sku": ARTICUNO_SKU}, "8. a parked audit row's card takes a correction that is not the pick")
+        checks.equal(parked_closed(), False, "8. and the row stays open in Parked")
+        correct({"sku": pick_sku}, "9. the card then takes a correction to the pick")
+        checks.equal(parked_closed(), True, "9. which closes the parked row")
 
 
 CHECKS = (check_match_audit, check_match_audit_edges, check_match_audit_sku, check_match_audit_entry_outlives_join,

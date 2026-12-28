@@ -1,8 +1,6 @@
-"""The one launchd install/remove helper for a daily job on the owner's Mac (main tree only).
+"""The one launchd install/remove helper for a scheduled job on the owner's Mac (main tree only).
 
-Imported by `price-refresh-daily.py`. `demo-mirror-daily.py` still carries its own copy of this
-logic: it sits under the D295 auto-merge fence and is left untouched on purpose. Migrate it to
-this helper in its own PR, with the fence's selftest re-run.
+Imported by `price-refresh-daily.py`, `backup-daily.py` and `demo-mirror-daily.py`.
 """
 import os
 import plistlib
@@ -15,9 +13,12 @@ from server import ports  # noqa: E402
 
 
 machine_dir = ports.machine_dir  # the job's log lives beside the other machine state
+WEEKDAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 
 
-def agent(label, script, root, hour, minute, log, remove):
+def agent(label, script, root, hour, minute, log, remove, weekday=None, run_at_load=True, python=None):
+    """Install or remove the job `label`. It runs daily, or weekly on launchd's `weekday` (0 is Sunday).
+    `python` is the interpreter; None takes the root's `.venv` one where it has one."""
     plist = Path.home() / "Library" / "LaunchAgents" / (label + ".plist")
     uid = "gui/%d" % os.getuid()
     if remove:
@@ -29,21 +30,28 @@ def agent(label, script, root, hour, minute, log, remove):
     if (Path(root) / ".git").is_file():
         print("refusing: linked worktree. Install from the main checkout.")
         return 1
-    venv = Path(root) / ".venv" / "bin" / "python"
+    if python is None:
+        venv = Path(root) / ".venv" / "bin" / "python"
+        python = venv if venv.exists() else sys.executable
+    calendar = {"Hour": hour, "Minute": minute}
+    if weekday is not None:
+        calendar["Weekday"] = weekday
     payload = {
         "Label": label,
-        "ProgramArguments": [str(venv if venv.exists() else sys.executable), str(script)],
+        "ProgramArguments": [str(python), str(script)],
         "WorkingDirectory": str(root),
-        "StartCalendarInterval": {"Hour": hour, "Minute": minute},
-        "RunAtLoad": True,  # a Mac that was off at the hour runs the job when it is next on
+        "StartCalendarInterval": calendar,
         "StandardOutPath": str(Path(log).with_suffix(".out")),
         "StandardErrorPath": str(Path(log).with_suffix(".out")),
         "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
     }
+    if run_at_load:
+        payload["RunAtLoad"] = True  # a Mac that was off at the hour runs the job when it is next on
     plist.parent.mkdir(parents=True, exist_ok=True)
     with open(plist, "wb") as f:
         plistlib.dump(payload, f)
     subprocess.run(["launchctl", "bootout", "%s/%s" % (uid, label)], capture_output=True)
     r = subprocess.run(["launchctl", "bootstrap", uid, str(plist)], capture_output=True, text=True)
-    print("bootstrap failed: " + r.stderr.strip() if r.returncode else "installed %s, daily %02d:%02d" % (label, hour, minute))
+    when = "daily" if weekday is None else "weekly " + WEEKDAYS[weekday]
+    print("bootstrap failed: " + r.stderr.strip() if r.returncode else "installed %s, %s %02d:%02d" % (label, when, hour, minute))
     return r.returncode
