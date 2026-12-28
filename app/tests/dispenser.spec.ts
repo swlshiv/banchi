@@ -7,6 +7,7 @@ import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
 import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
+import type { Reply } from './dispenserRig'
 
 /* THE DISPENSER'S BROWSER HALF, in a real browser against the real capture screen. The unit tier
  * (`unit/dispenser.unit.ts`) holds the loop against tcg-dealer's recorded sequences; this file
@@ -73,9 +74,9 @@ async function stubWire(page: Page): Promise<void> {
 }
 
 /** Camera picked, optionally a box picked, motion armed, scene injected, dispenser connected. */
-async function ready(page: Page, withBox: boolean, manual = false, before?: () => Promise<void>): Promise<void> {
+async function ready(page: Page, withBox: boolean, manual = false, before?: () => Promise<void>, script?: Reply[][]): Promise<void> {
   await throttleCpu(page)
-  await fakeBluetooth(page)
+  await fakeBluetooth(page, script)
   await stubWire(page)
   await before?.()
   await page.goto('/#/capture')
@@ -786,13 +787,15 @@ test('a dealing stop after one empty-stand settle offers Re-baseline', async ({ 
 })
 
 /* The false alarm the test above must not buy: arming on an empty stand books one empty-stand
-   verdict, so a stop where nothing reached the lens (a jammed tray) must not blame the baseline. */
-test('a dealing stop with nothing past the lens says check the tray and offers no Re-baseline', async ({ page }) => {
+   verdict, so a stop where nothing reached the lens (an empty tray) must not blame the baseline.
+   Every push completes with no landing, so the run ends as an empty hopper. */
+test('a dealing stop with nothing past the lens runs out of cards and offers no Re-baseline', async ({ page }) => {
   await ready(page, true)
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
   await start.click()
-  await expect(page.locator('.capture-controls').getByText(/no photo came/)).toBeVisible({ timeout: 10_000 })
+  // three empty pushes, each a COMPLETE and then the wait for a landing; the cap is well above that
+  await expect(page.locator('.capture-controls').getByText('Out of cards after 0', { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.capture-stage-warn[role="alert"]').filter({ hasText: 'empty stand' })).toHaveCount(0)
 })
 
@@ -1218,3 +1221,35 @@ for (const behind of [true, false]) {
     expect(writesMade.opened()).toBe(0)
   })
 }
+
+/* ONE DEALT CARD, ONE ROW, through every small fault of the owner's two dispenser sittings. The fake device moves the
+ * drawn stand itself as it replies, so no step here races the dealer's clock. */
+const done = (lands?: number, at = 420): Reply => ({ word: 'MOTOR:COMPLETE', at, lands })
+const gaveUp: Reply[] = [{ word: 'MOTOR:END', at: 500 }]
+const SITTING: Reply[][] = [
+  [done(170)],
+  // CLEARED: the push that moved no card shakes the one on the stand, and the dispenser tries again by itself
+  [{ word: 'MOTOR:CLEARED', at: 400, shakes: true }, done(110, 1_600)],
+  gaveUp, // END in mid-stack
+  [done(200)],
+  [{ word: 'MOTOR:COMPLETE', at: 900, shakes: true }], // a COMPLETE with no card, and the stand shaken
+  [done(130)],
+  gaveUp,
+  gaveUp,
+  gaveUp,
+]
+
+test('a run that meets CLEARED, an END in mid-stack, a COMPLETE with no card and a shake ends with one row a card', async ({ page }) => {
+  await ready(page, true, false, undefined, SITTING)
+  const wire = await slowCapture(page, 0) // registered after `stubWire`, so it answers: every save succeeds
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  const said = page.locator('.capture-dealer-said')
+  await expect(said).toHaveText(/^Dealing/)
+  await expect(said).not.toHaveText(/^Dealing/, { timeout: 45_000 }) // the run is over, however it ended
+  const pushes = (await writes(page)).filter((w) => w === 'MOTOR:START').length
+  // one string, so a red names all three
+  expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'the run did not end with one row a card')
+    .toBe(`Out of cards after 4 | pushes ${SITTING.length} | rows 4`)
+})
