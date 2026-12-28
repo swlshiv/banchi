@@ -24,10 +24,18 @@ card. One dealt card is one photo.
 ## Every order of one push
 
 One push is one `MOTOR:START`. The dispenser says `MOTOR:COMPLETE`, `MOTOR:END`, `MOTOR:CLEARED`,
-`MOTOR:ERROR` or nothing. The camera sees a card arrive (a landing), a shake or nothing, then takes
-the photo or does not. The owner presses Stop or Start. In every order: a card that landed is
-photographed once, or dealing stops and names it. No photo is saved when nothing landed. Two pushes are
-never unanswered at once. Nothing starts by itself after a stop (D19).
+`MOTOR:ERROR` or nothing. The camera sees a card arrive (a landing), movement that may be a card, a
+shake or nothing, then takes the photo or does not. The owner presses Stop or Start. In every order: a
+card that landed is photographed once, or dealing stops and names it. No photo is saved when nothing
+landed. Two pushes are never unanswered at once. Nothing starts by itself after a stop (D19).
+
+**Movement that may be a card** is a fire that brought no landing, or a settle the trigger reads as
+unchanged, no card or stalled. It counts no card. After a COMPLETE, nothing is pushed on top of it. A
+shake and an exposure step are no card.
+
+**What the camera cannot see.** A card that never moves the picture enough to be judged, or that moves
+less than a landing and looks like the last photo (a shake), reads as no card, and the dealer pushes
+again.
 
 | what comes for one push | the card | the photo | the next push |
 |---|---|---|---|
@@ -35,10 +43,12 @@ never unanswered at once. Nothing starts by itself after a stop (D19).
 | CLEARED, once or more | none yet: the push stays unanswered and the 5 s clock starts again | none before COMPLETE | waits for the last word |
 | a shake (the trigger refuses it) | none | none | unchanged |
 | END, after CLEARED or not, and no landing | none | none | an empty push (below) |
-| COMPLETE, and no landing within `LANDING_WAIT_MS` | none | none | an empty push (below) |
+| COMPLETE, and no landing or movement that may be a card within `LANDING_WAIT_MS` | none | none | an empty push (below) |
+| END after movement that may be a card, and no landing | none | none | an empty push: END says no card came out |
+| COMPLETE, movement that may be a card, and no photo within `SAVE_WAIT_MS` | none counted | none | none: "Stopped: no photo came after the last card." |
 | a landing after that wait, before the next START | counted | one | held for the photo |
 | a landing, then END | counted | one | held for the photo |
-| a fire before COMPLETE, and none after it | counted | none | none: "Stopped: no photo came after the last card." |
+| a fire before COMPLETE, and none after it | none counted | none | none: the same stop |
 | a landing, and no photo within `SAVE_WAIT_MS` | counted | none | none: the same stop |
 | a save that fails twice, or a photo the store already holds | counted | held or let go | none: the stop names it |
 | ERROR, or any other word | none | none | none: the run stops, and Start works at once |
@@ -53,9 +63,10 @@ dispenser says END when its pushes slip, and COMPLETE when no card came out, so 
 anything about the hopper. The camera has the last word.
 
 **One state machine.** `app/src/dealer.ts` `Push` is what one push has brought: the last word, the
-landing and the photo. The next START, the card count and the ask before a grab read it. The landing
-and the shake are the trigger's (`docs/specs/motion-trigger.md` §2, "A shake is not a card"). It reports
-each landing to `dealer.landed()`.
+landing, any movement that may be a card, and the photo. The next START, the card count and the ask
+before a grab read it. The landing and the shake are the trigger's (`docs/specs/motion-trigger.md` §2,
+"A shake is not a card"). It reports each landing and each unchanged, no-card or stalled settle to
+`dealer.sighted()`. A fire reaches the dealer through the ask before the grab.
 
 ## The loop
 
@@ -77,13 +88,14 @@ card's photo is taken.
 - A photo counts for a card only if it fires after that card's START.
 - One card, one photo (an owner trace: 71 deals, 79 photos; the owner granted the gate on page item 173, option A: Capture refuses a fire before COMPLETE). `dealer.mayPhotograph()` is the
   question Capture asks before it grabs a frame. While dealing it is yes only after this card's COMPLETE
-  and before this card's photo. The Capture button asks with `mayPhotograph(false)`: a press is no landing.
+  and before this card's photo. A fire's ask also records that a card may be there, granted or refused.
+  The Capture button asks with `mayPhotograph(false)`: a press is no signal from the camera.
   A fire before COMPLETE saw the card before it still on the stand (traced
   fires at 76 and 233 ms after START, real landings 560 ms and later); a fire after the photo is the same card
   settling. A refusal grabs nothing and saves nothing and is marked `photo-refused`. Not dealing, it is yes unless a START is still in the air (then a fire is the card before). A card
   that Stop left unphotographed stays owed its photo, even if Start has begun a new run. The debt lasts
   `SAVE_WAIT_MS`, or `LANDING_WAIT_MS` after a COMPLETE with no landing. The new run's first COMPLETE ends it.
-  A card that never landed is owed nothing. A card whose only fire came before its COMPLETE ends in the no-photo stop below, never in silence.
+  A card that never landed is owed nothing. A card whose only fire came before its COMPLETE ends in the no-photo stop below, never in silence. After an END such a fire holds nothing: the push is empty.
 - A save that rejects is retried once with the same bytes. A second failure stops the dealer, sends STOP
   and says "Stopped: a photo was not saved." The screen names the card that failed ("Box 5, Card 1 was not
   saved") and offers Retry saving. Saves queued behind a failure never send. Retry saving re-sends the held
@@ -95,7 +107,8 @@ card's photo is taken.
   dealer's line then says "Resume captures first", and after that press "Stopped after N cards".
 - A press that would undo while a save is out says so and does nothing.
 - While any photo is unsaved, every control that adds, moves or re-claims cards (Capture, Start, Resume, Section, undo, box and section pick) waits until Retry saving succeeds. A failed save shows one notice that names the card.
-- A landing, and no photo within `SAVE_WAIT_MS` (3000, exported) after it and COMPLETE: stop, send STOP, and say "Stopped: no
+- A landing, or movement that may be a card, and no photo within `SAVE_WAIT_MS` (3000, exported) after it and
+  COMPLETE: stop, send STOP, and say "Stopped: no
   photo came after the last card. Check the tray." A photo saved after that line, or after the not-saved
   one, clears it. Stop cancels the wait. If the settle after the last
   START read as an empty stand, the stage also says the baseline is likely wrong and offers Re-baseline.
@@ -151,7 +164,7 @@ card's photo is taken.
 
 - `app/src/dealer.ts`: local Web Bluetooth types (no `@types` package), `createDealer()` (link and
   loop, no React) and `useDealer({halted, dropped, ready, armed})` returning
-  `{state, cards, said, connect, start, stop, landed, mayPhotograph, photoTaken, photosSaved, log}`. `state` is `idle | connecting | connected | dealing |
+  `{state, cards, said, connect, start, stop, sighted, mayPhotograph, photoTaken, photosSaved, log}`. `state` is `idle | connecting | connected | dealing |
   stopped | error`.
 - `app/src/motion.ts`: the landing and the shake.
 - `app/src/CaptureScreen.tsx`: one hook call and the control. No `server.ts` function, no server change.

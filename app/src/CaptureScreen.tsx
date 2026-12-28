@@ -4171,9 +4171,9 @@ export function CaptureScreen() {
   const serverStopClearedRef = useRef<() => void>(() => {})
   /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
    * before the frame is grabbed, so a refused fire costs no capture id and no save. */
-  const mayPhotographRef = useRef<() => boolean>(() => true)
-  /* The dispenser's `landed`: the trigger saw a card's worth of movement, so no card is pushed on top of it. */
-  const landedRef = useRef<() => void>(() => {})
+  const mayPhotographRef = useRef<Dealer['mayPhotograph']>(() => true)
+  /* The dispenser's `sighted`: the trigger saw what may be a card, so no card is pushed on top of it. */
+  const sightedRef = useRef<Dealer['sighted']>(() => {})
   /* A press that takes no photo says why, under the dispenser button. The line replaces the dealer's
    * own in a slot that already holds two lines, so nothing moves (D313). The dealer's refusal lasts a
    * few seconds; the camera's stands until the camera is ready, any other until the next photo. */
@@ -4204,10 +4204,11 @@ export function CaptureScreen() {
   useEffect(() => {
     assignedRef.current = null
   }, [nextCaptureCardNumber, nextForBox, box])
-  const doCapture = useCallback(async () => {
+  /* `fired`: the trigger asks, which tells the dispenser that a card may be there. A press does not. */
+  const doCapture = useCallback(async (fired = true) => {
     // While any photo is held unsaved nothing new is captured: Retry saving comes first.
     if (photoHeld()) return
-    if (!mayPhotographRef.current()) return
+    if (!mayPhotographRef.current(fired)) return
     if (busyRef.current || (savesOut.current > 0 && !dealingRef.current)) {
       // The card is at the lens whatever is still saving: a photo, or an undo.
       const last = grabbingRef.current || savesOut.current > 0 ? 'one' : 'change'
@@ -5411,7 +5412,7 @@ export function CaptureScreen() {
           traceRef.current?.record(t, d, dBase, luma, event, cells)
         },
         motionControls,
-        () => landedRef.current(),
+        (landed) => sightedRef.current(landed),
       ),
     [camera.videoRef],
   )
@@ -5947,7 +5948,7 @@ export function CaptureScreen() {
   photoTakenRef.current = dealer.photoTaken
   photosSavedRef.current = dealer.photosSaved
   mayPhotographRef.current = dealer.mayPhotograph
-  landedRef.current = dealer.landed
+  sightedRef.current = dealer.sighted
   dealingRef.current = dealer.state === 'dealing'
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
@@ -8024,7 +8025,7 @@ export function CaptureScreen() {
                   setPressNote({ kind: 'dealer', text: 'The dispenser takes each photo. Stop it to take one by hand.' })
                   return
                 }
-                void doCapture()
+                void doCapture(false) // a press is no signal from the camera
               }}
               disabled={shutterDisabled}
               aria-describedby={

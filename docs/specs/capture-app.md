@@ -204,7 +204,8 @@ A card that passes is recorded, or the screen says why not:
   banner. While a photo is held, the motion chip says `Paused`, and the notice and the Setup block
   say why. A fire the dispenser refuses is neither:
   before a card's COMPLETE, or after its photo, the fire sees a card that is not yet down or is
-  already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
+  already photographed. After a card's COMPLETE, a card that the camera saw and did not photograph
+  ends in the dispenser's no-photo stop (`docs/specs/dispenser.md`, "Every order of one push").
 - While a photo or a new section is saving, or a photo is held, leaving the screen or the page
   asks first.
 - A held photo that `Retry saving` cannot send says so, and that a reload drops every held

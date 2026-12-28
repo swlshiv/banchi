@@ -1200,8 +1200,10 @@ export function motionTrigger(
    *  `Trigger`: the seam's contract is that the screen never learns which trigger is
    *  behind it, and one implementation's control does not belong in a shared interface. */
   controls?: RefObject<MotionControls | null>,
-  /** The movement reached a landing's (`MotionParams.landK`), whatever the settle then says. */
-  onLanding?: () => void,
+  /** A card may be there. `true`: the movement reached a landing's (`MotionParams.landK`), whatever the settle
+   *  then says. `false`: a verdict that takes no photo and does not prove there is no card. A fire is the other
+   *  such verdict and goes through `onFire`; `suppressed:shake` and `suppressed:uniform` prove there is none. */
+  onSighting?: (landed: boolean) => void,
 ): Trigger {
   return {
     /* The machine string the screen renders — docs/DESIGN.md's idiom, and the one line of
@@ -1226,8 +1228,9 @@ export function motionTrigger(
         // before the fire, so the screen's ask finds the card already seen
         if (machine.diag.landings !== landings) {
           landings = machine.diag.landings
-          onLanding?.()
+          onSighting?.(true)
         }
+        if (event === 'suppressed:unchanged' || event === 'suppressed:no-card' || event === 'stalled') onSighting?.(false)
         /* BOTH FIRING VERDICTS REACH THE SCREEN. `fire:rescued` differs from `fire` in what
          * it says about the frame, never in what the screen must do with it — a card that is
          * about to be replaced needs its photograph now. The distinction is for the trace and

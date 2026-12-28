@@ -118,13 +118,16 @@ let remembered: BtDevice | null = null
 /** ONE PUSH, AND WHAT IT HAS BROUGHT. The one home of the rules in docs/specs/dispenser.md, "Every order of one
  *  push": the dealer's next START and the screen's ask before a grab both read it. */
 interface Push {
-  answer: 'complete' | 'empty' | null // the last word; null while the push is unanswered
+  /* The last word, null while the push is unanswered. `end` is MOTOR:END with no card, `empty` a COMPLETE that was
+   * read as one. */
+  answer: 'complete' | 'end' | 'empty' | null
   seen: boolean // the camera saw a card arrive
+  maybe: boolean // the camera saw movement it could not prove was no card: after a COMPLETE, nothing is pushed on it
   taken: boolean // and it was photographed
   counted: boolean
   armed: 'card' | 'photo' | 'start' | null // what the running timer is for
 }
-const newPush = (): Push => ({ answer: null, seen: false, taken: false, counted: false, armed: null })
+const newPush = (): Push => ({ answer: null, seen: false, maybe: false, taken: false, counted: false, armed: null })
 
 /** A timing event the dealer reports: the owner's trace carries it (`MotionTrace.mark`). */
 export type DealerMark = 'photo-taken' | 'save-answered' | 'start-sent' | 'complete' | 'photo-refused'
@@ -266,7 +269,7 @@ export function createDealer({
     publish()
     if (state !== 'dealing' || push.answer === null) return
     if (push.answer === 'complete' && !push.taken) {
-      const awaited = push.seen ? 'photo' : 'card'
+      const awaited = push.seen || push.maybe ? 'photo' : 'card'
       if (push.armed === awaited) return // an earlier card's save answering does not start the clock again
       push.armed = awaited
       clearTimeout(gap) // a card seen after its push was taken for empty holds the next one
@@ -285,7 +288,7 @@ export function createDealer({
   /* The push moved no card: push again, or end the run on the third in a row. */
   const empty = (why: 'end' | 'no-card') => {
     if (why === 'no-card') record('empty-push')
-    push.answer = 'empty'
+    push.answer = why === 'end' ? 'end' : 'empty'
     empties += 1
     if (empties >= EMPTY_PUSHES) {
       ended = true
@@ -298,14 +301,24 @@ export function createDealer({
   /* A card is there: the camera saw it arrive, or photographed it. */
   const arrived = (of: Push) => {
     of.seen = true
-    if (of.answer === 'empty') of.answer = 'complete'
+    if (of.answer === 'end' || of.answer === 'empty') of.answer = 'complete'
   }
-  /* The camera saw a card arrive. While a stopped run's card is owed, it is that card. */
-  const landed = () => {
-    if (owed?.answer === 'complete') return owedFor(SAVE_WAIT_MS)
-    if (push.seen || (state !== 'dealing' && owed !== push)) return // movement after a run is no card of it
-    arrived(push)
-    if (owed === push) owedFor(SAVE_WAIT_MS)
+  /* The camera saw movement that may be a card. A `landed` one is a card: it counts, and it takes back an END. One
+   * that is not proven only holds the next push after a COMPLETE, since END says no card left the hopper. While a
+   * stopped run's card is owed, either belongs to that card. */
+  const sighted = (landed: boolean) => {
+    if (owed?.answer === 'complete') {
+      if (landed) owedFor(SAVE_WAIT_MS)
+      return
+    }
+    if (state !== 'dealing' && owed !== push) return // movement after a run is no card of it
+    if (!landed) {
+      push.maybe = true
+      if (push.answer === 'empty') push.answer = 'complete' // the COMPLETE was read as empty before this came
+    } else if (!push.seen) {
+      arrived(push)
+      if (owed === push) owedFor(SAVE_WAIT_MS)
+    }
     advance()
   }
   const onReply = (text: string) => {
@@ -433,7 +446,7 @@ export function createDealer({
     pending = false // every stop cancels a Start that is waiting for the old card
     if (state !== 'dealing') return
     record('stop', reason)
-    if (!push.taken && push.answer !== 'empty') {
+    if (!push.taken && (push.answer === null || push.answer === 'complete')) {
       owed = push
       owedFor(push.answer === 'complete' && !push.seen ? LANDING_WAIT_MS : SAVE_WAIT_MS)
     }
@@ -456,15 +469,17 @@ export function createDealer({
       subs.add(fn)
       return () => void subs.delete(fn)
     },
-    /** The trigger saw a card's worth of movement, whatever its verdict was. */
-    landed,
+    /** The trigger saw a card's worth of movement (`landed`), or settled on a verdict that does not prove there
+     *  is no card. */
+    sighted,
     /** May the screen photograph now? Capture asks before it grabs a frame. While dealing, a card is photographed
      *  once, and only after its COMPLETE: a fire before COMPLETE sees the card before it still on the stand
      *  (traced fires at 76 and 233 ms after START; real landings came 560 ms or later), and a fire after the
      *  card's photo is the same card settling again. A refusal is marked in the trace. Not dealing: yes, unless
-     *  a START is still in the air. An ask from the camera means it saw a card; `camera: false` only asks. */
+     *  a START is still in the air. An ask from the camera's fire means a card may be there, granted or not. It is
+     *  no landing, so it counts no card. `camera: false`, a press, only asks. */
     mayPhotograph(camera = true): boolean {
-      if (camera) landed()
+      if (camera) sighted(false)
       if (owed?.answer === 'complete') return true // a stopped run's landed card is still owed its photo, even to a run begun since
       if (state !== 'dealing') {
         if (!awaiting) return true
@@ -575,5 +590,5 @@ export function useDealer({
     if (dropped > droppedAtStart.current) void dealer.stop(SAID_DROPPED, 'dropped')
   }, [dealer, dropped])
 
-  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, photosSaved: dealer.photosSaved, mayPhotograph: dealer.mayPhotograph, landed: dealer.landed, start, stop: () => dealer.stop(), log: dealer.log }
+  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, photosSaved: dealer.photosSaved, mayPhotograph: dealer.mayPhotograph, sighted: dealer.sighted, start, stop: () => dealer.stop(), log: dealer.log }
 }

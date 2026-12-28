@@ -97,7 +97,8 @@ and without it, and it needs both halves:
 
 A second copy of the same card looks the same but lands with a card's movement, so it is photographed.
 A different card fires however gently it lands. A landing is also what tells the dispenser that a card
-arrived, whatever the settle then says (`docs/specs/dispenser.md`).
+arrived, whatever the settle then says. A settle read as unchanged, no card or stalled tells it that a
+card may be there (`docs/specs/dispenser.md`).
 
 `scripts/score-trace.py summary` applies the rule to every recorded fire. On the twelve traces it
 refuses the three shakes, and one frame of the bare stand in the 03:25 session. It refuses no card.
