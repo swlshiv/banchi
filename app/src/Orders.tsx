@@ -5485,7 +5485,7 @@ function ManagePanel({
       </div>
       <SettingsGroup title="Orders" note="Open one to see its lines">
         {group.orders.map((one) => {
-          const word = orderPill(one, answers.get(one.key) ?? null, shortOrders.includes(one.key), backSkus).label
+          const word = orderPill(one, answers.get(one.key) ?? null, shortOrders[0] === one.key, backSkus).label
           const owes = copiesOwedOf(one)
           return (
             <SettingsOp
