@@ -427,6 +427,11 @@ class mutate_guard:
     }}}
 
 
+def picked_suites(repo, profile, files):
+    parts = profile["parts"].values()
+    return None, [p for part in parts for p in mutate_shared.edited_suites(repo, "HEAD", part, files)]
+
+
 class mutate_shared:
     @staticmethod
     def _changed_files(repo, base, head):
@@ -443,11 +448,16 @@ def batch_prefix():
 """
 
 
+def _job_block(text: str, job: str) -> str:
+    """The lines under one job's key, up to the next job. A job that is not there has none."""
+    after = text.partition(f"\n  {job}:\n")[2]
+    return re.split(r"\n  (?=[A-Za-z_][\w-]*:[ \t]*\n)", after)[0]
+
+
 def _job_steps(text: str, job: str) -> List[Dict[str, str]]:
     """Each step of one job as its `name` and its `run:` script, block bodies dedented."""
-    body = re.split(r"\n  (?=[A-Za-z_][\w-]*:[ \t]*\n)", text.split(f"\n  {job}:\n", 1)[1])[0]
     steps = []
-    for chunk in re.split(r"(?m)^      - ", body)[1:]:
+    for chunk in re.split(r"(?m)^      - ", _job_block(text, job))[1:]:
         chunk = "        " + chunk
         name = re.search(r"(?m)^        name: (.*)$", chunk)
         run = re.search(r"(?m)^        run: \|\n((?:(?:          .*)?\n)*(?:          .*)?)", chunk)
@@ -484,9 +494,9 @@ def _run_step(script: str, repo: Path, env: Dict[str, str]) -> subprocess.Comple
 def _draft_install_cases(ok, run_dir: Path) -> None:
     """A self-test can start `./banchi` or import the app's packages with the runner's own `python3`, so
     the draft installs them for an edited one, and still installs nothing for any other change."""
-    steps = [s for s in _job_steps(_DRAFT_WORKFLOW.read_text(encoding="utf-8"), "touched")
+    steps = [s for s in _job_steps(_DRAFT_WORKFLOW.read_text(encoding="utf-8"), "parts")
              if "pip install" in s["run"]]
-    ok(len(steps) == 1, "control: the job `touched` has one step that installs the packages", str(steps))
+    ok(len(steps) == 1, "control: the job `parts` has one step that installs the packages", str(steps))
     if len(steps) != 1:
         return
     step = steps[0]
@@ -520,6 +530,53 @@ def _draft_install_cases(ok, run_dir: Path) -> None:
     ok(bool(_SELFTEST_WORDS.search(step["name"])), "the install step's name names the self-tests", step["name"])
 
 
+def _fake_action(run_dir: Path) -> None:
+    """The stand-in action where a runner of `run_dir / "work" / "repo"` holds claude-settings."""
+    action = run_dir / "work" / "_actions" / "swlshiv" / "claude-settings" / "stable" / "actions" / "touched-tests"
+    action.mkdir(parents=True)
+    (action / "touched_tests.py").write_text(_FAKE_ACTION, encoding="utf-8")
+
+
+def _draft_split_cases(ok, run_dir: Path) -> None:
+    """`touched` only picks and waits for no job, so its check exists from the start of the run. The
+    shared merge tool reads the test runners by name (claude-settings `merge/merge_host.py`,
+    `DRAFT_TEST_JOB`), and no edited test file starts no runner."""
+    text = _DRAFT_WORKFLOW.read_text(encoding="utf-8")
+    touched, parts = _job_block(text, "touched"), _job_block(text, "parts")
+    ok(not re.search(r"(?m)^    needs:", touched), "the job `touched` needs no job", touched)
+    names = re.findall(r"(?m)^    name: (.*)$", parts)
+    ok(len(names) == 1 and names[0].startswith("run (ubuntu"),
+       "the name of the job `parts` starts with `run (ubuntu`", str(names))
+    ok("\n      parts: ${{ steps.count.outputs.parts }}\n" in touched,
+       "`touched` hands on the count from its step `count`", touched)
+    skip = "    if: ${{ github.event.pull_request.draft && needs.touched.outputs.parts != '[]' }}"
+    ok(skip in parts.splitlines(), "the job `parts` is skipped for a count of `[]`", parts)
+    ok("        shard: ${{ fromJSON(needs.touched.outputs.parts) }}" in parts.splitlines(),
+       "the job `parts` starts one runner per counted part", parts)
+
+    steps = [s for s in _job_steps(text, "touched") if "picked_suites" in s["run"]]
+    ok(len(steps) == 1, "control: the job `touched` has one step that counts the parts", str(steps))
+    if len(steps) != 1:
+        return
+    _fake_action(run_dir)
+    for name, label, paths, wanted in (
+        ("zero", "with no edited test file the count is `[]`", ["docs/notes/x.md"], "[]"),
+        ("one", "control: one edited test file counts one part", ["scripts/janitor-selftest.sh"], "[1]"),
+        ("three", "control: a harness module and both kinds of self-test count three parts",
+         ["harness/tests/t7_x.py", "scripts/serve-selftest.py", "scripts/janitor-selftest.sh"], "[1, 2, 3]"),
+        ("five", "five edited test files count three parts at most",
+         [f"harness/tests/t{n}_x.py" for n in range(5)], "[1, 2, 3]"),
+    ):
+        _change_repo(run_dir / name, paths)
+        out = run_dir / f"{name}.out"
+        done = _run_step(steps[0]["run"], run_dir / name, {
+            "RUNNER_WORKSPACE": str(run_dir / "work" / "repo"), "GITHUB_OUTPUT": str(out),
+            "PYTHONDONTWRITEBYTECODE": "1"})
+        got = out.read_text(encoding="utf-8") if out.exists() else ""
+        ok(done.returncode == 0 and got == f"parts={wanted}\n", label,
+           f"exit {done.returncode}, output {got!r}: {done.stderr}")
+
+
 def _draft_summary_cases(ok, run_dir: Path) -> None:
     """The summary says what a green draft run proves: it names the self-tests beside the unit files and
     harness modules, and each one the profile leaves out stands as not run, with why."""
@@ -527,16 +584,16 @@ def _draft_summary_cases(ok, run_dir: Path) -> None:
     head = text.split("\nname:", 1)[0]
     ok(bool(_SELFTEST_WORDS.search(head)), "the head comment of the draft workflow names the self-tests", head)
     script = next((s["run"] for s in _job_steps(text, "summary") if s["run"]), "")
-    action = run_dir / "work" / "_actions" / "swlshiv" / "claude-settings" / "stable" / "actions" / "touched-tests"
-    action.mkdir(parents=True)
-    (action / "touched_tests.py").write_text(_FAKE_ACTION, encoding="utf-8")
+    _fake_action(run_dir)
+    ok("\n          TOUCHED: ${{ needs.parts.result }}\n" in _job_block(text, "summary"),
+       "the summary reads the result of the job `parts`", _job_block(text, "summary"))
 
-    def summary(name, *paths):
+    def summary(name, *paths, touched="success"):
         _change_repo(run_dir / name, paths)
         out = run_dir / f"{name}.md"
         done = _run_step(script, run_dir / name, {
             "RUNNER_WORKSPACE": str(run_dir / "work" / "repo"), "GITHUB_STEP_SUMMARY": str(out), "SHARDS": "[]",
-            "PICK": "success", "TOUCHED": "success", "BROWSER": "skipped", "PYTHONDONTWRITEBYTECODE": "1"})
+            "PICK": "success", "TOUCHED": touched, "BROWSER": "skipped", "PYTHONDONTWRITEBYTECODE": "1"})
         said = out.read_text(encoding="utf-8") if out.exists() else ""
         ran, _, left = said.partition("### Changed test files this run did not run")
         return done, ran.split("### Browser specs")[0], left
@@ -557,12 +614,17 @@ def _draft_summary_cases(ok, run_dir: Path) -> None:
     none = ran.strip().partition("\n")[2]
     ok(done.returncode == 0 and bool(_SELFTEST_WORDS.search(none)),
        "with nothing picked, the summary says that no self-test is proved", f"{ran}{done.stderr}")
+    done, ran, _ = summary("skipped", *picked, touched="skipped")
+    said = "did not run" in ran and "Ran and passed" not in ran and all(f"`{p}`" in ran for p in picked)
+    ok(done.returncode == 0 and said, "picked files of a skipped job are said to have not run",
+       f"{ran}{done.stderr}")
 
 
 def _draft_workflow_cases(ok) -> None:
     from .selftest_paths_commands_2 import _run_folder
     with _run_folder() as run_dir:
-        for name, cases in (("install", _draft_install_cases), ("summary", _draft_summary_cases)):
+        for name, cases in (("install", _draft_install_cases), ("split", _draft_split_cases),
+                            ("summary", _draft_summary_cases)):
             (run_dir / name).mkdir()
             cases(ok, run_dir / name)
 
