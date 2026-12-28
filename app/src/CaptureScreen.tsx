@@ -29,6 +29,7 @@ import {
   getGames,
   getMatchSweep,
   getStatus,
+  needsSignIn,
   newCaptureId,
   noAnswerToast,
   setMatchSweep,
@@ -51,8 +52,8 @@ import {
   PHOTO_ALREADY_STORED,
 } from './server'
 import { Dialog as Overlay } from './kit/overlay'
+import { SignInNotice, SignInPress, signInTitle, useSavedSince, useSignIn } from './SignIn'
 import { resolveSetHint } from './setHint'
-import { listingsStoppedSays } from './SignIn'
 import type { HintVerdict, SetOption } from './setHint'
 import { manualTrigger } from './trigger'
 import { motionTrigger } from './motion'
@@ -598,7 +599,7 @@ function hintReason(code: string | null, message?: string | null): string {
   if (!code) return ''
   // The sign-in — the likeliest of these by far. Said as every screen says it, without its last stop.
   if (code === 'tcg_session_expired' || code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed')
-    return (listingsStoppedSays(code) ?? '').replace(/\.$/, '')
+    return signInTitle(code, 'the set list could not be read').replace(/\.$/, '')
   // The portal, or the way out to it. None of it is fixed at the lens, so none of it carries a
   // verb the operator cannot perform here: they say what is wrong and stop.
   if (code === 'tcg_blocked') return 'TCGplayer refused this client'
@@ -3199,6 +3200,15 @@ export function CaptureScreen() {
    * verdict that says THIS SCREEN CANNOT TELL — so the loading window, a game with no sets
    * and an expired session all render as silence rather than as an accusation. */
   const hintVocabulary = game === null ? undefined : tcgSets[game]
+  /* A SET LIST THAT A SIGN-IN STOPPED DRAWS THE PRESS, and is asked for again once one is saved. */
+  const hintStopped = openField === 'set' && needsSignIn(hintVocabulary?.reason ?? '') ? (hintVocabulary ?? null) : null
+  const hintSignIn = useSignIn(hintStopped, hintStopped !== null)
+  const savedSince = useSavedSince()
+  const hintSaved = hintStopped !== null && savedSince(hintStopped)
+  useEffect(() => {
+    if (hintSignIn.phase.kind !== 'done' && !hintSaved) return
+    setTcgSets((held) => Object.fromEntries(Object.entries(held).filter(([, list]) => !needsSignIn(list.reason ?? ''))))
+  }, [hintSignIn.phase, hintSaved])
   const hintVerdict = useMemo<HintVerdict>(
     () => resolveSetHint(setHint, hintVocabulary?.sets ?? [], hintVocabulary?.aliases ?? {}),
     [setHint, hintVocabulary],
@@ -8927,10 +8937,18 @@ export function CaptureScreen() {
                   </div>
                 )
               ) : hintVocabulary.reason ? (
-                <p className="capture-opennote">
-                  {hintReason(hintVocabulary.reason, hintVocabulary.message)}. The hint is
-                  stored exactly as typed.
-                </p>
+                <>
+                  <p className="capture-opennote">
+                    {hintReason(hintVocabulary.reason, hintVocabulary.message)}. The hint is
+                    stored exactly as typed.
+                  </p>
+                  {needsSignIn(hintVocabulary.reason) ? (
+                    <div className="capture-servernote">
+                      <SignInPress signIn={hintSignIn} />
+                      {hintSignIn.phase.kind === 'idle' ? null : <SignInNotice signIn={hintSignIn} compact={false} />}
+                    </div>
+                  ) : null}
+                </>
               ) : (
                 <p className={hintAlert ? 'capture-opennote capture-note-alert' : 'capture-opennote'}>
                   {hintNoteText(hintVerdict, gameEntry?.display ?? 'this game', needsHint)}

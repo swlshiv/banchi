@@ -300,9 +300,10 @@ copies it by hand. Sign in to TCGplayer in Chrome, then run it. It writes `TCGPL
 by default and has no preview step. `--dry-run` writes nothing. The app rereads `.env` through
 `envfile.get_live`, so nothing restarts. The screens do the same act with a press, **Use Chrome's
 Sign-in** (`docs/design/session-button/`, the mockup of that press, which the owner approved): on
-the expired sign-in's refusal on Orders, on Pricing, on the send card (Send, Download and Refresh)
-and in Review's runs sheet, and before one, in the Add
-Orders sheet, which shows how many days ago the sign-in was saved.
+a sign-in refusal on Orders (the fetch and the count by status), on Pricing (the live read, Refresh Now and the mark-down send), on the send card (Send, Download, Refresh, Fetch Orders and the take-off),
+on a retire receipt's take-off, on the capture screen's set list,
+in the live listings check, at a price list fetch and in the runs sheet (fetch, match and set list), and before one, in the Add
+Orders sheet, which shows how many days ago the sign-in was saved. A refusal for an expired sign-in or for no usable saved one opens with the same words and carries the press (`app/src/SignIn.tsx` `SignInNotice`). A take-off says why in its own words, and the capture screen's set list in those same words. Each draws the press beside them. Such a refusal keeps its own code through the server (`server/tcg_session.py` `SIGN_IN_CODES`), also where the live read or the price refresh before a send is what stopped. Home names one that stopped the live check, and leads to Pricing, also from a line behind a higher one. Pricing says that one with its press, on the send card or, where no card is drawn, above the list. Where another place on Pricing draws the sign-in press, the refresh block says its own line in words and draws none. A save's receipt draws no press, so it does not take the block's press away, and the block draws no second receipt. A live read stopped above the list takes the place of the send card's stopped live check. A take-off press that the sign-in stopped is not said after a save, and is said again after Undo. After a save the screens read again, a run that a sign-in stopped is matched again, and the set list and the set check of the runs sheet are asked again. A run's stopped match and a stopped refresh step carry the time of a later save (`server/pipeline_routes.py` `_later_save`), so this also holds after a reload, on another device, or for a save made outside the page. They name no save while a sign-in set outside the app shadows the saved one, since that save is not in use. Each place that holds a refusal asks one question, whether a save came after it (`app/src/SignIn.tsx` `useSavedSince`). A refusal from before the save is not said again where the press was not made, and Pricing's refresh line then says to press Refresh Now, which forces that refresh. Undo takes the save back, and those refusals are said again with their press.
 
 - **The source is Chrome.** `server/tcg_session.py` reads every unexpired cookie on
   `tcgplayer.com` or a subdomain from the profile that holds `TCGAuthTicket_Production`. Chrome
@@ -318,7 +319,7 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   The screen says that the pressed profile, under its button's label, is signed out, and offers the
   others as a choice. With none to offer and another profile's cookie file unread, it says the same
   and offers Use a Copied Header (`state: unreadable`). With none to offer and every file read, it
-  says Chrome holds no sign-in.
+  says Chrome holds no sign-in. A name that no profile has offers the signed-in profiles the same way. A sign-in that is there and cannot be used is `unusable_login`, not `no_chrome_login`.
 - **The press and the command also ask before they take a profile they did not expect.** The folder
   of the last save that both hosts confirmed, by either one, is on record. With no profile named, one
   that would take a different profile writes nothing, lists the signed-in ones, and says the one used
@@ -329,7 +330,7 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   keeps Use a Copied Header beside them and, outside the sheet, Use Chrome's Sign-In. A save answers
   the taken profile by its name, or by the choice's label where another profile has that name
   (`server/tcg_session.py` `shown_name`).
-- **A Chrome folder or cookie file the terminal cannot read is `chrome_unreadable`, not `no_chrome`.** The message says to allow the terminal under System Settings, Privacy & Security, Full Disk Access, or to run from a terminal that can read the folder.
+- **A Chrome folder or cookie file that may not be read is `chrome_unreadable`, not `no_chrome`.** The message says to allow it under System Settings, Privacy & Security, Full Disk Access. The command adds that the terminal is what to allow, or to run from a terminal that can read the folder. A refusal names no terminal and no `make` target of its own, since the screens show it; the command adds those. A refusal that a sign-in fixes names no `.env` and no network tab either, and the command adds `./banchi session` where it prints one (`cli/cmd_session.py` `with_session_hint`).
 - **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
   key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003
   rounds, 16 bytes. A newer Chrome puts SHA-256 of the cookie's host in front of the text, and
