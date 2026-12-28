@@ -143,7 +143,7 @@
 .boxops-line-text { display: flex; align-items: baseline; gap: var(--bn-2); min-width: 0; overflow-wrap: anywhere; }
 .boxops-line-facts { column-gap: var(--bn-2); }
 /* A box name that fits a line moves to the next one whole. Only a name longer than the line wraps inside itself. */
-.boxops-also-name { display: inline-block; }
+.boxops-also-name { display: inline; }
 .boxops-machine {
   font-family: var(--bn-font-mono);
   font-size: var(--bn-fs-xs);
