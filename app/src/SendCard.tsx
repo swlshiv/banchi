@@ -2772,7 +2772,7 @@ export function SendCard({
       setAnswered(answer)
       setLapsed(lapsedCards(answer))
       onLapsed(lapsedCards(answer))
-      out.onNoFile(answer.send.prices_left.filter((note) => note.why === 'no_file' || note.why === 'no_game').map((note) => note.sku))
+      out.onNoFile(answer.send.prices_left.filter((note) => note.why === 'no_file').map((note) => note.sku))
       setFailure(null)
       if (out.alone) {
         setOnly(null)
@@ -3044,7 +3044,7 @@ export function SendCard({
   const off = busy || sendWaits
   const sendAgain = (
     <Button size="sm" icon="refresh" busy={busy} disabled={off || retryHeld} onClick={() => press(intent, only)}>
-      Try Again
+      Try again
     </Button>
   )
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy, no price change and no held card for

@@ -2334,28 +2334,39 @@ test('one left-out price names its card in one line with TCGplayer\'s live price
 })
 
 /* A NEW PRICE WITH NO FILE TO RIDE IN is left out and the rest goes: the receipt counts every such card, and each one can be reached,
-   with the new price that did not go, so he can change it at TCGplayer. */
+   with the new price that did not go. A card with no game is left out the same way. The notice says once where to change
+   such a price, so a row holds the card and the price. */
 for (const width of [1440, 820]) {
-  for (const [cards, title, words] of [
-    [1, '1 price change left out.', "TCGplayer's file does not match the file Banchi writes for 1 card, so its new price did not go."],
-    [8, '8 price changes left out.', "TCGplayer's file does not match the file Banchi writes for 8 cards, so their new prices did not go."],
+  for (const [cards, what, whys, title, words] of [
+    [1, 'no file', ['no_file'], '1 price change left out.', ["TCGplayer's file does not match the file Banchi writes for 1 card, so its new price did not go."]],
+    [8, 'no file', ['no_file'], '8 price changes left out.', ["TCGplayer's file does not match the file Banchi writes for 8 cards, so their new prices did not go."]],
+    [1, 'no game', ['no_game'], '1 price change left out.', ['Banchi files no game for 1 card, so its new price did not go.']],
+    [
+      2,
+      'no file or no game',
+      ['no_file', 'no_game'],
+      '2 price changes left out.',
+      ["TCGplayer's file does not match the file Banchi writes for 1 card, so its new price did not go.", 'Banchi files no game for 1 card, so its new price did not go.'],
+    ],
   ] as const) {
-    test(`receipt at ${width}: ${cards} left out with no file, counted and named`, async ({ page }) => {
+    test(`receipt at ${width}: ${cards} left out with ${what}, counted and named`, async ({ page }) => {
       await setViewport(page, { width, height: 900 })
       await page.emulateMedia({ colorScheme: 'dark' })
-      const left = Array.from({ length: cards }, (_, i) => ({ sku: `90001${i}`, name: `Card ${i + 1}`, why: 'no_file', price: '2.06', live: '2.50' }))
+      const left = Array.from({ length: cards }, (_, i) => ({ sku: `90001${i}`, name: `Card ${i + 1}`, why: whys[i % whys.length], price: '2.06', live: '2.50' }))
       await open(page, { send: () => ({ status: 200, body: { send: sendSummary({ copies: 1, prices: 0, prices_left: left }), console: '' } }) })
       await sendPress(page).click()
       const notice = page.locator('.send-prices-left')
       await expect(notice.locator('.bn-notice-title'), 'the title counts the price changes').toHaveText(title)
-      await expect(notice, 'the reason counts the cards').toContainText(words)
+      for (const reason of words) await expect(notice, 'the reason counts the cards').toContainText(reason)
       const shut = notice.getByRole('button', { name: /^Show /, expanded: false })
       for (let left_ = await shut.count(); left_ > 0; left_ -= 1) await shut.first().click()
       const rows = notice.locator('ul.send-names > li:not(.send-more)')
       await expect(rows, 'every left-out card is in the list').toHaveCount(cards)
       await expect(notice, 'no card is folded into a count').not.toContainText(/and \d+ more/)
       await expect(rows.first().locator('.send-name')).toHaveText('Card 1')
-      await expect(rows.first().locator('.send-figure').first(), 'and each says where to change it').toContainText('change it at TCGplayer')
+      await expect(rows.locator('.send-figure'), 'and each row holds its new price, with no other words').toHaveText(Array<string>(cards).fill('$2.06'))
+      const said = (await notice.textContent()) ?? ''
+      expect(said.match(/change [^.]*at TCGplayer/gi), 'the notice says once where to change it').toEqual(['Change the price at TCGplayer'])
       const last = rows.nth(cards - 1)
       await last.scrollIntoViewIfNeeded()
       await expect(last, 'the last card can be reached').toBeInViewport()
@@ -18596,7 +18607,7 @@ for (const [what, press, reply] of [
       body: { send: sendSummary({ copies: 1, prices: 0, prices_left: [{ sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 0 }] }), console: '' },
     },
   ],
-  ['the retry of a refused send', 'Try again', { status: 409, code: 'prices_stale' }],
+  ['the retry of a refused send', 'Try Again', { status: 409, code: 'prices_stale' }],
 ] as const) {
   test(`press says: once the owed take-offs cannot be read, ${what} is off`, async ({ page }) => {
     const wire = await open(page, {
@@ -18695,7 +18706,7 @@ for (const [width, cards] of [[1440, 8], [820, 8], [1440, 5], [390, 8]] as const
       /* The whole name, since "Card 1" is also the start of "Card 10". */
       const row = rows.filter({ has: page.getByText(card.name, { exact: true }) })
       await expect(row, `${card.name} has its own row`).toHaveCount(1)
-      await expect(row, `${card.name} shows its new price`).toContainText(`$${card.price}`)
+      await expect(row.locator('.send-figure'), `${card.name} shows its new price, with no other words`).toHaveText(`$${card.price}`)
       await row.scrollIntoViewIfNeeded()
       await expect(row, `${card.name} can be reached`).toBeInViewport({ ratio: 0.99 })
       const uncovered = await row.evaluate((el) => {
@@ -18707,36 +18718,39 @@ for (const [width, cards] of [[1440, 8], [820, 8], [1440, 5], [390, 8]] as const
   })
 }
 
-/* A SEND EMPTIES A BATCH AND THE LOADED LIST SHORTENS, with what he picked unchanged: the price with no file stays out. */
-test('press says: after a part send that empties a batch, the price with no file stays out of the headline and the next press', async ({ page }) => {
-  const runs = [
-    { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
-    { run: '2026-09-01-box8-01', box: 8, box_name: 'Box Eight', skus: 1 },
-  ]
-  /* Two listings with a suggestion, which the list still offers on the read after the send. */
-  const wire = await open(page, {
-    noRun: true,
-    runs,
-    skus: [sku()],
-    live: [listing('9000201', 'Dunsparce', 'suggested', '9.99', '13.00'), listing('9000202', 'Wattrel', 'suggested', '9.99', '14.00')],
-    queued: () => 1,
-    send: () => {
-      /* The send empties the second batch, so the next read loads the first alone. */
-      runs.splice(1)
-      const left = [{ sku: '9000201', name: 'Dunsparce', why: 'no_file', price: '13.00', live: '9.99' }]
-      return { status: 200, body: { send: sendSummary({ copies: 3, prices: 1, prices_left: left }), console: '' } }
-    },
+/* A SEND EMPTIES A BATCH AND THE LOADED LIST SHORTENS, with what he picked unchanged: the price with no file, or with no
+   game, stays out. */
+for (const [why, what] of [['no_file', 'file'], ['no_game', 'game']] as const) {
+  test(`press says: after a part send that empties a batch, the price with no ${what} stays out of the headline and the next press`, async ({ page }) => {
+    const runs = [
+      { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
+      { run: '2026-09-01-box8-01', box: 8, box_name: 'Box Eight', skus: 1 },
+    ]
+    /* Two listings with a suggestion, which the list still offers on the read after the send. */
+    const wire = await open(page, {
+      noRun: true,
+      runs,
+      skus: [sku()],
+      live: [listing('9000201', 'Dunsparce', 'suggested', '9.99', '13.00'), listing('9000202', 'Wattrel', 'suggested', '9.99', '14.00')],
+      queued: () => 1,
+      send: () => {
+        /* The send empties the second batch, so the next read loads the first alone. */
+        runs.splice(1)
+        const left = [{ sku: '9000201', name: 'Dunsparce', why, price: '13.00', live: '9.99' }]
+        return { status: 200, body: { send: sendSummary({ copies: 3, prices: 1, prices_left: left }), console: '' } }
+      },
+    })
+    await expect(headOf(page), 'control: both price changes are counted').toContainText('2 price changes')
+    await expect(page.getByText('2 cards wait in Review.'), 'control: two batches are loaded').toBeVisible()
+    await page.locator('.send-press').click()
+    await expect(page.getByText('1 card of this batch waits in Review.'), 'control: the list read after the send holds one batch').toBeVisible()
+    await expect.soft(headOf(page), `the headline does not count the price with no ${what} again`).toContainText(/(?<!\d)1 price change(?!s)/)
+    await page.locator('.send-press').click()
+    await expect.poll(() => sendPosts(wire).length).toBe(2)
+    const again = sendPosts(wire)[1]?.body as { prices?: { sku: string }[] }
+    expect((again.prices ?? []).map((row) => row.sku), 'the next press posts the other price change alone').toEqual(['9000202'])
   })
-  await expect(headOf(page), 'control: both price changes are counted').toContainText('2 price changes')
-  await expect(page.getByText('2 cards wait in Review.'), 'control: two batches are loaded').toBeVisible()
-  await page.locator('.send-press').click()
-  await expect(page.getByText('1 card of this batch waits in Review.'), 'control: the list read after the send holds one batch').toBeVisible()
-  await expect.soft(headOf(page), 'the headline does not count the price with no file again').toContainText(/(?<!\d)1 price change(?!s)/)
-  await page.locator('.send-press').click()
-  await expect.poll(() => sendPosts(wire).length).toBe(2)
-  const again = sendPosts(wire)[1]?.body as { prices?: { sku: string }[] }
-  expect((again.prices ?? []).map((row) => row.sku), 'the next press posts the other price change alone').toEqual(['9000202'])
-})
+}
 
 /* A MARK-DOWN READ SENDS NO NEW CARD, so over several batches it warns of none that wait in Review. */
 for (const batches of [2, 1]) {
@@ -18760,12 +18774,18 @@ const moving = (id: string, copies: number, live: number) =>
 /** 105 listings with a suggestion, so the press counts 105 price changes. */
 const manyPriced = () => Array.from({ length: 105 }, (_, i) => listing(`93${String(i).padStart(5, '0')}`, `Card ${i + 1}`, 'suggested', '3.40', '3.05'))
 
-/* THE LONGEST WORDS OF THE PRESS STAY IN ITS BOX where the doors sit behind More. */
-for (const touch of [true, false]) {
-  test.describe(touch ? 'press says, by touch' : 'press says, by mouse', () => {
+/* THE LONGEST WORDS OF THE PRESS STAY IN ITS BOX. Where the doors sit behind More (820) the press draws no copies that
+   come off: the line beside it says how many. One control height is 40px by mouse and 46px by touch. The press stands at
+   it under the longest words at 820. At 1440 those words take a third line, so the shorter words are held there. */
+for (const [touch, width] of [[true, 1440], [true, 820], [false, 1440], [false, 820]] as const) {
+  test.describe(`press says, by ${touch ? 'touch' : 'mouse'} at ${width}`, () => {
     test.use({ hasTouch: touch })
-    test(`press says: at 820 the Send words with the copies that come off stay inside the press, by ${touch ? 'touch' : 'mouse'}`, async ({ page }) => {
-      await setViewport(page, { width: 820, height: 1180 })
+    /* What the press says of the take-off: its words where the page is wide, none where it is narrow. */
+    const takes = width === 820 ? '' : ',\\s+Take\\s+5\\s+Copies\\s+Off'
+    const oneHeight = touch ? 46 : 40
+    const saying = (words: string) => new RegExp(`${words}${takes}$`, 'i')
+    test(`press says: at ${width} the longest Send words stay inside the press, by ${touch ? 'touch' : 'mouse'}`, async ({ page }) => {
+      await setViewport(page, { width, height: 1180 })
       /* Two cards whose new copies move their live ones to two prices, so the press carries all four of its counts. */
       await open(page, {
         skus: [moving('8608859', 1000, 1000), moving('8608860', 71, 119)],
@@ -18774,7 +18794,8 @@ for (const touch of [true, false]) {
         heldTakeOffs: [{ sku: '9100001', name: 'Black Lotus', copies: 5 }],
       })
       const press = page.locator('.send-press')
-      await expect(press, 'control: the press says its longest words').toHaveText(/1,071\s+copies\s+and\s+105\s+price\s+changes,\s+1,119\s+live\s+copies\s+move\s+to\s+new\s+prices,\s+Take\s+5\s+Copies\s+Off/i)
+      await expect(press, 'control: the press says its longest words').toHaveText(saying('1,071\\s+copies\\s+and\\s+105\\s+price\\s+changes,\\s+1,119\\s+live\\s+copies\\s+move\\s+to\\s+new\\s+prices'), { useInnerText: true })
+      await expect(barOf(page), 'the bar says how many copies come off').toContainText('5 copies come off', { useInnerText: true })
       await settleFonts(page)
       const spill = await press.evaluate((el) => {
         const box = el.getBoundingClientRect()
@@ -18809,7 +18830,9 @@ for (const touch of [true, false]) {
           const parts: { node: Node; from: number }[] = []
           let words = ''
           for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
-            if (getComputedStyle(node.parentElement!).visibility === 'hidden') continue
+            /* Words that are not drawn stand on no line, so no count of theirs is read. */
+            const holder = node.parentElement!
+            if (getComputedStyle(holder).visibility === 'hidden' || holder.getClientRects().length === 0) continue
             parts.push({ node, from: words.length })
             words += node.textContent ?? ''
           }
@@ -18829,12 +18852,13 @@ for (const touch of [true, false]) {
         }
         return { counted: [...counted], parted: [...parted] }
       })
-      expect(wrapped.counted, 'control: each of the four counts was read').toHaveLength(4)
+      expect(wrapped.counted, 'control: each drawn count was read').toHaveLength(width === 820 ? 3 : 4)
       expect(wrapped.parted, 'counts that parted from their noun over a line break').toEqual([])
     })
 
-    test(`press says: at 820 the Send press keeps one height when its words change, by ${touch ? 'touch' : 'mouse'}`, async ({ page }) => {
-      await setViewport(page, { width: 820, height: 1180 })
+    const held = width === 820 ? 'keeps one height when its words change' : 'stands at one control height'
+    test(`press says: at ${width} the Send press ${held}, by ${touch ? 'touch' : 'mouse'}`, async ({ page }) => {
+      await setViewport(page, { width, height: 1180 })
       await open(page, {
         skus: [moving('8608859', 1000, 1000), moving('8608860', 71, 119)],
         live: manyPriced(),
@@ -18856,12 +18880,14 @@ for (const touch of [true, false]) {
           }
           return middles.length
         })
-      await expect(press, 'control: the press says its shorter words').toHaveText(/1,071\s+copies\s+and\s+105\s+price\s+changes,\s+Take\s+5\s+Copies\s+Off$/i)
+      await expect(press, 'control: the press says its shorter words').toHaveText(saying('1,071\\s+copies\\s+and\\s+105\\s+price\\s+changes'), { useInnerText: true })
       await settleFonts(page)
       const before = { height: (await press.boundingBox())!.height, lines: await lines() }
+      expect(Math.abs(before.height - oneHeight), `pixels the press stands off one control height (${before.height})`).toBeLessThanOrEqual(0.5)
+      if (width !== 820) return
       await typeAt(page.getByLabel('Price for Mover 8608859'), '19.99')
       await typeAt(page.getByLabel('Price for Mover 8608860'), '18.99')
-      await expect(press, 'control: the press says more words').toHaveText(/1,119\s+live\s+copies\s+move\s+to\s+new\s+prices,\s+Take\s+5\s+Copies\s+Off$/i)
+      await expect(press, 'control: the press says more words').toHaveText(saying('1,119\\s+live\\s+copies\\s+move\\s+to\\s+new\\s+prices'), { useInnerText: true })
       const after = { height: (await press.boundingBox())!.height, lines: await lines() }
       expect(after.lines, 'control: the words take a line more').toBeGreaterThan(before.lines)
       expect(Math.abs(after.height - before.height), `pixels the press changed height by (${before.height} to ${after.height})`).toBeLessThanOrEqual(0.5)
