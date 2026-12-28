@@ -369,6 +369,18 @@ export type MotionParams = {
    *  real step a card. Left out, the same step reads 0.0. */
   uniformToe: number
   uniformShoulder: number
+  /** A SHAKE IS NOT A CARD. A dispenser push that moves no card shakes the one on the stand, and the settle that
+   *  follows would photograph it again. MOVEMENT is the sum of `d` over the frames not under `tLo`, counted from
+   *  the last still stretch: `stretchFrames` quiet frames in a row, or the last verdict. A LANDING is movement of
+   *  `landK` x the presence floor or more. Over the twelve traces in `harness/traces/` the least movement before a
+   *  real card is 116 and the most before a shake is 33, against a bar of 64. */
+  landK: number
+  stretchFrames: number
+  /** A settle with less than a landing's movement whose picture is still the last fired one is refused as
+   *  `suppressed:shake`: still the last picture means a scaled novelty under `shakeSame` x the presence floor.
+   *  The traced shakes read 4.1 to 7.8, against a bar of 12. BOTH HALVES ARE NEEDED: a second copy of the same
+   *  card looks the same and lands with a card's movement, and a different card fires however gently it lands. */
+  shakeSame: number
 }
 
 /* Measured off the first feeder trace, 2026-08-23: period 623 ms burst-to-burst, each
@@ -394,6 +406,9 @@ export const DEFAULT_PARAMS: MotionParams = {
   uniformMinShare: 0.25,
   uniformToe: 8,
   uniformShoulder: 247,
+  landK: 4.0,
+  stretchFrames: 2,
+  shakeSame: 0.75,
 }
 
 /* ------------------------------------------------------------------------ the machine */
@@ -417,6 +432,9 @@ export type MotionEvent =
    *  the next hand and the next card are judged at the new gain. `uniformMinShare` above
    *  carries the argument and the measurements. */
   | 'suppressed:uniform'
+  /** Too little movement for a card to have landed, and the picture is still the last one photographed
+   *  (`landK`, `shakeSame`). */
+  | 'suppressed:shake'
   | 'stalled'
 
 /** How often the typical-d estimate is recomputed, in frames. Every 10 frames is ~2.5
@@ -476,6 +494,8 @@ export type MotionDiagnostics = {
    *  re-took the baseline. Non-zero means the camera's exposure moved while the trigger was
    *  armed, which §4 of the spec asks the operator to lock; the count is the receipt. */
   uniform: number
+  /** Times the movement reached a landing's. The dispenser asks: a card that arrived is never pushed on. */
+  landings: number
 }
 
 /** What the screen can ask the machine to do. Deliberately NOT on the `Trigger` seam:
@@ -507,6 +527,10 @@ export class MotionMachine {
   private stillHead = 0
   private stillCount = 0
   private stillSeen = 0
+  /* The movement since the last still stretch or verdict (`landK`), and the quiet frames in a row behind us. */
+  private moved = 0
+  private quietRun = 0
+  private landed = false
   private movingSince: number | null = null
   private stallFlagged = false
   private refractoryUntil = 0
@@ -579,6 +603,7 @@ export class MotionMachine {
     rescued: 0,
     escapes: 0,
     uniform: 0,
+    landings: 0,
   }
 
   constructor(params: MotionParams = DEFAULT_PARAMS) {
@@ -620,6 +645,24 @@ export class MotionMachine {
     this.stillSeen = 0
   }
 
+  private restartMovement(): void {
+    this.moved = 0
+    this.landed = false
+  }
+
+  private trackMovement(d: number): void {
+    if (d < this.tLo) {
+      this.quietRun += 1
+      return
+    }
+    if (this.quietRun >= this.p.stretchFrames) this.restartMovement()
+    this.quietRun = 0
+    this.moved += d
+    if (this.landed || this.baseline === null || this.moved < this.p.landK * this.presenceFloor) return
+    this.landed = true
+    this.diag.landings += 1
+  }
+
   /** Forget the baseline. See `MotionControls.rebaseline`. */
   rebaseline(): void {
     this.baseline = null
@@ -633,6 +676,7 @@ export class MotionMachine {
      * it until something moved. */
     this.episodeJudged = false
     this.clearStillMarks()
+    this.restartMovement()
   }
 
   private publishThresholds(): void {
@@ -760,6 +804,7 @@ export class MotionMachine {
     this.diag.d = d
     this.prev.set(cells)
     this.trackNoise(nowMs, d, this.baseline !== null && this.diag.dBase >= this.presenceFloor)
+    this.trackMovement(d)
 
     if (d > this.tHi) {
       // MOVING. A new episode: whatever verdict the last settle got, the next one is new.
@@ -865,6 +910,8 @@ export class MotionMachine {
     if (nowMs < this.refractoryUntil) return null
 
     this.episodeJudged = true
+    const landing = this.moved >= this.p.landK * this.presenceFloor
+    this.restartMovement()
 
     /* PRESENCE, AND IT IS A STATEMENT ABOUT CHANGE RATHER THAN ABOUT BRIGHTNESS. Measured
      * over the four saved traces: an empty stand sits 1.10-1.38 from its own baseline and
@@ -920,6 +967,7 @@ export class MotionMachine {
         this.diag.suppressedUnchanged += 1
         return 'suppressed:unchanged'
       }
+      if (!landing && novelty < this.p.shakeSame * this.presenceFloor) return 'suppressed:shake'
     }
 
     this.lastFired = this.lastFired ?? new Float32Array(cells.length)
@@ -1163,6 +1211,8 @@ export function motionTrigger(
    *  `Trigger`: the seam's contract is that the screen never learns which trigger is
    *  behind it, and one implementation's control does not belong in a shared interface. */
   controls?: RefObject<MotionControls | null>,
+  /** The movement reached a landing's (`MotionParams.landK`), whatever the settle then says. */
+  onLanding?: () => void,
 ): Trigger {
   return {
     /* The machine string the screen renders — docs/DESIGN.md's idiom, and the one line of
@@ -1174,6 +1224,7 @@ export function motionTrigger(
       if (controls !== undefined) controls.current = { rebaseline: () => machine.rebaseline() }
 
       let lastDiagAt = 0
+      let landings = 0
       const report = (now: number, always: boolean) => {
         if (onDiagnostics === undefined) return
         if (!always && now - lastDiagAt < DIAG_INTERVAL_MS) return
@@ -1183,6 +1234,11 @@ export function motionTrigger(
 
       const stop = startWatchSampler(video, (nowMs, roi) => {
         const event = machine.step(nowMs, roi)
+        // before the fire, so the screen's ask finds the card already seen
+        if (machine.diag.landings !== landings) {
+          landings = machine.diag.landings
+          onLanding?.()
+        }
         /* BOTH FIRING VERDICTS REACH THE SCREEN. `fire:rescued` differs from `fire` in what
          * it says about the frame, never in what the screen must do with it — a card that is
          * about to be replaced needs its photograph now. The distinction is for the trace and

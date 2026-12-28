@@ -4172,6 +4172,8 @@ export function CaptureScreen() {
   /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
    * before the frame is grabbed, so a refused fire costs no capture id and no save. */
   const mayPhotographRef = useRef<() => boolean>(() => true)
+  /* The dispenser's `landed`: the trigger saw a card's worth of movement, so no card is pushed on top of it. */
+  const landedRef = useRef<() => void>(() => {})
   /* A press that takes no photo says why, under the dispenser button. The line replaces the dealer's
    * own in a slot that already holds two lines, so nothing moves (D313). The dealer's refusal lasts a
    * few seconds; the camera's stands until the camera is ready, any other until the next photo. */
@@ -5409,6 +5411,7 @@ export function CaptureScreen() {
           traceRef.current?.record(t, d, dBase, luma, event, cells)
         },
         motionControls,
+        () => landedRef.current(),
       ),
     [camera.videoRef],
   )
@@ -5944,6 +5947,7 @@ export function CaptureScreen() {
   photoTakenRef.current = dealer.photoTaken
   photosSavedRef.current = dealer.photosSaved
   mayPhotographRef.current = dealer.mayPhotograph
+  landedRef.current = dealer.landed
   dealingRef.current = dealer.state === 'dealing'
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
@@ -8016,7 +8020,7 @@ export function CaptureScreen() {
               icon="camera"
               className="capture-shutter"
               onClick={() => {
-                if (dealer.state === 'dealing' && !dealer.mayPhotograph()) {
+                if (dealer.state === 'dealing' && !dealer.mayPhotograph(false)) {
                   setPressNote({ kind: 'dealer', text: 'The dispenser takes each photo. Stop it to take one by hand.' })
                   return
                 }
