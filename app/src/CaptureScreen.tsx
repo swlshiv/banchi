@@ -917,6 +917,8 @@ type Kept = {
   refused?: boolean
   owedBefore?: boolean
 }
+/** A card of a kept step that has saved since: the step as it was, and the list the card left. */
+type Fed = { step: Kept; list: 'olds' | 'after'; spot: Spot }
 /** One box's entry of a map by box, stepped. A null answer takes the box out. */
 const inBox = <T,>(held: Readonly<Record<number, T>>, of: number, next: (was: T | null) => T | null): Readonly<Record<number, T>> => {
   const { [of]: was, ...rest } = held
@@ -2118,6 +2120,8 @@ export function CaptureScreen() {
   const setKept = useCallback((of: number, next: (was: Kept | null) => Kept | null) => {
     setKeptIn((held) => inBox(held, of, next))
   }, [])
+  /* The kept cards saved since, by that save's id: an undo of the save asks for the card again. */
+  const fedRef = useRef(new Map<string, Fed>())
   /* A DIVIDER WAS TAKEN OUT OF `of`, by `U` (`undone`) or by leaving the box. No card is from before it, so what stood
    * before its S stands again. A card that passed behind it is in the section before, `before`. */
   const dropDivider = useCallback((of: number, div: string, before: SectionDetail | undefined, undone: boolean) => {
@@ -2243,6 +2247,7 @@ export function CaptureScreen() {
       countedInRef.current = countedInRef.current.map(spot)
       setLandedIn((held) => Object.fromEntries(Object.entries(held).map(([at, was]) => [at, landedNow(was)])))
       setKeptIn((held) => Object.fromEntries(Object.entries(held).map(([at, was]) => [at, keptNow(was)])))
+      fedRef.current.forEach((fed, id) => fedRef.current.set(id, { ...fed, step: keptNow(fed.step), spot: spot(fed.spot) }))
       setAtS((prev) => ({ ...prev, from: spot(prev.from) }))
       setSectionNote(
         (note) =>
@@ -2356,10 +2361,19 @@ export function CaptureScreen() {
   /* Whether a card waits on the owed S, and whether the stop's answer takes its card again. From the render too. */
   const behindOpen = useRef(false)
   const retakesOpen = useRef(false)
-  /* A card the note asked for first is taken back, so the note asks for it again. */
+  /* A card that the note or a kept step asked for is taken back, so it is asked for again. */
   const askAheadAgain = useCallback((target: UndoTarget) => {
     const owed = owedSRef.current
     const id = target.captureId ?? `${target.box}/${target.index}`
+    const fed = fedRef.current.get(id)
+    if (fed !== undefined) {
+      fedRef.current.delete(id)
+      const { step, list, spot } = fed
+      setKept(step.box, (was) => {
+        const held = was ?? { ...step, olds: [], after: [], later: true }
+        return list === 'olds' ? { ...held, olds: [...held.olds, spot] } : { ...held, after: [...held.after, spot] }
+      })
+    }
     const back = owed?.took.find((took) => took.id === id)
     if (owed === null || back === undefined) return
     owed.took.splice(owed.took.indexOf(back), 1)
@@ -2368,7 +2382,7 @@ export function CaptureScreen() {
     setSectionNote((note) =>
       note?.cardAhead === 'captured' || note?.cardAhead === 'retaken' ? { ...note, cardAhead: 'lost' } : note,
     )
-  }, [])
+  }, [setKept])
   /* Fires the SCREEN declined, by reason. The trigger's own suppressions (same card, empty
    * stand) live in the machine's counters; these are the seam's other half — the trigger
    * fired and the screen's guards ate it. Under a key that silence is fine, because the
@@ -4617,6 +4631,23 @@ export function CaptureScreen() {
           countedInRef.current.forEach((spot) => {
             if (spot.box === box) maybeSavedRef.current.add(spot)
           })
+        /* A kept step asks for a card in an older section, and a section is older only once its S has landed. A card
+         * saved there was picked back for that step, so the step stops asking for one. Where cards go anyway, the
+         * screen cannot tell it from the next card of the pile, and `Done` ends the step. */
+        const older = aim.div
+        if (card.created && older !== null && owedSRef.current?.box !== card.box) {
+          const id = card.capture_id ?? card.key
+          setKept(card.box, (was) => {
+            if (was === null || was.to === null || (was.next ?? was.to).div === older) return was
+            const asked = (spot: Spot | null) => spot?.div === older
+            const old = was.olds.findIndex(asked)
+            const late = old === -1 ? was.after.findIndex(asked) : -1
+            const spot = old === -1 ? was.after[late] : was.olds[old]
+            if (spot === null || spot === undefined) return was
+            fedRef.current.set(id, { step: was, list: old === -1 ? 'after' : 'olds', spot })
+            return { ...was, olds: was.olds.filter((_, at) => at !== old), after: was.after.filter((_, at) => at !== late) }
+          })
+        }
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
         if (card.created) setCaptureTick((prev) => prev + 1)
@@ -5912,7 +5943,7 @@ export function CaptureScreen() {
    * that is still up refused it: `retake` is set by a refusal alone. */
   const cardOwed =
     (halt?.where === 'section' && halt.retake !== undefined) ||
-    Object.keys(keptIn).length > 0 ||
+    Object.values(keptIn).some((step) => step.olds.length + step.after.length > 0) ||
     behindS > 0 ||
     (owedSRef.current?.ahead ?? 0) > 0 ||
     sectionNote?.cardBehind === true ||
@@ -6209,10 +6240,13 @@ export function CaptureScreen() {
   /* The ask covers the note line, so it also waits while that line says an S did not start a section, and while it
    * keeps a step for cards set aside, which its own `Done` press ends. */
   const sectionFault = sectionNote !== null && !sectionNote.done && !sectionNote.quiet
-  const keptHere = box === null ? null : (keptIn[box] ?? null)
+  const keptStep = box === null ? null : (keptIn[box] ?? null)
+  /* A step whose cards have all saved asks for none: it only sends the person on to the newest section. */
+  const keptHere = keptStep !== null && keptStep.olds.length + keptStep.after.length > 0 ? keptStep : null
+  const sendOn = keptHere === null ? (keptStep?.next ?? keptStep?.to ?? null) : null
   const askShown =
     !sectionFault &&
-    keptHere === null &&
+    keptStep === null &&
     askPauseRan &&
     captureTick > 0 &&
     box !== null &&
@@ -6576,22 +6610,23 @@ export function CaptureScreen() {
   const mine = (those: string, here: number, total: number) => (here > 0 ? thoseAgain(those, here, total) : those)
   const anyStranded = (spots: readonly Spot[]) => spots.some((spot) => strandedRef.current.has(spot))
   /* `late` passed behind a divider the box does not hold, so each is fed after it. The others keep their sections. */
-  const feedStranded = (spots: readonly Spot[], late: readonly Spot[], those: string, what: string, verb: string, tail: string) => {
+  const feedStranded = (spots: readonly Spot[], late: readonly Spot[], those: string, what: string, verb: string, tail: string, when: string | null) => {
     const olds = spots.filter((spot) => !late.includes(spot))
     const divide = 'pick the new section if it is there, or press Section if it is not'
     if (olds.length === 0) return `Set ${those} aside. ${sentence(divide)}, then ${verb} ${what}${tail}.`
     const old = `the ${nounFor(olds.length, 'card')} from before you pressed Section`
-    const pick = pickSteps(olds, null, box, sectionsDetail, (name) => `pick ${name} and ${verb} ${old}${tail}`, tail)
+    // `when` leads: after `before you pressed Section`, a word of time reads as part of that.
+    const pick = pickSteps(olds, null, box, sectionsDetail, (name) => `pick ${name} and ${verb} ${old}`, '')
     return (
-      `Set ${those} aside, ${pick.said}. Then ${divide}, and ${verb} ` +
+      `Set ${those} aside. ${sentence(when === null ? pick.said : `${when}, ${pick.said}`)}. Then ${divide}, and ${verb} ` +
       `the ${nounFor(late.length, 'card')} that passed after you pressed Section${unfed}.`
     )
   }
   /* Put them by, then feed them. A card of a box left after an S with no answer names its section on the way, and then
    * so does every card of the line: one sentence for them all would send another into that section. */
-  const setAsideAndFeed = (spots: readonly Spot[], those: string, what: string, verb: string, tail: string) => {
+  const setAsideAndFeed = (spots: readonly Spot[], those: string, what: string, verb: string, tail: string, when: string | null) => {
     const late = spots.filter((spot) => strandedRef.current.has(spot))
-    if (late.length > 0) return feedStranded(spots, late, those, what, verb, tail)
+    if (late.length > 0) return feedStranded(spots, late, those, what, verb, tail, when)
     const step = `${verb} ${what}${tail}`
     const named = spots.some((spot) => byNumberRef.current.has(spot)) ? spots : []
     const pick = pickSteps(named, null, box, sectionsDetail, (name) => `pick ${name} and ${step}`, tail)
@@ -6618,7 +6653,7 @@ export function CaptureScreen() {
               ? feedOwnFirst(`Set ${them} aside`, them, missedNow, heldWhen === null ? '' : sentence(heldWhen), cardsHere)
               : caughtUp && !anyStranded(hereIn(missedNow))
                 ? feedCaughtUp
-                : setAsideAndFeed(hereIn(missedNow), them, mineNow, 'feed', ` again${heldEnd}`)
+                : setAsideAndFeed(hereIn(missedNow), them, mineNow, 'feed', ` again${heldEnd}`, heldWhen)
           : sectionBusy
             ? waitForSection(them)
             : beforeS > 0
@@ -6730,7 +6765,7 @@ export function CaptureScreen() {
                 ? heldWhen === null
                   ? `Set ${passedThem} aside. ${onceFirst}, feed ${mine(passedThem, bannerHere, inBanner)} again if you have not.`
                   : `Set ${passedThem} aside. If you have not fed ${mine(passedThem, bannerHere, inBanner)} again, feed ${mine(passedThem, bannerHere, inBanner)} ${heldWhen}.`
-                : setAsideAndFeed(passedIn(bannerCards, box), passedThem, mine(passedThem, bannerHere, inBanner), 're-feed', ` ${feedWhen}`)
+                : setAsideAndFeed(passedIn(bannerCards, box), passedThem, mine(passedThem, bannerHere, inBanner), 're-feed', ` ${feedWhen}`, feedWhen)
   const passedLine =
     inBanner > 0 ? (
       <p className="capture-halt-message capture-halt-count">
@@ -6862,9 +6897,16 @@ export function CaptureScreen() {
     return note.text
   }
 
+  /* A step with no card left ends once the next card goes to the newest section. */
+  const sentOn = sendOn !== null && (aheadNow ?? pickedSection)?.div === sendOn.div
+  const keptOver = keptStep !== null && keptHere === null && (sendOn === null || sentOn)
+  useEffect(() => {
+    if (keptOver && box !== null) setKept(box, () => null)
+  }, [keptOver, box, setKept])
   /* The kept step, beside any note but that of an S with no answer, which holds it in its own words. */
   const keptSaid = ((): string | null => {
-    if (keptHere === null || sectionNote?.failed === 'unanswered') return null
+    if (sectionNote?.failed === 'unanswered') return null
+    if (keptHere === null) return sendOn === null || sentOn ? null : `Pick Section ${spotNumber(sendOn, sectionsDetail)}.`
     const { to, later, after } = keptHere
     // The note beside asks for the cards behind S only while it counts them, and a box change drops that count.
     const noteCounts = sectionNote !== null && sectionNote.savedSince !== true && waitingCards > 0
@@ -7460,8 +7502,9 @@ export function CaptureScreen() {
                      than "unconfirmed" and D196 forbids printing the code itself here. */
                   : (haltCodeInfo?.headline ?? 'Captures stopped — check whether that card was recorded.')}
               </h2>
-              {/* THE CAMERA'S OWN INSTRUCTION, in the open: it says what to do, and no server said it. */}
-              {halt.where === 'camera' && (way === null || halt.text !== CAMERA_GAVE_NOTHING) ? (
+              {/* THE CAMERA'S OWN INSTRUCTION, in the open: it says what to do, and no server said it. For a frame
+                  that was not made into a photo it stands after the card is set aside, in the line below. */}
+              {halt.where === 'camera' && halt.unencoded !== true && (way === null || halt.text !== CAMERA_GAVE_NOTHING) ? (
                 <p className="capture-halt-message">
                   {heldView.length > 0 && halt.text === CAMERA_GAVE_NOTHING ? CAMERA_GAVE_NOTHING_HELD : halt.text}
                 </p>
@@ -7469,7 +7512,7 @@ export function CaptureScreen() {
               <p className="capture-halt-message">
                 {halt.where === 'camera'
                   ? halt.unencoded === true // a frame came, so the camera is not what to look at
-                    ? 'Set aside the card at the lens. No photo of it was saved.'
+                    ? `Set aside the card at the lens. No photo of it was saved. ${halt.text}`
                     : `Set aside the card at the lens and check the camera feed${way === null ? ' before you resume' : ''}.`
                   : stuckLine !== null && heldView.length > 0
                     ? stuckLine
@@ -8568,8 +8611,9 @@ export function CaptureScreen() {
               )}
               {keptFirst ? null : keptLine}
             </div>
-            {/* The screen cannot tell that a saved card is the one the kept step asks for, so the person ends it.
-                Its row is under the ask's answers too, so a second press there lands on no other control. */}
+            {/* A save settles only a card picked back into its older section. The screen cannot tell any other saved
+                card is one the step asks for, so the person ends it. Its row is under the ask's answers too, so a
+                second press there lands on no other control. */}
             {keptSaid === null ? null : (
               <div className="capture-section-answers" style={{ gridArea: '2 / 1' }}>
                 <Button

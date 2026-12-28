@@ -293,8 +293,12 @@ A card that passes is recorded, or the screen says why not:
   not say that a later miss passed `before you pressed Section`. After a later `S`, the note names each section by
   its number and ends on the newest one. The question about a new section covers the note, so
   it waits while that step stands.
-- The step has its own `Done` press, because the screen cannot tell which saved card was the one
-  it asks for. `Done`, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
+- A kept card has no photo, so the screen knows only the section it is from. Once an `S` has landed,
+  a card saved in an older section that the step names settles one card of the step there. `U` or a
+  remove of that save asks for it again. With no card left, the step says only to pick the newest
+  section, and goes once the next card goes there.
+- A save where cards go anyway settles nothing, because it may be the next card of the pile. So the
+  step has its own `Done` press. `Done`, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
   later divider keeps it, and the cards from before the earlier `S` are still asked for. A divider
   is a later one where a card of the box was already owed when its `S` landed, as after a box change
   took the first divider out. Each box keeps its own step. A box change or `Clear` keeps it, and it
