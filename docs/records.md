@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 84dff44085484f97033135497b56f975cb52f0d9
+Built from commit 7e54aba42e8b9fb53effa55052247b2cd97cd7e9
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -23,7 +23,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D323-backup-one-time-guarded` | The photo backup runs once, when the owner asks, and a bad copy never replaces a good one. | [`docs/decisions/D323-backup-one-time-guarded.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D323-backup-one-time-guarded.md) |
 | `D324-holdings-watch` | Banchi values the owner's investment holdings at its own prices, then flags lines of $100 or more a unit when a price signal fires. | [`docs/decisions/D324-holdings-watch.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D324-holdings-watch.md) |
 | `D327-waiting-page-export` | The page writer copies the waiting page's database to folder `waiting/` on the record branch, with the shared waiting-page tool. | [`docs/decisions/D327-waiting-page-export.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D327-waiting-page-export.md) |
-| `D328-heavy-spec-split-across-shards` | A browser spec that costs more than the mean shard load is cut in two by Playwright's own `--shard`, and each half gets a shard to itself. | [`docs/decisions/D328-heavy-spec-split-across-shards.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D328-heavy-spec-split-across-shards.md) |
+| `D328-heavy-spec-split-across-shards` | A browser spec that costs more than the mean shard load is cut into parts by Playwright's own `--shard`, and each part gets a shard to itself. | [`docs/decisions/D328-heavy-spec-split-across-shards.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D328-heavy-spec-split-across-shards.md) |
 | `D331-glossary-rulings` | **The rulings below are settled, and every glossary term is renamed everywhere it appears, stored names included; the Pending words are not.** | [`docs/decisions/D331-glossary-rulings.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D331-glossary-rulings.md) |
 
 ## Build designs
