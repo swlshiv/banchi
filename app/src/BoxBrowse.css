@@ -490,6 +490,9 @@
 /* THE NUMBER NEVER CLIPS: it is not a clipped cell, so its track cannot shrink below its digits. */
 .browse-hero-parts > .browse-hero-number { overflow: visible; text-overflow: clip; }
 .browse-hero-sub > .bn-pill-outline { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+/* A moved card's old place takes a second line in place of cutting its set and game: the head says `moved` from its
+   first paint and nothing lands later, so the line moves nothing. Inventory's pane only. */
+.browse-side .browse-hero-sub.is-moved { flex-wrap: wrap; }
 .browse-hero-parts > span + span::before { content: '·'; margin: 0 var(--bn-2); color: var(--bn-ink-4); }
 .browse-hero-number { font-family: var(--bn-font-mono); font-weight: 600; color: var(--bn-ink-2); }
 /* Side facts: history, quieter than the lead figures, equal to each other. */
