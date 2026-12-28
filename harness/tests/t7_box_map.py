@@ -3164,7 +3164,7 @@ def check_empty_section_starts(checks: Checks) -> None:
             for index in deletes:
                 remove(index)
             scope = master.divider_key(layout()[-1])
-            undone = answered(lambda: capture_server.do_close_section(1, made) and layout())
+            undone = answered(lambda made=made: capture_server.do_close_section(1, made) and layout())
             checks.equal(
                 (scope != made, undone), (True, []),
                 f"(j) S, then the newest card removed {len(deletes)} time(s) elsewhere, then U by the old key",
