@@ -31,6 +31,8 @@
   /* the two gaps of this page: inside a group, and between groups */
   --in:var(--bn-2);--out:var(--bn-4);
   --well:var(--bn-surface-2);
+  --paper:var(--bn-surface);--paper-shadow:var(--bn-shadow-1);
+  --off-bg:#e6e9ee;--off-edge:rgba(15,18,23,.07);
 }
 :root[data-theme='dark'][data-palette='abyssal-bloom']{
   color-scheme:dark;
@@ -48,6 +50,8 @@
   --bn-nav-ink-2:#29ffb0;--bn-nav-ink-3:#ff6a2e;--bn-nav-ink-4:#ff2ec4;--bn-nav-tint-2:rgba(41,255,176,.14);
   --bn-page-backdrop:radial-gradient(1200px 700px at 85% -10%,rgba(53,228,255,.16),transparent 60%),radial-gradient(900px 600px at -10% 90%,rgba(255,46,196,.14),transparent 55%),radial-gradient(700px 500px at 60% 60%,rgba(41,255,176,.10),transparent 60%);
   --well:var(--bn-surface-3);
+  --paper:var(--bn-surface);--paper-shadow:0 0 0 1px var(--bn-line);
+  --off-bg:transparent;--off-edge:var(--bn-line-strong);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:var(--bn-bg);color:var(--bn-ink);font:var(--bn-fs-base)/1.4 var(--bn-font-ui);-webkit-font-smoothing:antialiased}
@@ -79,11 +83,12 @@ svg.i{flex:none;display:block}
 .bn-btn{--btn-h:var(--bn-control-h);position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--bn-2);height:var(--btn-h);padding:0 var(--bn-4);border-radius:var(--bn-r);border:1px solid transparent;font-size:var(--bn-fs-md);font-weight:600;line-height:1;white-space:nowrap;background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);transition:background-color var(--bn-t-fast) var(--bn-ease);user-select:none}
 .bn-btn:hover:not(:disabled){background:var(--bn-btn-bg-hover)}
 .bn-btn:active:not(:disabled){transform:scale(.99)}
-.bn-btn:disabled{opacity:.45}
+.bn-btn:disabled,.bn-btn[aria-disabled='true']{background:var(--off-bg);color:var(--bn-ink-3);box-shadow:inset 0 0 0 1px var(--off-edge)}
+.bn-btn[aria-disabled='true']{cursor:not-allowed}
 .bn-btn-primary{color:var(--bn-on-accent);background:var(--bn-accent);box-shadow:var(--bn-shadow-1),inset 0 1px 0 rgba(255,255,255,.18)}
 .bn-btn-primary:hover:not(:disabled){background:var(--bn-accent-hover)}
-/* a press that is off keeps its words readable: no fade on the large one */
-.bn-btn-primary:disabled{opacity:1;background:transparent;color:var(--bn-ink-3);box-shadow:inset 0 0 0 1px var(--bn-line-strong)}
+/* a press that is off is never the solid one */
+.bn-btn-primary:disabled{background:var(--off-bg);color:var(--bn-ink-3);box-shadow:inset 0 0 0 1px var(--off-edge)}
 .bn-btn-tint{background:var(--bn-accent-tint);box-shadow:inset 0 0 0 2px var(--bn-accent)}
 .bn-btn-danger-solid{color:var(--bn-on-accent);background:var(--bn-danger);box-shadow:none}
 .bn-btn-sm{--btn-h:var(--bn-control-h-sm);padding:0 var(--bn-2);border-radius:var(--bn-r-sm)}
@@ -92,9 +97,9 @@ svg.i{flex:none;display:block}
 .bn-btn-block{width:100%}
 .bn-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 var(--bn-1);border-radius:5px;border:1px solid var(--bn-line-strong);border-bottom-width:2px;background:var(--bn-surface);font:600 var(--bn-fs-md)/1 var(--bn-font-mono);color:var(--bn-ink-3)}
 .bn-btn-primary .bn-kbd{color:inherit;background:transparent;border-color:color-mix(in srgb,currentColor 40%,transparent)}
-.bn-btn-tint .bn-kbd,.bn-btn:disabled .bn-kbd{background:transparent}
+.bn-btn-tint .bn-kbd,.bn-btn:disabled .bn-kbd,.bn-btn[aria-disabled='true'] .bn-kbd{background:transparent}
 .bn-icon-btn{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:var(--bn-r-sm);color:var(--bn-ink-3)}
-.bn-icon-btn:hover{background:var(--bn-danger-tint);color:var(--bn-danger)}
+.bn-icon-btn:hover:not([aria-disabled='true']){background:var(--bn-danger-tint);color:var(--bn-danger)}
 .bn-pill{display:inline-flex;align-items:center;gap:var(--bn-1);height:22px;padding:0 var(--bn-2);border-radius:var(--bn-r-full);font-size:var(--bn-fs-md);font-weight:600;line-height:1;white-space:nowrap;background:var(--bn-surface-2);color:var(--bn-ink-2)}
 :root[data-theme='dark'] .bn-pill{background:var(--bn-surface-3)}
 .bn-pill-ok,:root[data-theme='dark'] .bn-pill-ok{background:var(--bn-ok-tint);color:var(--bn-pill-ink-ok)}
@@ -103,21 +108,28 @@ svg.i{flex:none;display:block}
 .bn-input:disabled{opacity:.45}
 .bn-input:focus-visible{outline:none;border-color:var(--bn-accent);box-shadow:0 0 0 3px var(--bn-accent-tint-2)}
 .bn-panel{background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1);min-width:0;padding:var(--in);display:flex;flex-direction:column;gap:var(--in)}
-.bn-label{font-size:var(--bn-fs-md);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--bn-ink-3);white-space:nowrap}
+.bn-label{font:800 var(--bn-fs-lg)/1.2 var(--bn-font-display);color:var(--bn-ink);white-space:nowrap}
 .ph{display:flex;align-items:center;gap:var(--bn-2);min-height:24px;padding:0 var(--bn-1);white-space:nowrap}
 .ph .end{margin-left:auto}
 
 /* ---- the page: one title row, then three columns that fill the window ---- */
-.page{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--out);padding:var(--bn-3) var(--bn-6) var(--out);height:100vh;min-height:900px;--left-w:clamp(312px,23.3vw,336px);--right-w:clamp(392px,28.4vw,408px)}
-.top{flex:none;display:grid;grid-template-columns:var(--left-w) minmax(0,1fr);column-gap:var(--out);align-items:center;height:44px}
+.page{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--out);padding:var(--bn-3) var(--bn-6) var(--out);height:max(100vh,800px);
+  --left-w:clamp(312px,23.3vw,336px);--right-w:clamp(456px,32vw,480px);
+  /* one set of heights for the next card and the saved one, so their rows and their numbers stand on one line */
+  --row:clamp(36px,calc(36px + (100vh - 800px) * .08),44px);
+  --num:clamp(96px,calc(96px + (100vh - 800px) * .4),144px);
+  --cardh:calc(var(--num) + 16px);
+  --place:calc(var(--row) * 2 + var(--cardh) + var(--in) * 2);
+  --crow:clamp(28px,calc(28px + (100vh - 800px) * .04),34px)}
+.top{flex:none;display:grid;grid-template-columns:var(--left-w) minmax(0,1fr);column-gap:var(--out);align-items:center;min-height:44px}
 .title{display:flex;align-items:center;gap:var(--bn-3);font:800 var(--bn-fs-3xl)/1.1 var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap}
 .title svg{color:var(--bn-ink-3)}
-.slot{height:44px;min-width:0;container-type:inline-size}
+.slot{min-height:44px;min-width:0;container-type:inline-size}
 .cols{flex:1;min-height:0;display:grid;grid-template-columns:var(--left-w) minmax(0,1fr) var(--right-w);grid-template-rows:minmax(0,1fr);column-gap:var(--out)}
 .left,.right{display:flex;flex-direction:column;gap:var(--out);min-width:0;min-height:0}
 
 /* ---- the stop: one slim bar beside the title ---- */
-.bar{--tone:var(--bn-danger);height:44px;display:flex;align-items:center;gap:var(--bn-3);min-width:0;padding-right:var(--bn-1-5);border-radius:var(--bn-r-lg);background:color-mix(in srgb,var(--tone) 12%,var(--bn-surface));box-shadow:inset 0 0 0 2px var(--tone);white-space:nowrap}
+.bar{--tone:var(--bn-danger);min-height:44px;display:flex;align-items:center;gap:var(--bn-3);min-width:0;padding-right:var(--bn-1-5);border-radius:var(--bn-r-lg);background:color-mix(in srgb,var(--tone) 12%,var(--bn-surface));box-shadow:inset 0 0 0 2px var(--tone);white-space:nowrap}
 .bar.warn{--tone:var(--bn-warn)}
 .bar.enter{animation:drop var(--bn-t) var(--bn-ease) backwards}
 .bar .what{align-self:stretch;flex:none;display:flex;align-items:center;gap:var(--bn-2);padding:0 var(--bn-4) 0 var(--bn-3);border-radius:var(--bn-r-lg) 0 0 var(--bn-r-lg);background:var(--tone);color:var(--bn-on-accent);font:800 var(--bn-fs-xl)/1 var(--bn-font-display);letter-spacing:-.01em}
@@ -129,37 +141,60 @@ svg.i{flex:none;display:block}
 .more:hover{background:var(--bn-hover)}
 .more svg{transition:transform var(--bn-t-fast) var(--bn-ease)}
 .more[aria-expanded='true'] svg{transform:rotate(90deg)}
-/* the bar never wraps: it gives up its hint first, then its fact */
+/* a shorter bar stands the fact over what to do, so neither is lost */
 .bar .say{display:contents}
-@container (max-width:860px){ .page:not(.narrow) .bar .hint{display:none} }
+@container (max-width:900px){
+  .page:not(.narrow) .bar:not(.open) .say{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:var(--bn-0-5)}
+  .page:not(.narrow) .bar:not(.open) .fact{font-size:15px;line-height:1.15}
+  .page:not(.narrow) .bar:not(.open) .hint{flex:none;font-size:var(--bn-fs-md);line-height:1.15}
+}
+/* Details opens a second line in the same bar: what stopped, what was saved and what to do all stay */
+.bar.open{padding-block:var(--bn-1)}
+.bar.open .what{margin-block:calc(var(--bn-1) * -1)}
 .bar.open .say{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:var(--bn-0-5);overflow:hidden}
-.bar.open .words{font-size:var(--bn-fs-base);font-weight:600;line-height:1.15;white-space:nowrap}
-.bar.open code{font:500 var(--bn-fs-md)/1.15 var(--bn-font-mono);color:var(--bn-ink-2);white-space:nowrap}
+.bar .top-line{display:contents}
+.bar.open .top-line{display:flex;align-items:baseline;gap:var(--bn-3);min-width:0}
+.bar .server{min-width:0;display:flex;flex-direction:column;gap:var(--bn-0-5)}
+.page:not(.narrow):has(.bar.open){--crow:28px}
+.bar .words{font-size:var(--bn-fs-md);font-weight:600;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar code{font:500 var(--bn-fs-md)/1.15 var(--bn-font-mono);color:var(--bn-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @keyframes drop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @keyframes come{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
+.spot{flex:none;display:flex;flex-direction:column;gap:var(--in);min-width:0;min-height:0}
+.spot .head{display:flex;align-items:center;gap:var(--bn-3);height:32px;padding:0 var(--bn-1);white-space:nowrap}
+.spot .head h2{font:800 var(--bn-fs-2xl)/1 var(--bn-font-display);letter-spacing:-.02em}
+.spot .head .end{margin-left:auto}
+.spot.saved .head h2.done{color:var(--bn-pill-ink-ok)}
 /* ---- the address of a card: one form, on the next card and on the saved one ---- */
-.arow{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;column-gap:var(--bn-2);width:100%;min-height:44px;padding:0 var(--bn-2) 0 var(--bn-3);border-radius:var(--bn-r);background:var(--well);text-align:left;white-space:nowrap}
-button.arow:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--bn-line-strong)}
-.arow .k{font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3)}
-.arow .v{font:800 var(--bn-fs-xl)/1.2 var(--bn-font-display);letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.arow .v small{font:500 var(--bn-fs-md)/1 var(--bn-font-ui);color:var(--bn-ink-3);letter-spacing:0;margin-left:var(--bn-1-5)}
+.arow{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;column-gap:var(--bn-2);width:100%;height:var(--row);flex:none;padding:0 var(--bn-2) 0 var(--bn-3);border-radius:var(--bn-r);background:var(--paper);box-shadow:var(--paper-shadow);text-align:left;white-space:nowrap}
+button.arow:hover:not([aria-disabled='true']):not(:disabled){box-shadow:inset 0 0 0 1px var(--bn-line-strong),var(--paper-shadow)}
+.arow .k{font-size:15px;font-weight:600;color:var(--bn-ink-2)}
+.arow .v{font:800 var(--bn-fs-2xl)/1.1 var(--bn-font-display);letter-spacing:-.015em;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.arow .v small{font:500 15px/1 var(--bn-font-ui);color:var(--bn-ink-3);letter-spacing:0;margin-left:var(--bn-1-5)}
 .arow .e{display:flex;align-items:center;gap:var(--bn-1);color:var(--bn-ink-3)}
 .arow .v.none{color:var(--bn-ink-3)}
 .arow.asks{background:var(--bn-accent-tint);box-shadow:inset 0 0 0 2px var(--bn-accent)}
 .arow.asks .k,.arow.asks .v.none{color:var(--bn-ink)}
-.arow.card{min-height:96px;background:transparent}
-.arow.card .v{font-size:88px;line-height:1;letter-spacing:-.04em;margin-left:-4px}
-.arow.card .v.long{font-size:64px}
+/* under a held photo a row that cannot be changed is drawn flat */
+.arow:disabled,.arow[aria-disabled='true']{background:var(--off-bg);box-shadow:inset 0 0 0 1px var(--off-edge)}
+.arow:disabled .v,.arow[aria-disabled='true'] .v{color:var(--bn-ink-3)}
+.arow[aria-disabled='true']{cursor:not-allowed}
+.arow.card{height:var(--cardh);align-items:center;background:none;box-shadow:none;overflow:visible}
+.arow.card .v{font-size:var(--num);line-height:.86;letter-spacing:-.04em;margin-left:-5px;padding-right:5px;text-overflow:clip}
+.arow.card .v.long{font-size:calc(var(--num) * .7)}
+/* the card that is not saved takes the color of its stop */
 .arow.card.held .v{color:var(--bn-ink-3)}
-.arow.card .v.none{font-size:var(--bn-fs-4xl);margin-left:0}
+.arow.card.held.danger .v:not(.none){color:var(--bn-danger)}
+.arow.card.held.warn .v:not(.none){color:var(--bn-warn)}
+.arow.card .v.none{font-size:var(--bn-fs-5xl);margin-left:0}
 .textb{font-size:var(--bn-fs-md);font-weight:700;color:var(--bn-accent);height:var(--bn-control-h-sm);padding:0 var(--bn-1-5);border-radius:var(--bn-r-sm)}
 .textb:hover{background:var(--bn-accent-tint)}
 
 /* the question stands where the section and the number would: same height, so nothing moves at the answer */
-.asksec{height:148px;flex:none;display:flex;flex-direction:column;justify-content:space-between;gap:var(--in);padding:var(--in);border-radius:var(--bn-r);background:var(--bn-accent-tint);box-shadow:inset 0 0 0 2px var(--bn-accent)}
-.asksec .q{flex:1;display:flex;align-items:center;justify-content:space-between;font:800 var(--bn-fs-3xl)/1.1 var(--bn-font-display);letter-spacing:-.02em;padding:0 var(--bn-1) 0 var(--bn-2)}
+.asksec{height:calc(var(--row) + var(--cardh) + var(--in));flex:none;display:flex;flex-direction:column;justify-content:space-between;gap:var(--in);padding:var(--in);border-radius:var(--bn-r);background:var(--bn-accent-tint);box-shadow:inset 0 0 0 2px var(--bn-accent)}
+.asksec .q{flex:1;display:flex;align-items:center;justify-content:space-between;font:800 var(--bn-fs-4xl)/1.1 var(--bn-font-display);letter-spacing:-.03em;padding:0 var(--bn-1) 0 var(--bn-2);white-space:nowrap}
 .asksec .two .bn-btn{--btn-h:52px;font-size:var(--bn-fs-base)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:var(--in)}
 .two .bn-btn{padding:0 var(--bn-1);gap:var(--bn-1-5)}
@@ -189,27 +224,25 @@ button.arow:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--bn-line-strong
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--in)}
 .pair .bn-btn{padding:0 var(--bn-1);font-size:var(--bn-fs-md);gap:var(--bn-1-5)}
 
-/* ---- the column: the next card, the claims, the foot. It fills the window, so no bare gap is left ---- */
-.next{flex:none;height:calc(356px + clamp(0px,100vh - 900px,36px))}
-.next .bn-btn-xl{flex:none;height:calc(52px + clamp(0px,100vh - 900px,36px))}
-.next .pair{margin-top:auto}
-.pair.one{grid-template-columns:1fr}
-.claimsbox{flex:1 1 0px;min-height:0;display:flex;flex-direction:column;gap:var(--out)}
-.claims{flex:1 1 184px;min-height:0;gap:var(--bn-1)}
-.claims.long{flex-basis:384px}
+/* ---- the column: the next card, the claims, the foot. No panel is ever squeezed under its rows ---- */
+.next{height:calc(var(--place) + 88px)}
+.next .pair{margin-top:auto;flex:none}
+.next .inline.boxwrap{flex:1;min-height:0}
+.claimsbox{flex:1 0 auto;display:flex;flex-direction:column;gap:var(--out)}
+.claims{flex:1 0 auto;gap:var(--bn-1)}
 .claims .ph{flex:none}
-.crow{flex:1 0 32px;display:grid;grid-template-columns:20px 68px minmax(0,1fr);align-items:center;column-gap:var(--bn-2);padding:0 var(--bn-1);border-radius:var(--bn-r-sm);white-space:nowrap}
+.crow{flex:1 0 var(--crow);display:grid;grid-template-columns:20px 68px minmax(0,1fr);align-items:center;column-gap:var(--bn-2);padding:0 var(--bn-1);border-radius:var(--bn-r-sm);white-space:nowrap}
 .claims.opened .crow{flex:0 0 32px}
-.crow .n{font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-2)}
+.crow .n{font-size:var(--bn-fs-base);font-weight:600;color:var(--bn-ink-2)}
 button.crow{width:100%;text-align:left}
 button.crow:hover{background:var(--bn-hover)}
-.crow .val{justify-self:end;display:flex;align-items:center;gap:var(--bn-1-5);font-size:var(--bn-fs-base);font-weight:600}
+.crow .val{justify-self:end;display:flex;align-items:center;gap:var(--bn-1-5);font-size:15px;font-weight:700}
 .crow .val svg{color:var(--bn-ink-3)}
 .crow .val.q{color:var(--bn-ink-3);font-weight:500}
 .crow .val.warn,.crow .val.warn svg{color:var(--bn-warn);font-weight:700}
 .crow .val small{font-size:var(--bn-fs-md);font-weight:600}
 .bn-seg{justify-self:end;display:inline-flex;gap:var(--bn-0-5);padding:var(--bn-0-5);border-radius:var(--bn-r);background:var(--bn-surface-2)}
-.bn-seg-item{height:28px;min-width:32px;padding:0 var(--bn-2);border-radius:var(--bn-r-sm);font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
+.bn-seg-item{height:calc(var(--crow) - 4px);min-width:32px;padding:0 var(--bn-2);border-radius:var(--bn-r-sm);font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
 .bn-seg-item:hover{color:var(--bn-ink)}
 .bn-seg-item[aria-pressed='true']{color:var(--bn-ink);background:var(--bn-surface);box-shadow:var(--bn-shadow-1)}
 /* Chosen is a state, not a press: a tint, so the solid accent stays on what he presses. */
@@ -218,7 +251,7 @@ button.crow:hover{background:var(--bn-hover)}
 /* Background Match has no key: its name takes the name and value columns, the switch ends the row */
 .crow.match{grid-template-columns:20px minmax(0,1fr) auto}
 .crow.match .n{grid-column:2}
-.sw{justify-self:end;display:flex;align-items:center;gap:var(--bn-2);font-size:var(--bn-fs-base);font-weight:600}
+.sw{justify-self:end;display:flex;align-items:center;gap:var(--bn-2);font-size:15px;font-weight:700}
 .sw i{display:block;width:34px;height:20px;border-radius:10px;background:var(--bn-surface-2);box-shadow:inset 0 0 0 1px var(--bn-field-edge);position:relative}
 .sw i::after{content:'';position:absolute;width:12px;height:12px;left:4px;top:4px;border-radius:50%;background:var(--bn-ink-3);transition:left var(--bn-t-fast) var(--bn-ease)}
 [aria-checked='true'] .sw i{background:var(--bn-accent-tint-2);box-shadow:inset 0 0 0 1px var(--bn-accent)}
@@ -228,20 +261,11 @@ button.crow:hover{background:var(--bn-hover)}
 .gridcol .opt{padding:0 var(--bn-2);background:var(--well);min-height:28px;font-size:var(--bn-fs-md)}
 .gridcol .opt[aria-pressed='true']{background:var(--bn-accent-tint)}
 .claims.long .gridcol{flex:1}
-.foot-row{flex:none;display:grid;grid-template-columns:112px minmax(0,1fr);gap:var(--in)}
+.foot-row{flex:none;margin-top:auto;display:grid;grid-template-columns:112px minmax(0,1fr);gap:var(--in)}
 .foot-row .bn-btn:first-child:last-child{grid-column:1 / -1}
 .foot-row .bn-btn.quiet{background:transparent;box-shadow:inset 0 0 0 1px var(--bn-line);color:var(--bn-ink-2)}
-.foot-row .bn-btn.quiet:hover:not(:disabled){background:var(--bn-hover)}
-
-/* a window shorter than the drawn one: the number and the rows give up the height, nothing is cut */
-@media (max-height:899px){
-  .page:not(.narrow){min-height:844px}
-  .arow.card,.lplace .arow.card{min-height:72px}
-  .arow.card .v{font-size:64px}
-  .page:not(.narrow) .next{height:336px}
-  .grid5 .opt{min-height:42px}
-  .crow{flex-basis:30px}
-}
+.foot-row .bn-btn.quiet:hover:not(:disabled):not([aria-disabled='true']){background:var(--bn-hover)}
+.foot-row .bn-btn.quiet[aria-disabled='true']{background:var(--off-bg);color:var(--bn-ink-3)}
 
 /* ---- the camera. A stop colors its frame, never the picture ---- */
 .stage{min-height:0;min-width:0;display:flex;flex-direction:column;border-radius:var(--bn-r-xl);overflow:hidden;color:var(--bn-stage-ink);background:radial-gradient(120% 70% at 50% -10%,var(--bn-stage-bg-2),var(--bn-stage-bg) 75%);box-shadow:0 0 0 1px color-mix(in srgb,var(--bn-stage-ink) 10%,transparent),var(--bn-shadow-1)}
@@ -257,7 +281,7 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .meter{margin-left:auto;display:flex;align-items:center;gap:var(--bn-2);font-size:var(--bn-fs-md);color:color-mix(in srgb,var(--bn-stage-ink) 68%,transparent)}
 .meter i{display:block;width:72px;height:6px;border-radius:3px;background:color-mix(in srgb,var(--bn-stage-ink) 16%,transparent);position:relative;overflow:hidden}
 .meter i::after{content:'';position:absolute;inset:0 var(--fill,40%) 0 0;background:var(--bn-stage-ok)}
-.viewfinder{flex:1;min-height:0;display:grid;padding:var(--bn-1) var(--bn-4) var(--bn-4)}
+.viewfinder{flex:1;min-height:0;display:grid;padding:var(--bn-1) var(--bn-4) var(--bn-3)}
 .viewport{container-type:size;min-height:0;display:grid;place-items:center}
 .frame{width:min(calc(100cqh*9/16),100cqw);aspect-ratio:9/16;border-radius:var(--bn-r-lg);background:var(--bn-stage-bg);box-shadow:0 0 0 1px color-mix(in srgb,var(--bn-stage-ink) 14%,transparent);position:relative;display:grid;place-items:center}
 .frame .shot{width:92%;border-radius:3.6% / 2.6%}
@@ -272,61 +296,77 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .frame.halt{box-shadow:0 0 0 4px var(--bn-stage-danger)}
 .frame.look{box-shadow:0 0 0 4px var(--bn-stage-warn)}
 .frame.halt .corner,.frame.look .corner{display:none}
-:root[data-theme='dark'] .frame.halt{box-shadow:0 0 0 4px var(--bn-danger),0 0 64px -6px color-mix(in srgb,var(--bn-danger) 75%,transparent)}
-:root[data-theme='dark'] .frame.look{box-shadow:0 0 0 4px var(--bn-warn),0 0 64px -6px color-mix(in srgb,var(--bn-warn) 65%,transparent)}
+:root[data-theme='dark'] .frame.halt{box-shadow:0 0 0 4px var(--bn-danger),0 24px 64px -20px color-mix(in srgb,var(--bn-danger) 80%,transparent)}
+:root[data-theme='dark'] .frame.look{box-shadow:0 0 0 4px var(--bn-warn),0 24px 64px -20px color-mix(in srgb,var(--bn-warn) 70%,transparent)}
 .note{display:flex;flex-direction:column;align-items:center;gap:var(--bn-4)}
 .glyph{width:64px;height:64px;border-radius:var(--bn-r-xl);display:grid;place-items:center;background:color-mix(in srgb,var(--bn-stage-ink) 8%,transparent)}
 .note p{font:700 var(--bn-fs-xl)/1.2 var(--bn-font-display)}
-.stage-foot{flex:none;display:flex;align-items:center;gap:var(--bn-3);height:44px;padding:0 var(--bn-3);border-top:1px solid color-mix(in srgb,var(--bn-stage-ink) 10%,transparent);font-size:var(--bn-fs-md);color:color-mix(in srgb,var(--bn-stage-ink) 68%,transparent);white-space:nowrap}
-.stage-foot .lamp{margin-left:auto}
+.stage-foot{flex:none;display:flex;align-items:center;gap:var(--bn-2);padding:var(--bn-3);border-top:1px solid color-mix(in srgb,var(--bn-stage-ink) 10%,transparent);white-space:nowrap}
+.stage-foot .shoot{flex:1;min-width:0}
+.stage-foot .tuning.bn-btn{box-shadow:none}
+/* a press on the camera is drawn on the camera's own dark, in both themes */
+.stage .bn-btn{background:color-mix(in srgb,var(--bn-stage-ink) 11%,transparent);color:var(--bn-stage-ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bn-stage-ink) 30%,transparent)}
+.stage .bn-btn:hover:not(:disabled){background:color-mix(in srgb,var(--bn-stage-ink) 20%,transparent)}
+.stage .bn-btn-primary,.stage .bn-btn-primary:hover:not(:disabled){background:var(--bn-accent);color:var(--bn-on-accent);box-shadow:none}
+.stage .bn-btn:disabled{background:color-mix(in srgb,var(--bn-stage-ink) 4%,transparent);color:color-mix(in srgb,var(--bn-stage-ink) 50%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bn-stage-ink) 14%,transparent)}
+.stage .bn-btn .bn-kbd{background:transparent;color:inherit;border-color:color-mix(in srgb,currentColor 40%,transparent)}
 .tune{flex:none;padding:var(--bn-3);display:flex;flex-direction:column;gap:var(--bn-3);border-top:1px solid color-mix(in srgb,var(--bn-stage-ink) 10%,transparent)}
 .hud{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:var(--bn-1) var(--bn-4);font:500 var(--bn-fs-md)/1.6 var(--bn-font-mono)}
 .hud span{display:flex;justify-content:space-between;gap:var(--bn-2);white-space:nowrap}
 .hud em{font-style:normal;color:color-mix(in srgb,var(--bn-stage-ink) 62%,transparent)}
 .tune .acts{display:flex;align-items:center;gap:var(--bn-2);flex-wrap:wrap;font-size:var(--bn-fs-md);color:color-mix(in srgb,var(--bn-stage-ink) 68%,transparent)}
-.tune .acts .bn-btn{background:color-mix(in srgb,var(--bn-stage-ink) 10%,transparent);color:var(--bn-stage-ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bn-stage-ink) 24%,transparent)}
 .tune .acts span{margin-right:var(--bn-2);white-space:nowrap}
 
 /* ---- the right column: the saved card, level with the next card; then the sitting ---- */
-.lastpanel{flex:none}
-.lastbody{display:grid;grid-template-columns:176px minmax(0,1fr);grid-template-areas:'pic place' 'act act';gap:var(--in) var(--bn-3)}
+.lastbody{--picw:calc((var(--place) + 30px) * 330 / 461);display:grid;grid-template-columns:var(--picw) minmax(0,1fr);grid-template-areas:'pic place' 'act act';gap:var(--in) var(--bn-3)}
 .lastbody.new,.tiles li.new,.inline.new,.tune.new{animation:come var(--bn-t) var(--bn-ease) backwards}
 .lastbody.new .lpic{animation:landed 900ms var(--bn-ease)}
-@keyframes landed{0%{box-shadow:0 0 0 4px var(--bn-ok),0 0 40px var(--bn-ok)}100%{box-shadow:0 0 0 0 transparent,0 0 0 transparent}}
-.lpic{grid-area:pic;display:block;width:100%;aspect-ratio:330/461;border-radius:var(--bn-r);overflow:hidden;cursor:zoom-in;align-self:start}
+.lastbody.new .arow.card .v{animation:lit 900ms var(--bn-ease)}
+@keyframes landed{0%{box-shadow:0 0 0 4px var(--bn-ok),0 20px 44px -12px var(--bn-ok)}100%{box-shadow:var(--lift)}}
+@keyframes lit{0%,30%{color:var(--bn-pill-ink-ok)}}
+.lpic{--lift:0 14px 30px -14px rgba(15,18,23,.45);grid-area:pic;display:block;width:100%;aspect-ratio:330/461;border-radius:var(--bn-r);overflow:hidden;cursor:zoom-in;align-self:start;box-shadow:var(--lift)}
+:root[data-theme='dark'] .lpic{--lift:0 0 0 1px var(--bn-line),0 16px 36px -16px rgba(0,0,0,.9)}
 .lpic img{display:block;width:100%;height:100%;object-fit:contain}
 .lpic.will-go{box-shadow:0 0 0 3px var(--bn-danger)}
 .lpic.will-go img{opacity:.45}
-.lpic.blank{cursor:default;border:1.5px dashed var(--bn-line-strong)}
+.lpic.blank{cursor:default;box-shadow:none;border:1.5px dashed var(--bn-line-strong)}
 .lplace{grid-area:place;display:flex;flex-direction:column;gap:var(--in);min-width:0;position:relative}
-.lplace .arow{grid-template-columns:56px minmax(0,1fr);background:transparent;padding:0 0 0 var(--bn-1)}
-.meta{display:flex;flex-wrap:nowrap;gap:var(--bn-1);padding:0 var(--bn-1);min-height:22px}
+.lplace .arow{grid-template-columns:60px minmax(0,1fr);background:none;box-shadow:none;padding:0 0 0 var(--bn-1)}
+.meta{display:flex;flex-wrap:nowrap;gap:var(--bn-3);padding:0 var(--bn-1);height:22px;align-items:center;font-size:15px;font-weight:600;color:var(--bn-ink-2);white-space:nowrap;overflow:hidden}
 .acts-row{grid-area:act;display:flex;gap:var(--in);align-items:center}
 .acts-row .bn-input{flex:1;min-width:0}
+.acts-row .bn-input:disabled{opacity:1;background:var(--off-bg);border-color:var(--off-edge)}
 .acts-row .bn-icon-btn{width:var(--bn-control-h);height:var(--bn-control-h);box-shadow:var(--bn-btn-shadow);border-radius:var(--bn-r);flex:none}
-.acts-row .bn-icon-btn:disabled{opacity:.45}
+.acts-row .bn-icon-btn:disabled,.acts-row .bn-icon-btn[aria-disabled='true']{box-shadow:inset 0 0 0 1px var(--off-edge);background:var(--off-bg);color:var(--bn-ink-3)}
+.bn-icon-btn[aria-disabled='true']{cursor:not-allowed;opacity:.55}
 /* a larger photo grows downward: the place keeps its line and Undo stays above the picture */
-.lastpanel.zoom{flex:1;min-height:0}
+.spot.saved.zoom{flex:1;min-height:0}
 .zoom .lastbody{flex:1;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:'place' 'act' 'pic'}
-.zoom .lpic{cursor:zoom-out;justify-self:center;height:100%;width:auto;max-width:100%;min-height:0}
+.zoom .lpic{cursor:zoom-out;justify-self:center;align-self:center;height:auto;width:auto;max-height:100%;max-width:100%;min-height:0}
+.zoom .lpic img{height:100%;width:100%}
 .zoom .lplace .meta{position:absolute;right:0;bottom:var(--bn-4)}
 
-.sitting{flex:1;min-height:0}
+.sitting{flex:1;min-height:0;padding-bottom:var(--bn-1)}
 .counts{gap:0;padding:var(--in) var(--bn-3)}
 .sitting .cnts{flex:none;padding:0 var(--bn-1) var(--in);border-bottom:1px solid var(--bn-line)}
 .cnt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;min-height:24px;white-space:nowrap}
-.cnt span{font-size:var(--bn-fs-md);color:var(--bn-ink-3)}
-.cnt b{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display);font-variant-numeric:tabular-nums;text-align:right}
+.cnt span{font-size:15px;font-weight:600;color:var(--bn-ink-2)}
+.cnt b{font:800 var(--bn-fs-2xl)/1.1 var(--bn-font-display);font-variant-numeric:tabular-nums;text-align:right}
 .cnt b.q{color:var(--bn-ink-3)}
 .cnt.bad span,.cnt.bad b{color:var(--bn-danger);font-weight:800}
-.cnt.bad b{font-size:var(--bn-fs-2xl);line-height:1.1}
+.cnt.bad b{font-size:var(--bn-fs-3xl);line-height:1}
 .cnt.fine b{color:var(--bn-pill-ink-ok)}
 
 .recent{flex:1;min-height:0}
 .recent .rows,.sitting .rows{flex:1;min-height:0;container-type:size}
 .tiles{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-content:start;gap:var(--in);--rowh:calc((100cqw - 24px)/4*461/330 + 22px);height:max(var(--rowh),calc(round(down,100cqh + 8px,var(--rowh) + 8px) - 8px));overflow:hidden}
 .tiles li{display:flex;flex-direction:column;height:var(--rowh);scroll-snap-align:start}
-.all .tiles{overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none}
+.all .tiles{overflow-y:auto;scroll-snap-type:y mandatory}
+/* a sitting too long for the column keeps a bar that stays in sight */
+.all .tiles.scrolls{overflow-y:scroll;scrollbar-color:auto;padding-right:var(--bn-1)}
+.tiles.scrolls::-webkit-scrollbar{width:10px}
+.tiles.scrolls::-webkit-scrollbar-track{background:var(--bn-surface-2);border-radius:5px}
+.tiles.scrolls::-webkit-scrollbar-thumb{background:var(--bn-ink-4);border-radius:5px}
 .sitting.all .ph .bn-pill{margin-left:auto}
 .pic{display:block;width:100%;aspect-ratio:330/461;border-radius:var(--bn-r-sm);overflow:hidden}
 .pic img{display:block;width:100%;height:100%;object-fit:contain}
@@ -334,14 +374,15 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .pic.will-go img{opacity:.45}
 .cap{display:flex;align-items:center;justify-content:space-between;height:22px;padding-left:var(--bn-0-5)}
 .cap .bn-icon-btn{width:24px;height:22px}
+.pic[aria-disabled='true']{cursor:not-allowed}
 .cap b{font:800 var(--bn-fs-xl)/1 var(--bn-font-display);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 /* a section starts on a divider card, the size of a card, as it does in the box */
 .divc .pic{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--bn-1);background:var(--well);box-shadow:inset 0 0 0 1.5px var(--bn-line-strong)}
 .divc .pic span{font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
 .divc .pic b{font:800 var(--bn-fs-4xl)/1 var(--bn-font-display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .ghost i{display:block;aspect-ratio:330/461;border-radius:var(--bn-r-sm);border:1.5px dashed var(--bn-line-strong)}
-.ghost::after{content:'';width:24px;height:8px;margin:7px 0 0 2px;border-radius:var(--bn-r-sm);background:var(--bn-line)}
 
+.why{position:fixed;z-index:30;padding:var(--bn-2) var(--bn-3);border-radius:var(--bn-r);background:var(--bn-ink);color:var(--bn-bg);font:700 15px/1.2 var(--bn-font-ui);white-space:nowrap;box-shadow:var(--bn-shadow-3);pointer-events:none;animation:come var(--bn-t) var(--bn-ease) backwards}
 .scrim{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bn-stage-bg) 68%,transparent)}
 .dialog{width:440px;max-width:calc(100vw - 32px);padding:var(--bn-5);border-radius:var(--bn-r-xl);background:var(--bn-surface);box-shadow:var(--bn-shadow-3);display:grid;grid-template-columns:96px minmax(0,1fr);gap:var(--bn-4)}
 .dialog.plain{grid-template-columns:minmax(0,1fr)}
@@ -351,7 +392,7 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .dialog .foot{grid-column:1 / -1;display:flex;justify-content:flex-end;gap:var(--bn-2)}
 
 /* ---- 820: the column beside the camera, then the saved card and the sitting ---- */
-.page.narrow{height:auto;min-height:100vh;padding:var(--bn-3) var(--out) var(--out);--left-w:300px}
+.page.narrow{height:auto;min-height:100vh;padding:var(--bn-3) var(--out) var(--out);--left-w:300px;--row:40px;--num:112px;--crow:32px}
 .narrow .top{grid-template-columns:auto minmax(0,1fr);column-gap:var(--bn-3)}
 .narrow .title svg{display:none}
 .narrow .title{font-size:var(--bn-fs-2xl)}
@@ -361,34 +402,34 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .narrow .bar .say{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:var(--bn-0-5)}
 .narrow .bar .fact{font-size:var(--bn-fs-base);line-height:1.15;overflow:hidden;white-space:nowrap}
 .narrow .bar .hint{flex:none;font-size:var(--bn-fs-md);line-height:1.15;white-space:nowrap}
+.narrow .bar .server{flex:none}
 .narrow .bar .acts{gap:var(--bn-1-5)}
 .narrow .bar .bn-btn{padding:0 var(--bn-2)}
 .narrow .bar .bn-kbd,.narrow .stage-head .bn-kbd{display:none}
 .narrow .bar .more{padding:0 var(--bn-1)}
-.narrow .bar.open .what{font-size:0;gap:0}
-.narrow .bar.open .words{font-size:var(--bn-fs-md);white-space:normal}
-.narrow .bar.open code{display:none}
+.narrow .bar.open .top-line{display:contents}
+.narrow .bar.open .hint,.narrow .bar.open code{display:none}
+.narrow .bar .words{white-space:normal;line-height:1.15}
 .narrow .meter i{width:40px}
 .narrow .crow{grid-template-columns:20px 60px minmax(0,1fr)}
 .narrow .crow.match{grid-template-columns:20px minmax(0,1fr) auto}
 .narrow .bn-seg-item{padding:0 var(--bn-1-5)}
-.mid{flex:none;display:grid;grid-template-columns:var(--left-w) minmax(0,1fr);grid-template-rows:minmax(calc(100vh - 88px),auto);column-gap:var(--out);min-height:812px}
-.below{display:grid;grid-template-columns:408px minmax(0,1fr);gap:var(--out);align-items:stretch}
-.below .recent{grid-column:1 / -1}
-.below .recent .rows{container-type:inline-size;flex:none}
-.below .tiles{--rowh:auto;height:auto;grid-template-columns:repeat(8,minmax(0,1fr))}
+.mid{flex:none;display:grid;grid-template-columns:var(--left-w) minmax(0,1fr);grid-template-rows:minmax(calc(100vh - 88px),auto);column-gap:var(--out);min-height:824px}
+.below{display:grid;grid-template-columns:376px minmax(0,1fr);gap:var(--out);align-items:start}
+.below .lastbody{--picw:168px}
+.below .lplace .arow{grid-template-columns:56px minmax(0,1fr)}
+.below .lplace .arow.card .v{font-size:104px}
+.below .lplace .arow.card .v.long{font-size:76px}
+.below .sitting{flex:none}
+.below .sitting .rows{container-type:inline-size;flex:none}
+.below .tiles{--rowh:auto;height:auto}
 .below .tiles li{height:auto}
-.below .tiles li:nth-child(n+17){display:none}
-.below .recent.all .tiles li{display:flex}
-.below .counts{padding:var(--in) var(--bn-4)}
-.below .counts .cnt{flex:1;align-items:center}
-.below .counts .cnt + .cnt{border-top:1px solid var(--bn-line)}
-.below .counts .cnt span{font-size:var(--bn-fs-lg)}
-.below .counts .cnt b{font-size:var(--bn-fs-4xl)}
-.below .lastpanel.zoom{grid-column:1 / -1}
-.below .zoom .lpic{height:auto;width:100%;max-width:364px}
+.below .tiles li:nth-child(n+9){display:none}
+.below .sitting.all .tiles li{display:flex}
+.below .spot.saved.zoom{grid-column:1 / -1}
+.below .zoom .lpic{width:100%;max-width:364px}
 html[data-fixed] .app{width:820px}
-@media (min-height:1100px){ .mid{grid-template-rows:minmax(calc(100vh - 384px),auto)} }
+@media (min-height:1100px){ .mid{grid-template-rows:minmax(calc(100vh - 420px),auto)} }
 
 /* ---- every stop, for the builder ---- */
 .sheet{display:flex;flex-direction:column;gap:var(--in);padding:var(--bn-4) var(--bn-6)}
@@ -418,7 +459,8 @@ const HOME=STOCK.boxes.findIndex(b=>b.name==='WB1 R3');
 const PICK=12;          /* the section the sitting shoots into */
 const SHOT=24;          /* cards of this sitting; Section 12 holds 44 in the data after it */
 const src=p=>`real-cards/photos/${p}.jpg`;
-const stackAt=i=>STACK[i%STACK.length];
+/* Eighteen cards in a sitting of more: the first six are other copies, in another order, so no run repeats. */
+const stackAt=i=>STACK[(i<6?i*5+9:i)%STACK.length];
 
 const PRESETS={
   off:{camera:false},
@@ -514,7 +556,7 @@ function load(){
   const p=PRESETS[stateName];
   const boxes=STOCK.boxes.map(b=>({name:b.name,counts:b.sections.map(s=>s.cards)}));
   boxes[HOME].counts[PICK-1]-=SHOT;   /* before the sitting */
-  S=Object.assign({box:HOME,sec:PICK,camera:true,motion:true,paused:false,dealer:'idle',stop:null,detail:false,open:null,askNew:false,tune:false,dialog:null,all:false,zoom:false,match:true,note:'',before:null,
+  S=Object.assign({noteAt:'recent',why:null,box:HOME,sec:PICK,camera:true,motion:true,paused:false,dealer:'idle',stop:null,detail:false,open:null,askNew:false,tune:false,dialog:null,all:false,zoom:false,match:true,note:'',before:null,
     claims:{Game:'Riftbound','Set Hint':'UNL',Rarity:[],Finish:['Foil'],Camera:'Cam Link 4K',Rotation:'90°'}},p,{boxes,cards:[]});
   const asked=S.sec; if(p.sitting){S.sec=PICK; for(let i=0;i<p.sitting;i++)save(true); S.sec=asked;}
   if(p.wasCleared){ S.box=HOME; S.sec=PICK; clearSetup(); }
@@ -544,7 +586,14 @@ const halts=()=>!!S.stop&&!soft.includes(S.stop);
 const canShoot=()=>!!(S.box!==null&&S.camera&&secNow()&&(!halts()||S.stop==='owed'));
 /* Whether the machine is looking for a card. Nothing that says so is drawn when it is not. */
 const watching=()=>!!(S.camera&&S.motion&&!S.paused&&!halts()&&S.box!==null&&secNow()&&S.dealer!=='none');
-const fill=t=>t.replace('{n}',atCamera()).replace('{last}',newest()?.n??0);
+/* What was saved, by its card; with its section, and its box, when that is not where the next card goes. */
+function savedAt(){
+  const c=newest(); if(!c)return 'Card 0';
+  const sec=typeof S.sec==='number'?S.sec:PICK;
+  if(S.box!==null&&c.box!==S.box) return `${S.boxes[c.box].name}, Section ${c.sec}, Card ${c.n}`;
+  return c.sec!==sec?`Section ${c.sec}, Card ${c.n}`:`Card ${c.n}`;
+}
+const fill=t=>t.replace('Card {last}',savedAt()).replace('{n}',atCamera());
 const count=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 
 function rail(){
@@ -568,8 +617,9 @@ function bar(key,opts={}){
     return `<button class="bn-btn ${first?'bn-btn-primary':''}" data-act="stop:${a}" data-fk="stop:${a}" ${first&&!opts.sheet?'data-first':''}>${label}${hintKey}</button>`;
   }).join('');
   const det=STOPS[key][6]||STOPS[key][7]?`<button class="more" data-act="detail" data-fk="detail" aria-expanded="${!!opts.open}">${icon('chevronRight',14)}Details</button>`:'';
-  /* Details swaps the sentence for the server's words and code, in the same bar. */
-  const said=opts.open?`<span class="words">${STOPS[key][6]}</span><code>${STOPS[key][7]}</code>`:`<span class="fact">${fill(fact)}</span><span class="hint">${fill(hint)}</span>`;
+  /* Details adds the server's words and code under the sentence, in the same bar. */
+  const line=`<span class="fact">${fill(fact)}</span><span class="hint">${fill(hint)}</span>`;
+  const said=opts.open?`<span class="top-line">${line}</span><span class="server"><span class="words">${STOPS[key][6]}</span><code>${STOPS[key][7]}</code></span>`:line;
   return `<div class="bar ${tone==='warn'?'warn':''} ${opts.enter?'enter':''} ${opts.open?'open':''}" role="alert"><span class="what">${icon('alert',20)}${fill(what)}</span><span class="say">${said}</span><span class="acts">${det}${presses}</span></div>`;
 }
 function topRow(){
@@ -580,20 +630,24 @@ function topRow(){
 /* ---- the column: the next card's place, then what runs the rig ---- */
 const chev=()=>icon('chevronDown',14);
 const numClass=n=>String(n).length>2?'long':'';
+/* While a photo is held, a row that would move where cards go is drawn flat and says why at the press. */
+const held=()=>HELD.includes(S.stop);
+const heldWhy=()=>S.stop==='cannot'?'Reload Page First':'Retry Saving First';
+const offHeld=()=>held()?`aria-disabled="true" title="${heldWhy()}"`:'';
 function boxRow(){
   const b=boxNow();
-  return `<button class="arow ${b?'':'asks'}" data-act="open:box" data-fk="box" aria-expanded="${S.open==='box'}">
-    <span class="k">Box</span><span class="v ${b?'':'none'}">${b?b.name:'Choose'}</span><span class="e">${kbd('B')}${chev()}</span></button>`;
+  return `<button class="arow ${b?'':'asks'}" data-act="open:box" data-fk="box" aria-expanded="${S.open==='box'}" ${offHeld()}>
+    <span class="k">Box</span><span class="v ${b?'':'none'}">${b?b.name:'Choose'}</span><span class="e">${held()?'':kbd('B')+chev()}</span></button>`;
 }
 function boxList(){
-  return `<div class="inline" role="dialog" aria-label="Box"><input class="bn-input" id="boxq" data-fk="boxq" data-auto autocomplete="off" placeholder="Box name or number" aria-label="Box name or number">
+  return `<div class="inline boxwrap" role="dialog" aria-label="Box"><input class="bn-input" id="boxq" data-fk="boxq" data-auto autocomplete="off" placeholder="Box name or number" aria-label="Box name or number">
     <div class="inline boxlist">${S.boxes.map((b,i)=>`<button class="opt ${i===(S.box??0)?'hi':''}" tabindex="-1" aria-pressed="${S.box===i}" data-act="box:${i}"><span>${b.name}</span><span class="n">${b.counts.reduce((a,c)=>a+c,0)}</span></button>`).join('')}</div></div>`;
 }
 function sectionRow(){
   const b=boxNow();
   const v=secNow()?`<span class="v">${S.sec}<small>of ${b.counts.length}</small></span>`:`<span class="v none">—</span>`;
-  return `<button class="arow ${S.sec==='ask'?'asks':''}" data-act="open:section" data-fk="section" ${b?'':'disabled'} aria-expanded="${S.open==='section'}">
-    <span class="k">Section</span>${v}<span class="e">${kbd('[')}${kbd(']')}${chev()}</span></button>`;
+  return `<button class="arow ${S.sec==='ask'?'asks':''}" data-act="open:section" data-fk="section" ${b?'':'disabled title="Choose a Box"'} aria-expanded="${S.open==='section'}" ${offHeld()}>
+    <span class="k">Section</span>${v}<span class="e">${held()?'':kbd('[')+kbd(']')+chev()}</span></button>`;
 }
 /* Today's section list (CaptureScreen.tsx, the Section OpenField): the far end says back, the near end front, the rest their count. */
 function sectionList(){
@@ -603,30 +657,40 @@ function sectionList(){
 function cardRow(){
   const no=nextNo();
   const ask=S.askNew?`<button class="textb" data-act="notnow" data-fk="notnow">Not Now</button>`:'';
-  return `<div class="arow card ${halts()?'held':''}" role="status"><span class="k">Card</span><span class="v ${no?numClass(no):'none'}">${no??'—'}</span><span class="e">${ask}</span></div>`;
+  const tone=halts()?'held '+(LOSES.includes(S.stop)?STOPS[S.stop][1]:''):'';
+  return `<div class="arow card ${tone}" role="status"><span class="k">Card</span><span class="v ${no?numClass(no):'none'}">${no??'—'}</span><span class="e">${ask}</span></div>`;
 }
 function askBlock(){
   return `<div class="asksec"><div class="q">Which Section?<button class="bn-icon-btn" data-act="open:section" data-fk="section" aria-label="All sections" aria-expanded="false">${chev()}</button></div>
     <div class="two"><button class="bn-btn bn-btn-primary" data-act="keep" data-fk="keep" data-ask>Keep Section ${PICK}${kbd('↵')}</button><button class="bn-btn" data-act="last" data-fk="last">Last Section${kbd(']')}</button></div></div>`;
 }
+/* Why a press is off, for the hover and the focus. */
+const reason=()=>S.box===null?'Choose a Box':!S.camera?'Turn on the camera':S.sec==='ask'?'Answer the section':held()?heldWhy():S.stop?'Answer the stop first':'';
 function dealerRow(){
   const d={none:['','Connect Dispenser','connect'],idle:['play','Start Dispenser','start'],dealing:['pause','Stop Dispenser','stopd']}[S.dealer];
   /* The dispenser starts only when a capture could, in motion (CaptureScreen.tsx dealerReason). Under its own
-     stop the bar holds the press, so none is drawn here. */
+     stop the bar holds the press, so its half is empty and New Section keeps its place. */
   const inBar=DEALER_STOPS.includes(S.stop);
   const dOff=S.dealer==='idle'&&(!!S.stop||!canShoot()||!S.motion);
-  const canDivide=S.box!==null&&secNow()&&!HELD.includes(S.stop);
-  return `<div class="pair ${inBar?'one':''}">${inBar?'':`<button class="bn-btn bn-btn-lg" data-act="${d[2]}" data-fk="dealer" ${dOff?'disabled':''}>${d[0]?icon(d[0]):''}${d[1]}</button>`}
-    <button class="bn-btn bn-btn-lg ${S.askNew?'bn-btn-tint':''}" data-act="divide" data-fk="divide" ${canDivide?'':'disabled'}>${S.askNew?'':icon('divider')}New Section${S.askNew?'?':''}${kbd('S')}</button></div>`;
+  const lit=S.dealer==='idle'&&!dOff&&S.motion;
+  const canDivide=S.box!==null&&secNow();
+  const divide=`<button class="bn-btn bn-btn-lg ${S.askNew?'bn-btn-tint':''}" data-act="divide" data-fk="divide" ${canDivide?offHeld():`disabled title="${reason()}"`}>${S.askNew?'':icon('divider')}New Section${S.askNew?'?':''}${kbd('S')}</button>`;
+  const run=inBar?'':`<button class="bn-btn bn-btn-lg ${lit?'bn-btn-primary':''}" data-act="${d[2]}" data-fk="dealer" ${dOff?`disabled title="${reason()||'Set Trigger to Motion'}"`:''}>${d[0]?icon(d[0]):''}${d[1]}</button>`;
+  return `<div class="pair">${divide}${run}</div>`;
 }
 function nextPanel(){
-  const head=`<div class="ph"><span class="bn-label">Next Card</span></div>`;
-  const panel=inner=>`<section class="bn-panel next" aria-label="Next card">${head}${boxRow()}${inner}</section>`;
+  const panel=inner=>`<section class="spot next" aria-label="Next card"><div class="head"><h2>Next</h2></div>${boxRow()}${inner}</section>`;
   if(S.open==='box') return panel(boxList()+dealerRow());
-  const shoot=`<button class="bn-btn ${S.stop||!canShoot()?'':'bn-btn-primary'} bn-btn-xl bn-btn-block" data-act="capture" data-fk="capture" ${canShoot()&&S.stop!=='owed'?'':'disabled'}>${icon('camera',18)}Capture${kbd('C')}</button>`;
   const asking=S.sec==='ask'&&!S.stop&&S.box!==null;
-  const middle=S.open==='section'?sectionRow()+sectionList():asking?askBlock()+shoot:sectionRow()+cardRow()+shoot;
+  const middle=S.open==='section'?sectionRow()+sectionList():asking?askBlock():sectionRow()+cardRow();
   return panel(middle+dealerRow());
+}
+/* In Manual the press is lit and has its key. In Motion the camera takes the card, C is off, and the press stands
+   quiet (CaptureScreen.tsx: the Capture button's kbd only in manual). */
+function shootPress(){
+  const off=!canShoot()||S.stop==='owed';
+  const lit=!off&&!S.motion&&!S.stop;
+  return `<button class="bn-btn ${lit?'bn-btn-primary':''} bn-btn-xl shoot" data-act="capture" data-fk="capture" ${off?`disabled title="${reason()}"`:''}>${icon('camera',18)}Capture${S.motion?'':kbd('C')}</button>`;
 }
 
 const KEY={Game:'G','Set Hint':'H',Rarity:'R',Finish:'F',Camera:'V',Rotation:'O',Trigger:'T'};
@@ -690,7 +754,7 @@ function claims(){
 const chosen=()=>S.box!==null||!!S.claims['Set Hint']||S.claims.Finish.length>0||S.claims.Rarity.length>0||S.claims.Game!==DEFAULT_GAME;
 const clearPress=()=>S.before&&!chosen()
   ?`<button class="bn-btn bn-btn-lg" data-act="unclear" data-fk="clear">Undo Clear</button>`
-  :`<button class="bn-btn bn-btn-lg quiet" data-act="ask:clear" data-fk="clear" ${chosen()?'':'disabled'}>Clear</button>`;
+  :`<button class="bn-btn bn-btn-lg quiet" data-act="ask:clear" data-fk="clear" ${chosen()?offHeld():'disabled title="Nothing to clear"'}>Clear</button>`;
 const review=()=>S.box===null?'':`<button class="bn-btn bn-btn-lg review" data-fk="review">${icon('inbox')}Review${kbd(',Q')}</button>`;
 const foot=()=>`<div class="foot-row">${clearPress()}${review()}</div>`;
 
@@ -708,7 +772,7 @@ function stage(){
   if(S.camera){
     const mode=eyes?`<span class="lamp ok">${icon('eye',13)}Watching</span>`
       :S.paused||(halts()&&S.motion)?`<span class="lamp">${icon('pause',13)}Paused</span>`
-      :!S.motion?`<span class="lamp">Manual</span>`:'';
+      :'';
     const press=(eyes||S.paused)&&!S.stop?`<button class="lamp" data-act="pause" data-fk="pause">${icon(S.paused?'play':'pause',13)}${S.paused?'Resume':'Pause'}${kbd('Space')}</button>`:'';
     lamps=`<span class="lamp live">Live</span>${mode}${press}`;
   }
@@ -725,7 +789,7 @@ function stage(){
     <div class="stage-head">${lamps}${eyes?`<span class="meter">Presence<i style="--fill:${atLens?'30%':'96%'}"></i></span>`:''}</div>
     <div class="viewfinder"><div class="viewport"><div class="frame ${cls}"><span class="corner a"></span><span class="corner b"></span><span class="corner c"></span><span class="corner d"></span>${inside}</div></div></div>
     ${tune()}
-    <div class="stage-foot">${!S.tune&&eyes?`<span>${S.dealer==='dealing'?'settled':'armed'}</span><span>${count(S.cards.length,'fire')}</span>`:''}<button class="lamp" data-act="tune" data-fk="tune" aria-expanded="${S.tune}" aria-controls="tune">${icon('settings',13)}Tuning${icon(S.tune?'chevronDown':'chevronUp',13)}</button></div></section>`;
+    <div class="stage-foot">${shootPress()}<button class="bn-btn bn-btn-xl tuning" data-act="tune" data-fk="tune" aria-expanded="${S.tune}" aria-controls="tune">${icon('settings')}Tuning${icon(S.tune?'chevronDown':'chevronUp',14)}</button></div></section>`;
 }
 
 /* ---- the right column ---- */
@@ -746,14 +810,18 @@ const place=(c,tags)=>`<div class="arow"><span class="k">Box</span><span class="
   <div class="arow"><span class="k">Section</span><span class="v ${c?'':'none'}">${c?c.sec:'—'}</span></div>
   <div class="arow card"><span class="k">Card</span><span class="v ${c?numClass(c.n):'none'}">${c?c.n:'—'}</span></div>
   <p class="meta">${tags}</p>`;
+const noteAt=()=>S.all&&!isNarrow()?'recent':S.noteAt;
+const said=where=>S.note&&noteAt()===where?`<span class="bn-pill end" role="status">${S.note}</span>`:'';
 function lastPanel(){
   const c=newest();
   const zoom=S.zoom&&!!c;
-  const tags=c?[c.game,c.hint,c.finish].filter(Boolean).map(t=>`<span class="bn-pill">${t}</span>`).join(''):'';
+  const tags=c?[c.game,c.hint,c.finish].filter(Boolean).map(t=>`<span>${t}</span>`).join(''):'';
   const pic=c?`<button class="lpic" data-act="zoom" data-fk="zoom" aria-label="${zoom?'Smaller':'Larger'} photo of Card ${c.n}" data-i="0"><img src="${src(c.photo)}" alt="${c.name}"></button>`:'<span class="lpic blank" role="img" aria-label="Nothing captured yet"></span>';
-  return `<section class="bn-panel lastpanel ${zoom?'zoom':''}" aria-label="Last capture"><div class="ph"><span class="bn-label">Last Capture</span>${c?'<span class="bn-pill bn-pill-ok end">Saved</span>':''}</div>
+  const none=c?'':'disabled title="Nothing captured yet"';
+  const off=c?offHeld():none;
+  return `<section class="spot saved ${zoom?'zoom':''}" aria-label="Last capture"><div class="head"><h2 class="${c?'done':''}">Saved</h2>${said('saved')}</div>
     <div class="lastbody">${pic}<div class="lplace">${place(c,tags)}</div>
-      <div class="acts-row"><input class="bn-input" data-fk="notefield" placeholder="Add a note…" aria-label="Note on the last capture" value="${c&&c.note?c.note.replace(/&/g,'&amp;').replace(/"/g,'&quot;'):''}" ${c?'':'disabled'}><button class="bn-btn" data-act="undo" data-fk="undo" data-i="0" ${c?'':'disabled'}>Undo${kbd('U')}</button><button class="bn-icon-btn" data-act="ask:0" data-fk="drop:0" title="Remove just this card" aria-label="Remove just ${c?'Card '+c.n:'this card'}" ${c?'':'disabled'}>${icon('trash',16)}</button></div>
+      <div class="acts-row"><input class="bn-input" data-fk="notefield" placeholder="Add a note…" aria-label="Note on the last capture" value="${c&&c.note?c.note.replace(/&/g,'&amp;').replace(/"/g,'&quot;'):''}" ${none}><button class="bn-btn" data-act="undo" data-fk="undo" data-i="0" ${off}>Undo${kbd('U')}</button><button class="bn-icon-btn" data-act="ask:0:drop:last" data-fk="drop:last" ${off||`title="Remove just this card"`} aria-label="Remove just ${c?'Card '+c.n:'this card'}">${icon('trash',16)}</button></div>
     </div></section>`;
 }
 /* The cards before the last one, newest first. A divider card stands where the sitting crossed a section or a box. */
@@ -766,26 +834,21 @@ function tiles(){
     const i=all?j:j+1; let d='';
     if(c.sec!==cur.sec||c.box!==cur.box){
       d=`<li class="divc"><span class="pic" role="img" aria-label="${S.boxes[c.box].name}, Section ${c.sec} starts"><span>${c.box!==cur.box?S.boxes[c.box].name:'Section'}</span><b>${c.sec}</b></span></li>`; cur=c; }
-    return d+`<li><button class="pic" data-act="back:${i}" data-fk="back:${i}" data-i="${i}" title="Undo back to Card ${c.n}" aria-label="Undo back to Card ${c.n}"><img src="${src(c.photo)}" alt="${c.name}"></button>
-      <span class="cap"><b>${c.n}</b><button class="bn-icon-btn" data-act="ask:${i}" data-fk="drop:${i}" title="Remove just this card" aria-label="Remove just Card ${c.n}">${icon('trash',14)}</button></span></li>`;
+    return d+`<li><button class="pic" data-act="back:${i}" data-fk="back:${i}" data-i="${i}" ${offHeld()||`title="Undo back to Card ${c.n}"`} aria-label="Undo back to Card ${c.n}"><img src="${src(c.photo)}" alt="${c.name}"></button>
+      <span class="cap"><b>${c.n}</b><button class="bn-icon-btn" data-act="ask:${i}" data-fk="drop:${i}" ${offHeld()||`title="Remove just this card"`} aria-label="Remove just Card ${c.n}">${icon('trash',14)}</button></span></li>`;
   }).join('');
   return {body:`<div class="rows"><ul class="tiles">${older.length?li:'<li class="ghost"><i></i></li>'.repeat(8)}</ul></div>`,older:older.length};
 }
 function recentHead(older){
-  const more=older>(isNarrow()?16:8)||S.all?`<button class="textb" data-act="all" data-fk="all" aria-expanded="${S.all}">${S.all?'Fewer':'All'}</button>`:'';
-  const said=S.note?`<span class="bn-pill end" role="status">${S.note}</span>`:'';
-  return `<div class="ph"><span class="bn-label">Recent</span>${more}${said}</div>`;
+  const more=older>(isNarrow()?8:10)||S.all?`<button class="textb" data-act="all" data-fk="all" aria-expanded="${S.all}">${S.all?'Fewer':'All'}</button>`:'';
+  return `<div class="ph"><span class="bn-label">Recent</span>${more}${said('recent')}</div>`;
 }
 function sitting(){
   const t=tiles();
   return `<section class="bn-panel sitting ${S.all?'all':''}" aria-label="This sitting"><div class="cnts">${counts()}</div>${recentHead(t.older)}${t.body}</section>`;
 }
-function narrowBelow(){
-  const t=tiles();
-  const c=`<section class="bn-panel counts" aria-label="This sitting">${counts()}</section>`;
-  const r=`<section class="bn-panel recent ${S.all?'all':''}" aria-label="Recent captures">${recentHead(t.older)}${t.body}</section>`;
-  return S.zoom&&newest()?lastPanel():lastPanel()+c+r;
-}
+/* At 820 the same two parts stand side by side under the camera. */
+const narrowBelow=()=>S.zoom&&newest()?lastPanel():lastPanel()+sitting();
 
 /* Today's dialogs (CaptureScreen.tsx removeConfirm and clearOpen): centred, and Enter confirms the clear. */
 function dialog(){
@@ -819,6 +882,21 @@ function render(){
   fit();
   fitTiles();
   place_(held);
+  showWhy();
+}
+/* A refusal stands on the press that was refused, over the page, so nothing moves. */
+function showWhy(){
+  document.querySelector('.why')?.remove();
+  const at=S.why&&document.querySelector(`[data-fk="${S.why}"]`);
+  if(!at)return;
+  const tag=document.createElement('p'); tag.className='why'; tag.setAttribute('role','alert'); tag.textContent=heldWhy();
+  document.body.append(tag);
+  const r=at.getBoundingClientRect(), w=tag.offsetWidth, h=tag.offsetHeight;
+  const put=(x,y)=>{ tag.style.left=Math.max(8,Math.min(innerWidth-w-8,x))+'px'; tag.style.top=y+'px'; };
+  /* In a wide row, at its right end. Beside Undo and its trash, over the empty note field. Else above the press. */
+  if(at.matches('.arow')) put(r.right-w-8,r.top+(r.height-h)/2);
+  else if(S.why==='undo'||S.why==='drop:last') put(document.querySelector('[data-fk="undo"]').getBoundingClientRect().left-w-8,r.top+(r.height-h)/2);
+  else put(r.left+(r.width-w)/2,r.top-h-6);
 }
 /* Motion only for what has just arrived: a saved card, an opened list, the tuning readout. */
 function arrive(){
@@ -830,21 +908,33 @@ function arrive(){
   }
   was={top:key,len:S.cards.length,open:S.open,tune:S.tune,first:false};
 }
-/* Whole rows of cards, and as little bare room under them as 3, 4 or 5 columns allow. */
+/* Whole rows of cards, and as little bare room under them as 3, 4 or 5 columns allow. Under All, every card of the
+   sitting when they fit; else whole rows and a bar that stays in sight. */
 function fitTiles(){
-  const rows=document.querySelector('.sitting .rows'); if(!rows)return;
-  const ul=rows.querySelector('.tiles'), W=rows.clientWidth, H=rows.clientHeight;
+  const rows=document.querySelector('.sitting .rows'); if(!rows||isNarrow())return;
+  const ul=rows.querySelector('.tiles'), H=rows.clientHeight;
+  let W=rows.clientWidth;
+  const rowH=cols=>(W-8*(cols-1))/cols*461/330+22;
+  const set=(cols,rowh,height)=>{ ul.style.gridTemplateColumns=`repeat(${cols},minmax(0,1fr))`; ul.style.setProperty('--rowh',rowh+'px'); ul.style.height=height+'px'; };
+  ul.classList.remove('scrolls');
+  if(S.all&&newest()){
+    for(const cols of [4,5,6]){
+      const rowh=rowH(cols), total=Math.ceil(ul.children.length/cols)*(rowh+8)-8;
+      if(total<=H) return set(cols,rowh,total);
+    }
+    ul.classList.add('scrolls'); W-=14;
+    const rowh=rowH(5);
+    return set(5,rowh,Math.max(1,Math.floor((H+8)/(rowh+8)))*(rowh+8)-8);
+  }
   let best=null;
-  for(const cols of [4,3,5]){
-    const rowh=(W-8*(cols-1))/cols*461/330+22, n=Math.floor((H+8)/(rowh+8));
+  for(const cols of [5,4,6]){ if(best&&best.left<=48)break;
+    const rowh=rowH(cols), n=Math.floor((H+8)/(rowh+8));
     if(n<1)continue;
     const height=n*(rowh+8)-8, left=H-height;
-    if(!best||(best.left>48&&left<best.left))best={cols,rowh,height,left};
+    if(!best||left<best.left)best={cols,rowh,height,left};
   }
   if(!best)return;
-  ul.style.gridTemplateColumns=`repeat(${best.cols},minmax(0,1fr))`;
-  ul.style.setProperty('--rowh',best.rowh+'px');
-  ul.style.height=best.height+'px';
+  set(best.cols,best.rowh,best.height);
   if(ul.querySelector('.ghost')) ul.innerHTML='<li class="ghost"><i></i></li>'.repeat(best.cols*Math.floor((best.height+8)/(best.rowh+8)));
 }
 /* The bar never cuts a sentence: a part that does not fit is left out whole. */
@@ -876,10 +966,12 @@ function place_(held){
 }
 
 /* ---- presses ---- */
-function flash(text){ S.note=text; clearTimeout(noteTimer); noteTimer=setTimeout(()=>{S.note='';render();},2800); }
-function shut(){
-  if(!HELD.includes(S.stop))return false;
-  flash(S.stop==='cannot'?'Reload Page first':'Retry Saving first'); return true;
+function later(){ clearTimeout(noteTimer); noteTimer=setTimeout(()=>{S.note='';S.why=null;render();},2800); }
+function flash(text,where='recent'){ S.note=text; S.noteAt=where; later(); }
+/* A held photo refuses a press, at that press (`from` is its data-fk). */
+function shut(from){
+  if(!held())return false;
+  S.why=from; later(); return true;
 }
 function save(quiet){
   const b=boxNow(), c=stackAt(S.cards.length);
@@ -919,11 +1011,11 @@ function act(a){
   const [k,v,w]=a.split(':');
   let back=null;
   if(k==='open'){
-    if((v==='box'||v==='section')&&shut()) {}
+    if((v==='box'||v==='section')&&shut(v)) {}
     else { S.open=S.open===v?null:v; if(!S.open)back=v; }
   }
   else if(k==='box'){ S.box=+v; S.before=null; chooseSection(boxNow().counts.length); back='box'; }
-  else if(k==='sec'){ if(!shut()){chooseSection(+v); back='section';} else S.open=null; }
+  else if(k==='sec'){ if(!shut('section')){chooseSection(+v); back='section';} else S.open=null; }
   else if(k==='keep'){ chooseSection(PICK); }
   else if(k==='last'){ chooseSection(boxNow().counts.length); }
   else if(k==='set'){
@@ -945,21 +1037,21 @@ function act(a){
   else if(k==='capture'){ capture(); }
   else if(k==='tune'){ S.tune=!S.tune; }
   else if(k==='zoom'){ S.zoom=!S.zoom; }
-  else if(k==='undo'){ if(!shut()&&S.cards.length){ const c=popNewest(); flash(`Removed Card ${c.n}`); } }
-  else if(k==='back'){ if(!shut()){ let n=+v+1, c; const all=n; while(n--)c=popNewest(); flash(all>1?`Removed ${all} Cards`:`Removed Card ${c.n}`); } }
-  else if(k==='ask'){ if(v==='clear'){ if(!shut())S.dialog='clear'; } else if(!shut())S.dialog=+v; }
+  else if(k==='undo'){ if(!shut('undo')&&S.cards.length){ const c=popNewest(); flash(`Removed Card ${c.n}`,'saved'); } }
+  else if(k==='back'){ if(!shut('back:'+v)){ let n=+v+1, c; const all=n; while(n--)c=popNewest(); flash(all>1?`Removed ${all} Cards`:`Removed Card ${c.n}`); } }
+  else if(k==='ask'){ if(v==='clear'){ if(!shut('clear'))S.dialog='clear'; } else if(!shut(w?'drop:last':'drop:'+v))S.dialog=+v; }
   else if(k==='cancel'){ back=S.dialog==='clear'?'clear':'drop:'+S.dialog; S.dialog=null; }
   else if(k==='clear'){ clearSetup(); S.dialog=null; back='clear'; }
   else if(k==='unclear'){ Object.assign(S,{box:S.before.box,sec:S.before.sec,claims:S.before.claims,before:null}); back='clear'; }
   else if(k==='remove'){ removeOne(S.dialog); S.dialog=null; }
   else if(k==='divide'){
-    if(shut()){} else if(S.box!==null&&secNow()) { boxNow().counts.push(0); S.sec=boxNow().counts.length; S.askNew=false; }
+    if(shut('divide')){} else if(S.box!==null&&secNow()) { boxNow().counts.push(0); S.sec=boxNow().counts.length; S.askNew=false; }
   }
   else if(k==='notnow'){ S.askNew=false; }
   else if(k==='all'){ S.all=!S.all; }
   else if(k==='detail'){ S.detail=!S.detail; }
   else if(k==='stop'){
-    S.detail=false; S.note='';
+    S.detail=false; S.note=''; S.why=null;
     if(v==='Reopen Camera'){ S.camera=true; S.stop='back'; }
     else if(v==='Capture Card {n}'){ capture(); }
     else if(v.startsWith('Keep Section')) chooseSection(PICK);
@@ -1034,14 +1126,14 @@ document.addEventListener('keydown',e=>{
     if(!e.repeat&&S.camera){pause();render();}
     return;
   }
-  if(k==='c'){ act('capture'); }
+  if(k==='c'){ if(!S.motion)act('capture'); }
   else if(k==='u')act('undo');
   else if(k==='s')act('divide');
   else if(k==='b')act('open:box');
   else if(k===']'&&SECTION_STOPS.includes(S.stop))act('stop:Last Section');
   else if(k===']'&&S.sec==='ask'&&S.box!==null)act('last');
   /* While a section is asked, [ answers nothing: only the two named presses and the list do. */
-  else if((k==='['||k===']')&&S.box!==null&&S.sec!=='ask'){ if(shut()){render();return;} const n=boxNow().counts.length, cur=secNow()??n; act('sec:'+Math.max(1,Math.min(n,cur+(k==='['?-1:1)))); }
+  else if((k==='['||k===']')&&S.box!==null&&S.sec!=='ask'){ if(shut('section')){render();return;} const n=boxNow().counts.length, cur=secNow()??n; act('sec:'+Math.max(1,Math.min(n,cur+(k==='['?-1:1)))); }
   else if(FIELD[k])act('open:'+FIELD[k]);
   else if(k==='escape'){ S.detail=false; if(S.zoom)S.zoom=false; render(); }
 });
