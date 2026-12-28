@@ -1598,9 +1598,6 @@ const shippedSays = (n: number): string =>
     ? '1 copy was sold and shipped, and is not marked pulled here.'
     : `${n} copies were sold and shipped, and are not marked pulled here.`
 
-/** What the line's stand-down press does to those copies, said before the press. */
-const shippedEnds = (n: number): string => `Standing down ends the hold on ${n === 1 ? 'it' : 'them'}.`
-
 /** Does this receipt name copies sold and shipped with no pull here (`ShippedLine`)? */
 const namesUnpulled = (send: SendSummary): boolean => (send.sold_unpulled ?? 0) > 0
 
@@ -1752,7 +1749,8 @@ function unpulledOrders(sends: readonly SendSummary[]): UnpulledOrder[] {
  *  sold. ONE LINE FOR THE WHOLE CARD, under its receipts: the server names each card's copies on one
  *  receipt, so the total counts no copy twice. The line keeps its box when there is nothing to say (D313).
  *  One press stands every order it names down as already shipped: that marks nothing sold, the check
- *  still counts the copies as sold, and the line stops naming them. */
+ *  still counts the copies as sold, and the line stops naming them. It frees no sent copy. It can free
+ *  another copy those orders owe, so the line says when the press is safe (`onlyIfBoxed`). */
 function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
   const [open, setOpen] = useState(false)
   const [closing, setClosing] = useState(false)
