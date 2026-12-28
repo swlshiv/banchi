@@ -1,0 +1,10 @@
+{
+  "title": "A stopped landing job leaves no half merge behind",
+  "status": "todo",
+  "phase": "Audit: to do",
+  "why": "20:14 CST, 2026-12-27: the lead stopped a job in the middle of a merge, and the next two tries failed on its half-written files.",
+  "note": "The script that brings main in checks first that its clone is clean, and names the way out.",
+  "ask": null,
+  "order": 61,
+  "updatedAt": "2026-12-27T20:33:28-06:00"
+}

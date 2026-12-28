@@ -1,0 +1,10 @@
+{
+  "title": "The last points of the list of cards that Capture still asks for",
+  "status": "todo",
+  "phase": "Audit: to do",
+  "why": "The judge and the critic of the Capture fix (pull request 1431) left them for a change of their own.",
+  "note": "First: an empty last section starts one number too high after its newest card is removed. Its check comes back with the mend.",
+  "ask": null,
+  "order": 62,
+  "updatedAt": "2026-12-27T20:33:28-06:00"
+}

@@ -1,0 +1,10 @@
+{
+  "title": "The last points of a search on Inventory",
+  "status": "todo",
+  "phase": "Audit: to do",
+  "why": "The judge and the critic of the search fix left them for a change of their own.",
+  "note": "First: Show Card on the last row of a long list scrolls the page, and a box row that says 1 match does not open.",
+  "ask": null,
+  "order": 63,
+  "updatedAt": "2026-12-27T20:33:28-06:00"
+}
