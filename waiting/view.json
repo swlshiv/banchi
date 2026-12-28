@@ -71,34 +71,6 @@
     }
   },
   "items": {
-    "add-anthropic-credit": {
-      "added": "2026-12-28T03:27:06Z",
-      "alone": true,
-      "context": "Your press of 19:36 CST on 273 cards sent no paid read, so 262 cards wait with no answer. Nothing was spent.\nThe run's own log says: the credit balance is too low.\nWhy yours: adding credit uses your payment method and your login (measured 2026-12-27, the log of run 2026-12-27-cards273-01 names the balance as the cause).",
-      "home": "step paid-reads-where-they-count",
-      "kind": "task",
-      "links": [
-        {
-          "label": "Claude Console, Billing",
-          "url": "https://platform.claude.com/settings/billing"
-        }
-      ],
-      "minutes": "3 min",
-      "n": 321,
-      "rank": 1,
-      "rankAt": "2026-12-28T03:27:06Z",
-      "rankWhy": "262 cards cannot be named or listed until you do it.",
-      "ref": "step paid-reads-where-they-count (a paid read only where it changes the answer)",
-      "repo": "swlshiv/banchi",
-      "short": "Add Anthropic credit",
-      "status": "open",
-      "steps": [
-        "Open Billing in the Claude Console with the link below and add credit. All paid reads so far cost $5.28 together.",
-        "In Banchi, press the same cards again.",
-        "Press Mark done here."
-      ],
-      "title": "Add credit to your Anthropic account, then press the 273 cards again"
-    },
     "december-orders-marked": {
       "added": "2026-12-26T18:00:48-06:00",
       "alone": true,
@@ -280,7 +252,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-27T22:28:00Z",
+    "lastSend": "2026-12-28T05:44:00Z",
     "page": {
       "checked": "All questions older than 36 hours were reviewed on 2026-12-27 against main at 206caa7b7: 120 closed, eight asked fresh (312 to 319), four newer ones kept.",
       "identity": {

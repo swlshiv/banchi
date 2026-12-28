@@ -2495,7 +2495,7 @@ function problem(it) {
   return null;
 }
 const blocked = (it) => { const p = problem(it); return !!(p && p.blocks); };
-const staged = () => [...answerable(), ...parkItems()].filter((it) => !isAnswered(it) && draftReady(it));
+const staged = () => [...answerable(), ...parkItems()].filter((it) => (!isAnswered(it) || (state.draft[it.id] || {}).act === "close") && draftReady(it));
 // A changed answer whose draft the owner emptied: Send withdraws the saved record.
 const withdrawing = (it) => !!savedOf(it) && !!state.changing[it.id] && !state.draft[it.id];
 const withdrawn = () => [...answerable(), ...parkItems()].filter(withdrawing);
@@ -2571,12 +2571,17 @@ function move(it, key, dir) {
   [cur[i], cur[j]] = [cur[j], cur[i]];
   edited(); setDraft(it, { choice: cur }); repaint(it);
 }
+// A pick or a park that no session has filed or copied to `lastAnswer` yet: the close says so, so the writer acts on it first.
+function unactedOf(it, a) {
+  const park = a.act === "park", read = () => filedFor(it, a) || (!!lastOf(it) && ts(lastOf(it).at) === ts(a.at));
+  return (park || (a.act !== "close" && pickMade(it, a))) && !read() ? { unacted: park ? "park" : "pick" } : {};
+}
 function answerBody(it, d, at) {
   if (it.park) return { parked: true, id: it.park.id, act: d.act, ref: String(it.park.ref == null ? "" : it.park.ref), note: String(it.park.note == null ? "" : it.park.note), at };
   const typed = d.note != null ? d.note : "";
   if (d.act === "park") return { item: it.id, n: it.n, at, act: "park", note: typed };
-  // That answers it closes the question and nothing else: the pick and its words stand.
-  if (d.act === "close") return { item: it.id, n: it.n, ...keptOf(it), at, act: "close" };
+  // That answers it closes the question and nothing else: a pick and its words stand, and with no pick the record holds the close alone.
+  if (d.act === "close") { const rec = state.answers[it.id], held = keptOf(it) || (rec && !staleAnswer(it, rec) ? rec : {}); return { item: it.id, n: it.n, ...held, at, act: "close", ...unactedOf(it, held) }; }
   const body = { item: it.id, n: it.n, at, note: typed };
   if (isRuling(it)) body.choice = OVERTURN; else if (it.kind === "decision") {
     body.choice = d.choice || NONE; body.label = choiceLabel(it, body.choice, d.picked);
@@ -3148,12 +3153,18 @@ function changeKept(it, rec) {
 }
 function keepPick(it) { delete state.changing[it.id]; delete state.draft[it.id]; edited(); saveDraft(); render(); }
 // That answers it goes through Send, so it has Send's Undo, but sends no comment: the writer finds the close at its next wake. A refused write keeps no draft, so no later Send closes the item unasked.
+// `was` holds what he had staged or typed on the card, so a refused write or an Undo puts it back.
 async function closeKept(it) {
-  state.draft[it.id] = { act: "close" };
+  const was = state.draft[it.id];
+  state.draft[it.id] = { act: "close", was };
   await sendAll([it], it);
-  if ((state.draft[it.id] || {}).act === "close") delete state.draft[it.id];
+  if ((state.draft[it.id] || {}).act === "close") { if (was) state.draft[it.id] = was; else delete state.draft[it.id]; }
   saveDraft(); render();
 }
+// `cls`: outlined on a card with its own Send, so the press does not read as the way to finish the answer.
+const closeBtn = (it, titled, cls) => h("button", { class: cls || "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": titled || "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it");
+// Every open card that carries a session's reply takes the press.
+const closeRow = (it, titled, cls) => (replyOf(it) && !isRuling(it) ? h("div", { class: "keptend" }, closeBtn(it, titled, cls)) : null);
 // The kept card that is back: what is open, a Reply that asks again, and the press that closes the question.
 function keptBackEls(it, rec) {
   const asking = !!state.replying[it.id] || !!typedAdd(it);
@@ -3168,8 +3179,7 @@ function keptBackEls(it, rec) {
     ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); reply.disabled = idle(); renderRail(); renderBar(); });
   }
   return [threadEl(it, false, [], [sendBox(ta && h("div", { class: "msgrow msgbox" }, ta), typedAdd(it))].filter(Boolean), rec),
-    h("div", { class: "keptend" }, h("p", { class: "why" }, "Only your question is open."), reply,
-      h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it"))];
+    h("div", { class: "keptend" }, h("p", { class: "why" }, "Only your question is open."), reply, closeBtn(it))];
 }
 // What a change will do, in the words of the options he has not picked and the one he has.
 function changeWhy(it, rec) {
@@ -3219,7 +3229,7 @@ function lineBody(it, a, msgs, kept) {
     kept ? keptBand(it, kept) : null,
     threadEl(it, same, sent, [waiting, sendBox(h("div", { class: "msgrow msgbox" }, ta), typedAdd(it))].filter(Boolean), kept),
     state.notice[it.id] ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
-    go);
+    go, closeRow(it));
 }
 const typedAdd = (it) => String(state.add[it.id] || "").trim();
 // What a box holds beyond the words that were sent from it: what he typed while the write ran.
@@ -3269,7 +3279,7 @@ function carryWords() {
 const sentAnswer = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && a.act !== "park" && a.act !== "close" && !withTriage(it); };
 // Text typed under a waiting question, or on an answer in Sent, and not yet sent. The page's Send takes it with the ready answers.
 // On an answer in Sent the words are taken only while the row's box shows them, so no unseen text is sent.
-const pendingAdds = () => state.items.filter((it) => (withTriage(it) || (sentAnswer(it) && stripBox("i-" + it.id).open && strip.open["i-" + it.id]) || (keptBack(it) && !state.changing[it.id] && (state.draft[it.id] || {}).act !== "close")) && !blocked(it) && !state.adding[it.id] && !!typedAdd(it));
+const pendingAdds = () => state.items.filter((it) => (withTriage(it) || (sentAnswer(it) && stripBox("i-" + it.id).open && strip.open["i-" + it.id]) || (keptBack(it) && !state.changing[it.id])) && (state.draft[it.id] || {}).act !== "close" && !blocked(it) && !state.adding[it.id] && !!typedAdd(it));
 const addedEntry = (it, text) => ({ n: it.n, act: "added", note: text, owner: it.owner });
 const notAdded = (e) => "Not added (" + (e && e.code || "error") + "). Your text is still in the box: copy it and paste it in chat.";
 // Re-read the answer, keep every message the owner sent, each with its own time, and write them back. The answer keeps its `at`. A pinned
@@ -3409,9 +3419,10 @@ function buildCard(it) {
       const list = parts.length < 2 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
       card.append(...foldEls(it, [parts[0] === "note" ? h("p", { class: "rnote" }, "Note: " + sv.note) : null, threadEl(it, byWait)], 0, { show: "Show " + list, hide: "Hide " + list }));
     }
+    card.append(closeRow(it) || "");
     return card;
   }
-  if (saved) { card.append(receipt(it)); const th = threadEl(it, byWait); if (th) card.append(th); return card; }
+  if (saved) { card.append(receipt(it)); const th = threadEl(it, byWait); if (th) card.append(th); card.append(closeRow(it) || ""); return card; }
   if (!back && looseDesigns(it).length) card.append(designPreview(it));
   const { ctx: ctxText, wait, departs } = splitFacts(it.context);
   const facts = [
@@ -3472,7 +3483,7 @@ function buildCard(it) {
     main = h("button", { class: "btn dash donebtn", type: "button", id: "b-done-" + it.id, "aria-label": "Mark done on No. " + it.n, "aria-pressed": String(!!d.done), onclick: () => { edited(); setDraft(it, { done: !d.done, act: null }); repaint(it); } }, "Mark done");
   }
   if (changed) {
-    put(threadEl(it, false, [], [], changed), changeRow(it.kind === "task" ? main : null));
+    put(threadEl(it, false, [], [], changed), changeRow(it.kind === "task" ? main : null), closeRow(it, null, "btn alt"));
     if (blocked(it)) card.querySelectorAll(".opts input, .mv, .donebtn").forEach((e) => { e.disabled = true; });
     return card;
   }
@@ -3494,6 +3505,7 @@ function buildCard(it) {
   });
   put(threadEl(it, false, [], [heldPick(it, d), sendBox(nb, (d.note || "").trim())].filter(Boolean)), row(main));
   if (fold) card.append(...foldEls(it, fold, ncmd));
+  card.append(closeRow(it, null, "btn alt") || "");
   // Read only: an option takes no press, and a control that only starts an answer is gone. His own None of these stays, as it is his pick.
   if (moved()) {
     card.classList.add("ro");
@@ -3777,7 +3789,7 @@ function lineEl(it, dl) {
       h("button", { class: "morebtn", type: "button", id: "lfold-" + k, "aria-expanded": "true", onclick: toggle }, "Fold")),
     h("h3", { class: "rtitle", id: "lt-" + n }, it.title),
     h("div", { class: "thread" }, answer, rp ? h("p", { class: "lhead" }, "Reply from " + it.owner) : null, rp ? h("p", { class: "reply" }, rp) : null, h("p", { class: "filed" }, lineWhere(it))),
-    side ? h("div", { class: "replyend" }, h("div", { class: "endrow" }, side)) : null, markRowLine(g));
+    side ? h("div", { class: "replyend" }, h("div", { class: "endrow" }, side)) : null, closeRow(it, "lt-" + n), markRowLine(g));
 }
 // An open answered item draws as its line when routed, else as its card.
 const entryFor = (it) => (isLine(it) ? lineEl(it, false) : cardFor(it));
@@ -4640,7 +4652,7 @@ async function sendAll(list, solo, words) {
       const wait = !it.park && asksBack(it, body) ? (body.followup === true ? "kept" : body.commentOnly === true ? "comment" : "note") : "";
       // A row's box takes words while the write runs. Undo puts back the words that were sent, and what he typed since stays, as a message on the answer now saved.
       const live = words || boxed.has(it.id), more = live ? typedSince((state.draft[it.id] || {}).note, d.note) : "";
-      wrote.push({ it, prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], draft: closes ? null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
+      wrote.push({ it, prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], draft: closes ? d.was || null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
       state.answers[it.id] = body; delete state.notice[it.id];
       if (words) setDraft(it, { note: "" }); else delete state.draft[it.id];
       delete state.changing[it.id];
@@ -4938,6 +4950,8 @@ const WAIT_SENT = { kept: ["Pick kept, question sent.", " picks kept, questions 
 // A receipt of one kept pick, or of its close, names the item and says what stands, so it needs no list: [head, the rest].
 function keptSaid(w) {
   const it = w.it, rec = w.act === "close" ? w.prior || keptOf(it) : state.answers[it.id];
+  // A close with no pick made says only that the card closed.
+  if (w.act === "close" && !(rec && pickMade(it, rec))) return ["No. " + it.n + " is closed.", "It leaves the page."];
   if (!rec) return null;
   const letters = it.kind === "task" ? "" : keptLetters(it, rec), many = it.kind !== "task" && keptKeys(rec).length > 1;
   if (w.act === "close") return ["No. " + it.n + " is closed.", (it.kind === "task" ? "It stays done." : !letters ? "Your pick stands." : "Your " + (many ? "picks " : "pick ") + letters + (many ? " stand." : " stands.")) + " It leaves the page."];
