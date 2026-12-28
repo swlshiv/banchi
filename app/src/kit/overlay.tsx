@@ -6,7 +6,7 @@ import { Button, IconButton, useLeave } from './index'
 import { usePageRoute } from './Page'
 import { setSheetOpen } from '../server'
 import { closeSheet, useOpenSheet, type OpenSheet } from './sheets'
-import { keepToastsOff } from './toast'
+import { keepToastsOff, onMessageFocusLost } from './toast'
 import { isEditableTarget } from '../keys'
 import './dialog.css'
 
@@ -220,8 +220,8 @@ export type OverlayLayerOptions = {
   /** Escape closes it. Called only while this layer is the top one. Leave it out for a layer
    *  Escape must not close (a confirm that is busy writing). */
   readonly onEscape?: () => void
-  /** Tab and Shift-Tab stay inside it and the message stack, and focus that leaves it is pulled back. A blocking
-   *  layer traps; a popover does not. Default true. */
+  /** Tab and Shift-Tab stay inside it and the message stack, focus that leaves it is pulled back, and it takes the
+   *  focus of a message that goes. A blocking layer traps; a popover does not. Default true. */
   readonly trap?: boolean
   /** The layer's own scrim, if it has one — a `Popover` and Fulfillment's own photo zoom do
    *  not. Given the SAME stack-position z-index treatment as the panel (`layerZ` above), one
@@ -355,9 +355,16 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
       const items = focusables(root)
       ;(items[0] ?? root).focus({ preventScroll: true })
     }
+    /* The panel, as in `restore`: the first control may be Close, where the next Enter would close the layer. */
+    const stopTaking = onMessageFocusLost(() => {
+      if (!trap || !isTop(root)) return
+      if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1')
+      root.focus({ preventScroll: true })
+    })
     window.addEventListener('keydown', onKey, true)
     document.addEventListener('focusin', onFocusIn)
     return () => {
+      stopTaking()
       window.removeEventListener('keydown', onKey, true)
       document.removeEventListener('focusin', onFocusIn)
     }

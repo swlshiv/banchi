@@ -285,7 +285,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D5`
 - `app/src/kit/match.ts` — ONE FORGIVING MATCHER for every search the browser runs: every word in any order; case, accents and punctuation folded; a card number with or without its leading zeros, split by a space, a hyphen or a slash; a box by its name only, never by its number; a SKU by its start.
   - Decisions: `D271`, `D5`
-- `app/src/kit/overlay.tsx` — The kit's overlays: `Sheet`, `Modal`, `Popover` and `ConfirmSheet`, each with one header and one Close, focus kept inside and given back, Tab reaching the standing messages' presses too, Escape for the top one only, portalled to <body>. Holds the one door for a screen's own keys (`useScreenKeys`), silent under a layer.
+- `app/src/kit/overlay.tsx` — The kit's overlays: `Sheet`, `Modal`, `Popover` and `ConfirmSheet`, each with one header and one Close, focus kept inside and given back, Tab reaching the standing messages' presses too, a gone message's focus taken back, Escape for the top one only, portalled to <body>. Holds the one door for a screen's own keys (`useScreenKeys`), silent under a layer.
   - Decisions: `D291`, `D128`, `D288`, `D94`, `D95`, `D313`
 - `app/src/kit/rarityMarks.ts` — The one (game, rarity, palette) table the neighbor row's mark reads: Riftbound's gem colors, a plainest-to-richest ladder for Pokemon and One Piece in pipeline/games.py's stack order, bluesteel for anything unlisted.
   - Decisions: `D315`, `D94`, `D102`, `D22`
@@ -295,7 +295,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D275`, `D314`, `D313`
 - `app/src/kit/sheets.ts` — One way to open a thing from wherever it is named: `registerSheet`, `openSheet`, `closeSheet`, and `useOpenSheet` for the shell's host.
   - Decisions: `D212`, `D227`
-- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once. The stack keeps off the title and buttons of the dialog, sheet or popover on top (`keepToastsOff`), and beside a popover off the side bar. A press on a button of a message leaves the focus where it was, and its words can be selected.
+- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once. The stack keeps off the title and buttons of the dialog, sheet or popover on top (`keepToastsOff`), and beside a popover off the side bar. A press on a button or a link of a message, or on its "What the server said", leaves the focus where it was, and its words can be selected.
   - Decisions: `D313`, `D5`, `D28`, `D138`, `D57`, `D94`
 - `app/src/kit/undo.ts` — THE ONE `U` PRIMITIVE (UN-`10`, `docs/specs/undo.md` §`11.3`): `useUndoHotkey` arms `U` for the newest reversible write on a screen, in place of five screens' own near-identical listeners.
 - `app/src/kit/viewState.ts` — THE ONE URL VIEW STATE (D285, the owner's ruling: filter memory lives in the URL on every screen).

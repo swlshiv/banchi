@@ -79,6 +79,20 @@ function emit(): void {
   for (const listener of listeners) listener(toasts)
 }
 
+/** Each takes the focus off a message that is about to go: the overlay layer that keeps focus inside it. */
+const focusTakers = new Set<() => void>()
+
+export function onMessageFocusLost(take: () => void): () => void {
+  focusTakers.add(take)
+  return () => void focusTakers.delete(take)
+}
+
+/** Called before a toast, or one of its presses, goes: focus on it would drop to the page behind an open layer. */
+function giveFocusBack(id: number, press = '*'): void {
+  const at = document.activeElement
+  if (at?.matches(press) && at.closest(`.bn-toast[data-toast="${id}"]`) !== null) for (const take of focusTakers) take()
+}
+
 /** The dismissed toasts whose fade has run. */
 const faded = new Set<number>()
 
@@ -90,6 +104,7 @@ const faded = new Set<number>()
 export function dismissToast(id: number): void {
   const hit = toasts.find((t) => t.id === id)
   if (hit === undefined || hit.leaving) return
+  giveFocusBack(id)
   window.clearTimeout(clocks.get(id))
   clocks.delete(id)
   toasts = toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t))
@@ -192,6 +207,7 @@ export function toastOnce(input: ToastInput & { readonly about: string }): numbe
   const ttlMs = input.ttlMs ?? (anew ? ttlOf(input.kind) : old.ttlMs)
   const drawn = anew ? document.querySelector('.bn-toasts')?.children[toasts.indexOf(old)] : undefined
   const inPlace = drawn === undefined ? old.inPlace : { height: heightOf(drawn), apart: drawn.hasAttribute('data-apart') }
+  giveFocusBack(old.id)
   window.clearTimeout(clocks.get(old.id))
   clocks.delete(old.id)
   toasts = toasts.map((t) => (t.id === old.id ? { ...input, id, ttlMs, inPlace } : t))
@@ -242,6 +258,7 @@ export function holdToast(id: number, held: boolean): void {
 export function clearToastAction(id: number): void {
   const hit = toasts.find((t) => t.id === id)
   if (hit === undefined || hit.leaving || hit.action === undefined || hit.spent === true) return
+  giveFocusBack(id, '.bn-toast > button.bn-toast-action')
   toasts = toasts.map((t) => (t.id === id ? { ...t, spent: true } : t))
   emit()
 }
@@ -671,9 +688,9 @@ export function Toaster() {
   const guards = usePressGuards(stack, list)
   useStandClear(stack, list)
   /* The guards are drawn before the stack, so a standing toast is above them and takes its own presses. A press on a
-     message's button, or on the box that a pressed message left, moves no focus, so what the person was in stays: a
-     typed field, a list's open card. The keyboard still reaches each button. A press or a drag on the words stays the
-     browser's own, so they can be selected and copied. */
+     message's button or link, on its "What the server said", or on the box that a pressed message left, moves no focus,
+     so what the person was in stays: a typed field, a list's open card. The keyboard still reaches each press. A press
+     or a drag on the words stays the browser's own, so they can be selected and copied. */
   return (
     <>
       {guards.map((guard) => (
@@ -685,12 +702,13 @@ export function Toaster() {
           className="bn-toasts"
           aria-live="polite"
           onMouseDown={(event) => {
-            if ((event.target as Element).closest('button, a[href], [data-guard]') !== null) event.preventDefault()
+            if ((event.target as Element).closest('button, a[href], summary, [data-guard]') !== null) event.preventDefault()
           }}
         >
           {list.map((t) => (
             <div
               key={t.id}
+              data-toast={t.id}
               className={`bn-toast bn-toast-${t.kind}${t.tone === 'danger' ? ' bn-toast-fault' : ''}`}
               role={t.kind === 'refusal' ? 'alert' : 'status'}
               data-leaving={t.leaving ? 'true' : undefined}
