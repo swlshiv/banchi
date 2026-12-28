@@ -5909,3 +5909,56 @@ test('a card still owed holds the page, or its step is there after the reload', 
   await expect(sectionRow(page)).toBeVisible()
   await expect.poll(() => owedSays(page), { message: 'the reload dropped the card that is owed, with no question' }).toMatch(/\bSection 2\b/)
 })
+
+/** PROBE, never committed: presses `key` on the screen's first commit of box 6, or after it has settled. */
+async function probePick(page: Page, key: string, when: 'first commit' | 'settled'): Promise<void> {
+  await page.keyboard.press('b')
+  await page.keyboard.type('6')
+  await page.evaluate(({ key, when }) => {
+    const press = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('.capture-foot-box')?.textContent?.includes('Second drawer')) return
+      seen.disconnect()
+      if (when === 'first commit') press()
+      else requestAnimationFrame(() => setTimeout(press, 200))
+    })
+    seen.observe(document.body, { childList: true, subtree: true, characterData: true })
+  }, { key, when })
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+}
+
+for (const when of ['first commit', 'settled'] as const) {
+  test(`PROBE S at the ${when} of a box pick`, async ({ page }) => {
+    await open(page, { six: 'undeclared' })
+    await pickRares(page)
+    await probePick(page, 's', when)
+    await expect(sectionNoteLine(page)).toContainText('from card')
+  })
+  test(`PROBE C at the ${when} of a box pick`, async ({ page }) => {
+    await open(page, { six: 'undeclared' })
+    await pickRares(page)
+    const posts = capturePosts(page)
+    await probePick(page, 'c', when)
+    await expect.poll(() => posts.length).toBe(1)
+  })
+}
+
+for (const when of ['before b', 'between 6 and Enter'] as const) {
+  test(`PROBE the stop reads its box ${when}`, async ({ page }) => {
+    const wire = await open(page, { six: 'undeclared' })
+    await pickRares(page)
+    const reads = wire.holdReads()
+    wire.bumpToken()
+    await page.keyboard.press('c')
+    await expect(halted(page)).toContainText('Nothing was written')
+    await expect.poll(() => reads.length).toBe(1)
+    if (when === 'before b') await reads[0]!()
+    await page.keyboard.press('b')
+    await page.keyboard.type('6')
+    if (when === 'between 6 and Enter') await reads[0]!()
+    await expect.soft(page.locator(':focus'), 'the box field lost the keyboard').toHaveAttribute('aria-label', /Type a box/)
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  })
+}
