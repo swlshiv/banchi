@@ -224,9 +224,9 @@
   align-items: center;
   column-gap: var(--bn-4);
   /* The band reaches both edges of the window, and its content keeps the column's width. */
-  margin-inline: calc(50% - 50vw);
+  margin-inline: -100vw;
   /* The bottom edge is where scrolled content tucks under the bar, so it holds the 12px target gap. */
-  padding: var(--bn-3) calc(50vw - 50%) var(--bn-5);
+  padding: var(--bn-3) 100vw var(--bn-5);
   background: var(--bn-bg);
 }
 /* `100vw` counts a scroll bar's width, which must not scroll the page sideways. `clip` keeps the bar sticky. */
