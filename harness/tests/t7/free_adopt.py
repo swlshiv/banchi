@@ -1637,6 +1637,203 @@ def check_removed_run_stays_gone(checks: Checks) -> None:
             checks.ok(not run.directory.exists(), f"1. {label} does not recreate the run directory")
 
 
+# ---------------------------------------------------------- the accepted free pick and a set tie
+#
+# Calm Rune (R02a) prints in Spiritforged, Unleashed and Vendetta, and R02b in Spiritforged,
+# Unleashed and the Organized Play promos. The reader's pick carries its set, so an ACCEPTED pick
+# breaks such a tie, under the printed set code's limits (D333).
+
+RUNE_SKUS = {"Spiritforged": "9139842", "Unleashed": "9277737", "Vendetta": "9436656"}  # Near Mint Foil
+RUNE_SETS = sorted(RUNE_SKUS)
+PROMO_SET = "Riftbound Organized Play Promotional Cards"
+SET_AMBIGUOUS = "set_ambiguous"
+
+
+def _rune(pick_set: str, number: str = "R02a") -> dict:
+    """The answer the free reader accepts a rune with, built by the reader's own payload builder."""
+    extra = {"engine": match.ENGINE, "set": pick_set, "product_id": "1"}
+    return match._payload("riftbound_card_v1", ("riftbound", pick_set, "1", number), "Calm Rune", "", extra)
+
+
+def _stored(answer: dict, *, engine: str = MATCHER, hint: str = "", game: str = "riftbound", second_look: dict | None = None) -> str:
+    """A card whose answer is already in the store, written with no field that names the pick's set."""
+    key = _shoot(answer, hint=hint, game=game)
+    with Store().write() as snap:
+        card = snap.inventory.cards[key]
+        snap.cache.put(key, dict(answer), card.cid, match.MODEL_SHA256, engine=engine, cid=card.cid, game=game,
+                       second_look=second_look)
+        snap.inventory.record_identification(
+            key, name=answer["name"], number=answer["number"], printed_total=answer.get("printed_total"),
+            confidence="high", run=None, detected_finish=answer.get("finish"),
+        )
+    return key
+
+
+def _listed(keys, export: Path, game: str = "riftbound") -> dict:
+    """The set each card lists in, off a store-backed join. A card that waits in a queue is not here."""
+    from cli import resolve, runs
+
+    run = runs.Run(directory=files.runs_dir() / "pick-probe", manifest={})
+    resolved = resolve.load_from_store(run, list(keys), {game: export})
+    return {f"{p.box}/{p.index}": m.row[tcgcsv.SET_COLUMN] for m in resolved.matches.values() for p in m.positions}
+
+
+def _asked(key: str):
+    """What Review asks of the card: the reason and the sets on offer. None when it asks nothing."""
+    entry = Store().read().review.entries.get(key)
+    if entry is None or entry.cleared_by_human:
+        return None
+    return entry.reason, sorted({c["set"] for c in entry.candidates})
+
+
+def _not_printed(checks: Checks, key: str, label: str) -> None:
+    """The pick's set is neither what the card prints nor the set the person named."""
+    card = Store().read().inventory.cards[key]
+    checks.equal((card.read_set_code or None, card.set_hint or None), (None, None),
+                 f"{label}: the pick's set is not stored as a printed set code or as a set hint")
+    entry = Store().read().review.entries.get(key)
+    if entry is not None:
+        checks.ok(not entry.read.get("set_code") and not entry.read.get("set_hint"),
+                  f"{label}: and Review shows no printed code and no set hint for it", repr(entry.read))
+
+
+def check_accepted_pick_settles_a_set_tie(checks: Checks) -> None:
+    """The background reader, a press's own join and a send's read give one answer."""
+    from cli import __main__ as cli_entry
+    from cli import cmd_join, resolve, runs
+
+    checks.note("")
+    checks.note("AN ACCEPTED FREE PICK BREAKS A SET TIE with its own set, in every join")
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        a, b = (_shoot(_rune("Vendetta"), hint="", game="riftbound") for _ in range(2))
+        _sweep(_results((a, b), {a: _rune("Vendetta"), b: _rune("Unleashed")}))
+        checks.equal({_card(k)[0] for k in (a, b)}, {master.IDENTIFIED}, "(precondition) the reader accepted both runes")
+        checks.equal((_asked(a), _asked(b)), (None, None), "the background reader asks no set question for either card")
+        checks.equal(_listed((a, b), export), {a: "Vendetta", b: "Unleashed"}, "each card lists in its own pick's set")
+        _not_printed(checks, a, "after the background reader")
+
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        key = _shoot(_rune("Vendetta"), hint="", game="riftbound")
+        _press([key], {key: _rune("Vendetta")}, DUNSPARCE)
+        run_dir = runs.latest().directory
+        with quiet():
+            code = cmd_join.run(cli_entry.build_parser().parse_args(["join", str(run_dir), "--export", str(export)]),
+                                lambda _l: None)
+        checks.equal(code, 0, "(precondition) the run's own join ran")
+        checks.equal(_asked(key), None, "the run's own join asks no set question")
+        sent = resolve.load(runs.open_run(run_dir), {"riftbound": export}, for_send=True)
+        checks.equal(sorted(sent.matches), [RUNE_SKUS["Vendetta"]], "a send's read of the run lists it in the pick's set")
+        _not_printed(checks, key, "after the run's join")
+
+
+def check_stored_pick_leaves_review_by_a_refresh(checks: Checks) -> None:
+    """A card stored before the pick's set reached the join, and already waiting in Review."""
+    checks.note("")
+    checks.note("A STORED ACCEPTED PICK: the queue's own refresh takes the set question out of Review")
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        key = _shoot(_rune("Vendetta"), hint="", game="riftbound")
+        with Store().write() as snap:  # the reading alone, so the join files the question itself
+            snap.inventory.record_identification(key, name="Calm Rune", number="R02a", printed_total=None,
+                                                 confidence="high", run=None, detected_finish="unknown")
+        _join([key], export)
+        checks.equal(_asked(key), (SET_AMBIGUOUS, RUNE_SETS), "(precondition) the card waits on its set")
+        with Store().write() as snap:
+            card = snap.inventory.cards[key]
+            snap.cache.put(key, _rune("Vendetta"), card.cid, match.MODEL_SHA256, engine=MATCHER, cid=card.cid,
+                           game="riftbound")
+        priced = _corpus()
+
+        preview = _refresh(export)
+        checks.equal(_counted_as(preview, "resolves now"), 1, "the preview counts the card as leaving Review")
+        checks.equal(_asked(key), (SET_AMBIGUOUS, RUNE_SETS), "and the preview writes nothing")
+        _refresh(export, write=True)
+        checks.equal(_asked(key), None, "the refresh with --write takes the question out of Review")
+        card = Store().read().inventory.cards[key]
+        checks.equal((card.state, _corpus()), (master.IDENTIFIED, priced), "and it lists and prices nothing by itself")
+        checks.equal(_listed((key,), export), {key: "Vendetta"}, "a send's join then lists it in the pick's set")
+        _not_printed(checks, key, "after the refresh")
+
+
+def check_accepted_pick_keeps_the_limits(checks: Checks) -> None:
+    """D333's limits hold for the pick: the person's hint, a promo twin, a refused pick, an answer."""
+    from cli import __main__ as cli_entry
+    from cli import cmd_join, runs
+
+    checks.note("")
+    checks.note("THE PICK'S LIMITS: hint, promo twin, refused pick, a newer paid read, an answer, Pokemon")
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        against = _stored(_rune("Vendetta"), hint="Unleashed")
+        agrees = _stored(_rune("Unleashed"), hint="Unleashed")
+        twin = _stored(_rune("Unleashed", "R02b"))
+        promo = _stored(_rune(PROMO_SET, "R02b"))
+        paid = _stored(_rune("Vendetta"))
+        with Store().write() as snap:  # accepted once, then read again by the paid reader
+            card = snap.inventory.cards[paid]
+            said = {"name": "Calm Rune", "number": "R02a", "finish": "unknown", "confidence": "high"}
+            snap.cache.put(paid, said, card.cid, "fp", engine=HAIKU, cid=card.cid, game="riftbound")
+        # the person answered the set question himself, with another set than the pick's
+        answered = _shoot(_rune("Vendetta"), hint="", game="riftbound")
+        with Store().write() as snap:
+            snap.inventory.record_identification(answered, name="Calm Rune", number="R02a", printed_total=None,
+                                                 confidence="high", run=None, detected_finish="unknown")
+        _join([answered], export)
+        box, index = map(int, answered.split("/"))
+        capture_server.do_review_answer(box, index, {"sku": RUNE_SKUS["Spiritforged"], "condition": "Near Mint Foil",
+                                                     "cid": engine_sweep.cid_at(box, index)})
+        with Store().write() as snap:
+            card = snap.inventory.cards[answered]
+            snap.cache.put(answered, _rune("Vendetta"), card.cid, match.MODEL_SHA256, engine=MATCHER, cid=card.cid,
+                           game="riftbound")
+        keys = (against, agrees, twin, promo, paid, answered)
+        _join(keys, export)
+        listed = _listed(keys, export)
+
+        checks.equal((_asked(against), listed.get(against)), ((SET_AMBIGUOUS, RUNE_SETS), None),
+                     "a set hint and a pick that name different sets ask the person, across every set")
+        checks.equal(listed.get(agrees), "Unleashed", "control: a hint that names the pick's own set lists there")
+        checks.equal((_asked(twin), listed.get(twin)), ((SET_AMBIGUOUS, sorted(["Unleashed", PROMO_SET])), None),
+                     "beside a promo twin the pick settles nothing, and only narrows the offer")
+        asked = _asked(promo)
+        checks.ok(listed.get(promo) is None and asked is not None and PROMO_SET in asked[1],
+                  "a pick that names the promo set itself settles nothing", repr((asked, listed.get(promo))))
+        checks.equal((_asked(paid), listed.get(paid)), ((SET_AMBIGUOUS, RUNE_SETS), None),
+                     "control: a paid read that replaced the accepted answer is still asked")
+        checks.equal(listed.get(answered), "Spiritforged", "control: a card the person answered keeps his answer")
+
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        said = {"name": "Calm Rune", "number": "R02a", "finish": "unknown", "confidence": "high"}
+        refused = _stored(said, engine=HAIKU, second_look={
+            "code": match.UNREAD_MARGIN, "name": "Calm Rune", "number": "R02a", "set": "Vendetta",
+            "floor": 0.9, "margin": 0.01,
+            "picks": [{"name": "Calm Rune", "number": "R02a", "set": "Vendetta", "score": 0.9}],
+        })
+        _press([refused], {}, said)  # adopts the saved second look into a run, as a press does
+        with quiet():
+            cmd_join.run(cli_entry.build_parser().parse_args(
+                ["join", str(runs.latest().directory), "--export", str(export)]), lambda _l: None)
+        asked = _asked(refused)
+        checks.ok(asked is not None and asked[1] == RUNE_SETS,
+                  "control: a pick the reader refused says nothing about the set", repr(asked))
+
+    with isolated_home():
+        table = tcgcsv.read_export(FIXTURE_EXPORT)
+        other = [dict(r, **{tcgcsv.SET_COLUMN: "SV05: Temporal Forces", tcgcsv.SKU_COLUMN: "1" + r[tcgcsv.SKU_COLUMN]})
+                 for r in table.rows if r[tcgcsv.NUMBER_COLUMN] == "161/159"]
+        twin_sets = Path(os.environ[files.HOME_ENV]) / "two-sets.csv"
+        tcgcsv.write_csv(twin_sets, table.header, [*table.rows, *other])
+        said = dict(ARTICUNO, engine=MATCHER, set="SV09: Journey Together")
+        pokemon = _stored(said, game="pokemon")
+        _join([pokemon], twin_sets)
+        checks.equal((_asked(pokemon), _listed((pokemon,), twin_sets, "pokemon").get(pokemon)),
+                     ((SET_AMBIGUOUS, ["SV05: Temporal Forces", "SV09: Journey Together"]), None),
+                     "control: a Pokemon set tie is asked as before")
+
+
 CHECKS = (
     check_game_price_list_with_no_run,
     check_free_match_identifies,
@@ -1659,4 +1856,7 @@ CHECKS = (
     check_queue_refresh_keeps_free_hold,
     check_one_run_across_restarts,
     check_join_record_recovery,
+    check_accepted_pick_settles_a_set_tie,
+    check_stored_pick_leaves_review_by_a_refresh,
+    check_accepted_pick_keeps_the_limits,
 )
