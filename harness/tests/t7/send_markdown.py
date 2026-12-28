@@ -1924,6 +1924,11 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             "and the receipt names how many copies come off (`taken_off`, read by SendCard)",
         )
         checks.equal(
+            (answer.get("send") or {}).get("taken_off_outstanding"),
+            3,
+            "and all three are still open before a live read (`taken_off_outstanding`)",
+        )
+        checks.equal(
             (answer.get("send") or {}).get("taken_off_names"),
             [tcgcsv.read_export(FIXTURE_EXPORT).by_sku()[ARTICUNO_SKU][tcgcsv.NAME_COLUMN]],
             "AND WHICH CARDS THEY ARE OF, by name (`taken_off_names`)",
@@ -1942,6 +1947,12 @@ def check_send_hold_takes_off(checks: Checks) -> None:
                 _listing_counts(),
                 (0, 0),
                 "THE LIVE CHECK THAT FINDS THEM GONE is what lowers `pushed` and `live`",
+            )
+            settled = send_routes.do_sends()["sends"][0]
+            checks.equal(
+                (settled["taken_off"], settled.get("taken_off_outstanding")),
+                (3, 0),
+                "A SETTLED TAKE-OFF KEEPS ITS COUNT AND HAS NONE STILL OPEN",
             )
 
     # ------------------------------------------------ a failed take-off leaves the store alone
@@ -2406,6 +2417,11 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             send_routes.do_live_check({})
             checks.equal(_listing_counts()[0], 3, "A TAKE-OFF NEVER PUSHED LOWERS NOTHING AT THE CHECK")
             checks.equal(newest().get("take_lapsed"), True, "and it lapses")
+            checks.equal(
+                (newest()["taken_off"], newest().get("taken_off_outstanding")),
+                (copies, 0),
+                "A LAPSED TAKE-OFF KEEPS ITS COUNT AND HAS NONE STILL OPEN: the card is owed again",
+            )
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: copies})
             portal["rows"].clear()
             answer = send([run_dir.name])
