@@ -2537,17 +2537,24 @@ export function Pricing() {
     [readView, shownOn, listed, liveBySku, offerPrice, shareOf, readsAsSuggestion],
   )
 
-  /* A PRICE THE STORE DOES NOT HOLD READS AS UNSAVED. While a failed save stands, a card whose answer differs from the
+  /* AN ANSWER THE STORE DOES NOT HOLD READS AS UNSAVED. While a failed save stands, a card whose answer differs from the
      saved book draws no check and no "You", and its line says what to do. A refusal wrote nothing. A save with no answer
-     may have written, so its line says only that it was not confirmed. */
+     may have written, so an answer that such a save carried reads only as not confirmed, after a later refusal too. */
   const unsavedSays = (sku: string): string | null => {
     if (saveFailure === null) return null
     const figure = (answer: { value?: unknown; source?: unknown } | undefined) => JSON.stringify([answer?.value, answer?.source])
-    if (figure(book?.skus?.[sku]) === figure(savedBook.current?.skus?.[sku])) return null
+    const now = book?.skus?.[sku]
+    const saved = savedBook.current?.skus?.[sku]
+    if (figure(now) === figure(saved)) return null
     if (saveFailure.code === 'demo_read_only') return 'Not saved.'
-    if (failureGotNoAnswer(saveFailure)) return 'Not confirmed. Retype it.'
-    /* The file moved under this screen, so a retyped price is refused again until the prices are read. */
-    return saveFailure.code === 'corpus_moved' ? 'Not saved. Read prices again.' : 'Not saved. Retype it.'
+    const mayHold = failureGotNoAnswer(saveFailure) || unanswered.current.some((one) => figure(one.book.skus?.[sku]) === figure(now))
+    const said = mayHold ? 'Not confirmed.' : 'Not saved.'
+    /* The file moved under this screen, so every save is refused again until the prices are read. */
+    if (saveFailure.code === 'corpus_moved') return `${said} Read prices again.`
+    /* Only a typed price can be typed again. An erase, a hold and a release have nothing to retype: a reload shows what
+       the store holds, and the press can be made again. */
+    const typed = typeof now?.value === 'string' && !isWithheld(now.value) && !isWithheld(saved?.value)
+    return `${said} ${typed ? 'Retype it.' : 'Reload the page.'}`
   }
 
   /* THE ROWS WITH COPIES TO ADD AND NO PRICE, AS THE LOAD FOUND THEM. Each draws its reason line for the whole visit, so
@@ -5875,8 +5882,6 @@ function PricingRow({
   /** How the price is drawn: as the owner's own only where he typed it. */
   const answered = typeof standing === 'string' && !sentSuggestion ? 'typed' : 'suggested'
   const lockedWhy = source.locked(sku.sku)
-  /* A locked row and a held one draw no field, so neither says a price was not saved. */
-  const notSaved = lockedWhy !== null || withheld ? null : unsaved
   const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
   const first = sku.positions[0] ?? null
   /* A locked row draws no field, so it gets no line about typing the price again. */
@@ -6131,7 +6136,7 @@ function PricingRow({
         className="pricing-price pricing-col-price"
         data-float-price=""
         /* `unsaved` takes neither look below, so the check and the typed edge stand only for a price the store holds. */
-        data-answer={lockedWhy !== null ? 'locked' : withheld ? 'held' : notSaved !== null ? 'unsaved' : answered}
+        data-answer={lockedWhy !== null ? 'locked' : withheld ? 'held' : unsaved !== null ? 'unsaved' : answered}
       >
         {lockedWhy !== null ? (
           <span className="pricing-locked" title={lockedWhy}>
@@ -6189,10 +6194,11 @@ function PricingRow({
         )}
         {note !== null ? (
           <span className="pricing-state pricing-state-warn pricing-refusal">{note}</span>
-        ) : notSaved !== null || notSent !== null ? (
-          /* THE TITLE IS THE LINE'S OWN WORDS, whole where two lines cut them. A price that is not saved is said first. */
+        ) : unsaved !== null || notSent !== null ? (
+          /* THE TITLE IS THE LINE'S OWN WORDS, whole where two lines cut them. An answer that is not saved is said first,
+             on a held or locked row too: its hold or release may be what was refused. */
           <span className="pricing-state pricing-state-warn pricing-stayed" ref={(line) => { if (line !== null) line.title = line.textContent ?? '' }}>
-            {notSaved ?? <>Not sent: {notSent}</>}
+            {unsaved ?? <>Not sent: {notSent}</>}
           </span>
         ) : state === null ? null : (
           <span className={`pricing-state pricing-state-${state.tone}`} title={state.title}>

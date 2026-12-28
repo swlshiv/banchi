@@ -529,6 +529,18 @@ function keepPlace(stack: HTMLElement, panel: HTMLElement): boolean {
   return true
 }
 
+/** The least a shortened message still shows of the server's words. The rest is a scroll away. */
+const LEAST_WORDS = 96
+
+/** Makes the stack `excess` lower by shortening the server's words that are open in it, which scroll in their own box.
+ *  Nothing happens where that would leave too few of them. */
+function shortenWords(stack: HTMLElement, excess: number): void {
+  if (excess <= 0) return
+  const tallest = Math.max(0, ...[...stack.querySelectorAll<HTMLElement>('.bn-said[open] > .bn-notice-said-body')].map((words) => words.offsetHeight))
+  const room = Math.floor(tallest - excess)
+  if (room >= LEAST_WORDS) stack.style.setProperty('--bn-toast-words', `${room}px`)
+}
+
 /** Chooses the stack's place among `PLACES`, and gives the body the room that place needs. */
 function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void {
   stack?.removeAttribute('data-over')
@@ -588,6 +600,9 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
       stack.style.bottom = `${edge.bottom - above + GAP}px`
       return stack.getBoundingClientRect()
     }
+    /* A message grown too tall for this place shortens its words to it, else the only place left may cover a press
+       outside the body. */
+    shortenWords(stack, ceiling - stand(floor).top)
     /* A press of the body that stands in that place lifts the stack above it, lowest first. */
     const liftOver = (presses: readonly DOMRect[]) => {
       let at = stand(floor)
