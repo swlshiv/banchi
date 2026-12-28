@@ -1063,7 +1063,7 @@ def made_before_deletes(events, div: float) -> Tuple[Optional[dict], float]:
                 start, end = delete.get("sections_from") or [], delete.get("sections_to") or []
                 # A rewrite with no line of its own, such as a re-space, ends what an old key names.
                 if start != now:
-                    trails = []
+                    pass
                 move, now = dict(zip(start, end)), end
                 for side in ("sections_from", "sections_to"):
                     event = {**event, side: [move.get(d, d) for d in event.get(side) or []]}
