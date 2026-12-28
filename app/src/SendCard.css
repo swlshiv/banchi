@@ -376,7 +376,7 @@
   /* Above a phone it holds three lines and the space around them whatever it says, so nothing under it moves when its
      words change (D313). */
   @media (min-width: 768px) {
-    .send-act .send-press.send-press-wide { min-height: calc(3lh + var(--bn-2)); }
+    .send-act .send-press.send-press-wide { min-height: var(--btn-h); }
   }
 }
 
