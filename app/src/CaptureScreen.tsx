@@ -53,7 +53,7 @@ import {
 import { Dialog as Overlay } from './kit/overlay'
 import { SignInNotice, SignInPress, useSavedSince, useSignIn } from './SignIn'
 import { resolveSetHint } from './setHint'
-import { listingsStoppedSays } from './SignIn'
+const listingsStoppedSays = (code: string): string => (code === 'tcg_session_expired' ? 'The TCGplayer sign-in has expired.' : 'No usable TCGplayer sign-in is saved.')
 import type { HintVerdict, SetOption } from './setHint'
 import { manualTrigger } from './trigger'
 import { motionTrigger } from './motion'

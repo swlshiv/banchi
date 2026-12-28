@@ -13805,6 +13805,35 @@ for (const [how, owed] of [
   })
 }
 
+/* A SIGN-IN RENEWED OUTSIDE THIS PAGE (`./banchi session`, or on the Mac while the screen is a phone's) is no save this
+   page knows of. Refresh Now reads the state again, and the take-off press comes back with it. */
+for (const [how, owed] of [
+  ['the only card', [THIEVUL]],
+  ['one of two cards', [THIEVUL, PIKACHU]],
+] as const) {
+  test(`a take-off of ${how} offers its press again after Refresh Now, with the sign-in renewed outside the page`, async ({ page }) => {
+    const wire = await open(page, { takeOffsOwed: [...owed], takeOff: () => EXPIRED_TAKE_OFF })
+    const line = page.locator('.send-owed')
+    const takeIt =
+      owed.length === 1
+        ? line.getByRole('button', { name: /take it off tcgplayer/i })
+        : line.locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' })
+    const show = line.getByRole('button', { name: /^Show 2 Cards$/ })
+    if (owed.length > 1) await show.click()
+    await takeIt.click()
+    await expect(page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' }), 'control: the line waits for the sign-in').toHaveCount(1)
+    await expect(takeIt, 'control: no take-off press while it waits').toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Refresh Now' }).click()
+    await expect
+      .poll(() => wire.filter((r) => r.method === 'POST' && r.path === '/pipeline/prices/refresh').length, { message: 'control: the Refresh Now reached the server' })
+      .toBe(1)
+    /* The floating list may have closed on the press outside it. */
+    if (owed.length > 1 && (await show.isVisible())) await show.click()
+    await expect(takeIt, 'the take-off press is back').toBeVisible()
+  })
+}
+
 /* A REFUSAL THE SIGN-IN FIXES IS KEPT THROUGH THE SAVE'S OWN RE-READ, so Undo of the save says it again. Two cards are
    owed and one press is stopped: the other card's press would stop the same way, so both rows wait. */
 test('a take-off press the sign-in stopped is said again, with its press, after Undo of the save', async ({ page }) => {
@@ -13954,10 +13983,21 @@ for (const [what, says] of [
 ] as const) {
   test(`a save made in the mark-down sheet clears the send card's stopped ${what}`, async ({ page }) => {
     const message = 'The server said no.'
-    await openLiveWithRead(page, {
+    /* The send is stopped on a press that holds its own rows: one left-out price, sent again from its notice. */
+    let presses = 0
+    const leftOut = { sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 0 }
+    const wire = await openLiveWithRead(page, {
       open:
         what === 'send'
-          ? { send: () => ({ status: 502, code: 'tcg_session_expired' }) }
+          ? {
+              skus: [liveSku('8608459', 'Dunsparce')],
+              decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+              send: () => {
+                presses += 1
+                if (presses === 2) return { status: 502, code: 'tcg_session_expired' }
+                return { status: 200, body: { send: sendSummary({ copies: 0, prices: 0, prices_left: presses === 1 ? [leftOut] : [] }), console: '' } }
+              },
+            }
           : what === 'Fetch Orders press'
             ? { sends: () => ({ ...SENDS_NONE, sends: [heldForOrders()] }) }
             : { liveCheckRefusal: { code: 'tcg_session_expired', message } },
@@ -13978,10 +14018,17 @@ for (const [what, says] of [
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fetched: 'live-20260924-000001.csv' }) })
     })
 
-    if (what === 'send') await sendPress(page).click()
-    else if (what === 'Fetch Orders press') await page.locator('.send-standing').getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+    if (what === 'send') {
+      await page.getByLabel('Price for Dunsparce').fill('30.00')
+      await page.getByLabel('Price for Dunsparce').press('Tab')
+      await page.getByRole('button', { name: /^Send .*price change/i }).click()
+      await expect.poll(() => sendPosts(wire).length).toBe(1)
+      await page.locator('.send-resend').getByRole('button', { name: 'Send $30.00' }).click()
+    } else if (what === 'Fetch Orders press') await page.locator('.send-standing').getByRole('button', { name: 'Fetch Orders', exact: true }).click()
     else await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-    const card = page.locator('.send-failure')
+    /* A stopped send draws what it had left out beside its refusal, so the refusal is the one with the press. */
+    const failures = page.locator('.send-failure')
+    const card = what === 'send' ? failures.filter({ has: page.getByRole('button', { name: /^try again$/i }) }) : failures
     await expect(card, `control: the card says the sign-in stopped the ${what}`).toContainText(says)
 
     await page.getByRole('button', { name: 'Read settings' }).click()
@@ -13996,7 +14043,16 @@ for (const [what, says] of [
     await page.locator('.bn-status-slot').getByRole('button', { name: /^try again$/i }).click()
     await expect.poll(() => reads, { message: 'control: the live read ran again' }).toBe(2)
     await expect(page.locator('.bn-status-slot .bn-notice').filter({ hasText: /sign-in/i }), 'control: the screen notice is gone').toHaveCount(0)
-    await expect(page.getByText(says), `the card no longer says the ${what} is stopped`).toHaveCount(0)
+    if (what !== 'send') {
+      await expect(page.getByText(says), `the card no longer says the ${what} is stopped`).toHaveCount(0)
+      return
+    }
+    /* A STOPPED SEND DID NOT GO, and a save sends nothing. The card keeps that, with the press that holds its rows. */
+    await expect(card, 'the card still says that nothing was sent').toContainText(/nothing was sent/i)
+    await expect(card, 'and no longer says the sign-in has expired').not.toContainText(/has expired/i)
+    await card.getByRole('button', { name: /^try again$/i }).click()
+    await expect.poll(() => sendPosts(wire).length, { message: 'Try Again sends again' }).toBe(3)
+    expect(sendPosts(wire)[2]?.body, 'with the rows the stopped press held').toEqual(sendPosts(wire)[1]?.body)
   })
 }
 
