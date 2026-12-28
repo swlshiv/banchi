@@ -2019,6 +2019,11 @@ test('a read that is only starting is not called paid for, and names no release'
 
 test('join offers a preview that writes nothing', async ({ page }) => {
   const wire = await open(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, (route) => {
+    wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
+    const counts = { cards_in: 12, skus: 9, queued_main: 2, queued_parked: 1 }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: stepBody({ ok: true, exit_code: 0, dry_run: true, counts }) })
+  })
   await openRun(page)
 
 
@@ -2043,6 +2048,9 @@ test('join offers a preview that writes nothing', async ({ page }) => {
   const toasts = page.locator('.bn-toast')
   await expect(toasts.filter({ hasText: 'Preview finished' })).toBeVisible()
   await expect(toasts.filter({ hasText: /Match (finished|refused)/ })).toHaveCount(0)
+  await expect(page.locator('.run-result .runs-step-lede'), 'the preview gives no figures').toContainText(
+    'A match would show 12 cards in, 9 products, 2 to review and 1 parked.',
+  )
 })
 
 test('this run\'s own receipts download here; the import CSVs do not', async ({ page }) => {
@@ -4175,8 +4183,11 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
      chose, nor one whose copy may be at TCGplayer, and the sentence says so. Without this
      sentence the operator corrects the box, sees the same questions, and concludes the
      correction did not work. */
-  await open(page, { detail: { joined: true, counts: { cards_in: 40, skus: 30, queued_main: 12, queued_parked: 3 } } })
+  await open(page, { detail: { joined: true, join_again: 1, counts: { cards_in: 40, skus: 30, queued_main: 12, queued_parked: 3 } } })
   await openRun(page)
+  await expect
+    .soft(page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head'), 'the closed Match line does not say what waits')
+    .toContainText('1 card waits for Join Again')
 
   /* IT NO LONGER SITS ON EVERY RUN (UX-122): one line inside the Match step, which is the
      step it tells the owner to run again. */
@@ -5189,10 +5200,29 @@ for (const failed of [
   })
 }
 
-test('the rebind control appears only on a run over a deleted drawer', async ({ page }) => {
-  await open(page, { detail: { box_former: false } })
-  await openRun(page)
-  await expect(page.getByRole('button', { name: 'Rebind' })).toHaveCount(0)
+for (const none of [
+  { name: 'a drawer on the shelf', detail: { box_former: false } },
+  { name: 'a deleted drawer it still follows', detail: { box_former: true, followed: true } },
+]) {
+  test(`the rebind control appears only on a run over a deleted drawer, not on ${none.name}`, async ({ page }) => {
+    await open(page, { detail: none.detail })
+    await openRun(page)
+    await expect(page.locator('.runs-step').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Rebind' })).toHaveCount(0)
+  })
+}
+
+/* The row stands in for the run until its own answer lands, and only that answer says `followed`. */
+test('rebind cannot be pressed before the run has answered', async ({ page }) => {
+  await open(page, { runs: [runRow({ box_former: true })], detail: { box_former: true, followed: true } })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await liveDetail(page, () => held.then(() => ({ box_former: true, followed: true })))
+  await page.locator('.run-row').first().click()
+  const rebind = page.getByRole('button', { name: 'Rebind' })
+  await expect(rebind, 'Rebind is open while only the row stands in').toBeDisabled()
+  release()
+  await expect(rebind, 'a followed run keeps its Rebind').toHaveCount(0)
 })
 
 test('rebind: the sheet previews on open, and Apply is absent until it answers', async ({ page }) => {
@@ -6666,6 +6696,16 @@ test('a run of only empty slots says so in one sentence, with no join, file or c
   await expect(page.locator('.runs-detail-side .bn-pill .bn-icon path[d="M5 12l5 5 9-10"]')).toHaveCount(1)
 })
 
+test('a run where no answer came back says so, and claims no answer was refused a card', async ({ page }) => {
+  const finished = { phase: 'done', nothing_to_join: true, nothing_written: true, nothing_answered: true, joined: false, counts: {} }
+  await open(page, { runs: [runRow(finished)], detail: finished })
+  await openRun(page)
+
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel).toContainText(/No (usable )?answer came back for [^.]+\. There is nothing to match\./)
+  await expect(panel).not.toContainText('No answer was written to a card')
+})
+
 /* NO CARD TO JOIN IS NOT AN EMPTY SLOT. Every answer of this run was for a card it could not be written to. */
 test('a run that wrote its answers to no card says so, and names no empty slot', async ({ page }) => {
   const finished = { phase: 'done', nothing_to_join: true, nothing_written: true, joined: false, counts: {} }
@@ -7035,16 +7075,27 @@ test('a Try again while that match is already running says so', async ({ page })
   await expect(page.getByText('The next step is on the run.')).toHaveCount(0)
 })
 
-test('an automatic match that got no answer never reads Matching, and is asked again', async ({ page }) => {
+const NOT_RECORDED_ANSWER = {
+  ran: true,
+  ok: false,
+  reason: 'not_recorded',
+  problem: { code: 'match_not_recorded', message: 'Cards were added while this matched.', step: 'join' },
+}
+
+for (const first of [
+  { name: 'got no answer', body: null },
+  { name: 'recorded nothing', body: NOT_RECORDED_ANSWER },
+]) {
+test(`an automatic match that ${first.name} never reads Matching, and is asked again`, async ({ page }) => {
   await page.clock.install()
   let answers = false
   await open(page)
   let posts = 0
   await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
     posts += 1
-    return answers
-      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }) })
-      : route.abort()
+    if (answers) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }) })
+    if (first.body === null) return route.abort()
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...first.body, summary: runRow() }) })
   })
   /* The route above is newer than the page's first ask, so load again with it in place. */
   await page.reload()
@@ -7054,8 +7105,9 @@ test('an automatic match that got no answer never reads Matching, and is asked a
   const before = posts
   answers = true
   await page.clock.runFor(65_000)
-  await expect.poll(() => posts, 'the match that got no answer was never asked again').toBeGreaterThan(before)
+  await expect.poll(() => posts, `the match that ${first.name} was never asked again`).toBeGreaterThan(before)
 })
+}
 
 /* ---------------------------------------------------- a run says what a press came to */
 
@@ -7093,6 +7145,9 @@ test('a match that was not recorded says its own sentence, and counts nothing ab
   const said = page.locator('.run-result .runs-step-lede')
   await expect(said).toContainText(sentence)
   await expect(said, 'it says cards are counted that were not recorded').not.toContainText(/counted above/i)
+  await expect.soft(page.locator('.run-result .bn-pill-warn'), 'the pill of an unrecorded match').toHaveText('Match not recorded')
+  await expect.soft(page.locator('.bn-toast', { hasText: 'Match not recorded' }), 'the toast of an unrecorded match').toBeVisible()
+  await expect.soft(page.getByText('Match finished'), 'a match that was not recorded is called finished').toHaveCount(0)
 })
 
 const PRICES_SENTENCE = 'Typed prices are missing. See Pricing.'
@@ -7123,6 +7178,7 @@ for (const press of [
 for (const end of [
   { name: 'refused', status: 409, body: { error: { code: 'run_busy', message: 'The server said no.' } } },
   { name: 'cut off by a restart', status: 200, body: { ran: false, reason: 'cut_off' } },
+  { name: 'not recorded', status: 200, body: NOT_RECORDED_ANSWER },
   { name: 'failed by the server', status: 503, body: { error: { code: 'store_unavailable', message: 'The server said no.' } } },
 ]) {
   test(`a Try again that is ${end.name} leaves the run reading Not matched`, async ({ page }) => {
@@ -7146,6 +7202,11 @@ for (const end of [
     await expect.soft(notice, 'the notice that says it was not matched is gone').toContainText('not matched')
     if (end.name === 'cut off by a restart') {
       await expect.soft(page.getByText('The match stopped before it finished').first(), 'the press said nothing').toBeVisible()
+    }
+    if (end.name === 'not recorded') {
+      const toast = page.locator('.bn-toast', { hasText: 'Match not recorded' })
+      await expect.soft(toast, 'the toast does not say why').toContainText(NOT_RECORDED_ANSWER.problem.message)
+      await expect.soft(page.getByText('Matched', { exact: true }), 'an unrecorded match is called Matched').toHaveCount(0)
     }
   })
 }
