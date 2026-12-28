@@ -18610,8 +18610,9 @@ test('press says: a price left out for no file is named on the card, and another
 })
 
 /* A REFUSAL'S WORDS NAME FIVE CARDS AND COUNT THE REST (`server/send_routes.py` `_named_cards`), so the card on screen
-   lists every one with its new price. A list of more than five is closed behind its press. */
-for (const [width, cards] of [[1440, 8], [820, 8], [1440, 5]] as const) {
+   lists every one with its new price. A list of more than five is closed behind its press. A phone pins the bar to the
+   bottom of the screen, so there the open list has to stand on the screen too; `phoneSwitch.ts` says when that row runs. */
+for (const [width, cards] of [[1440, 8], [820, 8], [1440, 5], [390, 8]] as const) {
   test(`press says: at ${width}, a refusal for ${cards} cards with no file lists every one with its new price`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     const unfiled = Array.from({ length: cards }, (_, i) => ({ sku: `940000${i}`, name: `Card ${i + 1}`, price: `${13 + i}.00` }))
@@ -18640,7 +18641,8 @@ for (const [width, cards] of [[1440, 8], [820, 8], [1440, 5]] as const) {
     }
     await expect(rows, 'one row for each card').toHaveCount(cards)
     for (const card of unfiled) {
-      const row = rows.filter({ hasText: card.name })
+      /* The whole name, since "Card 1" is also the start of "Card 10". */
+      const row = rows.filter({ has: page.getByText(card.name, { exact: true }) })
       await expect(row, `${card.name} has its own row`).toHaveCount(1)
       await expect(row, `${card.name} shows its new price`).toContainText(`$${card.price}`)
       await row.scrollIntoViewIfNeeded()
