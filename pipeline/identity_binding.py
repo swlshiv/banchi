@@ -415,7 +415,7 @@ def set_hint_replaced(
         if captured_at and isinstance(at, str) and at < captured_at:
             continue
         changed = event.get("changed") if event.get("event") == CORRECTED else None
-        if isinstance(changed, Mapping) and (changed.get("set_hint") or {}).get("from"):
+        if isinstance(changed, Mapping):
             return True
     return False
 

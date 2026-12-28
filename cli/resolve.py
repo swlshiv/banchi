@@ -495,7 +495,7 @@ def accepted_set(
     said = saved.identification
     if join.number_index_key(said.get("number") or "") != join.number_index_key(number or ""):
         return None
-    if lines_of is None or set_hint_replaced(lines_of(card.key), card.key, card.captured_at, events_at=lines_of):
+    if lines_of is None or set_hint_replaced(lines_of(card.key), card.key, card.captured_at, events_at=None):
         return None
     return said.get("set") or None
 
