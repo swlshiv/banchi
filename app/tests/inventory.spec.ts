@@ -6888,6 +6888,73 @@ for (const { hideSold, before, after } of [
   })
 }
 
+/* A sale reads the box's cards again and not the search answer, so the open box's line and its box row still count the
+ * same copies: after one sale, and under a filter too once every match of the box is sold. */
+test('after a sale under a search, the open box’s line and its box row count the same matches', async ({ page }) => {
+  const calm = (index: number, state: string) =>
+    card({ index, state, name: 'Calm Rune', sku: 'CR-UNL-001', section: 1, sectionStart: 1, sectionEnd: 3, box: 1, boxName: 'Riftbound box', boxTotal: 3, game: 'riftbound', setName: 'Unleashed', catalogRarity: 'Rare' })
+  const cards: Cards = { ...FACET_CARDS, '1/3': calm(3, 'identified') }
+  const sale = movesOnSale((_undo, key) => {
+    cards[key] = calm(Number(key.split('/')[1]), 'sold')
+  })
+  await open(page, facetBoxes, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, sale, { route: `${VIEW_ROUTE}?box=1`, settle: VIEW, hideSold: null })
+  await page.getByRole('searchbox').fill('Calm Rune')
+  const status = page.locator('.browse-status')
+  const meta = page.locator('.browse-boxcell[aria-label^="Riftbound box"] .browse-boxcell-meta')
+  await expect(meta, 'control: the box row counts both copies').toHaveText('2 matches')
+  await expect(status, 'control: the open box counts both copies').toContainText(/\b2 of 3 match/)
+
+  const sell = async (place: string) => {
+    const read = page.waitForResponse(/\/inventory\/1$/)
+    await copyRow(page, place).getByRole('button', { name: /^Mark Sold/ }).click()
+    await (await read).finished()
+    await expect(copyRow(page, place), 'control: the sold copy is drawn as gone').toHaveClass(/is-gone/)
+    await afterPaint(page)
+  }
+
+  await sell('Box 1, Section 1, Card 1')
+  await expect(meta, 'control: the box row still counts the answer').toHaveText('2 matches')
+  await expect.soft(status, 'after one sale the line and the box row count different matches').toContainText(/\b2 of 3 match/)
+
+  await pickFacet(page, 'Set', 'Unleashed')
+  await sell('Box 1, Section 1, Card 3')
+  await expect(meta, 'control: the box row counts the answer under the filter').toHaveText('2 matches')
+  await expect(status, 'with every match of the box sold, the line is blank or differs from the box row').toContainText(/\b2 of 3 match/)
+})
+
+/* Another window moves the box's only match, and the box is read again before the search is. The line counts as the box
+ * row does until the answer is read again, with sold cards folded or shown. */
+for (const hideSold of [true, false]) {
+  test(`after a move elsewhere under a search, the open box counts as its box row does, with sold cards ${hideSold ? 'folded' : 'shown'}`, async ({ page }) => {
+    const thievul = (index: number, box: number) =>
+      card({ index, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 41, box, boxName: box === 7 ? 'ME01 spares' : undefined, boxTotal: 41 })
+    const cards: Cards = {
+      '2/1': card({ index: 1, state: 'identified', name: 'Inteleon', sku: '8937400', section: 1, sectionStart: 1, sectionEnd: 2 }),
+      '2/2': thievul(2, 2),
+      '7/40': thievul(40, 7),
+    }
+    await open(page, TWO_BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2', hideSold })
+    await page.getByRole('searchbox').fill('Thievul')
+    const status = page.locator('.browse-status')
+    const meta = page.locator('.browse-boxcell[aria-label^="ME01 commons"] .browse-boxcell-meta')
+    await expect(meta, 'control: the box row counts its match').toHaveText('1 match')
+    const press = async (name: string, box: number) => {
+      const read = page.waitForResponse(new RegExp(`/inventory/${box}$`))
+      await page.locator(`.browse-boxcell[aria-label^="${name}"]`).click()
+      await (await read).finished()
+      await afterPaint(page)
+    }
+    await press('ME01 spares', 7)
+    cards['2/2'] = { ...card({ index: 2, state: 'moved', name: 'Thievul', sku: null, section: 1, sectionStart: 1, sectionEnd: 2 }), moved_to: '7/41' }
+    cards['7/41'] = thievul(41, 7)
+    await press('ME01 commons', 2)
+
+    await expect(currentIdentity(page), 'control: the walk stands on the moved record').toHaveAttribute('data-departed', 'true')
+    await expect(meta, 'control: the box row still counts the answer').toHaveText('1 match')
+    await expect(status, 'the line is blank or differs from the box row').toContainText(/\b1 of 2 match/)
+  })
+}
+
 /* A box that holds only the record of a move holds no match, with one printing of the card or with two to pick from. */
 for (const printings of [1, 2]) {
   for (const hideSold of [true, false]) {
