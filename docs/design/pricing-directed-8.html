@@ -601,6 +601,8 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .tile.open .holdq{background:var(--tray)}
 .tile:hover .holdq{pointer-events:auto}
 .tile:hover .holdq,.tile:focus-within .holdq,.tile:focus .holdq{opacity:1}
+.tile.open .holdq{display:none}
+.ftile.open .plot,.ftile.open .met{visibility:hidden}
 .pr{display:flex;align-items:center;gap:6px;height:30px;white-space:nowrap}
 .pr .adds{margin-left:auto;font-size:13px;font-weight:600;color:var(--bn-ink-2)}
 .price{font:500 23px/1 var(--bn-font-mono);letter-spacing:-.045em;color:var(--bn-money);padding-bottom:2px;border-bottom:2px dashed var(--bn-ink-4);white-space:nowrap}
@@ -616,9 +618,6 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .tick{width:20px;height:20px;border-radius:50%;background:var(--bn-ok);color:var(--bn-bg);display:grid;place-items:center;flex:none}
 .tick svg{width:13px;height:13px}
 .tick svg path{stroke-width:2.6}
-.tile.done .pic img{filter:saturate(.35) opacity(.55)}
-:root[data-theme='dark'] .tile.done .pic img{filter:saturate(.45) brightness(.55)}
-.tile.done.open .pic img{filter:none}
 .tile.off .pic img{filter:grayscale(1) opacity(.5)}
 :root[data-theme='dark'] .tile.off .pic img{filter:grayscale(.85) brightness(.75)}
 .ftile{display:flex;gap:var(--bn-4);align-items:stretch}
@@ -731,9 +730,10 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .lr .pf i{font:400 13px var(--bn-font-mono);font-style:normal;color:var(--bn-ink-3)}
 .lr .pf input{width:100%;min-width:0;border:0;background:none;outline:0;font:700 16px var(--bn-font-mono);letter-spacing:-.04em;text-align:right;color:var(--bn-money)}
 .lr .pf:focus-within{box-shadow:0 0 0 3px var(--bn-accent)}
+.lr .pf.asking{box-shadow:0 0 0 3px var(--bn-warn)}
 .lr .bn-pill{justify-self:start;height:20px}
 .lr .hq{font-size:13px;font-weight:600;color:var(--bn-accent);height:30px;text-align:right}
-.rows .panel{margin:0 -10px var(--bn-4)}
+.rows .panel{margin:0 -10px var(--bn-4);min-height:280px}
 .nocard{display:flex;align-items:center;justify-content:center;gap:var(--bn-4);height:200px;font:700 18px var(--bn-font-display)}
 .more{height:48px;display:grid;place-items:center}
 
@@ -753,6 +753,7 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .bigsend:hover{background:var(--bn-accent-hover)}
 .bigsend.locked{background:var(--bn-btn-bg);box-shadow:inset 0 0 0 1.5px var(--bn-line-strong);color:var(--bn-pill-ink-warn);font-size:20px}
 .bigsend .bn-kbd{color:inherit;background:color-mix(in srgb,currentColor 12%,transparent);border-color:transparent;height:24px;min-width:24px}
+.bn-btn.backw{margin-top:var(--bn-3);flex:none}
 .out{display:flex;flex-direction:column;min-width:0;min-height:0}
 .wh{display:flex;align-items:center;gap:var(--bn-3);height:32px;white-space:nowrap;flex:none}
 .wh h2{font-size:var(--bn-fs-xl);font-weight:800}
@@ -837,7 +838,9 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .narrow .gh{top:var(--toph)}
 .narrow .gh{gap:var(--bn-2)}
 .narrow .gh h2{font-size:var(--bn-fs-xl)}
-.narrow .gh .bn-kbd,.narrow .gh .age,.narrow .gh .sub{display:none}
+.narrow .gh .bn-kbd,.narrow .gh .sub:not(.age){display:none}
+/* the market's age stands wherever the head has room for it (fit) */
+.gh .age[hidden]{display:none}
 .narrow .tool{padding:var(--bn-3) var(--bn-4)}
 .narrow .tool .th{flex-wrap:wrap;row-gap:var(--bn-2)}
 .narrow .bn-seg{max-width:100%;flex-wrap:wrap}
@@ -860,7 +863,8 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .narrow .strip .n{display:none}
 .narrow .rowsbar{top:var(--toph);flex-wrap:wrap;height:auto;padding:var(--bn-2)}
 .narrow .cols{top:calc(var(--toph) + 92px)}
-.narrow .cols,.narrow .lr{grid-template-columns:36px minmax(100px,1fr) 68px 68px 96px 100px 56px;column-gap:var(--bn-2)}
+.narrow .cols,.narrow .lr{grid-template-columns:36px minmax(100px,1fr) 68px 68px 108px 100px 56px;column-gap:var(--bn-2)}
+.narrow .lr .stp{padding-left:var(--bn-3)}
 .narrow .counted .cols,.narrow .counted .lr{grid-template-columns:36px minmax(80px,1fr) 60px 60px 92px 96px 64px 52px}
 .narrow .c-x{display:none}
 .narrow .ready{display:flex;flex-direction:column;height:auto;gap:var(--bn-4);margin-top:var(--bn-2)}
@@ -884,7 +888,15 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .narrow .fail .why{grid-column:2;margin:0}
 .narrow .fail .bn-btn{grid-column:3;grid-row:1/4;align-self:center}
 .narrow .ready .outwall.few{grid-template-columns:minmax(0,1fr)}
-.narrow .sent-h{flex-wrap:wrap}
+.narrow .sent-h{flex-wrap:wrap;margin-top:var(--bn-2)}
+.narrow .sent-h .huge{font-size:72px}
+.narrow .sech{margin:var(--bn-4) 0 var(--bn-2)}
+.narrow .fails{margin-top:var(--bn-3)}
+.narrow .fg>.sech{margin:0}
+.narrow .strip.keptline{flex-wrap:nowrap;margin-top:var(--bn-3);border:0}
+.narrow .keptline .id{flex:none}
+.narrow .keptline .thumbs{order:0;flex:1 1 0;padding-left:0}
+.narrow .keptline .bn-btn{width:auto;padding:0 var(--bn-2)}
 .narrow .check,.narrow .log .lr{grid-template-columns:minmax(0,1fr)}
 .narrow .check{flex-direction:column;gap:var(--bn-4)}
 .narrow .counts div{height:80px}
@@ -953,6 +965,8 @@ let ROWS, IDS, view, openId, panel, holdPick, tool, manage, ruleSet, filter, fin
 /* armed: a group press that waits for its second key. pin: the group he jumped to keeps the key until he scrolls */
 /* answer: what the last press on many cards did, with its Undo */
 let armed=null, armTimer, pin=false, answer=null;
+/* the last press settled one card of this group, and can be taken back */
+let one=null;
 
 function fresh(){
   ROWS = P.rows.map(r=>{
@@ -963,7 +977,7 @@ function fresh(){
   });
   IDS = new Map(ROWS.map(r=>[r.id,r]));
   view='desk'; openId=null; panel='card'; holdPick={reason:'none',note:'',alert:''}; tool=null; manage=null; ruleSet={kind:'over',pct:15,under:1,floor:0.15,scope:'all'};
-  filter='all'; find=''; sortBy={k:'market',d:-1}; shown=60; undoStack=[]; answer=null; pressed={}; G='far'; editing=null; asking=null; receipt=null; justOpened=false; checked='4 min ago'; loose=null; armed=null; pin=false;
+  filter='all'; find=''; sortBy={k:'market',d:-1}; shown=60; undoStack=[]; answer=null; one=null; pressed={}; G='far'; editing=null; asking=null; receipt=null; justOpened=false; checked='4 min ago'; loose=null; armed=null; pin=false;
 }
 const byId = id => IDS.get(id);
 const order = k => ROWS.filter(r=>r.why===k).sort((a,b)=>(b.market||0)-(a.market||0) || (b.low||0)-(a.low||0));
@@ -984,7 +998,8 @@ function choicePrice(r, ch){
 const priceOf = r => r.d ? r.d.price : r.why ? choicePrice(r, BY[r.why].lead) : nextOf(r);
 const isOff = r => !!(r.d && r.d.ch==='off');
 const isTyped = r => priceOf(r)!=null && (r.d ? (r.d.ch==='typed' || (r.d.ch==='keep' && (r.how==='typed'||r.why==='far'))) : r.how==='typed');
-const earlier = r => r.mine!=null && priceOf(r)!==r.mine ? r.mine : r.why==='far' ? r.next0 : r.was;
+/* "Was" says the price listed on TCGplayer, never one that was only typed */
+const earlier = r => r.price;
 /* a card with no printing picked stays out of the next send */
 const moves = r => !r.unpicked && (isOff(r) ? r.live>0 : priceOf(r)!=null && ((r.addSel>0 && r.onHand>0) || (r.price!=null && priceOf(r)!==r.price)));
 /* with no copy on hand and none live, no price of this card can reach TCGplayer */
@@ -1054,8 +1069,7 @@ function change(r){
   if(r.why==='thin' && p===r.price) return `Stays. 15% over: ${$m(rule(r))}`;
   if(r.why==='none' && p===r.price) return 'Stays as listed';
   if(e==null) return r.market==null?'New':`New, market ${$m(r.market)}`;
-  if(p===e) return r.price===p ? 'Stays as listed' : `Market ${$m(r.market)}`;
-  return was(e,p);
+  return 'Stays as listed';
 }
 function tagHtml(r){
   if(MATCH.below(r)) return '<span class="bn-pill bn-pill-warn">Below Low</span>';
@@ -1087,7 +1101,7 @@ const farTile = r => { const f=facts(r), p=priceOf(r), met=r.trend.filter(v=>v>=
   <div class="ln"><span class="t">${change(r)}</span>${tagHtml(r)}</div>
   <div class="ln" style="position:relative">${isOff(r)?(r.live?comes(r.live):''):r.addSel&&p!=null?`Adds ${r.addSel}`:''}${holdQ(r)}</div>
   <div class="plot" data-mini="${r.id}"></div>
-  <div class="met">${isOff(r)?'':met?`Market reached it ${met} of ${r.trend.length} days`:`Never reached in ${r.trend.length} days`}</div></div></div>`; };
+  <div class="met">${isOff(r)?'':met?`Reached ${met} of ${r.trend.length} days`:`Never reached in ${r.trend.length} days`}</div></div></div>`; };
 
 /* ---------- the open card: its days, its figures, its choices ---------- */
 function met(r,p){ if(p==null || !r.trend.length) return ''; const d=r.trend.filter(v=>v>=p).length; return d ? `reached ${d} of ${r.trend.length} days` : 'never reached'; }
@@ -1108,7 +1122,7 @@ function pickRows(r){
   }
   if((r.why==='far'||r.why==='thin'||!r.why) && rule(r)!=null && rule(r)!==r.price && !(r.why==='thin' && rule(r)===r.next0)) add('rule','15% Over',rule(r),'R');
   /* a lowest price under the rule's floor is offered at the floor, and named for it */
-  if(r.low!=null) add('low', r.low<P.rule.floor?'Never Under':'Match Lowest', choicePrice(r,'low'), 'L');
+  if(r.low!=null) add('low', r.low<P.rule.floor?'At Floor':'Match Lowest', choicePrice(r,'low'), 'L');
   if(p==null){ L.unshift({act:'type',w:'Type a Price',k:'0–9',lead:true}); return L; }
   const ch = r.d ? r.d.ch : r.why ? BY[r.why].lead : '';
   let lead = L.find(x=>x.act===ch && x.v===p) || L.find(x=>x.v===p);
@@ -1127,12 +1141,14 @@ function saysHtml(r){
   const p=priceOf(r), e=earlier(r);
   if(isOff(r)) return r.live>0 ? comes(r.live) : '';
   if(p==null) return '';
-  return (e!=null && p!==e ? pctWord(e,p) : '')+(isNarrow()?tagHtml(r):'');
+  return (e!=null && p!==e ? `<span>${pctWord(e,p)} from Listed</span>` : '')+(isNarrow()?tagHtml(r):'');
 }
+/* the mark that the row already shows, so its panel does not say it again */
+const rowSays = (r,what) => view==='rows' && !countCol() && (what==='off' ? isOff(r) : !isOff(r) && !MATCH.below(r) && !MATCH.atm(r));
 /* only what the chart, the field and the choices do not already say */
 function factsHtml(r){
   const row=(a,b)=>`<div><span>${a}</span><b>${b}</b></div>`;
-  return row('Sold, 30 Days',n(r.sold30))+row('On Hand',r.onHand)+row('Live',r.live)+(r.bought?row('Bought, Not Pulled',r.bought):'')+(r.off?row('Kept Off',r.off):'');
+  return (view==='rows'?'':row('Sold, 30 Days',n(r.sold30))+row('On Hand',r.onHand)+row('Live',r.live))+(r.bought && !rowSays(r,'bought')?row('Bought, Not Pulled',r.bought):'')+(r.off && !rowSays(r,'off')?row('Kept Off',r.off):'');
 }
 function cardPanel(r){
   const [v,fig]=verdict(r), p=priceOf(r), off=isOff(r);
@@ -1141,24 +1157,26 @@ function cardPanel(r){
   const solid = !pend && goes(r) && p!=null && !off;
   const bare = !r.trend.length;
   /* the name stands on the tile or the row above */
-  const who = view==='rows' ? (CUT.has(r.photo)?'<div class="who">Photo cut by the camera</div>':'') : `<div class="who">${esc(r.set)} ${r.number}${r.foil?' Foil':''}${CUT.has(r.photo)?', photo cut by the camera':''}</div>`;
-  const hand = `${who}
+  const row = view==='rows';
+  const who = row ? (CUT.has(r.photo)?'<div class="who">Photo cut by the camera</div>':'') : `<div class="who">${esc(r.set)} ${r.number}${r.foil?' Foil':''}${CUT.has(r.photo)?', photo cut by the camera':''}</div>`;
+  /* a row holds the price, the copies and Hold itself: its panel holds the chart and the choices only */
+  const hand = row ? `${who}<div class="says">${saysHtml(r)}</div>` : `${who}
       <label class="field${solid?' set':''}${asking===r.id?' asking':''}"><i>$</i><input data-hand inputmode="decimal" autocomplete="off" value="${value}" placeholder="${off?'Kept Off':'Type a price'}" aria-label="Price of ${esc(r.name)}"></label>
       <div class="says">${saysHtml(r)}</div>
       ${cap(r)||r.addSel?`<div class="copies"><span class="lbl">Copies to Add</span><button class="bn-btn" data-act="step" data-v="-1" ${r.addSel?'':'disabled'} aria-label="One less copy">−</button><b>${r.addSel}</b><button class="bn-btn" data-act="step" data-v="1" ${r.addSel<cap(r)?'':'disabled'} aria-label="One more copy">+</button><span class="of">of ${cap(r)}</span></div>`:''}`;
-  const picks = `<div class="picks">${pickRows(r).map(o=>pickHtml(r,o)).join('')}
-      ${off||asking===r.id?'':`<button class="pick" data-act="hold" data-id="${r.id}"><span class="w">Hold</span><small>${r.live?`takes ${r.live} off sale`:'nothing goes up'}</small>${kbd('H')}</button>`}</div>`;
-  const factsRow = `<div class="facts">${factsHtml(r)}</div>`;
+  const picks = row && off ? '' : `<div class="picks">${pickRows(r).map(o=>pickHtml(r,o)).join('')}
+      ${row||off||asking===r.id?'':`<button class="pick" data-act="hold" data-id="${r.id}"><span class="w">Hold</span><small>${r.live?`takes ${r.live} off sale`:'nothing goes up'}</small>${kbd('H')}</button>`}</div>`;
+  const known = factsHtml(r), factsRow = known ? `<div class="facts">${known}</div>` : '';
   if(bare) return `<div class="pd">${hand}</div><div class="pd">${picks}</div><div class="pc">${factsRow}</div>`;
   return `<div class="pc"><div class="vh"><h3>${v}</h3><span>${fig}</span></div><div class="plot" data-plot="${r.id}"></div>${factsRow}</div>
-    <div class="pd">${hand}
+    ${row&&off?'':`<div class="pd">${hand}
       ${picks}
-    </div>`;
+    </div>`}`;
 }
 function holdPanel(r){
   return `<div class="pc"><div class="vh"><h3>${r.live?`${r.live} Live ${plural(r.live,'Copy','Copies')} ${r.live===1?'Comes':'Come'} Down`:'No Copy Goes Up'}</h3><span>${r.live?'at the next Send':''}</span></div><div class="plot" data-plot="${r.id}"></div></div>
     <div class="holdtool">
-    <div class="who">${esc(r.set)} ${r.number}${r.foil?' Foil':''}</div>
+    ${view==='rows'?'':`<div class="who">${esc(r.set)} ${r.number}${r.foil?' Foil':''}</div>`}
     <div class="reasons" role="group" aria-label="Why">${REASONS.map(([k,w,key])=>`<button class="reason" data-act="reason" data-v="${k}" aria-pressed="${holdPick.reason===k}">${w}${kbd(key)}</button>`).join('')}</div>
     <div class="hfields"><label style="flex:1"><span class="lbl">Note</span><input class="bn-input" data-note value="${esc(holdPick.note)}"></label>
       <label style="width:130px"><span class="lbl">Alert Above, $</span><input class="bn-input num-in" style="width:100%" data-alert inputmode="decimal" value="${esc(holdPick.alert)}"></label></div>
@@ -1189,6 +1207,7 @@ function groupHead(k){
   const open = manage && manage.k===k;
   return `<div class="gh"><h2>${BY[k].title}</h2>${money}<span class="sp"></span>
     ${openBlocks()[0].k===k?`<span class="sub age">Market ${AGE}</span>`:''}
+    ${one && one.k===k && one.depth===undoStack.length?`<button class="bn-btn bn-btn-ghost" data-act="undo">Undo ${kbd('U')}</button>`:''}
     ${loose && k===G?`<button class="bn-btn bn-btn-ghost" data-act="reopen" data-k="${loose}">Undo ${BY[loose].short} ${kbd('U')}</button>`:''}
     ${alt?`<button class="bn-btn bn-btn-ghost" data-act="alt" data-k="${k}">${alt}</button>`:''}
     <button class="bn-btn neck${open?' lit':''}" data-act="manage" data-k="${k}" aria-expanded="${open}" style="--neck:13px">Manage ${open?kbd('Esc'):''}</button>
@@ -1226,7 +1245,7 @@ function manageHtml(){
       ${typedN?`<label class="own"><input type="checkbox" data-mine ${manage.mine?'checked':''}>Replace ${typedN} of your typed ${plural(typedN,'price')}</label>`:''}
       <span style="flex:1"></span>
       <button class="bn-btn bn-btn-primary bn-btn-lg" data-act="mapply" ${change.length?'':'disabled'}>Apply to ${Cards(change.length)} ${kbd('⏎')}</button></div>
-    <div class="preview" data-total="${change.length}">${change.slice(0,14).map(({r,p})=>`<div class="pv"><img src="${PHOTO(r)}" alt="${esc(r.name)}" title="${esc(r.name)}"><span class="money">${p==null?'Off':$m(p)}</span><small>${p==null?(r.live?comes(r.live):'Stays off'):p===(r.price!=null?r.price:r.mine)?'Stays':r.price!=null?`Was ${$m(r.price)}`:r.mine!=null?`Was ${$m(r.mine)}`:'New'}</small></div>`).join('')}</div>
+    <div class="preview" data-total="${change.length}">${change.slice(0,14).map(({r,p})=>`<div class="pv"><img src="${PHOTO(r)}" alt="${esc(r.name)}" title="${esc(r.name)}"><span class="money">${p==null?'Off':$m(p)}</span><small>${p==null?(r.live?comes(r.live):'Stays off'):r.price==null?(p===r.mine?'Yours':'New'):p===r.price?'Stays':`Was ${$m(r.price)}`}</small></div>`).join('')}</div>
   </div>`;
 }
 function applyRule(){
@@ -1249,14 +1268,15 @@ function stripFacts(k){
   const by={}; rs.forEach(r=>{ const ch=r.d?r.d.ch:b.lead; by[ch]=(by[ch]||0)+1; });
   const word = ch => ch==='off'?'kept off':ch==='typed'?'yours':ch==='low'?'at lowest':ch==='rule'?'at 15% over':ch==='market'?'at market':ch==='take'?(k==='up'?'raised':k==='thin'?'changed':'lowered'):'kept';
   const what=Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([ch,c])=>`${c} ${word(ch)}`).join(', ');
-  let s=0; for(const r of rs){ const from=r.why==='far'?r.mine:r.price, p=priceOf(r); if(from!=null && p!=null && !isOff(r)) s+=(p-from)*(r.live+r.addSel); }
-  return {what, sum:cents(s)};
+  /* money moves only on a price that is listed; a group with none has no sum */
+  let s=0; for(const r of rs){ const p=priceOf(r); if(r.price!=null && p!=null && !isOff(r)) s+=(p-r.price)*(r.live+r.addSel); }
+  return {what, sum:cents(s), listed:rs.some(r=>r.price!=null)};
 }
 function strip(k){
   const b=BY[k], rs=order(k);
-  const frozen = receipt && receipt.strips[k], {what,sum:s} = frozen || stripFacts(k);
+  const frozen = receipt && receipt.strips[k], {what,sum:s,listed} = frozen || stripFacts(k);
   return `<section class="strip" id="s-${k}"><span class="ok">${TICK}</span><span class="id"><h2>${b.title}</h2><span class="what">${what}</span></span>
-    <span class="sum ${s>0?'up':s<0?'down':'same'}">${s?signed(s):'No change'}</span>
+    <span class="sum ${s>0?'up':s<0?'down':'same'}">${s?signed(s):listed?'No change':''}</span>
     <span class="thumbs" data-total="${rs.length}">${rs.map(r=>`<img src="${PHOTO(r)}" alt="" title="${esc(r.name)}: ${isOff(r)||priceOf(r)==null?'Kept Off':$m(priceOf(r))}">`).join('')}</span>
     ${frozen?'<span class="nobtn"></span>':`<button class="bn-btn bn-btn-ghost" data-act="reopen" data-k="${k}">Undo ${undoStack.length&&undoStack[undoStack.length-1].settled===k?kbd('U'):''}</button>`}</section>`;
 }
@@ -1380,7 +1400,7 @@ function lrow(r){
     <span class="c-x">${spark(r)}</span>
     <span class="v r c-x">${n(r.sold30)}</span><span class="v r c-x">${r.onHand}</span><span class="v r c-x">${r.live}</span>
     ${cap(r)||r.addSel?`<span class="stp"><button data-act="rstep" data-v="-1" data-id="${r.id}" ${r.addSel?'':'disabled'} aria-label="One less copy">−</button><b>${r.addSel}</b><button data-act="rstep" data-v="1" data-id="${r.id}" ${r.addSel<cap(r)?'':'disabled'} aria-label="One more copy">+</button></span>`:`<span class="v quiet nostp" title="No copy left to add">–</span>`}
-    ${sends?`<label class="pf"><i>$</i><input data-price="${r.id}" inputmode="decimal" autocomplete="off" value="${off?'':m(priceOf(r))}" placeholder="${off?'Off':''}" aria-label="Price of ${esc(r.name)}"></label>`:`<span class="v r quiet" title="${has(r)?'Every copy is bought':'No copy on hand or live'}">–</span>`}
+    ${sends?`<label class="pf${open&&asking===r.id?' asking':''}"><i>$</i><input ${open&&panel==='card'?'data-hand':`data-price="${r.id}"`} inputmode="decimal" autocomplete="off" value="${open&&editing&&editing.id===r.id?editing.raw:off?'':m(priceOf(r))}" placeholder="${off?'Off':''}" aria-label="Price of ${esc(r.name)}"></label>`:`<span class="v r quiet" title="${has(r)?'Every copy is bought':'No copy on hand or live'}">–</span>`}
     ${col ? `<span class="v r count">${n(col.of(r))}</span>` : `<span class="c-x">${off?'<span class="bn-pill">Kept Off</span>':MATCH.below(r)?'<span class="bn-pill bn-pill-warn">Below Low</span>':MATCH.atm(r)?'<span class="bn-pill">At Market</span>':r.bought?`<span class="bn-pill">${r.bought} Bought</span>`:''}</span>`}
     ${off||sends?`<button class="hq" data-act="${off?'release':'hold'}" data-id="${r.id}">${off?'Release':'Hold'}</button>`:'<span></span>'}
   </div>${open?panelHtml(r):''}`;
@@ -1427,8 +1447,9 @@ function ready(W, strips){
   const line=(f,w,v)=>v?`<button class="line" data-act="see" data-f="${f}"><span>${w}</span><b>${n(v)}</b></button>`:'';
   const wait=ROWS.filter(waiting).length;
   const sheet=`<div class="sheet"><div class="figs">${fig('up',up,up===1?'Copy Goes Up':'Copies Go Up')}${fig('rises',count('rises'),count('rises')===1?'Price Rises':'Prices Rise',count('rises')?'up':'')}${fig('falls',count('falls'),count('falls')===1?'Price Falls':'Prices Fall',count('falls')?'down':'')}</div>
-      <div class="lines">${line('come','Come Down',down)}${line('offall','Kept Off',keptCopies())}${line('bought','Bought, Not Pulled',boughtCopies())}${wait?`<div class="line"><span>Still Waiting</span><b>${n(wait)}</b></div>`:''}</div>
-      ${held()?`<button class="bigsend locked" data-act="arrived">${held()} Did Not Arrive</button>`:`<button class="bigsend" data-act="send">Send ${kbd('P')}</button>`}</div>`;
+      <div class="lines">${line('come','Come Down',down)}${line('offall','Kept Off',keptCopies())}${line('bought','Bought, Not Pulled',boughtCopies())}</div>
+      ${held()?`<button class="bigsend locked" data-act="arrived">${held()} Did Not Arrive</button>`:`<button class="bigsend" data-act="send">Send ${kbd('P')}</button>`}
+      ${wait?`<button class="bn-btn bn-btn-lg backw" data-act="desk">Back to ${n(wait)} Waiting ${kbd('Esc')}</button>`:''}</div>`;
   return `<div class="ready" style="--on:${W.on};--ow:${W.ow}px;--oh:${W.oh}px;--rdh:${W.rdh}px">${sheet}${W.narrow?strips:''}
     <div class="out"><div class="wh"><h2>${receipt?'In the Next Send':'In This Send'}</h2><span class="sub">dearest first</span><span class="sp"></span><button class="bn-btn bn-btn-ghost" data-act="see" data-f="going">See All ${n(out.length)}</button></div>
       ${out.length && out.length<=2 ? `<div class="outwall few" style="--fewh:${W.fewh}px">${out.map(wideCard).join('')}</div>` : `<div class="outwall">${out.slice(0,W.on*W.orows).map(sendCard).join('')}</div>`}</div></div>`;
@@ -1502,8 +1523,11 @@ function sent(W){
     <div class="sent-h"><span class="huge">${n(live)}</span><div><h2>Copies Live</h2>
       <div class="sub"><b>${n(rc.added)}</b> went up, <b>${n(rc.rose)}</b> prices rose, <b>${n(rc.fell)}</b> fell${rc.down?`, <b>${n(rc.down)}</b> came down`:''}</div></div></div>
     <div class="fails" style="--fw:${W.fw}px;--fh:${W.fh}px">${group(x=>!NOT_LOST.has(x.state), ()=>miss?`${miss} Did Not Arrive`:'All Arrived', held()?'<button class="bn-btn" data-act="anyway">Send Anyway</button>':'')}${group(x=>NOT_LOST.has(x.state), ()=>'Also Changed')}</div>
-    <div class="sech"><h2>Kept Off</h2><span class="sub">${Copies(sum(kept,r=>r.off))}</span><span class="sp"></span><button class="bn-btn bn-btn-ghost" data-act="see" data-f="offall">See All ${n(kept.length)}</button></div>
-    <div class="keptrow" style="--kn:${W.kn}">${kept.slice(0,W.kn).map(r=>figCard(r,Copies(r.off),`<small class="cn">${esc(short(r.name))}</small>${r.hold&&r.hold.reason!=='none'?`<small>${REASON[r.hold.reason]}</small>`:''}`)).join('')}</div>
+    ${W.narrow?`<div class="strip keptline"><span class="id"><h2>Kept Off</h2><span class="what">${Copies(sum(kept,r=>r.off))}</span></span>
+      <span class="thumbs" data-total="${kept.length}">${kept.slice(0,20).map(r=>`<img src="${PHOTO(r)}" alt="${esc(r.name)}" title="${esc(r.name)}">`).join('')}</span>
+      <button class="bn-btn bn-btn-ghost" data-act="see" data-f="offall">See All ${n(kept.length)}</button></div>`
+    :`<div class="sech"><h2>Kept Off</h2><span class="sub">${Copies(sum(kept,r=>r.off))}</span><span class="sp"></span><button class="bn-btn bn-btn-ghost" data-act="see" data-f="offall">See All ${n(kept.length)}</button></div>
+    <div class="keptrow" style="--kn:${W.kn}">${kept.slice(0,W.kn).map(r=>figCard(r,Copies(r.off),`<small class="cn">${esc(short(r.name))}</small>${r.hold&&r.hold.reason!=='none'?`<small>${REASON[r.hold.reason]}</small>`:''}`)).join('')}</div>`}
   </section>`;
 }
 
@@ -1520,7 +1544,7 @@ function chart(r,w,h,mini){
   else if(p!=null && !isOff(r)) marks.push({name:isTyped(r)?'Yours':'New',v:p,dash:set?'':'7 5',w:2.5,col:'var(--bn-money)',b:true});
   if(!mini && !holding){
     if(r.price!=null && r.price!==p) marks.push({name:'Listed',v:r.price,dash:'2 4',w:1.5,col:'var(--bn-ink-3)'});
-    if(r.mine!=null && p!==r.mine && r.mine!==r.price) marks.push({name:'Yours',v:r.mine,dash:'2 4',w:1.5,col:'var(--bn-ink-3)'});
+    if(r.why==='far' && r.mine!=null && p!==r.mine) marks.push({name:'Yours',v:r.mine,dash:'2 4',w:1.5,col:'var(--bn-ink-3)'});
     if(r.low!=null) marks.push({name:'Lowest',v:r.low,dash:'1 5',w:1.5,col:'var(--bn-ink-3)'});
   }
   const R=mini?0:108, W=w-R, top=mini?20:16, bot=mini?4:22;
@@ -1533,12 +1557,23 @@ function chart(r,w,h,mini){
   let labels='';
   if(mini){
     const x=marks[0];
+    const hx=Math.min(W-40,Math.max(40,X(hiI)));
+    let hy=Y(t[hiI])-7;
+    if(x && hy>Y(x.v)-4 && hy-13<Y(x.v)+4) hy=Y(x.v)-7;
     if(x){
-      labels+=`<text x="0" y="${Math.max(13,Y(x.v)-6)}" fill="${x.col}" font-weight="700">${x.name}</text>`;
       const gx=X(L-1), a=Y(x.v)+4, b=Math.min(Y(t[L-1])-9, X(hiI)>gx-64?Y(t[hiI])-24:h), over=x.v-t[L-1];
+      /* the price's name takes the first place, over or under its line, that no curve, arrow or High crosses */
+      const lw=x.name.length*8+6, curve=px=>{ const i=Math.max(0,Math.min(L-1,px/(W-6)*(L-1))), a0=Math.floor(i), a1=Math.min(L-1,a0+1); return Y(t[a0]+(t[a1]-t[a0])*(i-a0)); };
+      const free=([lx,ly])=>{ if(ly<12 || ly>h-2) return false;
+        for(let px=lx;px<=lx+lw;px+=2){ const cy=curve(px); if(cy>ly-17 && cy<ly+7) return false; }
+        if(lx<hx+38 && lx+lw>hx-38 && ly-13<hy+3 && ly+3>hy-13) return false;
+        return !(over>0 && b-a>44 && lx+lw>gx-96); };
+      const spots=[0,(W-lw)*.3,(W-lw)*.55,W-lw-8].flatMap(lx=>[[lx,Y(x.v)-7],[lx,Y(x.v)+17]]);
+      const [lx,ly]=spots.find(free)||[0,Math.max(13,Y(x.v)-7)];
+      labels+=`<text x="${lx}" y="${ly}" fill="${x.col}" font-weight="700">${x.name}</text>`;
       if(over>0 && b-a>44) labels+=`<path d="M${gx} ${a}V${b}M${gx-4} ${a+6}L${gx} ${a}L${gx+4} ${a+6}M${gx-4} ${b-6}L${gx} ${b}L${gx+4} ${b-6}" fill="none" stroke="var(--bn-ink-3)" stroke-width="1.5"/><text x="${gx-9}" y="${(a+b)/2}" text-anchor="end" fill="var(--bn-ink)" font-weight="700" font-size="15">${$m(cents(over))} over</text>`;
     }
-    labels+=`<text x="${Math.min(W-40,Math.max(40,X(hiI)))}" y="${Y(t[hiI])-7}" text-anchor="middle" fill="var(--bn-ink-2)">High ${m(t[hiI])}</text>`;
+    labels+=`<text x="${hx}" y="${hy}" text-anchor="middle" fill="var(--bn-ink-2)">High ${m(t[hiI])}</text>`;
   } else {
     const labs=marks.map(x=>({text:`${x.name} ${m(x.v)}`,y:Y(x.v),col:x.col,b:x.b})).concat([{text:`Market ${m(t[L-1])}`,y:Y(t[L-1]),col,b:true}]).sort((a,b)=>a.y-b.y);
     let prev=-99; labs.forEach(l=>{ l.ty=Math.max(l.y+4.5,prev+16,12); prev=l.ty; });
@@ -1578,9 +1613,12 @@ function sizes(){
   const lead = narrow ? 0 : Math.max(0, Math.min(48, Math.floor(fit-fch)));
   /* before Send: six strips, the figures, two rows of what goes */
   /* an answer strip over them takes its own height, so Send stays in view */
-  const rdh = narrow ? 0 : Math.max(500, H-TOP-BLOCKS.length*42-8-16-(answer&&!answer.k?52:0));
+  const done = BLOCKS.filter(b=>groupDone(b.k)).length;
+  const rdh = narrow ? 0 : Math.max(500, H-TOP-done*42-8-16-(answer&&!answer.k?52:0));
+  /* a taller box, while groups still wait, takes a third row */
+  const orows = narrow ? 2 : Math.max(2, Math.round((rdh-32)/270));
   const outW = W - (narrow?0:320+32);
-  const oh0 = narrow ? 230 : Math.floor((rdh-32)/2-66), ow0=Math.floor(oh0*RATIO);
+  const oh0 = narrow ? 230 : Math.floor((rdh-32)/orows-66), ow0=Math.floor(oh0*RATIO);
   /* as many as fill the width with the same 16 px gap as every other wall */
   const on = narrow ? 4 : Math.max(3, Math.ceil((outW+GAP)/(ow0+GAP)));
   const ow = Math.floor((outW-(on-1)*GAP)/on);
@@ -1593,9 +1631,9 @@ function sizes(){
   const ph = Math.max(340, Math.min(500, H-TOP-HEAD-(ch+META)-24));
   const oh=Math.round(ow/RATIO);
   /* the sheet ends where the second row of what goes ends */
-  const box = Math.min(rdh,Math.max(560,48+2*(oh+66)));
+  const box = orows>2 ? rdh : Math.min(rdh,Math.max(560,48+2*(oh+66)));
   const fewh = narrow ? 200 : Math.floor((box-32-GAP)/2);
-  return {narrow,rh,n:cols,cw,ch,fch,lead,ph,on,ow,oh,orows:2,rdh:box,fewh,fw,fh,kn};
+  return {narrow,rh,n:cols,cw,ch,fch,lead,ph,on,ow,oh,orows,rdh:box,fewh,fw,fh,kn};
 }
 
 /* ---------- render ---------- */
@@ -1607,7 +1645,8 @@ function render(){
   const act=document.activeElement, finding=act&&act.id==='find', holdField=act&&(act.hasAttribute('data-note')?'[data-note]':act.hasAttribute('data-alert')?'[data-alert]':null);
   const mField=act&&['data-under','data-pct','data-floor'].find(a=>act.hasAttribute(a));
   const focusId=act&&act.classList&&act.classList.contains('tile')?act.dataset.id:null;
-  const sy=scrollY;
+  const sy=going!=null?going:scrollY;
+  going=null;
   if(answer && answer.depth!==undoStack.length) answer=null;
   const W=sized=sizes();
   root.style.setProperty('--fch',W.fch+'px'); root.style.setProperty('--lead',W.lead+'px'); root.style.setProperty('--n',W.n); root.style.setProperty('--ph',W.ph+'px'); root.style.setProperty('--rh',W.rh+'px');
@@ -1656,6 +1695,7 @@ function whole(row, spread){
 const over = e => e.scrollWidth>e.clientWidth;
 function fit(){
   $$('.strip .thumbs').forEach(row=>whole(row));
+  $$('.gh .age').forEach(a=>{ a.hidden=false; if(isNarrow() && over(a.closest('.gh'))) a.hidden=true; });
   /* a name is never cut: smaller first, then the Alt Art mark moves beside the price */
   $$('.tile:not(.ftile) .nm>.nt').forEach(nt=>{
     const full=()=>over(nt.querySelector('.m'));
@@ -1756,14 +1796,20 @@ function join(){
   host.insertAdjacentHTML('afterbegin',`<svg class="joint${justOpened?' fresh':''}" aria-hidden="true"><path d="${outline(pts,12)}"/></svg>`);
 }
 /* the pressed row goes to the top, under its group's name, so the whole panel shows */
+let going=null;
+for(const t of ['scrollend','wheel','touchstart']) addEventListener(t,()=>{ going=null; },{passive:true});
 function reveal(id){
   const el=$(`[data-act="open"][data-id="${id}"]`); if(!el) return;
   const stick = view==='rows' ? $('.top').offsetHeight+48+32 : $('.top').offsetHeight+48;
   const pad = view==='rows' ? 0 : 8;
-  const top = el.getBoundingClientRect().top+scrollY - stick - pad;
-  const pn=$('#panel');
-  if(pn && pn.getBoundingClientRect().bottom <= innerHeight && el.getBoundingClientRect().top-pad >= stick) return;
-  scrollTo({top:Math.max(0,top), behavior:still.matches||booting?'auto':'smooth'});
+  let top = el.getBoundingClientRect().top+scrollY - stick - pad;
+  const pn=$('#panel'), end = pn ? pn.getBoundingClientRect().bottom+scrollY : 0;
+  if(pn && end-scrollY <= innerHeight-8 && el.getBoundingClientRect().top-pad >= stick) return;
+  /* a tall panel: a few pixels more, so the outline closes inside the window */
+  top = Math.max(0, top, Math.min(end-innerHeight+8, top+24));
+  if(Math.abs(top-scrollY)<1) return;
+  const smooth = !still.matches && !booting; going = smooth ? top : null;
+  scrollTo({top, behavior:smooth?'smooth':'auto'});
 }
 let booting=true;
 
@@ -1773,9 +1819,11 @@ function save(){ answer=null; undoStack.push(snap()); }
 function undo(){
   const s=undoStack.pop(); if(!s){ say('Nothing to undo'); return; }
   s.rows.forEach((x,i)=>{ const r=ROWS[i]; [r.d,r.s,r.addSel,r.off,r.mine,r.hold,r.next,r.price,r.live]=x; });
-  ({openId,view,G,pressed}=s); editing=null; asking=null; panel='card'; loose=null; answer=null;
+  ({openId,view,G,pressed}=s); editing=null; asking=null; panel='card'; loose=null; answer=null; one=null;
   /* a group that comes back is the group on screen, and the one that the key acts on */
   if(s.settled){ G=s.settled; openId=null; render(); toHead(G); } else render();
+  /* the focus goes back with the card: never a ring on one card while another is open */
+  if(openId){ reveal(openId); focusCard(openId); }
 }
 const toHead = k => { const el=$(`#g-${k}`); if(el) scrollTo(0, el.getBoundingClientRect().top+scrollY-$('.top').offsetHeight); };
 /* a short answer stands in the head, beside the group's press, and never over a card */
@@ -1880,6 +1928,7 @@ function settleOne(ch){
 function closeNext(r){
   editing=null; asking=null; panel='card';
   if(!r.why){ render(); return; }
+  one={k:r.why, depth:undoStack.length};
   if(groupDone(r.why)){ const k=r.why; settled(k); return; }
   const rs=order(r.why), i=rs.findIndex(x=>x.id===r.id);
   const nx=rs.find((x,j)=>j>i && !x.s) || rs.find(x=>!x.s);
@@ -1905,6 +1954,8 @@ function keepItOff(){
 const parseRaw = s => { const v=parseFloat(String(s).replace(/[^0-9.]/g,'')); return isFinite(v)?cents(v):null; };
 const far = (r,p) => r.market!=null && (p>r.market*2 || (p<r.market*.5 && r.market>1));
 function startTyping(first){
+  /* a row with nothing to send has no price field */
+  if(view==='rows' && !$('[data-hand]') && panel!=='hold') return;
   const r=byId(openId); if(!r) return; if(panel==='hold') panel='card'; save();
   editing={id:openId, raw:first, before:{d:r.d,s:r.s,addSel:r.addSel,off:r.off}}; asking=null; typed(first);
 }
@@ -1921,7 +1972,7 @@ function commitTyping(settle){
   const r=byId(editing.id), v=parseRaw(editing.raw);
   if(v==null || v<=0){ cancelTyping(); return true; }
   if(far(r,v) && (asking!==r.id || !settle)){ asking=r.id; render(); return false; }
-  r.d={ch:'typed',price:v}; r.mine=v; if(r.why) r.s=true;
+  r.d={ch:'typed',price:v}; r.mine=v; if(r.why){ r.s=true; one={k:r.why, depth:undoStack.length}; }
   editing=null; asking=null;
   if(settle && r.why){ closeNext(r); return false; }
   render(); return true;
@@ -1946,7 +1997,7 @@ document.addEventListener('click',e=>{
   const {act,id,k,f,v,s}=b.dataset;
   if(act==='askkeep'){ commitTyping(true); return; }
   if(act==='askback'){ cancelTyping(); return; }
-  if(act!=='step' && act!=='open' && editing && !commitTyping(false)) return;
+  if(act!=='step' && act!=='rstep' && act!=='open' && editing && !commitTyping(false)) return;
   if(act==='open'){ if(e.target.closest('#panel')) return; open(id); }
   else if(act==='nofind'){ find=''; render(); $('#find').focus(); }
   else if(act==='print') pickPrint(+v,id);
@@ -2011,7 +2062,7 @@ document.addEventListener('change',e=>{
 function confirmFar(r,v,i){ openId=r.id; panel='card'; justOpened=true; save(); editing={id:r.id,raw:String(v),before:{d:r.d,s:r.s,addSel:r.addSel,off:r.off}}; asking=r.id; setTimeout(()=>{ render(); reveal(r.id); },0); return false; }
 document.addEventListener('focusout',e=>{
   if(rendering || !editing || !e.target.matches('[data-hand]')) return;
-  const to=e.relatedTarget; if(to && to.closest('[data-act="step"],[data-act="askkeep"],[data-act="askback"]')) return;
+  const to=e.relatedTarget; if(to && to.closest('[data-act="step"],[data-act="rstep"],[data-act="askkeep"],[data-act="askback"]')) return;
   if(!to) setTimeout(()=>{ if(editing && !asking && !document.activeElement.matches('[data-hand]')) commitTyping(false); },150);
 });
 
