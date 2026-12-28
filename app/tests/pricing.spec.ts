@@ -12944,6 +12944,7 @@ test('a price save the server answers with a 5xx after it committed says the sto
     'the generic server sentence is not an answer about the save',
   ).toHaveCount(0)
   await expect(field(page), 'the copy points the reader at the price field, so the field must be on screen').toBeVisible()
+  await expect(page.locator('.pricing-row'), 'a 5xx may have saved the price, so the row must not say it is not saved').not.toContainText(/not (been )?saved/i)
   await expect.poll(() => readAfterWrite(sent, 'PUT', '/pricing', '/pricing'), {
     message: 'the save that failed with a 5xx is followed by a read of the prices: no GET /pricing reached the server after it',
   }).toBe(true)
@@ -12973,6 +12974,54 @@ test('a price save the server refuses keeps the server sentence', async ({ page 
     page.getByText(/The store did not confirm/),
     'a refusal says nothing about the store having failed to confirm',
   ).toHaveCount(0)
+})
+
+/* A PRICE THE STORE REFUSED IS NOT HIS PRICE YET. The store holds 12.41, and a save of 19.99 is refused because the file moved
+   (`do_pricing_corpus_write`). The row keeps what he typed, says it is not saved and offers the way on, and the green check and "You"
+   stand only for a price the store holds. */
+test('a row whose price save the store refused says it is not saved, and draws no check and no "You"', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    skus: [sku({ sku: '9000006', name: 'Ahri' })],
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '12.41' } },
+    corpusSave: {
+      status: 409,
+      code: 'corpus_moved',
+      message: 'The pricing file changed since this screen read it — another tab, an edit on disk, a price refresh, or an earlier save that got no answer. Reload before saving, or this write would revert it.',
+    },
+  })
+  const row = rowNamed(page, 'Ahri')
+  const price = row.getByRole('textbox', { name: 'Price for Ahri' })
+  const you = row.getByText('You', { exact: true })
+  const check = row.locator('.pricing-price-check')
+  await expect(you, 'control: the store holds 12.41, so the row reads "You"').toBeVisible()
+  await expect(check, 'control: the store holds 12.41, so the check stands').toHaveCSS('opacity', '1')
+
+  const sent = recordSent(page)
+  await price.fill('19.99')
+  await price.press('Tab')
+  await expect.poll(() => readAfterWrite(sent, 'PUT', '/pricing', '/pricing'), { message: 'control: the save was answered and the prices read again' }).toBe(true)
+  const message = page.locator('.bn-toast-refusal')
+  await message.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(message, 'control: the message is closed').toHaveCount(0)
+
+  await expect(price, 'the field keeps what he typed').toHaveValue('19.99')
+  await expect.soft(row, 'with the message closed, nothing on the row says the price is not saved').toContainText(/not (been )?saved/i)
+  await expect.soft(row, 'the row offers no way on').toContainText(/again|retype|read (the )?prices|reload/i)
+  await expect.soft(you, 'the row reads "You" for a price the store does not hold').toHaveCount(0)
+  await expect
+    .configure({ soft: true })
+    .poll(() => check.evaluateAll((all) => all.filter((el) => getComputedStyle(el).opacity !== '0' && el.checkVisibility({ visibilityProperty: true })).length), {
+      message: 'the green check stands for a price the store does not hold',
+    })
+    .toBe(0)
+
+  /* THE ALLOWED CASE: once he reads the store's prices again, its 12.41 is his again, and the row says nothing of a refusal. */
+  await page.getByRole('button', { name: 'Read Prices Again, Losing What Is Unsaved Here', exact: true }).click()
+  await expect(price, 'the store holds 12.41').toHaveValue('12.41')
+  await expect(you, 'a price the store holds reads "You"').toBeVisible()
+  await expect(check, 'a price the store holds shows the check').toHaveCSS('opacity', '1')
+  await expect(row, 'a price the store holds is not said to be unsaved').not.toContainText(/not (been )?saved/i)
 })
 
 /* THE UNDO OF A CLEAR AND THE RESTORE OF THE LAST ONE, WHEN NO ANSWER CAME BACK (`gotNoAnswer`). A 5xx after the restore may have put the

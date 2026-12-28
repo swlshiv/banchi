@@ -1481,6 +1481,34 @@ test('an asking price replaced before the chart does not stretch the price axis'
 /* ---- `#/pricing`: WHAT THE CARD SAYS ABOUT ITS RANGE AND ITS FAILED READS ----
  *
  * On `#/pricing`, so the card's reads are the mocked ones whatever the gallery specimen draws. */
+/* THE MESSAGES KEEP OFF THE CARD TOO. A refusal stays until dismissed, so it must not stand on Full History. */
+test('standing refusals leave Full History of the history card reachable', async ({ page }) => {
+  await page.clock.setFixedTime(ON)
+  /* A window where row 3's card stands where three refusals do. */
+  await setViewport(page, { width: 1440, height: 900 })
+  await seedPopulatedPricing(page, 8)
+  await page.route(HISTORY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadWithAsking()) }))
+  await page.goto(PRICING)
+  await listPrice(page, 3).click()
+  await cardLoaded(page)
+  const full = card(page).getByRole('button', { name: 'Full History', exact: true })
+  const reached = () =>
+    full.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return el.contains(hit) ? 'reached' : `covered by ${hit?.closest('.bn-toast') ? 'a message' : (hit?.className ?? 'nothing')}`
+    })
+  expect(await reached(), 'control: with no message, Full History is reached').toBe('reached')
+
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  await afterPaint(page)
+
+  const c = await boxOf(card(page))
+  const f = await boxOf(full)
+  const stack = await boxOf(page.locator('.bn-toasts'))
+  expect(await reached(), `Full History at ${JSON.stringify(f)}, card ${JSON.stringify(c)}, stack ${JSON.stringify(stack)}`).toBe('reached')
+})
+
 test.describe('#/pricing card words', () => {
   const refuse = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
   const SALES_UNREAD = /sales?[^.]{0,60}(could not|couldn.t|did not|not been)|(could not|couldn.t)[^.]{0,60}sales?/i

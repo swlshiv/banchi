@@ -9,7 +9,7 @@ import { runRow } from './routeFixtures'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
-import { heldFocus } from './focusHeld'
+import { focusUnderDialog, heldFocus } from './focusHeld'
 import { storeReadsAfter } from './storeReads'
 import { phoneOff, setViewport } from './phoneSwitch'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
@@ -3344,6 +3344,26 @@ const ACCEPTED = {
   status: 200,
   body: { take_off: TAKE('on_its_way', { taken_off: 2, press: false }), send: { check_after: '2026-10-27T13:00:00+00:00' } },
 }
+
+/* A PRESS A LINE HIDES WHILE ITS MESSAGE STAYS HANDS ITS FOCUS ON. Under the keys sheet, a focus that drops reaches the page behind it. */
+test('the take-off press that its answer hides does not drop the focus to the page behind the open sheet', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, BOXES, STORE, () => PRICING, SALE, { retire: () => masterPull(TAKE('offered')), takeOff: async () => ACCEPTED })
+  await pullForMasterSet(page)
+  const toast = receiptToast(page)
+  const press = toast.getByRole('button', { name: /take it off tcgplayer/i })
+  await expect(press).toBeVisible()
+  await page.keyboard.press('?')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await press.focus()
+  await expect(press, 'control: the press holds the focus').toBeFocused()
+
+  await page.keyboard.press('Enter')
+
+  await expect(toast.locator('.bn-toast-line-state:not([data-off])'), 'control: the answer is in the line').toContainText('TCGplayer accepted')
+  await expect(press, 'control: the answer hid the press').toBeHidden()
+  expect(await focusUnderDialog(page), 'the hidden press dropped the focus').toBe('the dialog or a message')
+})
 
 for (const theme of ['light', 'dark'] as const) {
   for (const width of [1440, 820]) {
@@ -7786,6 +7806,48 @@ for (const late of [
   })
 }
 
+/* A MESSAGE THAT GROWS IS PLACED AGAIN. "What the server said" opens a long list in a message that stands under a dialog. */
+for (const size of [
+  { width: 820, height: 1180 },
+  { width: 820, height: 900 },
+]) test(`a message that grows under the Retire dialog at ${size.width}x${size.height} does not cover its Cancel`, async ({ page }) => {
+  await setViewport(page, size)
+  const skus = Array.from({ length: 60 }, (_, n) => `SKU ${8937000 + n}`).join(', ')
+  await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let held = false
+  await page.route(DANGER.Delete.url, async (route) => {
+    if (route.request().method() === 'GET') return route.fallback()
+    held = true
+    await gate
+    await route.fulfill({ status: 409, json: { error: { code: 'box_not_empty_of_commitments', message: `Box 2 holds listed cards: ${skus}.` } } })
+  })
+  await pressDanger(page, 'Delete')
+  await expect.poll(() => held, { message: 'the Delete never went out' }).toBe(true)
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toHaveCount(0)
+  release()
+  const told = toastSaying(page, 'ME01 commons was not changed')
+  await expect(told).toBeVisible()
+
+  await page.locator('.card-locations-row').first().getByRole('button', { name: 'Retire', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: /^Retire/ })
+  await expect(dialog).toBeVisible()
+  await settleAnimations(page)
+  const cancel: Control[] = [['Cancel', dialog.getByRole('button', { name: 'Cancel', exact: true })]]
+  expect(await covered(page, cancel), 'control: the closed message leaves Cancel clear').toEqual([])
+  const short = (await told.boundingBox())!.height
+
+  await told.getByText('What the server said').click()
+  await settleAnimations(page)
+  await afterPaint(page)
+
+  expect((await told.boundingBox())!.height, 'control: the message grew').toBeGreaterThan(short + 50)
+  expect(await covered(page, cancel), 'the grown message covers Cancel of the dialog').toEqual([])
+})
+
 /* A BOX DELETED UNDER ITS OWN REOPENED SHEET takes the sheet with it: the next box is not drawn in its place. */
 test('a Delete answered under the reopened sheet of its box draws no sheet of another box', async ({ page }) => {
   const cards: Cards = { ...ELSEWHERE }
@@ -8989,6 +9051,30 @@ test('a return read that finds nothing changed takes the old box list down', asy
   await expect.poll(() => reads, { message: 'the return read did not read the boxes' }).toBeGreaterThan(before)
   await expect(oldListToast(page), 'a good read that found nothing changed leaves the list said to be old').toHaveCount(0)
   await expect(toastSaying(page, 'This changed in another window.')).toHaveCount(0)
+})
+
+test('the old box list’s Try Again that fails again does not drop the focus to the page behind the open sheet', async ({ page }) => {
+  let down = false
+  await open(page, BOXES, STORE, () => PRICING, () => ({ status: 409, body: { error: { code: 'already_sold', message: 'This copy is already sold.' } } }))
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    if (!down) return route.fallback()
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+  })
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  down = true
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(oldListToast(page)).toContainText('This is the old box list.')
+  await page.keyboard.press('?')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  const press = oldListToast(page).getByRole('button', { name: 'Try Again', exact: true })
+  await press.focus()
+  await expect(press, 'control: the press holds the focus').toBeFocused()
+
+  await page.keyboard.press('Enter')
+
+  await expect(oldListToast(page).getByText('Still the old box list.', { exact: true }), 'control: the read failed again').toBeVisible()
+  expect(await focusUnderDialog(page), 'the hidden press dropped the focus').toBe('the dialog or a message')
 })
 
 /** A move back the server cannot place, for a card whose name the screen holds, so it can follow where the card went. */
