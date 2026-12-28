@@ -100,7 +100,13 @@ function giveFocusBack(id: number, press = '*'): void {
 /** The dismissed toasts whose fade has run. */
 const faded = new Set<number>()
 
-/** A dismissed toast fades and keeps its box, so no toast someone can see moves. The boxes go
+/** Closes the open "What the server said" of a message that leaves, so its box holds none of the height that those
+ *  words added. */
+function closeWords(message: Element): void {
+  for (const words of message.querySelectorAll<HTMLDetailsElement>('.bn-said[open]')) words.open = false
+}
+
+/** A dismissed toast fades and keeps its box, with its words closed (`closeWords`). The boxes go
  *  together, once every toast in the stack has faded. A kept toast may stand for hours, so while one does, the
  *  faded toasts newer than every standing one go too: they are past it in the stack, so it does not move. Over a
  *  dialog the boxes also go when the stack is placed anew (`dropFaded`). The box that a pressed action left goes to
@@ -210,8 +216,10 @@ export function toastOnce(input: ToastInput & { readonly about: string }): numbe
   const anew = input.kind !== old.kind
   const ttlMs = input.ttlMs ?? (anew ? ttlOf(input.kind) : old.ttlMs)
   const drawn = anew ? document.querySelector('.bn-toasts')?.children[toasts.indexOf(old)] : undefined
-  const inPlace = drawn === undefined ? old.inPlace : { height: heightOf(drawn), apart: drawn.hasAttribute('data-apart') }
+  /* The focus goes first: the words close before the box is measured, and would take it with them. */
   giveFocusBack(old.id)
+  if (drawn !== undefined) closeWords(drawn)
+  const inPlace = drawn === undefined ? old.inPlace : { height: heightOf(drawn), apart: drawn.hasAttribute('data-apart') }
   window.clearTimeout(clocks.get(old.id))
   clocks.delete(old.id)
   toasts = toasts.map((t) => (t.id === old.id ? { ...input, id, ttlMs, inPlace } : t))
@@ -656,13 +664,15 @@ function standAgain(stack: HTMLElement | null, panel: HTMLElement): void {
 
 /** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window changes size,
  *  when the panel ends its own animation, and when a popover or a floating card moves with its anchor. When only what
- *  the panel holds changes, or a message grows or its words close, the stack moves only where its place no longer
- *  serves (`keepPlace`). A dismissal by itself leaves the stack where it is, so the next toast is uncovered in the same
- *  place. A scroll of a panel's body never moves it. */
+ *  the panel holds changes, or the stack's height does (a message grows, its words close, or it leaves), the stack
+ *  moves only where its place no longer serves (`keepPlace`). A dismissal that changes no height leaves the stack where
+ *  it is, so the next toast is uncovered in the same place. A scroll of a panel's body never moves it. */
 function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
   const [panel, setPanel] = useState(panelOnTop)
   const newest = useRef(0)
   useLayoutEffect(() => {
+    /* Here and not in `dismissToast`: the press guard has by now taken the box that was pressed (`usePressGuards`). */
+    for (const gone of stack.current?.querySelectorAll('.bn-toast[data-leaving]') ?? []) closeWords(gone)
     /* A toast that fits the emptied box it took is no arrival: the stack stays. A taller one grows the stack, so the
        stack is placed anew. With no toast left the body gives back its room. */
     const arrived = list.some((t, at) => t.id > newest.current && (t.inPlace === undefined || heightOf(stack.current!.children[at]!) > t.inPlace.height))
@@ -721,31 +731,20 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
       window.removeEventListener('resize', place)
     }
   }, [stack, panel])
-  /* A MESSAGE THAT GROWS ("What the server said" opens) may reach the panel's presses. Closing those words may leave
-     the stack on them, where their growth had lifted it: `toggle` says so, as it does not bubble, at the capture. A
-     message that goes leaves the stack where it is. */
+  /* ONE RULE FOR THE STACK'S HEIGHT, whatever changed it. A taller stack may reach the panel's presses, and a lower one
+     may be left on them, where its height had lifted it. */
   const heights = useRef(new WeakMap<Element, number>())
   useLayoutEffect(() => {
     const el = stack.current
     if (panel === null || el === null) return
-    const sizes = new ResizeObserver((entries) => {
-      let grew = false
-      for (const { target } of entries) {
-        const height = heightOf(target)
-        if (height > (heights.current.get(target) ?? height)) grew = true
-        heights.current.set(target, height)
-      }
-      if (grew) standAgain(el, panel)
+    const sizes = new ResizeObserver(() => {
+      const height = heightOf(el)
+      const before = heights.current.get(el) ?? height
+      heights.current.set(el, height)
+      if (height !== before) standAgain(el, panel)
     })
-    for (const message of el.children) sizes.observe(message)
-    const closed = (event: Event) => {
-      if (!(event.target as HTMLDetailsElement).open) standAgain(el, panel)
-    }
-    el.addEventListener('toggle', closed, true)
-    return () => {
-      sizes.disconnect()
-      el.removeEventListener('toggle', closed, true)
-    }
+    sizes.observe(el, { box: 'border-box' })
+    return () => sizes.disconnect()
   }, [stack, panel, list])
 }
 

@@ -630,6 +630,9 @@ span.pricing-thumb { cursor: default; }
   /* The reason runs under Qty and Now too, so they keep to the name line. */
   .pricing-list[data-copies='some'] .pricing-row > .pricing-col-qty { grid-row: 1; align-self: end; height: calc(var(--bn-8) + var(--bn-4)); padding-bottom: var(--bn-4); align-items: center; }
   .pricing-list[data-copies='some'] .pricing-row > .pricing-col-src { grid-row: 2; grid-column: -3 / -2; justify-self: end; align-self: start; }
+  /* A two-line note under the field ends where the source starts, so the source steps one gap down into the row's foot.
+     Relative, so no row grows (D313). */
+  .pricing-row:has(.pricing-stayed) > .pricing-col-src { position: relative; top: var(--bn-2); }
   /* THREE LINES A ROW: the item, the references, the reason. The tick and the photograph span them; the id and the buttons keep the first. */
   .pricing-list[data-copies='some'] .pricing-row > :is(.pricing-send, .pricing-thumb) { grid-row: 1 / 4; }
   .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-trend) { grid-row: 1; }
