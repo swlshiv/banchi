@@ -204,6 +204,41 @@ export async function cardLanded(page: Page, n: number): Promise<void> {
   await page.waitForFunction((want) => (window as unknown as { __completes: number }).__completes >= want, n, { timeout: 10_000 })
 }
 
+/* THE DEALER'S WAITS ARE WALL-CLOCK WINDOWS, and a slow runner can lose a race against one. Each timer of exactly one of
+ * `waits` ms runs tenfold, so a test waits on events and never on a clock, and `endStretchedWaits` runs the ones still
+ * out, at the test's own word. Every other timer is untouched. Call it before the page loads. */
+export async function stretchWaits(page: Page, ...waits: number[]): Promise<void> {
+  await page.addInitScript((long) => {
+    const w = window as unknown as { __endStretchedWaits: () => void }
+    const set = window.setTimeout.bind(window) as (fn: TimerHandler, ms?: number, ...args: unknown[]) => number
+    const clear = window.clearTimeout.bind(window)
+    const out = new Map<number, () => void>()
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (typeof fn !== 'function' || ms === undefined || !long.includes(ms)) return set(fn, ms, ...args)
+      const run = (): void => {
+        out.delete(id)
+        fn(...args)
+      }
+      const id = set(run, ms * 10)
+      out.set(id, run)
+      return id
+    }) as typeof window.setTimeout
+    window.clearTimeout = ((id?: number) => {
+      if (id !== undefined) out.delete(id)
+      clear(id)
+    }) as typeof window.clearTimeout
+    w.__endStretchedWaits = () => {
+      for (const [id, run] of [...out]) {
+        clear(id)
+        run()
+      }
+    }
+  }, waits)
+}
+
+export const endStretchedWaits = (page: Page): Promise<void> =>
+  page.evaluate(() => (window as unknown as { __endStretchedWaits: () => void }).__endStretchedWaits())
+
 export const control = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
 export async function armMotion(page: Page): Promise<void> {
