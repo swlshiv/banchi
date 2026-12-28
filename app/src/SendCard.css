@@ -104,7 +104,7 @@
 .send-press .send-toggle { justify-items: center; }
 
 /* A count and its noun on the press stay on one line. */
-.send-whole { white-space: nowrap; }
+.send-whole { }
 
 /* A receipt with ONE file link keeps the link beside its sentence where the kit would move a
    compact notice's action to a second row (the `.send-suggestions` rule), so the receipt does not
@@ -376,7 +376,7 @@
   /* Above a phone it holds three lines and the space around them whatever it says, so nothing under it moves when its
      words change (D313). */
   @media (min-width: 768px) {
-    .send-act .send-press.send-press-wide { min-height: calc(3lh + var(--bn-2)); }
+    .send-act .send-press.send-press-wide { min-height: var(--btn-h); }
   }
 }
 

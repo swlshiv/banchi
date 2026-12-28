@@ -2969,7 +2969,7 @@ export function SendCard({
   const noPress = standing === null ? [] : [...movedLeft(standing, true), ...movedPrices.filter((row) => lapsed.includes(row.sku))]
   /* A PRICE CHANGE WITH NO FILE STAYS OUT OF THE NEXT PRESS, so it is listed wherever this visit's receipt does not list
      it. A refusal's words name five cards and count the rest, so they list none. */
-  const saidLeft = new Set(sent !== null && standing !== null && sent.stamp === standing.stamp ? standing.prices_left.map((note) => note.sku) : [])
+  const saidLeft = new Set([...(sent !== null && standing !== null && sent.stamp === standing.stamp ? standing.prices_left.map((note) => note.sku) : []), ...(offered.length === 0 && failure?.code === 'not_sendable' ? ((failure.data as { no_file?: readonly string[] } | undefined)?.no_file ?? []) : [])])
   const staysOut = carries.leftOut.flatMap((change) =>
     saidLeft.has(change.sku) ? [] : [{ sku: change.sku, name: cards.get(change.sku)?.name ?? '', why: 'no_file' as const, price: change.price }],
   )
