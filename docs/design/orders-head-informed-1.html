@@ -481,9 +481,10 @@ button { cursor: pointer; }
 h1, h2 { font-family: var(--bn-font-display); letter-spacing: var(--bn-tracking-tight); line-height: var(--bn-lh-tight); }
 svg.i { flex: none; display: block; }
 ul { list-style: none; }
+.paren { white-space: nowrap; }
 .mono { font-family: var(--bn-font-mono); font-feature-settings: 'tnum', 'zero'; }
 
-.app { position: relative; display: grid; grid-template-columns: var(--bn-rail-w) minmax(0, 1fr); min-height: 100vh; container: app / inline-size; --col: 300px; --col-gap: var(--bn-5); }
+.app { position: relative; display: grid; grid-template-columns: var(--bn-rail-w) minmax(0, 1fr); min-height: 100vh; container: app / inline-size; --col: 340px; --col-gap: var(--bn-5); --mark: var(--bn-ink); --mark-ink: var(--bn-bg); }
 .app.is-narrow { width: 820px; }
 
 /* ==== the side menu, folded ==== */
@@ -497,24 +498,22 @@ ul { list-style: none; }
 
 .page { position: relative; min-width: 0; padding: var(--bn-page-top) var(--bn-6) var(--bn-3); }
 
-/* ==== title and the four figures: one line ==== */
-.head { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--bn-7); row-gap: var(--bn-2); min-height: var(--bn-control-h); }
-.head h1 { display: flex; align-items: center; gap: var(--bn-3); font-size: var(--bn-fs-h1); font-weight: var(--bn-w-display); }
+/* ==== one line: the title, its four figures, and every press that is the page's own ==== */
+.head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'title figs acts'; align-items: center; column-gap: var(--bn-6); row-gap: var(--bn-2); min-height: var(--bn-control-h); }
+.head h1 { grid-area: title; display: flex; align-items: center; gap: var(--bn-3); font-size: var(--bn-fs-h1); font-weight: var(--bn-w-display); }
 .head h1 svg { color: var(--bn-ink-3); }
-.figs { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--bn-7); row-gap: var(--bn-1); }
+.figs { grid-area: figs; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--bn-5); row-gap: var(--bn-1); }
 .fig { display: inline-flex; align-items: baseline; gap: var(--bn-1-5); white-space: nowrap; }
 .fig b { font-family: var(--bn-font-display); font-weight: var(--bn-w-display); font-size: var(--bn-fs-2xl); font-variant-numeric: tabular-nums; }
 .fig span { font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
 .fig b .of { font-family: var(--bn-font-ui); font-weight: 500; font-size: var(--bn-fs-md); color: var(--bn-ink-3); margin: 0 var(--bn-1-5); }
-.fig-buyers { display: inline-flex; align-items: baseline; gap: var(--bn-2); }
+.fig-buyers { display: inline-flex; align-items: baseline; gap: var(--bn-1); }
 .showall { height: var(--bn-control-h); padding: 0 var(--bn-2); border-radius: var(--bn-r); font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-accent); }
 .showall:hover { background: var(--bn-accent-tint); color: var(--bn-accent-hover); }
-
-/* ==== the bar: one line, one height ==== */
-.bar { display: grid; grid-template-columns: var(--col) minmax(0, 1fr); column-gap: var(--col-gap); margin-top: var(--bn-3); }
-.bar-list, .bar-acts, .bar-store { display: flex; align-items: center; gap: var(--bn-2); min-width: 0; }
-.bar-list, .bar-store { position: relative; }
-.bar-acts { justify-content: space-between; }
+.head-acts { grid-area: acts; position: relative; display: flex; align-items: center; gap: var(--bn-2); }
+.head-acts .walk-start { margin-left: var(--bn-2); }
+/* the field and Filter stand on the list they narrow */
+.bar-list { position: relative; display: flex; align-items: center; gap: var(--bn-2); min-width: 0; }
 .btn { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--bn-2); height: var(--bn-control-h); padding: 0 var(--bn-3); border-radius: var(--bn-r); font-size: var(--bn-fs-md); font-weight: 600; line-height: 1; white-space: nowrap; background: var(--bn-btn-bg); box-shadow: var(--bn-btn-shadow); }
 .btn:hover { background: var(--bn-btn-bg-hover); box-shadow: 0 0 0 1px var(--bn-ink-4); }
 .btn svg { color: var(--bn-ink-2); }
@@ -522,7 +521,7 @@ ul { list-style: none; }
 .btn-primary:hover { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
 .btn-primary svg { color: inherit; }
 .btn.is-open { box-shadow: 0 0 0 1px var(--bn-accent); background: var(--bn-accent-tint); }
-.walk-start { font-size: var(--bn-fs-base); font-weight: 700; padding: 0 var(--bn-1-5) 0 var(--bn-4); gap: var(--bn-3); }
+.walk-start { font-size: var(--bn-fs-base); font-weight: 700; min-width: 156px; padding: 0 var(--bn-1-5) 0 var(--bn-4); gap: var(--bn-3); }
 .btn-primary .kbd { color: inherit; border-color: currentColor; }
 .btn-badge { min-width: 18px; height: 18px; display: inline-grid; place-items: center; border-radius: var(--bn-r-full); background: var(--bn-accent); color: var(--bn-on-accent); font-size: var(--bn-fs-md); font-weight: 700; }
 .kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 var(--bn-1); border-radius: var(--bn-r-sm); border: 1px solid var(--bn-line-strong); font-family: var(--bn-font-mono); font-size: var(--bn-fs-md); color: var(--bn-ink-3); line-height: 1; }
@@ -546,9 +545,7 @@ ul { list-style: none; }
 .prow.is-on { border-color: var(--bn-accent); background: var(--bn-accent-tint); }
 .prow.is-on .pl, .prow.is-on .pv { color: var(--bn-accent-hover); }
 .prow.first-hide { margin-top: var(--bn-2); }
-/* 16 before the two hide rows; where the window is stretched to cover the buyer card, the extra goes there too */
-#filter-window .first-hide { margin-top: auto; }
-#filter-window .prow:has(+ .first-hide) { margin-bottom: var(--bn-2); }
+/* 16 before the two hide rows; where the window is stretched to cover the buyer card, the extra falls at its foot */
 .prow[aria-expanded='true'] .pm svg { transform: rotate(180deg); }
 .pop textarea { width: 100%; height: 92px; resize: none; padding: var(--bn-2) var(--bn-3); border-radius: var(--bn-r); border: 1px solid var(--bn-field-edge); font-family: var(--bn-font-mono); font-size: var(--bn-fs-md); }
 .pop .note { font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
@@ -564,8 +561,8 @@ ul { list-style: none; }
 .mlines b { font-family: var(--bn-font-display); font-variant-numeric: tabular-nums; }
 
 /* ==== body ==== */
-.body { display: grid; grid-template-columns: var(--col) minmax(0, 1fr); column-gap: var(--col-gap); margin-top: var(--bn-3); align-items: start; }
-.col-left { position: sticky; top: var(--bn-4); display: flex; flex-direction: column; gap: var(--bn-4); min-width: 0; }
+.body { display: grid; grid-template-columns: var(--col) minmax(0, 1fr); column-gap: var(--col-gap); margin-top: var(--bn-4); align-items: start; }
+.col-left { position: sticky; top: var(--bn-4); z-index: var(--bn-z-pin); display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; }
 .panel { background: var(--bn-surface); border-radius: var(--bn-r-lg); box-shadow: var(--bn-shadow-1); }
 
 /* ---- the buyer's card: 8 between equal things, 16 between groups ---- */
@@ -603,17 +600,25 @@ button.sect:hover { background: var(--bn-hover); }
 .sect svg { color: var(--bn-ink-3); }
 .sect[aria-expanded='false'] > svg { transform: rotate(-90deg); }
 .sect .n { margin-left: auto; font-size: var(--bn-fs-md); font-weight: 500; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.wrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'slots slots' 'nm ct' 'for for'; align-items: start; column-gap: var(--bn-2); width: 100%; padding: var(--bn-1-5) var(--bn-3); border-radius: var(--bn-r); text-align: left; line-height: var(--bn-lh-snug); }
+.wrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'slots slots' 'nm ct' 'for for'; align-items: start; column-gap: var(--bn-2); width: 100%; padding: var(--bn-1) var(--bn-3) var(--bn-1-5); border-radius: var(--bn-r); text-align: left; line-height: var(--bn-lh-snug); }
 .wrow:hover { background: var(--bn-hover); }
 .wrow[aria-current] { background: var(--bn-accent-tint); }
-.slots { grid-area: slots; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--bn-3); font-family: var(--bn-font-display); font-size: var(--bn-fs-2xl); font-weight: var(--bn-w-display); font-variant-numeric: tabular-nums; line-height: 1.25; }
+.slots { grid-area: slots; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--bn-3); font-family: var(--bn-font-display); font-size: var(--bn-fs-3xl); font-weight: var(--bn-w-display); letter-spacing: var(--bn-tracking-tight); font-variant-numeric: lining-nums; line-height: 1.1; }
 .wrow .ct small { font-family: var(--bn-font-ui); font-size: var(--bn-fs-md); font-weight: 500; color: var(--bn-ink-3); }
-.wrow .nm { grid-area: nm; font-size: var(--bn-fs-lg); font-weight: 500; }
+.wrow .nm { grid-area: nm; font-size: var(--bn-fs-lg); font-weight: 600; }
+.wrow .nm .rest { display: block; font-size: var(--bn-fs-md); font-weight: 500; color: var(--bn-ink-3); }
 .wrow .ct { grid-area: ct; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--bn-1-5); font-family: var(--bn-font-display); font-weight: var(--bn-w-display); font-size: var(--bn-fs-2xl); line-height: 1.25; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; min-width: 2ch; }
 .wrow .ct svg { color: var(--bn-ok); }
 .wrow .for { grid-area: for; font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
 .wrow.is-done { grid-template-areas: 'nm ct' 'for for'; align-items: center; }
 .wrow.is-done .nm { color: var(--bn-ink-3); }
+.miss-sep { height: 1px; margin: var(--bn-2) var(--bn-1); background: var(--bn-line-strong); }
+.miss .nm .rest { display: block; font-size: var(--bn-fs-md); font-weight: 400; color: var(--bn-ink-3); }
+.fig-press { align-items: baseline; height: var(--bn-control-h); padding: 0 var(--bn-1-5); margin: 0 calc(-1 * var(--bn-1-5)); border-radius: var(--bn-r); }
+.fig-press span { color: var(--bn-accent); font-weight: 600; }
+.fig-press svg { align-self: center; color: var(--bn-accent); }
+.fig-press[aria-expanded='false'] svg { transform: rotate(-90deg); }
+.fig-press:hover { background: var(--bn-accent-tint); }
 .miss { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; column-gap: var(--bn-3); padding: var(--bn-1) var(--bn-3); }
 .miss img, .miss .noart { width: 44px; height: 61px; border-radius: var(--bn-r-xs); display: block; }
 .miss .noart { display: grid; place-items: center; background: var(--bn-surface-2); color: var(--bn-ink-3); }
@@ -656,10 +661,11 @@ button.sect:hover { background: var(--bn-hover); }
 .thumb[hidden] { display: none; }
 .thumb.rest-n { display: grid; place-items: center; background: var(--bn-surface); font-size: var(--bn-fs-lg); font-weight: 700; color: var(--bn-accent); }
 
-#open-card { overflow: hidden; }
-.hero-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--bn-3) var(--bn-6); padding: var(--bn-3) var(--bn-4); border-bottom: 1px solid var(--bn-line); }
+#open-card { display: flex; flex-direction: column; gap: var(--bn-3); }
+.hero-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--bn-3) var(--bn-6); padding: 0 var(--bn-1); }
 .hero-text { display: flex; flex-direction: column; gap: var(--bn-2); min-width: 0; }
-.hero-text h2 { font-size: var(--bn-fs-3xl); font-weight: var(--bn-w-display); }
+.hero-text h2 { font-size: var(--bn-fs-4xl); font-weight: var(--bn-w-display); text-wrap: balance; }
+.hero-text h2 .rest { margin-left: var(--bn-3); font-size: var(--bn-fs-xl); font-weight: var(--bn-w-heavy); letter-spacing: 0; color: var(--bn-ink-3); }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2) var(--bn-3); font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
 .meta .mono { color: var(--bn-ink-2); font-weight: 600; }
 .hero-figs { display: flex; }
@@ -670,7 +676,7 @@ button.sect:hover { background: var(--bn-hover); }
 .bf .v { font-family: var(--bn-font-display); font-size: var(--bn-fs-3xl); font-weight: var(--bn-w-display); line-height: 1; letter-spacing: var(--bn-tracking-tight); font-variant-numeric: tabular-nums; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bn-live); }
 
-.hero-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: var(--bn-4); padding: var(--bn-3); align-items: start; }
+.hero-body { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: var(--bn-4); align-items: start; }
 .photo { display: flex; flex-direction: column; gap: var(--bn-2); }
 .photo button { display: block; border-radius: var(--bn-r-lg); overflow: hidden; box-shadow: var(--bn-shadow-3); cursor: zoom-in; }
 .photo img { display: block; width: 100%; aspect-ratio: 330 / 461; }
@@ -683,45 +689,53 @@ button.sect:hover { background: var(--bn-hover); }
 .pick .here { font-size: var(--bn-fs-base); color: var(--bn-ink-2); font-weight: 600; }
 .pick .for { font-size: var(--bn-fs-base); color: var(--bn-ink-3); }
 
-/* one copy: where, between which two, and where that is in the box */
-.copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'place act' 'nb nb' 'where where'; align-items: center; column-gap: var(--bn-3); padding: var(--bn-1-5) var(--bn-3) var(--bn-2); border-radius: var(--bn-r-lg); background: var(--bn-surface-2); }
-.place { grid-area: place; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--bn-2); font-size: var(--bn-fs-xl); font-weight: 600; line-height: 30px; }
+/* one copy: where, between which two, and where that is in the box. The card number is the largest figure on the page */
+.copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'place act' 'nb nb' 'where where'; align-items: center; column-gap: var(--bn-2); row-gap: var(--bn-1); padding: var(--bn-1-5) var(--bn-3) var(--bn-2); border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
+.place { grid-area: place; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--bn-1-5); min-width: 0; font-size: var(--bn-fs-xl); font-weight: 600; line-height: 1; }
 .place span { white-space: nowrap; }
-.place span + span::before { content: '·'; margin-right: var(--bn-2); color: var(--bn-ink-4); }
-.place b { font-family: var(--bn-font-display); font-size: var(--bn-fs-3xl); font-weight: var(--bn-w-display); font-variant-numeric: tabular-nums; }
-.nb { grid-area: nb; display: grid; grid-template-columns: minmax(0, auto) auto minmax(0, auto); justify-content: start; align-items: start; column-gap: var(--bn-3); font-size: var(--bn-fs-xl); line-height: var(--bn-lh-snug); font-weight: 700; }
+.place span + span::before { content: '·'; margin-right: var(--bn-1-5); color: var(--bn-ink-4); }
+.place b { font-family: var(--bn-font-display); font-size: var(--bn-fs-5xl); font-weight: var(--bn-w-display); line-height: 0.92; letter-spacing: var(--bn-tracking-tight); font-variant-numeric: lining-nums; }
+.place b.long { font-size: var(--bn-fs-4xl); }
+/* the two neighbors stand at their own ends, Back at the left as on the ruler: name large, title under it */
+.nb { grid-area: nb; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; column-gap: var(--bn-2); font-size: var(--bn-fs-xl); line-height: var(--bn-lh-snug); font-weight: 700; }
 .nb .side { display: block; min-width: 0; }
+.nb .side.front { text-align: right; }
 .nb .ar { color: var(--bn-ink-4); font-weight: 400; }
-.nb .rest { color: var(--bn-ink-3); font-weight: 600; font-size: var(--bn-fs-lg); }
-.nb .end { justify-self: start; padding: 0 var(--bn-2); border-radius: var(--bn-r-xs); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-line-strong); font-size: var(--bn-fs-md); line-height: 1.6; }
+/* the title follows the name, and drops under it whole when it does not fit */
+.nb .rest { display: inline-block; margin-left: var(--bn-1-5); color: var(--bn-ink-3); font-weight: 600; font-size: var(--bn-fs-base); }
+.nb .end { padding: 0 var(--bn-2); border-radius: var(--bn-r-xs); box-shadow: inset 0 0 0 1px var(--bn-line-strong); font-size: var(--bn-fs-md); line-height: 1.6; }
+.nb .end.back { justify-self: start; }
+.nb .end.front { justify-self: end; }
 .nb .here { display: grid; place-items: center; width: 16px; height: 1.25em; color: var(--bn-ink); }
-.nb .paren { white-space: nowrap; }
 .act { grid-area: act; align-self: center; display: flex; align-items: center; gap: var(--bn-2); }
-.sell, .undo, .sold-slot { position: relative; display: inline-grid; place-items: center; width: 96px; height: var(--bn-control-h); border-radius: var(--bn-r); }
+.sell, .undo, .sold-slot { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-3); width: 96px; height: var(--bn-control-h-lg); border-radius: var(--bn-r); }
+.sell .kbd, .undo .kbd { color: inherit; border-color: currentColor; }
 .sell { background: var(--bn-accent); color: var(--bn-on-accent); box-shadow: var(--bn-shadow-1), inset 0 1px 0 rgba(255,255,255,0.3); }
 .sell:hover { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
 .sell:hover svg { transform: scale(1.12); }
 .sell svg { transition: transform var(--bn-t) var(--bn-ease-out); }
 .undo { box-shadow: inset 0 0 0 2px var(--bn-accent); color: var(--bn-accent); }
 .undo:hover { background: var(--bn-accent); color: var(--bn-on-accent); }
+.copy.is-gone { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
 .copy.is-gone .place, .copy.is-gone .nb, .copy.is-gone .nb .rest { color: var(--bn-ink-3); }
 
-.where { grid-area: where; display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; column-gap: var(--bn-2); row-gap: var(--bn-0-5); margin-top: var(--bn-1); }
+.where { grid-area: where; display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; column-gap: var(--bn-2); row-gap: 0; }
 .end-w { grid-row: 1 / 3; align-self: center; font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink-3); }
 .end-w.front { grid-column: 3; text-align: right; }
-.boxstrip { grid-column: 2; grid-row: 1; display: flex; min-width: 0; gap: var(--bn-0-5); height: 22px; }
+/* the strip keeps a lane under it for the mark, so the mark never crosses a section's number */
+.boxstrip { grid-column: 2; grid-row: 1; display: flex; min-width: 0; gap: var(--bn-0-5); height: 26px; padding-bottom: var(--bn-1-5); }
 .seg { position: relative; flex-basis: 0; min-width: 20px; display: grid; place-items: center; border-radius: var(--bn-r-xs); box-shadow: inset 0 0 0 1px var(--bn-line-strong); font-size: var(--bn-fs-md); font-weight: 700; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; line-height: 1; }
-.seg.here { background: var(--bn-accent-tint-2); box-shadow: inset 0 0 0 1px var(--bn-accent); color: var(--bn-ink); }
-/* the place inside the section: on the lower edge, under the figure and never through it */
-.seg .mk { position: absolute; bottom: -2px; width: 10px; height: 4px; margin-left: -5px; border-radius: var(--bn-r-full); background: var(--bn-accent); }
-.ruler { grid-column: 2; grid-row: 2; position: relative; height: 32px; border-radius: var(--bn-r-sm); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
+/* where the card is, in light, not in the press color: cyan (blue in light) is only what he can press */
+.seg.here { background: var(--mark); box-shadow: none; color: var(--mark-ink); }
+.seg .mk { position: absolute; bottom: -5px; width: 10px; height: 3px; margin-left: -5px; border-radius: var(--bn-r-full); background: var(--mark); }
+.ruler { grid-column: 2; grid-row: 2; position: relative; height: 28px; border-radius: var(--bn-r-sm); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
 .tk { position: absolute; bottom: 0; width: 1px; height: var(--bn-1); background: var(--bn-line-strong); }
 .tk.major { height: var(--bn-2); background: var(--bn-ink-3); }
 .tk-n, .edge { position: absolute; top: 45%; transform: translateY(-50%); font-size: var(--bn-fs-md); line-height: 1; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 .tk-n { transform: translate(-50%, -50%); }
-.cell { position: absolute; top: 0; bottom: 0; min-width: 4px; background: var(--bn-accent-tint-2); box-shadow: inset 0 0 0 1px var(--bn-accent); border-radius: var(--bn-r-xs); }
-.pinline { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1.5px; border-radius: var(--bn-r-full); background: var(--bn-accent); }
-.pin { position: absolute; top: 50%; transform: translate(-50%, -50%); min-width: 34px; height: 26px; display: grid; place-items: center; padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--bn-accent); color: var(--bn-on-accent); font-size: var(--bn-fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cell { position: absolute; top: 0; bottom: 0; min-width: 4px; background: color-mix(in srgb, var(--mark) 24%, transparent); box-shadow: inset 0 0 0 1px var(--mark); border-radius: var(--bn-r-xs); }
+.pinline { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1.5px; border-radius: var(--bn-r-full); background: var(--mark); }
+.pin { position: absolute; top: 50%; transform: translate(-50%, -50%); min-width: 34px; height: 26px; display: grid; place-items: center; padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--mark); color: var(--mark-ink); font-size: var(--bn-fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
 .foot-row { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-3); }
 .foot-row .picknav { margin-left: auto; }
 .spares { display: inline-flex; align-items: center; gap: var(--bn-2); height: var(--bn-control-h); padding: 0 var(--bn-3); border-radius: var(--bn-r); font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink-2); }
@@ -729,10 +743,8 @@ button.sect:hover { background: var(--bn-hover); }
 .spares[aria-expanded='true'] svg { transform: rotate(180deg); }
 .picknav { display: flex; align-items: center; gap: var(--bn-2); }
 
-/* light has its own ground and paper: the open card lies on a desk, each copy is a white slip */
-:root:not([data-theme='dark']) .hero-body { background: var(--bn-surface-2); }
-:root:not([data-theme='dark']) .copy { background: var(--bn-surface); box-shadow: var(--bn-shadow-1), 0 0 0 1px var(--bn-line); }
-:root:not([data-theme='dark']) .nb .end { background: var(--bn-surface-2); }
+/* light: the card and its white slips lie on the gray desk */
+:root:not([data-theme='dark']) .copy:not(.is-gone) { box-shadow: var(--bn-shadow-2); }
 
 .bill { position: absolute; left: 50%; top: 50%; color: var(--bn-ok); pointer-events: none; animation: bill var(--bn-t-draw) var(--bn-ease-out) forwards; animation-delay: calc(var(--i) * var(--bn-stagger)); opacity: 0; }
 @keyframes bill { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(var(--rot)); } }
@@ -747,39 +759,40 @@ button.sect:hover { background: var(--bn-hover); }
 
 /* the pressed picture, whole */
 .lightbox { position: fixed; inset: 0; z-index: var(--bn-z-overlay); display: grid; place-items: center; background: rgba(0,0,0,0.82); cursor: zoom-out; }
-.lightbox img { width: auto; height: min(92vh, 92vw * 461 / 330); aspect-ratio: 330 / 461; object-fit: contain; border-radius: var(--bn-r-xl); }
+.lightbox img { width: auto; height: min(92vh, 92vw * 461 / 330); aspect-ratio: 330 / 461; object-fit: contain; border-radius: var(--bn-r-xs); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2); }
 .toast { position: fixed; left: 50%; bottom: var(--bn-6); transform: translateX(-50%); z-index: var(--bn-z-toast); display: flex; align-items: center; gap: var(--bn-4); padding: var(--bn-3) var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-surface-3); box-shadow: var(--bn-shadow-3), 0 0 0 1px var(--bn-line-strong); font-size: var(--bn-fs-md); font-weight: 600; white-space: nowrap; }
 
 /* ==== 820 wide: the same parts, two narrower columns; the photo moves beside the card's name ==== */
 @container app (max-width: 900px) {
   .page { padding: var(--bn-page-top) var(--bn-5) var(--bn-3); }
-  .bar, .body { --col: 268px; --col-gap: var(--bn-4); }
+  .body { --col: 268px; --col-gap: var(--bn-4); }
   .pop:not(.pop-right) { width: 268px; }
-  .head { column-gap: var(--bn-6); }
-  .figs { column-gap: var(--bn-5); }
+  .head { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'title acts' 'figs figs'; }
   .search .kbd { display: none; }
+  .hero-text h2 .rest { display: block; margin-left: 0; }
 }
 @container pane (max-width: 640px) {
   #open-card { display: grid; grid-template-columns: 136px minmax(0, 1fr); grid-template-areas: 'photo head' 'copies copies'; gap: var(--bn-3); padding: var(--bn-3); }
   .hero-body { display: contents; }
   .photo { grid-area: photo; }
   .hero-head { grid-area: head; grid-template-columns: minmax(0, 1fr); align-content: space-between; border: 0; padding: 0; }
-  .hero-text h2 { font-size: var(--bn-fs-2xl); }
+  .hero-text h2 { font-size: var(--bn-fs-3xl); }
   .hero-figs { flex-direction: column; }
   .bf { flex-direction: row; align-items: baseline; justify-content: space-between; min-width: 0; padding: var(--bn-1-5) 0; border-top: 1px solid var(--bn-line); }
   .bf + .bf { border-left: 0; padding-left: 0; margin-left: 0; }
   .bf .v { font-size: var(--bn-fs-2xl); }
   .copies { grid-area: copies; }
-  .copy { padding: var(--bn-1-5) var(--bn-3); }
   .place, .nb { font-size: var(--bn-fs-lg); }
-  .place b { font-size: var(--bn-fs-2xl); }
-  .copy { grid-template-areas: 'place place' 'nb act' 'where where'; column-gap: var(--bn-2); }
-  .nb { column-gap: var(--bn-1-5); }
+  .place b, .place b.long { font-size: var(--bn-fs-4xl); }
+  .place { column-gap: var(--bn-1); }
+  .place span + span::before { margin-right: var(--bn-1); }
+  .nb { column-gap: var(--bn-1); }
   .act { gap: var(--bn-1); }
   .pick b { font-size: var(--bn-fs-2xl); }
   .where { grid-template-columns: 32px minmax(0, 1fr) 32px; column-gap: var(--bn-1); }
   .seg { min-width: 16px; }
-  .sell, .undo, .sold-slot { width: 52px; height: var(--bn-control-h); }
+  .sell, .undo, .sold-slot { width: 56px; height: var(--bn-control-h-lg); }
+  .sell .kbd, .undo .kbd { display: none; }
 }
 </style>
 <script>
@@ -839,6 +852,8 @@ const P = {
 };
 const ic = (n, s = 16, w = 1.75) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/* a list of buyers wraps between names, never inside one */
+const nameList = (names) => names.map((n, i) => `<span class="paren">${esc(n)}${i < names.length - 1 ? ',' : ''}</span>`).join(' ');
 const src = (p) => `real-cards/photos/${p}.jpg`;
 
 /* ---------------------------------------------------------------- data */
@@ -867,7 +882,7 @@ function fresh(state) {
     menu: null, paste: false, standdown: false, statusOpen: false, fetched: '', cutoff: TODAY, walkTop: 0, walkFree: false
   };
   plan();
-  if (state === 'several') S.folded = new Set(S.plan.slice(3).map((s) => s.key));
+  if (state === 'several') S.folded = new Set(S.plan.slice(1, 3).map((s) => s.key));
   if (state === 'done') { const r = rows()[0]; const c = hereCopies(r)[0]; S.sales.push({ key: c.key, card: r.card, buyer: S.selected, sect: r.sect }); }
 }
 
@@ -948,6 +963,7 @@ function headHtml() {
   const sum = (f) => open.reduce((a, n) => a + f(n), 0);
   const shown = listNames().length;
   const cut = shown !== open.length;
+  const walking = S.ticked.size > 0;
   return `<header class="head">
     <h1>${ic('cart', 22)}Orders</h1>
     <div class="figs">
@@ -959,29 +975,24 @@ function headHtml() {
       ${fig(sum(toPickOf), 'To Pick')}
       ${fig(sum(nbOf), 'Not in Boxes')}
     </div>
+    <div class="head-acts">
+      <button class="btn ${S.menu === 'add' ? 'is-open' : ''}" data-a="add" id="add-orders" aria-haspopup="dialog" aria-expanded="${S.menu === 'add'}">${ic('plus')}Add Orders</button>
+      <button class="btn" data-a="pullpage" id="cards-to-pull">${ic('hand')}Cards to Pull</button>
+      <button class="btn walk-start ${walking ? '' : 'btn-primary'}" data-a="walkall" aria-pressed="${walking}" id="walk-btn">${ic(walking ? 'x' : 'play')}${walking ? 'Stop Walk' : 'Start Walk'}<span class="kbd" aria-hidden="true">W</span></button>
+      ${S.menu === 'add' ? addHtml() : ''}
+    </div>
   </header>`;
 }
 
-function barHtml() {
+function listToolsHtml() {
   /* one for each hide that takes a row away now */
   const open = openNames();
   const badge = (S.hideUnpull && open.some(isUnpull) ? 1 : 0) + (S.hideUnknown && open.some((n) => UNKNOWN.has(n)) ? 1 : 0);
-  const walking = S.ticked.size > 0;
-  return `<div class="bar" id="bar">
-    <div class="bar-list">
+  return `<div class="bar-list">
       <label class="search">${ic('search')}<input id="q" type="text" placeholder="Buyer or order…" aria-label="Search Buyers" value="${esc(S.query)}"><span class="kbd">/</span></label>
       <button class="btn ${S.filterOpen ? 'is-open' : ''}" data-a="filter" id="filter-btn" aria-haspopup="dialog" aria-expanded="${S.filterOpen}">${ic('filter')}Filter${badge ? `<span class="btn-badge">${badge}</span>` : ''}</button>
       ${S.filterOpen ? popHtml() : ''}
-    </div>
-    <div class="bar-acts">
-      <button class="btn walk-start ${walking ? '' : 'btn-primary'}" data-a="walkall" aria-pressed="${walking}" id="walk-btn">${ic(walking ? 'x' : 'play')}${walking ? 'Stop Walk' : 'Start Walk'}<span class="kbd" aria-hidden="true">W</span></button>
-      <div class="bar-store">
-        <button class="btn ${S.menu === 'add' ? 'is-open' : ''}" data-a="add" id="add-orders" aria-haspopup="dialog" aria-expanded="${S.menu === 'add'}">${ic('plus')}Add Orders</button>
-        <button class="btn" data-a="pullpage" id="cards-to-pull">${ic('hand')}Cards to Pull</button>
-        ${S.menu === 'add' ? addHtml() : ''}
-      </div>
-    </div>
-  </div>`;
+    </div>`;
 }
 
 const tickRow = (a, v, on, label, n, cls = '') => `<button class="prow ${cls}" data-a="${a}" data-v="${v}" aria-pressed="${on}"><span class="pv">${label}</span><span class="pn">${n}</span><span class="pm"><span class="box">${ic('check', 11, 3)}</span></span></button>`;
@@ -1050,7 +1061,8 @@ function whoHtml() {
     : !pick && !nb ? `<span class="pill">${ic('check', 12)}Done</span>`
     : !nb ? `<span class="pill pill-ok">${ic('check', 12)}Ready</span>`
     : soldFor(n) ? '<span class="pill pill-warn">Partly Picked</span>' : `<span class="pill pill-warn">${ic('box', 12)}Short</span>`;
-  const figs = [pick ? fig(pick, 'To Pick') : '', nb ? fig(nb, 'Not in Boxes') : '', sold ? fig(sold, 'Sold') : ''].join('');
+  const nbFig = !nb ? '' : missingOf(n).length ? `<button class="fig fig-press" data-a="miss" aria-expanded="${S.missingOpen}"><b>${nb}</b><span>Not in Boxes</span>${ic('chevronDown', 14)}</button>` : fig(nb, 'Not in Boxes');
+  const figs = [pick ? fig(pick, 'To Pick') : '', nbFig, sold ? fig(sold, 'Sold') : ''].join('');
   return `<div class="who">
     <div class="who-top"><h2 id="buyer-name">${esc(n)}</h2>${pill}</div>
     <p class="who-order">Order <span class="mono">${orderNo(n)}</span><button class="iconbtn ${S.menu === 'manage' ? 'is-open' : ''}" data-a="manage" aria-haspopup="dialog" aria-expanded="${S.menu === 'manage'}" aria-label="Manage This Buyer's Orders" title="Manage">${ic('settings')}</button></p>
@@ -1083,20 +1095,21 @@ function walkHtml() {
         const c = CARD.get(r.card), done = rowDone(r);
         const live = hereCopies(r).filter((x) => !isSold(x.key));
         const either = !done && live.length > r.n - soldOfRow(r);
-        const forWho = multi ? walkNames().filter((n) => linesOf(n).some((l) => l.card === r.card)).join(', ') : '';
+        const forWho = multi ? walkNames().filter((n) => linesOf(n).some((l) => l.card === r.card)) : [];
         stops += `<button class="wrow ${done ? 'is-done' : ''}" data-a="row" data-v="${r.key}" ${r.key === curRow().key ? 'aria-current="true"' : ''}>
           ${done ? '' : `<span class="slots">${live.map((x) => `<span>#${placeNow(x).card}</span>`).join('')}</span>`}
           <span class="ct">${done ? ic('check', 16, 2.5) : ''}${either ? '<small>either</small>' : ''}${r.n}</span>
-          <span class="nm">${esc(c.name)}</span>
-          ${forWho ? `<span class="for">${esc(forWho)}</span>` : ''}</button>`;
+          <span class="nm">${nameParts(c.name)}</span>
+          ${forWho.length ? `<span class="for">${nameList(forWho)}</span>` : ''}</button>`;
       }
     }
     if (miss.length) {
       const total = miss.reduce((a, m) => a + m.qty, 0);
-      /* the figure above already says how many, so the heading says it only while folded */
-      stops += `<button class="sect" data-a="miss" aria-expanded="${S.missingOpen}">${ic('chevronDown', 14)}Not in Boxes${S.missingOpen && !multi ? '' : `<span class="n">${total}</span>`}</button>`;
+      /* one buyer's figure above is the heading of these rows; a walk has no such figure, so it takes a heading */
+      if (multi) stops += `<button class="sect" data-a="miss" aria-expanded="${S.missingOpen}">${ic('chevronDown', 14)}Not in Boxes<span class="n">${total}</span></button>`;
+      else if (S.missingOpen && stops) stops += '<div class="miss-sep" role="separator"></div>';
       if (S.missingOpen) stops += miss.map((m) => `<div class="miss">${m.photo ? `<img src="${src(m.photo)}" alt="">` : `<span class="noart">${ic('box')}</span>`}
-        <span style="min-width:0"><div class="nm">${esc(m.name)}</div><div class="why">${m.sealed ? 'Sealed, picked by hand' : 'None left'}</div></span><span class="ct">${m.qty}</span></div>`).join('');
+        <span style="min-width:0"><div class="nm">${nameParts(m.name)}</div><div class="why">${m.sealed ? 'Sealed, picked by hand' : 'None left'}</div></span><span class="ct">${m.qty}</span></div>`).join('');
     }
     if (stops) body = `<div class="walkbox"><div class="stops" id="stops">${stops}</div><div class="listfoot" id="walk-foot" hidden></div></div>`;
   }
@@ -1126,7 +1139,9 @@ const AGE = PRICES.age.replace(/^read /, '').replace(' min ago', 'm ago');
 
 /* One picture per card, for the pane, the walk's row of cards and the large view. A copy that lost an edge shows
    another copy of the same print that did not; where every copy lost one, it shows its own and says so. */
-const UNNAMED_CUT = new Set(['1/703', '4/984']); /* the card data misses these two */
+/* photos that lost an edge and that the card data does not mark, found by eye on a sheet of every photo shown */
+const UNNAMED_CUT = new Set(['1/703', '4/984', '1/700', '1/713', '1/707', '3/58', '3/638', '4/47', '3/118', '4/959', '1/663',
+  '3/273', '3/108', '1/57', '3/214', '3/216', '6/509', '6/510']);
 const lost = (p) => p.cut || UNNAMED_CUT.has(p.photo);
 const whole = (c) => c.places.find((p) => !lost(p) && p.photo !== c.photo) || c.places.find((p) => !lost(p));
 function pictureOf(c, copy) {
@@ -1143,9 +1158,10 @@ function shownPicture() {
 function nameParts(n) {
   const at = n.search(/, | \(/);
   if (at < 1) return esc(n);
-  return `${esc(n.slice(0, at))}<span class="rest">${esc(n.slice(at)).replace(/\([^)]*\)/, '<span class="paren">$&</span>')}</span>`;
+  /* a print's bracket stays on one line */
+  return `${esc(n.slice(0, at))}<span class="rest">${esc(n.slice(at).replace(/^, /, '').trim()).replace(/\([^)]*\)/, '<span class="paren">$&</span>')}</span>`;
 }
-const HERE = `<svg class="i" width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 5V1h4 M13 13v4H9"/><rect x="4" y="4.5" width="6" height="9" rx="1" fill="var(--bn-accent)" stroke="none"/></svg>`;
+const HERE = `<svg class="i" width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 5V1h4 M13 13v4H9"/><rect x="4" y="4.5" width="6" height="9" rx="1" fill="var(--mark)" stroke="none"/></svg>`;
 
 function boxStrip(c, sold) {
   const box = PULL.boxes.find((b) => b.name === c.box);
@@ -1156,10 +1172,10 @@ function boxStrip(c, sold) {
 function ruler(c, sold) {
   const now = placeNow(c), of = now.of;
   const at = (k) => (k - 0.5) / of * 100;
-  const step = of <= 60 ? 10 : of <= 100 ? 20 : 25;
+  const [pitch, every] = of <= 100 ? [5, 10] : [10, 50];
   let t = '';
-  for (let k = 5; k <= of; k += 5) {
-    const major = k % step === 0;
+  for (let k = pitch; k < of; k += pitch) {
+    const major = k % every === 0;
     t += `<span class="tk ${major ? 'major' : ''}" style="left:${at(k)}%"></span>`;
     if (major && (sold || Math.abs(at(k) - at(now.card)) > 9) && at(k) > 8 && at(k) < 87) t += `<span class="tk-n" style="left:${at(k)}%">${k}</span>`;
   }
@@ -1176,12 +1192,17 @@ function copyHtml(r, c, i) {
   const closed = rowDone(r);
   const where = `${c.box}, Section ${c.section}, ${sold ? 'sold card' : `Card ${now.card}`}`;
   let act = '';
-  if (sold && newest) act = `<span class="kbd" aria-hidden="true">U</span><button class="undo" data-a="undo" data-v="${c.key}" aria-label="Undo sale: ${where}" title="Undo sale (U)">${ic('undo', 20, 2)}</button>`;
+  if (sold && newest) act = `<button class="undo" data-a="undo" data-v="${c.key}" aria-label="Undo sale: ${where}" title="Undo sale (U)">${ic('undo', 22, 2)}<span class="kbd" aria-hidden="true">U</span></button>`;
   else if (sold) act = `<span class="sold-slot"><span class="pill pill-ok">${ic('check', 12)}Sold</span></span>`;
-  else if (!closed) act = `${i < 9 ? `<span class="kbd" aria-hidden="true">${i + 1}</span>` : ''}<button class="sell" data-a="sell" data-v="${c.key}" aria-label="Mark Sold: ${where}" title="Mark Sold${i < 9 ? ` (${i + 1})` : ''}">${ic('sold', 24, 2.25)}</button>`;
-  const side = (nb, dir) => nb ? `<span class="side">${dir === 'back' ? '<span class="ar">← </span>' : ''}${nameParts(nb.name)}${dir === 'front' ? '<span class="ar">\u00a0→</span>' : ''}</span>` : `<span class="end">${dir === 'back' ? 'Back of Box' : 'Front of Box'}</span>`;
+  else if (!closed) act = `<button class="sell" data-a="sell" data-v="${c.key}" aria-label="Mark Sold: ${where}" title="Mark Sold${i < 9 ? ` (${i + 1})` : ''}">${ic('sold', 26, 2.25)}${i < 9 ? `<span class="kbd" aria-hidden="true">${i + 1}</span>` : ''}</button>`;
+  const side = (nb, dir) => {
+    if (!nb) return `<span class="end ${dir}">${dir === 'back' ? 'Back of Box' : 'Front of Box'}</span>`;
+    const [name, rest = ''] = nameParts(nb.name).split('<span class="rest">');
+    const arrow = dir === 'front' ? '<span class="ar">\u00a0→</span>' : '';
+    return `<span class="side ${dir}">${dir === 'back' ? '<span class="ar">← </span>' : ''}${name}${rest ? `<span class="rest">${rest.replace(/<\/span>$/, '')}${arrow}</span>` : arrow}</span>`;
+  };
   return `<li class="copy ${sold ? 'is-gone' : ''}" data-copy="${c.key}">
-    <p class="place"><span>${c.box}</span><span>Section ${c.section}</span>${sold ? '' : `<span class="card-no">Card <b>${now.card}</b> of ${now.of}</span>`}</p>
+    <p class="place"><span>${c.box}</span><span>Section ${c.section}</span>${sold ? '' : `<span class="card-no">Card <b class="${now.card > 99 ? 'long' : ''}">${now.card}</b> of ${now.of}</span>`}</p>
     <p class="nb">${side(c.back, 'back')}<span class="here">${sold ? '' : HERE}</span>${side(c.front, 'front')}</p>
     <div class="act">${act}</div>
     <div class="where"><span class="end-w">Back</span>${boxStrip(c, sold)}${ruler(c, sold)}<span class="end-w front">Front</span></div>
@@ -1218,12 +1239,12 @@ function paneHtml() {
   const forWho = walkNames().length > 1 ? walkNames().filter((n) => linesOf(n).some((l) => l.card === r.card)) : [];
   /* A finished walk or buyer is already said on the buyer card. */
   const pickHtml = left === 0 ? (walkDone() ? '' : `<b class="done">${ic('check', 22, 2.5)}Picked</b>`)
-    : `<b id="pick">Pick ${total}</b>${hereLeft < total ? `<span class="here">${hereLeft} here</span>` : ''}${forWho.length ? `<span class="for">For ${esc(forWho.join(', '))}</span>` : ''}`;
+    : `<b id="pick">Pick ${total}</b>${hereLeft < total ? `<span class="here">${hereLeft} here</span>` : ''}${forWho.length ? `<span class="for">For ${nameList(forWho)}</span>` : ''}`;
   return `<div class="card-col">${stripHtml()}
-    <section class="panel" id="open-card">
+    <section id="open-card">
       <div class="hero-head" id="card-head">
         <div class="hero-text">
-          <h2>${esc(c.name)}</h2>
+          <h2>${nameParts(c.name)}</h2>
           <p class="meta"><span class="mono">${c.number}</span><span>${c.set}</span><span>${c.game}</span>${c.foil ? `<span class="pill pill-outline">${ic('sparkles', 12)}Foil</span>` : ''}<span class="pill pill-outline">${c.rarity}</span></p>
         </div>
         <div class="hero-figs">
@@ -1234,7 +1255,7 @@ function paneHtml() {
       </div>
       <div class="hero-body">
         <div class="photo">
-          <button data-a="zoom" aria-label="Show ${esc(c.name)} larger"><img src="${src(pic.photo)}" alt="${esc(c.name)}"></button>
+          <button data-a="zoom" data-v="${pic.photo}" aria-label="Show ${esc(c.name)} larger"><img src="${src(pic.photo)}" alt="${esc(c.name)}"></button>
           ${pic.note ? `<p>${pic.note}</p>` : ''}
         </div>
         <div class="copies">
@@ -1261,7 +1282,7 @@ function railHtml() {
 
 /* The buyer's card and the list share the height of the view. The list keeps six rows; the walk scrolls first.
    Each shows whole rows and says how many stand above and below. */
-const KEEP = 6, PAD = 16, FOOT = 28, GAP = 16;
+const KEEP = 6, PAD = 16, FOOT = 28, GAP = 12;
 const rowH = () => document.querySelector('.brow')?.offsetHeight || 34;
 
 function footHtml(foot, above, below, act) {
@@ -1296,7 +1317,7 @@ function windowStops(room) {
   }
   let end = lastFrom(start);
   /* never end on a section's name with none of its rows under it */
-  while (end > start && all[end].matches('.sect') && all[end].getAttribute('aria-expanded') !== 'false') end--;
+  while (end > start && (all[end].matches('.miss-sep') || all[end].matches('.sect') && all[end].getAttribute('aria-expanded') !== 'false')) end--;
   S.walkTop = start;
   stops.style.maxHeight = `${bottom(end) - topOf(all[start], stops)}px`;
   stops.scrollTop = topOf(all[start], stops);
@@ -1314,12 +1335,13 @@ function fitStrip() {
   const n = +strip.dataset.n;
   const room = strip.clientWidth - 4;
   const each = Math.floor((room - (n - 1) * 8) / n);
-  strip.style.setProperty('--tw', `${Math.max(44, Math.min(68, each))}px`);
+  const least = room < 600 ? 52 : 60;
+  strip.style.setProperty('--tw', `${Math.max(least, Math.min(72, each))}px`);
   strip.querySelector('.rest-n')?.remove();
   const all = [...strip.children];
   all.forEach((el) => { el.hidden = false; });
-  if (each >= 44) return;
-  const seen = Math.floor((room + 8) / 52) - 1;
+  if (each >= least) return;
+  const seen = Math.floor((room + 8) / (least + 8)) - 1;
   const cur = all.findIndex((el) => el.classList.contains('is-current'));
   const from = Math.max(0, Math.min(n - seen, cur - seen + 2));
   all.forEach((el, i) => { el.hidden = i < from || i >= from + seen; });
@@ -1337,20 +1359,19 @@ function fitPhoto() {
   hero.style.gridTemplateColumns = '';
   if (getComputedStyle(hero).display !== 'grid') return;
   const cap = hero.querySelector('.photo p');
-  const room = window.innerHeight - (hero.getBoundingClientRect().top + window.scrollY) - 38 - (cap ? cap.offsetHeight + 8 : 0);
-  hero.style.gridTemplateColumns = `${Math.max(320, Math.min(400, Math.floor(room * 330 / 461)))}px minmax(0, 1fr)`;
+  const room = window.innerHeight - (hero.getBoundingClientRect().top + window.scrollY) - 16 - (cap ? cap.offsetHeight + 8 : 0);
+  hero.style.gridTemplateColumns = `${Math.max(320, Math.min(440, Math.floor(room * 330 / 461)))}px minmax(0, 1fr)`;
 }
 
 function fit() {
   fitName(); fitStrip(); fitPhoto();
   const walk = document.getElementById('buyer-card'), list = document.getElementById('buyers');
-  const body = document.querySelector('.body');
   if (!walk) return;
-  const avail = window.innerHeight - (body.getBoundingClientRect().top + window.scrollY) - 12;
+  const avail = window.innerHeight - (walk.getBoundingClientRect().top + window.scrollY) - 12;
   const stops = document.getElementById('stops');
   const ROW = rowH();
   const count = list ? list.children.length : 0;
-  const keep = Math.min(count, ROW > 34 ? KEEP - 1 : KEEP);
+  const keep = Math.min(count, ROW > 34 || S.ticked.size > 1 ? KEEP - 1 : KEEP);
   const listLeast = list ? keep * ROW + PAD + (count > keep ? FOOT : 0) : 66;
   if (stops) {
     stops.style.maxHeight = '';
@@ -1389,7 +1410,7 @@ function render() {
   const scroll = document.getElementById('buyers')?.scrollTop ?? 0;
   document.getElementById('app').classList.toggle('is-narrow', S.state === 'narrow');
   document.getElementById('rail').innerHTML = railHtml();
-  document.getElementById('page').innerHTML = `${headHtml()}${barHtml()}<div class="body"><div class="col-left">${walkHtml()}${listHtml()}</div>${paneHtml()}</div>${S.zoom ? `<div class="lightbox" data-a="unzoom"><img src="${src(shownPicture().photo)}" alt="${esc(CARD.get(curRow().card).name)}"></div>` : ''}`;
+  document.getElementById('page').innerHTML = `${headHtml()}<div class="body"><div class="col-left">${listToolsHtml()}${walkHtml()}${listHtml()}</div>${paneHtml()}</div>${S.zoom ? `<div class="lightbox" data-a="unzoom"><img src="${src(S.zoom)}" alt="${esc(CARD.get(curRow().card).name)}"></div>` : ''}`;
   const list = document.getElementById('buyers'); if (list) list.scrollTop = scroll;
   fit();
   if (keep) { const q = document.getElementById('q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
@@ -1451,7 +1472,16 @@ document.addEventListener('click', (e) => {
   else if (a === 'row') { S.current = v; S.folded.delete(v.split('@')[1]); S.walkFree = false; render(); }
   else if (a === 'sect') { S.folded.has(v) ? S.folded.delete(v) : S.folded.add(v); S.walkFree = true; render(); }
   else if (a === 'foldall') { S.folded = S.folded.size ? new Set() : new Set(S.plan.map((s) => s.key)); S.walkTop = 0; S.walkFree = true; render(); }
-  else if (a === 'miss') { S.missingOpen = !S.missingOpen; S.walkFree = true; render(); }
+  else if (a === 'miss') {
+    const st = document.getElementById('stops'), first = st?.querySelector('.miss');
+    const seen = first && topOf(first, st) >= st.scrollTop - 2 && topOf(first, st) + first.offsetHeight <= st.scrollTop + st.clientHeight + 2;
+    S.missingOpen = !(S.missingOpen && seen); S.walkFree = true; render();
+    const now = document.getElementById('stops');
+    if (S.missingOpen && now?.style.maxHeight) {
+      const all = [...now.children], i = all.findIndex((x) => x.matches('.miss'));
+      if (i >= 0) { S.walkTop = all[i - 1]?.matches('.sect, .miss-sep') ? i - 1 : i; render(); }
+    }
+  }
   else if (a === 'walkpage') {
     const st = document.getElementById('stops'), all = [...st.children], to = st.scrollTop + st.clientHeight;
     let next;
@@ -1471,7 +1501,7 @@ document.addEventListener('click', (e) => {
   else if (a === 'status') toast('Every status shows');
   else if (a === 'showall') { S.hideUnpull = false; S.hideUnknown = false; S.query = ''; render(); }
   else if (a === 'clear') { S.query = ''; render(); }
-  else if (a === 'zoom') { S.zoom = true; render(); }
+  else if (a === 'zoom') { S.zoom = v; render(); }
   else if (a === 'unzoom') { S.zoom = false; render(); }
   else if (a === 'theme') { const dark = document.documentElement.dataset.theme !== 'dark'; location.hash = `s=${S.state}&t=${dark ? 'dark' : 'light'}`; }
   else if (a === 'add') { S.menu = S.menu === 'add' ? null : 'add'; S.filterOpen = false; S.fetched = ''; render(); }
