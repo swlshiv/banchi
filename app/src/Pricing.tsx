@@ -3381,7 +3381,7 @@ export function Pricing() {
     /* IN THE DEFAULT ORDER A ROW WHOSE COPIES HAVE ALL LEFT THE BOX SITS BELOW THE REST of its group
        (spec 7b-29), AS THE LOAD FOUND IT: a re-read that finds the last copy pulled moves no row (D313, D181).
        A header sort ignores it; no `on_hand` figure means nothing sinks. */
-    const sunk = (row: MergedSku) => (arrival?.key === loadKey ? arrival.sunk.has(row.sku) : row.on_hand === 0)
+    const sunk = (row: MergedSku) => (row.on_hand === 0)
     const gone = (row: MergedSku) => (sort.key === 'arranged' && sunk(row) ? 1 : 0)
     const sorted = [...shown].sort(
       (a, b) => gone(a) - gone(b) || (sort.key === 'arranged' ? 0 : by(a, b)) || place(a) - place(b),
