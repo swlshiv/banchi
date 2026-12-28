@@ -378,6 +378,8 @@ const PLACES = [
 let layerOnTop: HTMLElement | null = null
 /** A card that floats over the page and is no layer (`keepToastsOffCard`). It counts while no layer is open. */
 let floatingCard: HTMLElement | null = null
+/** The field that card stands beside. He types in it, so the stack keeps off it as off one of the card's presses. */
+let cardField: () => HTMLElement | null = () => null
 /** What the stack keeps off now: the layer, else the card. */
 let panelOnTop: HTMLElement | null = null
 const panelWatchers = new Set<(panel: HTMLElement | null) => void>()
@@ -394,10 +396,11 @@ export function keepToastsOff(panel: HTMLElement | null): void {
   tellPanel()
 }
 
-/** A floating card that takes no focus and no Escape of the stack's says it is on screen. Its style must say when it
- *  moves. Returns the call that takes it back. */
-export function keepToastsOffCard(card: HTMLElement): () => void {
+/** A floating card that takes no focus and no Escape of the stack's says it is on screen. `field` reads the field it
+ *  stands beside now. Its style must say when it moves. Returns the call that takes it back. */
+export function keepToastsOffCard(card: HTMLElement, field: () => HTMLElement | null): () => void {
   floatingCard = card
+  cardField = field
   tellPanel()
   return () => {
     if (floatingCard !== card) return
@@ -409,6 +412,10 @@ export function keepToastsOffCard(card: HTMLElement): () => void {
 /** A popover or a floating card: no scrim, no body and no foot, and it moves with its anchor. */
 function floats(panel: HTMLElement): boolean {
   return panel === floatingCard || panel.matches('.bn-popover')
+}
+
+function fieldOf(panel: HTMLElement): HTMLElement | null {
+  return panel === floatingCard ? cardField() : null
 }
 
 function crosses(a: DOMRect, b: DOMRect): boolean {
@@ -481,6 +488,8 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null,
     const side = [...(document.querySelector('.bn-side')?.querySelectorAll(PRESS) ?? [])]
     outside += side.filter((el) => over(el.getBoundingClientRect()) && el.getBoundingClientRect().width > 0 && painted(el)).length
   }
+  const field = fieldOf(panel)
+  if (field !== null && over(field.getBoundingClientRect()) && painted(field)) outside += 1
   /* In one cell the newest standing toast is in front of the others there. One that stands apart is not behind it.
      A screen's own rule may make its column one cell, with no `data-cell`, so the cell is read off the style. */
   const behind = [...stack.querySelectorAll('.bn-toast:not([data-leaving], [data-apart])')].slice(0, -1)
@@ -517,9 +526,9 @@ function holdGutter(body: HTMLElement | null): void {
   if (body !== null && canScroll(body)) body.style.scrollbarGutter = 'stable'
 }
 
-/** Leaves the stack where it stands, when only what the panel or a message holds has changed and the place covers no
- *  title, no press and no live Undo: a dialog that grows brings its choices under a stack that stays. The body gets the
- *  room that the place needs now. False when the place no longer serves. */
+/** Leaves the stack where it stands, when only what the panel holds or the size of a message has changed and the place
+ *  covers no title, no press and no live Undo: a dialog that grows brings its choices under a stack that stays. The body
+ *  gets the room that the place needs now. False when the place no longer serves. */
 function keepPlace(stack: HTMLElement, panel: HTMLElement): boolean {
   const body = panel.querySelector<HTMLElement>(BODY)
   holdGutter(body)
@@ -560,7 +569,9 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   const bounds = panel.getBoundingClientRect()
   /* A popover may be far narrower than a toast, so over one the stack keeps its own column at the window's right. */
   const popover = floats(panel)
-  const floor = popover ? bounds.top : Math.min(panel.querySelector(FOOT)?.getBoundingClientRect().top ?? bounds.bottom, bounds.bottom)
+  /* A card under its row has its field over it, so the place over the card is over the field too. */
+  const top = Math.min(bounds.top, fieldOf(panel)?.getBoundingClientRect().top ?? bounds.top)
+  const floor = popover ? top : Math.min(panel.querySelector(FOOT)?.getBoundingClientRect().top ?? bounds.bottom, bounds.bottom)
   const ceiling = popover ? GAP : (body?.getBoundingClientRect().top ?? bounds.top)
   const boxesOf = (selector: string) =>
     [...(body?.querySelectorAll(selector) ?? [])]
@@ -645,9 +656,9 @@ function standAgain(stack: HTMLElement | null, panel: HTMLElement): void {
 
 /** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window changes size,
  *  when the panel ends its own animation, and when a popover or a floating card moves with its anchor. When only what
- *  the panel holds changes, or a message grows, the stack moves only where its place no longer serves (`keepPlace`). A
- *  dismissal by itself leaves the stack where it is, so the next toast is uncovered in the same place. A scroll of a
- *  panel's body never moves it. */
+ *  the panel holds changes, or a message grows or its words close, the stack moves only where its place no longer
+ *  serves (`keepPlace`). A dismissal by itself leaves the stack where it is, so the next toast is uncovered in the same
+ *  place. A scroll of a panel's body never moves it. */
 function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
   const [panel, setPanel] = useState(panelOnTop)
   const newest = useRef(0)
@@ -710,8 +721,9 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
       window.removeEventListener('resize', place)
     }
   }, [stack, panel])
-  /* A MESSAGE THAT GROWS ("What the server said" opens) may reach the panel's presses. Only growth counts: a message
-     that shrinks or goes leaves the stack where it is. */
+  /* A MESSAGE THAT GROWS ("What the server said" opens) may reach the panel's presses. Closing those words may leave
+     the stack on them, where their growth had lifted it: `toggle` says so, as it does not bubble, at the capture. A
+     message that goes leaves the stack where it is. */
   const heights = useRef(new WeakMap<Element, number>())
   useLayoutEffect(() => {
     const el = stack.current
@@ -726,7 +738,14 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
       if (grew) standAgain(el, panel)
     })
     for (const message of el.children) sizes.observe(message)
-    return () => sizes.disconnect()
+    const closed = (event: Event) => {
+      if (!(event.target as HTMLDetailsElement).open) standAgain(el, panel)
+    }
+    el.addEventListener('toggle', closed, true)
+    return () => {
+      sizes.disconnect()
+      el.removeEventListener('toggle', closed, true)
+    }
   }, [stack, panel, list])
 }
 

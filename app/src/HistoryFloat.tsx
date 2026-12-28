@@ -363,8 +363,11 @@ export function HistoryFloat({
     // of either is measured again.
   }, [anchor, wide, historyFailed, liveBeside])
 
-  /* A message that stays must not stand on the card's presses, so the toast stack keeps off it as off a popover. */
-  useLayoutEffect(() => keepToastsOffCard(cardRef.current!), [])
+  /* A message that stays must not stand on the card's presses or on the row's price field, so the toast stack keeps off
+     them as off a popover. The field is read when the stack is placed: the card moves from row to row. */
+  const anchorRef = useRef(anchor)
+  anchorRef.current = anchor
+  useLayoutEffect(() => keepToastsOffCard(cardRef.current!, () => anchorRef.current.querySelector<HTMLElement>('[data-float-price]')), [])
 
   useEffect(() => {
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
