@@ -5118,11 +5118,18 @@ for (const failed of [
   { how: 'a lost reply', fault: 'lost' as const, mayHaveReleased: true },
   { how: 'a 500', fault: 500, mayHaveReleased: true },
   { how: 'a 409', fault: 409, mayHaveReleased: false },
+  { how: 'a lost reply over a run that names no box', fault: 'lost' as const, mayHaveReleased: true, run: runRow({ box: null, box_name: null, scope: null }) },
 ]) {
   test(`release: after ${failed.how}, the toast says only what is known about the claim`, async ({ page }) => {
-    /* A claim with no run has no name on screen but its row's: the card count and the start time. */
-    await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: null })] })
+    /* A claim with no run, or whose run names no box, has no box to be called by: the message names it by the card
+       count and the start time. */
+    await open(page, {
+      claims: [claimRow({ holder_alive: false, cards: 3, run: failed.run?.run ?? null })],
+      runs: failed.run && [failed.run],
+    })
     await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => answerFault(route, { fault: failed.fault }))
+    /* The run list is read before the press, so the message is worded from the run and not from its absence. */
+    if (failed.run) await expect(page.locator('.claims-who'), 'the run of the claim was not read (control)').toContainText('No Box')
     await expect(page.locator('.claims').getByRole('button', { name: /^Unlock 3 cards/i }), 'the control does not say Unlock').toBeVisible()
     await page.locator('.claims').getByRole('button', { name: /^Unlock 3 cards/i }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: /^Unlock/ }).click()

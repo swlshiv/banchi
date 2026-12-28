@@ -3844,11 +3844,15 @@ test.describe('the Review summary band', () => {
         route.fulfill(json({ captures_root: 'captures', store: 'inventory/store.sqlite', store_exists: true, cards: 72, states: { captured: 58 }, queues: { review: 0, parked: 0 }, next_index: { '3': 15 } })),
       )
       await page.route(/\/queues$/, (route) => route.fulfill(json({ review: [], parked: [] })))
+      await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(storeDown))
       await openReview(page)
       await expect(page.locator('.review-done'), 'the card under the band counts the store (control)').toContainText('58 cards are still to be read')
       await expect(count(page, 'Waiting for a Paid Look')).toContainText('0')
-      if (sittingOpen) await expect(band(page), 'the band’s zeros name no scope').toContainText(/this sitting/i, { useInnerText: true })
-      else await expect(band(page), 'no sitting is open (control)').not.toContainText(/sitting/i, { useInnerText: true })
+      await expect(band(page), 'the unread past cost is not said (control)').toContainText('The past cost was not read.', { useInnerText: true })
+      if (sittingOpen) {
+        await expect(band(page), 'the band’s zeros name no scope').toContainText(/this sitting/i, { useInnerText: true })
+        await expect(band(page), 'the scope runs into the next sentence with no punctuation').not.toContainText(/this sitting\s+the /i, { useInnerText: true })
+      } else await expect(band(page), 'no sitting is open (control)').not.toContainText(/sitting/i, { useInnerText: true })
     })
   }
 
