@@ -1,10 +1,20 @@
 /* USE CHROME'S SIGN-IN: the one press that takes the TCGplayer sign-in from Chrome on the Mac and saves it
  * (`docs/design/session-button/`, `server/session_routes.py`). One home for the press, its states and its
- * receipt: every expiry refusal and the Add Orders sheet draw these.
+ * receipt: every refusal a sign-in fixes and the Add Orders sheet draw these. The sentence that such a
+ * refusal opens with is written here. A line that says why itself (a take-off, the capture screen's
+ * set list) draws the press beside it (`SignInPress`).
  *
- * A screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place is
- * answered in every place on that screen. No sign-in value ever reaches this file. */
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+ * A part of a screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place
+ * is answered in every place that holds that hook. Pricing holds two, the screen's and the send card's, so a
+ * screen can draw the press in more than one notice. Each press saves the same sign-in. A block that only
+ * reports what a job came to draws no press where another place does (`useSaidElsewhere`), and no second receipt
+ * (`useSavedElsewhere`), save one that warns and that no other place draws (`useReceiptElsewhere`).
+ *
+ * ONE QUESTION SAYS WHETHER A SAVE HAS SETTLED A REFUSAL (`useSavedSince`, or `answeredElsewhere` beside a
+ * press). Each place that holds a refusal asks it and keeps no mark of its own. Undo takes the save back,
+ * and the refusals it answered are said again. A save reads every screen again and asks a stopped match
+ * once more. No sign-in value ever reaches this file. */
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 
 import { Button, Notice, useTip } from './kit'
@@ -12,11 +22,14 @@ import { Icon } from './kit/Icon'
 import { SettingsGroup, SettingsOp } from './kit/settings'
 import { count } from './kit/dataRules'
 import { calendarDays, toDate } from './dates'
-import { clearToastAction, toast } from './kit/toast'
+import { clearToastAction, toast, ToastPress } from './kit/toast'
+import { rereadNow } from './afterWrite'
+import { askStoppedMatchesAgain } from './autoMatch'
 import {
   describeFailure,
   failureGotNoAnswer,
   getSession,
+  isSignInExpired,
   noAnswerToast,
   saveSession,
   SELLER_KEY_LINE,
@@ -32,12 +45,12 @@ const MAC_ONLY = 'Works on the Mac only, where Chrome holds the sign-in.'
 const KEYCHAIN = 'If the Mac asks about Chrome Safe Storage, enter the Mac’s password and choose Allow.'
 const TCGPLAYER = 'https://store.tcgplayer.com/'
 
-/** What an expired sign-in stopped, where the live read is what failed. */
-export const LIVE_EXPIRED = 'The TCGplayer sign-in has expired, so Banchi could not read what is live.'
+/** What the sign-in stopped, where the live read is what failed. */
+export const LIVE_STOPPED = 'Banchi could not read what is live'
 
-/** The two codes that mean the saved TCGplayer sign-in has expired. */
-export function isSignInExpired(code: string): boolean {
-  return code === 'order_session_expired' || code === 'tcg_session_expired'
+/** What a refusal a sign-in fixes says: why, then what it stopped. */
+export function signInTitle(code: string, stopped: string): string {
+  return `${isSignInExpired(code) ? 'The TCGplayer sign-in has expired' : 'No usable TCGplayer sign-in is saved'}, so ${stopped}.`
 }
 
 type Source = 'chrome' | 'clipboard'
@@ -59,7 +72,143 @@ export type SignIn = {
   press: (source?: Source, profile?: SessionProfile) => void
   /** Back to idle: for a refusal that is read again under the same key, such as a match's Try again. */
   reset: () => void
+  /** Was a sign-in saved after `refusal`, by a press this hook did not make? Such a refusal is not said again:
+   *  the place that pressed keeps its receipt. Ask on every render that holds the refusal. */
+  answeredElsewhere: (refusal: object) => boolean
 }
+
+/* THE SIGN-INS SAVED THIS SITTING AND STILL IN USE, oldest first, kept outside React so a screen opened
+ * afterwards knows of them. `order` numbers every save and `at` is its time on the server's clock, in seconds.
+ * A shadowed save changes nothing in use, so it is not held. */
+type Saved = { readonly order: number; readonly at: number }
+let saved: readonly Saved[] = []
+let savesMade = 0
+const savedListeners = new Set<() => void>()
+/* The number of saves made before each refusal was first asked about. */
+const savesBefore = new WeakMap<object, number>()
+
+const serverSeconds = (at: string | null) => (toDate(at)?.getTime() ?? 0) / 1000
+const newestSaved = (): Saved | undefined => saved[saved.length - 1]
+
+function holdSaved(next: readonly Saved[]): void {
+  saved = next
+  for (const listener of savedListeners) listener()
+}
+
+/** Answers the number of this save. */
+function noteSaved(answer: SessionSaved): number {
+  savesMade += 1
+  if (!answer.shadowed) holdSaved([...saved, { order: savesMade, at: serverSeconds(answer.saved_at) }])
+  return savesMade
+}
+
+/* Undo put an earlier sign-in back, saved at `inUseSince`. The save it was pressed on is out of use, and so is
+ * any made after that time: a press that repeats a sign-in keeps the older undo. */
+function noteUndone(order: number, inUseSince: string | null): void {
+  const since = serverSeconds(inUseSince)
+  holdSaved(saved.filter((one) => one.order !== order && one.at <= since))
+}
+
+function onSaved(listener: () => void): () => void {
+  savedListeners.add(listener)
+  return () => savedListeners.delete(listener)
+}
+
+const savedNow = () => saved
+
+/* The server names a later save on what it dates (`signed_in_at`), also one made before a reload or outside this
+ * page. A failed refresh step carries the server's time of its failure (`at`). A refusal this page got carries
+ * neither, so the saves are counted from the first time it is asked about. */
+function savedSince(refusal: object): boolean {
+  const { at, signed_in_at: named } = refusal as { readonly at?: number; readonly signed_in_at?: number }
+  if (named !== undefined) return true
+  const newest = newestSaved()
+  if (at !== undefined) return newest !== undefined && newest.at > at
+  const before = savesBefore.get(refusal) ?? savesMade
+  savesBefore.set(refusal, before)
+  return newest !== undefined && newest.order > before
+}
+
+/** Count the saves from now for a refusal that no screen may ask about until later. */
+export function refusedNow(refusal: object): void {
+  savesBefore.set(refusal, savesMade)
+}
+
+/** The question, for a place that holds a refusal: was a sign-in saved after it? A save draws the screen again. */
+export function useSavedSince(): (refusal: object) => boolean {
+  useSyncExternalStore(onSaved, savedNow, savedNow)
+  return savedSince
+}
+
+/** Did this page save a sign-in after `refusal`, whether or not Undo has taken it back since? A place whose re-read
+ *  drops a refusal asks it, and keeps the refusal for Undo to say again. */
+export function pageSavedSince(refusal: object): boolean {
+  return savesMade > (savesBefore.get(refusal) ?? savesMade)
+}
+
+/* WHAT THE PLACES ON SCREEN DRAW OF THE SIGN-IN NOW: its press, in a notice or a line, or a save's receipt. A block
+ * that reports what a job came to yields each to them, so it adds no second press and no second receipt. A receipt
+ * holds no press, so it never takes the block's press away. The block's own notice is not counted, or it would yield
+ * to itself. `receipts` holds the answer of each receipt, so a block can tell one save's receipt from another's. */
+const drawn: { press: number; receipts: readonly SessionSaved[] } = { press: 0, receipts: [] }
+const drawnListeners = new Set<() => void>()
+const pressesNow = () => drawn.press
+const receiptsNow = () => drawn.receipts
+
+function tellDrawn(): void {
+  for (const listener of drawnListeners) listener()
+}
+
+function onDrawn(listener: () => void): () => void {
+  drawnListeners.add(listener)
+  return () => drawnListeners.delete(listener)
+}
+
+/** Count this place while it `offers` the press. */
+export function useSaysSignIn(offers: boolean): void {
+  useLayoutEffect(() => {
+    if (!offers) return
+    drawn.press += 1
+    tellDrawn()
+    return () => {
+      drawn.press -= 1
+      tellDrawn()
+    }
+  }, [offers])
+}
+
+/** Count this place while it draws the receipt of `answer`. */
+function useDrawsReceipt(answer: SessionSaved | null): void {
+  useLayoutEffect(() => {
+    if (answer === null) return
+    drawn.receipts = [...drawn.receipts, answer]
+    tellDrawn()
+    return () => {
+      const at = drawn.receipts.indexOf(answer)
+      drawn.receipts = drawn.receipts.filter((_, index) => index !== at)
+      tellDrawn()
+    }
+  }, [answer])
+}
+
+/** Does another place on screen draw the sign-in press? */
+export function useSaidElsewhere(): boolean {
+  return useSyncExternalStore(onDrawn, pressesNow, pressesNow) > 0
+}
+
+/** Does another place on screen draw a save's receipt? */
+export function useSavedElsewhere(): boolean {
+  return useSyncExternalStore(onDrawn, receiptsNow, receiptsNow).length > 0
+}
+
+/** Does another place on screen draw the receipt of this very save? */
+export function useReceiptElsewhere(answer: SessionSaved | null): boolean {
+  const receipts = useSyncExternalStore(onDrawn, receiptsNow, receiptsNow)
+  return answer !== null && receipts.includes(answer)
+}
+
+/** Does the receipt of this save warn: the sign-in in use did not change, or TCGplayer did not confirm the new one? */
+export const savedWithWarning = (answer: SessionSaved): boolean => answer.shadowed || answer.state !== 'saved'
 
 /* The standing receipt's toast. The server keeps one undo, so an older receipt loses its press. */
 let receipt: number | null = null
@@ -102,14 +251,18 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
     }
   }, [wanted])
 
-  const undo = useCallback(async () => {
+  const undo = useCallback(async (order: number) => {
     try {
       const answer = await undoSession()
+      noteUndone(order, answer.saved_at)
       setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
       setPhase({ kind: 'idle' })
       toast({ kind: 'ok', icon: 'undo', title: 'Put the earlier sign-in back' })
     } catch (err) {
       toast(noAnswerToast(err, () => unconfirmedWrite('undo', `If the next read is refused, press ${ACT} again.`)))
+    } finally {
+      /* What the screens hold may still name the save that is taken back. */
+      rereadNow()
     }
   }, [])
 
@@ -121,13 +274,20 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
       void (async () => {
         try {
           const answer = await saveSession(source, profile?.folder)
+          /* WHAT THE MISSING SIGN-IN STOPPED IS TRIED AGAIN ONCE ONE IS SAVED: a stopped match is asked once more,
+             Home stops naming the old check, and the screens read again. A shadowed save changes nothing in use, so
+             the old check still stands. */
+          askStoppedMatchesAgain()
+          const order = noteSaved(answer)
           setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
           setPhase({ kind: 'done', answer })
-          savedToast(answer, () => void undo())
+          savedToast(answer, () => void undo(order))
         } catch (err) {
           setPhase({ kind: 'failed', failure: describeFailure(err), source, pressed: profile?.label })
         } finally {
           busy.current = false
+          /* A save that got no answer may still have committed, so every outcome reads again. */
+          rereadNow()
         }
       })()
     },
@@ -138,13 +298,25 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
     setPhase((was) => (was.kind === 'working' ? was : { kind: 'idle' }))
   }, [])
 
+  const since = useSavedSince()
+  const answeredElsewhere = (refusal: object) => since(refusal) && phase.kind !== 'done'
+
   const off = status?.on_mac === false || (phase.kind === 'failed' && phase.failure.code === 'not_the_mac')
-  return { phase, status, off, working: phase.kind === 'working', press, reset }
+  return { phase, status, off, working: phase.kind === 'working', press, reset, answeredElsewhere }
 }
 
-function KeyPress({ signIn }: { readonly signIn: SignIn }) {
+/** The press alone, for a line that already says why. What it answers is drawn by a `SignInNotice` with nothing stopped.
+ *  `inToast` draws it as a toast's press, which has no room to say why this device cannot: it draws none there. */
+export function SignInPress({ signIn, inToast = false }: { readonly signIn: SignIn; readonly inToast?: boolean }) {
   const why = useId()
   const tip = useTip(MAC_ONLY)
+  if (inToast) {
+    return signIn.off ? null : (
+      <ToastPress busy={signIn.working} onPress={() => signIn.press('chrome')}>
+        {ACT}
+      </ToastPress>
+    )
+  }
   if (signIn.off) {
     return (
       <>
@@ -202,27 +374,10 @@ function sellerKeySays(code: string | undefined, refused: 'check' | 'fetch'): st
   }
 }
 
-/** An orders fetch that found no usable saved sign-in. The press that fixes it is on Orders. */
-export const noSavedSignIn = (code: string): boolean => code === 'order_cookie_missing' || code === 'order_cookie_malformed'
-
 /** Why an orders fetch stopped where another press cannot fix it, and what to fix. Null where a
- *  second press may pass. */
+ *  second press may pass. A refusal that a sign-in fixes is `SignInNotice`'s. */
 export function fetchStoppedSays(code: string): string | null {
-  return noSavedSignIn(code)
-    ? `No usable TCGplayer sign-in is saved, so no orders were fetched. Press ${ACT} under Add Orders on Orders.`
-    : sellerKeySays(code, 'fetch')
-}
-
-/** Why a listings read stopped at the saved TCGplayer sign-in, and the press that fixes it. Null for every
- *  other refusal. The server's sentence can name the settings file, so a screen keeps it behind "What the server said". */
-export function listingsStoppedSays(code: string | undefined): string | null {
-  const why =
-    code === 'tcg_session_expired'
-      ? 'The TCGplayer sign-in has expired.'
-      : code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed'
-        ? 'No usable TCGplayer sign-in is saved.'
-        : null
-  return why === null ? null : `${why} Press ${ACT} under Add Orders on Orders.`
+  return sellerKeySays(code, 'fetch')
 }
 
 /* A confirmed save says where it came from. An unconfirmed one says what to fix: the seller key, where
@@ -310,13 +465,19 @@ function refused(failure: Failure, source: Source, pressed: string | undefined):
   return { title: 'Banchi could not use Chrome’s sign-in. Nothing was saved.', presses: 'copied' }
 }
 
+/** Why a press saved nothing, in one sentence, for a place with no room for the notice. Null where none failed. */
+export function pressRefusedSays(phase: Phase): string | null {
+  return phase.kind === 'failed' ? refused(phase.failure, phase.source, phase.pressed).title : null
+}
+
 /**
- * One expiry refusal and every state of the press that answers it. `sheet` is the Add Orders sheet, where
- * the row is the press: nothing draws until a press answers, or `title` says a fetch there was refused.
+ * One refusal that a sign-in fixes and every state of the press that answers it. `stopped` is what the refusal
+ * stopped, and the title is made from it and `code`. `sheet` is the Add Orders sheet, where the row is the
+ * press: nothing draws until a press answers, `stopped` says a fetch there was refused, or this is not the Mac.
  */
 export function SignInNotice({
   signIn,
-  title,
+  stopped,
   code,
   detail,
   again,
@@ -324,10 +485,11 @@ export function SignInNotice({
   sheet = false,
   compact = true,
   className,
+  yields = false,
 }: {
   readonly signIn: SignIn
-  /** What the expiry stopped, or undefined where nothing was refused yet. */
-  readonly title?: string
+  /** What the missing sign-in stopped, as the end of a sentence, or undefined where nothing was refused yet. */
+  readonly stopped?: string
   readonly code?: string
   readonly detail?: string
   /** The press the refusal stopped, under its own name, offered once a save lands. */
@@ -337,10 +499,21 @@ export function SignInNotice({
   readonly sheet?: boolean
   readonly compact?: boolean
   readonly className?: string
+  /** The block that yields to every other place (`useSaidElsewhere`, `useSavedElsewhere`), so it is not counted as one. */
+  readonly yields?: boolean
 }) {
   const { phase, off } = signIn
+  const title = stopped === undefined || code === undefined ? undefined : signInTitle(code, stopped)
+  /* Does what is drawn below hold the sign-in press? A receipt holds none, and nor does a wait on another read. */
+  const offers =
+    phase.kind !== 'done' &&
+    (off || phase.kind === 'working' || (phase.kind === 'failed' ? refused(phase.failure, phase.source, phase.pressed).presses !== 'none' : title !== undefined))
+  useSaysSignIn(!sheet && !yields && offers)
+  useDrawsReceipt(!sheet && !yields && phase.kind === 'done' ? phase.answer : null)
   /* A sheet is narrow: the compact grid would squeeze the sentence to a word a line. */
   const shared = { compact: compact && !sheet, className }
+  /* With a second press beside this one, a phone gives the two a row of their own (`.bn-notice-pair`). */
+  const paired = [className, beside === undefined || sheet ? undefined : 'bn-notice-pair'].filter(Boolean).join(' ')
 
   if (phase.kind === 'done') {
     const { answer } = phase
@@ -359,17 +532,20 @@ export function SignInNotice({
   }
 
   if (off) {
+    /* In the sheet nothing may have been refused yet: the notice is then about the row's press alone. */
+    const idle = sheet && title === undefined
     return (
       <Notice
         {...shared}
-        tone={sheet ? 'info' : 'warn'}
-        title={sheet ? 'This works on the Mac only.' : title}
-        code={sheet ? undefined : code}
-        detail={sheet ? undefined : detail}
+        className={paired}
+        tone={idle ? 'info' : 'warn'}
+        title={idle ? 'This works on the Mac only.' : title}
+        code={idle ? undefined : code}
+        detail={idle ? undefined : detail}
         action={
           sheet ? undefined : (
             <>
-              <KeyPress signIn={signIn} />
+              <SignInPress signIn={signIn} />
               {beside}
             </>
           )
@@ -383,7 +559,7 @@ export function SignInNotice({
   if (phase.kind === 'working') {
     if (sheet) return <Notice {...shared} tone="info" title={KEYCHAIN} />
     return (
-      <Notice {...shared} tone="warn" title={title} code={code} detail={detail} action={<KeyPress signIn={signIn} />}>
+      <Notice {...shared} tone="warn" title={title} code={code} detail={detail} action={<SignInPress signIn={signIn} />}>
         Reading Chrome on the Mac. {KEYCHAIN}
       </Notice>
     )
@@ -391,7 +567,7 @@ export function SignInNotice({
 
   if (phase.kind === 'failed') {
     const said = refused(phase.failure, phase.source, phase.pressed)
-    const key = sheet ? null : <KeyPress signIn={signIn} />
+    const key = sheet ? null : <SignInPress signIn={signIn} />
     const presses =
       said.presses === 'profiles' ? (
         <>
@@ -439,6 +615,7 @@ export function SignInNotice({
   return (
     <Notice
       {...shared}
+      className={paired}
       tone="warn"
       title={title}
       code={code}
@@ -446,7 +623,7 @@ export function SignInNotice({
       action={
         sheet ? undefined : (
           <>
-            <KeyPress signIn={signIn} />
+            <SignInPress signIn={signIn} />
             {beside}
           </>
         )

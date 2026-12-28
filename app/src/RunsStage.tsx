@@ -1,8 +1,9 @@
 import { Icon, Pill, type PillTone } from './kit'
 import { absoluteDate, calendarDays, centralClockTime, centralDay, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
-import { matchFailure } from './autoMatch'
+import { matchFailure, standingProblem } from './autoMatch'
 import { count } from './kit/dataRules'
 import { FREE_READ, isFreeReaderRun, NO_BOX, runCards, runCardsSaid, runPlace, runPlaceLabel } from './runScope'
+import { needsSignIn } from './server'
 import type { RunSummary } from './types'
 import './Runs.css'
 
@@ -114,17 +115,19 @@ export function stageOf(row: RunSummary): Stage {
     }
     case 'identify':
       return openStage(row)
-    case 'join':
+    case 'join': {
       /* THE MATCH RUNS BY ITSELF (flow interview, Q4), so "needs matching" is no longer a job
          for the owner. What the row says is the match in progress, or the problem that stopped
          it — which is then the run's next step, in two words. */
-      if (row.match_problem == null && matchFailure(row.run) !== null) {
+      const problem = standingProblem(row)
+      if (problem === null && matchFailure(row.run) !== null) {
         return { label: 'Not matched', tone: 'warn', filled: 1, live: false, step: 1 }
       }
-      if (row.match_problem != null) {
-        return { label: matchProblemLabel(row.match_problem.code), tone: 'warn', filled: 1, live: false, step: 1 }
+      if (problem !== null) {
+        return { label: matchProblemLabel(problem.code), tone: 'warn', filled: 1, live: false, step: 1 }
       }
       return { label: 'Matching…', tone: 'accent', filled: 1, live: false, step: 1 }
+    }
     case 'emit': {
       /* `in_review` IS WHAT WAITS NOW. A row of the list carries no such count, so it says what its last match
          did, which stays true, in the neutral tone: the cards may all be answered since. Opening the row swaps
@@ -153,14 +156,9 @@ export function stageOf(row: RunSummary): Stage {
   }
 }
 
-/** Did the automatic match stop because TCGplayer holds no good sign-in? */
-export function matchProblemSignedOut(code: string): boolean {
-  return code === 'tcg_session_expired' || code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed'
-}
-
 /** A match problem in two words, for the pill. The sentence is the detail panel's. */
 export function matchProblemLabel(code: string): string {
-  if (matchProblemSignedOut(code)) return 'Sign in again'
+  if (needsSignIn(code)) return 'Sign in again'
   switch (code) {
     case 'export_needs_set_hint':
       return 'Needs sets'
@@ -169,9 +167,8 @@ export function matchProblemLabel(code: string): string {
   }
 }
 
-/** The problem as one sentence and the one thing to do about it. */
+/** The problem as one sentence and the one thing to do about it. One that a sign-in fixes is `SignInNotice`'s. */
 export function matchProblemTitle(code: string): string {
-  if (matchProblemSignedOut(code)) return 'The TCGplayer sign-in has expired. Sign in again, then try again.'
   switch (code) {
     case 'export_needs_set_hint':
       return 'Some cards need a set before they can be matched. Add the sets, then try again.'
