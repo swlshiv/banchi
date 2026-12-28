@@ -164,6 +164,22 @@ import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, Unrea
 import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, why as whyNotSent, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
+import {
+  clearTyped,
+  dropTyped,
+  movedUnder,
+  putTyped,
+  restoreTyped,
+  savedTyped,
+  sendBegan,
+  settleTyped,
+  spendTyped,
+  tickTyped,
+  typePrice,
+  typedNow,
+  useTypedPrices,
+  type TypedPrice,
+} from './PricingTypedStore'
 import { LIVE_STOPPED, SignInNotice, useSavedSince, useSignIn } from './SignIn'
 import { useRead } from './useRead'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
@@ -467,7 +483,7 @@ function groupOf(sku: PricingSku): string | null {
 /** UN-12 (the delta review round): `writes` is an ARRAY, so a batch of writes is ONE stack
  *  entry and `U` reverses all of it in one press. Every caller today writes one answer. */
 type Undo = { id: number } & (
-  | { kind: 'answer'; writes: readonly { sku: string; before: CorpusAnswer | undefined; channel: 'price' | 'unknown'; typed?: string }[] }
+  | { kind: 'answer'; writes: readonly { sku: string; before: CorpusAnswer | undefined; channel: 'price' | 'unknown'; typed?: TypedPrice }[] }
   | { kind: 'cutoff'; before: { threshold: string | undefined; sub_threshold: PricingCorpus['policy']['sub_threshold'] | undefined } }
   | { kind: 'runcut'; run: string; before: { threshold: string | undefined; sub_threshold: PricingCorpus['policy']['sub_threshold'] | undefined } }
   | { kind: 'rule'; before: { rule: string | undefined; basis: string | undefined } }
@@ -639,8 +655,11 @@ type SentPrice = { readonly price: number | null; readonly was: number | null; r
    comes back: the export keeps the old asking price until TCGplayer shows the new one. */
 const sentPrices = new Map<string, SentPrice>()
 
+/** A published send's prices: each reads as sent, and is no longer typed. A download publishes nothing, so it does
+ *  not come here. */
 function noteSent(prices: readonly { sku: string; price: string; was: string | null | undefined }[], stamp: string): void {
   for (const one of prices) sentPrices.set(one.sku, { price: centsOf(one.price), was: centsOf(one.was), stamp })
+  spendTyped(prices)
 }
 
 /* Toasts that ask him to read the prices again. Held outside the screen, so the read takes them away also after he has
@@ -1282,8 +1301,8 @@ export function Pricing() {
   /** SKUs whose kept tick was cleared since the last load. The server dropped it, but the load-time read still
    *  says `ticked`, so such a row draws its group's start until a new press (`pressTick`) replaces it. */
   const [listedDropped, setListedDropped] = useState<ReadonlySet<string>>(new Set())
-  /** A price typed on a listed card this visit, held here until a send. */
-  const [listedTyped, setListedTyped] = useState<Readonly<Record<string, string>>>({})
+  /** The prices typed on listed cards this visit, which outlive the screen (`app/src/PricingTypedStore.ts`). */
+  const typedMarks = useTypedPrices()
   /** The rows typed over a saved price this visit, so typing a price never flips a Send box (D313). */
   const [typedOverSaved, setTypedOverSaved] = useState<ReadonlySet<string>>(() => new Set())
   /* THE PRICES THE OWNER TYPED ON THIS WORKLIST, THIS VISIT (round 6). Only these may ride a send
@@ -1575,7 +1594,12 @@ export function Pricing() {
         const stays = (held: ReadonlySet<string>) => new Set([...held].filter((sku) => !gone.has(sku)))
         setTypedHere(stays)
         setTypedOverSaved(stays)
-        setListedTyped((typed) => Object.fromEntries(Object.entries(typed).filter(([sku]) => !gone.has(sku))))
+        dropTyped(taken.lost)
+      }
+      /* A CARD THAT LEFT THE LIST TAKES ITS TYPED PRICE WITH IT. A read with no live list, or one that could not read
+         the price settings, says nothing about what left. */
+      if (answer !== null && answer.live !== undefined && answer.error === undefined) {
+        settleTyped(answer.live, new Set(answer.skus.map((row) => row.sku)))
       }
       if (taken.mine !== null) {
         const named = [...(answer?.live ?? []), ...(table?.skus ?? []), ...(answer?.skus ?? [])]
@@ -1766,6 +1790,19 @@ export function Pricing() {
   const liveBySku = useMemo(() => new Map((work?.live ?? []).map((one) => [one.sku, one])), [work])
   const backed = useMemo(() => new Set((work?.skus ?? []).map((row) => row.sku)), [work])
   const runNeedsYou = useMemo(() => new Set((work?.skus ?? []).filter((row) => serverGroup(row) === 'needs_you').map((row) => row.sku)), [work])
+  /* THE TYPED PRICES BY WHAT THE NEXT SEND DOES WITH THEM: `listedTyped` rides it. `movedTyped` is each one that
+     TCGplayer's price moved under since it was typed: drawn on its row, and it does not ride by itself. It goes when
+     typed again, or on a Send press of the refusal or left-out note that names both prices (`SendCard`). */
+  const { listedTyped, movedTyped } = useMemo(() => {
+    const rides: Record<string, string> = {}
+    const stopped: Record<string, TypedPrice> = {}
+    for (const [sku, one] of Object.entries(typedMarks)) {
+      const now = liveBySku.get(sku)
+      if (now !== undefined && movedUnder(one, now.asking)) stopped[sku] = one
+      else rides[sku] = one.price
+    }
+    return { listedTyped: rides, movedTyped: stopped }
+  }, [typedMarks, liveBySku])
   /* THE ANSWERS THAT ARE SENT SUGGESTIONS (`CorpusAnswer.source`). Each is its card's price, and none is a price the
      owner typed: the Live tab does not send it, the mark-down does not skip it, and its row does not read "You". */
   const sentSuggestions = useMemo(
@@ -1798,10 +1835,6 @@ export function Pricing() {
     tickQueue.current = turn.catch(() => {})
     void turn.catch(failed).finally(() => setTicksPending((n) => n - 1))
   }, [])
-  const listedTypedNow = useRef(listedTyped)
-  useEffect(() => {
-    listedTypedNow.current = listedTyped
-  }, [listedTyped])
   const pressTick = useCallback(
     (sku: string, on: boolean) => {
       const one = listed.get(sku) ?? liveBySku.get(sku)
@@ -1810,6 +1843,7 @@ export function Pricing() {
       if (price === null || price === undefined || group === undefined || group === 'at_rule') return
       const asking = moneyField(one?.asking)
       setListedTicks((held) => ({ ...held, [sku]: { on, price, asking, group, load: loadKey } }))
+      if (on) tickTyped(sku)
       setListedDropped((held) => {
         if (!held.has(sku)) return held
         const next = new Set(held)
@@ -1920,8 +1954,6 @@ export function Pricing() {
   useLeaveWarning(dirty || saving)
   /* A typed number of copies lives on this screen alone until the send spends it. */
   useHoldUnsavedWork(Object.keys(sendQty).length > 0)
-  /* So does a price typed on a listing that no run holds: the store is given it only by the send. */
-  useHoldUnsavedWork(Object.keys(listedTyped).some((sku) => !backed.has(sku)))
 
   const queued = run === null ? 0 : (work?.runs[0]?.in_review ?? 0)
   /* The worklist gives that count, so a worklist with no answer is the screen's own failure. One that answers with the
@@ -2031,25 +2063,25 @@ export function Pricing() {
     return moved
   }, [takeRead])
   /* THE MARKS A CLEAR TOOK, by the clear's id, so its Restore or Undo puts them back as they were: a new copy's
-     (`typedHere`), and a listed card's (`listedTyped`). */
-  const typedCleared = useRef(new Map<string, { here: readonly string[]; listed: Readonly<Record<string, string>> }>())
+     (`typedHere`) here, and a listed card's typed price in the store that keeps it (`clearTyped`). */
+  const typedCleared = useRef(new Map<string, readonly string[]>())
   const forgetTyped = useCallback(() => {
     setTypedHere(new Set())
     typedCleared.current.clear()
   }, [])
   const retype = useCallback((clear: string | undefined, restored: readonly string[]) => {
+    restoreTyped(clear ?? '', restored)
     const taken = typedCleared.current.get(clear ?? '')
     if (taken === undefined) return
-    setTypedHere((held) => new Set([...held, ...restored.filter((sku) => taken.here.includes(sku))]))
-    setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
+    setTypedHere((held) => new Set([...held, ...restored.filter((sku) => taken.includes(sku))]))
   }, [])
 
   const afterSend = useCallback((asked: AskedByHand, leftOut: readonly string[], priced: readonly string[]) => {
     spendAsked(asked, leftOut, priced)
     forgetTyped()
-    /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the prices typed on listings and the ticks leave
-       with the send, and the list reads again, so a sent suggestion stops reading as one. */
-    setListedTyped({})
+    /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the ticks leave with the send, and the list reads again, so a sent
+       suggestion stops reading as one. A price typed on a listing leaves only when a published send carried it
+       (`noteSent`): a download and a send without it keep it. */
     setTypedOverSaved(new Set())
     setTicks({})
     setListedTicks({})
@@ -2079,7 +2111,7 @@ export function Pricing() {
        * replaced on the channel it was stored on. Otherwise the bucket decides. */
       const writes = ops.map(({ sku, bucket, channel }) => ({
         sku,
-        typed: listed.has(sku) && backed.has(sku) ? listedTypedNow.current[sku] : undefined,
+        typed: listed.has(sku) && backed.has(sku) ? typedNow()[sku] : undefined,
         before: book?.skus?.[sku],
         channel: channel ?? ((targetOf(bucket) === 'no_market_data' ? 'unknown' : 'price') as 'price' | 'unknown'),
       }))
@@ -2233,6 +2265,24 @@ export function Pricing() {
     [listed, liveBySku, listedTicks, loadKey],
   )
 
+  /** Whether a tick stands over this card's typed price, so the suggestion goes in its place: the one pressed here,
+   *  else one pressed over it before a move or a reload, which the server kept. */
+  const tickOverTyped = useCallback(
+    (sku: string): boolean =>
+      pressedTick(sku) ?? (typedMarks[sku]?.ticked === true && !listedDropped.has(sku) && listed.get(sku)?.ticked === true),
+    [pressedTick, typedMarks, listedDropped, listed],
+  )
+
+  /* A CARD A RUN HOLDS IS TYPED ONLY WHILE THE STORE HOLDS THE TYPED FIGURE. One saved over it since, by another tab or
+     device, is a saved price here: it is drawn as one and it is not sent. */
+  const storeHasTyped = useCallback(
+    (sku: string, stored: unknown): stored is string => {
+      const here = listedTyped[sku]
+      return here !== undefined && typeof stored === 'string' && centsOf(stored) === centsOf(here)
+    },
+    [listedTyped],
+  )
+
   const answerFor = useCallback(
     /* `standing.ts:corpusAnswer`'s rule: an answer on the `price` channel is read on every
      * row, a hold or a typed price (the owner's ruling). A no-market row reads the `unknown`
@@ -2246,13 +2296,14 @@ export function Pricing() {
         const stored = answers[sku.sku] ?? unpriced[sku.sku]
         if (isWithheld(stored)) return stored
         if (!backed.has(sku.sku)) return listedTyped[sku.sku]
-        /* A RUN HOLDS THIS CARD, SO THE STORE IS THE ONE HOME OF ITS PRICE, and `listedTyped` says only that it was put
-           there this visit. So a clear or a restore is followed. A tick pressed since takes the suggestion instead. */
-        return listedTyped[sku.sku] !== undefined && pressedTick(sku.sku) !== true && typeof stored === 'string' ? stored : undefined
+        /* A RUN HOLDS THIS CARD, SO THE STORE IS THE ONE HOME OF ITS PRICE, and `listedTyped` says only what was put
+           there this visit. So a clear or a restore is followed, and a price another tab saved over it is not sent as
+           typed here (D273). A tick pressed since takes the suggestion instead. */
+        return !tickOverTyped(sku.sku) && storeHasTyped(sku.sku, stored) ? stored : undefined
       }
       return targetOf(sku.bucket) === 'overrides' ? answers[sku.sku] : (answers[sku.sku] ?? unpriced[sku.sku])
     },
-    [answers, unpriced, isListed, listedTyped, backed, pressedTick],
+    [answers, unpriced, isListed, listedTyped, backed, tickOverTyped, storeHasTyped],
   )
 
   /* A SAVED PRICE THE LIST WOULD HIDE: on a listed card a run holds, neither TCGplayer's price nor the suggestion. */
@@ -2283,9 +2334,16 @@ export function Pricing() {
   const savedPrice = useCallback(
     (sku: string): string | null => {
       const stored = answers[sku] ?? unpriced[sku]
-      return listedTyped[sku] === undefined && listWouldHide(sku, stored) ? stored : null
+      /* A TYPED PRICE THAT TCGPLAYER'S PRICE MOVED UNDER is drawn as a saved one, also where it is the suggestion. One
+         that no batch holds is in this tab alone. */
+      const stopped = movedTyped[sku]
+      if (stopped !== undefined && listed.has(sku)) {
+        if (!backed.has(sku)) return stopped.price
+        if (typeof stored === 'string' && !isWithheld(stored) && centsOf(stored) === centsOf(stopped.price)) return stored
+      }
+      return !storeHasTyped(sku, stored) && listWouldHide(sku, stored) ? stored : null
     },
-    [answers, unpriced, listedTyped, listWouldHide],
+    [answers, unpriced, storeHasTyped, movedTyped, listed, backed, listWouldHide],
   )
   /** Whether a send took the saved price and TCGplayer has not shown it yet: the export still asks the old price.
    *  The server says so off the send's receipt (`sent_price`), after a reload and on another device. Until that read
@@ -2323,6 +2381,8 @@ export function Pricing() {
       const one = listed.get(sku) ?? liveBySku.get(sku)
       const pressed = pressedTick(sku)
       if (pressed !== null) return pressed
+      /* NO TICK FROM BEFORE goes in place of a price typed over it, however TCGplayer's price moved since. */
+      if (listed.has(sku) && movedTyped[sku] !== undefined) return tickOverTyped(sku)
       const start =
         one !== undefined &&
         one.group === 'suggested' &&
@@ -2332,7 +2392,7 @@ export function Pricing() {
       if (listedDropped.has(sku)) return start
       return one?.ticked ?? start
     },
-    [listed, liveBySku, runNeedsYou, pressedTick, listedDropped, startsSaved, groupAtLoad],
+    [listed, liveBySku, movedTyped, runNeedsYou, pressedTick, tickOverTyped, listedDropped, startsSaved, groupAtLoad],
   )
   /* DRAWN, NEVER SENT (D273): the saved price fills the field until a price is typed over it or the suggestion is
      ticked. `answerFor` stays what the press carries. */
@@ -2487,6 +2547,7 @@ export function Pricing() {
      not on a row with no copy here (a live listing of a batch that was not picked), on one that waits for a tick or a
      price, or on one kept off TCGplayer. */
   const quantitiesAsked = useCallback((): AskedByHand => {
+    sendBegan()
     const sent: Record<string, number> = {}
     const typed: Record<string, string> = {}
     const holdsLive: string[] = []
@@ -2509,10 +2570,10 @@ export function Pricing() {
     return typeof raw === 'string' || typeof raw === 'number' ? moneyField(String(raw)) : null
   }, [book])
 
-  /* A SENT SUGGESTION READS AS ONE. A price typed on a listing no run holds is held in `listedTyped` alone, so there it is his. */
+  /* A SENT SUGGESTION READS AS ONE. A price typed on a listing no run holds is held in the tab alone, so there it is his. */
   const readsAsSuggestion = useCallback(
-    (sku: string) => sentSuggestions.has(sku) && (backed.has(sku) || listedTyped[sku] === undefined),
-    [sentSuggestions, backed, listedTyped],
+    (sku: string) => sentSuggestions.has(sku) && (backed.has(sku) || typedMarks[sku] === undefined),
+    [sentSuggestions, backed, typedMarks],
   )
 
   /** Where a row's price comes from, in the mockup's words. Nothing on a lens, which has no such column. */
@@ -2728,6 +2789,8 @@ export function Pricing() {
     }
     if (dirty || saving || inFlight.current) return
     const sending = push === 'sending'
+    /* A price typed from here on is typed while this send is out (`spendTyped`). */
+    if (sending) sendBegan()
     pressing.current = true
     pushedOn.current = null
     /* THE SERVER'S WORD ON EACH PRICE IT WOULD NOT TAKE is remembered with that price, so the count leaves the card out. */
@@ -3356,6 +3419,28 @@ export function Pricing() {
     })
   }, [writeTicks])
 
+  /* A PRICE TYPED WHILE NO BATCH HELD ITS CARD IS SAVED ONCE ONE DOES (D273), because the send refuses a price for such
+     a card that the store was not given (`not_saved`). A price or a hold that another writer saved since wins, and the
+     typed one goes. It stays owed until the save lands. */
+  useEffect(() => {
+    if (book === null) return
+    const saves: { sku: string; price: string; channel: 'price' | 'unknown' }[] = []
+    for (const row of work?.skus ?? []) {
+      const one = typedMarks[row.sku]
+      if (one?.owed === undefined) continue
+      const stored = book.skus?.[row.sku]?.value
+      const figure = typeof stored === 'string' && !isWithheld(stored) ? centsOf(stored) : null
+      if (figure !== null && figure === centsOf(one.price)) {
+        if (!dirty && !saving) savedTyped(row.sku)
+      } else if (stored === undefined || (figure !== null && figure === centsOf(one.owed.over))) {
+        saves.push({ sku: row.sku, price: one.price, channel: targetOf(row.bucket) === 'no_market_data' ? 'unknown' : 'price' })
+        if (keptOn(row.sku)) dropTick(row)
+      } else dropTyped([row.sku])
+    }
+    if (saves.length === 0) return
+    setBook((current) => (current === null ? current : saves.reduce((next, one) => setAnswer(next, one.sku, one.price, one.channel), current)))
+  }, [book, work, typedMarks, dirty, saving, keptOn, dropTick])
+
   const commit = useCallback(
     (sku: PricingSku, raw: string) => {
       if (!touched.current.has(sku.sku)) return
@@ -3380,20 +3465,19 @@ export function Pricing() {
            to what TCGplayer holds, not an answer for a card still to be listed. A run row saves it as well, because
            the send refuses a price for a card a run holds that the store was not given (`not_saved`). */
         const ticked = keptOn(sku.sku)
+        const had = typedNow()[sku.sku] !== undefined
         if (backed.has(sku.sku)) {
           if (savedPrice(sku.sku) !== null) setTypedOverSaved((held) => new Set(held).add(sku.sku))
           if (text !== '') write(sku.sku, sku.bucket, text)
-          else if (listedTypedNow.current[sku.sku] !== undefined || savedOn(sku) !== null) write(sku.sku, sku.bucket, undefined)
+          else if (had || savedOn(sku) !== null) write(sku.sku, sku.bucket, undefined)
         }
-        setListedTyped((held) => {
-          const next = { ...held }
-          if (text === '') delete next[sku.sku]
-          else next[sku.sku] = text
-          return next
-        })
+        /* AFTER THE WRITE, whose Undo keeps what was typed before. */
+        const stored = book?.skus?.[sku.sku]?.value
+        if (text === '') dropTyped([sku.sku])
+        else typePrice(sku.sku, text, moneyField(listed.get(sku.sku)?.asking), !backed.has(sku.sku), typeof stored === 'string' ? stored : null)
         /* CLEARING THE PRICE TYPED OVER A SUGGESTION TAKES THE KEPT TICK WITH IT. So does a price typed on a card a run
            holds, over a ticked box: the saved price would else be hidden under the suggestion on the next visit. */
-        if (text === '' ? listedTypedNow.current[sku.sku] !== undefined : backed.has(sku.sku) && ticked) dropTick(sku)
+        if (text === '' ? had : backed.has(sku.sku) && ticked) dropTick(sku)
       } else if (text !== '' || book?.skus?.[sku.sku] !== undefined) {
         write(sku.sku, sku.bucket, text === '' ? undefined : text)
       }
@@ -3402,7 +3486,7 @@ export function Pricing() {
       if (text === '' && input) input.value = source.proposes ? (offerPrice(sku) ?? suggestionFor(sku)) : ''
       touched.current.delete(sku.sku)
     },
-    [write, book, source, offerPrice, suggestionFor, boxOf, isListed, backed, savedOn, savedPrice, keptOn, dropTick],
+    [write, book, source, offerPrice, suggestionFor, boxOf, isListed, listed, backed, savedOn, savedPrice, keptOn, dropTick],
   )
 
   const snap = useCallback((sku: PricingSku, field: keyof PricingSku['snap']) => {
@@ -3635,23 +3719,16 @@ export function Pricing() {
         return next
       })
       /* A HOLD PUT BACK TAKES THE TYPED PRICE WITH IT, as `setHold` does, so a later release does not bring it back. */
-      setListedTyped((held) => {
-        const next = { ...held }
-        for (const w of top.writes) {
-          if (isWithheld(w.before?.value)) delete next[w.sku]
-          /* A listing row a run holds goes back to what was typed on it before, or to its suggestion. */
-          else if (listed.has(w.sku) && backed.has(w.sku)) {
-            if (w.typed === undefined) delete next[w.sku]
-            else next[w.sku] = w.typed
-          }
-        }
-        return next
-      })
+      for (const w of top.writes) {
+        if (isWithheld(w.before?.value)) dropTyped([w.sku])
+        /* A listing row a run holds goes back to what was typed on it before, or to its suggestion. */
+        else if (listed.has(w.sku) && backed.has(w.sku)) putTyped(w.sku, w.typed)
+      }
       for (const w of top.writes) {
         const row = rows.find((one) => one.sku === w.sku)
         const input = inputs.current.get(w.sku)
         if (row !== undefined && input && !fieldFollows(w.sku)) {
-          const before = listed.has(w.sku) ? w.typed : w.before?.value
+          const before = listed.has(w.sku) ? w.typed?.price : w.before?.value
           input.value = typeof before === 'string' ? before : source.proposes ? suggestionFor(row) : ''
           flash(input)
         }
@@ -3811,7 +3888,7 @@ export function Pricing() {
            tick would draw the suggestion over it. */
         const back = one !== undefined && backed.has(sku.sku) && typeof prior?.value === 'string' ? prior.value : null
         if (back !== null) {
-          setListedTyped((typed) => ({ ...typed, [sku.sku]: back }))
+          typePrice(sku.sku, back, moneyField(one?.asking), false)
           if (keptOn(sku.sku)) dropTick(sku)
         }
         const said = toast({
@@ -3913,12 +3990,7 @@ export function Pricing() {
        * row is left out exactly as 'unlisted' left it out. `answerFor` reads it back. */
       const id = write(sku.sku, 'listable', record)
       /* THE HOLD IS THE LATER WORD: a price typed on a live listing earlier this visit goes with it. */
-      setListedTyped((held) => {
-        if (held[sku.sku] === undefined) return held
-        const next = { ...held }
-        delete next[sku.sku]
-        return next
-      })
+      dropTyped([sku.sku])
       setHoldFor(null)
       const said = toast({
         kind: 'receipt',
@@ -4143,10 +4215,9 @@ export function Pricing() {
       /* A CLEARED PRICE IS NO LONGER A TYPED ONE, so an offered row takes its offer back (`offerOf`), and a listed
          card's saved price reads as saved if an older clear puts it back. A listing no run holds keeps its price: the
          store never held it, so the clear did not take it. */
-      const listedGone = Object.fromEntries(Object.entries(listedTypedNow.current).filter(([sku]) => sku in result.cleared && backed.has(sku)))
-      typedCleared.current.set(result.clear_id ?? '', { here: gone.filter((sku) => typedHere.has(sku)), listed: listedGone })
+      typedCleared.current.set(result.clear_id ?? '', gone.filter((sku) => typedHere.has(sku)))
       setTypedHere((held) => new Set([...held].filter((sku) => !(sku in result.cleared))))
-      setListedTyped((held) => Object.fromEntries(Object.entries(held).filter(([sku]) => !(sku in listedGone))))
+      clearTyped(result.clear_id ?? '', gone.filter((sku) => backed.has(sku)))
       takeRevision(result.revision)
       for (const sku of gone) {
         const input = inputs.current.get(sku)
@@ -5391,6 +5462,10 @@ export function Pricing() {
                     standing={standing}
                     unsent={savedOn(sku) !== null}
                     notSent={(() => {
+                      /* A typed price that TCGplayer's price moved under, while its field still draws it. */
+                      if (movedTyped[sku.sku] !== undefined && own !== undefined && savedOn(sku) !== null) {
+                        return whyNotSent({ why: 'live_moved' }, cut, true)
+                      }
                       /* What a send left behind, else what a press leaves out for its price alone: the next press, or
                          once the read is sent, the send that passed this saved price by. */
                       const said = saidOf(sku.sku)
@@ -5403,7 +5478,7 @@ export function Pricing() {
                     sentSuggestion={readsAsSuggestion(sku.sku)}
                     sent={savedOn(sku) !== null && wentOut(sku.sku)}
                     flag={liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut, own !== undefined), readView || oneList)}
-                    typed={typedHere.has(sku.sku) || listedTyped[sku.sku] !== undefined}
+                    typed={typedHere.has(sku.sku) || typedMarks[sku.sku] !== undefined}
                     suggestion={offered ?? suggestionFor(sku)}
                     fieldKey={offered ?? 'own'}
                     from={fromWord(sku)}
@@ -5875,7 +5950,7 @@ function PricingRow({
   standing: unknown
   /** The field holds a saved price that no press carries (`savedOn`). */
   unsent: boolean
-  /** Why a send left this card behind, while that still stands (`stillStayed`), or null. */
+  /** Why a send left this card behind, while that still stands (`stillStayed`), or why its typed price waits, or null. */
   notSent: ReactNode
   /** A price this row holds is a sent suggestion, and not one the owner typed (`readsAsSuggestion`). */
   sentSuggestion: boolean
