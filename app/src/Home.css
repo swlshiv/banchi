@@ -26,11 +26,14 @@
   line-height: 1;
 }
 .home-hero-body { display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; padding-bottom: var(--bn-4); /* the old hero's own bottom pad */ }
+/* The standing line and the foot share one measure, wide enough for the foot's sum on one line at 1440.
+   Linux sets the sum wider than a Mac does, so a width here is proved on GitHub. */
+.home { --home-measure: 700px; }
 /* ── THE STANDING LINE ─────────────────────────────────────────────────────────────────
    One sentence naming what the store is waiting on, ranked by `standing.ts`. The emphasis
    floor is a TINT and never a fill: an accent fill spends the element's only colour channel,
    so a danger condition comes out the same cheerful blue as a clear one. */
-.home-standing { --standing-lh: 1.35; --standing-ic: 34px; margin-top: var(--bn-4); max-width: 620px; display: flex; flex-direction: column; gap: var(--bn-3);
+.home-standing { --standing-lh: 1.35; --standing-ic: 34px; margin-top: var(--bn-4); max-width: var(--home-measure); display: flex; flex-direction: column; gap: var(--bn-3);
   /* The icon or the sentence's lines, plus the press padding (58px at one line). The skeleton cannot know the sentence. */
   --standing-floor: calc(max(var(--standing-ic), var(--standing-lines, 1) * var(--standing-lh) * var(--bn-fs-lg)) + 2 * var(--bn-3));
   /* The row, and the one "behind that" line a landed read may add under it: a read that landed never changes the
@@ -103,7 +106,7 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
    redundant with the block's height, so colour is never the only carrier of anything —
    and the standing line above keeps the only status colour in the region. */
 .home-foot { margin-top: var(--bn-7); padding-top: var(--bn-4); border-top: 1px solid var(--bn-line);
-  max-width: 620px; display: flex; flex-direction: column; gap: var(--bn-3); }
+  max-width: var(--home-measure); display: flex; flex-direction: column; gap: var(--bn-3); }
 .home-foot-sum { margin: 0; font-size: var(--bn-fs-md); line-height: 1.5; color: var(--bn-ink-3); }
 .home-foot-sum b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .home-foot-sum i { font-style: normal; color: var(--bn-ink-3); padding: 0 var(--bn-1-5); }
@@ -113,8 +116,9 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
 .home-foot-quiet { color: var(--bn-ink-3); }
 /* THE ONLY LINK OFF HOME INTO SALES (UX-032): styled as plain text at rest, so it reads as
    part of the sentence and not as a stray button, and picks up the accent only on hover —
-   the same "an alpha over what is already there" rule as every other link on this page. */
-.home-foot-sold { position: relative; color: inherit; text-decoration: none; }
+   the same "an alpha over what is already there" rule as every other link on this page.
+   It never breaks: the figure and its words are one press, and the sum wraps before it. */
+.home-foot-sold { position: relative; color: inherit; text-decoration: none; white-space: nowrap; }
 /* THE THUMB FLOOR (D117) WITHOUT A LAYOUT CHANGE: a link set as sentence text is 16px tall, so
    its 40px hit area is a `::before` centred by inset alone, the kit's `.bn-icon-btn` idiom. */
 .home-foot-sold::before {
