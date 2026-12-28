@@ -1235,9 +1235,10 @@ def pack_shards(specs: Sequence[str], shards: int, times: Dict[str, float]):
 #: under twice the mean shard load, and a cut file takes one whole shard per half.
 SPLIT_PARTS = 2
 
-#: A test declaration at a line start: `test(` and `test.skip(`, `.only(`, `.fail(`, `.fixme(`. A hook,
-#: a `describe` and a `test.use(` declare no test.
-_TEST_DECLARATION = re.compile(r"^\s*test(?:\.(?:skip|only|fail|fixme))?\(", re.MULTILINE)
+#: A test declaration at a line start: `test(`, or `test.skip(`, `.only(`, `.fail(`, `.fixme(` with a
+#: title. Those four with no title sit inside a test's body. A hook, a `describe` and a `test.use(`
+#: declare no test.
+_TEST_DECLARATION = re.compile(r"""^[ \t]*test(?:\(|\.(?:skip|only|fail|fixme)\(\s*['"`])""", re.MULTILINE)
 #: A loop or a `.map(` may declare tests in a body that a line count cannot see.
 _TEST_LOOP = re.compile(r"\bfor\s*\(|\.forEach\(|\.map\(")
 
@@ -1249,16 +1250,31 @@ class Plan(NamedTuple):
     part: Optional[tuple]
 
 
+def _in_loop(text: str, at: int) -> bool:
+    """True when a loop opens a block around the line at offset `at`, read by indentation."""
+    def depth(line: str) -> int:
+        return len(line) - len(line.lstrip())
+    inner = depth(text[at:].split("\n", 1)[0])
+    for line in reversed(text[:at].splitlines()):
+        if line.strip() and depth(line) < inner:
+            if _TEST_LOOP.search(line):
+                return True
+            inner = depth(line)
+    return False
+
+
 def most_parts(spec: str) -> int:
-    """The most parts `--shard` may cut a spec into with none empty: the tests it declares. A loop may
-    declare more cases than its lines show, so a file with one takes `SPLIT_PARTS` at least. A spec
-    that cannot be read is not cut."""
+    """The most parts `--shard` may cut a spec into with none empty: the tests it declares. A loop
+    around a declaration may declare more cases than its lines show, so such a file takes
+    `SPLIT_PARTS` at least, and so does a loop in a file that shows no declaration. A spec that
+    cannot be read is not cut."""
     try:
         text = (ROOT / spec).read_text(encoding="utf-8")
     except OSError:
         return 0
-    declared = len(_TEST_DECLARATION.findall(text))
-    return max(declared, SPLIT_PARTS) if _TEST_LOOP.search(text) else declared
+    declared = [found.start() for found in _TEST_DECLARATION.finditer(text)]
+    looped = any(_in_loop(text, at) for at in declared) if declared else bool(_TEST_LOOP.search(text))
+    return max(len(declared), SPLIT_PARTS) if looped else len(declared)
 
 
 def can_cut(spec: str) -> bool:
@@ -1331,10 +1347,13 @@ def draft_shards(specs: Sequence[str], times: Dict[str, float]) -> List[Dict[str
     `tests/...` paths, and `I/N` for one part of a file that runs alone, else "". The threshold is
     the full run's. A heavy file asks for one part more than the fewest that bring a part under it,
     a margin for parts of unequal time, and never more than `most_parts`. With no shard count
-    nothing is cut."""
+    nothing is cut. A spec with no time costs the whole table's median here: the median of the
+    edited specs may be a heavy file's own time, and that stops the cut."""
     shards = matrix_shards()
     threshold = sum(times.values()) / shards if shards and times else math.inf
-    plans = plan_shards(specs, DRAFT_RUNNERS, times, threshold=threshold,
+    cost = spec_cost([*times, *specs], times)
+    filled = {**times, **{Path(spec).name: cost[spec] for spec in specs}}
+    plans = plan_shards(specs, DRAFT_RUNNERS, filled, threshold=threshold,
                         parts=lambda spec, cost: min(math.ceil(cost / threshold) + 1, most_parts(spec)))
     return [{"specs": " ".join(sorted(spec[len("app/"):] for spec in plan.specs)),
              "shard": f"{plan.part[0]}/{plan.part[1]}" if plan.part else ""}
