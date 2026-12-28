@@ -928,6 +928,8 @@ type Receipt = {
   outcome?: string
   /** Set on a group answer, whose Undo walks more than one card. */
   group?: boolean
+  /** The copies left out of a clarified group, which its Undo puts back under the facts. */
+  leftOut?: ReadonlySet<string>
   /** Set once an Undo has taken part of a group back and left the rest. */
   stopped?: boolean
   /** Which session counter this write moved, so an undo can move it back. */
@@ -1370,6 +1372,8 @@ export function ReviewQueue() {
   }, [facts])
 
   const openGroup = useCallback(() => {
+    /* No control outside the check keeps focus, so the check's Enter is the answer's. */
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     setLeftOut(NO_CARDS)
     setGrouping(true)
   }, [])
@@ -1567,6 +1571,10 @@ export function ReviewQueue() {
           const back = receipt.dropped.filter((row) => reversed.includes(row.entry.position))
           if (back.length > 0) putBack(back, receipt.at)
           if (reversed.length > 0) count(receipt.counts, -new Set(reversed).size)
+          const freed = receipt.leftOut
+          if (reversed.length > 0 && freed !== undefined && freed.size > 0) {
+            setFactExempt((held) => new Set([...held].filter((position) => !freed.has(position))))
+          }
 
           commitReceipts((held) =>
             held.flatMap((standing) => {
@@ -1766,6 +1774,7 @@ export function ReviewQueue() {
             at,
             said: result.count === 1 ? 'Answered 1 card' : `Answered all ${result.count} together`,
             group: true,
+            leftOut: clarified ? leftOut : undefined,
             counts: 'answered',
             undoable: reversible,
           })
@@ -2627,6 +2636,9 @@ function givenUp({ row, listing }: Member): CandidateRow[] {
   return row.entry.candidates.filter((one) => one !== listing).sort((a, b) => riskOf(b) - riskOf(a))
 }
 
+/** The price of the dearest listing that has one, or null. `rows` come riskiest first. */
+const dearestPriced = (rows: readonly CandidateRow[]) => priceOf(rows.find((one) => priceOf(one.market) !== null)?.market)
+
 /** What a copy risks: its riskiest ruled-out listing. */
 function priceGivenUp(member: Member): number {
   const top = givenUp(member)[0]
@@ -2651,8 +2663,7 @@ function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (ro
     const lost = givenUp(first)
     const top = lost[0]
     /* Where an unpriced listing takes the line, the dearest priced one is still said. */
-    const alsoPriced =
-      top === undefined || priceOf(top.market) !== null ? null : priceOf(lost.find((one) => priceOf(one.market) !== null)?.market)
+    const alsoPriced = top === undefined || priceOf(top.market) !== null ? null : dearestPriced(lost)
     return [
       {
         key: sku,
@@ -2669,8 +2680,12 @@ function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (ro
             </>
           ),
           top === undefined ? null : (
-            <>
-              <CardLine name={bareName(top) === bareName(listing) ? undefined : bareName(top)} set={top.set} condition={top.condition} />
+            <span className="review-check-out">
+              {/* The named listing and its price are one line, so neither figure reads as the other's. */}
+              <span className="review-check-top">
+                <CardLine name={bareName(top) === bareName(listing) ? undefined : bareName(top)} set={top.set} condition={top.condition} />
+                {priceOf(top.market) === null ? <span>no market price</span> : <Money value={priceOf(top.market)} />}
+              </span>
               {lost.length > 1 ? (
                 <span>
                   and {lost.length - 1} more
@@ -2681,8 +2696,7 @@ function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (ro
                   )}
                 </span>
               ) : null}
-              {priceOf(top.market) === null ? <span>no market price</span> : <Money value={priceOf(top.market)} />}
-            </>
+            </span>
           ),
         ],
       },
@@ -2768,6 +2782,7 @@ function GroupConfirm({
   /* Riskiest first under clarifications: the copy that gives up the dearest listing leads. */
   const members = clarified ? [...offer.members].sort((a, b) => priceGivenUp(b) - priceGivenUp(a)) : offer.members
   const answerWords = kept.length === 1 ? 'Answer 1 card' : `Answer all ${kept.length} together`
+  const none = kept.length === 0
   const grade = gradeOf(offer.members[0]?.listing.condition ?? '')
 
   return (
@@ -2781,7 +2796,7 @@ function GroupConfirm({
               that they're near mint rather than it being default."* The question is whether
               these cards are each their own single row; the grade is a property of the
               catalogue, and it is stated below as context rather than asked here. */}
-          <h2 className="review-question-title">{answerWords}?</h2>
+          <h2 className="review-question-title">{none ? 'Every Card Is Left Out' : `${answerWords}?`}</h2>
           {/* The pipeline's own reason code (`set_ambiguous` and the like) is a debugging
               fact, not something a person doing this work needs to read or find — the
               sentence already says it in plain English, and a `title` is unreliable for a
@@ -2845,6 +2860,9 @@ function GroupConfirm({
             const out = isOut(row)
             const lost = priceGivenUp({ row, listing })
             const dear = clarified && lost >= DEAR_LISTING
+            /* A dear figure that is known is shown, even where an unpriced listing ranks above it. */
+            const priced = dearestPriced(givenUp({ row, listing }))
+            const figure = priced !== null && priced >= DEAR_LISTING ? priced : null
             return (
               <li
                 key={row.key}
@@ -2879,13 +2897,22 @@ function GroupConfirm({
                 {/* The room is there on every cell of a check, so the words under the photographs stand in one line. */}
                 {!clarified ? null : (
                   <span className="review-group-dear">
-                    {!dear ? null : lost === UNPRICED ? (
+                    {!dear ? null : figure === null ? (
                       <Pill tone="warn" size="sm" icon="alert" title="A listing ruled out for this copy has no market price">
                         Ruled out, no price
                       </Pill>
                     ) : (
-                      <Pill tone="warn" size="sm" icon="alert" title="The dearest listing ruled out for this copy">
-                        Ruled out <Money value={lost} />
+                      <Pill
+                        tone="warn"
+                        size="sm"
+                        icon="alert"
+                        title={
+                          lost === UNPRICED
+                            ? 'The dearest priced listing ruled out for this copy. Another has no market price'
+                            : 'The dearest listing ruled out for this copy'
+                        }
+                      >
+                        Ruled out <Money value={figure} />
                       </Pill>
                     )}
                   </span>
@@ -2895,7 +2922,17 @@ function GroupConfirm({
                   <PositionLabel label={row.entry.label} flow="run" />
                 </span>
                 {!clarified ? null : (
-                  <Button size="sm" aria-pressed={out} onClick={() => onLeaveOut(row.entry.position)} disabled={busy}>
+                  <Button
+                    size="sm"
+                    aria-pressed={out}
+                    onClick={(event) => {
+                      onLeaveOut(row.entry.position)
+                      /* A pointer press leaves no focus here: the next Enter is the answer's, not a second press that
+                         puts the copy back. A keyboard press keeps its place. */
+                      if (event.detail > 0) event.currentTarget.blur()
+                    }}
+                    disabled={busy}
+                  >
                     {out ? 'Left Out' : 'Leave Out'}
                   </Button>
                 )}
@@ -2908,7 +2945,7 @@ function GroupConfirm({
       <div className="review-group-bar">
         <button className="bn-btn bn-btn-primary bn-btn-lg review-group-confirm" type="button" onClick={onConfirm} disabled={busy || kept.length === 0}>
           <Icon name="check" size={16} />
-          {answerWords}
+          {none ? 'No Card to Answer' : answerWords}
           <Kbd>↵</Kbd>
         </button>
         <Button variant="ghost" size="lg" icon="arrowLeft" kbd="Esc" onClick={onLeave} disabled={busy}>

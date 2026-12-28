@@ -1107,6 +1107,8 @@
 .review-check-pair .review-group-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
 .review-check-facts { display: flex; flex-wrap: wrap; gap: var(--bn-1-5); }
 .review-group-dear { display: flex; justify-content: center; min-height: var(--bn-pill-h-sm); }
+.review-check-out { display: flex; flex: 1 1 10rem; flex-direction: column; min-width: 0; }
+.review-check-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: var(--bn-2); }
 @media (max-width: 1199px) {
   .review-check-pair { grid-template-columns: minmax(0, 1fr); }
 }
