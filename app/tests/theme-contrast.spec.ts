@@ -1,8 +1,9 @@
 // Protects: Every word, mark and edge can be read on the ground it stands on, in every theme: each screen at 1440 wide, and a selected row, a tag, a notice, a state word, a press under the pointer, a finished Pricing row, an old trend strip and the Capture stage. The screenshot tool's route list names every screen.
 // Governs: D50, D313
 import { test, expect, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 import { THEMES } from '../src/deviceMemory'
 import { addAxe, runAxe } from './axe'
 import { settleFonts } from './fontsReady'
@@ -188,10 +189,10 @@ const SELECTED_ROWS = [
   ['button', 'class="browse-boxcell" aria-current="true"'],
   ['button', 'class="browse-row" aria-current="true"'],
   ['div', 'class="orders-index-item is-selected"'],
-  ['button', 'class="orders-walk-press" aria-current="true"'],
+  ['button', 'class="orders-walk-press bn-here" aria-current="true"'],
   ['div', 'class="review-row" aria-current="true"'],
   ['button', 'class="run-row" aria-current="true"'],
-  ['button', 'class="bn-cmdk-item" aria-selected="true"'],
+  ['button', 'class="bn-cmdk-item bn-here" aria-selected="true"'],
 ] as const
 
 test('a selected row stands on one opaque ground in every theme, under the pointer too, and its words can be read', async ({ page }) => {
@@ -382,7 +383,7 @@ test('a state word that stands alone takes the word color of its tone, and can b
  * `[data-host]` is a spacer in the striped probe, so the row is an even one. */
 const FACTS = ['cond', 'set', 'number', 'rarity'].map((fact) => word(`the ${fact}`, `class="pricing-${fact}"`)).join(' ')
 const figure = (col: string, label: string) =>
-  `<span class="pricing-ref pricing-col-${col}">${word(`the ${label} label`, 'class="pricing-ref-label"')}${word(`the ${label} figure`, 'class="bn-money"')}</span>`
+  `<span class="pricing-ref pricing-col-${col}">${word(`the ${label} label`, 'class="pricing-ref-label"')}${word(`the ${label} figure`, 'class="bn-money pricing-ref-money"')}</span>`
 const pricingRow = (cap: 'full' | 'room') =>
   `<div class="pricing-row" data-cap="${cap}" data-probe><div class="pricing-id"><a href="#/gallery" data-word="the name" class="bn-datalink pricing-name">Name</a><span class="pricing-meta">${FACTS}</span></div>` +
   `<span class="pricing-refs">${figure('market', 'Market')}${figure('low', 'Lowest')}</span>` +
@@ -391,9 +392,10 @@ const strips = (stale: boolean) =>
   `<div data-probe>${['up', 'down', 'flat']
     .map(
       (direction) =>
-        `<span class="pricetrend"${stale ? ' data-stale="true"' : ''}><span class="pricetrend-mini" data-direction="${direction}">` +
+        `<span class="pricetrend${stale ? ' bn-trend-old' : ''}"${stale ? ' data-stale="true"' : ''}>` +
+        `<span class="pricetrend-mini${direction === 'flat' ? ' bn-trend-quiet' : ''}" data-direction="${direction}">` +
         `<svg class="pricetrend-spark" viewBox="0 0 56 18"><polyline data-word="the ${direction} line" points="0,14 56,4" pathLength="1" /></svg>` +
-        `${word(`the ${direction} figure`, 'class="pricetrend-figure"')}</span></span>`,
+        `${word(`the ${direction} figure`, 'class="pricetrend-figure bn-trend-figure"')}</span></span>`,
     )
     .join('')}</div>`
 
@@ -446,6 +448,67 @@ test('a finished Pricing row and an old trend strip are quieter, and their words
   }
   expect.soft(loud, 'rows and strips that are no longer quieter').toEqual([])
   expect.soft(faint, 'words too faint on a finished row or an old trend strip').toEqual([])
+})
+
+/* THE MARKUP ABOVE IS TYPED BY HAND, so a shared class can leave a component or lose its rule in silence.
+ * Each one this spec puts on a probe is listed with that markup. */
+const SHARED: readonly (readonly [string, string])[] = [
+  ...SELECTED_ROWS.filter(([, attrs]) => attrs.includes('bn-here')).map(([tag, attrs]) => ['bn-here', `<${tag} ${attrs}>Word</${tag}>`] as const),
+  ['bn-trend-old', strips(true)],
+  ['bn-trend-figure', strips(true)],
+  ['bn-trend-quiet', strips(true)],
+  ['pricing-ref-money', pricingRow('full')],
+]
+
+/* The class names a source file writes in a `className`, read by the compiler's parser. */
+function wornIn(source: string): string[] {
+  const worn: string[] = []
+  const visit = (node: ts.Node, inClassName: boolean) => {
+    if (inClassName && (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node))) {
+      worn.push(...node.text.split(/\s+/).filter(Boolean))
+    }
+    const within = inClassName || (ts.isJsxAttribute(node) && node.name.getText() === 'className')
+    ts.forEachChild(node, (child) => visit(child, within))
+  }
+  visit(ts.createSourceFile('probe.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX), false)
+  return worn
+}
+
+test('each shared class the probes wear is still worn by a component, and paints', async ({ page }) => {
+  const sample = `// <i className="in-a-line-comment" />
+    const a = '/* not a comment'
+    const b = <p>Don't</p>
+    const c = <i className={on ? \`two\n// lines \${x} tail\` : '/*'} />
+    /* <i className="in-a-block-comment" /> */`
+  expect(wornIn(sample), 'control: the reader takes a className and no comment').toEqual(['two', '//', 'lines', 'tail', '/*'])
+
+  /* the gallery only shows a part off, so it does not count as a screen that wears it */
+  const src = fileURLToPath(new URL('../src/', import.meta.url))
+  const worn = new Set(
+    readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.tsx') && !file.endsWith('Gallery.tsx') && !file.endsWith('.specimens.tsx'))
+      .flatMap((file) => wornIn(readFileSync(src + file, 'utf8'))),
+  )
+  expect.soft(SHARED.map(([name]) => name).filter((name) => !worn.has(name)), 'shared classes no component wears').toEqual([])
+
+  await gallery(page)
+  const bare: string[] = []
+  const paint = () =>
+    page.locator('#contrast-probe *').evaluateAll((els) =>
+      els.map((el) => {
+        const s = getComputedStyle(el)
+        return [s.color, s.backgroundColor, s.boxShadow, s.opacity, s.fontWeight, s.stroke].join(' ')
+      }),
+    )
+  for (const [name, html] of SHARED) {
+    await mount(page, `<div data-host>${html}</div>`)
+    const wearing = await paint()
+    const took = await page.locator(`#contrast-probe .${name}`).evaluateAll((els, gone) => els.map((el) => el.classList.remove(gone)).length, name)
+    expect(took, `control: the markup for .${name} wears it`).toBeGreaterThan(0)
+    await settleMotion(page)
+    if ((await paint()).join() === wearing.join()) bare.push(`.${name} in ${html.slice(0, 80)}`)
+  }
+  expect.soft(bare, 'shared classes that paint nothing').toEqual([])
 })
 
 /* The Capture stage is a ground of its own, dark in every theme. */
