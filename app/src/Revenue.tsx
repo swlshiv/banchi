@@ -1352,7 +1352,7 @@ function SalesView() {
               </span>
               <span className="revenue-month-label">
                 {b.label}
-                {b.inProgress || b.part !== null ? <Pill size="sm" tone="accent">Partial</Pill> : null}
+                {b.inProgress || (period === 'custom' && customFrom !== null && b.start < windowStart) ? <Pill size="sm" tone="accent">Partial</Pill> : null}
                 {activeBucket === b.key ? <Icon name="x" size={12} aria-hidden="true" /> : null}
               </span>
             </button>

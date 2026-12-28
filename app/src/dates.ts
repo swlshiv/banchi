@@ -220,7 +220,6 @@ export function monthOf(key: string): string {
 export function weekOf(start: Date, end: Date): string {
   const last = new Date(end)
   last.setDate(last.getDate() - 1)
-  if (start.toDateString() === last.toDateString()) return MONTH_DAY.format(start)
   const sameMonth = start.getMonth() === last.getMonth() && start.getFullYear() === last.getFullYear()
   const lastStr = sameMonth ? String(last.getDate()) : MONTH_DAY.format(last)
   return `${MONTH_DAY.format(start)}–${lastStr}`
