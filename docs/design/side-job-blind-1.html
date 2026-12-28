@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Side jobs: under your row, or a desk below (blind)</title>
+<title>Side jobs: under your row, or a desk below (directed finish)</title>
 <style>
 :root {
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
@@ -11,7 +11,8 @@
   --row: 52px;
   --bg: #e8eaf4; --surface: #ffffff; --line: #e1e3ef; --edge: #c3c7dc;
   --ink: #0f1122; --muted: #555a77; --art: #282c48; --sliver: #a9aec9; --well: #f1f2f9;
-  --orders: #0064c2; --box: #6a2be2; --cards: #1f7a1c; --hold: #a35000; --danger: #c90a53;
+  --orders: #0064c2; --box: #6a2be2; --cards: #1f7a1c; --danger: #c90a53;
+  --hold: #ffb000; --on-hold: #10122b; --hold-ink: #9a4a00; --tick: #9aa0c2;
   --up: #08774a; --down: #b30f3d;
   --on-hue: #ffffff;
   --you: #10122b; --you-ink: #ffffff; --you-muted: #b9bedc; --you-edge: #6a6f93;
@@ -19,7 +20,8 @@
 :root[data-theme="dark"] {
   --bg: #04040a; --surface: #090a12; --line: #171928; --edge: #31354f;
   --ink: #eef1ff; --muted: #8f95b5; --art: #232746; --sliver: #3b4064; --well: #0f101b;
-  --orders: #00e5ff; --box: #b97dff; --cards: #a6ff1f; --hold: #ffb200; --danger: #ff2d7e;
+  --orders: #00e5ff; --box: #b97dff; --cards: #a6ff1f; --danger: #ff2d7e;
+  --hold: #ffb200; --on-hold: #04050b; --hold-ink: #ffb200; --tick: #6a70a6;
   --up: #2ff59c; --down: #ff6c8c;
   --on-hue: #04050b;
   --you: #191c36; --you-ink: #ffffff; --you-muted: #b4bad9; --you-edge: #5b6190;
@@ -65,14 +67,17 @@ button { cursor: pointer; background: none; border: 0; }
 .delta { font-weight: 700; font-size: 11px; padding: 4px 4px; border-radius: 4px; color: var(--up); background: color-mix(in srgb, var(--up) 13%, transparent); }
 .delta.down { color: var(--down); background: color-mix(in srgb, var(--down) 13%, transparent); }
 .row .typed { padding-left: 12px; }
-.tally { display: flex; gap: 2px; align-items: center; overflow: hidden; }
-.tally i { width: 3px; height: 24px; flex: none; border-radius: 1px; background: var(--sliver); }
-.tally i.out { background: var(--hold); height: 34px; }
-.slot.about .tally i { background: var(--cards); }
+/* one edge for each copy, standing where that copy stands: one shelf for each box */
+.where { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.where > span { flex-basis: 0; min-width: 0; height: 30px; position: relative; border-bottom: 2px solid var(--edge); }
+.where i { position: absolute; bottom: 1px; width: 3px; height: 22px; border-radius: 1px; background: var(--tick); }
+.where i.out { background: var(--hold-ink); height: 29px; }
+.slot.about .where i { background: var(--cards); }
+.cols .where > span { height: auto; border: 0; overflow: hidden; font-size: 11px; }
 .held { position: absolute; left: 0; bottom: 2px; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-weight: 700; font-size: 11px; line-height: 14px; }
 .held b { background: var(--hold); color: var(--on-hue); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
 .held span { overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
-.off { color: var(--hold); font-weight: 800; padding-left: 12px; }
+.off { color: var(--hold-ink); font-weight: 800; padding-left: 12px; }
 
 /* his row */
 .slot.you { z-index: 4; }
@@ -81,7 +86,7 @@ button { cursor: pointer; background: none; border: 0; }
 .slot.you .idx { background: var(--you-ink); color: var(--you); border-radius: 4px; font-weight: 800; font-size: 13px; text-align: center; padding: 4px 0; }
 .slot.you .card-art { outline: 2px solid var(--you-ink); }
 .slot.you .muted { color: var(--you-muted); }
-.slot.you :focus-visible { outline-color: #ffbe3d; }
+.slot.you :focus-visible { outline-color: var(--you-ink); }
 .slot.you .have { border-color: var(--you-edge); }
 .slot.you .delta { color: #5cf5ae; background: rgba(92, 245, 174, .16); }
 .slot.you .delta.down { color: #ff94ab; background: rgba(255, 148, 171, .18); }
@@ -105,8 +110,11 @@ input.price::placeholder { color: #6a6f8c; font-weight: 500; }
 .slot.you .jk.box { --k: #c29bff; }
 .slot.you .jk.hold { --k: #ffbe3d; }
 .slot.you .jk.alarm { --k: #ff7aa9; }
-.jk.main { width: 164px; }
-.jk.side { width: 38px; justify-content: center; padding: 0; }
+.jk.main { width: 128px; }
+.jk.side { width: 74px; justify-content: center; padding: 0; }
+.jk.both { width: 206px; }
+.slot.you .jk.came { color: #3fd4ff; border-color: #3fd4ff; }
+.asking .jk, .asking .have { opacity: .35; cursor: default; }
 .jk.box { width: 62px; }
 .jk.hold { width: 66px; }
 .stripes { position: absolute !important; inset: 0 0 0 -24px; background: repeating-linear-gradient(115deg, color-mix(in srgb, var(--k) 40%, transparent) 0 10px, transparent 10px 20px); animation: run 1s linear infinite; }
@@ -116,7 +124,7 @@ input.price::placeholder { color: #6a6f8c; font-weight: 500; }
 
 /* a row that a job is about, when it is not his row */
 .slot.about .row { box-shadow: inset 0 0 0 2px var(--cards); background: color-mix(in srgb, var(--cards) 12%, var(--surface)); border-radius: var(--radius); }
-.nudge { position: absolute; top: 10px; z-index: 6; background: var(--you); color: #fff; border: 2px solid #fff; height: 32px; padding: 0 8px; border-radius: var(--radius); display: inline-flex; gap: 4px; align-items: center; font-weight: 700; box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
+.nudge { position: absolute; top: 10px; right: var(--space-4); z-index: 6; background: var(--you); color: #fff; border: 2px solid #fff; height: 32px; padding: 0 8px; border-radius: var(--radius); display: inline-flex; gap: 4px; align-items: center; font-weight: 700; box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
 
 /* ---------- one job: a line under his row, and what unfolds below it ---------- */
 .job { position: absolute; left: 0; right: 0; z-index: 3; display: flex; flex-direction: column; background: color-mix(in srgb, var(--hue) 9%, var(--surface)); border: 2px solid var(--hue); border-top: 0; box-shadow: 0 22px 34px -12px rgba(10, 10, 40, .35); }
@@ -125,6 +133,7 @@ input.price::placeholder { color: #6a6f8c; font-weight: 500; }
 :root[data-theme="dark"] .job { background: color-mix(in srgb, var(--hue) 6%, #05050b); box-shadow: 0 0 30px color-mix(in srgb, var(--hue) 40%, transparent); }
 .bar { height: 48px; flex: none; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3) 0 0; background: var(--hue); color: var(--on-hue); white-space: nowrap; }
 .job.line .bar { height: 100%; }
+.job.fit .body { flex: none; padding-bottom: var(--space-2); }
 .bar :focus-visible { outline-color: var(--on-hue); }
 :root[data-theme="dark"] .bar :focus-visible { outline-color: var(--hue); }
 :root[data-theme="dark"] .bar { background: color-mix(in srgb, var(--hue) 16%, #04040a); color: var(--ink); border-bottom: 1px solid color-mix(in srgb, var(--hue) 70%, transparent); }
@@ -141,15 +150,21 @@ input.price::placeholder { color: #6a6f8c; font-weight: 500; }
 .chip:hover { border-color: currentColor; }
 .chip[aria-pressed="true"], .chip.go { background: var(--on-hue); border-color: var(--on-hue); color: var(--hue); font-weight: 800; }
 :root[data-theme="dark"] .chip[aria-pressed="true"], :root[data-theme="dark"] .chip.go { background: var(--hue); border-color: var(--hue); color: #04050b; }
-.chip[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.chip[aria-disabled="true"] { border-style: dashed; border-color: currentColor; opacity: .75; cursor: not-allowed; }
 .seg { display: inline-flex; gap: 2px; }
-.why-note { visibility: hidden; font-weight: 700; font-size: 12px; }
-.chip[aria-disabled="true"]:hover + .why-note, .chip[aria-disabled="true"]:focus-visible + .why-note, .why-note.on { visibility: visible; }
+.why-note { font-weight: 700; font-size: 12px; }
+.why-note.on { text-decoration: underline; text-underline-offset: 4px; }
+.pg { display: inline-flex; align-items: center; gap: var(--space-2); }
+.pg .chip { min-width: 80px; justify-content: center; }
+.pg .range { min-width: 108px; text-align: center; }
+.chip.gone { visibility: hidden; }
 .bar input, .field { height: 32px; min-width: 0; padding: 0 8px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: color-mix(in srgb, currentColor 12%, transparent); }
 .bar input::placeholder { color: inherit; opacity: .75; }
 .bar input.boxname { font-weight: 800; font-size: 16px; width: 176px; }
 .bar input.word { width: 420px; }
-.bar input.word:focus ~ .rel .cap { opacity: .3; }
+.rel .cap { min-width: 28px; }
+.rel .k-field, .bar input.word:focus ~ .rel .k-idle { display: none; }
+.bar input.word:focus ~ .rel .k-field { display: inline-grid; }
 .body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: 4px 12px; }
 
 /* the box seen from above: one edge for each card */
@@ -173,10 +188,15 @@ input.price::placeholder { color: #6a6f8c; font-weight: 500; }
 .key { display: inline-flex; align-items: center; gap: 4px; }
 .sw { width: 4px; height: 16px; border-radius: 1px; background: var(--ink); }
 .sw.sold { background: var(--hue); }
+.mark { font-style: normal; font-weight: 800; font-size: 12px; line-height: 18px; padding: 0 4px; border-radius: 4px; background: var(--you); color: var(--you-ink); }
+:root[data-theme="dark"] .mark { background: #fff; color: #10122b; }
 .fan { display: flex; gap: 8px; align-items: flex-start; }
 .fan .card-art { width: 122px; height: 183px; border-radius: 7px; }
 .fan .card-art.sold::after { content: "sold"; position: absolute; left: 6px; bottom: 6px; padding: 2px 8px; border-radius: 4px; background: var(--hue); color: var(--on-hue); font: 800 11px system-ui, sans-serif; }
-.fan .card-art.me { outline: 3px solid var(--ink); outline-offset: -3px; }
+.fan .card-art.me { outline: 4px solid var(--you); outline-offset: 2px; }
+.fan .card-art.me::before { content: attr(data-mark); position: absolute; right: 6px; bottom: 6px; padding: 2px 8px; border-radius: 4px; border: 1px solid #fff; background: var(--you); color: #fff; font: 800 11px system-ui, sans-serif; }
+:root[data-theme="dark"] .fan .card-art.me { outline-color: #fff; }
+:root[data-theme="dark"] .fan .card-art.me::before { background: #fff; color: #10122b; }
 .fan .card-art.gone { background: transparent; border: 1px dashed var(--edge); }
 .more { width: 62px; height: 183px; border: 1px dashed var(--edge); border-radius: 7px; font-weight: 800; font-size: 14px; color: var(--muted); flex: none; }
 .empty { align-self: center; height: 183px; display: flex; align-items: center; }
@@ -197,12 +217,12 @@ input.price::placeholder { color: #6a6f8c; font-weight: 500; }
 .tile:hover { border-color: color-mix(in srgb, var(--hue) 60%, transparent); }
 .tile.sel { border-color: var(--hue); background: color-mix(in srgb, var(--hue) 22%, var(--surface)); }
 :root[data-theme="dark"] .tile.sel { box-shadow: 0 0 14px color-mix(in srgb, var(--hue) 65%, transparent); }
-.tile .card-art { width: 58px; height: 87px; border-radius: 5px; margin-bottom: 2px; }
+.tile .card-art { width: 62px; height: 93px; border-radius: 5px; margin-bottom: 2px; }
 .tile b { font-size: 14px; }
-.tile .b { font-size: 11px; color: var(--muted); }
-.tile .set { font-size: 11px; color: var(--muted); letter-spacing: -.015em; }
-.tile .set.other { color: var(--ink); font-weight: 800; }
-.kind { position: absolute; top: 4px; right: calc(50% + 32px); font-weight: 800; font-size: 10px; line-height: 14px; padding: 0 4px; border-radius: 3px; }
+.tile .b { font-size: 11px; font-weight: 800; color: var(--hue); }
+.tile.start:not(.sel) { border-left-color: var(--hue); }
+.tile .set { font-size: 11px; font-weight: 800; letter-spacing: -.015em; }
+.kind { position: absolute; top: 4px; right: calc(50% + 34px); font-weight: 800; font-size: 10px; line-height: 14px; padding: 0 4px; border-radius: 3px; }
 .tile { position: relative; }
 .kind.k2 { background: var(--hue); color: var(--on-hue); }
 .kind.k3 { border: 1px dashed var(--ink); }
@@ -224,7 +244,7 @@ input.price::placeholder { color: #6a6f8c; font-weight: 500; }
 .order .h b:first-child { font-size: 14px; }
 .order .h .money { margin-inline-start: auto; font-weight: 800; font-size: 15px; }
 .order .pics { display: flex; gap: var(--space-1); }
-.order .card-art { width: 48px; height: 72px; border-radius: 5px; }
+.order .card-art { width: 54px; height: 81px; border-radius: 5px; }
 .order.chg { border-color: var(--hue); background: color-mix(in srgb, var(--hue) 16%, var(--surface)); }
 :root[data-theme="dark"] .order.chg { box-shadow: 0 0 14px color-mix(in srgb, var(--hue) 50%, transparent); }
 .order .tag { font-weight: 800; color: var(--hue); }
@@ -232,16 +252,15 @@ input.price::placeholder { color: #6a6f8c; font-weight: 500; }
 textarea.paste { flex: 1; resize: none; border: 2px dashed color-mix(in srgb, var(--hue) 60%, transparent); border-radius: var(--radius); background: var(--surface); padding: var(--space-3); }
 
 /* the question before an act that cannot be taken back */
-.ask { position: absolute; inset: 0; z-index: 5; background: color-mix(in srgb, var(--danger) 12%, var(--surface)); border: 3px solid var(--danger); display: flex; flex-direction: column; justify-content: center; gap: var(--space-3); padding: 0 var(--space-4); }
+.ask { position: absolute; inset: 0; z-index: 5; background: color-mix(in srgb, var(--danger) 12%, var(--surface)); border: 3px solid var(--danger); display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); overflow: hidden; }
 :root[data-theme="dark"] .ask { background: color-mix(in srgb, var(--danger) 13%, #05050b); box-shadow: 0 0 34px color-mix(in srgb, var(--danger) 60%, transparent); }
-.ask h2 { display: flex; align-items: baseline; gap: var(--space-4); font-size: 19px; }
+.ask .top { display: flex; align-items: center; gap: var(--space-4); min-height: 48px; white-space: nowrap; }
+.ask h2 { display: flex; align-items: baseline; gap: var(--space-3); font-size: 18px; }
 .ask h2 em { font-style: normal; font-weight: 900; font-size: 44px; line-height: 1; letter-spacing: -.02em; color: var(--danger); }
-.ask .pics { display: flex; flex-wrap: wrap; gap: 4px; }
-.ask .pics .card-art { width: 67px; height: 100px; border-radius: 6px; }
-.ask .pics.many .card-art { width: 46px; height: 69px; border-radius: 4px; }
-.ask .acts { display: flex; align-items: center; gap: var(--space-3); }
-.ask .acts .chip { height: 36px; padding: 0 var(--space-4); background: var(--surface); color: var(--ink); }
-.ask .acts .chip.no { background: var(--danger); border-color: var(--danger); color: var(--on-hue); font-weight: 800; }
+.ask .pics { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px; }
+.ask .pics .card-art { width: var(--w); height: calc(var(--w) * 1.5); border-radius: 5px; }
+.ask .top .chip { height: 36px; padding: 0 var(--space-4); background: var(--surface); color: var(--ink); }
+.ask .top .chip.no { background: var(--danger); border-color: var(--danger); color: var(--on-hue); font-weight: 800; }
 </style>
 </head>
 <body>
@@ -274,7 +293,7 @@ const BOXES = [
   { name: 'Duskwater rares', size: 412, secs: SECTIONS.map(s => s[0]) },
   { name: 'Bulk commons', size: 1180, secs: ['White', 'Blue', 'Black', 'Red', 'Green', 'Gold', 'Artifacts', 'Lands', 'Tokens'] },
   { name: 'Foil binder', size: 360, secs: ['Full art', 'Showcase', 'Borderless', 'Promos', 'Rares', 'Uncommons', 'Commons', 'Tokens', 'Lands'] },
-  { name: 'Trade box', size: 240, secs: ['Front', 'Wants', 'Decks', 'Singles', 'Playsets', 'Older', 'Foreign', 'Signed', 'Back'] },
+  { name: 'Trade box', size: 240, secs: ['Front', 'Wants', 'Decks', 'Singles', 'Playsets', 'Bundles', 'Foreign', 'Signed', 'Spares'] },
 ];
 const KIND = ['', 'Same', 'Foil', 'Older'];
 const poolName = n => A[n % 20] + ' ' + B[(Math.floor(n / 20) * 3 + n) % 20];
@@ -315,9 +334,9 @@ let S, timer = null;
 function fresh() {
   return {
     cur: 13, top: 6, job: null, about: null, confirm: null, moving: false, nudge: null, told: false, keep: null,
-    orders: { status: 'idle', seen: false, secs: 0, last: '09:12', reach: 0, kinds: [true, true, true, false], paste: '', pasting: false },
+    orders: { status: 'idle', seen: false, answer: false, secs: 0, last: '09:12', reach: 0, kinds: [true, true, true, true], paste: '', pasting: false },
     box: { name: 'Duskwater rares', good: 'Duskwater rares', secs: SECTIONS.map((s, i) => ({ n: s[0], cards: s[1], sold: s[2], id: i })), open: 0, page: 0, freed: false, gone: false },
-    cards: { filter: 0, sel: 0, off: 0, one: false, q: '' },
+    cards: { filter: 0, sel: 0, off: 0, one: false, finds: {} },
     prices: {}, holds: {}, words: {},
   };
 }
@@ -327,7 +346,7 @@ const hidden = new Set();
 /* ---------- helpers ---------- */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const art = (name, cls = '') => `<div class="card-art ${cls}" data-name="${esc(name)}"></div>`;
+const art = (name, cls = '', more = '') => `<div class="card-art ${cls}" data-name="${esc(name)}" ${more}></div>`;
 const money = n => '$' + n.toFixed(2);
 const cap = k => `<span class="cap" aria-hidden="true">${k}</span>`;
 const chip = (label, act, o = {}) => `<button class="chip ${o.cls || ''}" data-act="${act}"${o.arg !== undefined ? ` data-arg="${o.arg}"` : ''}${o.pressed !== undefined ? ` aria-pressed="${o.pressed}"` : ''}${o.off ? ` aria-disabled="true" aria-label="${esc(label + '. ' + o.off)}"` : ''}>${o.k ? cap(o.k) : ''}${label}</button>`;
@@ -340,15 +359,26 @@ const firstOf = s => SECTIONS.slice(0, s.id).reduce((a, x) => a + x[1], 0);
 function ordersKeys() {
   const o = S.orders, open = S.job === 'orders';
   const btn = (cls, act, inner, label) => `<button class="jk ${cls}" data-act="${act}"${label ? ` aria-label="${label}" title="${label}"` : ''}>${inner}</button>`;
-  const more = btn('orders side', 'ordersOpen', '&#8943;', 'Older, some kinds, or pasted text (Shift N)');
+  /* once an answer exists, the second key is the way back to it, with the options over it */
+  const side = o.answer && o.status !== 'nothing'
+    ? btn('orders side came', 'ordersOpen', '15 orders', '12 new, 3 changed. See them again, or choose what to fetch (Shift N)')
+    : btn('orders side', 'ordersOpen', '&#8943;', 'Older, some kinds, or pasted text (Shift N)');
   if (open) return btn('orders main on' + (o.status === 'signin' ? ' alarm' : ''), 'ordersOpen', cap('N') + 'Orders') + btn('orders side', 'ordersOpen', '&#8943;', 'Close New orders');
   if (o.status === 'run') return btn('orders main', 'ordersOpen', `<i class="stripes"></i>${cap('N')}<span>Fetching <span id="secs">0:${String(o.secs).padStart(2, '0')}</span></span>`) + btn('orders side', 'stop', '&#9632;', 'Stop the fetch (S)');
-  if (o.status === 'done' && !o.seen) return btn('orders main solid', 'ordersOpen', cap('N') + '<span>12 new, 3 changed</span>') + more;
-  if (o.status === 'signin') return btn('orders alarm main solid', 'renew', cap('N') + 'Renew sign-in') + more;
-  return btn('orders main', 'fetch', cap('N') + (o.status === 'nothing' ? 'Nothing new' : 'Fetch orders')) + more;
+  if (o.status === 'done' && !o.seen) return btn('orders both solid', 'ordersOpen', cap('N') + '<span>12 new, 3 changed</span>');
+  if (o.status === 'signin') return btn('orders alarm main solid', 'renew', cap('N') + 'Renew sign-in') + side;
+  return btn('orders main', 'fetch', cap('N') + (o.status === 'nothing' ? 'Nothing new' : 'Fetch orders')) + side;
 }
 function hand() {
   return `<span class="hand">${ordersKeys()}<button class="jk box ${S.job === 'box' ? 'on' : ''}" data-act="box">${cap('B')}Box</button><button class="jk hold ${S.job === 'hold' ? 'on' : ''}" data-act="hold">${cap('H')}Hold</button></span>`;
+}
+const shortBox = b => (b === 0 ? S.box.name : BOXES[b].name).split(' ')[0];
+/* the same four boxes as the Cards job, at the same proportions */
+function where(i, held) {
+  if (hidden.has('edges')) return '<span></span>';
+  const all = copies(i, LIST[i].have), outAt = held ? all[0] : null;
+  const said = BOXES.map((bx, b) => `${shortBox(b)} ${all.filter(c => c.bx === b).length}`).join(', ');
+  return `<span class="where" role="img" aria-label="Copies by box: ${said}" title="${said}">${BOXES.map((bx, b) => `<span style="flex-grow:${bx.size}">${all.filter(c => c.bx === b).map(c => `<i class="${c === outAt ? 'out' : ''}" style="left:calc((100% - 3px) * ${(c.at / bx.size).toFixed(4)})"></i>`).join('')}</span>`).join('')}</span>`;
 }
 function listRow(i, you) {
   const r = LIST[i], h = S.holds[i], v = S.prices[i] || '';
@@ -358,35 +388,44 @@ function listRow(i, you) {
   if (h) price = '<span class="off">Off sale</span>';
   else if (you) price = `<span><input class="price" data-key="price" data-row="${i}" value="${esc(v)}" placeholder="&#8629; ${r.sugg.toFixed(2)}" inputmode="decimal" aria-label="Your price for ${esc(r.name)}"></span>`;
   else price = `<span class="num typed">${v ? '$' + esc(v) : ''}</span>`;
-  const tally = `<span class="tally" aria-hidden="true">${hidden.has('edges') ? '' : '<i></i>'.repeat(Math.min(r.have - (h ? 1 : 0), 40)) + (h ? '<i class="out"></i>' : '')}</span>`;
-  return `<div class="row"><span class="idx">${i + 1}</span>${art(r.name)}<span class="namecell"><span class="name">${r.name}</span>${mark}</span><span class="muted">${r.set}</span><span class="muted">${r.no}</span><span class="num">${money(r.today)}</span><span class="sug"><span class="num">${money(r.sugg)}</span><span class="delta ${p < 0 ? 'down' : ''}">${p > 0 ? '+' : ''}${p}%</span></span>${price}<button class="have" data-act="have" data-arg="${i}" title="Show these ${r.have} (C)" aria-label="${r.have} cards, show them">${r.have}</button>${you ? hand() : tally}</div>`;
+  return `<div class="row"><span class="idx">${i + 1}</span>${art(r.name)}<span class="namecell"><span class="name">${r.name}</span>${mark}</span><span class="muted">${r.set}</span><span class="muted">${r.no}</span><span class="num">${money(r.today)}</span><span class="sug"><span class="num">${money(r.sugg)}</span><span class="delta ${p < 0 ? 'down' : ''}">${p > 0 ? '+' : ''}${p}%</span></span>${price}<button class="have" data-act="have" data-arg="${i}" title="Show these ${r.have} (C)" aria-label="${r.have} cards, show them">${r.have}</button>${you ? hand() : where(i, h)}</div>`;
 }
-const header = () => `<div class="cols"><span class="r">#</span><span></span><span><span class="title">${TOTAL} to price</span></span><span>Set</span><span>Number</span><span>Today</span><span>Suggested</span><span>Your price</span><span>Have &nbsp;${cap('C')}</span><span></span></div>`;
+const header = () => `<div class="cols"><span class="r">#</span><span></span><span><span class="title">${TOTAL} to price</span></span><span>Set</span><span>Number</span><span>Today</span><span>Suggested</span><span>Your price</span><span>Have &nbsp;${cap('C')}</span>${hidden.has('edges') ? '<span></span>' : `<span class="where" aria-hidden="true">${BOXES.map((bx, b) => `<span style="flex-grow:${bx.size}">${esc(shortBox(b))}</span>`).join('')}</span>`}</div>`;
 
 /* ---------- the four jobs: {hue, key, line, body, ask} ---------- */
-const backChip = () => chip(`row ${S.cur + 1}`, 'close', { k: 'Esc', cls: 'end' });
+const backChip = () => chip(`row ${S.cur + 1}`, 'close', { k: 'Esc', cls: S.nudge && !S.confirm ? 'end go' : 'end' });
+/* one pager for the card grid and the section fan: back, where you are, next */
+function pager(from, per, total, act, cls = '', withNext = true) {
+  if (total <= per) return '';
+  const left = total - from - per;
+  return `<span class="pg ${cls}">${chip('Back', act, { arg: -1, k: '[', cls: from ? '' : 'gone' })}<span class="range"><b class="num">${from + 1} to ${Math.min(from + per, total)}</b> of ${total}</span>${withNext ? chip('+' + Math.max(0, left), act, { arg: 1, k: ']', cls: left > 0 ? '' : 'gone' }) : ''}</span>`;
+}
 const JOBS = {
   orders() {
     const o = S.orders;
     if (o.status === 'signin') return { hue: 'danger', key: 'N', line: `<span class="what">Marketplace sign-in ran out.</span>${chip('Renew sign-in and fetch', 'renew', { k: '&#8629;', cls: 'go' })}` };
     if (o.status === 'run') return { hue: 'orders', key: 'N', line: `<span class="what">Fetching orders since ${o.last}</span>${chip('Stop', 'stop', { k: 'S', cls: 'go' })}` };
-    if (o.status === 'done') {
+    const answered = o.answer && o.status !== 'nothing';
+    const title = answered ? '<span class="big">12</span> new &nbsp; <span class="big">3</span> changed' : o.status === 'nothing' ? 'Nothing new' : 'New orders';
+    /* the options line is the same before and after an answer */
+    const line = `<span class="what slot-w">${title}</span>${chip('Fetch', 'fetch', { k: '&#8629;', cls: 'go' })}<span class="sep"></span><span class="seg">${['Since ' + o.last, '30 days', '2 years'].map((t, i) => chip(t, 'reach', { arg: i, pressed: o.reach === i })).join('')}</span><span class="sep"></span><span class="seg">${['Paid', 'To ship', 'Shipped', 'Cancelled'].map((t, i) => chip(t, 'kind', { arg: i, pressed: o.kinds[i] })).join('')}</span><span class="sep"></span>${chip('Paste', 'pasting', { k: 'P', pressed: o.pasting })}`;
+    let body = null;
+    if (o.pasting) body = `<textarea class="paste" data-key="paste" placeholder="Paste text copied from the marketplace" aria-label="Pasted order text">${esc(o.paste)}</textarea><span class="secline">${chip('Read it', 'readPaste')}</span>`;
+    else if (answered) {
       let at = 30;
       const take = n => { const a = Array.from({ length: n }, (_, i) => poolName(at + i * 7)); at += 31; return a; };
-      const changed = CHANGED.map((c, i) => `<div class="order chg"><span class="h"><b>${c[0]}</b><span class="tag">${c[1]}</span><span class="money">$${c[3]}</span></span><span class="pics">${take(c[2]).map((n, k) => art(n, i === 0 && k === 1 ? 'cx' : '')).join('')}</span></div>`).join('');
+      const changed = CHANGED.map((c, i) => `<div class="order chg"><span class="h"><b>${c[0]}</b><span class="tag">${c[1]}</span><span class="money">$${c[3]}</span></span><span class="pics">${take(c[2]).map(n => art(n, i === 0 ? 'cx' : '')).join('')}</span></div>`).join('');
       const added = NEW_ORDERS.map((x, i) => `<div class="order"><span class="h"><b>58-${2061 + i}</b><span class="money">$${x[1]}</span></span><span class="pics">${take(x[0]).map(n => art(n)).join('')}</span></div>`).join('');
-      return { hue: 'orders', key: 'N', line: `<span class="what"><span class="big">12</span> new &nbsp; <span class="big">3</span> changed</span><span>since ${o.last}</span>${chip('Fetch again', 'fetch', { k: 'N' })}`, body: `<div class="orders-grid">${changed}${added}</div>`, rows: 8 };
+      body = `<div class="orders-grid">${changed}${added}</div>`;
     }
-    const line = `<span class="what slot-w">${o.status === 'nothing' ? 'Nothing new since ' + o.last : 'New orders'}</span>${chip('Fetch', 'fetch', { k: '&#8629;', cls: 'go' })}<span class="sep"></span><span class="seg">${['Since ' + o.last, '30 days', '2 years'].map((t, i) => chip(t, 'reach', { arg: i, pressed: o.reach === i })).join('')}</span><span class="sep"></span><span class="seg">${['Paid', 'To ship', 'Shipped', 'Cancelled'].map((t, i) => chip(t, 'kind', { arg: i, pressed: o.kinds[i] })).join('')}</span><span class="sep"></span>${chip('Paste', 'pasting', { k: 'P', pressed: o.pasting })}`;
-    const body = o.pasting ? `<textarea class="paste" data-key="paste" placeholder="Paste text copied from the marketplace" aria-label="Pasted order text">${esc(o.paste)}</textarea><span class="secline">${chip('Read it', 'readPaste')}</span>` : null;
-    return { hue: 'orders', key: 'N', line, body, rows: body ? 4 : 1 };
+    return { hue: 'orders', key: 'N', line, body, rows: o.pasting ? 4 : body ? 8 : 1 };
   },
 
   box() {
     const b = S.box, ns = soldN(), nc = cardsN();
     if (b.gone) return { hue: 'box', key: 'B', line: `<span class="what">${esc(b.name)} is deleted.</span>` };
     const why = `${nc} cards are in it. Move them out first.`;
-    const line = `<input class="boxname" data-key="boxname" value="${esc(b.name)}" aria-label="Box name" title="Rename (R)"><span><span class="big">${nc}</span> cards</span><span><span class="big">${ns}</span> sold</span><span class="sep"></span>${chip('Add section', 'addSec', { k: 'A' })}${b.freed ? '<b class="freed">1.2 GB freed</b>' : chip('Free 1.2 GB', 'askFree', { k: 'F' })}${chip('Delete box', 'askGone', { k: 'X', off: nc ? why : '' })}${nc ? `<span class="why-note ${S.told ? 'on' : ''}">${why}</span>` : ''}`;
+    const line = `<input class="boxname" data-key="boxname" value="${esc(b.name)}" aria-label="Box name" title="Rename (R)"><span><span class="big">${nc}</span> cards</span><span><span class="big">${ns}</span> sold</span><span class="sep"></span>${chip('Add section', 'addSec', { k: 'A' })}${b.freed ? '<b class="freed">1.2 GB freed</b>' : chip('Free 1.2 GB', 'askFree', { k: 'F' })}${chip('Delete box', 'askGone', { k: 'X', off: nc ? why : '' })}${nc ? `<span class="why-note ${S.told ? 'on' : ''}">Empty it first</span>` : ''}`;
     b.open = Math.max(0, Math.min(b.open, b.secs.length - 1));
     const mine = copies(S.cur, LIST[S.cur].have).filter(c => c.bx === 0);
     const tray = b.secs.map((s, i) => {
@@ -403,21 +442,26 @@ const JOBS = {
     if (s) {
       const per = 10, sold = new Set(s.sold ? soldAt(s.id, s.sold, s.cards) : []), from = Math.min(b.page * per, Math.max(0, s.cards - 1));
       const meAt = new Set(mine.filter(c => c.sec === s.id).map(c => c.pos - 1));
+      const named = `<b class="num" id="secname">${esc(s.n || 'New section')}</b>`;
       secline = S.moving
         ? `<b class="num">Move ${esc(s.n)} to</b>${BOXES.slice(1).map((t, n) => chip(t.name, 'moveTo', { arg: n + 1, k: n + 1 })).join('')}${chip('Cancel', 'escape', { k: 'Esc' })}`
-        : `<b class="num">${esc(s.n)}</b><span class="key"><i class="sw sold"></i>${s.sold} sold</span>${meAt.size ? `<span class="key"><i class="sw me"></i>${meAt.size} ${LIST[S.cur].name}</span>` : ''}${s.cards ? chip('Move to a box', 'move', { k: 'M' }) : chip('Remove', 'removeSec', { k: 'M' })}<span class="muted end">${s.cards ? `${from + 1} to ${Math.min(s.cards, from + per)} of ${s.cards}` : ''}</span>`;
-      const shown = Array.from({ length: Math.min(per, s.cards - from) }, (_, k) => {
+        : !s.cards
+          ? `${named}<span class="muted">No cards yet</span>${chip('Remove', 'removeSec', { k: 'M' })}`
+          : `${named}<span class="key"><i class="sw sold"></i>${s.sold} sold</span>${meAt.size ? `<span class="key"><i class="mark">${S.cur + 1}</i>${meAt.size} ${LIST[S.cur].name}</span>` : ''}${chip('Move to a box', 'move', { k: 'M' })}${pager(from, per, s.cards, 'secPage', 'end', false)}`;
+      const shown = Array.from({ length: Math.max(0, Math.min(per, s.cards - from)) }, (_, k) => {
         const at = from + k, me = meAt.has(at), isSold = sold.has(at);
-        return art(me ? LIST[S.cur].name : poolName(firstOf(s) + at), (isSold ? (b.freed ? 'sold gone' : 'sold') : '') + (me ? ' me' : ''));
+        return art(me ? LIST[S.cur].name : poolName(firstOf(s) + at), (isSold ? (b.freed ? 'sold gone' : 'sold') : '') + (me ? ' me' : ''), me ? `data-mark="row ${S.cur + 1}"` : '');
       }).join('');
-      fan = s.cards ? shown + (s.cards > per ? `<button class="more" data-act="page" aria-label="Next ${per} cards">${from + per < s.cards ? '+' + (s.cards - from - per) : '&#8634;'}</button>` : '') : '<span class="empty muted">No cards yet</span>';
+      const left = s.cards - from - per;
+      fan = shown + (left > 0 ? `<button class="more" data-act="secPage" data-arg="1" aria-label="Next ${per} cards" title="Next ${per} cards (])">+${left}</button>` : '');
     }
-    const body = `<div class="tray">${tray}</div><div class="secline">${secline}</div><div class="fan">${fan}</div>`;
+    const body = `<div class="tray">${tray}</div><div class="secline">${secline}</div>${fan ? `<div class="fan">${fan}</div>` : ''}`;
     let ask = null;
-    if (S.confirm === 'photos') ask = `<h2><em>1.2 GB</em>76 photos of these ${ns} sold cards are deleted for good.</h2><div class="pics">${b.secs.flatMap(x => x.sold ? soldAt(x.id, x.sold, x.cards).map(k => art(poolName(firstOf(x) + k))) : []).join('')}</div><div class="acts">${chip('Delete 76 photos', 'doFree', { k: 'D', cls: 'no' })}${chip('Keep them', 'keep', { k: '&#8629;' })}<span class="muted">Names, prices and sales stay.</span></div>`;
-    else if (S.confirm === 'gone') ask = `<h2><em>0</em>cards. ${esc(b.name)} is deleted for good.</h2><div class="acts">${chip('Delete box', 'doGone', { k: 'D', cls: 'no' })}${chip('Keep it', 'keep', { k: '&#8629;' })}</div>`;
-    else if (S.confirm) ask = `<h2><em>${s.cards}</em>cards of ${esc(s.n)} move to ${BOXES[S.confirm.to].name} and get new places. No undo.</h2><div class="pics many">${Array.from({ length: s.cards }, (_, k) => art(poolName(firstOf(s) + k))).join('')}</div><div class="acts">${chip(`Move ${s.cards} cards`, 'doMove', { k: 'D', cls: 'no' })}${chip('Leave them', 'keep', { k: '&#8629;' })}</div>`;
-    return { hue: 'box', key: 'B', line, body, ask, rows: 8 };
+    const question = (head, yes, act, no, cards, after = '') => `<div class="top"><h2>${head}</h2>${chip(yes, act, { k: 'D', cls: 'no' })}${chip(no, 'keep', { k: '&#8629;' })}${after}</div>${cards.length ? `<div class="pics" style="--w:${cardWidth(cards.length)}px">${cards.join('')}</div>` : ''}`;
+    if (S.confirm === 'photos') ask = question(`<em>1.2 GB</em>76 photos of these ${ns} sold cards are deleted for good.`, 'Delete 76 photos', 'doFree', 'Keep them', b.secs.flatMap(x => x.sold ? soldAt(x.id, x.sold, x.cards).map(k => art(poolName(firstOf(x) + k))) : []), '<span class="muted">Names, prices and sales stay.</span>');
+    else if (S.confirm === 'gone') ask = question(`<em>0</em>cards. ${esc(b.name)} is deleted for good.`, 'Delete box', 'doGone', 'Keep it', []);
+    else if (S.confirm) ask = question(`<em>${s.cards}</em>cards of ${esc(s.n)} move to ${BOXES[S.confirm.to].name} and get new places. No undo.`, `Move ${s.cards} cards`, 'doMove', 'Leave them', Array.from({ length: s.cards }, (_, k) => art(poolName(firstOf(s) + k))));
+    return { hue: 'box', key: 'B', line, body, ask, rows: s && !s.cards && !S.confirm ? 'fit' : 8 };
   },
 
   cards() {
@@ -429,6 +473,7 @@ const JOBS = {
     const chips = [1, 2, 3].filter(w => count(w) && count(w) < total).map(w => chip(`${w === 1 ? 'This printing' : w === 2 ? 'Foil' : 'Older printing'} ${count(w)}`, 'filter', { arg: w, pressed: st.filter === w }));
     if (chips.length) chips.unshift(chip('All ' + total, 'filter', { arg: 0, pressed: st.filter === 0 }));
     let line = `<span class="what"><span class="big">${total}</span> &nbsp;${r.name}${S.about === null ? '' : ', row ' + (S.about + 1)}</span>`;
+    const find = st.finds[subj()] || '';
     const sel = list[st.sel];
     const printing = c => c.why === 3 ? OLDER : r;
     const picName = c => r.name + (c.why === 3 ? ', ' + OLDER.set : '');
@@ -441,29 +486,39 @@ const JOBS = {
       return `<button class="shelf" style="flex-grow:${bx.size}" data-act="jump" data-arg="${i}" aria-label="${bx.name}: ${here.length} of these cards"><span class="label"><span>${bx.name}</span><b>${here.length}</b></span><span class="strip" aria-hidden="true">${dividers(i)}${band}${lit}</span></button>`;
     }).join('');
     let body;
-    if (!sel) body = `<div class="shelves">${shelves}</div><span class="secline">No card stands there.${chip('Clear', 'clearFind')}</span>`;
+    /* the bar is built from all the cards, so a find with no match leaves it, and the cursor, where they are */
+    if (!st.one) line += chips.join('') + (total > 8 ? `<input data-key="find" style="width:168px" value="${esc(find)}" placeholder="/ box or section" aria-label="Find by box or section">` : '') + pager(st.off, 18, list.length, 'cardsPage');
+    if (!sel) body = `<div class="shelves">${shelves}</div><span class="secline"><b class="num">No card</b>${chip('Clear', 'clearFind')}</span>`;
     else if (st.one) {
       const p = printing(sel), name = BOXES[sel.bx].name, secName = BOXES[sel.bx].secs[sel.sec];
       const start = Math.max(1, sel.pos - 3);
       const why = sel.why === 1 ? 'This printing' : sel.why === 2 ? 'Foil' : 'Older printing';
       line += `<span><b class="num">${st.sel + 1}</b> of <b class="num">${list.length}</b></span>${chip('All of them', 'escape', { k: '&#8629;', cls: 'go' })}`;
-      body = `<div class="shelves">${shelves}</div><div class="one">${art(picName(sel))}<div class="facts"><span class="num">${name}</span><span class="place">${secName}<br>card ${sel.pos}</span><span>${r.name}</span><span class="muted">${p.set} ${p.no}</span><b class="num">${why}</b></div><div class="run">${Array.from({ length: 7 }, (_, i) => start + i).map(n => `<figure class="${n === sel.pos ? 'me' : ''}">${art(n === sel.pos ? picName(sel) : poolName(sel.bx * 97 + sel.sec * 13 + n + 5))}<figcaption>${n}</figcaption></figure>`).join('')}</div></div>`;
+      body = `<div class="shelves">${shelves}</div><div class="one">${art(picName(sel))}<div class="facts"><span class="num">${name}</span><span class="place">${secName}<br>card ${sel.pos}</span><span>${r.name}</span><span class="muted">${p.set} ${p.no}</span><b class="num">${why}</b></div><div class="run">${Array.from({ length: 7 }, (_, i) => start + i).map(n => `<figure class="${n === sel.pos ? 'me' : ''}">${art(n === sel.pos ? picName(sel) : poolName(sel.bx * 97 + sel.sec * 13 + n + 5))}<figcaption>#${n}</figcaption></figure>`).join('')}</div></div>`;
     } else {
-      line += chips.join('') + (total > 8 ? `<input data-key="find" style="width:168px" value="${esc(st.q)}" placeholder="/ box or section" aria-label="Find by box or section">` : '');
-      if (list.length > 18) line += `<span><b class="num">${st.off + 1} to ${Math.min(st.off + 18, list.length)}</b> of ${list.length}</span>`;
-      body = `<div class="shelves">${shelves}</div><div class="grid">${page.map((c, i) => { const n = st.off + i, p = printing(c); return `<button class="tile ${n === st.sel ? 'sel' : ''}" data-act="go" data-arg="${n}" aria-label="${esc(`${BOXES[c.bx].name}, ${BOXES[c.bx].secs[c.sec]}, card ${c.pos}, ${KIND[c.why]} printing`)}">${art(picName(c))}${c.why > 1 ? `<span class="kind k${c.why}">${KIND[c.why]}</span>` : ''}<b>${BOXES[c.bx].secs[c.sec]} ${c.pos}</b><span class="b">${BOXES[c.bx].name}</span><span class="set ${c.why === 3 ? 'other' : ''}">${p.set} ${p.no}</span></button>`; }).join('')}</div>`;
+      body = `<div class="shelves">${shelves}</div><div class="grid">${page.map((c, i) => { const n = st.off + i, p = printing(c), start = i % 9 === 0 || page[i - 1].bx !== c.bx; return `<button class="tile ${start ? 'start' : ''} ${n === st.sel ? 'sel' : ''}" data-act="go" data-arg="${n}" title="${BOXES[c.bx].name}, ${p.set} ${p.no}" aria-label="${esc(`${BOXES[c.bx].name}, ${BOXES[c.bx].secs[c.sec]}, card ${c.pos}, ${KIND[c.why]} printing`)}">${art(picName(c))}${c.why > 1 ? `<span class="kind k${c.why}">${KIND[c.why]}</span>` : ''}<b>${BOXES[c.bx].secs[c.sec]} #${c.pos}</b>${start ? `<span class="b">${BOXES[c.bx].name}</span>` : ''}${c.why === 3 ? `<span class="set">${p.set} ${p.no}</span>` : ''}</button>`; }).join('')}</div>`;
     }
-    return { hue: 'cards', key: 'C', line, body, rows: 8 };
+    return { hue: 'cards', key: 'C', line, body, rows: 'fit' };
   },
 
   hold() {
     const h = S.holds[S.cur];
+    const release = `<button class="chip rel" data-act="release"><span class="cap k-idle" aria-hidden="true">R</span><span class="cap k-field" aria-hidden="true">&#8679;&#8629;</span>Release</button>`;
     const line = h
-      ? `<input class="word" data-key="word" data-row="${S.cur}" value="${esc(h.word)}" placeholder="Add a word of your own" aria-label="A word of your own" title="W">${chip('Done', 'done', { k: '&#8629;', cls: 'go' })}${chip('Release', 'release', { k: 'R', cls: 'rel' })}`
+      ? `<input class="word" data-key="word" data-row="${S.cur}" value="${esc(h.word)}" placeholder="Add a word of your own" aria-label="A word of your own" title="W">${chip('Done', 'done', { k: '&#8629;', cls: 'go' })}${release}`
       : `<span class="what">Hold</span>${REASONS.map((t, n) => chip(t, 'reason', { arg: n, k: n + 1 })).join('')}`;
     return { hue: 'hold', key: 'H', line };
   },
 };
+/* the largest card at which all n fit under the question (1396 by 320) */
+function cardWidth(n) {
+  let best = 0;
+  for (let lines = 1; lines <= 6; lines++) {
+    const per = Math.ceil(n / lines);
+    best = Math.max(best, Math.min(96, Math.floor((1396 - (per - 1) * 4) / per), Math.floor((320 - (lines - 1) * 4) / (lines * 1.5))));
+  }
+  return best;
+}
 function dividers(b) {
   const sizes = b === 0 ? SECTIONS.map(s => s[1]) : Array(9).fill(BOXES[b].size / 9);
   let at = 0;
@@ -472,15 +527,18 @@ function dividers(b) {
 function cardList() {
   let all = copies(subj(), LIST[subj()].have);
   if (S.cards.filter) all = all.filter(c => c.why === S.cards.filter);
-  const q = S.cards.q.trim().toLowerCase();
+  const q = (S.cards.finds[subj()] || '').trim().toLowerCase();
   if (q) all = all.filter(c => (BOXES[c.bx].name + ' ' + BOXES[c.bx].secs[c.sec]).toLowerCase().includes(q));
   return all;
 }
 
 /* ---------- render ---------- */
 function jobHtml(job, rows, cls, style) {
-  return `<section class="job ${cls} ${rows === 1 ? 'line' : ''}" style="--hue:var(--${job.hue});${style}" aria-label="Side job"><div class="bar"><span class="badge">${job.key}</span>${job.line}${concept === 'desk' && !S.job ? '' : backChip()}</div>${job.body ? `<div class="body">${job.body}${job.ask ? `<div class="ask" role="alertdialog" aria-label="Confirm">${job.ask}</div>` : ''}</div>` : ''}</section>`;
+  const size = rows === 1 ? 'line' : rows === 'fit' && cls !== 'desk' ? 'fit' : '';
+  const on = job.hue === 'hold' ? ';--on-hue:var(--on-hold)' : '';
+  return `<section class="job ${cls} ${size}" style="--hue:var(--${job.hue})${on};${style}" data-rows="${rows}" aria-label="Side job"><div class="bar"><span class="badge">${job.key}</span>${job.line}${concept === 'desk' && !S.job ? '' : backChip()}</div>${job.body ? `<div class="body">${job.body}</div>` : ''}${job.ask ? `<div class="ask" role="alertdialog" aria-label="Confirm">${job.ask}</div>` : ''}</section>`;
 }
+const keeps = () => S.confirm === 'photos' ? 'keeps the photos first' : S.confirm === 'gone' ? 'keeps the box first' : 'leaves the cards first';
 function screen() {
   const desk = concept === 'desk';
   let job = S.job ? JOBS[S.job]() : desk ? JOBS.cards() : null;
@@ -495,16 +553,24 @@ function screen() {
     const r = S.top + i;
     if (r >= TOTAL) break;
     const you = r === S.cur;
-    const tag = S.nudge && S.nudge.row === r ? `<button class="nudge" data-act="close" style="left:${S.nudge.x}px">${cap('Esc')}closes this job first</button>` : '';
+    const tag = S.nudge && S.nudge.row === r ? `<button class="nudge" data-act="${S.confirm ? 'escape' : 'close'}">${cap('Esc')}${S.confirm ? keeps() : 'closes this job first'}</button>` : '';
     const hue = you && job && !desk ? `;--hue:var(--${job.hue})` : '';
     out += `<div class="slot ${you ? 'you' : ''} ${r === about ? 'about' : ''}" data-row="${r}" style="top:${i * ROW}px${hue}">${listRow(r, you)}${tag}</div>`;
   }
-  if (job && !desk) {
-    /* one place: under his row; over it only when too few rows are under it */
-    const rows = job.rows || 1, up = slot + rows > n - 1;
-    out += jobHtml(job, rows, up ? 'up' : '', `top:${(up ? slot - rows : slot + 1) * ROW}px;height:${rows * ROW}px`);
-  }
-  return `<main class="app" id="pick-${concept}">${header()}<div class="slots ${desk ? 'desked' : ''}">${out}</div>${desk ? jobHtml(job, 8, 'desk', '') : ''}</main>`;
+  if (job && !desk) out += jobHtml(job, job.rows || 1, '', '');
+  return `<main class="app ${S.confirm ? 'asking' : ''}" id="pick-${concept}">${header()}<div class="slots ${desk ? 'desked' : ''}">${out}</div>${desk ? jobHtml(job, 8, 'desk', '') : ''}</main>`;
+}
+/* one place: under his row; over it only when too few rows are under it.
+   A job is as tall as what it holds, in whole rows, so no row is ever cut. */
+function place() {
+  const el = $('.slots > .job');
+  if (!el) return;
+  const slot = S.cur - S.top;
+  const rows = el.classList.contains('fit') ? Math.min(8, Math.ceil(el.offsetHeight / ROW)) : Number(el.dataset.rows);
+  const up = slot + rows > 15;
+  el.classList.toggle('up', up);
+  el.style.top = (up ? slot - rows : slot + 1) * ROW + 'px';
+  el.style.height = rows * ROW + 'px';
 }
 
 /* ---------- mockup frame ---------- */
@@ -513,7 +579,7 @@ const STATES = ['rest', 'orders', 'fetching', 'arrived', 'came', 'nothing', 'sig
 const theme = () => document.documentElement.dataset.theme;
 const link = (c, s, t) => `#c=${c}&s=${s}&t=${t}`;
 function mockBar() {
-  return `<b>Sample</b><span>No figure is real. Blind.</span>
+  return `<b>Sample</b><span>No figure is real. Directed: finish a blind page.</span>
   ${Object.keys(NAMES).filter(c => !hidden.has(c)).map(c => `<span class="opt"><a class="${concept === c ? 'on' : ''}" href="${link(c, stateName, theme())}">${NAMES[c]}</a><button data-hide="${c}" aria-label="Hide ${NAMES[c]}">&#215;</button></span>`).join('')}
   ${hidden.has('edges') ? '' : '<span class="opt"><button data-hide="edges">Copy edges &#215;</button></span>'}
   <span class="states">${STATES.map(s => `<a class="${s === stateName ? 'on' : ''}" href="${link(concept, s, theme())}">${s}</a>`).join('')}</span>
@@ -524,6 +590,7 @@ function render() {
   const keep = S.keep || (a && a.dataset && a.dataset.key ? { key: a.dataset.key, at: a.selectionStart } : null);
   S.keep = null;
   $('#app').innerHTML = screen();
+  place();
   $('#mock').innerHTML = mockBar();
   const said = { run: 'Fetching orders', done: '12 new, 3 changed', nothing: 'Nothing new', signin: 'Sign-in ran out' }[S.orders.status] || '';
   if ($('#live').textContent !== said) $('#live').textContent = said;
@@ -568,7 +635,7 @@ function startFetch() {
     S.orders.secs++;
     const el = $('#secs');
     if (el) el.textContent = '0:' + String(S.orders.secs).padStart(2, '0');
-    if (S.orders.secs >= 6) { clearInterval(timer); S.orders.status = 'done'; S.orders.seen = S.job === 'orders'; render(); }
+    if (S.orders.secs >= 6) { clearInterval(timer); Object.assign(S.orders, { status: 'done', seen: S.job === 'orders', answer: true, last: '09:41' }); render(); }
   }, 1000);
 }
 function escape() {
@@ -584,12 +651,13 @@ const ACT = {
   stop: () => { clearInterval(timer); S.orders.status = 'idle'; },
   ordersOpen: () => { if (S.job === 'orders') return leave(); open('orders'); if (S.orders.status === 'done') S.orders.seen = true; },
   pasting: () => { S.orders.pasting = !S.orders.pasting; if (S.orders.pasting) S.keep = { key: 'paste' }; },
-  readPaste: () => { if (S.orders.paste.trim()) Object.assign(S.orders, { paste: '', pasting: false, status: 'done', seen: true }); },
+  readPaste: () => { if (S.orders.paste.trim()) Object.assign(S.orders, { paste: '', pasting: false, status: 'done', seen: true, answer: true }); },
   reach: n => { S.orders.reach = n; },
   kind: n => { S.orders.kinds[n] = !S.orders.kinds[n]; },
   box: () => { if (S.job === 'box') leave(); else openBox(); },
   openSec: i => { S.box.open = i; S.box.page = 0; S.moving = false; },
-  page: () => { const s = S.box.secs[S.box.open]; S.box.page = (S.box.page + 1) * 10 < s.cards ? S.box.page + 1 : 0; },
+  secPage: d => { const s = S.box.secs[S.box.open]; S.box.page = Math.max(0, Math.min(Math.ceil(s.cards / 10) - 1, S.box.page + d)); },
+  cardsPage: d => { S.cards.sel = Math.max(0, Math.min(cardList().length - 1, S.cards.off + d * 18)); },
   have: i => { if (concept === 'desk') { choose(i); openCards(i); } else openCards(i); },
   cardsKey: () => { if (S.job === 'cards') leave(); else openCards(S.cur); },
   hold: () => { if (S.job === 'hold') return leave(); open('hold'); },
@@ -609,7 +677,7 @@ const ACT = {
   moveTo: n => { S.confirm = { to: n }; blur(); },
   doMove: () => { S.box.secs.splice(S.box.open, 1); S.confirm = null; S.moving = false; S.box.page = 0; },
   filter: n => Object.assign(S.cards, { filter: n, sel: 0, off: 0 }),
-  clearFind: () => Object.assign(S.cards, { q: '', filter: 0, sel: 0, off: 0 }),
+  clearFind: () => { delete S.cards.finds[subj()]; Object.assign(S.cards, { filter: 0, sel: 0, off: 0 }); S.keep = { key: 'find' }; },
   go: n => { S.cards.sel = n; S.cards.one = true; },
   jump: b => { const i = cardList().findIndex(c => c.bx === b); if (i >= 0) Object.assign(S.cards, { sel: i, off: Math.floor(i / 18) * 18 }); },
 };
@@ -629,13 +697,15 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el) {
     if (el.getAttribute('aria-disabled') === 'true') { S.told = true; render(); return; }
+    const held = el.closest('.slot:not(.you)');
+    if (S.confirm && held && !ANSWERS.includes(el.dataset.act)) { S.nudge = { row: Number(held.dataset.row) }; render(); return; }
     act(el.dataset.act, el.dataset.arg === undefined ? undefined : Number(el.dataset.arg)); return;
   }
   const row = e.target.closest('.slot');
   if (row && !e.target.closest('input') && !row.classList.contains('you')) {
     const i = Number(row.dataset.row);
     /* under an open job a press on another row says how to get free; it never moves his row */
-    if (S.job && concept === 'rows') S.nudge = { row: i, x: Math.max(90, Math.min(1180, e.clientX - row.getBoundingClientRect().left - 60)) };
+    if (S.job && concept === 'rows') S.nudge = { row: i };
     else choose(i);
     render();
   }
@@ -646,8 +716,8 @@ document.addEventListener('input', e => {
   if (k === 'word' && S.holds[t.dataset.row]) { S.holds[t.dataset.row].word = t.value; const el = $('.slot.you .held span'); if (el) el.textContent = t.value; }
   if (k === 'paste') S.orders.paste = t.value;
   if (k === 'boxname') { S.box.name = t.value; if (t.value.trim()) S.box.good = t.value; }
-  if (k === 'sec') S.box.secs[t.dataset.sec].n = t.value;
-  if (k === 'find') { Object.assign(S.cards, { q: t.value, sel: 0, off: 0 }); render(); }
+  if (k === 'sec') { S.box.secs[t.dataset.sec].n = t.value; const el = $('#secname'); if (el) el.textContent = t.value || 'New section'; }
+  if (k === 'find') { S.cards.finds[subj()] = t.value; Object.assign(S.cards, { sel: 0, off: 0 }); render(); }
 });
 document.addEventListener('focusout', e => {
   if (e.target.dataset && e.target.dataset.key === 'boxname' && !e.target.value.trim()) e.target.value = S.box.name = S.box.good;
@@ -682,7 +752,8 @@ document.addEventListener('keydown', e => {
         if (!S.job) { walk(1); S.keep = { key: 'price' }; } else t.blur();
         render();
       } else if (/^[a-z/]$/i.test(key) || (S.job && key.startsWith('Arrow'))) { e.preventDefault(); t.blur(); command(key, e.shiftKey); }
-    } else if (key === 'Enter' && k !== 'paste') { e.preventDefault(); t.blur(); if (k === 'word') act('done'); else render(); }
+    } else if (key === 'Enter' && e.shiftKey && k === 'word') { e.preventDefault(); t.blur(); act('release'); }
+    else if (key === 'Enter' && k !== 'paste') { e.preventDefault(); t.blur(); if (k === 'word') act('done'); else render(); }
     return;
   }
   if (key === 'Enter' && t.matches('button, a')) return;
@@ -723,12 +794,14 @@ function command(key, shift) {
     if (k === 'x') { if (cardsN()) { S.told = true; render(); } else act('askGone'); return true; }
     if (k === 'r') { const el = $('[data-key="boxname"]'); if (el) { el.focus(); el.select(); } return true; }
     if (key === 'ArrowRight' || key === 'ArrowLeft') { act('openSec', (S.box.open + (key === 'ArrowRight' ? 1 : n - 1)) % n); return true; }
-    if (key === 'ArrowDown') { if (S.box.secs[S.box.open].cards > 10) act('page'); return true; }
+    if (key === 'ArrowDown' || key === ']') { if (S.box.secs[S.box.open]) act('secPage', 1); return true; }
+    if (key === 'ArrowUp' || key === '[') { if (S.box.secs[S.box.open]) act('secPage', -1); return true; }
   }
   if (S.job === 'cards') {
     const n = cardList().length, st = S.cards;
     if (key === '/') { const el = $('[data-key="find"]'); if (el) el.focus(); return true; }
     if (key === 'Enter') { if (st.one) act('escape'); else act('go', st.sel); return true; }
+    if (!st.one && (key === '[' || key === ']')) { act('cardsPage', key === ']' ? 1 : -1); return true; }
     const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: st.one ? 1 : 9, ArrowUp: st.one ? -1 : -9, PageDown: 18, PageUp: -18 }[key];
     if (step) { st.sel = Math.max(0, Math.min(n - 1, st.sel + step)); render(); return true; }
     return false;
@@ -750,8 +823,8 @@ function preset(s) {
   const p = {
     orders: () => { S.job = 'orders'; },
     fetching: () => { walked(); S.orders.status = 'run'; S.orders.secs = 18; },
-    arrived: () => { walked(); S.orders.status = 'done'; },
-    came: () => { S.orders.status = 'done'; S.orders.seen = true; S.job = 'orders'; },
+    arrived: () => { walked(); Object.assign(S.orders, { status: 'done', answer: true, last: '09:41' }); },
+    came: () => { Object.assign(S.orders, { status: 'done', seen: true, answer: true, last: '09:41' }); S.job = 'orders'; },
     nothing: () => { S.orders.status = 'nothing'; S.orders.last = '09:41'; S.job = 'orders'; },
     signin: () => { S.orders.status = 'signin'; S.job = 'orders'; },
     box: () => { openBox(); },
