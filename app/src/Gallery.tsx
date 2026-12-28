@@ -2041,11 +2041,11 @@ export function Gallery() {
               <Spec name="photo-pending" label="photo, pending" says="Card photo frames still waiting for an answer.">
                 <div className="kit-row">
                   <CardThumb src={null} alt="Abra" size="sm" pending />
-                  <CardThumb src={null} alt="Abra" size="md" pending />
+                  <CardThumb src={null} alt="Abra" size="md" pending busy />
                   <CardThumb src={null} alt="Abra" size="lg" pending />
                 </div>
               </Spec>
-              <Spec name="photo-pending-still" label="photo, blank with nothing to wait for" says="A blank card frame that no read is sure to fill.">
+              <Spec name="photo-pending-still" label="photo, pending and not marked busy" says="A blank card frame that no read is sure to fill.">
                 <CardThumb src={null} alt="Abra" size="md" pending busy={false} />
               </Spec>
               <Spec name="pick-states" label="pick list, empty and long words" says="A list with no choices, and a long choice.">
