@@ -1081,7 +1081,7 @@ function BoughtPart({ name, bought, atLoad, gone, orders }: { name: string; boug
       <span className="pricing-bought-said">
         {bought === 0 ? (
           <>
-            <span>{gone >= atLoad ? 'None left to pull.' : 'No longer bought.'}</span>
+            <span>No longer bought.</span>
             <span>Press Reload.</span>
           </>
         ) : (
