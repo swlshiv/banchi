@@ -612,8 +612,8 @@ def check_listing_commands(checks: Checks) -> None:
         )
         said = command(checks, "emit", str(run_dir.directory), exits=1)
         checks.ok(
-            "Box 7, card 1" in said,
-            "emit REFUSES and names the position the store holds no card at",
+            "(Box 7)" in said and "card 1" not in said.lower(),
+            "emit REFUSES and names the box the store holds no card at, never a store index",
             said,
         )
         checks.ok(

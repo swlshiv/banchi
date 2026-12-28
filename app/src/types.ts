@@ -1535,6 +1535,12 @@ export type GroupAnswerRow = {
   name?: string | null
 }
 
+/** One clarification on `POST /review/group-answer`: the value of that field is ruled out on every card it sends. */
+export type ClarifyFact = {
+  field: 'rarity' | 'set' | 'condition'
+  value: string
+}
+
 /** What `POST /review/group-answer` answers. One direction only — the reversal is the
  *  single answer's `{"undo": true}`, looped per position by the screen holding the group
  *  receipt, so a partial reversal reports per position instead of pretending a group has
@@ -1553,7 +1559,8 @@ export type GroupAnswerResult = {
   /** Every answered position, in request order. */
   answered: string[]
   count: number
-  reason: string
+  /** Null where a clarified group spans more than one reason. */
+  reason: string | null
   /** The one condition GRADE the whole group shared — `near mint` for every real group on
    *  this store. It was `condition`, the full string, until 2026-09-12: the group may now
    *  mix finishes (`Near Mint` beside `Near Mint Foil`), so a single condition at the top
@@ -3807,6 +3814,8 @@ export type CodeEntry = {
    *  surviving evidence of what was printed — which is C8's whole dispute flow. */
   box: number | null
   index: number | null
+  /** The box name, section and card a screen says for that position (`pipeline/join.py` `said_place`). */
+  place?: string | null
   photo: string | null
   source: string | null
   scanned_at: string | null
@@ -3821,7 +3830,7 @@ export type CodeEntry = {
   well_formed: boolean
   /** Non-empty means this code was read at a SECOND position. Either one card photographed
    *  twice, or two cards bearing one code — and if the second, one of them is worth nothing. */
-  duplicate_positions: { box: number | null; index: number | null; photo: string | null }[]
+  duplicate_positions: { box: number | null; index: number | null; photo: string | null; place?: string | null }[]
 }
 
 export type CodeLedger = {
@@ -4698,7 +4707,7 @@ export type MarkdownPush = {
     pushed_at?: string
     published_at?: string | null
     /** Set while TCGplayer has not said whether these went live. */
-    unknown?: { resolved?: string; staged?: boolean } | null
+    unknown?: { resolved?: string; staged?: boolean; silent?: 'banchi' } | null
     /** What the check after the wait found, once it has read this mark-down. */
     outcome?: { unchanged?: MarkdownOutcome['unchanged'] } | null
   }
@@ -5105,7 +5114,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file'; price?: string | null }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file' | 'no_game'; price?: string | null }
     | {
         sku: string
         name: string
@@ -5164,8 +5173,9 @@ export type SendSummary = {
   turned_away: number
   failure: { code: string; message: string } | null
   /** Why the outcome is not known. `staged` is true when the upload may still wait in
-   *  TCGplayer's Staged list, where a person could publish it by hand. */
-  unknown: { stage: string; upload_id: string | null; staged: boolean; file: string | null; at: string } | null
+   *  TCGplayer's Staged list, where a person could publish it by hand. `silent` is set where Banchi's own
+   *  record, not TCGplayer, could not say. */
+  unknown: { stage: string; upload_id: string | null; staged: boolean; file: string | null; at: string; silent?: 'banchi' } | null
   /** The send's cards are held out of every other send (a press running, or an unknown one). */
   held: boolean
   /** Copies "Take them back" would return now. 0 until a live check has run past the wait. */
