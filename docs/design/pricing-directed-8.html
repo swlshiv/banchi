@@ -789,6 +789,10 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .fg{grid-column:span var(--c);display:grid;grid-template-columns:repeat(var(--c),minmax(0,1fr));grid-template-rows:32px 1fr;gap:var(--bn-3) var(--bn-4);min-width:0}
 .fg>.sech{grid-column:1/-1;margin:0}
 .fg>.fail{grid-row:2}
+/* the count over the first cards covers them only */
+.fg+.fg{position:relative}
+.fg+.fg::before{content:'';position:absolute;top:0;bottom:0;left:calc(var(--bn-4) / -2);border-left:2px solid var(--bn-line-strong)}
+.narrow .fg+.fg::before{display:none}
 .fail{display:flex;flex-direction:column;min-width:0;border-radius:var(--bn-r-xl);background:var(--tray);box-shadow:var(--bn-shadow-2);padding:var(--bn-3)}
 .fail .shot{height:var(--fh);display:flex;justify-content:center;gap:var(--bn-2)}
 .fail .shot img{width:var(--fw);height:var(--fh);border-radius:9px;box-shadow:var(--lie);display:block}
@@ -1497,7 +1501,7 @@ function sent(W){
   return `<section>
     <div class="sent-h"><span class="huge">${n(live)}</span><div><h2>Copies Live</h2>
       <div class="sub"><b>${n(rc.added)}</b> went up, <b>${n(rc.rose)}</b> prices rose, <b>${n(rc.fell)}</b> fell${rc.down?`, <b>${n(rc.down)}</b> came down`:''}</div></div></div>
-    <div class="fails" style="--fw:${W.fw}px;--fh:${W.fh}px">${group(x=>!NOT_LOST.has(x.state), ()=>miss?`${miss} Did Not Arrive`:'All Arrived', held()?'<button class="bn-btn" data-act="anyway">Send Anyway</button>':'')}${group(x=>x.state==='Trimmed')}${group(x=>x.state==='Removed')}</div>
+    <div class="fails" style="--fw:${W.fw}px;--fh:${W.fh}px">${group(x=>!NOT_LOST.has(x.state), ()=>miss?`${miss} Did Not Arrive`:'All Arrived', held()?'<button class="bn-btn" data-act="anyway">Send Anyway</button>':'')}${group(x=>NOT_LOST.has(x.state), ()=>'Also Changed')}</div>
     <div class="sech"><h2>Kept Off</h2><span class="sub">${Copies(sum(kept,r=>r.off))}</span><span class="sp"></span><button class="bn-btn bn-btn-ghost" data-act="see" data-f="offall">See All ${n(kept.length)}</button></div>
     <div class="keptrow" style="--kn:${W.kn}">${kept.slice(0,W.kn).map(r=>figCard(r,Copies(r.off),`<small class="cn">${esc(short(r.name))}</small>${r.hold&&r.hold.reason!=='none'?`<small>${REASON[r.hold.reason]}</small>`:''}`)).join('')}</div>
   </section>`;
