@@ -609,4 +609,10 @@
 .codes-pre.is-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 .codes-manifest { display: flex; flex-direction: column; gap: var(--bn-3); }
 .codes-path { display: flex; align-items: center; gap: var(--bn-2); padding: var(--bn-2) var(--bn-2) var(--bn-2) var(--bn-3); border-radius: var(--bn-r); background: var(--bn-surface-2); }
+.codes-sheet-lede ~ * { margin-top: var(--bn-4); }
+.codes-filterbar { padding: 0 var(--bn-5); }
+.codes-pile-sum { display: flex; gap: var(--bn-2); }
+.codes .bn-page-body { display: flex; flex-direction: column; gap: var(--bn-4); }
+.codes .codes-pile { background: none; box-shadow: none; border: 0; align-items: start; }
+.codes-pile-main, .codes-products { background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
 .codes-path code { flex: 1 1 auto; min-width: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); overflow-wrap: anywhere; }

@@ -69,7 +69,7 @@ const STATES: readonly { value: StateFilter; label: string }[] = [
 const LANES: readonly { value: LaneFilter; label: string }[] = [
   { value: 'premium', label: 'Premium' },
   { value: 'bulk', label: 'Bulk' },
-  { value: 'unclaimed', label: 'Unclaimed' },
+  { value: 'unclaimed', label: 'No Product' },
 ]
 const ROW_CAP = 200
 /** By-product rows drawn when the list folds. Measured at 1440: four rows plus the disclosure
@@ -118,7 +118,7 @@ function laneTone(lane: string): Tone {
 function laneLabel(lane: string): string {
   if (lane === 'premium') return 'Premium'
   if (lane === 'bulk') return 'Bulk'
-  return 'No lane'
+  return 'No Product'
 }
 
 function laneOf(entry: CodeEntry): LaneFilter {
@@ -384,7 +384,7 @@ export function Codes() {
        whole ledger down with it. A failed re-read keeps the list it had rather than emptying
        one that was good a second ago. */
     const boxesRead = getBoxes()
-      .then((summary) => setBoxes([...summary.boxes].sort((a, b) => b.box - a.box)))
+      .then((summary) => setBoxes([...summary.boxes].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'en', { numeric: true }))))
       .catch(() => setBoxes((held) => held ?? []))
     try {
       const [ledgerNext, lotsNext] = await Promise.all([getCodes(), getLots()])
@@ -800,7 +800,7 @@ export function Codes() {
       : [
           { key: 'premium', label: 'Premium', n: ledger.lanes.premium },
           { key: 'bulk', label: 'Bulk', n: ledger.lanes.bulk },
-          { key: 'unclaimed', label: 'Unclaimed', n: ledger.lanes.unclaimed },
+          { key: 'unclaimed', label: 'No Product', n: ledger.lanes.unclaimed },
         ]
   const maxProduct = ledger === null ? 0 : Math.max(0, ...ledger.by_product.map((r) => r.count))
   /* folding five kinds to four behind a one-row disclosure would hide one row to show one control */
@@ -1006,10 +1006,7 @@ export function Codes() {
                 <div className="codes-banner is-warn" role="status">
                   <Icon name="alert" size={18} />
                   <div className="codes-banner-text">
-                    <strong>{count(ledger.lanes.unclaimed, 'held code')}</strong>{' '}
-                    {ledger.lanes.unclaimed === 1 ? 'carries' : 'carry'} no product claim, so neither lane will take{' '}
-                    {ledger.lanes.unclaimed === 1 ? 'it' : 'them'}. Treating one as a booster would be right most of the time — and
-                    the time it is wrong, a premium code leaves in a penny lot.
+                    <strong>{count(ledger.lanes.unclaimed, 'code')} have no product set.</strong>
                   </div>
                   <div className="codes-banner-acts">
                     {/* Solid on a tinted banner, as the duplicates banner beside it already is:
@@ -1047,7 +1044,7 @@ export function Codes() {
                           <li key={row.box} className="codes-fix-row">
                             <div className="codes-fix-where">
                               <span className="codes-fix-box" data-typed>{boxName(row.box, boxes)}</span>
-                              <span className="codes-fix-n">{count(row.cards.length, 'unclaimed code')}</span>
+                              <span className="codes-fix-n">{count(row.cards.length, 'code')}</span>
                               {row.company === null ? null : (
                                 <span className="codes-fix-company">
                                   the other {count(row.company.count, 'code')} in this box say {row.company.display}
@@ -1125,7 +1122,7 @@ export function Codes() {
                 <Stat
                   className={`codes-stat${ledger.lanes.unclaimed > 0 ? ' is-warn' : ''}`}
                   value={ledger.lanes.unclaimed.toLocaleString()}
-                  label={<><span>Unclaimed</span><span className="codes-stat-sub">no lane</span></>}
+                  label={<><span>No Product</span></>}
                 />
                 <Stat className="codes-stat is-gone is-first-gone" value={(ledger.counts.reserved ?? 0).toLocaleString()} label={<><span>Reserved</span><span className="codes-stat-sub">to an order</span></>} />
                 <Stat className="codes-stat is-gone" value={(ledger.counts.delivered ?? 0).toLocaleString()} label={<><span>Delivered</span><span className="codes-stat-sub">handed over</span></>} />
@@ -1175,7 +1172,7 @@ export function Codes() {
                 <ul className="codes-product-list">
                   {(allProducts || !productsFold ? ledger.by_product : ledger.by_product.slice(0, PRODUCT_FOLD)).map((row, i) => (
                     <li key={row.product} className="codes-product bn-stagger-item" style={{ '--i': i } as CSSProperties}>
-                      <span className="codes-product-name">{row.display}</span>
+                      <span className="codes-product-name">{row.lane === 'none' ? 'No Product' : row.display}</span>
                       <Pill tone={laneTone(row.lane)}>{laneLabel(row.lane)}</Pill>
                       <span className="codes-product-n">{row.count.toLocaleString()}</span>
                       <span className={`codes-product-bar is-${row.lane}`}>
@@ -1275,13 +1272,9 @@ export function Codes() {
                   count={{ shown: rows.length, total: ledger.total, noun: { one: 'code', many: 'codes' } }}
                   search={{ query: filter, onChange: setFilter, placeholder: 'Find a code, product, set or order…', label: 'Find a Code' }}
                   beside={
-                    <IconButton
-                      size="sm"
-                      icon={revealAll ? 'eyeOff' : 'eye'}
-                      label={revealAll ? 'Hide Codes' : 'Reveal Codes'}
-                      pressed={revealAll}
-                      onClick={() => setRevealAll((r) => !r)}
-                    />
+                    <Button size="sm" aria-pressed={revealAll} onClick={() => setRevealAll((r) => !r)}>
+                      {revealAll ? 'Hide Codes' : 'Reveal Codes'}
+                    </Button>
                   }
                 />
 
@@ -1337,7 +1330,7 @@ export function Codes() {
                                 </td>
                                 <td data-th="Product">
                                   <span className="codes-product-cell">
-                                    {e.product_display ?? <span className="codes-unclaimed">No claim</span>}
+                                    {e.product_display ?? <span className="codes-unclaimed">No Product</span>}
                                     {lane === 'premium' ? <Pill tone="accent">{laneLabel('premium')}</Pill> : null}
                                   </span>
                                 </td>
@@ -1413,7 +1406,7 @@ export function Codes() {
       {/* ================================================================ sheets */}
       <Sheet open={sheet === 'scan'} title="Read a Box" icon="qr" onClose={closeSheet} className="codes-sheet">
           {failureNode}
-          <p className="codes-sheet-lede">Free.</p>
+          
           <form
             className="codes-form"
             onSubmit={(e) => {
@@ -1423,10 +1416,10 @@ export function Codes() {
           >
             {boxField(box, setBox, true)}
             <div className="codes-form-actions">
-              <Button type="button" icon="eye" busy={pending === 'scan-preview'} disabled={busy} onClick={() => void runScan(true)}>
+              <Button type="button" icon="eye" busy={pending === 'scan-preview'} disabled={busy || !box} onClick={() => void runScan(true)}>
                 Preview
               </Button>
-              <Button type="submit" variant="primary" icon="qr" busy={pending === 'scan'} disabled={busy}>
+              <Button type="submit" variant="primary" icon="qr" busy={pending === 'scan'} disabled={busy || !box}>
                 Read the box
               </Button>
             </div>
@@ -1481,8 +1474,7 @@ export function Codes() {
         <Sheet open={sheet === 'hand'} title="Hand Codes to a Buyer" icon="hand" onClose={closeSheet} className="codes-sheet">
           {failureNode}
           <p className="codes-sheet-lede">
-            Confirming reserves every code it returns, permanently. A reserved code is never offered again — that is what stands
-            between this pile and selling one code twice.
+            Confirming reserves these codes for good.
           </p>
           <div className="bn-field">
             <span className="bn-field-label">Lane</span>
@@ -1583,8 +1575,7 @@ export function Codes() {
       <Sheet open={sheet === 'lot'} title="Build a Lot" icon="package" onClose={closeSheet} className="codes-sheet">
           {failureNode}
           <p className="codes-sheet-lede">
-            A physical lot is <strong>the whole box, or nothing</strong> — anything left in the box would go in the parcel anyway.
-            Move the strays out first; the refusal names where they sit.
+            A physical lot is ships the whole box.
           </p>
           <form
             className="codes-form"
@@ -1632,7 +1623,7 @@ export function Codes() {
               </label>
             )}
             <div className="codes-form-actions">
-              <Button type="submit" variant="primary" icon="ruler" busy={pending === 'lot-plan'} disabled={busy}>
+              <Button type="submit" variant="primary" icon="ruler" busy={pending === 'lot-plan'} disabled={busy || (lotDelivery === 'physical' && !(boxes?.length ? boxes.some((b) => String(b.box) === lotBox) : lotBox))}>
                 Plan the lot
               </Button>
             </div>
