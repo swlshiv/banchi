@@ -844,19 +844,19 @@ test('the Section row names the pick, its count and where it physically goes', a
   await expect(sectionRow(page)).toContainText('before section 3')
 })
 
-/* A card removed after S leaves its place counted: the store's start for the empty last section is then one past
- * the number the next card takes, which is the box's card count and one. */
-test('an empty last section that starts past a removed place names the next card by the box\'s count', async ({ page }) => {
+/* A divider typed one card ahead gives the empty last section a start past the box's card count. The store's
+ * `start` is the answer, so the screen does not work out its own. */
+test('an empty last section names its next card by the start the store sends', async ({ page }) => {
   await open(page, { spans: sectionsHolding([5, 5, 0]).map((s) => (s.section === 3 ? { ...s, start: 12 } : s)) })
   await expect(sectionRow(page), 'control: the empty last section is the pick').toContainText('Section 3 of 3')
-  await expect.soft(sectionRow(page), 'the Section row counts the removed place').toContainText('next card 11')
-  await expect.soft(page.locator('.capture-foot-next'), 'the stage foot counts the removed place').toHaveText('next card 11')
+  await expect.soft(sectionRow(page), 'the Section row drops the store\'s start').toContainText('next card 12')
+  await expect.soft(page.locator('.capture-foot-next'), 'the stage foot drops the store\'s start').toHaveText('next card 12')
   await expect
-    .soft(page.locator('.capture-odo .bn-stat').filter({ hasText: 'next card' }), 'the header counts the removed place')
-    .toContainText('11')
+    .soft(page.locator('.capture-odo .bn-stat').filter({ hasText: 'next card' }), 'the header drops the store\'s start')
+    .toContainText('12')
 
   await captureLands(page, capturePosts(page))
-  await expect(sectionRow(page), 'the next card after the first one is one too high').toContainText('next card 12')
+  await expect(sectionRow(page), 'the card after it does not follow the store').toContainText('next card 13')
 })
 
 test('every capture sends the picked section, and the placed label reads it back', async ({ page }) => {
@@ -4206,6 +4206,11 @@ for (const how of ['gets no answer', 'lands'] as const) {
     await expect.soft(line, 'the card of box 5 is among the cards this S asks for').toContainText('1 of them passed before you pressed Section')
     await expect.soft(line, 'the card of box 5 is not named by its box and section').toContainText('Section 2 of Sub-box test')
     await expect.soft(line, 'one warning says `that one` of two cards in two boxes').not.toHaveText(twoCardsOneName)
+    await expect.soft(line, 'the steps of the two cards are out of order').toHaveText(
+      how === 'lands'
+        ? /passed before you pressed Section[\s\S]*feed that one first[\s\S]*Then pick the new section[\s\S]*Section 2 of Sub-box test/
+        : /before you reload[\s\S]*passed before you pressed Section[\s\S]*Reload the page[\s\S]*feed that one[\s\S]*Then pick the new section[\s\S]*passed in Section 2 of Sub-box test/,
+    )
     // One more card of box 6 passes behind that S. The words to feed after it name box 6's cards alone.
     await stallOne(page, 3, 1)
     await expect(line).toContainText('3 cards never settled')
@@ -4213,6 +4218,11 @@ for (const how of ['gets no answer', 'lands'] as const) {
     await expect.soft(line, 'the rest to feed after this S are not named by their box').toContainText('Second drawer')
     await expect.soft(line).toContainText('Section 2 of Sub-box test')
     await expect.soft(line, 'one warning says `that one` of two cards in two boxes').not.toHaveText(twoCardsOneName)
+    await expect.soft(line, 'the steps of the three cards are out of order').toHaveText(
+      how === 'lands'
+        ? /passed before you pressed Section[\s\S]*feed that one first[\s\S]*Then pick the new section and feed the rest[\s\S]*Second drawer[\s\S]*Section 2 of Sub-box test/
+        : /before you reload[\s\S]*passed before you pressed Section[\s\S]*Reload the page[\s\S]*feed that one[\s\S]*Then pick the new section[\s\S]*press Section in Second drawer[\s\S]*feed the rest[\s\S]*passed in Section 2 of Sub-box test/,
+    )
   })
 }
 
@@ -4242,6 +4252,11 @@ for (const before of [0, 1] as const) {
     await expect.soft(line, 'the card of box 6 is not asked for after the S on box 6').toContainText(/press Section again in Second drawer/i)
     await expect.soft(line, 'the card of box 5 is not named by its box and section').toContainText('Section 2 of Sub-box test')
     await expect.soft(line, 'one warning says `that one` of two cards in two boxes').not.toHaveText(/that one[\s\S]*that one/i)
+    await expect.soft(line, 'the steps of the cards are out of order').toHaveText(
+      before === 0
+        ? /Press Section again in Second drawer first, then feed[\s\S]*Second drawer[\s\S]*Section 2 of Sub-box test/
+        : /passed before you pressed Section[\s\S]*Feed that one first[\s\S]*press Section again in Second drawer[\s\S]*feed the rest[\s\S]*Section 2 of Sub-box test/,
+    )
     // A stop's banner covers that warning and counts the same cards.
     await failGrab(true)
     await feed(page, CARD - 40)
@@ -4330,15 +4345,24 @@ for (const passed of ['before', 'after'] as const) {
     await expect.poll(() => wire.closes, 'control: the box change takes the empty section out').toEqual([{ box: '5', div: '11', leaving: '1' }])
     await expect(sectionNoteLine(page)).toContainText('Removed empty')
     const line = stageWarn(page).locator('.capture-refused')
-    await expect.soft(line, 'the line names a section that is gone').toHaveText(
-      '1 card never settled at the lens and was not photographed. ' +
-        'It passed in Section 2 of Sub-box test, so pick that box and section before you feed it. Set it aside and feed it again.',
-    )
+    if (passed === 'before') {
+      await expect.soft(line, 'the line names a section that is gone').toHaveText(
+        '1 card never settled at the lens and was not photographed. ' +
+          'It passed in Section 2 of Sub-box test, so pick that box and section before you feed it. Set it aside and feed it again.',
+      )
+    } else {
+      // It passed behind the divider that the box change took out: fed before S, it files in front of it.
+      await expect.soft(line, 'the card behind S is told into the section before, with no word of Section').toContainText(/press Section\b/i)
+    }
     await pickBox(page, 5)
     await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
-    await expect.soft(line, 'the step goes on to a section that is gone').toHaveText(
-      '1 card never settled at the lens and was not photographed. Set it aside and feed it again.',
-    )
+    if (passed === 'before') {
+      await expect.soft(line, 'the step goes on to a section that is gone').toHaveText(
+        '1 card never settled at the lens and was not photographed. Set it aside and feed it again.',
+      )
+    } else {
+      await expect.soft(line, 'back on its box the card behind S is fed with no new S').toContainText(/press Section\b/i)
+    }
   })
 }
 
@@ -5530,6 +5554,12 @@ for (const from of ['the encode worker', 'the browser', 'a missing canvas'] as c
     if (from !== 'the browser') {
       await expect(halt.locator('.capture-halt-title')).toContainText('Captures stopped')
       await expect(halt.locator('.capture-halt-title'), 'the heading blames the camera').not.toContainText('no frame came')
+      // The card at the lens is put aside before the reload that any line asks for.
+      const words = (await halt.innerText()).toLowerCase()
+      const aside = words.search(/set[^.]*aside/)
+      const reload = words.indexOf('reload the page')
+      expect.soft(aside, 'the halt does not say to set the card aside').toBeGreaterThanOrEqual(0)
+      expect.soft(reload === -1 || aside < reload, 'the halt says to reload and capture again before the card is set aside').toBe(true)
     }
   })
 }
@@ -5724,6 +5754,163 @@ test('after an S with no answer and a box change, each card of the warning is na
   await expect(stageWarn(page).locator('.capture-refused'), 'the second card is sent to the section of the first').toContainText(
     'pick Section 2 and feed the card that passed there again, then pick Section 3 and feed the card that passed there again.',
   )
+})
+
+/* The first stop is answered from box 6, so its cards have no known section. A later stop, answered on its own
+ * box, gives a section to its own cards alone. */
+test('a later stop answered on screen leaves the cards of an earlier one with no known section', async ({ page }) => {
+  const wire = await open(page, { spans: sectionsHolding([5, 5, 5]), six: 'undeclared' })
+  await pickRares(page)
+  await motionOn(page)
+  wire.bumpToken()
+  await feed(page, CARD)
+  await expect(halted(page)).toContainText('Nothing was written')
+  await feed(page, CARD - 40)
+  await expect(passedLine(page)).toContainText('2 cards')
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await pickBox(page, 5)
+  await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+
+  wire.bumpToken()
+  await feed(page, CARD - 80)
+  await expect(halted(page)).toContainText('Nothing was written')
+  await feed(page, CARD - 40)
+  await expect(passedLine(page), 'scope: the second stop holds two more cards').toContainText('4 cards')
+  await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await sLands(page, 4)
+  await leaveAndReturn(page)
+  await expect.poll(() => owedSays(page), { message: 'scope: the four cards are asked for' }).toContain('4 cards')
+  expect(await owedSays(page), 'the later answer gave a section to the earlier cards').toMatch(/not known|cannot tell/i)
+})
+
+/* A card that passed behind an S with no answer is not one of the section it was pressed in. */
+test('after an S with no answer and a box change, the card behind S is not named with the old section', async ({ page }) => {
+  await open(page, { spans: sectionsHolding([5, 5, 3]), six: 'undeclared' })
+  await pickRares(page)
+  await motionOn(page)
+  await stallOne(page)
+  const release = await failS(page, 'unanswered')
+  await feed(page, CARD)
+  await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
+  await release()
+  await expect(sectionNoteLine(page)).toContainText('Reload the page')
+  await leaveAndReturn(page)
+  const line = stageWarn(page).locator('.capture-refused')
+  await expect(line, 'scope: both cards are counted').toContainText('2 cards')
+  await expect(line, 'control: the card from before S keeps its section').toContainText('Section 2')
+  await expect.soft(line, 'both cards are sent to the old section').not.toHaveText(/Section 2 and feed (them|both|(the )?(2 )?cards)/i)
+  await expect.soft(line, 'the card behind S is not told apart').toHaveText(/after you pressed Section|new section/i)
+})
+
+/* An S that was refused, with no card from before it: the card behind it is still owed after a box change. */
+for (const order of ['Set aside, then a box change', 'a box change, then Set aside'] as const) {
+  test(`a card behind a refused S is still asked for after ${order}`, async ({ page }) => {
+    await open(page, { six: 'undeclared' })
+    await pickRares(page)
+    await motionOn(page)
+    const release = await failS(page, 'refused')
+    await feed(page, CARD)
+    await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
+    await release()
+    await expect(sectionNoteLine(page), 'scope: the note asks for the card').toContainText('The next card was not saved')
+    const setAside = async () => {
+      await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+      await expect(stageWarn(page)).toHaveCount(0)
+    }
+    if (order === 'Set aside, then a box change') {
+      await setAside()
+      await leaveAndReturn(page)
+    } else {
+      await leaveAndReturn(page)
+      await setAside()
+    }
+    await afterPaint(page)
+    expect.soft(await owedSays(page), 'no line asks for the card behind S').toMatch(/\bcard\b/i)
+    expect.soft(await unloadPrevented(page), 'the card is owed, and a reload does not ask').toBe(true)
+  })
+}
+
+/* A card set aside and still asked for, then an S with no answer with a second card behind it: both are behind an S. */
+test('a kept card behind S stays in the ask when a later S gets no answer', async ({ page }) => {
+  await setAsideBothSidesOfRefusedS(page)
+  const posts = capturePosts(page)
+  const release = await failS(page, 'unanswered')
+  const hud = page.locator('.capture-motion-hud')
+  const fires = async () => Number(/fires (\d+)/.exec(await hud.innerText())?.[1])
+  const fired = await fires()
+  await feed(page, CARD - 80)
+  await expect.poll(fires, { message: 'scope: the second card is fed while S is out' }).toBe(fired + 1)
+  await release()
+  const note = sectionNoteLine(page)
+  await expect(note, 'scope: the note counts the second card').toContainText('The next card was not saved')
+  await afterPaint(page)
+  expect(posts, 'scope: the card behind the later S is not sent').toEqual([])
+  // One read: a later change of the note must not answer for this one.
+  expect(await note.innerText(), 'the kept card behind S left the ask').toMatch(
+    /\b(2|two) cards\b|\bcards that passed after you pressed Section|feed the card that passed after you pressed Section/i,
+  )
+})
+
+/* The move to another screen drops the lines, as a reload does. */
+test('a move to another screen with a card owed asks first, and with none owed it does not', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  const asked: string[] = []
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.message())
+    void dialog.dismiss()
+  })
+  const go = (hash: string) => page.evaluate((to) => { window.location.hash = to }, hash)
+  await go('#/gallery')
+  await expect.poll(() => page.url(), { message: 'control: with nothing owed the screen is left' }).toContain('#/gallery')
+  expect(asked, 'control: with nothing owed the page asks nothing').toEqual([])
+  await go('#/capture')
+  await expect(sectionRow(page)).toBeVisible()
+  await connectCanvasCamera(page)
+  await motionOn(page)
+  await stallOne(page)
+  await sLands(page, 4)
+  await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+  await expect(stageWarn(page)).toHaveCount(0)
+  await expect(sectionNoteLine(page), 'scope: the step stands').toContainText('Section 2')
+  await go('#/gallery')
+  await afterPaint(page)
+  expect(asked.join(' '), 'the owed card is dropped with no question').toMatch(/\bcards?\b/i)
+  expect(page.url(), 'a dismissed question left the screen').toContain('#/capture')
+  await expect(sectionNoteLine(page)).toContainText('Section 2')
+})
+
+/* The word about a refused card agrees with the number of cards it names. */
+test('a kept step of two cards, one of them fed and refused, does not call them `it`', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  await stallOne(page)
+  const posts = capturePosts(page)
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await stallOne(page, 2, 1)
+  await sLands(page, 4)
+  await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+  await expect(stageWarn(page)).toHaveCount(0)
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 4/ }).click()
+  await expect(sectionRow(page)).toContainText('Section 2 of 4')
+  wire.bumpToken()
+  await page.getByRole('button', { name: 'Capture', exact: true }).click()
+  await expect(halted(page)).toContainText('Nothing was written')
+  await halted(page).getByRole('button', { name: /^Keep / }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await expect(sectionNoteLine(page), 'scope: the note names the two cards').toContainText('cards from before you pressed Section')
+  await expect(sectionNoteLine(page), 'two cards are called `it`').not.toHaveText(/\bcards\b[^.]*\bif it is not\b/i)
 })
 
 for (const answeredOn of [5, 6] as const) {
