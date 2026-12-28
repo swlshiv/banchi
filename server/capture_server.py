@@ -8665,7 +8665,7 @@ def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
     is why the condition on the request is discarded rather than validated: a client that
     sends the wrong one gets the right one, not an error.
 
-    THE SAME CATALOG THE SEARCH READ, via `_catalog_for_card`: each set from the newest export of
+    THE SAME CATALOG THE SEARCH READ, via `_catalog_for_card`: each card from the newest export of
     the card's game that holds it (D166). So a row the screen drew is the row read back here.
 
     `sku_not_in_catalog` is its own code rather than reusing `sku_not_a_candidate`: that one
@@ -8682,7 +8682,7 @@ def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
             f"be what this card is. Search the catalog on the review screen and choose a "
             f"row from it.",
         )
-    return _catalog_row(row), game, row, held.get(str(row.get(tcgcsv.SET_COLUMN) or "").strip())
+    return _catalog_row(row), game, row, held.get(sku)
 
 
 def _catalog_answer(card, sku: str) -> Tuple[dict, str]:
@@ -8953,38 +8953,71 @@ def _near_mint_conditions(game: str) -> Set[str]:
     return games.near_mint_conditions(game)
 
 
+# THE TCGPLAYER IDS EACH EXPORT HOLDS, ONCE PER VERSION OF THE FILE, so a file with no card of its own is not
+# parsed again. Interned, and one set for files that hold the same ids: a game's exports mostly repeat them.
+_EXPORT_CARD_IDS = files.FileMemo()
+_CARD_ID_SETS: Dict[FrozenSet[str], FrozenSet[str]] = {}
+
+
+def _parse_card_ids(path: Path) -> FrozenSet[str]:
+    """The TCGplayer Ids of one export's rows that name a set, or none for a file that will not read."""
+    try:
+        export = tcgcsv.parse(path.read_bytes(), source=path)
+    except tcgcsv.UNREADABLE:
+        return frozenset()
+    ids = frozenset(
+        sys.intern(row[tcgcsv.SKU_COLUMN])
+        for row in export.rows
+        if row.get(tcgcsv.SKU_COLUMN) and str(row.get(tcgcsv.SET_COLUMN) or "").strip()
+    )
+    return _CARD_ID_SETS.setdefault(ids, ids)
+
+
+# EACH GAME'S MERGED CATALOG ROWS, held while its files stay the same versions: the merge asks every file
+# which cards it holds, too slow to repeat on each search. THE ANSWER IS SHARED and never edited.
+_GAME_EXPORTS: Dict[str, Tuple[tuple, Tuple[Optional[tcgcsv.Export], Dict[str, Path]]]] = {}
+
+
 def _game_export(game: str) -> Tuple[Optional[tcgcsv.Export], Dict[str, Path]]:
-    """Every set of this game that a saved export holds, each read from the file that holds the most rows
-    of it, the newest of equals, and `{set name: that file}`. `(None, {})` with no export saved.
+    """Every card of this game that a saved export holds, each row read from the newest file that holds
+    that card (by its TCGplayer Id), and `{TCGplayer Id: that file}`. `(None, {})` with no export saved.
+
+    BY CARD AND NOT BY SET: a narrow file, made by hand, must not hide the other cards of its set.
 
     THE EXPORT BELONGS TO THE GAME, NOT TO THE RUN (D166). A card whose run was never joined, was
     deleted, or recorded a path that has since moved is searched all the same. A Pokemon export is
-    scoped to the sets one match asked for (D65), so no one file holds them all. A narrow export made
-    by hand holds a few rows of a set, so its date never hides the set's other rows.
+    scoped to the sets one match asked for (D65), so no one file holds them all.
     """
     paths = pipeline_routes.game_exports(game)
-    most: Dict[str, Tuple[int, Path]] = {}
-    for path in paths:  # newest first, so a later file takes a set only with more rows
-        # THE SET COUNTS ARE KEPT PER FILE VERSION, so a file that wins no set is never parsed here.
-        for name, count in setnames.file_set_counts(path).items():
-            if name not in most or count > most[name][0]:
-                most[name] = (count, path)
-    held = {name: path for name, (_count, path) in most.items()}
+    versions = tuple(files.file_version(path) for path in paths)
+    kept = _GAME_EXPORTS.get(game)
+    if kept is not None and kept[0] == versions:
+        return kept[1]
     header: Tuple[str, ...] = ()
     rows: List[tcgcsv.Row] = []
+    held: Dict[str, Path] = {}
+    whole = True
     for path in paths:
-        sets = {name for name, chosen in held.items() if chosen == path}
-        if not sets:
+        try:
+            new = _EXPORT_CARD_IDS.get(path, _parse_card_ids).difference(held)
+        except OSError:
+            whole = False  # read again next time, whatever its version
+            continue
+        if not new:
             continue
         export = tcgcsv.read_export(path)
         header = header or export.header
-        rows.extend(row for row in export.rows if str(row.get(tcgcsv.SET_COLUMN) or "").strip() in sets)
-    return (tcgcsv.Export(header, tuple(rows)) if held else None), held
+        rows.extend(row for row in export.rows if row.get(tcgcsv.SKU_COLUMN) in new)
+        held.update(dict.fromkeys(new, path))
+    answer = (tcgcsv.Export(header, tuple(rows)) if held else None), held
+    if whole:
+        _GAME_EXPORTS[game] = (versions, answer)
+    return answer
 
 
 def _catalog_for_card(card) -> Tuple[object, str, Dict[str, Path]]:
     """The catalog of this card's game (`_game_export`), the game it was read as, and the file each
-    set was read from."""
+    card's row was read from."""
     game = str(getattr(card, "game", "") or games.DEFAULT_GAME)
     export, held = _game_export(game)
     if export is None:

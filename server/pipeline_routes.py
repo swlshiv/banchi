@@ -4110,8 +4110,9 @@ class UnsentLedger(NamedTuple):
     # (`join.read_holds_back`). Every held copy of the SKU is out of `matched` and `stamped`, so never counted as ready.
     disputed: Dict[str, Set[str]]
     # What a row's table places no longer say: sku -> the places that hold no copy of it (its card moved,
-    # was deleted, or carries another SKU), and sku -> {place: why} of the cards a send leaves in Review
-    # (`cli/resolve.py` `send_leaves`). Neither is in the SKU's pool under that table place.
+    # was deleted, carries another SKU, or has none and was not read by that run), and sku -> {place: why}
+    # of the cards a send leaves in Review (`cli/resolve.py` `send_leaves`). Neither is in the SKU's pool
+    # under that table place.
     left: Dict[str, Set[str]]
     no_listing: Dict[str, Dict[str, str]]
 
@@ -4305,14 +4306,15 @@ def _unsent_ledger(
     reader on this route: `box` and `index` are the store key the photograph is addressed by,
     and `paperwork_for` — the one reader that does realign — hashes every photograph in the
     box to do it, which is not a cost a screen's reload may carry. A mid-box delete since the
-    join therefore counts the card now standing at the slid key, and the send, which does
-    realign, corrects it. NO CAP IS SPENT HERE. This previews the worklist; `--cap` and a
+    join slides another card into a table place, and the send, which does realign, follows the
+    card the table named. NO CAP IS SPENT HERE. This previews the worklist; `--cap` and a
     row's own quantity are asked for at the press and spent there (D7).
 
     A TABLE PLACE IS NOT ALWAYS A COPY OF ITS SKU. A moved card is followed to where it stands, a
     place with no record holds no copy (`_places_moved`), and a card that carries another SKU counts
-    under that one alone. A card the send leaves in Review (`leaves`, `cli/resolve.py` `send_leaves`)
-    is in no pool.
+    under that one alone. A card with no SKU counts only where the run that names its place read it:
+    a removed card slides another into the place. A card the send leaves in Review (`leaves`,
+    `cli/resolve.py` `send_leaves`) is in no pool.
 
     ONE `_cards_by_sku` READ FOR THE WHOLE FUNCTION. Every per-SKU
     walk below — the orphan scan that used to be `distinct("sku")` plus a `copies_on_hand`
@@ -4423,15 +4425,18 @@ def _unsent_ledger(
             card = carried.get(key) or inventory.cards.get(key)
             if card is not None:
                 known[key] = card
-    # A COPY THE SEND LEAVES IN REVIEW IS IN NO ROW AND NO COUNT (`cli/resolve.py` `send_leaves`). One whose read
-    # disputes the listing stays, so its row says why, below.
+    # A COPY THE SEND LEAVES IN REVIEW IS IN NO ROW AND NO COUNT (`cli/resolve.py` `send_leaves`). Nor is a card
+    # with no SKU at a place whose run did not read it: a removed card slid it there, and the table named another
+    # card. One whose read disputes the listing stays, so its row says why, below.
     stood_at = {now: at for at, now in moved.items() if now}
     no_listing: Dict[str, Dict[str, str]] = {}
     for sku, keys in positions.items():
         for key in list(keys):
             card = known.get(key)
-            why = None if card is None or card.sku else leaves(card)
-            if why is None:
+            if card is None or card.sku:
+                continue
+            why = leaves(card)
+            if why is None and key in per_run.get(card.run or "", {}).get(sku, ()):
                 continue
             if sku in listed_as and join.read_holds_back(card, False, partial(closed, key), listed_as[sku]):
                 continue
@@ -4439,7 +4444,11 @@ def _unsent_ledger(
             for mine in per_run.values():
                 mine.get(sku, set()).discard(key)
             # BY THE PLACE THE TABLE NAMES, which is what a row draws: a moved card's table place is its old one.
-            no_listing.setdefault(sku, {})[stood_at.get(key, key)] = why
+            at = stood_at.get(key, key)
+            if why is None:
+                left.setdefault(sku, set()).add(at)
+            else:
+                no_listing.setdefault(sku, {})[at] = why
     stamped = {
         sku: {row.key for row in rows if master.is_on_hand(row)} for sku, rows in by_sku.items()
     }
