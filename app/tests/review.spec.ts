@@ -2316,12 +2316,15 @@ async function contrastOf(page: Page, selector: string): Promise<number> {
 const ORDER_LINE_FLOOR = 4.5
 
 /* Every piece of text in a group cell, its place and whatever names its listing, against the ground under it. */
-for (const theme of ['light', 'dark'] as const) {
+/* A clarified check, so the first cell, the dearest copy, carries the warning pill on the photograph panel. */
+for (const theme of ['light', 'dark', 'abyssal-bloom', 'carnival-midway'] as const) {
   test(`the group panel's cells read ${ORDER_LINE_FLOOR}:1 in ${theme}`, async ({ page }) => {
-    await open(page, [uniform(1), uniform(2)])
+    await open(page, TIES)
     await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme)
-    await page.getByRole('button', { name: /Answer all 2 together/i }).click()
-    await expect(page.locator('.review-group-cell')).toHaveCount(2)
+    await clarify(page, 'Promo')
+    await groupPress(page, 4).click()
+    await expect(page.locator('.review-group-cell')).toHaveCount(4)
+    await expect(page.locator('.review-group-cell').first(), 'the first cell draws no warning pill').toContainText('Ruled out')
     const words = await page.locator('.review-group-cell').first().evaluate((cell) =>
       [...cell.querySelectorAll('*')]
         .filter((el) => [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== ''))
@@ -4113,10 +4116,10 @@ test.describe('the Review summary band', () => {
       await expect(links, 'the older links are gone').toHaveCount(1)
     })
 
-    test('a Re-Check link names a run over several boxes by how many, never No box', async ({ page }) => {
+    test('a Re-Check link names a run over several boxes as Past Runs does, never No box', async ({ page }) => {
       await seed(page)
-      /* A run over several boxes has no one box: the server sends how many instead. */
-      const held = [{ ...runRow({ run: '2026-09-25-multi-01', scope: null }), box: null, box_name: null, boxes: 4, left: 2 }]
+      /* A run over several boxes has no one box: the server sends how many and (INTERFACE ASSUMED) their names. */
+      const held = [{ ...runRow({ run: '2026-09-25-multi-01', scope: null }), box: null, box_name: null, boxes: 4, box_names: ['WB1 R2', 'WB2 R1', 'WB3 R4', 'WB4 R1'], left: 2 }]
       await page.route(/\/queues\/refresh$/, (route) => {
         const write = (route.request().postDataJSON() as { write: boolean }).write
         return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...(write ? { left: 2, runs: held } : {}) }))
@@ -4127,8 +4130,8 @@ test.describe('the Review summary band', () => {
       await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
       const link = recheck.getByRole('link')
       await expect(link).toHaveCount(1)
-      await expect(link).toContainText('4 boxes')
-      await expect(link).not.toContainText('No box')
+      await expect(link).toContainText('WB1 R2 and 3 More Boxes')
+      await expect(link).not.toContainText(/No box/i)
     })
 
     test('over a lost price file, Re-Check says how many cards stay in Review and offers Try Again', async ({ page }) => {
@@ -5716,6 +5719,12 @@ test('the check before a clarified answer shows each card once, the dearest rule
     /\$90\.36[\s\S]*and 1 more/,
   )
   await expect.soft(lines.nth(3)).toContainText('Lillia')
+  /* Only what a warned line gives up is amber: what it becomes keeps the ink of a plain line. */
+  const ink = (line: Locator, cell: number) =>
+    line.getByRole('cell').nth(cell).locator('.bn-money').first().evaluate((el) => getComputedStyle(el).color)
+  await expect.soft(ahriLine, 'the Ahri line is not warned').toHaveAttribute('data-flag', 'warn')
+  expect.soft(await ink(ahriLine, 2), 'the amount a warned line becomes is amber').toBe(await ink(blueLine, 2))
+  expect.soft(await ink(ahriLine, 3), 'the amount a warned line gives up is not amber').not.toBe(await ink(blueLine, 3))
   await expect(check).toContainText('$5.48')
   await expect.soft(check, 'the summary does not count the unpriced listing').toContainText(
     /, 1 with no market price, the dearest of the rest \$10,?000\.00/,
@@ -5741,6 +5750,20 @@ test('a copy that gives up an unpriced listing and a dear priced one shows the d
   const cell = page.locator('.review-group-cell').filter({ hasText: 'Ahri' })
   await expect.soft(cell, 'the photograph does not show the dear figure').toContainText(/Ruled out\s*\$10,?000\.00/)
   await expect.soft(cell.getByTitle('The dearest priced listing ruled out for this copy. Another has no market price')).toBeVisible()
+  /* At 820 the cell is narrow: the pill keeps its icon, and it stays inside the cell with its words whole. */
+  await setViewport(page, { width: 820, height: DESK.height })
+  await settleFonts(page)
+  await settleAnimations(page)
+  const fit = await cell.evaluate((el) => {
+    const pill = el.querySelector('.bn-pill')!
+    const [outer, inner, icon] = [el, pill, pill.querySelector('.bn-icon')!].map((one) => one.getBoundingClientRect())
+    return {
+      icon: Math.round(icon!.width),
+      outside: Math.max(0, Math.round(outer!.left - inner!.left), Math.round(inner!.right - outer!.right)),
+      cut: Math.max(0, pill.scrollWidth - pill.clientWidth),
+    }
+  })
+  expect.soft(fit, 'the pill at 820 lost its icon, left its cell or cut its words').toEqual({ icon: 10, outside: 0, cut: 0 })
   await expect(page.locator('.review-group').getByRole('row').filter({ hasText: 'Ahri' })).toContainText(
     /no market price[\s\S]*and 1 more, up to \$10,?000\.00/,
   )
@@ -5761,6 +5784,103 @@ test('G then Enter answers the group although the focus was left on Clarify', as
   await expect.poll(() => writes(sent).length, 'Enter on the check did not answer the group').toBe(1)
   await expect(clarifyList(page), 'Enter reopened the Clarify list').toBeHidden()
 })
+
+/* A second press at the same spot must reach the same button, so a Leave Out moves nothing. */
+for (const width of [1440, 820]) {
+  test(`no Leave Out moves a photograph or a Leave Out button at ${width}`, async ({ page }) => {
+    await open(page, TIES)
+    await setViewport(page, { width, height: DESK.height })
+    await clarify(page, 'Promo')
+    await groupPress(page, 4).click()
+    const cells = page.locator('.review-group-cell')
+    await expect(cells).toHaveCount(4)
+    const button = (at: number) => cells.nth(at).getByRole('button', { name: /Leave out|Left out/i })
+    /* Each photograph's corner and each button's center, in the window: a button's word may change its width. */
+    const places = async () => {
+      await settleFonts(page)
+      await settleAnimations(page)
+      await afterPaint(page)
+      return cells.evaluateAll((all) =>
+        all.map((cell) => {
+          const photo = cell.querySelector('.review-group-photo, .review-group-absent')!.getBoundingClientRect()
+          const press = cell.querySelector('button')!.getBoundingClientRect()
+          return [photo.x, photo.y, press.x + press.width / 2, press.y].map(Math.round)
+        }),
+      )
+    }
+    const pointOf = async (at: number) => {
+      const box = (await button(at).boundingBox())!
+      return [box.x + box.width / 2, box.y + box.height / 2] as const
+    }
+
+    for (let at = 0; at < 4; at += 1) {
+      await button(at).scrollIntoViewIfNeeded()
+      const before = await places()
+      await page.mouse.click(...(await pointOf(at)))
+      await expect(button(at)).toHaveText(/Left out/i)
+      expect(await places(), `leaving out copy ${at + 1} moved a photograph or a button`).toEqual(before)
+    }
+
+    await button(0).scrollIntoViewIfNeeded()
+    const point = await pointOf(0)
+    await page.mouse.click(...point)
+    await expect(button(0)).toHaveText(/Leave out/i)
+    await page.mouse.click(...point)
+    await expect(button(0), 'the second press at the same spot did not reach the same button').toHaveText(/Left out/i)
+  })
+}
+
+test('a wrapped set name on a card line ends on its dot', async ({ page }) => {
+  const long = (index: number) => tie(index, [
+    tieRow('9300061', 'Ahri, Nine-Tailed Fox', '255/298', LONG_SET, 'Rare', '0.68'),
+    tieRow('9300062', 'Ahri, Nine-Tailed Fox', '255/298', ORGANIZED, 'Promo', '90.36'),
+  ])
+  await open(page, [long(1), long(2)])
+  await setViewport(page, { width: 820, height: DESK.height })
+  await clarify(page, 'Promo')
+  await groupPress(page, 2).click()
+  await settleFonts(page)
+  await settleAnimations(page)
+
+  const dots = await page.locator('.review-group .bn-cardline-set').evaluateAll((sets) =>
+    sets.flatMap((set) => {
+      const dot = set.parentElement!.querySelector('.bn-sep')
+      const range = document.createRange()
+      range.selectNodeContents(set)
+      const lines = [...range.getClientRects()]
+      if (dot === null || lines.length < 2) return []
+      const last = lines[lines.length - 1]!
+      const at = dot.getBoundingClientRect()
+      const middle = at.top + at.height / 2
+      return [middle > last.top && middle < last.bottom && at.left >= last.right - 1 && at.left - last.right < 12]
+    }),
+  )
+  expect(dots.length, 'no set name wraps here, so this case proves nothing').toBeGreaterThan(0)
+  expect(dots, 'a wrapped set name\'s dot does not follow its last word').toEqual(dots.map(() => true))
+})
+
+/* Over the check, the header's lists close on nothing: Enter is the answer's, and does not open the list again. */
+for (const [list, trigger] of [['Clarify', /^Clarify/], ['Work one reason at a time', /^Work one reason at a time/]] as const) {
+  test(`the ${list} list closed over the check keeps no focus, and Enter answers the group`, async ({ page }) => {
+    const sent = await open(page, WITH_UNLISTED)
+    await stubGroupAnswer(page, sent)
+    await clarify(page, 'Promo')
+    await page.keyboard.press('g')
+    await expect(page.locator('.review-group')).toBeVisible()
+
+    const press = page.getByRole('button', { name: trigger })
+    await press.click()
+    await expect(page.getByRole('dialog', { name: list })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: list })).toBeHidden()
+    await afterPaint(page)
+    await expect.soft(press, 'the closed list gave the focus back to its control').not.toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await expect.poll(() => writes(sent).length, 'Enter on the check did not answer the group').toBe(1)
+    await expect(page.getByRole('dialog', { name: list }), 'Enter opened the list again').toBeHidden()
+  })
+}
 
 test('no double press and no doubled key writes a clarified group past its check', async ({ page }) => {
   const sent = await open(page, TIES)
@@ -5834,6 +5954,19 @@ test('Leave out takes a copy out of the answer, and the write carries the kept l
   await expect.soft(page.locator('.review-group-confirm'), 'the button of an empty answer').toContainText('No Card to Answer')
   await expect(page.locator('.review-group-confirm')).toBeDisabled()
   await expect.soft(check, 'the check counts zero cards').not.toContainText(/all 0/i)
+  /* The words that keep a room unseen stay in the text, so these read what is drawn. */
+  const drawn = { useInnerText: true }
+  const stays = 'Every card stays in the queue, with every listing it had.'
+  await expect.soft(check, 'a sentence still says that a press answers').not.toContainText(/press answers/i, drawn)
+  await expect.soft(check).toContainText('No card is answered', drawn)
+  await expect.soft(check.getByText(stays), 'the bar does not say that every card stays').toBeVisible()
+  await expect.soft(page.locator('.review-group-confirm'), 'the off button does not say why').toHaveAccessibleDescription(stays)
+  for (let at = 0; at < 4; at += 1) {
+    await expect.soft(cells.nth(at), 'a left-out photograph still says a listing is ruled out').not.toContainText('Ruled out', drawn)
+  }
+  for (const name of ['Ahri', 'Blue Sentinel', 'Lillia']) {
+    await expect.soft(check.getByRole('row').filter({ hasText: name }), `the left-out ${name} line still shows an amount`).not.toContainText('$', drawn)
+  }
   for (let at = 0; at < 4; at += 1) await cells.nth(at).getByRole('button', { name: /Left out/i }).click()
 
   await cells.filter({ hasText: 'Ahri' }).getByRole('button', { name: /Leave out/i }).click()
