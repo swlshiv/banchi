@@ -53,7 +53,7 @@ from typing import TYPE_CHECKING, Callable, Dict, Iterator, List, Mapping, Optio
 from pipeline import games as games_module
 from pipeline import setnames, tcgcsv, variant
 from pipeline.join import _name_compare_key, name_disputes, number_index_key
-from store.master import IDENTITY_READ, IDENTITY_SKU, MOVED, PERSON_BOUND_BY, Card, is_on_hand
+from store.master import CORRECTED, IDENTITY_READ, IDENTITY_SKU, MOVED, PERSON_BOUND_BY, Card, is_on_hand
 from store.queues import slid_into
 
 if TYPE_CHECKING:
@@ -398,6 +398,26 @@ def newest_human_sku(
             sku = event.get("sku")
             return str(sku) if sku else None
     return None
+
+
+def set_hint_replaced(
+    events: Sequence[Mapping[str, object]],
+    key: str,
+    captured_at: Optional[str],
+    events_at: Optional[Callable[[str], Sequence[Mapping[str, object]]]] = None,
+) -> bool:
+    """True when a set hint on the card at `key` was emptied or changed since its capture (D333). The free
+    reader reads a hinted card against that one set, so a read made under a hint that no longer stands
+    only repeats it. A saved read does not say which hint it ran under, so the card's history does. The
+    card is followed as `newest_human_sku` follows it."""
+    for event in _card_lines(events, key, events_at):
+        at = event.get("at")
+        if captured_at and isinstance(at, str) and at < captured_at:
+            continue
+        changed = event.get("changed") if event.get("event") == CORRECTED else None
+        if isinstance(changed, Mapping) and (changed.get("set_hint") or {}).get("from"):
+            return True
+    return False
 
 
 # --------------------------------------------------------------- the read backfill (§3.4, §7.3.1)

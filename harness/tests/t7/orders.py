@@ -3709,6 +3709,61 @@ def check_order_screen(checks: Checks) -> None:
             "takes the WHOLE order screen down for one bad paste",
         )
 
+    # A refusal says what was written, and no words about what the person did not send.
+    with isolated_home():
+        nothing = _refusal_text(lambda: capture_server.do_order_ingest(paste("Q-0", line("9191486", 0))))
+        checks.ok(
+            nothing is not None and nothing[0] == "line_invalid",
+            "control: a quantity of 0 is refused",
+            f"got {nothing!r}",
+        )
+        said = "" if nothing is None else nothing[1]
+        checks.ok(
+            "nothing was written" in said.lower(),
+            "a refused quantity says that nothing was written",
+            f"got {said!r}",
+        )
+        checks.ok(
+            "fraction" not in said.lower(),
+            "a quantity of 0 is not told about fractions",
+            f"got {said!r}",
+        )
+        half = _refusal_text(lambda: capture_server.do_order_ingest(paste("Q-H", line("9191486", 1.5))))
+        checks.ok(half is not None and half[0] == "line_invalid", "control: a fraction is still refused", f"got {half!r}")
+
+        # A fetched order reaches this route too, and nobody can edit it.
+        beside = answers(
+            checks,
+            lambda: capture_server.do_order_ingest(
+                {"orders": paste("Q-GOOD", line("9191486", 1))["orders"] + paste("Q-ZERO", line("9191486", 0))["orders"]}
+            ),
+            "control: a quantity of 0 does not stop the other order",
+        )
+        if beside is not None:
+            reasons = [row["reason"] for row in beside["unread"] if row["number"] == "Q-ZERO"]
+            checks.ok(len(reasons) == 1, "control: the order is named as unread", f"got {beside!r}")
+            checks.ok(
+                all("send a whole number" not in reason.lower() for reason in reasons),
+                "an unread order is not told to send a number it cannot edit",
+                f"got {reasons!r}",
+            )
+
+    with isolated_home():
+        twice = answers(
+            checks,
+            lambda: capture_server.do_order_ingest(paste("D-1", line("9191486", 1), line("9191486", 1))),
+            "control: one order that lists a card on two lines answers",
+        )
+        if twice is not None:
+            checks.equal(
+                [row["number"] for row in twice["unread"]], ["D-1"], "control: the order is named as unread"
+            )
+            checks.ok(
+                "0 order" not in twice["summary"],
+                "a paste that stored nothing says no count of 0 orders",
+                f"got {twice['summary']!r}",
+            )
+
     # ------------------------- 6-7. both orders share one copy, and the one label formula
     with isolated_home():
         stock(3, 1, "9191486")

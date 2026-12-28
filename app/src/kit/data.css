@@ -395,7 +395,7 @@
 
 /* THE THUMB FLOOR (D117) for the kit-data controls that are not already a control's height.
    The same pointer-and-width test `tokens.css` raises `--bn-control-h-sm` on. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .bn-datalink { display: inline-flex; align-items: center; min-height: var(--bn-control-h-sm); }
   .bn-filtercount-clear { display: inline-flex; align-items: center; min-height: var(--bn-control-h-sm); }
 }
