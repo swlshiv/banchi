@@ -207,8 +207,8 @@ A card that passes is recorded, or the screen says why not:
   already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
   While the section pick is gone, the viewfinder's warning says that too.
 - While a photo or a new section is saving, or a photo is held, leaving the screen or the page
-  asks first. While a card is still owed, counted, in a kept step, or asked for by the note under
-  Section, a reload asks first.
+  asks first. While a card is still owed, counted, in a kept step, asked for by the note under
+  Section, or refused at a section stop that is still up, a reload asks first.
 - A frame that came and could not be made into a photo says to set the card aside. It does not
   send the person to the camera.
 - A held photo that `Retry saving` cannot send says so, and that a reload drops every held
@@ -277,7 +277,11 @@ A card that passes is recorded, or the screen says why not:
 - A line names the `S` press by the word on its button, `Section`.
 - `Set aside` ends the counts and not the step: the note under Section still asks for a card
   from before the `S`, and one that passed after it, if it is not fed yet. A card of another box
-  stays owed there: that box's note asks for it, in the section it passed in. A card fed into the
+  stays owed there: that box's note asks for it, in the section it passed in. Where that box's step
+  also holds a card from before an `S` that has not landed, the other card is fed first, and each
+  section goes by its number. A kept card that passed after such an `S` goes behind its divider. Where
+  the note does not count it, as after a box change or `Clear`, the step asks for it: pick the new
+  section if it is there, or press `Section` if it is not, then feed it. A card fed into the
   section of a kept card and refused is not stored, so the step then asks for that card if it is not
   saved. The viewfinder does
   not say that a later miss passed `before you pressed Section`. After a later `S`, the note names each section by
