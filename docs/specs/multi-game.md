@@ -565,3 +565,6 @@ D333 holds the limits. Build status: built.
 
 `identify/prompt.py` `RIFTBOUND_SCHEMA` asks for `set_code`, and `pipeline/join.py` `Catalog`'s `candidates` reads it
 against the Riftbound `set_aliases` rows in `pipeline/games.py`. The store keeps it as `read_set_code`.
+
+`candidates` also takes the set of an accepted free read, which `cli/resolve.py` `accepted_set` reads from the
+saved answers. It is a second field, `accepted_set`, under the same limits.

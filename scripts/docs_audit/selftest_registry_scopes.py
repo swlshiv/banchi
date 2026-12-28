@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -338,8 +339,8 @@ def _try_is_callable_cases(ok) -> None:
     needs `workflow_call` with the inputs a run by hand takes."""
     live = (ROOT / ".github" / "workflows" / "try.yml").read_text(encoding="utf-8")
     by_hand = _trigger_inputs(live, "workflow_dispatch")
-    ok(by_hand == dict.fromkeys(("specs", "grep", "harness", "make"), "string"),
-       "control: try.yml run by hand takes specs, grep, harness and make, each a string", str(by_hand))
+    ok(by_hand == dict.fromkeys(("specs", "grep", "shard", "harness", "make"), "string"),
+       "try.yml run by hand takes specs, grep, shard, harness and make, each a string", str(by_hand))
     called = _trigger_inputs(live, "workflow_call")
     ok(called == by_hand, "another workflow can call try.yml with the same inputs as a run by hand",
        "try.yml has no `workflow_call` trigger" if called is None else f"workflow_call takes {called}")
@@ -362,6 +363,85 @@ def _try_stays_off_the_lane_head_cases(ok) -> None:
     ok("REFUSED, nothing ran" in live.split("\non:\n", 1)[0], "the run's title says that nothing ran")
     open_job = live.replace(_THROWAWAY, "(", 1)
     ok(_on_the_lane_head(open_job) == ["usage"], "a job with no such clause is named", str(_on_the_lane_head(open_job)))
+
+
+def _jobs_started(text: str, inputs: Dict[str, str]) -> List[str]:
+    """The jobs of `try.yml` whose `if:` holds for a run by hand on a `tmp-run-` branch with these inputs."""
+    values = dict.fromkeys(("specs", "grep", "shard", "harness", "make"), "")
+    values.update(inputs)
+    scope = {"inputs": values, "event": "workflow_dispatch", "ref": "tmp-run-x",
+             "startsWith": lambda whole, start: whole.startswith(start)}
+    started = []
+    for job in re.findall(r"(?m)^  ([\w-]+):$", text.split("\njobs:\n", 1)[-1]):
+        found = re.search(r"(?m)^    if: \$\{\{ (.*) \}\}$", _job_block(text, job))
+        expr = found.group(1).replace("github.event_name", "event").replace("github.ref_name", "ref")
+        expr = re.sub(r"inputs\.(\w+)", r"inputs['\1']", expr.replace("&&", " and ").replace("||", " or "))
+        if eval(re.sub(r"!(?!=)", " not ", expr).strip(), {}, scope):
+            started.append(job)
+    return started
+
+
+def _step_env(step: Dict[str, str], values: Dict[str, str]) -> Dict[str, str]:
+    """The step's `env:` entries that read an input, each with that input's value."""
+    return {key: values.get(name, "") for key, name in re.findall(r"(\w+): \$\{\{ inputs\.(\w+) \}\}", step["env"])}
+
+
+def _try_shard_cases(ok) -> None:
+    """`shard` runs one part of the named specs. Each step runs with its own shell text from the workflow."""
+    from .selftest_paths_commands_2 import _run_folder
+    text = (ROOT / ".github" / "workflows" / "try.yml").read_text(encoding="utf-8")
+    title = text.split("\non:\n", 1)[0].partition("\nrun-name:")[2]
+    ok("inputs.shard" in title, "the title of a try.yml run names its shard", title)
+
+    for label, inputs, wanted in (
+        ("control: shard alone only says how to call try.yml", {"shard": "1/2"}, ["usage"]),
+        ("shard with harness and no specs is refused, and no check runs", {"shard": "1/2", "harness": "t7_x c"},
+         ["usage"]),
+        ("shard with make and no specs is refused, and no target runs", {"shard": "1/2", "make": "docs-audit"},
+         ["usage"]),
+        ("control: shard with specs starts the specs job alone", {"shard": "1/2", "specs": "tests/a.spec.ts"},
+         ["specs"]),
+    ):
+        got = _jobs_started(text, inputs)
+        ok(got == wanted, label, f"jobs started: {got}")
+
+    safe = re.search(r"(?m)^  SAFE: '(.*)'$", text).group(1)
+    steps = _job_steps(text, "specs")
+    check = next((s for s in steps if "inputs.shard }}" in s["env"]), None)
+    early = check is not None and _job_block(text, "specs").find(f"- name: {check['name']}\n") < \
+        _job_block(text, "specs").find("uses: actions/checkout@")
+    ok(early, "try.yml checks `shard` before the checkout", "no step of the job `specs` reads inputs.shard before it")
+    with _run_folder() as run_dir:
+        for value, accepted in (("", True), ("3/3", True), ("10/12", True), ("0/2", False),
+                                ("3/2", False), ("1/2; ls", False), ("a/b", False)):
+            label = (f"try.yml's check accepts the shard `{value}`" if accepted
+                     else f"try.yml's check refuses the shard `{value}`")
+            if not early:
+                ok(False, label, "no check of `shard` to run")
+                continue
+            done = _run_step(check["run"], run_dir, {
+                "SAFE": safe, **_step_env(check, {"specs": "tests/orders.spec.ts", "shard": value})})
+            ok((done.returncode == 0) is accepted, label, f"exit {done.returncode}: {done.stdout}{done.stderr}")
+
+        (run_dir / "app" / "tests").mkdir(parents=True)
+        (run_dir / "app" / "tests" / "orders.spec.ts").write_text("\n", encoding="utf-8")
+        (run_dir / "bin").mkdir()
+        (run_dir / "bin" / "npm").write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$NPM_LOG"\n', encoding="utf-8")
+        (run_dir / "bin" / "npm").chmod(0o755)
+        play = next(s for s in steps if "design-check" in s["run"] and "npm " in s["run"])
+        for label, shard, wanted in (
+            ("try.yml hands Playwright `--shard=I/N` beside `--grep`", "2/3", ["--shard=2/3"]),
+            ("control: with no shard Playwright gets no `--shard`", "", []),
+        ):
+            log = run_dir / "npm.log"
+            log.unlink(missing_ok=True)
+            done = _run_step(play["run"], run_dir, {
+                "NPM_LOG": str(log), "PATH": f"{run_dir / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                **_step_env(play, {"specs": "tests/orders.spec.ts", "grep": "undo", "shard": shard})})
+            args = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+            ok(done.returncode == 0 and "--grep=undo" in args and "tests/orders.spec.ts" in args
+               and [a for a in args if a.startswith("--shard")] == wanted, label,
+               f"exit {done.returncode}, npm got {args}: {done.stderr}")
 
 
 def _live_hang_line_cases(ok) -> None:
@@ -455,7 +535,7 @@ def _job_block(text: str, job: str) -> str:
 
 
 def _job_steps(text: str, job: str) -> List[Dict[str, str]]:
-    """Each step of one job as its `name` and its `run:` script, block bodies dedented."""
+    """Each step of one job as its `name`, its `env:` block and its `run:` script, block bodies dedented."""
     steps = []
     for chunk in re.split(r"(?m)^      - ", _job_block(text, job))[1:]:
         chunk = "        " + chunk
@@ -463,7 +543,8 @@ def _job_steps(text: str, job: str) -> List[Dict[str, str]]:
         run = re.search(r"(?m)^        run: \|\n((?:(?:          .*)?\n)*(?:          .*)?)", chunk)
         one = re.search(r"(?m)^        run: (?!\|)(.+)$", chunk)
         script = textwrap.dedent(run.group(1)) if run else (one.group(1) if one else "")
-        steps.append({"name": name.group(1) if name else "", "run": script})
+        env = re.search(r"(?m)^        env:\n((?:          .*\n)*)", chunk)
+        steps.append({"name": name.group(1) if name else "", "run": script, "env": env.group(1) if env else ""})
     return steps
 
 
@@ -540,7 +621,7 @@ def _fake_action(run_dir: Path) -> None:
 def _draft_split_cases(ok, run_dir: Path) -> None:
     """`touched` only picks and waits for no job, so its check exists from the start of the run. The
     shared merge tool reads the test runners by name (claude-settings `merge/merge_host.py`,
-    `DRAFT_TEST_JOB`), and no edited test file starts no runner."""
+    `DRAFT_TEST_JOB`), and a draft with no edited test file still starts one, which runs no test."""
     text = _DRAFT_WORKFLOW.read_text(encoding="utf-8")
     touched, parts = _job_block(text, "touched"), _job_block(text, "parts")
     ok(not re.search(r"(?m)^    needs:", touched), "the job `touched` needs no job", touched)
@@ -549,8 +630,8 @@ def _draft_split_cases(ok, run_dir: Path) -> None:
        "the name of the job `parts` starts with `run (ubuntu`", str(names))
     ok("\n      parts: ${{ steps.count.outputs.parts }}\n" in touched,
        "`touched` hands on the count from its step `count`", touched)
-    skip = "    if: ${{ github.event.pull_request.draft && needs.touched.outputs.parts != '[]' }}"
-    ok(skip in parts.splitlines(), "the job `parts` is skipped for a count of `[]`", parts)
+    ok("    if: ${{ github.event.pull_request.draft }}" in parts.splitlines(),
+       "the job `parts` runs on every draft", parts)
     ok("        shard: ${{ fromJSON(needs.touched.outputs.parts) }}" in parts.splitlines(),
        "the job `parts` starts one runner per counted part", parts)
 
@@ -560,7 +641,7 @@ def _draft_split_cases(ok, run_dir: Path) -> None:
         return
     _fake_action(run_dir)
     for name, label, paths, wanted in (
-        ("zero", "with no edited test file the count is `[]`", ["docs/notes/x.md"], "[]"),
+        ("zero", "with no edited test file the count starts one part", ["docs/notes/x.md"], "[1]"),
         ("one", "control: one edited test file counts one part", ["scripts/janitor-selftest.sh"], "[1]"),
         ("three", "control: a harness module and both kinds of self-test count three parts",
          ["harness/tests/t7_x.py", "scripts/serve-selftest.py", "scripts/janitor-selftest.sh"], "[1, 2, 3]"),
@@ -619,6 +700,29 @@ def _draft_summary_cases(ok, run_dir: Path) -> None:
     ok(done.returncode == 0 and said, "picked files of a skipped job are said to have not run",
        f"{ran}{done.stderr}")
 
+    cut = json.dumps([{"specs": "tests/pricing.spec.ts", "shard": f"{n}/3"} for n in (1, 2, 3)]
+                     + [{"specs": "tests/brand.spec.ts tests/cursor.spec.ts", "shard": ""}])
+    for name, label, result, wanted in (
+        ("cut", "the summary lists a spec that ran in parts once", "success", "Ran and passed"),
+        ("cut-red", "a red part makes the summary say that not all specs passed", "failure", "not all passed"),
+    ):
+        _change_repo(run_dir / name, ["docs/notes/x.md"])
+        out = run_dir / f"{name}.md"
+        done = _run_step(script, run_dir / name, {
+            "RUNNER_WORKSPACE": str(run_dir / "work" / "repo"), "GITHUB_STEP_SUMMARY": str(out), "SHARDS": cut,
+            "PICK": "success", "TOUCHED": "success", "BROWSER": result, "PYTHONDONTWRITEBYTECODE": "1"})
+        said = out.read_text(encoding="utf-8") if out.exists() else ""
+        block = said.partition("### Browser specs")[2].split("###")[0]
+        once = all(block.count(f"`app/tests/{n}.spec.ts`") == 1 for n in ("pricing", "brand", "cursor"))
+        ok(done.returncode == 0 and once and wanted in block, label,
+           f"exit {done.returncode}: {block}{done.stderr[-300:]}")
+
+    browser = _job_block(text, "browser")
+    key = re.search(r"(?m)^        (\w+): \$\{\{ fromJSON\(needs\.touched\.outputs\.shards\) \}\}$", browser)
+    passed = key is not None and all(
+        f"\n      {field}: ${{{{ matrix.{key.group(1)}.{field} }}}}" in browser for field in ("specs", "shard"))
+    ok(passed, "the job `browser` hands try.yml each runner's specs and its shard", browser)
+
 
 def _draft_workflow_cases(ok) -> None:
     from .selftest_paths_commands_2 import _run_folder
@@ -632,6 +736,7 @@ def _draft_workflow_cases(ok) -> None:
 def run(ok) -> None:
     _try_is_callable_cases(ok)
     _try_stays_off_the_lane_head_cases(ok)
+    _try_shard_cases(ok)
     _live_hang_line_cases(ok)
     _audit_recipe_cases(ok)
     _draft_workflow_cases(ok)
