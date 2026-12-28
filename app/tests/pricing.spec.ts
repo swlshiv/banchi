@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, pageLoads, raiseRefusal, settleAnimations, unloadPrevented } from './shell'
+import { sealEveryTest, expectSizedPhoto, stubSignIn, stubStore, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS, covered, offerKeptUp, offerReload, openScreen, pageBuiltFrom, pageLoads, raiseRefusal, settleAnimations, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { iconTip } from './iconTooltip'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
@@ -361,6 +361,8 @@ async function open(
     sends?: (wire: Wire[]) => unknown
     /** What `POST /pipeline/live-check` answers. Default: ran, nothing to confirm. */
     liveCheck?: (body: Record<string, unknown>) => unknown
+    /** Answers `POST /pipeline/live-check` with this refusal instead of `liveCheck`. */
+    liveCheckRefusal?: { code: string; message: string }
     /** The live listings the one list carries (`PricingWorklist.live`), or a function of the wire so far,
      *  so a case can answer differently once a send has gone. Absent: the key is left off. */
     live?: LiveListing[] | ((wire: Wire[]) => LiveListing[])
@@ -474,8 +476,9 @@ async function open(
   await page.route(/\/pipeline\/live-check$/, async (route) => {
     const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>
     wire.push({ method: 'POST', path: '/pipeline/live-check', body })
-    const answer = (options.liveCheck ?? (() => ({ ran: true, checked: [] })))(body)
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
+    const refused = options.liveCheckRefusal
+    const answer = refused === undefined ? (options.liveCheck ?? (() => ({ ran: true, checked: [] })))(body) : { error: refused }
+    await route.fulfill({ status: refused === undefined ? 200 : 502, contentType: 'application/json', body: JSON.stringify(answer) })
   })
 
   /* THE MASTER-SET TAKE-OFFS STILL OWED (`docs/specs/master-set.md`, section 5): the send card's list, and each entry's own
@@ -3724,20 +3727,25 @@ test('send card: the send that holds Send is drawn behind three newer downloads'
 })
 
 /* THE SIGN-IN NOTICE IS DRAWN ABOVE THE RECEIPTS, so the open list closes off it. */
-test('send card: a sign-in that stops Fetch Orders on an older send closes the older sends', async ({ page }) => {
-  const newer = ['150000', '140000', '130000'].map((time) => shortReceipt({ stamp: `20260924-${time}` }))
-  const older = heldForOrders({ stamp: '20260924-120000', takeable: 2 })
-  const answer = { status: 400, body: { error: { code: 'order_session_expired', message: 'The server said no.' } } }
-  const wire = await openForFetch(page, older, older, answer, newer)
-  const show = page.getByRole('button', { name: 'Show 1 More Send', exact: true })
-  await expect(show, 'the older send is behind the press').toBeVisible()
-  await show.click()
-  const list = page.locator('.send-older-list')
-  await list.getByRole('button', { name: 'Fetch Orders', exact: true }).click()
-  await expect.poll(() => wire.filter((r) => r.path === '/orders/fetch').length).toBe(1)
-  await expect(page.getByText(/sign-in has expired/i).first(), 'the sign-in notice is said').toBeVisible()
-  await expect(list, 'and the list is closed off it').toBeHidden()
-})
+for (const [code, said] of [
+  ['order_session_expired', /sign-in has expired/i],
+  ['order_cookie_missing', /No usable TCGplayer sign-in is saved/],
+] as const) {
+  test(`send card: a sign-in that stops Fetch Orders on an older send closes the older sends: ${code}`, async ({ page }) => {
+    const newer = ['150000', '140000', '130000'].map((time) => shortReceipt({ stamp: `20260924-${time}` }))
+    const older = heldForOrders({ stamp: '20260924-120000', takeable: 2 })
+    const answer = { status: 400, body: { error: { code, message: 'The server said no.' } } }
+    const wire = await openForFetch(page, older, older, answer, newer)
+    const show = page.getByRole('button', { name: 'Show 1 More Send', exact: true })
+    await expect(show, 'the older send is behind the press').toBeVisible()
+    await show.click()
+    const list = page.locator('.send-older-list')
+    await list.getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+    await expect.poll(() => wire.filter((r) => r.path === '/orders/fetch').length).toBe(1)
+    await expect(page.getByText(said).first(), 'the sign-in notice is said').toBeVisible()
+    await expect(list, 'and the list is closed off it').toBeHidden()
+  })
+}
 
 /* UNDER LONG RECEIPTS OR IN A SHORT WINDOW THE OPEN LIST COVERS THE PRESS THAT OPENED IT, so that press is not the only
    way to close it. */
@@ -4056,7 +4064,7 @@ for (const [state, shown] of [
   }
 }
 
-test('send card, two receipts whose Fetch Orders needs a sign-in: one Open Orders link', async ({ page }) => {
+test('send card, two receipts whose Fetch Orders needs a sign-in: one notice with the press, and no Open Orders link', async ({ page }) => {
   const sends = ['150000', '140000'].map((time) => heldForOrders({ stamp: `20260924-${time}` }))
   const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
   await page.route(/\/orders\/fetch$/, async (route) => {
@@ -4068,13 +4076,14 @@ test('send card, two receipts whose Fetch Orders needs a sign-in: one Open Order
     })
   })
   const cards = page.locator('.send-short-check')
-  const way = page.getByRole('link', { name: 'Open Orders', exact: true })
+  const notice = page.locator('.send-failure').filter({ hasText: 'No usable TCGplayer sign-in is saved, so no orders were fetched.' })
   await cards.nth(0).getByRole('button', { name: 'Fetch Orders', exact: true }).click()
-  await expect(way, 'the first failed press gives the way to Orders').toHaveCount(1)
+  await expect(notice.getByRole('button', { name: SIGN_IN_PRESS }), 'the first failed press gives the sign-in press').toBeVisible()
   await cards.nth(1).getByRole('button', { name: 'Fetch Orders', exact: true }).click()
   await expect.poll(() => wire.filter((r) => r.path === '/orders/fetch').length, { message: 'both presses fetch' }).toBe(2)
-  await expect(cards.nth(1), 'the second press has its answer').toContainText('sign-in')
-  await expect(way, 'the card gives the way to Orders once').toHaveCount(1)
+  await expect(cards.nth(1).getByRole('button', { name: 'Fetch Orders', exact: true }), 'the second press is over').toBeEnabled()
+  await expect(notice, 'one sign-in notice for both receipts').toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'Open Orders', exact: true }), 'and no link to Orders, since the press is on this card').toHaveCount(0)
 })
 
 /* A SHORTFALL HELD UNTIL THE ORDERS ARE READ (`awaiting_order_read`) offers no Take Back, so the
@@ -4142,8 +4151,8 @@ for (const [label, before, after] of [
 }
 
 /* A FETCH STOPPED BY THE SELLER KEY OR THE SAVED SIGN-IN stops the same way on a second press, so the
-   card says what to fix. */
-const SIGN_IN_FIX = 'No usable TCGplayer sign-in is saved, so no orders were fetched. Press Use Chrome’s Sign-in under Add Orders on Orders.'
+   card says what to fix: the seller key on the receipt, the sign-in in its one notice with the press. */
+const NONE_SAVED = 'No usable TCGplayer sign-in is saved, so no orders were fetched.'
 for (const [code, fix] of [
   [
     'order_seller_key_missing',
@@ -4153,8 +4162,8 @@ for (const [code, fix] of [
     'order_seller_key_rejected',
     'The order service refused the fetch, usually because of the seller key. Check the seller key in the Mac’s settings file.',
   ],
-  ['order_cookie_missing', SIGN_IN_FIX],
-  ['order_cookie_malformed', SIGN_IN_FIX],
+  ['order_cookie_missing', NONE_SAVED],
+  ['order_cookie_malformed', NONE_SAVED],
 ] as const) {
   test(`send card, a Fetch Orders press stopped by ${code}: says what to fix, not to press again`, async ({ page }) => {
     await openForFetch(page, heldForOrders(), heldForOrders(), {
@@ -4163,20 +4172,20 @@ for (const [code, fix] of [
     })
     const card = page.locator('.send-standing')
     await card.getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+    const way = card.getByRole('link', { name: 'Open Orders', exact: true })
+    if (fix === NONE_SAVED) {
+      const notice = page.locator('.send-failure')
+      await expect(notice, 'the notice says that no sign-in is saved').toContainText(NONE_SAVED)
+      await expect(notice.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers the press').toBeVisible()
+      await expect(card, 'the receipt does not say it a second time').not.toContainText(/sign-in/i)
+      await expect(way, 'no way to Orders, since the press is on this card').toHaveCount(0)
+      await expect(page.getByText('What the server said'), 'what the server said is offered once').toHaveCount(1)
+      return
+    }
     await expect(card.getByText(fix, { exact: true }), 'the card says what to fix').toBeVisible()
     await expect(card, 'and does not say to press again').not.toContainText('Press Fetch Orders again')
     await expect(card.getByText('What the server said'), 'with what the server said').toBeVisible()
-    /* The saved sign-in is pressed on Orders, so the card gives the way there. The seller key is in the Mac's settings. */
-    const way = card.getByRole('link', { name: 'Open Orders', exact: true })
-    if (fix !== SIGN_IN_FIX) {
-      await expect(way, 'no way to Orders where Orders cannot fix it').toHaveCount(0)
-      return
-    }
-    await expect(way, 'the card offers the way to Orders').toBeVisible()
-    /* The Orders screen reads the boxes when it opens. */
-    await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
-    await way.click()
-    await expect(page, 'the link opens Orders').toHaveURL(/#\/orders/)
+    await expect(way, 'no way to Orders where Orders cannot fix it').toHaveCount(0)
   })
 }
 
@@ -4237,15 +4246,17 @@ for (const width of [1440, 820]) {
     expect((await settledBox(card))!.height, 'the open list floats and leaves the card its height').toBe(before)
     await expect(way, 'the link stands in the open list').toHaveAttribute('href', /^#\/orders$/)
     await show.or(card.getByRole('button', { name: 'Hide 1 Unread Order', exact: true })).click()
-    /* A failed fetch draws a disclosure beside its sentence, and a missing sign-in draws a link too. */
+    /* A failed fetch draws a disclosure beside its sentence. A missing sign-in is said in its own notice, so the line keeps the waiting sentence. */
     for (const [status, code, says] of [
       [500, 'internal', 'Banchi could not finish fetching your orders.'],
-      [400, 'order_cookie_missing', 'No usable TCGplayer sign-in is saved'],
+      [400, 'order_cookie_missing', HELD_SENTENCE],
     ] as const) {
       await page.route(/\/orders\/fetch$/, (route) =>
         route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message: 'The server said no.' } }) }),
       )
       await press.click()
+      /* The waiting sentence stands before the answer too, so the notice says that the answer has arrived. */
+      if (says === HELD_SENTENCE) await expect(page.locator('.send-failure'), 'the sign-in notice answers').toContainText('No usable TCGplayer sign-in is saved')
       await expect(card, `the card answers ${code}`).toContainText(says)
       expect.soft(await sentencePlace(card, says), `the sentence for ${code} starts where the waiting one did`).toEqual(waiting)
     }
@@ -5560,6 +5571,35 @@ test('a kept-off row says so, in both registers, and has no price field', async 
 })
 
 // -------------------------------------------------------------------- the photo
+
+/* Every copy of a row can wait for Join Again or have left: the row then has no photograph to open. */
+test('a row with no copy opens no photo sheet, by its thumbnail or by P', async ({ page }) => {
+  const why = 'Held back: waiting for Join Again'
+  const asked: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/photo/0/0')) asked.push(request.url())
+  })
+  await open(page, {
+    skus: [sku(), sku({ sku: '9000001', name: 'Dunsparce', positions: [], copies: 0, add_to_quantity: 0, nothing_to_add: why, held_for_read: why })],
+  })
+  const row = (name: string) => page.locator('.pricing-row', { has: page.getByRole('link', { name, exact: true }) })
+  const priceOf = (name: string) => row(name).getByRole('textbox', { name: /^Price for / })
+
+  await expect(page.getByRole('button', { name: 'Photograph of Articuno - 161/159' }), 'control: a row with a copy opens its photograph').toHaveCount(1)
+  await expect(row('Dunsparce'), '(scope) the row with no copy is drawn').toHaveCount(1)
+  await expect.soft(row('Dunsparce').getByRole('button', { name: 'Photograph of Dunsparce' }), 'its thumbnail has no press').toHaveCount(0)
+
+  await priceOf('Dunsparce').focus()
+  await page.keyboard.press('p')
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect.soft(page.locator('.pricing-photo'), 'P opens no sheet on it').toHaveCount(0)
+  expect.soft(asked, 'and no photograph of no card is asked for').toEqual([])
+
+  if ((await page.locator('.pricing-photo').count()) > 0) await page.keyboard.press('Escape')
+  await priceOf('Articuno').focus()
+  await page.keyboard.press('p')
+  await expect(page.locator('.pricing-photo'), 'control: P opens the sheet on a row with a copy').toBeVisible()
+})
 
 test('the photo is on demand, names which copy it is, and the same key closes it', async ({
   page,
@@ -9796,7 +9836,7 @@ test('7b-17: a failed refresh says why, keeps the last good time, and Try again 
   const cut = await page.getByText(sentence).evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))
   expect(cut, 'pixels of the failed refresh sentence cut off').toBeLessThanOrEqual(0)
   await expect(page.getByText(AS_OF)).toBeVisible()
-  await page.getByRole('button', { name: /Try again/ }).click()
+  await page.getByRole('button', { name: /Try Again/ }).click()
   await expect.poll(() => wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh').length).toBe(1)
   expect(wire.find((call) => call.method === 'POST')?.body).toEqual({ force: true })
 })
@@ -9816,6 +9856,92 @@ test('7b-17: a visit presses nothing: no refresh POST at first paint', async ({ 
   const wire = await open(page)
   expect(wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh')).toHaveLength(0)
 })
+
+/* A REFRESH THE EXPIRED SIGN-IN STOPPED. The note is `pricerefresh.run`'s and `note_step`'s, the sentence `tcg_export`'s. */
+/* The stub's save is timed `2026-09-24T12:00:00+00:00`, so a step's own time stands before or after it. */
+for (const [when, failedAt, stillExpired] of [
+  ['before', '2026-09-24T11:00:00+00:00', false],
+  ['after', '2026-09-24T13:00:00+00:00', true],
+] as const) {
+  test(`a refresh an expired sign-in stopped offers the sign-in press, and refreshes again after the save: failed ${when} it`, async ({ page }) => {
+    const message =
+      "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written."
+    const note = refreshNote(CATALOG_AT(), { ok: false, code: 'tcg_session_expired', message })
+    const listings: { at: number; ok: boolean; code: string; message: string; signed_in_at?: number } = {
+      at: Date.parse(failedAt) / 1000,
+      ok: false,
+      code: 'tcg_session_expired',
+      message,
+    }
+    const wire = await open(page, { refresh: refreshState('failed', { note: { ...note, steps: { ...note.steps, listings } } }) })
+    const saves = await stubSignIn(page)
+    await expect(page.getByText(AS_OF), 'control: the header is drawn').toBeVisible()
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the expired refresh offers the sign-in press').toBeVisible()
+    const sent = () => wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh').length
+    await signInThenTriedAgain(page.locator('body'), saves, sent, /try again|refresh now/i)
+
+    /* LEFT AND OPENED AGAIN, in the same page: the save is still known. */
+    await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
+    await page.getByRole('link', { name: /^Orders/ }).first().click()
+    await expect(page.locator('.pricesasof'), 'control: Pricing is left').toHaveCount(0)
+    await page.evaluate(() => (window.location.hash = '#/pricing'))
+    const block = page.locator('.pricesasof')
+    await expect(block, 'control: the block says the refresh failed').toHaveAttribute('data-state', 'failed')
+    if (stillExpired) {
+      await expect(block, 'a refresh that failed after the save is said as expired').toContainText('The TCGplayer sign-in has expired')
+      return
+    }
+    await expect(block, 'a refresh from before the save says to press Refresh Now').toContainText(
+      'The prices were not refreshed. A new TCGplayer sign-in is saved, so press Refresh Now.',
+    )
+    await expect(block, 'and does not say the sign-in has expired').not.toContainText('expired')
+    await expect(block.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers no sign-in press').toHaveCount(0)
+    await expect(block.getByRole('button', { name: /^try again$/i }), 'and draws no Try Again of its own').toHaveCount(0)
+
+    /* LOADED AGAIN, so the page holds no save: the server names it on the step (`signed_in_at`). */
+    listings.signed_in_at = Date.parse('2026-09-24T12:00:00+00:00') / 1000
+    await page.reload()
+    await expect(block, 'after a reload the block no longer says to press Refresh Now').toContainText(
+      'The prices were not refreshed. A new TCGplayer sign-in is saved, so press Refresh Now.',
+    )
+    await expect(block, 'and after a reload it says the sign-in has expired').not.toContainText('expired')
+  })
+}
+
+/* A STOPPED ARCHIVE SWEEP beside a good refresh: `price-refresh-daily.py` `sweep_archive` notes it and nothing else fails. */
+for (const swept of [false, true]) {
+  test(`a price archive ${swept ? 'that finished says nothing' : 'that stopped early is said'} beside a good refresh`, async ({ page }) => {
+    const note = refreshNote(CATALOG_AT())
+    const archive = swept
+      ? { at: CATALOG_AT(), ok: true, message: 'Price archive swept.' }
+      : { at: CATALOG_AT(), ok: false, message: 'Price archive sweep did not finish; buckets written so far are kept.' }
+    await open(page, { refresh: refreshState('idle', { note: { ...note, steps: { ...note.steps, archive } } }) })
+    const header = page.locator('.pricesasof')
+    await expect(header.getByText(AS_OF), 'control: the header is drawn').toBeVisible()
+    if (swept) await expect(header).not.toContainText(/archive|did not finish/i)
+    else await expect(header, 'the header says the price history read stopped early').toContainText(/(archive|history)[^.]*(not finish|stopped)/i)
+    await expect(header, 'in words a person reads').not.toContainText(/bucket|sweep/i)
+  })
+}
+
+/* A TAKE-OFF THE STORE COULD NOT TRY FOR WANT OF A SIGN-IN (`no_session` on `GET /pipeline/sends/owed`). */
+for (const [how, names] of [
+  ['one card', ['Thievul']],
+  ['two cards', ['Thievul', 'Dunsparce']],
+] as const) {
+  test(`a take-off of ${how} that waits on the sign-in offers the sign-in press, and reads the list again after the save`, async ({ page }) => {
+    const owed = names.map((name, at) => owedRow({ name, sku: `860845${at}`, box: 2, index: at + 1, state: 'no_session' }))
+    const wire = await open(page, { takeOffsOwed: owed })
+    const saves = await stubSignIn(page)
+    await expect(page.locator(OWED_SHOWN).first(), 'control: the line says the sign-in is why').toContainText('TCGplayer is not signed in')
+    await expect(page.locator(OWED_SHOWN).first(), 'the line names the act that is needed').toContainText(
+      names.length === 1 ? 'Sign in to take it off.' : 'Sign in to take them off.',
+    )
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the line offers the sign-in press').toBeVisible()
+    const sent = () => wire.filter((call) => call.method === 'GET' && call.path === '/pipeline/sends/owed').length
+    await signInThenTriedAgain(page.locator('body'), saves, sent, /^refresh$|refresh now|try again/i)
+  })
+}
 
 for (const theme of ['light', 'dark'] as const) {
   for (const width of [1440, 820]) {
@@ -11316,7 +11442,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: theme })
       await open(page, { takeOffsOwed: [owedRow({ name: 'Thievul', sku: THIEVUL.sku, box: 2, index: 1, state: 'no_session' })] })
       const owed = page.locator('.send-owed')
-      await expect(page.locator(OWED_SHOWN).first()).toContainText('TCGplayer is not signed in, so Thievul stays listed. Sign in, then press Refresh.')
+      await expect(page.locator(OWED_SHOWN).first()).toContainText('TCGplayer is not signed in, so Thievul stays listed. Sign in to take it off.')
       await expect(owed.getByRole('button', { name: /take it off|try again/i })).toHaveCount(0)
     })
 
@@ -13876,6 +14002,29 @@ test('reread follow-on: one of two 5xx take-offs the owed read drops is not coun
   await expect(row.getByRole('button', { name: 'Try again' }), 'a card the list no longer holds takes no second press').toHaveCount(0)
 })
 
+/* ONE ENTRY WAITS FOR THE SIGN-IN AND ANOTHER GOT NO ANSWER: the head says both. The waiting entry appears in the read
+   after the press, since no row offers its press while the line waits. */
+for (const listed of [false, true]) {
+  test(`reread follow-on: the head names the waiting sign-in beside a 5xx take-off the owed read ${listed ? 'still lists' : 'dropped'}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const waits = owedRow({ name: 'Pikachu', sku: PIKACHU.sku, box: PIKACHU.box, index: PIKACHU.index, excess: 1, state: 'no_session' })
+    await open(page, { takeOffsOwed: [THIEVUL, PIKACHU], takeOffsOwedAfterPress: listed ? [THIEVUL, waits] : [waits], takeOff: () => TAKE_OFF_5XX })
+    const owed = page.locator('.send-owed')
+    await owed.getByRole('button', { name: /^Show 2 Cards$/ }).click()
+    await owed.locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' }).click()
+    const head = page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' })
+    await expect(head, 'control: the head says the sign-in is why').toContainText(
+      listed ? 'TCGplayer is not signed in, so these 3 copies stay listed.' : 'TCGplayer is not signed in, so 1 copy stays listed.',
+    )
+    await expect(owed.locator('.send-names li', { hasText: 'Thievul' }), 'control: the unconfirmed card keeps its row').toContainText('Not confirmed')
+    await expect(owed.getByRole('button', { name: 'Try again' }), 'while the line waits no row offers a retry').toHaveCount(0)
+    if (listed) return
+    await expect(head, 'the head says the sign-in and drops the copies that may have gone').toContainText(
+      'TCGplayer did not confirm the take-off of 2 copies, so they may have gone.',
+    )
+  })
+}
+
 test('reread follow-on: a 5xx take-off the owed read still lists keeps its unconfirmed line and Try again', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const owedRead = gate()
@@ -13919,9 +14068,11 @@ test('reread follow-on control: a not-signed-in answer the press re-read still l
     message: 'a take-off the server refuses for no sign-in is followed by a read of the owed take-offs: no GET /pipeline/sends/owed reached the server after it',
   }).toBe(true)
   await expect(page.getByText(AS_OF), 'the header is read again once the owed list has been read').not.toHaveText(headerBefore ?? '')
-  await expect(page.locator(OWED_SHOWN), 'the press re-read still lists Thievul, so the sign-in answer stays on the line').toContainText(
-    'TCGplayer is not signed in, so Thievul stays listed.',
-  )
+  /* THE LINE DRAWS ITS SENTENCE AND THE SIGN-IN PRESS, both shown, so the sentence is narrowed to by its text. */
+  await expect(
+    page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' }),
+    'the press re-read still lists Thievul, so the sign-in answer stays on the line',
+  ).toContainText('TCGplayer is not signed in, so Thievul stays listed.')
 })
 
 test('reread follow-on: a not-signed-in answer does not outlive a later owed read that draws the entry as offered', async ({ page }) => {
@@ -13942,9 +14093,11 @@ test('reread follow-on: a not-signed-in answer does not outlive a later owed rea
     message: 'a take-off the server refuses for no sign-in is followed by a read of the owed take-offs: no GET /pipeline/sends/owed reached the server after it',
   }).toBe(true)
   await expect(page.getByText(AS_OF), 'the header is read again once the owed list has been read').not.toHaveText(headerBefore ?? '')
-  await expect(page.locator(OWED_SHOWN), 'the press re-read still lists Thievul, so the sign-in answer stays on the line').toContainText(
-    'TCGplayer is not signed in, so Thievul stays listed.',
-  )
+  /* THE LINE DRAWS ITS SENTENCE AND THE SIGN-IN PRESS, both shown, so the sentence is narrowed to by its text. */
+  await expect(
+    page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' }),
+    'the press re-read still lists Thievul, so the sign-in answer stays on the line',
+  ).toContainText('TCGplayer is not signed in, so Thievul stays listed.')
   const before = owedReadsSincePress(sent)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect.poll(() => owedReadsSincePress(sent), { message: 'a Refresh is followed by a read of the owed take-offs' }).toBeGreaterThan(before)
@@ -13959,6 +14112,577 @@ test('reread follow-on: a not-signed-in answer does not outlive a later owed rea
     'the sign-in answer must be gone once a later read lists Thievul as offered',
   ).toHaveCount(0)
 })
+
+/* A TAKE-OFF PRESS AN EXPIRED SIGN-IN STOPPED: `_fetch_live` answers `tcg_session_expired`, and the owed read still offers the entry. */
+const EXPIRED_TAKE_OFF = { status: 502, body: { error: { code: 'tcg_session_expired', message: 'Banchi could not read what is live at TCGplayer, so nothing was taken off.' } } }
+for (const [how, owed] of [
+  ['the only card', [THIEVUL]],
+  ['one of two cards', [THIEVUL, PIKACHU]],
+] as const) {
+  test(`a take-off of ${how} refused for an expired sign-in offers the sign-in press`, async ({ page }) => {
+    await open(page, { takeOffsOwed: [...owed], takeOff: () => EXPIRED_TAKE_OFF })
+    const line = page.locator('.send-owed')
+    if (owed.length === 1) await line.getByRole('button', { name: /take it off tcgplayer/i }).click()
+    else {
+      await line.getByRole('button', { name: /^Show 2 Cards$/ }).click()
+      await line.locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' }).click()
+    }
+    const why = page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' })
+    await expect(why, 'the line says the sign-in is why').toHaveCount(1)
+    await expect(line.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'and offers the sign-in press').toBeVisible()
+
+    /* THE SIGN-IN PRESS READS THE OWED LIST AGAIN, which draws the take-off press. What the press answered stays. */
+    const profiles = [
+      { label: 'Personal (Default)', folder: 'Default' },
+      { label: 'Work (Profile 4)', folder: 'Profile 4' },
+    ]
+    const at = { saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0 }
+    let presses = 0
+    let reads = 0
+    await stubSignIn(page)
+    await page.route(/\/session\/save$/, (route) => {
+      presses += 1
+      const answer =
+        presses === 1
+          ? { status: 409, body: { error: { code: 'needs_profile', message: 'Two profiles are signed in.', data: { state: 'profiles', profiles } } } }
+          : { status: 200, body: { state: 'saved', source: 'chrome', profile: 'Work', checks: [], shadowed: true, ...at } }
+      return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) })
+    })
+    page.on('response', (res) => {
+      if (res.url().includes('/pipeline/sends/owed')) reads += 1
+    })
+    await line.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
+    await expect.poll(() => reads, { message: 'the press reads the owed list again' }).toBeGreaterThan(0)
+    await expect(why, 'that read draws the entry as offered').toHaveCount(0)
+    const answered = page.locator('.send-failure')
+    await expect(answered, 'the refusal stays').toContainText('Which one is the store?')
+    for (const profile of profiles) await expect(answered.getByRole('button', { name: profile.label }), `${profile.label} can still be chosen`).toBeVisible()
+
+    const before = reads
+    await answered.getByRole('button', { name: 'Work (Profile 4)' }).click()
+    await expect.poll(() => reads, { message: 'the choice reads the owed list again' }).toBeGreaterThan(before)
+    await expect(answered, 'the warning of a save that is not used stays').toContainText('The Mac also has a sign-in set outside the app, and that one is still used.')
+  })
+}
+
+/* A SIGN-IN RENEWED OUTSIDE THIS PAGE (`./banchi session`, or on the Mac while the screen is a phone's) is no save this
+   page knows of. Refresh Now reads the state again, and the take-off press comes back with it. */
+for (const [how, owed] of [
+  ['the only card', [THIEVUL]],
+  ['one of two cards', [THIEVUL, PIKACHU]],
+] as const) {
+  test(`a take-off of ${how} offers its press again after Refresh Now, with the sign-in renewed outside the page`, async ({ page }) => {
+    const wire = await open(page, { takeOffsOwed: [...owed], takeOff: () => EXPIRED_TAKE_OFF })
+    const line = page.locator('.send-owed')
+    const takeIt =
+      owed.length === 1
+        ? line.getByRole('button', { name: /take it off tcgplayer/i })
+        : line.locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' })
+    const show = line.getByRole('button', { name: /^Show 2 Cards$/ })
+    if (owed.length > 1) await show.click()
+    await takeIt.click()
+    await expect(page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' }), 'control: the line waits for the sign-in').toHaveCount(1)
+    await expect(takeIt, 'control: no take-off press while it waits').toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Refresh Now' }).click()
+    await expect
+      .poll(() => wire.filter((r) => r.method === 'POST' && r.path === '/pipeline/prices/refresh').length, { message: 'control: the Refresh Now reached the server' })
+      .toBe(1)
+    /* The floating list may have closed on the press outside it. */
+    if (owed.length > 1 && (await show.isVisible())) await show.click()
+    await expect(takeIt, 'the take-off press is back').toBeVisible()
+  })
+}
+
+/* A REFUSAL THE SIGN-IN FIXES IS KEPT THROUGH THE SAVE'S OWN RE-READ, so Undo of the save says it again. Two cards are
+   owed and one press is stopped: the other card's press would stop the same way, so both rows wait. */
+test('a take-off press the sign-in stopped is said again, with its press, after Undo of the save', async ({ page }) => {
+  await open(page, { takeOffsOwed: [THIEVUL, PIKACHU], takeOff: () => EXPIRED_TAKE_OFF })
+  const saves = await stubSignIn(page)
+  const sent = recordSent(page)
+  const line = page.locator('.send-owed')
+  const takeOff = line.getByRole('button', { name: 'Take It Off', exact: true })
+  const waiting = line.locator('.send-names li', { hasText: 'Needs sign-in' })
+  await line.getByRole('button', { name: /^Show 2 Cards$/ }).click()
+  await line.locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' }).click()
+  const why = page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' })
+  await expect(why, 'control: the line says the sign-in is why').toHaveCount(1)
+  await expect(waiting, 'both rows say that they wait').toHaveCount(2)
+  await expect(takeOff, 'and neither offers Take It Off').toHaveCount(0)
+  const before = owedReadsSincePress(sent)
+  await line.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect.poll(() => owedReadsSincePress(sent), { message: 'control: the save reads the owed list again' }).toBeGreaterThan(before)
+  await expect(why, 'control: while the save stands the refusal is not said').toHaveCount(0)
+  /* The sign-in press stands outside the floating list, so pressing it closed the list. */
+  await line.getByRole('button', { name: /^Show 2 Cards$/ }).click()
+  await expect(takeOff, 'after the save both rows offer Take It Off').toHaveCount(2)
+  await expect(waiting, 'and no row says that it waits').toHaveCount(0)
+
+  await undoSignIn(page)
+  await expect(why, 'after Undo the line says the refusal again').toHaveCount(1)
+  await expect(line.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'and offers the press').toBeVisible()
+  await expect(waiting, 'and both rows wait again').toHaveCount(2)
+})
+
+/* ONE SIGN-IN NOTICE ON THE SCREEN: where the card says the sign-in, the Prices As Of block says its line in words and
+   draws no press. A save at the card answers both. The refresh's step failed before the stub's save, which is timed
+   `2026-09-24T12:00:00+00:00`. */
+const EXPIRED_REFRESH = () => {
+  const message = 'TCGplayer sent the download to its sign-in page, so the saved session has expired.'
+  const note = refreshNote(CATALOG_AT(), { ok: false, code: 'tcg_session_expired', message })
+  const listings = { at: Date.parse('2026-09-24T11:00:00+00:00') / 1000, ok: false, code: 'tcg_session_expired', message }
+  return { message, refresh: refreshState('failed', { note: { ...note, steps: { ...note.steps, listings } } }) }
+}
+
+test('a live refresh the sign-in stopped is not said as expired after a save at the one press on the card', async ({ page }) => {
+  const { message, refresh } = EXPIRED_REFRESH()
+  await open(page, { refresh, liveCheckRefusal: { code: 'tcg_session_expired', message } })
+  const saves = await stubSignIn(page)
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  const card = page.locator('.send-failure')
+  await expect(card, 'control: the send card says the sign-in stopped the live read').toContainText('could not read what is live')
+  await expect(page.locator('.pricesasof').getByRole('button', { name: SIGN_IN_PRESS }), 'the block adds no second press').toHaveCount(0)
+  /* The live check and the refresh stopped on one sign-in. */
+  await expect(page.locator('.pricesasof'), 'the block says in words that the refresh stopped').toContainText('so the prices were not refreshed')
+  await expect(page.locator('.bn-notice').filter({ hasText: /sign-in has expired/i }), 'the sign-in is one notice').toHaveCount(1)
+  await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'with one press').toHaveCount(1)
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(card, 'control: the card answers the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await expect(card.filter({ hasText: /expired/i }), 'the send card no longer says the sign-in has expired').toHaveCount(0)
+
+  await undoSignIn(page)
+  await expect(card, 'after Undo the send card says the live read is stopped again').toContainText('could not read what is live')
+})
+
+test('the Prices As Of block is not said as expired after a save at the send card, save one that is not used', async ({ page }) => {
+  const { message, refresh } = EXPIRED_REFRESH()
+  const wire = await open(page, { refresh, liveCheckRefusal: { code: 'tcg_session_expired', message } })
+  const saves = await stubSignIn(page)
+  let shadowed = true
+  await page.route(/\/session\/save$/, (route) => {
+    if (!shadowed) return route.fallback()
+    const body = { state: 'saved', source: 'chrome', profile: 'Shop', checks: [], shadowed: true, saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0 }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  const read = page.getByRole('button', { name: 'Refresh', exact: true })
+  const card = page.locator('.send-failure')
+  const block = page.locator('.pricesasof')
+  await expect(block, 'control: the block says the sign-in has expired').toContainText('The TCGplayer sign-in has expired')
+
+  await read.click()
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect(card, 'control: the card says this save is not used').toContainText('that one is still used')
+  await expect(block, 'a save that is not used answers nothing').toContainText('The TCGplayer sign-in has expired')
+
+  shadowed = false
+  await read.click()
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(block, 'the block says to press Refresh Now').toContainText(
+    'The prices were not refreshed. A new TCGplayer sign-in is saved, so press Refresh Now.',
+  )
+  await expect(block, 'and does not say the sign-in has expired').not.toContainText('expired')
+  await expect(block.getByRole('button', { name: /^try again$/i }), 'and draws no Try Again of its own').toHaveCount(0)
+  await block.getByRole('button', { name: 'Refresh Now' }).click()
+  const presses = () => wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh')
+  await expect.poll(() => presses().length, { message: 'control: the Refresh Now reached the server' }).toBe(1)
+  expect(presses()[0]!.body, 'Refresh Now after a save sends force, or the server refuses it').toEqual({ force: true })
+})
+
+/* A REFRESH THAT THE SIGN-IN REFUSES AFTER A SAVE, WITH THE SAVE'S RECEIPT STILL ON THE CARD. The receipt holds no
+   press, so the block draws the refusal with its own press, and no second receipt. */
+for (const [ending, warned, warning] of [
+  ['shadowed', { state: 'saved', shadowed: true }, 'that one is still used'],
+  ['unconfirmed', { state: 'unverified', shadowed: false }, 'Saved, but TCGplayer did not confirm it.'],
+] as const) {
+test(`Refresh Now refused for the sign-in after a save at the send card draws one press and one Saved, and a ${ending} save there keeps its warning`, async ({ page }) => {
+  const refresh = refreshState('idle')
+  await open(page, { refresh, send: () => ({ status: 502, code: 'tcg_session_expired' }) })
+  const saves = await stubSignIn(page)
+  await sendPress(page).click()
+  const card = page.locator('.send-failure')
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  const receipt = page.getByText('Saved. TCGplayer accepted the new sign-in.')
+  await expect(receipt, 'control: the card holds the receipt').toHaveCount(1)
+
+  /* The step failed at 13:00, after the save that the stub times at 12:00. */
+  const failed = EXPIRED_REFRESH().refresh as { note: { steps: { listings: { at: number } } } }
+  failed.note.steps.listings.at = Date.parse('2026-09-24T13:00:00+00:00') / 1000
+  Object.assign(refresh, failed)
+  const block = page.locator('.pricesasof')
+  await block.getByRole('button', { name: 'Refresh Now' }).click()
+  await expect(block, 'control: the refresh is refused').toHaveAttribute('data-state', 'failed', { timeout: 10_000 })
+  await expect(block, 'control: the block says the sign-in is why').toContainText('sign-in has expired')
+  await expect(block.getByRole('button', { name: SIGN_IN_PRESS }), 'the block draws the press').toHaveCount(1)
+  await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'the screen holds that one press').toHaveCount(1)
+  await expect(receipt, 'and no second Saved stands on the screen').toHaveCount(1)
+
+  /* The card still holds its receipt. A warned save pressed here is another save, and no other place draws it. */
+  let pressed = 0
+  await page.route(/\/session\/save$/, (route) => {
+    pressed += 1
+    const body = { source: 'chrome', profile: 'Shop', checks: [], saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0, ...warned }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await block.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(() => pressed, { message: 'control: the press in the block saved' }).toBe(1)
+  await expect(card, 'control: the card still holds its own receipt').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await expect(block, 'the block says the warning of the save pressed in it').toContainText(warning)
+})
+}
+
+/* A SAVE MADE ELSEWHERE ON THE SCREEN ANSWERS WHAT THE SEND CARD SAYS IS STOPPED. The press is the mark-down sheet's,
+   which the card's own sign-in state does not see. The read then succeeds, so no other notice stands for the card's. */
+for (const [what, says] of [
+  ['send', 'so nothing was sent'],
+  ['Fetch Orders press', 'so no orders were fetched'],
+  ['live check', 'could not read what is live'],
+] as const) {
+  test(`a save made in the mark-down sheet clears the send card's stopped ${what}`, async ({ page }) => {
+    const message = 'The server said no.'
+    /* The send is stopped on a press that holds its own rows: one left-out price, sent again from its notice. */
+    let presses = 0
+    const leftOut = { sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 0 }
+    const wire = await openLiveWithRead(page, {
+      open:
+        what === 'send'
+          ? {
+              skus: [liveSku('8608459', 'Dunsparce')],
+              decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+              send: () => {
+                presses += 1
+                if (presses === 2) return { status: 502, code: 'tcg_session_expired' }
+                return { status: 200, body: { send: sendSummary({ copies: 0, prices: 0, prices_left: presses === 1 ? [leftOut] : [] }), console: '' } }
+              },
+            }
+          : what === 'Fetch Orders press'
+            ? { sends: () => ({ ...SENDS_NONE, sends: [heldForOrders()] }) }
+            : { liveCheckRefusal: { code: 'tcg_session_expired', message } },
+    })
+    await page.route(/\/orders\/fetch$/, (route) =>
+      route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'order_session_expired', message } }) }),
+    )
+    const saves = await stubSignIn(page)
+    await page.route(/\/pipeline\/markdowns$/, (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, exit_code: 0, wrote: true, console: 'wrote', stamp: null }) })
+    })
+    let signedIn = false
+    let reads = 0
+    await page.route(/\/pipeline\/live-export$/, (route) => {
+      reads += 1
+      if (!signedIn) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message } }) })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fetched: 'live-20260924-000001.csv' }) })
+    })
+
+    if (what === 'send') {
+      await page.getByLabel('Price for Dunsparce').fill('30.00')
+      await page.getByLabel('Price for Dunsparce').press('Tab')
+      await page.getByRole('button', { name: /^Send .*price change/i }).click()
+      await expect.poll(() => sendPosts(wire).length).toBe(1)
+      await page.locator('.send-resend').getByRole('button', { name: 'Send $30.00' }).click()
+    } else if (what === 'Fetch Orders press') await page.locator('.send-standing').getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+    else await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    /* A stopped send draws what it had left out beside its refusal, so the refusal is the one with the press. */
+    const failures = page.locator('.send-failure')
+    const card = what === 'send' ? failures.filter({ has: page.getByRole('button', { name: /^try again$/i }) }) : failures
+    await expect(card, `control: the card says the sign-in stopped the ${what}`).toContainText(says)
+
+    await page.getByRole('button', { name: 'Read settings' }).click()
+    const sheet = page.getByRole('dialog', { name: 'What to mark down' })
+    await sheet.getByRole('button', { name: /^Read what is live$/i }).click()
+    await sheet.getByRole('button', { name: SIGN_IN_PRESS }).click()
+    await expect.poll(saves, { message: 'control: the sheet saved the sign-in' }).toBe(1)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toBeHidden()
+
+    signedIn = true
+    await page.locator('.bn-status-slot').getByRole('button', { name: /^try again$/i }).click()
+    await expect.poll(() => reads, { message: 'control: the live read ran again' }).toBe(2)
+    await expect(page.locator('.bn-status-slot .bn-notice').filter({ hasText: /sign-in/i }), 'control: the screen notice is gone').toHaveCount(0)
+    if (what !== 'send') {
+      await expect(page.getByText(says), `the card no longer says the ${what} is stopped`).toHaveCount(0)
+      return
+    }
+    /* A STOPPED SEND DID NOT GO, and a save sends nothing. The card keeps that, with the press that holds its rows. */
+    await expect(card, 'the card still says that nothing was sent').toContainText(/nothing was sent/i)
+    await expect(card, 'and no longer says the sign-in has expired').not.toContainText(/has expired/i)
+    await card.getByRole('button', { name: /^try again$/i }).click()
+    await expect.poll(() => sendPosts(wire).length, { message: 'Try Again sends again' }).toBe(3)
+    /* Each press has a number of its own (`press_id`): the stopped one is settled, so this is a new press of the same rows. */
+    const [stopped, again] = [1, 2].map((n) => sendPosts(wire)[n]?.body as { press_id?: string })
+    expect({ ...again, press_id: null }, 'with the rows the stopped press held').toEqual({ ...stopped, press_id: null })
+    expect(again?.press_id, 'under a number of its own').not.toBe(stopped?.press_id)
+  })
+}
+
+/* THE JOIN: PRICES NOT READ TODAY, AND A SIGN-IN THAT STOPPED THEIR REFRESH, in one press of Send. The server answers
+   one code (`pipeline_routes.refresh_before_send`), and the card draws that one refusal with its own press. */
+for (const [code, title, signIn] of [
+  ['tcg_session_expired', 'The TCGplayer sign-in has expired, so nothing was sent.', true],
+  ['tcg_cookie_missing', 'No usable TCGplayer sign-in is saved, so nothing was sent.', true],
+  ['prices_stale', 'These prices are from an earlier day and could not be refreshed, so nothing was sent.', false],
+] as const) {
+  test(`one press of Send with prices from yesterday, refused as ${code}: one refusal with its own press`, async ({ page }) => {
+    const message = 'Nothing was sent. The prices come from yesterday, and a send needs today’s. Refreshing them failed: the server said why.'
+    await open(page, { send: () => ({ status: 409, code, message }) })
+    await stubSignIn(page)
+    await sendPress(page).click()
+    const card = page.locator('.send-failure')
+    await expect(card, 'one refusal stands').toHaveCount(1)
+    await expect(card.locator('.bn-notice-title'), 'the one the server sent').toHaveText(title)
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'the sign-in press stands only where the sign-in is what refused').toHaveCount(signIn ? 1 : 0)
+    if (!signIn) await expect(card.getByRole('button', { name: 'Try again' }), 'old prices keep their own press').toBeVisible()
+  })
+}
+
+/* A STOPPED LIVE CHECK IS SAID ONCE, WITH ITS PRESS: above the list where no send card is drawn, and on the card
+   where a receipt that waits for its check keeps it. */
+for (const receiptWaits of [false, true]) {
+  test(`Pricing with nothing to send ${receiptWaits ? 'and a receipt waiting for its check' : 'and no receipt'} shows one sign-in notice with the press`, async ({ page }) => {
+    const written = sendSummary({ kind: 'download', state: 'written', published_at: null, copies: 4 })
+    const held = receiptWaits ? { sends: [written], unconfirmed: { copies: 4, stamps: [written.stamp] } } : {}
+    /* With no run loaded, the screen also lists the mark-downs. */
+    await page.route(/\/pipeline\/markdowns$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ markdowns: [] }) }))
+    const wire = await open(page, {
+      ...NOTHING_LOADED,
+      noRun: true,
+      sends: () => ({ ...SENDS_NONE, ...held, due: true }),
+      liveCheckRefusal: { code: 'tcg_session_expired', message: 'Banchi could not read what is live at TCGplayer.' },
+    })
+    await stubSignIn(page)
+    await expect.poll(() => wire.filter((call) => call.path === '/pipeline/live-check').length, { message: 'control: the check ran' }).toBeGreaterThan(0)
+    await expect(page.locator('.bn-notice').filter({ hasText: /sign-in has expired/i }), 'the stopped check is said once').toHaveCount(1)
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'with one press').toHaveCount(1)
+
+    await expect(page.locator('.send-failure'), 'control: the notice stands on the card only where a receipt waits').toHaveCount(receiptWaits ? 1 : 0)
+    const tryAgain = page.getByRole('button', { name: 'Try Again', exact: true })
+    const checkAgain = page.getByRole('button', { name: 'Check Again', exact: true })
+    await expect(tryAgain, 'control: before a save the stopped check offers Try Again').toHaveCount(1)
+    await page.getByRole('button', { name: SIGN_IN_PRESS }).click()
+    await expect(page.getByText('Saved. TCGplayer accepted the new sign-in.'), 'control: the save is answered').toHaveCount(1)
+    await expect(checkAgain, 'the receipt of the stopped check names its press Check Again').toHaveCount(1)
+    await expect(tryAgain, 'and offers no Try Again').toHaveCount(0)
+  })
+}
+
+/* A LIVE READ THAT THE SAME SIGN-IN STOPPED takes the place of the stopped check's notice. */
+test('Pricing with nothing to send, a live read stopped after the check: still one sign-in notice', async ({ page }) => {
+  await page.route(/\/pipeline\/markdowns$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ markdowns: [] }) }))
+  let reads = 0
+  await page.route(/\/pipeline\/live-export$/, (route) => {
+    reads += 1
+    return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message: 'No session.' } }) })
+  })
+  const wire = await open(page, {
+    ...NOTHING_LOADED,
+    noRun: true,
+    sends: () => ({ ...SENDS_NONE, due: true }),
+    liveCheckRefusal: { code: 'tcg_session_expired', message: 'Banchi could not read what is live at TCGplayer.' },
+  })
+  await stubSignIn(page)
+  const said = page.locator('.bn-status-slot .bn-notice').filter({ hasText: /sign-in has expired/i })
+  await expect.poll(() => wire.filter((call) => call.path === '/pipeline/live-check').length, { message: 'control: the check ran' }).toBeGreaterThan(0)
+  await expect(said, 'control: the stopped check is said').toHaveCount(1)
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'What to mark down' })
+  await sheet.getByRole('button', { name: /^Read what is live$/i }).click()
+  await expect.poll(() => reads, { message: 'control: the live read ran' }).toBe(1)
+  await expect(sheet.getByText(/sign-in has expired/i).first(), 'control: the sheet says why the read stopped').toBeVisible()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(said, 'the stopped read and the stopped check are one notice').toHaveCount(1)
+})
+
+/* ON THE ONE LIST THE PRICES AS OF BLOCK IS DRAWN TOO. A live read that the sign-in stops is the screen's one notice, and
+   its Try Again is the refresh's too: the live read runs the refresh's own worker. */
+test('on the one list, a live read the sign-in stopped is one notice, and after a save one Try Again that ends the failed refresh', async ({ page }) => {
+  const refresh = EXPIRED_REFRESH().refresh
+  await openLiveWithRead(page, { open: { refresh } })
+  const saves = await stubSignIn(page)
+  await page.route(/\/pipeline\/markdowns$/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const body = { ok: true, exit_code: 0, wrote: true, console: 'wrote', stamp: null }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  let signedIn = false
+  await page.route(/\/pipeline\/live-export$/, (route) => {
+    if (!signedIn) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message: 'No session.' } }) })
+    /* The run that this press made ended well: the server's state rests from here on. */
+    Object.assign(refresh, refreshState('idle'))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fetched: 'live-20260924-000001.csv' }) })
+  })
+  const block = page.locator('.pricesasof')
+  await expect(block, 'control: the block says the refresh failed').toHaveAttribute('data-state', 'failed')
+  await page.getByRole('button', { name: 'Read settings' }).click()
+  const sheet = page.getByRole('dialog', { name: 'What to mark down' })
+  await sheet.getByRole('button', { name: /^Read what is live$/i }).click()
+  await expect(sheet.getByText(/sign-in has expired/i).first(), 'control: the sheet says why the read stopped').toBeVisible()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toBeHidden()
+
+  const tryAgain = page.getByRole('button', { name: /^try again$/i })
+  await expect(page.locator('.bn-notice').filter({ hasText: /sign-in has expired/i }), 'the refresh adds no second notice').toHaveCount(1)
+  await expect(block, 'the block says its line in words').toContainText('so the prices were not refreshed')
+  await expect(block.getByRole('button', { name: /^try again$/i }), 'and draws no Try again of its own').toHaveCount(0)
+  await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'with one sign-in press').toHaveCount(1)
+
+  await page.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(page.getByText('Saved. TCGplayer accepted the new sign-in.'), 'the save is answered once').toHaveCount(1)
+  await expect(tryAgain, 'with one Try Again').toHaveCount(1)
+
+  signedIn = true
+  await tryAgain.click()
+  await expect(block, 'after the read the block still says the refresh failed').toHaveAttribute('data-state', 'rest')
+})
+
+/* A NOTICE WITH TWO PRESSES ON A PHONE: the presses take a row of their own, under "What the server said". */
+test('at 390 the two presses of a stopped live read stand below its summary and do not cover it', async ({ page }) => {
+  await setViewport(page, { width: 390, height: 844 })
+  await page.route(/\/pipeline\/markdowns$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ markdowns: [] }) }))
+  await page.route(/\/pipeline\/live-export$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_cookie_missing', message: 'No session.' } }) }),
+  )
+  await open(page, { ...NOTHING_LOADED, noRun: true })
+  await stubSignIn(page)
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'What to mark down' })
+  await sheet.getByRole('button', { name: /^Read what is live$/i }).click()
+  await expect(sheet.getByText(/No usable TCGplayer sign-in is saved/).first(), 'control: the sheet says why the read stopped').toBeVisible()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toBeHidden()
+  const notice = page.locator('.bn-status-slot > .bn-notice').filter({ hasText: 'No usable TCGplayer sign-in is saved' })
+  const summary = notice.locator('summary')
+  await expect(summary, 'control: the notice draws its summary').toBeVisible()
+  const presses = [notice.getByRole('button', { name: SIGN_IN_PRESS }), notice.getByRole('button', { name: 'Try Again' })]
+  for (const press of presses) await expect(press, 'control: both presses are drawn').toBeVisible()
+  await settleMotion(page)
+  const said = (await summary.boundingBox())!
+  for (const press of presses) {
+    const box = (await press.boundingBox())!
+    expect(box.y, 'a press stands on the summary row, or over it').toBeGreaterThanOrEqual(said.y + said.height - 0.5)
+  }
+})
+
+/* A SHADOWED SAVE CHANGES NOTHING IN USE, so Home goes on naming the sign-in that stopped the live check. */
+for (const shadowed of [true, false]) {
+  test(`Home ${shadowed ? 'still names' : 'no longer names'} the sign-in after a save that is ${shadowed ? 'not used' : 'used'}`, async ({ page }) => {
+    const { message, refresh } = EXPIRED_REFRESH()
+    /* Home reads more than this screen: the store's reads first, so this case's own answers stand over them. */
+    await stubStore(page)
+    await open(page, { refresh, liveCheckRefusal: { code: 'tcg_session_expired', message } })
+    /* A store with no cards says only that, so Home needs some to speak of anything. */
+    await page.route(/\/status$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ captures_root: 'captures', store: 'inventory/store.sqlite', store_exists: true, cards: 4, states: { identified: 4 }, queues: { review: 0, parked: 0 }, next_index: {} }),
+      }),
+    )
+    await stubSignIn(page)
+    await page.route(/\/session\/save$/, (route) => {
+      const body = { state: 'saved', source: 'chrome', profile: 'Shop', checks: [], shadowed, saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0 }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+    const card = page.locator('.send-failure')
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+    await expect(page.getByText(shadowed ? 'that one is still used' : 'Saved. TCGplayer accepted the new sign-in.').first(), 'control: the save is answered').toBeVisible()
+    /* By the sidebar, as a person goes: the page is not loaded again, so what the save told the live check stands. */
+    await page.locator('.app-nav').getByRole('link', { name: /^Home\b/ }).click()
+    const standing = page.locator('.home-standing')
+    await expect(standing.locator('.home-standing-say'), 'control: Home draws its line').toContainText(/\w/)
+    const named = /TCGplayer sign-in (has )?expired/
+    if (shadowed) await expect(standing, 'Home dropped the sign-in that is still in use').toContainText(named)
+    else await expect(standing, 'Home still names a sign-in that a save answered').not.toContainText(named)
+  })
+}
+
+test('send card, a send the sign-in stopped is not said as expired after a save at its one press', async ({ page }) => {
+  await open(page, { refresh: EXPIRED_REFRESH().refresh, send: () => ({ status: 502, code: 'tcg_session_expired' }) })
+  const saves = await stubSignIn(page)
+  await sendPress(page).click()
+  const card = page.locator('.send-failure')
+  await expect(card, 'control: the card says the sign-in stopped the send').toContainText('so nothing was sent')
+  await expect(page.locator('.pricesasof').getByRole('button', { name: SIGN_IN_PRESS }), 'the block adds no second press').toHaveCount(0)
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(card, 'control: the card answers the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await expect(card.filter({ hasText: /expired/i }), 'the send card no longer says the sign-in has expired').toHaveCount(0)
+})
+
+test('send card, a Fetch Orders press the sign-in stopped is not said as expired after a save at its one press', async ({ page }) => {
+  const answer = { status: 400, body: { error: { code: 'order_session_expired', message: 'The server said no.' } } }
+  await openForFetch(page, heldForOrders(), heldForOrders(), answer, [], undefined, { refresh: EXPIRED_REFRESH().refresh })
+  const saves = await stubSignIn(page)
+  await page.locator('.send-standing').getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  const card = page.locator('.send-failure')
+  await expect(card, 'control: the card says the sign-in stopped the fetch').toContainText('so no orders were fetched')
+  await expect(page.locator('.pricesasof').getByRole('button', { name: SIGN_IN_PRESS }), 'the block adds no second press').toHaveCount(0)
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(card, 'control: the card answers the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await expect(card.filter({ hasText: /expired/i }), 'the send card no longer says the sign-in has expired').toHaveCount(0)
+
+  await undoSignIn(page)
+  await expect(card, 'after Undo the card says the fetch is stopped again').toContainText('so no orders were fetched')
+})
+
+test('send card, Undo of a sign-in saved on the card says the send it stopped again, with its press', async ({ page }) => {
+  await open(page, { send: () => ({ status: 502, code: 'tcg_session_expired' }) })
+  const saves = await stubSignIn(page)
+  await sendPress(page).click()
+  const card = page.locator('.send-failure')
+  await expect(card, 'control: the card says the sign-in stopped the send').toContainText('so nothing was sent')
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await undoSignIn(page)
+  await expect(card, 'after Undo the card says the send is stopped again').toContainText('so nothing was sent')
+  await expect(card.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers the press').toBeVisible()
+})
+
+/* TWO SAVES, THEN UNDO ON THE SECOND. The refresh failed at 11:00, the saves are timed 12:00 and 13:00, and the
+   undo says when the sign-in now in use was saved. One earlier than the first save takes both out. */
+for (const [what, savedAt, stillAnswered] of [
+  ['the first save stays in use', '2026-09-24T12:00:00+00:00', true],
+  ['neither save stays in use', '2026-09-23T12:00:00+00:00', false],
+  ['the undo gets no answer', null, true],
+] as const) {
+  test(`the Prices As Of block after Undo of the second of two saves: ${what}`, async ({ page }) => {
+    const { message, refresh } = EXPIRED_REFRESH()
+    await open(page, { refresh, liveCheckRefusal: { code: 'tcg_session_expired', message } })
+    await stubSignIn(page)
+    let saves = 0
+    await page.route(/\/session\/save$/, (route) => {
+      saves += 1
+      const saved_at = `2026-09-24T1${saves + 1}:00:00+00:00`
+      const body = { state: 'saved', source: 'chrome', profile: 'Shop', checks: [], shadowed: false, saved_at, saved_days_ago: 0 }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+    const card = page.locator('.send-failure')
+    const block = page.locator('.pricesasof')
+    for (const nth of [1, 2]) {
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+      await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+      await expect.poll(() => saves, { message: `control: save ${nth} reached the server` }).toBe(nth)
+    }
+    await expect(block, 'control: the block says to press Refresh Now').toContainText('so press Refresh Now')
+
+    await undoSignIn(page, savedAt)
+    if (stillAnswered) {
+      await expect(block, 'a save is still held, so the block says to press Refresh Now').toContainText('so press Refresh Now')
+      await expect(block, 'and does not say the sign-in has expired').not.toContainText('expired')
+      return
+    }
+    await expect(block, 'the block says the sign-in has expired again').toContainText('The TCGplayer sign-in has expired')
+    await expect(card.getByRole('button', { name: SIGN_IN_PRESS }), 'and the card offers the press').toBeVisible()
+    await expect(block.getByRole('button', { name: SIGN_IN_PRESS }), 'and the block adds no second press').toHaveCount(0)
+  })
+}
 
 test('reread follow-on: an on-its-way answer does not outlive a later owed read that draws the entry as failed', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
@@ -17174,26 +17898,35 @@ test('empty group headings in a filtered list stand clear of the captions and of
 })
 
 /* A PRESS ANOTHER REFRESH TURNS AWAY answers `skipped` on the read itself; the note may still hold an older run's death. */
-test('a Refresh Now turned away by another refresh says so, never an earlier failure', async ({ page }) => {
-  const at = CATALOG_AT()
-  const death =
-    'The store could not finish the refresh because the disk could not be read. Try again, and if it repeats, restart the app on the Mac.'
-  const ok = { at, ok: true }
-  await open(page, {
-    refresh: refreshState('failed', {
-      skipped: { at, message: 'Skipped: another refresh is running.', busy: true },
-      note: refreshNote(at, { steps: { listings: ok, catalog: ok, join: ok, history: ok, refresh: { at, ok: false, message: death } } }),
-    }),
+for (const signInStopped of [false, true]) {
+  test(`a Refresh Now turned away by another refresh says so, never an earlier ${signInStopped ? 'sign-in refusal' : 'failure'}`, async ({ page }) => {
+    const at = CATALOG_AT()
+    const death =
+      'The store could not finish the refresh because the disk could not be read. Try again, and if it repeats, restart the app on the Mac.'
+    const ok = { at, ok: true }
+    const expired = { at, ok: false, code: 'tcg_session_expired', message: 'The saved session has expired.' }
+    await open(page, {
+      refresh: refreshState('failed', {
+        skipped: { at, message: 'Skipped: another refresh is running.', busy: true },
+        note: refreshNote(at, {
+          steps: signInStopped
+            ? { listings: expired, catalog: ok, join: ok, history: ok }
+            : { listings: ok, catalog: ok, join: ok, history: ok, refresh: { at, ok: false, message: death } },
+        }),
+      }),
+    })
+    const card = page.getByRole('region', { name: 'Prices as of' })
+    await expect.soft(card).toContainText(/another refresh/i)
+    await expect.soft(card).not.toContainText(/did not finish|restart the app/i)
+    await expect.soft(card, 'an older step’s sign-in is not why this press did nothing').not.toContainText(/sign-in has expired/i)
+    await expect.soft(card.getByRole('button', { name: SIGN_IN_PRESS }), 'so no sign-in press is offered').toHaveCount(0)
   })
-  const card = page.getByRole('region', { name: 'Prices as of' })
-  await expect.soft(card).toContainText(/another refresh/i)
-  await expect.soft(card).not.toContainText(/did not finish|restart the app/i)
-})
+}
 
 /* A FAILED STEP IN THE SHAPE THE SERVER WRITES IT. A failed listings read also sets the note's own `ok`, `message` and
-   `code`; a later step leaves them alone. A sign-in refusal names the press that fixes it. */
-const NO_SIGN_IN = 'No usable TCGplayer sign-in is saved. Press Use Chrome’s Sign-in under Add Orders on Orders.'
-const FAILED_STEPS: readonly { title: string; step: 'listings' | 'catalog'; code?: string; raw: string; says: string }[] = [
+   `code`; a later step leaves them alone. A sign-in refusal draws the press that fixes it. */
+const NO_SIGN_IN = 'No usable TCGplayer sign-in is saved, so the prices were not refreshed.'
+const FAILED_STEPS: readonly { title: string; step: 'listings' | 'catalog'; code?: string; raw: string; says: string; signIn?: true }[] = [
   {
     title: 'a failed refresh step keeps the server\'s own text behind What the server said',
     step: 'catalog',
@@ -17208,21 +17941,24 @@ const FAILED_STEPS: readonly { title: string; step: 'listings' | 'catalog'; code
     says: 'Your listings could not be read from TCGplayer.',
   },
   {
-    title: 'a listings read with an expired sign-in names the press that fixes it',
+    title: 'a listings read with an expired sign-in draws the press that fixes it',
+    signIn: true,
     step: 'listings',
     code: 'tcg_session_expired',
     raw: 'TCGplayer answered 302. Replace TCG_COOKIE in the settings file.',
-    says: 'The TCGplayer sign-in has expired. Press Use Chrome’s Sign-in under Add Orders on Orders.',
+    says: 'The TCGplayer sign-in has expired, so the prices were not refreshed.',
   },
   {
-    title: 'a listings read with no saved sign-in names the press that fixes it',
+    title: 'a listings read with no saved sign-in draws the press that fixes it',
+    signIn: true,
     step: 'listings',
     code: 'tcg_cookie_missing',
     raw: 'TCG_COOKIE is not set in the settings file.',
     says: NO_SIGN_IN,
   },
   {
-    title: 'a listings read with a broken saved sign-in names the press that fixes it',
+    title: 'a listings read with a broken saved sign-in draws the press that fixes it',
+    signIn: true,
     step: 'listings',
     code: 'tcg_cookie_malformed',
     raw: 'TCG_COOKIE is not a cookie header.',
@@ -17238,8 +17974,9 @@ for (const failed of FAILED_STEPS) {
     const top = step === 'listings' ? { ok: false, message: raw, code } : {}
     await open(page, { refresh: refreshState('failed', { note: refreshNote(at, { ...top, steps }) }) })
     const card = page.getByRole('region', { name: 'Prices as of' })
-    await expect(card.getByRole('button', { name: /Try again/ }), 'precondition: the failure is drawn').toBeVisible()
+    await expect(card.getByRole('button', { name: /Try Again/ }), 'precondition: the failure is drawn').toBeVisible()
     await expect(card.getByText(failed.says), 'the card says what failed in the screen\'s own words').toBeVisible()
+    await expect(card.getByRole('button', { name: SIGN_IN_PRESS }), 'the sign-in press stands where the sign-in is what failed, and only there').toHaveCount(failed.signIn ? 1 : 0)
     await expect(card.getByText(raw), 'the server\'s own text is not on the card until asked for').toBeHidden()
     await card.getByText('What the server said', { exact: true }).click()
     await expect(card.getByText(raw)).toBeVisible()
@@ -17272,7 +18009,8 @@ test('a failed price read is not called the daily one, and keeps the server\'s o
 for (const width of [1440, 820]) {
   test(`a failed listings read draws What the server said once, at the line that says what failed, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
-    const now = new Date('2026-09-25T14:00:00-05:00')
+    /* The stub's save is timed `2026-09-24T12:00:00+00:00`: the clock stands there, so the save comes after the failed step. */
+    const now = new Date('2026-09-24T07:00:00-05:00')
     await page.clock.setFixedTime(now)
     /* The longest words of a time that has passed, and counts of three figures. */
     const raw = 'TCG_COOKIE is not set in the settings file, so the listings were not read.'
@@ -17284,18 +18022,63 @@ for (const width of [1440, 820]) {
       moversRead: () => ({ unpriced: 104 }),
     })
     const daily = page.locator('.pricemovers-read-text', { hasText: /59 minutes ago/ })
-    const press = page.locator('.pricesasof-read-text', { hasText: 'Press Use Chrome’s Sign-in under Add Orders on Orders.' })
-    await expect(daily, 'precondition: the failed read is said, with the count').toContainText('116')
-    await expect(press, 'precondition: the way out is said').toBeVisible()
     const panel = page.getByRole('region', { name: 'Prices as of' })
+    /* A listings read that the sign-in stopped is said by the sign-in notice, with its press. */
+    const notice = panel.locator('.bn-notice')
+    const says = notice.getByText('No usable TCGplayer sign-in is saved, so the prices were not refreshed.')
+    await expect(daily, 'precondition: the failed read is said, with the count').toContainText('116')
+    await expect(says, 'precondition: what failed is said').toBeVisible()
+    await expect(notice.getByRole('button', { name: SIGN_IN_PRESS }), 'precondition: the way out is offered').toBeVisible()
     const fold = panel.getByText('What the server said', { exact: true })
     await expect(fold, 'one failure has one fold').toHaveCount(1)
-    await expect(panel.locator('.pricesasof-read').getByText('What the server said', { exact: true }), 'and it stands at the line that says what failed').toHaveCount(1)
+    await expect(notice.getByText('What the server said', { exact: true }), 'and it stands at the notice that says what failed').toHaveCount(1)
     await settleFonts(page)
-    const cut = async () => Promise.all([daily, press].map((line) => line.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))))
+    const cut = async () => Promise.all([daily, says].map((line) => line.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))))
     expect.soft(await cut(), 'pixels cut off while the server\'s words are closed').toEqual([0, 0])
     await fold.click()
     await expect(page.getByText(raw), 'precondition: the server\'s words are open').toBeVisible()
+    expect(await cut(), 'pixels cut off while the server\'s words are open').toEqual([0, 0])
+
+    /* A SAVE ANSWERS THE STOP, so the notice draws no fold. The price moves line's read still failed: it keeps its own. */
+    const saves = await stubSignIn(page)
+    await notice.getByRole('button', { name: SIGN_IN_PRESS }).click()
+    await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+    await expect(panel.getByText('Saved. TCGplayer accepted the new sign-in.'), 'control: the save is answered').toBeVisible()
+    await expect(says, 'control: the block no longer says what stopped').toHaveCount(0)
+    await expect(fold, 'after the save one failure still has one fold').toHaveCount(1)
+    await expect(page.locator('.pricemovers-read').getByText('What the server said', { exact: true }), 'and it stands on the price moves line').toHaveCount(1)
+    await fold.click()
+    await expect(page.getByText(raw), 'with the server\'s words behind it').toBeVisible()
+  })
+}
+
+/* A STEP THAT NO SIGN-IN FIXES keeps its line, and the daily read its own fold: two texts, two folds. */
+for (const width of [1440, 820]) {
+  test(`a failed price read keeps its own sentences whole beside What the server said at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const at = CATALOG_AT()
+    const ok = { at, ok: true }
+    /* The longest sentence that the refresh line can say. */
+    const unjoined = { at, ok: false, message: 'KeyError: the export holds no column of that name' }
+    await open(page, {
+      refresh: refreshState('failed', { note: refreshNote(at, { steps: { listings: ok, catalog: ok, join: unjoined, history: ok } }) }),
+      /* The longest words of a time that has passed, and a count of three figures. */
+      moversRefresh: { at: NOW_S() - 59 * 60 - 20, ok: false, message: 'URLError: [Errno 8] nodename nor servname provided, or not known' },
+      moversUnmeasured: 116,
+      moversRead: () => ({ unpriced: 104 }),
+    })
+    const daily = page.locator('.pricemovers-read-text', { hasText: /read failed 59 minutes ago/ })
+    const own = page.locator('.pricesasof-read-text', { hasText: 'Some cards could not be brought up to the new prices.' })
+    await expect(daily, 'precondition: the failed read is said, with the count').toContainText('116')
+    await expect(own, 'precondition: the failed refresh is said').toBeVisible()
+    await settleFonts(page)
+    const cut = async () => Promise.all([daily, own].map((line) => line.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))))
+    expect.soft(await cut(), 'pixels cut off while the server\'s words are closed').toEqual([0, 0])
+    const folds = page.getByRole('region', { name: 'Prices as of' }).getByText('What the server said', { exact: true })
+    await expect(folds, 'precondition: each line has its own').toHaveCount(2)
+    await folds.first().click()
+    await folds.last().click()
+    await expect(page.getByText('nodename nor servname'), 'precondition: the server\'s words are open').toBeVisible()
     expect(await cut(), 'pixels cut off while the server\'s words are open').toEqual([0, 0])
   })
 }

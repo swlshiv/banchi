@@ -1,7 +1,8 @@
 // Protects: Home's "cannot be filled" figure never counts an order that the feed has already closed.
 // Governs: D63, D91, D121, D218
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { card, openScreen, sealEveryTest, stubSignIn, SIGN_IN_PRESS } from './shell'
+import { settleFonts } from './fontsReady'
 import { NAMED_RUNS, pick, runRow } from './routeFixtures'
 import { setViewport } from './phoneSwitch'
 import { afterPaint } from './motionSettled'
@@ -1531,6 +1532,204 @@ for (const [what, live, captured] of [['a run that is reading', true, 0], ['card
     await expect(row.locator('kbd'), 'the line names a chord that does nothing').toHaveCount(0)
   })
 }
+
+/* THE CHECK HOME RUNS BY ITSELF (D273). `server/send_routes.py` `_fetch_live` keeps the dead sign-in's own code. */
+const HOME_CHECKS = [
+  ['that ran leaves Home silent about the sign-in', null],
+  ['an expired sign-in stopped is named on Home', { code: 'tcg_session_expired', says: /sign[- ]?in[^.]*expired|expired[^.]*sign[- ]?in/i }],
+  ['stopped with no saved sign-in is named on Home', { code: 'tcg_cookie_missing', says: /no usable TCGplayer sign-in is saved/i }],
+  ['stopped with a malformed saved sign-in is named on Home', { code: 'tcg_cookie_malformed', says: /no usable TCGplayer sign-in is saved/i }],
+] as const
+for (const [what, stopped] of HOME_CHECKS) {
+  test(`a live check ${what}`, async ({ page }) => {
+    let checks = 0
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/status$/, (route) => json(route, statusWith(0)))
+    await page.route(/\/pipeline\/sends$/, (route) =>
+      json(route, { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: checks === 0, check_at: null, now: '2026-09-24T12:00:00+00:00' }),
+    )
+    await page.route(/\/pipeline\/live-check$/, (route) => {
+      checks += 1
+      if (stopped === null) return json(route, { ran: true, checked: [] })
+      const message = 'Banchi could not read what is live at TCGplayer, so nothing was checked.'
+      return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: stopped.code, message } }) })
+    })
+    await page.goto('/#/')
+    await expect.poll(() => checks, { message: 'control: the check ran' }).toBe(1)
+    const standing = page.locator('.home-standing')
+    await expect(standing.locator('.home-standing-say'), 'control: the standing line is drawn').toContainText(/\w/)
+    if (stopped === null) {
+      await expect(standing).not.toContainText(/sign[- ]?in/i)
+      return
+    }
+    await expect(standing, 'Home names what is wrong with the sign-in').toContainText(stopped.says)
+    /* The way to the press: the line itself leads to Pricing. */
+    const way = page.locator('.home-standing a[href="#/pricing"]').first()
+    await expect(way, 'and there is a way to fix it').toBeVisible()
+    /* The line is clamped to the lines its frame holds, so words past them are lost on screen. */
+    const say = standing.locator('.home-standing-say')
+    for (const width of [1440, 820]) {
+      await setViewport(page, { width, height: 1000 })
+      await settleFonts(page)
+      await expect
+        .poll(() => say.evaluate((el) => el.scrollHeight - el.clientHeight), { message: `at ${width} wide the sign-in line is cut` })
+        .toBeLessThanOrEqual(1)
+    }
+    /* THE WAY ENDS AT THE PRESS: the line is followed, and Pricing has nothing to send, so no send card says it. */
+    await stubSignIn(page)
+    await way.click()
+    await expect(page, 'control: the line leads to Pricing').toHaveURL(/#\/pricing/)
+    await expect(page.locator('.bn-notice').filter({ hasText: stopped.says }), 'Pricing says the sign-in once').toHaveCount(1)
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers one press for it').toHaveCount(1)
+  })
+}
+
+/* THE SIGN-IN LINE LEADS, AND WHAT WAITS ON PRICING IS STILL COUNTED BEHIND IT: the copies to send, the card that
+ * needs a price and the copies written by hand that TCGplayer has not confirmed. */
+test('the sign-in line keeps the counts to send, to price and not confirmed behind it', async ({ page }) => {
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/status$/, (route) => json(route, statusWith(0)))
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) => json(route, mixedWorklist()))
+  await page.route(/\/pipeline\/sends$/, (route) =>
+    json(route, { sends: [], unconfirmed: { copies: 3, stamps: ['20260924-093000'] }, due: true, check_at: null, now: '2026-09-24T12:00:00+00:00' }),
+  )
+  await page.route(/\/pipeline\/live-check$/, (route) =>
+    route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message: 'Nothing was checked.' } }) }),
+  )
+  await page.goto('/#/')
+  const standing = page.locator('.home-standing')
+  await expect(standing.locator('.home-standing-say'), 'control: the sign-in line leads').toContainText(/sign-in expired/i)
+  const behind = standing.locator('.home-standing-behind')
+  await expect.soft(behind, 'the copies to send are counted').toContainText(/send 2 cop|2 copies[^.]*send/i)
+  await expect.soft(behind, 'the card that needs a price is counted').toContainText(/1 card needs a price|price 1 card/i)
+  await expect.soft(behind, 'the copies not confirmed are counted').toContainText(/3 [^.]*not confirmed/i)
+})
+
+/* A HIGHER-RANKED LINE leads elsewhere, so the sign-in named behind it carries its own way to Pricing. */
+type StoppedCheck = Exclude<(typeof HOME_CHECKS)[number][1], null>
+/** Home with cards waiting in Review, over a live check that `stopped` ended. Answers the link to Pricing behind that line. */
+async function signInBehind(page: Page, stopped: StoppedCheck): Promise<Locator> {
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/status$/, (route) => json(route, statusWith(3)))
+  await page.route(/\/pipeline\/sends$/, (route) =>
+    json(route, { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: true, check_at: null, now: '2026-09-24T12:00:00+00:00' }),
+  )
+  await page.route(/\/pipeline\/live-check$/, (route) =>
+    route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: stopped.code, message: 'Nothing was checked.' } }) }),
+  )
+  await page.goto('/#/')
+  const standing = page.locator('.home-standing')
+  await expect(standing.locator('.home-standing-say'), 'control: a higher line leads').toContainText('waiting in Review')
+  await expect(standing, 'control: the sign-in is named behind it').toContainText(stopped.says)
+  const way = standing.locator('.home-standing-behind a[href="#/pricing"]')
+  await expect(way, 'and it is a link to Pricing').toContainText(stopped.says)
+  return way
+}
+for (const [what, stopped] of HOME_CHECKS) {
+  if (stopped === null) continue
+  test(`a live check ${what}, behind a higher line, leads to Pricing, and its focus ring clears the words`, async ({ page }) => {
+    const way = await signInBehind(page, stopped)
+    for (const width of [1440, 820]) {
+      await setViewport(page, { width, height: 1000 })
+      await settleFonts(page)
+      await way.focus()
+      await expect(way, 'control: the link holds the focus').toBeFocused()
+      /* In px: how far the ring reaches over the link's words, and how far past the line that cuts what overflows it. */
+      const ring = await way.evaluate((link) => {
+        const style = getComputedStyle(link)
+        const inner = parseFloat(style.outlineOffset)
+        const outer = inner + parseFloat(style.outlineWidth)
+        const box = link.getBoundingClientRect()
+        const line = link.closest('p')!.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(link)
+        const words = range.getBoundingClientRect()
+        return {
+          drawn: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
+          overWords: Math.max(box.left - inner - words.left, words.right - box.right - inner, box.top - inner - words.top, words.bottom - box.bottom - inner),
+          cut: Math.max(line.left - box.left + outer, box.right + outer - line.right, line.top - box.top + outer, box.bottom + outer - line.bottom),
+        }
+      })
+      expect(ring.drawn, `control: at ${width} wide the focused link draws a ring`).toBe(true)
+      expect.soft(ring.overWords, `at ${width} wide the focus ring is drawn over the words`).toBeLessThanOrEqual(0.5)
+      expect.soft(ring.cut, `at ${width} wide the focus ring is cut by the line`).toBeLessThanOrEqual(0.5)
+    }
+  })
+}
+
+test.describe('under a thumb', () => {
+  test.use({ hasTouch: true, viewport: { width: 820, height: 1180 } })
+
+  /* The room is the link's own: the line takes the height of its words and no more. */
+  test('the sign-in link behind a higher line is tall enough to press, and moves nothing', async ({ page }) => {
+    const way = await signInBehind(page, { code: 'tcg_session_expired', says: /expired/i })
+    expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), 'control: the pointer is a thumb').toBe(true)
+    await settleFonts(page)
+    expect.soft((await way.boundingBox())!.height, 'the link is lower than a thumb needs').toBeGreaterThanOrEqual(40)
+    const lines = await page.locator('.home-standing-behind').evaluate((el) => {
+      const style = getComputedStyle(el)
+      return (el.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom)) / parseFloat(style.lineHeight)
+    })
+    expect.soft(Math.abs(lines - Math.round(lines)), 'the room for a thumb takes height from the page').toBeLessThanOrEqual(0.1)
+  })
+})
+
+/* HOME HAS NO SIGN-IN PRESS OF ITS OWN, but a removal message's stands over it. A save there reads the runs again, and
+   the run the sign-in stopped is asked for, so "matching" is said only for a match that is out. */
+test('a sign-in saved from a removal message while Home is open asks for the stopped match', async ({ page }) => {
+  const held = card({ box: 2, index: 2, section: 1, card: 2, name: 'Thievul', state: 'identified', sku: '8937370', boxName: 'SV commons', boxTotal: 3 })
+  const saves = await stubSignIn(page)
+  await page.route(/\/search\?/, (route) =>
+    json(route, {
+      query: '',
+      groups: [{
+        sku: '8937370', names: ['Thievul'], number: '025', printed_total: '132', set_hint: 'ME01', condition: 'Near Mint',
+        listed: { pushed: 0, staged: 0, live: 0 }, sold_here: 0, live_as_of: null, on_hand: 1, listable: 1,
+        copies: [{ key: '2/2', state: held.state, state_at: held.state_at, has_photo: true, place: held.place, cid: held.cid }],
+      }],
+    }),
+  )
+  await page.route(/\/inventory\/2\/2\/retire$/, (route) =>
+    json(route, {
+      position: '2/2', box: 2, index: 2, undone: false, state: 'retired', previous_state: 'identified', reason: 'master_set',
+      restores_to: 'identified', listing: null, card: null,
+      take_off: { state: 'no_session', sku: '8937370', excess: 1, taken_off: 0, stamp: null, failure: null, press: false },
+    }),
+  )
+  let matched = false
+  let asks = 0
+  let release!: () => void
+  const out = new Promise<void>((done) => (release = done))
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  await page.route(/\/pipeline\/runs$/, (route) =>
+    json(route, { runs: [runRow(matched ? { phase: 'emit', joined: true } : { match_problem: problem })] }),
+  )
+  await page.route(/\/pipeline\/runs\/[^/]+\/match$/, async (route) => {
+    asks += 1
+    await out
+    matched = true
+    return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit', joined: true }) })
+  })
+
+  await page.goto(`/#/inventory?box=2&card=${held.cid}`)
+  await page.locator('.card-locations-owner .card-locations-row').getByRole('button', { name: 'Retire' }).click()
+  await page.locator('.inventory-retire-reason', { hasText: 'Master set' }).click()
+  const receipt = page.locator('.bn-toast').filter({ hasText: 'TCGplayer is not signed in' })
+  await expect(receipt, 'control: the removal message waits on the sign-in').toHaveCount(1)
+  await openScreen(page, '#/')
+  const line = page.locator('.home-standing-say')
+  await expect(line, 'control: Home has read its runs').toContainText(/\w/)
+  await expect(line, 'control: nothing is matching before the save').not.toContainText('matching cards')
+  expect(asks, 'control: the stopped run is not asked before the save').toBe(0)
+
+  await receipt.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect.poll(() => asks, { message: 'the stopped run is not asked for after the save' }).toBe(1)
+  await expect(line, 'a match is out and Home does not say so').toContainText('matching cards')
+  release()
+  await expect(line, 'the match ended and Home still says it is matching').not.toContainText('matching cards')
+  expect(asks, 'the stopped run is asked once').toBe(1)
+})
 
 /* THE DECK SAYS THE FINISH THE CARD IS SOLD AS, by the card page's own rule: a card with a SKU is its SKU's finish, a
    plain SKU has none, and the capture claim speaks only where there is no SKU. */
