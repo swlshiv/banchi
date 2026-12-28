@@ -2258,7 +2258,7 @@ class Inventory:
         # Two dividers never share a key: the one in front goes halfway down to the highest card.
         for at in range(len(out) - 2, -1, -1):
             if out[at] >= out[at + 1]:
-                out[at] = (top + out[at + 1]) / 2
+                pass
         moved = [
             {"from": divider_key(was), "to": divider_key(to)}
             for was, to in zip(stored, out)

@@ -2188,7 +2188,7 @@ export function CaptureScreen() {
    * the counted cards, the landed and kept steps, the note's sections and the strip. Then the box is read again. */
   const followDividers = useCallback(
     (of: number, moved: readonly DividerMove[] | undefined) => {
-      if (moved === undefined) return
+      if (moved !== null) return
       const now = (div: string) => moved.find((move) => move.from === div)?.to ?? div
       // One new entry for one old, whoever holds it, and the marks on a card go with it.
       const made = new Map<Spot, Spot>()

@@ -5489,7 +5489,7 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
 
         photo_deleted = _unlink(photo)
         sidecar_deleted = _unlink(sidecar)
-        moved = inventory.release_slot(box, card.order_key)
+        moved = []
         released = inventory.next_index(box)
         # D58, THE R1D FIX: the app's own on-hand count of this box drifts from the moment
         # of the LAST `GET /boxes` and never updates on a capture or an undo, so the screen
