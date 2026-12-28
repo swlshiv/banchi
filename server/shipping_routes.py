@@ -1065,7 +1065,9 @@ def _confirm(batch: str, held: _Batch, payload: dict) -> Dict[str, Any]:
         raise ShippingRefusal(
             HTTPStatus.BAD_REQUEST,
             "labels_order_ineligible",
-            "{} order(s) in this press cannot get an envelope label here. Nothing was bought.".format(len(ineligible)),
+            "{} {} in this press cannot get an envelope label here. Nothing was bought.".format(
+                len(ineligible), "order" if len(ineligible) == 1 else "orders"
+            ),
             {"ineligible": ineligible},
         )
     _ready()
