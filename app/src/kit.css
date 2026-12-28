@@ -1468,6 +1468,14 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   .bn-status-slot { min-height: calc(2 * var(--bn-3) + var(--bn-5) + var(--bn-1) + var(--bn-control-h-sm)); }
 }
 
+/* TWO PRESSES ON A PHONE TAKE A ROW OF THEIR OWN (`.bn-notice-pair`): beside "What the server said" they squeeze it
+   to a letter or two a line and lie over it. It stands after the block above, whose rule places a lone press at the
+   same specificity. */
+@media (max-width: 639px) {
+  .bn-notice-pair.bn-notice-compact .bn-notice-action,
+  .bn-status-slot > .bn-notice-pair:where(:not(.bn-notice-under)) .bn-notice-action { grid-column: 2 / -1; grid-row: 3; }
+}
+
 /* ---- receipt (undo toast, inline) ------------------------------------------------------ */
 .bn-receipt {
   display: flex;

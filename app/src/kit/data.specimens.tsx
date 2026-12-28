@@ -10,6 +10,7 @@ import {
   FilterCount,
   Location,
   Money,
+  LineLink,
   OrderLink,
   ProductLink,
   Select,
@@ -64,7 +65,7 @@ const SAYS = {
   Photo: 'Card photos, and frames with no photo.',
   Box: 'Named boxes and one with no name.',
   Place: 'A place stacked, in a run, missing and departed.',
-  Links: 'A product link and an order link.',
+  Links: 'A product link, an order link and a link in a line.',
   'Pick one': 'A pick list picked, unpicked and off.',
   Filters: 'Three filters, one with a pick.',
   'Filtered count': 'How many rows show, and a way to clear.',
@@ -194,6 +195,7 @@ export function DataSpecimens() {
       <Specimen name="Links">
         <ProductLink sku="8607411">Charizard ex</ProductLink>
         <OrderLink orderKey="tcgplayer:09-03-26_00012">09-03-26_00012</OrderLink>
+        <LineLink href="#/pricing">No usable TCGplayer sign-in is saved</LineLink>
       </Specimen>
 
       <Specimen name="Pick one">

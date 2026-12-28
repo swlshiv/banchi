@@ -26,7 +26,8 @@ from pipeline import net
 # Read through `envfile.get_live`, never `get`: the session expires, the refusal tells the operator
 # to replace the value, and `get` caches per process and could not pick the new one up.
 COOKIE_ENV = "TCGPLAYER_STORE_COOKIE"
-# What a refusal about the session adds to its own remedy: the command that does the copying.
+# What the command adds where it prints a refusal about the session (`cli/cmd_session.py` `with_session_hint`).
+# Screens show the refusal itself, so it names no terminal, no `.env` and no network tab.
 SESSION_HINT = " Or sign in with Chrome and run ./banchi session in the app's folder."
 AGENT_ENV = "BANCHI_TCG_USER_AGENT"
 DEFAULT_AGENT = "banchi/1 (+local; python-urllib)"

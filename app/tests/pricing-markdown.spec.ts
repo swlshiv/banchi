@@ -2,8 +2,8 @@
 // Governs: D28, D278, D103, D107, D313, D218, D273, D277
 import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 import { test, expect, type Page } from '@playwright/test'
-import { sealEveryTest } from './shell'
-import { settleMotion } from './motionSettled'
+import { sealEveryTest, stubSignIn, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
+import { afterPaint, settleMotion } from './motionSettled'
 import { settleFonts } from './fontsReady'
 import { sendSummary, stubHistoryCard } from './routeFixtures'
 import { readAfterWrite, recordSent } from './wireOrder'
@@ -865,6 +865,83 @@ test('a send the live read refuses says nothing changed, and offers Try again', 
   await expect(page.getByText('Nothing was sent. The prices at TCGplayer did not change.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(1)
 })
+
+/* `server/send_routes.py` `_fetch_live` keeps the dead sign-in's own code on a mark-down send too. */
+for (const [what, code] of [
+  ['an expired sign-in', 'tcg_session_expired'],
+  ['no saved sign-in', 'tcg_cookie_missing'],
+] as const) {
+  test(`a mark-down send ${what} stopped offers the sign-in press, and sends again after the save`, async ({ page }) => {
+    await setViewport(page, { width: 820, height: 1180 })
+    let release = () => {}
+    const held = new Promise<void>((done) => (release = done))
+    let first = true
+    await open(page, {
+      send: () => ({ status: 502, code }),
+      sendWait: () => {
+        if (!first) return Promise.resolve()
+        first = false
+        return held
+      },
+    })
+    const saves = await stubSignIn(page)
+    const sent = recordSent(page)
+    const press = sendCard(page).locator('.send-press')
+    await pressOnePrice(page)
+    const posts = () => sent.filter((call) => call.method === 'POST' && call.path === SEND_PATH).length
+    await expect.poll(posts, { message: 'control: the send reached the server' }).toBe(1)
+    await settleFonts(page)
+    /* Where the press stands in the document, so a scroll cannot answer for a move. */
+    const top = () => press.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY))
+    const before = await top()
+    release()
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the stopped send offers the sign-in press').toBeVisible()
+    await settleMotion(page)
+    expect(await top(), 'the send press moved when the failure arrived').toBe(before)
+    await signInThenTriedAgain(page.locator('body'), saves, posts, /try again/i)
+    /* The stub stops the second send too, so its answer on screen says the press is over. */
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'control: the second send is answered').toBeVisible()
+    await expect(pressLine(page)).toHaveText('')
+    await afterPaint(page)
+    expect(posts(), 'one send after the save, never two').toBe(2)
+  })
+}
+
+/* THE SEND CARD'S PRESS IS NOT THE ONE THE READ DREW: a save there answers both refusals on the read, and a later one is said again.
+   Undo of that save says both again. */
+for (const undone of [false, true]) {
+  test(`a mark-down send and a live read the sign-in stopped are not said as expired after a save at the send card${undone ? ', until Undo' : ''}`, async ({ page }) => {
+    await page.route(/\/pipeline\/live-export$/, (route) =>
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message: 'No session.' } }) }),
+    )
+    await open(page, { send: () => ({ status: 502, code: 'tcg_session_expired' }), liveCheck: () => ({ status: 502, code: 'tcg_session_expired' }) })
+    const saves = await stubSignIn(page)
+    const send = sendCard(page).locator('.pricing-send-trouble')
+    const read = page.locator('.bn-status-slot > .bn-notice').filter({ hasText: 'The TCGplayer sign-in has expired' })
+    await page.getByRole('button', { name: 'Read Again' }).click()
+    await expect(read, 'control: the live read is said as stopped').toHaveCount(1)
+    await pressOnePrice(page)
+    await expect(send, 'control: the send is said as stopped').toContainText('The TCGplayer sign-in has expired')
+
+    await page.evaluate(() => (window.location.hash = '#/pricing'))
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await page.locator('.send-failure').getByRole('button', { name: SIGN_IN_PRESS }).click()
+    await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+    await expect(read, 'the live read is no longer said as expired').toHaveCount(0)
+
+    await goToRead(page, STAMP)
+    await expect(sendCard(page).locator('.send-press'), 'control: the read is drawn again').toBeVisible()
+    await expect(send, 'the mark-down send is no longer said as expired').toHaveCount(0)
+    if (undone) {
+      await undoSignIn(page)
+      await expect(send, 'after Undo the mark-down send is said as expired again').toContainText('The TCGplayer sign-in has expired')
+      await expect(read, 'and so is the live read').toHaveCount(1)
+      return
+    }
+    await page.getByRole('button', { name: 'Read Again' }).click()
+    await expect(read, 'a read refused after the save is said').toHaveCount(1)
+  })
+}
 
 /** The line that says what the press is doing; empty once it is over. A drawn failure can be a status too, so it is named by class. */
 const pressLine = (page: Page) => page.getByRole('region', { name: 'Send these prices' }).locator('.bn-sr[role="status"]')
@@ -2221,17 +2298,13 @@ test('7b-19: the one list draws the saved strips of its own SKUs at first paint,
 
 for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
   test(`Read again keeps its words and its place while it reads: ${code}`, async ({ page }) => {
+    let reads = 0
     await page.route(/\/pipeline\/live-export$/, async (route) => {
+      reads += 1
       await new Promise((resolve) => setTimeout(resolve, 1500)) // keep: stubbed answer held 1500 ms on purpose, a latency fixture
-      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: 'No session.' } }) })
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: 'TCGplayer is not signed in on this Mac.' } }) })
     })
-    /* The expired sign-in offers the stopped press only once a new sign-in is saved. */
-    await page.route(/\/session$/, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on_mac: true, saved_at: null, saved_days_ago: null }) }),
-    )
-    await page.route(/\/session\/save$/, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'saved', profile: null, shadowed: false, saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0 }) }),
-    )
+    const saves = await stubSignIn(page)
     await open(page)
     await settleMotion(page)
     const press = page.getByRole('button', { name: 'Read Again' })
@@ -2243,18 +2316,20 @@ for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
     for (const side of ['x', 'y', 'width', 'height'] as const) {
       expect(Math.abs((during?.[side] ?? 0) - (before?.[side] ?? 0)), side).toBeLessThanOrEqual(0.5)
     }
-    if (code === 'tcg_cookie_missing') {
-      /* A failed read is said on the line that held the press, and that press is the way to try again. */
-      await expect(page.locator('.pricing-line-trouble'), 'the line says the read failed').toContainText('Could not read what is live.')
-      await expect(press, 'one Read Again stands beside it').toHaveCount(1)
-      await expect(press, 'it can be pressed').toBeEnabled()
-      await expect(page.getByRole('button', { name: /try again/i }), 'no Try Again stands anywhere').toHaveCount(0)
-      return
-    }
-    /* The expired sign-in offers its press in Title Case. `exact`, or the match ignores case. */
-    const failed = page.locator('.bn-notice').filter({ hasText: /TCGplayer accepted the new sign-in|could not read what is live/i })
-    await failed.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
+    /* The read's failure offers its press in Title Case. `exact`, or the match ignores case. */
+    const failed = page.locator('.bn-notice').filter({ hasText: /what is live|TCGplayer accepted the new sign-in|sign-in/i })
+    /* A sign-in that is missing or expired is fixed by one press, on the failure itself. */
+    await expect(failed.getByRole('button', { name: SIGN_IN_PRESS }), 'the failed read offers the sign-in press').toHaveCount(1)
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'the screen offers one press for it').toHaveCount(1)
+    await expect(page.locator('.pricing-line-trouble'), 'the read’s own line says the stopped read a second time').toHaveCount(0)
+    if (code === 'tcg_session_expired') await failed.getByRole('button', { name: SIGN_IN_PRESS }).click()
     await expect(failed.getByRole('button', { name: 'Try Again', exact: true })).toHaveCount(1)
+    if (code === 'tcg_cookie_missing') await failed.getByRole('button', { name: SIGN_IN_PRESS }).click()
+    await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+    /* TRY AGAIN READS AGAIN. It does not stop at a sheet of settings. A build that reads again by itself passes too. */
+    const again = failed.getByRole('button', { name: 'Try Again', exact: true })
+    if (reads === 1 && (await again.count()) === 1) await again.click()
+    await expect.poll(() => reads, { message: 'what failed is read again after the save' }).toBe(2)
   })
 }
 
@@ -2301,15 +2376,15 @@ test('a live read, a profile that signed out before its press: the status slot d
 /* The live read makes up this sentence itself, so neither the read's line nor the sheet calls it the
    server's words. */
 test('a read turned away by another refresh is said plainly, on the page and in the sheet', async ({ page }) => {
-  let pressed = false
+  let reads = 0
   await page.route(/\/pipeline\/live-export$/, async (route) => {
-    pressed = true
+    reads += 1
     await route.fulfill({ status: 202, contentType: 'application/json', body: '{"state":"running","started":true}' })
   })
   await open(page)
   await page.route(/\/pipeline\/prices\/refresh$/, async (route) => {
     const skipped = { at: 1_790_000_600, message: 'Skipped: another refresh is running.' }
-    const now = pressed ? { state: 'failed', note: null, skipped } : { state: 'idle', note: null }
+    const now = reads > 0 ? { state: 'failed', note: null, skipped } : { state: 'idle', note: null }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ step: null, done: 0, total: 0, ...now }) })
   })
   await page.getByRole('button', { name: 'Read Again' }).click()
@@ -3263,6 +3338,25 @@ test('a new read that fails after a price is typed keeps the price, and Try Agai
   await sendCard(page).getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => reads.length, { message: 'Try again asks for the read again' }).toBe(2)
   expect(count(wire, '/send'), 'nothing was sent again').toBe(1)
+})
+
+/* THE SIGN-IN IS WHY THE NEW READ STOPPED: the notice above says it and has the presses, and the bar says the price is kept. */
+test('a new read that a missing sign-in stops after a price is typed says the price is kept', async ({ page }) => {
+  await open(page)
+  await stubRead(page, READ_DONE)
+  await page.route(/\/pipeline\/live-export$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_cookie_missing', message: 'No session.' } }) }),
+  )
+  await pressOnePrice(page)
+  await expect(toastSaying(page, '1 price is live')).toBeVisible()
+  /* No pointer: the toast can lie over the row. */
+  const field = page.locator('.pricing-input').first()
+  await field.fill('19.00')
+  await field.blur()
+  const above = page.locator('.bn-status-slot > .bn-notice').filter({ hasText: 'No usable TCGplayer sign-in is saved' })
+  await expect(above, 'control: the notice above says why the read stopped').toHaveCount(1)
+  await expect(sendCard(page), 'the bar says the typed price is kept').toContainText('Your price is kept, not sent.')
+  await expect(sendCard(page).getByRole('button', { name: /try again/i }), 'and draws no press of its own').toHaveCount(0)
 })
 
 /* A PICKED FILE THE BROWSER CANNOT READ is said as the file's fault, never as the app's. */
