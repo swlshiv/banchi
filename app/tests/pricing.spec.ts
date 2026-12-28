@@ -3659,7 +3659,8 @@ test(title, async ({ page }) => {
 
 /* A ROW LOADED AS BOUGHT KEEPS ITS HEADING AND ITS FIGURE UNTIL THE NEXT LOAD (D313), while the orders may stop holding
  * its copies. So the room of the bought part says what is so, and what to do. A stand-down leaves the cards in the box. A
- * pull made on another device takes them out, and this screen reads that with the next write it cannot vouch for. */
+ * pull made on another device takes them out, and this screen reads that with the next write it cannot vouch for. A pull
+ * of every copy moves no row: the default order sinks a row by its count at the load, and its count line stays. */
 for (const { pulled, held, onHand, words, never, title } of [
   {
     pulled: false,
@@ -3676,6 +3677,14 @@ for (const { pulled, held, onHand, words, never, title } of [
     words: /none left to pull/i,
     never: /no longer bought/i,
     title: 'a pull made elsewhere leaves a bought row where it stands, and the row says none is left to pull, not that it is no longer bought',
+  },
+  {
+    pulled: true,
+    held: 1,
+    onHand: 1,
+    words: /none left to pull/i,
+    never: /no longer bought/i,
+    title: 'a pull of every copy leaves a bought row above the next row of its group, as tall as before, with a count of none',
   },
 ])
 test(title, async ({ page }) => {
@@ -3699,9 +3708,16 @@ test(title, async ({ page }) => {
   }
   const send = () =>
     checkedReceipt(moved ? {} : { sold_unpulled: held, sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], held)] })
+  /* A SECOND ROW OF THE SAME GROUP, drawn below the first: nothing about it changes. */
+  const next = {
+    ...sku({ sku: '8608460', name: 'Zapdos', add_to_quantity: 0, copies: 2, committed: 1, at_cap: true, nothing_to_add: heading }),
+    on_hand: 2,
+    bought: 1,
+    bought_orders: [unpulledOrder('ORDER-2', 'Bo Li', ['Zapdos'], 1)],
+  }
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, {
-    skus: () => [row()],
+    skus: () => [row(), next],
     sends: () => ({ ...SENDS_NONE, sends: [send()] }),
     /* A save the store did not confirm reads everything again, the bought count included. */
     ...(pulled ? { corpusSave: { status: 500, code: 'server_error' } } : {}),
@@ -3715,7 +3731,10 @@ test(title, async ({ page }) => {
       body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, lines: 1, moved: 1, not_reopened: [], reason: 'shipped_elsewhere', still_open: 0, closed }),
     })
   })
-  const drawn = page.locator('.pricing-row')
+  const drawn = page.locator('.pricing-row', { hasText: 'Articuno' })
+  const below = page.locator('.pricing-row', { hasText: 'Zapdos' })
+  const names = page.locator('.pricing-row .pricing-name')
+  await expect(names, 'precondition: the second row stands below the first').toHaveText([/Articuno/, /Zapdos/])
   await expect(drawn, 'precondition: the row says its copies are bought').toContainText(`${held} bought, not pulled`)
   await expect(drawn, 'control: a bought row says nothing of a reload').not.toContainText(/no longer bought|none left to pull|reload/i)
   await expect(page.getByText(heading, { exact: true }).first(), 'precondition: the row stands under the bought heading').toBeVisible()
@@ -3725,14 +3744,16 @@ test(title, async ({ page }) => {
   const place = async () => {
     const box = await settledBox(drawn)
     const head = await page.getByText(heading, { exact: true }).first().boundingBox()
-    return [box!.y - head!.y, box!.height]
+    const next = await settledBox(below)
+    return [box!.y - head!.y, box!.height, next!.y - head!.y]
   }
   const before = await place()
 
   if (pulled) {
     moved = true
-    await field(page).fill('19.99')
-    await field(page).press('Tab')
+    const price = page.getByRole('textbox', { name: /^Price for Articuno/ })
+    await price.fill('19.99')
+    await price.press('Tab')
   } else {
     await unpulledLine(page, held).getByRole('button', { name: 'Stand Down 1 Order', exact: true }).click()
   }
@@ -3741,8 +3762,60 @@ test(title, async ({ page }) => {
   await expect.soft(drawn, 'and not the other thing').not.toContainText(never)
   await expect.soft(drawn, 'and what to do').toContainText(/reload/i)
   await expect.soft(page.getByText(heading, { exact: true }).first(), 'the row keeps its heading').toBeVisible()
-  expect.soft(await place(), 'the row neither moves under its heading nor changes height').toEqual(before)
+  if (pulled && onHand === held) {
+    await expect.soft(drawn.locator('.pricing-copies'), 'the count line stays and counts none').toHaveText('0 on hand, 0 can be sent', { timeout: 2000 })
+  }
+  await expect.soft(names, 'no row changes its place in the order').toHaveText([/Articuno/, /Zapdos/], { timeout: 2000 })
+  expect.soft(await place(), 'the row and the row below neither move under the heading nor change height').toEqual(before)
 })
+
+/* A BOUGHT ROW THAT IS NOT AT ITS LIMIT reads its figures again in place. Once orders hold none of its copies it says
+ * nothing of them, and keeps the room it drew: the row's own height, and the track before the price. With a live listing
+ * at 820 the bought part stands with the facts. With none at 1440 it stands in the Now track. */
+for (const { width, live, title } of [
+  { width: 820, live: true, title: 'at 820 a bought row under its limit keeps its height and says nothing once no order holds a copy of it' },
+  { width: 1440, live: false, title: 'at 1440 the last bought copy going leaves the columns where they stand' },
+]) {
+  test(title, async ({ page }) => {
+    let gone = false
+    const row = () => ({
+      ...sku({ sku: '111', name: 'Articuno', add_to_quantity: gone ? 2 : 1, copies: 3, committed: gone ? 1 : 2 }),
+      on_hand: 3,
+      bought: gone ? 0 : 1,
+      bought_orders: gone ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 1)],
+    })
+    const next = { ...sku({ sku: '222', name: 'Zapdos' }), on_hand: 3 }
+    await setViewport(page, { width, height: 900 })
+    await open(page, {
+      skus: () => [row(), next],
+      ...(live ? { live: [listing('111', 'Articuno', 'at_rule', '22.03', '22.03')] } : {}),
+      /* A save the store did not confirm reads everything again, the bought count included. */
+      corpusSave: { status: 500, code: 'server_error' },
+    })
+    const drawn = page.locator('.pricing-row', { hasText: 'Articuno' })
+    const below = page.locator('.pricing-row', { hasText: 'Zapdos' })
+    const part = drawn.locator('.pricing-bought')
+    await expect(part, 'precondition: the row says a copy is bought').toContainText('1 bought, not pulled')
+    await settleFonts(page)
+    /* The height, the distance to the row below, and where the Market figure starts. All read from the row itself. */
+    const place = async () => {
+      const box = (await settledBox(drawn))!
+      const under = (await settledBox(below))!
+      const market = (await drawn.locator('.pricing-col-market').boundingBox())!
+      return { height: box.height, below: under.y - box.y, market: market.x }
+    }
+    const before = await place()
+
+    gone = true
+    const price = page.getByRole('textbox', { name: /^Price for Articuno/ })
+    await price.fill('19.99')
+    await price.press('Tab')
+    await expect(drawn.locator('.pricing-copies'), 'precondition: the row read its figures again').toContainText('2 can be sent')
+    await expect.soft(part, 'the bought part keeps its room').toHaveCount(1, { timeout: 2000 })
+    await expect.soft(drawn, 'and says nothing of a bought copy or a reload').not.toContainText(/bought|none left to pull|reload/i, { timeout: 2000 })
+    expect.soft(await place(), 'nothing of the two rows moves').toEqual(before)
+  })
+}
 
 /* A RECEIPT THAT NAMES UNPULLED COPIES IS DRAWN WHEREVER IT SITS: the server names each card's
    copies on one receipt, so a receipt that is not drawn loses them. */
@@ -9309,7 +9382,7 @@ const printedOverMarket = (row: Locator): Promise<string[]> =>
 /* SEVEN ROWS OF COPIES, three of them with a copy an order has bought. `Partly` also has two copies the owner
  * took down by hand, so its row says "removed by you" beside the bought part. `Ticked` waits under Needs you, so
  * the list has its Send ticks, as a list with live listings does, and no Range 7d column. */
-async function openBoughtRows(page: Page, size: { width: number; height: number }): Promise<{ longBuyer: string }> {
+async function openBoughtRows(page: Page, size: { width: number; height: number }, saved?: ReturnType<typeof savedWithFacts>): Promise<{ longBuyer: string }> {
   const row = (name: string, skuId: string, over: Partial<PricingSku>, onHand: number) => ({
     ...sku({ sku: skuId, name, ...over }),
     on_hand: onHand,
@@ -9335,6 +9408,7 @@ async function openBoughtRows(page: Page, size: { width: number; height: number 
   ]
   await setViewport(page, size)
   await open(page, {
+    ...(saved === undefined ? {} : { saved }),
     worklist: {
       runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 7 }],
       skus: [
@@ -9399,12 +9473,18 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
   expect(starts[1], 'the copy figures stand in one column').toBe(starts[0])
 })
 
-/* THE FOCUS RING OF THE WAY TO THE ORDERS crosses no other word of its row. */
-test('at 820 the focus ring of the way to the orders crosses no word', async ({ page }) => {
-  await openBoughtRows(page, { width: 820, height: 900 })
+/* THE FOCUS RING OF THE WAY TO THE ORDERS crosses no other word of its row. At 1440 the list has no Range column and
+ * the way stands under the Trend column, so each row draws the figures of its saved strip. */
+for (const width of [820, 1440]) {
+test(`at ${width} the focus ring of the way to the orders crosses no word`, async ({ page }) => {
+  await openBoughtRows(page, { width, height: 900 }, savedWithFacts(NOW_S() - 3600, ['1004', '1005', '1006']))
   await settleFonts(page)
+  await expect(page.locator('.pricing-list'), 'precondition: the list draws no Range column').not.toHaveAttribute('data-range', 'some')
   for (const name of ['Partly', 'Gone', 'Twice']) {
     const way = page.locator('.pricing-row', { hasText: name }).locator('.pricing-bought .bn-way')
+    if (width === 1440) {
+      await expect(page.locator('.pricing-row', { hasText: name }).locator('.pricetrend-figure'), `${name}: precondition, the row draws its trend figures`).toHaveCount(2)
+    }
     /* A key press before the focus, so the ring is the one a keyboard user sees. */
     await page.keyboard.press('Shift')
     await way.focus()
@@ -9437,6 +9517,7 @@ test('at 820 the focus ring of the way to the orders crosses no word', async ({ 
     expect.soft(crossed.join(' '), `${name}: the ring crosses these words`).toBe('')
   }
 })
+}
 
 test('at 390 the count and the bought part of a row share no pixel with the Market price', async ({ page }) => {
   await openBoughtRows(page, { width: 390, height: 844 })
