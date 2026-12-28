@@ -3111,7 +3111,10 @@ for (const step of ['landed', 'kept'] as const) {
     await expect.poll(() => posts.length).toBe(1)
     await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
     await stallOne(page, 1, 1)
-    await sLands(page, 3)
+    // The pick is the last section, so the S takes the row to the section it starts.
+    await page.keyboard.press('s')
+    await expect(sectionRow(page)).toContainText('Section 3 of 3')
+    await expect(sectionNoteLine(page)).toContainText('from card')
     if (step === 'landed') await stallOne(page, 2, 1)
     else {
       await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
@@ -4431,7 +4434,7 @@ test('an S after a stall on another box does not count that card as behind it', 
   const release = await failS(page, 'refused')
   await release()
   await expect(sectionNoteLine(page), 'scope: the S was refused').toContainText('The store is busy')
-  await expect.soft(sectionNoteLine(page), 'the card of box 5 behind the S is not counted').toContainText('the next card was not saved')
+  await expect.soft(sectionNoteLine(page), 'the card of box 5 behind the S is not counted').toContainText('The next card was not saved')
   await expect.soft(sectionNoteLine(page), 'the card of box 6 is counted behind the S of box 5').not.toContainText('2 cards were not saved')
 })
 
