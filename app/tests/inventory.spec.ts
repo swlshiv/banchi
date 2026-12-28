@@ -12727,7 +12727,7 @@ test('D132 — a printing picked again leaves the pressed box of a sold copy for
   await commons.click()
   await expect(currentIdentity(page), 'control: the press stands on the sold copy').toHaveAttribute('aria-label', 'Was at Box 2, Section 1, Card 4')
 
-  await page.getByRole('button', { name: /printings\s*change/ }).click()
+  await page.getByRole('button', { name: /printings.*change/ }).click()
   await printing.click()
   await expect(current, 'a printing picked again left the walk in the pressed box').toHaveAttribute('aria-label', /^ME01 spares/)
 })
