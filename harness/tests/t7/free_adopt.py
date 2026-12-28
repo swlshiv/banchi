@@ -1771,14 +1771,23 @@ def check_accepted_pick_keeps_the_limits(checks: Checks) -> None:
         twin = _stored(_rune("Unleashed", "R02b"))
         promo = _stored(_rune(PROMO_SET, "R02b"))
         paid = _stored(_rune("Vendetta"))
-        answered = _stored(_rune("Vendetta"))
         with Store().write() as snap:  # accepted once, then read again by the paid reader
             card = snap.inventory.cards[paid]
             said = {"name": "Calm Rune", "number": "R02a", "finish": "unknown", "confidence": "high"}
             snap.cache.put(paid, said, card.cid, "fp", engine=HAIKU, cid=card.cid, game="riftbound")
-        with Store().write() as snap:  # the person's own answer, another set than the pick's
-            snap.inventory.cards[answered].sku = RUNE_SKUS["Spiritforged"]
-            snap.inventory.cards[answered].condition = "Near Mint Foil"
+        # the person answered the set question himself, with another set than the pick's
+        answered = _shoot(_rune("Vendetta"), hint="", game="riftbound")
+        with Store().write() as snap:
+            snap.inventory.record_identification(answered, name="Calm Rune", number="R02a", printed_total=None,
+                                                 confidence="high", run=None, detected_finish="unknown")
+        _join([answered], export)
+        box, index = map(int, answered.split("/"))
+        capture_server.do_review_answer(box, index, {"sku": RUNE_SKUS["Spiritforged"], "condition": "Near Mint Foil",
+                                                     "cid": engine_sweep.cid_at(box, index)})
+        with Store().write() as snap:
+            card = snap.inventory.cards[answered]
+            snap.cache.put(answered, _rune("Vendetta"), card.cid, match.MODEL_SHA256, engine=MATCHER, cid=card.cid,
+                           game="riftbound")
         keys = (against, agrees, twin, promo, paid, answered)
         _join(keys, export)
         listed = _listed(keys, export)
