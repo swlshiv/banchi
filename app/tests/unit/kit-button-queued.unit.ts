@@ -1,5 +1,4 @@
-// Protects: a press the app has taken reads as queued or waiting on the kit Button. A second press on a queued one does not
-// reach the caller, and one on a waiting one does.
+// Protects: a press the app has taken reads as queued or waiting on the kit Button. A second press on a queued one does not reach the caller, and one on a waiting one does.
 // Governs: D329 (a taken press answers at once); docs/specs/undo.md section 10
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
