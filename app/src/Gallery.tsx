@@ -706,11 +706,11 @@ function HeldSpecimens() {
         <SelectSpecimen />
       </HeldSpec>
       <HeldSpec name="held-hide-toggle" label="hide toggle" says="A hide toggle held in hover, then in focus.">
-        <HideToggle checked={false} onChange={noop}>
-          Hide sold
-        </HideToggle>
         <HideToggle checked={false} onChange={noop} note="4 ready" block>
           Not Promo
+        </HideToggle>
+        <HideToggle checked={false} onChange={noop}>
+          Hide sold
         </HideToggle>
       </HeldSpec>
       <HeldSpec name="held-section-pick" label="section pick" says="A section list held in hover, then in focus.">
