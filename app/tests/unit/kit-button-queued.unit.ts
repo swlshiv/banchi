@@ -1,4 +1,5 @@
-// Protects: a press the app has taken and queued reads as queued on the kit Button, and a second press does not reach the caller.
+// Protects: a press the app has taken reads as queued or waiting on the kit Button. A second press on a queued one does not
+// reach the caller, and one on a waiting one does.
 // Governs: D329 (a taken press answers at once); docs/specs/undo.md section 10
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
@@ -73,6 +74,21 @@ test('control: busy true still draws the busy ring, not the queued mark', () => 
   const html = markup({ busy: true, children: 'Send' })
   expect(html, 'the busy ring keeps its own mark').toContain('data-busy="true"')
   expect(html, 'busy true is not the queued state').not.toContain('data-busy="queued"')
+})
+
+test('a waiting press draws the ring, keeps its label, is announced busy, and passes a second press to the caller', () => {
+  let clicks = 0
+  const props = { busy: 'waiting', icon: 'play', children: 'Start dispenser', onClick: () => { clicks += 1 } }
+  const html = markup(props)
+  expect(html, 'the waiting face is its own state, so a press on it is not refused like a running one').toContain('data-busy="waiting"')
+  expect(html, 'the waiting face draws the ring').toContain('class="bn-btn-ring"')
+  expect(html, 'the label stays on the face while the press waits').toContain('>Start dispenser</button>')
+  expect(html, 'assistive tech must hear that the press is busy').toContain('aria-busy="true"')
+  const element = rendered(props)
+  expect(element.props.disabled, 'a disabled button takes no second press').toBeUndefined()
+  const onClick = element.props.onClick as ((event: unknown) => void) | undefined
+  onClick?.({})
+  expect(clicks, 'the second press must reach the caller, which takes the press back').toBe(1)
 })
 
 test('control: a button with no busy prop draws no busy mark', () => {
