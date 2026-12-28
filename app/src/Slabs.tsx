@@ -699,7 +699,7 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
   /* Counted from the stored sales, back from the day of the newest read. Card Ladder's `velocity` has no known
      unit, so it is not drawn. A slab with no sale has nothing to count. */
   const soldWithin = (days: number): string => {
-    if (newest === null || detail === null || detail.sales.length === 0) return DASH
+    if (newest === null || detail === null) return DASH
     const start = utcDay(Date.parse(newest.day) - days * 86_400_000)
     return detail.sales.filter((sale) => sale.date.slice(0, 10) > start).length.toLocaleString('en-US')
   }
