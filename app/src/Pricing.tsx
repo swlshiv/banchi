@@ -91,10 +91,11 @@ import { WITHHOLD_KEYS, WITHHOLD_LABELS, WITHHOLD_REASONS, type WithholdReason }
 import { FLAT_KEY, subThresholdSkus } from './readiness'
 import { isWithheld, rowShare, runChip } from './standing'
 import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
-import { PricesAsOf, asOfOf, signInStep, usePricesRefresh } from './PricesAsOf'
+import { PricesAsOf, asOfOf, refreshSaid, signInStep, usePricesRefresh } from './PricesAsOf'
 import { afterWrite, corpusKind, rereadNow, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
 import { ClearPrices } from './ClearPrices'
-import { runPlaceLabel } from './runScope'
+import { FREE_READ, isFreeReaderRun, NO_BOX, runCardsSaid, runPlaceLabel } from './runScope'
+import { runMade, RunPlaceName } from './RunsStage'
 import {
   markdownInHash,
   markdownSource,
@@ -159,11 +160,11 @@ import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { boxTitle, count } from './kit/dataRules'
-import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, type PricesRead } from './SendCard'
+import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, useUnsettledPress, type PricesRead } from './SendCard'
 import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, why as whyNotSent, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
-import { LIVE_STOPPED, SignInNotice, useSignIn } from './SignIn'
+import { LIVE_STOPPED, SignInNotice, useSavedSince, useSignIn } from './SignIn'
 import { useRead } from './useRead'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
 
@@ -956,8 +957,7 @@ function PickRuns({
       </p>
       <div className="pricing-runs-list">
         {order.map((row) => {
-          const label = runPlaceLabel(row)
-          const day = row.created_at ? absoluteDate(row.created_at) : null
+          const made = runMade(row, order)
           const on = picked.has(row.run)
           return (
             <button
@@ -971,13 +971,19 @@ function PickRuns({
                 <Icon name="check" size={12} />
               </span>
               <span className="pricing-run-text">
+                {/* The run's name, as Past Runs says it: its place and day, then its cards and time. */}
                 <span className="pricing-run-name">
-                  {label ?? row.run}
-                  {label === null || day === null ? null : <span className="pricing-run-day">{day}</span>}
+                  <span>
+                    <RunPlaceName row={row} />
+                  </span>
+                  {made.day === '' ? null : <span className="pricing-run-day">{made.day}</span>}
                 </span>
                 <span className="pricing-run-meta">
-                  {/* THE DIRECTORY IS WHAT TELLS TWO RUNS OVER ONE BOX APART: drawn small (D56). */}
-                  {label === null ? null : <span className="pricing-run-id">{row.run}</span>}
+                  {/* THE DIRECTORY IS DRAWN SMALL (D56). */}
+                  <span className="pricing-run-id">{row.run}</span>{' '}
+                  <span>{runCardsSaid(row)}</span>{' '}
+                  {made.time === null ? null : <span>{made.time}</span>}{' '}
+                  {isFreeReaderRun(row) ? <span>{FREE_READ}</span> : null}{' '}
                   <span>{row.counts?.skus ?? '?'} SKUs</span>
                 </span>
               </span>
@@ -1223,15 +1229,21 @@ function ruleWords(doc: DecisionsDocument): string {
 /** The mark-down settings the newest read was taken with, in words. */
 function markdownWords(asked: Record<string, unknown> | undefined): string {
   const days = Number(asked?.['days'] ?? 7)
-  const rule = asked?.['rule']
-  const pct = asked?.['percent']
+  const percent = markdownPercent(asked)
   const basis = asked?.['basis']
-  const off =
-    rule === 'match'
-      ? 'priced at'
-      : `${pct === undefined || pct === null || pct === '' ? '10' : String(pct)}% under`
+  const off = asked?.['rule'] === 'match' ? 'priced at' : percent === null ? 'priced from' : `${percent}% under`
   const from = basis === 'market' ? 'market' : basis === 'low' ? 'the lowest listing' : 'your asking price'
   return `Not sold in ${Number.isFinite(days) ? days : 7} days, ${off} ${from}`
+}
+
+/** The percent under the price a read was taken at, from its `rule` (`undercut:N`). A read with no rule holds it in
+ *  `percent`, or takes the command's default of 10. A match takes none off, so 10 is what its settings offer.
+ *  Null is a rule that holds no percent under: none is guessed, so no price moves on one.
+ *  Not `parseCustomRule`: that also takes `markup` and stops at two places, and a read takes any number of places. */
+function markdownPercent(asked: Record<string, unknown> | undefined): string | null {
+  const rule = asked?.['rule']
+  if (typeof rule === 'string' && rule !== '' && rule !== 'match') return /^undercut:(\d+(?:\.\d+)?)$/.exec(rule)?.[1] ?? null
+  return String(asked?.['percent'] ?? '') || '10'
 }
 
 /** The read's dollar cap as a number, or null where it has none (the owner's ruling, 2026-09-26).
@@ -4089,7 +4101,7 @@ export function Pricing() {
     return row === undefined ? null : runPlaceLabel(row)
   }, [stamp, run, detail, runs])
   const worklistName =
-    scopeName ?? 'the cards on this screen'
+    scopeName === null || scopeName === NO_BOX ? 'the cards on this screen' : scopeName
 
   /** Re-read what may still be cleared and the clears the server still remembers. NOT the answers (StrictMode runs an updater
    *  twice, and adopting them there re-dirtied the screen; see D168's receipt case), and so NOT the digest either: this read's
@@ -4311,12 +4323,16 @@ export function Pricing() {
     liveExpired !== null || refreshStopped !== null || checkExpired !== null || (shipStopped !== undefined && !('unwritten' in shipStopped) && needsSignIn(shipStopped.code)),
   )
   const { reset: resetSignIn } = signIn
+  const savedSince = useSavedSince()
   /* A live read refused from before a save made elsewhere is not said again. */
   const liveSaid = liveExpired !== null && signIn.answeredElsewhere(liveExpired) ? null : liveFailure
   /* A live read that the sign-in stopped is said above the list, with its press. */
   const readSaysIt = liveSaid !== null && liveExpired !== null
   const lastAsk = useRef<readonly [LiveAsk, File | null] | null>(null)
-  const newest = markdowns?.find((one) => one.stamp === stamp) ?? markdowns?.[0] ?? null
+  /* A read opened by its stamp has its own table, and never takes another read's settings or time. The line reads the
+     list, so a list that failed is still said; else the table stands in while the list lacks the read. */
+  const ownTable = readView && sheet?.stamp === stamp ? sheet : null
+  const newest = markdowns?.find((one) => one.stamp === stamp) ?? (readView ? (listFailed ? null : ownTable) : (markdowns?.[0] ?? null))
 
   const toCarry = useRef<ReadonlySet<string>>(new Set())
   /* TCGplayer moved a price under the last press: its Read Again takes the typed prices with it. */
@@ -4473,16 +4489,26 @@ export function Pricing() {
   )
 
   /* THE RULE LINE (D277, Q5): what the rule does and the floor, once, with "Change". */
-  const readAgain = () =>
+  /* A READ WHOSE RULE HOLDS NO PERCENT UNDER CANNOT BE TAKEN AGAIN: every press of it is off and says why, and the
+     settings sheet takes the percent he types. A read opened by its stamp holds its settings in its own table, so no
+     press waits on the list of reads. Settings not yet known keep Read Again off, and nothing is said of them. */
+  const readAsked = ownTable?.asked ?? newest?.asked
+  const readPercent = readAsked === undefined ? null : markdownPercent(readAsked)
+  const noPercent = readAsked !== undefined && readPercent === null
+  const lineWhyId = useId()
+  const barWhyId = useId()
+  const readAgain = () => {
+    if (readPercent === null) return
     void readLive(
       {
-        days: String(newest?.asked?.['days'] ?? '7'),
-        percent: String(newest?.asked?.['percent'] ?? '10'),
-        match: newest?.asked?.['rule'] === 'match',
-        cap: typeof newest?.asked?.['cap'] === 'string' ? (newest.asked['cap'] as string) : '',
+        days: String(readAsked?.['days'] ?? '7'),
+        percent: readPercent,
+        match: readAsked?.['rule'] === 'match',
+        cap: typeof readAsked?.['cap'] === 'string' ? (readAsked['cap'] as string) : '',
       },
       null,
     )
+  }
   /* TRY AGAIN ASKS THE READ THAT FAILED, with its own settings and file. */
   const retryRead = () => {
     const last = lastAsk.current
@@ -4509,6 +4535,7 @@ export function Pricing() {
      sends them, writes a file of them or prices them in bulk is on. */
   const tableLanding = loading || (hashStamp !== null && sheet !== null && sheetFor !== hashStamp)
 
+  const unsettledPress = useUnsettledPress()
   /* THE MASTER-SET TAKE-OFFS STILL OWED are read with the worklist, so the bar's first paint holds their line (D313). */
   const owedTakeOffs = useOwedTakeOffs()
   useEffect(() => {
@@ -4556,6 +4583,10 @@ export function Pricing() {
             {markdownWords(newest.asked)}, at most <Money value={markdownCap(newest.asked)} /> off a card.
           </>
         )}{' '}
+        {/* A stale read's bar says this beside its own press. */}
+        {!noPercent || staleRead ? null : (
+          <span id={lineWhyId}>It has no percent under. Press {readOnly ? 'Change' : 'Read settings'} to set one. </span>
+        )}
         {newest?.at ? <span className="pricing-rule-when">Read {clockTime(newest.at)}, {absoluteDate(newest.at)}.</span> : null}
       </span>
       {lineTrouble === null ? null : (
@@ -4581,7 +4612,14 @@ export function Pricing() {
         {readOnly ? 'Change' : 'Read settings'}
       </Button>
       {readStale ? null : (
-        <Button size="sm" icon="refresh" busy={liveBusy} disabled={liveBusy} onClick={readAgain}>
+        <Button
+          size="sm"
+          icon="refresh"
+          busy={liveBusy}
+          disabled={liveBusy || readPercent === null}
+          aria-describedby={readPercent === null ? lineWhyId : undefined}
+          onClick={readAgain}
+        >
           Read Again
         </Button>
       )}
@@ -4848,7 +4886,7 @@ export function Pricing() {
         disabled={tableLanding}
       />
     ) : drawnResult !== null && !checkNews ? (
-      <PressResultLine result={drawnResult} floor={cut} next={going} busy={liveBusy} onReadAgain={readAgain} />
+      <PressResultLine result={drawnResult} floor={cut} next={going} busy={liveBusy} offBy={readPercent === null ? lineWhyId : undefined} onReadAgain={readAgain} />
     ) : pressTrouble !== null ? (
       <Notice
         tone="warn"
@@ -4871,10 +4909,11 @@ export function Pricing() {
         {...(readTrouble === null ? {} : readSaid(readTrouble))}
         retryLabel="Try Again"
         busy={liveBusy}
+        disabled={readPercent === null}
         onRetry={readAgain}
       />
     ) : reloaded !== null && check.outcome === null ? (
-      <PressResultLine result={reloaded} floor={cut} next={going} busy={liveBusy} onReadAgain={readAgain} />
+      <PressResultLine result={reloaded} floor={cut} next={going} busy={liveBusy} offBy={readPercent === null ? lineWhyId : undefined} onReadAgain={readAgain} />
     ) : readView && check.outcome !== null && closed !== 'held' ? (
       <MarkdownCheckLine check={check} floor={sheet?.floor ?? cut} />
     ) : null
@@ -4883,9 +4922,10 @@ export function Pricing() {
   /* A STOPPED LIVE CHECK IS THIS SCREEN'S TO SAY. The send card says it, so where that card is not drawn, the
      line above the list says it, never both. A live read that the same sign-in stopped says it already. */
   const checkSaid = sendBar || readSaysIt || checkExpired === null || signIn.answeredElsewhere(checkExpired) ? null : checkExpired
-  const retryCheckPress = (
+  /* A save's receipt no longer says what stopped, so its press names the act. */
+  const checkPress = (label: 'Try Again' | 'Check Again') => (
     <Button size="sm" icon="refresh" busy={sends.checking} disabled={sends.checking} onClick={() => void runLiveCheck(true)}>
-      Try Again
+      {label}
     </Button>
   )
   /* WHAT THE LINE SAYS OF THE READ WHEN NOTHING ELSE TAKES IT. A published read says what TCGplayer took, not what was asked. */
@@ -4910,7 +4950,9 @@ export function Pricing() {
           ? 'The prices in that send are live'
           : `Sent ${sentCount} ${sentCount === 1 ? 'price' : 'prices'} to TCGplayer`
         : closed === 'published'
-          ? `${liveWords} Your next price starts a new read.`
+          ? noPercent
+            ? liveWords
+            : `${liveWords} Your next price starts a new read.`
           : closed === 'held'
             ? word === 'sending'
               ? 'These prices are being sent to TCGplayer.'
@@ -5021,6 +5063,7 @@ export function Pricing() {
             saveFailed={saveFailed}
             saveUnconfirmed={saveUnconfirmed}
             quantities={quantitiesAsked}
+            unsettled={unsettledPress}
             owed={owedTakeOffs}
             revision={readRevision}
             held={loading}
@@ -5040,7 +5083,11 @@ export function Pricing() {
         <div className="pricing-says-slot">
           <p className="pricing-bar-says" data-off={readTrouble === null ? undefined : 'true'} aria-hidden={readTrouble === null ? undefined : true}>
             {sheet?.at ? `This read was taken on an earlier day, ${absoluteDate(sheet.at)}. ` : 'This read has no date. '}
-            Read again to see what would change.
+            {noPercent ? (
+              <span id={barWhyId}>It has no percent under, so press Change to set one.</span>
+            ) : (
+              'Read again to see what would change.'
+            )}
           </p>
           {readTrouble === null ? null : (
             <div className="pricing-line-trouble" role="status">
@@ -5052,7 +5099,16 @@ export function Pricing() {
         </div>
         <div className="send-card">
           <div className="send-act">
-            <Button variant="primary" size="lg" icon="refresh" className="send-press" busy={liveBusy} disabled={liveBusy} onClick={readAgain}>
+            <Button
+              variant="primary"
+              size="lg"
+              icon="refresh"
+              className="send-press"
+              busy={liveBusy}
+              disabled={liveBusy || readPercent === null}
+              aria-describedby={readPercent === null ? barWhyId : undefined}
+              onClick={readAgain}
+            >
               Read Again
             </Button>
             <UnreadSlot className={markdownCheckClass(check.outcome)}>
@@ -5069,8 +5125,13 @@ export function Pricing() {
             <p className="pricing-bar-says" data-off={trouble === null ? undefined : 'true'}>
               {says}
             </p>
-            {/* A PUBLISHED READ STARTS THE NEXT ONE BY ITSELF, so only a sent read not yet listed as published names the press. */}
-            {wasSent && closed !== 'published' ? <p className="pricing-bar-next">To change a price now, press Read Again.</p> : null}
+            {/* A PUBLISHED READ STARTS THE NEXT ONE BY ITSELF, so only a sent read not yet listed as published names the press.
+                With no percent to read at, neither happens, so both name the settings. */}
+            {noPercent && (wasSent || closed === 'published') ? (
+              <p className="pricing-bar-next">To change a price now, press Change and set a percent.</p>
+            ) : wasSent && closed !== 'published' ? (
+              <p className="pricing-bar-next">To change a price now, press Read Again.</p>
+            ) : null}
           </div>
           {trouble}
         </div>
@@ -5163,8 +5224,8 @@ export function Pricing() {
           stopped={LIVE_STOPPED}
           code={checkSaid.code}
           detail={checkSaid.message}
-          beside={retryCheckPress}
-          again={retryCheckPress}
+          beside={checkPress('Try Again')}
+          again={checkPress('Check Again')}
         />
       )}
       {!queuedUnread ? null : (
@@ -5263,6 +5324,7 @@ export function Pricing() {
               trendsFailed={savedFailed}
               narrow={narrow}
               refreshed={refreshed}
+              saidByRefresh={readView ? undefined : refreshSaid(refresh.state, refresh.refused, savedSince)}
             />
           )
           return readView ? (
@@ -5271,6 +5333,7 @@ export function Pricing() {
             <PricesAsOf
               signIn={signIn}
               state={refresh.state}
+              unread={refresh.unread}
               refused={refresh.refused}
               readStopped={readSaysIt}
               onPress={(force) => {
@@ -5568,7 +5631,7 @@ export function Pricing() {
       <LiveSheet
         open={liveSettings}
         onClose={() => setLiveSettings(false)}
-        asked={newest?.asked}
+        asked={readAsked}
         busy={liveBusy}
         failure={liveSaid}
         signInRefusal={
@@ -6614,7 +6677,7 @@ function LiveSheet({
   useEffect(() => {
     if (!open) return
     setDays(String(asked?.['days'] ?? '7'))
-    setPercent(String(asked?.['percent'] ?? '10'))
+    setPercent(markdownPercent(asked) ?? '')
     /* NO CAP UNLESS THE LAST READ HAD ONE (the owner's ruling, 2026-09-26). */
     setCap(typeof asked?.['cap'] === 'string' ? (moneyField(asked['cap'] as string) ?? '') : '')
     setMatch(asked?.['rule'] === 'match')
@@ -6627,7 +6690,8 @@ function LiveSheet({
       title="What to mark down"
       icon="trendDown"
       footer={
-        <Button variant="primary" icon="refresh" busy={busy} disabled={busy} onClick={() => onRead({ days, percent, match, cap }, file)}>
+        /* A blank percent posts none, and the command then reads at its own 10: no price moves on that guess. */
+        <Button variant="primary" icon="refresh" busy={busy} disabled={busy || (!match && percent.trim() === '')} onClick={() => onRead({ days, percent, match, cap }, file)}>
           {file === null ? 'Read what is live' : 'Read this file'}
         </Button>
       }

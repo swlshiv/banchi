@@ -1450,7 +1450,7 @@ test('a page whose build is old at its first load is offered nothing until a scr
   await expect(offerReload(page), 'the first screen opened has no offer').toBeVisible()
 })
 
-test('Capture takes no offer of a newer build, and the next plain screen does', async ({ page }) => {
+test('Capture takes no offer of a newer build, a standing one goes on arrival there, and the next plain screen offers it', async ({ page }) => {
   const { says, poll } = await openBuilt(page)
   says.build = 'build-2'
   await poll()
@@ -1458,6 +1458,12 @@ test('Capture takes no offer of a newer build, and the next plain screen does', 
   await expect(offerReload(page), 'the offer was posted on Capture').toHaveCount(0)
   await show(page, '#/inventory')
   await expect(offerReload(page), 'the screen after Capture has no offer').toBeVisible()
+
+  /* The offer now stands on Inventory. It does not follow him onto Capture, and it was not used up there. */
+  await show(page, '#/capture')
+  await expect(offerReload(page), 'the offer posted on the screen before still stands on Capture').toHaveCount(0)
+  await show(page, '#/')
+  await expect(offerReload(page), 'the offer that Capture took away is counted as offered, so no later screen has it').toBeVisible()
 })
 
 test('the offer of a newer build moves nothing on screen', async ({ page }) => {

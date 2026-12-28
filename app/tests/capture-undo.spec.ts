@@ -2,7 +2,7 @@
 // Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
-import { offerKeptUp, openScreen, pageBuiltFrom, sealEveryTest, unloadPrevented } from './shell'
+import { raiseRefusal, sealEveryTest, unloadPrevented } from './shell'
 import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -143,8 +143,6 @@ async function open(
     /** The card a reload's head read answers with (`GET /inventory/<box>`, the blind U's aim). A case
      *  that wants the undo drawn with no capture response behind it names that card here. */
     head?: { box: number; index: number; cid: string; state?: string }
-    /** Runs after the stubs, before this function's own load. */
-    before?: () => Promise<void>
   } = {},
 ): Promise<Wire> {
   const wire: Wire = {
@@ -432,7 +430,6 @@ async function open(
     }),
   )
 
-  await options.before?.()
   await page.goto('/#/capture')
   await expect(page.locator('.capture-row').filter({ hasText: /Finish/ })).toBeVisible()
 
@@ -1069,9 +1066,25 @@ test('under a refusal that says to press Undo Move first, Undo Move stands above
   await move.click()
   await expect(page.locator('.capture-undo-note'), 'scope: the press got no answer').toContainText('press Undo Move again')
   await expect(open_, 'Open on Inventory is gone after Undo Move got no answer').toBeVisible()
+  await move.scrollIntoViewIfNeeded()
+  const pressed = (await move.boundingBox())!
+  const point = { x: pressed.x + pressed.width / 2, y: pressed.y + pressed.height / 2 }
   await move.click()
   await expect(page.getByText('Move undone')).toBeVisible()
   await expect(open_, 'Open on Inventory is gone after the move was undone').toBeVisible()
+  // The card is still to be deleted, so the note says that next step.
+  await expect
+    .soft(page.locator('.capture-undo-note'), 'the note does not say to delete the card on Inventory')
+    .toContainText(/delet[\s\S]*Inventory|Inventory[\s\S]*delet/i)
+  // A later card sold or retired blocks that delete, and this screen cannot tell whether one stands.
+  await expect
+    .soft(page.locator('.capture-undo-note'), 'the note says to delete with no word of a later sale or retirement')
+    .toContainText(/sold or retired by mistake, undo that first\..*delete this card on Inventory\..*was right, this card stays/i)
+  // A second press on the same point must not land on another press.
+  await afterPaint(page)
+  const next = (await open_.boundingBox())!
+  const under = point.x >= next.x && point.x <= next.x + next.width && point.y >= next.y && point.y <= next.y + next.height
+  expect.soft(under, 'Open on Inventory came to stand under the pointer').toBe(false)
 
   // Inventory mounts on the press: its own reads are answered here.
   await page.route(/\/graveyard(\?.*)?$/, (route) => route.fulfill({ json: { departed: [] } }))
@@ -1207,15 +1220,7 @@ async function saveNoteOnNewest(page: Page, text: string): Promise<void> {
 }
 
 test('U back to a card with a saved note, and a re-shot on its place, ask nothing before unload', async ({ page }) => {
-  await pageBuiltFrom(page, () => 'build-1')
-  /* Capture takes no offer of its own, so it comes on another screen before the sitting starts. */
-  await open(page, {
-    before: async () => {
-      await page.goto('/#/capture')
-      await offerKeptUp(page, { cards: 1, next_index: {} })
-      await openScreen(page, '#/capture')
-    },
-  })
+  await open(page)
   await answerNotes(page)
   const note = page.locator('input[name="capture-note"]')
   await shoot(page, 1)
@@ -1229,9 +1234,6 @@ test('U back to a card with a saved note, and a re-shot on its place, ask nothin
   await expect(note).toHaveValue('')
   await afterPaint(page)
   expect(await unloadPrevented(page), 'nothing is typed after U, and the page still asks').toBe(false)
-
-  const shown = page.locator('.build-offer .bn-toast-line-state:not([data-off])')
-  await expect(shown, 'the offer says that something is not saved').toContainText('This page still runs the old one.')
 
   await page.keyboard.press('u')
   await expect(rows(page)).toHaveCount(0)
@@ -1305,6 +1307,18 @@ test('a walk that is refused partway says how far it got, in the server’s own 
   // The server's sentence, verbatim, and its machine string beside it (docs/DESIGN.md).
   await expect(page.locator('.capture-refused')).toContainText('is the newest card in box 3')
   await expect(page.locator('.capture-halt-code')).toHaveCount(0)
+
+  // The place chip is not the end of the refusal's last sentence: it has a line of its own, or it is not drawn.
+  const runsOn = await page.locator('.capture-undo-note p').evaluate((note) => {
+    const chip = note.querySelector('.capture-inline-label')
+    if (chip === null) return false
+    const before = document.createRange()
+    before.setStart(note, 0)
+    before.setEndBefore(chip)
+    const lines = Array.from(before.getClientRects()).filter((rect) => rect.width > 0)
+    return chip.getBoundingClientRect().top < lines[lines.length - 1]!.bottom - 2
+  })
+  expect(runsOn, 'the place stands at the end of the last sentence and reads as part of it').toBe(false)
 })
 
 /* THE ONE UNDO TARGET THIS SESSION NEVER SAW A CAPTURE RESPONSE FOR, which is the only row in
@@ -2573,6 +2587,35 @@ for (const dialog of CAPTURE_DIALOGS) {
     await expect(rows(page)).toHaveCount(3)
   })
 }
+
+/* "Clear the setup?" confirms on Enter. Tab reaches a standing message's Dismiss, and Enter there is that press's own. */
+test('with the Clear dialog open, Enter on the Dismiss of a standing message dismisses it and confirms nothing', async ({ page }) => {
+  await open(page)
+  await shoot(page, 1)
+  /* The screen's own Clear. The dialog's confirm has the same name. */
+  const clear = page.locator('.capture-clear > button')
+  const dialog = page.getByRole('alertdialog')
+  await clear.click()
+  await expect(dialog).toBeVisible()
+  await raiseRefusal(page)
+
+  const dismiss = page.locator('.bn-toasts .bn-toast-refusal .bn-toast-close')
+  const onDismiss = () => dismiss.evaluate((el) => el === document.activeElement)
+  for (let press = 0; press < 8 && !(await onDismiss()); press += 1) await page.keyboard.press('Tab')
+  await expect(dismiss, 'Tab never reaches the Dismiss of the message').toBeFocused()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  await expect.soft(dialog, 'Enter on the message’s Dismiss confirmed the Clear behind it').toBeVisible()
+  await expect.soft(clear, 'Enter on the message’s Dismiss cleared the setup').toBeEnabled()
+  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'Enter on the Dismiss left the message standing').toHaveCount(0)
+
+  /* Control: Enter inside the dialog still confirms. */
+  const inDialog = () => dialog.evaluate((el) => el.contains(document.activeElement))
+  for (let press = 0; press < 8 && !(await inDialog()); press += 1) await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(dialog, 'Enter inside the dialog no longer confirms').toBeHidden()
+  await expect(clear, 'the confirmed Clear left the setup chosen').toBeDisabled()
+})
 
 test('Space on the Remove dialog’s Cancel presses Cancel, and leaves motion alone', async ({ page }) => {
   await open(page)

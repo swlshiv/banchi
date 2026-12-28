@@ -72,6 +72,10 @@
    flex row on #/gallery (`gallery.spec.ts`'s truncate case) with `.bn-truncate` exactly as
    it already stood; nothing added. */
 .bn-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines below the wide desk, for a sentence that one line cuts where no hover reads its end. */
+@media (max-width: 1199px) {
+  .bn-truncate.bn-truncate-narrow-two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+}
 .bn-tnum { font-variant-numeric: tabular-nums; }
 .bn-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* SAME-KIND FACTS ON ONE LINE, dot-joined by CSS rather than typed into a string (D218). Wrap
@@ -146,8 +150,20 @@
   color: var(--bn-ink-3);
 }
 .bn-mono { font-family: var(--bn-font-mono); font-feature-settings: 'tnum', 'zero'; }
+/* A label set closer, for the words that say which way a row of things reads. */
+.bn-label-tight { letter-spacing: 0.04em; }
+/* Words a step lighter than the press or heading that holds them. */
+.bn-medium { font-weight: var(--bn-w-medium); }
 .bn-muted { color: var(--bn-ink-3); }
 .bn-faint { color: var(--bn-ink-3); }
+/* The second ink: a fact that is quieter than the body and louder than a caption. */
+.bn-ink-2 { color: var(--bn-ink-2); }
+/* The metadata size, for a line that no other part draws. */
+.bn-fs-sm { font-size: var(--bn-fs-sm); }
+/* The smallest size a fact is read at, for a line that no other part draws. */
+.bn-fs-xs { font-size: var(--bn-fs-xs); }
+/* A fact inside a colored note, in the ink of ordinary words. */
+.bn-plain { color: var(--bn-ink); }
 .bn-money { font-family: var(--bn-font-mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-money); }
 /* A Money inside a kit Button keeps the mono face (D221) but takes the button's own ink and
    weight: `--bn-money` on a primary button's accent fill would fail its contrast. */
@@ -410,6 +426,30 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-btn-icon { width: var(--btn-h); padding: 0; }
 .bn-btn-block { width: 100%; }
 .bn-btn-pill { border-radius: var(--bn-r-full); }
+/* A press that keeps its size and takes the small type, for one that holds two counts in a narrow slot. */
+.bn-btn.bn-btn-small-type { font-size: var(--bn-fs-sm); }
+/* A press flush with the edge of a box that clips, so its focus ring is drawn inside it. */
+.bn-focus-inset:focus-visible { outline-offset: calc(-1 * var(--bn-0-5)); }
+
+/* ---- the pinned bar ------------------------------------------------------ */
+/* A bar of presses that stays under the top bar while the page scrolls. Its height and margins are the screen's. */
+.bn-pinbar {
+  position: sticky;
+  top: var(--bn-topbar-h);
+  z-index: var(--bn-z-pin);
+  /* Set apart: a theme's backdrop is several gradients, which the one-line form drops with the color. */
+  background-color: var(--bn-bg);
+  background-image: var(--bn-page-backdrop);
+  background-attachment: fixed;
+  box-shadow: 0 1px 0 var(--bn-line);
+}
+/* The sentence that says what a pinned bar is doing. */
+.bn-pinbar-line {
+  font-size: var(--bn-fs-lg);
+  font-weight: var(--bn-w-strong);
+  line-height: var(--bn-lh-snug);
+  color: var(--bn-ink);
+}
 
 /* ---- IconButton ------------------------------------------------------------
    ONE BOX, PAINTED AT ITS OWN FACE SIZE (28px at rest) — round 2's fix, option (a): the
@@ -2154,7 +2194,7 @@ img.bn-crop[data-cropped='true'] {
   text-transform: uppercase;
   color: var(--bn-ink-2);
 }
-.bn-set-picker-card { display: flex; padding: var(--bn-1-5) var(--bn-3) var(--bn-1-5) var(--bn-6); font-variant-numeric: tabular-nums; }
+.bn-set-picker-card { display: flex; padding: var(--bn-1-5) var(--bn-3) var(--bn-1-5) var(--bn-6); font-variant-numeric: tabular-nums; transition: background-color var(--bn-t-fast) var(--bn-ease); }
 .bn-set-picker-card:hover { background: var(--bn-hover); }
 
 /* the phone: thumb sizes */
