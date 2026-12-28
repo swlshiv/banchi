@@ -2554,7 +2554,7 @@ export function Pricing() {
     /* Only a typed price can be typed again. An erase, a hold and a release have nothing to retype: a reload shows what
        the store holds, and the press can be made again. */
     const typed = typeof now?.value === 'string' && !isWithheld(now.value) && !isWithheld(saved?.value)
-    return `${said} ${typed ? 'Retype it.' : 'Reload the page.'}`
+    return `${said} ${typed || !typed ? 'Retype it.' : 'Reload the page.'}`
   }
 
   /* THE ROWS WITH COPIES TO ADD AND NO PRICE, AS THE LOAD FOUND THEM. Each draws its reason line for the whole visit, so

@@ -8669,7 +8669,10 @@ type OpenOptions = NonNullable<Parameters<typeof open>[1]>
  *  one list is opened here with one read of the rows `read` names (one listing by default). The read is taken a minute ago, so the
  *  chips carry their counts. `open` is the options of `open` above, for a case that needs a worklist of its own. The read lands
  *  beside the worklist because the hash changes after the first load, which is how a visit comes back to the screen. */
-async function openLiveWithRead(page: Page, options: { open?: OpenOptions; read?: Record<string, unknown>[]; stamped?: boolean } = {}): Promise<Wire[]> {
+async function openLiveWithRead(
+  page: Page,
+  options: { open?: OpenOptions; read?: Record<string, unknown>[]; stamped?: boolean; table?: Record<string, unknown> } = {},
+): Promise<Wire[]> {
   const wire = await open(page, options.open)
   const read = options.read ?? [readRow()]
   const offered = read.filter((one) => one['standing'] === 'offered').length
@@ -8692,6 +8695,7 @@ async function openLiveWithRead(page: Page, options: { open?: OpenOptions; read?
         unpriceable: [],
         floor: '0.49',
         stale_after_s: 86400,
+        ...options.table,
       }),
     ),
   )
@@ -12923,7 +12927,8 @@ test('a price save the server refuses re-reads the prices', async ({ page }) => 
 const SERVER_500 = 'Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.'
 
 test('a price save the server answers with a 5xx after it committed says the store did not confirm the save', async ({ page }) => {
-  await open(page, { corpusSave: { status: 500, code: 'server_error', message: SERVER_500 } })
+  const corpusSave = { status: 500, code: 'server_error', message: SERVER_500 }
+  await open(page, { corpusSave })
   const sent = recordSent(page)
   await field(page).fill('19.99')
   await field(page).press('Tab')
@@ -12948,6 +12953,23 @@ test('a price save the server answers with a 5xx after it committed says the sto
   await expect.poll(() => readAfterWrite(sent, 'PUT', '/pricing', '/pricing'), {
     message: 'the save that failed with a 5xx is followed by a read of the prices: no GET /pricing reached the server after it',
   }).toBe(true)
+
+  /* A LATER REFUSAL DOES NOT TAKE BACK THE SAVE WITH NO ANSWER. It may have written 19.99, so the same figure refused because the
+     file moved is still only not confirmed, and another figure, which no save carried, is not saved. */
+  const line = page.locator('.pricing-row .pricing-stayed')
+  await expect(line, 'a save with no answer reads as not confirmed on its row').toHaveText('Not confirmed. Retype it.')
+  Object.assign(corpusSave, { status: 409, code: 'corpus_moved', message: 'The pricing file changed since this screen read it.' })
+  const puts = () => sent.filter((r) => r.method === 'PUT' && r.path === '/pricing').length
+  await field(page).fill('19.99')
+  await field(page).press('Tab')
+  await expect.poll(puts, { message: 'control: the retype of the same price is sent' }).toBe(2)
+  await expect(line, 'the store may hold 19.99 from the save with no answer, so the row must not say it is not saved').toHaveText(
+    'Not confirmed. Read prices again.',
+  )
+  await field(page).fill('21.00')
+  await field(page).press('Tab')
+  await expect.poll(puts, { message: 'control: the other price is sent' }).toBe(3)
+  await expect(line, 'no save that may have written carried 21.00').toHaveText('Not saved. Read prices again.')
 })
 
 test('a price save that got no answer names a damaged store', async ({ page }) => {
@@ -13022,6 +13044,84 @@ test('a row whose price save the store refused says it is not saved, and draws n
   await expect(you, 'a price the store holds reads "You"').toBeVisible()
   await expect(check, 'a price the store holds shows the check').toHaveCSS('opacity', '1')
   await expect(row, 'a price the store holds is not said to be unsaved').not.toContainText(/not (been )?saved/i)
+})
+
+/* ONLY A TYPED PRICE CAN BE TYPED AGAIN. A refused hold, release or erase leaves nothing to retype, so its row says to reload,
+   and it says so on a held row too: the pill there shows a hold that the store may not have. */
+const REFUSED_PRESSES = [
+  {
+    what: 'a refused Keep off TCGplayer',
+    holds: '12.41' as unknown,
+    says: 'Not saved. Reload the page.',
+    press: async (page: Page) => {
+      await page.getByRole('button', { name: 'Keep Ahri off TCGplayer', exact: true }).click()
+      await page.getByRole('button', { name: /Keep off TCGplayer/ }).click()
+      await page.getByRole('button', { name: 'Keep it off' }).click()
+      await expect(rowNamed(page, 'Ahri').locator('.pricing-held'), 'control: the row shows the hold that was pressed').toBeVisible()
+    },
+  },
+  {
+    what: 'a refused release of a hold',
+    holds: { withheld: 'keeping' } as unknown,
+    says: 'Not saved. Reload the page.',
+    press: async (page: Page) => {
+      await showKeptOff(page, 1)
+      await page.getByRole('button', { name: 'Release Ahri', exact: true }).click()
+    },
+  },
+  {
+    what: 'a refused erase of a price',
+    holds: '12.41' as unknown,
+    says: 'Not saved. Reload the page.',
+    press: async (page: Page) => {
+      const price = page.getByRole('textbox', { name: 'Price for Ahri' })
+      await price.fill('')
+      await price.press('Tab')
+    },
+  },
+  {
+    what: 'a refused typed price',
+    holds: '12.41' as unknown,
+    says: 'Not saved. Retype it.',
+    press: async (page: Page) => {
+      const price = page.getByRole('textbox', { name: 'Price for Ahri' })
+      await price.fill('19.99')
+      await price.press('Tab')
+    },
+  },
+]
+for (const refused of REFUSED_PRESSES) {
+  test(`${refused.what} leaves its row reading "${refused.says}"`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page, {
+      skus: [sku({ sku: '9000006', name: 'Ahri' })],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': refused.holds } },
+      corpusSave: { status: 409, code: 'revision_moved', message: 'The file moved under this screen.' },
+    })
+    const sent = recordSent(page)
+    await refused.press(page)
+    await expect.poll(() => readAfterWrite(sent, 'PUT', '/pricing', '/pricing'), { message: 'control: the save was answered and the prices read again' }).toBe(true)
+    const message = page.locator('.bn-toast-refusal')
+    await message.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(message, 'control: the message is closed').toHaveCount(0)
+    await expect(rowNamed(page, 'Ahri').locator('.pricing-stayed'), 'what the row says of an answer the store does not hold').toHaveText(refused.says)
+  })
+}
+
+/* A LOCKED ROW DRAWS NO FIELD AND STILL DRAWS ITS HOLD PRESS, so a refused hold there is said too. */
+test('a refused Keep off TCGplayer on a locked row says it is not saved', async ({ page }) => {
+  await openLiveWithRead(page, {
+    stamped: true,
+    read: [readRow({ skip: 'gone' })],
+    table: { says: { gone: 'This listing is gone.' }, unpriceable: ['gone'] },
+    open: { corpusSave: { status: 409, code: 'revision_moved', message: 'The file moved under this screen.' } },
+  })
+  const row = page.locator('.pricing-row')
+  await expect(row.locator('.pricing-locked'), 'control: the row is locked').toBeVisible()
+  await page.getByRole('button', { name: 'Keep Articuno - 161/159 off TCGplayer', exact: true }).click()
+  await page.getByRole('button', { name: /Keep off TCGplayer/ }).click()
+  await page.getByRole('button', { name: 'Keep it off' }).click()
+  await expect(row.locator('.pricing-stayed'), 'what the locked row says of a hold the store does not have').toHaveText('Not saved. Reload the page.')
 })
 
 /* THE UNDO OF A CLEAR AND THE RESTORE OF THE LAST ONE, WHEN NO ANSWER CAME BACK (`gotNoAnswer`). A 5xx after the restore may have put the
