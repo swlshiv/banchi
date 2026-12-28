@@ -2032,8 +2032,8 @@ class Ledger:
         (`clock.latest_moment`).
 
         A COPY SOLD WITH NO CARD PULLED (`unpulled`) is one a shipped order still owes, one filled by
-        hand and not as sealed product, or one of a line stood down as shipped elsewhere. Each left
-        with no card recorded, so the card may still read as on the shelf. Only the first is `named`:
+        hand and not as sealed product, or one of a line stood down and not given back (`gives_back`).
+        Each left with no card recorded, so the card may still read as on the shelf. Only the first is `named`:
         a hand fill and a stand-down have been answered. A copy wrongly held is safer than a sold copy
         offered back.
 
