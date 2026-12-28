@@ -23,7 +23,6 @@ Prompt, Batch API transport, sidecars, image prep.
   - Tested by: `harness/tests/t1_id_eval.py`
 - `identify/printread.py` — The set code and collector number printed on a card, read on this Mac: the reader's text lines on the top card only, and None wherever it is not sure. The join decides what a print may do.
   - Decisions: `D2`, `D333`
-  - Tested by: `harness/tests/t7/free_adopt.py`
 - `identify/printread.swift` — The reader `identify/printread.py` compiles into `.serve/`: macOS Vision's text recognition over the lower part of several photographs at once.
   - Decisions: `D2`
 - `identify/sidecar.py` — Reading a capture directory: photos, JSON sidecars, position.
