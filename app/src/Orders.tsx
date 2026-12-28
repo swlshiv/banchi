@@ -5566,7 +5566,7 @@ function ManagePanel({
                   ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
                   ['shipped_elsewhere', STAND_DOWN_REASON_LABEL.shipped_elsewhere, 'truck'],
                 ] as const
-              ).filter(([reason]) => !hasGoneOut(order) || reason === 'shipped_elsewhere').map(([reason, label, icon]) => (
+              ).filter(([reason]) => order.open || reason === 'shipped_elsewhere').map(([reason, label, icon]) => (
                 <SettingsOp
                   key={reason}
                   icon={icon}
