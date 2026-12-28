@@ -1,6 +1,6 @@
 // Protects: Orders groups by buyer, walks each order, sends a pull with the pressed row's capture id, and shows all six unfillable reasons.
 // Governs: D91, D97, D113, D313, D132, D193, D203
-import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Request, type Route } from '@playwright/test'
 import { sealEveryTest, covered, raiseRefusal, settleAnimations, stubStore, unloadPrevented } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
 import { afterPaint, settleMotion } from './motionSettled'
@@ -8399,8 +8399,45 @@ function planWithout(plan: WalkPlan, sold: ReadonlyMap<string, Sold>): WalkPlan 
   return walkPlanOf(stops.filter((stop) => stop.takes.length > 0), shortfall)
 }
 
-/* Its plan route answers over the one `open` set, so call it after `open`. A case that stubs a plan after this call
-   gets that plan instead. */
+/* One pull the server took: a sale adds its copy, an undo takes it back. */
+function noteSale(sold: Map<string, Sold>, request: Request): void {
+  const body = request.postDataJSON() as { undo?: boolean; source?: string; number?: string; sku?: string; targets: { cid: string }[] }
+  if (body.undo === true) sold.delete(body.targets[0]!.cid)
+  else sold.set(body.targets[0]!.cid, { order: `${body.source}:${body.number}`, sku: body.sku! })
+}
+
+/* The plan route over the one `open` set, without the copies in `sold`. Call it after `open`. A case that stubs a plan
+   after this call gets that plan instead. */
+async function servePlanWithout(page: Page, sold: ReadonlyMap<string, Sold>): Promise<void> {
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    const opened = openedPlans.get(page)
+    if (sold.size === 0 || opened === undefined) return route.fallback()
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(planWithout(opened(), sold)) })
+  })
+}
+
+/* For a case that needs no held write: the plan follows each pull `open` answers. Call it after `open` and before an
+   `answerWhen` on the pull, so a write that case fails changes nothing here. */
+async function planFollowsSales(page: Page): Promise<void> {
+  const sold = new Map<string, Sold>()
+  await servePlanWithout(page, sold)
+  await page.route(/\/orders\/pull$/, async (route) => {
+    noteSale(sold, route.request())
+    await route.fallback()
+  })
+}
+
+/* Every Undo ends by reading the plan again, a moment after its answer. Ask before the press, and await what comes back
+   before judging what follows: the read has then reached the page. */
+function nextPlanRead(page: Page): () => Promise<void> {
+  const read = page.waitForResponse(/\/orders\/walk-plan$/)
+  return async () => {
+    await (await read).finished()
+    await afterPaint(page)
+  }
+}
+
+/* Its plan follows its own answered writes, over the one `open` set, so call it after `open`. */
 async function gatedPulls(page: Page, options: { refuse?: string; malformed?: string } = {}) {
   const seen = {
     asked: [] as string[],
@@ -8416,13 +8453,9 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
   }
   /* The copies whose sale has been answered, and not yet taken back by an answered undo. */
   const sold = new Map<string, Sold>()
-  await page.route(/\/orders\/walk-plan$/, async (route) => {
-    const opened = openedPlans.get(page)
-    if (sold.size === 0 || opened === undefined) return route.fallback()
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(planWithout(opened(), sold)) })
-  })
+  await servePlanWithout(page, sold)
   await page.route(/\/orders\/pull$/, async (route) => {
-    const body = route.request().postDataJSON() as { undo?: boolean; source?: string; number?: string; sku?: string; targets: { cid: string }[] }
+    const body = route.request().postDataJSON() as { undo?: boolean; targets: { cid: string }[] }
     seen.active += 1
     seen.mostAtOnce = Math.max(seen.mostAtOnce, seen.active)
     if (body.undo === true) {
@@ -8447,8 +8480,7 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
       })
       return
     }
-    if (body.undo === true) sold.delete(body.targets[0]!.cid)
-    else sold.set(body.targets[0]!.cid, { order: `${body.source}:${body.number}`, sku: body.sku! })
+    noteSale(sold, route.request())
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SPARE_PULL, undone: body.undo === true }) })
   })
   return seen
@@ -8845,6 +8877,7 @@ test('a quick undo plays the bills back, by click and by key; a late one plays n
     Date.now = () => real() + (window as unknown as { __skew: number }).__skew
   })
   await open(page, { orders: oneOpenOrder(), walkPlan: twoCopyPlan() })
+  await planFollowsSales(page)
   const undo = page.locator(`${CURRENT_PICK} .card-locations-undo`)
   const sold = page.locator(`${CURRENT_PICK} .card-locations-sell`)
   await expect(sold).toHaveCount(2)
@@ -8852,9 +8885,11 @@ test('a quick undo plays the bills back, by click and by key; a late one plays n
   await page.keyboard.press('1')
   await expect(undo).toHaveCount(1)
   await expect(page.locator(BILLS)).toHaveCount(0)
+  const planAfterClick = nextPlanRead(page)
   await undo.click()
   await expect(sold).toHaveCount(2)
   await expect(page.locator(REVERSE_BILLS).first()).toBeAttached()
+  await planAfterClick()
   /* The burst ends on the last bill's own end, and takes its bills with it. */
   await expect(page.locator(BILLS)).toHaveCount(0)
   /* THE SAME BY KEY. */
@@ -8862,16 +8897,20 @@ test('a quick undo plays the bills back, by click and by key; a late one plays n
   await expect(undo).toHaveCount(1)
   /* The Undo is live once its sale has drawn, and U is pressed only then. */
   await expect(undo).toBeEnabled()
+  const planAfterKey = nextPlanRead(page)
   await page.keyboard.press('u')
   await expect(sold).toHaveCount(2)
   await expect(page.locator(REVERSE_BILLS).first()).toBeAttached()
+  await planAfterKey()
   await expect(page.locator(BILLS)).toHaveCount(0)
   /* AFTER THE WINDOW, an undo stays as it is today. */
   await page.keyboard.press('1')
   await expect(undo).toHaveCount(1)
   await page.evaluate(() => { (window as unknown as { __skew: number }).__skew = 16000 })
+  const planAfterLate = nextPlanRead(page)
   await undo.click()
   await expect(sold).toHaveCount(2)
+  await planAfterLate()
   await expect(page.locator(BILLS)).toHaveCount(0)
 })
 
@@ -9865,15 +9904,18 @@ for (const write of OFF_WALK_WRITES) {
 
 test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why nothing was sent', async ({ page }) => {
   const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
+  await planFollowsSales(page)
   let failing = true
   await answerWhen(page, wire, /\/orders\/pull$/, (body) => failing && body?.undo === true, SERVER_500_ANSWER)
   await walkTakesKeys(page)
   await page.keyboard.press('1')
   await expect(page.locator('.bn-toast-receipt')).toBeVisible()
   await page.getByRole('heading', { name: 'Orders' }).click()
+  const planAfterFailed = nextPlanRead(page)
   await page.keyboard.press('u')
   const retry = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: UNDO_TITLE }) }).locator('.bn-toast-action')
   await expect(retry, 'control: the failed undo offers another try').toBeVisible()
+  await planAfterFailed()
   await page.keyboard.press('2')
   await expect.soft(page.locator('.bn-toast-receipt'), 'control: a newer sale landed, and the older sale\u2019s receipt gave way to its failure').toHaveCount(1)
   await retry.click()
@@ -9893,11 +9935,15 @@ test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why no
   /* "Nothing was sent" is filed with the card's words, so the next words about that card take its place. */
   failing = false
   await page.getByRole('heading', { name: 'Orders' }).click()
+  const planAfterNewer = nextPlanRead(page)
   await page.keyboard.press('u')
   await expect.poll(() => undoCalls(wire), { message: 'control: U undoes the newer sale' }).toBe(2)
+  await planAfterNewer()
   await expect(page.locator(`${CURRENT_PICK} .card-locations-row`).nth(1).getByRole('button', { name: /^Mark Sold/ }), 'control: that Undo is answered').toBeVisible()
+  const planAfterOlder = nextPlanRead(page)
   await page.keyboard.press('u')
   await expect.poll(() => undoCalls(wire), { message: 'control: U then undoes the older sale' }).toBe(3)
+  await planAfterOlder()
   await expect(nothing, '"Nothing was sent" still stands after its card was put back').toHaveCount(0, { timeout: 3000 })
 })
 
