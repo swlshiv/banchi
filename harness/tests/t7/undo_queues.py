@@ -6517,6 +6517,22 @@ def check_queue_refresh_command(checks: Checks) -> None:
             with mock.patch.object(pipeline_routes, "_run_sync", in_process):
                 return pipeline_routes.do_queue_refresh({"write": write})
 
+        # `wrote` is the command's own count, not a sentence of its printout.
+        from unittest import mock
+
+        from server import pipeline_routes
+
+        for touched, printed, wrote in (
+            (0, "Every open entry is current.", False),
+            (2, cmd_queue.NOTHING_TO_WRITE, True),
+        ):
+            out = f'{printed}\n{{"counts": {{"touched": {touched}}}}}\n'
+            with mock.patch.object(pipeline_routes, "_run_sync", lambda _a, _t, text=out: (0, text)):
+                checks.equal(
+                    pipeline_routes.do_queue_refresh({"write": True})["wrote"], wrote,
+                    f"a re-check that touched {touched} entries says wrote {wrote}, whatever it printed",
+                )
+
         checks.equal(
             open_positions(),
             OPEN_BEFORE,
