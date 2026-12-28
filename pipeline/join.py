@@ -889,6 +889,8 @@ class IdentifiedCard:
     # The free reader's block off the saved answer, where the record no longer carries `second_look`
     # (a join off the store). Read only beside `printed`.
     held_look: Optional[MatcherPick] = None
+    # The print decided this card: `_check_print` put the printed card's name and number on it.
+    print_settled: bool = False
 
     # The name and number are the free reader's, copied off the one catalog row it picked, on a card
     # that has no product yet. One signal: its name agreeing with its number releases no claim (D23).
@@ -1142,14 +1144,18 @@ def name_corroborates(read_name, rows: Sequence[tcgcsv.Row]) -> bool:
     return False
 
 
-def read_holds_back(card, carries: bool, closed: Callable[[], bool], row: tcgcsv.Row) -> bool:
+def read_holds_back(
+    card, carries: bool, closed: Callable[[], bool], row: tcgcsv.Row, *, print_settled: bool = False
+) -> bool:
     """Whether a card stays out of a send because its read disputes `row`. A person's act settles the dispute for a
     card that `carries` the row's SKU: they chose the row (`master.PERSON_BOUND_BY`), or `closed` its question in
-    Review. Nothing would ask about such a card again. The send and the worklist's ready count both ask here.
+    Review. Nothing would ask about such a card again. The card's print settles it too (D2): for a card bound
+    as `print`, and for one this resolve decided by its print and has not bound yet (`print_settled`).
+    The send and the worklist's ready count both ask here.
     `closed` reads the queues, so it is asked only for a disputed card that carries the SKU."""
-    if not name_disputes(card.read_name, [row]):
+    if print_settled or not name_disputes(card.read_name, [row]):
         return False
-    return not (carries and (card.bound_by in master.PERSON_BOUND_BY or closed()))
+    return not (carries and (card.bound_by in (*master.PERSON_BOUND_BY, master.PRINT_BOUND) or closed()))
 
 
 def claim_splits_one_name(
@@ -2377,6 +2383,12 @@ class SkuMatch:
     # showed it (`cli/cmd_emit._leave_out_moved`). It lowers `asked` to 0, so `nothing_to_add` needs this
     # to say why; the owner typed no zero.
     live_moved: bool = False
+    # The positions in `positions` that the print decided (`_check_print`), as position keys.
+    print_keys: set = field(default_factory=set)
+
+    def bind_act(self, key: str) -> str:
+        """The act a join or a send binds the card at `key` with (`master.JOIN_BOUND_BY`)."""
+        return master.PRINT_BOUND if key in self.print_keys else "join"
 
     @property
     def condition(self) -> str:
@@ -3134,7 +3146,7 @@ def _check_print(
     as_printed = replace(
         card, name=name, number=printed[0][tcgcsv.NUMBER_COLUMN], printed_total=None, set_hint=None,
         set_code=card.printed.code, accepted_set=None, second_look=None, held_look=None, one_signal=False,
-        confidence=routing.CONFIDENCE_HIGH,
+        confidence=routing.CONFIDENCE_HIGH, print_settled=True,
     )
     asked, _ = today(replace(card, second_look=card.second_look or card.held_look))
     if asked is not None and asked.destination.reason in _PRINT_ANSWERS and catalog.print_settles(card, printed):
@@ -3656,6 +3668,8 @@ def join_batch(
             report.matches[sku] = match
         match.positions.append(card.position)
         match.stages.append(resolution.stage)
+        if card.print_settled:
+            match.print_keys.add(master.position_key(card.position.box, card.position.index))
         if card.committed:
             match.committed_positions.append(card.position)
 

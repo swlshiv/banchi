@@ -4231,7 +4231,7 @@ def _unbind_join_match(
     if not card.sku:
         _mark_again(snapshot, card, claimed)
         return False
-    if card.bound_by != "join":
+    if card.bound_by not in master.JOIN_BOUND_BY:
         return False
     row = snapshot.skus.entries.get(card.sku)
     emptied = any(changed[field]["from"] and not changed[field]["to"] for field in claimed - {"game"})

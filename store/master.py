@@ -268,7 +268,11 @@ IDENTITY_READ = "read"
 # `RETIRE_REASONS` is one — a typo here would silently misname who bound a card, and
 # `check_bound_by` below refuses one the way `check_retire_reason` already refuses a bad
 # `retire_reason`.
-BOUND_BY_ACTS = ("join", "answer", "group_answer", "correction", "confirm", "migration")
+PRINT_BOUND = "print"
+BOUND_BY_ACTS = ("join", PRINT_BOUND, "answer", "group_answer", "correction", "confirm", "migration")
+# The acts of a join or a send, with no person. `print` is a join that the card's printed set and
+# number decided, with a name that agrees (D2), so the paid read's name no longer disputes the row.
+JOIN_BOUND_BY = ("join", PRINT_BOUND)
 # The acts where a person chose the card's row.
 PERSON_BOUND_BY = ("answer", "group_answer", "correction", "confirm")
 
