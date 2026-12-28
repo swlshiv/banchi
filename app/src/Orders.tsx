@@ -4235,7 +4235,7 @@ function PullStage({
      `missingCopies` counts both and Home's press opens this list. */
   const listedShort = (group: BuyerGroup) =>
     group.open.some((order) => sharedShort.has(order.key)) ||
-    (walksOnlyGoneOut(group) && groupFacetCopies(group, answers, 'short').copies > 0)
+    false
   /* SEVERAL PICKS, ONE FACET (owner's ruling 2026-09-28, D270): a group passes when it matches ANY
      picked value. "Done" is read against the closed groups, every other value against the open
      ones, so Done plus another pick is the union of both sets. */
@@ -4992,7 +4992,7 @@ function PullStage({
      at the foot while the rows scroll behind it (`.orders-walk-ship`). */
   const shipUnderWalk =
     !walkDone &&
-    walkedGroups.every((group) => group.open.every(hasGoneOut)) &&
+    walkedGroups.every((group) => group.open.length === 0) &&
     hasCopiesToShip(walkedGroups.flatMap((group) => group.orders))
   const toShipping = (
     <a className="bn-btn bn-btn-primary" href="#/shipping">
