@@ -9332,7 +9332,7 @@ def _runs_to_pick(runs: Sequence[str]) -> List[str]:
         second = f":{at.second:02d}" if seconds else ""
         time_said = f"{at.hour % 12 or 12}:{at.minute:02d}{second} {'AM' if at.hour < 12 else 'PM'}"
         free = ", Free Read" if re.search(r"-match-sweep-\d+$", run) else ""
-        out[f"{place}, {cards}, {_run_day_said(run)} at {time_said}{free}"] = None
+        out[f"{place} ({cards.lower()}) at {time_said}"] = None
     return list(out)
 
 
