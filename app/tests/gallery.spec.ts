@@ -9,6 +9,7 @@ import { addAxe, runAxe } from './axe'
 import { wear } from './themeAttrs'
 import { sealEveryTest, settleAnimations, dismissToasts, everyStackHidesNothingItNeedNot, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
+import { focusUnderDialog } from './focusHeld'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
 
 /* THE ROW SHAPES `#/gallery` DRAWS THAT NOTHING ELSE IN THIS APP EVER DRAWS.
@@ -1559,6 +1560,42 @@ for (const [kind, name, verbs] of [
       if (kind === 'confirm') await everyStackHidesNothingItNeedNot(page, layer)
     })
   }
+}
+
+/* A MESSAGE REPLACED, OR A PRESS TAKEN AWAY, HANDS ITS FOCUS BACK to the dialog under it. */
+for (const [how, act] of [
+  ['a newer word about one thing replaces the message', 'replace'],
+  ['its press is cleared', 'clear'],
+] as const) {
+  test(`the focus stays in the open dialog when ${how}`, async ({ page }) => {
+    const opener = page.locator('[data-kit-open="confirm"]')
+    await opener.scrollIntoViewIfNeeded()
+    await opener.click()
+    await expect(page.locator('[data-bn-overlay="modal"]')).toBeVisible()
+    const id = await page.evaluate(async () => {
+      const kit = (await import('/src/kit/toast.tsx' as string)) as {
+        toastOnce: (input: { kind: 'receipt'; title: string; about: string; ttlMs: number; action: { label: string; onPress: () => void } }) => number
+      }
+      return kit.toastOnce({ kind: 'receipt', title: 'Marked sold', about: 'one-card', ttlMs: 0, action: { label: 'Undo', onPress: () => undefined } })
+    })
+    const press = page.locator('.bn-toasts').getByRole('button', { name: how.startsWith('its') ? 'Undo' : 'Dismiss', exact: true })
+    await press.focus()
+    await expect(press, 'control: the message holds the focus').toBeFocused()
+
+    await page.evaluate(
+      async ([what, at]) => {
+        const kit = (await import('/src/kit/toast.tsx' as string)) as {
+          toastOnce: (input: { kind: 'receipt'; title: string; about: string; ttlMs: number }) => number
+          clearToastAction: (id: number) => void
+        }
+        if (what === 'clear') kit.clearToastAction(at as number)
+        else kit.toastOnce({ kind: 'receipt', title: 'Marked sold again', about: 'one-card', ttlMs: 0 })
+      },
+      [act, id] as const,
+    )
+
+    expect(await focusUnderDialog(page), 'the focus of the message that changed dropped').toBe('the dialog or a message')
+  })
 }
 
 /* A STANDING TOAST IS NEVER REBUILT OR MOVED IN THE TREE when a dialog opens or closes: either restarts its drain bar, drops
