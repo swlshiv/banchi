@@ -1042,7 +1042,7 @@ export function ReviewQueue() {
   const [photoAbsent, setPhotoAbsent] = useState<string | null>(null)
   /* A visit that finds saves still out shows them as recent answers. */
   const [receipts, setReceipts] = useState<readonly Receipt[]>(() =>
-    saves.pending().map((save) => ({ ...save.press.receipt, save })).reverse(),
+    saves.pending().map((save) => ({ ...save.press.receipt, save })),
   )
   /* THE STANDING RECEIPTS, kept in step as they change rather than as the screen redraws: an Undo that waits in the write line
      reads them when its turn comes, which can be before the next draw. */

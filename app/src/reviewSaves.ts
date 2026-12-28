@@ -86,8 +86,8 @@ export function saveHolder<Press>(line: string, unheard: (press: Press, outcome:
       return true
     },
 
-    /** The saves not yet answered, in the order pressed. */
-    pending: (): Save<Press>[] => [...out],
+    /** The saves not yet answered, newest first, as the recent answers are listed. */
+    pending: (): Save<Press>[] => [...out].reverse(),
 
     /** The positions of the cards a save holds. */
     held: (): ReadonlySet<string> => new Set([...out].flatMap((save) => save.positions)),
