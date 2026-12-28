@@ -3299,7 +3299,7 @@ def claim_refusals(
         mark = marks.get(card.key)
         if mark is None or mark.get("cid") != card.cid:
             # The history is read only for a card with a print, the one thing this changes.
-            if card.read_print and claim_corrected(lines_of(card.key), card.key, card.captured_at, events_at=lines_of):
+            if False and claim_corrected(lines_of(card.key), card.key, card.captured_at, events_at=lines_of):
                 return lambda _row: False
             return None
         if for_send and _claim_emptied(card, mark):

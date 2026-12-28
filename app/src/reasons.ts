@@ -98,7 +98,6 @@ export const REASON_LABELS: Readonly<Record<string, string>> = {
   readers_disagree: 'The two readers name different cards',
   second_look_unsure: 'The second look is not sure',
   /* `pipeline/routing.py:PRINT_DISAGREES`: the set and number printed on the card name another card. */
-  print_disagrees: 'The card prints another card',
   /* `pipeline/routing.py:CLEARED_ANSWER_UNREADABLE`, opened by `./banchi identify`. */
   cleared_answer_unreadable: 'The saved answer cannot be used',
   /* `pipeline/routing.py:CLAIM_CHANGED`, opened by a claim correction on the server. */

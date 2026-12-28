@@ -316,7 +316,7 @@ function sentence(entry: QueueEntryWire): Segment[] {
       ]
     }
 
-    case 'print_disagrees': {
+    case 'print_disagrees_off': {
       /* The printed card is the first one offered. Its set is named too: a reprint differs in nothing else. */
       const printed = entry.candidates[0]
       const printedName = text(printed?.name)
@@ -480,7 +480,6 @@ const QUESTIONS: Readonly<Record<string, string>> = {
   readers_disagree: 'Which reader is right?',
   second_look_unsure: 'Is this the card?',
   /* `pipeline/routing.py:PRINT_DISAGREES`. */
-  print_disagrees: 'Which card is this?',
   /* `pipeline/routing.py:CLEARED_ANSWER_UNREADABLE`: a saved answer for this card cannot be used. */
   cleared_answer_unreadable: 'Which card is this?',
   /* `pipeline/routing.py:CLAIM_CHANGED`: a corrected claim took the card's listing off. */
