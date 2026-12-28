@@ -294,7 +294,7 @@ def standing_audit(held) -> frozenset:
 def _answer_claims(writable, resolved) -> None:
     """A join that has read a card has answered the claim that took its listing off, whatever it found:
     the card's open question says so (`joined` on its mark), so a send no longer waits for a join of it
-    (`cli/cmd_emit.py` `_recorded`, `cli/resolve.py` `emptied_waiting`). A card whose claims changed after
+    (`cli/cmd_emit.py` `_recorded`, `cli/resolve.py` `claim_waiting`). A card whose claims changed after
     this join read them still waits."""
     processed = resolved.processed_positions
     for queue in (writable.review, writable.parked):
