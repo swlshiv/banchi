@@ -1170,6 +1170,60 @@ def _check_no_bare_delete_promise(checks: Checks) -> None:
                     f"{label}: the Inventory delete is never promised while it would refuse", said,
                 )
 
+    # THE SITTING HAS ENDED AND NOTHING LEADS TO A DELETE (UN-2). The words say the card stays.
+    def ended(*boxes: int) -> None:
+        for box in boxes:
+            capture_server.do_capture(capture_payload(box))
+        stale = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        with Store().write() as snapshot:
+            for card in snapshot.inventory.cards.values():
+                card.captured_at = stale
+
+    def undo_1():
+        return capture_server.do_delete_card(3, 1, cid_at(3, 1))
+
+    def remove_1():
+        return capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+
+    with isolated_home():
+        ended(3, 3, 4)
+        _move(3, 2, 4)
+        capture_server.do_capture(capture_payload(4))  # builds on the move: it can never be undone
+        said = _no_offer(checks, undo_1, "ended sitting, the move of a later card cannot be undone: Capture undo")
+        checks.ok(
+            "Card 2" in said and "cannot be undone" in said,
+            "ended sitting, a later move that cannot be undone: the refusal names that card and says so", said,
+        )
+        checks.ok(
+            re.search(r"\bstays\b", said) is not None and re.search(r"\bretire\b", said, re.IGNORECASE) is not None,
+            "ended sitting, a later move that cannot be undone: it says the card stays, and to retire it", said,
+        )
+        checks.ok(
+            "delete it on inventory" not in said.lower(),
+            "ended sitting, a later move that cannot be undone: no delete on Inventory is offered", said,
+        )
+        checks.equal((_refusal_text(remove_1) or ("",))[0], "renumber_blocked", "scope: and Inventory refuses that delete")
+
+    with isolated_home():
+        ended(3, 3)
+        _list_one_copy("3/1")
+        for where, press, code in (
+            ("Capture undo", undo_1, "undo_too_late"),
+            ("Delete on Inventory", remove_1, "card_listed"),
+        ):
+            refused = _refusal_text(press) or ("", "")
+            said = refused[1]
+            label = f"ended sitting, a listing holds the card: {where}"
+            checks.equal(refused[0], code, f"{label} refuses for the listing")
+            checks.ok(
+                "TCGplayer" in said and re.search(r"\bmark this copy sold\b", said) is not None,
+                f"{label} says the listing holds it, and to pull it or mark the copy sold", said,
+            )
+            checks.ok(
+                "leave the position alone" in said and "delete it on inventory" not in said.lower(),
+                f"{label} says to leave the card where it is, and offers no delete", said,
+            )
+
 
 def _check_refusal_reads_history_once(checks: Checks) -> None:
     """A refused delete below many moved cards reads the history no more than below few: it holds the store's lock."""
@@ -3555,6 +3609,11 @@ def check_review_answer(checks: Checks) -> None:
             "and the answer's refusal names the button that the screen draws",
             f"got {unasked!r}",
         )
+        checks.ok(
+            unasked is not None and re.search(r"\bReview\b", unasked[1]) is not None and "review list" not in unasked[1].lower(),
+            "and the answer's refusal calls the screen Review, never the review list",
+            f"got {unasked!r}",
+        )
         caught = checks.raises(
             capture_server.BadRequest,
             lambda: capture_server.do_review_answer(3, 3, dict(dict(good, cid=cid_at(3, 3)), cid=cid_at(3, 3))),
@@ -3922,6 +3981,11 @@ def check_review_answer(checks: Checks) -> None:
         checks.ok(
             gone is not None and gone[1].endswith("Reload the queue."),
             "and the undo's refusal names the button that the screen draws",
+            f"got {gone!r}",
+        )
+        checks.ok(
+            gone is not None and re.search(r"\bReview\b", gone[1]) is not None and "review list" not in gone[1].lower(),
+            "and the undo's refusal calls the screen Review, never the review list",
             f"got {gone!r}",
         )
         refusal(
