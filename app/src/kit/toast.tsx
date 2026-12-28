@@ -258,7 +258,6 @@ export function holdToast(id: number, held: boolean): void {
 export function clearToastAction(id: number): void {
   const hit = toasts.find((t) => t.id === id)
   if (hit === undefined || hit.leaving || hit.action === undefined || hit.spent === true) return
-  giveFocusBack(id, '.bn-toast > button.bn-toast-action')
   toasts = toasts.map((t) => (t.id === id ? { ...t, spent: true } : t))
   emit()
 }
