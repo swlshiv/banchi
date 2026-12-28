@@ -24,7 +24,6 @@ import type {
 import { setViewport } from './phoneSwitch'
 import { expectPressesReach, expectPressesUnder } from './noticePresses'
 import { order, payloadOf, sendSummary, stubHistoryCard } from './routeFixtures'
-import { showDoneOnly } from './ordersFilterSheet'
 import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 
 /* THE PRICING SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
@@ -3629,7 +3628,7 @@ test(title, async ({ page }) => {
   /* The size the Orders specs use: the buyer's panel is in view there. */
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { skus: () => [row()], sends: () => ({ ...SENDS_NONE, sends: [send()] }) })
-  const shipped = order({ status: 'Shipped - In Transit', open: false, terminal: true })
+  const shipped = order({ status: 'Shipped - In Transit', open: true, terminal: false })
   await page.route(/\/orders$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf([shipped], [])) }),
   )
@@ -3649,7 +3648,6 @@ test(title, async ({ page }) => {
   await expect(facts, 'precondition: the order holds two copies').toContainText(`${held} bought, not pulled`)
 
   await page.evaluate(() => void (window.location.hash = '#/orders?pullable=0'))
-  await showDoneOnly(page)
   await page.locator('.orders-index-row').first().click()
   await page.locator('main.orders .orders-manage').first().click()
   await page.locator('.orders-manage-sheet .bn-set-op').first().click()

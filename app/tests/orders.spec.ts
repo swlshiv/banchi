@@ -5540,16 +5540,17 @@ test('stand down plus Undo leaves a line closed earlier alone', async ({ page })
 })
 
 test('a shipped order that still owes a copy takes Already Shipped under This Order, then Undo', async ({ page }) => {
-  const shipped = order({ status: 'Shipped - In Transit', open: false, terminal: true })
+  const shipped = order({ status: 'Shipped - In Transit', open: true, terminal: false })
   const wire = await open(page, { orders: payloadOf([shipped], []) })
-  await showDoneOnly(page)
   await page.locator('.orders-index-row').first().click()
   await openManage(page)
   const sheet = page.locator('.orders-manage-sheet')
   const closes = () => wire.filter((one) => one.path === '/orders/close')
-  await expect(sheet.getByRole('button', { name: 'Stand down this order: canceled or refunded' }), 'a shipped order is not canceled from here').toHaveCount(0)
   const press = sheet.getByRole('button', { name: 'Stand down this order: already shipped' })
   await expect(press, 'a shipped order that owes a copy takes Already Shipped').toBeVisible()
+  /* Read after the press is drawn, so an empty sheet cannot pass the count. The order is open, and Already Shipped stands
+     alone all the same. */
+  await expect(sheet.getByRole('button', { name: 'Stand down this order: canceled or refunded' }), 'an open shipped order is not canceled from here').toHaveCount(0)
   await expect
     .soft(sheet.locator('.bn-set-group-danger'), 'the note says what the press will do, and when to use it')
     .toContainText('Ends the hold on its copies. Use this only if the card is still in the box.')
