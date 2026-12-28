@@ -1,0 +1,10 @@
+{
+  "title": "The camera and the dispenser work as one loop",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 18:35 CST, 2026-12-27, with two traces of his capture rig: he wants changes to the rig so that faults are more of a non issue and it is less buggy. Owner, earlier: the logic of the camera and of the dispenser should be intertwined.",
+  "note": "Both traces are read: 846 pushes in one sitting. The app stopped at the one CLEARED reply, which is no fault, and photographed the card on the stand twice. Five times in one stack the dispenser said END and still had cards. Three COMPLETE replies came with no card. A push that moves no card shakes the one on the stand, and the shake was saved as a new card. The fix: the dispenser tries again by itself, the camera has the last word on whether a card landed, one card is one photo, and Start works after a fault without a new Connect. The lane is camera-and-dispenser-one-loop. The camera itself runs in auto exposure and at 24 frames a second, against the setup in docs/specs/motion-trigger.md: only the owner can change that.",
+  "ask": null,
+  "order": 3,
+  "updatedAt": "2026-12-27T18:50:14-06:00"
+}

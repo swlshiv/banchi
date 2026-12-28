@@ -1749,6 +1749,54 @@ window.PICK = {
    "late": true
   },
   {
+   "id": "dec16-pricing-blind-2",
+   "screen": "Pricing, an old sketch",
+   "title": "A route through the day, one card at a time",
+   "note": "An old sketch with made-up cards. Judge the idea, not the colors.",
+   "fresh": "Five stops stand at the left, from Needs You to Send. Each card opens whole, and Enter saves its price and brings the next one.",
+   "against": "You see one card, never your list. The head takes a fifth of the window, and it explains itself in sentences.",
+   "words": {
+    "q": "feel like these pages aren't all entirely mutually excluusive? like ones more of a fast view when pricing the others' more of the thinkorswim style analysis?",
+    "d": "December 16"
+   },
+   "pics": [
+    {
+     "src": "img/dec16-pricing-blind-2-1.png",
+     "label": "Light"
+    },
+    {
+     "src": "img/dec16-pricing-blind-2-2.png",
+     "label": "Dark"
+    }
+   ],
+   "group": "Old Sketches",
+   "late": true
+  },
+  {
+   "id": "dec16-pricing-blind-3",
+   "screen": "Pricing, an old sketch",
+   "title": "A bench with five piles",
+   "note": "An old sketch with made-up cards. Judge the idea, not the colors.",
+   "fresh": "Five large tabs count the piles. The open card has its price over 90 days beside the price field, and What Goes adds up the send.",
+   "against": "The tabs and the head fill the top third. Again one card at a time, with small gray words under it.",
+   "words": {
+    "q": "maybe re try catering ur mockups in that two side direction? two fresh passes?",
+    "d": "December 16"
+   },
+   "pics": [
+    {
+     "src": "img/dec16-pricing-blind-3-1.png",
+     "label": "Light"
+    },
+    {
+     "src": "img/dec16-pricing-blind-3-2.png",
+     "label": "Dark"
+    }
+   ],
+   "group": "Old Sketches",
+   "late": true
+  },
+  {
    "id": "dec20-pricing-chat",
    "screen": "Pricing, an old sketch",
    "title": "Ask in plain words, and the rows answer",
@@ -1831,6 +1879,162 @@ window.PICK = {
    ],
    "group": "Old Sketches",
    "late": true
+  },
+  {
+   "id": "idea-divider-closeout",
+   "screen": "Capture, an idea",
+   "title": "Check at each divider",
+   "fresh": "When a section ends, Banchi says which photos to redo, and where each card lies in the tray.",
+   "against": "Left out: the checks it needs, such as blur or two cards at once, do not exist yet.",
+   "note": "An idea from November, drawn with made-up cards. I left it out, not you: press Like It and it comes back.",
+   "pics": [
+    {
+     "src": "img/idea-divider-closeout-1.png",
+     "label": "Light"
+    }
+   ],
+   "group": "Ideas I Left Out",
+   "late": true
+  },
+  {
+   "id": "idea-vault-tripwire",
+   "screen": "Pricing, an idea",
+   "title": "Price-jump hold",
+   "fresh": "A card whose price jumps comes off TCGplayer until you decide on it.",
+   "against": "Left out: it acts without a press from you.",
+   "note": "An idea from November, drawn with made-up cards. I left it out, not you: press Like It and it comes back.",
+   "pics": [
+    {
+     "src": "img/idea-vault-tripwire-1.png",
+     "label": "Light"
+    },
+    {
+     "src": "img/idea-vault-tripwire-2.png",
+     "label": "The Whole Page"
+    },
+    {
+     "src": "img/idea-vault-tripwire-3.png",
+     "label": "Dark"
+    }
+   ],
+   "group": "Ideas I Left Out",
+   "late": true
+  },
+  {
+   "id": "idea-weekly-sitting",
+   "screen": "A new screen, an idea",
+   "title": "Weekly list",
+   "fresh": "Everything that can wait stands in one list for 40 minutes a week, the most money first.",
+   "against": "Left out: whatever you skip gets a default answer, so it could list or spend without a press.",
+   "note": "An idea from November, drawn with made-up cards. I left it out, not you: press Like It and it comes back.",
+   "pics": [
+    {
+     "src": "img/idea-weekly-sitting-1.png",
+     "label": "Light"
+    },
+    {
+     "src": "img/idea-weekly-sitting-2.png",
+     "label": "The Whole Page"
+    },
+    {
+     "src": "img/idea-weekly-sitting-3.png",
+     "label": "Dark"
+    }
+   ],
+   "group": "Ideas I Left Out",
+   "late": true
+  },
+  {
+   "id": "idea-pack-witness",
+   "screen": "Orders, an idea",
+   "title": "Packing photo",
+   "fresh": "One photo of each order before it is sealed, beside each card's own photo, kept for disputes.",
+   "against": "Left out: a step more on every order, to catch a rare mistake.",
+   "note": "An idea from November, drawn with made-up cards. I left it out, not you: press Like It and it comes back.",
+   "pics": [
+    {
+     "src": "img/idea-pack-witness-1.png",
+     "label": "Light"
+    },
+    {
+     "src": "img/idea-pack-witness-2.png",
+     "label": "The Whole Page"
+    },
+    {
+     "src": "img/idea-pack-witness-3.png",
+     "label": "Dark"
+    }
+   ],
+   "group": "Ideas I Left Out",
+   "late": true
+  },
+  {
+   "id": "idea-run-witness",
+   "screen": "Review, an idea",
+   "title": "Names from the sort order",
+   "fresh": "Sorted cards get their names from their neighbors, and only the odd ones cost a paid read.",
+   "against": "Left out: it names cards it never read, and the free reader already does part of that job.",
+   "note": "An idea from November, drawn with made-up cards. I left it out, not you: press Like It and it comes back.",
+   "pics": [
+    {
+     "src": "img/idea-run-witness-1.png",
+     "label": "Light"
+    },
+    {
+     "src": "img/idea-run-witness-2.png",
+     "label": "Dark"
+    }
+   ],
+   "group": "Ideas I Left Out",
+   "late": true
+  },
+  {
+   "id": "idea-season-clock",
+   "screen": "Sales, an idea",
+   "title": "Release calendar",
+   "fresh": "Set releases and holidays stand beside your past orders, to guess how busy you will get.",
+   "against": "Left out: there is little history to guess from, and each event is typed by hand.",
+   "note": "An idea from November, drawn with made-up cards. I left it out, not you: press Like It and it comes back.",
+   "pics": [
+    {
+     "src": "img/idea-season-clock-1.png",
+     "label": "Light"
+    },
+    {
+     "src": "img/idea-season-clock-2.png",
+     "label": "The Whole Page"
+    },
+    {
+     "src": "img/idea-season-clock-3.png",
+     "label": "Dark"
+    }
+   ],
+   "group": "Ideas I Left Out",
+   "late": true
+  },
+  {
+   "id": "idea-pocket-verdict",
+   "screen": "iPhone, an idea",
+   "title": "Card-show verdict",
+   "fresh": "Point the phone at a card, and it says Buy Under $X, Pass or Too Many.",
+   "against": "Left out: it needs its own app, and you never spoke of buying at shows.",
+   "note": "An idea from November, drawn with made-up cards. I left it out, not you: press Like It and it comes back.",
+   "pics": [
+    {
+     "src": "img/idea-pocket-verdict-1.png",
+     "label": "Light"
+    },
+    {
+     "src": "img/idea-pocket-verdict-2.png",
+     "label": "The Whole Page"
+    },
+    {
+     "src": "img/idea-pocket-verdict-3.png",
+     "label": "Dark"
+    }
+   ],
+   "group": "Ideas I Left Out",
+   "late": true
   }
  ],
  "questions": [
@@ -1882,24 +2086,6 @@ window.PICK = {
      "key": "never",
      "label": "Never",
      "how": "Details open in a floating card, and nothing on the page shifts."
-    }
-   ]
-  },
-  {
-   "id": "q-side-panel",
-   "ask": "May a form still open at the side?",
-   "why": "You hate the side panel for a card's details. In October you called the box settings panel really nice.",
-   "guess": "forms",
-   "options": [
-    {
-     "key": "forms",
-     "label": "Forms and tools only",
-     "how": "Box settings and claims stay at the side. Card details never do."
-    },
-    {
-     "key": "none",
-     "label": "No side panel anywhere",
-     "how": "Forms open in the page or as a small window in the middle."
     }
    ]
   },
@@ -2031,8 +2217,8 @@ window.PICK = {
   },
   {
    "id": "under-row",
-   "name": "Details open where you press",
-   "means": "Under the row, or as a small floating card for price history. Never a side sheet.",
+   "name": "Nothing comes in from the side",
+   "means": "Details open under the row or as a small floating card. Since December 27 this holds for forms and tools too.",
    "q": "I acutally relaly hate this sidebar style popout view that banchi's become known for it's so ugly ngl",
    "d": "Dec 16"
   },

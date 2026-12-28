@@ -2,9 +2,9 @@
   "title": "Cards to Pull is drawn for a laptop and a phone",
   "status": "todo",
   "phase": "Audit: to do",
-  "why": "Owner, 16:18 CST, 2026-12-27, on the picture page: his family opens Cards to Pull on a laptop or a phone, and he never uses it himself. The app draws it for an iPad today.",
-  "note": "The final drawing of Cards to Pull has a laptop and a phone form. The records that name an iPad for it change with it.",
+  "why": "Owner, 16:18 CST, 2026-12-27, on the picture page: his family opens Cards to Pull on a laptop or a phone, and he never uses it himself.",
+  "note": "The final drawing of Cards to Pull has a laptop and a phone form. Two records name an iPad width for it (docs/DESIGN.md and D117), and they change with it. Whether the app itself draws for an iPad is not proven. Every phone-width case is off today (debt 077, `PHONE_SPECS_ON` in app/tests/phoneSwitch.ts) while his family uses a phone, so the cases of this one screen come back with it.",
   "ask": null,
   "order": 28,
-  "updatedAt": "2026-12-27T16:33:08-06:00"
+  "updatedAt": "2026-12-27T18:50:14-06:00"
 }
