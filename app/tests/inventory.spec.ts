@@ -8187,6 +8187,18 @@ for (const screen of [
 
       const others = [/^Claims,/, /^Rename,/, /^Sections,/, /^Naming,/, DANGER.Release.row, DANGER.Reclaim.row, DANGER.Delete.row]
       const tip = page.locator('.bn-icon-tip[data-tip-visible="true"]')
+      await page.evaluate(() => {
+        const probe: string[] = ((window as unknown as { probe: string[] }).probe = [])
+        const who = (node: unknown) =>
+          node instanceof Element ? `${node.className || node.tagName}`.slice(0, 30) + ':' + (node.getAttribute('aria-label') ?? '').slice(0, 8) : 'document'
+        for (const type of ['touchstart', 'pointerdown', 'pointerup', 'pointercancel', 'mousedown', 'mouseover', 'mouseout', 'focusin', 'focusout', 'click', 'scroll', 'animationend', 'resize'])
+          document.addEventListener(type, (event) => {
+            const t = event.target
+            const top = event.type === 'scroll' && t instanceof Element ? ' y=' + Math.round(t.scrollTop) : ''
+            const at = event instanceof MouseEvent ? ` @${Math.round(event.clientX)},${Math.round(event.clientY)}` : ''
+            probe.push(`${Math.round(performance.now())} ${type} ${who(t)}${top}${at}`)
+          }, true)
+      })
       for (const name of others) {
         const row = sheet.getByRole('button', { name })
         await expect(row, `${name.source} is offered while the Move is still out`).toBeDisabled()
@@ -8196,7 +8208,12 @@ for (const screen of [
           await afterPaint(page)
           await row.tap({ force: true })
         } else await row.hover()
-        await expect(tip, `${name.source} is off with no reason`).toHaveText('Wait for the Move to finish.')
+        try {
+          await expect(tip, `${name.source} is off with no reason`).toHaveText('Wait for the Move to finish.', { timeout: 3000 })
+        } catch (error) {
+          const seen = await page.evaluate(() => (window as unknown as { probe: string[] }).probe.slice(-22).join(' ; '))
+          throw new Error(`PROBE ${name.source} ${seen}`, { cause: error })
+        }
       }
       if (screen.touch) {
         await sheet.locator('.inv-sheet-title').tap()
