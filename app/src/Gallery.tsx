@@ -715,7 +715,7 @@ function HeldSpecimens() {
           Hide sold
         </HideToggle>
       </HeldSpec>
-      <HeldSpec name="held-section-pick"label="section pick" says="A section list held in hover, then in focus.">
+      <HeldSpec name="held-section-pick" label="section pick" says="A section list held in hover, then in focus.">
         <SectionPickSpecimen />
       </HeldSpec>
       <HeldSpec name="held-sort" label="sort" says="A sort control held in hover, then in focus.">
