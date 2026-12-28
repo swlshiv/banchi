@@ -363,7 +363,6 @@
         ".ff-trouble, .ff-ghost-boxed { border-radius: 14px }",
         ".ff-where { border-radius: 20px }",
         ".ff-zoom-img { border-radius: 14px }",
-        ".fulfillment-pulled, .ff-pulled { border-radius: 16px }",
         ".fulfillment-row, .ff-row { border-radius: 14px }",
         "@media (max-width: 767px) .ff-sheet { border-radius: 22px 22px 0 0 }"
       ],
@@ -417,7 +416,6 @@
         ".ff-step { font-weight: 700 }",
         ".ff-trouble, .ff-ghost-boxed { font-weight: 600 }",
         ".ff-undo { font-weight: 700 }",
-        ".ff-where-boxname b { font-weight: 700 }",
         ".ff-where-label { font-weight: 700 }",
         ".ff-zoom-hint { font-weight: 600 }",
         ".fulfillment .bn-btn.ff-undo, .fulfillment .bn-btn.ff-done-undo { font-weight: 700 }",

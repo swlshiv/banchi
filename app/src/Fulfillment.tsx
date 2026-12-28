@@ -30,7 +30,6 @@ import {
   getInventoryBox,
   getOrders,
   markSold,
-  photoUrl,
   previewUrl,
   placeSentence,
   positionLabel,
@@ -113,8 +112,10 @@ const NOT_SOLD = 'not_sold'
 /** What a receipt says of a card that is off his list with no sale of his. A read that shows it on hand drops those
  *  words. */
 const SOLD_SAID = 'Already sold.'
-/** What a receipt says of a press with no answer on a card that is not known to be sold. */
-const UNCONFIRMED_SAID = 'Sale not confirmed.'
+/** What a receipt says of a press with no answer on a card that is not known to be sold, and what follows it. The
+ *  receipt names the card once, above these words. */
+const UNCONFIRMED_SAID = 'The sale was not confirmed.'
+const MARK_AGAIN = 'If that card is still listed, mark it sold again.'
 /** `POST /orders/pull`'s own refusals: the copy is already on the ledger, or the list he is
  *  looking at no longer describes the store. */
 const ALREADY_PULLED = 'copy_already_pulled'
@@ -146,7 +147,7 @@ const RETIRED_WORDS = 'This card is no longer for sale. Put it back where you fo
  *  others wrote nothing. `retired` and `needless` are refused for good. */
 type Why = 'unconfirmed' | 'unsaved' | 'changed' | 'retired' | 'needless'
 const WHAT_HAPPENED = {
-  unconfirmed: 'The store did not confirm the sale.',
+  unconfirmed: UNCONFIRMED_SAID,
   unsaved: 'Nothing was saved.',
   changed: 'The list has changed since it was opened.',
 } as const
@@ -1010,20 +1011,25 @@ function clearToRead(box: { top: number; bottom: number; left: number; right: nu
 /** The gap this screen keeps between two things a finger presses. */
 const TARGET_GAP = 12
 
-/** A Pull just above the receipt sheet leaves the button it brings behind the sheet. The page scrolls until that button
- *  is clear of what floats over it, and never so that the button takes the Pull's own spot: a second tap there would sell
- *  the card. Where the only clear spot is under the pinned bar, the page stays. */
-function scrollClear(cell: Element | null, pull: DOMRect): void {
-  const slot = cell?.querySelector('.ff-step2, .ff-sale-wait')
-  const button = slot?.querySelector('button')
-  if (!slot || !button) return
+/** A Pull can leave the button it brings below the window or behind the receipt sheet, and a failed sale's receipt can
+ *  cover the button its words tell him to press. The page scrolls until that button is in the window and clear of what
+ *  floats over it, and never so that it takes the spot of the Pull just pressed (`pull`): a second tap there would sell
+ *  the card. Where the only clear spot is under the pinned bar, the page stays. With no Pull, a button that starts below
+ *  the window is one he has scrolled away from, and the page stays too. */
+function scrollClear(cell: Element | null, pull?: DOMRect): void {
+  const button = cell?.querySelector('.ff-step2 button, .ff-sale-wait button, .ff-step')
+  if (!button) return
+  const slot = button.closest('.ff-step2, .ff-sale-wait') ?? button
   const box = button.getBoundingClientRect()
+  if (pull === undefined && box.top >= window.innerHeight) return
   const over = floating().filter((float) => float.left < box.right && float.right > box.left)
-  const hidden = box.bottom + TARGET_GAP - Math.min(...over.map((float) => float.top))
+  const hidden = box.bottom + TARGET_GAP - Math.min(window.innerHeight, ...over.map((float) => float.top))
   if (hidden <= 0) return
+  let by = hidden
   /* Short of the Pull's spot where that is enough, else wholly above it. */
-  const short = slot.getBoundingClientRect().top - hidden >= pull.bottom + TARGET_GAP
-  const by = short ? hidden : Math.max(hidden, box.bottom + TARGET_GAP - pull.top)
+  if (pull !== undefined && slot.getBoundingClientRect().top - hidden < pull.bottom + TARGET_GAP) {
+    by = Math.max(hidden, box.bottom + TARGET_GAP - pull.top)
+  }
   if (box.top - by < (document.querySelector<HTMLElement>('.ff-bar')?.offsetHeight ?? 0)) return
   window.scrollBy({ top: by, behavior: 'instant' })
 }
@@ -1056,8 +1062,8 @@ function named(card: Sellable): string {
 /** A failed sale said on a receipt, which stays while he presses on. The sentences name the card, because another
  *  card's sale button may be on screen, and name no button the card may not show. `offer` is read for a changed list.
  *  `resold` is an Undo refused because the card was sold again since: it stands on that card's own receipt or row,
- *  which names the card. */
-function sheetWords(why: Why | 'resold', who: string, searching = false, offer: Offer = 'pull'): string {
+ *  which names the card. A press with no answer is worded apart (`MARK_AGAIN`, `alsoUnconfirmed`). */
+function sheetWords(why: Exclude<Why, 'unconfirmed'> | 'resold', who: string, searching = false, offer: Offer = 'pull'): string {
   if (why === 'resold') return 'This card was sold again, so it was not put back.'
   const first = who.charAt(0).toUpperCase() + who.slice(1)
   const back = 'put that card back where you found it.'
@@ -1068,13 +1074,14 @@ function sheetWords(why: Why | 'resold', who: string, searching = false, offer: 
     if (offer !== 'pull') return `${WHAT_HAPPENED.changed} Nothing was saved for ${who}.${NEXT_STEP[offer]}`
     return `${WHAT_HAPPENED.changed} If ${who} is still on Cards to Pull, press Pull. If not, ${back}`
   }
-  const what = why === 'unconfirmed' ? `The store did not confirm the sale of ${who}.` : `Nothing was saved for ${who}.`
-  return `${what} If that card is still listed, mark it sold again.`
+  return `Nothing was saved for ${who}. If that card is still listed, mark it sold again.`
 }
 
 /** A press with no answer, said on a receipt that is about another card. */
 function alsoUnconfirmed(card: Sellable): string {
-  return sheetWords('unconfirmed', named(card))
+  /* A card with no name is already called by its place. */
+  const which = card.name === NO_NAME ? 'that card' : `the card at ${sayPlace(card.place)}`
+  return `The sale of ${called(card)} was not confirmed. If ${which} is still listed, mark it sold again.`
 }
 
 /** The receipt for a sale that came to nothing. */
@@ -1083,7 +1090,7 @@ function missedSale(card: Sellable, why: Why, searching = false): Omit<Sale, 'da
     card,
     said: why === 'unconfirmed' ? UNCONFIRMED_SAID : 'Not sold.',
     canUndo: false,
-    note: sheetWords(why, called(card), searching),
+    note: why === 'unconfirmed' ? MARK_AGAIN : sheetWords(why, called(card), searching),
     receiptOnly: true,
     missed: { why, searching },
   }
@@ -1143,7 +1150,9 @@ function underWords(sale: Sale, offer: Offer): string {
     if (maybe.length > 0) maybe.push('Ask for help if it is wrong.')
     return [...maybe, ...open.map(alsoUnconfirmed)].join(' ')
   }
-  return sale.missed === undefined ? '' : sheetWords(sale.missed.why, named(sale.card), sale.missed.searching, offer)
+  if (sale.missed === undefined) return ''
+  const { why, searching } = sale.missed
+  return why === 'unconfirmed' ? alsoUnconfirmed(sale.card) : sheetWords(why, named(sale.card), searching, offer)
 }
 
 /** His press got no answer, and the card now shows sold. Nothing says whose press sold it: no Undo, which could
@@ -1172,7 +1181,7 @@ function unconfirmedSales(card: Sellable, also: readonly Sellable[]): Omit<Sale,
     card,
     said: UNCONFIRMED_SAID,
     canUndo: false,
-    note: [sheetWords('unconfirmed', called(card)), ...also.map(alsoUnconfirmed)].join(' '),
+    note: [MARK_AGAIN, ...also.map(alsoUnconfirmed)].join(' '),
     receiptOnly: true,
     speaksOf: { sold: [], open: [...also, card] },
     missed: { why: 'unconfirmed', searching: false },
@@ -1208,9 +1217,9 @@ const WAIT_ROOM = (
 /* ONE CELL HOLDS EVERY FACE OF THE SALE, AND IT IS AS TALL AS ITS TALLEST FROM THE FIRST PAINT (D313). The unseen room
  * under the live face is drawn by CSS from `data-words`, so it puts no words and no button in the page. THE TWO STEPS
  * NEVER SHARE A SPOT: in the cell, "Pulled." stands where "Pull" was, "Mark it sold" arrives below it, and Try Again
- * below that. Where the button is covered, `scrollClear` moves the page until the button stands wholly above Pull's
- * spot, or a little with the button still below that spot, or not at all where no clear spot is free. In all three the
- * second tap of a double-tap does not land on the sale. */
+ * below that. Where the button is below the window or covered, `scrollClear` moves the page until the button stands
+ * wholly above Pull's spot, or a little with the button still below that spot, or not at all where no clear spot is
+ * free. In all three the second tap of a double-tap does not land on the sale. */
 function SaleCell({
   cellKey,
   face,
@@ -1766,6 +1775,8 @@ export function Fulfillment() {
       setRefused(new Map())
       setPhotoReady(null)
       setLateKey(orders === null ? card.key : null)
+      /* The card is a new view, opened at its top: the list's scroll would leave Back flush against the window. */
+      window.scrollTo({ top: 0, behavior: 'instant' })
     },
     [orders],
   )
@@ -2329,6 +2340,13 @@ export function Fulfillment() {
       ? sheetWords('changed', called(sale.card), sale.missed.searching, offerOf(sale.card))
       : sale.note
 
+  /* A failed sale's receipt tells him to press a button it can land on top of. */
+  const missed = newest?.missed
+  const missedKey = newest?.card.key
+  useLayoutEffect(() => {
+    if (missed !== undefined) scrollClear(document.querySelector(`[data-cell="${missedKey}"]`))
+  }, [missed, missedKey])
+
   /* ---- the receipt sheet ------------------------------------------------------------- */
   /* ONE RECEIPT AT A TIME (the Opus review round's finding #1): the prior draft drew every
    * standing sale here, forever — the comment claimed `Done`'s own list "carried the rest",
@@ -2340,9 +2358,13 @@ export function Fulfillment() {
   const sheet =
     newest === null ? null : (
       <div className="ff-sheet" role="status" aria-live="polite" ref={sheetNode}>
-        <div className="fulfillment-panel ff-receipt" key={newest.card.key}>
+        <div
+          className="fulfillment-panel ff-receipt"
+          key={newest.card.key}
+          data-queued={newest.canUndo && queued?.key === newest.card.key ? 'true' : undefined}
+        >
           <span className="ff-receipt-icon" data-tone={newest.canUndo ? 'ok' : 'note'}>
-            {newest.canUndo ? <CheckMark /> : <Icon name="info" size={24} />}
+            {newest.canUndo ? <CheckMark /> : <Icon name={newest.missed === undefined ? 'info' : 'alert'} size={24} />}
           </span>
           <div className="ff-receipt-text">
             <p className="fulfillment-say ff-receipt-said">{newest.said}</p>
@@ -2378,8 +2400,8 @@ export function Fulfillment() {
               Undo
             </Button>
           )}
-          {/* THE WORDS OF A QUEUED UNDO (D329), in the strip the X already keeps above the receipt: out of the flow, so the
-              sheet does not grow on the press (D313). */}
+          {/* THE WORDS OF A QUEUED UNDO (D329), where the receipt's first line stands: out of the flow, so the sheet does
+              not grow on the press (D313). */}
           {!newest.canUndo || queued?.key !== newest.card.key ? null : (
             <QueuedNote id="ff-queued-note-sheet">{sayQueued(wordsFor(queued.ahead))}</QueuedNote>
           )}
@@ -2513,7 +2535,6 @@ export function Fulfillment() {
     wide = true
     const between = placeSentence(chosen.where ?? undefined)
     const showBar = chosen.where !== null && chosen.where.located !== false
-    const boxName = chosen.where?.box_name ?? null
     const unloaded = photoMissing === chosen.key
     const missing = previewUrl(chosen.box, chosen.index, chosen) === null || unloaded
     const forOrder = chosen.order
@@ -2563,7 +2584,7 @@ export function Fulfillment() {
                 </button>
                 <p className="fulfillment-say ff-photo-hint">
                   <Icon name="search" size={20} />
-                  Tap the photo to see it bigger.
+                  Press the photo to see it bigger.
                 </p>
               </>
             )}
@@ -2597,11 +2618,6 @@ export function Fulfillment() {
             <p className="fulfillment-place fulfillment-place-large ff-place">
               <PlaceText label={chosen.place} />
             </p>
-            {boxName === null ? null : (
-              <p className="fulfillment-say ff-where-boxname">
-                The box is labeled <b>{boxName}</b>.
-              </p>
-            )}
             {!showBar || chosen.where === null ? null : (
               <div className="ff-where-bar">
                 <PositionBar place={chosen.where} persona="fulfiller" />
@@ -2770,13 +2786,13 @@ export function Fulfillment() {
       )
     } else {
       /* B23: the count lives in the sticky bar with the search (`countFigure`); only the
-         unlocated warning stays here, in the page. */
+         Not in Boxes warning stays here, in the page. */
       countFigure = countOf(totalWanted)
       today =
         shortfallCount === 0 ? null : (
           <p className="fulfillment-say ff-today-warn">
             <Icon name="alert" size={18} className="ff-today-warn-icon" />
-            {shortfallCount.toLocaleString()} unlocated
+            {shortfallCount.toLocaleString()} Not in Boxes
           </p>
         )
     }
@@ -2790,8 +2806,8 @@ export function Fulfillment() {
 
         <div className="ff-bar">
         {/* The track is always drawn, so the search sits in the same box whether the count is
-            loading, absent, hidden by a search, or five digits long. */}
-        <div className="ff-count-track">{hunting ? null : countFigure}</div>
+            loading, absent, or five digits long. It stays while he searches. */}
+        <div className="ff-count-track">{countFigure}</div>
         <div className="ff-search" data-clear={hunting ? 'true' : 'false'}>
           {/* No autoFocus: a software keyboard would cover the first thing he reads.
               F5 verbiage cut (row 191) deleted the worked-example placeholder ("For example,
@@ -2853,19 +2869,22 @@ export function Fulfillment() {
                 <ul className="ff-done-list">
                   {group.rows.map((sale) => (
                     <li className="ff-done-row" key={sale.card.key} data-sale={sale.card.key} tabIndex={-1}>
-                      <span className="fulfillment-say ff-done-name">{sale.card.name}</span>
-                      {/* D218: found beyond the reader's own list — `sale.card.place` is the
-                          server's raw label off a variable, so the reader's plain-string scan
-                          never saw the dot in it. Same string, same register; the seam is CSS
-                          now. */}
-                      <span className="fulfillment-say ff-done-place">
-                        {placeWordsOf(sale.card.place).map((part, at) => (
-                          <span key={at}>{part}</span>
-                        ))}
-                      </span>
-                      {sale.card.order === null ? null : (
-                        <span className="fulfillment-say ff-done-order">Order {sale.card.order.number}</span>
-                      )}
+                      {/* The words wrap among themselves, so Undo keeps the end of the row. */}
+                      <div className="ff-done-what">
+                        <span className="fulfillment-say ff-done-name">{sale.card.name}</span>
+                        {/* D218: found beyond the reader's own list — `sale.card.place` is the
+                            server's raw label off a variable, so the reader's plain-string scan
+                            never saw the dot in it. Same string, same register; the seam is CSS
+                            now. */}
+                        <span className="fulfillment-say ff-done-place">
+                          {placeWordsOf(sale.card.place).map((part, at) => (
+                            <span key={at}>{part}</span>
+                          ))}
+                        </span>
+                        {sale.card.order === null ? null : (
+                          <span className="fulfillment-say ff-done-order">Order {sale.card.order.number}</span>
+                        )}
+                      </div>
                       {!sale.canUndo ? null : (
                         <Button
                           className="ff-done-undo"
@@ -2983,7 +3002,7 @@ export function Fulfillment() {
                 </h2>
                 <p className="fulfillment-say ff-browse-lede">
                   {count(cards.length, 'card is', 'cards are')} in {count(boxes.length, 'box', 'boxes')}
-                  . Tap a box to see what is in it.
+                  . Press a box to see what is in it.
                 </p>
                 <div className="ff-boxes">
                   {boxes.map((group, at) => {
@@ -3061,11 +3080,11 @@ export function Fulfillment() {
       >
         <img
           className="ff-zoom-img"
-          /* The whole photograph, uncropped: zoom is where the crop is checked. */
-          src={photoUrl(chosen.box, chosen.index, chosen) ?? undefined}
+          /* The card view's own crop at full size, so the card itself gets bigger and not the tray around it. */
+          src={previewUrl(chosen.box, chosen.index, chosen) ?? undefined}
           alt={`The card in ${sayPlace(chosen.place)}, bigger`}
         />
-        <span className="fulfillment-say ff-zoom-hint">Tap anywhere to go back.</span>
+        <span className="fulfillment-say ff-zoom-hint">Press anywhere to go back.</span>
       </button>
     ) : null
 
