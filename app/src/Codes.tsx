@@ -388,7 +388,7 @@ export function Codes() {
        whole ledger down with it. A failed re-read keeps the list it had rather than emptying
        one that was good a second ago. */
     const boxesRead = getBoxes()
-      .then((summary) => setBoxes(boxesMostRecentFirst(summary.boxes)))
+      .then((summary) => setBoxes([...summary.boxes].sort((a, b) => boxTitle(a.name, a.box).localeCompare(boxTitle(b.name, b.box), undefined, { numeric: true }))))
       .catch(() => setBoxes((held) => held ?? []))
     try {
       const [ledgerNext, lotsNext] = await Promise.all([getCodes(), getLots()])
