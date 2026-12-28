@@ -592,7 +592,6 @@ function FailureSpecimens() {
         <div className="kit-row">
           <ReloadButton busy={reloading} onReload={() => pulse(setReloading)} hotkey={false} />
           <ReloadButton busy onReload={noop} hotkey={false} />
-          <ReloadButton busy="queued" onReload={noop} hotkey={false} />
         </div>
       </Spec>
       <Spec name="failure-notice" label="failure notice: a retry and a refusal" says="A failure that may pass, and one that will not.">
@@ -708,9 +707,6 @@ function HeldSpecimens() {
       <HeldSpec name="held-hide-toggle" label="hide toggle" says="A hide toggle held in hover, then in focus.">
         <HideToggle checked={false} onChange={noop}>
           Hide sold
-        </HideToggle>
-        <HideToggle checked={false} onChange={noop} note="4 ready" block>
-          Not Promo
         </HideToggle>
       </HeldSpec>
       <HeldSpec name="held-section-pick" label="section pick" says="A section list held in hover, then in focus.">
@@ -1559,7 +1555,6 @@ export function Gallery() {
                     none="No choice would settle another card."
                     groups={[]}
                     facts={[]}
-                    disabled
                   />
                 </div>
               </Spec>
