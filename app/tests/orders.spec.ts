@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page, type Request, type Route } from 
 import { sealEveryTest, covered, raiseRefusal, settleAnimations, stubStore, unloadPrevented } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
 import { afterPaint, settleMotion } from './motionSettled'
-import { closeFilters, openFilters, pickFacet, showDoneOnly } from './ordersFilterSheet'
+import { closeFilters, expectFilterRowsLineUp, openFilters, pickFacet, showDoneOnly } from './ordersFilterSheet'
 import { recordSent } from './wireOrder'
 
 /** A real, tiny image `route.fulfill` can hand back for a photo read — `inventory.spec.ts`'s
@@ -4596,6 +4596,18 @@ test('each control narrows; they compose', async ({ page }) => {
   await expect(page.locator('.orders-index-row')).toHaveCount(1)
   await expect(page.locator('.orders-index-row')).toContainText('Alice')
 })
+
+for (const width of [1440, 820]) {
+  test(`the rows of the Orders filter window line up, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await open(page, { orders: threeBuyerPayload() })
+    const trigger = page.locator(`${VIEW} .bn-filterbar-trigger`)
+    const barHeight = await trigger.evaluate((el) => el.getBoundingClientRect().height)
+    const body = await openFilters(page)
+    await settleMotion(page)
+    await expectFilterRowsLineUp(body, barHeight, 2)
+  })
+}
 
 test('the filter bar clears the 40px thumb floor at phone width', async ({ page }) => {
   await setViewport(page, { width: 390, height: 900 })

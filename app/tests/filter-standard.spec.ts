@@ -97,3 +97,26 @@ for (const theme of ['light', 'dark'] as const) {
     })
   }
 }
+
+/* Outside the filter window a hide toggle is as wide as its words, and its count follows them. */
+for (const width of [1440, 820]) {
+  test(`a hide toggle outside the filter window hugs its words and its count, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await page.goto(PAGE)
+    await expect(page.locator('[data-kit-filters]')).toBeVisible()
+    await settleFonts(page)
+    const toggle = page.locator('[data-specimen="HideToggle"] .bn-hidetoggle').first()
+    const at = await toggle.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const rect = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
+      return {
+        lead: rect('.bn-hidetoggle-mark').left - box.left,
+        wordsGap: rect('.bn-hidetoggle-count').left - rect('.bn-hidetoggle-label').right,
+        tail: box.right - rect('.bn-hidetoggle-count').right,
+      }
+    })
+    expect.soft(at.lead, 'the mark no longer starts the toggle').toBeLessThanOrEqual(14)
+    expect.soft(at.wordsGap, 'the count no longer follows the words').toBeLessThanOrEqual(8)
+    expect.soft(at.tail, 'the toggle is wider than its words and count').toBeLessThanOrEqual(14)
+  })
+}
