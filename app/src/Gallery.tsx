@@ -306,6 +306,7 @@ const TEXT_ROLES: readonly { cls: string; name: string; sample: string }[] = [
   { cls: 'bn-fs-sm', name: 'Metadata size, 12px', sample: 'Box One and Box Two' },
   { cls: 'bn-fs-xs', name: 'Smallest fact size, 11px', sample: '40 Cards, Dec 27' },
   { cls: 'bn-plain', name: 'Plain, a fact inside a colored note: ink', sample: 'Section 3 has 41 cards.' },
+  { cls: 'bn-ok-ink', name: 'Success ink, the tick of a finished job', sample: 'All 3 Sold' },
 ]
 
 const TYPE_SCALE: readonly { token: string; px: number; role: string }[] = [
@@ -2065,9 +2066,12 @@ export function Gallery() {
               <Spec name="photo-pending" label="photo, pending" says="Card photo frames still waiting for an answer.">
                 <div className="kit-row">
                   <CardThumb src={null} alt="Abra" size="sm" pending />
-                  <CardThumb src={null} alt="Abra" size="md" pending />
+                  <CardThumb src={null} alt="Abra" size="md" pending busy />
                   <CardThumb src={null} alt="Abra" size="lg" pending />
                 </div>
+              </Spec>
+              <Spec name="photo-pending-still" label="photo, pending and not marked busy" says="A blank card frame that no read is sure to fill.">
+                <CardThumb src={null} alt="Abra" size="md" pending busy={false} />
               </Spec>
               <Spec name="pick-states" label="pick list, empty and long words" says="A list with no choices, and a long choice.">
                 <Select label="Set" value={null} options={[]} onChange={noop} />
