@@ -9904,10 +9904,27 @@ test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why no
 
   /* "Nothing was sent" is filed with the card's words, so the next words about that card take its place. */
   failing = false
+  /* The newer sale's undo answer is held, so the walk's state while that Undo is out is the same at every speed. */
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route(/\/orders\/pull$/, async (route) => {
+    const body = route.request().postDataJSON() as { undo?: boolean } | null
+    if (body?.undo !== true) return route.fallback()
+    wire.push({ method: route.request().method(), path: new URL(route.request().url()).pathname, body })
+    await held
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SPARE_PULL) })
+  })
+  /* This plan is fixed and lists a sold copy as on hand, so the re-read after the newer sale draws Mark Sold on its row
+     while that sale stands. The row therefore cannot say that an Undo is answered. */
+  await expect(
+    page.locator(`${CURRENT_PICK} .card-locations-row`).nth(1).getByRole('button', { name: /^Mark Sold/ }),
+    'control: the walk has read its plan again since the newer sale',
+  ).toBeVisible()
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('u')
   await expect.poll(() => undoCalls(wire), { message: 'control: U undoes the newer sale' }).toBe(2)
-  await expect(page.locator(`${CURRENT_PICK} .card-locations-row`).nth(1).getByRole('button', { name: /^Mark Sold/ }), 'control: that Undo is answered').toBeVisible()
+  answer()
+  await expect(page.locator('.bn-toast:not([data-leaving])', { hasText: 'Pull undone' }), 'control: that Undo is answered').toBeVisible()
   await page.keyboard.press('u')
   await expect.poll(() => undoCalls(wire), { message: 'control: U then undoes the older sale' }).toBe(3)
   await expect(nothing, '"Nothing was sent" still stands after its card was put back').toHaveCount(0, { timeout: 3000 })
