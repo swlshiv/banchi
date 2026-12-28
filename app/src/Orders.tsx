@@ -3223,7 +3223,6 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         storeFailed={storeFailed}
         onRereadStore={() => {
           void rereadStore()
-          rereadWalk()
         }}
         failure={failure}
         /* The open Add Orders sheet says a failure itself, an expired sign-in too, so the page behind says nothing. */
