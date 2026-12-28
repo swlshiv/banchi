@@ -1291,11 +1291,12 @@ export function BoxBrowse({
     }
   }, [chooserActive])
 
+  /* The answer's copies by store key. */
   const matched = useMemo(() => {
     if (results === null) return null
-    const keys = new Set<string>()
-    for (const group of activeGroups) for (const copy of group.copies) keys.add(copy.key)
-    return keys
+    const copies = new Map<string, SearchCopy>()
+    for (const group of activeGroups) for (const copy of group.copies) copies.set(copy.key, copy)
+    return copies
   }, [results, activeGroups])
 
   /* Filtered only when there is an answer to filter by. D213's facet filter is a SEPARATE
@@ -1552,8 +1553,12 @@ export function BoxBrowse({
      is filtered yet. Measured on the owner's screenshot: `departedHere` (the old count) read 6,
      one just-sold row stayed drawn under the selection exception, and only 5 left the shelf. */
   const hiddenBySold = useMemo(() => onShelf.length - visible.length, [onShelf, visible])
-  /* The open box's two figures count by the box list's rule, so its line and its row agree. */
-  const counted = (row: Row) => countedMatch(row.card.state, hasDeparted(row.card), hideSold)
+  /* The open box's two figures count each card by the search answer's copy, as the box list does, so its line and its
+     row agree. The box's own cards can be newer than the answer: a sale reads them again and not the answer. */
+  const counted = (row: Row) => {
+    const copy = matched?.get(row.key)
+    return copy !== undefined && countedMatch(copy.state, copyDeparted(copy), hideSold)
+  }
   const matchCount = inQuery.filter(counted).length
   const hereCount = visible.filter(counted).length
 
