@@ -2045,6 +2045,9 @@ export function Gallery() {
                   <CardThumb src={null} alt="Abra" size="lg" pending />
                 </div>
               </Spec>
+              <Spec name="photo-pending-still" label="photo, blank with nothing to wait for" says="A blank card frame that no read is sure to fill.">
+                <CardThumb src={null} alt="Abra" size="md" pending busy={false} />
+              </Spec>
               <Spec name="pick-states" label="pick list, empty and long words" says="A list with no choices, and a long choice.">
                 <Select label="Set" value={null} options={[]} onChange={noop} />
                 <Select
