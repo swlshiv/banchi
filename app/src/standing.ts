@@ -231,7 +231,7 @@ export function emptySendTitle(empty: EmptySend): string {
   }
   if (live > 0) {
     /* A card's name may hold a comma, so semicolons set the names apart, as the server's `_named_cards` does. */
-    const names = empty.live_names.slice(0, 5).join('; ') + (empty.live_names.length > 5 ? `; and ${empty.live_names.length - 5} more` : '')
+    const names = empty.live_names.slice(0, 5).join('; ') + (empty.live_names.length > 5 ? ` and ${empty.live_names.length - 5} more` : '')
     said.push(`TCGplayer already had every copy of ${live} ${live === 1 ? 'card' : 'cards'}${names ? ` (${names})` : ''}.`)
   }
   if (capped > 0) {
