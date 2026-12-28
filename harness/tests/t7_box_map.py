@@ -3023,6 +3023,23 @@ def check_empty_section_starts(checks: Checks) -> None:
             "(f) control, a middle card: the next capture goes behind the divider, as card 3",
         )
 
+    # The same for the NEWEST card: its removal releases the number, so the divider must not count its place.
+    with isolated_home():
+        capture_server.do_create_box(dict(box=1, name="A"))
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(1))
+        capture_server.do_open_section(1, dict())
+        capture_server.do_remove_card(1, 3, {"cid": cid_at(1, 3)})
+        checks.equal(
+            last(capture_server.do_boxes()["boxes"][0]), (2, 2, 3, 0),
+            "(f) the newest card removed after S: the empty last section starts at the next card, 3",
+        )
+        capture_server.do_capture(capture_payload(1))
+        checks.equal(
+            last(capture_server.do_boxes()["boxes"][0]), (3, 2, 3, 1),
+            "(f) control, the newest card: the next capture goes behind the divider, as card 3",
+        )
+
 
 def check_s_refuses_empty_last_section(checks: Checks) -> None:
     """S refuses while the last section holds no card ON HAND, so two empty sections in a row
