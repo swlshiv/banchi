@@ -960,9 +960,18 @@ function unsavedRefusal(outcome: Unsaved, label: string | null, at: string, thin
  *  joins them. */
 function joined(prev: Refusal | null, next: Refusal): Refusal {
   if (prev?.sticky !== true) return next
-  const linesOf = (said: Refusal) => said.lines ?? [said.failure.message]
-  const lines = [...linesOf(prev), ...linesOf(next)]
-  return { ...next, sticky: true, stale: true, lines, failure: { ...next.failure, message: lines.join(' ') } }
+  const parts = [...(prev.parts ?? [prev]), { ...next, sticky: true }]
+  const lines = parts.flatMap((part) => part.lines ?? [part.failure.message])
+  return { ...next, sticky: true, stale: true, parts, lines, failure: { ...next.failure, message: lines.join(' ') } }
+}
+
+/** The held notice once the Undo of the recent answer `key` is pressed again. What that Undo said before goes, since
+ *  this press says what became of it, and every other line stays. */
+function withoutUndo(prev: Refusal | null, key: string): Refusal | null {
+  if (prev?.sticky !== true) return null
+  const parts = prev.parts ?? [prev]
+  const kept = parts.filter((part) => part.undoOf !== key)
+  return kept.length === parts.length ? prev : kept.reduce<Refusal | null>(joined, null)
 }
 
 /** `name` is the name Inventory holds for the card, as the server sent it with the write, so its search finds
@@ -1005,6 +1014,10 @@ type Refusal = {
   lines?: readonly string[]
   /** A press does not take it off: one could take it off unread, or nothing else records it. */
   sticky?: boolean
+  /** The recent answer whose Undo this says. */
+  undoOf?: string
+  /** The notices a held one was joined from. */
+  parts?: readonly Refusal[]
   /** The queues did not load. */
   load?: boolean
 }
@@ -1607,8 +1620,8 @@ export function ReviewQueue() {
         const unnamed = save.positions.length === 1 && !namesCardPlace(refusal.failure.message)
         const failure = unnamed ? { ...refusal.failure, message: `${kept.rows[0]?.entry.label}: ${refusal.failure.message}` } : refusal.failure
         /* Held until he dismisses it where a press could take it off unread, or where the card does not come back, so
-           nothing else records it. */
-        const sticky = !counted || !back || writesInLine(LINE) > 1
+           nothing else records it. A group whose check he has left is one he has pressed past. */
+        const sticky = !counted || !back || !mine || writesInLine(LINE) > 1
         setRefusal((prev) => joined(prev, { ...refusal, failure, sticky }))
       }
     }
@@ -1732,7 +1745,10 @@ export function ReviewQueue() {
   const undoNow = useCallback(
     (receipt: Receipt, unasked: () => boolean): Promise<void> => {
       /* A notice not yet read stays: this reversal can run long after the press that asked for it. */
-      setRefusal((prev) => (prev?.sticky === true ? prev : null))
+      setRefusal((prev) => withoutUndo(prev, receipt.key))
+      /* He takes answers while a reversal is out, so what it says is held: the next press could take it off unread, and
+         nothing else records that the answer still stands. */
+      const tell = (notice: Refusal) => setRefusal((prev) => joined(prev, { ...notice, sticky: true, undoOf: receipt.key }))
 
       const walk = async () => {
         const reversed: string[] = []
@@ -1860,14 +1876,13 @@ export function ReviewQueue() {
               stale: true,
               lines,
             }
-            setRefusal((prev) => joined(prev, notice))
+            tell(notice)
           } else if (one) {
             const here = saidHere(first.failure, first.label)
-            const notice: Refusal = { failure: { ...here, message: [...cameBack, said(here.message)].join(' ') }, at: first.label }
-            setRefusal((prev) => joined(prev, notice))
+            tell({ failure: { ...here, message: [...cameBack, said(here.message)].join(' ') }, at: first.label })
           } else {
             const each = failures.map(({ label, failure }) => placed(label, saidHere(failure, label).message))
-            const notice: Refusal = {
+            tell({
               failure: {
                 code: 'group_undo_incomplete',
                 message: [...cameBack, ...each].join(' '),
@@ -1875,14 +1890,10 @@ export function ReviewQueue() {
               },
               at: null,
               stale: failures.some(({ failure }) => STALE_CODES.has(failure.code)),
-            }
-            setRefusal((prev) => joined(prev, notice))
+            })
           }
         })
-        .catch((err: unknown) => {
-          const notice: Refusal = { failure: describeFailure(err), at: receipt.label }
-          setRefusal((prev) => joined(prev, notice))
-        })
+        .catch((err: unknown) => tell({ failure: describeFailure(err), at: receipt.label }))
     },
     [putBack, bringBack, count, commitReceipts],
   )
