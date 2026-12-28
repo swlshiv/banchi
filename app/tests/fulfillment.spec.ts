@@ -236,6 +236,10 @@ const PHOTO_SVG =
   '<rect width="90" height="160" fill="#e6e7ea"/>' +
   '<rect x="6" y="10" width="78" height="120" fill="#52555b"/></svg>'
 
+/* The `crop=card` answer: the card alone, in a card's own shape. */
+const CARD_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"><rect width="63" height="88" fill="#52555b"/></svg>'
+
 /** Sales the page recorded, in order, so a test can assert what the screen actually sent.
  *
  *  `undo` is the field `server/capture_server.py:do_mark_sold` reads: `{}` records a sale and
@@ -477,6 +481,8 @@ type Mood = {
   uncounted?: string
   /** A request for the whole photo file (no `width`) 404s, and each one is counted in `refusedPhotos`. */
   noWholePhoto?: boolean
+  /** `crop=card` answers a card-shaped picture, unlike the whole tray photo. */
+  croppedPhoto?: boolean
   refusedPhotos?: number
   /** Copies sold HERE since the store's last reading of `live` (D115). The instrument for the
    *  one sentence this view gained: his count is the estimate, so it moves the moment a copy
@@ -1039,6 +1045,10 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
   })
 
   await page.route(/\/photo\/(\d+\/\d+|by-card\/[0-9a-f]+)(\?.*)?$/, async (route) => {
+    if (mood.croppedPhoto === true && new URL(route.request().url()).searchParams.get('crop') === 'card') {
+      await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: CARD_SVG })
+      return
+    }
     const whole = mood.noWholePhoto === true && !new URL(route.request().url()).searchParams.has('width')
     if (whole) mood.refusedPhotos = (mood.refusedPhotos ?? 0) + 1
     if (mood.noPhoto === true || whole) {
@@ -3138,7 +3148,8 @@ test('a card an order is waiting for still says which order, opened from a box',
  * asserts nothing here routes him off this screen. */
 test('a SKU the boxes cannot fill at all gets a count, not a dead end', async ({ page }) => {
   await openList(page, [], { orders: ORDER_WITH_ELSEWHERE, plan: ORDER_WITH_ELSEWHERE_PLAN })
-  await expect(view(page)).toContainText('8 unlocated')
+  await expect(view(page)).toContainText('8 Not in Boxes')
+  await expect(view(page), 'a second word for Not in Boxes').not.toContainText(/unlocated/i)
   await battery(page, 'order with a shortfall SKU')
 })
 
@@ -5764,21 +5775,25 @@ test('an owed card with a copy that has no place draws, says it cannot be shown,
   await expect(unplaced.getByRole('button', { name: 'Pull' }), 'a copy he cannot find offers Pull').toHaveCount(0)
 })
 
-test('the pull photo asks for the card crop and its zoom shows the whole photo', async ({ page }) => {
+/* The card view draws no photo past 480 px at a width `setViewport` runs, so the photo's column is widened here. */
+async function widenCardPhoto(page: Page): Promise<void> {
+  await page.addStyleTag({ content: '.fulfillment .ff-card { grid-template-columns: 600px minmax(0, 1fr) !important; }' })
+}
+
+test('the pull photo and its zoom both ask for the card crop, at full size', async ({ page }) => {
   await openList(page)
   await openCard(page, 'Charizard ex')
   await expect(view(page).locator('.fulfillment-photo')).toHaveAttribute('src', /[?&]crop=card(&|$)/)
   await view(page).getByRole('button', { name: 'Show the photo bigger' }).click()
   const zoomed = page.locator('.ff-zoom-img')
   await expect(zoomed).toBeVisible()
-  expect(await zoomed.getAttribute('src')).not.toContain('crop=')
+  await expect(zoomed, 'the zoom draws the whole tray, so the card gets smaller').toHaveAttribute('src', /[?&]crop=card(&|$)/)
   await expectWholePhoto(zoomed, 'the full view on the Fulfiller page')
   await zoomed.click()
   await expect(zoomed).toHaveCount(0)
   await expectSizedPhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling')
-  /* A tablet held upright draws his card far wider. */
-  await setViewport(page, { width: 820, height: 1180 })
-  await expectWidePhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling on an upright tablet')
+  await widenCardPhoto(page)
+  await expectWidePhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling, drawn wide')
 })
 
 test('every copy the search finds is its own card, with its own photo, place, bar and action', async ({
@@ -6919,7 +6934,7 @@ test('after a reload, the Mark it sold of the copy in hand does not stay under t
   expect(wire, 'a reload sent a write').toHaveLength(1)
 })
 
-/* A turn of the tablet asks for a wider file. When that one fails, the picture he has stays. */
+/* A photo drawn wider asks for a wider file. When that one fails, the picture he has stays. */
 async function expectPictureKept(page: Page, mood: Mood, photo: Locator): Promise<void> {
   await expect.poll(() => mood.refusedPhotos ?? 0, { message: 'the wider photo was never asked for' }).toBeGreaterThan(0)
   await settleLayout(page)
@@ -6937,7 +6952,7 @@ test('a wider photo that fails leaves the picture of the open card on screen', a
   const photo = view(page).locator('.fulfillment-photo')
   await expectSizedPhoto(photo, 'control: the first picture')
   mood.noWholePhoto = true
-  await setViewport(page, { width: 820, height: 1180 })
+  await widenCardPhoto(page)
   await expectPictureKept(page, mood, photo)
 })
 
@@ -6993,7 +7008,8 @@ test('control: a card in hand that was sold elsewhere before the reload offers n
 
 /** A sale that got no answer: the store may or may not have written it. */
 const NO_ANSWER = fails('store_unavailable', SERVER_FAILED)
-const NOT_CONFIRMED = 'The store did not confirm the sale'
+/* The receipt and the card say this once, in words with no machine name for the server. */
+const NOT_CONFIRMED = /\bsale(?: of [^.]+?)? was not confirmed/i
 const saidAnywhere = (page: Page): Locator => view(page).locator('.ff-trouble, .ff-receipt', { hasText: NOT_CONFIRMED })
 
 test('a sale that fails after he pressed Pull on another copy is still said', async ({ page }) => {
@@ -7027,7 +7043,7 @@ for (const then of ['went back to the cards', 'pulled another card'] as const) {
     await expect(saidAnywhere(page), 'the failed sale is said nowhere').toHaveCount(1)
     if (then === 'pulled another card') {
       await expect(view(page).locator('.ff-action'), "the failed sale's words stand beside another card's sale button").not.toContainText(
-        /did not confirm|mark it sold again/i,
+        /did not confirm|not confirmed|mark it sold again/i,
       )
       const receipt = view(page).locator('.ff-receipt')
       await expect(receipt.locator('.ff-receipt-name'), 'the words do not name the card that failed').toHaveText('Charizard ex')
@@ -7037,7 +7053,7 @@ for (const then of ['went back to the cards', 'pulled another card'] as const) {
 
 /* Words that already stand beside a card are still said after he moves on: on their card while it is drawn, else on a
  * receipt. */
-async function stillSaid(page: Page, name: string, words: string): Promise<void> {
+async function stillSaid(page: Page, name: string, words: string | RegExp): Promise<void> {
   await expect(
     view(page).locator('.ff-trouble, .ff-receipt', { hasText: words }).filter({ hasText: name }).first(),
     "the failed sale's words are gone",
@@ -7045,7 +7061,7 @@ async function stillSaid(page: Page, name: string, words: string): Promise<void>
 }
 
 /** A failed sale on Iono's own card view, with the read it starts taken in. */
-async function failOnCardView(page: Page, answer: Sold, words: string): Promise<void> {
+async function failOnCardView(page: Page, answer: Sold, words: string | RegExp): Promise<void> {
   await openList(page, [], { sold: () => answer })
   await openCard(page, 'Iono')
   const read = page.waitForResponse(/\/inventory$/)
@@ -7141,9 +7157,9 @@ test('a reload while a second press waits says once that the lost first press is
   await page.reload()
   await settleFonts(page)
   await expect(view(page)).toContainText('The cards did not load.')
-  await expect(view(page).locator('.ff-receipt'), 'the lost press is not said as unconfirmed').toContainText(
-    'did not confirm the sale of Charizard ex',
-  )
+  await expect(view(page).locator('.ff-receipt'), 'the lost press is not said as unconfirmed').toContainText(NOT_CONFIRMED)
+  await expect(view(page).locator('.ff-receipt'), 'the lost press names no card').toContainText('Charizard ex')
+  await expect(view(page).locator('.ff-receipt'), 'the server is called by a machine word').not.toContainText('The store')
   await expect(view(page), 'the words say nothing was saved, and his first press may have been').not.toContainText(
     'Nothing was saved',
   )
@@ -7415,11 +7431,11 @@ for (const between of [
         /* On its card, or on the receipt when the press scrolled the words out of his sight. */
         const second = view(page)
           .locator('.ff-action', { hasText: NOT_CONFIRMED })
-          .or(view(page).locator('.ff-receipt', { hasText: 'did not confirm the sale of Iono' }))
+          .or(view(page).locator('.ff-receipt', { hasText: NOT_CONFIRMED }).filter({ hasText: 'Iono' }))
         await expect(second.first(), "the other card's lost sale is not said").toBeVisible()
-        await expect(view(page).locator('.ff-receipt'), "the first lost sale's words are gone").toContainText(
-          'did not confirm the sale of Charizard ex',
-        )
+        const first = view(page).locator('.ff-receipt')
+        await expect(first, "the first lost sale's words are gone").toContainText(NOT_CONFIRMED)
+        await expect(first, "the first lost sale names no card").toContainText('Charizard ex')
       }
     }
     // A sale that succeeded has already put him back on the cards, and the reload path left no card open.
@@ -7522,7 +7538,7 @@ for (const { title, reload } of [
     await expectUnproven(page, 'Charizard ex')
     const receipt = view(page).locator('.ff-receipt')
     await expect(receipt, 'the second lost sale is not named').toContainText('Iono')
-    await expect(receipt, 'a sold card is said to be unconfirmed').not.toContainText(/did not confirm/i)
+    await expect(receipt, 'a sold card is said to be unconfirmed').not.toContainText(/did not confirm|not confirmed/i)
   })
 }
 
@@ -7532,8 +7548,8 @@ test('lost sales: one read finds only the first sold, and the receipt still says
   await loseSales(page, { names: [...LOST_TWO, 'Pidgeot ex'], sold: ['3/7'], reload: false })
   await expectUnproven(page, 'Charizard ex')
   const receipt = view(page).locator('.ff-receipt')
-  await expect(receipt, 'the older open press is not said').toContainText(/did not confirm the sale of Iono/i)
-  await expect(receipt, 'the newest open press is not said').toContainText(/did not confirm the sale of Pidgeot ex/i)
+  await expect(receipt, 'the older open press is not said').toContainText(/sale of Iono was not confirmed/i)
+  await expect(receipt, 'the newest open press is not said').toContainText(/sale of Pidgeot ex was not confirmed/i)
 })
 
 test('lost sales: a reload finds neither sold, and one receipt says both are not confirmed', async ({ page }) => {
@@ -7800,5 +7816,219 @@ for (const where of ['the copy', 'the receipt'] as const) {
     await expect(said).toContainText('Clear the search')
     // The next press is claimed for another order, so the order that is already full is named nowhere.
     await expect(said, 'the receipt names the order that is already full').not.toContainText(ORDER_NUMBER)
+  })
+}
+
+/* ------------------------------------------------------- the press that comes next is in sight */
+
+/** Scroll until the control's foot is just above the window's foot, which is where a press low on the page stands. */
+async function toTheFoot(page: Page, control: Locator): Promise<void> {
+  await settleLayout(page)
+  await control.evaluate((el) => {
+    el.scrollIntoView({ block: 'end', behavior: 'instant' })
+    window.scrollBy({ top: 4, behavior: 'instant' })
+  })
+  await settleMotion(page)
+  /* The window's own coordinates, as a finger finds them. */
+  const box = (await control.boundingBox())!
+  const tall = page.viewportSize()!.height
+  expect(box.y + box.height, 'the fixture did not put the press at the foot of the window').toBeGreaterThan(tall - 12)
+  expect(box.y + box.height, 'the fixture did not put the press at the foot of the window').toBeLessThanOrEqual(tall)
+}
+
+/** Charizard's card under a name as long as the store's longer ones, which is what fills a row or a receipt. */
+const LONG_NAME = 'Azir, Emperor of the Sands'
+
+async function openLongName(page: Page): Promise<void> {
+  /* The order's pick names the card too, and the receipt and the row take the pick's name. */
+  const takes = [{ ...ORDER_TAKE, name: LONG_NAME }]
+  const plan = { ...ONE_OPEN_ORDER_PLAN, stops: [{ ...ONE_OPEN_ORDER_PLAN.stops[0]!, takes }] }
+  const states = await stubServer(page, [], { ...OWING, plan: plan as unknown as typeof ONE_OPEN_ORDER_PLAN })
+  await page.route(/\/inventory$/, async (route) => {
+    const body = inventoryBody(states) as { version: number; cards: Record<string, Record<string, unknown>> }
+    body.cards['3/7'] = { ...body.cards['3/7'], name: LONG_NAME }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await page.goto(VIEW_ROUTE)
+  await settleFonts(page)
+  await openCard(page, LONG_NAME)
+}
+
+for (const size of SEARCH_SIZES) {
+  test(`See it bigger draws the card nearly as tall as the window, at ${size.width}`, async ({ page }) => {
+    await setViewport(page, size)
+    await openList(page, [], { croppedPhoto: true })
+    await openCard(page, 'Charizard ex')
+    await view(page).getByRole('button', { name: 'Show the photo bigger' }).click()
+    await expect(page.locator('.ff-zoom-img')).toBeVisible()
+    await settleAnimations(page)
+    const painted = await paintedPhoto(page, '.ff-zoom-img')
+    expect(painted.natural, 'the big photo did not decode').toBeGreaterThan(0)
+    /* The whole tray (natural short edge 90) holds the card in three quarters of its height; the crop is the card. */
+    const card = painted.height * (painted.natural === 90 ? 0.75 : 1)
+    expect(card, `the card stands ${Math.round(card)}px tall in a ${size.height}px window`).toBeGreaterThanOrEqual(size.height * 0.75)
+    expect(painted.width, 'the big card is wider than the window').toBeLessThanOrEqual(size.width)
+  })
+
+  for (const [how, answer] of [
+    ['an unanswered', NO_ANSWER],
+    ['a refused', refuses('box_locked', 'Refused.')],
+  ] as const) {
+    test(`the receipt of ${how} sale leaves Mark it sold clear to press, at ${size.width}`, async ({ page }) => {
+      const held = gate()
+      const mood = twoOrders({ [FIRST_ORDER]: 1, [SECOND_ORDER]: 1 })
+      mood.holdPull = () => held.promise
+      mood.pull = () => answer
+      await setViewport(page, size)
+      await openList(page, [], mood)
+      const copy = copyCard(page, PAIR_SECOND)
+      await pressInTheMiddle(page, copy.getByRole('button', { name: 'Pull' }))
+      const sell = copy.getByRole('button', { name: 'Mark it sold' })
+      await toTheFoot(page, sell)
+      await sell.click()
+      held.release()
+      const receipt = view(page).locator('.ff-receipt')
+      await expect(receipt, 'the failed sale raised no receipt').toHaveCount(1)
+      await settleLayout(page)
+      await settleAnimations(page)
+      await expectNotCovered(page, sell, `after the receipt of ${how} sale`)
+    })
+  }
+
+  test(`Pull brings Mark it sold into the window, and Pulled is not drawn as a button, at ${size.width}`, async ({ page }) => {
+    await setViewport(page, size)
+    await openList(page, [], twoOrders({ [FIRST_ORDER]: 1, [SECOND_ORDER]: 1 }))
+    const copy = copyCard(page, PAIR_SECOND)
+    const pullButton = copy.getByRole('button', { name: 'Pull' })
+    await toTheFoot(page, pullButton)
+    const pull = (await pullButton.boundingBox())!
+    await pullButton.click()
+    const sell = copy.getByRole('button', { name: 'Mark it sold' })
+    await expect(sell).toBeVisible()
+    await settleLayout(page)
+    await settleAnimations(page)
+    await expectNotCovered(page, sell, 'after Pull')
+    expect(overlaps(pull, (await sell.boundingBox())!), 'Mark it sold stands where Pull was, so a double-tap sells the card').toBe(false)
+    const drawn = await copy.getByText(/^\s*Pulled\.?\s*$/).evaluate((el) => {
+      const style = window.getComputedStyle(el)
+      return { ground: style.backgroundColor, shadow: style.boxShadow, border: style.borderTopWidth }
+    })
+    expect.soft(drawn, 'Pulled wears the ground or edge of a button').toEqual({ ground: 'rgba(0, 0, 0, 0)', shadow: 'none', border: '0px' })
+  })
+
+  test(`the box strip marks the card where its own count says it is, at ${size.width}`, async ({ page }) => {
+    await setViewport(page, size)
+    const states = await stubServer(page, [])
+    /* Card 13 of the 36 in a section near the front of the box: 0.35 of the section, 0.88 of the box. */
+    await page.route(/\/inventory$/, async (route) => {
+      const body = inventoryBody(states) as { version: number; cards: Record<string, Record<string, unknown>> }
+      body.cards['3/7'] = {
+        ...body.cards['3/7'],
+        place: {
+          ...ORDER_COPY_PLACE,
+          label: 'Box 3, Section 9, Card 13',
+          section: 9,
+          card: 13,
+          slot: 237,
+          section_start: 225,
+          section_end: 260,
+          box_total: 270,
+          fraction: 237 / 270,
+        },
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+    await page.goto(VIEW_ROUTE)
+    await settleFonts(page)
+    await openCard(page, 'Charizard ex')
+    const where = view(page).locator('.ff-where-bar')
+    await expect(where, 'the card draws no strip').toBeVisible()
+    await settleAnimations(page)
+    const track = await boxOf(where.locator('.position-bar-track').first())
+    const mark = await boxOf(where.locator('.position-bar-marker').first())
+    const at = (mark.x + mark.width / 2 - track.x) / track.width
+    const said = await where.innerText()
+    const namesBoth = /Section 9/.test(said) && /\bBox\b/.test(said)
+    expect(
+      namesBoth || Math.abs(at - 12.5 / 36) <= 0.1,
+      `the mark stands ${at.toFixed(2)} along the strip under "${said.replace(/\s+/g, ' ')}"; card 13 of 36 is at 0.35`,
+    ).toBe(true)
+  })
+
+  test(`the sold receipt is short: no empty strip for its X, and the order number on one line, at ${size.width}`, async ({ page }) => {
+    await setViewport(page, size)
+    await openLongName(page)
+    await sellOpenCard(page)
+    const receipt = view(page).locator('.ff-receipt')
+    await expect(receipt.locator('.ff-receipt-order'), 'the receipt names no order').toContainText(ORDER_NUMBER)
+    await settleLayout(page)
+    await settleAnimations(page)
+    const lines = await receipt.locator('.ff-receipt-order').evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size
+    })
+    expect.soft(lines, 'the order number breaks across lines').toBe(1)
+    const top = (await boxOf(receipt)).y
+    const words = (await boxOf(receipt.locator('.ff-receipt-said'))).y
+    expect.soft(Math.round(words - top), 'the empty strip above the first words').toBeLessThanOrEqual(32)
+  })
+
+  test(`the card view shows the place and Pull without a scroll, at ${size.width}`, async ({ page }) => {
+    await setViewport(page, size)
+    await openList(page, [], { ...OWING, croppedPhoto: true })
+    await openCard(page, 'Charizard ex')
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await settleAnimations(page)
+    await expectInViewport(page, view(page).locator('.ff-where .ff-place'), 'the place')
+    await expectInViewport(page, view(page).getByRole('button', { name: 'Pull' }), 'Pull')
+  })
+
+  test(`a pulled row keeps its Undo at the end of the row, not alone on a line, at ${size.width}`, async ({ page }) => {
+    await setViewport(page, size)
+    await openLongName(page)
+    await sellOpenCard(page)
+    await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+    const row = view(page).locator('.ff-done-row', { hasText: LONG_NAME })
+    await expect(row.locator('.ff-done-order'), 'the row names no order').toContainText(ORDER_NUMBER)
+    await settleLayout(page)
+    await settleAnimations(page)
+    const undo = await boxOf(row.getByRole('button', { name: 'Undo' }))
+    const name = await boxOf(row.locator('.ff-done-name'))
+    const whole = await boxOf(row)
+    const offCentre = Math.round(undo.y + undo.height / 2 - (whole.y + whole.height / 2))
+    const besideTheName = name.y < undo.y + undo.height && name.y + name.height > undo.y
+    expect(
+      besideTheName || Math.abs(offCentre) <= 6,
+      `Undo dropped to a lower line: ${offCentre}px below the middle of its ${Math.round(whole.height)}px row`,
+    ).toBe(true)
+    expect(whole.x + whole.width - (undo.x + undo.width), 'Undo is not at the end of its row').toBeLessThanOrEqual(32)
+  })
+
+  test(`the pinned bar covers the page from edge to edge, at ${size.width}`, async ({ page }) => {
+    await setViewport(page, size)
+    await openList(page)
+    await openEveryBox(page)
+    await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }))
+    await settleAnimations(page)
+    const bar = view(page).locator('.ff-bar')
+    const box = (await bar.boundingBox())!
+    expect(box.y, 'the bar is not pinned, so nothing was measured').toBeLessThanOrEqual(1)
+    const open = await bar.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const middle = rect.top + rect.height / 2
+      return [4, document.documentElement.clientWidth - 4].filter((x) => !el.contains(document.elementFromPoint(x, middle)))
+    })
+    expect(open, 'the page shows beside the bar at these x positions').toEqual([])
+  })
+
+  test(`the count of cards left stays while he searches, at ${size.width}`, async ({ page }) => {
+    await setViewport(page, size)
+    await openList(page, [], { ...OWING })
+    const count = view(page).locator('.ff-count-track')
+    await expect(count, 'no count before the search').toContainText(/\b1\s+left\b/i, { useInnerText: true })
+    await searchBox(page).fill('Pidgeot')
+    await expect(view(page).locator('.card-locations-copy')).not.toHaveCount(0)
+    await expect(count, 'the count went and left a blank beside Search').toContainText(/\b1\s+left\b/i, { useInnerText: true })
   })
 }
