@@ -152,7 +152,9 @@ kbd{font:600 13px/1 var(--bn-font-mono);color:var(--bn-ink-3);min-width:20px;hei
 .asks b{font:700 16px var(--bn-font-mono);color:var(--bn-money);margin-left:6px;letter-spacing:-.04em}
 .price{height:80px;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"now chg plot chev";column-gap:20px;align-items:center;padding:0 8px 0 16px;border-radius:var(--bn-r-lg);background:var(--bn-surface);box-shadow:var(--bn-shadow-1);border:1.5px solid transparent;cursor:pointer;min-width:0}
 .price:hover{border-color:var(--bn-accent)}
-.price.flat{justify-self:start;grid-template-columns:auto;grid-template-areas:"now";padding:0 8px;cursor:default;background:none;box-shadow:none}
+.price.flat{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"now plot";column-gap:var(--out);padding:0 var(--out);cursor:default}
+.nohist{grid-area:plot;display:flex;align-items:center;gap:var(--in);font-size:13px;color:var(--bn-ink-3);white-space:nowrap}
+.nohist::after{content:'';flex:1;border-top:2px dashed var(--bn-line-strong)}
 .price.flat:hover{border-color:transparent}
 .pnow{grid-area:now;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left}
 .pnow b{font-size:32px;line-height:1}
@@ -214,22 +216,8 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .copies{display:flex;flex-direction:column;gap:var(--out);min-width:0;min-height:0}
 .lrow{flex:1 1 0;min-height:0;display:grid;column-gap:var(--out)}
 .lrow:only-child{max-height:calc(var(--pw,96px)*461/330 + 230px)}
-/* with Manage Box open the other rows keep the height they had */
-.copies.boxed{--rh1:calc((100% - (var(--rows) - 1)*var(--out))/var(--rows))}
-.copies.boxed>.lrow,.copies.boxed>.managebox{flex:0 0 var(--rh1)}
-/* a section too narrow to hold the form, beside another box: the form opens under its row, joined to it, and every copy keeps
-   its photos and Mark Sold. The rows below stand under the fold and scroll. */
-.copies.under{overflow:auto;scrollbar-width:none}
-.opened{flex:0 0 100%;display:flex;flex-direction:column;min-height:0}
-.opened>.lrow{flex:0 0 min((100% - (var(--rows) - 1)*var(--out))/var(--rows),var(--pw,96px)*461/330 + 230px)}
-.opened>.lrow>.sec:not(.from){margin-bottom:var(--in)}
-.opened>.lrow>.sec.from{position:relative;z-index:2;border:1.5px solid var(--bn-accent);border-bottom:0;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;box-shadow:none;margin-bottom:-1.5px}
-.opened>.managebox{flex:1 0 340px;grid-template-rows:minmax(0,1fr)}
-.opened>.managebox>.mbody{grid-row:1}
-.opened>.managebox>.mbody.at-0{border-top-left-radius:0}
-.copies.under>.managebox.top{flex:0 0 max(340px,100% - var(--rh1) - var(--out))}
 .bhead .shut{display:inline-flex;align-items:center;gap:8px}
-.sec{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1)}
+.sec{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bn-surface);border:1.5px solid transparent;border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1)}
 .bhead{display:flex;align-items:baseline;gap:8px;height:36px;padding:0 10px;border-bottom:1px solid var(--bn-line);white-space:nowrap;flex:none;min-width:0;overflow:hidden}
 .bhead>*{align-self:center}
 .boxname{display:inline-flex;align-items:center;gap:4px;font:800 18px/1.2 var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap;border-radius:var(--bn-r-sm);margin-left:-4px;padding:2px 4px}
@@ -238,11 +226,12 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .bhead .sn{font-size:18px;color:var(--bn-ink-2)}
 .bhead small{font-size:13px;color:var(--bn-ink-3);margin-left:auto}
 .lanes{flex:1;min-height:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
-.lane{position:relative;min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);row-gap:6px;padding:6px 4px 8px}
+/* between two copies (18px, a line, 18px) stands more than twice what stands inside one pair (16px) */
+.lane{position:relative;min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);row-gap:6px;padding:6px 18px 8px}
 .lane+.lane{border-left:1px solid var(--bn-line)}
 .lane.hand{background:var(--bn-accent-tint)}
 .lane.hand::after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--bn-accent);border-radius:var(--bn-r);pointer-events:none}
-.num{display:flex;align-items:baseline;gap:8px;height:52px;min-width:0;white-space:nowrap;padding:0 4px}
+.num{display:flex;align-items:baseline;gap:8px;height:52px;min-width:0;white-space:nowrap}
 .num .lab{font-size:18px;color:var(--bn-ink-2)}
 .num b{font:800 56px/52px var(--bn-font-display);letter-spacing:-.045em}
 .num .sold{font:800 32px/52px var(--bn-font-display);letter-spacing:-.03em}
@@ -254,17 +243,20 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .ruler::before{content:'';position:absolute;left:0;right:0;top:6px;height:4px;border-radius:2px;background:var(--bn-line-strong)}
 .ruler i{position:absolute;top:0;width:4px;height:16px;border-radius:2px;background:var(--bn-ink);transform:translateX(-50%)}
 .body{display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:0;min-width:0}
-.pair{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);align-items:center;flex:none}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr);align-items:center;flex:none}
 .ph{display:flex;align-items:center;min-width:0}
 .ph.b{justify-content:flex-end}
 .ph>*{width:var(--pw,88px);aspect-ratio:330/461;display:block;border-radius:4.6% / 3.3%;cursor:zoom-in;flex:none}
+.ph .edge i{display:block;font-style:normal}
+/* with the photos drawn small the slot says which end only */
+.tight .edge i{display:none}
 .ph img{width:100%;height:100%;object-fit:contain;display:block;border-radius:inherit;box-shadow:var(--bn-shadow-2)}
 .ph .edge{border:1.5px dashed var(--bn-line-strong);display:grid;place-items:center;text-align:center;font-size:13px;line-height:1.3;color:var(--bn-ink-3);cursor:default}
 .mid{display:grid;place-items:center;min-width:0;align-self:stretch}
-.mid .bmark{width:20px}
+.mid .bmark{width:15px}
 /* the two names: the back one first and from the left, the front one after it and from the right. One part, in lanes and rows */
 .names{display:flex;flex-direction:column;min-width:0;padding:0 6px;height:68px;flex:none}
-.lane .names{display:grid;grid-template-columns:repeat(2,minmax(max-content,var(--pw,96px)));column-gap:12px;justify-content:center;align-items:start;align-content:start;width:100%;padding:0;height:var(--nh,36px)}
+.lane .names{display:grid;grid-template-columns:repeat(2,minmax(max-content,var(--pw,96px)));column-gap:12px;justify-content:center;align-items:start;align-content:start;margin:0 -8px;padding:0;height:var(--nh,36px)}
 .lane .names.no-b{grid-template-columns:minmax(0,var(--pw,96px)) minmax(max-content,var(--pw,96px))}
 .lane .names.no-f{grid-template-columns:minmax(max-content,var(--pw,96px)) minmax(0,var(--pw,96px))}
 .lane .names .nm,.lane .names .nm.f{align-items:center;text-align:center}
@@ -277,7 +269,7 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .nm span{font-size:13px;line-height:15px;color:var(--bn-ink-2);max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .nm .away{font-weight:700;color:var(--bn-ink)}
 .acts{display:flex;align-items:center;gap:4px;min-width:0;height:32px}
-.words{display:flex;margin-left:auto}
+.words{display:flex;margin-left:auto;margin-right:-7px}
 .words .btn{height:32px;padding:0 7px}
 /* a copy picked by J or K shows the keys of its two words */
 .words .btn kbd{margin-left:-3px}
@@ -288,14 +280,14 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .undo{height:32px;flex:none}
 .searching .sell kbd{display:none}
 /* a copy that left closes up: the two neighbors now touch in the box, so they slide together at a dashed seam */
-.gone .pair{grid-template-columns:minmax(0,1fr) 8px minmax(0,1fr)}
+.lane.gone .pair{grid-template-columns:minmax(0,1fr) 8px minmax(0,1fr)}
 .lane.gone .mid::before{content:'';height:100%;border-left:2px dashed var(--bn-accent)}
 .lane.fresh .pair{animation:close var(--bn-t-layout) var(--bn-ease) backwards}
 @keyframes close{from{grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr)}}
 .lane .pair{padding:0}
 
 /* ---- Move and Retire answer in their own copy. In a lane the answer takes the neighbors' whole place, under the card number ---- */
-.choose{position:absolute;left:4px;right:4px;top:58px;bottom:4px;z-index:3;background:var(--bn-surface);border-radius:var(--bn-r);box-shadow:var(--bn-shadow-3);padding:8px;display:flex;flex-direction:column;gap:8px}
+.choose{position:absolute;left:8px;right:8px;top:58px;bottom:4px;z-index:3;background:var(--bn-surface);border-radius:var(--bn-r);box-shadow:var(--bn-shadow-3);padding:8px;display:flex;flex-direction:column;gap:8px}
 .choose header{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:16px;white-space:nowrap;height:24px;flex:none;padding-left:4px}
 .choose header .btn{height:24px;padding:0 4px;gap:8px}
 .choose .opts{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,1fr);gap:8px}
@@ -314,7 +306,7 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .sides{margin-left:auto;display:flex;gap:16px;font-size:13px;color:var(--bn-ink-3)}
 .sec .bhead small+.sides{margin-left:0;padding-left:8px}
 .block .bhead small{margin-left:0}
-.crow{display:grid;grid-template-columns:88px var(--pw,72px) minmax(0,1fr) var(--pw,72px);column-gap:6px;align-items:center;height:var(--rh,108px);position:relative;padding:0 6px}
+.crow{display:grid;grid-template-columns:100px var(--pw,72px) minmax(0,1fr) var(--pw,72px);column-gap:6px;align-items:center;height:var(--rh,108px);position:relative;padding:0 6px}
 .crow+.crow{border-top:1px solid var(--bn-line)}
 .crow.hand{background:var(--bn-accent-tint);box-shadow:inset 0 0 0 2px var(--bn-accent);border-radius:var(--bn-r)}
 .crow .l{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-width:0;padding-left:4px}
@@ -328,6 +320,7 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .crow .l .undo .ic{width:16px;height:16px}
 .crow .words{margin:2px 0 0 -6px}
 .crow .words .btn{height:20px;padding:0 6px;font-weight:500}
+.crow .words{margin-right:0}
 .crow .ph>*{width:var(--pw,72px)}
 .crow .names{padding:0;gap:2px;height:auto}
 .crow .nm{padding-left:11px;white-space:normal}
@@ -338,69 +331,71 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .crow .nm span{white-space:nowrap}
 .crow .nm.f:not(:empty){border-top:1px solid var(--bn-line);padding-top:3px;margin-top:1px}
 .crow .nm.f:not(:empty)::before{top:3px}
-.crow.gone .nm.f:not(:empty){border-top:2px dashed var(--bn-accent)}
-/* in a row the answer lies over the names and the front photo, inside its own row */
-.crow .choose{left:calc(88px + var(--pw) + 16px);right:4px;top:2px;bottom:2px;padding:2px 8px;gap:4px;justify-content:center}
+/* the two photos meet as they do in a lane: an upright seam between them, the names after the pair */
+.crow.gone{grid-template-columns:100px var(--pw,72px) 8px var(--pw,72px) minmax(0,1fr)}
+.crow.gone .mid{margin:0 -6px;height:calc(var(--pw,72px)*461/330);align-self:center;display:flex;justify-content:center;width:auto}
+.crow.gone .mid::before{content:'';height:100%;border-left:2px dashed var(--bn-accent)}
+.crow.fresh .ph.f{animation:meet var(--bn-t-layout) var(--bn-ease) backwards}
+@keyframes meet{from{transform:translateX(120px)}}
+/* a row gives up its neighbors for the answers, as a lane does. Each answer is as wide as its name, so a long box name fits */
+.crow .choose{left:108px;right:4px;top:2px;bottom:2px;padding:2px 8px;gap:4px;justify-content:center}
 .crow .choose header{height:24px;font-size:14px}
-.crow .choose .opts{flex:none;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:32px;gap:4px;max-height:68px;overflow:auto}
-.crow .choose .opts .btn{font-size:13px;padding:0 4px}
+.crow .choose .opts{flex:none;display:flex;flex-wrap:wrap;gap:4px;max-height:68px;overflow:auto}
+.crow .choose .opts .btn{flex:0 0 auto;min-width:96px;height:32px;font-size:13px;padding:0 12px}
 .foot-more{flex:none;display:flex;justify-content:center;gap:var(--in);height:32px}
 .foot-more .btn{height:32px}
 
-/* ---- Manage Box: opens at the box name pressed, in the room of its own row of copies ---- */
-.managebox{flex:none;display:grid;grid-template-rows:36px auto;column-gap:var(--out);min-width:0}
-.lrow>.managebox{grid-template-columns:minmax(0,1fr)}
-.lrow>.managebox,.copies>.managebox{grid-template-rows:36px minmax(0,1fr)}
-.mhead{display:flex;align-items:center;gap:10px;padding:0 10px;white-space:nowrap;min-width:0;grid-row:1;background:var(--bn-surface);border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;box-shadow:var(--bn-shadow-1)}
-.mhead.tab{background:var(--bn-surface);box-shadow:none;border:1.5px solid var(--bn-accent);border-bottom:0;position:relative;z-index:2;margin-bottom:-1.5px;height:calc(36px + 1.5px)}
-.mhead.tab .boxname .ic{width:18px;height:18px;stroke-width:2}
-.mhead .sn{font-size:18px;color:var(--bn-ink-2)}
-.mhead .nums,.bhead .nums{margin-left:auto;display:flex;align-items:baseline;gap:10px}
-.bhead .nums span{font-size:13px;color:var(--bn-ink-3)}
-.bhead .nums b{font:800 20px var(--bn-font-display)}
-.mhead .nums span{font-size:13px;color:var(--bn-ink-3)}
-.mhead .nums b{font:800 22px var(--bn-font-display)}
-.mbody{min-height:0;grid-column:1/-1;grid-row:2;background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-radius:var(--bn-r-lg);padding:12px var(--out) 8px;display:flex;flex-direction:column;gap:14px;min-width:0;overflow:hidden}
-.mbody.from-left{border-top-left-radius:0}
-.mbody.full{border-top-left-radius:0;border-top-right-radius:0}
+/* ---- Manage Box: opens under the row whose box name was pressed, joined to it. The rows draw their photos smaller, so every
+   copy keeps both neighbors and Mark Sold in one view. A box with no copy of this card opens on top. ---- */
+.copies.boxed{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;row-gap:var(--out);flex:1;overflow:auto;scrollbar-width:none}
+.boxed>.lrow{min-height:0}
+.boxed>.lrow.from>.sec:not(.from){margin-bottom:var(--in)}
+.boxed>.lrow.from>.sec.from{position:relative;z-index:2;border-color:var(--bn-accent);border-bottom:0;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;box-shadow:none;margin-bottom:-1.5px}
+/* its neighbors in the row stand one gap above the form: the tab's own lanes keep the same lines */
+.boxed>.lrow.from>.sec.from:not(:only-child){padding-bottom:calc(var(--in) + 3px)}
+.boxed>.lrow+.managebox{margin-top:calc(0px - var(--out))}
+.managebox{display:flex;flex-direction:column;min-width:0}
+.bhead .shut{display:inline-flex;align-items:center;gap:8px}
+.mhead{display:flex;align-items:center;gap:10px;height:37.5px;padding:0 10px;white-space:nowrap;align-self:flex-start;min-width:240px;background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-bottom:0;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;position:relative;z-index:2;margin-bottom:-1.5px}
+.mhead .boxname .ic{width:18px;height:18px;stroke-width:2}
+.mbody{background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-radius:var(--bn-r-lg);padding:10px var(--out);display:flex;flex-direction:column;gap:10px;min-width:0}
+.mbody.tl{border-top-left-radius:0}
+.mbody.tr{border-top-right-radius:0}
 .mrow{display:flex;align-items:center;gap:var(--in);min-width:0}
 .mrow label{font-size:13px;color:var(--bn-ink-3);width:44px}
 .field{height:36px;width:220px;border:1px solid var(--bn-ink-4);border-radius:var(--bn-r);padding:0 10px;background:var(--bn-surface);font-size:14px;font-weight:600}
 .mcounts{margin-left:auto;display:flex;gap:16px;align-items:baseline;font-size:13px;color:var(--bn-ink-3)}
 .mcounts b{font:800 20px var(--bn-font-display);color:var(--bn-ink);margin-left:6px}
-.group{display:flex;flex-direction:column;gap:var(--in);flex:1 0 auto}
-.glab{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--bn-ink-3);height:20px}
+.group{display:flex;flex-direction:column;gap:4px}
+.glab{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--bn-ink-3);height:18px}
 .glab b{font-size:14px;color:var(--bn-ink)}
-.strip{display:flex;gap:4px;align-items:stretch;flex-wrap:wrap;flex:1}
-/* the form beside another block is narrower: the places to put a section take less of the strip */
-.lrow>.managebox .slot{flex-basis:10px;margin:0 -3px}
-.tile{min-height:56px;flex:var(--n) 1 0;min-width:30px;border-radius:var(--bn-r);background:var(--bn-surface-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1.5px solid transparent}
+.strip{display:flex;gap:4px;align-items:stretch;flex-wrap:wrap}
+.tile{height:52px;flex:var(--n) 1 0;min-width:30px;border-radius:var(--bn-r);background:var(--bn-surface-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1.5px solid transparent}
 :root[data-theme=dark] .tile{background:var(--bn-surface-3)}
 .tile b{font:800 20px/1 var(--bn-font-display)}
-.tile small{font-size:13px;color:var(--bn-ink-3)}
+.tile small{font-size:13px;line-height:1.1;color:var(--bn-ink-3)}
 .tile:hover{border-color:var(--bn-accent)}
 .strip .tile[aria-pressed=true]{border-color:var(--bn-accent);background:var(--bn-accent);color:var(--bn-on-accent);transform:translateY(-4px);transition:transform var(--bn-t) var(--bn-ease)}
 .strip .tile[aria-pressed=true] small{color:inherit}
 .slot{flex:0 0 14px;margin:0 -2px;border-radius:4px;background:var(--bn-accent-tint);border:1.5px dashed var(--bn-accent)}
 .slot:hover{background:var(--bn-accent)}
-.moveto{display:flex;gap:var(--in);align-items:center;font-size:14px;height:32px;color:var(--bn-ink-2);white-space:nowrap}
+.moveto{display:flex;gap:var(--in);align-items:center;font-size:14px;height:32px;margin-top:4px;color:var(--bn-ink-2);white-space:nowrap}
 .moveto .btn{height:32px}
 .putkeys{display:flex;gap:6px;align-items:center}
-.risky{display:grid;grid-template-columns:1fr 1fr;gap:var(--in);height:44px;flex:none}
-.risk{display:flex;align-items:center;gap:10px;height:44px;padding:0 16px;border-radius:var(--bn-r);box-shadow:var(--bn-btn-shadow);background:var(--bn-btn-bg);font-weight:700;font-size:14px;white-space:nowrap;text-align:left}
-.risk:hover{background:var(--bn-btn-bg-hover)}
-.risk .ic{color:var(--bn-danger)}
-.risk[disabled]{opacity:.45;cursor:default}
-.cost{display:flex;align-items:center;gap:var(--in);padding:0 4px 0 16px;border-radius:var(--bn-r);background:var(--bn-danger-tint);font-size:14px;font-weight:600;height:44px;flex:none;white-space:nowrap}
+/* one line of acts: the two that destroy at the left, the section and card tools at the right */
+.ops{display:flex;align-items:center;gap:4px;height:36px;white-space:nowrap}
+.ops .btn{height:36px}
+.ops .risk+.risk{margin-left:4px}
+.ops .risk .ic{color:var(--bn-danger)}
+.ops .first{margin-left:auto}
+.cost{display:flex;align-items:center;gap:var(--in);padding:0 4px 0 16px;border-radius:var(--bn-r);background:var(--bn-danger-tint);font-size:14px;font-weight:600;height:36px;white-space:nowrap}
+.cost .btn{height:28px}
 .cost p{margin-right:auto;overflow:hidden;text-overflow:ellipsis}
-.more-ops{display:flex;gap:4px;border-top:1px solid var(--bn-line);padding-top:var(--in);flex-wrap:nowrap}
-.more-ops .btn{height:32px}
-.more-ops .btn:last-child.danger{margin-left:auto}
 
 /* ---- search: the prints of one name, side by side ---- */
 .found{flex:none;height:44px;display:flex;align-items:center}
 .found h2{font-size:30px;line-height:1.1;white-space:nowrap}
-.gallery{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--p),minmax(0,1fr));grid-template-rows:minmax(0,max-content);gap:var(--out)}
+.gallery{flex:1;min-height:0;display:grid;align-items:start;grid-template-columns:repeat(var(--p),minmax(0,1fr));grid-template-rows:minmax(0,max-content);gap:var(--out)}
 .gallery.tall .ptop{flex-direction:column;align-items:center}
 .gallery.tall .facts{flex:none;align-self:stretch}
 .gallery.tall .facts .open-btn{margin-top:var(--in)}
@@ -426,6 +421,9 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .place .sn{font-size:18px;color:var(--bn-ink-2);white-space:nowrap}
 .place .cs{display:flex;flex-wrap:wrap;gap:0 14px;align-items:baseline}
 .place .cs b{font:800 22px/24px var(--bn-font-display);color:var(--bn-ink)}
+.gallery.three .print{padding:12px}
+.gallery.three .place{grid-template-columns:64px 96px minmax(0,1fr);column-gap:8px}
+.gallery.three .place .cs{column-gap:7px}
 .place.hd{border:0;min-height:0;padding:0 0 4px;font-size:13px;color:var(--bn-ink-3)}
 
 /* ---- the sale's burst (app/src/CardLocations.tsx SaleBills) ---- */
@@ -469,14 +467,10 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .narrow .gallery{display:flex;flex-direction:column;align-items:stretch}
 .narrow .strip{flex-wrap:wrap}
 .narrow .tile{flex:0 0 52px}
-.narrow .risky{grid-template-columns:1fr;height:auto}
+.narrow .ops{flex-wrap:wrap;height:auto}
+.narrow .ops .first{margin-left:0}
 .narrow .cost{flex-wrap:wrap;height:auto;padding:8px;white-space:normal}
 .narrow .moveto,.narrow .mrow{flex-wrap:wrap;height:auto}
-.narrow .more-ops{justify-content:space-between;gap:0}
-.narrow .more-ops .btn{padding:0 8px}
-.narrow .copies>.managebox{flex:none}
-.narrow .managebox{grid-template-rows:auto auto}
-.narrow .mhead{grid-column:1/-1!important;height:36px}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -547,6 +541,9 @@ CARDS.vi = {...S.many.card, key:'vi', copies:S.many.copies, print:S.many.card.ph
 S.prints.forEach((f,fi) => f.prints.forEach((p,pi) => { CARDS['p'+fi+'-'+pi] = {...p, key:'p'+fi+'-'+pi, print:p.photo}; }));
 const keyOf = row => Object.keys(CARDS).find(k => same(CARDS[k], row));
 const LIST = S.list.map(c => ({...c, key:keyOf(c)}));
+/* A photo that lost an edge to the camera is drawn as the print's photo, as a copy and as a neighbor. */
+const WHOLE = {[S.card.photo]:CARDS.moon.print};
+Object.values(CARDS).forEach(c => c.copies.forEach(k => { if(k.cut) WHOLE[k.photo] = c.print; }));
 const BOXES = S.boxes.map(b => ({name:b.name, cards:b.cards, sections:b.sections.map(x => ({...x}))}));
 
 let st;
@@ -643,7 +640,8 @@ function rowHtml(c, n, names){
   const fam = family();
   const open = fam ? n===st.pick : c.key===st.card;
   const cur = !fam && n===st.cur && !open;
-  const [a,b] = split(c.name), under = names[bare(c.name)]>1 ? c.number+(c.foil?' Foil':'') : b;
+  const [a,b] = split(c.name), twin = names[bare(c.name)+c.number+c.foil]>1;
+  const under = names[bare(c.name)]>1 ? c.number+(c.foil?' Foil':'')+(twin?', '+c.set:'') : b;
   const img = c.key && CARDS[c.key] ? CARDS[c.key].print : c.photo;
   return `<button class="row${cur?' cur':''}" role="option" data-act="row" data-n="${n}" aria-selected="${!!open}" title="${esc(c.name)}">
     <span class="th"><img src="${PH(img)}" alt="" loading="lazy"></span>
@@ -653,7 +651,7 @@ function rowHtml(c, n, names){
 }
 function list(){
   const l = shown(), box = $('#rows'), top = box.scrollTop;
-  const names = {}; l.forEach(c => names[bare(c.name)] = (names[bare(c.name)]||0)+1);
+  const names = {}; l.forEach(c => [bare(c.name), bare(c.name)+c.number+c.foil].forEach(k => names[k] = (names[k]||0)+1));
   $('#cols').innerHTML = `<button data-act="sort" data-k="">${l.length} ${l.length===1?'Card':'Cards'}</button>`
     + `<button data-act="sort" data-k="market" aria-pressed="${st.sort==='market'}">Market</button>`
     + `<button data-act="sort" data-k="onHand" aria-pressed="${st.sort==='onHand'}" title="On Hand">Qty</button>`;
@@ -700,7 +698,7 @@ function head(){
   const asks = [c.price ? `<span>Your Price<b>${usd(c.price)}</b></span>` : (c.price===undefined?'':'<span>Not Listed</span>'), c.low ? `<span>Lowest Listing<b>${usd(c.low)}</b></span>` : ''].join('');
   const now = `<b class="mono money">${usd(c.market)}</b><span>Market, ${day(TODAY)}${s?'<kbd>P</kbd>':''}</span>`;
   let price;
-  if(!s) price = `<div class="price flat"><div class="pnow">${now}</div></div>`;
+  if(!s) price = `<div class="price flat"><div class="pnow">${now}</div><span class="nohist">No Price History</span></div>`;
   else price = `<div class="price${st.price?' open':''}"${st.price?'':' data-act="price"'} role="group" aria-label="Price">
       <button class="pnow" data-act="price" aria-expanded="${st.price}">${now}</button>${changes()}
       ${st.price?'<span class="read" id="read"></span>':''}<div class="plot" id="plot"></div>${st.price?salesTable():''}
@@ -783,8 +781,9 @@ function setHover(i){
 /* ---------- one copy ---------- */
 function photo(x, side, cls){
   const n = x.n;
-  return `<div class="ph ${cls}">${n ? `<span data-act="zoomnb" data-p="${n.photo}" data-nm="${esc(n.name)}"><img src="${PH(n.photo)}" alt="${side} neighbor, ${esc(n.name)}"></span>`
-    : `<span class="edge">${side}<br>of Section</span>`}</div>`;
+  const p = n && (WHOLE[n.photo] || n.photo);
+  return `<div class="ph ${cls}">${n ? `<span data-act="zoomnb" data-p="${p}" data-nm="${esc(n.name)}"><img src="${PH(p)}" alt="${side} neighbor, ${esc(n.name)}"></span>`
+    : `<span class="edge"><span>${side}<i>of Section</i></span></span>`}</div>`;
 }
 function nbName(x, cls){
   const away = x.away>1 ? `<span class="away">${x.away} Cards Away</span>` : '';
@@ -847,7 +846,7 @@ function fitRows(){
   for(let cap=most; cap<=4; cap++){
     const rows = pack(cap), rowH = (H - 16*(rows.length-1))/rows.length;
     const laneW = Math.min(...rows.map(r => (W - 16*(r.segs.length-1))/r.n));
-    const pw = Math.min((laneW-34)/2, (rowH-230)*330/461, 300);
+    const pw = Math.min((laneW-52)/2, (rowH-230)*330/461, 300);
     if(pw>best+.5){ best = pw; CAP = cap; LANE = laneW; }
   }
 }
@@ -872,7 +871,7 @@ function pack(cap=CAP){
 const template = row => row.segs.map(s => `minmax(0,${s.idx.length}fr)`).join(' ');
 const slim = (row, s) => s.idx.length===1 && LANE<270;
 const secHtml = (row, s, from) => `<section class="sec${from?' from':''}" aria-label="${s.g.box} section ${s.g.section}"><div class="bhead">${secHead(s, slim(row,s), legendSeg()===s.g.box+'|'+s.g.section+'|'+s.idx[0], from)}</div><div class="lanes">${s.idx.map(i => lane(i, slim(row,s))).join('')}</div></section>`;
-const lrow = (row, from) => `<div class="lrow" style="grid-template-columns:${template(row)}">${row.segs.map(s => secHtml(row,s,s===from)).join('')}</div>`;
+const lrow = (row, from) => `<div class="lrow${from?' from':''}" style="grid-template-columns:${template(row)}">${row.segs.map(s => secHtml(row,s,s===from)).join('')}</div>`;
 
 /* ---------- many copies ---------- */
 function crow(i){
@@ -880,7 +879,9 @@ function crow(i){
   const l = g
     ? `<span class="tag">${g.to && g.k==='moved' ? 'to '+esc(g.to) : 'was '+c.card}</span><span class="big-n sold">${LEFT[g.k]}</span>${undoBtn(i)}`
     : `<span class="tag">Card${p.was?`<em>was ${p.was}</em>`:''}</span><span class="big-n">${p.card}</span>${sellBtn(i)}${words(i)}`;
-  return `<article class="crow${cls(i)}" data-c="${i}"><div class="l">${l}</div>${photo(back,'Back','b')}<div class="names">${nbName(back,'b')}${nbName(front,'f')}</div>${photo(front,'Front','f')}${chooser(i)}</article>`;
+  const names = `<div class="names">${nbName(back,'b')}${nbName(front,'f')}</div>`;
+  const near = g ? photo(back,'Back','b')+'<div class="mid"></div>'+photo(front,'Front','f')+names : photo(back,'Back','b')+names+photo(front,'Front','f');
+  return `<article class="crow${cls(i)}" data-c="${i}"><div class="l">${l}</div>${near}${chooser(i)}</article>`;
 }
 const block = (s, legend) => `<section class="block" aria-label="${s.g.box} section ${s.g.section}"><div class="bhead">${secHead(s, false, legend)}</div>${s.idx.map(crow).join('')}</section>`;
 /* Two columns of equal rows, balanced so that neither runs out long before the other. The view is a window of whole rows: it
@@ -925,7 +926,7 @@ function pages(room){
   st.off = Math.min(st.off, max);
   win = {v, max, room: paged ? room-40 : room, rh, by: Math.max(1, Math.min(...v.map(c => c.e-c.s)))};
   const slid = st.from ? ` slid" style="--from:${Math.max(-64, Math.min(64, st.from*rh))}px` : '';
-  const html = `<div class="page${slid}">${v.map(c => `<div class="col">${blocks(c.list.slice(c.s,c.e)).map((s,j) => block(s, !j)).join('')}</div>`).join('')}</div>`;
+  const html = `<div class="page${slid}">${v.map((c,x) => `<div class="col">${blocks(c.list.slice(c.s,c.e)).map((s,j) => block(s, !j && !x)).join('')}</div>`).join('')}</div>`;
   st.from = 0;
   return {html, rh, pw:Math.min(72, Math.floor((rh-8)*330/461))};
 }
@@ -946,64 +947,49 @@ function manageBody(){
   });
   if(p!==null && b.sections[b.sections.length-1].n!==p) strip.push(`<button class="slot" data-act="put" data-at="${b.sections.length}" aria-label="Put Section ${p} at the front"></button>`);
   const pc = p===null ? null : b.sections.find(s => s.n===p);
-  /* A risky press asks in its own place: the line takes the room of the two presses, so nothing moves. */
-  const risk = st.cost==='photos' ? `<div class="cost"><p>Sold photos go for good. The records stay.</p><button class="btn" data-act="nocost">Keep</button><button class="btn danger-solid" data-act="do-photos">${ic('trash')}Delete Sold Photos</button></div>`
+  /* A risky press asks in its own place: the question takes the line of acts, so nothing moves. */
+  const acts = st.cost==='photos' ? `<div class="cost"><p>Sold photos go for good. The records stay.</p><button class="btn" data-act="nocost">Keep</button><button class="btn danger-solid" data-act="do-photos">${ic('trash')}Delete Sold Photos</button></div>`
     : st.cost==='release' ? `<div class="cost"><p>A card still listed could sell from an empty slot.</p><button class="btn" data-act="nocost">Keep</button><button class="btn danger-solid" data-act="do-release">I Checked TCGplayer, Release</button></div>`
-    : `<div class="risky"><button class="risk" data-act="cost" data-k="photos" ${st.photosGone?'disabled':''}>${ic('trash')}${st.photosGone?'Sold Photos Deleted':'Delete Sold Photos'}</button>
-        <button class="risk" data-act="cost" data-k="release" ${st.released?'disabled':''}>${st.released?'Box Released':'Release Box'}</button></div>`;
+    : `<div class="ops"><button class="btn risk" data-act="cost" data-k="photos" ${st.photosGone?'disabled':''}>${ic('trash')}${st.photosGone?'Sold Photos Deleted':'Delete Sold Photos'}</button>
+        ${st.released?'<button class="btn risk danger" data-act="away">Delete Box</button>':'<button class="btn risk" data-act="cost" data-k="release">Release Box</button>'}
+        <button class="btn tint first" data-act="addsec">Add Section</button>${['Section Starts','Section Names','Claims','Move Cards'].map(w => `<button class="btn ghost" data-act="away">${w}</button>`).join('')}</div>`;
   return `<div class="mrow"><label for="bname">Name</label><input class="field" id="bname" value="${esc(b.name)}"><button class="btn" data-act="rename">Rename</button>
-      <div class="mcounts"><span>Cards<b>${b.cards}</b></span><span>Sections<b>${b.sections.length}</b></span></div></div>
+      <div class="mcounts">${st.released?'<span>Released</span>':''}<span>Cards<b>${b.cards}</b></span><span>Sections<b>${b.sections.length}</b></span></div></div>
     <div class="group"><div class="glab"><span>Back</span>${pc?'<span class="putkeys"><kbd>←</kbd><kbd>→</kbd><kbd>Enter</kbd>Put Down</span>':'<b>Move a Section</b>'}<span>Front</span></div>
       <div class="strip">${strip.join('')}</div>
       ${pc ? `<div class="moveto"><span>Section ${pc.n} to</span>${BOXES.filter(x => x.name!==b.name).map(x => `<button class="btn" data-act="away">${esc(x.name)}</button>`).join('')}</div>` : ''}</div>
-    ${risk}
-    <div class="more-ops"><button class="btn tint" data-act="addsec">Add Section</button>${['Section Starts','Section Names','Claims','Move Cards'].map(w => `<button class="btn ghost" data-act="away">${w}</button>`).join('')}${st.released?'<button class="btn ghost danger" data-act="away">Delete Box</button>':''}</div>`;
+    ${acts}`;
 }
-const nums = s => `<span class="nums"><span>Card</span>${s.idx.map(i => `<b>${placeNow(i).card}</b>`).join('')}</span>`;
 /* The section of the row that was pressed, or -1 when the box holds no copy here. */
 function pressed(row){
   let at = row.segs.findIndex(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt));
   if(at<0) at = row.segs.findIndex(s => s.g.box===st.box);
   return at;
 }
-/* The pressed header stays where it is and becomes the tab; the form opens in the room of that row's lanes. It does so only
-   when no other box loses its photos by it: the row is all this box, or the section is three lanes wide or more. */
-function manage(row){
-  const segs = row.segs, at = pressed(row);
-  const tab = k => `${shutBtn()}<span class="sn">Section ${segs[k].g.section}</span>${nums(segs[k])}`;
-  /* a section three lanes wide or more has room for the form: the other blocks of its row keep their photos and Mark Sold */
-  if(segs.length>1 && segs[at].idx.length>=3) return `<div class="lrow" style="grid-template-columns:${template(row)}">${segs.map((s,k) => k===at
-    ? `<section class="managebox" aria-label="Manage ${esc(st.box)}"><div class="mhead tab">${tab(k)}</div><div class="mbody full">${manageBody()}</div></section>` : secHtml(row,s)).join('')}</div>`;
-  const heads = segs.map((s,k) => k===at ? `<div class="mhead tab" style="grid-column:${k+1}">${tab(k)}</div>`
-    : `<div class="mhead" style="grid-column:${k+1}">${boxBtn(s.g.box)}<span class="sn">Section ${s.g.section}</span>${nums(s)}</div>`);
-  const cols = segs.map((s,k) => k===at ? 'minmax(0,1fr)' : 'max-content').join(' ');
-  return `<section class="managebox" style="grid-template-columns:${cols}" aria-label="Manage ${esc(st.box)}">${heads.join('')}<div class="mbody${segs.length===1?' full':at===0?' from-left':''}">${manageBody()}</div></section>`;
-}
 /* a box that holds no copy of this card, picked in the list: its form opens above the rows */
-const loose = cls => `<section class="managebox ${cls}" aria-label="Manage ${esc(st.box)}"><div class="mhead tab">${shutBtn()}</div><div class="mbody full">${manageBody()}</div></section>`;
-/* The row that holds the pressed name; a box pressed in the tree that holds no copy of this card opens at the top. */
+const loose = () => `<section class="managebox" aria-label="Manage ${esc(st.box)}"><div class="mhead">${shutBtn()}</div><div class="mbody tl">${manageBody()}</div></section>`;
+/* The row that holds the pressed name; -1 for a box pressed in the tree that holds no copy of this card. */
 function boxRow(rows){
-  let k = rows.findIndex(r => r.segs.some(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt)));
-  if(k<0) k = rows.findIndex(r => r.segs.some(s => s.g.box===st.box));
-  return Math.max(0,k);
+  const k = rows.findIndex(r => r.segs.some(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt)));
+  return k<0 ? rows.findIndex(r => r.segs.some(s => s.g.box===st.box)) : k;
 }
 function copiesHtml(){
   if(mode()==='lanes'){
     const rows = pack();
     if(!st.box) return `<div class="copies" style="--rows:${rows.length}">${rows.map(r => lrow(r)).join('')}</div>`;
-    const k = boxRow(rows), row = rows[k], at = pressed(row);
-    const inPlace = at>=0 && (row.segs.every(s => s.g.box===st.box) || row.segs[at].idx.length>=3);
-    const out = rows.map((r,n) => n!==k ? lrow(r) : inPlace ? manage(r) : at<0 ? lrow(r)
-      : `<div class="opened">${lrow(r, r.segs[at])}<section class="managebox" aria-label="Manage ${esc(st.box)}"><div class="mbody at-${at}">${manageBody()}</div></section></div>`);
-    if(at<0) out.unshift(loose('top'));
-    return `<div class="copies boxed${inPlace?'':' under'}" style="--rows:${rows.length}">${out.join('')}</div>`;
+    const k = boxRow(rows);
+    /* two rows share what the form leaves; more rows than that keep a height that still shows the neighbors, and scroll */
+    const track = rows.length===1 ? 'minmax(0,520px)' : 'minmax(248px,1fr)';
+    const tracks = rows.map((r,n) => n===k ? track+' auto' : track);
+    const out = rows.map((r,n) => {
+      if(n!==k) return lrow(r);
+      const at = pressed(r), corners = (at===0?' tl':'')+(at===r.segs.length-1?' tr':'');
+      return lrow(r, r.segs[at]) + `<section class="managebox" aria-label="Manage ${esc(st.box)}"><div class="mbody${corners}">${manageBody()}</div></section>`;
+    });
+    if(k<0){ out.unshift(loose()); tracks.unshift('auto'); }
+    return `<div class="copies boxed" style="grid-template-rows:${tracks.join(' ')}">${out.join('')}</div>`;
   }
-  if(st.box){
-    /* rows scroll, so the form stands on top and every copy keeps its row under it */
-    const segs = groups(card()).map(g => ({g, idx:g.idx}));
-    return `<div class="copies rows-view scroll">${loose('')}${segs.map((s,k) => block(s, !k)).join('')}</div>`;
-  }
-  return '<div class="copies rows-view"><div class="scroll win"></div></div>';
+  return `<div class="copies rows-view">${st.box?loose():''}<div class="scroll win"></div></div>`;
 }
 
 /* ---------- search ---------- */
@@ -1061,13 +1047,12 @@ function fitPlaces(){
   });
 }
 /* One photo size for every lane: the largest that the tightest lane can hold. */
-let photoW = 0;
 function fitPhotos(){
   const lanes = $$('.lane'); if(!lanes.length) return;
   /* One or two copies leave room, and the neighbors take it: they are what he matches by eye. */
   const all = $('.copies'), n = card().copies.length, cardw = n===1 ? 220 : n===2 ? 200 : 148;
-  /* Manage Box hides some lanes; the ones left keep the size they had. */
-  const size = () => Math.min(cardw, ...lanes.map(l => Math.min(Math.floor((l.clientWidth - 8 - 24)/2 - 1),
+  /* 18px at each side of a lane and 16px inside the pair */
+  const size = () => Math.min(cardw, ...lanes.map(l => Math.min(Math.floor((l.clientWidth - 36 - 16)/2),
     Math.floor((l.querySelector('.body').clientHeight - l.querySelector('.names').offsetHeight - 6)*330/461))));
   const names = () => {
     all.style.removeProperty('--nh');
@@ -1079,10 +1064,10 @@ function fitPhotos(){
     });
     all.style.setProperty('--nh', nh+'px');
   };
-  if(!(st.box && photoW)) all.style.setProperty('--pw', cardw+'px');
-  let w = st.box && photoW ? photoW : size();
-  all.style.setProperty('--pw', w+'px'); names();
-  if(!(st.box && photoW)){ w = size(); all.style.setProperty('--pw', w+'px'); names(); photoW = w; }
+  all.style.setProperty('--pw', cardw+'px');
+  let w = size(); all.style.setProperty('--pw', w+'px'); names();
+  w = size(); all.style.setProperty('--pw', w+'px'); names();
+  all.classList.toggle('tight', w<70);
 }
 /* At 820 the first view ends under the next section's header: the rows take the height that puts it at the fold. */
 function fold(){
@@ -1108,8 +1093,7 @@ function stage(){
     if(mode()==='lanes') fitRows();
     main.innerHTML = head() + `<div class="open">${side()}${copiesHtml()}</div>`;
     const sc = $('.rows-view .scroll');
-    if(sc && !st.box){
-
+    if(sc){
       const room = sc.clientHeight;
       const p = pages(room);
       if(!isNarrow()) { sc.style.flex = 'none'; sc.style.height = win.room+'px'; }
@@ -1120,7 +1104,7 @@ function stage(){
     }
   }
   draw(); fitPhotos(); fitPlaces();
-  const open = $('.copies.under .opened'); if(open) open.parentElement.scrollTop = open.offsetTop - open.parentElement.offsetTop;
+  const open = $('.boxed>.lrow.from'); if(open) open.nextElementSibling.scrollIntoView({block:'nearest'});
   $$('.lane,.crow').forEach(e => { e.onmouseenter = () => setHover(+e.dataset.c); e.onmouseleave = () => setHover(null); });
   document.querySelector('.zoom')?.remove();
   if(st.zoom) document.body.insertAdjacentHTML('beforeend', `<div class="zoom" data-act="unzoom" tabindex="-1" role="dialog" aria-modal="true" aria-label="${esc(st.zoom.title)}"><div class="z"><img src="${PH(st.zoom.photo)}" alt=""><p>${esc(st.zoom.title)}<small><kbd>Esc</kbd>Close</small></p></div></div>`);
@@ -1135,7 +1119,7 @@ function level(){
   const h = cols.map(c => c.lastElementChild.getBoundingClientRect().bottom - c.getBoundingClientRect().top), tall = Math.max(...h);
   cols.forEach((c,k) => {
     const rows = [...c.querySelectorAll('.crow')], add = (tall-h[k])/rows.length;
-    if(add>.5 && add<=16) rows.forEach(r => { r.style.height = (r.getBoundingClientRect().height+add)+'px'; });
+    if(add>.5 && add<=24) rows.forEach(r => { r.style.height = (r.getBoundingClientRect().height+add)+'px'; });
   });
 }
 /* How many copies stand outside the view, under the rows. */
@@ -1190,7 +1174,9 @@ function openKey(k){
   Object.assign(st, {q:'', cur:null, pick:0, price:false, held:null, hover:null, box:null, choose:null});
   $('#q').blur(); render(); seeRow();
 }
-function openBox(name, at){ Object.assign(st, {box:name, boxAt:at, pickSec:null, cost:null, choose:null, q:''}); render(); }
+function openBox(name, at){ Object.assign(st, {box:name, boxAt:at, pickSec:null, cost:null, choose:null, price:false, q:''}); render(); }
+const shutBox = () => Object.assign(st, {box:null, pickSec:null, cost:null});
+const flipPrice = () => { st.price = !st.price; if(st.price) shutBox(); stage(); };
 /* A key sells only a copy that is in view; out of view, the first press brings it there. */
 function inView(i){
   const row = document.querySelector(`[data-c="${i}"]`);
@@ -1227,7 +1213,7 @@ document.addEventListener('click', e => {
   else if(a==='print') openKey('p'+family().i+'-'+n);
   else if(a==='sort'){ st.sort = el.dataset.k||null; list(); seeRow(); }
   else if(a==='clear'){ st.q = ''; st.cur = null; render(); }
-  else if(a==='price'){ st.price = !st.price; stage(); }
+  else if(a==='price') flipPrice();
   else if(a==='tree'){ st.tree = !st.tree; list(); }
   else if(a==='box'){ const sn = el.closest('.bhead,.mhead')?.querySelector('.sn'); openBox(el.dataset.b, sn ? +sn.textContent.replace(/\D/g,'') : null); }
   else if(a==='closebox'){ st.box = null; st.pickSec = null; st.cost = null; stage(); }
@@ -1239,7 +1225,7 @@ document.addEventListener('click', e => {
   else if(a==='nocost'){ st.cost = null; stage(); }
   else if(a==='do-photos'){ st.photosGone = true; st.cost = null; stage(); say('Photos deleted'); }
   else if(a==='do-release'){ st.released = true; st.cost = null; stage(); say('Box released'); }
-  else if(a==='choose'){ st.choose = {k:el.dataset.k, i}; stage(); }
+  else if(a==='choose'){ shutBox(); st.choose = {k:el.dataset.k, i}; stage(); }
   else if(a==='nochoose'){ st.choose = null; stage(); }
   else if(a==='zoom'){ const j = st.hover ?? st.held; st.zoom = {photo: j===null?card().print:copyPhoto(j), title: card().name}; stage(); }
   else if(a==='zoomnb'){ st.zoom = {photo:el.dataset.p, title:el.dataset.nm}; stage(); }
@@ -1290,9 +1276,9 @@ document.addEventListener('keydown', e => {
     if(to) openKey(to.key); return;
   }
   if(k==='/'){ e.preventDefault(); $('#q').focus(); return; }
-  if(st.zoom || st.box) return;
+  if(st.zoom) return;
   const low = k.toLowerCase();
-  if(low==='p'){ if(series()){ st.price = !st.price; stage(); } }
+  if(low==='p'){ if(series()) flipPrice(); }
   else if(low==='z'){ const j = st.hover ?? st.held; st.zoom = {photo: j===null?card().print:copyPhoto(j), title:card().name}; stage(); }
   else if(low==='d'){ st.details = !st.details; stage(); }
   else if(low==='u') undo();
@@ -1300,7 +1286,7 @@ document.addEventListener('keydown', e => {
   else if(low==='k') step(-1);
   else if(/^[1-9]$/.test(k) && +k <= card().copies.length){ if(inView(+k-1)) leave(+k-1,'sold'); else { st.held = +k-1; stage(); inView(st.held); } }
   else if(low==='s'){ if(st.held!==null && inView(st.held)) leave(st.held,'sold'); }
-  else if((low==='m'||low==='r') && st.held!==null && !gone(st.held)){ st.choose = {k: low==='m'?'move':'retire', i:st.held}; stage(); }
+  else if((low==='m'||low==='r') && st.held!==null && !gone(st.held)){ shutBox(); st.choose = {k: low==='m'?'move':'retire', i:st.held}; stage(); }
 });
 
 /* ---------- the address ---------- */
