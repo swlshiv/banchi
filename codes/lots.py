@@ -175,7 +175,7 @@ def plan(
         taking = pool if count is None else pool[:count]
         if count is not None and len(pool) < count:
             raise LotError(
-                f"Box {box} holds {len(pool)} sellable code(s), {count} asked for — "
+                f"Box {box} holds {len(pool)} sellable code{'' if len(pool) == 1 else 's'}, {count} asked for — "
                 "nothing was reserved"
             )
         if not taking:
@@ -206,7 +206,8 @@ def plan(
                     blocked[reason] = blocked.get(reason, 0) + 1
                 detail = "; ".join(f"{n} {why}" for why, n in sorted(blocked.items()))
                 raise LotError(
-                    f"Box {box} holds {len(present)} card(s), and none of them can enter "
+                    f"Box {box} holds {len(present)} card{'' if len(present) == 1 else 's'}, and "
+                    f"{'it cannot' if len(present) == 1 else 'none of them can'} enter "
                     f"this lot: {detail}. Nothing was reserved."
                 )
             raise LotError(
@@ -259,9 +260,10 @@ def plan(
                     blocked[why] = blocked.get(why, 0) + 1
                 detail = "; ".join(f"{n} {why}" for why, n in sorted(blocked.items()))
                 raise LotError(
-                    f"Box {box} physically holds {len(left)} card(s) this lot would NOT "
-                    f"take, so 'pull box {box}' would ship them anyway: {detail}. A physical "
-                    "lot is the whole box or it is nothing — move those cards out of the "
+                    f"Box {box} physically holds {len(left)} card{'' if len(left) == 1 else 's'} this lot would NOT "
+                    f"take, so 'pull box {box}' would ship {'it' if len(left) == 1 else 'them'} anyway: {detail}. "
+                    f"A physical lot is the whole box or it is nothing — move "
+                    f"{'that card' if len(left) == 1 else 'those cards'} out of the "
                     "box, give the unclaimed ones a product claim, or settle the ones "
                     "already reserved elsewhere, and build again. Nothing was reserved."
                 )
@@ -412,7 +414,7 @@ def packing_text(lot: Lot) -> str:
     else:
         lines += [
             "PULL",
-            f"  Box {lot.box} — THE WHOLE BOX. {lot.count} card(s).",
+            f"  Box {lot.box} — THE WHOLE BOX. {lot.count} card{'' if lot.count == 1 else 's'}.",
             "",
             "  Every sellable code in this box is in this lot; that is enforced when the lot",
             "  is built, so there is nothing in the box to leave behind and nothing to sort.",
