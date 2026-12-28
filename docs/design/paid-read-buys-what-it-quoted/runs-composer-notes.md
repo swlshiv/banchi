@@ -53,7 +53,7 @@ The screen is `app/src/RunsComposer.tsx` `RunsComposer`. There is one version pe
 7. **The count is `run.nothing_sent` or else `run.answered`**, the cards that picking the row selects, a card that
    failed before the join included. `nothing_sent` counts the cards of a run that sent nothing. A run with no answers
    file and no `nothing_sent` gives `run.counts.cards_in`, and before a join the row shows no count, never
-   0. `app/src/Home.tsx` `runCards` falls back to `scope.cards` and `photographed`; this row does not, because
+   0. `app/src/runScope.ts` `runCards` falls back to `scope.cards` and `photographed`; this row does not, because
    `photographed` also holds cards that were never sent and leaves out cards answered from the store. The count is
    written "68 cards" in the label, not as a bare number in the kit's count column, where it could read as a box number
    and the trigger would lose it. Loss: a run not yet joined is told apart by its time alone. Pick: `cards_in`, or no
