@@ -521,6 +521,9 @@ function ScaffoldSpecimens() {
           <Button variant="primary">Confirm</Button>
           <p className="bn-pinbar-line">Editing the layout.</p>
         </div>
+        <div className="kit-row bn-pinbar bn-pinbar-foot">
+          <Button variant="ghost">Show Fewer</Button>
+        </div>
       </Spec>
       <Spec name="page-undo" label="undo: the newest reversible write's own door" says="The undo press, at rest and while it is busy." wide>
         <div className="bn-page-undo">

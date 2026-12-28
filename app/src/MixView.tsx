@@ -128,7 +128,10 @@ export function MixView() {
   const facets = useMemo<FilterFacet[]>(() => {
     return bareFacets.map((facet) => {
       const counts = optionCounts(cards ?? [], filters, facet.key as DimId, prices)
-      return { ...facet, options: facet.options.map((option) => ({ ...option, count: counts[option.value] ?? 0 })) }
+      const options = facet.options.map((option) => ({ ...option, count: counts[option.value] ?? 0 }))
+      /* A set with no card under the other filters sinks, so the list never leads with one. */
+      if (facet.key === 'set') options.sort((a, b) => Number(a.count === 0) - Number(b.count === 0))
+      return { ...facet, options }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, salePrice, picks, topGame])
@@ -138,7 +141,8 @@ export function MixView() {
   const split = across !== null
   const measureFacet: FilterFacet = {
     key: 'measure',
-    label: 'Measures',
+    label: 'Measure',
+    narrowable: false,
     multiple: !split,
     defaultPicks: [REST_MEASURE],
     neverEmpty: true,
@@ -159,7 +163,7 @@ export function MixView() {
   }
 
   const sortOptions: SortOption[] = [
-    { key: 'name', label: 'Row name', asc: 'A to Z', desc: 'Z to A', first: 'asc' },
+    { key: 'name', label: 'Row Name', asc: 'A to Z', desc: 'Z to A', first: 'asc' },
     ...measures.map((id) => ({ key: id, label: MEASURES.find((measure) => measure.id === id)!.label, first: 'desc' as const })),
   ]
   const [sort, setSort] = useSortParam<string>(REST_SORT, { options: sortOptions })
@@ -201,10 +205,10 @@ export function MixView() {
         <p className="bn-eyebrow">Layout</p>
       </div>
       <div className="mix-grid mix-layout">
-        <Select label="Rows" value={by} options={dimOptions} onChange={(next) => setBy(next)} />
-        <Select label="Columns" value={across ?? NONE} options={acrossOptions} onChange={changeAcross} />
-        <FilterChips facets={[measureFacet]} value={{ measure: measures }} onChange={changeMeasures} label="Measures" />
-        <SortControl options={sortOptions} value={sort} onChange={setSort} />
+        <Select label="Rows" narrowable={false} value={by} options={dimOptions} onChange={(next) => setBy(next)} />
+        <Select label="Columns" narrowable={false} value={across ?? NONE} options={acrossOptions} onChange={changeAcross} />
+        <FilterChips clear={false} facets={[measureFacet]} value={{ measure: measures }} onChange={changeMeasures} label="Measure" />
+        <SortControl narrowable={false} options={sortOptions} value={sort} onChange={setSort} />
       </div>
     </div>
   )

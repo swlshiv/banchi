@@ -21,6 +21,10 @@ import './Slabs.css'
  * fills holds a typed dash, so all 18 headers show (4.1). */
 
 const GRADER_NAME: Record<string, string> = { psa: 'PSA', beckett: 'Beckett', bgs: 'BGS', bvg: 'BVG', sgc: 'SGC', cgc: 'CGC' }
+/* The Add sheet's choices. Card Ladder reads BGS and BVG as `beckett` (`store/slabs.py` `GRADERS`), so a bare
+ * Beckett choice would ask what BGS asks and is not offered. Each of the two is named by what sets it apart. */
+const ADD_GRADERS = SLAB_GRADERS.filter((one) => one !== 'beckett')
+const ADD_GRADER_NAME: Record<string, string> = { ...GRADER_NAME, bgs: 'BGS, Beckett', bvg: 'BVG, Beckett Vintage' }
 const CONF_WORD: Record<number, string> = { 1: 'Very low', 2: 'Low', 3: 'Fair', 4: 'Good', 5: 'High' }
 const NO_NAME = 'Unnamed Slab'
 const DASH = '—'
@@ -527,20 +531,23 @@ export default function Slabs() {
         >
           <label className="bn-field">
             <span className="bn-field-label">Cert</span>
-            <input className="bn-input bn-input-mono" name="cert" value={cert} onChange={(event) => setCert(event.target.value)} autoComplete="off" spellCheck={false} />
+            <input className="bn-input bn-input-mono" name="cert" value={cert} onChange={(event) => setCert(event.target.value)} autoComplete="off" spellCheck={false} data-autofocus="" />
           </label>
           <Select<string>
             label="Grader"
+            className="slabs-add-grader"
             value={grader}
-            options={SLAB_GRADERS.map((one) => ({ value: one, label: GRADER_NAME[one] ?? one }))}
+            options={ADD_GRADERS.map((one) => ({ value: one, label: ADD_GRADER_NAME[one] ?? one }))}
             onChange={setGrader}
           />
           <div className="slabs-add-status" aria-live="polite">
             {adding ? (
               <p className="slabs-reading">Reading Card Ladder. This takes a little while.</p>
-            ) : addFailure === null ? null : (
+            ) : addFailure !== null ? (
               <Refused failure={addFailure} fallback="That slab could not be added." compact />
-            )}
+            ) : cert.trim() === '' ? (
+              <p className="slabs-reading">Type the cert number.</p>
+            ) : null}
           </div>
         </form>
       </Sheet>
@@ -681,6 +688,12 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
   const newest: SlabSnapshot | null = detail === null ? row.snapshot : (detail.snapshots[detail.snapshots.length - 1] ?? row.snapshot)
   const noSales = (detail?.note ?? row.note) === 'no sales'
   const grade = gradeText(row)
+  /* A title that already says the grade is not followed by it. Whole words only: `PSA 1` is not in `PSA 10`. */
+  const words = (text: string): string => ` ${text.toUpperCase().split(/[\s,()]+/).join(' ')} `
+  // eslint-disable-next-line no-restricted-syntax -- a grade and a title, never a typed query.
+  const titled = grade !== null && words(row.label ?? '').includes(words(grade))
+  const estimate = amount(newest?.estimated_value)
+  const sameValue = estimate !== null && estimate === amount(newest?.cl_value)
   const speed = newest?.speed ?? null
   const sales = detail?.sales.slice(0, 5) ?? []
   /* Rows the sales list holds a place for, from the list row, which is there from the first paint: one for "no sales", else five (D313). */
@@ -688,7 +701,12 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
   return (
     <div className="slabs-body">
       <p className="bn-facts slabs-facts">
-        <span>{grade ?? GRADER_NAME[row.grader] ?? row.grader}</span> <span>On the list since {dayDate(row.added)}</span>
+        {titled ? null : (
+          <>
+            <span>{grade ?? GRADER_NAME[row.grader] ?? row.grader}</span>{' '}
+          </>
+        )}
+        <span>On the list since {dayDate(row.added)}</span>
       </p>
 
       <Section title="Worth">
@@ -706,8 +724,19 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
             </div>
             <div>
               <dt>Grade ladder value</dt>
+              {/* One value under two names is drawn once. */}
               <dd>
-                <Money value={amount(newest?.cl_value)} /> <Conf value={newest?.cl_confidence ?? null} />
+                {!sameValue ? (
+                  <>
+                    <Money value={amount(newest?.cl_value)} /> <Conf value={newest?.cl_confidence ?? null} />
+                  </>
+                ) : newest?.cl_confidence == null ? (
+                  'Same as the estimate'
+                ) : (
+                  <>
+                    Same as the estimate, <Conf value={newest.cl_confidence} /> confidence
+                  </>
+                )}
               </dd>
             </div>
           </dl>

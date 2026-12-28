@@ -6,9 +6,17 @@
  * both heads keep that control's height. */
 .revenue .bn-page-head { min-height: var(--bn-control-h); }
 
+/* The period control and the From and To under it end on one right edge. */
+.revenue-period {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--bn-2);
+}
 .revenue-range {
   display: flex;
   align-items: flex-end;
+  justify-content: flex-end;
   gap: var(--bn-3);
   flex-wrap: wrap;
 }
@@ -24,7 +32,7 @@
      note) balloons past the viewport and starves the middle `1fr` track to 0 — measured,
      the month bars then stack invisibly behind the shelf column instead of drawing beside
      it (defect fix). */
-  grid-template-columns: minmax(220px, 340px) minmax(180px, 1fr);
+  grid-template-columns: minmax(220px, 440px) minmax(180px, 1fr);
   gap: var(--bn-7);
   /* STRETCH, NOT START: the shelf column runs about twice the height of the totals, and a
      `start`-aligned strip left the band under the totals and bars empty. The bars take
@@ -41,11 +49,9 @@
   font-size: var(--bn-fs-base);
   color: var(--bn-ink-2);
   margin: var(--bn-1) 0 0;
-  /* ONE LINE AT EVERY PERIOD AND WIDTH (D313): the folded comparison may never add a line box. */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
+/* A line too long for the column breaks before the comparison, never inside it, and is never cut. */
+.revenue-verdict-compare { white-space: nowrap; }
 .revenue-verdict-dropped,
 .revenue-verdict-canceled,
 .revenue-verdict-refunded {
@@ -330,7 +336,7 @@
    separate cells now, not one flex row asked to hold both. */
 .revenue-board li {
   display: grid;
-  grid-template-columns: 28px 36px minmax(160px, 1fr) minmax(64px, 1fr) 76px 88px 72px;
+  grid-template-columns: 28px 36px minmax(160px, 1fr) minmax(64px, 160px) 76px 88px 72px;
   gap: var(--bn-4);
   align-items: center;
   padding: var(--bn-3) var(--bn-4);
@@ -340,6 +346,8 @@
 .revenue-board li:last-child { border-bottom: 0; }
 .revenue-board-rk { font: 700 var(--bn-fs-md) / 1 var(--bn-font-display); color: var(--bn-ink-3); text-align: right; }
 .revenue-board-who { min-width: 0; }
+/* A row's name wraps: the card number at its end is what tells two printings apart. */
+.revenue-board .revenue-tile-name { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .revenue-board-track {
   position: relative;
   display: block;
@@ -417,21 +425,6 @@
 .revenue-detail-table { background: var(--bn-surface-2); border-radius: var(--bn-r); }
 .revenue-detail-table th, .revenue-detail-table td { padding: var(--bn-2) var(--bn-3); }
 .revenue-detail-table tbody tr:last-child td { border-bottom: 0; }
-/* THE ORDER NUMBER NEVER CLIPS MID-STRING (defect fix). At 390px an unbreakable `.bn-mono`
- * string ran the column past the table's own width and the page's no-horizontal-scroll floor
- * cut it off wherever it happened to run out of room — mid-digit, not at either end. Capping
- * the SPAN ITSELF at a comfortable character width, not the column, ends it in `…` on
- * purpose instead: `ch` is the digit's own advance width in this monospace font, so 14
- * characters is a real, generous budget rather than a guess, and the `Order` header (plain
- * text, not `.bn-mono`) is untouched. */
-.revenue-detail-table td:nth-child(2) .bn-mono {
-  display: inline-block;
-  max-width: 14ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
-}
 
 @media (max-width: 1199px) {
   /* Same `auto`-track trap as the three-column rule above (see its own comment): capped,
@@ -473,6 +466,21 @@
   .revenue-range .bn-field { width: auto; flex: 1; min-width: 132px; }
   .revenue-summary { grid-template-columns: minmax(0, 1fr); gap: var(--bn-5); margin-bottom: var(--bn-5); }
   .revenue-months { min-height: 96px; }
+}
+
+/* ONE COLUMN GRID FOR A ROW AND THE ORDERS BEHIND IT: Copies and the money column are one width in
+   both tables, and the orders end at the money column's right edge. */
+.revenue-table > thead > tr > th:nth-child(3),
+.revenue-detail-table th:nth-child(3) { width: 96px; }
+.revenue-table > thead > tr > th:nth-child(4),
+.revenue-detail-table th:nth-child(4) { width: 128px; }
+.revenue-detail-row > td { padding-right: 0; }
+.revenue-detail-table td:nth-child(4) { white-space: normal; }
+@media (max-width: 767px) {
+  .revenue-table > thead > tr > th:nth-child(3),
+  .revenue-detail-table th:nth-child(3) { width: 64px; }
+  .revenue-table > thead > tr > th:nth-child(4),
+  .revenue-detail-table th:nth-child(4) { width: 96px; }
 }
 
 /* A switch held for a read still in flight: drawn, so it takes its own box, and shown to no one. */

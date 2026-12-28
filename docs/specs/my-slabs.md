@@ -251,7 +251,9 @@ These hold until a later route changes them.
 - A rate limit is a refusal, never a retry: its sentence says to try again tomorrow and offers
   no Retry.
 - The grader list on screen copies `store/slabs.py` `GRADERS`, because no route sends it yet. A
-  check fails when the two differ.
+  check fails when the two differ. The Add sheet offers every one but a bare Beckett: Card
+  Ladder reads BGS and BVG as `beckett` (3.1), so it would ask what BGS asks. The two read "BGS,
+  Beckett" and "BVG, Beckett Vintage".
 - A slab with no label never shows its cert. The screen writes its own receipt sentence then.
 - A login refusal says what to do in plain words, such as "Card Ladder needs you to sign in
   again." It never names the settings key (section 2 does).
@@ -273,13 +275,15 @@ These hold until a later route changes them.
   leaves Conf and Last Sale empty. The Card cell is the button that opens the detail.
 - **Header.** The title is "Slabs". The line under it counts the slabs and those that never
   sold at their grade. The actions are Reload and "Add a Slab".
-- **Detail sheet, today's form.** Its title is the row's label. Under it: the grader and grade, and the day
-  the slab joined the list. Worth shows the estimate and the ladder value, each with its
-  confidence and source. A sale with no link shows no link. While the detail loads, every
+- **Detail sheet, today's form.** Its title is the row's label. Under it: the grader and grade, unless
+  the title says them, and the day the slab joined the list. Worth shows the estimate and the ladder
+  value, each with its confidence and source. Where the two are one value, it is drawn once and the
+  ladder value reads "Same as the estimate". A sale with no link shows no link. While the detail loads, every
   section holds its loaded shape, and the two sections of unknown length come last, so arrival
   only grows downward (D313, nothing on screen moves unless the person moved it). Esc closes
   the sheet, and focus goes back to the row's Card button.
-- **Add sheet.** A cert field and a grader list. Add stays off while the cert is empty. While
+- **Add sheet.** A cert field, which has focus, and a grader list, both one width. Add stays off
+  while the cert is empty, and a line says to type the cert number. While
   the read runs, Add is busy and a line says the read takes a while. A success closes the sheet
   and shows the receipt sentence the route sent. A refusal shows its sentence in the sheet, or
   as a toast when the sheet has closed. A double press sends one request.

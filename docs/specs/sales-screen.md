@@ -18,17 +18,22 @@ parsing, resolution or the ledger.
 1. **The verdict.** One sentence gives the gross total for the selected period and the order count
    behind it. A second line compares it with the period right before it. While the current period
    is unfinished, the comparison cuts both sides to the same number of elapsed days and says so in
-   words. Where no earlier period exists (`all time`), it says that instead.
+   words. Where no earlier period exists (`all time`), it says that instead. With a month or week
+   pressed, the verdict reads that bucket alone, names it, and compares nothing.
 2. **The month or week strip.** One row per bucket that has a real sale, with gross, order count and
    a sparkline over the strip. A wide window buckets by month. A window of 60 days or fewer buckets
    by week. The range decides the grain and no control does. The bucket that holds today always
-   draws, marked as partial, so a half-finished month is never read as a decline. Each row is a
-   button. Selecting one cross-filters the product table to that bucket, and the selection is a
-   dismissible chip.
+   draws, marked as partial, so a half-finished month is never read as a decline. So is the first
+   bucket of a custom range that starts inside it. Each row is a button. Selecting one cross-filters
+   the screen's sales to that bucket. The column is marked, and a second press clears it.
 3. **The product table.** One row per line's own `name`, with copies sold, gross and last-sold date.
    It is searchable by name and sortable by any column, with `aria-sort` on the active one and
    gross-descending as the default. Each row opens into the orders behind it: date, order number,
-   copies and unit price.
+   copies and unit price. The order number is whole and opens the order, and copies and price stand
+   under the table's own columns.
+
+Above the table, the board names the top ten. A name there wraps and is never cut. Under Show All,
+Show Fewer stays at the bottom of the window.
 
 A `Segmented` period control (`3 months`, `6 months`, `This year`, `All time`, `Custom`) filters all
 three tiers from one set of sales. Every control lives in the URL query (`?period=&q=&sort=&dir=&month=&from=&to=`),
@@ -111,8 +116,8 @@ counts as neither held nor sold, so the route leaves it out.
 
 - **State.** `Sold` is state `sold`. `On hand` has a SKU and is not sold. `Not matched yet` has no
   SKU.
-- **Dimensions, nine.** Game, Set, Rarity, Finish, State, Box, Capture week, Sale week, Price band.
-  - Capture week and Sale week are the Monday that starts the US Central week, as an ISO date. Sale week of a
+- **Dimensions, nine.** Game, Set, Rarity, Finish, State, Box, Capture Week, Sale Week, Price Band.
+  - Capture Week and Sale Week are the Monday that starts the US Central week, as an ISO date. Sale week of a
     card that has not sold is `Not sold`.
   - Price band is `No price yet`, `Under $1`, `$1 to $5`, `$5 to $20` or `$20 and up`, from the
     card's price. The browser derives it. The wire carries no band.
@@ -130,16 +135,16 @@ counts as neither held nor sold, so the route leaves it out.
   no second copy of the refund rule and no server sum. Any other card's price is the SKU's
   market reading. A card with no reading has no price.
 - **Measures, eight.**
-  1. Cards captured: the count of rows.
-  2. On hand: rows in state `On hand`.
+  1. Cards Captured: the count of rows.
+  2. On Hand: rows in state `On hand`.
   3. Sold: rows in state `Sold`.
-  4. **Sold of captured**: sold over captured, **all time**, with unlisted cards in the divisor.
-  5. Sold, last 14 days: sold cards whose `state_at` is under 14 days before the as-of time.
-  6. Weeks of stock: on hand over (sold in 14 days / 2). **A dash if nothing sold in 14 days.**
+  4. **Sold of Captured**: sold over captured, **all time**, with unlisted cards in the divisor.
+  5. Sold, Last 14 Days: sold cards whose `state_at` is under 14 days before the as-of time.
+  6. Weeks of Stock: on hand over (sold in 14 days / 2). **A dash if nothing sold in 14 days.**
   7. Revenue: each SKU's whole gross, split over the cards of it the store marked sold. A SKU
      with sales and no card marked sold adds nothing, sealed product among them, so the total can
      be less than Sales' figure. Gross, never profit (D214).
-  8. Median price: the median of the prices of cards that have one.
+  8. Median Price: the median of the prices of cards that have one.
 - A ratio over an empty set, and a median over no prices, draw a dash and never `0`.
 - Money draws through `Money`, counts through `Count`. A dash is a dash and never a typed
   interpunct (D218, a typed dot is a defect).
@@ -185,12 +190,14 @@ pills.
   primitive and no new CSS class (R2-class reserves the kit's filter classes).
 - **Rows**: a `Select` over the nine dimensions. **Columns**: a `Select` over the nine dimensions
   and `Nothing`, which draws one column per measure.
-- **Measures**: one multi-select `FilterFacet` over the eight measures. A column split allows one
+- A set that the other filters leave with no card sinks to the foot of the Set list. Rows,
+  Columns, Measure and Sort are fixed words and draw no type-to-narrow entry.
+- **Measure**: one multi-select `FilterFacet` over the eight measures. A column split allows one
   measure at a time, so the facet becomes single-pick (`multiple: false`). A pick that would break
   this rule rewrites the facet's picks and never leaves two.
 - **Sort**: the sort field and the direction live in one menu, `SortControl` (B19, built).
-  Its keys are `Row name` and the measures drawn. The menu keeps a fixed trigger width (D313). Sort menu
-  only: the other toggles on the row stay. A sort key that leaves the drawn measures falls back to `Row name`.
+  Its keys are `Row Name` and the measures drawn. The menu keeps a fixed trigger width (D313). Sort menu
+  only: the other toggles on the row stay. A sort key that leaves the drawn measures falls back to `Row Name`.
 - The controls wrap into rows under the heading at 1440 and 820. Each is 40px or more tall
   (`--bn-control-h`).
 - **A pivot cell is not a link.** Drill-down to Inventory (D31, D293), saved layouts and CSV
@@ -205,7 +212,7 @@ reload reads it back. A repeated key carries a multi-value, never a joined strin
 - Filter keys are the dimension ids: `game`, `set`, `rarity`, `finish`, `state`, `box`, `capw`,
   `salew`, `band`. Layout keys are `by`, `across`, `measure` (repeated), `sort`, `dir`.
 - A key at its rest value is omitted, so the rest view reads as `?lens=mix`. Rest is rows by Set
-  and columns by Rarity. The measure is Sold of captured, sorted by row name, ascending. The Game
+  and columns by Rarity. The measure is Sold of Captured, sorted by row name, ascending. The Game
   filter sits on the game with the most cards.
 - Writing `lens=mix` drops Sales' own keys (`period`, `q`, `month`, `from`, `to`, `view`, `sort`, `dir`). Going back to
   Sales drops Mix's keys. The view ignores a key it does not know. It also ignores a value that
