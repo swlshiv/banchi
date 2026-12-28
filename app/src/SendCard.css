@@ -517,6 +517,8 @@
 .send-held-off .send-names [role='listitem'] { display: flex; justify-content: space-between; align-items: baseline; gap: var(--bn-3); }
 /* The count takes the rest of its line, so its words end at the line's end and one column of them scans down one edge. */
 .send-held-off .send-figure { text-align: end; }
+/* The long list of left-out prices (`PricesLeft`) opens above its line there too: below it is off the screen. */
 @media (max-width: 639px) {
-  .send-held-off.send-moves .send-names { inset: auto 0 100% 0; margin: 0 0 var(--bn-1); }
+  .send-held-off.send-moves .send-names,
+  .send-prices-left.send-moves .send-names { inset: auto 0 100% 0; margin: 0 0 var(--bn-1); }
 }
