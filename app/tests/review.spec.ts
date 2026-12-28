@@ -1624,6 +1624,9 @@ test('leaving the screen with a save out keeps the save, and coming back does no
   })
   expect(asks, 'a reload with a save out does not ask first').toBe(true)
 
+  /* Capture reads the boxes and the games as it opens. */
+  await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
+  await page.route(/\/games$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ games: [] }) }))
   await page.evaluate(() => (window.location.hash = '#/capture'))
   await expect(page.locator(VIEW)).toHaveCount(0)
   await page.evaluate(() => (window.location.hash = '#/review'))
