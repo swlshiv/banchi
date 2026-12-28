@@ -18673,14 +18673,17 @@ test('press says: a price left out for no file is named on the card, and another
 
 /* A REFUSAL'S WORDS NAME FIVE CARDS AND COUNT THE REST (`server/send_routes.py` `_named_cards`), so the card on screen
    lists every one with its new price. A list of more than five is closed behind its press. A phone pins the bar to the
-   bottom of the screen, so there the open list has to stand on the screen too; `phoneSwitch.ts` says when that row runs. */
+   bottom of the screen, so there the open list has to stand on the screen too; `phoneSwitch.ts` says when that row runs.
+   The first card is one that Banchi files no game for: `no_file` names it with the rest, and `no_game` names it again. */
 for (const [width, cards] of [[1440, 8], [820, 8], [1440, 5], [390, 8]] as const) {
   test(`press says: at ${width}, a refusal for ${cards} cards with no file lists every one with its new price`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     const unfiled = Array.from({ length: cards }, (_, i) => ({ sku: `940000${i}`, name: `Card ${i + 1}`, price: `${13 + i}.00` }))
-    const named = unfiled.slice(0, 5).map((card) => card.name).join(', ') + (cards > 5 ? ` and ${cards - 5} more` : '')
-    const message = `Nothing was sent. ${cards} new prices cannot go, because TCGplayer's file for those cards does not match the file Banchi writes (${named}). Change them at TCGplayer.`
-    const data = { detail: unfiled.map((card) => card.name).join('; '), no_file: unfiled.map((card) => card.sku) }
+    const gameless = unfiled[0]!
+    const mismatched = unfiled.slice(1)
+    const named = mismatched.slice(0, 5).map((card) => card.name).join(', ') + (mismatched.length > 5 ? ` and ${mismatched.length - 5} more` : '')
+    const message = `Nothing was sent. ${mismatched.length} new prices cannot go, because TCGplayer's file for those cards does not match the file Banchi writes (${named}). Change them at TCGplayer. 1 new price cannot go, because Banchi files no game for that card (${gameless.name}). Change it at TCGplayer.`
+    const data = { detail: unfiled.map((card) => card.name).join('; '), no_file: unfiled.map((card) => card.sku), no_game: [gameless.sku] }
     await open(page, {
       live: unfiled.map((card) => listing(card.sku, card.name, 'suggested', '9.99', card.price)),
       send: () => ({ status: 409, code: 'not_sendable', message, data }),
@@ -18691,6 +18694,8 @@ for (const [width, cards] of [[1440, 8], [820, 8], [1440, 5], [390, 8]] as const
     const notice = page.locator('.send-prices-left')
     await expect(notice.locator('.bn-notice-title'), 'the card counts every price left out').toHaveText(`${cards} price changes left out.`)
     await expect(notice, 'and says what to do').toContainText('Change the price at TCGplayer.')
+    await expect(notice, 'the card with no game is said to have none').toContainText('Banchi files no game for 1 card, so its new price will not go.')
+    await expect(notice, 'and it alone: the rest have a file that does not match').toContainText(`TCGplayer's file does not match the file Banchi writes for ${mismatched.length} cards, so their new prices will not go.`)
     const rows = notice.locator('ul.send-names > li')
     if (cards > 5) {
       const show = notice.getByRole('button', { name: `Show ${cards} Cards`, exact: true })
@@ -18726,6 +18731,7 @@ for (const [why, what] of [['no_file', 'file'], ['no_game', 'game']] as const) {
       { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
       { run: '2026-09-01-box8-01', box: 8, box_name: 'Box Eight', skus: 1 },
     ]
+    let presses = 0
     /* Two listings with a suggestion, which the list still offers on the read after the send. */
     const wire = await open(page, {
       noRun: true,
@@ -18734,10 +18740,12 @@ for (const [why, what] of [['no_file', 'file'], ['no_game', 'game']] as const) {
       live: [listing('9000201', 'Dunsparce', 'suggested', '9.99', '13.00'), listing('9000202', 'Wattrel', 'suggested', '9.99', '14.00')],
       queued: () => 1,
       send: () => {
+        presses += 1
         /* The send empties the second batch, so the next read loads the first alone. */
         runs.splice(1)
-        const left = [{ sku: '9000201', name: 'Dunsparce', why, price: '13.00', live: '9.99' }]
-        return { status: 200, body: { send: sendSummary({ copies: 3, prices: 1, prices_left: left }), console: '' } }
+        /* The next press does not post the card left out, so its receipt names none: the card then lists it itself. */
+        const left = presses === 1 ? [{ sku: '9000201', name: 'Dunsparce', why, price: '13.00', live: '9.99' }] : []
+        return { status: 200, body: { send: sendSummary({ copies: presses === 1 ? 3 : 0, prices: 1, prices_left: left }), console: '' } }
       },
     })
     await expect(headOf(page), 'control: both price changes are counted').toContainText('2 price changes')
@@ -18749,6 +18757,8 @@ for (const [why, what] of [['no_file', 'file'], ['no_game', 'game']] as const) {
     await expect.poll(() => sendPosts(wire).length).toBe(2)
     const again = sendPosts(wire)[1]?.body as { prices?: { sku: string }[] }
     expect((again.prices ?? []).map((row) => row.sku), 'the next press posts the other price change alone').toEqual(['9000202'])
+    const cause = why === 'no_file' ? "TCGplayer's file does not match the file Banchi writes for 1 card" : 'Banchi files no game for 1 card'
+    await expect(page.locator('.send-prices-left'), `after that press the card left out still says its own cause, no ${what}`).toContainText(`${cause}, so its new price will not go.`)
   })
 }
 
@@ -18893,6 +18903,25 @@ for (const [touch, width] of [[true, 1440], [true, 820], [false, 1440], [false, 
       expect(after.lines, 'control: the words take a line more').toBeGreaterThan(before.lines)
       expect(Math.abs(after.height - before.height), `pixels the press changed height by (${before.height} to ${after.height})`).toBeLessThanOrEqual(0.5)
     })
+  })
+}
+
+/* A PHONE HIDES THE TILES that say how many copies come off, so below 640 the press names them. From 640 the tile says
+   it and the press does not. Both widths are a phone to `phoneSwitch.ts`, which says when these rows run. */
+for (const [width, named] of [[639, true], [640, false]] as const) {
+  test(`press says: at ${width}, the ${named ? 'press' : 'tile'} says how many copies come off`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, { skus: [sku()], heldTakeOffs: [{ sku: '9100001', name: 'Black Lotus', copies: 5 }] })
+    const tile = page.locator('[data-tile="held"]')
+    const press = page.locator('.send-press')
+    if (named) {
+      await expect(press, 'the press says the copies that come off').toHaveText(/^Send\s+3\s+copies,\s+Take\s+5\s+Copies\s+Off$/i, { useInnerText: true })
+      await expect(tile, 'where no tile says it').toBeHidden()
+      return
+    }
+    await expect(tile, 'precondition: the tile is drawn').toBeVisible()
+    await expect(tile, 'the tile says the copies that come off').toContainText('This send takes off 5 copies.', { useInnerText: true })
+    await expect(press, 'and the press leaves them to it').toHaveText(/^Send\s+3\s+copies$/i, { useInnerText: true })
   })
 }
 

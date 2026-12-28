@@ -2778,7 +2778,7 @@ export function SendCard({
       setAnswered(answer)
       setLapsed(lapsedCards(answer))
       onLapsed(lapsedCards(answer))
-      out.onNoFile(answer.send.prices_left.flatMap((note) => (note.why === 'no_file' || note.why === 'no_game' ? [{ sku: note.sku, why: note.why }] : [])))
+      out.onNoFile(answer.send.prices_left.flatMap((note) => (note.why === 'no_file' || note.why === 'no_game' ? [{ sku: note.sku, why: 'no_game' as const }] : [])))
       setFailure(null)
       if (out.alone) {
         setOnly(null)
