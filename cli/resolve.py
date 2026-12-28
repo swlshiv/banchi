@@ -470,6 +470,25 @@ def one_signal(engine: Optional[str], card: Optional[master.Card]) -> bool:
     return engine == ENGINE_MATCHER and not (card is not None and card.sku)
 
 
+def accepted_set(saved, card: Optional[master.Card], number: Optional[str]) -> Optional[str]:
+    """The set of the free reader's ACCEPTED read, which breaks a set tie (D333), or None. `saved` is
+    the cache's answer at the card's place and `number` the number being joined. A read the free reader
+    did not accept is not one: its answer is the paid read's, or carries a `second_look`. None too where
+    the answer is for another card, game or number, or the card holds a product. The one home of that
+    rule, for every builder of `join.IdentifiedCard` that routes."""
+    if saved is None or saved.engine != ENGINE_MATCHER or saved.second_look is not None:
+        return None
+    if card is None or card.sku or saved.cid not in (None, card.cid):
+        return None
+    game = card.game or games.DEFAULT_GAME
+    if saved.game not in (None, game) or not games.get(game).get("accepted_read_breaks_set_tie"):
+        return None
+    said = saved.identification
+    if join.number_index_key(said.get("number") or "") != join.number_index_key(number or ""):
+        return None
+    return said.get("set") or None
+
+
 class CardReading(NamedTuple):
     """`card_reading`'s own answer — never constructed by a caller."""
 
@@ -2813,9 +2832,9 @@ def _resolve(
         committed = held is not None and held.state in master.TERMINAL_STATES
         # WHO READ IT: a run's own record carries the engine; a store-backed payload does not, so the
         # saved answer says.
+        saved = snapshot.cache.get(key)
         engine = identification.get("engine")
         if engine is None:
-            saved = snapshot.cache.get(key)
             engine = saved.engine if saved is not None else None
         join_reads[f"{int(box)}/{int(index)}"] = JoinRead(
             cid=held.cid if held is not None else None,
@@ -2851,6 +2870,7 @@ def _resolve(
                 photo=record.get("photo"),
                 set_hint=record.get("set_hint"),
                 set_code=identification.get("set_code"),
+                accepted_set=accepted_set(saved, held, number),
                 # Backfilled above, where the catalog partition needed it first. A GAME
                 # STRING NOBODY REGISTERED IS CARRIED THROUGH UNCHANGED, not coerced:
                 # `join.lookup_for` refuses it by name.
@@ -3290,7 +3310,7 @@ def _row_probe(snapshot) -> Callable[[master.Card], bool]:
         if rows is None:
             return False
         try:
-            built = requeue.identified(card, views(card.box))
+            built = requeue.identified(card, views(card.box), snapshot.cache.get(card.key))
             if built is None:
                 return False
             # The cut-off the send routes by (`cli/requeue.py` `policy_of`).

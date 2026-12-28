@@ -318,7 +318,7 @@ class NoEvidenceRecorded(Exception):
 
 
 def identified(
-    card: master.Card, views: Dict[int, join.BoxView]
+    card: master.Card, views: Dict[int, join.BoxView], saved=None
 ) -> Optional[join.IdentifiedCard]:
     """The `IdentifiedCard` `cli/resolve.py:load` would have built, from the store instead.
 
@@ -358,6 +358,9 @@ def identified(
     cards the join listed. The entry decides WHICH positions this pass examines and nothing
     about what they are. One reading in, one verdict out.
 
+    `saved` is the cache's answer at the card's place. An accepted free read breaks a set tie with
+    its own set, which the card does not carry (`run_resolve.accepted_set`, D333).
+
     A CARD THE STORE HAS NO READING FOR IS REFUSED RATHER THAN GUESSED AT — the caller files
     it as `no_reading` (unbound, blank) or `no_evidence` (bound, `read_*` never recorded —
     `NoEvidenceRecorded`, above) and names it either way. Falling back to the entry's `read`
@@ -393,6 +396,7 @@ def identified(
         photo=card.photo,
         set_hint=card.set_hint,
         set_code=card.read_set_code,
+        accepted_set=run_resolve.accepted_set(saved, card, number),
         game=game,
         rarity_claim=run_resolve._rarity_claim(card.rarity_claim),
         # OFF THE CARD, WITH NO FALLBACK — the docstring's rule applied to the fifth field.
@@ -502,8 +506,9 @@ def plan(
         if catalog is None:
             out.skipped.append(Skipped(position, queue_name, NO_EXPORT, game))
             continue
+        saved = cache.get(position) if cache is not None else None
         try:
-            built = identified(card, views)
+            built = identified(card, views, saved)
         except NoEvidenceRecorded:
             out.skipped.append(Skipped(position, queue_name, NO_EVIDENCE, game))
             continue
@@ -516,7 +521,6 @@ def plan(
         pick = run_resolve._second_look({**said, "code": said.get("reason")}) if isinstance(said, dict) else None
         if pick is not None:
             built = replace(built, second_look=pick)
-        saved = cache.get(position) if cache is not None else None
         built = replace(built, one_signal=run_resolve.one_signal(saved.engine if saved is not None else None, card))
         if refusals is not None:
             built = replace(built, refuses=refusals(card))
