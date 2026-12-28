@@ -1153,7 +1153,7 @@ def read_holds_back(
     as `print`, and for one this resolve decided by its print and has not bound yet (`print_settled`).
     The send and the worklist's ready count both ask here.
     `closed` reads the queues, so it is asked only for a disputed card that carries the SKU."""
-    if print_settled or not name_disputes(card.read_name, [row]):
+    if not name_disputes(card.read_name, [row]):
         return False
     return not (carries and (card.bound_by in (*master.PERSON_BOUND_BY, master.PRINT_BOUND) or closed()))
 
