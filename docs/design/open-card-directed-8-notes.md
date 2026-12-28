@@ -2,20 +2,21 @@
 
 **Idea.** A copy is a gap in its section, drawn as the two cards on either side of it, under a large card number. You match by eye and sell from the same block.
 
-**Gives up.** The large card picture (148px wide). The box strip over each copy. Sixteen copies in one view: 12 show, "4 Below" holds the rest. The list's Market column at 820. Volume bars on the price chart (the hover readout keeps the count).
+**Gives up.** The large card picture (148px wide, and no neighbor is drawn larger). The box strip over each copy. Sixteen copies in one view: 12 show, "4 Below" moves the rows. The list's Market column at 820. Volume bars on the price chart (the hover reading keeps the count).
 
-**At 820.** The list narrows, the picture stands beside its counts, each copy is one row in one column, the next section's header shows under the fold, and the page scrolls.
+**At 820.** The list is 256px, the picture stands beside its counts, each copy is one row in one column, the next section's header shows under the fold, and the page scrolls.
 
-**States** (`open-card-directed-8.html#s=`, plus `&t=dark` or `&t=light`): `first`, `sold`, `price`, `many`, `search`, `box`, `narrow`. Extras: `&held=2&choose=retire`, `&held=10&choose=move` (with `s=many`), `&pick=12`, `&cost=photos`, `&cost=release` (with `s=box`), `&zoom=1`. Data: `real-cards/inventory.js`, with photos in the ignored folder `real-cards/photos/`.
+**States** (`open-card-directed-8.html#s=`, plus `&t=dark` or `&t=light`): `first`, `sold`, `price`, `many`, `search`, `box`, `narrow`. Extras: `&held=2&choose=retire`, `&held=10&choose=move` and `&below=1` (with `s=many`), `&pick=5`, `&cost=photos`, `&cost=release` (with `s=box`), `&zoom=1`. Data: `real-cards/inventory.js`, with photos in the ignored folder `real-cards/photos/`.
 
 ## Choices
 
-1. **Neighbors as two photos**, names under them, a bracket mark in the gap. Departs from: the one-line names in `app/src/PlaceNeighbors.tsx` `PlaceNeighbors`.
-2. **One lane form up to 7 copies, rows beyond.** The lanes per row are chosen so the photos come out largest, so 1, 2 or 7 copies fill the width.
-3. **A sold, moved or retired copy keeps its lane.** The neighbors close at a dashed seam, later cards show "was", and Undo stands where Mark Sold was (`app/src/CardLocations.tsx` `SaleBills`). Retire reasons are `app/src/cardState.ts` `RETIRE_REASONS`.
-4. **The price block grows in place** to hold the history and your own sales. It pushes the lanes down about 50px and moves no press within them.
-5. **Manage Box opens where its box name was pressed** (`app/src/BoxOps.tsx`), and keeps every card number of that row in sight. A risky press asks in its own place.
-6. **Search sets the printings side by side** with every card number by box and section.
+1. **Neighbors as two photos**, each name centered under its own photo on one line, a bracket mark in the gap. Where two names cannot stand side by side, both wrap by words from the same first line. Departs from: the one-line names in `app/src/PlaceNeighbors.tsx` `PlaceNeighbors`.
+2. **One lane form up to 7 copies, rows beyond.** "Back" and "Front" stand once in a section head, so a sale never moves them.
+3. **The rows move by rows.** The two columns stay full and end on the last copy. The wheel steps one row, the press steps a view.
+4. **A sold, moved or retired copy keeps its lane.** The neighbors close at a dashed seam, later cards show "was", and Undo stands where Mark Sold was (`app/src/CardLocations.tsx` `SaleBills`). Retire reasons are `app/src/cardState.ts` `RETIRE_REASONS`.
+5. **The price block grows in place** with your own sales, headed "4 of 7 Sold". The hovered day is read where the two changes stand, so nothing covers the chart or the table.
+6. **Manage Box opens from the box name** (three dots) and is as tall as its content (`app/src/BoxOps.tsx`). Beside another section, it takes only its own three or more lanes. Add Section stands with the other box acts.
+7. **Search sets the printings side by side** with every card number. The place rows take one height, the fullest print sets it. A window too short for them says how many cards are below.
 
 ## Least sure
 
@@ -31,4 +32,6 @@
 
 ## Critique
 
-DEGRADED: single context (no sub-agent tool). 32 of 40. The detector's one finding (the Inter font) is the app's own `--bn-font-ui`.
+DEGRADED: single-context (no sub-agent tool exposed). 31 of 40. The detector's one finding (the Inter font) is the app's own `--bn-font-ui`.
+
+Open: the Move and Retire answer covers the foot of its copy's photos when the price is open (10px) or the window is 800 high (23px). Manage Box pressed on a section one or two lanes wide still folds its row to card numbers.
