@@ -290,7 +290,8 @@ export function ReviewBand({
     disabled: !loaded,
   })
 
-  /* THE HEALTH LINE, in reading order, joined by one comma. A press stands right behind the words it belongs to. */
+  /* THE HEALTH LINE, in reading order, joined by one comma, with a full stop before the unread sentence that may
+     follow. A press stands right behind the words it belongs to. */
   const line: (readonly [string, ReactNode])[] = []
   /* A SITTING IS SAID: the counts are over its cards, and the screen under the band counts the whole store. */
   if (carried === null && sitting !== undefined && sitting !== null) line.push(['scope', 'This sitting'])
@@ -381,7 +382,7 @@ export function ReviewBand({
           ))}
           {unreadWords === null ? null : (
             <>
-              {line.length === 0 ? null : ' '}
+              {line.length === 0 ? null : '. '}
               <UnreadLine words={unreadWords} onRetry={retryUnread} busy={sittingRead.busy || missed.busy} />
             </>
           )}

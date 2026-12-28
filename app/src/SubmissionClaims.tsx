@@ -17,8 +17,8 @@ import {
 import type { RunSummary, SubmissionClaim, SubmissionClaims as ClaimsAnswer, UnreadableSubmission } from './types'
 import { usePoll } from './usePoll'
 import { useRead } from './useRead'
-import { runPlaceLabel } from './runScope'
-import { runWhen } from './RunsStage'
+import { runPlace, runPlaceLabel } from './runScope'
+import { runTitle } from './RunsStage'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { Button, ConfirmSheet, IconButton, Notice, Pill, ServerSaid } from './kit'
 import { dismissToast, toast } from './kit/toast'
@@ -78,20 +78,18 @@ function metaLine(claim: SubmissionClaim, cards: number | undefined): string {
 /** A send that runs: its holder does, or its run is being collected, which starts before the holder takes the claim. */
 const running = (claim: SubmissionClaim) => claim.holder_alive || claim.collecting === true
 
-/** A row's title: its run by box and time, as the run list says them. The folder name is in the tooltip only. */
-function rowTitle(claim: SubmissionClaim, run: RunSummary | undefined): string {
+/** A row's title: the name of its run (`runTitle`), told apart from the other runs in the list. The folder name is
+ *  in the tooltip only. */
+function rowTitle(claim: SubmissionClaim, run: RunSummary | undefined, among: readonly RunSummary[]): string {
   if (claim.run === null) return 'Starting up'
-  if (run === undefined) return 'A send'
-  const when = runWhen(run.run, run.created_at)
-  return `${runPlaceLabel(run) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
+  return run === undefined ? 'A send' : runTitle(run, among)
 }
 
-/** What the words after a press call a send: by its box where the run list has one, else by its count and start. */
+/** What the words after a press call a send: by its box where its run names one, else by its count and start. */
 function sendNamed(claim: SubmissionClaim, article: 'The' | 'the', run: RunSummary | undefined): string {
-  const place = run === undefined ? null : runPlaceLabel(run)
-  return place === null
+  return run === undefined || runPlace(run) === null
     ? `${article} send of ${metaLine(claim, claim.cards)}`
-    : `${article} send for ${place} (started ${started(claim.started_at)})`
+    : `${article} send for ${runPlaceLabel(run)} (started ${started(claim.started_at)})`
 }
 
 /** The held cards a bill may exist for. `mixed` says other held cards were never bought. */
@@ -558,7 +556,7 @@ export function SubmissionClaims() {
         {rows.map((claim) => (
           <li className="claims-row" key={claim.receipt}>
             <div className="claims-what">
-              <span className="claims-who" title={claim.run ?? undefined}>{rowTitle(claim, runOf(claim))}</span>
+              <span className="claims-who" title={claim.run ?? undefined}>{rowTitle(claim, runOf(claim), runsRead.data ?? [])}</span>
               <span className="claims-meta">
                 {metaLine(claim, done.has(claim.receipt) ? saved.get(claim.run ?? '') : claim.cards)}
                 {/* With both kinds drawn, the row says which one the notice calls safe. */}
