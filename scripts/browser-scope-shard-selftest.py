@@ -325,6 +325,23 @@ def draft_parts(table, specs) -> None:
        and all(parts_of(plan, s) == (1, True) for s in small[:2]),
        f"two heavy specs are both cut and stay within six runners: {groups}")
 
+    # a new spec is a spec file with no row yet: a small spec of the table with its row taken out
+    fresh = [s for s in specs if table.get(Path(s).name, mean) < 100 and declared(s)[0] >= 2]
+    first, last = min(fresh), max(fresh)
+    ok(first < inventory < pricing < last and all(Path(s).name in table for s in (first, last)),
+       f"scope: one small spec sorts before the heavy files and one after: {first}, {last}")
+    for heavies, new, where in (([pricing], first, "sorts before it"), ([pricing], last, "sorts after it"),
+                                ([pricing, inventory], first, "sorts before them"),
+                                ([pricing, inventory], last, "sorts after them")):
+        untimed = {name: secs for name, secs in table.items() if name != Path(new).name}
+        groups = bs.draft_shards([*heavies, new], untimed)
+        plan = entries(groups)
+        cut = [parts_of(plan, s) for s in heavies]
+        label = " and ".join(Path(s).name for s in heavies)
+        ok(len(plan) <= 6 and all(n >= 2 and clean for n, clean in cut) and parts_of(plan, new) == (1, True),
+           f"beside a new untimed spec that {where}, {label}: still cut, the new spec once and whole, "
+           f"six runners at most: {groups}")
+
     two = next((s for s in specs if declared(s) == (2, False)), "")
     ok(bool(two), "scope: the table holds a spec that declares two tests and no loop")
     groups = bs.draft_shards([two], {**table, Path(two).name: 100000.0})
@@ -363,6 +380,18 @@ def draft_shard_count() -> None:
             groups = bs.draft_shards([heavy], times)
             ok(parts_of(entries(groups), heavy) == (2, True),
                f"with a checks.yml of twelve shards the same spec runs in two parts: {groups}")
+
+            whole = [(["tests/a.spec.ts"], "")]
+            for what, body in (("a loop", "  for (const w of WIDTHS) {\n    await f(w)\n  }\n"),
+                               ("a `test.skip(` line with no title", "  test.skip(!wide, 'narrow')\n")):
+                (folder / heavy).write_text("test('one', async () => {\n" + body + "})\n", encoding="utf-8")
+                groups = bs.draft_shards([heavy], times)
+                ok(entries(groups) == whole,
+                   f"a heavy spec of one test with {what} inside its body is one part, never cut: {groups}")
+            (folder / heavy).write_text("for (const w of WIDTHS) {\n  test(`at ${w}`, f)\n}\n", encoding="utf-8")
+            groups = bs.draft_shards([heavy], times)
+            ok(parts_of(entries(groups), heavy) == (2, True),
+               f"control: a loop that surrounds the one declaration still allows a cut: {groups}")
         finally:
             bs.ROOT = saved
 
