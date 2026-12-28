@@ -1990,7 +1990,7 @@ export function ReviewQueue() {
   /* The group write: one route call, after the saves before it. Its cards leave the screen at the press, and the check
    * stays up, drawn as pressed, until the store answers or the person leaves it. */
   const answerGroup = useCallback(() => {
-    if (loadingRef.current || undoHolds() || checking !== null) return
+    if (loadingRef.current || checking !== null) return
     const offer = groupOffer
     if (offer === null || rows === null) return
     const clarified = offer.facts.length > 0
