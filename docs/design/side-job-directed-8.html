@@ -199,6 +199,12 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .lr .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lr .no{color:var(--bn-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--bn-fs-md)}
 .lr .col{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+@media (min-width:1101px){
+  .lt.tight .lr{grid-template-columns:20px 26px max-content minmax(0,1fr) 112px;grid-template-rows:auto auto;align-content:center;row-gap:0;line-height:17px}
+  .lt.tight .lr>*{grid-row:1/3}
+  .lt.tight .lr>.nm{grid-area:1/4/2/5}
+  .lt.tight .lr>.no{grid-area:2/4/3/5}
+}
 /* one Esc in a view: on the innermost press, the layer that key closes */
 .joint:has(> .fold .joint) > :not(.fold) .on .kbd,.joint:has(> .fold .joint) > .on .kbd{visibility:hidden}
 .view{display:flex;flex-direction:column;align-items:center;gap:var(--bn-3);min-width:0}
@@ -552,6 +558,12 @@ var $=function(s,el){ return (el||document).querySelector(s); };
 var $$=function(s,el){ return [].slice.call((el||document).querySelectorAll(s)); };
 var app=$('#app'), railEl=$('#rail');
 var reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+/* two prints of the data have no whole photo: the order that holds each takes another print, with its own name, number and price */
+[['4/971','4/410'],['1/707','4/203']].forEach(function(s){
+  var c=P.cards.filter(function(c){ return c.photo===s[0]; })[0], r=R.rows.filter(function(r){ return r.photo===s[1]; })[0];
+  ['name','number','set','rarity','foil','market','photo'].forEach(function(f){ c[f]=r[f]; });
+  c.places.forEach(function(p){ p.photo=r.photo; delete p.cut; });
+});
 /* a photo that lost an edge, or carries a piece of the next card, is drawn from another photo of the same print */
 var BETTER={'2/9':'2/496','3/214':'3/205','3/216':'3/205','3/241':'3/205','4/984':'4/983','6/510':'4/707','4/16':'4/141','1/703':'4/63','1/719':'4/63','1/667':'4/63','1/671':'1/664','1/215':'1/264','6/466':'4/685','6/565':'1/731','1/694':'1/714','1/676':'1/686','1/723':'1/686','4/768':'4/756'};
 /* prints whose card was cut wrong from a whole photo and has no second one: cut again here, 330 by 461 */
@@ -1114,6 +1126,9 @@ function fit(){
   app.style.removeProperty('--bxw');
   var bxw=104; $$('.pl.row .bx',app).forEach(function(e){ bxw=Math.max(bxw,e.scrollWidth); });
   if(bxw>104) app.style.setProperty('--bxw',bxw+'px');
+  /* a long box name leaves too little for a card name: the number then stands under the name, and both stay whole */
+  $$('.lt',app).forEach(function(lt){ lt.classList.remove('tight');
+    lt.classList.toggle('tight',$$('.lr .nm',lt).some(function(e){ return e.scrollWidth>e.clientWidth; })); });
   if(S.screen==='pricing'){ rowHeight(); wholeRows(); }
   var lists=$$('.rows[data-fit]',app);
   /* the lists inside a tool first, so that what stands under the tool has its final place */
