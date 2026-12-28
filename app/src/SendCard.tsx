@@ -123,8 +123,14 @@ export type PressCarries = {
   /** Held cards whose live copies this press takes off (D100). */
   readonly takes: readonly HeldTakeOff[]
   /** Price changes with no file to go in at these batches: the press does not post them. */
-  readonly leftOut: readonly PriceChange[]
+  readonly leftOut: readonly (PriceChange & { readonly why: NoFileWhy })[]
 }
+
+/** Why a new price has no file to go in: TCGplayer's row does not fit Banchi's file, or Banchi files no game for it. */
+export type NoFileWhy = 'no_file' | 'no_game'
+
+/** A card whose new price has no file, with its cause, so every list that names it says why. */
+export type NoFileCard = { readonly sku: string; readonly why: NoFileWhy }
 
 export const copiesTaken = (takes: readonly HeldTakeOff[]): number => takes.reduce((sum, card) => sum + card.copies, 0)
 /** A checked send stays on the card this long; its day is named when the check was not today (`atClockTime`). */
@@ -197,7 +203,7 @@ type PressOut = {
   readonly prices: readonly PriceChange[]
   readonly moves: readonly LiveMove[]
   /** The screen's note of price changes with no file, as bound at the press: to the batches picked then. */
-  readonly onNoFile: (skus: readonly string[]) => void
+  readonly onNoFile: (cards: readonly NoFileCard[]) => void
 }
 /** The one press that is out and not settled. `lost` is null while its answer is still awaited, and set once that
  *  answer is lost: `after` is the read mark `pressOutcome` waits past. `refused` is an answered refusal that no card has
@@ -2600,7 +2606,7 @@ export function SendCard({
   readonly oneList: boolean
   /** A press or its receipt named these price changes as having no file to ride in: the screen leaves them out of the next
    *  press of the batches picked at this one. */
-  readonly onNoFile: (skus: readonly string[]) => void
+  readonly onNoFile: (cards: readonly NoFileCard[]) => void
   /** Price changes a reload would add to this press: the price list's line says them. */
   readonly afterReload?: number
   /** The names and facts the lists of cards draw. */
@@ -2772,7 +2778,7 @@ export function SendCard({
       setAnswered(answer)
       setLapsed(lapsedCards(answer))
       onLapsed(lapsedCards(answer))
-      out.onNoFile(answer.send.prices_left.filter((note) => note.why === 'no_file' || note.why === 'no_game').map((note) => note.sku))
+      out.onNoFile(answer.send.prices_left.flatMap((note) => (note.why === 'no_file' || note.why === 'no_game' ? [{ sku: note.sku, why: note.why }] : [])))
       setFailure(null)
       if (out.alone) {
         setOnly(null)
@@ -2813,9 +2819,13 @@ export function SendCard({
       setOnly(out.alone ? out.prices : null)
       refuse(said)
       /* A REFUSAL THAT SAYS A NEW PRICE HAS NO FILE CARRIES THOSE CARDS' SKUS (`server/send_routes.py`
-         `_with_beside`). Its words name cards, and a name is not one card, so the words are never read. */
-      const noFileSkus = (said.data as { no_file?: readonly string[] } | undefined)?.no_file
-      if (noFileSkus !== undefined) out.onNoFile(noFileSkus)
+         `_with_beside`): all of them in `no_file`, and in `no_game` the ones with no game. Its words name cards, and a
+         name is not one card, so the words are never read. */
+      const unfiled = said.data as { no_file?: readonly string[]; no_game?: readonly string[] } | undefined
+      if (unfiled?.no_file !== undefined) {
+        const gameless = new Set(unfiled.no_game)
+        out.onNoFile(unfiled.no_file.map((sku) => ({ sku, why: gameless.has(sku) ? 'no_game' : 'no_file' })))
+      }
     },
     [refuse],
   )
@@ -3016,7 +3026,7 @@ export function SendCard({
      it. A refusal's words name five cards and count the rest, so they list none. */
   const saidLeft = new Set(sent !== null && standing !== null && sent.stamp === standing.stamp ? standing.prices_left.map((note) => note.sku) : [])
   const staysOut = carries.leftOut.flatMap((change) =>
-    saidLeft.has(change.sku) ? [] : [{ sku: change.sku, name: cards.get(change.sku)?.name ?? '', why: 'no_file' as const, price: change.price }],
+    saidLeft.has(change.sku) ? [] : [{ sku: change.sku, name: cards.get(change.sku)?.name ?? '', why: change.why, price: change.price }],
   )
   /* AN INCOMPLETE LAST SEND HOLDS THE PRESS (R14): Send stays off until the owner has seen what is
      missing, and the line beside it says why. */
@@ -3056,7 +3066,7 @@ export function SendCard({
   /* A SEND THAT ALSO SENDS SOMETHING NAMES WHAT COMES OFF, where its words would end "to TCGplayer". */
   const takeWords =
     heldCopies > 0 ? (
-      /* A narrow page draws none of it (`SendCard.css`): the line beside the press says how many come off. */
+      /* A narrow page above a phone draws none of it (`SendCard.css`): the line beside the press says how many come off. */
       <span className="send-press-takes">
         {', Take '}
         {whole(count(heldCopies, 'Copy', 'Copies'))}

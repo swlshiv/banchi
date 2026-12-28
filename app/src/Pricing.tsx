@@ -160,7 +160,7 @@ import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { boxTitle, count } from './kit/dataRules'
-import { copiesTaken, HeldOffList, PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, useUnsettledPress, type PressCarries, type PricesRead } from './SendCard'
+import { copiesTaken, HeldOffList, PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, useUnsettledPress, type NoFileCard, type NoFileWhy, type PressCarries, type PricesRead } from './SendCard'
 import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, why as whyNotSent, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
@@ -320,7 +320,7 @@ const LASTING_REASONS: ReadonlySet<string> = new Set([
 /** One key for a set of batches. The empty set is All. */
 const batchesKey = (runs: readonly string[]): string => [...runs].sort().join('\n')
 /** No price change is known to have no file. */
-const NO_FILE: { readonly batches: string; readonly skus: ReadonlySet<string> } = { batches: '', skus: new Set() }
+const NO_FILE: { readonly batches: string; readonly skus: ReadonlyMap<string, NoFileWhy> } = { batches: '', skus: new Map() }
 
 /** THE LIVE TAB'S TWO LENSES (D103): the rule's picks (`offered`, and `deferred`, which also
  *  qualified), and the rows it passed over. One predicate, so a lens's count and its rows agree. */
@@ -1281,10 +1281,10 @@ export function Pricing() {
    *  whether a card has a file depends on them. The key is the pick and not the loaded list, which a send shortens. */
   const [noFile, setNoFile] = useState(NO_FILE)
   const noteNoFile = useCallback(
-    (skus: readonly string[]) => {
-      if (skus.length === 0) return
+    (found: readonly NoFileCard[]) => {
+      if (found.length === 0) return
       const batches = batchesKey([...picked])
-      setNoFile((was) => ({ batches, skus: new Set([...(was.batches === batches ? was.skus : []), ...skus]) }))
+      setNoFile((was) => ({ batches, skus: new Map([...(was.batches === batches ? was.skus : []), ...found.map((card) => [card.sku, card.why] as const)]) }))
     },
     [picked],
   )
@@ -3239,7 +3239,14 @@ export function Pricing() {
      left out of the press, and is said to be. */
   const noFileHere = noFile.batches === batchesKey([...picked]) ? noFile.skus : NO_FILE.skus
   const changes = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => !noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
-  const leftOut = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
+  const leftOut = useMemo(
+    () =>
+      [...priceChanges, ...listedChanges].flatMap((change) => {
+        const why = noFileHere.get(change.sku)
+        return why === undefined ? [] : [{ ...change, why }]
+      }),
+    [priceChanges, listedChanges, noFileHere],
+  )
 
   /* THE SEND BAR'S FIGURES, as the mockup's `tally` counts them, in whole cents: new copies at their price,
      live prices that rise or fall, and new copies at a price the owner typed. A copy waiting on a tick, a kept-off

@@ -1413,12 +1413,16 @@ def _with_beside(refusal: "PipelineRefusal", console: str) -> "PipelineRefusal":
     """`refusal` with `_beside_words` after its message. The Send card draws a `not_sendable` message in the open and
     its `detail` in the fold, so there the cards the store no longer has go on a line of the detail. Every other
     code's message is itself the fold's text. `data.no_file` carries the SKUs of the new prices that have no file, so
-    the screen takes exactly those off its counts and never reads them out of the words."""
+    the screen takes exactly those off its counts and never reads them out of the words. `data.no_game` carries the ones
+    among them that Banchi files no game for, so each list that names a card says its own cause."""
     folded = refusal.code == "not_sendable"
     refusal.args = (f"{refusal.args[0]}{_beside_words(console, gone_too=not folded)}",)
-    unfiled = [str(note.get("sku")) for note in _unfiled_notes(console)]
+    unfiled = _unfiled_notes(console)
     if unfiled:
-        refusal.data = dict(refusal.data or {}, no_file=unfiled)
+        refusal.data = dict(refusal.data or {}, no_file=[str(note.get("sku")) for note in unfiled])
+    gameless = [str(note.get("sku")) for note in unfiled if note.get("why") == sendguard.LEFT_NO_GAME]
+    if gameless:
+        refusal.data = dict(refusal.data or {}, no_game=gameless)
     gone = _gone_names(console) if folded else []
     if gone:
         lines = [(refusal.data or {}).get("detail"), resolve.gone_sentence(gone)]
