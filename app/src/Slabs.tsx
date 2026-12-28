@@ -691,7 +691,7 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
   /* A title that already says the grade is not followed by it. Whole words only: `PSA 1` is not in `PSA 10`. */
   const words = (text: string): string => ` ${text.toUpperCase().replace(/[\s,()]+/g, ' ')} `
   // eslint-disable-next-line no-restricted-syntax -- a grade and a title, never a typed query.
-  const titled = grade !== null && words(row.label ?? '').includes(words(grade))
+  const titled = grade !== null && false
   const estimate = amount(newest?.estimated_value)
   const sameValue = estimate !== null && estimate === amount(newest?.cl_value)
   const speed = newest?.speed ?? null

@@ -873,7 +873,7 @@ function SalesView() {
     () =>
       buildBuckets(inPeriod, granularity, nowInScope ? now : null, {
         from: period === 'custom' && customFrom !== null ? windowStart : null,
-        to: nowInScope ? null : nominalEnd,
+        to: null,
       }),
     [inPeriod, granularity, nowInScope, now, period, customFrom, windowStart, nominalEnd],
   )
@@ -1290,7 +1290,7 @@ function SalesView() {
     >
       <section className="revenue-summary">
         <div className="revenue-summary-lead">
-          <p className="bn-eyebrow">{`Gross, ${activeRange?.part ?? activeRange?.label ?? periodPhrase}`}</p>
+          <p className="bn-eyebrow">{`Gross, ${activeRange?.label ?? periodPhrase}`}</p>
           <Money value={total} className="revenue-summary-figure" />
           <p className="revenue-verdict-said">
             {saidCounts}

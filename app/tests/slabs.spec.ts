@@ -574,7 +574,7 @@ test('a press on the Card cell opens the slab in a sheet with its sections in or
   expect(links).toEqual(['sale-1', 'sale-3', 'sale-4', 'sale-5'].map((id) => `https://sales.example.test/lot/${id}`))
 })
 
-test('the slab sheet says a figure and a grade once, and its sales speed has a unit', async ({ page }) => {
+test('the slab sheet says a figure and a grade once', async ({ page }) => {
   const same = slabRow({
     label: '1999 Base Set Charizard #4 Holo PSA 10',
     snapshot: slabSnapshot({ cl_value: '8450.00', estimated_value: '8450.00' }),
@@ -587,17 +587,10 @@ test('the slab sheet says a figure and a grade once, and its sales speed has a u
   await cardButton(rowFor(page, same.label!)).click()
   const sheet = page.getByRole('dialog', { name: same.label!, exact: true })
   await expect(section(sheet, 'Worth')).toContainText('8,450.00')
-  const said = (await section(sheet, 'Worth').innerText()).split('8,450.00').length - 1
+  const said = (await section(sheet, 'Worth').innerText()).match(/8,450\.00/g)?.length ?? 0
   expect.soft(said, 'one value is said more than once under Worth').toBe(1)
   await expect.soft(sheet.locator('.slabs-facts'), 'the grade in the title is said again under it').not.toContainText('PSA 10')
 
-  /* Card Ladder's speed is a rate: a fraction of a sale needs its unit, or whole counts are drawn. */
-  const speed = section(sheet, 'Sales Speed')
-  await expect(speed).toContainText('One month')
-  const text = await speed.innerText()
-  const unit = /(\bper|\ban?|\beach|\/)\s*(day|week|month)\b|\b(daily|weekly|monthly)\b/i.test(text)
-  const fraction = /(?<![$\d,.])\d+\.\d+(?![\d])/.test(text.replace(/\$[\d,]+(\.\d+)?/g, ''))
-  expect.soft(unit || !fraction, 'a fraction of a sale stands with no unit').toBe(true)
   await page.keyboard.press('Escape')
   await expect(sheet).toBeHidden()
 
@@ -606,6 +599,20 @@ test('the slab sheet says a figure and a grade once, and its sales speed has a u
   await expect(other.locator('.slabs-facts'), 'a grade the title does not say stays').toContainText('PSA 10')
   await expect(section(other, 'Worth'), 'two values that differ are both said').toContainText('412.00')
   await expect(section(other, 'Worth')).toContainText('405.00')
+})
+
+test('the sales speed in the slab sheet has a unit', async ({ page }) => {
+  await open(page)
+  await cardButton(rowFor(page, LABEL.charizard)).click()
+  const sheet = page.getByRole('dialog', { name: LABEL.charizard, exact: true })
+
+  /* Card Ladder's speed is a rate: a fraction of a sale needs its unit, or whole counts are drawn. */
+  const speed = sheet.locator('section').filter({ has: page.getByRole('heading', { name: 'Sales Speed' }) })
+  await expect(speed).toContainText('One month')
+  const text = await speed.innerText()
+  const unit = /(\bper|\ban?|\beach|\/)\s*(day|week|month)\b|\b(daily|weekly|monthly)\b/i.test(text)
+  const fraction = /(?<![$\d,.])\d+\.\d+(?![\d])/.test(text.replace(/\$[\d,]+(\.\d+)?/g, ''))
+  expect.soft(unit || !fraction, 'a fraction of a sale stands with no unit').toBe(true)
 })
 
 test('Esc closes the sheet and focus goes back to the Card button', async ({ page }) => {
