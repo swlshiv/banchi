@@ -72,10 +72,10 @@ def _jpeg(**size) -> bytes:
     return out.getvalue()
 
 
-def _shoot(said: dict, hint: str = "SV09", game: str = "pokemon", size: tuple | None = None, **claims) -> str:
+def _shoot(said: dict, hint: str = "SV09", game: str = "pokemon", box: int = 3, size: tuple | None = None, **claims) -> str:
     """One captured Pokemon card hinted to `hint`, through the real route. Returns its key."""
     before = set(Store().read().inventory.cards)
-    body = capture_payload(3, capture_id=f"adopt-{next(_N)}", game=game, set_hint=hint, **claims)
+    body = capture_payload(box, capture_id=f"adopt-{next(_N)}", game=game, set_hint=hint, **claims)
     body["image"] = base64.b64encode(_jpeg(**({"size": size} if size else {}))).decode("ascii")
     capture_server.do_capture(body)
     return next(iter(set(Store().read().inventory.cards) - before))
@@ -1771,6 +1771,55 @@ def check_stored_pick_leaves_review_by_a_refresh(checks: Checks) -> None:
         _not_printed(checks, key, "after the refresh")
 
 
+def _correct(key: str, **claims) -> None:
+    """The card route's own correction of one card's claims."""
+    box, index = map(int, key.split("/"))
+    capture_server.do_put_card(box, index, {**claims, "cid": engine_sweep.cid_at(box, index)})
+
+
+def _replaced_hint_takes_the_pick_away(checks: Checks) -> None:
+    """A read made under a set hint only repeats it, so a hint that was emptied or changed takes it away."""
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        removed, early, changed, bulk, moved = (
+            _stored(_rune("Spiritforged"), hint="Spiritforged") for _ in range(5)
+        )
+        noted = _stored(_rune("Spiritforged"))
+        _shoot(_rune("Spiritforged"), hint="", game="riftbound", box=4)  # the box the moved card goes to
+        _join([removed], export)
+        checks.equal(Store().read().inventory.cards[removed].sku, RUNE_SKUS["Spiritforged"],
+                     "(precondition) the hinted card is listed in its hint's set before the hint goes")
+
+        _correct(removed, set_hint="")
+        _refresh(export, write=True)
+        checks.equal((Store().read().inventory.cards[removed].sku, _asked(removed) is not None), (None, True),
+                     "a hint removed after the join: the queue refresh keeps the card's question and binds nothing")
+        _correct(early, set_hint="")
+        _correct(changed, set_hint="Unleashed")
+        box, index = map(int, bulk.split("/"))
+        capture_server.do_put_box_claims(box, {"indices": [index], "set_hint": "", "cid": [engine_sweep.cid_at(box, index)]})
+        box, index = map(int, moved.split("/"))
+        capture_server.do_put_card(box, index, {"set_hint": "", "cid": engine_sweep.cid_at(box, index)})
+        moved = capture_server.do_move_card(
+            box, index, {"cid": engine_sweep.cid_at(box, index), "to_box": 4, **back_of(4)})["to"]
+        _correct(noted, note="bent corner")
+
+        keys = (removed, early, changed, bulk, moved, noted)
+        _join(keys, export)
+        listed = _listed(keys, export)
+        waits = ((SET_AMBIGUOUS, RUNE_SETS), None)
+        checks.equal((_asked(removed), listed.get(removed)), waits,
+                     "a hint removed after the join: the next join asks across every set")
+        checks.equal((_asked(early), listed.get(early)), waits, "a hint removed before any join asks")
+        checks.equal((_asked(changed), listed.get(changed)), (None, "Unleashed"),
+                     "a wrong hint changed to the right set lists there, with no question")
+        checks.equal((_asked(bulk), listed.get(bulk)), waits, "a hint removed by the box route asks")
+        checks.equal((_asked(moved), listed.get(moved)), waits,
+                     "a hint removed before a move to another box still asks there")
+        checks.equal((_asked(noted), listed.get(noted)), (None, "Spiritforged"),
+                     "control: another claim's correction on an unhinted card keeps its pick")
+
+
 def check_accepted_pick_keeps_the_limits(checks: Checks) -> None:
     """D333's limits hold for the pick: the person's hint, a promo twin, a refused pick, an answer."""
     from cli import __main__ as cli_entry
@@ -1778,6 +1827,7 @@ def check_accepted_pick_keeps_the_limits(checks: Checks) -> None:
 
     checks.note("")
     checks.note("THE PICK'S LIMITS: hint, promo twin, refused pick, a newer paid read, an answer, Pokemon")
+    _replaced_hint_takes_the_pick_away(checks)
     with isolated_home():
         export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
         against = _stored(_rune("Vendetta"), hint="Unleashed")
