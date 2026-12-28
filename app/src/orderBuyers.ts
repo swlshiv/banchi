@@ -434,6 +434,11 @@ export function unshippingLines(order: OrderRow): OrderRow['progress'] {
   return whole ? order.progress : []
 }
 
+/** Every line is closed: the order was stood down, whole or line by line, and nothing of it is left to pick. */
+export function isStoodDown(order: OrderRow): boolean {
+  return order.progress.length > 0 && order.progress.every((line) => line.closed_at != null)
+}
+
 /** The recorded copies that are not going out, by how each was recorded: `sold` is a card pulled and marked sold,
  *  `byHand` a copy closed with no card behind it. */
 export function heldBackCopiesOf(order: OrderRow): { readonly sold: number; readonly byHand: number } {

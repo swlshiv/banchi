@@ -83,7 +83,7 @@ Each reader of the freeze was deleted in turn, and the suite re-ran. Nine arms g
 
 The header's title row reserves `--bn-control-h-sm` whether or not the chip is shown. The copies panel header is about eight pixels taller on every card at desktop. That is D313's trade, taken on purpose. The chip appears on a press. The list scrolls inside `.browse-band`'s fixed height. An unreserved slot would push every copy row down by the chip's height at the moment of the sale. That is the movement this entry exists to stop. The cost is paid once at render, not on the press. It is the same bargain `.browse-row-slotghost` makes in D313.
 
-The chip's height comes from the kit, not from a number in `CardLocations.css`. `.bn-chip` reads `--bn-control-h-sm`. The token file raises that to 40px under 767px and on any coarse pointer. D117's thumb floor is met by the system. A case asserts it at 390 anyway, because a floor with no reader is not a floor.
+The chip's height comes from the kit, not from a number in `CardLocations.css`. `.bn-chip` reads `--bn-control-h-sm`. The token file raises that to 40px below 640px and on any coarse pointer. D117's thumb floor is met by the system. A case asserts it at 390 anyway, because a floor with no reader is not a floor.
 
 ### Not built, and reopening
 

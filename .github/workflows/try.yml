@@ -8,6 +8,7 @@
 #   git branch "$branch" "$(git commit-tree 'HEAD^{tree}' -p HEAD -m 'Throwaway: one run on GitHub')"
 #   git push origin "$branch"
 #   gh workflow run try.yml --ref "$branch" -f specs='tests/orders.spec.ts' -f grep='undo'
+#   gh workflow run try.yml --ref "$branch" -f specs='tests/pricing.spec.ts' -f shard='2/3'
 #   gh workflow run try.yml --ref "$branch" -f harness='t7_store_and_seams check_send_review_r3'
 #   gh workflow run try.yml --ref "$branch" -f make='docs-audit'
 #
@@ -31,6 +32,7 @@ run-name: >-
   ${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'tmp-run-')
   && 'REFUSED, nothing ran. Start it on a tmp-run-* branch, see the top of try.yml. ' || '' }}try ${{ github.ref_name }}:${{ inputs.specs && format(' specs {0}', inputs.specs) || '' }}${{
   inputs.grep && format(' grep {0}', inputs.grep) || '' }}${{
+  inputs.shard && format(' shard {0}', inputs.shard) || '' }}${{
   inputs.harness && format(' harness {0}', inputs.harness) || '' }}${{
   inputs.make && format(' make {0}', inputs.make) || '' }}
 
@@ -42,6 +44,9 @@ on:
         type: string
       grep:
         description: With specs only. A case name pattern
+        type: string
+      shard:
+        description: With specs only. One part of their cases, as I/N, such as 2/3
         type: string
       harness:
         description: A harness module, then the names of its checks, such as t7_store_and_seams check_send_review_r3
@@ -57,6 +62,9 @@ on:
         type: string
       grep:
         description: With specs only. A case name pattern
+        type: string
+      shard:
+        description: With specs only. One part of their cases, as I/N, such as 2/3
         type: string
       harness:
         description: A harness module, then the names of its checks, such as t7_store_and_seams check_send_review_r3
@@ -88,7 +96,7 @@ defaults:
 jobs:
   usage:
     name: say how to call it
-    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (!inputs.specs && (inputs.grep || (!inputs.harness && !inputs.make))) }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (!inputs.specs && (inputs.grep || inputs.shard || (!inputs.harness && !inputs.make))) }}
     runs-on: ubuntu-latest
     steps:
       - name: Download claude-settings stable for the hang stop
@@ -98,9 +106,10 @@ jobs:
       - name: No suite was named
         env:
           GREP: ${{ inputs.grep }}
+          SHARD: ${{ inputs.shard }}
         run: |
-          if [ -n "$GREP" ]; then
-            echo "grep picks cases inside spec files: name them with -f specs=..., or leave grep out." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+          if [ -n "$GREP$SHARD" ]; then
+            echo "grep and shard pick cases inside spec files: name them with -f specs=..., or leave both out." | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
           echo "Name a suite: gh workflow run try.yml --ref <tmp-run-... branch> with -f specs='tests/orders.spec.ts' (and -f grep='...'), -f harness='t7_store_and_seams check_name', or -f make='docs-audit'." | tee -a "$GITHUB_STEP_SUMMARY" >&2
@@ -120,11 +129,18 @@ jobs:
       - name: Refuse an input the shell has no use for
         env:
           SPECS: ${{ inputs.specs }}
+          SHARD: ${{ inputs.shard }}
         run: |
           LC_ALL=C
           if ! [[ $SPECS =~ $SAFE ]]; then
             echo "specs may hold only letters, digits, spaces and _ - . / :" >&2
             exit 1
+          fi
+          if [ -n "$SHARD" ]; then
+            if ! [[ $SHARD =~ ^([1-9][0-9]{0,2})/([1-9][0-9]{0,2})$ ]] || (( BASH_REMATCH[1] > BASH_REMATCH[2] )); then
+              echo "shard is I/N with 1 <= I <= N, such as 2/3" >&2
+              exit 1
+            fi
           fi
 
       # No `demo-assets/`, as in `design-check` of `checks.yml`, which says why.
@@ -138,7 +154,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
+          node-version-file: .tool-versions
           cache: npm
           cache-dependency-path: app/package-lock.json
 
@@ -166,6 +182,7 @@ jobs:
         env:
           SPECS: ${{ inputs.specs }}
           GREP: ${{ inputs.grep }}
+          SHARD: ${{ inputs.shard }}
         run: |
           read -ra files <<< "$SPECS"
           if [ "${#files[@]}" -eq 0 ]; then
@@ -180,6 +197,7 @@ jobs:
           done
           args=("${files[@]}" --workers=2)
           if [ -n "$GREP" ]; then args+=("--grep=$GREP"); fi
+          if [ -n "$SHARD" ]; then args+=("--shard=$SHARD"); fi
           npm --prefix app run design-check -- "${args[@]}"
 
       # Playwright exits 0 on a run whose every case was skipped, so the counts decide here.
@@ -208,7 +226,7 @@ jobs:
           JS
 
   harness:
-    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (inputs.harness != '' && (inputs.specs != '' || inputs.grep == '')) }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (inputs.harness != '' && (inputs.specs != '' || (inputs.grep == '' && inputs.shard == ''))) }}
     runs-on: ubuntu-latest
     steps:
       - name: Download claude-settings stable for the hang stop
@@ -231,12 +249,12 @@ jobs:
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: '3.12'
+          python-version-file: .tool-versions
           cache: pip
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
+          node-version-file: .tool-versions
           cache: npm
           cache-dependency-path: app/package-lock.json
 
@@ -312,7 +330,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   make:
-    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (inputs.make != '' && (inputs.specs != '' || inputs.grep == '')) }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (inputs.make != '' && (inputs.specs != '' || (inputs.grep == '' && inputs.shard == ''))) }}
     runs-on: ubuntu-latest
     steps:
       # One target name: no second word, no option and no variable assignment.
@@ -351,12 +369,12 @@ jobs:
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: '3.12'
+          python-version-file: .tool-versions
           cache: pip
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
+          node-version-file: .tool-versions
           cache: npm
           cache-dependency-path: app/package-lock.json
 

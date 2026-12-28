@@ -115,7 +115,7 @@
 }
 
 /* A phone stacks the row: the action slot is full width so the release is a real thumb
-   target, and the control tokens raise themselves under 767px already (D117), so nothing
+   target, and the control tokens raise themselves below 640px already (D117), so nothing
    here names a height. */
 @media (max-width: 639px) {
   .claims-row {

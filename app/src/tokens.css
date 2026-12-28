@@ -113,6 +113,20 @@
   --bn-pill-ink-danger: #b3123e;
   --bn-pill-ink-live: #a53f12;
 
+  /* A STATE WORD THAT STANDS ALONE wears its tone's word color: the plain tone where that reads on every ground of
+     the look, so the word, its icon and its line are one color, and the pill ink where it does not. */
+  --bn-word-ok: var(--bn-pill-ink-ok);
+  --bn-word-warn: var(--bn-pill-ink-warn);
+  --bn-word-danger: var(--bn-danger);
+  --bn-word-live: var(--bn-pill-ink-live);
+
+  /* ---- jobs ------------------------------------------------------------- */
+  --bn-link: var(--bn-accent);
+  --bn-track: var(--bn-surface-2);   /* the empty part of a bar */
+  /* THE ROW THAT IS HERE stands on one opaque ground, the accent tint over the surface, so what lies under it
+     never shows through its words. Each dark look sets its own share. */
+  --bn-row-here: color-mix(in srgb, var(--bn-accent) 10%, var(--bn-surface));
+
   /* ---- elevation --------------------------------------------------------- */
   --bn-shadow-1: 0 1px 2px rgba(15, 18, 23, 0.05), 0 0 0 1px rgba(15, 18, 23, 0.05);
   --bn-shadow-2: 0 1px 2px rgba(15, 18, 23, 0.06), 0 6px 20px -8px rgba(15, 18, 23, 0.18),
@@ -382,7 +396,7 @@
 
   --bn-ink: #eef0f4;
   --bn-ink-2: #b9bfc9;
-  --bn-ink-3: #838b98;
+  --bn-ink-3: #88909d;
   --bn-ink-4: #707886;           /* not for text: 4.34:1 on the dark page, 3.71:1 on --bn-surface-3 */
 
   --bn-line: rgba(255, 255, 255, 0.08);
@@ -395,6 +409,7 @@
   --bn-accent-tint: rgba(127, 144, 255, 0.14);
   --bn-accent-tint-2: rgba(127, 144, 255, 0.24);
   --bn-on-accent: #0c0e12;
+  --bn-row-here: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-surface));
 
   --bn-live: #ff6a58;
   --bn-live-tint: rgba(255, 106, 88, 0.16);
@@ -419,6 +434,7 @@
      ground it checks every pill against. */
   --bn-pill-ink-danger: #f6799c;
   --bn-pill-ink-live: #ffab70;
+  --bn-word-live: var(--bn-live);
 
   --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --bn-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px -8px rgba(0, 0, 0, 0.6),
@@ -434,12 +450,13 @@
 
 /* A thumb needs 40px. Every kit control reads these, so the floor is raised once — and it
    follows the POINTER, not the width: an iPad in portrait is 820px wide and all thumb. */
-/* The gap above a page's title follows the page's own side inset: 16px on a phone. */
+/* The gap above a page's title follows the page's own side inset, which `.bn-page` in kit.css narrows to 16px
+   below 768. It is a place, not a finger size, so it does not move with the edge below. */
 @media (max-width: 767px) {
   :root { --bn-page-top: var(--bn-4); }
 }
 
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   :root {
     --bn-control-h-sm: 40px;
     --bn-control-h: 42px;
@@ -473,6 +490,7 @@
   --bn-accent-tint: rgba(53, 228, 255, 0.16);
   --bn-accent-tint-2: rgba(53, 228, 255, 0.26);
   --bn-on-accent: #031017;
+  --bn-row-here: color-mix(in srgb, var(--bn-accent) 10%, var(--bn-surface));
 
   --bn-live: #ff5a36;
   --bn-live-tint: rgba(255, 90, 54, 0.18);
@@ -488,8 +506,10 @@
   --bn-pill-ink-accent: #68ecff;
   --bn-pill-ink-ok: #4dffb8;
   --bn-pill-ink-warn: #ffb020;
-  --bn-pill-ink-danger: #ff2e6d;
-  --bn-pill-ink-live: #ff5a36;
+  --bn-pill-ink-danger: #ff5f81;
+  --bn-pill-ink-live: #fe6644;
+  --bn-word-danger: var(--bn-pill-ink-danger);
+  --bn-word-live: var(--bn-pill-ink-live);
 
   --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --bn-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px -8px rgba(53, 228, 255, 0.35),
@@ -556,6 +576,7 @@
   --bn-accent-tint: rgba(255, 204, 51, 0.16);
   --bn-accent-tint-2: rgba(255, 204, 51, 0.26);
   --bn-on-accent: #180f02;
+  --bn-row-here: color-mix(in srgb, var(--bn-accent) 10%, var(--bn-surface));
 
   --bn-live: #ff3b3b;
   --bn-live-tint: rgba(255, 59, 59, 0.18);
@@ -571,8 +592,10 @@
   --bn-pill-ink-accent: #ffdb66;
   --bn-pill-ink-ok: #4dff9e;
   --bn-pill-ink-warn: #ffab2e;
-  --bn-pill-ink-danger: #ff1a63;
-  --bn-pill-ink-live: #ff3b3b;
+  --bn-pill-ink-danger: #ff4a72;
+  --bn-pill-ink-live: #fe514b;
+  --bn-word-danger: var(--bn-pill-ink-danger);
+  --bn-word-live: var(--bn-pill-ink-live);
 
   --bn-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --bn-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px -8px rgba(255, 204, 51, 0.35),
