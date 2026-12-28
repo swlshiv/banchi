@@ -71,7 +71,8 @@ from __future__ import annotations
 from collections import Counter, OrderedDict
 from datetime import datetime
 from functools import partial
-from typing import Dict, List, Sequence, Tuple
+from types import SimpleNamespace
+from typing import Dict, List, Sequence, Set, Tuple
 
 from cli import cmd_prices, cmd_session, resolve, runs
 from pipeline import corpus, decisions, games, join, merge, pricing, routing, sendguard, tcgcsv
@@ -495,8 +496,8 @@ def unjoined_owed(run_dir, missing, snapshot) -> Tuple[str, dict]:
     more = f"; and {len(missing) - 5} more" if len(missing) > 5 else ""
     # An entry on a card that `_recorded` turns down is a claim's own question: it waits in Review already.
     waiting = all(key in snapshot.review.entries or key in snapshot.parked.entries for key in missing)
-    # A card that lost its listing to an emptied claim is matched by the join, not left in Review.
-    rematch = bool(resolve.emptied_waiting(snapshot) & set(missing))
+    # A card that lost its listing to a claim is matched by the join, not left in Review.
+    rematch = bool(resolve.claim_waiting(snapshot) & set(missing))
     if rematch and waiting:
         then = (
             "Each card named here waits in Review. Answer it there, or press Join Again on that run. "
@@ -1468,11 +1469,16 @@ def _zero_rows_single(resolved, priced, changes, args, say):
     return by_game, changes
 
 
+#: What writes a row in a send with no join at all, which a run has when every card of it is closed on
+#: Review or gone. Only the header is read, and it is the one a send of no run writes.
+_NO_JOIN = SimpleNamespace(catalog=SimpleNamespace(header=tcgcsv.CANONICAL_HEADER))
+
+
 def _orphan_join(resolved):
     """The join whose header and catalog write a price-only or take-off row for a game no run of the send
     holds. TCGplayer's import header is one for every game (`tcgcsv.CANONICAL_HEADER`), and
-    `_merged_targets` still compares headers, so any sent game's join will do."""
-    return next(iter(resolved.joins.values()))
+    `_merged_targets` still compares headers, so any sent game's join will do, and `_NO_JOIN` with none."""
+    return next(iter(resolved.joins.values()), _NO_JOIN)
 
 
 def _suggested_rows(changes) -> list:
@@ -2050,6 +2056,7 @@ def run(args, say) -> int:
     _say_gone(resolved, say)
     store = Store()
     snapshot = store.read()
+    _say_left(resolved.claims_read, snapshot, say)
 
     # THE WITHHOLD, BEFORE `choice` IS SCOPED, BEFORE PRICING, BEFORE THE CSV, BEFORE THE
     # STORE LOOP BELOW (review finding, HIGH, on 1b5c90e5: see `_withhold_disputed`'s own
@@ -2810,6 +2817,22 @@ def _resolve_one(run_dir, book, say, args):
         return None
 
 
+def _say_left(places, snapshot, say) -> None:
+    """Count the cards among `places` that the send leaves in Review, by what takes each up
+    (`cli/resolve.py` `send_leaves`)."""
+    from server import pipeline_routes
+
+    leaves = resolve.send_leaves(snapshot)
+    why = Counter(leaves(snapshot.inventory.cards.get(place)) for place in places)
+    for reason, words in (
+        (pipeline_routes.WAITS_FOR_JOIN, "waits for Join Again: {} card(s) not sent until it is pressed"),
+        (pipeline_routes.WAITS_FOR_ANSWER, "waits for an answer: {} card(s) not sent until answered on Review"),
+        (pipeline_routes.NO_CARD_LIST, "no card list: {} card(s) not sent"),
+    ):
+        if why[reason]:
+            say(words.format(why[reason]))
+
+
 def _say_unjoined(run_dirs, resolved_by_run, snapshot, say) -> None:
     """A send of several batches goes on without a card whose batch has to be joined again, where a send
     of one batch refuses (`unjoined_owed`). Each such card is named. The JSON line is what the send's
@@ -2943,6 +2966,7 @@ def _run_merged(args, say) -> int:
     # HIGH, on 1b5c90e5). NAMED `disputed_positions`, never `withheld` — `run`'s own
     # docstring above says why the word is reserved for D86's corpus-level SKU set.
     disputed_positions: List[dict] = []
+    read_places: Set[str] = set()  # each card once, however many runs hold it
     for run_dir in dirs:
         resolved = _resolve_one(run_dir, book, say, args)
         if resolved is None:
@@ -2954,6 +2978,7 @@ def _run_merged(args, say) -> int:
         if unheld:
             _refuse_unheld(run_dir.name, unheld, say)
             return 1
+        read_places.update(resolved.claims_read)
         resolved_by_run[run_dir.name] = resolved
         policies[run_dir.name] = book.policy_for(run_dir.name)
         matched |= set(resolved.matches)
@@ -2977,6 +3002,7 @@ def _run_merged(args, say) -> int:
     if disputed_positions:
         with store.write() as writable:
             _queue_withheld(writable, disputed_positions)
+    _say_left(read_places, snapshot, say)
     _say_unjoined(dirs, resolved_by_run, store.read(), say)
     # THE DOUBLE-SEND GUARD, OVER THE UNION OF EVERY LEG (`_apply_guard` says why the union).
     # Applied to the legs BEFORE `merge.plan`, which takes the tightest `asked` any leg names.
@@ -3199,7 +3225,7 @@ def _run_merged(args, say) -> int:
             catalogs[game] = game_join.catalog
     # A GAME NO RUN HOLDS (a kept suggestion's or a take-off's) is written with a sent game's header.
     for game in merge.games_in(rows):
-        catalogs.setdefault(game, next(iter(catalogs.values())))
+        catalogs.setdefault(game, next(iter(catalogs.values()), _NO_JOIN.catalog))
 
     say("")
     written = []
