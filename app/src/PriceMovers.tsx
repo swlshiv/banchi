@@ -175,7 +175,7 @@ export function PriceMovers({
       <div className="pricemovers-head">
         <p className="pricemovers-says">{summary(read)}</p>
         {moved.length === 0 ? null : (
-          <Button size="sm" variant="quiet" className="pricemovers-show" onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
+          <Button size="sm" variant="quiet" onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
             {open ? 'Hide' : 'Show'}
           </Button>
         )}
