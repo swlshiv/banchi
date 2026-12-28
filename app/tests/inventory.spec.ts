@@ -8004,12 +8004,9 @@ for (const late of [
   })
 }
 
-/* A MESSAGE THAT GROWS IS PLACED AGAIN. "What the server said" opens a long list in a message that stands under a dialog. */
-for (const size of [
-  { width: 820, height: 1180 },
-  { width: 820, height: 900 },
-]) test(`a message that grows under the Retire dialog at ${size.width}x${size.height} does not cover its Cancel`, async ({ page }) => {
-  await setViewport(page, size)
+/** A Delete of box 2, refused after its sheet closed, whose message holds a long list behind "What the server said".
+ *  `older` refusals stand before it, so it is the newest of the stack and in front of them. Returns that message. */
+async function refusedDeleteMessage(page: Page, older = 0): Promise<Locator> {
   const skus = Array.from({ length: 60 }, (_, n) => `SKU ${8937000 + n}`).join(', ')
   await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
   let release = () => {}
@@ -8026,18 +8023,34 @@ for (const size of [
   const sheet = page.locator('.boxops-sheet')
   await sheet.getByRole('button', { name: 'Close' }).click()
   await expect(sheet).toHaveCount(0)
+  for (let n = 0; n < older; n += 1) await raiseRefusal(page)
   release()
   const told = toastSaying(page, 'ME01 commons was not changed')
   await expect(told).toBeVisible()
+  return told
+}
 
+/** Opens Retire on the first copy of the card. Returns the dialog and its five reasons. */
+async function retireReasons(page: Page): Promise<{ dialog: Locator; reasons: Control[] }> {
   await page.locator('.card-locations-row').first().getByRole('button', { name: 'Retire', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: /^Retire/ })
   await expect(dialog).toBeVisible()
   await settleAnimations(page)
-  const cancel: Control[] = [['Cancel', dialog.getByRole('button', { name: 'Cancel', exact: true })]]
-  expect(await covered(page, cancel), 'control: the closed message leaves Cancel clear').toEqual([])
   const reasons: Control[] = (await dialog.getByRole('group', { name: 'Reason' }).getByRole('button').all()).map((at, n) => [`reason ${n + 1}`, at])
   expect(reasons.length, 'scope: the dialog offers its five reasons').toBe(5)
+  return { dialog, reasons }
+}
+
+/* A MESSAGE THAT GROWS IS PLACED AGAIN. "What the server said" opens a long list in a message that stands under a dialog. */
+for (const size of [
+  { width: 820, height: 1180 },
+  { width: 820, height: 900 },
+]) test(`a message that grows under the Retire dialog at ${size.width}x${size.height} does not cover its Cancel`, async ({ page }) => {
+  await setViewport(page, size)
+  const told = await refusedDeleteMessage(page)
+  const { dialog, reasons } = await retireReasons(page)
+  const cancel: Control[] = [['Cancel', dialog.getByRole('button', { name: 'Cancel', exact: true })]]
+  expect(await covered(page, cancel), 'control: the closed message leaves Cancel clear').toEqual([])
   expect(await covered(page, reasons), 'control: the closed message leaves every reason clear').toEqual([])
   const short = (await told.boundingBox())!.height
 
@@ -8051,6 +8064,35 @@ for (const size of [
   await told.getByText('What the server said').click()
   await expect.poll(async () => (await told.boundingBox())!.height, { message: 'control: the message shrank' }).toBeLessThan(short + 1)
   await expect.poll(() => covered(page, reasons), { message: 'the message stays on the reasons after its words close' }).toEqual([])
+})
+
+/* A MESSAGE THAT LEAVES GIVES ITS HEIGHT BACK. Dismissed with its words open, it keeps its box until the others have gone,
+   and they share one cell with it. A box still as tall as the words would keep each standing message that tall. */
+for (const older of [1, 2]) test(`a message dismissed with its words open under the Retire dialog leaves ${older} standing at their own height and every reason clear`, async ({ page }) => {
+  await setViewport(page, { width: 820, height: 900 })
+  const told = await refusedDeleteMessage(page, older)
+  const { reasons } = await retireReasons(page)
+  expect(await covered(page, reasons), 'control: the closed messages leave every reason clear').toEqual([])
+  const standing = page.locator('.bn-toasts .bn-toast:not([data-leaving])')
+  const others = standing.filter({ hasNotText: 'ME01 commons was not changed' })
+  await expect(others, 'scope: the older refusals stand').toHaveCount(older)
+  const heights = () => others.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))
+  const own = Math.max(...(await heights()))
+
+  await told.getByText('What the server said').click()
+  await settleAnimations(page)
+  await afterPaint(page)
+  expect(Math.min(...(await heights())), 'control: the older messages are as tall as the open one').toBeGreaterThan(own + 50)
+
+  await told.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(standing, 'control: the message in front is dismissed').toHaveCount(older)
+  await settleAnimations(page)
+  await afterPaint(page)
+  await expect
+    .configure({ soft: true })
+    .poll(async () => (await heights()).filter((height) => height > own + 1), { message: 'a standing message keeps the height of the dismissed words' })
+    .toEqual([])
+  await expect.poll(() => covered(page, reasons), { message: 'standing messages cover these reasons after the dismissal' }).toEqual([])
 })
 
 /* A BOX DELETED UNDER ITS OWN REOPENED SHEET takes the sheet with it: the next box is not drawn in its place. */

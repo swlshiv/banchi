@@ -13441,6 +13441,38 @@ for (const refused of REFUSED_PRESSES) {
   })
 }
 
+/* ON A NARROW DESK THE SOURCE STANDS UNDER THE FIELD, and the note that a price is not saved takes two lines there. One gap of
+   the grid stands between the note and the pill under it, and the row does not grow for it. */
+test('at 820 the two-line unsaved note stands one grid gap above the source pill, and its row keeps its height', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 900 })
+  await open(page, {
+    skus: [sku({ sku: '9000006', name: 'Ahri' })],
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '12.41' } },
+    corpusSave: { status: 409, code: 'revision_moved', message: 'The file moved under this screen.' },
+  })
+  const row = rowNamed(page, 'Ahri')
+  const pill = row.locator('.pricing-from')
+  await expect(pill, 'scope: the row draws its source pill').toBeVisible()
+  const height = (await row.boundingBox())!.height
+
+  const sent = recordSent(page)
+  await REFUSED_PRESSES.find((refused) => refused.what === 'a refused erase of a price')!.press(page)
+  await expect.poll(() => readAfterWrite(sent, 'PUT', '/pricing', '/pricing'), { message: 'control: the save was answered and the prices read again' }).toBe(true)
+  const message = page.locator('.bn-toast-refusal')
+  await message.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(message, 'control: the message is closed').toHaveCount(0)
+  const note = row.locator('.pricing-stayed')
+  await expect(note, 'control: the row says the price is not saved').toHaveText('Not saved. Reload the page.')
+  await expect(pill, 'scope: the unsaved row still draws its source pill').toBeVisible()
+  expect(await note.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)), 'scope: the note takes two lines').toBeGreaterThan(1.5)
+
+  const gap = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bn-2')))
+  const [said, from, after] = [(await note.boundingBox())!, (await pill.boundingBox())!, (await row.boundingBox())!]
+  expect.soft(from.y - (said.y + said.height), 'the source pill is not one grid gap under the note').toBeCloseTo(gap, 0)
+  expect.soft(after.height, 'the row changed height').toBeCloseTo(height, 0)
+  expect.soft(from.y + from.height, 'the source pill runs out of its row').toBeLessThanOrEqual(after.y + after.height + 0.5)
+})
+
 /* A LOCKED ROW DRAWS NO FIELD AND STILL DRAWS ITS HOLD PRESS, so a refused hold there is said too. */
 test('a refused Keep off TCGplayer on a locked row says it is not saved', async ({ page }) => {
   await openLiveWithRead(page, {
