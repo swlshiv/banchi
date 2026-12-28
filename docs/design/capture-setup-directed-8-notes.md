@@ -2,33 +2,35 @@
 
 Designer kind: directed. Direction: finish the page that stands, keep its idea.
 
-**Idea.** One line of work: Next, the camera, Saved. Both ends stand on the bare page in the same rows, so two very large card numbers share one line, one on each side of the picture. A stop colors the camera's frame, the one bar, and the number of the card that is missing.
+**Idea.** One line of work: Next, the camera, Saved. Two very large card numbers share one line, one on each side of the picture. A stop colors the camera's frame, the one bar, and the number of the missing card.
 
-**Gives up.** The camera is a middle column, not a full stage. "All" and the larger photo each take the right column while open.
+**Gives up.** The camera is a middle column, not a full stage. "All" and the larger photo each take the right column while open. Under 1280 wide the presence meter is not drawn.
 
-**At 820.** The column stays beside the camera; below them the saved card stands beside the counts and Recent. Under 1200 wide this fold applies.
-
-**Heights.** Drawn at 900. At 800 high nothing is cut at 1280 or 1440 wide; a shorter window scrolls.
+**At 820.** The saved card stands under the camera beside the column; below both, the counts in one line and eight Recent cards. Under 1200 wide this fold applies. At 820 by 1180 nothing is cut; a shorter window scrolls.
 
 ## Least sure
 
-1. **Details sits in the camera's head**, not in the bar. Gain: the bar keeps one height and its whole instruction, and nothing moves or is covered. Loss: the press stands below the bar it explains; it wears the stop's color.
-2. **The Capture press stands under the picture**, with Tuning beside it, not in the set-up column. Gain: the column fits a short window. Loss: it is farther from Box and Section. Departs from: the column's Capture.
-3. **With no box and nothing captured, the right column is empty.** Gain: no dead rows or frames. Loss: a bare third until a Box is chosen.
+1. **Recent keeps the box's older cards** behind this sitting's cards, numbers muted, no press on them. Gain: the column never empties at the first capture or a new section. Loss: two kinds of card in one grid.
+2. **With no box, the right column lists the boxes** with a find field (B). Gain: no bare third. Loss: the Box row offers the same list.
+3. **Details sits under the picture**, beside Capture and Tuning; its words open below the frame. Gain: the bar keeps one height and nothing is covered. Loss: the press is far from the bar it explains.
 
-## Choices
+## Departures
 
-Each keeps today's behaviour (`app/src/CaptureScreen.tsx`) unless it says "Departs from".
+Today is `app/src/CaptureScreen.tsx`; the rest keeps its behaviour.
 
-1. **Heads** are words, not tracked capitals. "Saved" replaces the head and its tag. The card's claims are plain text, not tags. Departs from: `app/src/kit.css` `.bn-label`. Owner grant: yes
-2. **One solid press.** Under a stop only the bar's press is solid; else Start Dispenser, or Capture in Manual. Chosen segments are a tint. Departs from: `app/src/kit.css` `.bn-seg-item` in Abyssal Bloom. Owner grant: yes
-3. **Pause is Manual**, as today (`switchTrigger`): the Trigger row reads Manual, and Capture is lit with its C key.
-4. **Held photo:** Box, Section, New Section, Clear, Undo, trash and Recent are drawn off, and a press says "Retry Saving First" on itself. Departs from: today's line by the undo note.
-5. **What was saved** names its section, and its box, when the next card goes elsewhere.
-6. **Gaps** counts a card not taken as well as one not saved, in the stop's color. **A section answer does not take the card**: the bar asks for it with one press. Under a section stop the Card row shows its number.
-7. **Before the first capture** the right column shows the card at the front of the section, the box and section totals, and the cards behind it, none of them pressable. A new section shows its divider card. Departs from: an empty Last Capture. Owner grant: yes
-8. **After the first capture** Captured, Matched and Gaps always stand (Matched reads a dash with the switch off). Departs from: rows that hide.
-9. **One fact once:** an off camera is a glyph; a dispenser stop's press lives in the bar only, and New Section takes the row; no Manual lamp beside the Trigger row; phase and fires are in Tuning. Departs from: "Camera is off", the dead press, the foot's words.
-10. **All** shows every card at least as large as before, fills the column, scrolls under a bar that is always drawn, and keeps Undo in its head.
-11. **An open claim** takes the other rows of its panel; a long Rarity list takes Stack and Rig. With no box, the Card row closes up.
-12. **Keys and names:** `]` also answers Last Section; `[` does nothing while a section is asked (departs from `stepSection`). "New Section" for "Section". The carried-over warning gets "Done". Held photo words read "Photo kept. Nothing after it was sent."
+1. Heads are words, not tracked capitals; the card's claims are plain text. Departs from: `app/src/kit.css` `.bn-label`. Owner grant: yes
+2. Under a stop only the bar's press is solid; else Start Dispenser, or Capture in Manual. Chosen segments are a tint. Departs from: `.bn-seg-item` in Abyssal Bloom. Owner grant: yes
+3. Before the first capture the right column shows the front card, the totals and the cards behind it. Departs from: an empty Last Capture. Owner grant: yes
+4. Recent holds older cards of the box (Least sure 1). Departs from: this sitting only. Owner grant: yes
+5. The box list in the right column (Least sure 2). Owner grant: yes
+6. The Capture press stands under the picture, not in the set-up column. Owner grant: yes
+7. Under a fault the camera's head reads "Captures Stopped"; "Paused" is only Space. After a mouse press takes cards back, no card keeps focus.
+8. Held photo: Box, Section, New Section, Clear, Undo, trash and Recent are drawn off; a press says "Retry Saving First".
+9. Gaps counts a card not taken as well as one not saved, and reads a dash when unknown. A section answer does not take the card: the bar asks for it.
+10. Off camera is a glyph. A dispenser stop's press lives in the bar only. Phase and fires are in Tuning.
+11. `]` also answers Last Section; `[` does nothing while a section is asked (departs from `stepSection`).
+
+## For the builder
+
+- Front Card, Behind It and the box list need a read of each box's front card and a section's cards. The photos here are samples.
+- Every state has an address: `#s=<state>&t=dark|light`; every stop `#s=missed&k=<key>`, listed at `#s=stops`; `d=1` opens Details.
