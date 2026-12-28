@@ -2407,7 +2407,7 @@ export function goneFromStop(take: WalkPlanTake, walk: Pick<OrderWalk, 'receipts
   )
 }
 
-/** A press that got no answer, and the last read said nothing of its card: it reads "Not known", never "Not needed". */
+/** A press that got no answer, and the last read said nothing of its card: it reads "May be sold", never "Not needed". */
 export function saleUntold(take: WalkPlanTake, walk: Pick<OrderWalk, 'untold'>): boolean {
   return take.copies.some((copy) => copy.here && walk.untold.has(copy.key))
 }
@@ -2723,7 +2723,7 @@ export function WalkList({
                       </span>
                       <span className="orders-walk-pick">
                         {line.take.wanted === 0 ? (
-                          figure.short > 0 ? <Pill tone="warn">{figure.short} short</Pill> : goneFromStop(line.take, walk) ? 'Gone' : saleUntold(line.take, walk) ? 'Not known' : 'Not needed'
+                          figure.short > 0 ? <Pill tone="warn">{figure.short} short</Pill> : goneFromStop(line.take, walk) ? 'Gone' : saleUntold(line.take, walk) ? 'May be sold' : 'Not needed'
                         ) : (
                           <>
                             {done ? <Icon name="check" size={14} /> : null}

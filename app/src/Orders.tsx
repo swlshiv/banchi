@@ -3144,7 +3144,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         <p className="orders-paste-dropped" role="status">
           <Icon name="lock" size={14} />
           <span>
-            Not sent: <span className="bn-mono">{dropped.join(', ')}</span>. They stayed in this browser.
+            Not sent: <span className="bn-mono">{dropped.join(', ')}</span>. {dropped.length === 1 ? 'It' : 'They'} stayed in this browser.
           </span>
         </p>
       )}
@@ -3221,7 +3221,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         store={store}
         rawCards={rawCards}
         storeFailed={storeFailed}
-        onRereadStore={() => void rereadStore()}
+        onRereadStore={() => {
+          void rereadStore()
+          rereadWalk()
+        }}
         failure={failure}
         /* The open Add Orders sheet says a failure itself, an expired sign-in too, so the page behind says nothing. */
         fetchTrouble={storeOpen ? null : fetchTrouble}
@@ -3607,10 +3610,10 @@ function syntheticCard(row: WalkRow): Row['card'] {
 }
 
 /** How many of the card one buyer is still owed. At none, a check only where the card was picked for that buyer
- *  (`takeBuyersOwed`), and "Not Needed" where it was not. */
-function TakeCount({ buyer }: { readonly buyer: ReturnType<typeof takeBuyersOwed>[number] }) {
+ *  (`takeBuyersOwed`), and `unpicked` where it was not: the words the pick chip says of the line. */
+function TakeCount({ buyer, unpicked }: { readonly buyer: ReturnType<typeof takeBuyersOwed>[number]; readonly unpicked: string }) {
   if (buyer.owed > 0) return <span className="orders-take-n">×{buyer.owed}</span>
-  if (!buyer.picked) return <span className="orders-take-n">Not Needed</span>
+  if (!buyer.picked) return <span className="orders-take-n">{unpicked}</span>
   return (
     <span className="orders-take-n is-picked" role="img" aria-label="Picked">
       <Icon name="check" size={14} />
@@ -3621,7 +3624,7 @@ function TakeCount({ buyer }: { readonly buyer: ReturnType<typeof takeBuyersOwed
 /** WHO THE CARD IS FOR, under the number to take: the first two names whole (one in a narrow pane, `.orders-take`), each
  *  with what that buyer is still owed, and every one of them behind "+N Buyers". The list opens over the page, so nothing
  *  moves (D313). A buyer with nothing left keeps the place, so the order holds (D181). */
-function TakeBuyerNames({ buyers }: { readonly buyers: ReturnType<typeof takeBuyersOwed> }) {
+function TakeBuyerNames({ buyers, unpicked }: { readonly buyers: ReturnType<typeof takeBuyersOwed>; readonly unpicked: string }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => setOpen(false), [])
@@ -3638,7 +3641,7 @@ function TakeBuyerNames({ buyers }: { readonly buyers: ReturnType<typeof takeBuy
               {at === 0 ? <span className="orders-take-for">For </span> : null}
               {buyer.name.slice(0, cut)}
               <span className="orders-take-tail">
-                {buyer.name.slice(cut)} <TakeCount buyer={buyer} />
+                {buyer.name.slice(cut)} <TakeCount buyer={buyer} unpicked={unpicked} />
               </span>
             </li>
           )
@@ -3664,7 +3667,7 @@ function TakeBuyerNames({ buyers }: { readonly buyers: ReturnType<typeof takeBuy
           {buyers.map((buyer) => (
             <li key={buyer.name}>
               <span>{buyer.name}</span>
-              <TakeCount buyer={buyer} />
+              <TakeCount buyer={buyer} unpicked={unpicked} />
             </li>
           ))}
         </ul>
@@ -3732,7 +3735,7 @@ function OrderPickPane({
   const asksNone = currentRow.take.wanted === 0
   const notNeeded = asksNone && figure.short === 0
   /* The chip's words for a line that asks for nothing. */
-  const noneSay = goneFromStop(currentRow.take, walk) ? 'Gone' : saleUntold(currentRow.take, walk) ? 'Not Known' : 'Not Needed'
+  const noneSay = goneFromStop(currentRow.take, walk) ? 'Gone' : saleUntold(currentRow.take, walk) ? 'May Be Sold' : 'Not Needed'
   const elsewhere = !picked && figure.here < figure.of
   const shortCopies = figure.short
   /* THE HEAD RESOLVES FROM `take` UNTIL `rawCards` DOES — `currentCard` is null only
@@ -3815,9 +3818,12 @@ function OrderPickPane({
                   <span className="bn-pill" data-text={`${reach.picked.short} short`} />
                 </span>
               ) : null}
-              {/* A return to the window can turn a line "Not Needed", so that width is held too. */}
+              {/* A return to the window can turn a line "Not Needed" or "May Be Sold", so those widths are held too. */}
               <span className="orders-pick-reserve" aria-hidden="true">
                 <span className="bn-pill" data-text="Not Needed" />
+              </span>
+              <span className="orders-pick-reserve" aria-hidden="true">
+                <span className="bn-pill" data-text="May Be Sold" />
               </span>
               {reach.here ? (
                 <span className="orders-pick-reserve" aria-hidden="true">
@@ -3839,7 +3845,7 @@ function OrderPickPane({
                 </span>
               ) : null}
             </span>
-            {showBuyers ? <TakeBuyerNames key={currentRow.takeKey} buyers={takeBuyersOwed(currentRow.take, walk)} /> : null}
+            {showBuyers ? <TakeBuyerNames key={currentRow.takeKey} buyers={takeBuyersOwed(currentRow.take, walk)} unpicked={notNeeded ? noneSay : 'Not Needed'} /> : null}
           </div>
         }
         figures={figures}
@@ -5250,8 +5256,10 @@ function PullStage({
         </Notice>
       ) : null}
       {/* THE DEGRADED MAP, SAID ONCE (UX-266), in the kit's notice shape. The ledger answered and
-          every Mark sold still works; only the other copies of each card are missing. */}
-      {storeFailed ? (
+          every Mark sold still works; only the other copies of each card are missing. It also stands while the walk
+          cannot tell whether an unanswered press's card left (`saleUntold`), and its press reads the walk again too:
+          only a walk-plan read settles that. */}
+      {storeFailed || walk.untold.size > 0 ? (
         <Notice tone="warn" title="Could not read where every copy is" className="orders-store-note">
           <Button size="sm" icon="refresh" onClick={onRereadStore}>
             Try again

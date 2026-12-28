@@ -370,8 +370,9 @@ Where a press found its copy already sold on another screen, or got no answer an
 the copy gone, and its stop holds no other, the line reads Gone in both places instead, because the
 card may still be needed or the store may have sold it for this order (`goneFromStop`). Where a press
 got no answer and the last read said nothing of the card, because the plan names it nowhere and the
-on-hand read failed, the line reads Not known in the list and Not Known on the chip (`saleUntold`). It
-is never folded as picked. It prints `—` for its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
+on-hand read failed, the line reads May be sold in the list and May Be Sold on the chip (`saleUntold`).
+The stage then says Could not read where every copy is, and its Try again reads the copies and the walk
+plan. The line is never folded as picked. It prints `—` for its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
 offer no Mark Sold, by press or by key. Their digit key sells nothing and says why: "Nobody here still
 owes a copy" where no order owes the card, and that the walk asks for no copy of it here where one
 still does. One such refusal stands, and another press brings it in anew (`toastOnce`). A card no line wants is muted in the strip and carries no count. Start Walk stands on the
@@ -397,7 +398,8 @@ write refuses a full line.
   pane, one on a narrow one, each with what that buyer is still owed of the card, and `+N Buyers`
   opens every one of them over the page. A buyer who is owed none keeps the place: a check where the
   card was picked for them, and **Not Needed** where it was not, such as a line closed with Not
-  Shipping. A long name wraps and is never cut. Where a return finds a buyer owed none and the orders
+  Shipping. Where the line asks for nothing and the chip says Gone or May Be Sold, that word stands
+  there instead. A long name wraps and is never cut. Where a return finds a buyer owed none and the orders
   read still says they are owed, the walk reads the orders for this word alone (`readWalk`): the buyer
   list, the figures and the walked set stay as they were.
 - A fact on the pane's facts lines (number, set, game, finish, rarity, state) shows whole or leaves.
