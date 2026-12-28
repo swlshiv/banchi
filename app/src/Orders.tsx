@@ -5230,7 +5230,7 @@ function PullStage({
             status={manageGroup.key === shownGroup?.key ? headStatus : (statusByGroup.get(manageGroup.key) ?? 'done')}
             unboxed={manageGroup.key === shownGroup?.key ? unboxed : 0}
             statusUnboxed={manageGroup.key === shownGroup?.key ? statusUnboxed : 0}
-            shortOrders={openOrdersWanting(manageGroup.open, answers, buyerCounts(manageGroup.open), 'notInBoxes')}
+            shortOrders={openOrdersWanting(statusOrdersOf(manageGroup), answers, buyerCounts(statusOrdersOf(manageGroup)), 'notInBoxes')}
             backSkus={backSkus(manageGroup)}
             lanesByOrder={lanesByOrder}
             store={store}
@@ -5322,7 +5322,7 @@ function ManagePanel({
   readonly unboxed: number
   /** `unboxed` over the orders that decide the pill (`statusOrdersOf`). */
   readonly statusUnboxed: number
-  /** The open orders that want a card this buyer is short of (`orderPill`). */
+  /** Of the orders that decide the pill, those that want a card they are short of (`orderPill`). */
   readonly shortOrders: readonly string[]
   /** The cards the walk plan finds every copy of again (`orderPill`). */
   readonly backSkus: ReadonlySet<string>
