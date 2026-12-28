@@ -574,7 +574,7 @@ for name, inner, prefix in (("merged", step_changed, "merged PR 1"), ("unchanged
          isinstance(outcome, str) and outcome.startswith(prefix) and names_removal(outcome[len(prefix):]),
          "run() ended %r" % (outcome,))
 outcome, _, _ = drive(daily, origin, merge_fake, "locked-stop", step_locked(step_stop))
-case("removal failure: a run that already stopped keeps its own reason", "boom" in str(outcome),
+case("removal failure: a run that already stopped keeps its own reason", "boom" in str(outcome) and names_removal(str(outcome)),
      "run() ended %r" % (outcome,))
 
 
