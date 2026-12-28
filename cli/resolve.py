@@ -989,7 +989,9 @@ def _claim_out(
 
     It starts at the copies live at the first reading, adds each send, takes off each order placed
     since and each card sold that no order stands for, and is never under 0 at any step. So a sale
-    of a copy that was never listed takes nothing from a later send.
+    of a copy that was never listed takes nothing from a later send. An order takes off only the
+    copies that something else accounts for (`OrderedLine.leaves`): a copy that went out with no
+    card recorded stays in the claim.
 
     A CARD SOLD BY HAND BESIDE AN ORDER THAT HAS NO CARD YET IS THAT ORDER'S CARD where
     `store/orders.py` `stands_for` allows. An order placed before the first reading is inside it, so its
@@ -1049,9 +1051,9 @@ def _claim_out(
             before.update(line.pulled)
             waiting += cardless
         elif line.read or line.closed_at:
-            # A closed line holds nothing as bought, so its copy comes off here, whenever it was read.
+            # A closed line holds nothing as bought, so what it takes comes off here, whenever it was read.
             since.update(line.pulled)
-            events.append((placed, _ORDERED, (line.quantity, cardless)))
+            events.append((placed, _ORDERED, (line, took, cardless)))
         else:
             apart.update(line.pulled)
 
@@ -1077,7 +1079,7 @@ def _claim_out(
     loose: List[int] = []  # the hand marks since the first reading that no line takes
     for n, (moment, rank, figures) in enumerate(turns):
         if rank == _ORDERED:
-            waiting += figures[1]
+            waiting += figures[2]
         elif rank == _SOLD and figures[0]:
             fits = [
                 each
@@ -1106,7 +1108,9 @@ def _claim_out(
             elif rank == _READ:
                 out, shown = max(out, figures[0]), figures[0]
             elif rank == _ORDERED:
-                out, shown = max(0, out - figures[0]), shown - figures[0]
+                # THE READING LOST EVERY COPY THE ORDER BOUGHT, AND THE CLAIM ONLY THOSE ACCOUNTED FOR.
+                line, took, _cardless = figures
+                out, shown = max(0, out - line.leaves(len(took))), shown - line.quantity
             else:
                 by_hand, read_since, inside = figures
                 unseen -= 0 if by_hand else 1

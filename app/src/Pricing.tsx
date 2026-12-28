@@ -859,6 +859,8 @@ type Arrival = {
   group: ReadonlyMap<string, LiveGroup>
   why: ReadonlyMap<string, string | null>
   order: ReadonlyMap<string, number>
+  /** The copies orders had bought of each row that loaded at its limit (`BoughtPart`). */
+  bought: ReadonlyMap<string, number>
 }
 
 /** The group a row files in, on the server's word. A row that takes its listing's suggestion (`offer`) sits in the
@@ -921,7 +923,8 @@ function takeArrival(
   closed.sort(byValue)
   const order = new Map<string, number>()
   for (const row of [...flagged, ...rest, ...closed]) order.set(row.sku, order.size)
-  return { key, group, why, order }
+  const bought = new Map(all.flatMap((row) => (row.at_cap && (row.bought ?? 0) > 0 ? [[row.sku, row.bought ?? 0] as const] : [])))
+  return { key, group, why, order, bought }
 }
 
 /* ------------------------------------------------------------------------ small parts */
@@ -1017,46 +1020,74 @@ function LiveCount({ live, soldHere, age }: { live: number; soldHere: number | u
 /** THE COPIES ORDERS HAVE BOUGHT AND THAT ARE STILL COUNTED HERE (D273), with the way to those
  *  orders: pulling the card, recording it by hand or closing the line there is what clears them.
  *  The server counts them and nothing is written from this screen. One order is a link to it; more
- *  open a list over the rows, so no row moves. */
-function BoughtPart({ name, bought, orders }: { name: string; bought: number; orders: readonly OwingOrder[] }) {
+ *  open a list over the rows, so no row moves.
+ *
+ *  A ROW LOADED AT ITS LIMIT KEEPS ITS HEADING AND ITS FIGURE UNTIL THE NEXT LOAD (D313), and the
+ *  server may add its copies at once. So where orders hold fewer copies than at the load (`atLoad`,
+ *  0 for any other row), the part says so and what to do, in the room the load drew. */
+function BoughtPart({ name, bought, atLoad, orders }: { name: string; bought: number; atLoad: number; orders: readonly OwingOrder[] }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => setOpen(false), [])
   const one = orders.length === 1 ? orders[0] : undefined
+  const way =
+    one !== undefined ? (
+      <WayLink href={sheetHref('order', { orderKey: one.key })} label={`Open the Order for ${name}`}>
+        Open the Order
+      </WayLink>
+    ) : orders.length === 0 ? (
+      <WayLink href="#/orders" label={`Open Orders for ${name}`}>
+        Open Orders
+      </WayLink>
+    ) : (
+      <>
+        <WayPress anchor={anchor} expanded={open} label={`Show ${orders.length} Orders for ${name}`} onPress={() => setOpen((on) => !on)}>
+          Show {orders.length} Orders
+        </WayPress>
+        <Popover open={open} onClose={close} anchor={anchor} label={`Orders for ${name}`} className="pricing-orderspop">
+          {/* The send card's list of orders (`.send-orders`): names wrap and the copies stand in one column. */}
+          <div className="send-orders">
+            <ul className="send-names">
+              {orders.map((order) => (
+                <li key={order.key}>
+                  <span className="send-name">
+                    <span data-typed>{order.buyer || `Order ${order.key.slice(order.key.indexOf(':') + 1)}`}</span>
+                  </span>
+                  <span className="send-figure">{order.copies === 1 ? '1 copy' : `${order.copies} copies`}</span>
+                  <ButtonLink href={sheetHref('order', { orderKey: order.key })}>Open Order</ButtonLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Popover>
+      </>
+    )
+  if (bought >= atLoad) {
+    return (
+      <WayFact className="pricing-bought">
+        <span>{bought} bought, not pulled yet</span>
+        {way}
+      </WayFact>
+    )
+  }
   return (
     <WayFact className="pricing-bought">
-      <span>{bought} bought, not pulled yet</span>
-      {one !== undefined ? (
-        <WayLink href={sheetHref('order', { orderKey: one.key })} label={`Open the Order for ${name}`}>
-          Open the Order
-        </WayLink>
-      ) : orders.length === 0 ? (
-        <WayLink href="#/orders" label={`Open Orders for ${name}`}>
-          Open Orders
-        </WayLink>
-      ) : (
-        <>
-          <WayPress anchor={anchor} expanded={open} label={`Show ${orders.length} Orders for ${name}`} onPress={() => setOpen((on) => !on)}>
-            Show {orders.length} Orders
-          </WayPress>
-          <Popover open={open} onClose={close} anchor={anchor} label={`Orders for ${name}`} className="pricing-orderspop">
-            {/* The send card's list of orders (`.send-orders`): names wrap and the copies stand in one column. */}
-            <div className="send-orders">
-              <ul className="send-names">
-                {orders.map((order) => (
-                  <li key={order.key}>
-                    <span className="send-name">
-                      <span data-typed>{order.buyer || `Order ${order.key.slice(order.key.indexOf(':') + 1)}`}</span>
-                    </span>
-                    <span className="send-figure">{order.copies === 1 ? '1 copy' : `${order.copies} copies`}</span>
-                    <ButtonLink href={sheetHref('order', { orderKey: order.key })}>Open Order</ButtonLink>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </Popover>
-        </>
-      )}
+      {/* Unseen, and drawn by CSS: the load's words hold the room. */}
+      <span className="pricing-bought-was" aria-hidden="true" data-words={`${atLoad} bought, not pulled yet`} />
+      <span className="pricing-bought-was bn-way" aria-hidden="true" data-words="Open the Order" />
+      <span className="pricing-bought-said">
+        {bought === 0 ? (
+          <>
+            <span>No longer bought.</span>
+            <span>Press Reload.</span>
+          </>
+        ) : (
+          <>
+            <span>{bought} bought. Press Reload.</span>
+            {way}
+          </>
+        )}
+      </span>
     </WayFact>
   )
 }
@@ -1693,6 +1724,8 @@ export function Pricing() {
   const groupAtLoad = arrival?.key === loadKey ? arrival.group : undefined
   /** Each row's reason heading as this load filed it. */
   const whyAtLoad = arrival?.key === loadKey ? arrival.why : undefined
+  /** The copies orders had bought at this load, for each row it filed at its limit. */
+  const boughtAtLoad = arrival?.key === loadKey ? arrival.bought : undefined
   /** `groupAtLoad` again, for the re-read below, which looks after its answer is in: by then a newer load may have filed the rows. */
   const groupAtLoadNow = useRef(groupAtLoad)
   groupAtLoadNow.current = groupAtLoad
@@ -2539,7 +2572,7 @@ export function Pricing() {
   const oneList = listed.size > 0 || offeredAtLoad.size > 0 || offeredWhenBare.size > 0
   /** THE TRACK BEFORE THE PRICE, decided by the load: what TCGplayer holds now stands in it, and on
    *  a narrower page so do the copies orders have bought (`BoughtPart`). */
-  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0))
+  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0 || boughtAtLoad?.has(row.sku)))
   /** THE SEND COLUMN is drawn where any row can carry a tick: a live listing's suggestion, or a new copy that can wait for one. */
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
@@ -5354,6 +5387,7 @@ export function Pricing() {
                     heldForRead={!readView && !underHeldHead(sku, group.head) ? (sku.held_for_read ?? null) : null}
                     heldUnderHead={!readView && underHeldHead(sku, group.head) ? (sku.held_for_read_copies ?? 0) : 0}
                     load={loadKey}
+                    boughtAtLoad={boughtAtLoad?.get(sku.sku) ?? 0}
                     unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!nowTrack ? undefined : (() => {
                       const one = own ?? offer
@@ -5783,6 +5817,7 @@ function PricingRow({
   heldForRead,
   heldUnderHead,
   load,
+  boughtAtLoad,
   unpriced,
   was,
   asking,
@@ -5855,6 +5890,8 @@ function PricingRow({
   heldUnderHead: number
   /** The load the row is drawn from: its reason line takes its size once per load. */
   load: string
+  /** The copies orders had bought when the load filed this row at its limit, or 0 (`BoughtPart`). */
+  boughtAtLoad: number
   /** What a rule pressed this visit left the row without, said under the field, or null. */
   unpriced: string | null
   /** The price TCGplayer holds now, drawn before the arrow when the field holds a different one. Undefined
@@ -6044,8 +6081,8 @@ function PricingRow({
           {sku.listing === null || (sku.listing.live ?? 0) === 0 ? null : (
             <LiveCount live={sku.listing.live} soldHere={sku.listing.sold_here} age={readAge} />
           )}
-          {!source.copies || (sku.bought ?? 0) <= 0 ? null : (
-            <BoughtPart name={sku.name} bought={sku.bought ?? 0} orders={sku.bought_orders ?? []} />
+          {!source.copies || Math.max(sku.bought ?? 0, boughtAtLoad) <= 0 ? null : (
+            <BoughtPart name={sku.name} bought={sku.bought ?? 0} atLoad={boughtAtLoad} orders={sku.bought_orders ?? []} />
           )}
           {(sku.listing?.held_copies ?? 0) <= 0 ? null : (
             /* D273 R-S4: the copies the owner took down by hand are held, never missing. The caption is

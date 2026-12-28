@@ -349,7 +349,12 @@ span.pricing-thumb { cursor: default; }
    room the row already has empty, so a row is as tall with it as without: the Now cell, and on a wide page
    the foot of the row beside the facts. A phone has neither, and wraps it with the facts. */
 .pricing-meta > .pricing-bought { white-space: normal; max-width: 100%; }
-.pricing-bought { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-end; column-gap: var(--bn-2); min-width: 0; }
+/* The row gap holds the focus ring of a way off the words above it. */
+.pricing-bought { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-end; column-gap: var(--bn-2); row-gap: var(--bn-1-5); min-width: 0; }
+/* After a stand-down the load's words stay, unseen, and the current words lie over them in the same layout. */
+.pricing-bought-was { visibility: hidden; }
+.pricing-bought-was::before { content: attr(data-words); }
+.pricing-bought-said { position: absolute; inset: 0; display: flex; flex-direction: inherit; flex-wrap: inherit; align-items: inherit; align-content: inherit; justify-content: inherit; gap: inherit; }
 @container bn-page (min-width: 560px) {
   /* Out of the grid's flow, inside one grid area: it takes no track and adds no height. A new copy
      draws nothing in the Now cell, and that cell's width is held by its own hidden figure. A card with a

@@ -182,6 +182,13 @@ CLOSE_NOT_SHIPPING = "not_shipping"            # refunded, cancelled — nothing
 CLOSE_ORDER_NOT_SHIPPING = "order_not_shipping"
 CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SHIPPING)
 
+
+def gives_back(closed_reason: Optional[str]) -> bool:
+    """THE ONE RULE for the copies a stand-down leaves with no card recorded: only a canceled or refunded
+    line leaves them in the box, so only its copies go back on offer. Any other stand-down says that they
+    went out (D203), and no count offers them again."""
+    return closed_reason in (CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SHIPPING)
+
 # THE KINDS OF `LineProgress.spans`: a copy held by a pull, a copy held by a hand fill, and a
 # stand-down.
 SPAN_PULL, SPAN_FILL, SPAN_CLOSED = "pull", "fill", "closed"
@@ -867,15 +874,17 @@ def _other_readings(
 
 class OrderedLine(NamedTuple):
     """One order's line of one SKU, not canceled: how many copies it bought, the capture ids of the
-    cards pulled for it, and how many were filled by hand."""
+    cards pulled for it, how many were filled by hand, and how many `Ledger.bought` holds for it."""
 
     placed_at: Optional[str]
     quantity: int
     pulled: Tuple[str, ...]
     by_hand: int
     closed_at: Optional[str]
+    closed_reason: Optional[str]
     read: bool  # the live reading in use is new enough to show this order
     idle: Sequence[Sequence[Any]]  # `LineProgress.spans`
+    held: int
 
     @property
     def cardless(self) -> List[Optional[str]]:
@@ -884,6 +893,18 @@ class OrderedLine(NamedTuple):
         missing = max(0, self.quantity - len(self.pulled))
         filled = min(missing, self.by_hand)
         return [self.closed_at] * (missing - filled) + [None] * filled
+
+    @property
+    def given_back(self) -> int:
+        """The copies a canceled or refunded stand-down leaves in the box (`gives_back`)."""
+        return sum(1 for closed in self.cardless if closed is not None) if gives_back(self.closed_reason) else 0
+
+    def leaves(self, marked: int) -> int:
+        """The copies of this line that leave a send claim, where `marked` of them have a card marked
+        sold by hand. A copy leaves only where something else accounts for it: a card pulled or marked
+        sold, a copy `Ledger.bought` holds, or one given back. Any other copy went out with no card
+        recorded, so the claim keeps it and no count offers it."""
+        return min(self.quantity, len(self.pulled) + self.held + max(marked, self.given_back))
 
 
 class Bought(NamedTuple):
@@ -943,8 +964,9 @@ class Bought(NamedTuple):
         `sold` is when each sold copy sold, `since` is `Listing.claim_since`, `later` is
         `Listing.later_sends` and `by_hand` is when each copy that no line pulled sold.
 
-        A STOOD-DOWN LINE'S COPIES STAY OFF THE CLAIM, so closing it puts none of them back. A card sold
-        by hand that `stands_for` the line is that line's card, and `sold` already counts it.
+        A CANCELED OR REFUNDED LINE'S STOOD-DOWN COPIES STAY OFF THE CLAIM, so they are free again. A line
+        stood down for any other reason takes none, because its copies went out (`gives_back`). A card
+        sold by hand that `stands_for` the line is that line's card, and `sold` already counts it.
 
         An order takes only where it is surely placed at or after `since`, and takes none of the
         copies that a send made after it was placed added. It takes from the copies live first: at
@@ -954,13 +976,14 @@ class Bought(NamedTuple):
         bought = [(order.placed_at, count) for order, count in self.orders]
         loose = sorted(at for at in (clock.parse(stamp) for stamp in by_hand) if at is not None)
         for line in self.lines:
-            if not line.read or line.closed_at is None:
+            if not line.read or not gives_back(line.closed_reason):
                 continue
             took: List[datetime] = []
             left = sum(
                 1
                 for closed in line.cardless
                 if not _take_marks(loose, 1, line.placed_at, closed, line.idle, line.quantity, took)
+                and closed is not None  # a copy filled by hand went out
             )
             bought.append((line.placed_at, left))
         mine: List[Tuple[datetime, int]] = []
@@ -2043,7 +2066,7 @@ class Ledger:
             row = self.recorded(key, wanted)
             live = not is_terminal_status(record.status)
             outstanding = max(0, quantity - int(row.fulfilled))
-            elsewhere = row.closed and row.closed_reason == CLOSE_SHIPPED_ELSEWHERE
+            elsewhere = row.closed and not gives_back(row.closed_reason)
             rows.append(
                 {
                     "record": record,
@@ -2126,6 +2149,7 @@ class Ledger:
         if owing:
             owing = _held_by_capture(owing, captured())
         orders = sorted(owing, key=lambda item: (item[0].placed_at or "", item[0].key))
+        holds = {record.key: count for record, count in owing}
         marks = [(at, sale.order.placed_at) for sale in sales for at in sale.marks]
         ordered: List[OrderedLine] = []
         for key, quantity in lines.items():
@@ -2137,8 +2161,10 @@ class Ledger:
                     tuple(row.copies),
                     0 if row.reason == FILL_SEALED else int(row.by_hand),
                     row.closed_at,
+                    row.closed_reason,
                     key in counted,
                     row.spans,
+                    holds.get(key, 0),
                 )
             )
         return Bought(tuple(orders), tuple(marks), tuple(ordered))

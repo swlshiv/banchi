@@ -1428,11 +1428,12 @@ const STAND_DOWN_ORDER_LABEL = 'Stand down this order'
 const ITS_COPIES_NOT_HELD = 'Its copies are no longer held for this order.'
 const THEIR_COPIES_NOT_HELD = 'Their copies are no longer held for these orders.'
 /** The receipt's sentence for this many stood-down orders. */
-export const notHeldOf = (orders: number): string => (orders === 1 ? ITS_COPIES_NOT_HELD : THEIR_COPIES_NOT_HELD)
+const notHeldOf = (orders: number): string => (orders === 1 ? ITS_COPIES_NOT_HELD : THEIR_COPIES_NOT_HELD)
 /** Before the press: what standing down this many orders does to their copies. */
 const endsHoldOf = (orders: number): string => `Ends the hold on ${orders === 1 ? 'its' : 'their'} copies.`
-/** A shipped order stood down while its cards have left the box puts them on offer again. */
-const onlyIfBoxed = (cards: number): string => `Use this only if the ${cards === 1 ? 'card is' : 'cards are'} still in the box.`
+/** A stand-down puts a copy that no send counts back on offer, so a card that has left the box would be
+ *  offered again. `press` names the control where "this" would not. */
+export const onlyIfBoxed = (cards: number, press = 'this'): string => `Use ${press} only if the ${cards === 1 ? 'card is' : 'cards are'} still in the box.`
 const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', order_not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
 
 /** The label of a hand fill's button: "Shipped This by Hand" (a figure of 1 reads "This"), "Already Sent It" for a copy sold apart. */
@@ -3435,7 +3436,7 @@ function ReconcileBacklogPanel({
       <h3 className="bn-section-title" id={`${fieldId}-title`}>
         Stand down old orders
       </h3>
-      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold.{candidates.length === 0 ? '' : ` ${endsHoldOf(candidates.length)}`}</p>
+      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold.{candidates.length === 0 ? '' : ` ${endsHoldOf(candidates.length)} ${onlyIfBoxed(candidates.reduce((sum, row) => sum + copiesOwedOf(row), 0))}`}</p>
       <div className="bn-field orders-reconcile-cutoff">
         <label className="bn-field-label" htmlFor={fieldId}>
           Placed before
@@ -5430,7 +5431,7 @@ function ManagePanel({
               An order that owes copies, open or shipped, holds them, so the note says that the press ends the hold.
               An open order with every copy pulled holds none. */}
           {order.open || (order.terminal && !isCanceled(order.status) && copiesOwedOf(order) > 0) ? (
-            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${endsHoldOf(1)}${order.open ? '' : ` ${onlyIfBoxed(copiesOwedOf(order))}`}` : 'Marks nothing sold'} danger>
+            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${endsHoldOf(1)} ${onlyIfBoxed(copiesOwedOf(order))}` : 'Marks nothing sold'} danger>
               {(
                 [
                   ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
