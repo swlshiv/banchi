@@ -156,6 +156,10 @@ SCOPE = (
                "suite does, on the same recipe line, so a change to it changes what runs.",
     },
     {
+        "path": ".tool-versions",
+        "why": "The Node version `design-check` sets up: the suite's dev server and Playwright run on it.",
+    },
+    {
         "path": ".github/workflows/checks.yml",
         "why": "The gate itself. A change to how the matrix is invoked, sharded or skipped "
                "has to run the matrix, or the change is verified by nothing.",

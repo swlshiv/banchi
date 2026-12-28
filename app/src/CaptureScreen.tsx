@@ -3375,19 +3375,23 @@ export function CaptureScreen() {
       const kept = storedSectionPicks()[key]
       const earlier =
         kept !== undefined && pickVerdict(kept, now, record.layout_token) === 'fresh' && kept.div !== end?.div
-      setSectionNote({
-        done: false,
-        quiet: true,
-        text: 'Removed empty',
-        place: null,
-        renumbered: null,
-        code: null,
-        removed: {
-          section: last.section,
-          box: captureBoxLabel(left.box, left.name),
-          back: !earlier && (end?.count ?? 0) > 0,
-        },
-      })
+      // A note already on screen was said after the box was left, such as an S's, so it stands.
+      setSectionNote(
+        (said) =>
+          said ?? {
+            done: false,
+            quiet: true,
+            text: 'Removed empty',
+            place: null,
+            renumbered: null,
+            code: null,
+            removed: {
+              section: last.section,
+              box: captureBoxLabel(left.box, left.name),
+              back: !earlier && (end?.count ?? 0) > 0,
+            },
+          },
+      )
     },
     [dropDivider, nextAsk, pickVerdict, sectionPickKey, setPendingDivider, takeBoxes],
   )

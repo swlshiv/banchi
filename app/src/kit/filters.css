@@ -162,8 +162,10 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--bn-3);
+  gap: var(--bn-2); /* the facets' own gap (`.bn-filterchips`), so every row stands as far from the next */
 }
+/* The hide rows are their own group: one wider gap stands over the first of them. */
+.bn-filterbar-sheet-body > :not(.bn-hidetoggle) + .bn-hidetoggle { margin-top: var(--bn-2); }
 /* Inside the sheet, every control is one column wide (D195: same-role controls share a width),
    at any window width: the sheet also opens on a desk when the bar sits in a narrow rail. */
 .bn-filterbar-sheet-body .bn-filterchips,
@@ -177,6 +179,13 @@
 /* The direction is now an IconButton (D288): compact, not a field, so it stays at
    its own size beside the key instead of stacking full width with it. */
 .bn-filterbar-sheet-body .bn-sort > .bn-pick { flex: 1; min-width: 0; max-width: none; justify-content: flex-start; }
+/* ONE RIGHT EDGE. Every end mark ends where the 14px arrow of a pick does (`.bn-pick-chev`, centred
+   in a slot one control wide), inside the row's 1px edge; the sort's direction mark sits there
+   already. The cross is 12px in a 24px face, and a hide row's count goes to the same place, away
+   from its words, so the counts line up below each other. */
+.bn-filterbar-sheet-body .bn-fchip-clear { right: calc((var(--bn-control-h) - 24px) / 2); }
+.bn-filterbar-sheet-body .bn-hidetoggle { padding-right: calc((var(--bn-control-h) - 14px) / 2); }
+.bn-filterbar-sheet-body .bn-hidetoggle-count { margin-left: auto; }
 
 /* ---- The popover variant of the compact trigger (`compact="popover"`, the default) ----------- */
 /* `.bn-menu`'s own padding (`var(--bn-1)`, 4px) is sized for a list of menu items, not a column
