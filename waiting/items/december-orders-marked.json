@@ -1,6 +1,7 @@
 {
   "added": "2026-12-26T18:00:48-06:00",
   "alone": true,
+  "closed": "2026-12-28T06:27:00Z",
   "context": "Goal: Orders shows only the work that still has to go out.\nProblem (rule): May Banchi close an order by itself once TCGplayer calls it completed, although a rule of Banchi lets only your own press close such an order, so that only your word can change it?\nBased on (ruling): decisions/D203-backlog-stands-down-one-press (time unknown), may be stale: it was written for one old pile of orders, and since then you had to press again four times, because a shipped order opens again when TCGplayer completes it.\nBased on (read): store/orders.py:201 lists canceled and shipped as finished, and store/orders.py:256 leaves completed out on purpose.\nBased on (measured): your store on December 27 holds ten completed orders that ask for 16 copies.\nDeparts from: a completed order opens again until you stand it down \u2014 it closes by itself, as a shipped order does\nWaiting on: nothing stopped; the review session builds it after your answer.\nYou pressed Stand Down for such orders on September 13 and 15, October 6, December 1 and December 25.\nTwenty-two shipped orders with 35 copies come back the same way once TCGplayer completes them.\nA web search sums up TCGplayer's help so that an order completes a day after its delivery, or a day after the expected delivery date.",
   "earlier": [
     {
@@ -70,7 +71,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May an order that TCGplayer calls completed close by itself?",
   "why": "A completed order has already gone out, so nothing is left to do for it."
 }
