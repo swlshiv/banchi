@@ -51,6 +51,7 @@ import {
 } from './server'
 import { Dialog as Overlay } from './kit/overlay'
 import { resolveSetHint } from './setHint'
+import { isEditableTarget } from './keys'
 import { listingsStoppedSays } from './SignIn'
 import type { HintVerdict, SetOption } from './setHint'
 import { manualTrigger } from './trigger'
@@ -1954,7 +1955,11 @@ export function CaptureScreen() {
     if (halt === null) return
     const node = haltRef.current
     if (node === null) return
-    node.querySelector<HTMLButtonElement>('.capture-resume:not([data-none])')?.focus({ preventScroll: true })
+    /* A read of the box makes the stop anew, so this runs again for one stop. It never takes the keyboard
+     * from a field he is typing in, nor moves it once it is inside the stop. */
+    const held = document.activeElement
+    if (!isEditableTarget(held) && !node.contains(held))
+      node.querySelector<HTMLButtonElement>('.capture-resume:not([data-none])')?.focus({ preventScroll: true })
     node.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, [halt])
   const [busy, setBusy] = useState(false)
@@ -2884,7 +2889,8 @@ export function CaptureScreen() {
    *  divider or an on-hand patch touches `boxRecords`. `resolvedFor` is the box this effect has
    *  already answered for, `null` counting as its own box needing no resolution. */
   const resolvedSectionFor = useRef<number | null | 'none'>('none')
-  useEffect(() => {
+  // A layout effect: no frame may show a box without its section, where S or a capture acts on the old box's pick.
+  useLayoutEffect(() => {
     if (box === null) {
       resolvedSectionFor.current = 'none'
       setRestoredFor(null)
