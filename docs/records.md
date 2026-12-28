@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 81aa4ce1ac2fee416e6ef7544edd3460586df13b
+Built from commit 5606106a9637347ced0cfeb0d4e39522353a50c4
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -33,7 +33,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D007-duplicates-aggregate-by-sku` | **Copies of one card and variant collapse into ONE fixture row. | [`docs/decisions/D007-duplicates-aggregate-by-sku.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D007-duplicates-aggregate-by-sku.md) |
 | `D010-inventory-positions-sections` | **A card gets a sequential position at capture, and positions are never renumbered.** Location is Box N, Section N, Card N. | [`docs/decisions/D010-inventory-positions-sections.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D010-inventory-positions-sections.md) |
 | `D029-identical-queue-entries-group` | **Two kinds of group may be answered with one press.** The server enforces both (`server/capture_server.py` `do_review_group_answer`). | [`docs/decisions/D029-identical-queue-entries-group.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D029-identical-queue-entries-group.md) |
-| `D034-holds-release-box-own-copies` | **A box's listing holds release on the operator's word, and only the shortfall the box leaves.** `staged` is drawn down only by a rise in live quantity, so a staged row deleted on TCGplayer never clears and the box is undeletable forever. | [`docs/decisions/D034-holds-release-box-own-copies.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D034-holds-release-box-own-copies.md) |
+| `D034-holds-release-box-own-copies` | **A box's listing holds release on the operator's word. | [`docs/decisions/D034-holds-release-box-own-copies.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D034-holds-release-box-own-copies.md) |
 | `D059-live-count-is-per-sku` | **The live cap is measured against one quantity: what TCGplayer holds for this SKU.** It is never a count of the positions one run sees. | [`docs/decisions/D059-live-count-is-per-sku.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D059-live-count-is-per-sku.md) |
 | `D138-one-process-serves-the-product` | The owner wants an easier way to package this, and one server, not two. | [`docs/decisions/D138-one-process-serves-the-product.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D138-one-process-serves-the-product.md) |
 | `D147-committed-copies-oldest` | **Copies of one SKU are a fungible pool (D212). | [`docs/decisions/D147-committed-copies-oldest.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D147-committed-copies-oldest.md) |
