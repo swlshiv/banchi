@@ -1949,9 +1949,6 @@ export function BoxBrowse({
      so a press must open it. A card or a printing picked out of the answer is a new answer too. */
   const pressed = useRef<Shelf | null>(null)
   useEffect(() => {
-    pressed.current = null
-  }, [resolvedCard, resolvedVariant])
-  useEffect(() => {
     if (shelves.length === 0) return
     const askedFor = wanted.current
     const honorable = askedFor !== null && shelves.includes(askedFor)
