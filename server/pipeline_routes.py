@@ -4253,10 +4253,10 @@ def _places_moved(inventory: master.Inventory, places: Iterable[str]) -> Dict[st
             at = str(card.moved_to)
             seen.add(at)
             card = inventory.cards.get(at)
-        if card is None or card.state == master.MOVED:  # no card there, or the walk ended on a marker
+        if card is not None and card.state == master.MOVED:  # the walk ended on a marker: the card is gone
             moved[place] = None
         elif at != place:
-            moved[place] = at
+            moved[place] = None if card is None else at
     return moved
 
 
