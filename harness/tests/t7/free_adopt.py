@@ -1941,7 +1941,7 @@ def _riftbound_export() -> Path:
     return _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
 
 
-def _join_run(export: Path) -> Path:
+def _join_latest_run(export: Path) -> Path:
     """The newest run's own join. Returns the run's directory."""
     from cli import __main__ as cli_entry
     from cli import cmd_join, runs
@@ -2001,7 +2001,7 @@ def check_print_settles_an_asked_card(checks: Checks) -> None:
                        unsure: _picks(HORROR), alone: _picks(RUINATION)},
                 paid_by={free: _paid(STRIKE), named: _paid(MOONFALL), unsure: _paid(HORROR, "medium"), alone: _paid(NASHOR)},
             )
-            directory = _join_run(export)
+            directory = _join_latest_run(export)
 
         checks.equal(len(sent), 5, "(control) the paid read is still bought for every card the free reader refused")
         checks.equal(_reason(tie), None, "a set tie: the print names the set and a pick names the card, so nobody is asked")
@@ -2053,7 +2053,7 @@ def check_print_never_settles_past_its_limits(checks: Checks) -> None:
         picks[twin] = _picks(promo)
         with _printed(reads):
             _press(keys, {}, _paid(RUNE), picks=picks, paid_by={twin: _paid(promo)})
-            _join_run(export)
+            _join_latest_run(export)
 
         checks.equal(_reason(control), None, "(control) the same card with a clear print is settled")
         for key, label in (
@@ -2086,7 +2086,7 @@ def check_print_outside_the_top_card_is_not_read(checks: Checks) -> None:
         }
         with _printed(reads):
             _press(keys, {accepted: _accepted(MOONFALL)}, _paid(STRIKE), picks={k: _picks(MIRROR) for k in keys})
-            directory = _join_run(export)
+            directory = _join_latest_run(export)
 
         listed = _would_send(directory, export)
         checks.equal((_reason(inside), listed.get(inside)), (None, MIRROR[2]),
