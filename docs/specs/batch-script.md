@@ -197,15 +197,16 @@ find the number or the name released the rarity claim. A join answers the claim 
 the claims the card has now, whatever it found (`cli/cmd_join.py` `apply_join`). A match closes the question,
 and a person's answer closes it too.
 
-A send takes no copy of a card with no product, also where its match would give the card another listing, since
-no screen has shown that listing (`cli/resolve.py` `send_leaves`). The worklist's rows and counts leave the card
-out too, and its old row says what takes it up: Join Again, an answer in Review, or nothing for a game with no
-card list (`server/pipeline_routes.py` `cards_with_no_listing`). A row with no other copy stays while Join Again
-or an answer can take the card up. Until a join answers a claim, a send of that run alone is refused. The
-refusal names the card and the run, and the Send screen offers Join Again there (`app/src/SendCard.tsx`
-`JoinFirst`). A send of several runs is not refused for it: it leaves the card out. A send that would first
-refresh stale prices, which joins, is refused as for a join, so no card is matched unseen (`cli/resolve.py`
-`claim_waiting`).
+A send takes no copy of a card whose claim took its listing off (`identity_source` `read`), also where its match
+would give the card another listing, since no screen has shown that listing (`cli/resolve.py` `send_leaves`). The
+worklist's rows and counts leave the card out too, and its old row says what takes it up: Join Again, an answer in
+Review, or nothing for a game with no card list (`server/pipeline_routes.py` `cards_with_no_listing`). A row with
+no other copy stays while Join Again or an answer can take the card up. Until a join answers a claim, a send of
+that run alone is refused. The refusal names the card and the run, and the Send screen offers Join Again there
+(`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not refused for it: it leaves the card out. A send
+that would first refresh stale prices, which joins, is refused as for a join, so no card whose claim took its
+listing off is matched unseen (`cli/resolve.py` `claim_waiting`). A card that no join ever bound is still matched
+and sent.
 
 A SKU a person chose stays. The SKU of a copy that may be out at TCGplayer stays too: Correct Answer moves it.
 A run collected after the game was corrected records the game each card was sent as, so the card goes to Review.
