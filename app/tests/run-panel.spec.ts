@@ -3381,7 +3381,8 @@ for (const at of [
   { cards: 3, saved: 2, row: '3 cards', during: 'Its cards stay', after: 'these cards are' },
 ]) test(`the Collected row counts the answers saved, not the cards claimed, ${at.row} claimed`, async ({ page }) => {
   const claim = { ...claimRow({ run: runRow().run, cards: at.cards, holder_alive: true }), collecting: true }
-  await open(page, { claims: [claim] })
+  /* The run's name states the run's own count, here 40. The line under it states what was claimed, then what was saved. */
+  await open(page, { claims: [claim], runs: [runRow({ scope: { box: 9, whole_box: true, cards: 40 } })] })
   let answer = () => {}
   const held = new Promise<void>((resolve) => (answer = resolve))
   await liveDetail(page, async () => {
@@ -3389,8 +3390,9 @@ for (const at of [
     return { collected: true, phase: 'join', saved_answers: at.saved }
   })
   const row = page.locator('.claims-row')
+  const meta = row.locator('.claims-meta')
   const notice = page.locator('.claims .bn-notice')
-  await expect(row).toContainText(at.row)
+  await expect(meta).toContainText(at.row)
   await expect.soft(notice).toContainText(`This send is being collected. ${at.during} locked until collecting is done.`)
   const places = /3\/[123]\b/
   await expect(row, 'a send that is still held lists its places').toContainText(places)
@@ -3406,11 +3408,15 @@ for (const at of [
   await expect.soft(notice).toContainText(`Collecting is done, so ${at.after} no longer locked.`)
   await expect.soft(page.locator('#claims-heading'), 'headed locked after every send was collected').toHaveText('Cards unlocked')
   await expect.soft(page.locator('.claims-head .bn-pill'), 'the pill counts locks after every send was collected').toHaveText('Cards unlocked')
-  await expect(row, 'no count is shown before the saved count is read').not.toContainText(/\d+ cards?\b/)
+  await expect
+    .poll(async () => (await row.textContent())?.match(/\d+\s+cards?\b/gi), {
+      message: 'before the saved count is read, the row states a count besides the one in the run’s name',
+    })
+    .toEqual(['40 Cards'])
   /* A claim can hold places that got no answer, so a collected row names none. */
   await expect(row).not.toContainText(places)
   answer()
-  await expect(row).toContainText(`${at.saved} card`)
+  await expect(meta).toContainText(`${at.saved} card`)
   await expect(row).not.toContainText(places)
 })
 
@@ -4719,9 +4725,13 @@ test('a live send says what it is holding, and is NOT offered a release', async 
   /* The day after the claim's own, which started at 4:00 AM Central. */
   await page.clock.setFixedTime(new Date('2026-09-13T12:00:00-05:00'))
   const run = '2026-09-12-box12-01'
+  /* The run holds 40 cards and the claim 14: the name counts the run, the line under it counts the claim. */
+  const held = { run, box: 12, box_name: 'codes', scope: { box: 12, whole_box: true, cards: 40 }, created_at: '2026-09-12T09:00:07+00:00' }
+  /* A second run of the same box and count, made in the same minute, so the two names need their seconds. */
+  const alike = { ...held, run: '2026-09-12-box12-02', created_at: '2026-09-12T09:00:41+00:00' }
   await open(page, {
     claims: [claimRow({ run, sample: ['12/1', '12/2', '12/3'], capture_dir: 'captures/cards/box12' })],
-    runs: [runRow({ run, box: 12, box_name: 'codes', scope: { box: 12, whole_box: true, cards: null }, created_at: '2026-09-12T09:00:00+00:00', live: true, pid: 4242, phase: 'identifying', collected: false })],
+    runs: [runRow({ ...held, live: true, pid: 4242, phase: 'identifying', collected: false }), runRow(alike)],
   })
   const panel = page.locator('.claims')
   await expect(panel).toBeVisible()
@@ -4729,9 +4739,9 @@ test('a live send says what it is holding, and is NOT offered a release', async 
      over one card each are the same row count and completely different situations. */
   await expect(panel).toContainText(/14 cards locked by 1 send/i)
   await expect(panel).toContainText('Cards locked by a running send')
-  /* The row is named by the run's box, as the run list names it. The folder name stays in the tooltip. */
+  /* The row is named by the run's one name: its box, its cards, its day and time. The folder name stays in the tooltip. */
   const title = panel.locator('.claims-who')
-  await expect.soft(title, 'the row is not named by its box').toContainText('codes')
+  await expect.soft(title, 'the row does not say the run’s name in full').toHaveText('codes, 40 Cards, Sep 12, 2026 at 4:00:07 AM')
   await expect.soft(title, 'the row is named by its folder').not.toContainText(run)
   await expect.soft(panel.locator(`[title*="${run}"]`), 'the folder name is in no tooltip').not.toHaveCount(0)
   await expect.soft(panel, 'a send of an earlier day reads as today’s').toContainText(/started at 4:00\s+AM yesterday/i)
