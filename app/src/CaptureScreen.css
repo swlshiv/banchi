@@ -226,7 +226,7 @@
 /* The switch row has no fold, so its chevron column holds a switch track instead: same five columns as
    its siblings, so 'On'/'Off' ends where theirs do. The kit has no switch; this one is local to the one row
    that needs it, drawn with tokens. */
-.capture-track {
+.capture-row-switch .capture-track {
   position: relative;
   width: 14px;
   height: 8px;
@@ -234,7 +234,7 @@
   background: var(--bn-ink-4);
   transition: background-color var(--bn-t-fast) var(--bn-ease);
 }
-.capture-track::after {
+.capture-row-switch .capture-track::after {
   content: '';
   position: absolute;
   top: 1px;
@@ -1323,7 +1323,8 @@
    scroll carries its buttons beneath the toast. Everything under it is paused anyway, and its live
    controls are inside this banner. */
 .capture-halt {
-  position: absolute;
+  position: relative;
+  order: -1;
   top: var(--bn-3);
   left: var(--bn-7);
   right: var(--bn-7);
