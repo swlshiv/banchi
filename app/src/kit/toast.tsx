@@ -602,7 +602,7 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
     }
     /* A message grown too tall for this place shortens its words to it, else the only place left may cover a press
        outside the body. */
-    shortenWords(stack, ceiling - stand(floor).top)
+    shortenWords(stack, 0)
     /* A press of the body that stands in that place lifts the stack above it, lowest first. */
     const liftOver = (presses: readonly DOMRect[]) => {
       let at = stand(floor)
