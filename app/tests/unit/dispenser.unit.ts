@@ -199,7 +199,7 @@ async function connected(pairs: Pair[], latency = 0, autoSave = true): Promise<D
   return dealer
 }
 
-test.describe.configure({ mode: 'serial' })
+test.describe.configure({ mode: 'default' })
 test.beforeEach(installClock)
 test.afterEach(() => {
   restoreClock()
@@ -411,6 +411,45 @@ test('SYNTHETIC: Stop, Start (pending), Stop again before the old COMPLETE: no S
   await advance(10_000)
   expect(rig.writes.filter((w) => w === 'MOTOR:START')).toHaveLength(1)
   expect(read(dealer).state).toBe('stopped')
+
+  // Stop again while the Start waits for the stopped card's photo: the photo is still taken, and nothing is pushed
+  const waiting = (await dealing()) as Gated
+  await advance(300)
+  await waiting.stop()
+  void waiting.start()
+  await advance(200) // COMPLETE at 420
+  await waiting.stop()
+  expect.soft(waiting.mayPhotograph?.(), 'the stopped card was refused its photo').toBe(true)
+  waiting.photoTaken(ok)
+  await advance(4_000)
+  expect.soft(starts(), 'a Start that was stopped pushed after the photo').toBe(1)
+
+  // an earlier photo fails to save while the Start waits: no START, and the line says so
+  const unsaved = (await dealing()) as Gated
+  const { save, calls } = manual()
+  await advance(420)
+  void unsaved.photoTaken(save).catch(() => {})
+  await advance(DEAL_GAP_MS + 50) // card 2 is in the air
+  await unsaved.stop()
+  void unsaved.start()
+  calls[0]?.fail()
+  await flush()
+  calls[1]?.fail()
+  await advance(600) // card 2's COMPLETE
+  unsaved.sighted?.(true)
+  await advance(4_000)
+  expect.soft(`${starts()} pushes, ${read(unsaved).said}`, 'a failed save under a waiting Start').toMatch(/^2 pushes, .*not saved/)
+
+  // the link drops while the Start waits for a card that landed: the line stays the lost one
+  const dropped = (await dealing()) as Gated
+  await advance(300)
+  await dropped.stop()
+  void dropped.start()
+  await advance(265)
+  dropped.sighted?.(true)
+  disconnect()
+  await advance(4_000)
+  expect.soft(`${starts()} pushes, ${read(dropped).said}`, 'a lost link under a waiting Start').toMatch(/^1 pushes, Lost the dispenser/)
 })
 
 /* ---- the next card is dealt when the photo is TAKEN; saving finishes behind it (D316) ----
@@ -735,21 +774,29 @@ test('7d: a card whose only fire came before COMPLETE is a loud stop, never a si
 })
 
 test('7e: Stop and Start again before the stopped card lands: its photo is still taken, and the new card still gets its own', async () => {
-  const dealer = (await dealing()) as Gated
+  const marks: Array<[string, number]> = []
+  const dealer = (await dealing({ onMark: (name: string, card: number) => marks.push([name, card]) })) as Gated
+  let completes = 0 // the hopper keeps dealing: every START gets its COMPLETE after 420 ms
+  rig.saver = () => { completes += 1 }
   await advance(300) // card 1 is in the air
   await dealer.stop()
-  void dealer.start() // waits for card 1's COMPLETE, then deals card 2
-  await advance(130 + 50) // COMPLETE at 420, START 2 goes out
-  expect(starts()).toBe(2)
-  await advance(160) // card 1 settles on the stand at about 560 ms, while START 2 is in the air
-  expect(dealer.mayPhotograph?.()).toBe(true)
-  dealer.photoTaken(ok) // card 1's photo
-  expect(dealer.mayPhotograph?.()).toBe(false) // card 2 has not landed
-  await advance(COMPLETE[1])
-  expect(dealer.mayPhotograph?.()).toBe(true) // card 2 landed and is unphotographed
-  dealer.photoTaken(ok)
-  await advance(DEAL_GAP_MS + 10)
-  expect(starts()).toBe(3)
+  await advance(50)
+  void dealer.start()
+  const pushesAtPhoto: number[] = []
+  for (let card = 1; card <= 3; card += 1) {
+    for (let waited = 0; completes < card && waited < 3_000; waited += 5) await advance(5)
+    await advance(145)
+    dealer.sighted?.(true) // the card lands
+    await advance(305) // the photo comes 450 ms after the COMPLETE
+    pushesAtPhoto.push(starts())
+    expect.soft(dealer.mayPhotograph?.(), `card ${card} was refused its photo`).toBe(true)
+    dealer.photoTaken(ok)
+    await flush()
+  }
+  expect(pushesAtPhoto, 'a card was pushed on top of one that had no photo yet').toEqual([1, 2, 3])
+  // the first photo is the stopped run's card (0), and the new run counts its own two
+  expect(marks.filter(([name]) => name === 'photo-taken').map(([, card]) => card)).toEqual([0, 1, 2])
+  expect(read(dealer).cards).toBe(2)
   await dealer.stop()
 })
 
@@ -794,21 +841,44 @@ test('7h: an owed photo expires after SAVE_WAIT_MS: a Start after that gates its
   expect(starts()).toBe(2)
   expect(dealer.mayPhotograph?.()).toBe(false)
   await dealer.stop()
+
+  // a Start already waiting when the debt runs out pushes nothing onto a card that may be there, and says why
+  for (const landed of [true, false]) { // the card was seen to land, or only something moved
+    const sign = landed ? 'a landing' : 'movement'
+    const held = (await dealing()) as Gated
+    await advance(300)
+    await held.stop()
+    void held.start()
+    await advance(265) // COMPLETE at 420, then the stand moves and no fire ever comes
+    held.sighted?.(landed)
+    await advance(SAVE_WAIT_MS_FOR_TEST + 100)
+    expect.soft(`${starts()} pushes, ${read(held).state}, ${read(held).said}`, `${sign} with no photo`)
+      .toBe(`1 pushes, stopped, ${SAID_NO_PHOTO}`)
+    void held.start() // Start works again at once
+    await advance(0)
+    expect.soft(read(held).state, `Start after ${sign} with no photo`).toBe('dealing')
+    await held.stop()
+  }
 })
 
-test('7i: the new run\'s own COMPLETE ends what the stopped card was owed', async () => {
+test('7i: a waiting Start goes when the stopped push brought no card, and the card it deals counts for it', async () => {
   const dealer = (await dealing()) as Gated
   await advance(300)
   await dealer.stop()
   void dealer.start()
-  await advance(130) // card 1's COMPLETE; START 2 goes out
-  expect(dealer.mayPhotograph?.()).toBe(true) // card 1 landed and is owed
-  await advance(COMPLETE[1]) // card 2's COMPLETE; card 1's photo never came
-  dealer.photoTaken(ok) // this is card 2's photo
+  await advance(120 + LANDING_WAIT_MS - 100) // COMPLETE at 420, and no sign of a card
+  expect(starts(), 'pushed before the camera had its time to see the stopped card').toBe(1)
+  await advance(200)
+  expect(starts(), 'the Start was lost').toBe(2)
+  await advance(420)
+  expect(dealer.mayPhotograph?.()).toBe(true)
+  dealer.photoTaken(ok)
   await advance(DEAL_GAP_MS + 10)
-  expect(starts()).toBe(3) // it counted for card 2
+  expect(starts()).toBe(3)
+  expect(read(dealer).cards, 'the card counted for the stopped run, not the new one').toBe(1)
   await dealer.stop()
 })
+
 
 type Entry = { t: number; at: number; event: string; detail?: string; card?: number }
 type Log = { entries: Entry[]; dropped: number }
@@ -1270,6 +1340,8 @@ async function play(order: Word[]): Promise<string | null> {
         void dealer.start()
       }
       await say('MOTOR:COMPLETE', 270)
+      await advance(DEAL_GAP_MS + 10)
+      if (starts() > n) return `push ${n}: a new run pushed before the stopped card was photographed`
       if (!(await lands(dealer))) return `push ${n}: the stopped card's photo was refused`
       // a press, since a fire here would be a signal on the new push; once stopped, a hand may photograph again
       if (word === 'restart' && dealer.mayPhotograph?.(false) === true) return `push ${n}: a second photo of one card`
