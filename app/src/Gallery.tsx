@@ -302,6 +302,9 @@ const TEXT_ROLES: readonly { cls: string; name: string; sample: string }[] = [
   { cls: 'bn-tnum', name: 'Tabular figures, Inter', sample: '1,625 cards, 443 SKUs' },
   { cls: 'bn-muted', name: 'Muted, ink-3', sample: 'Metadata and captions' },
   { cls: 'bn-faint', name: 'Faint, the faintest a word goes: ink-3', sample: 'The lightest word' },
+  { cls: 'bn-ink-2', name: 'Second ink, ink-2', sample: 'A quieter fact' },
+  { cls: 'bn-fs-sm', name: 'Metadata size, 12px', sample: 'Box One and Box Two' },
+  { cls: 'bn-fs-xs', name: 'Smallest fact size, 11px', sample: '40 Cards, Dec 27' },
   { cls: 'bn-plain', name: 'Plain, a fact inside a colored note: ink', sample: 'Section 3 has 41 cards.' },
 ]
 
@@ -1937,6 +1940,11 @@ export function Gallery() {
                   <span className="bn-truncate" style={{ flex: '1 1 auto' }}>
                     A name much longer than the row beside it
                   </span>
+                </div>
+              </Spec>
+              <Spec name="truncate-narrow-two" label="truncate, two lines below the wide desk" says="A long sentence, cut after two lines on a narrow page and after one on a wide one.">
+                <div className="kit-row" style={{ width: 160 }}>
+                  <span className="bn-truncate bn-truncate-narrow-two">Cut after two lines on a narrow page, after one on a wide</span>
                 </div>
               </Spec>
               <Spec name="table" label="table" says="A table with its numbers aligned to the right." wide>
