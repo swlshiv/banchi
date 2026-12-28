@@ -114,7 +114,9 @@
   font-size: var(--bn-fs-sm);
   color: var(--bn-ink-3);
 }
-.bn-cardline-fact { display: inline-flex; align-items: baseline; }
+/* A fact is running text, so its dot follows its last word when a long one wraps. */
+.bn-cardline-fact { display: block; }
+.bn-cardline-fact > .bn-sep { display: inline; }
 /* A card number is a machine string, so it is mono (and money is the only other figure that is). */
 .bn-cardline-number { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); font-variant-numeric: tabular-nums; }
 .bn-cardline-finish { color: var(--bn-ink-2); font-weight: 500; }
@@ -433,13 +435,23 @@
 .bn-checktable-row > :first-child { font-weight: var(--bn-w-strong); color: var(--bn-ink); }
 .bn-checktable-head { min-height: 32px; font-size: var(--bn-fs-xs); font-weight: var(--bn-w-strong); background: var(--bn-surface-3); }
 .bn-checktable-row[data-flag='warn'] { background: var(--bn-warn-tint); color: var(--bn-ink); }
-.bn-checktable-row[data-flag='warn'] .bn-money { color: var(--bn-pill-ink-warn); font-weight: var(--bn-w-heavy); }
+/* Only what the line gives up is amber: what it becomes keeps the normal ink. */
+.bn-checktable-row[data-flag='warn'] > :last-child .bn-money { color: var(--bn-pill-ink-warn); font-weight: var(--bn-w-heavy); }
 .bn-checktable-row[data-flag='out'], .bn-checktable-row[data-flag='out'] > :first-child { color: var(--bn-ink-3); font-style: italic; }
+/* A cell's values and the words that stand in their place share one room, laid out alike. */
+.bn-checktable-room { flex: 1 1 10rem; min-width: 0; }
+/* It keeps no words of its own, and an empty box would take the row's baseline from the values. */
+.bn-checktable-room::before { content: none; }
+.bn-checktable-said { display: flex; flex-wrap: wrap; justify-content: space-between; align-content: start; align-items: baseline; column-gap: var(--bn-2); min-width: 0; }
+/* The unseen values keep the shape they had before the line was left out. */
+.bn-checktable-said.bn-unseen { font-style: normal; }
 @media (max-width: 1199px) {
   .bn-checktable-head { display: none; }
   .bn-checktable-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--bn-0-5); }
   .bn-checktable-row > [data-label] { grid-column: 1 / -1; justify-content: flex-start; }
   .bn-checktable-row > [data-label]::before { content: attr(data-label); flex: none; width: 11rem; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+  .bn-checktable-row > [data-blank]::before { visibility: hidden; }
+  .bn-checktable-row > [data-label] .bn-checktable-said { justify-content: flex-start; }
 }
 
 /* ---- A flagged photograph cell: its picture ringed to be looked at, or faded as left out -------- */

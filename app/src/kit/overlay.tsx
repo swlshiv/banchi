@@ -396,6 +396,12 @@ function restore(opener: HTMLElement | null): void {
     // inside the layer (now gone, or leaving) is the focus this gives back.
     const now = document.activeElement
     const stranded = now === null || now === document.body || (now instanceof HTMLElement && now.closest('[data-bn-overlay]') !== null)
+    /* A surface that draws a key for its press marks itself `data-bn-owns-keys`. A layer closed over it leaves no
+       focus on the control that opened it, where that key would press the control instead. */
+    if (opener !== null && opener.closest('[data-bn-overlay]') === null && document.querySelector('[data-bn-owns-keys]') !== null) {
+      if ((stranded || now === opener) && now instanceof HTMLElement) now.blur()
+      return
+    }
     if (!stranded) return
     if (opener !== null && document.contains(opener) && opener.closest('[inert]') === null) {
       opener.focus({ preventScroll: true })

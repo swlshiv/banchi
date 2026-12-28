@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { PositionLabel } from './PositionLabel'
 import type {
   AnswerResult,
@@ -94,7 +94,7 @@ import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
 import { usePhotoWidth } from './cardCrop'
 import { useRead } from './useRead'
-import { money } from './money'
+import { money, moneyGrouped } from './money'
 import { FACT_FIELDS, factable, factOffers, factText, isRuledOut, liveRows } from './clarify'
 import { count as nounCount } from './kit/dataRules'
 import { sinceText } from './dates'
@@ -2643,15 +2643,27 @@ function priceGivenUp(member: Member): number {
   return top === undefined ? 0 : riskOf(top)
 }
 
+/** The sums over the copies a press answers. */
+function sumsOf(answered: readonly Member[]) {
+  const ruled = answered.flatMap(givenUp)
+  return {
+    cards: answered.length,
+    total: answered.reduce((sum, { listing }) => sum + (priceOf(listing.market) ?? 0), 0),
+    ruled: ruled.length,
+    dearest: ruled.reduce((most, row) => Math.max(most, priceOf(row.market) ?? 0), 0),
+    unpriced: ruled.filter((row) => priceOf(row.market) === null).length,
+  }
+}
+
 /** What the clarifications decide, one line for each distinct card. `members` come riskiest first, so the lines do. */
 function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (row: Row) => boolean }) {
   const cards = new Map<string, Member[]>()
   for (const member of members) cards.set(member.listing.sku, [...(cards.get(member.listing.sku) ?? []), member])
-  const kept = members.filter(({ row }) => !isOut(row))
-  const total = kept.reduce((sum, { listing }) => sum + (priceOf(listing.market) ?? 0), 0)
-  const ruled = kept.flatMap(givenUp)
-  const dearest = ruled.reduce((most, row) => Math.max(most, priceOf(row.market) ?? 0), 0)
-  const unpriced = ruled.filter((row) => priceOf(row.market) === null).length
+  const kept = sumsOf(members.filter(({ row }) => !isOut(row)))
+  /* Every copy answered is the longest the sums get, so their room is that. */
+  const all = sumsOf(members)
+  const unpricedWords = (sums: typeof all) => (sums.unpriced === 0 ? '' : `, ${sums.unpriced} with no market price`)
+  const dearestWords = (sums: typeof all) => `, the dearest${sums.unpriced === 0 ? '' : ' of the rest'} `
 
   const lines = [...cards].flatMap(([sku, copies]): CheckLine[] => {
     const first = copies[0]
@@ -2666,17 +2678,15 @@ function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (ro
       {
         key: sku,
         flag: answered === 0 ? 'out' : priceGivenUp(first) >= DEAR_LISTING ? 'warn' : undefined,
+        /* A copy left out keeps every listing it had, so its line claims none ruled out. */
+        instead: answered === 0 ? ['Stays in the queue', null] : undefined,
         cells: [
           listing.name,
           answered === 0 ? 'Left out' : answered === copies.length ? nounCount(answered, 'card') : `${answered} of ${copies.length}`,
-          answered === 0 ? (
-            'Stays in the queue'
-          ) : (
-            <>
-              <CardLine set={listing.set} number={listing.number} condition={listing.condition} />
-              <Money value={priceOf(listing.market)} />
-            </>
-          ),
+          <>
+            <CardLine set={listing.set} number={listing.number} condition={listing.condition} />
+            <Money value={priceOf(listing.market)} />
+          </>,
           top === undefined ? null : (
             <span className="review-check-out">
               {/* The named listing and its price are one line, so neither figure reads as the other's. */}
@@ -2704,19 +2714,28 @@ function GroupCheck({ members, isOut }: { members: readonly Member[]; isOut: (ro
   return (
     <CheckTable
       label="What each card is answered as"
-      summary={[
-        <>
-          <strong>{nounCount(kept.length, 'card')}</strong> answered, <Money value={total} /> at market
-        </>,
-        <>
-          <strong>{nounCount(ruled.length, 'listing')}</strong> ruled out
-          {unpriced === 0 ? '' : `, ${unpriced} with no market price`}
-          {dearest === 0 ? null : (
-            <>
-              , the dearest{unpriced === 0 ? '' : ' of the rest'} <Money value={dearest} />
-            </>
-          )}
-        </>,
+      summary={
+        kept.cards === 0
+          ? ['No card is answered', null]
+          : [
+              <>
+                <strong>{nounCount(kept.cards, 'card')}</strong> answered, <Money value={kept.total} /> at market
+              </>,
+              <>
+                <strong>{nounCount(kept.ruled, 'listing')}</strong> ruled out
+                {unpricedWords(kept)}
+                {kept.dearest === 0 ? null : (
+                  <>
+                    {dearestWords(kept)}
+                    <Money value={kept.dearest} />
+                  </>
+                )}
+              </>,
+            ]
+      }
+      room={[
+        `${nounCount(all.cards, 'card')} answered, ${moneyGrouped(all.total)} at market`,
+        `${nounCount(all.ruled, 'listing')} ruled out${unpricedWords(all)}${all.dearest === 0 ? '' : `${dearestWords(all)}${moneyGrouped(all.dearest)}`}`,
       ]}
       heads={['Card', 'Copies', 'Answered as', 'Dearest ruled out']}
       lines={lines}
@@ -2781,10 +2800,25 @@ function GroupConfirm({
   const members = clarified ? [...offer.members].sort((a, b) => priceGivenUp(b) - priceGivenUp(a)) : offer.members
   const answerWords = kept.length === 1 ? 'Answer 1 card' : `Answer all ${kept.length} together`
   const none = kept.length === 0
+  const left = offer.members.length - kept.length
+  const leftId = useId()
   const grade = gradeOf(offer.members[0]?.listing.condition ?? '')
 
+  const decided = (
+    <>
+      With the listings your clarifications rule out set aside, each card has one listing left
+      {grade === 'near mint' ? (
+        <>
+          , all <span className="review-claim">Near Mint</span>
+        </>
+      ) : null}
+      . One press answers each card with that listing. If a clarification is wrong for a card, it is listed as the wrong
+      card, so look at the photographs first.
+    </>
+  )
+
   return (
-    <section className="review-group bn-anim-in">
+    <section className="review-group bn-anim-in" data-bn-owns-keys="">
       <header className="review-group-head">
         <div className="review-question">
           {/* THE GRADE IS NOT WHAT IS BEING ASKED, AND THE HEADLINE SAID IT WAS UNTIL
@@ -2813,25 +2847,13 @@ function GroupConfirm({
           )}
         </div>
         {clarified ? (
-          <p className="review-sentence">
-            With the listings your clarifications rule out set aside, each card has one listing left
-            {grade === 'near mint' ? (
-              <>
-                , all <span className="review-claim">Near Mint</span>
-              </>
-            ) : null}
-            . One press answers each card with that listing. If a clarification is wrong for a card, it is listed as the
-            wrong card, so look at the photographs first.
-          </p>
+          /* With no card to answer it claims nothing, and keeps its room: the last Leave Out moves nothing. */
+          <Slot as="p" className="review-sentence" show={!none} ghost={decided}>
+            {decided}
+          </Slot>
         ) : (
           <p className="review-sentence">
             Each card offers one row, for the same reason. One press answers each with its own row — the finish it was sorted and photographed as, all <span className="review-claim">Near Mint</span>, the catalog's only grade.
-          </p>
-        )}
-        {kept.length === offer.members.length ? null : (
-          <p className="review-sentence review-group-left">
-            {offer.members.length - kept.length} left out {offer.members.length - kept.length === 1 ? 'stays' : 'stay'} in
-            the queue, with every listing {offer.members.length - kept.length === 1 ? 'it' : 'they'} had.
           </p>
         )}
         {/* WHAT THE PRESS IS NOT ANSWERING FOR. The group is a cluster rather than the whole
@@ -2853,7 +2875,7 @@ function GroupConfirm({
 
       <div className={clarified ? 'review-check-pair' : 'review-check-plain'}>
         {clarified ? <GroupCheck members={members} isOut={isOut} /> : null}
-        <ul className="review-group-grid">
+        <ul className="review-group-grid bn-well-dark">
           {members.map(({ row, listing }, at) => {
             const out = isOut(row)
             const lost = priceGivenUp({ row, listing })
@@ -2895,7 +2917,7 @@ function GroupConfirm({
                 {/* The room is there on every cell of a check, so the words under the photographs stand in one line. */}
                 {!clarified ? null : (
                   <span className="review-group-dear">
-                    {!dear ? null : figure === null ? (
+                    {!dear || out ? null : figure === null ? (
                       <Pill tone="warn" size="sm" icon="alert" title="A listing ruled out for this copy has no market price">
                         Ruled out, no price
                       </Pill>
@@ -2941,7 +2963,13 @@ function GroupConfirm({
       </div>
 
       <div className="review-group-bar">
-        <button className="bn-btn bn-btn-primary bn-btn-lg review-group-confirm" type="button" onClick={onConfirm} disabled={busy || kept.length === 0}>
+        <button
+          className="bn-btn bn-btn-primary bn-btn-lg review-group-confirm"
+          type="button"
+          onClick={onConfirm}
+          disabled={busy || none}
+          aria-describedby={none ? leftId : undefined}
+        >
           <Icon name="check" size={16} />
           {none ? 'No Card to Answer' : answerWords}
           <Kbd>↵</Kbd>
@@ -2949,6 +2977,16 @@ function GroupConfirm({
         <Button variant="ghost" size="lg" icon="arrowLeft" kbd="Esc" onClick={onLeave} disabled={busy}>
           One at a time
         </Button>
+        {/* The words stand beside the press, where their arrival moves no photograph and no button. */}
+        {!clarified ? null : (
+          <Slot as="p" className="review-sentence review-group-left review-group-said" show={left > 0}>
+            <span id={leftId}>
+              {none
+                ? 'Every card stays in the queue, with every listing it had.'
+                : `${left} left out ${left === 1 ? 'stays' : 'stay'} in the queue, with every listing ${left === 1 ? 'it' : 'they'} had.`}
+            </span>
+          </Slot>
+        )}
         {activity === null ? null : <Busy activity={activity} />}
       </div>
 

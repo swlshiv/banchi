@@ -236,7 +236,8 @@ export function FilterCount({
 /* ============================================================================================
  * CheckTable — what a bulk write is about to do, one line for each thing, read before the press.
  * Four columns: the thing, how many, what it becomes, what it gives up. Narrow, the last two go
- * under the first two and say their heading beside each value.
+ * under the first two and say their heading beside each value. A line or a sum that says less than
+ * it did keeps its room, so a press that changes the lines moves nothing under the pointer.
  * ============================================================================================ */
 
 export type CheckLine = {
@@ -244,17 +245,22 @@ export type CheckLine = {
   /** `warn` is a line worth a second look; `out` is one the press leaves alone. */
   readonly flag?: 'warn' | 'out'
   readonly cells: readonly [ReactNode, ReactNode, ReactNode, ReactNode]
+  /** What the last two cells draw in place of their own values, which keep the room unseen. Null draws nothing. */
+  readonly instead?: readonly [ReactNode, ReactNode]
 }
 
 export function CheckTable({
   label,
   summary,
+  room,
   heads,
   lines,
 }: {
   readonly label: string
   /** The sums over the lines, one sentence each. */
   readonly summary: readonly ReactNode[]
+  /** Each sum at its longest, in words: the room it keeps. */
+  readonly room?: readonly string[]
   readonly heads: readonly [string, string, string, string]
   readonly lines: readonly CheckLine[]
 }) {
@@ -262,7 +268,9 @@ export function CheckTable({
     <div className="bn-checktable" role="table" aria-label={label}>
       <p className="bn-checktable-sum">
         {summary.map((sentence, at) => (
-          <span key={at}>{sentence}</span>
+          <span key={at} className="bn-room" data-room={room?.[at]}>
+            <span>{sentence}</span>
+          </span>
         ))}
       </p>
       <div className="bn-checktable-row bn-checktable-head" role="row">
@@ -274,11 +282,21 @@ export function CheckTable({
       </div>
       {lines.map((line) => (
         <div key={line.key} className="bn-checktable-row" role="row" data-flag={line.flag}>
-          {line.cells.map((cell, at) => (
-            <span key={heads[at]} role="cell" data-label={at > 1 ? heads[at] : undefined}>
-              {cell}
-            </span>
-          ))}
+          {line.cells.map((cell, at) => {
+            const said = at > 1 ? line.instead?.[at - 2] : undefined
+            return (
+              <span key={heads[at]} role="cell" data-label={at > 1 ? heads[at] : undefined} data-blank={said === null ? '' : undefined}>
+                {at < 2 ? (
+                  cell
+                ) : (
+                  <span className="bn-room bn-checktable-room">
+                    <span className={said === undefined ? 'bn-checktable-said' : 'bn-checktable-said bn-unseen'}>{cell}</span>
+                    {said === undefined || said === null ? null : <span className="bn-checktable-said">{said}</span>}
+                  </span>
+                )}
+              </span>
+            )
+          })}
         </div>
       ))}
     </div>

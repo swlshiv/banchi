@@ -436,7 +436,7 @@ button and never has to redraw one.**
 | `Stat` | one figure with its label, on a dashboard row | a value in a key/value list (`.bn-kv`) |
 | `Logo` | the mark: it heads the Fulfiller's screen and marks this card's spot in Inventory | other decoration inside a screen. The shell draws `Lockup` |
 | `.bn-code` | a machine string under its human label — a reason code, a SKU, a key | a number a person reads, which is `.bn-mono` |
-| `.bn-panel` / `.bn-well` | a raised group / a sunken one (a log, a paste box) | nesting one in itself |
+| `.bn-panel` / `.bn-well` | a raised group / a sunken one (a log, a paste box); `.bn-well-dark` is the dark ground photographs stand on | nesting one in itself |
 | `.bn-scrim` + `.bn-dialog` / `.bn-sheet` | something over the page | anything that could be a section of the page |
 | `.bn-photo` / `.bn-crop` | a photograph of a card. `.bn-crop` is the other half of `cropStyle` | a decorative image |
 | `useLeave` | keeping an overlay mounted one beat so it can animate out | delaying a write |

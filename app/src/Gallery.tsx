@@ -1550,7 +1550,7 @@ export function Gallery() {
                   />
                 </div>
               </Spec>
-              <Spec label="check table, flagged cells, a ruled-out row" says="A check table with flagged cells and a ruled-out row." wide>
+              <Spec label="check table, flagged cells, a ruled-out row" says="A check table, flagged cells on the dark panel and a ruled-out row." wide>
                 <CheckTable
                   label="What each card is answered as"
                   summary={['3 cards answered', '4 listings ruled out']}
@@ -1558,19 +1558,23 @@ export function Gallery() {
                   lines={[
                     { key: 'warn', flag: 'warn', cells: ['Ahri', '1 card', <Money value={0.68} />, <Money value={10000} />] },
                     { key: 'plain', cells: ['Blue Sentinel', '2 cards', <Money value={1.89} />, <Money value={314.3} />] },
-                    { key: 'out', flag: 'out', cells: ['Lillia', 'Left out', 'Stays in the queue', <Money value={90.36} />] },
+                    { key: 'out', flag: 'out', cells: ['Lillia', 'Left out', <Money value={1.27} />, <Money value={90.36} />], instead: ['Stays in the queue', null] },
                   ]}
                 />
+                <div className="bn-well bn-well-dark">
+                  <div className="kit-row kit-row-wrap">
+                    <span className="bn-flagged" data-flag="warn">
+                      <CardThumb src={SPECIMEN_PHOTO} alt="A card to be looked at" />
+                      <Pill tone="warn" size="sm" icon="alert">
+                        Ruled out <Money value={10000} />
+                      </Pill>
+                    </span>
+                    <span className="bn-flagged" data-flag="out">
+                      <CardThumb src={SPECIMEN_PHOTO} alt="A card left out" />
+                    </span>
+                  </div>
+                </div>
                 <div className="kit-row kit-row-wrap">
-                  <span className="bn-flagged" data-flag="warn">
-                    <CardThumb src={SPECIMEN_PHOTO} alt="A card to be looked at" />
-                    <Pill tone="warn" size="sm" icon="alert">
-                      Ruled out <Money value={10000} />
-                    </Pill>
-                  </span>
-                  <span className="bn-flagged" data-flag="out">
-                    <CardThumb src={SPECIMEN_PHOTO} alt="A card left out" />
-                  </span>
                   <button type="button" className="bn-btn" data-bn-ruled-out="" disabled>
                     <span>Ruled-out listing</span>
                     <Money value={10000} />
