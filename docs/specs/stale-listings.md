@@ -586,10 +586,13 @@ button asks for that, and for everything else.
   stays, the button is busy, one line shows the steps (Listings, Catalog prices, Sales history
   118 of 366), and a thin bar fills. Done: "Prices as of 6:11 PM". Failed: a sentence, the last good
   time, and "Try Again". A failed step draws the screen's sentence for that step, with the server's
-  text behind "What the server said", which takes a row of its own on a phone. A listings read stopped
-  at the saved TCGplayer sign-in draws why, and the press that fixes it, or why alone where another
-  place on the screen already draws that press. The line under the price moves keeps the server's text behind the
-  same fold. A step's text names no run. A failed step never blanks a figure. Resting after
+  text behind "What the server said". That fold takes a row of its own on a phone. A listings read
+  stopped at the saved TCGplayer sign-in draws why, and the press that fixes it. Where another place on
+  the screen draws that press, it draws why alone. The line under the price moves keeps the server's
+  text behind the same fold. It leaves out the text of a failed step that the block above reports.
+  While the state is read, the time's line is empty. A state that cannot be read says so. Only an answer
+  with no time says that no refresh has run. A step's text names no run. A failed step never blanks a
+  figure. Resting after
   the job skipped a start off main: the job's sentence, under the time.
 - **Time is a sentence.** "Prices as of" is the catalog step's finish time. Sales history has its
   own "through" date and never claims the page's time.

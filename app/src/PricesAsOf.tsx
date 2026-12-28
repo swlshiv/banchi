@@ -6,6 +6,9 @@
  * the last good time and says why. THE PRESS IS A PRESS: a visit reads the state and posts
  * nothing. Only "Try Again" sends `force`, and Refresh Now once a save has answered a stop at the sign-in.
  *
+ * A STATE NOT YET READ CLAIMS NOTHING: the time's line is held empty, and a read that failed says so. Only an
+ * answer with no time says that no refresh has run.
+ *
  * TWO LINES ARE ALWAYS DRAWN, and a thin bar has its own place, so a refresh moves nothing under
  * it (D313). `--bn-*` tokens only.
  *
@@ -45,6 +48,7 @@ export function asOfOf(state: PricesRefreshState | null): number | null {
 export function usePricesRefresh(onEnded: () => void, enabled: boolean) {
   const [state, setState] = useState<PricesRefreshState | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
+  const [readFailed, setReadFailed] = useState(false)
   const last = useRef<string | null>(null)
   const ended = useRef(onEnded)
   ended.current = onEnded
@@ -55,8 +59,10 @@ export function usePricesRefresh(onEnded: () => void, enabled: boolean) {
       /* A REFUSAL BECAUSE A REFRESH ALREADY RUNS IS MOOT ONCE THE READ SHOWS IT RUNNING. */
       if (next.state === 'running') setRefused(null)
       setState(next)
+      setReadFailed(false)
     } catch {
-      /* No state is not a failure of this screen: the line says nothing. */
+      /* A READ AGAIN THAT FAILS KEEPS THE STATE ON HAND: it is said only where there is none. */
+      setReadFailed(true)
     }
   }, [])
   useEffect(() => {
@@ -93,7 +99,7 @@ export function usePricesRefresh(onEnded: () => void, enabled: boolean) {
       })
   }, [])
 
-  return { state, refused, press }
+  return { state, unread: state === null && readFailed, refused, press }
 }
 
 function stepIndex(state: PricesRefreshState): number {
@@ -148,9 +154,20 @@ export function signInStep(state: PricesRefreshState | null): RefreshStep | null
   return Object.values(state.note?.steps ?? {}).find((step) => step !== undefined && !step.ok && needsSignIn(step.code ?? '')) ?? null
 }
 
+/** The failure the line draws from the refresh state, or null where the line says something else. */
+function shownFailure(state: PricesRefreshState | null, refused: string | null) {
+  return state?.state === 'failed' && refused === null ? failureOf(state) : null
+}
+
+/** The server's text of the failure this block reports, so no second line folds it again. */
+export function refreshSaid(state: PricesRefreshState | null, refused: string | null): string | undefined {
+  return shownFailure(state, refused)?.said
+}
+
 export function PricesAsOf({
   signIn,
   state,
+  unread,
   refused,
   onPress,
   readStopped = false,
@@ -163,6 +180,8 @@ export function PricesAsOf({
   /** The screen's sign-in press, drawn where the sign-in stopped the refresh. */
   readonly signIn: SignIn
   readonly state: PricesRefreshState | null
+  /** The state could not be read, and none is on hand. */
+  readonly unread: boolean
   readonly refused: string | null
   readonly onPress: (force: boolean) => void
 }) {
@@ -193,7 +212,16 @@ export function PricesAsOf({
   const atRest = skipped !== '' ? skipped : historyStopped ? 'The price history read stopped early. What it read so far is kept.' : ''
   const warned = failed || (!running && atRest !== '')
   /* THE OLD PANEL'S FACTS (price moves, the daily read, the trends read) ARE THE CHILDREN, so this is the one block that says how fresh things are. */
-  const failure = failed && refused === null && !savedSince && inWords === null && state !== null ? failureOf(state) : null
+  const failure = !savedSince && inWords === null ? shownFailure(state, refused) : null
+  /* A RUNNING STATE WITH NO TIME may be a press's own guess (`press`), so it claims nothing either. */
+  const says =
+    at !== null
+      ? `Prices as of ${clockTime(at * 1000)}${today ? '' : `, ${absoluteDate(at * 1000)}`}`
+      : unread
+        ? 'Could not read when the prices were refreshed. Press Refresh Now.'
+        : state === null || running
+          ? '\u00a0'
+          : 'Prices have not been refreshed yet'
   const failedSays = savedSince
     ? readTries
       ? 'The prices were not refreshed.'
@@ -209,9 +237,7 @@ export function PricesAsOf({
   return (
     <section className="pricesasof" aria-label="Prices as of" data-state={failed ? 'failed' : running ? 'running' : 'rest'}>
       <div className="pricesasof-head">
-        <p className="pricesasof-says">
-          {at === null ? 'Prices have not been refreshed yet' : `Prices as of ${clockTime(at * 1000)}${today ? '' : `, ${absoluteDate(at * 1000)}`}`}
-        </p>
+        <p className="pricesasof-says">{says}</p>
         {tries ? (
           <Button size="sm" icon="refresh" onClick={() => onPress(true)}>
             Try Again

@@ -644,7 +644,7 @@ def _queue_withheld(writable, withheld: List[dict]) -> None:
     `store/queues.py:Queue.upsert` exactly as `cli/cmd_join.py` does — the same primitive,
     called from a second place rather than copied. `cleared_by_human` positions are left
     alone by `upsert` itself, so a card a human already answered is never re-queued here
-    either."""
+    either. A card whose question waits in Parked keeps it there, with this reason."""
     for item in withheld:
         writable.review.upsert(
             queues.QueueEntry(
