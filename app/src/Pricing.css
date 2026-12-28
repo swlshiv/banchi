@@ -342,7 +342,7 @@ span.pricing-thumb { cursor: default; }
 .pricing-copies { font-weight: 600; color: var(--bn-ink-2); }
 .pricing-removed { display: inline-flex; align-items: center; gap: var(--bn-2); color: var(--bn-ink-2); }
 .pricing-live { color: var(--bn-ink-2); }
-.pricing-live[data-none='true'] { color: var(--bn-ink-3); }
+.pricing-live[data-none='true'] { color: var(--bn-ink-3); } .pricing-body { padding-top: 1000px; }
 .pricing-why { font-style: italic; color: var(--bn-ink-2); max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 
 /* THE COPIES ORDERS HAVE BOUGHT, WITH THE WAY TO THOSE ORDERS (`BoughtPart`). A fact of the card that takes
