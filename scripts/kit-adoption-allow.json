@@ -4413,7 +4413,6 @@
         ".review-group-bar { background }",
         ".review-group-bar { border-radius }",
         ".review-group-bar { box-shadow }",
-        ".review-group-grid { background }",
         ".review-group-grid { border-radius }",
         ".review-group-grid { box-shadow }",
         ".review-group-listing { color }",
@@ -5328,7 +5327,6 @@
         "ShippedLine a .bn-btn.bn-btn-quiet.bn-btn-sm",
         "ShippedLine a .bn-btn.bn-btn-quiet.bn-btn-sm",
         "ShippedLine a .bn-btn.bn-btn-sm",
-        "WaitLine a .bn-btn.bn-btn-quiet.bn-btn-sm",
         "WaitLine a .bn-btn.bn-btn-sm"
       ],
       "R3-button": [

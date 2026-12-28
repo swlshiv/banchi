@@ -810,8 +810,9 @@ function InventoryWalk({
       if (asked.walkPress === true && whollyInView(row)) return
       /* The panel's own list scrolls first, with the row at its head: a list that scrolls snaps to row heads, so any other
          place is pulled to a neighbor's head and can cut this row. Then the page moves only for a row that is still cut by
-         more than a quarter. Where the list has no scroll of its own, as at 820 wide, the page holds the rows, and any cut
-         may hide the row's Move button. */
+         more than a quarter, and only as far as that cut: the last rows cannot reach the head, and centering one takes the
+         card's name and photo off the screen. Where the list has no scroll of its own, as at 820 wide, the page holds the
+         rows, and any cut may hide the row's Move button. */
       scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'start')
       /* A walk press never moves the page: a page scroll takes the card's name and photo off the screen. */
       if (asked.walkPress === true) return
@@ -819,7 +820,7 @@ function InventoryWalk({
       const listScrolls = list !== null && list.scrollHeight > list.clientHeight + 1
       const at = row.getBoundingClientRect()
       const cut = Math.max(0, -at.top) + Math.max(0, at.bottom - window.innerHeight)
-      if (cut > (listScrolls ? at.height / 4 : 1)) row.scrollIntoView({ block: 'center' })
+      if (cut > (listScrolls ? at.height / 4 : 1)) row.scrollIntoView({ block: listScrolls ? 'nearest' : 'center' })
     } else if (asked.standing === null) {
       asked.standing = currentCopy.key
     } else if (currentCopy.key !== asked.standing && currentCopy.key === selected?.key) {
