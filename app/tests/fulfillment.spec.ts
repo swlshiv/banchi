@@ -3398,13 +3398,8 @@ test(`every position label is at least ${PLACE_FLOOR}px and set in tabular figur
   await bigTabularPlaces(page, 'card')
 })
 
-/* fulfiller.md finding 6 / the plan's item 8: at exactly 768px the two-column layout gave the
- * 380px photo column priority and left the 32px-floor position label ("Box 3 · Section 1 ·
- * Card 7") only ~300px to draw in, wrapping it to three cramped lines. NEITHER `WIDTHS` entry
- * above is 768 -- 1280 and 375 both miss it -- so this is a viewport this suite never took
- * before. The fix moved the two-column breakpoint to 900px (the ladder's own step, not a new
- * one); 768-899 now draws the place at the page's full width, the same single-column layout
- * the phone already uses. */
+/* The card view is two columns from 768, so the 32px-floor position label has only the narrow text column
+ * there. A smaller gap and inset below 900 keep it from wrapping to three cramped lines. */
 test('the position label does not wrap to three lines at 768px', async ({ page }) => {
   await setViewport(page, { width: 768, height: 1024 })
   // Browsed from a box, not from an order: `.fulfillment-place-large` is the single-card
@@ -3422,14 +3417,8 @@ test('the position label does not wrap to three lines at 768px', async ({ page }
   expect(lines, 'position label line count at 768px').toBeLessThanOrEqual(2)
 })
 
-/* THE COORDINATOR'S OWN CHECK ON THIS FIX: 820px is one of the three widths docs/DESIGN.md's
- * "Verifying a screen" section names, and a first attempt at this fix moved the breakpoint to
- * exactly 820px -- which measured fine on the store's ORDINARY labels and still wrapped to
- * three lines on the longest one the store can emit ("Box 9999, Section 99, Card 50000":
- * a 50,000-card target, in one undeclared box with no dividers,
- * D10 -- so a single section holding that many cards is a real shape and not a fabricated
- * string). The breakpoint moved again, to 900 -- the ladder's own "a two-column body becomes
- * one" step -- specifically because 900 clears this label at two lines where 820 did not. */
+/* 820px is one of the widths a screen is checked at, and the longest label the store can emit
+ * ("Box 9999, Section 99, Card 50000": one undeclared box with no dividers, D10) is a real shape. */
 test('the longest label the store can emit does not wrap to three lines at 820px', async ({
   page,
 }) => {
@@ -3492,7 +3481,11 @@ const WIDTHS = [
   { name: 'phone', width: 375, height: 812 },
 ]
 
-for (const screen of WIDTHS) {
+/* The two-column card view from 768, each side of 900 and 1100. The default stand-in is the whole 9/16
+ * photograph, which is what a refused crop answers and `contain` paints narrowest. */
+const TWO_COLUMN_WIDTHS = [768, 820, 899, 900, 1099].map((width) => ({ name: `${width} wide`, width, height: 1000 }))
+
+for (const screen of [...WIDTHS, ...TWO_COLUMN_WIDTHS]) {
   test(`the card photo is at least ${PHOTO_FLOOR}px on its short edge — ${screen.name}`, async ({
     page,
   }) => {
@@ -3510,7 +3503,9 @@ for (const screen of WIDTHS) {
       `painted short edge at ${screen.width}px`,
     ).toBeGreaterThanOrEqual(PHOTO_FLOOR)
   })
+}
 
+for (const screen of WIDTHS) {
   test(`the floors hold on the card at ${screen.name} width`, async ({ page }) => {
     await setViewport(page, { width: screen.width, height: screen.height })
     await openList(page)
@@ -4853,7 +4848,7 @@ test('two cards somebody else sold share one box under the receipt, in sight wit
   await expect(saidUnder(page)).toContainText('Somebody else sold these cards')
   for (const card of elsewhere) await expect(saidUnder(page), 'a card is not named').toContainText(card.name)
   // Short enough that what stays said passes the sheet's ordinary cap, half the window.
-  const height = 540
+  const height = 420
   await setViewport(page, { width: 1440, height })
   await settleLayout(page)
   const sheet = page.locator('.ff-sheet')
@@ -7996,11 +7991,11 @@ for (const size of SEARCH_SIZES) {
     const undo = await boxOf(row.getByRole('button', { name: 'Undo' }))
     const name = await boxOf(row.locator('.ff-done-name'))
     const whole = await boxOf(row)
-    const offCentre = Math.round(undo.y + undo.height / 2 - (whole.y + whole.height / 2))
+    const offCenter = Math.round(undo.y + undo.height / 2 - (whole.y + whole.height / 2))
     const besideTheName = name.y < undo.y + undo.height && name.y + name.height > undo.y
     expect(
-      besideTheName || Math.abs(offCentre) <= 6,
-      `Undo dropped to a lower line: ${offCentre}px below the middle of its ${Math.round(whole.height)}px row`,
+      besideTheName || Math.abs(offCenter) <= 6,
+      `Undo dropped to a lower line: ${offCenter}px below the middle of its ${Math.round(whole.height)}px row`,
     ).toBe(true)
     expect(whole.x + whole.width - (undo.x + undo.width), 'Undo is not at the end of its row').toBeLessThanOrEqual(32)
   })
@@ -8017,7 +8012,9 @@ for (const size of SEARCH_SIZES) {
     const open = await bar.evaluate((el) => {
       const rect = el.getBoundingClientRect()
       const middle = rect.top + rect.height / 2
-      return [4, document.documentElement.clientWidth - 4].filter((x) => !el.contains(document.elementFromPoint(x, middle)))
+      /* The page's own right edge: the scroll bar's reserved gutter lies past it, where no content paints. */
+      const right = el.closest('main')!.getBoundingClientRect().right
+      return [4, right - 4].filter((x) => !el.contains(document.elementFromPoint(x, middle)))
     })
     expect(open, 'the page shows beside the bar at these x positions').toEqual([])
   })
