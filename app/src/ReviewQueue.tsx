@@ -1918,7 +1918,7 @@ export function ReviewQueue() {
         const press = event.target instanceof Element ? event.target.closest('button, a') : null
         if (press !== null && !press.classList.contains('review-group-confirm')) return
         event.preventDefault()
-        if (!event.repeat) answerGroup()
+        answerGroup()
         return
       }
       if (key === 'escape') {
@@ -1977,7 +1977,7 @@ export function ReviewQueue() {
   }
 
 
-  useScreenKeys(onKeyDown, { ownLayer: '.review-close' })
+  useScreenKeys(onKeyDown, { ownLayer: '.review-close', repeats: true })
 
   /* THE SHARED HOOK (`docs/specs/undo.md` §11.3, UN-10) — the newest receipt that IS undoable,
    * never merely the newest receipt (`receipts[0]` alone once let `U` try to reverse a receipt
