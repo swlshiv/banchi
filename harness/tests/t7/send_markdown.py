@@ -5461,7 +5461,8 @@ _MODEL_ROWS = (
         "a hand mark recorded as a shipped line's fill is not also that line's other card", 4,
         (
             "send", "mark", "check", "unmark", "order two", "order two", "ship", "ship", "mark", "already shipped",
-            "send", "mark", "fill",
+            # The stood-down line's copy went out, so only a new card leaves one to send.
+            "capture", "send", "mark", "fill",
         ),
     ),
     (
