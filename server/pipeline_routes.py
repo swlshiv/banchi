@@ -458,8 +458,8 @@ EXPORTS_DIR = files.EXPORTS_DIRNAME
 # and the owner's "Refresh now" press (`refresh: true`) take a new reading; the receipt says
 # `reused` with the file's age either way, so nothing here is silent.
 
-#: How soon after a finished "Refresh now" a second press is refused (`refresh_too_soon`). A
-#: double-press guard, not a freshness test.
+#: How soon after a finished "Refresh now" a second press is refused (`refresh_too_soon`), where it did
+#: not fail. A double-press guard, not a freshness test.
 REFRESH_DEBOUNCE_S = 900
 
 # WHEN A WIDENED FETCH IS REPORTED WITH BOTH FIGURES ON IT (D65/D76). `tcg_export.MAX_BYTES`
@@ -859,7 +859,7 @@ def _live_pid(run_dir: Path) -> Optional[int]:
     except (OSError, ValueError):
         return None
     # A dead pid is read first: a finished run costs no `ps`.
-    if pid <= 0 or not claims.process_alive(pid):
+    if pid <= 0 or not sweep.pid_alive(pid):
         return None
     # An open read saves part of its answers while it is still out, so only a run with no open read is
     # finished by its record.
@@ -9495,7 +9495,8 @@ def _run_doors(work: dict) -> Dict[str, str]:
 # ------------------------------------------------------------------ the price refresh (spec 7b)
 
 #: `GET /pipeline/prices/refresh`'s own state, one per process. A press starts one worker; a second
-#: press while it runs starts nothing. `finished_at` holds the next press off for `REFRESH_DEBOUNCE_S`.
+#: press while it runs starts nothing. `finished_at` holds the next press off for `REFRESH_DEBOUNCE_S`,
+#: unless the last run failed.
 _REFRESH_LOCK = threading.Lock()
 _REFRESH: Dict[str, Any] = {"state": "idle", "step": None, "done": 0, "total": 0, "finished_at": None}
 
@@ -9762,8 +9763,8 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
     """`POST /pipeline/prices/refresh` — "Refresh now". It starts the work in a worker thread and
     answers 202 at once; steps 2 and 3 can outlast a request slot (DEBT11). One run goes at a
     time: a press while one runs answers `running` and starts nothing. A press inside
-    `REFRESH_DEBOUNCE_S` of a finished run is refused unless the body says `force`, which the screen
-    sends only from "Try Again", and from "Refresh Now" once a save has answered a stop at the sign-in.
+    `REFRESH_DEBOUNCE_S` of a finished run that did not fail is refused unless the body says `force`, which the
+    screen sends only from "Try Again", and from "Refresh Now" once a save has answered a stop at the sign-in.
     A saved Trends note that marks the live listings unread is not held off either: the screen then says
     "Press Refresh Now". FREE, and only a press calls it."""
     force = bool(payload.get("force"))
@@ -9771,7 +9772,8 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
         if _REFRESH["state"] == "running":
             return HTTPStatus.ACCEPTED, {"state": "running", "started": False}
         finished = _REFRESH["finished_at"]
-        recent = finished is not None and time.time() - finished <= REFRESH_DEBOUNCE_S
+        # A failed run refreshed nothing, so it holds nothing off and the refusal's sentence is never said of it.
+        recent = finished is not None and _REFRESH["state"] != "failed" and time.time() - finished <= REFRESH_DEBOUNCE_S
         if not force and recent and not ((pricerefresh.read_status() or {}).get("trends") or {}).get("live_unread"):
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,

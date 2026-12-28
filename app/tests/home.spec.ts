@@ -1590,8 +1590,33 @@ async function signInBehind(page: Page, stopped: StoppedCheck): Promise<Locator>
 }
 for (const [what, stopped] of HOME_CHECKS) {
   if (stopped === null) continue
-  test(`a live check ${what}, behind a higher line, leads to Pricing`, async ({ page }) => {
-    await signInBehind(page, stopped)
+  test(`a live check ${what}, behind a higher line, leads to Pricing, and its focus ring clears the words`, async ({ page }) => {
+    const way = await signInBehind(page, stopped)
+    for (const width of [1440, 820]) {
+      await setViewport(page, { width, height: 1000 })
+      await settleFonts(page)
+      await way.focus()
+      await expect(way, 'control: the link holds the focus').toBeFocused()
+      /* In px: how far the ring reaches over the link's words, and how far past the line that cuts what overflows it. */
+      const ring = await way.evaluate((link) => {
+        const style = getComputedStyle(link)
+        const inner = parseFloat(style.outlineOffset)
+        const outer = inner + parseFloat(style.outlineWidth)
+        const box = link.getBoundingClientRect()
+        const line = link.closest('p')!.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(link)
+        const words = range.getBoundingClientRect()
+        return {
+          drawn: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
+          overWords: Math.max(box.left - inner - words.left, words.right - box.right - inner, box.top - inner - words.top, words.bottom - box.bottom - inner),
+          cut: Math.max(line.left - box.left + outer, box.right + outer - line.right, line.top - box.top + outer, box.bottom + outer - line.bottom),
+        }
+      })
+      expect(ring.drawn, `control: at ${width} wide the focused link draws a ring`).toBe(true)
+      expect.soft(ring.overWords, `at ${width} wide the focus ring is drawn over the words`).toBeLessThanOrEqual(0.5)
+      expect.soft(ring.cut, `at ${width} wide the focus ring is cut by the line`).toBeLessThanOrEqual(0.5)
+    }
   })
 }
 

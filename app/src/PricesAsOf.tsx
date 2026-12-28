@@ -19,7 +19,7 @@ import { Button, Icon, ServerSaid } from './kit'
 import { absoluteDate, clockTime } from './dates'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { describeFailure, getPricesRefresh, gotNoAnswer, needsSignIn, startPricesRefresh } from './server'
-import { SignInNotice, signInTitle, useSaidElsewhere, useSavedElsewhere, useSavedSince, type SignIn } from './SignIn'
+import { savedWithWarning, SignInNotice, signInTitle, useReceiptElsewhere, useSaidElsewhere, useSavedElsewhere, useSavedSince, type SignIn } from './SignIn'
 import type { PricesRefreshState, RefreshStep } from './types'
 import './PricesAsOf.css'
 
@@ -173,9 +173,14 @@ export function PricesAsOf({
   const saidElsewhere = useSaidElsewhere()
   const savedElsewhere = useSavedElsewhere()
   const since = useSavedSince()
+  /* A WARNING STANDS ON ITS OWN RECEIPT ALONE. Where no other place draws the receipt of this save, this block draws
+     it, beside another save's receipt too. */
+  const answer = signIn.phase.kind === 'done' ? signIn.phase.answer : null
+  const receiptElsewhere = useReceiptElsewhere(answer)
+  const warnsHere = !saidElsewhere && !receiptElsewhere && answer !== null && savedWithWarning(answer)
   /* A step from before a save no longer says how the sign-in stands, and neither does its message. The receipt
      stays with the place that draws it: this block's own notice where no other place draws the press or a receipt. */
-  const savedSince = step !== null && (saidElsewhere || savedElsewhere ? since(step) : signIn.answeredElsewhere(step))
+  const savedSince = step !== null && !warnsHere && (saidElsewhere || savedElsewhere ? since(step) : signIn.answeredElsewhere(step))
   const stopped = savedSince ? null : step
   const inWords = saidElsewhere ? stopped : null
   const readTries = readStopped && step !== null
@@ -221,7 +226,7 @@ export function PricesAsOf({
       {stopped !== null && inWords === null ? (
         <SignInNotice
           /* A step refused after a save whose receipt stands elsewhere: this draws the refusal and its press, not a second receipt. */
-          signIn={savedElsewhere && signIn.phase.kind === 'done' ? { ...signIn, phase: { kind: 'idle' } } : signIn}
+          signIn={savedElsewhere && !warnsHere && signIn.phase.kind === 'done' ? { ...signIn, phase: { kind: 'idle' } } : signIn}
           stopped="the prices were not refreshed"
           code={stopped.code}
           detail={stopped.message}

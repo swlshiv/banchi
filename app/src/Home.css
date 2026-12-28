@@ -88,9 +88,13 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
 .home-standing-behind { margin: 0; padding-left: var(--bn-5); font-size: var(--bn-fs-md); line-height: var(--standing-lh); color: var(--bn-ink-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-standing-behind-lab { color: var(--bn-ink-3); margin-right: var(--bn-4); }
-/* THE THUMB FLOOR (D117) WITHOUT A LAYOUT CHANGE: the line gives the link room above and below, and its margin takes it back. */
+/* A LINK IN THIS LINE HAS ROOM OF ITS OWN, WITHOUT A LAYOUT CHANGE. A focused link's ring is drawn inside its box, so
+   the box holds the ring clear of the words. The line cuts what overflows it, so it gives that box room above and below.
+   Each padding is taken back by a margin. */
+a.home-standing-behind-lab { padding: var(--bn-1); margin-left: calc(-1 * var(--bn-1)); margin-right: calc(var(--bn-4) - var(--bn-1)); }
+.home-standing-behind:has(a) { padding-block: var(--bn-3); margin-block: calc(-1 * var(--bn-3)); }
+/* THE THUMB FLOOR (D117). */
 @media (max-width: 767px), (hover: none) and (pointer: coarse) {
-  .home-standing-behind:has(a) { padding-block: var(--bn-3); margin-block: calc(-1 * var(--bn-3)); }
   a.home-standing-behind-lab { padding-block: var(--bn-3); }
 }
 /* A read that failed is said in full, since a thumb cannot reach a title: each such note wraps, on its own lines. */
