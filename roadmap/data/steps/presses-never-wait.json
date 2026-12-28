@@ -1,0 +1,10 @@
+{
+  "title": "No press waits for the server",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 19:42 CST, 2026-12-27: assume success everywhere. The next thing shows at once, and the save runs behind it.",
+  "note": "Every press and page load that waits is counted and timed on a copy of his data, then one lane for each screen on the shared write line (D329). Money, paid runs, sends and deletes go on waiting. The part shared by Banchi, degen and q_max is built in claude-settings by its own session.",
+  "ask": null,
+  "order": 24,
+  "updatedAt": "2026-12-27T19:56:55-06:00"
+}

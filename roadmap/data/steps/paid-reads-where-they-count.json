@@ -1,0 +1,10 @@
+{
+  "title": "A paid read only where it changes the answer",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 19:42 CST, 2026-12-27: improve the Review queue by comparing what he pays a read for with what really needs one.",
+  "note": "A study on a copy of his data: what each paid read added, what he then picked, and why each card reached Review. It spends nothing. Then a rule, a second reader who tries to break it, and a build.",
+  "ask": null,
+  "order": 26,
+  "updatedAt": "2026-12-27T19:56:55-06:00"
+}

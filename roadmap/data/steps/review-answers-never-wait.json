@@ -1,0 +1,10 @@
+{
+  "title": "Review takes the next answer while the last one saves",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 19:42 CST, 2026-12-27: after a pick, Review waits for the save before it takes the next one.",
+  "note": "The first lane of presses-never-wait. It stands on review-clarify-control. The goal is under 50 ms from one card to the next, also when a save takes 800 ms.",
+  "ask": null,
+  "order": 25,
+  "updatedAt": "2026-12-27T19:56:55-06:00"
+}
