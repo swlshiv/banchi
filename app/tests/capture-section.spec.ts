@@ -844,19 +844,19 @@ test('the Section row names the pick, its count and where it physically goes', a
   await expect(sectionRow(page)).toContainText('before section 3')
 })
 
-/* A divider typed one card ahead gives the empty last section a start past the box's card count. The store's
- * `start` is the answer, so the screen does not work out its own. */
-test('an empty last section names its next card by the start the store sends', async ({ page }) => {
+/* A card removed after S leaves its place counted: the store's start for the empty last section is then one past
+ * the number the next card takes, which is the box's card count and one. */
+test('an empty last section that starts past a removed place names the next card by the box\'s count', async ({ page }) => {
   await open(page, { spans: sectionsHolding([5, 5, 0]).map((s) => (s.section === 3 ? { ...s, start: 12 } : s)) })
   await expect(sectionRow(page), 'control: the empty last section is the pick').toContainText('Section 3 of 3')
-  await expect.soft(sectionRow(page), 'the Section row drops the store\'s start').toContainText('next card 12')
-  await expect.soft(page.locator('.capture-foot-next'), 'the stage foot drops the store\'s start').toHaveText('next card 12')
+  await expect.soft(sectionRow(page), 'the Section row counts the removed place').toContainText('next card 11')
+  await expect.soft(page.locator('.capture-foot-next'), 'the stage foot counts the removed place').toHaveText('next card 11')
   await expect
-    .soft(page.locator('.capture-odo .bn-stat').filter({ hasText: 'next card' }), 'the header drops the store\'s start')
-    .toContainText('12')
+    .soft(page.locator('.capture-odo .bn-stat').filter({ hasText: 'next card' }), 'the header counts the removed place')
+    .toContainText('11')
 
   await captureLands(page, capturePosts(page))
-  await expect(sectionRow(page), 'the card after it does not follow the store').toContainText('next card 13')
+  await expect(sectionRow(page), 'the next card after the first one is one too high').toContainText('next card 12')
 })
 
 test('every capture sends the picked section, and the placed label reads it back', async ({ page }) => {
@@ -3086,7 +3086,8 @@ test('a change of trigger with the section stop up keeps the count of cards that
 })
 
 /** Answers every removal of a card, U's and Remove's, as the store does for the newest card. */
-async function mockRemovals(page: Page): Promise<void> {
+/** `moved` makes the store's change to the dividers that a delete brings, and answers the keys that moved. */
+async function mockRemovals(page: Page, moved?: () => { from: string; to: string }[]): Promise<void> {
   await page.route(/\/inventory\/\d+\/\d+(\/remove)?(\?.*)?$/, (route) => {
     const method = route.request().method()
     if (method !== 'DELETE' && method !== 'POST') return route.fallback()
@@ -3094,8 +3095,42 @@ async function mockRemovals(page: Page): Promise<void> {
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ deleted: `5/${index}`, box: 5, index, shifted: 0, next_index: index, on_hand: index - 1 }),
+      body: JSON.stringify({ deleted: `5/${index}`, box: 5, index, shifted: 0, next_index: index, on_hand: index - 1, dividers_moved: moved?.() }),
     })
+  })
+}
+
+/* The newest card is removed after S, so the store moves the new divider down one. `U` then takes that divider out,
+ * and no line may still send a card to the section it started. */
+for (const step of ['landed', 'kept'] as const) {
+  test(`after a delete moves the new divider, U on it leaves no ${step} step that names its section`, async ({ page }) => {
+    const wire = await open(page, { spans: sectionsHolding([5, 5]), six: 'undeclared' })
+    await motionOn(page)
+    const posts = capturePosts(page)
+    await feed(page, CARD)
+    await expect.poll(() => posts.length).toBe(1)
+    await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+    await stallOne(page, 1, 1)
+    await sLands(page, 3)
+    if (step === 'landed') await stallOne(page, 2, 1)
+    else {
+      await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+      await expect(stageWarn(page)).toHaveCount(0)
+    }
+    const names = /Section 3|new section|before you pressed Section/
+    await expect.poll(() => owedSays(page), { message: 'control: a step names the new section' }).toMatch(names)
+    await mockRemovals(page, () => {
+      wire.otherWindow(sectionsHolding([5, 5, 0]))
+      return [{ from: '12', to: '11' }]
+    })
+    await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
+    await page.getByRole('button', { name: 'Remove this card' }).click()
+    await expect(page.getByText('Removed. It was the last card in its box')).toBeVisible()
+    await page.keyboard.press('u')
+    await expect.poll(() => wire.closes.map((close) => close.div), { message: 'U aims at the key the divider had before the delete' }).toEqual(['11'])
+    await expect(sectionRow(page)).toContainText('of 2')
+    await afterPaint(page)
+    expect(await owedSays(page), 'a step still sends a card to the section that U took out').not.toMatch(names)
   })
 }
 
@@ -4362,9 +4397,43 @@ for (const passed of ['before', 'after'] as const) {
       )
     } else {
       await expect.soft(line, 'back on its box the card behind S is fed with no new S').toContainText(/press Section\b/i)
+      // One more stalls after it. It passed after that S too, so no line says it is from before.
+      const posts = capturePosts(page)
+      await feed(page, CARD)
+      await expect.poll(() => posts.length).toBe(1)
+      await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+      await stallOne(page, 2, 1)
+      await expect(line, 'scope: both cards are counted').toContainText('2 cards never settled')
+      await expect.soft(line, 'a card that passed after the S is called one from before it').not.toContainText('from before you pressed Section')
+      await expect.soft(line, 'the two cards are not told to wait for Section').toContainText(/press Section\b/i)
     }
   })
 }
+
+/* A card is stranded behind the divider that leaving box 5 took out, and a card then stalls on box 6. */
+test('an S after a stall on another box does not count that card as behind it', async ({ page }) => {
+  await open(page, { spans: sectionsHolding([5, 5]), six: 'undeclared' })
+  await motionOn(page)
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page)).toContainText('from card')
+  await stallOne(page)
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  await expect(sectionNoteLine(page)).toContainText('Removed empty')
+  // A card saved on box 6 ends the run of empty-stand reads, which would else take the warning's place.
+  const posts = capturePosts(page)
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await stallOne(page, 2, 1)
+  await pickBox(page, 5)
+  await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
+  const release = await failS(page, 'refused')
+  await release()
+  await expect(sectionNoteLine(page), 'scope: the S was refused').toContainText('The store is busy')
+  await expect.soft(sectionNoteLine(page), 'the card of box 5 behind the S is not counted').toContainText('the next card was not saved')
+  await expect.soft(sectionNoteLine(page), 'the card of box 6 is counted behind the S of box 5').not.toContainText('2 cards were not saved')
+})
 
 /* TWO S, THE SECOND ONE EMPTY. The box change takes its section out, and the step of the first S stands again: the box was
  * left since, so that step names its sections by number too. */
@@ -5883,6 +5952,9 @@ test('a move to another screen with a card owed asks first, and with none owed i
   await go('#/gallery')
   await afterPaint(page)
   expect(asked.join(' '), 'the owed card is dropped with no question').toMatch(/\bcards?\b/i)
+  // A card asked for here may be saved by now, and there may be more than one.
+  expect.soft(asked.join(' '), 'the question states that a card is not saved').toContain('may not be saved')
+  expect.soft(asked.join(' '), 'the question speaks of one card alone').toContain('One or more cards')
   expect(page.url(), 'a dismissed question left the screen').toContain('#/capture')
   await expect(sectionNoteLine(page)).toContainText('Section 2')
 })
