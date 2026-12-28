@@ -6176,7 +6176,7 @@ export function CaptureScreen() {
   const emptyStand =
     triggerMode !== 'manual' &&
     ((motionDiag?.noCardRun ?? 0) >= 3 ||
-      ((motionDiag?.noCardRun ?? 0) >= 1 && noCardDealt && dealer.said === SAID_NO_PHOTO))
+      ((motionDiag?.noCardRun ?? 0) >= 1))
   const stalledNow = triggerMode === 'manual' ? 0 : Math.max(0, (motionDiag?.stalled ?? 0) - stallsSpent)
   stallsOpen.current = stalledNow
   passedOpen.current = passed
