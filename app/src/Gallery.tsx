@@ -1537,14 +1537,11 @@ export function Gallery() {
                   </Pill>
                 </div>
               </Spec>
-              <Spec label="removable, list row, fact filter" says="A pill with a cross, a list row and a fact filter.">
+              <Spec label="removable, fact filter" says="A pill with a cross, a fact filter and one that is off.">
                 <div className="kit-row kit-row-wrap">
                   <Pill onRemove={() => undefined} removeLabel="Remove Not Promo">
                     Not Promo
                   </Pill>
-                  <HideToggle checked={false} onChange={() => undefined} note="4 ready" block>
-                    Not Promo
-                  </HideToggle>
                   <FactFilter
                     label="Clarify"
                     ask="What do you know about these cards?"
@@ -1552,6 +1549,15 @@ export function Gallery() {
                     none="No choice would settle another card."
                     groups={[{ label: 'Rarity', choices: [{ key: 'promo', label: 'Not Promo', note: '4 ready', onPick: () => undefined }] }]}
                     facts={[{ key: 'epic', lead: 'Rarity', text: 'Not Epic', onRemove: () => undefined }]}
+                  />
+                  <FactFilter
+                    label="Clarify"
+                    ask="What do you know about these cards?"
+                    hint="Each choice rules out listings."
+                    none="No choice would settle another card."
+                    groups={[]}
+                    facts={[]}
+                    disabled
                   />
                 </div>
               </Spec>
@@ -2141,6 +2147,13 @@ export function Gallery() {
 
           <Section id="kit-filtering" data-kit-section="filtering" className="kit-section" title="Filter bar" lede="One filter bar, one hide toggle, one sortable table header, and the match highlight — composed from the pieces above.">
             <FilterSpecimens />
+            <Spec name="hide-toggle-row" label="hide toggle, as a row" says="A hide toggle as one full row with a note.">
+              <div style={{ width: '320px', maxWidth: '100%' }}>
+                <HideToggle checked={false} onChange={noop} note="4 ready" block>
+                  Not Promo
+                </HideToggle>
+              </div>
+            </Spec>
             <Spec name="filterbar-off" label="filter bar, off" says="A filter bar whose filter press is off.">
               <FilterBar
                 disabled
