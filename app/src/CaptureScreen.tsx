@@ -5789,7 +5789,7 @@ export function CaptureScreen() {
    * counted or kept, where only the note asks for it (behind an S that started no section, or in front of one), and
    * where a section stop that is still up refused it: `retake` is set by a refusal alone. */
   const cardOwed =
-    (halt?.where === 'section' && halt.retake !== undefined) ||
+    halt?.where === 'section' ||
     Object.keys(keptIn).length > 0 ||
     behindS > 0 ||
     (owedSRef.current?.ahead ?? 0) > 0 ||
