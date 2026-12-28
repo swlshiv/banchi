@@ -40,7 +40,7 @@ from harness import t7_run_support
 from harness.tests import Checks
 from cli import cmd_reprice, resolve, runs
 from pipeline import corpus, reprice, sendguard, tcgcsv
-from server import capture_server, pipeline_routes, send_routes, tcg_export, tcg_import
+from server import capture_server, pipeline_routes, send_routes, tcg_export, tcg_import, tcg_session
 from store import clock, db, files, master, sendclaims
 from store import orders as order_store
 from store.session import Store
@@ -1462,8 +1462,13 @@ def check_send_press(checks: Checks) -> None:
         )
         checks.equal(portal["calls"], [], "and it refuses before TCGplayer is asked anything")
 
-        answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True, "press_id": "press-finished"})
         sent = answer["send"]
+        checks.equal(
+            (sent.get("press_id"), send_routes.do_sends()["sends"][0].get("press_id")),
+            ("press-finished", "press-finished"),
+            "THE RECEIPT OF A FINISHED SEND GIVES ITS PRESS'S ID BACK, in the answer and in the status read",
+        )
         names = [call for call in portal["calls"]]
         checks.equal(
             names[0],
@@ -1596,6 +1601,33 @@ def check_send_press(checks: Checks) -> None:
             checks.equal(portal["rolled"], rolled, f"and the upload is rolled back ({failing})")
             receipt = send_routes.do_sends()["sends"][0]
             checks.equal(receipt["state"], "failed", "and the receipt says the press failed")
+
+    # --------------------------------------------------- a press that has no receipt yet
+    with _case(checks, "a press still reading TCGplayer"), send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        release = threading.Event()
+        portal["hold"]["GET"] = release
+        answers: dict = {}
+        press = _press_thread(
+            lambda run_dir=run_dir: send_routes.do_send(
+                {"runs": [run_dir.name], "confirm": True, "press_id": "press-running"}
+            ),
+            answers, "press",
+        )
+        deadline = time.monotonic() + 20
+        while not any(kind == "GET" for kind, _ in portal["calls"]) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        during = send_routes.do_sends()
+        release.set()
+        press.join(20)
+        checks.equal(answers.get("press", ("",))[0], "sent", "PRECONDITION: the held press then lands")
+        checks.equal(
+            during.get("pressing"),
+            "press-running",
+            "A PRESS THAT HAS NO RECEIPT YET IS NAMED UNDER `pressing`, the field the screen reads",
+        )
+        checks.equal(send_routes.do_sends().get("pressing"), None, "and once it has ended no press is named there")
 
     # --------------------------------------------------- the download door, and take-back
     with send_portal() as portal, synced_home():
@@ -1827,6 +1859,34 @@ def check_live_refresh_expired_sign_in(checks: Checks) -> None:
             "live_check_failed",
             "ANY OTHER REFUSAL OF THE SAME READ keeps `live_check_failed`: an empty export is not a sign-in",
         )
+
+
+def check_live_read_no_saved_sign_in(checks: Checks) -> None:
+    """With no usable saved sign-in, a send and a live refresh keep the sign-in's own `tcg_cookie_*`
+    code, so the screen draws the press. Neither writes to TCGplayer."""
+    checks.note("")
+    checks.note("LIVE READ — a missing or malformed sign-in is named, on a send and on a refresh")
+
+    cards = [(3, i, "Articuno", "161", None) for i in (1, 2, 3)]
+    cards.append((3, 4, "Dunsparce", "120", "normal"))
+
+    for cookie, code in ((None, "tcg_cookie_missing"), ("not-a-cookie", "tcg_cookie_malformed")):
+        with send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, cards)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+            saved = os.environ.pop("TCGPLAYER_STORE_COOKIE", None)
+            if cookie is not None:
+                os.environ["TCGPLAYER_STORE_COOKIE"] = cookie
+            try:
+                sent = _route_refusal(lambda name=run_dir.name: send_routes.do_send({"runs": [name], "confirm": True}))
+                checked = _route_refusal(lambda: send_routes.do_live_check({"force": True}))
+            finally:
+                os.environ.pop("TCGPLAYER_STORE_COOKIE", None)
+                if saved is not None:
+                    os.environ["TCGPLAYER_STORE_COOKIE"] = saved
+            checks.equal(sent, code, f"A SEND with that sign-in answers `{code}`")
+            checks.equal(checked, code, f"A LIVE REFRESH with that sign-in answers `{code}`")
+            checks.equal([name for kind, name in portal["calls"] if kind == "POST"], [], f"and neither writes to TCGplayer (`{code}`)")
 
 
 def check_send_hold_takes_off(checks: Checks) -> None:
@@ -8942,13 +9002,19 @@ def check_send_review_r3(checks: Checks) -> None:
 
         try:
             with _patched(send_routes, "_copies", died):
-                send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+                send_routes.do_send({"runs": [run_dir.name], "confirm": True, "press_id": "press-died"})
         except _Died:
             pass
         stamp = send_routes._receipts()[0][0]
         directory = send_routes.sends_dir() / stamp
         record = send_routes._read(directory)
         record["holder"] = {"pid": _dead_pid(), "proc_start": "gone"}
+        send_routes._write(directory, record)
+        checks.equal(
+            receipt(stamp).get("press_id"),
+            "press-died",
+            "THE RECEIPT OF A SEND THAT DIED IN THE MIDDLE GIVES ITS PRESS'S ID BACK",
+        )
         record["phase"] = "deciding"
         record.pop("unknown", None)
         record.pop("check_after", None)
@@ -12071,7 +12137,7 @@ def check_run_match(checks: Checks) -> None:
         )
         said = str(problem.get("message") or "")
         checks.ok(
-            "#/" not in said and "Manage box" in said,
+            "#/" not in said and "Manage" in said and "Set Claims" in said and "Manage box" not in said,
             "and its sentence names the places in words, never a route",
             said,
         )
@@ -12139,6 +12205,19 @@ def check_run_match(checks: Checks) -> None:
             (answer["summary"]["match_problem"] or {}).get("code"),
             "tcg_session_expired",
             "A SIGN-IN THAT HAS EXPIRED is the run's next step, never a silent stall",
+        )
+
+        def named_after(seconds):
+            tcg_session.record_saved(at=int(time.time()) + seconds)
+            return pipeline_routes._summary(run.directory)["match_problem"].get("signed_in_at")
+
+        # the cookie counts as read from `.env`: a real variable would shadow the saved sign-in (`send_portal` restores this)
+        os.environ[envfile.FROM_FILE_ENV] = "TCGPLAYER_STORE_COOKIE"
+        checks.equal(named_after(-3600), None, "a sign-in saved before the refusal answers nothing")
+        named = named_after(60)
+        checks.equal(
+            named, tcg_session.saved_at(),
+            "A SIGN-IN SAVED AFTER THE REFUSAL is named on the problem, so a screen asks the match again",
         )
 
 
@@ -14505,6 +14584,7 @@ CHECKS = (
     check_send_guard,
     check_send_press,
     check_live_refresh_expired_sign_in,
+    check_live_read_no_saved_sign_in,
     check_send_hold_takes_off,
     check_send_take_outstanding,
     check_master_take_off,

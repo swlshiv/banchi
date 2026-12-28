@@ -1,6 +1,9 @@
-// Protects: The Kit sheet draws every row shape the product can draw, so no specimen is unreachable there.
+// Protects: The Kit sheet draws every part the kit exports, in every state and look, so no part or state can hide.
 // Governs: D24, D68, D41, D313, D119, D269, D272
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 import { THEMES } from '../src/deviceMemory'
 import { addAxe, runAxe } from './axe'
 import { wear } from './themeAttrs'
@@ -375,15 +378,6 @@ async function tokenColor(page: import('@playwright/test').Page, token: string):
     el.remove()
     return c
   }, token)
-}
-
-async function setTheme(page: import('@playwright/test').Page, theme: 'light' | 'dark'): Promise<void> {
-  await page.evaluate((t) => {
-    if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark')
-    else document.documentElement.removeAttribute('data-theme')
-  }, theme)
-  // a theme flip eases every colour over a beat (base.css); read after it lands
-  await settleMotion(page)
 }
 
 test('the kit is a Page: one h1, one width, one top gap, no sideways scroll, at every width', async ({ page }) => {
@@ -924,13 +918,26 @@ test('at 390 a popover near the foot opens above its trigger, clear of the tab b
   await page.keyboard.press('Escape')
 })
 
-for (const theme of ['light', 'dark'] as const) {
+/** A token pair under its floor today, as "look name ratio". In each palette the live and the danger pill inks are
+ *  of one lightness, so their hue alone tells them apart. An entry that no longer happens fails its case, so the list only shrinks. */
+const TOKEN_KNOWN: readonly string[] = [
+  'abyssal-bloom live pill against danger pill 1.00',
+  'carnival-midway live pill against danger pill 1.00',
+]
+
+for (const { id: theme } of THEMES) {
   test(`ink-4 is a visible non-text tier, and the pills and the field edge reach their floors (${theme})`, async ({ page }) => {
-    await setTheme(page, theme)
+    await wear(page, theme)
     const r = await page.evaluate(() => {
+      /* A palette may answer `color(srgb ...)`, so the browser rasterizes each color to read it. */
+      const canvas = document.createElement('canvas')
+      const draw = canvas.getContext('2d', { willReadFrequently: true })!
       const parse = (c: string) => {
-        const p = (c.match(/[\d.]+/g) ?? []).map(Number)
-        return { rgb: p.slice(0, 3), a: p.length > 3 ? (p[3] ?? 1) : 1 }
+        draw.clearRect(0, 0, 1, 1)
+        draw.fillStyle = c
+        draw.fillRect(0, 0, 1, 1)
+        const [r, g, b, a] = draw.getImageData(0, 0, 1, 1).data
+        return { rgb: [r!, g!, b!], a: a! / 255 }
       }
       const lum = (rgb: number[]) => {
         const f = (v: number) => {
@@ -954,20 +961,15 @@ for (const theme of ['light', 'dark'] as const) {
         return parse(c)
       }
       const grounds = ['--bn-bg', '--bn-surface', '--bn-surface-2'].map((t) => probe(`var(${t})`).rgb)
-      // A SELECTED ROW'S OWN GROUND: `.bn-list-row[aria-selected]` (kit.css) tints `.bn-panel`'s
-      // `--bn-surface` with `--bn-accent-tint`, and a pill drawn on it sits on a second tint over
-      // that first one, not on a plain ground — the review found a danger pill there at 4.08:1
-      // in dark, under a spec that had only ever checked a pill against the three PLAIN grounds
-      // above (kit-frame-2, 2026-09-24).
-      const selectedRow = over(probe('var(--bn-accent-tint)'), probe('var(--bn-surface)').rgb)
-      const pillGrounds = [...grounds, selectedRow]
+      /* A TAG STANDS ON ONE OPAQUE GROUND, its tone's tint over the surface, wherever it lies. */
+      const surface = probe('var(--bn-surface)').rgb
       const ink3 = probe('var(--bn-ink-3)').rgb
       const ink4 = probe('var(--bn-ink-4)').rgb
       const edge = probe('var(--bn-field-edge)').rgb
       const pills = ['accent', 'ok', 'warn', 'danger', 'live'].map((tone) => {
         const ink = probe(`var(--bn-pill-ink-${tone})`).rgb
         const tint = probe(`var(--bn-${tone}-tint)`)
-        return { tone, ink, worst: Math.min(...pillGrounds.map((g) => ratio(ink, over(tint, g)))) }
+        return { tone, ink, worst: ratio(ink, over(tint, surface)) }
       })
       const hue = (rgb: number[]) => {
         const [r, g, b] = rgb.map((v) => v / 255) as [number, number, number]
@@ -991,16 +993,108 @@ for (const theme of ['light', 'dark'] as const) {
         lightness,
       }
     })
-    expect(r.ink4, 'ink-4, a graphic, on every ground').toBeGreaterThanOrEqual(3)
-    expect(r.tier, 'ink-4 is a visible step below ink-3').toBeGreaterThanOrEqual(1.25)
-    expect(r.edge, 'a field edge on every ground').toBeGreaterThanOrEqual(3)
-    for (const pill of r.pills) expect(pill.worst, `the ${pill.tone} pill's word on its tint`).toBeGreaterThanOrEqual(4.5)
+    const floors: [string, number, number][] = [
+      ['ink-4 on its worst ground', r.ink4, 3],
+      ['ink-4 as a step below ink-3', r.tier, 1.25],
+      ['field edge on its worst ground', r.edge, 3],
+      ...r.pills.map((p): [string, number, number] => [`${p.tone} pill word`, p.worst, 4.5]),
+    ]
+    if (theme !== 'light') floors.push(['live pill against danger pill', r.lightness, 1.2])
+    const under = floors.filter(([, ratio, floor]) => ratio < floor).map(([name, ratio]) => `${theme} ${name} ${ratio.toFixed(2)}`)
+    expect(under, 'edges and tones under their floor, against the list of those that stand today').toEqual(
+      TOKEN_KNOWN.filter((k) => k.startsWith(`${theme} `)),
+    )
     expect(r.apart, 'the live and danger pills are two hues').toBeGreaterThanOrEqual(15)
-    if (theme === 'dark') expect(r.lightness, 'the live and danger pills are two lightnesses').toBeGreaterThanOrEqual(1.2)
     const field = page.locator('[data-kit-section="fields"] .bn-input').first()
     await expect(field).toHaveCSS('border-top-color', await tokenColor(page, '--bn-field-edge'))
     const okPill = page.locator('[data-kit-section="pills"] .bn-pill-ok').first()
     await expect(okPill).toHaveCSS('color', await tokenColor(page, '--bn-pill-ink-ok'))
+  })
+}
+
+/** A control's drawn edge under 3 to 1 today, as "look classes ratio".
+ *  An entry that no longer happens fails its case, so the list only shrinks. */
+const RINGED_BUTTONS = [
+  'bn-btn',
+  'bn-btn.bn-btn-danger',
+  'bn-btn.bn-btn-danger.bn-btn-lg',
+  'bn-btn.bn-btn-danger.bn-btn-sm',
+  'bn-btn.bn-btn-danger.bn-btn-xl',
+  'bn-btn.bn-btn-icon',
+  'bn-btn.bn-btn-lg',
+  'bn-btn.bn-btn-ok',
+  'bn-btn.bn-btn-ok.bn-btn-lg',
+  'bn-btn.bn-btn-ok.bn-btn-sm',
+  'bn-btn.bn-btn-ok.bn-btn-xl',
+  'bn-btn.bn-btn-pill',
+  'bn-btn.bn-btn-sm',
+  'bn-btn.bn-btn-xl',
+  'bn-chip',
+]
+/* In the three dark looks a button and a chip draw a hairline ring. In dark, a button sits on two grounds. */
+const DRAWN_KNOWN: readonly string[] = [
+  ...RINGED_BUTTONS.flatMap((name) => (name === 'bn-btn' ? [`dark ${name} 1.6`, `dark ${name} 1.7`] : [`dark ${name} 1.6`])),
+  ...['abyssal-bloom', 'carnival-midway'].flatMap((look) => RINGED_BUTTONS.map((name) => `${look} ${name} 1.7`)),
+]
+
+for (const { id: look } of THEMES) {
+  test(`every control on the page draws its edge at 3 to 1 (${look})`, async ({ page }) => {
+    await wear(page, look)
+    await page.mouse.move(0, 0)
+    const { judged, under } = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      const draw = canvas.getContext('2d', { willReadFrequently: true })!
+      /* The colors painted one over the next, the first one opaque. */
+      const painted = (layers: string[]) => {
+        for (const layer of layers) {
+          draw.fillStyle = layer
+          draw.fillRect(0, 0, 1, 1)
+        }
+        return [...draw.getImageData(0, 0, 1, 1).data].slice(0, 3)
+      }
+      const lum = (rgb: number[]) => {
+        const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      const clear = (c: string) => c === 'transparent' || /(,|\/)\s*0\)$/.test(c)
+      const found = new Set<string>()
+      let seen = 0
+      const controls = document.querySelectorAll<HTMLElement>(
+        '[data-kit-section] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), textarea, select, button, .bn-input, .bn-seg)',
+      )
+      for (const el of controls) {
+        /* A specimen held in hover or focus is measured by its own case, not as an edge at rest. */
+        if (el.closest('[data-force-state="hover"], [data-force-state="focus"]') !== null) continue
+        if (el.matches(':disabled, [aria-disabled="true"]') || el.getClientRects().length === 0) continue
+        const style = getComputedStyle(el)
+        /* An edge is a border, or a ring drawn as a shadow with no offset and no blur. */
+        const ring = /^((?:rgba?|color|oklab|oklch)\([^)]*\)) 0px 0px 0px [\d.]+px/.exec(style.boxShadow)
+        const bordered = parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none' && !clear(style.borderTopColor)
+        const edge = bordered ? style.borderTopColor : (ring?.[1] ?? 'transparent')
+        if (clear(edge)) continue
+        seen += 1
+        const grounds = [getComputedStyle(document.body).backgroundColor]
+        const above: string[] = []
+        for (let at = el.parentElement; at !== null; at = at.parentElement) {
+          const s = getComputedStyle(at)
+          /* A tint laid over an opaque ground is a gradient of one color, which `backgroundColor` does not hold. */
+          above.unshift(s.backgroundColor, ...Array.from(s.backgroundImage.matchAll(/linear-gradient\(((?:rgba?|color)\([^)]*\))/g), (flat) => flat[1]!))
+        }
+        grounds.push(...above)
+        const ground = painted(grounds)
+        const drawn = painted([...grounds, edge])
+        const [hi, lo] = [lum(drawn), lum(ground)].sort((a, b) => b - a)
+        const ratio = (hi! + 0.05) / (lo! + 0.05)
+        const name = [...el.classList].filter((c) => !c.startsWith('is-')).join('.') || el.tagName.toLowerCase()
+        if (ratio < 3) found.add(`${name} ${ratio.toFixed(1)}`)
+      }
+      return { judged: seen, under: [...found].sort() }
+    })
+    expect(judged, 'control: the page draws edges to judge').toBeGreaterThan(10)
+    expect(
+      under.map((u) => `${look} ${u}`),
+      'edges under 3 to 1, against the list of those that stand today',
+    ).toEqual(DRAWN_KNOWN.filter((k) => k.startsWith(`${look} `)))
   })
 }
 
@@ -1062,6 +1156,80 @@ test.describe('on a touch screen at 1440', () => {
     expect(saidTop, 'the disclosure sits on a second row, under the sentence').toBeGreaterThan(iconTop + 4)
   })
 })
+
+/* THE DESK BEGINS AT 640: a half-width window with a mouse draws controls at their desk size, and a
+ * coarse pointer keeps its finger sizes at every width. `test.use` sizes the page, since
+ * `setViewport` counts a width under 768 as a phone. */
+for (const { width, touch, pointer, heights } of [
+  { width: 640, touch: false, pointer: 'a mouse', heights: [28, 34, 40] },
+  { width: 720, touch: false, pointer: 'a mouse', heights: [28, 34, 40] },
+  { width: 720, touch: true, pointer: 'a finger', heights: [40, 42, 46] },
+]) {
+  test.describe(`at ${width} with ${pointer}`, () => {
+    test.use({ hasTouch: touch, viewport: { width, height: 900 } })
+
+    test(`a button is ${touch ? "a finger's" : "the desk's"} height at ${width} with ${pointer}`, async ({ page }) => {
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer is not the one this case names').toBe(touch)
+      const drawnHeights = await page.evaluate(() =>
+        ['bn-btn bn-btn-sm', 'bn-btn', 'bn-btn bn-btn-lg'].map((className) => {
+          const button = document.createElement('button')
+          button.className = className
+          button.textContent = 'Press'
+          document.body.append(button)
+          const height = button.offsetHeight
+          button.remove()
+          return height
+        }),
+      )
+      expect(drawnHeights, 'the small, the plain and the large button').toEqual(heights)
+
+      /* A place is no finger size: the gap above a page's title stays with the page's side inset, narrow below 768. */
+      const pageTop = await page.evaluate(() => {
+        const probe = document.createElement('div')
+        probe.style.height = 'var(--bn-page-top)'
+        document.body.append(probe)
+        const height = probe.offsetHeight
+        probe.remove()
+        return height
+      })
+      expect(pageTop, `--bn-page-top at ${width}`).toBe(16)
+
+      /* A screen's own press block and a kit thumb row each have a finger block of their own: one of each sheet. */
+      const own = await page.evaluate(() => {
+        const draw = <T>(html: string, read: (el: HTMLElement) => T): T => {
+          const host = document.createElement('div')
+          host.innerHTML = html
+          document.body.append(host)
+          const value = read(host.querySelector<HTMLElement>('[data-probe]')!)
+          host.remove()
+          return value
+        }
+        const height = (html: string) => draw(html, (el) => el.offsetHeight)
+        const floor = (html: string) => draw(html, (el) => parseFloat(getComputedStyle(el).minHeight) || 0)
+        const press = (className = '') => `<button class="bn-btn ${className}" data-probe>Press</button>`
+        return {
+          'the paid read foot': height(`<div class="runs-composer-foot">${press()}</div>`),
+          'a Capture press': height(`<div class="capture-section">${press()}</div>`),
+          'the Runs back press': height(press('runs-back')),
+          'the re-check foot': height(`<div class="review-recheck-foot">${press()}</div>`),
+          'a Review chip': height('<button class="review-chip" data-probe>Chip</button>'),
+          'a kit list row floor': floor('<div class="bn-list-row" data-probe>Row</div>'),
+          'a kit data link floor': floor('<a class="bn-datalink" href="#/gallery" data-probe>Link</a>'),
+        }
+      })
+      const press = touch ? 40 : 34
+      expect(own, 'the presses and rows with a finger block of their own').toEqual({
+        'the paid read foot': press,
+        'a Capture press': press,
+        'the Runs back press': press,
+        'the re-check foot': press,
+        'a Review chip': touch ? 40 : 30,
+        'a kit list row floor': touch ? 48 : 0,
+        'a kit data link floor': touch ? 40 : 0,
+      })
+    })
+  })
+}
 
 /* THE PHONE CHROME'S OWN SEAM MOVED TO 640, NOT 768 (owner ruling, the shell lane: 720 gets the
  * DESKTOP rail, docs/DESIGN.md's "640 the phone/tablet seam"). Two of the kit's own rules
@@ -1172,57 +1340,142 @@ test('a section inside a layer is an h3, and on the page an h2', async ({ page }
   await page.keyboard.press('Escape')
 })
 
-/* AXE ON THE KIT, AT BOTH ENDS AND IN BOTH THEMES. What is left is listed by selector and by the
-   lane that owns the fix — a shrinking list, never a pinned count. A violation not listed fails.
-   A listed entry that matches nothing in any of the four runs fails too, so the list only
-   shrinks: take the entry out in the commit that fixes it. */
-const AXE_KNOWN: readonly { readonly rule: string; readonly selector: string; readonly owner: string; readonly why: string }[] = [
-  {
-    rule: 'color-contrast',
-    selector: '.bn-set-op-danger > .bn-set-op-detail',
-    owner: 'the Manage box danger rows',
-    why: 'the detail is danger red at 0.8 opacity, under 4.5:1 in dark. The same rows draw it in Manage box today; the kit page is the first place axe reads it. Fixing it moves a pixel of Manage box, which the move into the kit was ruled not to do.',
-  },
+/* EVERY LAYER AND MESSAGE THE PAGE OFFERS. They are found by what a press says about itself, so a new one is read
+ * with no edit here. A layer opened from inside a layer is found the same way. */
+const OPENERS =
+  'main [data-kit-open], main [aria-haspopup]:not(:disabled, [aria-disabled="true"]), main [data-float-door], main [data-kit-answer]'
+const OPENED = '[data-bn-overlay], [data-history-float], .bn-pick-panel'
+
+/** Open each in turn and hand it to `read`. `keep` picks the presses of one case, so that no case holds them all.
+ *  Returns the presses that say they open a layer and open none. */
+async function everyOpened(
+  page: Page,
+  read: (where: string, include: string[][]) => Promise<void>,
+  keep: (at: number) => boolean,
+): Promise<string[]> {
+  await answerPriceReads(page)
+  const dead: string[] = []
+  const layers = page.locator(OPENED)
+  const openers = page.locator(OPENERS)
+  const total = await openers.count()
+  expect(total, 'control: the page offers layers to open').toBeGreaterThan(10)
+  for (let i = 0; i < total; i++) {
+    if (!keep(i)) continue
+    const opener = openers.nth(i)
+    const where = await opener.evaluate(
+      (el) => el.getAttribute('data-kit-open') ?? el.getAttribute('data-kit-answer') ?? el.getAttribute('aria-label') ?? el.textContent ?? '',
+    )
+    const answer = (await opener.getAttribute('data-kit-answer')) !== null
+    /* A list takes the room beside its press, and one with little room scrolls. From the middle of the window it
+     * has its full height, wherever the press before left the page. */
+    await opener.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await opener.click()
+    await settleMotion(page)
+    if (answer) {
+      await read(where, [['[data-specimen="status-slot"]']])
+      continue
+    }
+    if ((await layers.count()) === 0) {
+      dead.push(where)
+      continue
+    }
+    /* A price card is read once its own reads have answered. */
+    await expect(page.locator('[data-history-float]:not([data-state="ready"])')).toHaveCount(0)
+    await settleAnimations(page)
+    await read(where, [[OPENED]])
+    const inner = page.locator('[data-bn-overlay] :is([data-kit-open], [aria-haspopup]:not(:disabled))')
+    const nested = await inner.count()
+    for (let j = 0; j < nested; j++) {
+      const before = await layers.count()
+      await inner.nth(j).click()
+      await expect(layers, `${where}: the press inside it opened nothing`).toHaveCount(before + 1)
+      await settleMotion(page)
+      await read(`${where} > ${j}`, [[OPENED]])
+      await page.keyboard.press('Escape')
+      await expect(layers).toHaveCount(before)
+    }
+    await page.keyboard.press('Escape')
+    await expect(layers, `${where}: Escape left it open`).toHaveCount(0)
+  }
+  return dead
+}
+
+/* AXE ON THE KIT, IN EVERY LOOK, AT REST AND WITH EACH LAYER OPEN. What fails today is listed by look and selector
+   with its reason. A violation not listed fails. A listed entry that matches nothing in its look fails too, so the
+   list only shrinks: take the entry out in the commit that fixes it. */
+/** `where` is "at rest", or the press that opened the layer. */
+type Known = { readonly look: string; readonly where: string; readonly rule: string; readonly selector: string; readonly why: string }
+
+const listed = (looks: readonly string[], where: string, rule: string, selectors: readonly string[], why: string): Known[] =>
+  looks.flatMap((look) => selectors.map((selector) => ({ look, where, rule, selector, why })))
+
+const AXE_KNOWN: readonly Known[] = [
+  ...['SetAnyAny', 'empty-pick'].flatMap((where) =>
+    listed(
+      THEMES.map((t) => t.id),
+      where,
+      'aria-required-children',
+      [where === 'empty-pick' ? '#kit-empty-pick-list' : '-list'],
+      "a pick list with no choices is a listbox with no option; a change to the kit's PickPanel mends it",
+    ),
+  ),
+  ...['popover', 'sheet'].flatMap((where) =>
+    listed(
+      THEMES.map((t) => t.id),
+      where,
+      'aria-required-children',
+      ['.bn-popover'],
+      "the specimen's menu holds rows with no menu item role; a change to the kit page mends it",
+    ),
+  ),
+  ...['Volcanion', 'Gardevoir ex', 'Charizard'].flatMap((card) =>
+    listed(
+      ['light', 'dark'],
+      `Price History for ${card}`,
+      'color-contrast',
+      ['.hfloat-quiet'],
+      'the price card says a price is missing in ink-4, the tone for drawings, under 4.5:1',
+    ),
+  ),
 ]
 
-test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is listed with its owner', async ({ page }) => {
-  test.setTimeout(90_000)
-  const seen = new Set<number>()
-  const unlisted: string[] = []
-  for (const theme of ['light', 'dark'] as const) {
-    for (const width of [390, 1440]) {
-      if (phoneOff(width)) continue
-      await setViewport(page, { width, height: 900 })
-      await setTheme(page, theme)
-      await addAxe(page)
-      /* two states: the page at rest, and the page with a layer open over it (a layer is
-         portalled to <body>, so it is audited with the page, landmarks and all) */
-      for (const state of ['rest', 'layer'] as const) {
-        const opener = page.locator('[data-kit-open="sheet"]')
-        if (state === 'layer') {
-          await opener.scrollIntoViewIfNeeded()
-          await opener.click()
-          await expect(page.locator('[data-bn-overlay="sheet"]')).toBeVisible()
-          await settleMotion(page)
+/** Part 0 is the page at rest. Parts 1 to `SHARES` each open one share of the layers. */
+const SHARES = 6
+
+for (const { id: look } of THEMES) {
+  for (const width of [1440, 820]) {
+    for (let part = 0; part <= SHARES; part++) {
+      const what = part === 0 ? 'the page at rest' : `layers, share ${part} of ${SHARES}`
+      test(`axe finds nothing on the kit but what is listed: ${what} (${look}, ${width})`, async ({ page }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await setViewport(page, { width, height: 900 })
+        await wear(page, look)
+        await addAxe(page)
+        const seen = new Set<number>()
+        const unlisted = new Set<string>()
+        const opened = new Set<string>()
+        const read = async (where: string, include: string[][]) => {
+          const from = where.split(' > ')[0]!
+          opened.add(from)
+          const { violations } = await runAxe(page, include, { resultTypes: ['violations'] })
+          for (const v of violations) {
+            const at = AXE_KNOWN.findIndex((k) => k.look === look && k.where === from && k.rule === v.rule && v.target.includes(k.selector))
+            if (at >= 0) seen.add(at)
+            else unlisted.add(`${where}: ${v.rule} ${v.target}`)
+          }
         }
-        const layer = (await page.locator('[data-bn-overlay]').count()) > 0 ? [['[data-bn-overlay]']] : []
-        const { violations } = await runAxe(page, [['main[data-bn-page]'], ...layer], { resultTypes: ['violations'] })
-        for (const v of violations) {
-          const at = AXE_KNOWN.findIndex((k) => k.rule === v.rule && v.target.includes(k.selector))
-          if (at >= 0) seen.add(at)
-          else unlisted.push(`${theme} ${width} ${state}: ${v.rule} ${v.target}`)
+        if (part === 0) await read('at rest', [['main[data-bn-page]']])
+        else {
+          const dead = await everyOpened(page, read, (at) => at % SHARES === part - 1)
+          expect(dead, 'presses that say they open a layer and open none').toEqual([])
         }
-        if (state === 'layer') {
-          await page.keyboard.press('Escape')
-          await expect(page.locator('[data-bn-overlay="sheet"]')).toHaveCount(0)
-        }
-      }
+        expect([...unlisted], `axe violations nobody owns:\n${[...unlisted].join('\n')}`).toEqual([])
+        const stale = AXE_KNOWN.filter((k, at) => k.look === look && opened.has(k.where) && !seen.has(at)).map((k) => `${k.where}: ${k.rule} ${k.selector}`)
+        expect(stale, 'listed violations that are gone: take them off the list').toEqual([])
+      })
     }
   }
-  expect(unlisted, `axe violations nobody owns:\n${unlisted.join('\n')}`).toEqual([])
-  const stale = AXE_KNOWN.filter((_, i) => !seen.has(i)).map((k) => `${k.selector} (${k.owner})`)
-  expect(stale, 'listed violations that are gone: take them off the list').toEqual([])
-})
+}
 
 test('Mark sold is the same icon-only accent button and the same width on every row', async ({ page }) => {
   /* OWNER RULING (card-detail spec): one control, no chosen copy, an icon with no visible words (the accessible name stays). Read as computed style so a
@@ -1302,14 +1555,18 @@ test('the sample of a refused write shows its refusal, never an app fault', asyn
   await expect(notice).toContainText(/refused/i)
 })
 
-test('the price history card sample draws a chart when the store has never held its made-up cards', async ({ page }) => {
-  /* What the real routes answer for a SKU no card has carried. */
+/** What the real routes answer for a SKU no card has carried, as the sample's made-up cards are. */
+async function answerPriceReads(page: Page): Promise<void> {
   await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) =>
     route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'sku_unknown', message: 'No card in this store has ever carried SKU GALLERY-1.' } }) }),
   )
   await page.route(/\/pipeline\/price-facts/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sku: 'GALLERY-1', name: null, at: null, through: null, prices: null, shelf: null, days: [], facts: {} }) }),
   )
+}
+
+test('the price history card sample draws a chart when the store has never held its made-up cards', async ({ page }) => {
+  await answerPriceReads(page)
   await page.locator('[data-float-row="1"] [data-float-price]').click()
   const card = page.locator('[data-history-float]')
   await expect(card).toHaveAttribute('data-state', 'ready')
@@ -1485,3 +1742,377 @@ for (const off of ['aria-disabled', 'disabled']) {
     }
   })
 }
+
+/* EVERY PART THE KIT EXPORTS IS ON THE PAGE. The exports and their props are read from the kit's own source by
+ * TypeScript's checker, and what the page draws is read from React's own tree under `Gallery`, by the identity of
+ * each function, so no name in the page's text counts as a drawing. */
+
+/** A component that cannot stand alone as a specimen, by name, with the reason. An entry that the page does draw,
+ *  or that the kit no longer exports, fails. */
+const NOT_ALONE: Readonly<Record<string, string>> = {
+  Toaster: "the app's one toast stack, mounted once by the app; a second would draw every toast twice",
+  SheetHost: 'the mount point for the sheets that screens register; it draws nothing of its own',
+}
+
+/** The parts that hold words a person or the server typed, which have no bound on their length. */
+const HOLDS_THEIR_WORDS = ['BoxLabel', 'CardLine', 'EmptyState', 'Notice', 'ProductLink', 'Refusal', 'Select', 'Tile']
+
+const LISTS_FROM_THE_STORE = ['CardPicker', 'PickPanel', 'SectionPicker', 'Select']
+
+type Part = { readonly name: string; readonly file: string; readonly states: readonly string[] }
+
+let partsRead: Part[] | undefined
+function kitParts(): Part[] {
+  if (partsRead !== undefined) return partsRead
+  const app = fileURLToPath(new URL('..', import.meta.url))
+  const config = ts.parseJsonConfigFileContent(ts.readConfigFile(`${app}tsconfig.json`, (f) => ts.sys.readFile(f)).config, ts.sys, app)
+  const files = readdirSync(`${app}src/kit`)
+    .filter((f) => /\.tsx?$/.test(f) && !f.includes('.specimens.'))
+    .map((f) => `${app}src/kit/${f}`)
+  const program = ts.createProgram([...files, `${app}node_modules/vite/client.d.ts`], config.options)
+  const checker = program.getTypeChecker()
+  const found = new Map<ts.Symbol, Part>()
+  for (const file of files) {
+    const module = checker.getSymbolAtLocation(program.getSourceFile(file)!)
+    if (module === undefined) continue
+    for (const exported of checker.getExportsOfModule(module)) {
+      const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported
+      const declared = symbol.valueDeclaration
+      /* A component is a PascalCase value that can be called: a hook starts lower case, a constant is all capitals
+         or cannot be called, and a type has no value. */
+      if (declared === undefined || !/^[A-Z].*[a-z]/.test(symbol.name)) continue
+      /* A context is a constant, though React lets it be called. */
+      const made = ts.isVariableDeclaration(declared) ? declared.initializer : undefined
+      if (made !== undefined && ts.isCallExpression(made) && made.expression.getText().endsWith('createContext')) continue
+      const call = checker.getTypeOfSymbolAtLocation(symbol, declared).getCallSignatures()[0]
+      if (call === undefined) continue
+      const props = call.getParameters()[0]
+      const states: string[] = []
+      for (const prop of props === undefined ? [] : checker.getPropertiesOfType(checker.getTypeOfSymbolAtLocation(props, declared))) {
+        const type = checker.getTypeOfSymbolAtLocation(prop, declared)
+        const members = type.isUnion() ? type.types : [type]
+        if (prop.name === 'disabled') states.push('off')
+        if (prop.name === 'busy') states.push('busy')
+        if (prop.name === 'busy' && members.some((m) => m.isStringLiteral() && m.value === 'queued')) states.push('queued')
+        if (prop.name === 'pending') states.push('pending')
+        if (prop.name === 'pressed') states.push('pressed')
+        if (prop.name === 'failure') states.push('refused')
+        if (prop.name === 'value' && members.some((m) => (m.flags & ts.TypeFlags.Null) !== 0)) states.push('no value')
+        /* A list a screen types out is never empty; these parts draw a list that the store fills. */
+        if (LISTS_FROM_THE_STORE.includes(symbol.name) && (prop.name === 'options' || prop.name === 'sections')) states.push(`empty ${prop.name}`)
+      }
+      if (HOLDS_THEIR_WORDS.includes(symbol.name)) states.push('long words')
+      found.set(symbol, { name: symbol.name, file: `/${declared.getSourceFile().fileName.slice(app.length)}`, states })
+    }
+  }
+  partsRead = [...found.values()].sort((a, b) => a.name.localeCompare(b.name))
+  return partsRead
+}
+
+/** Add to `seen`, by part name, the states of the instances the page draws right now. */
+async function collect(page: Page, parts: readonly Part[], seen: Map<string, Set<string>>): Promise<void> {
+  const now = await page.evaluate(async ([wanted, long]) => {
+    type Fiber = { type: unknown; child: Fiber | null; sibling: Fiber | null; return: Fiber | null; memoizedProps: Record<string, unknown>; stateNode: { current: Fiber } }
+    const load = async (file: string) => (await import(file)) as Record<string, unknown>
+    const names = new Map<unknown, string>()
+    for (const part of wanted) names.set((await load(part.file))[part.name], part.name)
+    const gallery = (await load('/src/Gallery.tsx')).Gallery
+    const main = document.querySelector('main[data-bn-page]')!
+    let fiber = (main as unknown as Record<string, Fiber>)[Object.keys(main).find((k) => k.startsWith('__reactFiber$'))!]!
+    while (fiber.return !== null) fiber = fiber.return
+    let top: Fiber | null = null
+    const find: Fiber[] = [fiber.stateNode.current]
+    while (top === null && find.length > 0) {
+      const at = find.pop()!
+      if (at.type === gallery) top = at
+      else for (let c = at.child; c !== null; c = c.sibling) find.push(c)
+    }
+    const words = (value: unknown, depth: number): number => {
+      if (typeof value === 'string') return value.length
+      if (depth > 4 || value === null || typeof value !== 'object') return 0
+      return Math.max(0, ...Object.entries(value).map(([key, v]) => (key.startsWith('_') || key === 'className' || key === 'src' ? 0 : words(v, depth + 1))))
+    }
+    const out: [string, string[]][] = []
+    const walk: Fiber[] = top === null ? [] : [top]
+    while (walk.length > 0) {
+      const at = walk.pop()!
+      for (let c = at.child; c !== null; c = c.sibling) walk.push(c)
+      const name = names.get(at.type)
+      if (name === undefined) continue
+      const p = at.memoizedProps
+      const states: string[] = []
+      if (p.disabled === true) states.push('off')
+      if (p.busy !== undefined && p.busy !== false) states.push(p.busy === 'queued' ? 'queued' : 'busy')
+      if (p.pending === true) states.push('pending')
+      if (p.pressed === true) states.push('pressed')
+      if (p.failure !== undefined && p.failure !== null) states.push('refused')
+      if (p.value === null) states.push('no value')
+      for (const list of ['options', 'sections']) {
+        const value = p[list]
+        if (Array.isArray(value) && value.length === 0) states.push(`empty ${list}`)
+      }
+      if (long.includes(name) && words(p, 0) >= 60) states.push('long words')
+      out.push([name, states])
+    }
+    return out
+  }, [parts, HOLDS_THEIR_WORDS] as const)
+  for (const [name, states] of now) {
+    const had = seen.get(name) ?? new Set<string>()
+    for (const state of states) had.add(state)
+    seen.set(name, had)
+  }
+}
+
+/** The walk of the page is made once, in this many cases, so that no case holds it all. */
+const WALKS = 3
+
+/** Add to `seen` what one share of the walk draws. All the shares together are the page at rest, each layer it
+ *  opens, and each press on a specimen that holds a state behind a press. */
+async function walkShare(page: Page, parts: readonly Part[], seen: Map<string, Set<string>>, share: number): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await collect(page, parts, seen)
+  /* The lists and the price cards are one part each, so one of each shows every component they hold. */
+  const repeated = await page.locator(OPENERS).evaluateAll((els) => {
+    const had = new Set<string>()
+    return els.map((el) => {
+      const kind = el.hasAttribute('data-float-door') ? 'door' : el.getAttribute('aria-haspopup') === 'listbox' ? 'list' : null
+      const again = kind !== null && had.has(kind)
+      if (kind !== null) had.add(kind)
+      return again
+    })
+  })
+  const dead = await everyOpened(page, () => collect(page, parts, seen), (at) => at % WALKS === share && repeated[at] !== true)
+  expect(dead, 'presses that say they open a layer and open none').toEqual([])
+  if (share > 0) return
+  const rows = page.locator('[data-specimen="SettingsGroup and SettingsOp"]')
+  await rows.getByRole('button', { name: /Write that refuses/ }).click()
+  await collect(page, parts, seen)
+  await expect(rows.locator('.bn-notice')).toBeVisible()
+  await collect(page, parts, seen)
+  await rows.getByRole('button', { name: /Rename/ }).first().click()
+  await collect(page, parts, seen)
+  await page.locator('[data-kit-open="busy-confirm"]').click()
+  await page.locator('[data-bn-overlay]').getByRole('button', { name: 'Delete 3 cards' }).click()
+  await collect(page, parts, seen)
+}
+
+test.describe('the parts of the kit', () => {
+  /* The two checks read what the walk's cases saw, so all of them run in order in one worker. */
+  test.describe.configure({ mode: 'serial' })
+  const seen = new Map<string, Set<string>>()
+  const walked = new Set<number>()
+
+  /* Reading the kit's types takes seconds, so it is a hook's work and not a part of each case's time. */
+  test.beforeAll(() => {
+    kitParts()
+  })
+
+  for (let share = 0; share < WALKS; share++) {
+    test(`the page is walked for its parts, share ${share + 1} of ${WALKS}`, async ({ page }) => {
+      await walkShare(page, kitParts(), seen, share)
+      expect([...seen.keys()], 'control: the page tree was read').toContain('Button')
+      walked.add(share)
+    })
+  }
+
+  test('every component the kit exports is drawn on the page', () => {
+    expect(walked.size, 'control: the whole walk ran; run this case with the walk cases').toBe(WALKS)
+    const parts = kitParts()
+    expect(parts.length, 'control: the kit source was read').toBeGreaterThan(40)
+    const missing = parts.filter((p) => !seen.has(p.name) && NOT_ALONE[p.name] === undefined).map((p) => `${p.name} (${p.file})`)
+    expect(missing, 'kit components with no specimen on #/gallery').toEqual([])
+    const stale = Object.keys(NOT_ALONE).filter((name) => seen.has(name) || !parts.some((p) => p.name === name))
+    expect(stale, 'listed as not drawable alone, yet drawn or gone: take them off the list').toEqual([])
+  })
+
+  test('every state a part can take from its props is drawn', () => {
+    expect(walked.size, 'control: the whole walk ran; run this case with the walk cases').toBe(WALKS)
+    const parts = kitParts()
+    expect(parts.flatMap((p) => p.states), 'control: the props were read').toContain('queued')
+    const missing = parts
+      .filter((p) => seen.has(p.name))
+      .flatMap((p) => p.states.filter((state) => !seen.get(p.name)!.has(state)).map((state) => `${p.name}: ${state}`))
+    expect(missing, 'states a part can take that the page never draws').toEqual([])
+  })
+})
+
+/* HOVER AND FOCUS ARE HELD STILL ON THE PAGE, as `data-force-state` already holds a pressed one. A part has the
+ * state when the real pointer or keyboard changes its paint; the held specimen then paints exactly that. */
+const POINTED = ['.bn-btn', '.bn-icon-btn', '.bn-chip', '.bn-seg-item', '.bn-input', '[aria-haspopup="listbox"]', '.bn-hidetoggle']
+
+/* The parts whose first instance on the page does not stand for them: a variant, a tone, or a part that answers only
+ * inside its own surface. Each is read in its own held specimen, which is its own plain twin with the hold taken off. */
+type HeldPart = { readonly specimen: string; readonly part: string; readonly only?: 'hover' | 'focus' }
+const HELD_PARTS: readonly HeldPart[] = [
+  ...['default', 'primary', 'ghost', 'quiet', 'danger', 'danger-solid', 'ok', 'tint'].map((v) => ({ specimen: `button-${v}`, part: '.bn-btn' })),
+  { specimen: 'icon-button-danger', part: '.bn-icon-btn' },
+  { specimen: 'sort-header-grid', part: '.bn-sortth-grid' },
+  { specimen: 'textarea', part: '.bn-textarea' },
+  { specimen: 'checkbox', part: 'input[type="checkbox"]', only: 'focus' },
+  { specimen: 'card-picker', part: '.bn-set-picker-card', only: 'hover' },
+  { specimen: 'tab', part: '.bn-tab[aria-selected="false"]' },
+  { specimen: 'menu-item', part: '.bn-menu-item' },
+  { specimen: 'menu-item-danger', part: '.bn-menu-item-danger' },
+  { specimen: 'list-row', part: '.bn-list-row' },
+  { specimen: 'table-row', part: 'tbody tr', only: 'hover' },
+  { specimen: 'tile-act', part: '.bn-tile-act' },
+  { specimen: 'toast-close', part: '.bn-toast-close' },
+  { specimen: 'receipt', part: '.bn-receipt .bn-btn' },
+  { specimen: 'setting-row-danger', part: '.bn-set-op-danger' },
+  { specimen: 'clear-all', part: '.bn-filterchips-clear' },
+  { specimen: 'unread-line', part: '.bn-unread button' },
+]
+
+for (const state of ['hover', 'focus'] as const) {
+  test(`each part that answers ${state} is drawn held in that state`, async ({ page }) => {
+    const paint = (el: Element) => {
+      const s = getComputedStyle(el)
+      return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow, s.outlineStyle, s.outlineColor, s.filter, s.textDecorationLine].join(' | ')
+    }
+    /* The hold is a rule of its own, after the kit's. A hold written into the kit's selector leaves a check that
+     * drops the pointer state from it, as the cursor spec does, matching the held copies alone. */
+    const holds = await page.evaluate((held) => {
+      let count = 0
+      const alone: string[] = []
+      const walk = (parent: CSSStyleSheet | CSSGroupingRule) => {
+        const rules = Array.from(parent.cssRules)
+        for (const [at, rule] of rules.entries()) {
+          if ('cssRules' in rule) walk(rule as CSSGroupingRule)
+          if (!(rule instanceof CSSStyleRule) || !rule.selectorText.includes(`[data-force-state="${held}"]`)) continue
+          count += 1
+          const own = rules[at - 1]
+          const kept = own instanceof CSSStyleRule && own.selectorText.includes(`:${held}`) && !own.selectorText.includes('[data-force-state') && own.style.cssText === rule.style.cssText
+          if (!kept) alone.push(rule.selectorText)
+        }
+      }
+      for (const sheet of Array.from(document.styleSheets)) {
+        try {
+          walk(sheet)
+        } catch {
+          continue
+        }
+      }
+      return { count, alone }
+    }, state)
+    expect(holds.count, `control: the page holds some ${state} rule`).toBeGreaterThan(2)
+    expect(holds.alone, `held ${state} rules with no rule of the kit's own, as written, before them`).toEqual([])
+    const faults: string[] = []
+    let answered = 0
+    for (const part of POINTED) {
+      const plain = page.locator(`main [data-kit-section] ${part}:not([data-force-state] *, :disabled, [aria-disabled="true"], [aria-pressed="true"])`).first()
+      await plain.scrollIntoViewIfNeeded()
+      await page.mouse.move(0, 0)
+      await settleAnimations(page)
+      const rest = await plain.evaluate(paint)
+      if (state === 'hover') await plain.hover()
+      else await plain.evaluate((el) => (el as HTMLElement).focus({ focusVisible: true } as FocusOptions))
+      await settleAnimations(page)
+      const real = await plain.evaluate(paint)
+      await plain.evaluate((el) => (el as HTMLElement).blur())
+      await page.mouse.move(0, 0)
+      if (real === rest) continue
+      answered += 1
+      const classes = await plain.evaluate((el) => el.className)
+      const held = page.locator(`main [data-force-state="${state}"] ${part}[class="${classes}"]`).first()
+      if ((await held.count()) === 0) {
+        faults.push(`${part}: no specimen holds it`)
+        continue
+      }
+      await settleAnimations(page)
+      const drawn = await held.evaluate(paint)
+      if (drawn !== real) faults.push(`${part}: the held specimen paints ${drawn}, the real ${state} paints ${real}`)
+    }
+    expect(answered, `control: some part answers ${state}`).toBeGreaterThan(2)
+    expect(faults, `${state} states the page does not hold`).toEqual([])
+  })
+}
+
+/** The held parts are read in this many cases a state, so that no case holds them all. */
+const HELD_SHARES = 3
+
+for (const state of ['hover', 'focus'] as const) {
+  for (let share = 0; share < HELD_SHARES; share++) {
+    test(`each part that answers ${state} is drawn held in that state: in its own specimen, share ${share + 1} of ${HELD_SHARES}`, async ({ page }) => {
+      const faults: string[] = []
+      /* A part's paint is its own and its children's: a row or a column head paints a box inside it. */
+      const paintAll = (el: Element) =>
+        [el, ...el.querySelectorAll('*')]
+          .map((one) => {
+            const s = getComputedStyle(one)
+            return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow, s.outlineStyle, s.outlineColor, s.filter, s.textDecorationLine].join(' | ')
+          })
+          .join(' / ')
+      for (const { specimen, part, only } of HELD_PARTS.filter((_, at) => at % HELD_SHARES === share)) {
+        if (only !== undefined && only !== state) continue
+        const holder = page.locator(`main [data-specimen="held-${specimen}"] [data-force-state="${state}"]`)
+        if ((await holder.locator(part).count()) === 0) {
+          faults.push(`held-${specimen}: no specimen holds ${part}`)
+          continue
+        }
+        const wrapper = (await holder.elementHandle())!
+        const target = (await holder.locator(part).first().elementHandle())!
+        await target.scrollIntoViewIfNeeded()
+        await page.mouse.move(0, 0)
+        await settleAnimations(page)
+        const drawn = await target.evaluate(paintAll)
+        await wrapper.evaluate((el) => el.removeAttribute('data-force-state'))
+        await settleAnimations(page)
+        const rest = await target.evaluate(paintAll)
+        if (state === 'hover') await target.hover()
+        else await target.evaluate((el) => (el as HTMLElement).focus({ focusVisible: true } as FocusOptions))
+        await settleAnimations(page)
+        const real = await target.evaluate(paintAll)
+        await target.evaluate((el) => (el as HTMLElement).blur())
+        await page.mouse.move(0, 0)
+        await wrapper.evaluate((el, was) => (el as Element).setAttribute('data-force-state', was), state)
+        if (real === rest) faults.push(`held-${specimen}: the real ${state} of ${part} paints as at rest`)
+        else if (drawn !== real) faults.push(`held-${specimen}: the held specimen paints ${drawn}, the real ${state} paints ${real}`)
+      }
+      expect(faults, `${state} states the page does not hold`).toEqual([])
+    })
+  }
+}
+
+test('each specimen says in one line what is drawn', async ({ page }) => {
+  const specimens = page.locator('main :is([data-specimen], .kit-spec)')
+  expect(await specimens.count(), 'control: the specimens were found').toBeGreaterThan(20)
+  const faults = await specimens.evaluateAll((els) =>
+    els.flatMap((el) => {
+      const name = el.getAttribute('data-specimen') ?? el.querySelector('.bn-label')?.textContent ?? '?'
+      const lines = el.querySelectorAll(':scope > [data-specimen-says]')
+      if (lines.length !== 1) return [`${name}: ${lines.length} lines of words`]
+      if (lines[0] !== el.lastElementChild) return [`${name}: its words are not under it`]
+      return (lines[0]!.textContent ?? '').trim().split(/\s+/).length < 3 ? [`${name}: says nothing`] : []
+    }),
+  )
+  expect(faults, 'specimens with no line under them that says what is drawn').toEqual([])
+  /* A line that counts or names what is drawn says what is there. */
+  await expect
+    .soft(page.locator('main [data-specimen="held-button"] > [data-specimen-says]'), 'the specimen draws the one page Undo button')
+    .toHaveText('The page Undo button held in hover, then in focus.')
+  const meant = await page.locator('main [data-specimen="icon-meanings"] .kit-meaning').count()
+  expect(meant, 'control: the meanings were listed').toBeGreaterThan(10)
+  await expect
+    .soft(page.locator('main [data-specimen="icon-meanings"] > [data-specimen-says]'), 'only some icons have a written meaning')
+    .toHaveText(`${meant} of these icons have a written meaning, listed here.`)
+  await expect
+    .soft(page.locator('main [data-kit-section="held"] .bn-section-lede'), 'the section holds parts, and claims no more than that')
+    .toHaveText('Parts that answer the pointer or the keyboard, held still: hover first, then focus.')
+})
+
+test("the page's own words hold no file name, record number, date or history", async ({ page }) => {
+  const prose = await page
+    .locator('main :is(.bn-section-lede, .bn-page-lede, .kit-spec-label, .kit-spec-note, [data-specimen-says], [data-specimen] > .bn-label)')
+    .allTextContents()
+  expect(prose.length, 'control: the words were read').toBeGreaterThan(20)
+  const banned: [string, RegExp][] = [
+    ['a file name', /[\w-]+\.(tsx?|jsx?|css|md|json|py|mjs)\b|\bdocs\//],
+    ['a record number', /\b(D|DEBT|UXR?|UN|FLT|[FS])-?\d+\b|\bD-[a-z]+(-[a-z]+)+\b/],
+    ['a date', /\b\d{4}-\d{2}-\d{2}\b|\b(January|February|March|April|June|July|August|September|October|November|December) \d/],
+    ['history', /\b(used to|no longer|until now|previously|owner's ruling|was (deleted|removed|renamed))\b/i],
+  ]
+  const faults = prose.flatMap((line) => banned.filter(([, shape]) => shape.test(line)).map(([what]) => `${what}: ${line}`))
+  expect(faults, 'notes on the page that hold what a note may not').toEqual([])
+  const position = await page.locator('[data-kit-section="position"] .bn-section-lede').allTextContents()
+  expect(position.join(' '), 'the position bar draws no percentage, so its note promises none').not.toMatch(/percent/i)
+})

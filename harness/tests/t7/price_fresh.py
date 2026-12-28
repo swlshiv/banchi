@@ -65,7 +65,7 @@ from harness.tests.t7.common import (
 from harness.tests.t7.one_list_wire import _write_live
 from harness.tests.t7.send_markdown import _live_export_priced, _markdown_dir, send_portal, synced_home
 from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, routing, tcgcsv
-from server import capture_server, pipeline_routes, send_routes
+from server import capture_server, pipeline_routes, send_routes, tcg_session
 from store import clock, files, master
 from store.pricearchive import Bucket as ArchiveBucket
 from store.readings import KIND_RUN, Reading, Source, _source_key
@@ -534,6 +534,27 @@ def check_refresh_order_and_failure(checks: Checks) -> None:
         state = pipeline_routes.do_prices_refresh_state()
         checks.ok("skipped" not in state, "7. a press that ran answers no skip", json.dumps(state.get("skipped")))
 
+    with world(checks):
+        # a step the sign-in stopped names a later save, so Pricing knows of it after a reload
+        stopped_at = int(time.time())
+        pricerefresh.note_step("listings", False, at=stopped_at, code="tcg_session_expired", message="The sign-in ran out.")
+        pricerefresh.note_step("catalog", False, at=stopped_at, code="tcg_unreachable", message="No answer.")
+
+        def named(seconds):
+            tcg_session.record_saved(at=stopped_at + seconds)
+            steps = pipeline_routes.do_prices_refresh_state()["note"]["steps"]
+            return steps["listings"].get("signed_in_at"), steps["catalog"].get("signed_in_at")
+
+        # `world` sets the cookie as a real variable, which shadows the saved sign-in
+        checks.equal(named(60), (None, None), "8. a save that a sign-in set outside the app shadows is not named")
+        os.environ[envfile.FROM_FILE_ENV] = "TCGPLAYER_STORE_COOKIE"  # from here on, the cookie was read from `.env`
+        checks.equal(named(-3600), (None, None), "8. a sign-in saved before the step failed answers nothing")
+        later = named(60)
+        checks.equal(
+            later, (stopped_at + 60, None),
+            "8. a later save is named on the step the sign-in stopped, and on no other step",
+        )
+
 
 # ------------------------------------------------------------- the reading, and the daily job
 
@@ -652,6 +673,21 @@ def check_refresh_route(checks: Checks) -> None:
                         "11. a press inside the hold is taken where the trends note marks the live listings unread" if unread
                         else "11. and is refused where the note does not",
                     )
+
+                # A failed run holds nothing off. The note marks the listings read, so only the failure can let it in.
+                idle()
+                real_steps = pipeline_routes._prices_refresh_steps
+                pipeline_routes._prices_refresh_steps = lambda *_args: {"ok": False}
+                try:
+                    request(w.port, "POST", "/pipeline/prices/refresh", payload={"force": True})
+                    idle()
+                finally:
+                    pipeline_routes._prices_refresh_steps = real_steps
+                pricerefresh.preload(lambda: {"asked": 1, "skus": {}, "live_unread": False})
+                _state, body, _ = request(w.port, "GET", "/pipeline/prices/refresh")
+                checks.equal(json.loads(body or b"{}").get("state"), "failed", "11. control: the run before this press failed")
+                pressed, body, _ = request(w.port, "POST", "/pipeline/prices/refresh", payload={})
+                checks.equal(pressed, 202, "11. a press with no `force` after a failed run is taken, not held off")
         finally:
             w.stub["gate"].set()
             try:
@@ -1664,11 +1700,20 @@ def check_refused_refresh_sends_nothing(checks: Checks) -> None:
             if saved is not None:
                 os.environ["TCGPLAYER_STORE_COOKIE"] = saved
         code, text = _refused(outcome)
-        checks.equal(code, "prices_stale", "2a. with no cookie the refresh cannot run: the send refuses with `prices_stale`")
+        checks.equal(code, "tcg_cookie_missing", "2a. with no cookie the refresh cannot run: the send keeps the sign-in's own code")
         checks.ok(text.startswith("Nothing was sent"), "2a. the refusal opens `Nothing was sent`", text[:300])
         checks.equal(len(calls), 1, "2a. the refresh was asked once")
         checks.equal(_pushed(portal), [], "2a. and no pricing upload reached TCGplayer")
         checks.equal(_receipt_dirs(), [], "2a. and no receipt was written")
+
+        portal["signed_out"] = True
+        outcome = _send_now(run)
+        portal["signed_out"] = False
+        code, text = _refused(outcome)
+        checks.equal(code, "tcg_session_expired", "2c. an expired sign-in stops the refresh: the send keeps the sign-in's own code")
+        checks.ok(text.startswith("Nothing was sent"), "2c. the refusal opens `Nothing was sent`", text[:300])
+        checks.equal(_pushed(portal), [], "2c. and no pricing upload reached TCGplayer")
+        checks.equal(_receipt_dirs(), [], "2c. and no receipt was written")
 
         with pricerefresh.refresh_lock() as held:
             checks.ok(held, "2b. the probe holds the refresh lock, as another process would")
@@ -1697,6 +1742,30 @@ def check_refused_refresh_sends_nothing(checks: Checks) -> None:
         checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2c. so the card is not matched unseen")
         checks.equal(_pushed(portal), [], "2c. and no pricing upload reached TCGplayer")
 
+    # A CHANGED CLAIM TAKES THE LISTING OFF TOO, and the refresh's join would give the card another unseen.
+    with send_portal() as portal, synced_home() as home:
+        run = _stale_run(checks, portal, home, [(3, 1, "Dunsparce", "120/159", "normal")])
+        _claim({"variant": "reverse_holo"})
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2h. the changed finish took the listing off (control)")
+        with _refresh_spy() as calls:
+            outcome = _send_now(run)
+        checks.equal(_refused(outcome)[0], "join_first", "2h. a stale export and a changed claim: the send is refused for the join")
+        checks.equal(len(calls), 0, "2h. before the refresh, which would join the run")
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2h. so the card is not matched unseen")
+        checks.equal(_pushed(portal), [], "2h. and no pricing upload reached TCGplayer")
+
+    # NO JOIN GIVES A CARD OF ANOTHER GAME A LISTING FROM THIS READ, so the refusal is not for it.
+    with send_portal() as portal, synced_home() as home:
+        cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno", "161", None)]
+        run = _stale_run(checks, portal, home, cards)
+        with Store().write() as snapshot:  # the saved read names the game the card was read under
+            snapshot.cache.put("3/1", {"name": "Dunsparce"}, "digest-3/1", "t7", game="pokemon")
+        _claim({"game": "misc"})
+        with _refresh_spy() as calls:
+            outcome = _send_now(run)
+        checks.ok(outcome[0] == "answer", "2i. a card changed to another game holds no send back", repr(outcome[1:])[:400])
+        checks.equal(set(_uploaded(portal)), {ARTICUNO_SKU}, "2i. and the other card goes alone")
+
     _join_answers_a_cleared_claim(checks)
 
 
@@ -1705,7 +1774,7 @@ def _claim(body: dict) -> None:
 
 
 def _waits() -> bool:
-    return "3/1" in resolve.emptied_waiting(Store().read())
+    return "3/1" in resolve.claim_waiting(Store().read())
 
 
 def _two_sets(path: Path) -> None:
@@ -1730,11 +1799,12 @@ def _join_answers_a_cleared_claim(checks: Checks) -> None:
     The newer export holds the card's number in two sets, or in none, so the join cannot bind it again. A card
     that never held a set hint keeps the run record's, so two sets queue only the card whose hint was cleared."""
     cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno", "161", None)]
-    for label, claim, warned, newest, reason in (
-        ("a set hint", {"set_hint": "SV09"}, None, _two_sets, "set_ambiguous"),
-        ("a finish", {"variant": "normal"}, None, _number_gone, "no_catalog_row"),
-        ("a rarity", {"rarity_claim": ["Common"]}, None, _number_gone, "no_catalog_row"),
-        ("a set hint under a standing warning", {"set_hint": "SV09"}, routing.LISTING_DISPUTED, _two_sets, None),
+    for label, claim, warned, newest, reason, waits_in in (
+        ("a set hint", {"set_hint": "SV09"}, None, _two_sets, "set_ambiguous", "review"),
+        ("a finish", {"variant": "normal"}, None, _number_gone, "no_catalog_row", "review"),
+        ("a rarity", {"rarity_claim": ["Common"]}, None, _number_gone, "no_catalog_row", "review"),
+        ("a set hint under a standing warning", {"set_hint": "SV09"}, routing.LISTING_DISPUTED, _two_sets, None, "review"),
+        ("a set hint under a warning in Parked", {"set_hint": "SV09"}, routing.LISTING_DISPUTED, _two_sets, None, "parked"),
     ):
         label = f"2d. {label}"
         field = next(iter(claim))
@@ -1747,16 +1817,22 @@ def _join_answers_a_cleared_claim(checks: Checks) -> None:
                     warning = resolve.claim_changed_entry(snapshot.inventory.cards["3/1"])
                     warning.reason = warned
                     warning.read = {"name": "Pikachu", "number": "025", "printed_total": "159"}
-                    snapshot.review.upsert(warning)
+                    snapshot.queue(waits_in).upsert(warning)
+
+            def asked() -> list:
+                """Each queue that holds a question on the card, with that question."""
+                store = Store().read()
+                held = [(name, store.queue(name).entries.get("3/1")) for name in ("review", "parked")]
+                return [(name, entry) for name, entry in held if entry is not None]
+
             _claim({field: None})
             checks.ok(_waits(), f"{label}: the cleared claim waits for a join (control)")
             table = run.directory / "export.csv"
             newest(table)
             command(checks, "join", str(run.directory), "--export", str(table))
-            entry = Store().read().review.entries.get("3/1")
             checks.equal(
-                None if entry is None else (entry.reason, (entry.claim_off or {}).get("joined")),
-                (warned or reason, True), f"{label}: the question after the join says the claim is answered",
+                [(name, entry.reason, (entry.claim_off or {}).get("joined")) for name, entry in asked()],
+                [(waits_in, warned or reason, True)], f"{label}: the question after the join says the claim is answered",
             )
             checks.ok(not _waits(), f"{label}: the card waits for no other join")
             newer = home / "catalog-now.csv"
@@ -1768,10 +1844,11 @@ def _join_answers_a_cleared_claim(checks: Checks) -> None:
             checks.ok(outcome[0] == "answer", f"{label}: a send with prices a day old goes", repr(outcome[1:])[:400])
             checks.equal(len(calls), 1, f"{label}: after it refreshes them")
             checks.equal(set(_uploaded(portal)), {ARTICUNO_SKU}, f"{label}: with the other card alone")
-            entry = Store().read().review.entries.get("3/1")
+            left = asked()
             checks.ok(
-                Store().read().inventory.cards["3/1"].sku is None and entry is not None and not entry.cleared_by_human,
-                f"{label}: and the card is left in Review", repr(entry),
+                Store().read().inventory.cards["3/1"].sku is None
+                and [(name, entry.cleared_by_human) for name, entry in left] == [(waits_in, False)],
+                f"{label}: and the card is left waiting in its queue", repr(left),
             )
 
     # A JOIN THAT DID NOT BIND THE CARD HAS NAMED NO PRODUCT, so a send of the same day binds none either,
@@ -2236,6 +2313,34 @@ def check_dead_path_is_judged_by_its_recorded_mtime(checks: Checks) -> None:
             DUNSPARCE_SKU in pipeline_routes._catalog_rows([(opened, {})], {DUNSPARCE_SKU}),
             "1c. and the catalog row is read from it",
         )
+
+        # 1d. TWO OLD RUNS WHOSE MOVED FILES ARE ONE SAVED COPY (the same bytes), read on two different days.
+        first_read = _two_days_ago().replace(microsecond=0) - timedelta(days=3)
+        second_read = first_read + timedelta(days=2)
+        pair = []
+        for box, read in ((7, first_read), (8, second_read)):
+            run, _ = seam_run(checks, [(box, 1, "Dunsparce", "120/159", "normal")], market={DUNSPARCE_SKU: "11.11"})
+            _strand_export(checks, run, recorded=read, recovered_days=0)
+            pair.append(run_files.open_run(run.directory))
+        checks.equal(
+            pair[0].export_files, pair[1].export_files,
+            "1d. scope: both runs' moved files resolve to one saved copy",
+        )
+
+        def dated(*opened_runs):
+            return [
+                reading.as_of if reading else None
+                for reading in (found.get(DUNSPARCE_SKU) for found in pipeline_routes._run_live_by_sku(list(opened_runs)))
+            ]
+
+        own = [read.isoformat(timespec="milliseconds") for read in (first_read, second_read)]
+        checks.equal(dated(pair[0]), own[:1], "1d. control: the run read first keeps its own date")
+        checks.equal(dated(pair[1]), own[1:], "1d. a run read later does not take the first run's date from the saved walk")
+        checks.equal(dated(*pair), own, "1d. and in one call each run keeps its own date")
+        walked = pipeline_routes._EXPORT_LIVE.misses
+        dated(pair[0])
+        dated(pair[0])
+        checks.equal(pipeline_routes._EXPORT_LIVE.misses - walked, 0, "1d. control: a run read again does not walk the file again")
 
 
 def check_dead_path_without_mtime_is_judged_by_its_recovered_file(checks: Checks) -> None:

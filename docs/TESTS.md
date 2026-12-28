@@ -118,7 +118,7 @@ None.
 | `app/tests/did-you-mean-coverage.spec.ts` | Every screen that searches a list draws "Did you mean" on its zero-result state, so a new search cannot ship without it. | D271 |
 | `app/tests/filter-standard.spec.ts` | Every filter and sort row is one kit control of one width, the sort direction sits inside its field, and a set filter differs from rest by more than weight. | D311, D195 |
 | `app/tests/filters.spec.ts` | The shared filter bar, hide toggle, sortable table header and match highlight behave the same on every screen that filters a list. | D313, D132, D270, D288 |
-| `app/tests/gallery.spec.ts` | The Kit sheet draws every row shape the product can draw, so no specimen is unreachable there. | D24, D68, D41, D313, D119, D269, D272 |
+| `app/tests/gallery.spec.ts` | The Kit sheet draws every part the kit exports, in every state and look, so no part or state can hide. | D24, D68, D41, D313, D119, D269, D272 |
 | `app/tests/icon-button.spec.ts` | The icon button keeps its 40px hit area, unclipped tooltip, no ghost click after a long press, readable toast close and correct glyph size. | D313, D288 |
 | `app/tests/kit-data.spec.ts` | The kit data primitives and the shared search matcher give the right output and draw right at four widths in both themes. | D313, D195, D288 |
 | `app/tests/match.spec.ts` | The one search matcher passes every row of the shared case table and stays fast on a large list. | none |
@@ -129,7 +129,7 @@ None.
 | `app/tests/scaffold.spec.ts` | Every route inherits the page frame: one Page, one h1, the page width and top gap tokens, no sideways scroll, one fixed document title. | D121, D275, D276, D291 |
 | `app/tests/stability.spec.ts` | nothing on screen moves unless the person moved it. Case one: a screen holds its final frame from the first paint. | D313, D280 |
 | `app/tests/status-busy.spec.ts` | A status poll that the server answered, by a refusal or by the client's own probe, never draws the offline banner. | D207 |
-| `app/tests/theme-contrast.spec.ts` | Every screen's text passes the color contrast rule in every theme at 1440 wide, and the screenshot tool's route list names every screen. | D50, D313 |
+| `app/tests/theme-contrast.spec.ts` | Every word, mark and edge can be read on the ground it stands on, in every theme: each screen at 1440 wide, and a selected row, a tag, a notice, a state word, a press under the pointer, a finished Pricing row, an old trend strip and the Capture stage. The screenshot tool's route list names every screen. | D50, D313 |
 | `app/tests/themes.spec.ts` | The theme button cycles light, dark, Abyssal Bloom and Carnival Midway and the choice survives a reload; light and dark paint as before; both palettes keep body text readable; switching moves nothing. | D50, D313 |
 | `app/tests/wide.spec.ts` | Screens stay balanced at 1920px and 2560px wide, with no starved field or unbounded prose line. | D27, D123, D275 |
 | `app/tests/unit/kit-button-queued.unit.ts` | a press the app has taken and queued reads as queued on the kit Button, and a second press does not reach the caller. | D329 |

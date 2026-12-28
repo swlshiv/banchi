@@ -3841,8 +3841,12 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
   /* `app/src/server.ts` `isFinalUndoRefusal`: only a 4xx answer takes the pull off the list. A 5xx is a retry kind, so the
      same press can clear it, and the next U reaches the same copy again. */
   let failures = 0
+  /* The plan lists no copy sold by then, as the server answers it. A sold copy still listed reads as a sale taken back
+     on another screen, and the walk drops its Undo. */
+  const gone = new Set<string>()
   const wire = await open(page, {
-    plan: renumberPlan(),
+    plan: () => renumberPlan(gone),
+    onPull: (body) => gone.add(`3/${(body as { targets: PullTarget[] }).targets[0]!.index}`),
     refreshed: renumbered,
     refuse: (body) => {
       if (body.undo !== true || body.targets?.[0]?.cid !== CID_B || failures === 2) return null
@@ -3857,9 +3861,14 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
   await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(2)
 
+  /* Every Undo ends by reading the plan again, a moment after its answer. Each press below is judged once that read has
+     reached the page, so a read that takes a row's Undo away cannot slip in behind an assert. */
+  const planAfterFirst = page.waitForResponse(/\/orders\/walk-plan$/)
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('u')
   await expect.poll(() => undosOf(wire).length).toBe(1)
+  await (await planAfterFirst).finished()
+  await afterPaint(page)
   const failedToast = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: NOT_CONFIRMED_UNDO_TITLE }) })
   await expect(failedToast.locator('.bn-toast-title'), 'a 5xx may have reversed the copy, so the toast says the store did not confirm the undo').toHaveText(NOT_CONFIRMED_UNDO_TITLE)
   await expect(failedToast.locator('.bn-toast-body'), 'the body names the card and its place, and the press to make again').toHaveText(NOT_CONFIRMED_UNDO_BODY)
@@ -3869,6 +3878,7 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
     'the failure message takes the place of the copy\u2019s receipt',
   ).toHaveCount(0, { timeout: 3000 })
 
+  const planAfterSecond = page.waitForResponse(/\/orders\/walk-plan$/)
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('u')
   await expect.poll(() => undosOf(wire).length, { message: 'the next U sends a second undo' }).toBe(2)
@@ -3876,6 +3886,8 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
     (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.cid,
     'the next U retries the same copy, copy B',
   ).toBe(CID_B)
+  await (await planAfterSecond).finished()
+  await afterPaint(page)
   await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the second failed Undo has ended').toBeEnabled()
   await expect(
     page.locator('.bn-toast:not([data-leaving])'),
@@ -4632,6 +4644,8 @@ interface Wanting {
   readonly buyer: string
   readonly number: string
   readonly shipped?: boolean
+  /** A shipped order that is still open, as the server sends it until it is stood down or completed. */
+  readonly stillOpen?: boolean
   /** The copies the order asks for, 1 when left out, and how many of them are recorded as sold. */
   readonly wanted?: number
   readonly recorded?: number
@@ -4643,7 +4657,7 @@ interface Wanting {
 function wanting(wants: readonly Wanting[], onHand: number): { orders: OrdersPayload; plan: WalkPlan; cards: Record<string, object> } {
   const indices = Array.from({ length: onHand }, (_, at) => 22 + at)
   const owedOf = ({ wanted = 1, recorded = 0 }: Wanting) => wanted - recorded
-  const rows = wants.map(({ buyer, number, shipped, wanted = 1, recorded = 0, placedAt }) =>
+  const rows = wants.map(({ buyer, number, shipped, stillOpen, wanted = 1, recorded = 0, placedAt }) =>
     order({
       ...(placedAt === undefined ? {} : { placed_at: placedAt }),
       key: `TCGplayer:${number}`,
@@ -4652,7 +4666,7 @@ function wanting(wants: readonly Wanting[], onHand: number): { orders: OrdersPay
       wanted,
       recorded,
       progress: progressOf({ wanted, recorded }),
-      ...(shipped === true ? { status: SHIPPED_STATUS, open: false, terminal: true } : {}),
+      ...(shipped === true ? { status: SHIPPED_STATUS, open: stillOpen === true, terminal: stillOpen !== true } : {}),
     }),
   )
   const resolved = wants.map((one) => {
@@ -4678,6 +4692,8 @@ const BEN: Wanting = { buyer: 'Ben Franklin', number: 'ORD-B1' }
 
 /** Shipped long ago and still owing, so it wins the press rule's tie on age against every open order here. */
 const OLD_SHIPPED: Wanting = { ...ADA_SHIPPED, placedAt: '2026-07-01T10:00:00+00:00' }
+/** The same order, still open. */
+const OLD_OPEN_SHIPPED: Wanting = { ...OLD_SHIPPED, stillOpen: true }
 /** An open order of the shipped order's buyer with its copy already sold, so she is listed beside Ben. */
 const ADA_PULLED: Wanting = { ...ADA_AGAIN, recorded: 1 }
 
@@ -4688,7 +4704,7 @@ for (const { who, openOne, beside } of [
   for (const onHand of [1, 2]) {
     const said = onHand === 1 ? 'the one copy goes to the open order' : 'the open order takes the first copy, and the shipped one the second'
     test(`an old shipped order and an open order of ${who} owe one card: ${said}`, async ({ page }) => {
-      const wire = await open(page, wanting([OLD_SHIPPED, ...beside, openOne], onHand))
+      const wire = await open(page, wanting([OLD_OPEN_SHIPPED, ...beside, openOne], onHand))
       if (beside.length > 0) {
         await startWalking(page)
         await expect(page.locator('.orders-walk-title'), 'control: the walk holds both buyers').toHaveText('2 buyers')
@@ -4701,35 +4717,64 @@ for (const { who, openOne, beside } of [
       expect(
         pullsOf(wire).map((one) => (one.body as { number: string }).number),
         'the orders the sales are recorded on, in press order',
-      ).toEqual([openOne.number, OLD_SHIPPED.number].slice(0, onHand))
+      ).toEqual([openOne.number, OLD_OPEN_SHIPPED.number].slice(0, onHand))
     })
   }
 }
 
-test('after the open order\u2019s card is picked and a shipped order still owes, the head reads Done and offers Go to Shipping', async ({ page }) => {
-  const before = wanting([OLD_SHIPPED, ADA], 2)
-  /* The reads after the sale: the open order is filled, and its copy has left the plan. */
-  const after = wanting([OLD_SHIPPED, { ...ADA, recorded: 1 }], 2)
-  const filled: OrdersPayload = { ...after.orders, orders: after.orders.orders.map((one) => (one.number === ADA.number ? { ...one, open: false } : one)) }
-  const left = after.plan.stops[0]!.takes[0]!
-  let sold = false
-  const wire = await open(page, {
-    orders: () => (sold ? filled : before.orders),
-    plan: () => (sold ? walkPlanOf([walkPlanStop({ takes: [{ ...left, wanted: 1, copies: left.copies.slice(1) }] })]) : before.plan),
-    cards: before.cards,
-    onPull: () => {
-      sold = true
-    },
-  })
-  const pill = page.locator('.orders-panel-facts .bn-pill')
-  await expect(pill, 'control: with the open order owing, the head is not Done').not.toContainText('Done')
+for (const { shipped, head, why, said } of [
+  {
+    shipped: OLD_SHIPPED,
+    head: 'Done',
+    why: 'the buyer has a parcel to send, so the head reads Done',
+    said: 'a shipped order still owes, the head reads Done',
+  },
+  {
+    shipped: OLD_OPEN_SHIPPED,
+    head: 'Shipped',
+    why: 'a shipped order still open has a copy to pick, so the head reads Shipped and never Done',
+    said: 'a shipped order that is still open owes, the head reads Shipped',
+  },
+]) {
+  for (const width of [820, 1440]) {
+    test(`after the open order\u2019s card is picked and ${said} and offers Go to Shipping, over no row, at ${width}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      const before = wanting([shipped, ADA], 2)
+      /* The reads after the sale: the open order is filled, and its copy has left the plan. */
+      const after = wanting([shipped, { ...ADA, recorded: 1 }], 2)
+      const filled: OrdersPayload = { ...after.orders, orders: after.orders.orders.map((one) => (one.number === ADA.number ? { ...one, open: false } : one)) }
+      const left = after.plan.stops[0]!.takes[0]!
+      let sold = false
+      const wire = await open(page, {
+        orders: () => (sold ? filled : before.orders),
+        plan: () => (sold ? walkPlanOf([walkPlanStop({ takes: [{ ...left, wanted: 1, copies: left.copies.slice(1) }] })]) : before.plan),
+        cards: before.cards,
+        onPull: () => {
+          sold = true
+        },
+      })
+      const pill = page.locator('.orders-panel-facts .bn-pill')
+      await expect(pill, 'control: with the open order owing, the head is not Done').not.toContainText('Done')
+      const press = page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' })
+      await expect(press, 'control: an order still to send owes, so there is no press to Shipping yet').toHaveCount(0)
 
-  await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().click()
-  await expect.poll(() => pullsOf(wire).length, 'the sale reaches the server').toBe(1)
+      await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().click()
+      await expect.poll(() => pullsOf(wire).length, 'the sale reaches the server').toBe(1)
 
-  await expect.soft(pill, 'the buyer has a parcel to send, so the head reads Done').toContainText('Done')
-  await expect.soft(page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' }), 'the press to Shipping stands under the walk').toHaveAttribute('href', /shipping$/)
-})
+      await expect.soft(pill, why).toHaveText(head)
+      await expect.soft(press, 'the press to Shipping stands under the walk').toHaveAttribute('href', /shipping$/)
+
+      /* The walk's one row is all there is to read, and the sale that brings the press holds the column. */
+      await expect(walkLines(page), 'control: the walk has one row').toHaveCount(1)
+      await expect(walkLines(page), 'control: the row says its copy for the shipped order').toContainText('1 on shipped orders', { useInnerText: true })
+      await expect(page.locator('.orders-walk'), 'control: the walk column is held').toHaveAttribute('data-held', '')
+      await settleMotion(page)
+      await afterPaint(page)
+      const [row, foot] = [(await walkLines(page).boundingBox())!, (await press.boundingBox())!]
+      expect.soft(row.y + row.height, 'without a scroll, the row stands above Go to Shipping').toBeLessThanOrEqual(foot.y)
+    })
+  }
+}
 
 const headline = (page: Page) => page.locator(`${VIEW} .bn-verdict .bn-stat-value`)
 const panelFigure = (page: Page, label: string) =>
@@ -4765,9 +4810,27 @@ test('one copy that two orders of one buyer want is one to pick on the headline 
   await page.locator(`${VIEW} .orders-manage`).first().click()
   const rows = page.locator('.orders-manage-sheet .bn-set-op')
   await expect(rows, 'control: the sheet lists both orders').toHaveCount(2)
-  await expect.soft(rows.filter({ hasText: /Ready/ }), 'under a buyer one copy short, not every order reads Ready').not.toHaveCount(2, { timeout: 2000 })
+  await expect.soft(rows, 'a shortage belongs to every order still to send that wants the card').toContainText(['Short, 1 card owed', 'Short, 1 card owed'], { timeout: 2000 })
   const pill = page.locator('.orders-panel-facts .bn-pill')
   await expect.soft(pill, 'nothing is picked, so the head does not say a part is picked').not.toHaveText(/Ready|Done|Partly picked/i, { timeout: 2000 })
+})
+
+/* The live order takes the one copy first, so the shipped order that wants it too makes nothing short for the live one. */
+test('a live order reads Ready in Manage beside a shipped order that wants the same one copy', async ({ page }) => {
+  await open(page, wanting([OLD_OPEN_SHIPPED, ADA], 1))
+  await page.locator(`${VIEW} .orders-manage`).first().click()
+  const sheet = page.locator('.orders-manage-sheet')
+  const rows = sheet.locator('.bn-set-op')
+  await expect(rows, 'control: the sheet lists both orders').toHaveCount(2)
+
+  const live = rows.filter({ hasText: ADA.number })
+  await expect.soft(live, 'the live order\u2019s row').toContainText('Ready, 1 card owed', { timeout: 2000 })
+  await expect.soft(rows.filter({ hasText: OLD_OPEN_SHIPPED.number }), 'the shipped order\u2019s row').toContainText('Shipped, 1 card owed', { timeout: 2000 })
+  await expect.soft(sheet.locator('.orders-manage-status .bn-pill'), 'the buyer\u2019s pill').toHaveText('Ready', { timeout: 2000 })
+
+  await live.click()
+  const opened = sheet.locator('.orders-order-side .bn-pill').first()
+  await expect.soft(opened, 'the opened live order\u2019s pill').toHaveText('Ready', { timeout: 2000 })
 })
 
 /* One shortage, one wording: the head's pill and the card pane's chip write "short" the same way. */
@@ -4838,6 +4901,27 @@ for (const onHand of [2, 3]) {
   })
 }
 
+/* "On shipped orders" is one set in the panel and in the head: the orders that went out, one still open too. Its copy
+   is in "to pick" as well, since the order is owed. */
+for (const { wants, onHand, where, title } of [
+  { wants: [ADA, { ...ADA_SHIPPED, stillOpen: true }], onHand: 2, where: 'panel', title: 'the buyer\u2019s panel says the copy of a shipped order that is still open "on shipped orders"' },
+  { wants: [ADA, { ...ADA_SHIPPED, stillOpen: true }, BEN], onHand: 3, where: 'head', title: 'the head of several buyers says the copy of a shipped order that is still open "on shipped orders"' },
+] as const) {
+  test(title, async ({ page }) => {
+    await open(page, wanting(wants, onHand))
+    await expect(panelFigure(page, 'to pick'), 'control: both of Ada\u2019s open orders are to pick').toHaveText('2')
+    if (where === 'panel') {
+      await expect(panelFigure(page, 'on shipped orders'), 'the panel says one of them is on a shipped order').toHaveText('1')
+      return
+    }
+    await startWalking(page)
+    await expect(page.locator('.orders-walk-title'), 'control: the walk holds both buyers').toHaveText('2 buyers')
+    const sub = page.locator('.orders-walk-sub')
+    await expect(sub, 'control: every order\u2019s copy is to pick').toContainText('3 cards to pick')
+    await expect(sub, 'the head says the one on a shipped order').toContainText('1 on shipped orders')
+  })
+}
+
 test('a walk of several buyers whose orders have all shipped still says how many cards are on shipped orders', async ({ page }) => {
   await open(page, wanting([{ ...ADA, shipped: true }, { ...BEN, shipped: true }], 2))
   await showDoneOnly(page)
@@ -4853,14 +4937,19 @@ test('a walk of several buyers whose orders have all shipped still says how many
    card without that being said. */
 const ONE_SHIPPED = /1[^\d]{0,24}shipped|shipped[^\d]{0,24}1/i
 
-test('a walk row says how many of its picks are for an order that already shipped', async ({ page }) => {
-  await open(page, wanting([ADA, ADA_SHIPPED], 2))
-  const row = page.locator('.orders-walk-press')
-  await expect(row, 'control: one row for the two orders').toHaveCount(1)
-  await expect(row.locator('.orders-walk-pick'), 'control: both picks are on the row').toHaveText('Pick 2')
+for (const { shipped, title } of [
+  { shipped: ADA_SHIPPED, title: 'a walk row says how many of its picks are for an order that already shipped' },
+  { shipped: { ...ADA_SHIPPED, stillOpen: true }, title: 'a walk row says how many of its picks are for a shipped order that is still open' },
+]) {
+  test(title, async ({ page }) => {
+    await open(page, wanting([ADA, shipped], 2))
+    const row = page.locator('.orders-walk-press')
+    await expect(row, 'control: one row for the two orders').toHaveCount(1)
+    await expect(row.locator('.orders-walk-pick'), 'control: both picks are on the row').toHaveText('Pick 2')
 
-  await expect(row, 'the row says one of them is on a shipped order').toContainText(ONE_SHIPPED, { useInnerText: true })
-})
+    await expect(row, 'the row says one of them is on a shipped order').toContainText(ONE_SHIPPED, { useInnerText: true })
+  })
+}
 
 test('an order that ships while its walk is up has its share said on the row', async ({ page }) => {
   /* One sale for Ada's order, and the read after it says Ben's order has shipped. Both orders still owe, so the walk
@@ -5611,7 +5700,9 @@ for (const width of [820, 1440]) {
 }
 
 /* Every open order is filled and a shipped order still owes, so "Go to Shipping" comes under rows that fill the held
- * column. It stands whole at the column's foot, and the rows scroll behind it. */
+ * column. The column holds the press's room from the first paint, so the last row stands above the press with no
+ * scroll. Rows that arrive later are more than the held column has room for: the press stays at the column's foot
+ * and the rows scroll behind it. */
 for (const width of [820, 1440]) {
   test(`under held rows that fill the column, Go to Shipping is whole and takes the press, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
@@ -5620,7 +5711,10 @@ for (const width of [820, 1440]) {
       { sku: SKU_B, name: 'Tricksy Tentacles', number: 'ORD-B', buyer: 'Ben Franklin', index: 22, cid: CID_B },
       { sku: '9400003', name: 'Keeper of Masks', number: 'ORD-A-SHIPPED', buyer: 'Ada Lovelace', index: 23, cid: CID_C },
       { sku: '9400004', name: 'Dragonite', number: 'ORD-A-SHIPPED', buyer: 'Ada Lovelace', index: 24, cid: CID_D },
+      /* The shipped order's later cards: no plan lists a copy of them until a later return to the window. */
+      ...['Mewtwo', 'Gengar', 'Lapras', 'Snorlax', 'Eevee', 'Ditto'].map((name, at) => ({ sku: `941000${at}`, name, number: 'ORD-A-SHIPPED', buyer: 'Ada Lovelace', index: 25 + at, cid: cidOf(String(at)) })),
     ]
+    let found = false
     const sold = new Set<string>()
     const skusOf = (body: unknown) => (body as { targets: PullTarget[] }).targets.map((target) => cards.find((card) => card.index === target.index)!.sku)
     const takes = cards.map(({ sku, name, number, buyer, index, cid }) =>
@@ -5641,7 +5735,7 @@ for (const width of [820, 1440]) {
       )
     await open(page, {
       orders,
-      plan: () => walkPlanOf([walkPlanStop({ takes: takes.filter((take) => !sold.has(take.sku)) })]),
+      plan: () => walkPlanOf([walkPlanStop({ takes: takes.filter((take, at) => !sold.has(take.sku) && (found || at < 4)) })]),
       cards: groupedCards(walkPlanOf([walkPlanStop({ takes })])),
       onPull: (body) => skusOf(body).forEach((sku) => sold.add(sku)),
     })
@@ -5669,30 +5763,47 @@ for (const width of [820, 1440]) {
 
     expect.soft(await tops(), 'the rows keep their places when the press comes').toEqual(stood)
     await expect(walk, 'control: the walk column is held').toHaveAttribute('data-held', '')
-    const column = await walk.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, more: el.scrollHeight - el.clientHeight }))
-    expect(column.bottom, 'control: the whole walk column is inside the window').toBeLessThanOrEqual(900)
-    expect(column.more, 'control: the rows and the press do not fit the held column together').toBeGreaterThan(0)
-    await expect.soft(done, 'Go to Shipping is whole inside the window').toBeInViewport({ ratio: 1, timeout: 2000 })
+    const measured = () => walk.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, more: el.scrollHeight - el.clientHeight }))
     /* The sales' messages float over the screen for a moment; the question here is what the column draws over the press. */
     await page.addStyleTag({ content: '.bn-toasts { display: none !important; }' })
-    expect
-      .soft(
-        await done.evaluate((el) => {
-          const box = el.getBoundingClientRect()
-          return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
-        }),
-        'Go to Shipping takes the press at its center',
-      )
-      .toBe(true)
+    const wholePress = async (when: string) => {
+      await expect.soft(done, `${when}: Go to Shipping is whole inside the window`).toBeInViewport({ ratio: 1, timeout: 2000 })
+      expect
+        .soft(
+          await done.evaluate((el) => {
+            const box = el.getBoundingClientRect()
+            return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+          }),
+          `${when}: Go to Shipping takes the press at its center`,
+        )
+        .toBe(true)
+    }
+    const lastRowAbove = async (when: string) => {
+      const last = page.locator('.orders-walk-line').last()
+      await expect.soft(last, `${when}: the last row is whole`).toBeInViewport({ ratio: 1, timeout: 2000 })
+      const [row, press] = [(await last.boundingBox())!, (await done.boundingBox())!]
+      expect.soft(row.y + row.height, `${when}: the last row stands above Go to Shipping`).toBeLessThanOrEqual(press.y)
+    }
 
+    const atRest = await measured()
+    expect(atRest.bottom, 'control: the whole walk column is inside the window').toBeLessThanOrEqual(900)
+    expect.soft(atRest.more, 'the held column has room for the rows and the press together').toBeLessThanOrEqual(0)
+    await wholePress('at rest')
+    await lastRowAbove('without a scroll')
+
+    found = true
+    await returnRead(page)
+    await expect(walkLines(page), 'control: the return read brings the later cards\u2019 rows').toHaveCount(8)
+    await settleMotion(page)
+    await afterPaint(page)
+    await expect(walk, 'control: the walk column is still held').toHaveAttribute('data-held', '')
+    expect((await measured()).more, 'control: the later rows are more than the held column has room for').toBeGreaterThan(0)
+    await wholePress('with rows past the column')
     await walk.evaluate((el) => {
       el.scrollTop = el.scrollHeight
     })
     await afterPaint(page)
-    const last = page.locator('.orders-walk-line').last()
-    await expect.soft(last, 'scrolled to the end, the last row is whole').toBeInViewport({ ratio: 1, timeout: 2000 })
-    const [row, press] = [(await last.boundingBox())!, (await done.boundingBox())!]
-    expect.soft(row.y + row.height, 'scrolled to the end, the last row stands above Go to Shipping').toBeLessThanOrEqual(press.y)
+    await lastRowAbove('scrolled to the end')
   })
 }
 

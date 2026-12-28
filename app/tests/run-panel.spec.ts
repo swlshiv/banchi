@@ -1,8 +1,9 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
-import { test, expect, type Page, type Route } from '@playwright/test'
-import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerReload, offered, openScreen, PLAIN_SCREEN, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
-import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
+import { readFileSync } from 'node:fs'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
+import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, stubSignIn, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS, offerReload, offered, openScreen, PLAIN_SCREEN, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
+import { NAMED_RUNS, NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
 import { expectOneStagger } from './staggerCheck'
@@ -1119,7 +1120,9 @@ for (const run of [
     const free = run.matched === undefined ? {} : { manifest: { flags: { engine: 'marqo-b' }, matched: run.matched } }
     const queued = run.unread === undefined ? {} : { manifest: { held_for_review: run.unread } }
     const unpaid = run.money === undefined ? {} : { batch_ids: [], usage: { cost_usd: 0 } }
-    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, ...queued, ...unpaid, already_answered: run.before, answered: run.answered, no_answer: run.noAnswer } })
+    const kept = { answered: run.answered, no_answer: run.noAnswer }
+    await open(page, { runs: [runRow({ ...done, ...kept })], detail: { ...done, ...free, ...queued, ...unpaid, ...kept, already_answered: run.before } })
+    if (joined) await expect.soft(page.locator('.run-row-meta'), 'the row counts other cards than the run’s own page').toContainText(/(?<!\d)5 Cards/)
     await openRun(page)
     const step = await identifyStep(page)
     await expect(step.locator('.runs-step-summary')).toHaveText(run.said)
@@ -1328,22 +1331,43 @@ test('a long line over the run’s title leaves the stage pill beside it at 820'
  * another one (a UTC day), which does not stand over the stamp. The age is counted from the day said.
  * Each `said` is the whole line in the suite's zone, at 18:00 on Aug 26 unless `now` says otherwise. */
 for (const at of [
-  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago' },
-  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 3 days ago' },
-  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 1 hour ago' },
-  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026' },
-  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 6 days ago' },
-  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026', now: '2026-12-26T12:00:00-06:00' },
+  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago', named: 'Aug 24', time: /12:00\s?PM/ },
+  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 3 days ago', named: 'Aug 23', time: /12:00\s?PM/ },
+  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 1 hour ago', named: 'Aug 26', time: /(?<!\d)5:00\s?PM/ },
+  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026', named: 'Aug 19', time: /12:00\s?PM/ },
+  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 6 days ago', named: 'Aug 20', time: /12:00\s?PM/ },
+  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026', named: 'Dec 14', time: /(?<!\d)6:16\s?PM/, now: '2026-12-26T12:00:00-06:00' },
 ]) {
   test(`a row and a head of Past Runs say the run’s Central day, the name ${at.when}`, async ({ page }) => {
     await page.clock.setFixedTime(new Date(at.now ?? '2026-08-26T18:00:00-05:00'))
     const late = { run: `${at.day}-box9-01`, created_at: at.stamp }
     await open(page, { runs: [runRow(late)], detail: late })
-    await expect(page.locator('.run-row-when'), 'the day and the age in the row do not agree').toHaveText(at.said)
+    const row = page.locator('.run-row')
+    await expect(row, 'the row says another day than the run’s Central day').toContainText(at.named)
+    await expect(row, 'the row does not say the clock time').toContainText(at.time)
     await openRun(page)
     await expect(page.locator('.runs-detail-title'), 'the head says another day than the row').toContainText(at.said)
   })
 }
+
+/* A refused answer in Review names a run in the words of its row. `run_names.json` holds the rows and the
+ * words, and `harness/tests/t7/cli_identify.py` holds the server to the same file. */
+const RUN_NAMES = JSON.parse(readFileSync(new URL('../../harness/tests/t7/run_names.json', import.meta.url), 'utf8')) as {
+  runs: { run: string; created_at: string; said: string; row: Record<string, unknown> }[]
+}
+
+test('Past Runs rows that read alike each show the time the run started', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-26T12:00:00-06:00'))
+  await open(page, { runs: RUN_NAMES.runs.map(({ run, created_at, row }) => runRow({ run, created_at, ...row })) })
+  await expect(page.locator('.run-row')).toHaveCount(RUN_NAMES.runs.length)
+  for (const { run, said } of RUN_NAMES.runs) {
+    const row = page.locator(`.run-row[title="${run}"]`)
+    const place = await row.locator('.run-row-scope').textContent()
+    const [cards, day, time, ...free] = await row.locator('.run-row-meta > span').allTextContents()
+    const drawn = [place, cards, `${day} at ${time}`, ...free].join(', ').replace(/\s+/g, ' ')
+    expect.soft(drawn, `the row of ${run} does not say the words of the refusal`).toBe(said)
+  }
+})
 
 /* `photographed` is how many cards the run was sent over. A card whose read failed is one of them. */
 /* The age is one character longer at 2 minutes than at 1. The sweep widens the fact before it a pixel at a time, so
@@ -1949,8 +1973,113 @@ test('this run\'s own receipts download here; the import CSVs do not', async ({ 
 
 // ------------------------------------------------------------- which drawer a run was over
 
+/* A row leads with its box, then its count of cards, its day and its clock time. A free run says so at the end. */
+const NEVER_SAID = /[Ff]ree [Rr]eader|no box on record|\(deleted\)|\b1 [Cc]ards\b/
+
+/* A run that waits for its match has no counts yet. Its cards are those it sent and those answered from the store. */
+const UNMATCHED_RUNS = [
+  { what: 'with every card answered from the store', photographed: 0, already_answered: 5 },
+  { what: 'with some cards answered from the store', photographed: 2, already_answered: 3 },
+  /* A free read is sent nothing: its record's cards are its only count. */
+  { what: 'by the free reader', run: '2026-08-24-match-sweep-03', batch_ids: [], recorded_cards: 5 },
+].map(({ what, ...sent }) => ({
+  kind: `not matched yet ${what}`,
+  row: runRow({ created_at: '2026-08-24T14:05:00Z', scope: null, box_name: 'WB1 R2', box_former: false, answered: 5, no_answer: [], ...sent }),
+  name: 'WB1 R2',
+  count: /(?<!\d)5 Cards\b/i,
+  boxes: ['WB1 R2'],
+  free: sent.recorded_cards !== undefined,
+}))
+
+for (const kind of [...NAMED_RUNS, ...UNMATCHED_RUNS]) {
+  test(`a row and the head of Past Runs name a run ${kind.kind}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+    await open(page, { runs: [kind.row], detail: kind.row })
+    const row = page.locator('.run-row')
+    await expect(row).toBeVisible()
+    const text = await row.innerText()
+    expect.soft(text.trim().startsWith(kind.name), `the row does not lead with "${kind.name}": ${text}`).toBe(true)
+    const count = text.search(kind.count)
+    const day = text.search(/Aug 24\b/)
+    const time = text.search(/(?<!\d)9:05\s?AM/)
+    expect.soft(count, `the row has no card count: ${text}`).toBeGreaterThan(-1)
+    expect.soft(day, `the row has no day: ${text}`).toBeGreaterThan(-1)
+    expect.soft(time, `the row has no clock time: ${text}`).toBeGreaterThan(-1)
+    expect.soft(count < day && day < time, `the row’s order is not cards, day, time: ${text}`).toBe(true)
+    if (kind.free) expect.soft(text.search(/Free Read(?!er)/), `the row does not end with the free note: ${text}`).toBeGreaterThan(time)
+    else expect.soft(text, 'a paid run is said to be free').not.toMatch(/Free Read/)
+    expect.soft(text, 'the row says words it must not').not.toMatch(NEVER_SAID)
+    await openRun(page)
+    await expect.soft(page.locator('.runs-detail-h'), 'the head names the run another way than its row').toHaveText(kind.name)
+    for (const box of kind.boxes) {
+      await expect.soft(page.locator('.runs-detail-panel'), `the open run does not list the box ${box}`).toContainText(box)
+    }
+    await expect.soft(page.locator('.runs-detail-head'), 'the head says words it must not').not.toContainText(NEVER_SAID)
+    /* A run over a whole box or ticked cards heads with those words, and a free read's head states no count. Any
+     * other head's first words are its row's count. */
+    if (kind.row.scope === null && !kind.free) await expect.soft(page.locator('.runs-detail-eyebrow > span').first(), 'the head says another count than its row').toHaveText(kind.count)
+  })
+}
+
+test('the title of an open run over several boxes breaks outside the first box name at 820', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  const name = 'BOX 2 ROW 1'
+  const many = runRow({
+    box: null, box_name: null, scope: null, boxes: 8, photographed: 2376,
+    box_names: [name, 'BOX 2 ROW 2', 'BOX 2 ROW 3', 'BOX 2 ROW 4', 'BOX 2 ROW 5', 'BOX 3 ROW 1', 'BOX 3 ROW 2', 'BOX 3 ROW 3'],
+  })
+  await open(page, { runs: [many], detail: many })
+  await openRun(page)
+  const title = page.locator('.runs-detail-h')
+  await expect(title).toContainText('7 More Boxes')
+  await afterPaint(page)
+  /* The line tops of the box name's letters, and of the title's first and last letters. */
+  const tops = await title.evaluate((head, lead) => {
+    const texts: Text[] = []
+    const walk = document.createTreeWalker(head, NodeFilter.SHOW_TEXT)
+    while (walk.nextNode()) if ((walk.currentNode as Text).data.trim() !== '') texts.push(walk.currentNode as Text)
+    const topsOf = (node: Text, from: number, to: number) => {
+      const range = document.createRange()
+      range.setStart(node, from)
+      range.setEnd(node, to)
+      return [...range.getClientRects()].filter((box) => box.width > 0).map((box) => Math.round(box.top))
+    }
+    const holds = texts.find((node) => node.data.includes(lead))!
+    const first = texts[0]!
+    const last = texts[texts.length - 1]!
+    return {
+      name: [...new Set(topsOf(holds, holds.data.indexOf(lead), holds.data.indexOf(lead) + lead.length))],
+      first: topsOf(first, 0, 1)[0]!,
+      last: topsOf(last, last.data.length - 1, last.data.length)[0]!,
+    }
+  }, name)
+  expect(tops.last, 'control: the title takes more than one line, so it has a break to place').toBeGreaterThan(tops.first)
+  expect(tops.name, 'the box name is split over two lines').toHaveLength(1)
+})
+
+/* The server lists the run made last first. */
+test('two runs of one box on one day never read alike in Past Runs', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+  const later = runRow({ run: '2026-08-24-box9-02', box_name: 'WB1 R2', photographed: 40, created_at: '2026-08-24T19:30:00Z' })
+  const earlier = runRow({ run: '2026-08-24-box9-01', box_name: 'WB1 R2', photographed: 40, created_at: '2026-08-24T14:05:00Z' })
+  await open(page, { runs: [later, earlier] })
+  const rows = page.locator('.run-row')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first(), 'control: the run made last stands first').toHaveAttribute('title', later.run)
+  await expect.soft(rows.first(), 'the later run does not say its time').toContainText(/(?<!\d)2:30\s?PM/)
+  await expect.soft(rows.nth(1), 'the earlier run does not say its time').toContainText(/(?<!\d)9:05\s?AM/)
+})
+
+test('a row of Past Runs says on hover that its date is when the run was made', async ({ page }) => {
+  await open(page, { runs: [runRow({ created_at: '2026-08-24T14:05:00Z' })] })
+  const when = page.locator('.run-row-when')
+  await expect(when).toBeVisible()
+  const hover = await when.evaluate((el) => el.closest('[title]')?.getAttribute('title') ?? '')
+  expect(hover, 'the hover over the date does not say what the date is').toMatch(/\b(made|started|created)\b/i)
+})
+
 test('a run row names the drawer, and takes the name from the server', async ({ page }) => {
-  const own = runRow({ run: '2026-08-24-match-sweep-01', box: undefined, box_name: undefined, scope: null })
+  const own = runRow({ run: '2026-08-24-match-sweep-01', box: null, box_name: null, scope: null })
   /* The free reader's run whose cards all stand in one box now: the server names that box on it. */
   const inOneBox = runRow({ run: '2026-08-24-match-sweep-02', box: 12, box_name: 'codes', scope: null })
   await open(page, {
@@ -1979,15 +2108,17 @@ test('a run row names the drawer, and takes the name from the server', async ({ 
      fixture's box changed. */
   /* D259: the box's own NAME, never `Box N · Name` — `runScope.ts:runBoxLabel` falls to
      `boxTitle`'s single name-or-number answer. */
-  await expect(rowScope('2026-08-24-box12-01')).toHaveText('codes')
-  await expect(rowScope('2026-08-24-box9-01')).toHaveText('Box 9')
+  await expect(rowScope('2026-08-24-box12-01')).toContainText(/^codes\b/)
+  await expect(rowScope('2026-08-24-box9-01')).toContainText(/^Box 9\b/)
 
-  /* The free reader's own run holds cards from any box: it is named for who made it, and its header claims no box. */
+  /* The free reader's own run is named by where its cards stand, as any run is, and says it was free. */
   await page.route(/\/pipeline\/runs\/2026-08-24-match-sweep-01$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...own, console: '', files: [], manifest: {} }) }),
   )
-  await expect(rowScope(own.run)).toHaveText('Free reader run')
-  await expect(rowScope(inOneBox.run), 'a free reader run is not named for the box its cards stand in').toHaveText('Free reader run')
+  await expect.soft(rowScope(own.run), 'a free run with no box').toContainText(/^No Box\b/)
+  await expect.soft(rowScope(inOneBox.run), 'a free run is not named for the box its cards stand in').toContainText(/^codes\b/)
+  await expect.soft(page.locator(`.run-row[title="${inOneBox.run}"]`), 'a free run does not say it was free').toContainText(/Free Read(?!er)/)
+  await expect.soft(page.locator('.run-row[title="2026-08-24-box12-01"]'), 'a paid run is said to be free').not.toContainText('Free Read')
   await page.locator(`.run-row[title="${own.run}"]`).click()
   await expect(page.locator('.runs-detail-title')).toContainText(/\S/)
   await expect(page.locator('.runs-detail-title')).not.toContainText('Whole box')
@@ -2010,9 +2141,9 @@ test('a run over a deleted drawer says so, and the drawer on the shelf does not'
      over a reused number would have traded one confusing row for two; the drawer on the shelf
      is an ordinary row with an ordinary name.
 
-     THE MARKER SURVIVES D259. `Pokemon shakedown (deleted)` and never a bare id: `boxTitle`'s
-     name-or-number answer is what `(deleted)` is appended to (`runScope.ts:runBoxLabel`), so a
-     departed drawer with a name still gives its name, never `Box 1 (deleted)` beside it. And
+     THE MARKER SURVIVES D259. `Pokemon shakedown (Deleted)` and never a bare id: `boxTitle`'s
+     name-or-number answer is what `(Deleted)` is appended to (`runScope.ts:runBoxLabel`), so a
+     departed drawer with a name still gives its name, never `Box 1 (Deleted)` beside it. And
      the TRUE INDEX is drawn nowhere, which is the owner's ruling in their own words: *"an
      index # not visible anywhere in the app"*. */
   await open(page, {
@@ -2030,10 +2161,11 @@ test('a run over a deleted drawer says so, and the drawer on the shelf does not'
 
   const rowScope = (run: string) => page.locator(`.run-row[title="${run}"] .run-row-scope`)
 
-  await expect(rowScope('2026-08-22-box1-03')).toHaveText('Pokemon shakedown (deleted)')
-  await expect(rowScope('2026-08-29-box1-01')).toHaveText('RB Epics')
+  await expect(rowScope('2026-08-22-box1-03')).toContainText('Pokemon shakedown (Deleted)')
+  await expect(rowScope('2026-08-29-box1-01')).toContainText(/^RB Epics\b/)
+  await expect(rowScope('2026-08-29-box1-01'), 'the box on the shelf is said to be deleted').not.toContainText(/deleted/i)
 
-  /* AND THE TRUE INDEX IS DRAWN NOWHERE. `toHaveText` is exact, so these two assertions ARE
+  /* AND THE TRUE INDEX IS DRAWN NOWHERE. The names lead their rows, so these assertions ARE
      that proof for this row: both runs carry a `box_bid` and neither label contains it. A
      separate sweep over the page for the word would pass whether or not the id were rendered
      as a bare number, which is the shape it would actually take. */
@@ -2057,7 +2189,7 @@ test('a run that predates the true index is still marked, and has no name to rec
     runs: [runRow({ run: '2026-08-22-box1-03', box: 1, box_bid: null, box_former: true, box_name: null })],
   })
 
-  await expect(page.locator('.run-row-scope').first()).toHaveText('Box 1 (deleted)')
+  await expect(page.locator('.run-row-scope').first()).toContainText('Box 1 (Deleted)')
 })
 
 test('a run predating the box field still finds its box from its scope, and is grouped by it', async ({
@@ -2082,7 +2214,7 @@ test('a run predating the box field still finds its box from its scope, and is g
     runs: [runRow({ box: undefined, box_name: undefined, scope: { box: 9, whole_box: true, cards: null } })],
   })
 
-  await expect(page.locator('.run-row-scope').first()).toHaveText('Box 9')
+  await expect(page.locator('.run-row-scope').first()).toContainText(/^Box 9\b/)
 
   await openComposer(page)
   await pickBox(page, 9)
@@ -2115,11 +2247,11 @@ test('a run that names no drawer at all draws none, rather than a number off a f
     ],
   })
 
-  /* AN EM DASH, NOT A BLANK AND NOT A NUMBER. `scopeOf` draws `—` where `runBoxLabel` answers
-     null, which is the row saying "this run does not say" — and it is the honest rendering of a
-     manifest that names no drawer. The capture directory in this fixture is `.../box6`, which is
-     exactly the string the deleted regex would have read `6` out of. */
-  await expect(page.locator('.run-row-scope')).toHaveText('This run has no box on record.')
+  /* WORDS, NOT A BLANK AND NOT A NUMBER: it is the honest rendering of a manifest that names no
+     drawer. The capture directory in this fixture is `.../box6`, which is exactly the string the
+     deleted regex would have read `6` out of. */
+  await expect(page.locator('.run-row-scope')).toContainText(/^No Box\b/)
+  await expect(page.locator('.run-row')).not.toContainText(/Box 6|no box on record/)
 })
 
 /* A claim correction on Inventory leaves cards waiting for Join Again, and its receipt sends the person here. */
@@ -2284,6 +2416,18 @@ test('the run picker’s rows carry each run’s card count and time', async ({ 
   expect(first, 'the first run’s row carries its time').toMatch(clock)
   expect(second, 'the second run’s row carries its time').toMatch(clock)
   expect(first.match(clock)?.[0]).not.toBe(second.match(clock)?.[0])
+
+  /* The line about a picked run says the count its row says, and none where the row states none. */
+  const line = page.locator('.runs-composer-note')
+  const trigger = page.locator('.runs-composer .runs-run-pick')
+  await options.nth(0).click()
+  await expect.soft(line, 'the line states another count than the picked row').toContainText(/the cards of Box 9, 40 Cards, Aug 24/)
+  await trigger.click()
+  await options.nth(2).click()
+  await expect.soft(line, 'the line states another count than the row of a run that sent nothing').toContainText(/the cards of Box 9, 7 Cards, Aug 24/)
+  await trigger.click()
+  await options.nth(3).click()
+  await expect.soft(line, 'the line states a count its picker row does not').toContainText('the cards of Box 9, Aug 24')
 })
 
 const NOT_IN = 'Its answers are not in. Its Identify step shows how far the read got.'
@@ -2695,10 +2839,12 @@ for (const at of [
 ]) {
   test(`a press that died before sending reads failed, never waiting, with cards waiting ${at.waiting}`, async ({ page }) => {
     const why = 'No key is set on this Mac.'
-    const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {}, to_identify: at.to_identify }
+    const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {}, to_identify: at.to_identify, nothing_sent: 2 }
     const wire = await open(page, { runs: [runRow(died)], detail: died })
     const row = page.locator('.run-row').first()
     await expect(row).toContainText(/failed/i)
+    /* A press that sent nothing has no join and no `submitted`: its count is `nothing_sent`. */
+    await expect.soft(row, 'the row does not count the cards of the press that sent nothing').toContainText('2 Cards')
     await expect(row).not.toContainText(/pending|unknown|matching/i)
     await openRun(page)
     const panel = page.locator('.runs-detail-panel')
@@ -4134,9 +4280,9 @@ const REFUSED_SCOPE = {
   message:
     'Every Pokémon card in a run has to name its set, and 47 of its 200 do not. Without one '
     + 'the export asks for the whole Pokémon category — about 32.6 MB, 97% of the 32 MB this '
-    + 'download is refused past. Set the hint on the cards that lack one from #/inventory — '
-    + 'open the box, Manage box, Set claims — or tick the sets on #/runs to ask for them '
-    + 'anyway.',
+    + 'download is refused past. Set the hint on the cards that lack one on Inventory — '
+    + 'open the box, press Manage, then Set Claims — or tick the sets in Past Runs on Review '
+    + 'to ask for them anyway.',
   width: null,
   reusable: null,
 }
@@ -4179,7 +4325,7 @@ test('a scope that could not be decided is drawn beside the press, not inside th
 
   /* AND THE WAY FORWARD. The retroactive claim editor is where a hint is set after the fact,
      and a refusal that named no screen would strand the cards it protects. */
-  await expect(notice).toContainText('Manage box')
+  await expect(notice).toContainText('press Manage, then Set Claims')
 
   /* THE SCOPE SENTENCE IS ABSENT RATHER THAN GUESSING. `asked` is null, so there is no width
      to describe, and a "Will ask TCGplayer for…" line here would be describing a request
@@ -4190,6 +4336,26 @@ test('a scope that could not be decided is drawn beside the press, not inside th
      places partition on `asked`, they do not both render it. */
   await openJoinOptions(page)
   await expect(page.locator('.bn-notice').filter({ hasText: 'has to name its set' })).toHaveCount(1)
+})
+
+test('a scope an expired sign-in stopped offers the sign-in press, and is asked again after a save', async ({ page }) => {
+  let saves = () => 0
+  let asked = 0
+  await open(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/scope/, async (route) => {
+    asked += 1
+    const body = { ...REFUSED_SCOPE, reason: 'tcg_session_expired', message: 'The saved session has expired.' }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  saves = await stubSignIn(page)
+  await openRun(page)
+  const panel = page.locator('.bn-notice').filter({ hasText: 'the sets for this run could not be checked' })
+  await expect(panel, 'the refusal says the sign-in expired').toContainText('The TCGplayer sign-in has expired')
+  await expect(panel.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers the sign-in press').toBeVisible()
+  const before = asked
+  await panel.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect.poll(() => asked, { message: 'after the save the set check is not asked again by itself' }).toBeGreaterThan(before)
 })
 
 test('a scope that WAS decided keeps its complaint inside the well', async ({ page }) => {
@@ -6316,7 +6482,9 @@ test('a run that wrote its answers to no card says so, and names no empty slot',
   const step = panel.locator('.runs-step').first()
   await expect(step).toHaveClass(/\bruns-step-done\b/)
   const mark = step.locator('.runs-step-mark')
-  const tint = await pill.evaluate((el) => getComputedStyle(el).backgroundColor)
+  /* The pill lays its tint as a flat gradient over the surface, so the tint is in the image layer. */
+  const tint = await pill.evaluate((el) => /linear-gradient\((rgba?\([^)]*\))/.exec(getComputedStyle(el).backgroundImage)?.[1] ?? '')
+  expect.soft(tint, 'the pill lays a tint over its ground').not.toBe('')
   await expect.soft(mark, 'the step mark sits on the tint of the pill').toHaveCSS('background-color', tint)
   const ink = await mark.evaluate((el) => getComputedStyle(el).color)
   await expect.soft(bar.locator(':scope > [data-state="done"]').first(), 'the bar and the mark share one color').toHaveCSS('background-color', ink)
@@ -6501,14 +6669,16 @@ test('a run over no single box is never headed Whole box, and says its card coun
 })
 
 /* INTERFACE ASSUMED for the server's answer to a run with no scope box: `boxes`, the number of boxes its cards
-   stand in now, sent where that is more than one. `harness/tests/t7/emit_pricing.py` pins the same name. */
-test('a run whose cards stand in several boxes says how many, in the list and the panel', async ({ page }) => {
-  const spread = { scope: null, box: null, boxes: 2, photographed: 12 }
+   stand in now, sent where that is more than one, and `box_names`, their names.
+   `harness/tests/t7/emit_pricing.py` pins the same names. */
+test('a run whose cards stand in two boxes names the first and counts the other, in the list and the panel', async ({ page }) => {
+  const spread = { scope: null, box: null, boxes: 2, box_names: ['WB1 R2', 'WB2 R1'], photographed: 12 }
   await open(page, { runs: [runRow(spread)], detail: spread })
-  await expect.soft(page.locator('.run-row').first(), 'the list row').toContainText(/\b2 (boxes|drawers)\b/)
+  await expect.soft(page.locator('.run-row').first(), 'the list row').toContainText(/WB1 R2 and 1 More Box(?!es)/)
   await expect.soft(page.locator('.run-row').first()).not.toContainText('no box on record')
   await openRun(page)
-  await expect.soft(page.locator('.runs-detail-h'), 'the panel head').toHaveText(/^2 (boxes|drawers)$/)
+  await expect.soft(page.locator('.runs-detail-h'), 'the panel head').toHaveText('WB1 R2 and 1 More Box')
+  await expect.soft(page.locator('.runs-detail-panel'), 'the open run does not list its second box').toContainText('WB2 R1')
   await expect.soft(page.locator('.runs-detail-head')).not.toContainText('no box on record')
 })
 
@@ -6745,27 +6915,28 @@ for (const late of [
     path: 'join',
     status: 409,
     said: /The preview did not run/,
-    ran: { run: '2026-08-24-match-sweep-1' },
-    heading: 'Free reader run',
-    named: /It ran on a free reader run, which is not open now\./,
+    /* 15 answers saved, one card with no answer, and the last match took 12: the run read 14. */
+    ran: { run: '2026-08-24-match-sweep-1', box_name: 'WB4 R1', scope: null, counts: { cards_in: 12 }, answered: 15, no_answer: ['9/14'] },
+    heading: 'WB4 R1',
+    cards: '14 Cards',
   },
   {
     press: 'fetch',
     path: 'export',
     status: 409,
     said: /The fetch did not run/,
-    ran: { run: '2026-08-24-box9-01', box: null, scope: null, boxes: 2 },
-    heading: '2 boxes',
-    named: /It ran on a run over 2 boxes, which is not open now\./,
+    ran: { run: '2026-08-24-box9-01', box: null, scope: null, boxes: 2, box_names: ['WB1 R2', 'WB2 R1'] },
+    heading: 'WB1 R2 and 1 More Box',
   },
   {
     press: 'match after its fetch',
     path: 'join',
     status: 503,
     said: /did not confirm the match/,
-    ran: { run: '2026-08-24-box9-01' },
+    /* Not matched yet, and every card was answered from the store: none was sent. */
+    ran: { run: '2026-08-24-box9-01', photographed: 0, already_answered: 5, answered: 5, no_answer: [] },
     heading: 'Box 9',
-    named: /It ran on Box 9, which is not open now\./,
+    cards: '5 Cards',
   },
 ]) {
   test(`a ${late.press} that fails after another run is opened is said, and names its run`, async ({ page }) => {
@@ -6788,9 +6959,14 @@ for (const late of [
     await expectLive(page, 'codes')
     held.open()
     await expect(page.getByText(late.said).first(), 'the failure is said nowhere').toBeVisible()
-    await expect.soft(page.getByText(late.named).first(), 'the run it ran on').toBeVisible()
+    const toast = page.locator('.bn-toast', { hasText: late.said })
+    await expect.soft(toast, 'the toast does not name the run as its row does').toContainText(late.heading)
+    await expect.soft(toast, 'the toast names the run another way').not.toContainText(/free reader|a run over/i)
+    /* Read once: a toast leaves by itself, so a wait on a wrong count would end on no toast and not say the count. */
+    if (late.cards !== undefined) expect.soft(await toast.innerText(), 'the sentence counts other cards than the run read').toContain(late.cards)
     /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC reads 9:05 AM. */
-    await expect.soft(page.getByText(/That run started Aug 24, 2026 at 9:05\s+AM\./).first(), 'when that run started').toBeVisible()
+    await expect.soft(toast, 'the toast does not say which day the run was').toContainText(/Aug 24\b/)
+    await expect.soft(toast, 'the toast does not say what time the run was').toContainText(/9:05\s?AM/)
     await expect.soft(page.locator('.run-result'), 'the other run’s failure is drawn on this run').toHaveCount(0)
   })
 }
@@ -7098,6 +7274,204 @@ test('a good read of the run list leaves a refused press on screen', async ({ pa
   await expect.poll(() => reads).toBeGreaterThan(before)
   await afterPaint(page)
   await expect(refusal).toBeVisible()
+})
+
+/* THE ROW'S "SIGN IN AGAIN" ENDS WITH THE SAVE. The server keeps a stopped match's problem until the match is asked again,
+   so the runs here drop it only on a match, as the store does. */
+test('a run row stops saying Sign in again once a sign-in is saved', async ({ page }) => {
+  const stopped: { match_problem: unknown } = { match_problem: { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' } }
+  const row = runRow(stopped)
+  const detail: Record<string, unknown> = { ...stopped }
+  await open(page, {
+    runs: [row],
+    detail,
+    match: () => {
+      Object.assign(row, { match_problem: null })
+      detail.match_problem = null
+      return { ran: true, ok: true, summary: runRow({ phase: 'emit' }) }
+    },
+  })
+  const saves = await stubSignIn(page)
+  const pill = page.locator('.run-row').first()
+  await expect(pill, 'control: before the save the row says to sign in again').toContainText('Sign in again')
+  await openRun(page)
+  await page.locator('.run-match-problem').getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(pill, 'the row no longer asks for the sign-in that was saved').not.toContainText(/sign in again/i)
+})
+
+/* UNDO TAKES THE SAVE BACK, so the stop that it answered is said again. The match is held open, so the run keeps its problem. */
+test('Undo of a saved sign-in says the stopped match again, with its press', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  await open(page, { runs: [runRow({ match_problem: problem })], detail: { match_problem: problem }, match: () => new Promise(() => {}) })
+  const saves = await stubSignIn(page)
+  await openRun(page)
+  const notice = page.locator('.run-match-problem')
+  await notice.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await undoSignIn(page)
+  await expect(notice, 'after Undo the panel does not say the stop again').toContainText('The TCGplayer sign-in has expired')
+  await expect(notice.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers no press').toBeVisible()
+})
+
+/* A STOP THAT THE SERVER NAMES NO LATER SAVE FOR IS NEWER THAN THE SAVE, so a switch of runs and back says it. */
+test('a match refusal with no later save is said again after a switch to another run and back', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  const first = runRow({ match_problem: problem })
+  const other = runRow({ run: '2026-08-24-box8-01', box: 8, phase: 'emit' })
+  await open(page, { runs: [first, other], detail: { match_problem: problem }, match: () => new Promise(() => {}) })
+  await page.route(/\/pipeline\/runs\/2026-08-24-box8-01$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...other, console: '', files: [], manifest: {} }) }),
+  )
+  const saves = await stubSignIn(page)
+  await openRun(page)
+  const notice = page.locator('.run-match-problem')
+  await notice.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await page.locator(`.run-row[title="${other.run}"]`).click()
+  await expect(notice, 'control: the other run holds no stop').toHaveCount(0)
+  await page.locator(`.run-row[title="${first.run}"]`).click()
+  await expect(notice, 'the stop is not said after the switch').toContainText('The TCGplayer sign-in has expired')
+})
+
+const OPEN_READ = { phase: 'identify', collected: false, batch_ids: ['msgbatch_a'], counts: { cards_read: 1, cards_out: 1 }, usage: {} }
+
+/* A SAVE MADE BEFORE A RELOAD, OR OUTSIDE THE PAGE. The server names it on the stopped match (`signed_in_at`), so the run
+   is asked again and its old refusal is not said. The match is held open, so the run still carries the problem. A run whose
+   read is still open can carry such a stop too, about the cards that it has saved. */
+for (const [saved, over] of [[true, {}], [false, {}], [true, OPEN_READ], [false, OPEN_READ]] as const) {
+  const what = saved ? 'a later save answers is asked again and not said as expired' : 'no save answers stays said and is not asked'
+  const openRead = 'phase' in over
+  test(`a match problem that ${what}, on a fresh page${openRead ? ', its read still open' : ''}`, async ({ page }) => {
+    const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch', ...(saved ? { signed_in_at: 1790000000 } : {}) }
+    const wire = await open(page, {
+      runs: [runRow({ ...over, match_problem: problem })],
+      detail: { ...over, match_problem: problem },
+      match: () => new Promise(() => {}),
+    })
+    const asked = () => wire.filter((one) => one.path.endsWith('/match') && one.method === 'POST')
+    const pill = page.locator('.run-row').first()
+    await openRun(page)
+    if (openRead) await identifyStep(page)
+    if (!saved) {
+      /* An open read's pill counts its cards instead. */
+      if (!openRead) await expect(pill, 'the row does not say the sign-in that stopped it').toContainText('Sign in again')
+      await expect(page.locator('.run-match-problem'), 'the panel does not say the problem').toBeVisible()
+      expect(asked(), 'a problem that stands was asked again').toHaveLength(0)
+      return
+    }
+    await expect.poll(() => asked().length, { message: 'the match is not asked again after the later save' }).toBe(1)
+    expect(asked()[0]?.body, 'the ask does not say it is asked over the recorded problem').toMatchObject({ retry: true })
+    await expect(pill, 'the row still says to sign in again').not.toContainText(/sign in again/i)
+    await expect(page.locator('.run-match-problem'), 'the panel still says the old refusal').toHaveCount(0)
+  })
+}
+
+/* THAT ASK CAN GET NO ANSWER. The stop is hidden then, since a save answers it, so what went wrong is said in its place. */
+test('an open read whose saved cards are asked for again with no answer says they were not matched, with a press', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch', signed_in_at: 1790000000 }
+  const wire = await open(page, {
+    runs: [runRow({ ...OPEN_READ, match_problem: problem })],
+    detail: { ...OPEN_READ, match_problem: problem },
+    matchFailure: { status: 503, code: 'store_unavailable' },
+  })
+  await expect.poll(() => matchPosts(wire).length, 'control: the match is asked again').toBeGreaterThan(0)
+  await openRun(page)
+  await identifyStep(page)
+  const notice = page.locator('.run-match-problem')
+  await expect(notice, 'nothing says that the saved cards are not matched').toContainText('The cards were not matched yet.')
+  const before = matchPosts(wire).length
+  await notice.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length, 'the press reached the server').toBeGreaterThan(before)
+})
+
+/* THE SET LIST. `GET /tcg/sets` (`do_tcg_sets`) answers 200 with an empty list and the fetch's own code as `reason`. */
+async function openSetList(page: Page, answer: () => Promise<unknown>): Promise<Locator> {
+  await open(page)
+  await page.route(/\/tcg\/sets\?/, async (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await answer()) }),
+  )
+  await openRun(page)
+  await openJoinOptions(page)
+  await page.locator('.run-scope-choices').getByText('Only the sets you tick').click()
+  const box = page.locator('.run-scope-sets')
+  await expect(box, 'control: the set list is drawn').toBeVisible()
+  return box
+}
+
+const noSets = (reason: string, message: string) => ({ game: 'riftbound', sets: [], reason, message })
+
+test('a set list that is still being read says nothing about signing in', async ({ page }) => {
+  let asked = 0
+  const box = await openSetList(page, () => {
+    asked += 1
+    return new Promise(() => {})
+  })
+  await expect.poll(() => asked, { message: 'control: the list was asked for' }).toBe(1)
+  await expect(box).not.toContainText(/sign[- ]?in/i)
+})
+
+test('a set list TCGplayer did not answer for does not blame the sign-in', async ({ page }) => {
+  let asked = 0
+  const box = await openSetList(page, async () => {
+    asked += 1
+    return noSets('tcg_unreachable', 'Could not reach store.tcgplayer.com. Nothing was read.')
+  })
+  await expect.poll(() => asked, { message: 'control: the list was asked for' }).toBe(1)
+  await expect(box, 'the box says why there is no list').toContainText(/\w/)
+  await expect(box).not.toContainText(/sign[- ]?in/i)
+})
+
+/* THE MATCH STEP HOLDS ONE SIGN-IN PRESS. A stopped match's notice has it, so a set list that the same sign-in stopped sends
+   him there, and keeps a press to read the list again. A save settles it, so the list is then read by itself. */
+test('a set list that the sign-in of a stopped match stopped too offers no second sign-in press', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  let saves = () => 0
+  let asked = 0
+  await open(page, { runs: [runRow({ match_problem: problem })], detail: { match_problem: problem }, match: () => new Promise(() => {}) })
+  await page.route(/\/tcg\/sets\?/, async (route) => {
+    asked += 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        saves() > 0 ? { game: 'riftbound', sets: [{ name: 'Origins', id: '24344' }], reason: null, message: null } : noSets('tcg_session_expired', 'The saved session has expired.'),
+      ),
+    })
+  })
+  saves = await stubSignIn(page)
+  await openRun(page)
+  await openJoinOptions(page)
+  await page.locator('.run-scope-choices').getByText('Only the sets you tick').click()
+  const box = page.locator('.run-scope-sets')
+  await expect(box, 'control: the box says that there is no list').toContainText('The set list was not read')
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel.getByRole('button', { name: SIGN_IN_PRESS }), 'the step offers one sign-in twice').toHaveCount(1)
+  const press = page.locator('.run-match-problem').getByRole('button', { name: SIGN_IN_PRESS })
+  await expect(press, 'the match keeps its press').toBeVisible()
+  const before = asked
+  await box.getByRole('button', { name: 'Try Again' }).click()
+  await expect.poll(() => asked, { message: 'the press does not read the list again' }).toBeGreaterThan(before)
+  await press.click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(box, 'after the save the set list is not read again by itself').toContainText('Origins')
+  await expect(box, 'and still says the list was not read').not.toContainText('The set list was not read')
+})
+
+test('a set list an expired sign-in stopped offers the sign-in press, and is read again after the save', async ({ page }) => {
+  let asked = 0
+  let saves = () => 0
+  const box = await openSetList(page, async () => {
+    asked += 1
+    return saves() === 0
+      ? noSets('tcg_session_expired', "TCGplayer sent the download to its sign-in page, so the saved session has expired.")
+      : { game: 'riftbound', sets: [{ name: 'Origins', id: '24344' }], reason: null, message: null }
+  })
+  saves = await stubSignIn(page)
+  const scope = page.locator('.run-scope')
+  await expect(scope.getByRole('button', { name: SIGN_IN_PRESS }), 'the set list offers the sign-in press').toBeVisible()
+  await signInThenTriedAgain(scope, saves, () => asked, /try again|read/i)
+  await expect(box, 'and the sets are listed').toContainText('Origins')
 })
 
 /* `#/runs` opens Review with the Runs sheet over it, and nothing is offered under an open layer. */

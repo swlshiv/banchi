@@ -1128,6 +1128,24 @@ def check_undo_until_built_on(checks: Checks) -> None:
             "UN-14: a sale in the old box builds on the move, and its undo refuses",
         )
 
+        def refused_words() -> str:
+            said = _refusal_text(lambda: capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "undo": True}))
+            return said[1] if said else ""
+
+        one = refused_words()
+        checks.ok(
+            re.search(r"\b1 (later )?change\b", one) is not None and "(s)" not in one,
+            "one later change is said in the singular",
+            one,
+        )
+        capture_server.do_mark_sold(7, 1, {"cid": cid_at(7, 1)})
+        two = refused_words()
+        checks.ok(
+            re.search(r"\b([2-9]|\d\d+) (later )?changes\b", two) is not None and "(s)" not in two,
+            "and more than one in the plural",
+            two,
+        )
+
     # ---------------------- UN-14: the store's own guards, under the route's history read
     with isolated_home():
         capture_server.do_capture(capture_payload(6))
@@ -1152,6 +1170,30 @@ def check_undo_until_built_on(checks: Checks) -> None:
             lambda: capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "undo": True}),
             "move_built_on",
             "UN-14: a divider put in behind the transplant builds on the move",
+        )
+
+    # ---------------- UN-14: the refusal counts the later changes, in the words the count takes
+    with isolated_home():
+        for _ in range(2):
+            capture_server.do_capture(capture_payload(6))
+        capture_server.do_capture(capture_payload(7))
+        capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "to_box": 7, **back_of(7)})
+
+        def said_now() -> str:
+            said = _refusal_text(lambda: capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "undo": True}))
+            return said[1] if said else ""
+
+        capture_server.do_mark_sold(6, 2, {"cid": cid_at(6, 2)})
+        one = said_now()
+        checks.ok(
+            re.search(r"\b1 later change\b", one) is not None and "(s)" not in one,
+            "UN-14: one later change is said as one change, with no (s)", one,
+        )
+        capture_server.do_capture(capture_payload(7))
+        two = said_now()
+        checks.ok(
+            re.search(r"\b2 later changes\b", two) is not None and "(s)" not in two,
+            "UN-14: two later changes are said as changes, with no (s)", two,
         )
 
     # ---------------- UN-14: a tombstone written before the key suffix still undoes
@@ -1417,15 +1459,16 @@ def check_undo_order_shipped_before_sale(checks: Checks) -> None:
                 "and the undo puts the card back to identified",
             )
 
-    with isolated_home():
-        _sold_to_order("un7-after", "UN7-AFTER", "Ready to Ship")
-        _feed_order("UN7-AFTER", "Shipped - In Transit")
-        refusal(
-            checks,
-            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
-            "sale_built_on",
-            "UN-7: an order that shipped AFTER the sale still refuses that sale's undo",
-        )
+    for later in ("Shipped - In Transit", "Completed - Paid"):
+        with isolated_home():
+            _sold_to_order("un7-after", "UN7-AFTER", "Ready to Ship")
+            _feed_order("UN7-AFTER", later)
+            refusal(
+                checks,
+                lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
+                "sale_built_on",
+                f"UN-7: an order that reads {later!r} AFTER the sale refuses that sale's undo",
+            )
 
     for capture_id, number, later, label in (
         ("tie-shipped", "TIE-SHIPPED", (), "a shipment stamped in the sale's millisecond"),

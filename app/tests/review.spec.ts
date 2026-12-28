@@ -104,6 +104,7 @@ type Entry = {
     name: string
     number: string
     set: string
+    set_hint?: string
     rarity_claim?: string[]
     matcher_pick?: { name: string | null; number: string | null; set: string | null; reason: string } | null
     free_reader?: boolean
@@ -1767,6 +1768,30 @@ test('the reason the pipeline gave has a sentence, and it says the rows may be a
   await expect(sentence).not.toContainText('no sentence for')
   await expect(sentence).toContainText('rarities claimed at capture')
   await expect(sentence).toContainText('different card')
+})
+
+/* The set hint names one of the sets on offer: the card asks because the hint did not settle it, not because it names none. */
+const HINT_NAMES_AN_OFFERED_SET: Entry[] = [
+  {
+    ...entry(52, 'set_ambiguous', null, ['Spiritforged', 'Unleashed', 'Vendetta'].map((set, at) => ({
+      sku: `910001${at}`,
+      name: 'Calm Rune',
+      set,
+      number: 'R02a',
+      condition: 'Near Mint Foil',
+      market: '0.18',
+    }))),
+    read: { name: 'Calm Rune', number: 'R02a', set: '', set_hint: 'Unleashed' },
+  },
+]
+
+test('the set question does not deny a set hint that names one of the offered sets', async ({ page }) => {
+  await open(page, HINT_NAMES_AN_OFFERED_SET)
+
+  const sentence = page.locator('.review-sentence')
+  await expect(sentence).toContainText('matches listings in more than one set')
+  await expect(sentence).toContainText('the set hint Unleashed does not settle which one.')
+  await expect(sentence).not.toContainText('names none of them')
 })
 
 /* ---------------------- the two words on screen, and the cross-check run backwards */
@@ -4111,10 +4136,10 @@ test.describe('the Review summary band', () => {
       await expect(links, 'the older links are gone').toHaveCount(1)
     })
 
-    test('a Re-Check link names a run over several boxes by how many, never No box', async ({ page }) => {
+    test('a Re-Check link names a run over several boxes as Past Runs does, never No box', async ({ page }) => {
       await seed(page)
-      /* A run over several boxes has no one box: the server sends how many instead. */
-      const held = [{ ...runRow({ run: '2026-09-25-multi-01', scope: null }), box: null, box_name: null, boxes: 4, left: 2 }]
+      /* A run over several boxes has no one box: the server sends how many and (INTERFACE ASSUMED) their names. */
+      const held = [{ ...runRow({ run: '2026-09-25-multi-01', scope: null }), box: null, box_name: null, boxes: 4, box_names: ['WB1 R2', 'WB2 R1', 'WB3 R4', 'WB4 R1'], left: 2 }]
       await page.route(/\/queues\/refresh$/, (route) => {
         const write = (route.request().postDataJSON() as { write: boolean }).write
         return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...(write ? { left: 2, runs: held } : {}) }))
@@ -4125,8 +4150,8 @@ test.describe('the Review summary band', () => {
       await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
       const link = recheck.getByRole('link')
       await expect(link).toHaveCount(1)
-      await expect(link).toContainText('4 boxes')
-      await expect(link).not.toContainText('No box')
+      await expect(link).toContainText('WB1 R2 and 3 More Boxes')
+      await expect(link).not.toContainText(/No box/i)
     })
 
     test('over a lost price file, Re-Check says how many cards stay in Review and offers Try Again', async ({ page }) => {
@@ -4720,6 +4745,19 @@ test.describe('the Review band sheets', () => {
         await expect(riftbound).toBeEnabled()
         expect(sent).toEqual(Array<string>(4).fill('POST /pipeline/games/pokemon/export'))
         expect(wire.details.length - reads, 'one read of the sheet after the fetch').toBe(1)
+      })
+
+      test('the not-filed sheet offers the sign-in press where a price list fetch met no saved sign-in', async ({ page }) => {
+        await seed(page, waitingForLists())
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
+          route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_cookie_missing', message: 'TCGplayer is not signed in on this Mac.' } }) }),
+        )
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
+        await expect(sheet(page)).toContainText('No usable TCGplayer sign-in is saved, so the Pokémon price list was not fetched.')
+        await expect(sheet(page).getByRole('button', { name: /Use Chrome.s Sign-in/i })).toBeVisible()
       })
 
       test('closing the not-filed sheet keeps a price list press and its failure, and the answer does not open it again', async ({ page }) => {

@@ -1266,7 +1266,7 @@ ORDER_CLOSE_LINE_UNDO_FIELDS = ("lines", "undo")
 # one that admits a whole exported history would take the store lock for the length of it.
 ORDER_CLOSE_LIMIT = 200
 
-# `POST /orders/reconcile-backlog` — the two-year backlog `is_terminal_status` cannot see
+# `POST /orders/reconcile-backlog` — the old orders `is_terminal_status` leaves open
 # (D203). `preview` is the only field a preview body carries beside this
 # one; a press body carries only `cutoff`, which is optional on both.
 ORDER_RECONCILE_FIELDS = ("cutoff", "preview")
@@ -4206,12 +4206,6 @@ def do_inventory_copies(
 JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
 
 
-def _box_lines(snapshot) -> Callable[[str], Sequence[dict]]:
-    """`(position) -> the history lines of that position's box`, each box read once."""
-    read = functools.cache(lambda box: snapshot.events_at(f"{box}/1"))
-    return lambda place: read(str(place).split("/", 1)[0])
-
-
 def _unbind_join_match(
     snapshot, key: str, changed, set_names: Callable[[str, str], Tuple[str, ...]], stood_down: Callable[[], Set[str]],
     lines_of: Callable[[str], Sequence[dict]],
@@ -4224,8 +4218,8 @@ def _unbind_join_match(
     stood-down card stays stood down (D37). A claim that agrees leaves the binding.
 
     A SKU a person chose stays. The mark `join` does not say that nobody chose it, since a join has
-    written over the mark of an answer, so the history is asked too, through `lines_of` (`_box_lines`),
-    wherever the card has stood. So does the SKU of a copy that may be out at TCGplayer, which Correct
+    written over the mark of an answer, so the history is asked too, through `lines_of`
+    (`cli/resolve.py` `box_lines`), wherever the card has stood. So does the SKU of a copy that may be out at TCGplayer, which Correct
     Answer moves and releases. Copies of one SKU are interchangeable (D7), so the SKU goes while the
     other copies on hand cover every one that is out. True where the product went."""
     card = snapshot.inventory.cards.get(key)
@@ -4275,12 +4269,14 @@ def _unbind_join_match(
             "rarity": row.rarity, "condition": row.condition,
         },
     }
-    warned = snapshot.review.entries.get(key)
-    if warned is not None and not warned.cleared_by_human and warned.reason in routing.NO_JOIN_ASKS:
-        warned.claim_off = entry.claim_off
-        snapshot.review.entries[key] = warned
-    elif not snapshot.review.closed(key):
-        snapshot.review.upsert(entry)
+    for queue in (snapshot.review, snapshot.parked):
+        warned = queue.entries.get(key)
+        if warned is not None and not warned.cleared_by_human and warned.reason in routing.NO_JOIN_ASKS:
+            warned.claim_off = entry.claim_off
+            queue.entries[key] = warned
+            return True
+    if not snapshot.review.closed(key):
+        snapshot.review.upsert(entry, moves=True)
         snapshot.parked.entries.pop(key, None)  # one open question a card
     elif key not in stood_down():
         gone = [
@@ -4508,7 +4504,8 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
             unbound = _unbind_join_match(
-                snapshot, key, changed, run_resolve.join_set_names(snapshot), snapshot.stood_down, _box_lines(snapshot),
+                snapshot, key, changed, run_resolve.join_set_names(snapshot), snapshot.stood_down,
+                run_resolve.box_lines(snapshot),
             )
 
         body = _card_summary(snapshot.inventory, card, created=False)
@@ -4751,7 +4748,7 @@ def do_put_box_claims(box: int, payload: dict, *, wire: bool = False) -> dict:
         set_names = run_resolve.join_set_names(snapshot)
         stood_down = functools.lru_cache(maxsize=None)(snapshot.stood_down)  # one read for the box
         unbound: List[str] = []
-        lines_of = _box_lines(snapshot)
+        lines_of = run_resolve.box_lines(snapshot)
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
             if _unbind_join_match(snapshot, key, changed, set_names, stood_down, lines_of):
@@ -6152,7 +6149,7 @@ def _move_built_on(store: Store, key: str, new_key: str) -> Optional[str]:
         if not (e.get("position") == new_key and e.get("moved_from") == key)
     ]
     if changed:
-        return f"{len(changed)} later change(s) in one of the two boxes"
+        return f"{_plural(len(changed), 'later change')} in one of the two boxes"
     return None
 
 
@@ -8665,7 +8662,7 @@ def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
     is why the condition on the request is discarded rather than validated: a client that
     sends the wrong one gets the right one, not an error.
 
-    THE SAME CATALOG THE SEARCH READ, via `_catalog_for_card`: each set from the newest export of
+    THE SAME CATALOG THE SEARCH READ, via `_catalog_for_card`: each card from the newest export of
     the card's game that holds it (D166). So a row the screen drew is the row read back here.
 
     `sku_not_in_catalog` is its own code rather than reusing `sku_not_a_candidate`: that one
@@ -8682,7 +8679,7 @@ def _raw_catalog_row(card, sku: str) -> Tuple[dict, str, dict, Optional[Path]]:
             f"be what this card is. Search the catalog on the review screen and choose a "
             f"row from it.",
         )
-    return _catalog_row(row), game, row, held.get(str(row.get(tcgcsv.SET_COLUMN) or "").strip())
+    return _catalog_row(row), game, row, held.get(sku)
 
 
 def _catalog_answer(card, sku: str) -> Tuple[dict, str]:
@@ -8764,7 +8761,7 @@ def _answer_target(
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "not_in_queue",
-            f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is nothing to answer. "
+            f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in Review, so there is nothing to answer. "
             "Reload the queue.",
         )
 
@@ -8953,32 +8950,71 @@ def _near_mint_conditions(game: str) -> Set[str]:
     return games.near_mint_conditions(game)
 
 
+# THE TCGPLAYER IDS EACH EXPORT HOLDS, ONCE PER VERSION OF THE FILE, so a file with no card of its own is not
+# parsed again. Interned, and one set for files that hold the same ids: a game's exports mostly repeat them.
+_EXPORT_CARD_IDS = files.FileMemo()
+_CARD_ID_SETS: Dict[FrozenSet[str], FrozenSet[str]] = {}
+
+
+def _parse_card_ids(path: Path) -> FrozenSet[str]:
+    """The TCGplayer Ids of one export's rows that name a set, or none for a file that will not read."""
+    try:
+        export = tcgcsv.parse(path.read_bytes(), source=path)
+    except tcgcsv.UNREADABLE:
+        return frozenset()
+    ids = frozenset(
+        sys.intern(row[tcgcsv.SKU_COLUMN])
+        for row in export.rows
+        if row.get(tcgcsv.SKU_COLUMN) and str(row.get(tcgcsv.SET_COLUMN) or "").strip()
+    )
+    return _CARD_ID_SETS.setdefault(ids, ids)
+
+
+# EACH GAME'S MERGED CATALOG ROWS, held while its files stay the same versions: the merge asks every file
+# which cards it holds, too slow to repeat on each search. THE ANSWER IS SHARED and never edited.
+_GAME_EXPORTS: Dict[str, Tuple[tuple, Tuple[Optional[tcgcsv.Export], Dict[str, Path]]]] = {}
+
+
 def _game_export(game: str) -> Tuple[Optional[tcgcsv.Export], Dict[str, Path]]:
-    """Every set of this game that a saved export holds, each read from the newest file that holds it,
-    and `{set name: that file}`. `(None, {})` with no export saved.
+    """Every card of this game that a saved export holds, each row read from the newest file that holds
+    that card (by its TCGplayer Id), and `{TCGplayer Id: that file}`. `(None, {})` with no export saved.
+
+    BY CARD AND NOT BY SET: a narrow file, made by hand, must not hide the other cards of its set.
 
     THE EXPORT BELONGS TO THE GAME, NOT TO THE RUN (D166). A card whose run was never joined, was
     deleted, or recorded a path that has since moved is searched all the same. A Pokemon export is
     scoped to the sets one match asked for (D65), so no one file holds them all.
     """
+    paths = pipeline_routes.game_exports(game)
+    versions = tuple(files.file_version(path) for path in paths)
+    kept = _GAME_EXPORTS.get(game)
+    if kept is not None and kept[0] == versions:
+        return kept[1]
     header: Tuple[str, ...] = ()
     rows: List[tcgcsv.Row] = []
     held: Dict[str, Path] = {}
-    for path in pipeline_routes.game_exports(game):
-        # THE SET NAMES ARE KEPT PER FILE VERSION, so a file with nothing new is never parsed here.
-        new = set(setnames.file_set_names(path)) - set(held)
+    whole = True
+    for path in paths:
+        try:
+            new = _EXPORT_CARD_IDS.get(path, _parse_card_ids).difference(held)
+        except OSError:
+            whole = False  # read again next time, whatever its version
+            continue
         if not new:
             continue
         export = tcgcsv.read_export(path)
         header = header or export.header
-        rows.extend(row for row in export.rows if str(row.get(tcgcsv.SET_COLUMN) or "").strip() in new)
+        rows.extend(row for row in export.rows if row.get(tcgcsv.SKU_COLUMN) in new)
         held.update(dict.fromkeys(new, path))
-    return (tcgcsv.Export(header, tuple(rows)) if held else None), held
+    answer = (tcgcsv.Export(header, tuple(rows)) if held else None), held
+    if whole:
+        _GAME_EXPORTS[game] = (versions, answer)
+    return answer
 
 
 def _catalog_for_card(card) -> Tuple[object, str, Dict[str, Path]]:
     """The catalog of this card's game (`_game_export`), the game it was read as, and the file each
-    set was read from."""
+    card's row was read from."""
     game = str(getattr(card, "game", "") or games.DEFAULT_GAME)
     export, held = _game_export(game)
     if export is None:
@@ -9211,27 +9247,103 @@ def _game_lookup(card) -> Tuple[str, dict]:
     return catalog_game, games.get(catalog_game)
 
 
+def _run_made(run: str) -> Optional[datetime]:
+    """When the run's own stamp says it was made. None where no stamp reads."""
+    return clock.parse(pipeline_routes._manifest(files.runs_dir() / run).get("created_at"))
+
+
 def _run_day_said(run: Optional[str]) -> Optional[str]:
-    """`Dec 14`: the US Central day of the run's own stamp, the day Past Runs says of it
-    (`app/src/RunsStage.tsx` `runDay`). None where no stamp reads: Past Runs then says the day in the name."""
-    made = clock.parse(pipeline_routes._manifest(files.runs_dir() / run).get("created_at")) if run else None
+    """`Dec 14, 2026`: the US Central day of the run's own stamp, as its row on Past Runs says it
+    (`app/src/RunsStage.tsx` `runMade`). None where no stamp reads: Past Runs then says the day in the name."""
+    made = _run_made(run) if run else None
     if made is None:
         return None
     day = clock.central_day(made)
-    return f"{day:%b} {day.day}"
+    return f"{day:%b} {day.day}, {day.year}"
+
+
+def _by_name(title: str) -> List[Tuple[int, int, str]]:
+    """The sort key for the order `app/src/runScope.ts` `runPlace` puts a run's boxes in: by name, numbers by
+    their value, case and accents aside, and marks before digits before letters."""
+    plain = "".join(ch for ch in unicodedata.normalize("NFKD", title) if not unicodedata.combining(ch))
+    return [
+        (1, int(part), "") if part.isdecimal() else (2 if part.isalpha() else 0, 0, part)
+        for part in re.findall(r"\d+|[^\W\d_]|[\W_]", plain.casefold())
+    ]
+
+
+def _run_place_said(row: dict) -> str:
+    """A run's place as `app/src/runScope.ts` `runPlaceLabel` says it, from the row `_summary` sends."""
+    if row["box"] is not None:
+        title = numbers.box_title(row["box_name"], row["box"])
+        return f"{title} (Deleted)" if row["box_former"] else title
+    titles = sorted(row["box_names"] or (), key=_by_name)
+    if titles:
+        more = len(titles) - 1
+        return f"{titles[0]} and {more:,} More Box{'' if more == 1 else 'es'}" if more else titles[0]
+    return f"{row['boxes']} Boxes" if (row["boxes"] or 0) > 1 else "No Box"
+
+
+def _run_cards_said(row: dict) -> str:
+    """A run's count of cards as `app/src/runScope.ts` `runCardsSaid` says it, by the order of `runCards`."""
+    joined = None
+    if "cards_in" in row["counts"]:
+        answered = row["answered"]
+        joined = row["counts"]["cards_in"] if answered is None else answered - len(row["no_answer"])
+    over = None if row["photographed"] is None else row["photographed"] + (row["already_answered"] or 0)
+    for n in (joined, (row["scope"] or {}).get("cards"), over, row["nothing_sent"], row["recorded_cards"]):
+        if n is not None:
+            return f"{n:,} Card{'' if n == 1 else 's'}"
+    return "Card Count Unknown"
+
+
+def _runs_to_pick(runs: Sequence[str]) -> List[str]:
+    """Each of these runs (all with a day, `_run_day_said`) by the name its row on Past Runs draws, as
+    `app/src/RunsStage.tsx` `runTitle` says it in a sentence: the box, the count of cards, the day and clock time
+    it was made, and Free Read for a free read. The time gives the seconds where another run of that minute has
+    the same box and count (`runMade`)."""
+    names = pipeline_routes._box_names()
+    made = {
+        path.parent.name: _run_made(path.parent.name)
+        for path in files.runs_dir().glob(f"*/{run_files.MANIFEST}")
+    }
+    drawn: Dict[str, Tuple[str, str]] = {}
+
+    def row_words(name: str) -> Tuple[str, str]:
+        if name not in drawn:
+            row = pipeline_routes._summary(files.runs_dir() / name, names)
+            drawn[name] = (_run_place_said(row), _run_cards_said(row))
+        return drawn[name]
+
+    def minute_of(at: datetime) -> int:
+        return int(at.timestamp() // 60)
+
+    out: Dict[str, None] = {}
+    for run in runs:
+        place, cards = row_words(run)
+        at = made[run].astimezone(clock.CENTRAL)
+        seconds = any(
+            other != run and when is not None and minute_of(when) == minute_of(at) and row_words(other) == (place, cards)
+            for other, when in made.items()
+        )
+        second = f":{at.second:02d}" if seconds else ""
+        time_said = f"{at.hour % 12 or 12}:{at.minute:02d}{second} {'AM' if at.hour < 12 else 'PM'}"
+        free = ", Free Read" if re.search(r"-match-sweep-\d+$", run) else ""
+        out[f"{place}, {cards}, {_run_day_said(run)} at {time_said}{free}"] = None
+    return list(out)
 
 
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
 #: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
-#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's day and not
-#: its name, so the day is what to pick by. It names the Match step, because the button is inside it and a matched
-#: run keeps it shut.
+#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs does not show a run's
+#: directory name, so the sentence says the name the run's row draws (`_runs_to_pick`). It names the Match step,
+#: because the button is inside it and a matched run keeps it shut.
 def _sku_unknown_remedy(cards: int = 1, runs: Sequence[Optional[str]] = ()) -> str:
     whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
-    days = [_run_day_said(run) for run in runs]
-    if days and all(days):
-        *first, last = dict.fromkeys(days)
-        pick = f"pick {whose} run of {', '.join(first) + ' or ' if first else ''}{last}"
+    if runs and all(_run_day_said(run) for run in runs):
+        *first, last = _runs_to_pick(runs)
+        # Each name holds commas, so several names are set apart by semicolons.
+        pick = f"pick {whose} run that says {'; '.join(first) + ' or ' if first else ''}{last}"
         where = ""
     else:
         pick = f"pick the run with the date in {whose} run name"
@@ -10467,7 +10579,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "not_in_queue",
-                f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is no answer to take back. "
+                f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in Review, so there is no answer to take back. "
                 "A later run may have released it. Reload the queue.",
             )
 
@@ -10864,7 +10976,11 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
         # the free reader's pick answers that. One that files it as anything else leaves the warning open.
         from cli import cmd_join
 
-        stands = (snapshot.review.name,) if key in cmd_join.standing_audit(snapshot) else ()
+        audited = key in cmd_join.standing_audit(snapshot)
+        stands = tuple(
+            queue.name for queue in (snapshot.review, snapshot.parked)
+            if audited and (held := queue.entries.get(key)) is not None and held.reason in routing.NO_JOIN_ASKS
+        )
 
         _history(
             snapshot.inventory,
@@ -11899,12 +12015,13 @@ def _order_built_on(snapshot, held_key: str, position_key: Optional[str] = None)
     """The sentence refusing a sale's undo because its order shipped after it, or None.
 
     UN-7 (`docs/specs/undo.md` section 11.1): a sale on an order is built on once the
-    order ships or closes AFTER the sale. The feed's own word decides it, through
-    `order_store.is_terminal_status`, and nothing here guesses a status it does not know.
+    order ships or closes AFTER the sale. The feed's own word decides it: a cancel, or
+    `order_store.has_gone_out`, which a shipped order meets while it is still open. Nothing here
+    guesses a status it does not know.
 
     AN ORDER THAT WAS ALREADY SHIPPED when Banchi first fetched it did not move after the
     sale, so its sale is still undoable. `record.changed_at` is the time the feed's content
-    last moved, stamped by `Ledger.ingest`, so a terminal order whose `changed_at` is
+    last moved, stamped by `Ledger.ingest`, so such an order whose `changed_at` is
     earlier than the sale's `sold` event shipped before it. A tie cannot be ordered, so it
     refuses. Any other content change also restamps `changed_at`, which can only make this
     refuse more, never less.
@@ -11923,7 +12040,9 @@ def _order_built_on(snapshot, held_key: str, position_key: Optional[str] = None)
     "shipped first".
     """
     record = snapshot.ledger.get(held_key)
-    if record is None or not order_store.is_terminal_status(record.status):
+    if record is None or not (
+        order_store.is_canceled_status(record.status) or order_store.has_gone_out(record.status)
+    ):
         return None
     if order_store.is_canceled_status(record.status) and snapshot.ledger.never_shipped(held_key):
         return None
@@ -13489,6 +13608,12 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
     not the one being looked for when a real match is on the same screen — and never dropped,
     because a card the pipeline could not name is exactly the card an operator searches for.
 
+    A MOVE'S OWN RECORD IS NO SECOND PRINTING. The record a move leaves at the old place has
+    no SKU. Where the card it leads to is in a matched group, the record rides in that group's
+    `copies`, never in the group of its own. It adds nothing to the group's fields or counts.
+    It stays on the wire because the old place's own pane asks by name and finds its group by
+    its key.
+
     LOCK-FREE, like every read here. THERE IS NO `cap` FIELD ANY MORE (D7, amended
     2026-09-08): the standing cap is deleted, so the only bound on a SKU is the shelf and
     `listable` is what the box holds. It stays on the wire as its own field rather than
@@ -13650,6 +13775,15 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
             # changing: whichever copy of a tied SKU the query returns first, the lower rank wins.
             ranked[sku] = min(rank, ranked.get(sku, rank))
 
+    # Each move's record whose card now stands in a matched group leaves the SKU-less bag for it.
+    left_behind: Dict[str, List[master.Card]] = {}
+    unfiled: List[master.Card] = []
+    for card in loose:
+        stands = _moved_card_stands_at(inventory, card.box, card.index) if card.state == master.MOVED else None
+        now_sku = str(inventory.cards[stands].sku or "").strip() if stands else ""
+        (left_behind.setdefault(now_sku, []) if now_sku in ranked else unfiled).append(card)
+    loose = unfiled
+
     # ponytail: the body built below is UNPAGED — every ranked SKU's full group, every
     # copy, in one response. Measured (round-5 Opus delta review, 2026-09-25, D271): a
     # broad hostile query (`("e " * 100)`) returns a 719KB body at 3,000 cards and 2.4MB
@@ -13717,7 +13851,7 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
                 # `listable` is `on_hand` — which is what the screen must draw, or it reports
                 # headroom against a ceiling nobody asked for.
                 "listable": on_hand,
-                "copies": [_copy_row(places, card) for card in copies],
+                "copies": [_copy_row(places, card) for card in copies + left_behind.get(sku, [])],
                 # KEPT ON THE WIRE, NOT DELETED AFTER THE SORT (F8, 2026-09-27). A screen
                 # ranking boxes or a landing row by pile size needs to know which groups
                 # share this group's own rank tier, so pile size decides only inside one
@@ -15079,13 +15213,11 @@ def _order_row(
     """One order as the feed said it, with our own progress beside it.
 
     `open` IS THE LEDGER'S ANSWER, `unfulfilled`, WITH A TERMINAL OVERRIDE ON TOP OF IT
-    (D63 amended 2026-09-13, on the owner's two rulings — a Canceled order is never open, and
-    a Shipped-or-Delivered order closes on the feed's own word). Whether an order still owes
-    copies is still a question this store owns and never the feed's, exactly as this
-    docstring said until this amendment: `Ledger.unfulfilled` computes it from its own two
-    maps and is UNCHANGED by any of this. What is new is that a status this store RECOGNISES
-    as terminal — `store/orders.py:is_terminal_status`, the one place that vocabulary is
-    spelled — closes the order regardless of what `unfulfilled` would otherwise answer,
+    (D63): a canceled or a completed order is never open, and a shipped one stays open until it
+    is stood down. Whether an order still owes copies is a question this store owns and never
+    the feed's: `Ledger.unfulfilled` computes it from its own two maps. A status this store
+    RECOGNISES as terminal — `store/orders.py:is_terminal_status`, the one place that vocabulary
+    is spelled — closes the order regardless of what `unfulfilled` would otherwise answer,
     because the caller already excluded it from `open_keys` before this function ever runs
     (see `do_orders`). `is_terminal_status` itself is the fail-safe: an unrecognised status
     answers `False` and changes nothing, so a marketplace word this store has never seen
@@ -15822,8 +15954,8 @@ def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.O
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where} wants {quantity!r} copies; send a whole number of at "
-            f"least 1. A fraction is refused rather than rounded.",
+            f"{where} wants {quantity!r} copies, and a line needs a whole number "
+            f"of at least 1.{unwritten}",
         )
 
     # VALIDATED HERE EVEN THOUGH `store/orders.py` LEAVES IT UNVALIDATED ON PURPOSE. That
@@ -16131,7 +16263,8 @@ def do_order_ingest(payload: dict) -> dict:
         "unchanged": report.unchanged,
         "total": report.total,
         "wrote_nothing": report.wrote_nothing,
-        "summary": report.summary,
+        # A post that stored nothing says so, not a count of no orders.
+        "summary": report.summary if stored else "No order added.",
         "keys": stored,
         "unread": unread,
     }
@@ -17389,8 +17522,8 @@ def _reconcile_candidates(
     THREE TESTS, ALL THREE LOAD-BEARING:
 
       OPEN            `Ledger.unfulfilled()` with the same terminal override `do_orders` and
-                      `do_order_close` apply — a Canceled or already-Shipped order is never a
-                      candidate, because it is not open to begin with.
+                      `do_order_close` apply — a canceled or completed order is never a
+                      candidate, because it is not open to begin with. A shipped one is.
       NOTHING RECORDED  Summed across every line of the ORDER, not read line by line. One line
                       carrying so much as one recorded copy — pulled or hand-filled — takes the
                       whole order out of the candidate set: a part-pulled order is live work,
@@ -17421,9 +17554,9 @@ def _reconcile_candidates(
 def _reconcile_breakdown(candidates: Sequence[order_store.OrderRecord]) -> List[dict]:
     """Candidates grouped by the FEED'S OWN status string, largest first.
 
-    THE WHOLE SAFETY THIS ROUTE OFFERS. The predicate above cannot tell a two-year-old
-    `Completed - Paid` order from a live `Ready to Ship` one — both carry zero recorded copies
-    and both are open — so the one thing standing between a bulk press and the operator's own
+    THE WHOLE SAFETY THIS ROUTE OFFERS. The predicate above cannot tell an old shipped order
+    from a live `Ready to Ship` one — both can carry zero recorded copies and both are open —
+    so the one thing standing between a bulk press and the operator's own
     open work is this breakdown, drawn BEFORE the press rather than discovered after it. No
     status is special-cased here: a status this store has never seen gets its own row exactly
     like every other one, because the operator reading the breakdown is the guard and not a
@@ -17439,17 +17572,12 @@ def _reconcile_breakdown(candidates: Sequence[order_store.OrderRecord]) -> List[
 
 
 def do_order_reconcile(payload: dict) -> dict:
-    """`POST /orders/reconcile-backlog` — the two-year backlog, stood down in one press.
-    D203.
+    """`POST /orders/reconcile-backlog` — old orders with nothing recorded, stood down in one
+    press. D203.
 
-    THE GAP `is_terminal_status` LEAVES ON PURPOSE. That function's own docstring says
-    `Completed - Paid` is deliberately not terminal — a marketplace's payment clearing is not
-    proof a card shipped — so treating it as terminal on an ongoing basis would close a live
-    order the moment TCGplayer marks it paid, before anything has gone out. Measured after
-    D63's amendment: 527 orders remain open, 513 of them `Completed - Paid` and two years old
-    — fulfilled through the box screen before this one existed — and 14 `Ready to Ship`, live
-    work. This is a ONE-TIME reconcile the operator presses explicitly, never a rule this
-    route or any other runs on every fetch.
+    THE ORDERS `is_terminal_status` LEAVES OPEN. A shipped order, and one at a word this store
+    does not know, stays open until a person decides. This is a reconcile the operator presses
+    explicitly, never a rule this route or any other runs on every fetch.
 
     TWO BODIES, `do_order_fetch`'s OWN SHAPE:
 
@@ -19294,8 +19422,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, do_order_line_kind(self._body()))
             if path == "/orders/close":
                 return self._json(HTTPStatus.OK, do_order_close(self._body()))
-            # The one-time backlog reconcile (D203): a two-bodied route,
-            # `do_order_fetch`'s own shape, over the orders `is_terminal_status` cannot see.
+            # The old-orders reconcile (D203): a two-bodied route,
+            # `do_order_fetch`'s own shape, over the orders `is_terminal_status` leaves open.
             if path == "/orders/reconcile-backlog":
                 return self._json(HTTPStatus.OK, do_order_reconcile(self._body()))
             # D61's Export Shipping read. Free, re-runnable, and it spends nothing — what
@@ -20044,7 +20172,7 @@ def serve(host: str = HOST, port: int = PORT) -> None:
         httpd.server_close()
         waiting = inflight()
         if waiting and drain(DRAIN_SECONDS):
-            print(f"stopped — {waiting} request(s) finished first.")
+            print(f"stopped — {_plural(waiting, 'request')} finished first.")
         elif waiting:
             # LOUD, and D88 CHANGED WHAT IS AT RISK HERE rather than removing the risk.
             # `Store.write()` is one SQLite transaction over every table now, so a kill can no
@@ -20053,7 +20181,8 @@ def serve(host: str = HOST, port: int = PORT) -> None:
             # in the transaction and still is not: the photograph, its sidecar, and
             # `codes.jsonl`, all written inside the flock but outside the commit. So the thing
             # to look at is no longer `history.jsonl`, which is a table now and not a file.
-            print(f"STOPPED WITHOUT DRAINING — {inflight()} request(s) were cut after "
+            cut = inflight()
+            print(f"STOPPED WITHOUT DRAINING — {_plural(cut, 'request')} {'was' if cut == 1 else 'were'} cut after "
                   f"{DRAIN_SECONDS:.0f}s. The store's tables commit atomically; what a cut "
                   f"write can leave half-done is a photograph, its sidecar, or codes.jsonl.")
         else:

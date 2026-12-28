@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 
-import { describeFailure, fetchLiveExport, LIVE_READ_CODES, reconcileLive, type Failure, failureTone, unconfirmedWrite } from './server'
+import { describeFailure, fetchLiveExport, LIVE_READ_CODES, needsSignIn, reconcileLive, type Failure, failureTone, unconfirmedWrite } from './server'
 import { readUpload } from './csvUpload'
 import { count } from './kit/dataRules'
 import { Button, Icon, Notice, Sheet } from './kit'
@@ -8,6 +8,7 @@ import { toast } from './kit/toast'
 import { DropZone } from './RunsDrop'
 import { whenLabel } from './RunsStage'
 import { LogWell } from './RunsLog'
+import { SignInNotice, useSignIn } from './SignIn'
 import './LiveReconcile.css'
 
 /* A MATCH THE COMMAND STOPPED MAY HAVE WRITTEN before it stopped, so the screen never says it did not. */
@@ -99,6 +100,30 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
     [send],
   )
 
+  const fetchLive = () => {
+    void (async () => {
+      setFetching(true)
+      setFailure(null)
+      try {
+        const answer = await fetchLiveExport()
+        held.current = null
+        fetchedName.current = answer.fetched
+        setFileName(answer.fetched)
+        await send(false)
+      } catch (err) {
+        setFailure(describeFailure(err))
+      } finally {
+        setFetching(false)
+      }
+    })()
+  }
+
+  /* A fetch that a missing TCGplayer sign-in stopped is answered by the one press (`SignIn.tsx`). */
+  const signedOut = failure !== null && needsSignIn(failure.code) ? failure : null
+  const signIn = useSignIn(failure, signedOut !== null)
+  /* The sheet stays mounted while shut: a refusal from before a save made elsewhere is not said again. */
+  const answered = signedOut !== null && signIn.answeredElsewhere(signedOut)
+
   /* A match leaves some listings as they were, so the store does not match TCGplayer for those. */
   const heldBack = counts?.held ?? 0
   const keptNewer = counts?.kept ?? 0
@@ -155,23 +180,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
               icon="refresh"
               busy={fetching}
               disabled={busy || fetching}
-              onClick={() => {
-                void (async () => {
-                  setFetching(true)
-                  setFailure(null)
-                  try {
-                    const answer = await fetchLiveExport()
-                    held.current = null
-                    fetchedName.current = answer.fetched
-                    setFileName(answer.fetched)
-                    await send(false)
-                  } catch (err) {
-                    setFailure(describeFailure(err))
-                  } finally {
-                    setFetching(false)
-                  }
-                })()
-              }}
+              onClick={fetchLive}
             >
               {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313): the spinner, and a status line. */}
               Fetch your live listings
@@ -197,7 +206,20 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
             </p>
           ) : null}
 
-          {failure === null ? null : (
+          {failure === null || answered ? null : signedOut !== null ? (
+            <SignInNotice
+              signIn={signIn}
+              compact={false}
+              stopped="your live listings were not fetched"
+              code={signedOut.code}
+              detail={signedOut.message}
+              again={
+                <Button size="sm" icon="refresh" disabled={busy || fetching} onClick={fetchLive}>
+                  Try Again
+                </Button>
+              }
+            />
+          ) : (
             <Notice tone={failureTone(failure)} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code}>
               {/* A failed read the server gave no words for still needs a sentence here: this notice has no title. */}
               {failure.message || 'The live listings could not be read.'}
@@ -230,12 +252,23 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
                 </Notice>
               ) : (
                 <Notice tone="info" title="Preview — nothing written yet">
-                  {counts === null
-                    ? 'What the server said lists what would change.'
-                    : `The store would correct ${count(counts.copies, 'live copy', 'live copies')}${
-                        counts.recorded > 0 ? ` and record ${count(counts.recorded, 'listing')} it has not seen` : ''
-                      }.`}{' '}
-                  Press Match the store below to write it.
+                  {counts !== null && counts.copies === 0 && counts.recorded === 0 ? (
+                    /* A sale the export already shows is still taken off here, so a match can raise what is for sale. */
+                    counts.caught_up ? (
+                      `No live copy would be corrected, and there is no new listing to record. This export already shows ${count(counts.caught_up, 'sale')} that the store still takes off, so the copies for sale may go up. Press Match the store below to write it.`
+                    ) : (
+                      'Nothing would change in your live copies, and there is no new listing to record. Press Match the store below to record this check.'
+                    )
+                  ) : (
+                    <>
+                      {counts === null
+                        ? 'What the server said lists what would change.'
+                        : `The store would correct ${count(counts.copies, 'live copy', 'live copies')}${
+                            counts.recorded > 0 ? ` and record ${count(counts.recorded, 'listing')} it has not seen` : ''
+                          }.`}{' '}
+                      Press Match the store below to write it.
+                    </>
+                  )}
                 </Notice>
               )}
               <LogWell

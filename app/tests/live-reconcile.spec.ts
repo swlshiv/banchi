@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
-import { revealServerSaid, sealEveryTest } from './shell'
+import { revealServerSaid, sealEveryTest, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
 import { setViewport } from './phoneSwitch'
 
 /* THE FOURTH COMMAND, OVER THE WHOLE STORE — asserted where nothing else can see it (D87).
@@ -73,6 +73,8 @@ async function open(
   refuses: (write: boolean, nth: number) => boolean = () => false,
   report: string = REPORT,
   refusal: string = REFUSAL,
+  /* The route's own field: the command's counts, or null where it printed none. */
+  counts: { copies: number; recorded: number; caught_up?: number } | null = null,
 ): Promise<Wire[]> {
   const wire: Wire[] = []
   await page.route(/\/pipeline\/reconcile-live$/, async (route) => {
@@ -88,6 +90,7 @@ async function open(
         exit_code: refused ? 1 : 0,
         wrote: Boolean(body.write) && !refused,
         console: refused ? refusal : done,
+        counts: refused ? null : counts,
       }),
     })
   })
@@ -248,6 +251,47 @@ test('the settle press sends the same bytes the preview read, and then goes away
      against a ledger the first press already moved. */
   await expect(settle(page)).toHaveCount(0)
   await expect(page.locator('.livecheck-console')).toContainText('settled')
+})
+
+/* A preview that would correct nothing and record nothing. The press stays, because a match still records
+   that a check ran, and the sentence must not ask him to write a change that is not there. */
+test('a live check that finds nothing says that nothing would change', async ({ page }) => {
+  await open(page, undefined, REPORT, REFUSAL, { copies: 0, recorded: 0 })
+  await pick(page)
+  await expect(settle(page)).toBeVisible()
+  const notice = panel(page).locator('.bn-notice')
+  await expect(notice).toContainText(/nothing[^.]*would change|would change nothing|nothing to (change|correct)/i)
+  await expect(notice).toContainText(/\bcheck/i)
+  await expect(notice).not.toContainText(/correct 0|0 live cop/i)
+  await expect(notice).not.toContainText(/to write it/i)
+})
+
+test('a live check with something to correct still says the count, and to match', async ({ page }) => {
+  await open(page, undefined, REPORT, REFUSAL, { copies: 3, recorded: 0 })
+  await pick(page)
+  const notice = panel(page).locator('.bn-notice')
+  await expect(notice).toContainText('correct 3 live copies')
+  await expect(notice).toContainText('Match the store')
+  await expect(notice).not.toContainText(/nothing[^.]*would change|would change nothing/i)
+})
+
+test('a live check that would only record listings never says that nothing would change', async ({ page }) => {
+  await open(page, undefined, REPORT, REFUSAL, { copies: 0, recorded: 2 })
+  await pick(page)
+  const notice = panel(page).locator('.bn-notice')
+  await expect(notice).toContainText('record 2 listings')
+  await expect(notice).not.toContainText(/nothing[^.]*would change|would change nothing/i)
+})
+
+/* A sale the export already shows corrects no copy, and a match still raises what is for sale. */
+test('a live check that only drops sales the export already shows never says that nothing would change', async ({ page }) => {
+  await open(page, undefined, REPORT, REFUSAL, { copies: 0, recorded: 0, caught_up: 2 })
+  await pick(page)
+  const notice = panel(page).locator('.bn-notice')
+  await expect(notice).toContainText('2 sales')
+  await expect(notice).toContainText('may go up')
+  await expect(notice).toContainText('Match the store')
+  await expect(notice).not.toContainText(/nothing[^.]*would change|would change nothing/i)
 })
 
 test('a refused live check preview reads as a refusal, with nothing to match', async ({ page }) => {
@@ -794,4 +838,21 @@ test('Copy on a run log that worked raises no failure', async ({ page }) => {
 
   await expect(panel(page).getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1)
   await expect(said(page)).toHaveCount(0)
+})
+
+/* `server/pipeline_routes.py` `do_live_export` passes `tcg_export`'s refusal through, under its own code. */
+test('a fetch of the live listings an expired sign-in stopped offers the sign-in press, and fetches again after the save', async ({ page }) => {
+  let fetches = 0
+  await open(page)
+  await page.route(/\/pipeline\/live-export$/, async (route) => {
+    fetches += 1
+    const message =
+      "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written."
+    await route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message } }) })
+  })
+  const saves = await stubSignIn(page)
+  await panel(page).getByRole('button', { name: 'Fetch your live listings' }).click()
+  await expect.poll(() => fetches, { message: 'control: the fetch reached the server' }).toBe(1)
+  await expect(panel(page).getByRole('button', { name: SIGN_IN_PRESS }), 'the sheet offers the sign-in press').toBeVisible()
+  await signInThenTriedAgain(panel(page), saves, () => fetches, /try again|fetch your live listings/i)
 })

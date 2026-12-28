@@ -1,6 +1,9 @@
 import { Icon, Pill, type PillTone } from './kit'
-import { absoluteDate, calendarDays, centralDay, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
-import { matchFailure } from './autoMatch'
+import { absoluteDate, calendarDays, centralClockTime, centralDay, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
+import { matchFailure, standingProblem } from './autoMatch'
+import { count } from './kit/dataRules'
+import { FREE_READ, isFreeReaderRun, NO_BOX, runCards, runCardsSaid, runPlace, runPlaceLabel } from './runScope'
+import { needsSignIn } from './server'
 import type { RunSummary } from './types'
 import './Runs.css'
 
@@ -61,12 +64,6 @@ export function openCounts(row: RunSummary): { read: number; out: number; unsent
   }
 }
 
-/** The cards a run read: those with an answer in it, whatever the last match did with them, so a card whose
- *  answer a changed game sets aside still counts. The match's own count where the run keeps no answers. */
-export function cardsRead(row: RunSummary): number | undefined {
-  return row.answered == null ? row.counts.cards_in : row.answered - (row.no_answer?.length ?? 0)
-}
-
 /** How many of a run's cards were really sent to be paid for: the cards its batches hold. Where the run
  *  did not record that, the cards it was over, less the ones never sent and the ones whose send got no
  *  reply. Null where it recorded neither. */
@@ -118,17 +115,19 @@ export function stageOf(row: RunSummary): Stage {
     }
     case 'identify':
       return openStage(row)
-    case 'join':
+    case 'join': {
       /* THE MATCH RUNS BY ITSELF (flow interview, Q4), so "needs matching" is no longer a job
          for the owner. What the row says is the match in progress, or the problem that stopped
          it — which is then the run's next step, in two words. */
-      if (row.match_problem == null && matchFailure(row.run) !== null) {
+      const problem = standingProblem(row)
+      if (problem === null && matchFailure(row.run) !== null) {
         return { label: 'Not matched', tone: 'warn', filled: 1, live: false, step: 1 }
       }
-      if (row.match_problem != null) {
-        return { label: matchProblemLabel(row.match_problem.code), tone: 'warn', filled: 1, live: false, step: 1 }
+      if (problem !== null) {
+        return { label: matchProblemLabel(problem.code), tone: 'warn', filled: 1, live: false, step: 1 }
       }
       return { label: 'Matching…', tone: 'accent', filled: 1, live: false, step: 1 }
+    }
     case 'emit': {
       /* `in_review` IS WHAT WAITS NOW. A row of the list carries no such count, so it says what its last match
          did, which stays true, in the neutral tone: the cards may all be answered since. Opening the row swaps
@@ -157,14 +156,9 @@ export function stageOf(row: RunSummary): Stage {
   }
 }
 
-/** Did the automatic match stop because TCGplayer holds no good sign-in? */
-export function matchProblemSignedOut(code: string): boolean {
-  return code === 'tcg_session_expired' || code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed'
-}
-
 /** A match problem in two words, for the pill. The sentence is the detail panel's. */
 export function matchProblemLabel(code: string): string {
-  if (matchProblemSignedOut(code)) return 'Sign in again'
+  if (needsSignIn(code)) return 'Sign in again'
   switch (code) {
     case 'export_needs_set_hint':
       return 'Needs sets'
@@ -173,9 +167,8 @@ export function matchProblemLabel(code: string): string {
   }
 }
 
-/** The problem as one sentence and the one thing to do about it. */
+/** The problem as one sentence and the one thing to do about it. One that a sign-in fixes is `SignInNotice`'s. */
 export function matchProblemTitle(code: string): string {
-  if (matchProblemSignedOut(code)) return 'The TCGplayer sign-in has expired. Sign in again, then try again.'
   switch (code) {
     case 'export_needs_set_hint':
       return 'Some cards need a set before they can be matched. Add the sets, then try again.'
@@ -219,6 +212,56 @@ export function runWhen(run: string, iso: string | null | undefined): string {
   const days = calendarDays(new Date(noon), new Date())
   if (days >= 7) return dayDate(day)
   return days > 0 ? `${said}, ${daysAgo(days)}` : said
+}
+
+/** The day and clock time a run was made, as its name says them, both on the US Central clock: `day` is '' and
+ *  `time` null where not on record. `among` are the runs listed beside it: two that would otherwise read alike
+ *  say their seconds too. A refused answer in Review says the same name (`server/capture_server.py`
+ *  `_runs_to_pick`). */
+export function runMade(
+  row: RunSummary,
+  among: readonly RunSummary[] = [],
+): { readonly day: string; readonly time: string | null } {
+  const day = runDay(row.run, row.created_at)
+  const made = toDate(row.created_at)
+  const minute = (at: Date): number => Math.floor(at.getTime() / 60000)
+  const seconds =
+    made !== null &&
+    among.some((other) => {
+      const at = toDate(other.created_at)
+      if (other.run === row.run || at === null || minute(at) !== minute(made)) return false
+      return runPlaceLabel(other) === runPlaceLabel(row) && runCards(other) === runCards(row)
+    })
+  return { day: day === '' ? '' : dayDate(day), time: made === null ? null : centralClockTime(made, seconds) }
+}
+
+/** A run's name in a sentence: its place, its cards, its day and time, and that it was a free read. THE one
+ *  name of a run for a toast, a link or a draft. A sentence about the cards a pick of the run takes passes
+ *  that count as `picked`, which can differ from the run's own; null says no count. */
+export function runTitle(row: RunSummary, among: readonly RunSummary[] = [], picked?: number | null): string {
+  const { day, time } = runMade(row, among)
+  const when = time === null ? day : `${day} at ${time}`
+  const free = isFreeReaderRun(row) ? FREE_READ : ''
+  const cards = picked === undefined ? runCardsSaid(row) : picked === null ? '' : count(picked, 'Card')
+  return [runPlaceLabel(row), cards, when, free].filter((part) => part !== '').join(', ')
+}
+
+/** A run's place, drawn: the box's name and the words after it each stay together, so a line breaks between
+ *  them. A name too long for a line of its own wraps. */
+export function RunPlaceName({ row }: { readonly row: RunSummary }) {
+  const place = runPlace(row)
+  if (place === null) return <span className="bn-ink-2">{NO_BOX}</span>
+  return (
+    <>
+      <span className="run-place-lead">{place.lead}</span>
+      {place.tail === null ? null : (
+        <>
+          {' '}
+          <span className="run-place-tail">{place.tail}</span>
+        </>
+      )}
+    </>
+  )
 }
 
 /** The six-segment stage bar. */

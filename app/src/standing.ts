@@ -111,7 +111,17 @@ export type StandingInput = {
   readonly statusRereading?: boolean
   /** The Runs panel offers the run list's press, so the line that is about the run list offers no second one. */
   readonly runsPanelOffers?: boolean
+  /** The live check stopped for want of a TCGplayer sign-in: the saved one expired, or no usable one is saved. */
+  readonly signIn?: 'expired' | 'missing' | null
 }
+
+/** The sign-in line: its words as the line itself, and as a line behind a rank above it. The line itself is short
+ *  enough to be drawn whole in the lines its frame holds (`Home.css` `.home-standing-say`). */
+const SIGN_IN_WORDS = {
+  expired: { say: ' — the TCGplayer sign-in expired. See Pricing.', behind: 'The TCGplayer sign-in has expired' },
+  /* No room for "See Pricing.": the line itself is the way there. */
+  missing: { say: ' — no usable TCGplayer sign-in is saved.', behind: 'No usable TCGplayer sign-in is saved' },
+} as const
 
 /** Said behind every line that counts while the run list is unread: no count holds a run that waits for its match. */
 const RUNS_UNREAD = 'The run list could not be read, so a run may still wait for its match.'
@@ -120,6 +130,10 @@ const PRICES_UNREAD = 'Your typed prices could not be read, so these counts may 
 
 /** A line behind that says a read failed. It is drawn in full, and the other lines behind may be cut. */
 export const isUnreadNote = (line: string): boolean => line === RUNS_UNREAD || line === PRICES_UNREAD
+
+/** Where a line behind leads when it is pressed, or null for one that is only read. The sign-in is fixed on Pricing. */
+export const behindWay = (line: string): string | null =>
+  line === SIGN_IN_WORDS.expired.behind || line === SIGN_IN_WORDS.missing.behind ? '#/pricing' : null
 
 /** A held or unlisted answer: the row stays back on purpose. */
 export function isWithheld(value: unknown): value is WithheldRecord | 'unlisted' {
@@ -337,7 +351,7 @@ function rankOf(input: StandingInput): Standing | null {
   const open = orders === null ? null : orders.orders.filter((o) => o.open)
   const toPull = open === null ? null : openCopiesOwed(open)
   /* `resolution.orders` is a SUBSET of `orders` keyed on the ledger's own `open_keys`
-     (`server/capture_server.py:do_orders`, D63 amended) — a Canceled or already-shipped
+     (`server/capture_server.py:do_orders`, D63 amended) — a Canceled or completed
      order is excluded from it before this ever runs. This still joins by KEY against `open`
      rather than trusting that shape blind: `open` is the one field this module is allowed to
      read (D91 — no status vocabulary in `app/`), so a resolution row is counted only where
@@ -375,7 +389,9 @@ function rankOf(input: StandingInput): Standing | null {
      DRAWS BEHIND THE LINE, ranks 5 and 6 too, which draw their own list. */
   const runsUnread: string[] = input.runsFailed && runs === null ? [RUNS_UNREAD] : []
   const unread: string[] = bookFailed ? [PRICES_UNREAD, ...runsUnread] : runsUnread
-  const behind: string[] = [...unread]
+  /* A rank above the sign-in's own names it behind the line. Every rank below that one speaks only without it. */
+  const signIn = input.signIn == null ? null : SIGN_IN_WORDS[input.signIn]
+  const behind: string[] = signIn === null ? [...unread] : [...unread, signIn.behind]
   const add = (figure: number | null, label: string, when: boolean) => {
     if (when) behind.push(figure === null ? label : `${figure.toLocaleString()} ${label}`)
   }
@@ -456,6 +472,30 @@ function rankOf(input: StandingInput): Standing | null {
       href: '#/review',
       kbd: ',Q',
       behind,
+      problem,
+      running: live !== null && live.length > 0,
+    }
+  }
+
+  /* 3a — the sign-in the automatic live check found dead. Nothing is sent or fetched until it is saved again, and
+          the press is on Pricing. */
+  if (signIn !== null) {
+    /* WHAT WAITS ON PRICING IS STILL COUNTED BEHIND IT, since this line stands where those ranks would. A match or a
+       second read changes the copies to send and the cards to price, so no count of them is said while one is out. */
+    if (input.pricingFailed || (input.matching !== true && input.rereading !== true)) {
+      add(readyCopies, readyCopies === 1 ? 'copy to send' : 'copies to send', (readyCopies ?? 0) > 0)
+      add(needsPrice, needsPrice === 1 ? 'card needs a price' : 'cards need a price', (needsPrice ?? 0) > 0)
+    }
+    add(unconfirmed, unconfirmed === 1 ? 'copy not confirmed' : 'copies not confirmed', (unconfirmed ?? 0) > 0)
+    return {
+      key: 'signin',
+      tone: 'warn',
+      icon: 'alert',
+      lead: 'Waiting on you',
+      say: [t(signIn.say)],
+      href: '#/pricing',
+      kbd: ',P',
+      behind: behind.filter((line) => line !== signIn.behind),
       problem,
       running: live !== null && live.length > 0,
     }

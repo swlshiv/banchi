@@ -6,6 +6,7 @@ import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
 import { offerKeptUp, offerReload, openScreen, pageBuiltFrom, pageLoads, sealEveryTest, stubStore, unloadPrevented } from './shell'
 import { setViewport } from './phoneSwitch'
+import { boxesMostRecentFirst } from '../src/kit/dataRules'
 
 /* THE SHELF (D264), horizontal, edit-mode ruling (owner, 2026-09-26): read-only until "Edit
  * layout", every drag queues a draft move with no write, and Confirm sends the whole draft as
@@ -32,7 +33,8 @@ function section(n: number, name: string | null, count: number): SectionDetail {
 function box(n: number, name: string, sections: SectionDetail[]): BoxRecord {
   return {
     box: n,
-    bid: n,
+    /* A lower number is the newer box, so the order these fixtures are written in is the map's most-recent-first order. */
+    bid: 1000 - n,
     name,
     sections: sections.map((s) => s.section),
     fill: 0,
@@ -103,19 +105,279 @@ async function stubMovedBoxes(page: Page, tag = 'moved'): Promise<void> {
   await page.route(/\/boxes(\?.*)?$/, (route) => route.fulfill({ json: { boxes: moved, facets: { games: [], sets: {}, rarities: {} } } }))
 }
 
-test('read-only: every box is drawn horizontally, Back/Front replaces the sentence, no money, no grip', async ({ page }) => {
-  await openShelf(page)
-  const first = page.locator('.shelf-box').first()
-  await expect(first.locator('.shelf-block-name')).toHaveText(['Commons', 'Uncommons', 'Signatures'])
-  await expect(page.locator('.shelf')).not.toContainText('$')
-  await expect(page.locator('.shelf')).not.toContainText('drawn from above')
-  await expect(page.locator('.shelf-edges')).toContainText('Back')
-  await expect(page.locator('.shelf-edges')).toContainText('Front')
-  await expect(page.getByRole('button', { name: /Move section/i })).toHaveCount(0)
-  /* Sections run in one row, left to right: a block's WIDTH follows its count now, not height. */
-  const widths = await first.locator('.shelf-block').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))
-  expect(widths[2]).toBeGreaterThan(widths[1] ?? 0)
-})
+/** The widths he works at: the full window, and a half window at 820 and at 720. */
+const WIDTHS = [1440, 820, 720] as const
+
+/** Each box marks its own Back at its first section and its own Front at its last. */
+async function marksItsEnds(page: Page, name: string): Promise<void> {
+  const region = page.getByRole('region', { name, exact: true })
+  const back = region.getByText(/^back$/i)
+  const front = region.getByText(/^front$/i)
+  await expect(back, `${name} does not mark its Back`).toBeVisible()
+  await expect(front, `${name} does not mark its Front`).toBeVisible()
+  const first = (await region.locator('.shelf-block').first().boundingBox())!
+  const last = (await region.locator('.shelf-block').last().boundingBox())!
+  const backAt = (await back.boundingBox())!
+  const frontAt = (await front.boundingBox())!
+  expect(Math.abs(backAt.x - first.x), `Back of ${name} stands away from the back end of its row`).toBeLessThanOrEqual(64)
+  expect(Math.abs(frontAt.x + frontAt.width - (last.x + last.width)), `Front of ${name} stands away from the front end of its row`).toBeLessThanOrEqual(64)
+}
+
+for (const width of WIDTHS) {
+  test(`read-only: every box is drawn horizontally, each marks its own Back and Front, no money, no grip (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page)
+    const first = page.locator('.shelf-box').first()
+    await expect(first.locator('.shelf-block-name')).toHaveText(['Commons', 'Uncommons', 'Signatures'])
+    await expect(page.locator('.shelf')).not.toContainText('$')
+    await expect(page.locator('.shelf')).not.toContainText('drawn from above')
+    await expect(page.getByRole('button', { name: /Move section/i })).toHaveCount(0)
+    /* Sections run in one row, left to right: a block's WIDTH follows its count now, not height. */
+    const widths = await first.locator('.shelf-block').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))
+    expect(widths[2]).toBeGreaterThan(widths[1] ?? 0)
+    for (const entry of BOXES) await marksItsEnds(page, entry.name!)
+  })
+}
+
+/* A BOX LONGER THAN THE SCREEN. Eleven boxes: one of 13 sections, one of 60 (more than any width can draw with their
+   numbers), and short ones. Every count differs, so a wrong sum cannot match. */
+const LONG = box(1, 'RB Origins', Array.from({ length: 13 }, (_, i) => section(i + 1, `Part ${i + 1}`, 101 + i * 7)))
+const LONGEST = box(3, 'Bulk', Array.from({ length: 60 }, (_, i) => section(i + 1, null, 200 + i)))
+const ELEVEN: BoxRecord[] = [
+  LONG,
+  box(2, 'Mixed Singles', [section(1, null, 15), section(2, 'Promos', 4)]),
+  LONGEST,
+  ...Array.from({ length: 8 }, (_, i) => box(4 + i, `Shelf ${i + 1}`, [section(1, null, 20 + i)])),
+]
+
+/* Sections numbered 10 and above, a few of them full and the rest a few cards: in a wide row the small ones shrink to
+   their floor, which is narrower than "Section 10", while the row still holds every section. */
+const NUMBERED: BoxRecord[] = [12, 13, 14].flatMap((total, i) =>
+  [4, 5].map((full, j) =>
+    box(20 + i * 2 + j, `Numbered ${total} of ${full}`, Array.from({ length: total }, (_, k) => section(k + 1, null, k < full ? 900 : 5))),
+  ),
+)
+/* A name the person typed is cut where it does not fit, and takes no room from the row for that. */
+const TYPED = box(30, 'Typed', Array.from({ length: 6 }, (_, k) => section(k + 1, `A very long name that the person typed for divider number ${k + 1}, which no row has room for`, 5)))
+
+/** The sections of one box that are drawn whole and in sight: inside every frame that clips them and inside the window.
+ *  `squeezed` names those too narrow for their own card count, and `cut` those too narrow for their name. */
+async function inSight(page: Page, name: string): Promise<{ seen: number[]; squeezed: number[]; cut: number[] }> {
+  return page.getByRole('region', { name, exact: true }).evaluate((region) => {
+    const seen: number[] = []
+    const squeezed: number[] = []
+    const cut: number[] = []
+    for (const slot of region.querySelectorAll<HTMLElement>('[data-shelf-slot]')) {
+      const block = slot.querySelector<HTMLElement>('.shelf-block')
+      if (block === null || !block.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      const at = block.getBoundingClientRect()
+      let left = 0
+      let right = document.documentElement.clientWidth
+      for (let up = block.parentElement; up !== null && up !== document.body; up = up.parentElement) {
+        if (getComputedStyle(up).overflowX === 'visible') continue
+        const frame = up.getBoundingClientRect()
+        left = Math.max(left, frame.left)
+        right = Math.min(right, frame.right)
+      }
+      if (at.width === 0 || at.left < left - 1 || at.right > right + 1) continue
+      const n = Number(slot.dataset.shelfSlot)
+      seen.push(n)
+      const label = block.querySelector<HTMLElement>('.shelf-block-name')
+      if (label !== null) {
+        const text = document.createRange()
+        text.selectNodeContents(label)
+        if (text.getBoundingClientRect().width > label.getBoundingClientRect().width + 0.25) cut.push(n)
+      }
+      const count = block.querySelector<HTMLElement>('.shelf-block-count')
+      if (count !== null) {
+        const c = count.getBoundingClientRect()
+        if (c.left < at.left - 1 || c.right > at.right + 1 || count.scrollWidth > count.clientWidth + 1) squeezed.push(n)
+      }
+    }
+    return { seen, squeezed, cut }
+  })
+}
+
+/** The words that count what is out of sight, as a press: "+3 Sections, 214 Cards". */
+const HIDDEN_WORD = /(\d[\d,]*)\s+(?:more\s+|hidden\s+)?sections?\b\D*?(\d[\d,]*)\s+(?:more\s+|hidden\s+)?cards?\b/i
+
+/** What a box holds out of sight, against what its words say is out of sight. */
+async function outOfSight(page: Page, entry: BoxRecord) {
+  const { seen, squeezed, cut } = await inSight(page, entry.name!)
+  const hidden = entry.sections_detail.filter((d) => !seen.includes(d.section))
+  const words = page.getByRole('region', { name: entry.name!, exact: true }).getByRole('button', { name: HIDDEN_WORD })
+  let sections = 0
+  let held = 0
+  for (const word of await words.all()) {
+    const said = HIDDEN_WORD.exec((await word.getAttribute('aria-label')) ?? (await word.innerText()))
+    sections += Number((said?.[1] ?? '0').replaceAll(',', ''))
+    held += Number((said?.[2] ?? '0').replaceAll(',', ''))
+  }
+  return {
+    squeezed,
+    cut,
+    words,
+    hidden: hidden.map((d) => d.section),
+    is: { sections: hidden.length, cards: hidden.reduce((sum, d) => sum + d.count, 0) },
+    said: { sections, cards: held },
+  }
+}
+
+for (const width of WIDTHS) {
+  test(`every section of a long box is in sight or counted, and the count is a press that shows them (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page, RESULT, [...ELEVEN, ...NUMBERED, TYPED])
+    await expect
+      .poll(async () => {
+        const wrong: string[] = []
+        for (const entry of [LONG, LONGEST, ...NUMBERED]) {
+          const at = await outOfSight(page, entry)
+          const unnamed = at.cut.filter((n) => entry.sections_detail.find((d) => d.section === n)!.name === null)
+          if (unnamed.length > 0) wrong.push(`${entry.name}: Section ${unnamed.join(', ')} is cut`)
+          if (at.is.sections !== at.said.sections || at.is.cards !== at.said.cards) wrong.push(`${entry.name}: hidden sections are not counted`)
+        }
+        return wrong
+      }, { message: 'a section number is cut, or a section is out of sight that no word counts' })
+      .toEqual([])
+    const typed = await inSight(page, 'Typed')
+    expect({ seen: typed.seen, cut: typed.cut }, 'a long typed name is cut in its block, and hides no section').toEqual({ seen: [1, 2, 3, 4, 5, 6], cut: [1, 2, 3, 4, 5, 6] })
+    for (const entry of [LONG, LONGEST]) {
+      await expect
+        .poll(async () => {
+          const at = await outOfSight(page, entry)
+          return { sections: at.is.sections - at.said.sections, cards: at.is.cards - at.said.cards, squeezed: at.squeezed }
+        }, { message: `${entry.name}: sections are out of sight, and no word counts them and their cards` })
+        .toEqual({ sections: 0, cards: 0, squeezed: [] })
+    }
+    await expect(page.getByRole('region', { name: 'Shelf 1', exact: true }).getByRole('button', { name: HIDDEN_WORD }), 'a short box says it hides sections').toHaveCount(0)
+    /* The word takes no room of its own: a box that has it is as tall as one that does not. */
+    const tall = async (name: string) => Math.round((await page.getByRole('region', { name, exact: true }).boundingBox())!.height)
+    expect(await tall('RB Origins'), 'the word about hidden sections made its box taller').toBe(await tall('Shelf 1'))
+    expect(await tall('Bulk'), 'the word about hidden sections made its box taller').toBe(await tall('Shelf 1'))
+
+    const rest = await outOfSight(page, LONGEST)
+    expect(rest.hidden.length, 'control: 60 sections do not fit in one row').toBeGreaterThan(0)
+    await expect(rest.words.first(), 'the word about hidden sections is out of view').toBeInViewport()
+    await rest.words.first().click()
+    await expect
+      .poll(async () => (await inSight(page, 'Bulk')).seen.filter((n) => rest.hidden.includes(n)).length, {
+        message: 'the press brought no hidden section into view',
+      })
+      .toBeGreaterThan(0)
+    await expect
+      .poll(async () => {
+        const at = await outOfSight(page, LONGEST)
+        return at.said.sections === at.is.sections && at.said.cards === at.is.cards
+      }, { message: 'after the press, sections are out of sight that no word counts' })
+      .toBe(true)
+
+    /* By keyboard: the Back word of the second page is not drawn on the first, so focus goes to the word that is. */
+    const bulk = page.getByRole('region', { name: 'Bulk', exact: true })
+    const toBack = bulk.getByRole('button', { name: /toward the back/ })
+    const toFront = bulk.getByRole('button', { name: /toward the front/ })
+    await expect(toBack, 'control: the second page has a Back word').toHaveCount(1)
+    await toBack.focus()
+    await page.keyboard.press('Enter')
+    await expect(toBack, 'control: the first page has no Back word').toHaveCount(0)
+    await expect(toFront, 'the press left the keyboard on nothing').toBeFocused()
+  })
+}
+
+const MANY: BoxRecord[] = [...BOXES, ...Array.from({ length: 8 }, (_, i) => box(4 + i, `Shelf ${i + 1}`, [section(1, null, 20)]))]
+
+for (const width of WIDTHS) {
+  test(`in the mode for changes Cancel, Confirm and the count of changes stay in one row in view while the boxes scroll (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 700 })
+    await openShelf(page, RESULT, MANY)
+    await draftOneMove(page)
+    await expect(page.getByRole('button', { name: 'Confirm' })).toBeEnabled()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await afterPaint(page)
+    await expect(page.getByRole('region', { name: 'Shelf 8', exact: true }), 'control: the last box is at the foot').toBeInViewport()
+    expect(await page.evaluate(() => window.scrollY), 'control: the map is taller than the screen').toBeGreaterThan(0)
+    /* What a pointer can reach: a thing in the window that nothing lies over. */
+    const row = await page.evaluate(() => {
+      const reached = (el: Element) => {
+        const r = el.getBoundingClientRect()
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return r.width > 0 && top !== null && (el.contains(top) || top.contains(el))
+      }
+      const press = (name: string) => [...document.querySelectorAll('.shelf button')].find((el) => el.textContent?.trim().startsWith(name) && reached(el))
+      const cancel = press('Cancel')
+      const confirm = press('Confirm')
+      const count = [...document.querySelectorAll('.shelf *')].find(
+        (el) => /\b1 change\b/i.test(el.textContent ?? '') && ![...el.children].some((c) => /\b1 change\b/i.test(c.textContent ?? '')) && reached(el),
+      )
+      let height: number | null = null
+      if (cancel && confirm && count) {
+        let holder: Element = confirm
+        while (!(holder.contains(cancel) && holder.contains(count))) holder = holder.parentElement!
+        height = holder.getBoundingClientRect().height
+      }
+      return { cancel: Boolean(cancel), confirm: Boolean(confirm), count: Boolean(count), height }
+    })
+    expect(row, 'out of view with the last box at the foot').toMatchObject({ cancel: true, confirm: true, count: true })
+    expect(row.height, 'Cancel, Confirm and the count are not one row of at most 52 px').toBeLessThanOrEqual(52)
+
+    /* A refused Confirm stands under the bar: brought into view it clears the bar, and the bar stays one row. */
+    await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.fulfill({ status: 503, json: { error: { code: 'store_busy', message: BUSY } } }))
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    const notice = page.locator('.shelf-answer .bn-notice')
+    await expect(notice).toBeVisible()
+    await settleMotion(page)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await afterPaint(page)
+    const bar = page.locator('.shelf-mode-bar')
+    expect((await bar.boundingBox())!.height, 'with a refusal standing, the stuck bar is more than one row').toBeLessThanOrEqual(52)
+    /* Brought into view, it lands clear of the bar. */
+    await notice.evaluate((el) => el.closest('.shelf-answer')!.scrollIntoView({ block: 'start' }))
+    await afterPaint(page)
+    const barAt = (await bar.boundingBox())!
+    expect((await notice.boundingBox())!.y - (barAt.y + barAt.height), 'the notice does not land below the stuck bar').toBeGreaterThanOrEqual(-0.5)
+  })
+}
+
+for (const width of WIDTHS) {
+  test(`the boxes run most recent first, as the box list does, and hold still in the mode for changes (${width})`, async ({ page }) => {
+    const recency = { '2': '2026-09-20T10:00:00.000Z', '7': '2026-09-22T10:00:00.000Z' }
+    /* Newest box is the highest number here, as the store makes them. */
+    const boxes = MANY.map((entry) => ({ ...entry, bid: entry.box }))
+    const expected = boxesMostRecentFirst(boxes, new Map(Object.entries(recency).map(([n, at]) => [Number(n), at]))).map((entry) => entry.name)
+    await page.addInitScript((held) => {
+      /* eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST (D132),
+         `dataRules.ts:boxesMostRecentFirst`'s own subject. */
+      window.localStorage.setItem('banchi.box-recency', held)
+    }, JSON.stringify(recency))
+    await setViewport(page, { width, height: 900 })
+    await openShelf(page, RESULT, boxes)
+    const order = () => page.locator('.shelf-box').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
+    expect.soft(await order(), 'the map does not run in the box list’s order').toEqual(expected)
+    await expect.soft(page.locator('.shelf'), 'no word on the map says the order').toContainText(/recent|newest|latest|last used/i)
+
+    await page.getByRole('button', { name: 'Layout' }).click()
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+    const entered = await order()
+    expect.soft(entered, 'the order changed on the way into the mode for changes').toEqual(expected)
+    /* Another tab opens a box while the draft is up. */
+    await page.evaluate(() => {
+      /* eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST (D132). */
+      window.localStorage.setItem('banchi.box-recency', JSON.stringify({ '9': '2026-09-30T10:00:00.000Z' }))
+    })
+    /* A move's two boxes stand source first. RB Origins is the older of the two, so the words would be false there. */
+    const words = page.getByText('Most recent first', { exact: true })
+    const line = () => page.locator('.shelf-order').evaluate((el) => el.getBoundingClientRect().height)
+    expect(entered.indexOf('Mixed Singles'), 'control: the source is the older box').toBeLessThan(entered.indexOf('RB Origins'))
+    const held = await line()
+    await queueOneMove(page, async () => {
+      expect(await order(), 'control: the two boxes of the move stand source first').toEqual(['RB Origins', 'Mixed Singles'])
+      await expect(words, 'the words stand over two boxes that are not in that order').toBeHidden()
+      expect(await line(), 'the hidden words gave up their line').toBe(held)
+    })
+    await expect(page.getByText(/\b1 change\b/i).first()).toBeVisible()
+    await expect(words, 'the words did not come back over all the boxes').toBeVisible()
+    expect(await order(), 'a box moved under the pointer in the mode for changes').toEqual(entered)
+  })
+}
 
 async function bandGap(page: Page): Promise<{ gap: number; token: number }> {
   /* The standard gap is the page head's own margin token (--bn-4), read in the browser, never a pixel copy. */
@@ -157,8 +419,15 @@ async function covered(page: Page, over: string, under: string): Promise<number>
 
 async function draftOneMove(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Layout' }).click()
+  await queueOneMove(page)
+}
+
+/** The move itself, in a mode for changes that is already open. `overTwoBoxes` looks while the destination is picked
+ *  and the move is not yet queued. */
+async function queueOneMove(page: Page, overTwoBoxes?: () => Promise<void>): Promise<void> {
   await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
   await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
+  await overTwoBoxes?.()
   await page.getByRole('button', { name: /Put Uncommons just on the far side of Promos/ }).click()
 }
 
@@ -750,6 +1019,24 @@ test('grip drag: a section dropped on the right half of Promos moves to the far 
   ])
 })
 
+test('grip drag: in a crowded row, a drop on the right half of the last section shown lands before the first hidden one', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 900 })
+  const sent = await openShelf(page, RESULT, ELEVEN)
+  await page.getByRole('button', { name: 'Layout' }).click()
+  const long = page.getByRole('region', { name: 'RB Origins', exact: true })
+  await expect(long.getByRole('button', { name: HIDDEN_WORD }), 'control: the row of 13 sections is crowded').toHaveCount(1)
+  const shown = await long.locator('[data-shelf-slot]:not([data-shelf-word])').evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-shelf-slot'))))
+  const last = Math.max(...shown)
+  expect(last, 'control: sections stand hidden past the last one shown').toBeLessThan(13)
+  await dragGrip(page, 'Drag section Promos of Mixed Singles', 'RB Origins', last, 'right')
+  await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  expect(sent).toHaveLength(1)
+  expect((sent[0]!.body as { moves: unknown[] }).moves, 'the drop went past the hidden sections').toEqual([
+    { kind: 'section', box: 2, first: 2, last: 2, to_box: 1, before: last + 1 },
+  ])
+})
+
 test('grip drag: a drop queues and writes nothing; Confirm sends once; u sends the undo', async ({ page }) => {
   const sent = await openShelf(page)
   await page.getByRole('button', { name: 'Layout' }).click()
@@ -815,6 +1102,21 @@ test('grip drag: a drop on an empty box queues a move to that box', async ({ pag
   expect(ty).toBeLessThanOrEqual(to.y + to.height)
   await page.mouse.move(to.x + to.width / 2, ty, { steps: 8 })
   await expect(page.locator('.shelf-drop-mark')).toHaveCount(1) // the empty box took the target before release
+  /* A counted mark may still be clipped away: how much of its width its frames leave to be seen. */
+  const mark = await page.locator('.shelf-drop-mark').evaluate((el) => {
+    const at = el.getBoundingClientRect()
+    let left = at.left
+    let right = at.right
+    for (let up = el.parentElement; up !== null && up !== document.body; up = up.parentElement) {
+      if (getComputedStyle(up).overflowX === 'visible') continue
+      const frame = up.getBoundingClientRect()
+      left = Math.max(left, frame.left)
+      right = Math.min(right, frame.right)
+    }
+    return { wide: at.width, seen: Math.max(0, right - left) }
+  })
+  expect(mark.wide, 'control: the drop mark has a width').toBeGreaterThan(0)
+  expect(mark.seen, 'the drop mark in the empty box is clipped away').toBeCloseTo(mark.wide, 0)
   await page.mouse.up()
   await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Confirm' }).click()
@@ -1127,7 +1429,7 @@ test('a Confirm that met a busy store says another save is running, nothing move
   await draftOneMove(page)
   await page.getByRole('button', { name: 'Confirm' }).click()
   /* The sentence in sight: the server's own words, behind "What the server said", do not count. */
-  const said = page.locator('.shelf-mode-bar .bn-notice-text')
+  const said = page.locator('.shelf-answer .bn-notice-text')
   await expect(said).toBeVisible()
   await expect(said, 'it does not say nothing moved').toContainText(/nothing (was |has )?(moved|changed)|no card(s)? (was |were )?moved/i)
   await expect(said, 'it does not say another save is running').toContainText(/(another|other) (save|write|change)/i)
@@ -1247,6 +1549,62 @@ test('a lifted section shows its cards, and a range queues into the draft (no wr
     moves: [{ kind: 'range', box: 1, indices: [13, 14], to_box: 2, before_card: { index: 2, cid: '2-2' }, section_end: null }],
   })
 })
+
+/* A MOVE OF CARDS INTO A LONG BOX. Names that take two lines, and more sections than any width draws in one row. */
+const DEST = box(2, 'Mixed Singles', Array.from({ length: 24 }, (_, i) => section(i + 1, null, 16)))
+
+/** A card lifted out of RB Origins with the long box picked for it, so that box draws its cards and their gaps. */
+async function openCardDestination(page: Page, width: number) {
+  await setViewport(page, { width, height: 700 })
+  await stubCards(page)
+  const rows = DEST.sections_detail.flatMap((d) =>
+    Array.from({ length: 16 }, (_, i): [number, string, number, number] => {
+      const index = (d.section - 1) * 16 + i + 1
+      return [index, `Ahri, Nine-Tailed Fox Alternate Art ${index}`, d.section, index]
+    }),
+  )
+  await page.route(/\/inventory\/2$/, (route) => route.fulfill({ json: inv(2, rows) }))
+  await openShelf(page, RESULT, [BOXES[0]!, DEST, BOXES[2]!])
+  await page.getByRole('button', { name: 'Layout' }).click()
+  await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+  await page.getByRole('button', { name: 'Some cards' }).click()
+  await page.getByRole('list', { name: 'The cards in this section' }).getByRole('button', { name: /u1/ }).click()
+  await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
+  const dest = page.getByRole('region', { name: 'Mixed Singles', exact: true })
+  await expect(dest.locator('.shelf-card-row').first()).toBeVisible()
+  await settleFonts(page)
+  await settleMotion(page)
+  expect((await dest.boundingBox())!.height, 'control: the box is taller than the window').toBeGreaterThan(700)
+  return dest
+}
+
+for (const width of WIDTHS) {
+  test(`in a move of cards each name of a long destination box stands beside its own gap (${width})`, async ({ page }) => {
+    const dest = await openCardDestination(page, width)
+    const seen = await dest.evaluate((region) => ({
+      apart: [...region.querySelectorAll<HTMLElement>('.shelf-card-row')].filter((row) => {
+        const gap = row.querySelector('button')!.getBoundingClientRect()
+        const name = row.querySelector('.shelf-card-line')!.getBoundingClientRect()
+        return name.left < gap.right - 0.5 || Math.abs((name.top + name.bottom) / 2 - (gap.top + gap.bottom) / 2) > 2
+      }).length,
+      narrowest: Math.min(...[...region.querySelectorAll('.shelf-card-gaps')].map((el) => el.getBoundingClientRect().width)),
+    }))
+    expect.soft(seen.narrowest, 'a column too narrow to read a card name in').toBeGreaterThanOrEqual(150)
+    expect(seen.apart, 'card names that do not stand level beside their own gap').toBe(0)
+  })
+
+  test(`in a move of cards a long destination box says at its top how many sections are hidden (${width})`, async ({ page }) => {
+    const dest = await openCardDestination(page, width)
+    const word = dest.getByRole('button', { name: HIDDEN_WORD })
+    await expect(word, 'control: the row counts sections').toHaveCount(1)
+    await dest.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await afterPaint(page)
+    const top = (await dest.boundingBox())!.y
+    for (const [what, at] of [['the count of hidden sections', word.getByText(/Sections?,/)], ['Back', dest.getByText(/^back$/i)], ['Front', dest.getByText(/^front$/i)]] as const) {
+      expect((await at.boundingBox())!.y - top, `${what} stands far below the top of the box`).toBeLessThanOrEqual(120)
+    }
+  })
+}
 
 test('a mixed draft — a section and a range — sends both in one Confirm', async ({ page }) => {
   await stubCards(page)
@@ -1414,6 +1772,27 @@ for (const [width, touch, narrow] of [[1440, false, false], [820, true, false], 
       await notice.getByRole('button', { name: /^try again$/i }).click()
       await expect(notice).toHaveCount(0)
       await heldStill(page, rest, 'when the notice went')
+
+      /* In Layout the notice shares the bar with the count of changes: a Confirm and its read that both got no answer,
+         with the refusal closed. */
+      await page.getByRole('button', { name: 'Done' }).click()
+      await draftOneMove(page)
+      await page.route(/\/boxes(\?.*)?$/, (route) => route.abort())
+      await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.abort())
+      await page.getByRole('button', { name: 'Confirm' }).click()
+      const bar = page.locator('.shelf-mode-bar')
+      const close = page.locator('.shelf').getByRole('button', { name: 'Close' })
+      await close.click()
+      await expect(close).toHaveCount(0)
+      await expect(notice).toContainText('This map may be out of date.')
+      await settleMotion(page)
+      const sizes = await bar.evaluate((el) => ({
+        bar: el.getBoundingClientRect().height,
+        sentence: el.querySelector('.bn-notice-text')!.getBoundingClientRect().width,
+      }))
+      expect.soft(sizes.sentence, 'in Layout the sentence of the notice has no width').toBeGreaterThan(0)
+      expect.soft(sizes.bar, 'in Layout the bar with the notice is more than one row of 52 px').toBeLessThanOrEqual(52)
+      await expect(bar.getByRole('status').filter({ hasText: '1 change queued.' }), 'the count of changes is out of view').toBeInViewport()
     })
   })
 }
@@ -1425,7 +1804,7 @@ test('a refused Confirm answers beside its presses, and they stay where they wer
   await draftOneMove(page)
   const before = await barAndMap(page, 'Confirm')
   await page.getByRole('button', { name: 'Confirm' }).click()
-  await expect(page.locator('.shelf-mode-bar .bn-notice')).toBeVisible()
+  await expect(page.locator('.shelf-answer .bn-notice')).toBeVisible()
   await settleMotion(page)
   expect((await barAndMap(page, 'Confirm')).press, 'Confirm moved under the pointer').toBeCloseTo(before.press, 0)
 })

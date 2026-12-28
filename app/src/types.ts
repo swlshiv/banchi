@@ -2513,7 +2513,7 @@ export type PricingSku = {
   /** True while a copy held for a disputed read is not yet in Review: a send puts it there, so Send stays on with no
    *  copy ready. Only the pricing worklist answers it. */
   held_to_queue?: boolean
-  /** The sentence about this SKU's copies held for a disputed read, or `null`. It counts them. The row draws it,
+  /** The sentence about this SKU's copies held for a disputed read or with no listing now, or `null`. It counts them. The row draws it,
    *  whether or not other copies go, except under the heading `nothing_to_add` files it under. Only the pricing
    *  worklist answers it. */
   held_for_read?: string | null
@@ -2701,7 +2701,7 @@ export type RosterRun = RunSummary & {
 
 /** A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR RUN WAS JOINED: the run, the first places by
  *  name, and how many more. `waiting` where each of them already waits in Review. `rematch` where the join
- *  matches a card again, one that lost its listing to an emptied claim. Rides a `join_first` refusal's `data.join`. */
+ *  matches a card again, one that lost its listing to a claim. Rides a `join_first` refusal's `data.join`. */
 export type JoinOwed = { run: string; places: string[]; keys?: string[]; more: number; created_at: string | null; waiting?: boolean; rematch?: boolean }
 
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards
@@ -2739,7 +2739,7 @@ export type OwedReason = { code: OweCode; count: number | null }
  *  it: `captured` was never identified and `unjoined` was never joined (both `#/runs`),
  *  `in_review` is waiting on a person (`#/review`), and `reallocated` is a run over a drawer
  *  whose number was deleted and reused (D36) — unreachable by any join, and drawn in the
- *  picker as `Box N (deleted)`. */
+ *  picker as `Box N (Deleted)`. */
 export type Unreachable = {
   captured: number
   in_review: number
@@ -2937,7 +2937,7 @@ export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, '
  *  path, and `null` on the run where they are in more than one.
  *
  *  IT IS NOT THE SELECTION AND THE TWO ARE BOTH ON THE WIRE. This answers "which drawer", which
- *  `runBoxLabel`, the claim panel and the server's own `refuse_reallocated` (D36) all read;
+ *  `runPlace`, the claim panel and the server's own `refuse_reallocated` (D36) all read;
  *  `RunSelection` below answers "what did the press name", which none of them can reconstruct.
  *  A press over the whole store that swept up only box 3 leaves this identical to a press aimed
  *  at box 3, and a different selection.
@@ -3090,9 +3090,16 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** Cards of this run it did not send, because their answers were saved before it. Null where the run
+   *  cannot say. */
+  already_answered?: number | null
+  /** How many cards the run's record names. Null where it names none. */
+  recorded_cards?: number | null
   /** How many boxes the run's cards stand in now, sent for a run with no scope box where that is more
    *  than one. */
   boxes?: number
+  /** Those boxes' names, sent where `boxes` is. */
+  box_names?: string[] | null
   /** The places of the cards this run's read retired as empty slots, and their names by place. */
   retired_empty?: string[]
   retired_cids?: Record<string, string>
@@ -3164,8 +3171,9 @@ export type RunSummary = {
 }
 
 /** One reason the automatic match could not run. `step` says whether the catalogue fetch or the
- *  match itself refused. `message` is the server's own sentence, drawn behind a disclosure. */
-export type RunMatchProblem = { code: string; message: string; step: 'fetch' | 'join' }
+ *  match itself refused. `message` is the server's own sentence, drawn behind a disclosure. `signed_in_at` is
+ *  sent on a sign-in refusal that a later save answers: the time of that save. */
+export type RunMatchProblem = { code: string; message: string; step: 'fetch' | 'join'; signed_in_at?: number }
 
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
@@ -3185,9 +3193,6 @@ export type RunDetail = RunSummary & {
   manifest: Record<string, unknown>
   /** With `nothing_written`: a capture sitting is open and a card of this run stands outside it. */
   outside_sitting?: boolean
-  /** Cards of this run it did not send, because their answers were saved before it. Null where the run
-   *  cannot say. */
-  already_answered?: number | null
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`
@@ -4038,8 +4043,8 @@ export type OrderRow = {
    *  _order_row` emits `order_store.is_terminal_status(record.status)` unconditionally, never
    *  the `status` string itself (D91). Distinct from `open`, which is the LEDGER's answer to
    *  "does this still owe copies": a `terminal` order can still owe copies when TCGplayer
-   *  reports it shipped before every line was pulled here, which is exactly the case `open`
-   *  alone cannot tell a screen about. */
+   *  reports it completed before every line was pulled here, which is exactly the case `open`
+   *  alone cannot tell a screen about. A shipped order is not `terminal` (`isShipped`). */
   terminal: boolean
   lines: OrderLineWire[]
   progress: OrderLineProgress[]
@@ -5082,6 +5087,10 @@ export type SendSummary = {
    *  prices come from. `was` is the older day it replaced. Absent on a receipt made before it. */
   refresh?: { ran: boolean; ok?: boolean; was?: string | null; export_day: string | null } | null
   stamp: string
+  /** The id that the press which wrote this receipt carried. Null or absent on a receipt whose press named none. */
+  press_id?: string | null
+  /** What that press did to the kept suggestions, as its own answer says it. */
+  kept_suggestions?: Pick<SendAnswer, 'held' | 'moved' | 'left_out'>
   kind: 'send' | 'download'
   state: SendState
   at: string
@@ -5228,6 +5237,8 @@ export type RefusedPrice = {
 /** `GET /pipeline/sends`. `due` is the one bit the timer and the visit check both read. */
 export type SendsStatus = {
   sends: SendSummary[]
+  /** The `press_id` of the press running now, which may have no receipt yet. Null when none runs. */
+  pressing?: string | null
   unconfirmed: { copies: number; stamps: string[] }
   due: boolean
   check_at: string | null
@@ -5335,8 +5346,9 @@ export type SalesFacts = {
 }
 
 /** One step of the price refresh, as `inventory/price-refresh.json` records it. `last_ok_at` is the
- *  time "Prices as of" keeps drawing while a later try fails. */
-export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string }
+ *  time "Prices as of" keeps drawing while a later try fails. A step the sign-in stopped carries `signed_in_at`,
+ *  the time of a later save, where there is one (`server/pipeline_routes.py` `_later_save`). */
+export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string; signed_in_at?: number }
 
 /** `GET /pipeline/prices/refresh`: where "Refresh now" is, and the note of how the last one ended. */
 export type PricesRefreshState = {
@@ -5415,11 +5427,13 @@ export type MixCard = {
 /** `GET /stock/mix`. */
 export type StockMixPayload = { asOf: string; cards: MixCard[] }
 
-/** `GET /pipeline/movers`. `unmeasured` counts listed SKUs with no baseline or no reading. */
+/** `GET /pipeline/movers`. `unmeasured` counts listed SKUs with no earlier price. */
 export type PriceMoversPayload = {
   threshold: string
   listed: number
   unmeasured: number
+  /** Listed SKUs with an earlier price and no current price. Absent on an older server and on a published page. */
+  unpriced?: number
   movers: PriceMover[]
   refresh: PriceRefreshNote | null
   /** The export of live listings is there and cannot be read, so a `listed` of 0 is not "none listed". */
