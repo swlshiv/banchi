@@ -800,6 +800,8 @@ test('an answer refused because the card has left says so, and the card is not o
   await page.locator('.review-candidate').first().click()
   await expect.poll(() => writes().length).toBe(2)
   expect(writes()[1]?.url, 'the next answer is for the next card, never the one that left').toContain('/review/2/2/answer')
+  await expect(page.locator('.review-receipt'), 'the next answer has no recent answer').toContainText(/Card 2(?!\d)/)
+  await expect(page.locator('.review-refusal'), 'the next answer erased the only record of the card that left').toContainText('has left the inventory')
 })
 
 test('an Undo refused because the card has left says so, and the Undo comes down', async ({ page }) => {
@@ -1549,6 +1551,35 @@ test('U takes back an answer still waiting to be sent, and nothing is sent for i
   await expect.poll(() => store.wire, 'the answer taken back before it was sent reached the store').toEqual([answered(1), answered(2, 2)])
 })
 
+/* The older answer's Undo draws where the pressed one stood, in the tray and in the recent answers. */
+for (const place of [
+  { where: 'in the tray', undo: async (page: Page) => page.locator('.review-receipt').getByRole('button', { name: 'Undo' }) },
+  {
+    where: 'in the recent answers',
+    undo: async (page: Page) => {
+      await page.locator('.review-queue-toggle').click()
+      return sessionRows(page).filter({ hasText: /Card 2(?!\d)/ }).getByRole('button', { name: 'Undo' })
+    },
+  },
+]) {
+  test(`a double press on the Undo of a waiting answer ${place.where} takes back that answer alone`, async ({ page }) => {
+    const slow = gate()
+    await open(page, TWELVE)
+    const store = await answerStore(page, (words) => (words === answered(1) ? { hold: slow.promise } : undefined))
+
+    await pressOn(page, 1)
+    await pressOn(page, 2)
+    await (await place.undo(page)).dblclick()
+    await onCard(page, 2, 'the card whose waiting answer was taken back is not on screen')
+    /* The drawer takes the screen's keys, so it is closed before the next digit. */
+    if (place.where === 'in the recent answers') await page.keyboard.press('Escape')
+
+    slow.release()
+    await page.keyboard.press('2')
+    await expect.poll(() => store.wire, 'the second click took back the older answer too').toEqual([answered(1), answered(2, 2)])
+  })
+}
+
 test('the Undo of a saved answer is taken while a later save is out, and runs behind it', async ({ page }) => {
   const slow = gate()
   await open(page, TWELVE)
@@ -1796,6 +1827,13 @@ test('a card that a late reversal brings back takes no digit at first, after a w
   await page.keyboard.press('u')
   await freezeClock(page)
   slow.release()
+  /* The line waits a timer turn between two writes, and the clock is frozen, so it is ticked until the reversal is out. */
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(1)
+      return store.wire.at(-1)
+    }, 'the reversal was not sent')
+    .toBe('undo 1')
   await onCard(page, 1, 'the reversal did not bring the card back')
   await page.keyboard.press('2')
   await onCard(page, 1, 'a digit answered a card that a waiting reversal had only just brought back')
