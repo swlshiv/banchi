@@ -2697,9 +2697,13 @@ export function SendCard({
   const behind = open.filter((send) => !drawn.includes(send))
   /* EVERY RECEIPT'S COPIES SOLD AND SHIPPED WITH NO PULL, whatever its age or state, said in one line.
      It stays until those orders are marked. The line's box is held while a Fetch Orders press can
-     still answer with such copies, so the answer moves nothing (D313). */
+     still answer with such copies, and for the visit once it has said any, so neither the answer nor
+     a stand-down that clears the line moves anything (D313). */
   const named = [...(live.status?.sends ?? []), ...(sent !== null && !caughtUp ? [sent] : [])]
-  const shipped = named.some(namesUnpulled) || named.some((send) => send.awaiting_order_read === true) || Object.keys(fetches).length > 0
+  const saysShipped = named.some(namesUnpulled)
+  const [saidShipped, setSaidShipped] = useState(false)
+  if (saysShipped && !saidShipped) setSaidShipped(true)
+  const shipped = saysShipped || saidShipped || named.some((send) => send.awaiting_order_read === true) || Object.keys(fetches).length > 0
   const busy = phase !== 'idle' || running || taking !== null
   /* A REFUSAL ON SCREEN WHOSE CAUSE STANDS silences "send again" on the last send's notes too. */
   const causeStands = failure !== null && CAUSE_STANDS.has(failure.code)
