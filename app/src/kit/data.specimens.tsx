@@ -69,7 +69,7 @@ const SAYS = {
   Photo: 'Card photos, and frames with no photo.',
   Box: 'Named boxes and one with no name.',
   Place: 'A place stacked, in a run, missing and departed.',
-  Links: 'A product link, an order link and a link in a line.',
+  Links: 'Product, order, line and button links, and a fact with its way link and press.',
   'Pick one': 'A pick list picked, unpicked and off.',
   Filters: 'Three filters, one with a pick.',
   'Filtered count': 'How many rows show, and a way to clear.',

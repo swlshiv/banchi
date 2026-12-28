@@ -505,7 +505,7 @@ class Reading:
 
     @functools.cached_property
     def owed(self) -> Dict[str, int]:
-        """SKU -> the copies open orders still owe (`Ledger.open_quantities`)."""
+        """SKU -> the copies owed by orders whose cards have not gone out (`Ledger.open_quantities`)."""
         return self.store.ledger.open_quantities()
 
     @functools.cached_property
@@ -634,7 +634,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
 
     outstanding = min(sent and still on the shelf - open-order copies placed since the oldest
     press, shelf unsold - every open-order copy - every copy a shipped order placed before that
-    press holds) - copies sold with no pull, and
+    press holds) - copies sold with no pull ("open order" here: its cards have not gone out), and
     gap = max(0, outstanding - live now), per SKU across every receipt that still counts copies out
     (`_kept`: a failed one counts none, and a taken-back one counts the copies it kept). An open
     order placed before that press never had its copy sent, so it takes from the shelf alone. AN

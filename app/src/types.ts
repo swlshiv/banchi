@@ -2482,8 +2482,9 @@ export type PricingSku = {
   /** Copies still in a box (not sold, not departed). Absent when the store could not be read:
    *  the screen then states no on-hand figure and never invents one. */
   on_hand?: number
-  /** Copies on hand that orders have bought (an open order, or a shipped one with no pull), so none
-   *  of them is offered, and those orders. Only the pricing worklist answers them. */
+  /** Copies on hand that orders have bought (an order whose cards have not gone out, or a gone-out one
+   *  with no pull), so none of them is offered, and those orders. Only the pricing worklist answers
+   *  them. */
   bought?: number
   bought_orders?: OwingOrder[]
   add_to_quantity: number
