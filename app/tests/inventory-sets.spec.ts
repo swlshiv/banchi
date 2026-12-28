@@ -424,7 +424,8 @@ test.describe('the set view', () => {
 
     // THE DEFAULT IS THE FIRST SET THE SERVER SENT, AND ONLY ITS OWN CARDS DRAW.
     await expect(page.locator('.sets-header')).toContainText('Pokemon')
-    await expect(page.locator('.sets-header')).toContainText('ME01: Mega Evolution')
+    await expect(page.locator('.sets-picker')).toContainText('ME01: Mega Evolution')
+    await expect(page.locator('.sets-header'), 'the header repeats the set the picker names').not.toContainText('Mega Evolution')
     const tiles = page.locator('.sets-tile')
     await expect(tiles).toHaveCount(2)
     // ORDER, AS SENT — Charmander before Thievul, the array's own order.
@@ -439,7 +440,8 @@ test.describe('the set view', () => {
     // SWITCH TO THE SECOND SET.
     await pickSet(page, 'Origins')
     await expect(page.locator('.sets-header')).toContainText('Riftbound')
-    await expect(page.locator('.sets-header')).toContainText('Origins')
+    await expect(page.locator('.sets-picker')).toContainText('Origins')
+    await expect(page.locator('.sets-header'), 'the header repeats the set the picker names').not.toContainText('Origins')
     const originsTiles = page.locator('.sets-tile')
     await expect(originsTiles).toHaveCount(2)
     await expect(originsTiles.nth(0)).toContainText('Darius, Blade of Origin')
@@ -449,7 +451,7 @@ test.describe('the set view', () => {
 
     // A CARD WITH NO SET IS A CHOICE IN THE PICKER TOO, NEVER A SILENT DROP.
     await pickSet(page, 'No set on file')
-    await expect(page.locator('.sets-header')).toContainText('No set on file')
+    await expect(page.locator('.sets-picker')).toContainText('No set on file')
     await expect(page.locator('.sets-tile')).toHaveCount(1)
     await expect(page.locator('.sets-tile')).toContainText('Not Identified Yet')
   })
@@ -644,6 +646,15 @@ test.describe('the set view', () => {
           .locator('.sets-tile-mark')
           .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
         expect(new Set(heights).size, `mark line heights ${heights.join(', ')}`).toBe(1)
+        const pill = (await page.locator('.sets-tile-mark > .bn-pill').first().boundingBox())!.height
+        expect(heights[0]!, 'every tile keeps room for two rows of marks').toBeLessThanOrEqual(Math.round(pill * 1.5))
+      })
+
+      test(`the set picker and the hide box are one width, at ${width} in ${theme}`, async ({ page }) => {
+        await openSetsAt(page, MASTER_PAYLOAD, width, theme)
+        const picker = (await page.locator('.sets-picker .bn-pick').boundingBox())!
+        const hide = (await page.locator('.sets-controls .bn-hidetoggle').boundingBox())!
+        expect(Math.abs(picker.width - hide.width), `the picker is ${picker.width} px and the hide box ${hide.width} px`).toBeLessThanOrEqual(1)
       })
 
       test(`when every card of a set is collected, one sentence holds the grid, and Show every card clears the filter, at ${width} in ${theme}`, async ({
