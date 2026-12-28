@@ -4413,7 +4413,6 @@
         ".review-group-bar { background }",
         ".review-group-bar { border-radius }",
         ".review-group-bar { box-shadow }",
-        ".review-group-grid { background }",
         ".review-group-grid { border-radius }",
         ".review-group-grid { box-shadow }",
         ".review-group-listing { color }",
@@ -5608,7 +5607,6 @@
         ".claims-title { font-size }",
         ".claims-title { font-weight }",
         ".claims-who { color }",
-        ".claims-who { font-family }",
         ".claims-who { font-size }",
         "@media (max-width: 639px) .claims-act .bn-btn { .bn-btn }"
       ]
