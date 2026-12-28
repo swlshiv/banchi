@@ -53,8 +53,11 @@ function qtyOf(cards: readonly SetGroupCard[]): number {
  *  typing the name would. The card's own name is what a person reads at the drawer, so
  *  it is the first choice; the SKU and the composed number are what is left when even
  *  that is blank. `onOpenCard` hears the card the walk is aimed at, so the screen can bring its
- *  row into view. */
+ *  row into view in the list that holds it. */
 function openInWalk(card: SetGroupCard, onOpenCard: (cid: string) => void): void {
+  /* The walk is another view, so it starts at its head, with the card's name and photo, however far down the grid the
+     tile stood. */
+  window.scrollTo(0, 0)
   if (card.box !== null) {
     if (card.cid !== null) onOpenCard(card.cid)
     patchViewQuery({ view: null, set: null, master: null, box: String(card.box), card: card.cid })
@@ -100,9 +103,8 @@ function SetCardTile({ card, market, claim, onOpenCard }: { readonly card: SetGr
   return (
     <button type="button" className="sets-tile" onClick={() => openInWalk(card, onOpenCard)}>
       <SetCardImage url={card.image_url} />
-      {/* TWO MARK LINES, EACH THE HEIGHT OF A PILL, ON EVERY TILE: a tile with fewer marks keeps the empty room, so a
-          tile's height never depends on its marks (D313). Last Copy or In Master Set takes the first line, and Wanted
-          the next free one, so a wanted tile says both. */}
+      {/* ONE MARK LINE ON EVERY TILE: a tile with no mark keeps the empty room (D313). A wanted tile says Wanted beside
+          Last Copy or In Master Set, or under it where the two do not fit. */}
       <span className="sets-tile-mark">
         {mark === null ? null : <Pill tone={mark.tone}>{mark.word}</Pill>}
         {claim === null ? null : (
@@ -332,10 +334,10 @@ export function InventorySets({
       </div>
       {current === null ? null : (
         <>
-          <div className="sets-header bn-dotline">
-            {gameLabel(current.game) ? <span>{gameLabel(current.game)}</span> : null}
-            <span>{current.label}</span>
-            <span>{count(current.count, 'copy', 'copies')}</span>
+          {/* The picker names the set, so the facts under it do not. */}
+          <div className="sets-header bn-facts">
+            {gameLabel(current.game) ? <span>{gameLabel(current.game)}</span> : null}{' '}
+            <span>{count(current.count, 'copy', 'copies')}</span>{' '}
             {/* ROWS, NEVER THE SET'S PRINTED SIZE: the denominator is the rows this view holds. */}
             <span>{`${collected} of ${current.cards.length} in your master set`}</span>
           </div>

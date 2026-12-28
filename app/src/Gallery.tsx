@@ -301,6 +301,7 @@ const TEXT_ROLES: readonly { cls: string; name: string; sample: string }[] = [
   { cls: 'bn-mono', name: 'Mono, machine strings', sample: '2026-09-02-box3-01' },
   { cls: 'bn-tnum', name: 'Tabular figures, Inter', sample: '1,625 cards, 443 SKUs' },
   { cls: 'bn-muted', name: 'Muted, ink-3', sample: 'Metadata and captions' },
+  { cls: 'bn-clamp-2', name: 'Two lines at most', sample: 'Orianna, Mechanical Marvel of the Clockwork Court, Signature Showcase Printing' },
   { cls: 'bn-faint', name: 'Faint, the faintest a word goes: ink-3', sample: 'The lightest word' },
   { cls: 'bn-ink-2', name: 'Second ink, ink-2', sample: 'A quieter fact' },
   { cls: 'bn-fs-sm', name: 'Metadata size, 12px', sample: 'Box One and Box Two' },
@@ -522,7 +523,12 @@ function ScaffoldSpecimens() {
           <p className="bn-pinbar-line">Editing the layout.</p>
         </div>
       </Spec>
-      <Spec name="page-undo" label="undo: the newest reversible write's own door" says="The undo press, at rest and while it is busy." wide>
+      <Spec name="changed" label="changed: queued and not saved yet" says="A ring on what a queued change touched." wide>
+        <div className="kit-row">
+          <div className="bn-panel bn-panel-pad bn-changed">Section 2, 40 Cards</div>
+        </div>
+      </Spec>
+      <Spec name="page-undo"label="undo: the newest reversible write's own door" says="The undo press, at rest and while it is busy." wide>
         <div className="bn-page-undo">
           <PageUndo onPress={() => {}} />
         </div>

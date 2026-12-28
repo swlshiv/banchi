@@ -4,7 +4,9 @@
 
 .inventory-sets { display: flex; flex-direction: column; gap: var(--bn-4); }
 
-.sets-controls { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-3); }
+/* The picker and the hide box are one width: the column is as wide as the wider of the two. */
+.sets-controls { display: grid; grid-template-columns: minmax(0, max-content); align-content: start; gap: var(--bn-3); }
+.sets-controls > * { display: grid; }
 
 /* A failed read is said beside the picker and the toggle, in room that is empty otherwise. It takes no height of
    its own, so no tile moves when it arrives. */
@@ -26,8 +28,8 @@
 
 .sets-picker { max-width: 22rem; width: 100%; }
 
-/* TWO MARK LINES, EACH THE HEIGHT OF A PILL, ON EVERY TILE (D313). */
-.sets-tile-mark { min-block-size: calc(2 * var(--bn-pill-h) + var(--bn-1)); display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-1); max-width: 100%; }
+/* ONE MARK LINE, THE HEIGHT OF A PILL, ON EVERY TILE (D313). Two marks that do not fit on it take a second line. */
+.sets-tile-mark { min-block-size: var(--bn-pill-h); display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--bn-1); max-width: 100%; }
 /* A wanted tile's mark never wraps, and the buyer's name ends in an ellipsis. */
 .sets-tile-mark > .bn-pill { max-width: 100%; min-width: 0; }
 .sets-tile-mark .bn-icon { flex: none; }
