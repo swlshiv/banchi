@@ -339,10 +339,17 @@ test('clicking a month filters the product table to it, and Clear removes the fi
   await expect(chosen).toHaveAttribute('title', 'Show every month')
   await expect(page.getByRole('button', { name: 'Jul 2026, show every month' })).toHaveCount(1)
   expect(await productNames(page)).toEqual(['Charizard ex'])
+  const gross = page.locator('.revenue-summary-figure')
+  const lead = page.locator('.revenue-summary-lead')
+  await expect.soft(gross, 'the headline gross is the pressed month\'s').toHaveText('$37.50')
+  await expect.soft(page.locator('.revenue-verdict-said'), 'the headline orders are the pressed month\'s').toContainText('2 orders')
+  await expect.soft(lead, 'the headline names the pressed month').toContainText(/Jul/i)
 
   await chosen.click()
   await expect(page.locator('.revenue-month-col[aria-pressed="true"]')).toHaveCount(0)
   expect(await productNames(page)).toHaveLength(3)
+  await expect(gross, 'with no month pressed the headline is the whole period').toHaveText('$56.75')
+  await expect(lead, 'and names no month').not.toContainText(/Jul/i)
 })
 
 test('the current month is marked in progress on the strip', async ({ page }) => {
@@ -370,6 +377,10 @@ test('a drill-down opens a product row into the orders behind it, and closes aga
   await expect(orderCells).toHaveText(['ORD-1002', 'ORD-1001']) // most recent first
   await expect(detail.locator('tbody tr').nth(0).locator('td').nth(2)).toHaveText('1')
   await expect(detail.locator('tbody tr').nth(1).locator('td').nth(2)).toHaveText('2')
+  await expect(detail.getByRole('link', { name: 'ORD-1002' }), 'the order number opens its order').toHaveAttribute(
+    'href',
+    /^#\/orders\?order=(TCGplayer%3A)?ORD-1002$/,
+  )
 
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -1336,6 +1347,16 @@ test('the shelf states two distinct counts: priced at the last reading, and neve
   await expect(shelf).toContainText(/\b1 card\b.*never had a price/)
   await expect(shelf).not.toContainText('not yet')
   await expect(shelf).not.toContainText(/\d+ unpriced/)
+
+  await stubShelf(page, { sealed_excluded: { names: 2, reason: 'sealed product has no card record' } })
+  await page.reload()
+  await expect(shelf, 'a sealed count above zero is said').toContainText(/\b2 sealed\b/)
+
+  await stubShelf(page, { unmarked: { names: 0 } })
+  await page.reload()
+  await expect(shelf).toContainText('9 of 10 priced')
+  await expect.soft(shelf, 'a count of zero cards without a price is not drawn').not.toContainText(/\b0 cards?\b/)
+  await expect.soft(shelf, 'a count of zero sealed is not drawn').not.toContainText(/\b0 sealed\b/)
 })
 
 /* The newest reading of the line, on a clock of Sep 19: "the last N days" is true of today's only. */
@@ -1571,7 +1592,7 @@ for (const width of [1440, 820]) {
  *     Rarity, Finish, State, Box, Capture week, Sale week, Price band. `countOnly` draws
  *     `.bn-pick-value` as the count of picks ("2"), or "Any" with none.
  *   - Rows and Columns are `Select`s labelled `Rows` and `Columns` (Columns has an option `Nothing`).
- *   - Measures is a `FilterFacet` labelled `Measures`. Its list is `aria-multiselectable` when several
+ *   - Measures is a `FilterFacet` labelled `Measure`. Its list is `aria-multiselectable` when several
  *     picks are allowed and not when a column split limits it to one.
  *   - Sort is a `SortControl` labelled `Sort`; its direction button is `.bn-sort-dir`.
  *   - the pivot is one `<table>`, header cells `th`, an `All` column last when columns split.
@@ -1810,7 +1831,7 @@ test('after a change on Sales, the first press on another screen leaves Sales', 
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
-const DIMENSIONS = ['Game', 'Set', 'Rarity', 'Finish', 'State', 'Box', 'Capture week', 'Sale week', 'Price band']
+const DIMENSIONS = ['Game', 'Set', 'Rarity', 'Finish', 'State', 'Box', 'Capture Week', 'Sale Week', 'Price Band']
 
 type Wire = Record<string, unknown>
 const wire = (over: Wire = {}): Wire => ({
@@ -1894,26 +1915,26 @@ test('15. a column split limits Measures to one pick, no split allows several', 
   await openMix(page)
   const picked = (label: string) => page.getByRole('listbox', { name: label }).locator('[aria-selected="true"]')
   // Rest view splits columns by Rarity.
-  await trigger(page, 'Measures').click()
-  await expect(page.getByRole('listbox', { name: 'Measures' })).not.toHaveAttribute('aria-multiselectable', 'true')
+  await trigger(page, 'Measure').click()
+  await expect(page.getByRole('listbox', { name: 'Measure' })).not.toHaveAttribute('aria-multiselectable', 'true')
   await option(page, 'Sold').click()
-  await trigger(page, 'Measures').click()
-  await expect(picked('Measures'), 'a pick replaces, never adds').toHaveCount(1)
+  await trigger(page, 'Measure').click()
+  await expect(picked('Measure'), 'a pick replaces, never adds').toHaveCount(1)
   await page.keyboard.press('Escape')
 
   await choose(page, 'Columns', 'Nothing')
-  await trigger(page, 'Measures').click()
-  await expect(page.getByRole('listbox', { name: 'Measures' })).toHaveAttribute('aria-multiselectable', 'true')
+  await trigger(page, 'Measure').click()
+  await expect(page.getByRole('listbox', { name: 'Measure' })).toHaveAttribute('aria-multiselectable', 'true')
   await option(page, 'On hand').click()
-  await expect(picked('Measures'), 'two picks with no split').toHaveCount(2)
+  await expect(picked('Measure'), 'two picks with no split').toHaveCount(2)
   await page.keyboard.press('Escape')
   // One column per measure, plus the row-name column.
   await expect(page.locator('table thead th')).toHaveCount(3)
 
   // Splitting again rewrites the picks to one and never leaves two.
   await choose(page, 'Columns', 'Finish')
-  await trigger(page, 'Measures').click()
-  await expect(picked('Measures')).toHaveCount(1)
+  await trigger(page, 'Measure').click()
+  await expect(picked('Measure')).toHaveCount(1)
 })
 
 /* 16, 17 ------------------------------------------------------------------------------------ */
@@ -1939,7 +1960,7 @@ test('16. every control writes the URL with replaceState, and a reload restores 
     ['Rows', () => choose(page, 'Rows', 'Box'), (q) => q.get('by') === 'box'],
     ['Columns', () => choose(page, 'Columns', 'Finish'), (q) => q.get('across') === 'finish'],
     ['a filter', () => toggleMulti(page, 'Rarity', 'Epic'), (q) => q.getAll('rarity').map((v) => v.toLowerCase()).join() === 'epic'],
-    ['Measures', () => choose(page, 'Measures', 'Sold'), (q) => q.getAll('measure').join() === 'sold'],
+    ['Measure', () => choose(page, 'Measure', 'Sold'), (q) => q.getAll('measure').join() === 'sold'],
     ['Sort key', () => choose(page, 'Sort', 'Sold'), (q) => q.get('sort') === 'sold'],
     ['Sort direction', () => page.locator('.bn-sort-dir').click(), (q) => q.has('dir')],
   ]
@@ -2001,7 +2022,7 @@ test('19. a press on any control fires no request', async ({ page }) => {
   await choose(page, 'Columns', 'Finish')
   await toggleMulti(page, 'Rarity', 'Epic')
   await toggleMulti(page, 'Set', 'Spirit')
-  await choose(page, 'Measures', 'Sold')
+  await choose(page, 'Measure', 'Sold')
   await choose(page, 'Sort', 'Sold')
   await page.locator('.bn-sort-dir').click()
   await page.waitForTimeout(400) // keep: asserts nothing is sent in the window after the last press
@@ -2104,9 +2125,9 @@ test('the Measures chip draws no X at its rest pick, and the X works on any othe
   await stubMix(page)
   await openMix(page, '?lens=mix&across=none')
   await expect(page.getByRole('button', { name: 'Clear Game' }), 'the Game facet keeps its X at its rest pick').toHaveCount(1)
-  await expect(page.getByRole('button', { name: 'Clear Measures' }), 'an X that would do nothing is not drawn').toHaveCount(0)
-  await toggleMulti(page, 'Measures', 'Sold')
-  const clear = page.getByRole('button', { name: 'Clear Measures' })
+  await expect(page.getByRole('button', { name: 'Clear Measure' }), 'an X that would do nothing is not drawn').toHaveCount(0)
+  await toggleMulti(page, 'Measure', 'Sold')
+  const clear = page.getByRole('button', { name: 'Clear Measure' })
   await expect(clear).toHaveCount(1)
   await clear.click()
   await expect(clear).toHaveCount(0)
@@ -2159,4 +2180,204 @@ test('ux-wave1: rarity bar tracks keep at least 40% of their row with long rarit
   for (const share of shares) {
     expect.soft(share, `a rarity bar takes ${(share * 100).toFixed(0)}% of its row`).toBeGreaterThanOrEqual(0.4)
   }
+})
+
+/* ---- what opens on Sales and Mix reads right -------------------------------------------- */
+
+/** True when the box draws less of its own text than it holds. */
+const isCut = (el: Locator) =>
+  el.evaluate((node) => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)
+
+/** The right edge of the words themselves, which is what the eye lines up. */
+const inkRight = (cell: Locator) =>
+  cell.evaluate((node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    return range.getBoundingClientRect().right
+  })
+
+const boxOf = async (el: Locator) => (await el.boundingBox())!
+
+const LONG_NAME = 'Ahri, Nine-Tailed Fox (Alternate Art, Overnumbered Signature) - 303/298'
+
+for (const width of [1440, 820]) {
+  test(`the headline is whole, and a large percentage has its comma, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await stub(page, [
+      soldOn('2025-10-15', { unit_price: '1.00' }),
+      soldOn('2026-08-10', { sku: '9100002', unit_price: '22.58' }),
+    ])
+    await open(page, '?period=6m')
+    const said = page.locator('.revenue-verdict-said')
+    await expect(said).toContainText('the same stretch before')
+    await settleMotion(page)
+    expect.soft(await isCut(said), 'the headline is cut').toBe(false)
+    await expect.soft(said, 'a percentage in the thousands has its comma').toContainText('2,158%')
+  })
+
+  test(`an order number behind a sale is drawn whole, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    const number = 'A2FFC195-5EC4A7-8D2B1'
+    await stub(page, [soldOn('2026-08-10', {}, { number, key: `TCGplayer:${number}` })])
+    await open(page, '?period=all')
+    await page.getByRole('button', { name: /Show the Orders Behind/ }).click()
+    const cell = page.locator('.revenue-detail-table tbody td', { hasText: number })
+    await expect(cell).toHaveCount(1)
+    await settleMotion(page)
+    const cut = await cell.evaluate((td) =>
+      [td, ...td.querySelectorAll('*')].some((n) => getComputedStyle(n).overflow !== 'visible' && n.scrollWidth > n.clientWidth + 1),
+    )
+    expect(cut, 'the order number is cut').toBe(false)
+  })
+
+  test(`the orders behind a sale stand under the table's own columns, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await stub(page, generalOrders())
+    await open(page, '?period=all')
+    const row = page.locator('.revenue-table > tbody > tr', { hasText: 'Charizard ex' }).first()
+    await row.getByRole('button', { name: /Orders Behind Charizard ex/ }).click()
+    const inner = page.locator('.revenue-detail-table tbody tr').first().locator('td')
+    await expect(inner).toHaveCount(4)
+    await settleMotion(page)
+    const outer = row.locator(':scope > td')
+    expect.soft(Math.abs((await inkRight(inner.nth(2))) - (await inkRight(outer.nth(2)))), 'the copies miss the Copies column').toBeLessThanOrEqual(2)
+    expect.soft(Math.abs((await inkRight(inner.nth(3))) - (await inkRight(outer.nth(3)))), 'the price misses the Gross column').toBeLessThanOrEqual(2)
+    const drawing = (name: string | RegExp) => page.getByRole('button', { name }).locator('svg').first().evaluate((svg) => svg.innerHTML)
+    expect.soft(await drawing(/Compare to Today/), 'the compare press wears the reload icon').not.toBe(await drawing(/Refresh What.s on the Shelf/))
+  })
+
+  test(`under Show all a name is whole and Show Fewer stays in view, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await stub(
+      page,
+      Array.from({ length: 60 }, (_, at) =>
+        soldOn('2026-08-05', { sku: `92${String(at).padStart(5, '0')}`, name: at === 4 ? LONG_NAME : `Card ${at}`, unit_price: `${100 - at}.00` }),
+      ),
+    )
+    await open(page, '?period=all')
+    await page.getByRole('button', { name: /show all 60/i }).click()
+    const rows = page.locator('.revenue-board > li')
+    await expect(rows).toHaveCount(57)
+    await settleMotion(page)
+    const name = page.locator('.revenue-board .revenue-tile-name', { hasText: 'Ahri' })
+    expect.soft(await isCut(name), 'a name is cut before its card number').toBe(false)
+    await rows.nth(25).evaluate((li) => li.scrollIntoView({ block: 'center' }))
+    await expect.soft(page.getByRole('button', { name: /show fewer/i }), 'Show Fewer is out of view in the middle of the list').toBeInViewport()
+  })
+
+  test(`From and To end flush with the period control, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await stub(page, generalOrders())
+    await open(page, '?period=custom&from=2026-09-02&to=2026-09-19')
+    const period = await boxOf(page.locator('.revenue-period .bn-seg'))
+    const to = await boxOf(page.getByLabel('To', { exact: true }))
+    expect(Math.abs(to.x + to.width - (period.x + period.width)), 'the date fields end short of the period control').toBeLessThanOrEqual(1)
+  })
+
+  test(`an upward pick list sits against its press, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 600 })
+    await stub(page, generalOrders())
+    await open(page, '?period=all')
+    const press = page.locator('.revenue-bar-head .bn-sort .bn-pick')
+    const panel = page.locator('[data-bn-pick-panel]')
+    await expect(page.locator('.revenue-table tbody tr')).toHaveCount(3)
+
+    await press.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await press.click()
+    await expect(panel).toBeVisible()
+    await settleMotion(page)
+    let trigger = await boxOf(press)
+    const under = (await boxOf(panel)).y - (trigger.y + trigger.height)
+    expect(under, 'a downward list starts under its press').toBeGreaterThanOrEqual(0)
+    expect(under, 'a downward list floats away from its press').toBeLessThanOrEqual(8)
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+
+    await press.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    await press.click()
+    await expect(panel).toBeVisible()
+    await settleMotion(page)
+    trigger = await boxOf(press)
+    const list = await boxOf(panel)
+    expect(list.y + list.height, 'the list did not open upward').toBeLessThanOrEqual(trigger.y)
+    expect(trigger.y - (list.y + list.height), 'an upward list floats away from its press').toBeLessThanOrEqual(8)
+  })
+
+  test(`a pick list widens to its longest name and stays in the window, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    const long = 'Riftbound: League of Legends Card Sleeves'
+    await stubMix(page, [wire(), wire({ set: long, sku: 'S8' }), wire({ set: `Zed ${'very long '.repeat(30)}`, sku: 'S9' })])
+    await openMix(page)
+    await trigger(page, 'Set').click()
+    const name = page.locator('[data-bn-pick-panel] .bn-pick-name', { hasText: long })
+    await expect(name).toBeVisible()
+    await settleMotion(page)
+    expect.soft(await isCut(name), 'a name is cut with room in the window').toBe(false)
+    const list = await boxOf(page.locator('[data-bn-pick-panel]'))
+    expect.soft(list.x, 'the list leaves the window on the left').toBeGreaterThanOrEqual(15)
+    expect.soft(list.x + list.width, 'the list leaves the window on the right').toBeLessThanOrEqual(width - 15)
+  })
+
+  test(`the Measure pick shows its whole measure, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await stubMix(page)
+    for (const measure of ['pct', 'recent']) {
+      await openMix(page, `?lens=mix&measure=${measure}`)
+      const value = page.locator('.mix-layout .bn-fchip .bn-pick-value')
+      await expect(value).toContainText('Sold')
+      await settleMotion(page)
+      expect.soft(await isCut(value), `the ${measure} measure is cut`).toBe(false)
+    }
+  })
+}
+
+test('a week the range starts inside is marked as a part week', async ({ page }) => {
+  await stub(page, generalOrders())
+  const first = page.locator('.revenue-month-col').first()
+
+  /* Aug 31, 2026 is a Monday, so this range starts on a whole week. */
+  await open(page, '?period=custom&from=2026-08-31&to=2026-09-19')
+  await expect(first).toContainText('$3.25')
+  await expect(first, 'a whole first week is not marked').not.toContainText(/part/i)
+
+  await open(page, '?period=custom&from=2026-09-02&to=2026-09-19')
+  await expect(first).toContainText('$3.25')
+  await expect(first, 'the first week is a part week and is not marked').toContainText(/part/i)
+})
+
+test('a set with no card under the Game filter never leads the Set list', async ({ page }) => {
+  await stubMix(page, [...CARDS, wire({ game: 'pokemon', set: 'Alpha Strike', sku: 'P3' })])
+  await openMix(page)
+  const options = page.locator('[data-bn-pick-panel]').getByRole('option')
+  const countsOf = async () => (await options.allInnerTexts()).map((t) => Number(/(\d+)\s*$/.exec(t.trim())?.[1] ?? NaN))
+  await trigger(page, 'Set').click()
+  await expect(options.filter({ hasText: 'Origins' })).toHaveCount(1)
+  await expect(options.filter({ hasText: 'Spirit' })).toHaveCount(1)
+  const counts = await countsOf()
+  const firstZero = counts.indexOf(0)
+  expect(
+    firstZero === -1 ? [] : counts.slice(firstZero).filter((n) => n !== 0),
+    'a set with no card under the filter stands above one that has cards',
+  ).toEqual([])
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Clear Game' }).click()
+  await trigger(page, 'Set').click()
+  await expect(options.filter({ hasText: 'Alpha Strike' }), 'with no Game filter the set is offered').toHaveCount(1)
+})
+
+test('a fixed list of words asks for no part of a name', async ({ page }) => {
+  const sets = Array.from({ length: 9 }, (_, at) => wire({ set: `Set ${at}`, sku: `T${at}` }))
+  await stubMix(page, sets)
+  await openMix(page)
+  const panel = page.locator('[data-bn-pick-panel]')
+  for (const label of ['Rows', 'Columns', 'Measure']) {
+    await trigger(page, label).click()
+    await expect(panel.getByRole('option').first()).toBeVisible()
+    await expect.soft(panel.getByRole('textbox'), `${label} draws a name search over fixed words`).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+  }
+  await trigger(page, 'Set').click()
+  await expect(panel.getByRole('textbox'), 'a long list of the store\'s own names keeps its search').toHaveCount(1)
 })

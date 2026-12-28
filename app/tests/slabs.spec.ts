@@ -574,6 +574,40 @@ test('a press on the Card cell opens the slab in a sheet with its sections in or
   expect(links).toEqual(['sale-1', 'sale-3', 'sale-4', 'sale-5'].map((id) => `https://sales.example.test/lot/${id}`))
 })
 
+test('the slab sheet says a figure and a grade once, and its sales speed has a unit', async ({ page }) => {
+  const same = slabRow({
+    label: '1999 Base Set Charizard #4 Holo PSA 10',
+    snapshot: slabSnapshot({ cl_value: '8450.00', estimated_value: '8450.00' }),
+  })
+  const plain = slabRow({ cert: SLAB_CERT.mew, label: 'Umbreon VMAX Alternate Art Secret' })
+  await open(page, makeWire({ rows: [same, plain] }))
+  await expect(dataRows(page)).toHaveCount(2)
+  const section = (sheet: Locator, title: string) => sheet.locator('section').filter({ has: sheet.page().getByRole('heading', { name: title }) })
+
+  await cardButton(rowFor(page, same.label!)).click()
+  const sheet = page.getByRole('dialog', { name: same.label!, exact: true })
+  await expect(section(sheet, 'Worth')).toContainText('8,450.00')
+  const said = (await section(sheet, 'Worth').innerText()).split('8,450.00').length - 1
+  expect.soft(said, 'one value is said more than once under Worth').toBe(1)
+  await expect.soft(sheet.locator('.slabs-facts'), 'the grade in the title is said again under it').not.toContainText('PSA 10')
+
+  /* Card Ladder's speed is a rate: a fraction of a sale needs its unit, or whole counts are drawn. */
+  const speed = section(sheet, 'Sales Speed')
+  await expect(speed).toContainText('One month')
+  const text = await speed.innerText()
+  const unit = /(\bper|\ban?|\beach|\/)\s*(day|week|month)\b|\b(daily|weekly|monthly)\b/i.test(text)
+  const fraction = /(?<![$\d,.])\d+\.\d+(?![\d])/.test(text.replace(/\$[\d,]+(\.\d+)?/g, ''))
+  expect.soft(unit || !fraction, 'a fraction of a sale stands with no unit').toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+
+  await cardButton(rowFor(page, plain.label!)).click()
+  const other = page.getByRole('dialog', { name: plain.label!, exact: true })
+  await expect(other.locator('.slabs-facts'), 'a grade the title does not say stays').toContainText('PSA 10')
+  await expect(section(other, 'Worth'), 'two values that differ are both said').toContainText('412.00')
+  await expect(section(other, 'Worth')).toContainText('405.00')
+})
+
 test('Esc closes the sheet and focus goes back to the Card button', async ({ page }) => {
   await open(page)
   await expect(dataRows(page)).toHaveCount(5)
@@ -742,13 +776,13 @@ const addButton = (sheet: Locator) => sheet.getByRole('button', { name: /^Add\b|
 /** Choose a grader by the string `store/slabs.GRADERS` holds, from the kit Select's list of options. */
 async function pickGrader(sheet: Locator, grader: string): Promise<void> {
   await graderField(sheet).click()
-  await sheet.page().getByRole('option', { name: new RegExp(`^${grader}$`, 'i') }).click()
+  await sheet.page().getByRole('option', { name: new RegExp(`^${grader}\\b`, 'i') }).click()
 }
 
 async function graderChoices(sheet: Locator): Promise<string[]> {
   await graderField(sheet).click()
-  const names = (await sheet.page().getByRole('option').allInnerTexts()).map((t) => t.trim().toLowerCase())
-  await sheet.page().getByRole('option', { name: /^psa$/i }).click()
+  const names = (await sheet.page().getByRole('option').allInnerTexts()).map((t) => t.trim().toLowerCase().split(/[^a-z]/)[0] ?? '')
+  await sheet.page().getByRole('option', { name: /^psa\b/i }).click()
   return names
 }
 
@@ -778,6 +812,19 @@ test('the Add sheet has a Cert, a Grader and an Add that stays off while the cer
   await expect(certField(sheet)).toBeVisible()
   await expect(graderField(sheet)).toBeVisible()
   await expect(addButton(sheet)).toBeDisabled()
+  await expect.soft(certField(sheet), 'the sheet opens with no cursor in Cert').toBeFocused()
+  const why = /type (the|a) cert number/i
+  await expect.soft(sheet, 'Add is off and nothing says why').toContainText(why, { useInnerText: true })
+  for (const width of [1440, 820]) {
+    await setViewport(page, { width, height: 1000 })
+    await settleMotion(page)
+    const cert = (await certField(sheet).boundingBox())!
+    const grader = (await graderField(sheet).boundingBox())!
+    expect.soft(Math.abs(cert.width - grader.width), `Cert and Grader are not one width at ${width}`).toBeLessThanOrEqual(2)
+  }
+  await certField(sheet).fill('1')
+  await expect(sheet, 'the reason stays after Add is on').not.toContainText(why, { useInnerText: true })
+  await certField(sheet).fill('')
   expect(await unloadPrevented(page), 'no cert is typed, so nothing asks').toBe(false)
   await certField(sheet).fill('12345678')
   await expect(addButton(sheet)).toBeEnabled()
