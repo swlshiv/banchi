@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import type { Place, SearchGroup, SectionDetail } from './types'
 import { PullConfirm } from './PullConfirm'
@@ -10,13 +10,19 @@ import { HistoryFloatSpecimen } from './HistoryFloat'
 import {
   Button, Chip, ConfirmSheet, EmptyState, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
+  DidYouMean, EmptyFrame, FailureNotice, PageHeader, QueuedMark, QueuedNote, ServerSaid, ShipTo, Skeleton, SkeletonText, UnreadLine,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
 } from './kit'
 import { MARKS } from './kit/markPalettes'
 import { ICON_MEANINGS, ICON_NAMES } from './kit/Icon'
+import { BoxLabel, CardLine, CardThumb, ClearAll, FilterCount, OrderLink, PickPanel, ProductLink, SortControl, type SortValue } from './kit/data'
 import { DataSpecimens } from './kit/data.specimens'
-import { FilterSpecimens } from './kit/filters.specimens'
+import { Dialog } from './kit/overlay'
+import { FilterBar, HideToggle, SortHeader } from './kit/filters'
+import { FILTER_FACETS, FilterSpecimens } from './kit/filters.specimens'
+import { CardPicker, SettingsEditor, SettingsOp } from './kit/settings'
 import { SettingsSpecimens } from './kit/settings.specimens'
+import { ToastLine, ToastPress } from './kit/toast'
 import './Gallery.css'
 
 /* THE KIT — every primitive Banchi is built from, on one page, so the tokens are looked at
@@ -249,6 +255,7 @@ const SECTIONS: readonly { id: string; label: string; group: string }[] = [
   { id: 'data-kit', label: 'Money, filters & links', group: 'Primitives' },
   { id: 'filtering', label: 'Filter bar', group: 'Primitives' },
   { id: 'settings', label: 'Settings sheet', group: 'Primitives' },
+  { id: 'held', label: 'Hover and focus', group: 'Primitives' },
   { id: 'pull-confirm', label: 'Pull-confirm', group: 'Screen pieces' },
   { id: 'position', label: 'Position bar', group: 'Screen pieces' },
   { id: 'position-label', label: 'Position label', group: 'Screen pieces' },
@@ -339,15 +346,77 @@ function SlotSpecimen() {
   )
 }
 
+// ----------------------------------------------------------------------- held states
+
+/* A HELD SPECIMEN TAKES THE KIT'S OWN HOVER AND FOCUS RULES, so no rule is copied by hand and none can drift.
+ * Each loaded rule that names a pointer or focus state gets a twin right after it, with the same weight and
+ * declarations, that matches inside a `data-force-state` wrapper. The kit's own rule stays as written, so a check
+ * that reads the loaded rules still reaches every part drawn here. Focus lands on one control only, the wrapper's
+ * first. */
+const HELD_FOCUS = '[data-force-state="focus"] :where(button, input, textarea, a[href], summary):where(:first-of-type)'
+const HELD: Readonly<Record<string, string>> = {
+  hover: '[data-force-state="hover"] *',
+  focus: HELD_FOCUS,
+  'focus-visible': HELD_FOCUS,
+  'focus-within': '[data-force-state="focus"] *',
+}
+
+function useHeldStates(): void {
+  useLayoutEffect(() => {
+    const added: (readonly [CSSStyleSheet | CSSGroupingRule, CSSRule])[] = []
+    const walk = (parent: CSSStyleSheet | CSSGroupingRule) => {
+      for (const rule of Array.from(parent.cssRules)) {
+        if ('cssRules' in rule) walk(rule as CSSGroupingRule)
+        if (!(rule instanceof CSSStyleRule)) continue
+        const was = rule.selectorText
+        const held = was.replace(/:(hover|focus-visible|focus-within|focus)(?![\w-])/g, (_real: string, state: string) => `:is(${HELD[state]})`)
+        if (held === was) continue
+        /* A selector the browser refuses, such as a state after a pseudo-element, gets no twin. */
+        try {
+          const at = parent.insertRule(held + rule.cssText.slice(was.length), Array.from(parent.cssRules).indexOf(rule) + 1)
+          added.push([parent, parent.cssRules[at]!])
+        } catch {
+          continue
+        }
+      }
+    }
+    for (const sheet of Array.from(document.styleSheets)) {
+      /* A font sheet from another origin refuses the read, and holds no rule of the kit. */
+      try {
+        walk(sheet)
+      } catch {
+        continue
+      }
+    }
+    return () => {
+      for (const [parent, twin] of added) {
+        const at = Array.from(parent.cssRules).indexOf(twin)
+        if (at !== -1) parent.deleteRule(at)
+      }
+    }
+  }, [])
+}
+
 // ------------------------------------------------------------------------- scaffolding
 
-function Spec({ name, label, note, wide, forcePressed, children }: { name?: string; label: string; note?: ReactNode; wide?: boolean; forcePressed?: boolean; children: ReactNode }) {
+/** One specimen: its name, the drawing, and one line under it that says what is drawn. */
+function Spec({ name, label, says, wide, forcePressed, children }: { name?: string; label: string; says: string; wide?: boolean; forcePressed?: boolean; children: ReactNode }) {
   return (
     <div className={`kit-spec${wide ? ' kit-spec-wide' : ''}`} data-specimen={name} data-force-state={forcePressed ? 'pressed' : undefined}>
       <div className="kit-spec-label bn-label">{label}</div>
       <div className="kit-spec-body">{children}</div>
-      {note ? <p className="kit-spec-note">{note}</p> : null}
+      <p className="kit-spec-note" data-specimen-says>{says}</p>
     </div>
+  )
+}
+
+/** One part held under the pointer, then in keyboard focus. `only` is for a part that has one of the two. */
+function HeldSpec({ name, label, says, only, children }: { name: string; label: string; says: string; only?: 'hover' | 'focus'; children: ReactNode }) {
+  return (
+    <Spec name={name} label={label} says={says}>
+      {only === 'focus' ? null : <div data-force-state="hover">{children}</div>}
+      {only === 'hover' ? null : <div data-force-state="focus">{children}</div>}
+    </Spec>
   )
 }
 
@@ -419,10 +488,10 @@ function ScaffoldSpecimens() {
   const [find, setFind] = useState('')
   return (
     <div className="kit-grid">
-      <Spec name="verdict" label="verdict: where things stand" wide>
+      <Spec name="verdict" label="verdict: where things stand" says="One sentence that says where things stand." wide>
         <Verdict>12 cards are waiting to be priced.</Verdict>
       </Spec>
-      <Spec name="toolbar" label="toolbar: folds as one unit" wide>
+      <Spec name="toolbar" label="toolbar: folds as one unit" says="A search field, two chips and a sort in one row." wide>
         <Toolbar label="Specimen filters">
           <SearchField persona="owner" value={find} onChange={setFind} placeholder="Card name, number or SKU…" label="Find a card" controlHeight="bar" />
           <Chip pressed>Unsold</Chip>
@@ -438,19 +507,22 @@ function ScaffoldSpecimens() {
           />
         </Toolbar>
       </Spec>
-      <Spec name="pinbar" label="pinned bar: stays under the top bar, with its sentence" wide>
+      <Spec name="pinbar" label="pinned bar: stays under the top bar, with its sentence" says="Presses that stay in view while the page scrolls, with one sentence beside them." wide>
         <div className="kit-row kit-row-wrap bn-pinbar">
           <Button variant="quiet">Cancel</Button>
           <Button variant="primary">Confirm</Button>
           <p className="bn-pinbar-line">Editing the layout.</p>
         </div>
       </Spec>
-      <Spec name="page-undo" label="undo: the newest reversible write's own door (UN-10)" wide>
+      <Spec name="page-undo" label="undo: the newest reversible write's own door" says="The undo press, at rest and while it is busy." wide>
         <div className="bn-page-undo">
           <PageUndo onPress={() => {}} />
         </div>
+        <div className="bn-page-undo">
+          <PageUndo onPress={noop} busy />
+        </div>
       </Spec>
-      <Spec name="status-slot" label="status slot: holds its space" wide>
+      <Spec name="status-slot" label="status slot: holds its space" says="A slot that holds its room before an answer arrives." wide>
         <div className="kit-row kit-row-wrap">
           <Button size="sm" onClick={() => setSaid('short')} data-kit-answer="short">
             Press for an answer
@@ -477,18 +549,18 @@ function ScaffoldSpecimens() {
           <Icon name="box" size={16} /> <span className="bn-grow">The row under the slot does not move</span>
         </div>
       </Spec>
-      <Spec name="section" label="section: an h2 with its count" wide>
+      <Spec name="section" label="section: an h2 with its count" says="A titled part with its count and one action." wide>
         <Section title="Recent boxes" count={3} actions={<Button size="sm" variant="ghost">All boxes</Button>}>
           <p className="bn-read">A part of a page. Its title is a heading a screen reader can jump to.</p>
         </Section>
       </Spec>
-      <Spec name="loading" label="loading: rows, for a list" wide>
+      <Spec name="loading" label="loading: rows, for a list" says="Three placeholder rows for a list." wide>
         <Loading rows={3} />
       </Spec>
-      <Spec name="loading-cards" label="loading: cards, for a grid" wide>
+      <Spec name="loading-cards" label="loading: cards, for a grid" says="Four placeholder cards for a grid." wide>
         <Loading shape="cards" rows={4} />
       </Spec>
-      <Spec name="loading-summary" label="loading: a summary band, for a screen that opens on figures" wide>
+      <Spec name="loading-summary" label="loading: a summary band, for a screen that opens on figures" says="A headline and four figures, still loading." wide>
         <Loading shape="summary" />
       </Spec>
     </div>
@@ -505,19 +577,277 @@ function FailureSpecimens() {
   }
   return (
     <div className="kit-grid">
-      <Spec name="refusal" label="refusal: no retry">
+      <Spec name="refusal" label="refusal: no retry" says="A refusal with no retry press.">
         <Refusal title="This cannot be done in the demo." code="demo_read_only">
           Selling and pricing a card do work here.
         </Refusal>
       </Spec>
-      <Spec name="retry" label="retry: shows that it is trying">
+      <Spec name="retry" label="retry: shows that it is trying" says="A failure whose retry press spins when pressed.">
         <Retry title="The server did not answer." code="unreachable" busy={trying} onRetry={() => pulse(setTrying)} />
       </Spec>
-      <Spec name="reload" label="reload: one place, one key">
+      <Spec name="reload" label="reload: one place, one key" says="The reload press at rest and busy.">
         <div className="kit-row">
           <ReloadButton busy={reloading} onReload={() => pulse(setReloading)} hotkey={false} />
+          <ReloadButton busy onReload={noop} hotkey={false} />
         </div>
       </Spec>
+      <Spec name="failure-notice" label="failure notice: a retry and a refusal" says="A failure that may pass, and one that will not.">
+        <FailureNotice failure={{ code: 'unreachable', message: 'The server did not answer.', kind: 'retry' }} title="The boxes could not be read." onRetry={noop} />
+        <FailureNotice failure={{ code: 'box_closed', message: 'The box is closed.', kind: 'refusal' }} title="That box is closed." />
+      </Spec>
+      <Spec name="failure-notice-busy" label="failure notice: trying, and held off" says="The retry press while it tries, and when off.">
+        <FailureNotice failure={{ code: 'unreachable', message: 'The server did not answer.', kind: 'retry' }} title="The orders could not be read." onRetry={noop} busy />
+        <FailureNotice failure={{ code: 'unreachable', message: 'The server did not answer.', kind: 'retry' }} title="The runs could not be read." onRetry={noop} disabled />
+      </Spec>
+      <Spec name="unread-line" label="unread line: a part in one line" says="One line that could not be read, at rest and busy.">
+        <UnreadLine words="Your sales could not be read" onRetry={noop} />
+        <UnreadLine words="Other printings could not be read" onRetry={noop} busy />
+      </Spec>
+    </div>
+  )
+}
+
+const NOTHING_PICKED: ReadonlySet<string> = new Set()
+
+/* A LIST WITH NO CHOICES, opened by its own press: a second pick list on the page is opened by no sweep. */
+function EmptyPickSpecimen() {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  return (
+    <div className="kit-row">
+      <Button ref={anchor} size="sm" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-kit-open="empty-pick">
+        Open an Empty List
+      </Button>
+      {open ? (
+        <PickPanel
+          id="kit-empty-pick"
+          label="Sets"
+          options={[]}
+          selected={NOTHING_PICKED}
+          multiple={false}
+          anchor={anchor}
+          onPick={noop}
+          onClose={(back) => {
+            setOpen(false)
+            if (back) anchor.current?.focus()
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/* A figure that opens something tells a screen reader so, and its press opens a real layer. */
+function OpeningStat() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Stat value="4" label="held back" press={{ onPress: () => setOpen(true), expanded: open }} />
+      <Modal open={open} onClose={() => setOpen(false)} title="Held back">
+        <p className="bn-read">Four copies are held back.</p>
+      </Modal>
+    </>
+  )
+}
+
+/* Keyed by every variant, so a new one does not type-check until it is held here. */
+const HELD_BUTTONS: Readonly<Record<ButtonVariant, string>> = {
+  default: 'Reload',
+  primary: 'Save',
+  ghost: 'Dismiss',
+  quiet: 'Cancel',
+  danger: 'Remove',
+  'danger-solid': 'Delete',
+  ok: 'Approve',
+  tint: 'Price Them',
+}
+
+/* THE PARTS THAT ANSWER THE POINTER OR THE KEYBOARD, held still in each. */
+function HeldSpecimens() {
+  const [sort, setSort] = useState<SortValue<'name' | 'price'>>({ key: 'name', dir: 'asc' })
+  return (
+    <div className="kit-grid">
+      <HeldSpec name="held-button" label="page undo" says="The page Undo button held in hover, then in focus.">
+        <PageUndo onPress={noop} />
+      </HeldSpec>
+      {VARIANTS.map((v) => (
+        <HeldSpec key={v} name={`held-button-${v}`} label={`button, ${v}`} says={`The ${v} button held in hover, then in focus.`}>
+          <Button variant={v}>{HELD_BUTTONS[v]}</Button>
+        </HeldSpec>
+      ))}
+      <HeldSpec name="held-icon-button" label="icon button" says="An icon button held in hover, then in focus.">
+        <IconButton icon="sold" label="Mark Sold" />
+      </HeldSpec>
+      <HeldSpec name="held-icon-button-danger" label="icon button, danger" says="A danger icon button held in hover, then in focus.">
+        <IconButton icon="trash" label="Delete" tone="danger" />
+      </HeldSpec>
+      <HeldSpec name="held-chip" label="chip" says="A chip held in hover, then in focus.">
+        <Chip>Sold</Chip>
+      </HeldSpec>
+      <HeldSpec name="held-segmented" label="segmented" says="An unpicked segment held in hover, then in focus.">
+        <Segmented
+          value="old"
+          onChange={noop}
+          label="Held sort"
+          options={[
+            { value: 'new', label: 'Newest' },
+            { value: 'old', label: 'Oldest' },
+          ]}
+        />
+      </HeldSpec>
+      <HeldSpec name="held-field" label="field" says="A text field held in hover, then in focus.">
+        <input name="section-note" className="bn-input" defaultValue="RB Epics" aria-label="Held box name" />
+      </HeldSpec>
+      <HeldSpec name="held-select" label="pick list" says="A pick list held in hover, then in focus.">
+        <SelectSpecimen />
+      </HeldSpec>
+      <HeldSpec name="held-hide-toggle" label="hide toggle" says="A hide toggle held in hover, then in focus.">
+        <HideToggle checked={false} onChange={noop}>
+          Hide sold
+        </HideToggle>
+      </HeldSpec>
+      <HeldSpec name="held-section-pick" label="section pick" says="A section list held in hover, then in focus.">
+        <SectionPickSpecimen />
+      </HeldSpec>
+      <HeldSpec name="held-sort" label="sort" says="A sort control held in hover, then in focus.">
+        <SortControl
+          options={[
+            { key: 'name', label: 'Name' },
+            { key: 'price', label: 'Price' },
+          ]}
+          value={sort}
+          onChange={setSort}
+        />
+      </HeldSpec>
+      <HeldSpec name="held-sort-header" label="sort header" says="A column head held in hover, then in focus.">
+        <table className="bn-table">
+          <thead>
+            <tr>
+              <SortHeader sortKey="name" value={sort} onChange={setSort}>
+                Name
+              </SortHeader>
+            </tr>
+          </thead>
+        </table>
+      </HeldSpec>
+      <HeldSpec name="held-sort-header-grid" label="sort header, grid" says="A grid column head held in hover, then in focus.">
+        <div role="table" aria-label="Held columns">
+          <div role="row">
+            <SortHeader grid sortKey="name" value={sort} onChange={setSort}>
+              Name
+            </SortHeader>
+          </div>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-product-link" label="product link" says="A product link held in hover, then in focus.">
+        <ProductLink sku="8607411">Charizard ex</ProductLink>
+      </HeldSpec>
+      <HeldSpec name="held-order-link" label="order link" says="An order link held in hover, then in focus.">
+        <OrderLink orderKey="tcgplayer:09-03-26_00012">09-03-26_00012</OrderLink>
+      </HeldSpec>
+      <HeldSpec name="held-filter-count" label="filtered count" says="The clear press held in hover, then in focus.">
+        <FilterCount shown={37} total={122} filters={['Riftbound']} onClear={noop} />
+      </HeldSpec>
+      <HeldSpec name="held-stat" label="figure that opens" says="A pressable figure held in hover, then in focus.">
+        <OpeningStat />
+      </HeldSpec>
+      <HeldSpec name="held-setting-row" label="setting row" says="A setting row held in hover, then in focus.">
+        <SettingsOp icon="pencil" label="Rename" detail="Shelf A" busy={false} onClick={noop} />
+      </HeldSpec>
+      <HeldSpec name="held-setting-back" label="setting editor" says="The way back held in hover, then in focus.">
+        <SettingsEditor title="Rename" onBack={noop}>
+          <p className="bn-lede">The editor goes here.</p>
+        </SettingsEditor>
+      </HeldSpec>
+      <HeldSpec name="held-server-said" label="server said" says="The closed words held in hover, then in focus.">
+        <ServerSaid code="box_closed" />
+      </HeldSpec>
+      <HeldSpec name="held-toast-press" label="toast press" says="A press in a toast held in hover, then in focus.">
+        <div className="bn-toast">
+          <ToastPress onPress={noop}>Open Listing</ToastPress>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-toast-close" label="toast close" says="The close press of a toast held in hover, then in focus.">
+        <div className="bn-toast">
+          <IconButton icon="x" label="Dismiss" size="sm" className="bn-toast-close" />
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-receipt" label="receipt press" says="The press in a receipt held in hover, then in focus.">
+        <div className="bn-receipt">
+          <span className="bn-grow">Marked sold</span>
+          <Button size="sm" icon="undo">
+            Undo
+          </Button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-textarea" label="text area" says="A text area held in hover, then in focus.">
+        <textarea name="section-note" className="bn-textarea" defaultValue="Held back for now." aria-label="Held note" />
+      </HeldSpec>
+      <HeldSpec name="held-checkbox" label="checkbox" says="A checkbox held in focus." only="focus">
+        <label className="bn-check">
+          <input type="checkbox" /> Listed only
+        </label>
+      </HeldSpec>
+      <HeldSpec name="held-card-picker" label="card picker" says="A picker of some cards, its presses and row held in hover." only="hover">
+        <CardPicker whole="Whole shelf" sections={[{ key: 'a', title: 'Section 1', cards: [{ index: 1, label: 'Card 1' }] }]} picked={[1]} onChange={noop} />
+      </HeldSpec>
+      <HeldSpec name="held-tab" label="tab" says="An unpicked tab held in hover, then in focus.">
+        <div className="bn-tabs" role="tablist" aria-label="Held queue">
+          <button type="button" role="tab" className="bn-tab" aria-selected="false">
+            Parked
+          </button>
+          <button type="button" role="tab" className="bn-tab" aria-selected="true">
+            Review
+          </button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-menu-item" label="menu row" says="A menu row held in hover, then in focus.">
+        <div className="bn-menu kit-menu-inline">
+          <button type="button" className="bn-menu-item">
+            <Icon name="tag" size={16} /> Set hint
+          </button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-menu-item-danger" label="menu row, danger" says="A danger menu row held in hover, then in focus.">
+        <div className="bn-menu kit-menu-inline">
+          <button type="button" className="bn-menu-item bn-menu-item-danger">
+            <Icon name="trash" size={16} /> Delete this box
+          </button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-list-row" label="list row" says="A list row held in hover, then in focus.">
+        <div className="bn-panel bn-list">
+          <button type="button" className="bn-list-row">
+            <Icon name="box" size={16} /> <span className="bn-grow">Box 3, RB Epics</span>
+          </button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-table-row" label="table row" says="A table row held in hover." only="hover">
+        <table className="bn-table">
+          <tbody>
+            <tr>
+              <td>Snorlax</td>
+              <td>Near Mint Holofoil</td>
+            </tr>
+          </tbody>
+        </table>
+      </HeldSpec>
+      <HeldSpec name="held-tile-act" label="tile press" says="The press in a tile held in hover, then in focus.">
+        <Tile icon="alert" title="12 need a price" tone="warn" room="Price Them">
+          <Button size="sm" variant="ghost" className="bn-tile-act">
+            Price Them
+          </Button>
+        </Tile>
+      </HeldSpec>
+      <HeldSpec name="held-setting-row-danger" label="setting row, danger" says="A danger setting row held in hover, then in focus.">
+        <SettingsOp icon="trash" label="Delete" detail="Shelf A" danger busy={false} onClick={noop} />
+      </HeldSpec>
+      <HeldSpec name="held-clear-all" label="clear all" says="The Clear all press held in hover, then in focus.">
+        <ClearAll on onClick={noop} />
+      </HeldSpec>
+      <HeldSpec name="held-unread-line" label="unread line" says="The press of an unread line held in hover, then in focus.">
+        <UnreadLine words="Your sales could not be read" onRetry={noop} />
+      </HeldSpec>
     </div>
   )
 }
@@ -542,9 +872,10 @@ function OverlaySpecimens() {
   const anchor = useRef<HTMLButtonElement>(null)
   const [sheetPop, setSheetPop] = useState(false)
   const sheetAnchor = useRef<HTMLButtonElement>(null)
+  const [bare, setBare] = useState(false)
   return (
     <div className="kit-grid">
-      <Spec name="overlays" label="sheet, modal, confirm, popover, two layers" wide>
+      <Spec name="overlays" label="sheet, modal, confirm, popover, two layers, bare dialog" says="One press to open each layer of the kit." wide>
         <div className="kit-row kit-row-wrap">
           <Button onClick={() => setSheet(true)} data-kit-open="sheet">
             Open a sheet
@@ -564,7 +895,34 @@ function OverlaySpecimens() {
           <Button onClick={() => setLayered(true)} data-kit-open="layered">
             Open two layers
           </Button>
+          <Button onClick={() => setBare(true)} data-kit-open="dialog">
+            Open a bare dialog
+          </Button>
         </div>
+        {/* The page header is drawn here: the page itself already holds the one h1. Its `header` sits in a
+            `section`, so a screen reader does not hear a second page banner. */}
+        {bare ? (
+          <Dialog kind="dialog" label="A page header" onClose={() => setBare(false)}>
+            <section className="inv-dialog-head">
+              <PageHeader
+                title="A page header"
+                icon="grid"
+                lede="One title, one line under it and its own actions."
+                actions={
+                  <Button size="sm" variant="ghost">
+                    An Action
+                  </Button>
+                }
+              />
+            </section>
+            <div className="inv-dialog-body">
+              <p className="bn-read">A bare dialog draws its own head and foot.</p>
+            </div>
+            <div className="inv-dialog-foot">
+              <Button onClick={() => setBare(false)}>Done</Button>
+            </div>
+          </Dialog>
+        ) : null}
         <Sheet
           open={sheet}
           onClose={() => setSheet(false)}
@@ -675,12 +1033,13 @@ function useActiveSection(): string | null {
 }
 
 /** The longest note the tile demo carries, so every demo tile, pending too, holds one room. */
-const TILE_ROOM = 'Copies on 3 SKUs. Joins 541 listings in your store.'
+const TILE_ROOM = 'Copies on 3 SKUs. Joins 541 listings that are live in your store.'
 
 // -------------------------------------------------------------------------------- page
 
 export function Gallery() {
   const active = useActiveSection()
+  useHeldStates()
   const scrolled = useRef(false)
   const jump = (id: string) => {
     scrolled.current = true
@@ -714,7 +1073,7 @@ export function Gallery() {
             <Spec
               label="The small cut, below 64px"
               wide
-              note="What the app draws, at every size it draws."
+              says="What the app draws, at every size it draws."
             >
               <div className="kit-marks">
                 {LOGO_VARIANTS.map((v) => (
@@ -728,7 +1087,7 @@ export function Gallery() {
             <Spec
               label="The display cut, 64px and up"
               wide
-              note="The foil cut. Nothing in the app draws it this large."
+              says="The foil cut. Nothing in the app draws it this large."
             >
               <div className="kit-marks">
                 {LOGO_VARIANTS.map((v) => (
@@ -742,7 +1101,7 @@ export function Gallery() {
             <Spec
               label="Across its size range"
               wide
-              note="Dark in both themes."
+              says="The default mark from 16px to 64px."
             >
               <div className="kit-marks kit-marks-tight">
                 {[16, 26, 30, 32, 40, 44, 64].map((px) => (
@@ -766,7 +1125,7 @@ export function Gallery() {
             <Spec
               label="At the sizes it is drawn"
               wide
-              note="The sidebar draws it at 40. Never below 32."
+              says="The sidebar draws it at 40. Never below 32."
             >
               <div className="kit-marks">
                 {[32, 40, 56].map((px) => (
@@ -780,7 +1139,7 @@ export function Gallery() {
             <Spec
               label="On the dark ground"
               wide
-              note="On dark, the bracket takes the mark's metal."
+              says="On dark, the bracket takes the mark's metal."
             >
               {/* a real dark island rather than a dark rectangle: `data-theme` flips the tokens
                   AND the bracket's fill, so this shows the treatment rather than a light lockup
@@ -847,6 +1206,7 @@ export function Gallery() {
                 </div>
               ))}
             </div>
+            {/* Each drawing that is not a `Spec` still says in one line what it is. */}
             <div className="kit-headings" data-specimen="heading-scale">
               <div className="kit-heading-row">
                 <span className="bn-title kit-heading-h1">Page title</span>
@@ -868,6 +1228,7 @@ export function Gallery() {
                 <span className="bn-label">A label</span>
                 <span className="bn-mono kit-type-px">--bn-fs-label</span>
               </div>
+              <p className="kit-spec-note" data-specimen-says>The title, heading, reading and label sizes.</p>
             </div>
           </Section>
 
@@ -917,23 +1278,26 @@ export function Gallery() {
                 </div>
               ))}
             </div>
-            <dl className="bn-kv kit-meanings" data-specimen="icon-meanings">
-              {Object.entries(ICON_MEANINGS).map(([name, meaning]) => (
-                <div key={name} className="kit-meaning">
-                  <dt>
-                    <Icon name={name as IconName} size={16} /> <span className="bn-mono">{name}</span>
-                  </dt>
-                  <dd>{meaning}</dd>
-                </div>
-              ))}
-            </dl>
+            <div data-specimen="icon-meanings">
+              <dl className="bn-kv kit-meanings">
+                {Object.entries(ICON_MEANINGS).map(([name, meaning]) => (
+                  <div key={name} className="kit-meaning">
+                    <dt>
+                      <Icon name={name as IconName} size={16} /> <span className="bn-mono">{name}</span>
+                    </dt>
+                    <dd>{meaning}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="kit-spec-note" data-specimen-says>{Object.keys(ICON_MEANINGS).length} of these icons have a written meaning, listed here.</p>
+            </div>
           </Section>
 
           {/* -------------------------------------------------------------- primitives */}
           <Section id="kit-buttons" data-kit-section="buttons" className="kit-section" title="Buttons" lede="Eight variants, four sizes. Tint is the one worded act in a repeated row. Primary is the one thing to do; danger is red; money moments carry the figure in the label.">
             <div className="kit-grid">
               {VARIANTS.map((v) => (
-                <Spec key={v} name={`button-${v}`} label={v}>
+                <Spec key={v} name={`button-${v}`} label={v} says={`The ${v} button in four sizes, with extras, off, busy and queued.`}>
                   <div className="kit-row kit-row-wrap">
                     {SIZES.map((s) => (
                       <Button key={s} variant={v} size={s}>
@@ -960,17 +1324,46 @@ export function Gallery() {
                     <Button variant={v} icon="refresh" busy="labeled">
                       Running
                     </Button>
+                    <Button variant={v} busy="queued">
+                      Queued
+                    </Button>
                   </div>
                 </Spec>
               ))}
-              <Spec label="small type, with the focus ring inside">
+              <Spec name="chips" label="chips" says="A chip at rest, pressed, off, and with a count.">
+                <div className="kit-row kit-row-wrap">
+                  <Chip>Sold</Chip>
+                  <Chip pressed>Unsold</Chip>
+                  <Chip disabled>Off</Chip>
+                  <Chip count={12} dot="warn">
+                    Parked
+                  </Chip>
+                </div>
+              </Spec>
+              <Spec name="queued-press" label="queued, with its words" says="A queued press, with the words for what it waits on.">
+                <div className="kit-row kit-row-wrap">
+                  <Button busy="queued" aria-describedby="kit-queued-note">
+                    Mark Sold
+                  </Button>
+                  <QueuedNote id="kit-queued-note">Waits for the earlier sale to save.</QueuedNote>
+                </div>
+              </Spec>
+              <Spec name="queued-mark" label="queued mark, alone" says="The mark for a press that is not a kit button.">
+                <div className="kit-row">
+                  <span className="kit-queued-host">
+                    <QueuedMark />
+                    Pull this card
+                  </span>
+                </div>
+              </Spec>
+              <Spec label="small type, with the focus ring inside" says="A small press in a dense row, with its focus ring drawn inside the edge.">
                 <div className="kit-row kit-row-wrap">
                   <Button variant="tint" className="bn-btn-small-type bn-tnum bn-focus-inset">
                     +12 Sections
                   </Button>
                 </div>
               </Spec>
-              <Spec label="shapes">
+              <Spec label="shapes" says="Pill, icon-only and full-width buttons.">
                 <div className="kit-row kit-row-wrap">
                   <Button pill icon="camera">
                     Pill
@@ -1000,10 +1393,10 @@ export function Gallery() {
             data-kit-section="icon-button"
             className="kit-section"
             title="Icon button"
-            lede="A common, repeated action becomes an icon with a required label: the accessible name and the tooltip, never one or the other (owner's ruling, 2026-09-24). A press that spends money or cannot be undone keeps its words. docs/specs/iconography.md is the rule."
+            lede="A common, repeated action is an icon with a required label, which is both its accessible name and its tooltip. A press that spends money or cannot be undone keeps its words."
           >
             <div className="kit-grid">
-              <Spec label="the vocabulary">
+              <Spec label="the vocabulary" says="Icon-only presses, each named by its label.">
                 <div className="kit-row kit-row-wrap">
                   <IconButton icon="sold" label="Mark Sold" />
                   <IconButton icon="undo" label="Undo" />
@@ -1022,26 +1415,24 @@ export function Gallery() {
                   <IconButton icon="grip" label="Drag to reorder" />
                 </div>
               </Spec>
-              <Spec label="sizes" note="40px hit area at every size — only the 28-to-40px face shrinks, for a packed row.">
+              <Spec label="sizes" says="Four face sizes, each with a 40px hit area.">
                 <div className="kit-row kit-row-wrap">
                   {SIZES.map((s) => (
                     <IconButton key={s} icon="undo" label={`Undo (${s})`} size={s} />
                   ))}
                 </div>
               </Spec>
-              <Spec label="pressed, busy, badge and a longer name" note="Rest, hover, keyboard focus and a touch long-press draw the tooltip the same way — the check is what a browser actually shows, not a class this page could fake.">
+              <Spec name="icon-button-states" label="pressed, busy, badge and a longer name" says="Pressed, badged, busy, off, long-named and queued icon buttons.">
                 <div className="kit-row kit-row-wrap">
                   <IconButton icon="lock" label="Hold" pressed />
                   <IconButton icon="filter" label="Filters" badge={3} />
                   <IconButton icon="refresh" label="Reload" busy />
                   <IconButton icon="trash" label="Delete" tone="danger" disabled />
                   <IconButton icon="undo" label="Undo" kbd="U" name="Undo the sale at Section 2, Card 5" />
+                  <IconButton icon="sold" label="Mark Sold" busy="queued" />
                 </div>
               </Spec>
-              <Spec
-                label="the anchor form"
-                note="`href` (plus `target`/`rel`) renders an `<a>` with the same face, hit area, tooltip and accessible name — an icon-only control that opens another route keeps the browser's own middle-click, right-click and copy-link, which a `window.open` in an `onClick` cannot give."
-              >
+              <Spec label="the anchor form" says="An icon button that is a real link to another screen.">
                 <div className="kit-row kit-row-wrap">
                   <IconButton icon="external" label="Cards to Pull" href="#/fulfillment" target="_blank" rel="noreferrer" />
                 </div>
@@ -1051,7 +1442,7 @@ export function Gallery() {
 
           <Section id="kit-icon-glyphs" data-kit-section="icon-glyphs" className="kit-section" title="Icon button, every glyph" lede="Each icon in the set at one face, so a glyph that sits off its button centre shows here.">
             <div className="kit-grid">
-              <Spec label="the whole set">
+              <Spec label="the whole set" says="Every icon in the set at the largest face.">
                 <div className="kit-row kit-row-wrap" data-icon-glyphs>
                   {ICON_NAMES.map((name: IconName) => (
                     <IconButton key={name} icon={name} label={name} size="xl" />
@@ -1063,7 +1454,7 @@ export function Gallery() {
 
           <Section id="kit-kbd" data-kit-section="kbd" className="kit-section" title="Keycaps" lede="A keycap sits after its label. On a touch screen a key hint leaves as a whole phrase.">
             <div className="kit-grid">
-              <Spec label="kbd">
+              <Spec label="kbd" says="Single keycaps and two groups of keys.">
                 <div className="kit-row kit-row-wrap">
                   <Kbd>1</Kbd>
                   <Kbd>S</Kbd>
@@ -1079,14 +1470,14 @@ export function Gallery() {
                   </span>
                 </div>
               </Spec>
-              <Spec name="keyhint" label="key hint: the phrase leaves with its keys">
+              <Spec name="keyhint" label="key hint: the phrase leaves with its keys" says="A phrase that names keys, hidden whole on touch.">
                 <p className="bn-read">
                   <KeyHint>
                     Press <Kbd>,</Kbd> then a letter to jump anywhere.
                   </KeyHint>
                 </p>
               </Spec>
-              <Spec label="in a button, on accent">
+              <Spec label="in a button, on accent" says="Keycaps after a button's own label.">
                 <div className="kit-row kit-row-wrap">
                   <Button kbd="R" icon="refresh">
                     Reload
@@ -1099,7 +1490,7 @@ export function Gallery() {
                   </Button>
                 </div>
               </Spec>
-              <Spec label="row keycap, 28px" note="A target a finger lands on. It stays on a touch screen.">
+              <Spec label="row keycap, 28px" says="A target a finger lands on. It stays on touch.">
                 <div className="kit-row">
                   <kbd className="kit-keycap">1</kbd>
                   <kbd className="kit-keycap">2</kbd>
@@ -1112,7 +1503,7 @@ export function Gallery() {
 
           <Section id="kit-pills" data-kit-section="pills" className="kit-section" title="Pills & dots" lede="Status in six tones. Live is vermilion and pulses.">
             <div className="kit-grid">
-              <Spec label="tones">
+              <Spec label="tones" says="One pill in each of six tones.">
                 <div className="kit-row kit-row-wrap">
                   {TONES.map((t) => (
                     <Pill key={t} tone={t}>
@@ -1121,7 +1512,7 @@ export function Gallery() {
                   ))}
                 </div>
               </Spec>
-              <Spec label="with icon, mono, outline">
+              <Spec label="with icon, mono, outline" says="Pills with an icon, a code or an outline.">
                 <div className="kit-row kit-row-wrap">
                   <Pill tone="ok" icon="check">
                     reconciled
@@ -1138,10 +1529,10 @@ export function Gallery() {
                   </Pill>
                 </div>
               </Spec>
-              <Spec label="slot and live count: room kept for what arrives">
+              <Spec label="slot and live count: room kept for what arrives" says="A slot that keeps its room for a pill.">
                 <SlotSpecimen />
               </Spec>
-              <Spec label="dots">
+              <Spec label="dots" says="A dot in each tone, and a still one.">
                 <div className="kit-row kit-row-wrap">
                   <span className="bn-dot" /> default
                   <span className="bn-dot bn-dot-ok" /> ok
@@ -1152,7 +1543,7 @@ export function Gallery() {
                   <span className="bn-dot bn-dot-live bn-dot-still" /> still
                 </div>
               </Spec>
-              <Spec label="meter: a count against a ceiling">
+              <Spec label="meter: a count against a ceiling" says="Counts against a ceiling, under, full and over.">
                 <div className="kit-row kit-row-wrap">
                   <Meter cells={5} filled={3} end="Cap 5" label="3 of 5" />
                   <Meter cells={5} filled={5} end="Cap 5" label="5 of 5" />
@@ -1165,14 +1556,14 @@ export function Gallery() {
 
           <Section id="kit-fields" data-kit-section="fields" className="kit-section" title="Fields" lede="34px controls, 40px large. Focus is the accent ring, product-wide.">
             <div className="kit-grid">
-              <Spec label="input, with hint">
+              <Spec label="input, with hint" says="A named field with a hint under it.">
                 <label className="bn-field">
                   <span className="bn-field-label">Box name</span>
                   <input name="section-note" className="bn-input" defaultValue="RB Epics" />
                   <span className="bn-field-hint">Names are unique; case is folded.</span>
                 </label>
               </Spec>
-              <Spec label="input-wrap, icon and key">
+              <Spec label="input-wrap, icon and key" says="A field with an icon and a key.">
                 {/* A search box is `SearchField` (the toolbar specimen above). The wrap is for a
                     field that is not one: Capture's section note is the real case. */}
                 <span className="bn-input-wrap">
@@ -1181,14 +1572,14 @@ export function Gallery() {
                   <Kbd>N</Kbd>
                 </span>
               </Spec>
-              <Spec label="select, textarea">
+              <Spec label="select, textarea" says="A pick list and a text area.">
                 <SelectSpecimen />
                 <label className="bn-field">
                   <span className="bn-field-label">Note</span>
                   <textarea className="bn-textarea" defaultValue="Held back: the market is still moving." />
                 </label>
               </Spec>
-              <Spec label="large, mono, disabled">
+              <Spec label="large, mono, disabled" says="A large field, a code field and an off field.">
                 <label className="bn-field">
                   <span className="bn-field-label">Card name</span>
                   <input name="bn-input" className="bn-input bn-input-lg" placeholder="Card name, like Pikachu…" />
@@ -1202,7 +1593,7 @@ export function Gallery() {
                   <input name="bn-input" className="bn-input" defaultValue="Not editable" disabled />
                 </label>
               </Spec>
-              <Spec label="checks">
+              <Spec label="checks" says="Two checkboxes, one ticked at rest.">
                 <div className="kit-row kit-row-wrap">
                   <label className="bn-check">
                     <input type="checkbox" defaultChecked /> Listed only
@@ -1217,7 +1608,7 @@ export function Gallery() {
 
           <Section id="kit-segmented" data-kit-section="segmented" className="kit-section" title="Segmented & tabs" lede="Segmented for a mode; tabs for a view.">
             <div className="kit-grid">
-              <Spec label="segmented">
+              <Spec label="segmented" says="Three modes, one picked and one with a key.">
                 <Segmented
                   value="boxes"
                   onChange={noop}
@@ -1232,7 +1623,7 @@ export function Gallery() {
               {/* S10: `.bn-seg`'s 3px padding put it at 34px beside 28px search/select
                   controls in the same row. `size="sm"` totals 28px (2px padding + a 24px
                   item), shown here beside a 28px `Button` so the two bottoms line up. */}
-              <Spec name="seg-sm" label="segmented, sm, beside a 28px control">
+              <Spec name="seg-sm" label="segmented, sm, beside a 28px control" says="A small segmented control level with a small button.">
                 <div className="kit-row" style={{ alignItems: 'center' }}>
                   <Segmented
                     value="new"
@@ -1247,7 +1638,7 @@ export function Gallery() {
                   <Button size="sm" icon="search">Search</Button>
                 </div>
               </Spec>
-              <Spec label="tabs">
+              <Spec label="tabs" says="Three tabs with the first one selected.">
                 <div className="bn-tabs" role="tablist" aria-label="Queue">
                   <button type="button" role="tab" className="bn-tab" aria-selected="true">
                     <Icon name="inbox" size={14} /> Review <Pill tone="warn">12</Pill>
@@ -1268,31 +1659,46 @@ export function Gallery() {
             data-kit-section="section-pick"
             className="kit-section"
             title="Section pick"
-            lede="No auto default (D300): the owner picks a box's section. One Tab stop, arrow keys move and pick, and a box of one section carries no back/front tag."
+            lede="Nothing is picked until a person picks it. One Tab stop, arrow keys move and pick, and a box of one section carries no back or front tag."
           >
             <div className="kit-grid">
-              <Spec label="section pick">
+              <Spec label="section pick" says="Three sections, with none picked at rest.">
                 <SectionPickSpecimen />
+              </Spec>
+              <Spec name="section-pick-off" label="section pick, off" says="A section list whose rows cannot be picked.">
+                <SectionPicker
+                  value="20"
+                  onChange={noop}
+                  disabled
+                  label="Section, off"
+                  sections={[
+                    { div: '1', section: 1, name: null, count: 22 },
+                    { div: '20', section: 2, name: 'Rares', count: 9 },
+                  ]}
+                />
+              </Spec>
+              <Spec name="section-pick-empty" label="section pick, empty" says="A list with no sections draws no rows.">
+                <SectionPicker value={null} onChange={noop} sections={[]} label="Section, empty" />
               </Spec>
             </div>
           </Section>
 
           <Section id="kit-notice" data-kit-section="notice" className="kit-section" title="Notice" lede="Four tones. The machine's own words sit behind What the server said.">
             <div className="kit-grid">
-              <Spec label="info">
+              <Spec label="info" says="An information notice with one sentence.">
                 <Notice title="The export is fetched to a scope this process names">Every card of this game carries a set hint, so the scope is one set.</Notice>
               </Spec>
-              <Spec label="warn">
+              <Spec label="warn" says="A warning notice with one sentence.">
                 <Notice tone="warn" title="Two runs are joined but neither is emitted">
                   Emit them together, so the live cap is spent once.
                 </Notice>
               </Spec>
-              <Spec name="notice-said" label="danger, with what the server said">
+              <Spec name="notice-said" label="danger, with what the server said" says="A danger notice with the server's words closed.">
                 <Notice tone="danger" title="The answer was refused" code="sku_not_a_candidate" detail="POST /review/2/14/answer">
                   The queue changed after this screen read it. Reload to see it as it is now.
                 </Notice>
               </Spec>
-              <Spec name="notice-actions" label="warn, with two actions">
+              <Spec name="notice-actions" label="warn, with two actions" says="A warning notice with two presses.">
                 <Notice
                   tone="warn"
                   title="Your last send is not all there yet"
@@ -1301,7 +1707,7 @@ export function Gallery() {
                   Six copies are still on the way.
                 </Notice>
               </Spec>
-              <Spec label="ok">
+              <Spec label="ok" says="A notice that says something went well.">
                 <Notice tone="ok" title="Reconciled">
                   405 SKUs read a live count for the first time.
                 </Notice>
@@ -1319,7 +1725,7 @@ export function Gallery() {
 
           <Section id="kit-receipt" data-kit-section="receipt" className="kit-section" title="Receipt & toast" lede="A receipt is an undo anchored beside the thing it undoes, draining over its window. A toast is the same shape, floating.">
             <div className="kit-grid">
-              <Spec label="receipt, draining" wide>
+              <Spec label="receipt, draining" says="A receipt with its undo and a drain bar." wide>
                 <div className="bn-receipt" style={{ ['--receipt-ms' as string]: '20000ms' }}>
                   <Icon name="check" size={16} style={{ color: 'var(--bn-ok)' }} />
                   <span className="bn-grow">
@@ -1334,7 +1740,34 @@ export function Gallery() {
                   </Button>
                 </div>
               </Spec>
-              <Spec label="toast, receipt / ok / refusal" wide>
+              <Spec name="toast-line" label="toast line and press" says="A line that changes in place, and a busy press." wide>
+                <div className="kit-toasts">
+                  <div className="bn-toast">
+                    <Icon name="undo" size={16} className="bn-toast-icon" />
+                    <div className="bn-toast-text">
+                      <div className="bn-toast-title">Marked sold</div>
+                      <ToastLine
+                        current="waiting"
+                        states={{
+                          waiting: { tone: 'info', icon: 'clock', text: 'Taking it off TCGplayer.' },
+                          done: { tone: 'ok', icon: 'check', text: 'Taken off TCGplayer.' },
+                        }}
+                        press={<ToastPress onPress={noop}>Open Listing</ToastPress>}
+                      />
+                    </div>
+                  </div>
+                  <div className="bn-toast bn-toast-refusal">
+                    <Icon name="alert" size={16} className="bn-toast-icon" />
+                    <div className="bn-toast-text">
+                      <div className="bn-toast-title">The store is busy</div>
+                      <ToastPress busy onPress={noop}>
+                        Try Again
+                      </ToastPress>
+                    </div>
+                  </div>
+                </div>
+              </Spec>
+              <Spec label="toast, receipt / ok / refusal" says="Three toasts: a receipt, a success and a refusal." wide>
                 <div className="kit-toasts">
                   <div className="bn-toast bn-toast-receipt">
                     <Icon name="undo" size={16} className="bn-toast-icon" />
@@ -1373,7 +1806,20 @@ export function Gallery() {
 
           <Section id="kit-empty" data-kit-section="empty" className="kit-section" title="Empty state" lede="A real sentence and one way onward. At zero it should feel like a reward.">
             <div className="kit-grid">
-              <Spec label="empty" wide>
+              <Spec name="empty-frame" label="empty frame, long words" says="An empty state in its frame, with a long title." wide>
+                <EmptyFrame className="bn-panel">
+                  <EmptyState
+                    icon="inbox"
+                    title="Nothing is waiting in any box that you opened this week or last week."
+                    body="Run another box to fill this."
+                  />
+                </EmptyFrame>
+              </Spec>
+              <Spec name="did-you-mean" label="did you mean" says="The hint with a near name, and without one." wide>
+                <DidYouMean name="Charizard ex" onPick={noop} />
+                <DidYouMean name={null} onPick={noop} />
+              </Spec>
+              <Spec label="empty" says="An empty state with two ways onward." wide>
                 <div className="bn-panel">
                   <EmptyState
                     icon="check"
@@ -1395,13 +1841,16 @@ export function Gallery() {
 
           <Section id="kit-skeleton" data-kit-section="skeleton" className="kit-section" title="Skeleton & progress" lede="Reserve the shape while the server answers; move the bar when the operator does.">
             <div className="kit-grid">
-              <Spec label="skeleton">
-                <div className="bn-skeleton" style={{ height: 22, width: '60%' }} />
-                <div className="bn-skeleton" style={{ height: 14, width: '40%' }} />
-                <div className="bn-skeleton" style={{ height: 56 }} />
-                <div className="bn-skeleton" style={{ height: 56 }} />
+              <Spec label="skeleton" says="Placeholder bars, one the shape of a sentence.">
+                <Skeleton height={22} width="60%" />
+                <Skeleton height={14} width="40%" />
+                <Skeleton height={56} />
+                <Skeleton height={56} />
+                <p className="bn-read">
+                  <SkeletonText>Counting the cards in this box.</SkeletonText>
+                </p>
               </Spec>
-              <Spec label="progress, default and ok">
+              <Spec label="progress, default and ok" says="A bar part way, a full one and three figures.">
                 <div className="bn-progress">
                   <span style={{ width: '34%' }} />
                 </div>
@@ -1418,7 +1867,7 @@ export function Gallery() {
                   composes `-ok`, so it can never turn green at 100%. `bn-progress-sm` is the
                   same 5px height at the kit level, and it composes with `-ok` exactly like
                   the base size — proving the capability Inventory's hand-rolled bar lacks. */}
-              <Spec name="progress-sm-done" label="progress, sm, at done">
+              <Spec name="progress-sm-done" label="progress, sm, at done" says="Two small bars, one part way and one done.">
                 <div className="bn-progress bn-progress-sm" style={{ width: 44 }}>
                   <span style={{ width: '60%' }} />
                 </div>
@@ -1430,23 +1879,30 @@ export function Gallery() {
                   (`.orders-index-figure`); `-xs` reads Inventory's own 11:11, un-bolded
                   (`.browse-boxcell-count` beside `.browse-boxcell-meta`). */}
               {/* The status tile: one tone per state, and a pending tile that holds the same room (`room`, the longest note here). */}
-              <Spec name="tile-tones" label="tile, each tone and pending" wide>
+              <Spec name="tile-tones" label="tile, each tone and pending" says="Each tile tone, a long note and a pending tile." wide>
                 <div className="kit-row kit-row-wrap">
                   <Tile icon="check" title="Every card is priced" room={TILE_ROOM}>None typed.</Tile>
                   <Tile icon="alert" title="12 need a price" tone="warn" room={TILE_ROOM}>
                     <Button size="sm" variant="ghost" className="bn-tile-act">Price Them</Button>
                   </Tile>
                   <Tile icon="lock" title="19 held back" tone="info" room={TILE_ROOM}>Not in this send.</Tile>
-                  <Tile icon="send" title="3 ready to go" tone="accent" room={TILE_ROOM}>Copies on 3 SKUs. Joins 541 listings in your store.</Tile>
+                  <Tile icon="send" title="3 ready to go" tone="accent" room={TILE_ROOM}>{TILE_ROOM}</Tile>
                   <Tile icon="send" title="Nothing ready yet" tone="idle" room={TILE_ROOM}>541 listings in your store.</Tile>
                   <Tile icon="send" title="" pending room={TILE_ROOM} />
                 </div>
               </Spec>
-              <Spec name="stat-sizes" label="stat, sm and xs">
+              <Spec name="stat-sizes" label="stat, sm and xs" says="A figure at its three sizes.">
                 <div className="kit-row kit-row-wrap">
                   <Stat value="16" label="answered" />
                   <Stat value="4" label="left" size="sm" />
                   <Stat value="662" label="on hand" size="xs" />
+                </div>
+              </Spec>
+              <Spec name="stat-states" label="stat, no value, pending and pressable" says="A figure with no value, one pending, one that opens.">
+                <div className="kit-row kit-row-wrap">
+                  <Stat value={null} label="no figure" />
+                  <Stat value="12" label="still coming" pending />
+                  <OpeningStat />
                 </div>
               </Spec>
             </div>
@@ -1454,7 +1910,7 @@ export function Gallery() {
 
           <Section id="kit-data" data-kit-section="data" className="kit-section" title="Data" lede="Key/value pairs, a table, list rows. Numbers right-aligned and tabular.">
             <div className="kit-grid">
-              <Spec label="kv">
+              <Spec label="kv" says="Names and values in two columns.">
                 <dl className="bn-kv">
                   <dt>Card</dt>
                   <dd>Snorlax</dd>
@@ -1471,7 +1927,7 @@ export function Gallery() {
                   `min-width: 0`. Unchanged here: that turned out to be redundant rather than
                   a gap (see kit.css's own note), and this flex row proves `.bn-truncate`
                   clips exactly as written, with nothing added. */}
-              <Spec name="truncate" label="truncate, in a flex row">
+              <Spec name="truncate" label="truncate, in a flex row" says="A long name cut with an ellipsis.">
                 <div className="kit-row" style={{ width: 160 }}>
                   <Icon name="box" size={16} />
                   <span className="bn-truncate" style={{ flex: '1 1 auto' }}>
@@ -1479,14 +1935,12 @@ export function Gallery() {
                   </span>
                 </div>
               </Spec>
-              <Spec name="truncate-narrow-two" label="truncate, two lines below the wide desk">
+              <Spec name="truncate-narrow-two" label="truncate, two lines below the wide desk" says="A long sentence, cut after two lines on a narrow page and after one on a wide one.">
                 <div className="kit-row" style={{ width: 160 }}>
-                  <span className="bn-truncate bn-truncate-narrow-two">
-                    A sentence much longer than the row, cut after its second line on a narrow page and after its first on a wide one
-                  </span>
+                  <span className="bn-truncate bn-truncate-narrow-two">Cut after two lines on a narrow page, after one on a wide</span>
                 </div>
               </Spec>
-              <Spec name="table" label="table" wide>
+              <Spec name="table" label="table" says="A table with its numbers aligned to the right." wide>
                 <div className="bn-panel kit-table-scroll" role="region" aria-label="Table specimen" tabIndex={0}>
                   <table className="bn-table">
                     <thead>
@@ -1518,7 +1972,7 @@ export function Gallery() {
                   </table>
                 </div>
               </Spec>
-              <Spec label="list rows">
+              <Spec label="list rows" says="Three rows, the middle one current.">
                 <div className="bn-panel bn-list">
                   <button type="button" className="bn-list-row">
                     <Icon name="box" size={16} /> <span className="bn-grow">Box 3, RB Epics</span> <Pill>723</Pill>
@@ -1536,7 +1990,7 @@ export function Gallery() {
 
           <Section id="kit-surfaces" data-kit-section="surfaces" className="kit-section" title="Surfaces & menu" lede="A panel is raised, a well is sunken, a menu pops.">
             <div className="kit-grid">
-              <Spec label="panel, head and body">
+              <Spec label="panel, head and body" says="A raised panel with a head and a body.">
                 <div className="bn-panel">
                   <div className="bn-panel-head">
                     <span className="bn-section-title">
@@ -1549,12 +2003,12 @@ export function Gallery() {
                   <div className="bn-panel-body">Body text sits at 14px on the surface.</div>
                 </div>
               </Spec>
-              <Spec label="well, rule">
+              <Spec label="well, rule" says="Two sunken wells with a rule between them.">
                 <div className="bn-well">A sunken well for code or an inactive track.</div>
                 <div className="bn-rule">or</div>
                 <div className="bn-well bn-mono">banchi emit runs/2026-09-02-box6-01</div>
               </Spec>
-              <Spec label="menu">
+              <Spec label="menu" says="A menu with a label, a divider and a danger row.">
                 <div className="bn-menu kit-menu-inline">
                   <div className="bn-menu-label">Box</div>
                   <button type="button" className="bn-menu-item">
@@ -1574,49 +2028,94 @@ export function Gallery() {
 
           <Section id="kit-data-kit" data-kit-section="data-kit" className="kit-section" title="Money, filters & links" lede="Money, counts, dates, filters, sort, and the links that open a product or an order.">
             <DataSpecimens />
+            <div className="kit-grid">
+              <Spec name="long-words" label="long words" says="A box, a card and a product with long names.">
+                <BoxLabel box={9} name="Duplicate commons and uncommons from the spring opening, second shelf" />
+                <CardLine name="Charizard ex, the full art printing with the long promotional subtitle on it" set="Obsidian Flames" number="223/197" />
+                <ProductLink sku="8607411">Charizard ex, the full art printing with the long promotional subtitle on it</ProductLink>
+              </Spec>
+              <Spec name="photo-pending" label="photo, pending" says="Card photo frames still waiting for an answer.">
+                <div className="kit-row">
+                  <CardThumb src={null} alt="Abra" size="sm" pending />
+                  <CardThumb src={null} alt="Abra" size="md" pending />
+                  <CardThumb src={null} alt="Abra" size="lg" pending />
+                </div>
+              </Spec>
+              <Spec name="pick-states" label="pick list, empty and long words" says="A list with no choices, and a long choice.">
+                <Select label="Set" value={null} options={[]} onChange={noop} />
+                <Select
+                  label="Set"
+                  value="long"
+                  onChange={noop}
+                  options={[{ value: 'long', label: 'Scarlet and Violet promotional cards from the first and second printings' }]}
+                />
+                <EmptyPickSpecimen />
+              </Spec>
+              <Spec name="ship-to" label="ship to" says="A parcel name, with and without a second buyer.">
+                <ShipTo name="Mina Park" by="Sam Ortiz" />
+                <ShipTo name="Mina Park" bare />
+              </Spec>
+            </div>
           </Section>
 
           <Section id="kit-filtering" data-kit-section="filtering" className="kit-section" title="Filter bar" lede="One filter bar, one hide toggle, one sortable table header, and the match highlight — composed from the pieces above.">
             <FilterSpecimens />
+            <Spec name="filterbar-off" label="filter bar, off" says="A filter bar whose filter press is off.">
+              <FilterBar
+                disabled
+                facets={FILTER_FACETS}
+                value={{}}
+                onChange={noop}
+                search={{ query: '', onChange: noop }}
+                count={{ shown: 24, total: 24 }}
+              />
+            </Spec>
           </Section>
 
           <Section id="kit-settings" data-kit-section="settings" className="kit-section" title="Settings sheet" lede="The rows, figures, editor frame and card picker a settings sheet is built from. Manage box draws them.">
             <SettingsSpecimens />
+            <Spec name="card-picker-empty" label="card picker, empty" says="A picker over a shelf that holds no cards.">
+              <CardPicker whole="Whole shelf" sections={[]} picked={null} onChange={noop} />
+            </Spec>
+          </Section>
+
+          <Section id="kit-held" data-kit-section="held" className="kit-section" title="Hover and focus" lede="Parts that answer the pointer or the keyboard, held still: hover first, then focus.">
+            <HeldSpecimens />
           </Section>
 
           {/* ------------------------------------------------------------ screen pieces */}
           <Section id="kit-pull-confirm" data-kit-section="pull-confirm" className="kit-section" title="Pull-confirm" lede="The one solid fill the Fulfiller ever sees. Three states, and the owner-side key hint.">
             <div className="kit-stack kit-stack-narrow">
-              <Spec name="default" label="default, the Fulfillment case">
+              <Spec name="default" label="default, the Fulfillment case" says="The pull press the Fulfiller sees.">
                 <PullConfirm label="Pull this card" onConfirm={noop} />
               </Spec>
-              <Spec name="pressed" label="pressed" forcePressed>
+              <Spec name="pressed" label="pressed" says="The same press held down." forcePressed>
                 <PullConfirm label="Pull this card" onConfirm={noop} />
               </Spec>
-              <Spec name="disabled" label="disabled" note="Never drawn for the Fulfiller.">
+              <Spec name="disabled" label="disabled" says="The press off. Never drawn for the Fulfiller.">
                 <PullConfirm label="Pull this card" onConfirm={noop} disabled />
               </Spec>
-              <Spec name="with-key" label="default + key hint, owner-side only">
+              <Spec name="with-key" label="default + key hint, owner-side only" says="The press with a key hint, owner side only.">
                 <PullConfirm label="Pull this card" onConfirm={noop} keyHint="↵" />
               </Spec>
             </div>
           </Section>
 
-          <Section id="kit-position" data-kit-section="position" className="kit-section" title="Position bar" lede={<>How far into its box a card sits. A closed box earns a percentage; an open one counts what is in it.</>}>
+          <Section id="kit-position" data-kit-section="position" className="kit-section" title="Position bar" lede="How far into its box a card sits, drawn as a mark along a bar.">
             <div className="kit-stack">
-              <Spec name="bar-closed" label="closed box, 250 cards">
+              <Spec name="bar-closed" label="closed box, 250 cards" says="A card's place in a closed box of 250.">
                 <PositionBar place={CLOSED_BOX} />
               </Spec>
-              <Spec name="bar-open" label="open box, the denominator still moves">
+              <Spec name="bar-open" label="open box, the denominator still moves" says="An open box, whose count still grows.">
                 <PositionBar place={OPEN_BOX} />
               </Spec>
-              <Spec name="bar-single" label="one section, no dividers declared">
+              <Spec name="bar-single" label="one section, no dividers declared" says="A box with one section and no dividers.">
                 <PositionBar place={SINGLE_SECTION} />
               </Spec>
-              <Spec name="bar-unknown" label="no fraction, the server declined to say">
+              <Spec name="bar-unknown" label="no fraction, the server declined to say" says="A place with no fraction to mark.">
                 <PositionBar place={NO_FRACTION} />
               </Spec>
-              <Spec name="bar-fulfiller" label="the Fulfiller's density">
+              <Spec name="bar-fulfiller" label="the Fulfiller's density" says="The same bar as the Fulfiller sees it.">
                 <PositionBar place={CLOSED_BOX} persona="fulfiller" />
               </Spec>
               {/* THE COMPONENT'S PRIMARY DRAWING, WHICH THIS SHEET HAS NEVER SHOWN. Every
@@ -1625,10 +2124,10 @@ export function Gallery() {
                   existed on the kit sheet only inside the `locations` specimen, three sections
                   down and four rows deep. The five above are left exactly as they are: the
                   no-depth shape is real too, and it is what the Fulfiller draws. */}
-              <Spec name="bar-depth" label="the section as the ruler, a divided box">
+              <Spec name="bar-depth" label="the section as the ruler, a divided box" says="The section as the ruler in a divided box.">
                 <PositionBar place={CLOSED_BOX} sections={BOX_SECTIONS} sectionDepth />
               </Spec>
-              <Spec name="bar-depth-gone" label="departed, the ruler stays and both marks leave it">
+              <Spec name="bar-depth-gone" label="departed, the ruler stays and both marks leave it" says="A card that has left: the ruler with no marks.">
                 <PositionBar place={DEPARTED} sections={BOX_SECTIONS} sectionDepth />
               </Spec>
             </div>
@@ -1636,22 +2135,22 @@ export function Gallery() {
 
           <Section id="kit-position-label" data-kit-section="position-label" className="kit-section" title="Position label" lede="One ranking, three flows: stacked, slot-led for a column, and run for a sentence.">
             <div className="kit-grid">
-              <Spec label="stack, path-led">
+              <Spec label="stack, path-led" says="A stacked label led by its path.">
                 <div className="kit-poslabel" style={{ ['--pos-slot' as string]: '32px' }}>
                   <PositionLabel label="Box 3 · Section 2 · Card 15" />
                 </div>
               </Spec>
-              <Spec label="stack, slot-led">
+              <Spec label="stack, slot-led" says="A stacked label led by its slot.">
                 <div className="kit-poslabel" style={{ ['--pos-slot' as string]: '32px' }}>
                   <PositionLabel label="Box 3 · Section 2 · Card 15" lead="slot" />
                 </div>
               </Spec>
-              <Spec label="run, in a sentence">
+              <Spec label="run, in a sentence" says="A label running inside a sentence.">
                 <p style={{ ['--pos-slot' as string]: '16px' }}>
                   The card is still at <PositionLabel label="Box 3 · Section 2 · Card 15" flow="run" />.
                 </p>
               </Spec>
-              <Spec label="departed">
+              <Spec label="departed" says="A label for a card that has left.">
                 <div className="kit-poslabel" style={{ ['--pos-slot' as string]: '32px' }}>
                   <PositionLabel label="Box 3 · departed · B3 #31" />
                 </div>
@@ -1661,10 +2160,10 @@ export function Gallery() {
 
           <Section id="kit-search" data-kit-section="search" className="kit-section" title="Search field" lede="The owner's carries a / hotkey and its chip; the Fulfiller's carries neither and keeps a visible label.">
             <div className="kit-stack">
-              <Spec name="search-owner" label="owner, dense, with the key chip">
+              <Spec name="search-owner" label="owner, dense, with the key chip" says="The owner's search field with its key chip.">
                 <FieldSpecimen persona="owner" />
               </Spec>
-              <Spec name="search-fulfiller" label="fulfiller, large, no keys">
+              <Spec name="search-fulfiller" label="fulfiller, large, no keys" says="The Fulfiller's large search field with its label.">
                 <FieldSpecimen persona="fulfiller" />
               </Spec>
             </div>
@@ -1677,7 +2176,7 @@ export function Gallery() {
               <Spec
                 name="locations-owner"
                 label="owner, a bar on every row that has one"
-                note="The pooled and departed copies draw no position."
+                says="Every copy of one card, as the owner sees it."
               >
                 {/* `.kit-copies` is a `copies` query container. Without it every
                     `@container copies` rule in CardLocations.css is dead here and this
@@ -1689,13 +2188,13 @@ export function Gallery() {
               <Spec
                 name="locations-owner-lone"
                 label="owner, one copy, no SKU"
-                note="A card not yet identified draws no listing figures."
+                says="A card not yet identified draws no listing figures."
               >
                 <div className="kit-copies">
                   <CardLocations group={LOOSE_GROUP} persona="owner" onSell={noop} busyKey={null} soldKeys={new Set()} />
                 </div>
               </Spec>
-              <Spec name="locations-fulfiller" label="fulfiller, every copy is its own card" note="A drawn specimen, not a stored photograph.">
+              <Spec name="locations-fulfiller" label="fulfiller, every copy is its own card" says="A drawn specimen, not a stored photograph.">
                 <CardLocations
                   group={GROUP}
                   persona="fulfiller"

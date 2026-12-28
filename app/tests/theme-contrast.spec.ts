@@ -27,6 +27,10 @@ const KNOWN = [
   ...listed(PALETTES, ['.bn-btn-danger', '.bn-pill-danger', 'data-kit-open="confirm"', 'data-kit-open="busy-confirm"'], PALETTE_WHY),
   ...listed(['carnival-midway'], ['.bn-pill-live'], PALETTE_WHY),
   ...listed(['dark', ...PALETTES], ['.bn-set-op-detail'], 'the reason `AXE_KNOWN` in `gallery.spec.ts` gives for the same row'),
+  ...listed(['light'], ['aria-label="Delete, Shelf A"] > .bn-set-op-detail'], 'a danger row under the pointer: the detail is 4.14:1; step 1c of the design system mends it'),
+  ...listed(['light'], ['[data-force-state="hover"] > .bn-btn-ok'], 'the ok button under the pointer is 4.39:1; step 1c of the design system mends it'),
+  ...listed(['abyssal-bloom'], ['.bn-menu-item-danger', 'aria-label="Delete, Shelf A"] > .bn-set-op-label'], 'a danger row under the pointer is 4.24:1; step 1c of the design system mends it'),
+  ...listed(['carnival-midway'], ['.bn-menu-item-danger', 'aria-label="Delete, Shelf A"] > .bn-set-op-label'], 'a danger row under the pointer is 4.15:1; step 1c of the design system mends it'),
 ]
 
 /** The screen's own ready mark: its frame is drawn and nothing but the kit page's busy specimens is still
