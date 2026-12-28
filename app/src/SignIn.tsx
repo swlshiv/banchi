@@ -8,7 +8,7 @@
  * is answered in every place that holds that hook. Pricing holds two, the screen's and the send card's, so a
  * screen can draw the press in more than one notice. Each press saves the same sign-in. A block that only
  * reports what a job came to draws no press where another place does (`useSaidElsewhere`), and no second receipt
- * (`useSavedElsewhere`).
+ * (`useSavedElsewhere`), save one that warns and that no other place draws (`useReceiptElsewhere`).
  *
  * ONE QUESTION SAYS WHETHER A SAVE HAS SETTLED A REFUSAL (`useSavedSince`, or `answeredElsewhere` beside a
  * press). Each place that holds a refusal asks it and keeps no mark of its own. Undo takes the save back,
@@ -149,15 +149,13 @@ export function pageSavedSince(refusal: object): boolean {
 /* WHAT THE PLACES ON SCREEN DRAW OF THE SIGN-IN NOW: its press, in a notice or a line, or a save's receipt. A block
  * that reports what a job came to yields each to them, so it adds no second press and no second receipt. A receipt
  * holds no press, so it never takes the block's press away. The block's own notice is not counted, or it would yield
- * to itself. */
-const drawn = { press: 0, receipt: 0 }
-type Drawn = keyof typeof drawn
+ * to itself. `receipts` holds the answer of each receipt, so a block can tell one save's receipt from another's. */
+const drawn: { press: number; receipts: readonly SessionSaved[] } = { press: 0, receipts: [] }
 const drawnListeners = new Set<() => void>()
 const pressesNow = () => drawn.press
-const receiptsNow = () => drawn.receipt
+const receiptsNow = () => drawn.receipts
 
-function countDrawn(what: Drawn, by: number): void {
-  drawn[what] += by
+function tellDrawn(): void {
   for (const listener of drawnListeners) listener()
 }
 
@@ -166,17 +164,31 @@ function onDrawn(listener: () => void): () => void {
   return () => drawnListeners.delete(listener)
 }
 
-function useDraws(what: Drawn, draws: boolean): void {
-  useLayoutEffect(() => {
-    if (!draws) return
-    countDrawn(what, 1)
-    return () => countDrawn(what, -1)
-  }, [what, draws])
-}
-
 /** Count this place while it `offers` the press. */
 export function useSaysSignIn(offers: boolean): void {
-  useDraws('press', offers)
+  useLayoutEffect(() => {
+    if (!offers) return
+    drawn.press += 1
+    tellDrawn()
+    return () => {
+      drawn.press -= 1
+      tellDrawn()
+    }
+  }, [offers])
+}
+
+/** Count this place while it draws the receipt of `answer`. */
+function useDrawsReceipt(answer: SessionSaved | null): void {
+  useLayoutEffect(() => {
+    if (answer === null) return
+    drawn.receipts = [...drawn.receipts, answer]
+    tellDrawn()
+    return () => {
+      const at = drawn.receipts.indexOf(answer)
+      drawn.receipts = drawn.receipts.filter((_, index) => index !== at)
+      tellDrawn()
+    }
+  }, [answer])
 }
 
 /** Does another place on screen draw the sign-in press? */
@@ -186,8 +198,17 @@ export function useSaidElsewhere(): boolean {
 
 /** Does another place on screen draw a save's receipt? */
 export function useSavedElsewhere(): boolean {
-  return useSyncExternalStore(onDrawn, receiptsNow, receiptsNow) > 0
+  return useSyncExternalStore(onDrawn, receiptsNow, receiptsNow).length > 0
 }
+
+/** Does another place on screen draw the receipt of this very save? */
+export function useReceiptElsewhere(answer: SessionSaved | null): boolean {
+  const receipts = useSyncExternalStore(onDrawn, receiptsNow, receiptsNow)
+  return answer !== null && receipts.includes(answer)
+}
+
+/** Does the receipt of this save warn: the sign-in in use did not change, or TCGplayer did not confirm the new one? */
+export const savedWithWarning = (answer: SessionSaved): boolean => answer.shadowed || answer.state !== 'saved'
 
 /* The standing receipt's toast. The server keeps one undo, so an older receipt loses its press. */
 let receipt: number | null = null
@@ -488,7 +509,7 @@ export function SignInNotice({
     phase.kind !== 'done' &&
     (off || phase.kind === 'working' || (phase.kind === 'failed' ? refused(phase.failure, phase.source, phase.pressed).presses !== 'none' : title !== undefined))
   useSaysSignIn(!sheet && !yields && offers)
-  useDraws('receipt', !sheet && !yields && phase.kind === 'done')
+  useDrawsReceipt(!sheet && !yields && phase.kind === 'done' ? phase.answer : null)
   /* A sheet is narrow: the compact grid would squeeze the sentence to a word a line. */
   const shared = { compact: compact && !sheet, className }
   /* With a second press beside this one, a phone gives the two a row of their own (`.bn-notice-pair`). */

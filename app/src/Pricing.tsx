@@ -4855,9 +4855,10 @@ export function Pricing() {
   /* A STOPPED LIVE CHECK IS THIS SCREEN'S TO SAY. The send card says it, so where that card is not drawn, the
      line above the list says it, never both. A live read that the same sign-in stopped says it already. */
   const checkSaid = sendBar || readSaysIt || checkExpired === null || signIn.answeredElsewhere(checkExpired) ? null : checkExpired
-  const retryCheckPress = (
+  /* A save's receipt no longer says what stopped, so its press names the act. */
+  const checkPress = (label: 'Try Again' | 'Check Again') => (
     <Button size="sm" icon="refresh" busy={sends.checking} disabled={sends.checking} onClick={() => void runLiveCheck(true)}>
-      Try Again
+      {label}
     </Button>
   )
   /* WHAT THE LINE SAYS OF THE READ WHEN NOTHING ELSE TAKES IT. A published read says what TCGplayer took, not what was asked. */
@@ -5153,8 +5154,8 @@ export function Pricing() {
           stopped={LIVE_STOPPED}
           code={checkSaid.code}
           detail={checkSaid.message}
-          beside={retryCheckPress}
-          again={retryCheckPress}
+          beside={checkPress('Try Again')}
+          again={checkPress('Check Again')}
         />
       )}
       {!queuedUnread ? null : (

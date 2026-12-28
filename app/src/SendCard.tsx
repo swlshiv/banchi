@@ -3323,9 +3323,10 @@ export function SendCard({
               Try Again
             </Button>
           }
+          /* The receipt no longer says what stopped, so its press names the act. */
           again={
             <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={checkNow}>
-              Try Again
+              Check Again
             </Button>
           }
         />
