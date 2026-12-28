@@ -18,13 +18,16 @@
   --bn-accent:#3d5af1;--bn-accent-hover:#2f4bd9;--bn-accent-tint:rgba(61,90,241,.10);--bn-accent-tint-2:rgba(61,90,241,.18);--bn-on-accent:#fff;
   --bn-ok:#15803d;--bn-warn:#b45309;--bn-warn-tint:rgba(217,119,6,.13);--bn-danger:#b91c1c;--bn-danger-tint:rgba(220,38,38,.10);--bn-money:#0f1217;
   --bn-shadow-1:0 1px 2px rgba(15,18,23,.05),0 0 0 1px rgba(15,18,23,.05);
-  --bn-shadow-3:0 2px 4px rgba(15,18,23,.06),0 18px 48px -16px rgba(15,18,23,.32),0 0 0 1px rgba(15,18,23,.06);
   --bn-shadow-accent:0 8px 24px -8px rgba(61,90,241,.55);
   --bn-btn-bg:var(--bn-surface);--bn-btn-bg-hover:var(--bn-surface-3);--bn-btn-shadow:var(--bn-shadow-1);
   --bn-page-backdrop:none;--bn-row-stripe:transparent;
   --card-bg:var(--bn-surface);
+  /* the card's own light: the tokens' accent and ink, never the warm glow of shadow-3 */
+  --card-shadow:0 2px 6px rgba(15,18,23,.10),0 28px 64px -20px rgba(15,18,23,.42);
+  --danger-shadow:0 2px 6px rgba(15,18,23,.10),0 28px 64px -20px rgba(15,18,23,.42);
   --bn-font-display:'Manrope',system-ui,sans-serif;--bn-font-ui:'Inter',system-ui,sans-serif;--bn-font-mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
   --bn-fs-md:13px;--bn-fs-base:14px;--bn-fs-lg:16px;--bn-fs-xl:18px;--bn-fs-2xl:22px;--bn-fs-3xl:28px;
+  --bn-fs-5xl:48px;
   --bn-1:4px;--bn-2:8px;--bn-3:12px;--bn-4:16px;--bn-5:20px;--bn-6:24px;--bn-7:32px;
   --bn-r-sm:6px;--bn-r:8px;--bn-r-lg:12px;--bn-r-xl:16px;--bn-r-full:999px;
   --bn-control-h:34px;--bn-control-h-lg:40px;--bn-control-h-sm:28px;
@@ -39,11 +42,11 @@
   --bn-accent:#35e4ff;--bn-accent-hover:#68ecff;--bn-accent-tint:rgba(53,228,255,.16);--bn-accent-tint-2:rgba(53,228,255,.26);--bn-on-accent:#031017;
   --bn-ok:#4dffb8;--bn-warn:#ffb020;--bn-warn-tint:rgba(255,176,32,.16);--bn-danger:#ff2e6d;--bn-danger-tint:rgba(255,46,109,.16);--bn-money:#ffd76a;
   --bn-shadow-1:0 1px 2px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.06);
-  --bn-shadow-3:0 2px 4px rgba(0,0,0,.5),0 24px 56px -16px rgba(255,90,54,.40),0 0 0 1px rgba(255,255,255,.08);
   --bn-shadow-accent:0 8px 28px -8px rgba(53,228,255,.65);
   --bn-btn-bg:var(--bn-surface-3);--bn-btn-bg-hover:#0f2740;--bn-btn-shadow:0 0 0 1px var(--bn-line-strong),0 1px 2px rgba(0,0,0,.4);
   --card-bg:var(--bn-surface);
-  --bn-row-stripe:rgba(53,228,255,.045);
+  --card-shadow:0 2px 4px rgba(0,0,0,.5),0 30px 70px -18px rgba(0,0,0,.9);
+  --danger-shadow:0 2px 4px rgba(0,0,0,.5),0 30px 70px -18px rgba(0,0,0,.9);
   --bn-page-backdrop:radial-gradient(1200px 700px at 85% -10%,rgba(53,228,255,.16),transparent 60%),radial-gradient(900px 600px at -10% 90%,rgba(255,46,196,.14),transparent 55%),radial-gradient(700px 500px at 60% 60%,rgba(41,255,176,.10),transparent 60%);
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -53,6 +56,7 @@ body{font:400 var(--bn-fs-base)/1.4 var(--bn-font-ui);color:var(--bn-ink);backgr
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--bn-accent);outline-offset:2px}
+[tabindex='-1']:focus{outline:none}
 .num{font-variant-numeric:tabular-nums;font-family:var(--bn-font-mono)}
 .ink3{color:var(--bn-ink-3)}
 svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -73,16 +77,19 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .btn-tint{color:var(--bn-accent-hover);background:var(--bn-accent-tint);box-shadow:none}
 .btn-tint:hover:not(:disabled){background:var(--bn-accent-tint-2)}
 .btn-sm{--h:var(--bn-control-h-sm);padding:0 var(--bn-3);border-radius:var(--bn-r-sm)}
-.btn-lg{--h:var(--bn-control-h-lg);padding:0 var(--bn-5);font-size:var(--bn-fs-base);border-radius:var(--bn-r-lg)}
+.btn-lg{--h:46px;padding:0 var(--bn-5);font-size:var(--bn-fs-lg);border-radius:var(--bn-r-lg)}
 .btn-block{width:100%}
+/* light: a card's own presses keep a firm edge on white paper */
+:root:not([data-theme='dark']) .float .btn:not(.btn-primary):not(.btn-ghost):not(.btn-danger-solid):not(.btn-tint){box-shadow:0 0 0 1px var(--bn-line-strong),0 1px 2px rgba(15,18,23,.08)}
+:root:not([data-theme='dark']) .float .btn-danger{box-shadow:0 0 0 1px color-mix(in srgb,var(--bn-danger) 40%,transparent)}
 kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:5px;border:1px solid var(--bn-line-strong);border-bottom-width:2px;font:600 13px/1 var(--bn-font-mono);color:var(--bn-ink-3)}
 .btn kbd{margin-right:-6px}
 .btn-primary kbd,.btn-danger-solid kbd{color:inherit;border-color:transparent;background:color-mix(in srgb,currentColor 12%,transparent)}
 
 .field{display:flex;flex-direction:column;gap:var(--bn-1);min-width:0}
 .field>span{font-size:13px;color:var(--bn-ink-3);font-weight:500}
-.input{height:var(--bn-control-h);border-radius:var(--bn-r);border:1px solid var(--bn-field-edge);background:var(--bn-surface-2);padding:0 var(--bn-3);font-size:var(--bn-fs-base);min-width:0;width:100%}
-:root:not([data-theme='dark']) .input{background:var(--bn-surface)}
+.input{height:var(--bn-control-h);border-radius:var(--bn-r);border:1px solid var(--bn-field-edge);background-color:var(--bn-surface-2);padding:0 var(--bn-3);font-size:var(--bn-fs-base);min-width:0;width:100%}
+:root:not([data-theme='dark']) .input{background-color:var(--bn-surface)}
 .input:focus{outline:2px solid var(--bn-accent);outline-offset:-1px;border-color:transparent}
 textarea.input{height:96px;padding:var(--bn-2) var(--bn-3);font-family:var(--bn-font-mono);font-size:13px;resize:none}
 select.input{appearance:none;padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,var(--bn-ink-3) 50%),linear-gradient(135deg,var(--bn-ink-3) 50%,transparent 50%);background-position:right 14px top 15px,right 9px top 15px;background-size:5px 5px;background-repeat:no-repeat}
@@ -102,38 +109,55 @@ select.input{appearance:none;padding-right:28px;background-image:linear-gradient
 .nav .ring{position:absolute;inset:3px 4px;border-radius:50%;background:conic-gradient(var(--bn-accent) calc(var(--p)*1%),var(--bn-line-strong) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px))}
 .rail .gap{height:12px}
 .rail .foot{margin-top:auto;font-size:13px;line-height:1.3;text-align:center;color:var(--bn-ink-3)}
+.rail .foot p{margin-top:14px}
 
 .page{flex:1;min-width:0;display:flex;flex-direction:column;padding:16px 24px 0 24px;gap:12px;overflow:hidden}
 .titlebar{display:flex;align-items:baseline;gap:var(--bn-4);white-space:nowrap}
 h1{font:800 var(--bn-fs-3xl)/1.1 var(--bn-font-display);letter-spacing:-.02em}
 .titlebar .sum{font-size:var(--bn-fs-base);color:var(--bn-ink-3);display:flex;gap:var(--bn-4)}
 .titlebar .sum b{color:var(--bn-ink);font:600 16px var(--bn-font-mono);margin-right:4px}
+.titlebar .back{align-self:center}
 .toolbar{display:flex;align-items:center;gap:var(--bn-2);min-height:var(--bn-control-h)}
 .toolbar .spacer{flex:1}
-.search{display:flex;align-items:center;gap:var(--bn-2);height:var(--bn-control-h);border:1px solid var(--bn-field-edge);border-radius:var(--bn-r);padding:0 var(--bn-2) 0 var(--bn-3);background:var(--bn-surface);color:var(--bn-ink-3);width:300px;white-space:nowrap}
+.search{display:flex;align-items:center;gap:var(--bn-2);height:var(--bn-control-h);border:1px solid var(--bn-field-edge);border-radius:var(--bn-r);padding:0 var(--bn-2) 0 var(--bn-3);background:var(--bn-surface);color:var(--bn-ink-3);width:300px;white-space:nowrap;flex:none}
 .search kbd{margin-left:auto}
 .panel{background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1)}
 
-/* the press while its card is out: the card and the press are one thing */
-.press.is-open{background:var(--bn-accent-tint-2)!important;box-shadow:0 0 0 2px var(--bn-accent)!important;color:var(--bn-ink)}
-.row-of-press{background:var(--bn-accent-tint)!important;box-shadow:inset 0 0 0 1px var(--bn-accent-tint-2)}
-.press{min-width:0}
-.press .progress{position:absolute;left:6px;right:6px;bottom:3px;height:3px;border-radius:2px;background:var(--bn-line-strong);overflow:hidden}
-.press .progress i{display:block;height:100%;background:var(--bn-accent)}
-.press .mark{position:absolute;top:-9px;right:-9px;height:20px;min-width:20px;padding:0 6px;border-radius:10px;background:var(--bn-accent);color:var(--bn-on-accent);font:700 13px/20px var(--bn-font-mono)}
-.press .draft{position:absolute;top:-4px;right:-4px;width:10px;height:10px;border-radius:50%;background:var(--bn-accent);box-shadow:0 0 0 2px var(--bn-bg)}
+/* THE READOUT: what happened at Add Orders stays beside it, in the bar, at one size */
+.readout{display:flex;align-items:center;height:var(--bn-control-h);flex:0 1 auto;min-width:0;white-space:nowrap}
+.readout .ago{font-size:13px;color:var(--bn-ink-3);padding-left:var(--bn-1)}
+.gauge{position:relative;display:flex;align-items:center;gap:var(--bn-4);height:var(--bn-control-h);padding:0 3px 0 14px;border-radius:var(--bn-r);background:var(--bn-surface);box-shadow:0 0 0 1px var(--bn-accent),var(--bn-shadow-1);overflow:hidden;isolation:isolate}
+.gauge.run{width:460px}
+.gauge .track{flex:1;min-width:40px;height:10px;border-radius:5px;background:var(--bn-line-strong);overflow:hidden}
+.gauge .track i{display:block;height:100%;border-radius:5px;background:var(--bn-accent);box-shadow:0 0 12px var(--bn-accent);transition:width .4s linear}
+.gauge strong{font-size:var(--bn-fs-lg);font-weight:600}
+.gauge .fig{font:800 var(--bn-fs-2xl)/1 var(--bn-font-display);letter-spacing:-.01em}
+.gauge .fig small{font:600 var(--bn-fs-base) var(--bn-font-ui);margin-left:6px;letter-spacing:0}
+.gauge .fig.new{color:var(--bn-accent-hover)}
+.gauge .fig.chg{color:var(--bn-warn)}
+.gauge .btn{--h:28px}
+:root:not([data-theme='dark']) .gauge .btn:not(.btn-primary){box-shadow:0 0 0 1px var(--bn-line-strong)}
+.gauge.lit{animation:lit .9s var(--bn-ease)}
+@keyframes lit{from{box-shadow:0 0 0 4px var(--bn-accent),var(--bn-shadow-1)}}
 
 /* ---- Orders and Inventory ---- */
 .split{display:flex;gap:16px;flex:1;min-height:0}
 .col{width:300px;flex:none;display:flex;flex-direction:column;gap:12px;min-height:0;padding-bottom:16px}
-.list{padding:6px;overflow:hidden}
-.li{display:flex;align-items:center;gap:var(--bn-3);height:44px;padding:0 var(--bn-3);border-radius:var(--bn-r);white-space:nowrap;border:0;background:transparent;width:100%;text-align:left;cursor:pointer}
+.li{display:flex;align-items:center;gap:var(--bn-3);height:44px;flex:none;padding:0 var(--bn-3);border-radius:var(--bn-r);white-space:nowrap;border:0;background:transparent;width:100%;text-align:left;cursor:pointer}
 .li:hover{background:var(--bn-hover)}
 .li[aria-selected='true']{background:var(--bn-accent-tint)}
 .li .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;flex:1}
 .li .s{font-size:13px;color:var(--bn-ink-3)}
 .li .c{font:600 16px var(--bn-font-mono);width:3ch;text-align:right}
 .li .dot{width:8px;height:8px;border-radius:50%;background:var(--bn-accent);flex:none}
+/* a list that goes on: whole rows, then how many more */
+.scroller{display:flex;flex-direction:column;min-height:0;flex:1}
+.view{overflow-y:auto;min-height:0;scrollbar-width:none;overscroll-behavior:contain}
+.view::-webkit-scrollbar{display:none}
+.more{flex:none;display:flex;align-items:center;justify-content:center;gap:var(--bn-2);height:30px;margin-top:4px;border:0;border-radius:var(--bn-r);background:transparent;font-size:13px;font-weight:600;color:var(--bn-ink-2);width:100%}
+.more:hover{background:var(--bn-accent-tint)}
+.more[hidden]{display:none}
+.list{padding:6px;display:flex;flex-direction:column;min-height:0}
 .pane{flex:1;min-width:0;display:flex;flex-direction:column;margin-bottom:16px;overflow:hidden}
 .pane-head{display:flex;align-items:center;gap:var(--bn-5);padding:14px 20px;border-bottom:1px solid var(--bn-line);white-space:nowrap}
 .pane-head h2{font:700 var(--bn-fs-2xl)/1.2 var(--bn-font-display);overflow:hidden;text-overflow:ellipsis}
@@ -142,14 +166,16 @@ h1{font:800 var(--bn-fs-3xl)/1.1 var(--bn-font-display);letter-spacing:-.02em}
 .pane-head .fig div{display:flex;gap:6px;align-items:baseline;font-size:13px;color:var(--bn-ink-3)}
 .pane-head .fig b{font:600 22px var(--bn-font-mono);color:var(--bn-ink)}
 .pane-head .fig b.money{color:var(--bn-money)}
-.pane-body{display:flex;gap:20px;padding:20px;min-height:0;flex:1;overflow:hidden}
+.pane-body{display:flex;gap:20px;padding:20px 20px 10px;min-height:0;flex:1;overflow:hidden}
 .hero{width:330px;height:461px;flex:none;border-radius:14px;box-shadow:0 14px 40px -14px rgba(0,0,0,.55)}
-.copies{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
-.copy{border-radius:var(--bn-r-lg);background:var(--bn-surface-2);padding:12px 16px;display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center}
+.copies{display:flex;flex-direction:column;gap:10px}
+.pane-body>.scroller{min-width:0}
+.copy{flex:none;border-radius:var(--bn-r-lg);background:var(--bn-surface-2);padding:12px 16px;display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center}
+.copy.here{box-shadow:inset 0 0 0 2px var(--bn-accent)}
 .copy .where{font-size:var(--bn-fs-xl);font-weight:700;white-space:nowrap}
 .copy .where span{color:var(--bn-ink-3);font-weight:500}
 .copy .nb{grid-column:1;font-size:13px;color:var(--bn-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.copy .nb b{color:var(--bn-ink);font-weight:600}
+.nb b,.pv .nbs b{color:var(--bn-ink);font-weight:600}
 .copy .sell{grid-column:2;grid-row:1/3;min-width:122px}
 .ruler{grid-column:1/-1;position:relative;height:8px;border-radius:4px;background:var(--bn-line)}
 .ruler i{position:absolute;top:-3px;width:5px;height:14px;border-radius:3px;background:var(--bn-accent)}
@@ -161,13 +187,13 @@ h1{font:800 var(--bn-fs-3xl)/1.1 var(--bn-font-display);letter-spacing:-.02em}
 .boxhead .btn{margin-left:auto}
 .boxfig{padding:0 12px 8px;font-size:13px;color:var(--bn-ink-3);display:flex;gap:14px;white-space:nowrap}
 .boxfig b{font:600 16px var(--bn-font-mono);color:var(--bn-ink);margin-right:3px}
-.secs{overflow:hidden;flex:1}
-.sec{display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 12px;border-top:1px solid var(--bn-line);font-size:13px;font-weight:600}
+.sec{flex:none;display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 12px;border-top:1px solid var(--bn-line);font-size:13px;font-weight:600}
 .sec span+span{font:500 13px var(--bn-font-mono);color:var(--bn-ink-3)}
+.gone{padding:12px;font-weight:600}
 
 /* ---- Review ---- */
 .band{display:flex;align-items:center;gap:8px;padding:8px 10px}
-.stat{display:flex;align-items:baseline;gap:8px;border:0;background:transparent;border-radius:var(--bn-r);padding:0 14px;height:40px;white-space:nowrap;color:var(--bn-ink-3);font-size:13px;box-shadow:none}
+.stat{display:flex;align-items:center;gap:8px;border:0;background:transparent;border-radius:var(--bn-r);padding:0 14px;height:40px;white-space:nowrap;color:var(--bn-ink-3);font-size:13px;box-shadow:none}
 .stat b{font:700 22px var(--bn-font-mono);color:var(--bn-ink)}
 button.stat{background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);color:var(--bn-ink);font-weight:600}
 button.stat:hover{background:var(--bn-btn-bg-hover)}
@@ -181,39 +207,48 @@ button.stat:hover{background:var(--bn-btn-bg-hover)}
 .answer small{display:block;font-size:13px;color:var(--bn-ink-3)}
 
 /* ---- Pricing ---- */
-.table{overflow:hidden;flex:1;min-height:0;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0}
-.tr{display:grid;grid-template-columns:40px minmax(0,1fr) 200px 100px 100px 70px 120px 44px;gap:16px;align-items:center;padding:0 16px;height:68px;border-top:1px solid var(--bn-line);white-space:nowrap}
-.tr:nth-child(odd){background:var(--bn-row-stripe)}
+.table{flex:1;min-height:0;border-radius:var(--bn-r-lg);margin-bottom:12px;display:flex;flex-direction:column;overflow:hidden}
+.tr{flex:none;display:grid;grid-template-columns:40px minmax(0,1fr) 200px 100px 100px 70px 120px 44px;gap:16px;align-items:center;padding:0 16px;height:68px;border-top:1px solid var(--bn-line);white-space:nowrap}
+.tr:nth-child(even){background:var(--bn-row-stripe)}
 .tr.th{height:36px;font-size:13px;font-weight:600;color:var(--bn-ink-3);border-top:0;background:var(--bn-surface-2)}
 .tr img{width:40px;height:56px;border-radius:4px}
 .tr .nm{min-width:0}
-.tr .nm b{display:block;font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis}
-.tr .nm span{font-size:13px;color:var(--bn-ink-3)}
+.tr .nm>b{display:block;font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis}
+.tr .nm .sub{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--bn-ink-3);height:24px}
+.tr .nm .heldtag{color:var(--bn-warn);font-weight:700;font-size:14px}
+.tr .nm .btn{--h:24px;padding:0 8px;gap:6px}
+.tr .nm .btn kbd{height:18px}
 .spark{width:200px;height:34px;fill:none;stroke:var(--bn-ink-3);stroke-width:1.5}
 .tr .r{text-align:right;font:500 16px var(--bn-font-mono)}
 .tr .price{height:34px;border:1px solid var(--bn-field-edge);border-radius:var(--bn-r);display:flex;justify-content:space-between;align-items:center;padding:0 10px;font:600 16px var(--bn-font-mono);color:var(--bn-money)}
 .tr .price i{font-style:normal;color:var(--bn-ink-3);font-weight:400}
 .iconbtn{width:34px;height:34px;padding:0}
-.tr.held .price{opacity:.45}
-.tr.held .nm span::after{content:'Held';color:var(--bn-warn);font-weight:700;margin-left:10px}
+.tr.held .price{opacity:.45;text-decoration:line-through}
+.tr.held .iconbtn{background:var(--bn-warn-tint);color:var(--bn-warn);box-shadow:inset 0 0 0 2px var(--bn-warn)}
+svg.i.solid path.f{fill:currentColor}
 
-/* ======== THE CARD AT THE PRESS ======== */
-.float{position:fixed;z-index:40;display:flex;flex-direction:column;background:var(--card-bg);border-radius:var(--bn-r-xl);box-shadow:var(--bn-shadow-3);border:1px solid color-mix(in srgb,var(--bn-accent) 55%,transparent);transform-origin:var(--ox) var(--oy);animation:grow var(--bn-t) var(--bn-ease) backwards}
-@keyframes grow{from{opacity:0;transform:scale(.9)}}
+/* ======== THE CARD AT THE PRESS: the press is the card's tab ======== */
+.float{--tc:var(--bn-accent);position:fixed;z-index:40;display:flex;flex-direction:column;background:var(--card-bg);border-radius:var(--bn-r-xl);box-shadow:var(--card-shadow);border:2px solid var(--tc);transform-origin:var(--ox) var(--oy);animation:grow var(--bn-t) var(--bn-ease) backwards}
+@keyframes grow{from{opacity:0;transform:scale(.92)}}
 .float.folding{animation:fold var(--bn-t-fast) ease-in forwards;pointer-events:none}
 @keyframes fold{to{opacity:0;transform:scale(.6)}}
-@media (prefers-reduced-motion:reduce){.float,.float.folding{animation-duration:.01ms}}
-.tail{position:absolute;width:14px;height:14px;background:var(--card-bg);border:1px solid color-mix(in srgb,var(--bn-accent) 55%,transparent);transform:rotate(45deg)}
-.tail.up{top:-8px;border-right:0;border-bottom:0}
-.tail.down{bottom:-8px;border-left:0;border-top:0}
-.tail.left{left:-8px;border-right:0;border-top:0}
-.S{width:360px}.M{width:400px}.L{width:920px}
-.fh{display:flex;align-items:center;gap:var(--bn-3);padding:12px 12px 8px 20px;flex:none}
-.fh h3{font:700 var(--bn-fs-xl)/1.2 var(--bn-font-display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.fh .age{margin-left:auto;white-space:nowrap}.fh .age+.x{margin-left:0}
+@media (prefers-reduced-motion:reduce){.float,.float.folding,.gauge.lit{animation-duration:.01ms}}
+.tab{position:absolute;font-style:normal;background:var(--card-bg);border:2px solid var(--tc);pointer-events:none}
+.tab.up{border-bottom:0;border-radius:11px 11px 0 0}
+.tab.down{border-top:0;border-radius:0 0 11px 11px}
+.tab.left{border-right:0;border-radius:11px 0 0 11px}
+.tab .face{position:absolute;display:flex;align-items:center;justify-content:center;font-size:var(--bn-fs-md);font-weight:700;color:var(--tc)}
+.fil{position:absolute;width:12px;height:12px;pointer-events:none;background:radial-gradient(circle at var(--at),transparent 9.5px,var(--tc) 10px,var(--tc) 11.8px,var(--card-bg) 12.3px)}
+.press.is-open{z-index:43;background:transparent!important;box-shadow:none!important;color:var(--bn-ink);border-color:transparent}
+.row-of-press{background:var(--bn-accent-tint)!important}
+.press .draft{position:absolute;top:-4px;right:-4px;width:10px;height:10px;border-radius:50%;background:var(--bn-accent);box-shadow:0 0 0 2px var(--bn-bg)}
+.S{width:360px}.M{width:400px}.L{width:1280px}
+.fh{display:flex;align-items:center;gap:var(--bn-3);padding:12px 12px 10px 20px;flex:none}
+.fh h3{font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.fh.quiet{padding:10px 12px 6px 20px}
 .fh .x{margin-left:auto;gap:6px;padding:0 6px 0 8px;color:var(--bn-ink-3)}
 .S .fh{align-items:flex-start}.S .fh h3{white-space:normal;text-wrap:balance;padding-top:2px}
-.fb{padding:4px 20px 18px;display:flex;flex-direction:column;gap:var(--bn-3);overflow:auto;min-height:0;overscroll-behavior:contain}
+.fb{padding:2px 20px 18px;display:flex;flex-direction:column;gap:var(--bn-3);overflow:auto;min-height:0;overscroll-behavior:contain}
 .ff{display:flex;gap:var(--bn-2);justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--bn-line);flex:none}
 .rule{height:1px;background:var(--bn-line);flex:none}
 .sub{font-size:13px;color:var(--bn-ink-3)}
@@ -226,108 +261,131 @@ button.stat:hover{background:var(--bn-btn-bg-hover)}
 .checks{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:14px}
 .checks label{display:flex;gap:8px;align-items:center;white-space:nowrap}
 .checks input{width:16px;height:16px;accent-color:var(--bn-accent)}
+.arrived{display:flex;align-items:center;gap:var(--bn-4);height:46px;padding:0 6px 0 16px;border-radius:var(--bn-r-lg);box-shadow:inset 0 0 0 2px var(--bn-accent);white-space:nowrap}
+.arrived b{font:800 var(--bn-fs-xl) var(--bn-font-display);color:var(--bn-accent-hover)}
+.arrived b.chg{color:var(--bn-warn)}
+.arrived .btn{margin-left:auto}
 
-/* the slip: a running job is as large as one line */
-.slip{width:360px}
-.slip .fb{padding:12px 12px 12px 16px;gap:8px}
-.bar{height:6px;border-radius:3px;background:var(--bn-line-strong);overflow:hidden}
-.bar i{display:block;height:100%;background:var(--bn-accent);transition:width .4s linear}
-.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--bn-line-strong);border-top-color:var(--bn-accent);animation:spin .7s linear infinite;flex:none}
-@keyframes spin{to{transform:rotate(360deg)}}
-
-.answers{display:flex;flex-direction:column;margin:0 -8px}
-.answers .a{border:0;background:transparent;text-align:left;cursor:pointer;flex:none;display:grid;grid-template-columns:1fr 72px 80px;gap:8px;align-items:center;height:30px;padding:0 8px;border-radius:var(--bn-r-sm);white-space:nowrap}
-.answers .a b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
-.answers .a span{font-size:13px;color:var(--bn-ink-3)}
-.answers .a .r{text-align:right;font:600 14px var(--bn-font-mono);color:var(--bn-ink)}
-.answers .a:nth-child(odd){background:var(--bn-row-stripe)}
-.answers button.a:hover{background:var(--bn-accent-tint)}
-.answers .a b{font-size:14px}
-.changed .a{grid-template-columns:1fr auto}
-.changed .a span{color:var(--bn-warn);font-weight:600}
-.h4{font-size:13px;font-weight:700;color:var(--bn-ink-3)}
+/* the answer: two figures, the three changes, the twelve on request */
+.figs{display:flex;gap:var(--bn-6);align-items:baseline;white-space:nowrap}
+.figs span{font-size:var(--bn-fs-base);color:var(--bn-ink-3);font-weight:600}
+.figs b{font:800 var(--bn-fs-5xl)/1 var(--bn-font-display);letter-spacing:-.02em;color:var(--bn-ink);margin-right:8px}
+.rows{display:flex;flex-direction:column;margin:0 -8px}
+.rows .a{flex:none;border:0;border-top:1px solid var(--bn-line);background:transparent;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;height:38px;padding:0 8px;white-space:nowrap}
+.rows .a:hover{background:var(--bn-accent-tint)}
+.rows .a b{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis}
+.rows .a .what{color:var(--bn-warn);font-weight:700;font-size:14px}
+.rows .a .r{font:600 14px var(--bn-font-mono)}
+.rows.all .a{height:30px}
+.disclose{align-self:flex-start;margin:-4px -12px}
 
 /* Manage Box */
-.act{display:grid;grid-template-columns:1fr 104px;gap:2px 12px;align-items:center}
+.act{display:grid;grid-template-columns:1fr 104px;gap:2px 12px;align-items:center;border-radius:var(--bn-r)}
 .act strong{font-size:var(--bn-fs-base);font-weight:600}
 .act .cost{grid-column:1;font-size:13px;color:var(--bn-ink-3)}
 .act .cost em{font-style:normal;color:var(--bn-danger);font-weight:700}
+.act .cost.done{color:var(--bn-ok);font-weight:700}
 .act>.btn{grid-column:2;grid-row:1/3;width:104px}
 .act.pick{grid-template-columns:1fr 1fr 104px;gap:6px 8px}
 .act.pick strong{grid-column:1/-1}
 .act.pick>.input{grid-row:2}
 .act.pick>.btn{grid-column:3;grid-row:2}
 .act.pick .cost{grid-column:1/-1;grid-row:3}
-.acting{background:var(--bn-danger-tint);border-radius:var(--bn-r);margin:-6px -10px;padding:6px 10px}
-.more{display:flex;gap:2px;margin:0 -8px}
-.more .btn{color:var(--bn-ink-3);padding:0 8px}
+.acting{background:var(--bn-danger-tint);box-shadow:0 0 0 6px var(--bn-danger-tint)}
+.links{display:flex;gap:2px;margin:0 -8px}
+.links .btn{color:var(--bn-ink-3);padding:0 8px}
 
 /* the one thing that may stand over a card */
-.confirm{z-index:41;border-color:var(--bn-danger)}
-.confirm .tail{border-color:var(--bn-danger)}
+.confirm{--tc:var(--bn-danger);z-index:41;box-shadow:var(--danger-shadow)}
 .strip{display:flex;gap:6px;align-items:center}
-.strip img{width:44px;height:61px;border-radius:4px}
-.strip span{font:600 16px var(--bn-font-mono);color:var(--bn-ink-3);margin-left:6px}
-.big{font:700 var(--bn-fs-3xl) var(--bn-font-mono);letter-spacing:-.02em}
-.big small{font:500 14px var(--bn-font-ui);color:var(--bn-ink-3);letter-spacing:0;margin-left:8px}
+.strip img{width:52px;height:73px;border-radius:5px}
+.strip span{font:700 18px var(--bn-font-mono);color:var(--bn-ink-3);margin-left:6px}
+.big{display:flex;align-items:baseline;gap:10px;white-space:nowrap;font:800 var(--bn-fs-5xl)/1 var(--bn-font-display);letter-spacing:-.02em}
+.big small{font:600 var(--bn-fs-lg) var(--bn-font-ui);color:var(--bn-ink-2);letter-spacing:0}
+.lst{display:flex;flex-direction:column}
+.lst .l{flex:none;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:10px;align-items:center;height:48px;border-top:1px solid var(--bn-line);white-space:nowrap}
+.lst img{width:30px;height:42px;border-radius:3px}
+.lst b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.lst span{display:block;font-size:13px;color:var(--bn-ink-3);overflow:hidden;text-overflow:ellipsis}
+.lst .r{font:700 18px var(--bn-font-mono);color:var(--bn-ink)}
 
 /* Hold */
+.holdwho{display:flex;gap:14px;align-items:center}
+.holdwho img{width:84px;height:117px;border-radius:6px;flex:none}
+.holdwho p{font-size:13px;color:var(--bn-ink-3)}
+.holdwho strong{display:block;font:800 var(--bn-fs-xl)/1.25 var(--bn-font-display);margin:8px 0 4px}
 .reasons{display:grid;grid-template-columns:1fr 1fr;gap:var(--bn-2)}
 .reasons .btn{justify-content:space-between;height:40px;padding:0 10px 0 14px}
 .reasons .btn kbd{margin-right:0}
-.reasons .btn[aria-pressed='true']{background:var(--bn-accent-tint-2);box-shadow:inset 0 0 0 2px var(--bn-accent)}
+.reasons .btn[aria-pressed='true']{background:var(--bn-accent-tint-2);box-shadow:inset 0 0 0 2px var(--bn-accent)!important}
 .two{display:grid;grid-template-columns:112px 1fr;gap:var(--bn-2)}
 
-/* the list behind a count */
-.find{margin-left:auto;width:260px;height:var(--bn-control-h)}
-.fh .find+.x{margin-left:0}
-.chips{display:flex;gap:6px;padding:0 20px 10px;flex:none;flex-wrap:wrap}
+/* the list behind a count: the focused card large, the list beside it */
+.fh.lh{padding:12px 12px 10px 20px;gap:18px}
+.find{width:330px;flex:none;height:var(--bn-control-h)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{height:var(--bn-control-h-sm);padding:0 12px;border-radius:var(--bn-r-full);border:0;background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);font-size:13px;font-weight:600;color:var(--bn-ink-2);display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
+:root:not([data-theme='dark']) .chip{box-shadow:0 0 0 1px var(--bn-line-strong)}
 .chip b{font:600 13px var(--bn-font-mono)}
 .chip[aria-pressed='true']{background:var(--bn-accent-tint-2);color:var(--bn-ink);box-shadow:inset 0 0 0 1px var(--bn-accent)}
-.gridhead,.grid{display:grid;grid-template-columns:1fr 1fr;column-gap:20px}
-.cells{display:grid;grid-template-columns:40px minmax(0,1fr) 68px 26px 32px;column-gap:10px;align-items:center;white-space:nowrap}
-.gridhead{padding:0 20px 4px;border-bottom:1px solid var(--bn-line);flex:none}
+.lb{display:flex;gap:18px;padding:0 20px;min-height:0;flex:1;overflow:hidden}
+.pv{width:330px;flex:none;display:flex;flex-direction:column;gap:8px;padding-bottom:12px;min-height:0}
+.pv img{width:330px;height:461px;border-radius:14px;box-shadow:0 16px 44px -14px rgba(0,0,0,.6)}
+.pv h4{font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);letter-spacing:-.01em;margin-top:4px}
+.pv .set{font-size:var(--bn-fs-base);color:var(--bn-ink-3)}
+.pv .at{display:flex;gap:16px;align-items:baseline;font-size:var(--bn-fs-xl);font-weight:700;white-space:nowrap}
+.pv .at span{color:var(--bn-ink-3);font-weight:500}
+.pv .at b{font:700 var(--bn-fs-2xl) var(--bn-font-mono);color:var(--bn-ink);margin-left:6px}
+.pv .nbs{font-size:13px;color:var(--bn-ink-3)}
+.pv .btn{align-self:flex-start;margin-top:2px}
+.lw{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.cols{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));column-gap:18px;align-items:start}
+.cells{display:grid;grid-template-columns:38px minmax(0,1fr) 104px 28px 42px;column-gap:8px;align-items:center;white-space:nowrap}
+.lockhead{display:flex;align-items:center;justify-content:center;gap:4px}
+.gridhead{flex:none;border-bottom:1px solid var(--bn-line);padding-bottom:4px}
 .gridhead .cells{padding:0 8px;font-size:13px;font-weight:600;color:var(--bn-ink-3)}
 .cells .r{text-align:right}
-.listbody.more-below{-webkit-mask:linear-gradient(#000 calc(100% - 36px),transparent);mask:linear-gradient(#000 calc(100% - 36px),transparent)}
-.listbody{overflow:auto;padding:0 20px 8px;min-height:0;overscroll-behavior:contain}
-.reason{position:sticky;top:0;z-index:2;background:var(--card-bg);padding:5px 8px 2px;font-size:14px;font-weight:700;display:flex;gap:10px}
+.lw .view{scrollbar-width:thin}
+.reason{position:sticky;top:0;z-index:2;background:var(--card-bg);display:flex;gap:10px;align-items:flex-end;height:30px;padding:0 8px 4px;font-size:14px;font-weight:700;white-space:nowrap}
 .reason b{font:600 14px var(--bn-font-mono);color:var(--bn-ink-3)}
-.rowc{border:0;background:transparent;text-align:left;height:56px;padding:0 8px;border-radius:var(--bn-r);content-visibility:auto;contain-intrinsic-size:56px}
+.rowc{border:0;background:transparent;text-align:left;height:56px;width:100%;padding:0 8px;border-radius:var(--bn-r)}
 .rowc:hover{background:var(--bn-hover)}
-.rowc:focus-visible{background:var(--bn-accent-tint);outline-offset:-2px}
+.rowc[aria-current]{background:var(--bn-accent-tint-2);box-shadow:inset 0 0 0 2px var(--bn-accent)}
+.rowc:focus-visible{outline-offset:-2px}
 .rowc img{width:38px;height:53px;border-radius:4px}
 .rowc .t{min-width:0}
 .rowc .t b{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .rowc .t span{display:block;font-size:13px;color:var(--bn-ink-3);overflow:hidden;text-overflow:ellipsis}
-.rowc .bx{font-size:13px;color:var(--bn-ink-2);font-weight:600}
-.rowc .at{font:600 18px var(--bn-font-mono);text-align:right}
-.listfoot{justify-content:flex-start;align-items:center;gap:14px;font-size:13px;color:var(--bn-ink-3);padding:8px 20px}
+.rowc .bx{font-size:var(--bn-fs-xl);font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.rowc .at{font:700 18px var(--bn-font-mono);text-align:right}
+.lw .more{margin-top:2px}
+.lw .scroller .reason{height:56px;align-items:flex-end;padding-bottom:8px}
+.listfoot{justify-content:flex-start;align-items:center;gap:18px;font-size:13px;color:var(--bn-ink-3);padding:9px 20px}
+.listfoot span{display:flex;gap:6px;align-items:center}
 .listfoot .count{margin-left:auto;font-family:var(--bn-font-mono)}
-
-.rail .foot p{margin-top:14px}
 
 @media (max-width:900px){
   .page{padding:12px 12px 0}
   .col{width:236px}
-  .search{width:190px}
+  .search{width:150px}.search.wide{width:188px}.stat{padding:0 9px;gap:6px}.stat b{font-size:18px}
   .hero{width:220px;height:307px}
   .pane-head .fig,.pane-head .meta{display:none}
   .copy{grid-template-columns:minmax(0,1fr);padding:10px 12px}.copy .sell{grid-column:1;grid-row:auto;justify-self:start}
-  .copy .where{white-space:normal;line-height:1.3}.copy .nb{white-space:normal}
+  .copy .where{white-space:normal;line-height:1.3}.copy .nb{white-space:normal;grid-row:2}.copy .ruler{grid-row:3}.copy .sell{grid-row:4}
   .li .s{display:none}
   .btn{--h:42px}.btn-sm{--h:40px}.btn-lg{--h:46px}.li{height:46px}
-  .L{width:calc(100vw - 16px)}
-  .gridhead,.grid{grid-template-columns:1fr}
-  .gridhead .cells+.cells{display:none}
-  .find{width:180px}
-  kbd,.listfoot .keys{display:none}
+  kbd{display:none}
+  .gauge{padding-left:10px;gap:8px}.gauge.run{width:auto}.gauge .when,.gauge .track{display:none}.gauge .fig{font-size:18px}.gauge .fig small{font-size:13px;margin-left:4px}
+  .find{width:220px}.fh.lh{flex-wrap:wrap;gap:8px}.fh.lh .chips{order:3;width:100%}
+  .pv{width:220px}.pv img{width:220px;height:307px}.pv .at{flex-wrap:wrap;gap:4px 12px}
+  .cells{grid-template-columns:minmax(0,1fr) 108px 26px 38px}
+  .rowc img,.cells>:first-child{display:none}
+  .listfoot .keys{display:none}
   .stage{width:300px}.stage img{width:260px}.answer{width:100%}
   .tr{grid-template-columns:40px minmax(0,1fr) 80px 100px 44px;gap:10px}.tr>:nth-child(3),.tr>:nth-child(5),.tr>:nth-child(6){display:none}
   .titlebar .sum{font-size:13px;gap:10px}
   .toolbar .hide-narrow{display:none}
-  .band{flex-wrap:wrap}
+  .titlebar{align-items:center}
 }
 </style>
 </head>
@@ -348,6 +406,9 @@ const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pic = (p) => `real-cards/photos/${p}.jpg`;
 const money = (n) => '$' + Number(n).toFixed(2);
+const thousands = (n) => n.toLocaleString('en-US');
+const setName = (s) => esc(s.replace(/^[A-Z0-9]+: /, ''));
+const narrow = () => window.innerWidth <= 900;
 
 /* ---- icons ---- */
 const I = {
@@ -359,28 +420,41 @@ const I = {
   plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6L6 18', filter: 'M4 5h16l-6 7v6l-4 2v-8z',
   hand: 'M7 12V6a1.5 1.5 0 013 0v5V4.500a1.500 1.500 0 013 0V11V6a1.500 1.500 0 013 0v7V9a1.500 1.500 0 013 0v5c0 4-3 7-7 7-3 0-5-2-7-6l-1-3c1-1 2-1 3 1z',
   search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4', cash: 'M3 7h18v10H3zM12 14.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5M6 10v.01M18 14v.01',
-  lock: 'M6 11h12v9H6zM9 11V8a3 3 0 016 0v3', gear: 'M12 15a3 3 0 100-6 3 3 0 000 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100',
+  lock: 'M6 11h12v9H6zM9 11V8a3 3 0 016 0', gear: 'M12 15a3 3 0 100-6 3 3 0 000 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100',
   refresh: 'M20 12a8 8 0 11-2.500-5.800M20 4v4h-4', key: 'M15 4a5 5 0 11-4.600 7L4 17.500V20h3v-2h2v-2h2l1.500-1.600A5 5 0 0115 4zM16 8h.01',
+  back: 'M19 12H5M11 6l-6 6 6 6', down: 'M12 5v14M6 13l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6',
 };
 const ico = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[n]}"/></svg>`;
+/* a held row's lock is shut and solid: the open one is the act, this one is the state */
+const lockShut = '<svg class="i solid" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M6 11h12v9H6z"/><path d="M9 11V8a3 3 0 016 0v3"/></svg>';
 const xBtn = () => `<button class="btn btn-ghost btn-sm x" data-act="close" aria-label="Close"><kbd>esc</kbd>${ico('x')}</button>`;
 
 /* ---- invented order, sign-in and storage figures: one home, the same in every state ---- */
 const FIG = { lastFetch: '2 h ago', oldOrders: 29, oldBefore: 'Dec 13', total: 58, newOrders: 12, newCards: 19, cancelledCards: 1,
-  sold: 163, soldMB: 148, listedHeld: 38 };
+  sold: 163, soldMB: 148, countAge: '2 h ago', readRate: 0.0006 };
 const NEW_BY = [[0, 2], [1, 1], [2, 3], [4, 1], [6, 2], [8, 1], [9, 4], [12, 1], [15, 1], [18, 1], [21, 1], [23, 1]];
 const CHANGED = [[3, 'Cancelled, 1 card off'], [5, 'Shipped at TCGplayer'], [7, 'New address']];
 
 /* ---- every physical card in the data, once ---- */
 const PLACES = (() => {
   const seen = new Map();
-  const add = (c, p) => { const k = `${p.box}|${p.section}|${p.card}`; if (!seen.has(k)) seen.set(k, { name: c.name, number: c.number, set: c.set, box: p.box, section: p.section, card: p.card, photo: p.cut ? c.photo : p.photo }); };
+  const add = (c, p) => { const k = `${p.box}|${p.section}|${p.card}`; if (!seen.has(k)) seen.set(k, { name: c.name, number: c.number, set: c.set, foil: c.foil, market: c.market, box: p.box, section: p.section, card: p.card, of: p.of, back: p.back, front: p.front, photo: p.cut ? c.photo : p.photo }); };
   PULL.cards.forEach((c) => c.places.forEach((p) => add(c, p)));
   STOCK.copies.forEach((p) => add(STOCK.card, p));
   STOCK.many.copies.forEach((p) => add(STOCK.many.card, p));
   STOCK.prints.forEach((n) => n.prints.forEach((c) => c.copies.forEach((p) => add(c, p))));
   return [...seen.values()];
 })();
+/* what Release would let go in WB1 R3: each listing, its copies there, and the boxes that cover the rest */
+const LISTED = PRICES.rows.map((r) => {
+  const all = PLACES.filter((p) => p.name === r.name && p.number === r.number);
+  const here = all.filter((p) => p.box === 'WB1 R3').length;
+  const also = {};
+  all.filter((p) => p.box !== 'WB1 R3').forEach((p) => { also[p.box] = (also[p.box] || 0) + 1; });
+  return { name: r.name, number: r.number, photo: r.photo, n: Math.min(r.live, here), also: Object.entries(also) };
+}).filter((l) => l.n > 0);
+const listedCards = LISTED.reduce((a, l) => a + l.n, 0);
+
 const REASONS = [
   { key: 'close', title: 'Two printings too close to call', short: 'Too Close' },
   { key: 'weak', title: 'A weak match', short: 'Weak Match' },
@@ -398,13 +472,20 @@ function reviewCards(n) {
 }
 
 /* ======== state that outlives a card ======== */
-const app = {
-  screen: 'orders', buyer: 0, count: 17, fetched: false,
-  job: null,            /* {done, total, timer} while the fetch runs */
-  answer: false,        /* the answer is in and not yet read */
-  signedOut: false, held: new Set(),
-  draft: { paste: '', statuses: false, showPaste: false, name: 'WB1 R3', moveSec: '13', moveTo: 'WB1 R4', find: '', chip: 'all', scroll: 0, hold: {} },
-};
+const app = {};
+function reset() {
+  Object.assign(app, {
+    screen: 'orders', buyer: 0, count: 17, fetched: false, walk: false,
+    job: null,            /* {done, total, timer} while the fetch runs */
+    answer: false,        /* the last fetch answered: readable until the next fetch */
+    looked: false,        /* he asked to see it */
+    showAll: false, lit: false,
+    signedOut: false, stood: false, reclaimed: false, released: false, added: false, boxGone: false, boxName: null,
+    held: new Map(), lastHeld: null, look: null,
+    draft: { paste: '', statuses: false, showPaste: false, name: 'WB1 R3', moveSec: '13', moveTo: 'WB1 R4', find: '', chip: 'all', scroll: 0, sel: 0, hold: {} },
+  });
+}
+reset();
 
 /* ======== screens ======== */
 const NAV = [['home', 'Home'], null, ['camera', 'Capture'], ['review', 'Review'], ['tag', 'Pricing'], null, ['cart', 'Orders'], ['truck', 'Shipping'], ['dollar', 'Sales'], null, ['box', 'Inventory'], ['grid', 'Codes'], ['layers', 'Slabs']];
@@ -416,7 +497,7 @@ function rail() {
     let extra = '';
     if (n[1] === 'Orders' && app.screen !== 'orders') {
       if (app.job) extra = `<span class="ring" style="--p:${Math.round(app.job.done / app.job.total * 100)}"></span>`;
-      else if (app.answer) extra = `<span class="badge">${FIG.newOrders}</span>`;
+      else if (app.answer && !app.looked) extra = `<span class="badge">${FIG.newOrders}</span>`;
     }
     return `<button class="nav" data-nav="${n[1]}" title="${n[1]}" aria-label="${n[1]}"${n[1] === cur ? ' aria-current="page"' : ''}>${ico(n[0])}${extra}</button>`;
   }).join('') + `<div class="foot">Sample<br>data<p title="Designer kind: directed. Direction: a card that floats at the press.">Directed:<br>a card<br>at the<br>press</p></div>`;
@@ -427,22 +508,51 @@ function buyerRows() {
   return PULL.buyers.map((b, i) => {
     const add = app.fetched ? (NEW_BY.find((x) => x[0] === i) || [0, 0])[1] : 0;
     const off = app.fetched && i === 3 ? FIG.cancelledCards : 0;
-    return `<button class="li" data-buyer="${i}" aria-selected="${i === app.buyer}"><span class="n">${esc(b.name)}</span>${add ? '<span class="dot" title="New cards"></span>' : ''}<span class="s">${b.ship}</span><span class="c">${b.inBoxes + add - off}</span></button>`;
+    if (app.walk && !add) return '';
+    return `<button class="li" data-buyer="${i}" aria-selected="${i === app.buyer}"><span class="n">${esc(b.name)}</span>${add ? '<span class="dot" title="New cards"></span>' : ''}<span class="s">${b.ship}</span><span class="c">${app.walk ? add : b.inBoxes + add - off}</span></button>`;
   }).join('');
 }
-function copyRow(p, label) {
-  const at = Math.round((p.card - 1) / Math.max(1, p.of - 1) * 100);
-  return `<div class="copy">
-    <div class="where">${esc(p.box)} <span>Section</span> ${p.section} <span>Card</span> ${p.card} <span>of ${p.of}</span></div>
+
+/* What the bar says beside Add Orders. One size in every state, so nothing moves and nothing grows. */
+function readout() {
+  if (app.job) {
+    const pct = app.job.done / app.job.total * 100;
+    return `<div class="gauge run" role="status"><strong><span class="word">Fetching </span><span class="num">${app.job.done}</span> of <span class="num">${app.job.total}</span></strong><span class="track"><i style="width:${pct}%"></i></span><button class="btn btn-sm" data-act="stop">Stop<kbd>⌘.</kbd></button></div>`;
+  }
+  if (app.stood) return `<div class="gauge" role="status"><strong><span class="num">${FIG.oldOrders}</span> Stood Down</strong><button class="btn btn-sm" data-act="unstand">Undo<kbd>U</kbd></button></div>`;
+  if (app.answer) return `<div class="gauge${app.lit ? ' lit' : ''}" role="status"><span class="fig new">${FIG.newOrders}<small>New</small></span><span class="fig chg">${CHANGED.length}<small>Changed</small></span><span class="sub when">just now</span><button class="btn btn-sm" data-act="show">Show<kbd>A</kbd></button></div>`;
+  return `<span class="ago">Fetched ${FIG.lastFetch}</span>`;
+}
+function paintReadout() {
+  const el = $('#readout'); if (!el) return;
+  const had = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  el.innerHTML = readout();
+  el.style.visibility = open && open.key === 'add' && !app.job ? 'hidden' : '';
+  app.lit = false;
+  if (had) $(`[data-act="${had}"]`, el)?.focus({ preventScroll: true });
+}
+
+const neighbors = (p) => {
+  const b = p.back && `<b>${esc(p.back.name)}</b>`, f = p.front && `<b>${esc(p.front.name)}</b>`;
+  if (b && f) return `Behind ${b}, before ${f}`;
+  if (f) return `At the <b>Back</b>, before ${f}`;
+  if (b) return `Behind ${b}, at the <b>Front</b>`;
+  return 'Alone in its section';
+};
+function copyRow(p, here) {
+  const at = p.of ? Math.round((p.card - 1) / Math.max(1, p.of - 1) * 100) : 0;
+  return `<div class="copy${here ? ' here' : ''}">
+    <div class="where">${esc(p.box)} <span>Section</span> ${p.section} <span>Card</span> ${p.card}${p.of ? ` <span>of ${p.of}</span>` : ''}</div>
     <button class="btn btn-tint sell">${ico('cash')}Mark Sold</button>
-    <div class="nb">Behind <b>${p.back ? esc(p.back.name) : 'nothing'}</b>, before <b>${p.front ? esc(p.front.name) : 'nothing'}</b></div>
+    <div class="nb">${neighbors(p)}</div>
     <div class="ruler" title="Back to Front"><i style="left:calc(${at}% - 2px)"></i></div></div>`;
 }
-function cardPane(c, copies, figs) {
+const scroller = (inner, noun, cls = '') => `<div class="scroller" data-noun="${noun}"><div class="view ${cls}">${inner}</div><button class="more" data-more hidden></button></div>`;
+function cardPane(c, copies, figs, here) {
   return `<section class="panel pane">
-    <div class="pane-head"><div style="min-width:0"><h2>${esc(c.name)}</h2><div class="meta">${c.number} ${esc(c.set)} ${c.foil ? 'Foil' : ''}</div></div>
+    <div class="pane-head"><div style="min-width:0"><h2>${esc(c.name)}</h2><div class="meta">${c.number} ${setName(c.set)} ${c.foil ? 'Foil' : ''}</div></div>
       <div class="fig">${figs}</div></div>
-    <div class="pane-body"><img class="hero" src="${pic(c.photo)}" alt="${esc(c.name)}"><div class="copies">${copies.map((p) => copyRow(p)).join('')}</div></div></section>`;
+    <div class="pane-body"><img class="hero" src="${pic(c.photo)}" alt="${esc(c.name)}">${scroller(copies.map((p, i) => copyRow(p, here && i === 0)).join(''), 'Copies', 'copies')}</div></section>`;
 }
 
 const SCREENS = {
@@ -451,124 +561,159 @@ const SCREENS = {
     const mine = PULL.cards.filter((c) => c.for.some((f) => f.buyer === b.name));
     const c = mine.slice().sort((x, y) => y.places.length - x.places.length).find((x) => x.places.length >= 3) || mine[0];
     const take = c.for.find((f) => f.buyer === b.name).qty;
-    return `<div class="titlebar"><h1>Orders</h1><div class="sum"><span><b>${toPick()}</b>to pick</span><span><b>${PULL.counts.buyers}</b>buyers</span><span><b>${PULL.counts.notInBoxes}</b>not in boxes</span></div></div>
+    return `<div class="titlebar"><h1>Orders</h1><div class="sum">${app.walk ? `<span><b>${FIG.newCards}</b>new to walk</span>` : ''}<span><b id="topick">${toPick()}</b>to pick</span><span><b>${PULL.counts.buyers}</b>buyers</span><span><b>${PULL.counts.notInBoxes}</b>not in boxes</span></div></div>
       <div class="toolbar" id="orderbar">
         <div class="search">${ico('search')}Buyer or order<kbd>/</kbd></div>
-        <button class="btn press" id="add" data-press="add" aria-haspopup="dialog">${ico('plus')}Add Orders<kbd>A</kbd></button>
         <button class="btn hide-narrow">${ico('hand')}Cards to Pull</button>
         <button class="btn">${ico('filter')}Filters</button>
+        <button class="btn press" id="add" data-press="add" aria-haspopup="dialog">${ico('plus')}Add Orders<kbd>A</kbd></button>
+        <div class="readout" id="readout">${readout()}</div>
         <span class="spacer"></span>
-        <button class="btn btn-primary">Start Walk</button>
+        ${app.walk ? '<button class="btn btn-primary" data-act="endwalk">End Walk</button>' : '<button class="btn btn-primary">Start Walk</button>'}
       </div>
-      <div class="split"><div class="col"><div class="panel list" id="buyers" style="flex:1;min-height:0">${buyerRows()}</div></div>
+      <div class="split"><div class="col"><div class="panel list" style="flex:1">${scroller(buyerRows(), 'Buyers', 'buyers')}</div></div>
         ${cardPane(c, c.places, `<div><b>${take}</b>to pick for ${esc(b.name.split(' ')[0])}</div><div><b>${c.places.length}</b>on hand</div><div><b class="money">${money(c.market)}</b>market</div>`)}</div>`;
   },
   inventory() {
-    const box = STOCK.boxes.find((x) => x.name === 'WB1 R3');
-    const c = { ...STOCK.card, photo: '4/63' };   /* a copy whose photo kept all four edges */
-    const copies = STOCK.copies.slice().sort((a, z) => (z.box === 'WB1 R3') - (a.box === 'WB1 R3'));
-    return `<div class="titlebar"><h1>Inventory</h1></div>
+    const look = app.look;
+    const boxName = look ? look.box : app.boxGone ? 'WB1 R4' : 'WB1 R3';
+    const r3 = boxName === 'WB1 R3';
+    const box = STOCK.boxes.find((x) => x.name === boxName);
+    const boxes = STOCK.boxes.filter((x) => !(app.boxGone && x.name === 'WB1 R3'));
+    let c, copies, figs;
+    if (look) {
+      c = look;
+      copies = [look, ...PLACES.filter((p) => p !== look && p.name === look.name && p.number === look.number)];
+      const row = PRICES.rows.find((x) => x.name === look.name && x.number === look.number);
+      figs = `<div><b>${copies.length}</b>on hand</div>${row ? `<div><b>${row.live}</b>live</div>` : ''}<div><b class="money">${money(look.market)}</b>market</div>`;
+    } else {
+      c = { ...STOCK.card, photo: '4/63' };   /* a copy whose photo kept all four edges */
+      copies = STOCK.copies.filter((p) => !(app.boxGone && p.box === 'WB1 R3')).sort((a, z) => (z.box === 'WB1 R3') - (a.box === 'WB1 R3'));
+      figs = `<div><b>${app.boxGone ? copies.length : c.onHand}</b>on hand</div><div><b>${c.live}</b>live</div><div><b class="money">${money(c.market)}</b>market</div>`;
+    }
+    const name = r3 ? app.boxName || box.name : box.name;
+    const secs = box.sections.map((s) => `<div class="sec"><span>Section ${s.n}</span><span>${s.cards}</span></div>`).join('') + (r3 && app.added ? '<div class="sec"><span>Section 14</span><span>0</span></div>' : '');
+    return `<div class="titlebar"><h1>Inventory</h1>${look ? `<button class="btn btn-sm back" data-act="backlist">${ico('back')}${app.count} Waiting<kbd>esc</kbd></button>` : ''}</div>
       <div class="split"><div class="col" id="boxcol">
-        <div class="panel list boxes">${STOCK.boxes.map((x) => `<button class="li" aria-selected="${x.name === 'WB1 R3'}"><span class="n">${esc(x.name)}</span><span class="c" style="width:5ch">${x.cards}</span></button>`).join('')}</div>
+        <div class="panel list boxes">${boxes.map((x) => `<button class="li" aria-selected="${x.name === boxName}"><span class="n">${esc(x.name === 'WB1 R3' ? app.boxName || x.name : x.name)}</span><span class="c" style="width:5ch">${x.cards}</span></button>`).join('')}</div>
         <div class="panel boxpanel">
-          <div class="boxhead" id="boxhead"><h2>${esc(app.boxName || box.name)}</h2><button class="btn btn-sm press" id="manage" data-press="manage" aria-haspopup="dialog">${ico('gear')}Manage<kbd>M</kbd></button></div>
-          <div class="boxfig"><span><b>${box.cards}</b>on hand</span><span><b>${FIG.sold}</b>sold</span></div>
-          <div class="secs">${box.sections.map((s) => `<div class="sec"><span>Section ${s.n}</span><span>${s.cards}</span></div>`).join('')}${app.added ? `<div class="sec"><span>Section 14</span><span>0</span></div>` : ''}</div>
+          ${app.boxGone ? '<div class="gone" tabindex="-1" id="gone">WB1 R3 is gone. There is no undo.</div>' : ''}
+          <div class="boxhead" id="boxhead"><h2>${esc(name)}</h2>${r3 ? `<button class="btn btn-sm press" id="manage" data-press="manage" aria-haspopup="dialog">${ico('gear')}Manage<kbd>M</kbd></button>` : ''}</div>
+          <div class="boxfig"><span><b>${box.cards}</b>on hand</span>${r3 ? `<span><b>${FIG.sold}</b>sold</span>` : ''}</div>
+          ${scroller(secs, 'Sections', 'secs')}
         </div></div>
-        ${cardPane(c, copies, `<div><b>${c.onHand}</b>on hand</div><div><b>${c.live}</b>live</div><div><b class="money">${money(c.market)}</b>market</div>`)}</div>`;
+        ${cardPane(c, copies, figs, !!look)}</div>`;
   },
   review() {
     const ph = PLACES.find((p) => p.name === 'Switcheroo') || PLACES[0];
-    return `<div class="titlebar"><h1>Review</h1></div>
+    const acts = `<button class="btn btn-primary">Read ${app.count}, <span class="num">~${money(app.count * FIG.readRate)}</span></button><button class="btn">${ico('camera')}Capture</button>`;
+    return `<div class="titlebar"><h1>Review</h1>${narrow() ? `<span class="spacer" style="flex:1"></span>${acts}` : ''}</div>
       <div class="panel band" id="band">
         <span class="stat"><b>0</b>Matched Free</span>
-        <button class="stat press" id="behind" data-press="behind" aria-haspopup="dialog"><b>${app.count}</b>Waiting for a Paid Look</button>
+        <button class="stat press" id="behind" data-press="behind" aria-haspopup="dialog"><b>${app.count}</b>Waiting for a Paid Look<kbd>W</kbd></button>
         <span class="stat"><b>0</b>Not Looked at Yet</span>
         <span class="stat"><b>38</b>Waiting for You</span>
-        <span class="spacer"></span>
-        <button class="btn btn-primary">Read ${app.count}, about <span class="num">${app.count === 17 ? '$0.01' : '$0.05'}</span></button>
-        <button class="btn">${ico('camera')}Capture</button>
+        ${narrow() ? '' : `<span class="spacer"></span>${acts}`}
       </div>
-      <div class="review"><div class="stage"><img src="${pic(ph.photo)}" alt="${esc(ph.name)}"></div>
+      <div class="review"><div class="stage" id="stage"><img src="${pic(ph.photo)}" alt="${esc(ph.name)}"></div>
         <div class="ask"><h2>Which set is it from?</h2>
           <div class="panel answer"><kbd>1</kbd><div><b>${esc(ph.name)}</b><small>Spiritforged ${ph.number}</small></div><span class="m">$5.62</span></div>
           <div class="panel answer"><kbd>2</kbd><div><b>${esc(ph.name)}</b><small>Judge Promotional Cards ${ph.number}</small></div><span class="m">$41.10</span></div>
           <div class="toolbar"><button class="btn btn-ghost">Skip<kbd>S</kbd></button><button class="btn btn-ghost">Search<kbd>L</kbd></button></div></div></div>`;
   },
   pricing() {
-    return `<div class="titlebar"><h1>Pricing</h1><div class="sum"><span><b>${PRICES.counts.copiesReady.toLocaleString('en-US')}</b>copies ready</span><span><b>${PRICES.counts.needYou}</b>need you</span></div></div>
-      <div class="toolbar"><div class="search">${ico('search')}Name, set, number<kbd>/</kbd></div><button class="btn">${ico('filter')}Filters</button><span class="spacer"></span><button class="btn btn-primary">Send ${PRICES.counts.copiesReady.toLocaleString('en-US')} Copies</button></div>
+    const send = PRICES.counts.copiesReady - priceRows().filter((r) => app.held.has(r.id)).reduce((a, r) => a + r.add, 0);
+    return `<div class="titlebar"><h1>Pricing</h1><div class="sum"><span><b>${thousands(send)}</b>copies ready</span><span><b>${PRICES.counts.needYou}</b>need you</span></div></div>
+      <div class="toolbar"><div class="search wide">${ico('search')}Name, set, number<kbd>/</kbd></div><button class="btn">${ico('filter')}Filters</button><span class="spacer"></span><button class="btn btn-primary" id="send">Send ${thousands(send)} Copies</button></div>
       <div class="panel table" id="table">
-        <div class="tr th"><span></span><span>Card</span><span>60 Days</span><span style="text-align:right">Market</span><span style="text-align:right">Lowest</span><span style="text-align:right">Live</span><span>Price</span><span></span></div>
-        ${priceRows().map((r) => `<div class="tr${app.held.has(r.id) ? ' held' : ''}" data-row="${r.id}">
-          <img src="${pic(r.photo)}" alt=""><div class="nm"><b>${esc(r.name)}</b><span>${r.number} ${esc(r.set)}</span></div>${spark(r.trend)}
-          <span class="r" style="color:var(--bn-money)">${money(r.market)}</span><span class="r">${money(r.low)}</span><span class="r">${app.held.has(r.id) ? 0 : r.live}</span>
-          <span class="price"><i>$</i>${Number(r.next ?? r.price ?? r.market).toFixed(2)}</span>
-          <button class="btn iconbtn press" id="hold-${r.id}" data-press="hold:${r.id}" aria-haspopup="dialog" aria-label="Hold ${esc(r.name)}" title="Hold (H)">${ico('lock')}</button></div>`).join('')}
+        <div class="tr th"><span></span><span>Card</span><span>60 Days</span><span style="text-align:right">Market</span><span style="text-align:right">Lowest</span><span style="text-align:right">Live</span><span>Price</span><span class="lockhead">Hold<kbd>H</kbd></span></div>
+        ${scroller(priceRows().map(priceRow).join(''), 'Rows')}
       </div>`;
   },
 };
-const spark = (t) => { const lo = Math.min(...t), hi = Math.max(...t), d = hi - lo || 1; return `<svg class="spark" viewBox="0 0 200 34" preserveAspectRatio="none" role="img" aria-label="Market over ${t.length} days, ${money(t[0])} to ${money(t[t.length - 1])}"><polyline points="${t.map((v, i) => `${(i / (t.length - 1) * 200).toFixed(1)},${(31 - (v - lo) / d * 28).toFixed(1)}`).join(' ')}"/></svg>`; };
-const priceRows = () => PRICES.rows.filter((r) => r.live > 0 && r.why).slice(0, 14);
-
-/* a list that goes on fades at its foot, and stops fading at its end */
-function moreBelow(el) { const b = $('#listbody', el); if (b) b.classList.toggle('more-below', b.scrollTop + b.clientHeight < b.scrollHeight - 4); }
-
-/* rows that would be cut by the window's edge are not drawn */
-function fitRows(box, sel) {
-  if (!box) return;
-  const limit = box.getBoundingClientRect().bottom - 4;
-  $$(sel, box).forEach((el) => { if (el.getBoundingClientRect().bottom > limit) el.style.display = 'none'; });
+const HOLDS = { b: 'Bullish', k: 'Keep Off', x: 'Later Batch', o: 'Other' };
+function priceRow(r) {
+  const why = app.held.get(r.id);
+  const off = why && r.live ? `<span>${r.live === 1 ? '1 live copy' : r.live + ' live copies'} came off</span>` : '';
+  return `<div class="tr${why ? ' held' : ''}" data-row="${r.id}">
+    <img loading="lazy" src="${pic(r.photo)}" alt=""><div class="nm"><b>${esc(r.name)}</b><div class="sub"><span>${r.number} ${setName(r.set)}</span>${why ? `<span class="heldtag">Held: ${esc(why)}</span>${off}<button class="btn btn-sm" data-unhold="${r.id}">Undo<kbd>U</kbd></button>` : ''}</div></div>${spark(r.trend)}
+    <span class="r" style="color:var(--bn-money)">${money(r.market)}</span><span class="r">${money(r.low)}</span><span class="r">${why ? 0 : r.live}</span>
+    <span class="price"><i>$</i>${Number(r.next ?? r.price ?? r.market).toFixed(2)}</span>
+    <button class="btn iconbtn press" id="hold-${r.id}" data-press="hold:${r.id}" aria-haspopup="dialog" aria-label="${why ? 'Held: ' + esc(why) : 'Hold ' + esc(r.name)}" title="${why ? 'Held (H)' : 'Hold (H)'}">${why ? lockShut : ico('lock')}</button></div>`;
 }
+const spark = (t) => { const lo = Math.min(...t), hi = Math.max(...t), d = hi - lo || 1; return `<svg class="spark" viewBox="0 0 200 34" preserveAspectRatio="none" role="img" aria-label="Market over ${t.length} days, ${money(t[0])} to ${money(t[t.length - 1])}"><polyline points="${t.map((v, i) => `${(i / (t.length - 1) * 200).toFixed(1)},${(31 - (v - lo) / d * 28).toFixed(1)}`).join(' ')}"/></svg>`; };
+const WHY_ROWS = PRICES.rows.filter((r) => r.why);
+const priceRows = () => WHY_ROWS;
+
+/* ---- a list that goes on shows whole rows, then how many more ---- */
+function fitList(sc) {
+  const view = $(':scope>.view', sc), more = $(':scope>.more', sc), rows = [...view.children].filter((n) => !n.classList.contains('reason'));
+  view.style.flex = 'none'; view.style.height = '0px'; more.hidden = true;
+  const avail = sc.clientHeight;
+  view.style.height = ''; view.style.flex = '';
+  if (view.scrollHeight <= avail + 1) return;
+  const ends = rows.map((r) => r.offsetTop - view.offsetTop + r.offsetHeight);
+  const end = ends.filter((y) => y <= avail - 34).pop() || ends[0];
+  view.style.flex = 'none'; view.style.height = end + 'px';
+  more.hidden = false;
+  countMore(sc);
+}
+function countMore(sc) {
+  const view = $(':scope>.view', sc), more = $(':scope>.more', sc);
+  if (more.hidden) return;
+  if (view.scrollHeight <= view.clientHeight + 1) { more.hidden = true; return; }
+  const foot = view.scrollTop + view.clientHeight;
+  const rows = $$('.li,.copy,.sec,.tr,.rowc,.l', view);
+  const left = rows.filter((n) => n.offsetTop - view.offsetTop + n.offsetHeight / 2 > foot).length;
+  more.innerHTML = left ? `${ico('down')}<span>${left} More ${sc.dataset.noun}</span>` : `${ico('up')}<span>Back to Top</span>`;
+}
+
 function render() {
   rail();
   $('#page').innerHTML = SCREENS[app.screen]();
-  fitRows($('#buyers'), '.li');
-  fitRows($('.secs'), '.sec');
-  fitRows($('.copies'), '.copy');
-  fitRows($('#table'), '.tr:not(.th)');
+  $$('#page .scroller').forEach(fitList);
   Object.keys(pressKeys()).forEach(markPress);
 }
 
 /* ======== the card at the press ======== */
-let open = null;    /* {key, el, place()} */
+let open = null;    /* {key, el} */
 let confirmEl = null;
 const pressKeys = () => ({ add: 1, manage: 1, behind: 1, ...Object.fromEntries(priceRows().map((r) => ['hold:' + r.id, 1])) });
 const pressEl = (key) => $(`[data-press="${key}"]`);
 const rowOf = (key, press) => key.startsWith('hold:') ? press.closest('.tr') : key === 'add' ? $('#orderbar') : key === 'manage' ? $('#boxhead') : $('#band');
 
-/* What a closed card leaves on its press: the run, the answer, or the words he typed. */
 function markPress(key) {
   const el = pressEl(key); if (!el) return;
-  $$('.progress,.mark,.draft', el).forEach((n) => n.remove());
+  $$('.draft', el).forEach((n) => n.remove());
   const isOpen = open && open.key === key;
   el.classList.toggle('is-open', !!isOpen);
   el.setAttribute('aria-expanded', String(!!isOpen));
-  if (key === 'add') {
-    if (app.job) el.insertAdjacentHTML('beforeend', `<span class="progress" title="Fetching ${app.job.done} of ${app.job.total}"><i style="width:${app.job.done / app.job.total * 100}%"></i></span>`);
-    else if (app.answer && !isOpen) el.insertAdjacentHTML('beforeend', `<span class="mark">${FIG.newOrders} new</span>`);
-    else if (!isOpen && app.draft.paste) el.insertAdjacentHTML('beforeend', '<span class="draft" title="Your paste is kept"></span>');
-  } else if (!isOpen && isDirty(key)) el.insertAdjacentHTML('beforeend', '<span class="draft" title="What you typed is kept"></span>');
+  if (!isOpen && isDirty(key)) el.insertAdjacentHTML('beforeend', '<span class="draft" title="What you typed is kept"></span>');
 }
 function isDirty(key) {
   if (key === 'add') return !!app.draft.paste;
-  if (key === 'manage') return app.draft.name !== (app.boxName || 'WB1 R3');
-  if (key === 'behind') return false;
+  if (key === 'manage') return !app.boxGone && app.draft.name !== (app.boxName || 'WB1 R3');
   if (key.startsWith('hold:')) { const d = app.draft.hold[key.slice(5)]; return !!(d && (d.note || d.watch)); }
   return false;
 }
 const isBusy = (key) => key === 'add' && !!app.job;
 
 /* WHERE IT STANDS. One function for every card: below the press's row, else above it, else the roomier side;
-   beside its column when the press lives in a side column. The row is never covered. */
-function place(el, press, row, side) {
+   beside its column when the press lives in a side column. The row is never covered. Then the press becomes its tab. */
+function place(el, press, row, opts = {}) {
   const W = document.documentElement.clientWidth, H = window.innerHeight, m = 12, gap = 12;
   el.style.maxHeight = (H - 2 * m) + 'px';
+  el.style.borderRadius = '';
   const p = press.getBoundingClientRect(), r = row.getBoundingClientRect();
+  if (opts.anchor) {
+    const x = opts.anchor.getBoundingClientRect().left;
+    el.style.width = (narrow() ? W - x - 8 : Math.min(opts.width, W - x - m)) + 'px';
+  }
+  if (opts.anchor) el.style.height = Math.min(H - m - (r.bottom + gap), opts.anchor.getBoundingClientRect().bottom + 4 - (r.bottom + gap)) + 'px';
   const w = el.offsetWidth; let h = el.offsetHeight;
   let left, top, edge;
-  if (side) {
-    const c = side.getBoundingClientRect();
+  if (opts.side) {
+    const c = opts.side.getBoundingClientRect();
     if (c.right + gap + w <= W - m) {
       left = c.right + gap; top = Math.max(m, Math.min(p.top - 24, H - h - m)); edge = 'left';
     }
@@ -579,15 +724,45 @@ function place(el, press, row, side) {
     else if (h <= above) edge = 'down';
     else { edge = below >= above ? 'up' : 'down'; h = Math.max(below, above); el.style.maxHeight = h + 'px'; }
     top = edge === 'up' ? r.bottom + gap : r.top - gap - h;
-    left = p.left - (el.classList.contains('L') ? 8 : 0);
-    if (left + w > W - m) left = p.right - w;
-    left = Math.max(el.classList.contains('L') && W < 900 ? 8 : m, Math.min(left, W - w - 8));
+    left = opts.anchor ? opts.anchor.getBoundingClientRect().left : opts.endAtRow ? r.right - w : p.left - 3;
+    if (left + w > W - 8) left = p.right + 3 - w;
+    left = Math.max(8, Math.min(left, W - w - 8));
+    /* a tab that nearly meets the card's side becomes that side */
+    if (Math.abs(p.left - 3 - left) < 14) left = p.left - 3;
+    if (Math.abs(p.right + 3 - (left + w)) < 14) left = p.right + 3 - w;
   }
   el.style.left = left + 'px'; el.style.top = top + 'px';
-  const tail = $('.tail', el); tail.className = 'tail ' + edge;
-  const px = p.left + p.width / 2, py = p.top + p.height / 2;
-  if (edge === 'left') { tail.style.top = Math.max(14, Math.min(py - top - 8, h - 30)) + 'px'; tail.style.left = ''; el.style.setProperty('--ox', '0px'); el.style.setProperty('--oy', (py - top) + 'px'); }
-  else { tail.style.left = Math.max(16, Math.min(px - left - 8, w - 30)) + 'px'; tail.style.top = ''; el.style.setProperty('--ox', (px - left) + 'px'); el.style.setProperty('--oy', edge === 'up' ? '0px' : '100%'); }
+  tabFor(el, press, edge, { left, top, w, h: el.offsetHeight }, opts.clone);
+}
+function tabFor(el, press, edge, c, clone) {
+  $$(':scope>.tab,:scope>.fil', el).forEach((n) => n.remove());
+  const p = press.getBoundingClientRect(), B = 2;
+  const x1 = p.left - 3, x2 = p.right + 3, y1 = p.top - 3, y2 = p.bottom + 3;
+  const box = (cls, x, y, wd, ht, extra = '') => { const n = document.createElement('i'); n.className = cls; n.style.cssText = `left:${x - c.left - B}px;top:${y - c.top - B}px;${wd ? `width:${wd}px;height:${ht}px;` : ''}${extra}`; el.appendChild(n); return n; };
+  const fil = (x, y, at) => box('fil', x, y, 0, 0, `--at:${at}`);
+  let tab, fx, fy;
+  if (edge === 'up') {
+    fx = x1; fy = y1;
+    tab = box('tab up', x1, y1, x2 - x1, c.top + B - y1);
+    if (x1 - c.left >= 12) fil(x1 - 10, c.top - 10, '0 0'); else el.style.borderTopLeftRadius = '0';
+    if (c.left + c.w - x2 >= 12) fil(x2 - 2, c.top - 10, '100% 0'); else el.style.borderTopRightRadius = '0';
+  } else if (edge === 'down') {
+    const foot = c.top + c.h;
+    fx = x1; fy = foot - B;
+    tab = box('tab down', x1, foot - B, x2 - x1, y2 - foot + B);
+    if (x1 - c.left >= 12) fil(x1 - 10, foot - B, '0 100%'); else el.style.borderBottomLeftRadius = '0';
+    if (c.left + c.w - x2 >= 12) fil(x2 - 2, foot - B, '100% 100%'); else el.style.borderBottomRightRadius = '0';
+  } else {
+    fx = x1; fy = y1;
+    tab = box('tab left', x1, y1, c.left + B - x1, y2 - y1);
+    if (y1 - c.top >= 12) fil(c.left - 10, y1 - 10, '0 0'); else el.style.borderTopLeftRadius = '0';
+    if (c.top + c.h - y2 >= 12) fil(c.left - 10, y2 - 2, '0 100%'); else el.style.borderBottomLeftRadius = '0';
+  }
+  /* a confirm's press lives inside the card under it, so its tab carries the word */
+  if (clone) { const f = document.createElement('span'); f.className = 'face'; f.textContent = press.textContent; f.style.cssText = `left:${p.left - fx - 2}px;top:${p.top - fy - (edge === 'down' ? 0 : 2)}px;width:${p.width}px;height:${p.height}px`; tab.appendChild(f); }
+  const px = p.left + p.width / 2 - c.left;
+  el.style.setProperty('--ox', edge === 'left' ? '0px' : px + 'px');
+  el.style.setProperty('--oy', edge === 'left' ? (p.top + p.height / 2 - c.top) + 'px' : edge === 'up' ? '0px' : '100%');
 }
 
 function openCard(key, opts = {}) {
@@ -598,38 +773,41 @@ function openCard(key, opts = {}) {
   const el = document.createElement('div');
   el.setAttribute('role', 'dialog'); el.tabIndex = -1;
   document.body.appendChild(el);
-  open = { key, el, slip: false };
+  open = { key, el };
+  if (key === 'add' && app.answer && !app.job) app.looked = true;
   if (app.instant) { el.style.animation = 'none'; el.dataset.drawn = '1'; }
-  draw();
-  markPress(key);
-  if (!key.startsWith('hold:') && key !== 'add') rowOf(key, press).classList.add('row-of-press');
   if (key.startsWith('hold:')) press.closest('.tr').classList.add('row-of-press');
-  if (opts.quiet) return;                          /* an answer that arrives takes no focus */
-  const f = $('[data-focus]', el) || el;
+  if (key === 'manage') $('#boxhead').classList.add('row-of-press');
+  markPress(key);
+  draw();
+  paintReadout();
+  focusCard();
+}
+function focusCard() {
+  const f = $('[data-focus]', open.el) || open.el;
   f.focus({ preventScroll: true });
 }
 function draw() {
   const { key, el } = open;
   const kind = key.startsWith('hold:') ? 'hold' : key;
-  const held = document.activeElement && el.contains(document.activeElement) ? (document.activeElement.dataset.act || document.activeElement.dataset.in) : null;
+  const a = document.activeElement;
+  const held = a && el.contains(a) ? (a.dataset.act || a.dataset.in) : null;
   const still = el.dataset.drawn === '1';
   const c = CARDS[kind](key.slice(5));
   el.className = 'float ' + c.size;
   el.setAttribute('aria-label', c.label);
-  el.innerHTML = c.html + '<span class="tail"></span>';
+  el.style.width = ''; el.style.height = '';
+  el.innerHTML = c.html;
   if (still) el.style.animation = 'none';
   el.dataset.drawn = '1';
   const press = pressEl(key);
-  place(el, press, rowOf(key, press), key === 'manage' ? $('#boxcol') : null);
+  place(el, press, rowOf(key, press), { side: key === 'manage' ? $('#boxcol') : null, anchor: key === 'behind' ? $('#stage') : null, width: c.width, endAtRow: kind === 'hold' });
   if (c.after) c.after(el);
-  moreBelow(el);
   if (held) { const n = $(`[data-act="${held}"],[data-in="${held}"]`, el); if (n) n.focus({ preventScroll: true }); }
 }
 function closeCard(focusBack) {
   if (!open) return;
   const { key, el } = open;
-  /* an answer he never touched keeps its mark on the press; esc, the close button or a press inside reads it */
-  if (key === 'add' && el.dataset.answer && (focusBack || el.dataset.seen)) app.answer = false;
   closeConfirm(false);
   open = null;
   $$('.row-of-press').forEach((n) => n.classList.remove('row-of-press'));
@@ -637,98 +815,172 @@ function closeCard(focusBack) {
   setTimeout(() => el.remove(), 130);
   markPress(key);
   rail();
+  if (key === 'add') paintReadout();
   if (focusBack) pressEl(key)?.focus({ preventScroll: true });
 }
 
 /* ======== the four jobs drawn ======== */
-const head = (title, extra = '') => `<div class="fh"><h3>${title}</h3>${extra}${xBtn()}</div>`;
+/* the press names its card, so a card adds a title only where its press has no words */
+const head = (title) => `<div class="fh"><h3>${title}</h3>${xBtn()}</div>`;
+const quiet = (words) => `<div class="fh quiet"><span class="sub">${words}</span>${xBtn()}</div>`;
+const rareRow = () => {
+  const d = app.draft, off = app.signedOut || app.job ? ' disabled' : '';
+  const statuses = d.statuses ? `<div class="checks">${['Ready to Ship', 'Processing', 'Shipped', 'Delivered', 'Cancelled'].map((s) => `<label><input type="checkbox" checked>${s}</label>`).join('')}</div>` : '';
+  const paste = d.showPaste ? `<textarea class="input" data-in="paste" aria-label="Order text" placeholder="Paste the order text">${esc(d.paste)}</textarea>
+    <div class="line"><span class="grow sub" id="kept">${d.paste ? 'Kept until you read it' : ''}</span><button class="btn btn-sm" data-act="read"${d.paste ? '' : ' disabled title="Paste an order first"'}>Read Paste<kbd>⌘↵</kbd></button></div>` : '';
+  const old = `<div class="rule"></div><div class="line">${app.stood
+    ? `<span class="grow"><strong class="num">${FIG.oldOrders}</strong> stood down, none marked sold</span><button class="btn btn-sm" data-act="unstand">Undo<kbd>U</kbd></button>`
+    : `<span class="grow"><strong class="num">${FIG.oldOrders}</strong> orders before ${FIG.oldBefore}, none picked</span><button class="btn btn-sm" data-act="stand">Stand Down</button>`}</div>`;
+  return `<div class="rare"><button class="btn btn-ghost btn-sm" data-act="years"${off}>Fetch Two Years</button><button class="btn btn-ghost btn-sm" data-act="statuses" aria-expanded="${d.statuses}">All Statuses ▾</button><button class="btn btn-ghost btn-sm" data-act="paste" aria-expanded="${d.showPaste}">Paste<kbd>⌘V</kbd></button></div>${statuses}${paste}${old}`;
+};
 const CARDS = {
   add() {
-    const d = app.draft;
-    if (app.job) {
-      return { size: 'slip M', label: 'Fetching orders', html: `<div class="fb">
-        <div class="line"><span class="spin"></span><strong class="grow">Fetching <span class="num">${app.job.done}</span> of <span class="num">${app.job.total}</span></strong><button class="btn btn-sm" data-act="stop" data-focus>Stop</button>${xBtn().replace('btn-sm x', 'btn-sm x iconbtn').replace('<kbd>esc</kbd>', '')}</div>
-        <div class="bar"><i style="width:${app.job.done / app.job.total * 100}%"></i></div></div>` };
+    if (app.answer && app.looked && !app.job && !app.signedOut) {
+      const changed = CHANGED.map(([i, s]) => `<button class="a" data-buyer="${i}"><b>${esc(PULL.buyers[i].name)}</b><span class="what">${s}</span></button>`).join('');
+      const all = app.showAll ? `<div class="rows all">${NEW_BY.map(([i, n]) => `<button class="a" data-buyer="${i}"><b>${esc(PULL.buyers[i].name)}</b><span class="r">${n} ${n === 1 ? 'card' : 'cards'}</span></button>`).join('')}</div>` : '';
+      return { size: 'M', label: 'Add Orders, the last fetch', html: quiet('Fetched just now') + `<div class="fb">
+        <div class="figs"><span><b>${FIG.newOrders}</b>New Orders</span><span><b>${FIG.newCards}</b>Cards</span></div>
+        <div class="rows">${changed}</div>
+        <button class="btn btn-ghost btn-sm disclose" data-act="all" aria-expanded="${app.showAll}">${app.showAll ? 'Hide the ' + FIG.newOrders : 'All ' + FIG.newOrders + ' New'} ▾</button>${all}
+        <button class="btn btn-primary btn-lg btn-block" data-act="walk" data-focus>Walk ${FIG.newCards} New Cards<kbd>↵</kbd></button>
+        <button class="btn btn-block" data-act="again">${ico('refresh')}Fetch Again</button>
+        ${rareRow()}</div>` };
     }
-    if (app.answer) {
-      const rows = NEW_BY.map(([i, n]) => { const b = PULL.buyers[i]; return `<button class="a" data-buyer="${i}"><b>${esc(b.name)}</b><span>${b.ship}</span><span class="r">${n} ${n === 1 ? 'card' : 'cards'}</span></button>`; }).join('');
-      return { size: 'M', label: 'New orders', after: (el) => { el.dataset.answer = '1'; }, html:
-        head(`${FIG.newOrders} New, ${CHANGED.length} Changed`) +
-        `<div class="fb"><div class="answers">${rows}</div><div class="rule"></div>
-          <div class="answers changed">${CHANGED.map(([i, s]) => `<div class="a"><b>${esc(PULL.buyers[i].name)}</b><span>${s}</span></div>`).join('')}</div></div>
-         <div class="ff"><button class="btn btn-ghost" data-act="again">Fetch Again</button><button class="btn btn-primary" data-act="walk" data-focus>Walk ${FIG.newCards} New Cards<kbd>↵</kbd></button></div>` };
-    }
-    const signin = app.signedOut
-      ? `<div class="warnbox">${ico('key')}<span>TCGplayer signed you out</span></div>
-         <button class="btn btn-primary btn-lg btn-block" data-act="signin" data-focus>Use Chrome's Sign-in<kbd>↵</kbd></button>
-         <button class="btn btn-lg btn-block" disabled title="Sign in first">${ico('refresh')}Fetch from TCGplayer</button>`
-      : `<button class="btn btn-primary btn-lg btn-block" data-act="fetch" data-focus>${ico('refresh')}Fetch from TCGplayer<kbd>↵</kbd></button>`;
-    const statuses = d.statuses ? `<div class="checks">${['Ready to Ship', 'Processing', 'Shipped', 'Delivered', 'Cancelled'].map((s) => `<label><input type="checkbox" checked>${s}</label>`).join('')}</div>` : '';
-    const paste = d.showPaste ? `<textarea class="input" data-in="paste" aria-label="Order text" placeholder="Paste the order text">${esc(d.paste)}</textarea>
-      <div class="line"><span class="grow sub">${d.paste ? 'Kept until you read it' : ''}</span><button class="btn btn-sm" data-act="read"${d.paste ? '' : ' disabled title="Paste an order first"'}>Read Paste<kbd>⌘↵</kbd></button></div>` : '';
-    const old = app.stood ? '' : `<div class="rule"></div><div class="line"><span class="grow"><strong class="num">${FIG.oldOrders}</strong> orders before ${FIG.oldBefore}, none picked</span><button class="btn btn-sm" data-act="stand">Stand Down</button></div>`;
-    return { size: 'M', label: 'Add Orders', html: head('Add Orders', `<span class="sub age">Fetched ${FIG.lastFetch}</span>`) + `<div class="fb">
-      ${signin}
-      <div class="rare"><button class="btn btn-ghost btn-sm" data-act="years"${app.signedOut ? ' disabled' : ''}>Fetch Two Years</button><button class="btn btn-ghost btn-sm" data-act="statuses" aria-expanded="${d.statuses}">All Statuses ▾</button><button class="btn btn-ghost btn-sm" data-act="paste" aria-expanded="${d.showPaste}">Paste<kbd>⌘V</kbd></button></div>
-      ${statuses}${paste}${old}</div>` };
+    let lead;
+    if (app.signedOut) lead = `<div class="warnbox">${ico('key')}<span>TCGplayer signed you out</span></div>
+      <button class="btn btn-primary btn-lg btn-block" data-act="signin" data-focus>Use Chrome's Sign-in<kbd>↵</kbd></button>
+      <button class="btn btn-lg btn-block" disabled title="Sign in first">${ico('refresh')}Fetch from TCGplayer</button>`;
+    else if (app.job) lead = `<button class="btn btn-lg btn-block" disabled data-act="running" title="A fetch is running">${ico('refresh')}Fetching…</button>`;
+    /* it came while this card was open: one line in the place of the press, and the card keeps its size */
+    else if (app.answer) lead = `<div class="arrived" role="status"><b>${FIG.newOrders} New</b><b class="chg">${CHANGED.length} Changed</b><button class="btn btn-primary" data-act="show" data-focus>Show<kbd>↵</kbd></button></div>`;
+    else lead = `<button class="btn btn-primary btn-lg btn-block" data-act="fetch" data-focus>${ico('refresh')}Fetch from TCGplayer<kbd>↵</kbd></button>`;
+    return { size: 'M', label: 'Add Orders', html: quiet(app.answer ? 'Fetched just now' : `Fetched ${FIG.lastFetch}`) + `<div class="fb">${lead}${rareRow()}</div>` };
   },
   manage() {
     const d = app.draft, box = STOCK.boxes.find((x) => x.name === 'WB1 R3');
     const name = app.boxName || box.name;
     const others = STOCK.boxes.filter((x) => x.name !== 'WB1 R3');
-    return { size: 'M', label: 'Manage ' + name, html: head('Manage ' + esc(name)) + `<div class="fb">
+    const asking = (w) => open && open.asking === w ? ' acting' : '';
+    const photos = box.cards + (app.reclaimed ? 0 : FIG.sold);
+    return { size: 'M', label: 'Manage ' + name, html: quiet('Box Name') + `<div class="fb">
       <div class="line"><input class="input grow" data-in="name" data-focus aria-label="Box name" value="${esc(d.name)}"><button class="btn" data-act="rename" style="width:104px"${d.name.trim() && d.name !== name ? '' : ' disabled title="Type a new name first"'}>Rename</button></div>
-      <div class="act"><strong>Add a Section</strong><span class="cost">${app.added ? 'Section 14 is in, and empty' : `Starts at card ${box.cards + 1}, moves no card`}</span>${app.added ? '<button class="btn" data-act="unsection">Undo<kbd>U</kbd></button>' : '<button class="btn" data-act="section">Add</button>'}</div>
+      <div class="act"><strong>Add a Section</strong><span class="cost">${app.added ? 'Section 14 is in, and empty' : `After Section ${box.sections.length}. Moves no card`}</span>${app.added ? '<button class="btn" data-act="unsection">Undo<kbd>U</kbd></button>' : '<button class="btn" data-act="section">Add</button>'}</div>
       <div class="rule"></div>
-      <div class="act pick"><strong>Move a Section</strong>
+      <div class="act pick${asking('move')}"><strong>Move a Section</strong>
         <select class="input" data-in="moveSec" aria-label="Section">${box.sections.map((s) => `<option value="${s.n}"${String(s.n) === d.moveSec ? ' selected' : ''}>Section ${s.n}</option>`).join('')}</select>
         <select class="input" data-in="moveTo" aria-label="To box">${others.map((x) => `<option${x.name === d.moveTo ? ' selected' : ''}>${x.name}</option>`).join('')}</select>
         <button class="btn btn-danger" data-act="c-move">Move…</button>
         <span class="cost">${box.sections.find((s) => String(s.n) === d.moveSec).cards} cards get new places. <em>No undo</em></span></div>
-      <div class="act${open && open.asking === 'photos' ? ' acting' : ''}" id="act-photos"><strong>Delete Sold Photos</strong><span class="cost">${app.reclaimed ? 'None left to delete' : `${FIG.sold} photos, frees ${FIG.soldMB} MB. <em>No undo</em>`}</span><button class="btn btn-danger" data-act="c-photos"${app.reclaimed ? ' disabled title="Already deleted"' : ''}>Delete…</button></div>
-      <div class="act" id="act-release"><strong>Release ${esc(name)}</strong><span class="cost">${app.released ? 'No card is held as listed' : `Lets go of ${FIG.listedHeld} listed cards. <em>No undo</em>`}</span><button class="btn btn-danger" data-act="c-release"${app.released ? ' disabled' : ''}>Release…</button></div>
+      <div class="act${asking('photos')}" id="act-photos" tabindex="-1"><strong>Delete Sold Photos</strong>${app.reclaimed
+        ? `<span class="cost done">${FIG.sold} photos gone. ${FIG.soldMB} MB back</span>`
+        : `<span class="cost">${FIG.sold} photos, frees ${FIG.soldMB} MB. <em>No undo</em></span><button class="btn btn-danger" data-act="c-photos">Delete…</button>`}</div>
+      <div class="act${asking('release')}" id="act-release" tabindex="-1"><strong>Release ${esc(name)}</strong>${app.released
+        ? `<span class="cost done">${listedCards} listed cards let go</span>`
+        : `<span class="cost">Lets go of ${listedCards} listed cards. <em>No undo</em></span><button class="btn btn-danger" data-act="c-release">Release…</button>`}</div>
+      <div class="act${asking('box')}"><strong>Delete ${esc(name)}</strong><span class="cost">${thousands(box.cards)} cards, ${thousands(photos)} photos. ${app.released ? '<em>No undo</em>' : 'Release it first'}</span><button class="btn btn-danger" data-act="c-box"${app.released ? '' : ' disabled title="Some cards are still listed. Release the box first."'}>Delete…</button></div>
       <div class="rule"></div>
-      <div class="more"><button class="btn btn-ghost btn-sm">Set Claims</button><button class="btn btn-ghost btn-sm">Name Sections</button><button class="btn btn-ghost btn-sm">Delete Box</button></div>
+      <div class="links"><button class="btn btn-ghost btn-sm">Set Claims</button><button class="btn btn-ghost btn-sm">Name Sections</button></div>
     </div>` };
   },
   behind() {
     const d = app.draft, groups = reviewCards(app.count);
     const q = d.find.trim().toLowerCase();
     const shown = groups.filter((g) => d.chip === 'all' || d.chip === g.key).map((g) => ({ ...g, cards: g.cards.filter((c) => !q || `${c.name} ${c.set} ${c.number} ${c.box}`.toLowerCase().includes(q)) })).filter((g) => g.cards.length);
-    const n = shown.reduce((a, g) => a + g.cards.length, 0);
+    const flat = shown.flatMap((g) => g.cards.map((c) => ({ c, g })));
+    const n = flat.length;
     const long = app.count > 30;
+    d.sel = Math.max(0, Math.min(d.sel, n - 1));
+    open.flat = flat;
+    let at = 0;
+    const row = (c) => { const i = at++; return `<button class="rowc cells" data-i="${i}"${i === d.sel ? ' aria-current="true"' : ''}><img loading="${app.count > 20 ? 'lazy' : 'eager'}" src="${pic(c.photo)}" alt=""><span class="t"><b>${esc(c.name)}</b><span>${c.number} ${setName(c.set)}</span></span><span class="bx">${esc(c.box)}</span><span class="at">${c.section}</span><span class="at">${c.card}</span></button>`; };
+    const group = (g) => `<div class="reason">${g.title}<b>${g.cards.length}</b></div>${g.cards.map(row).join('')}`;
+    /* a short list reads down two columns, a group never split; a long one is one column */
+    const two = !long && !narrow() && shown.length > 1;
+    const columns = two ? [shown.slice(0, 1), shown.slice(1)] : [shown];
     const colhead = '<div class="cells"><span></span><span>Card</span><span>Box</span><span class="r">Sec</span><span class="r">No.</span></div>';
-    return { size: 'L', label: `${app.count} waiting for a paid look`, html:
-      head(`${app.count} Waiting for a Paid Look`, `<input class="input find" data-in="find" data-focus placeholder="Name, set or box" aria-label="Find a card" value="${esc(d.find)}">`) +
+    const body = !n ? '<div class="reason">No card matches</div>' : two
+      ? `<div class="cols" style="--n:2">${columns.map((col) => `<div class="colm">${col.map(group).join('')}</div>`).join('')}</div>`
+      : shown.map(group).join('');
+    return { size: 'L', width: long ? 1048 : 1328, label: `${app.count} waiting for a paid look`, html:
+      `<div class="fh lh"><input class="input find" data-in="find" data-focus placeholder="Name, set or box" aria-label="Find a card" value="${esc(d.find)}">` +
       (long ? `<div class="chips"><button class="chip" data-chip="all" aria-pressed="${d.chip === 'all'}">All <b>${app.count}</b></button>${groups.map((g) => `<button class="chip" data-chip="${g.key}" aria-pressed="${d.chip === g.key}">${g.short} <b>${g.cards.length}</b></button>`).join('')}</div>` : '') +
-      `<div class="gridhead">${colhead}${colhead}</div>
-       <div class="listbody" id="listbody">${shown.map((g) => `<div class="reason">${g.title}<b>${g.cards.length}</b></div><div class="grid">${g.cards.map((c) => `<button class="rowc cells" data-act="goto"><img loading="${app.count > 20 ? 'lazy' : 'eager'}" src="${pic(c.photo)}" alt=""><span class="t"><b>${esc(c.name)}</b><span>${c.number} ${esc(c.set.replace(/^[A-Z0-9]+: /, ''))}</span></span><span class="bx">${esc(c.box)}</span><span class="at">${c.section}</span><span class="at">${c.card}</span></button>`).join('')}</div>`).join('') || '<div class="reason">No card matches</div>'}</div>
-       ${long ? `<div class="ff listfoot"><span class="keys"><kbd>↑</kbd><kbd>↓</kbd> move&ensp; <kbd>↵</kbd> open in Inventory</span><span class="count">${n === app.count ? `${n} cards` : `${n} of ${app.count}`}</span></div>` : ''}`,
-      after: (el) => { $('#listbody', el).scrollTop = d.scroll; } };
+      `${xBtn()}</div><div class="lb"><aside class="pv" id="pv">${n ? preview(flat[d.sel]) : ''}</aside>
+        <div class="lw"><div class="gridhead"><div class="cols" style="--n:${columns.length}">${columns.map(() => colhead).join('')}</div></div>
+        ${long || narrow() ? scroller(body, 'Cards', 'listbody') : `<div class="view listbody">${body}</div>`}</div></div>
+       <div class="ff listfoot"><span class="keys"><kbd>↑</kbd><kbd>↓</kbd>Move</span><span class="keys"><kbd>↵</kbd>Open in Inventory</span><span class="keys"><kbd>/</kbd>Find</span><span class="count">${n === app.count ? `${n} cards` : `${n} of ${app.count}`}</span></div>`,
+      after: (el) => {
+        const sc = $('.lw .scroller', el);
+        if (sc) { fitLong(sc, el); $('.view', sc).scrollTop = d.scroll; countMore(sc); }
+      } };
   },
   hold(id) {
     const r = priceRows().find((x) => x.id === id);
     const d = app.draft.hold[id] || (app.draft.hold[id] = { reason: 'b', watch: '', note: '' });
-    const reasons = [['b', 'Bullish'], ['k', 'Keep Off'], ['x', 'Later Batch'], ['o', 'Other']];
-    const live = r.live === 1 ? 'Its 1 live copy comes off.' : `Its ${r.live} live copies come off.`;
+    const who = (lead, small) => `<div class="holdwho"><img src="${pic(r.photo)}" alt="${esc(r.name)}"><div><p>${r.number} ${setName(r.set)}</p><strong>${lead}</strong><p>${small}</p></div></div>`;
     if (app.held.has(id)) {
-      return { size: 'S', label: 'Held ' + r.name, html: head('Held') + `<div class="fb"><strong>${esc(r.name)}</strong><span class="sub">No Send lists it until you release it.</span></div><div class="ff"><button class="btn" data-act="release-hold" data-focus>Release Hold</button></div>` };
+      return { size: 'S', label: 'Held ' + r.name, html: head('Held: ' + esc(app.held.get(id))) + `<div class="fb">${who(esc(r.name), 'No Send lists it until you release it.')}</div><div class="ff"><button class="btn btn-primary" data-act="release-hold" data-focus>Release Hold<kbd>↵</kbd></button></div>` };
     }
+    const live = !r.live ? 'Nothing of it is listed' : r.live === 1 ? '1 live copy comes off' : `${r.live} live copies come off`;
     return { size: 'S', label: 'Hold ' + r.name, html: head('Hold ' + esc(r.name)) + `<div class="fb">
-      <div class="sub" style="margin-top:-6px">No Send lists it until you release it.<br>${live}</div>
-      <div class="reasons" role="group" aria-label="Why">${reasons.map(([k, l]) => `<button class="btn" data-reason="${k}" data-act="r-${k}" aria-pressed="${d.reason === k}"${d.reason === k ? ' data-focus' : ''}>${l}<kbd>${k.toUpperCase()}</kbd></button>`).join('')}</div>
+      ${who(live, 'No Send lists it until you release it.')}
+      <div class="reasons" role="group" aria-label="Why">${Object.entries(HOLDS).map(([k, l]) => `<button class="btn" data-reason="${k}" data-act="r-${k}" aria-pressed="${d.reason === k}"${d.reason === k ? ' data-focus' : ''}>${l}<kbd>${k.toUpperCase()}</kbd></button>`).join('')}</div>
       <div class="two"><label class="field"><span>Alert above</span><input class="input num" data-in="watch" inputmode="decimal" placeholder="$" value="${esc(d.watch)}"></label><label class="field"><span>Your words</span><input class="input" data-in="note" placeholder="Restock coming" value="${esc(d.note)}"></label></div>
     </div><div class="ff"><button class="btn btn-ghost" data-act="cancel-hold">Cancel</button><button class="btn btn-primary" data-act="keep">${ico('lock')}Keep It Off<kbd>↵</kbd></button></div>` };
   },
 };
+/* the focused row's card, at the size it was photographed */
+function preview({ c, g }) {
+  return `<img src="${pic(c.photo)}" alt="${esc(c.name)}"><h4>${esc(c.name)}</h4>
+    <div class="set">${c.number} ${setName(c.set)}${c.foil ? ' Foil' : ''}</div>
+    <div class="at">${esc(c.box)}<span>Section<b>${c.section}</b></span><span>Card<b>${c.card}</b></span></div>
+    <div class="nbs">${neighbors(c)}</div>
+    <button class="btn" data-act="goto">Open in Inventory<kbd>↵</kbd></button>`;
+}
+function select(i, focus) {
+  if (!open || !open.flat || !open.flat[i]) return;
+  app.draft.sel = i;
+  $$('.rowc', open.el).forEach((n) => n.toggleAttribute('aria-current', Number(n.dataset.i) === i));
+  $('#pv', open.el).innerHTML = preview(open.flat[i]);
+  if (focus) $(`.rowc[data-i="${i}"]`, open.el).focus();
+}
+/* the long list ends on a whole row */
+function fitLong(sc, el) {
+  const view = $('.view', sc), more = $('.more', sc);
+  const room = window.innerHeight - 12 - view.getBoundingClientRect().top - $('.listfoot', el).offsetHeight - 34;
+  let n = Math.max(3, Math.floor(room / 56));
+  /* a group's name never stands last with none of its cards */
+  if (view.children[n - 1]?.classList.contains('reason')) n -= 1;
+  view.style.flex = 'none'; view.style.height = (n * 56) + 'px';
+  more.hidden = false;
+  el.style.top = el.style.top; /* the card keeps its place; only its foot moves */
+}
+function openLook() {
+  const c = open.flat[app.draft.sel].c;
+  closeCard(false);
+  app.screen = 'inventory'; app.look = c; render();
+  $('.back')?.focus({ preventScroll: true });
+}
+function backToList() {
+  app.screen = 'review'; app.look = null; render();
+  openCard('behind');
+  select(app.draft.sel, true);
+}
 
 /* ---- the confirm: the only card that may stand over another ---- */
+const BOX3 = () => STOCK.boxes.find((x) => x.name === 'WB1 R3');
 const CONFIRMS = {
-  photos: () => ({ title: `Delete ${FIG.sold} Photos`, go: `Delete ${FIG.sold} Photos`, body:
-    `<div class="strip">${STOCK.list.slice(1, 6).map((c) => `<img src="${pic(c.photo)}" alt="${esc(c.name)}">`).join('')}<span>+${FIG.sold - 5}</span></div>
-     <div class="big">${FIG.soldMB} MB<small>comes back</small></div><div class="sub">Sold cards stay on record.<br>Photos of cards on hand stay.</div><strong>A deleted photo cannot be taken again.</strong>` }),
-  move: () => { const s = STOCK.boxes.find((x) => x.name === 'WB1 R3').sections.find((x) => String(x.n) === app.draft.moveSec); return { title: `Move Section ${s.n}`, go: `Move ${s.cards} Cards`, body: `<div class="big">${s.cards}<small>cards to ${esc(app.draft.moveTo)}</small></div><div class="sub">Each gets a new place. Section ${s.n} in WB1 R3 stays empty.<br>This cannot be taken back.</div>` }; },
-  release: () => ({ title: 'Release WB1 R3', go: 'TCGplayer Holds None, Release', body: `<div class="big">${FIG.listedHeld}<small>listed cards let go</small></div><div class="sub">Check TCGplayer first: Banchi cannot see whether it still holds them.<br>This cannot be taken back.</div>` }),
+  photos: () => ({ size: 'S', title: `Delete ${FIG.sold} Photos`, go: `Delete ${FIG.sold} Photos`, body:
+    `<div class="strip">${STOCK.list.slice(1, 5).map((c) => `<img src="${pic(c.photo)}" alt="${esc(c.name)}">`).join('')}<span>+${FIG.sold - 4}</span></div>
+     <div class="big">${FIG.soldMB} MB<small>come back</small></div><div class="sub">Sold cards stay on record.<br>Photos of cards on hand stay.</div><strong>A deleted photo cannot be taken again.</strong>` }),
+  move: () => { const s = BOX3().sections.find((x) => String(x.n) === app.draft.moveSec); return { size: 'S', title: `Move Section ${s.n}`, go: `Move ${s.cards} Cards`, body: `<div class="big">${s.cards}<small>cards to ${esc(app.draft.moveTo)}</small></div><div class="sub">Each gets a new place. Section ${s.n} in WB1 R3 stays empty.</div><strong>This cannot be taken back.</strong>` }; },
+  release: () => ({ size: 'M', title: 'Release WB1 R3', go: 'TCGplayer Holds None, Release', body:
+    `<div class="big">${listedCards}<small>listed cards let go</small></div>
+     <div class="sub">${LISTED.length} listings, counted ${FIG.countAge}. Banchi cannot see whether TCGplayer still holds them: check there first.</div>
+     ${scroller(LISTED.map((l) => `<div class="l"><img src="${pic(l.photo)}" alt=""><div style="min-width:0"><b>${esc(l.name)}</b><span>${l.also.length ? 'Also ' + l.also.map(([b, n]) => `${b} (${n})`).join(', ') : 'In no other box'}</span></div><i class="r" style="font-style:normal">${l.n}</i></div>`).join(''), 'Listings', 'lst')}
+     <strong>This cannot be taken back.</strong>` }),
+  box: () => ({ size: 'M', title: 'Delete WB1 R3', go: `Delete WB1 R3 and ${BOX3().cards} Cards`, body:
+    `<div class="big">${BOX3().cards}<small>cards and their photos</small></div>
+     <div class="sub">Every record and photo in the box goes. ${FIG.sold} sold records stay on the Deleted Boxes shelf, without photos.</div><strong>This cannot be taken back.</strong>` }),
 };
 function openConfirm(what) {
   closeConfirm(false);
@@ -738,11 +990,13 @@ function openConfirm(what) {
   const row = act.closest('.act');
   row.classList.add('acting');
   const el = document.createElement('div');
-  el.className = 'float S confirm'; if (app.instant) el.style.animation = 'none'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-label', c.title);
-  el.innerHTML = `<div class="fh"><h3>${c.title}</h3></div><div class="fb">${c.body}</div><div class="ff"><button class="btn" data-act="no">Cancel<kbd>esc</kbd></button><button class="btn btn-danger-solid" data-act="yes-${what}">${c.go}</button></div><span class="tail"></span>`;
+  el.className = 'float confirm ' + c.size; if (app.instant) el.style.animation = 'none'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-label', c.title);
+  el.innerHTML = `<div class="fh"><h3>${c.title}</h3></div><div class="fb">${c.body}</div><div class="ff"><button class="btn" data-act="no">Cancel<kbd>esc</kbd></button><button class="btn btn-danger-solid" data-act="yes-${what}">${c.go}</button></div>`;
   document.body.appendChild(el);
   confirmEl = el;
-  place(el, act, row, null);
+  const sc = $('.scroller', el);
+  if (sc) { const view = $('.view', sc); view.style.height = (4 * 48) + 'px'; view.style.flex = 'none'; $('.more', sc).hidden = false; countMore(sc); }
+  place(el, act, row, { clone: true });
   $('[data-act="no"]', el).focus({ preventScroll: true });
 }
 function closeConfirm(focusBack) {
@@ -751,145 +1005,227 @@ function closeConfirm(focusBack) {
   confirmEl.remove(); confirmEl = null;
   if (open) { open.asking = null; $$('.acting', open.el).forEach((n) => n.classList.remove('acting')); if (focusBack && what) $(`[data-act="c-${what}"]`, open.el)?.focus(); }
 }
+function confirmed(what) {
+  closeConfirm(false);
+  if (what === 'box') {
+    app.boxGone = true; closeCard(false); render(); $('#gone')?.focus(); return;
+  }
+  if (what === 'photos') app.reclaimed = true;
+  if (what === 'release') app.released = true;
+  draw();
+  if (what === 'move') open.el.focus(); else $('#act-' + what, open.el)?.focus();
+}
 
 /* ---- the job: it runs whether or not its card is up ---- */
 function startFetch(done = 0) {
-  app.answer = false;
+  app.answer = false; app.looked = false; app.showAll = false; app.walk = false;
   app.job = { done, total: FIG.total };
   app.job.timer = setInterval(() => {
     app.job.done = Math.min(app.job.total, app.job.done + 3);
     if (app.job.done >= app.job.total) finishFetch(); else tick();
   }, 450);
+  if (open && open.key === 'add') { draw(); open.el.focus(); }
   tick();
 }
-function tick() { if (open && open.key === 'add') draw(); markPress('add'); if (app.screen !== 'orders') rail(); }
+function tick() { paintReadout(); if (app.screen !== 'orders') rail(); }
+function stopFetch() {
+  clearInterval(app.job.timer); app.job = null;
+  paintReadout(); rail();
+  if (open && open.key === 'add') { draw(); focusCard(); }
+}
+/* The answer comes as one line: in the bar, and in the card only if he left it open. Nothing grows and nothing opens. */
 function finishFetch() {
-  clearInterval(app.job.timer); app.job = null; app.answer = true; app.fetched = true;
-  const wasOpen = open && open.key === 'add';
+  clearInterval(app.job.timer); app.job = null; app.answer = true; app.looked = false; app.fetched = true; app.lit = true;
   if (app.screen === 'orders') {
     /* figures change in place and new cards join their buyer: no row moves */
-    $('.titlebar .sum b').textContent = toPick();
-    const list = $('#buyers'); list.innerHTML = buyerRows(); fitRows(list, '.li');
+    $('#topick').textContent = toPick();
+    const list = $('.view.buyers'); const at = list.scrollTop; list.innerHTML = buyerRows(); list.scrollTop = at; countMore(list.parentElement);
+    paintReadout();
   }
-  if (wasOpen) draw(); else if (!open && app.screen === 'orders') openCard('add', { keep: true, quiet: true });
-  markPress('add'); rail();
+  if (open && open.key === 'add') draw();
+  rail();
   if (!open && app.screen !== 'orders') foundCard();
+}
+function showAnswer() {
+  app.looked = true;
+  if (open && open.key === 'add') { draw(); focusCard(); } else openCard('add', { keep: true });
+}
+function stand(on) {
+  app.stood = on; paintReadout();
+  if (open && open.key === 'add') { draw(); $(`[data-act="${on ? 'unstand' : 'stand'}"]`, open.el)?.focus(); }
+  else pressEl('add')?.focus({ preventScroll: true });
+}
+function section(on) {
+  app.added = on;
+  const view = $('.view.secs');
+  if (on) view.insertAdjacentHTML('beforeend', '<div class="sec" id="sec14"><span>Section 14</span><span>0</span></div>');
+  else [...view.children].slice(BOX3().sections.length).forEach((n) => n.remove());
+  fitList(view.parentElement);
+  if (open && open.key === 'manage') { draw(); $(`[data-act="${on ? 'unsection' : 'section'}"]`, open.el)?.focus(); }
 }
 
 /* ---- presses, typing, keys ---- */
 document.addEventListener('pointerdown', (e) => {
   if (foundEl && !foundEl.contains(e.target)) closeFound();
   if (!open) return;
-  if (open.el.contains(e.target)) open.el.dataset.seen = '1';
   if (confirmEl) { if (!confirmEl.contains(e.target)) e.preventDefault(); return; }
-  if (open.el.contains(e.target) || e.target.closest('[data-press]')) return;
+  if (open.el.contains(e.target) || e.target.closest('[data-press],#readout,[data-more]')) return;
   if (isBusy(open.key) || isDirty(open.key)) return;   /* it runs, or he typed: it stays */
   closeCard(false);
 });
 document.addEventListener('click', (e) => {
+  const more = e.target.closest('[data-more]');
+  if (more) {
+    const view = $('.view', more.parentElement);
+    const end = view.scrollTop + view.clientHeight >= view.scrollHeight - 4;
+    view.scrollTo({ top: end ? 0 : view.scrollTop + view.clientHeight + (view.classList.contains('listbody') ? -56 : view.classList.contains('lst') ? 0 : 10), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+    return;
+  }
   const press = e.target.closest('[data-press]');
   if (press) { openCard(press.dataset.press); return; }
+  const un = e.target.closest('[data-unhold]');
+  if (un) { setHeld(un.dataset.unhold, false); return; }
   const nav = e.target.closest('[data-nav]');
   if (nav && SCREEN_OF[nav.dataset.nav]) {
-    closeFound(); closeCard(false); app.screen = SCREEN_OF[nav.dataset.nav]; render();
-    if (app.screen === 'orders' && (app.answer || app.job)) openCard('add', { keep: true });
+    const show = nav.closest('.float');
+    closeFound(); closeCard(false); app.screen = SCREEN_OF[nav.dataset.nav]; app.look = null; render();
+    if (show) showAnswer();
     return;
   }
   const buyer = e.target.closest('[data-buyer]');
   if (buyer) {
     app.buyer = Number(buyer.dataset.buyer);
-    const k = open && open.key; render(); if (k) markPress(k); return;
+    const k = open && open.key; const at = $('.view.buyers').scrollTop;
+    render(); const v = $('.view.buyers'); v.scrollTop = at; countMore(v.parentElement);
+    if (k) markPress(k); return;
   }
   const chip = e.target.closest('[data-chip]');
-  if (chip) { app.draft.chip = chip.dataset.chip; app.draft.scroll = 0; draw(); return; }
+  if (chip) { app.draft.chip = chip.dataset.chip; app.draft.scroll = 0; app.draft.sel = 0; draw(); $(`[data-chip="${app.draft.chip}"]`, open.el).focus(); return; }
+  const row = e.target.closest('.rowc');
+  if (row) { select(Number(row.dataset.i), true); return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
   if (confirmEl) {
     if (act === 'no') closeConfirm(true);
-    if (act.startsWith('yes-')) {
-      const what = act.slice(4);
-      if (what === 'photos') app.reclaimed = true;
-      if (what === 'release') app.released = true;
-      closeConfirm(false); draw(); open.el.focus();
-    }
+    if (act.startsWith('yes-')) confirmed(act.slice(4));
     return;
   }
   if (act === 'close') closeCard(true);
   else if (act === 'fetch' || act === 'years' || act === 'again') startFetch();
-  else if (act === 'stop') { clearInterval(app.job.timer); app.job = null; draw(); markPress('add'); }
-  else if (act === 'signin') { app.signedOut = false; draw(); startFetch(); }
+  else if (act === 'stop') stopFetch();
+  else if (act === 'show') showAnswer();
+  else if (act === 'all') { app.showAll = !app.showAll; draw(); }
+  else if (act === 'signin') { app.signedOut = false; startFetch(); }
   else if (act === 'statuses') { app.draft.statuses = !app.draft.statuses; draw(); }
   else if (act === 'paste') { app.draft.showPaste = !app.draft.showPaste; draw(); $('textarea', open.el)?.focus(); }
   else if (act === 'read') { app.draft.paste = ''; app.draft.showPaste = false; draw(); }
-  else if (act === 'stand') { app.stood = true; draw(); $('.fb', open.el).insertAdjacentHTML('beforeend', `<div class="rule"></div><div class="line"><span class="grow">${FIG.oldOrders} stood down, none marked sold</span><button class="btn btn-sm" data-act="unstand">Undo<kbd>U</kbd></button></div>`); place(open.el, pressEl('add'), $('#orderbar')); }
-  else if (act === 'unstand') { app.stood = false; draw(); }
-  else if (act === 'walk') { app.answer = false; closeCard(true); }
-  else if (act === 'rename') { app.boxName = app.draft.name.trim(); $('#boxhead h2').textContent = app.boxName; draw(); }
-  else if (act === 'section') { app.added = true; $('.secs').insertAdjacentHTML('beforeend', '<div class="sec" id="sec14"><span>Section 14</span><span>0</span></div>'); draw(); }
-  else if (act === 'unsection') { app.added = false; const gone = $('#sec14'); if (gone) gone.remove(); draw(); }
+  else if (act === 'stand') stand(true);
+  else if (act === 'unstand') stand(false);
+  else if (act === 'walk') { app.walk = true; app.buyer = NEW_BY[0][0]; closeCard(false); render(); $('[data-act="endwalk"]')?.focus(); }
+  else if (act === 'endwalk') { app.walk = false; render(); pressEl('add')?.focus(); }
+  else if (act === 'rename') { app.boxName = app.draft.name.trim(); $('#boxhead h2').textContent = app.boxName; $('.boxes [aria-selected="true"] .n').textContent = app.boxName; draw(); }
+  else if (act === 'section') section(true);
+  else if (act === 'unsection') section(false);
   else if (act.startsWith('c-')) openConfirm(act.slice(2));
   else if (act.startsWith('r-')) { app.draft.hold[open.key.slice(5)].reason = act.slice(2); draw(); }
-  else if (act === 'keep') { setHeld(open.key.slice(5), true); }
-  else if (act === 'release-hold') { setHeld(open.key.slice(5), false); }
+  else if (act === 'keep') setHeld(open.key.slice(5), true);
+  else if (act === 'release-hold') setHeld(open.key.slice(5), false);
   else if (act === 'cancel-hold') { delete app.draft.hold[open.key.slice(5)]; closeCard(true); }
-  else if (act === 'goto') { closeCard(false); app.screen = 'inventory'; render(); }
+  else if (act === 'goto') openLook();
+  else if (act === 'backlist') backToList();
 });
+document.addEventListener('dblclick', (e) => { if (e.target.closest('.rowc')) openLook(); });
+document.addEventListener('focusin', (e) => { const r = e.target.closest?.('.rowc'); if (r) select(Number(r.dataset.i), false); });
 function setHeld(id, on) {
-  if (on) app.held.add(id); else app.held.delete(id);
-  const row = $(`[data-row="${id}"]`);
+  const d = app.draft.hold[id];
+  if (on) { app.held.set(id, d.note.trim() && d.reason === 'o' ? d.note.trim() : HOLDS[d.reason]); app.lastHeld = id; }
+  else { app.held.delete(id); delete app.draft.hold[id]; if (app.lastHeld === id) app.lastHeld = [...app.held.keys()].pop() || null; }
+  if (open && open.key === 'hold:' + id) closeCard(false);
+  /* only this row and the two send figures change */
   const r = priceRows().find((x) => x.id === id);
-  row.classList.toggle('held', on);
-  row.children[5].textContent = on ? 0 : r.live;
-  if (on) closeCard(true); else draw();
+  $(`[data-row="${id}"]`).outerHTML = priceRow(r);
+  const send = PRICES.counts.copiesReady - priceRows().filter((x) => app.held.has(x.id)).reduce((a, x) => a + x.add, 0);
+  $('.titlebar .sum b').textContent = thousands(send);
+  $('#send').textContent = `Send ${thousands(send)} Copies`;
+  pressEl('hold:' + id)?.focus({ preventScroll: true });
 }
 document.addEventListener('input', (e) => {
   const k = e.target.dataset.in; if (!k || !open) return;
-  if (open.key.startsWith('hold:')) app.draft.hold[open.key.slice(5)][k] = e.target.value;
-  else {
-    app.draft[k] = e.target.value;
-    if (k === 'find') { app.draft.scroll = 0; const at = e.target.selectionStart; draw(); const n = $('[data-in="find"]', open.el); n.focus(); n.setSelectionRange(at, at); }
-    if (k === 'name') { const btn = $('[data-act="rename"]', open.el); btn.disabled = !e.target.value.trim() || e.target.value === (app.boxName || 'WB1 R3'); }
-    if (k === 'paste') { const btn = $('[data-act="read"]', open.el); btn.disabled = !e.target.value; }
-    if (k === 'moveSec' || k === 'moveTo') draw();
-  }
+  if (open.key.startsWith('hold:')) { app.draft.hold[open.key.slice(5)][k] = e.target.value; return; }
+  app.draft[k] = e.target.value;
+  if (k === 'find') { app.draft.scroll = 0; app.draft.sel = 0; const at = e.target.selectionStart; draw(); const n = $('[data-in="find"]', open.el); n.focus(); n.setSelectionRange(at, at); }
+  if (k === 'name') { const btn = $('[data-act="rename"]', open.el); btn.disabled = !e.target.value.trim() || e.target.value === (app.boxName || 'WB1 R3'); }
+  if (k === 'paste') { $('[data-act="read"]', open.el).disabled = !e.target.value; $('#kept', open.el).textContent = e.target.value ? 'Kept until you read it' : ''; }
+  if (k === 'moveSec' || k === 'moveTo') draw();
 });
-document.addEventListener('scroll', (e) => { if (e.target.id === 'listbody') { app.draft.scroll = e.target.scrollTop; moreBelow(open.el); } }, true);
+document.addEventListener('scroll', (e) => {
+  const v = e.target;
+  if (!v.classList || !v.classList.contains('view')) return;
+  countMore(v.parentElement);
+  if (v.classList.contains('listbody')) app.draft.scroll = v.scrollTop;
+  /* a card on a row goes where its row goes */
+  if (open && open.key.startsWith('hold:') && v.closest('#table')) {
+    const press = pressEl(open.key), p = press.getBoundingClientRect(), b = v.getBoundingClientRect();
+    if (p.top < b.top - 4 || p.bottom > b.bottom + 4) closeCard(false); else place(open.el, press, press.closest('.tr'), { endAtRow: true });
+  }
+}, true);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (confirmEl) { closeConfirm(true); e.preventDefault(); }
-    else if (open) { closeCard(true); e.preventDefault(); }
+    if (confirmEl) closeConfirm(true);
+    else if (open) closeCard(true);
+    else if (app.look) backToList();
     else closeFound();
+    e.preventDefault();
     return;
   }
   if (confirmEl) {
-    if (e.key === 'Tab') { e.preventDefault(); const bs = $$('button', confirmEl); const i = bs.indexOf(document.activeElement); bs[(i + 1) % bs.length].focus(); }
+    if (e.key === 'Tab') { e.preventDefault(); const bs = $$('.ff button', confirmEl); const i = bs.indexOf(document.activeElement); bs[(i + 1) % bs.length].focus(); }
     return;
   }
-  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox';
-  if (e.key === 'Tab' && open && open.el.contains(document.activeElement)) {
+  const active = document.activeElement;
+  const typing = /INPUT|TEXTAREA|SELECT/.test(active.tagName) && active.type !== 'checkbox';
+  if ((e.metaKey || e.ctrlKey) && e.key === '.' && app.job) { e.preventDefault(); stopFetch(); return; }
+  if (e.key === 'Tab' && open && open.el.contains(active)) {
     const all = $$('button:not(:disabled), input, select, textarea', open.el);
-    if (document.activeElement === all[e.shiftKey ? 0 : all.length - 1]) { e.preventDefault(); pressEl(open.key).focus(); return; }
+    if (active === all[e.shiftKey ? 0 : all.length - 1]) { e.preventDefault(); pressEl(open.key).focus(); return; }
   }
   if (open && open.key.startsWith('hold:') && !app.held.has(open.key.slice(5))) {
     if (!typing && !e.metaKey && !e.ctrlKey && 'bkxo'.includes(e.key.toLowerCase())) { e.preventDefault(); app.draft.hold[open.key.slice(5)].reason = e.key.toLowerCase(); draw(); $(`[data-act="r-${e.key.toLowerCase()}"]`, open.el).focus(); return; }
-    const on = document.activeElement;
-    if (e.key === 'Enter' && (on === open.el || on.dataset.reason || on.dataset.in || on.dataset.act === 'keep')) { e.preventDefault(); setHeld(open.key.slice(5), true); return; }
+    if (e.key === 'Enter' && (active === open.el || active.dataset.reason || active.dataset.in || active.dataset.act === 'keep')) { e.preventDefault(); setHeld(open.key.slice(5), true); return; }
   }
-  if (open && open.key === 'behind' && /Arrow/.test(e.key)) {
-    const rows = $$('.rowc', open.el), i = rows.indexOf(document.activeElement);
-    const step = { ArrowDown: 2, ArrowUp: -2, ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (i < 0 && e.key === 'ArrowDown') { e.preventDefault(); rows[0]?.focus(); }
-    else if (i >= 0) { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i + step))].focus(); }
-    return;
+  if (open && open.key === 'behind') {
+    const onRow = active.classList.contains('rowc');
+    if (/Arrow(Up|Down)/.test(e.key) && (onRow || active.dataset.in === 'find')) {
+      e.preventDefault();
+      if (!onRow) select(app.draft.sel, true);
+      else select(app.draft.sel + (e.key === 'ArrowDown' ? 1 : -1), true);
+      return;
+    }
+    if (/Arrow(Left|Right)/.test(e.key) && onRow) {
+      const cols = $$('.colm', open.el); if (cols.length < 2) return;
+      e.preventDefault();
+      const here = active.closest('.colm'), i = $$('.rowc', here).indexOf(active);
+      const there = $$('.rowc', cols[e.key === 'ArrowRight' ? 1 : 0]);
+      if (there.length) select(Number(there[Math.min(i, there.length - 1)].dataset.i), true);
+      return;
+    }
+    if (e.key === 'Enter' && (onRow || active.dataset.in === 'find')) { e.preventDefault(); if (open.flat.length) openLook(); return; }
+    if (e.key === '/' && !typing) { e.preventDefault(); $('[data-in="find"]', open.el).focus(); return; }
   }
   if (e.metaKey && e.key === 'Enter' && open && app.draft.paste) { app.draft.paste = ''; app.draft.showPaste = false; draw(); return; }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === 'u' && open) $('[data-act="unstand"], [data-act="unsection"]', open.el)?.click();
+  if (k === 'u') {
+    if (app.screen === 'orders' && app.stood) stand(false);
+    else if (app.screen === 'pricing' && app.lastHeld) setHeld(app.lastHeld, false);
+    else if (app.screen === 'inventory' && app.added) section(false);
+  }
   if (k === 'a' && app.screen === 'orders') openCard('add', { keep: true });
   if (k === 'm' && app.screen === 'inventory') openCard('manage', { keep: true });
-  if (k === 'h' && app.screen === 'pricing' && !open) { const id = document.activeElement.closest?.('.tr')?.dataset.row || priceRows()[2].id; openCard('hold:' + id); }
+  if (k === 'o' && foundEl) { foundEl.querySelector('[data-nav]').click(); return; }
+  if (k === 'w' && app.screen === 'review') openCard('behind', { keep: true });
+  if (k === 'h' && app.screen === 'pricing' && !open) { const id = active.closest?.('.tr')?.dataset.row || heldOne(); openCard('hold:' + id); }
 });
 document.addEventListener('paste', (e) => {
   if (!open || open.key !== 'add' || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
@@ -901,7 +1237,27 @@ window.addEventListener('resize', () => {
   render(); if (k) openCard(k, { keep: true });
 });
 
+/* The answer to a job he has left: one line at its page in the rail. It takes no focus. */
+let foundEl = null;
+function closeFound() { if (foundEl) { foundEl.remove(); foundEl = null; } }
+function foundCard() {
+  closeFound();
+  const press = $('[data-nav="Orders"]');
+  const el = document.createElement('div');
+  el.className = 'float'; if (app.instant) el.style.animation = 'none'; el.setAttribute('role', 'status');
+  el.innerHTML = `<div class="fb" style="flex:1;padding:0 10px 0 16px;flex-direction:row;align-items:center;white-space:nowrap;overflow:visible"><strong style="margin-right:12px">${FIG.newOrders} New, ${CHANGED.length} Changed</strong><button class="btn btn-primary btn-sm" data-nav="Orders">Show<kbd>O</kbd></button></div>`;
+  document.body.appendChild(el);
+  foundEl = el;
+  const p = press.getBoundingClientRect();
+  const left = p.right + 20, top = p.top - 3;
+  el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.height = (p.height + 6) + 'px';
+  tabFor(el, press, 'left', { left, top, w: el.offsetWidth, h: el.offsetHeight });
+  $('.badge', press)?.remove();
+  press.style.position = 'relative'; press.style.zIndex = 43;
+}
+
 /* ======== the states, each by its address ======== */
+const heldOne = () => priceRows().find((r) => r.name === 'Vilemaw').id;
 function go() {
   const q = new URLSearchParams(location.hash.slice(1));
   const s = q.get('s') || 'rest';
@@ -910,52 +1266,34 @@ function go() {
   document.documentElement.dataset.palette = 'abyssal-bloom';
   if (app.job) clearInterval(app.job.timer);
   $$('.float').forEach((n) => n.remove()); open = null; confirmEl = null; foundEl = null;
-  Object.assign(app, { screen: 'orders', buyer: 0, count: 17, fetched: false, job: null, answer: false, signedOut: false, stood: false, reclaimed: false, released: false, added: false, boxName: null });
-  app.held = new Set();
-  app.draft = { paste: '', statuses: false, showPaste: false, name: 'WB1 R3', moveSec: '13', moveTo: 'WB1 R4', find: '', chip: 'all', scroll: 0, hold: {} };
+  reset();
   app.instant = true;
   const still = () => { if (app.job) clearInterval(app.job.timer); };   /* a picture holds its moment */
   const freeze = q.get('run') !== '1';
   const fetchAt = (n) => { startFetch(n); if (freeze) still(); };
-  const holdRow = () => priceRows()[2].id;
-  const screen = { box: 'inventory', cost: 'inventory', draft: 'inventory', behind: 'review', long: 'review', hold: 'pricing', corner: 'pricing', two: 'pricing', found: 'inventory' }[s] || 'orders';
-  app.screen = screen;
+  app.screen = { box: 'inventory', cost: 'inventory', release: 'inventory', delbox: 'inventory', draft: 'inventory', found: 'inventory', behind: 'review', long: 'review', hold: 'pricing', held: 'pricing', corner: 'pricing', two: 'pricing' }[s] || 'orders';
   if (s === 'long') app.count = 300;
-  if (s === 'came') app.fetched = true;
+  if (['came', 'answer'].includes(s)) { app.fetched = true; app.answer = true; }
+  if (s === 'stood') app.stood = true;
+  if (s === 'delbox') app.released = true;
   render();
   if (s === 'orders') openCard('add');
-  if (s === 'fetching') { app.buyer = 2; render(); openCard('add'); fetchAt(31); }
-  if (s === 'closed') { app.buyer = 2; render(); fetchAt(31); markPress('add'); pressEl('add').focus(); }
-  if (s === 'came') { app.answer = true; openCard('add'); }
+  if (s === 'fetching') { app.buyer = 2; render(); fetchAt(31); }
+  if (s === 'running') { fetchAt(31); openCard('add'); }
+  if (s === 'answer') openCard('add');
   if (s === 'signin') { app.signedOut = true; openCard('add'); }
   if (s === 'box') openCard('manage');
   if (s === 'cost') { openCard('manage'); openConfirm('photos'); }
+  if (s === 'release') { openCard('manage'); openConfirm('release'); }
+  if (s === 'delbox') { openCard('manage'); openConfirm('box'); }
   if (s === 'draft') { app.draft.name = 'WB1 R3 Foils'; markPress('manage'); pressEl('manage').focus(); }
   if (s === 'behind' || s === 'long') openCard('behind');
-  if (s === 'long') { const lb = $('#listbody'); lb.scrollTop = 0; }
-  if (s === 'hold') openCard('hold:' + holdRow());
-  if (s === 'two') { fetchAt(31); openCard('hold:' + holdRow()); rail(); }
-  if (s === 'corner') { const rows = $$('#table .tr[data-row]').filter((n) => n.style.display !== 'none'); openCard('hold:' + rows[rows.length - 1].dataset.row); }
+  if (s === 'hold') openCard('hold:' + heldOne());
+  if (s === 'held') { app.draft.hold[heldOne()] = { reason: 'b', watch: '', note: '' }; setHeld(heldOne(), true); }
+  if (s === 'two') { fetchAt(31); openCard('hold:' + heldOne()); rail(); }
+  if (s === 'corner') { const view = $('#table .view'), foot = view.getBoundingClientRect().bottom; const last = $$('.tr[data-row]', view).filter((n) => n.getBoundingClientRect().bottom <= foot + 2).pop(); openCard('hold:' + last.dataset.row); }
   if (s === 'found') { app.answer = true; app.fetched = true; rail(); foundCard(); }
   app.instant = false;
-}
-
-/* The answer to a job he has left: a small card at its page in the rail. It takes no focus. */
-let foundEl = null;
-function closeFound() { if (foundEl) { foundEl.remove(); foundEl = null; } }
-function foundCard() {
-  closeFound();
-  const press = $('[data-nav="Orders"]');
-  const el = document.createElement('div');
-  el.className = 'float S'; if (app.instant) el.style.animation = 'none'; el.setAttribute('role', 'status');
-  el.innerHTML = `<div class="fb" style="padding:14px 14px 14px 18px;flex-direction:row;align-items:center"><strong style="flex:1;white-space:nowrap">${FIG.newOrders} New, ${CHANGED.length} Changed</strong><button class="btn btn-primary btn-sm" data-nav="Orders">Show</button></div><span class="tail"></span>`;
-  document.body.appendChild(el);
-  foundEl = el;
-  const p = press.getBoundingClientRect();
-  el.style.width = '300px';
-  el.style.left = (p.right + 18) + 'px'; el.style.top = (p.top - 8) + 'px';
-  const tail = $('.tail', el); tail.className = 'tail left'; tail.style.top = (p.height / 2 + 1) + 'px';
-  el.style.setProperty('--ox', '0px'); el.style.setProperty('--oy', '24px');
 }
 
 window.addEventListener('hashchange', go);
