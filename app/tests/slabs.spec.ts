@@ -602,17 +602,34 @@ test('the slab sheet says a figure and a grade once', async ({ page }) => {
 })
 
 test('the sales speed in the slab sheet has a unit', async ({ page }) => {
-  await open(page)
+  /* Card Ladder's `velocity` is a rate with no known unit, so the column holds whole counts of the stored sales,
+   * back from the newest read (2026-10-14). The dates stand on both sides of each window's first day, and the
+   * newest sale is older than the newest read. More sales are counted than the five the sheet lists. */
+  const dates = [
+    '2026-10-10', '2026-10-01', // two weeks
+    '2026-09-30', '2026-09-20', '2026-09-15', // one month
+    '2026-09-14', '2026-07-16', // three months
+    '2026-07-15', '2026-04-16', // six months
+    '2026-04-15', '2025-10-15', // one year
+    '2025-10-14', // older than every window
+  ]
+  const sales = dates.map((date, n) => ({ id: `counted-${n}`, date, price: '90.00' }))
+  await open(page, makeWire({ detailReply: (row) => ok(slabDetailOf(row, row.note === null ? { sales } : {})) }))
+  const speed = (sheet: Locator) => sheet.locator('section').filter({ has: page.getByRole('heading', { name: 'Sales Speed' }) })
+  const column = (sheet: Locator, nth: number) => speed(sheet).locator(`li.slabs-speed:not(.slabs-head) > :nth-child(${nth})`)
+  const windows = ['Two weeks', 'One month', 'Three months', 'Six months', 'One year']
+
   await cardButton(rowFor(page, LABEL.charizard)).click()
   const sheet = page.getByRole('dialog', { name: LABEL.charizard, exact: true })
+  await expect(column(sheet, 1)).toHaveText(windows)
+  await expect(column(sheet, 2), 'each window counts the sales inside it').toHaveText(['2', '5', '7', '9', '11'])
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
 
-  /* Card Ladder's speed is a rate: a fraction of a sale needs its unit, or whole counts are drawn. */
-  const speed = sheet.locator('section').filter({ has: page.getByRole('heading', { name: 'Sales Speed' }) })
-  await expect(speed).toContainText('One month')
-  const text = await speed.innerText()
-  const unit = /(\bper|\ban?|\beach|\/)\s*(day|week|month)\b|\b(daily|weekly|monthly)\b/i.test(text)
-  const fraction = /(?<![$\d,.])\d+\.\d+(?![\d])/.test(text.replace(/\$[\d,]+(\.\d+)?/g, ''))
-  expect.soft(unit || !fraction, 'a fraction of a sale stands with no unit').toBe(true)
+  await cardButton(rowFor(page, LABEL.mew)).click()
+  const unsold = page.getByRole('dialog', { name: LABEL.mew, exact: true })
+  await expect(column(unsold, 1)).toHaveText(windows)
+  await expect(column(unsold, 2), 'a slab with no sale has nothing to count').toHaveText(['—', '—', '—', '—', '—'])
 })
 
 test('Esc closes the sheet and focus goes back to the Card button', async ({ page }) => {
