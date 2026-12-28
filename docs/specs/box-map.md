@@ -81,10 +81,10 @@ There are two ways to queue the same move:
 - **Press the arrow beside the grip ("Move Section").** A bar opens with the section's name and card
   count. It offers what moves: "This Section", "This and the Next" (or "This and the N After It"), "The
   Whole Box" (a merge) and "Some Cards". Then it offers where: each other box, "Another Place in" the
-  same box (a reorder), and "New Box" (a split). With a place chosen, the two boxes show stacked and
-  every gap is a plus button. Pressing one queues the move, and so does a drag onto it. Esc
-  cancels the bar. Enter or Space on the grip opens the same bar. Every control is a button, so the
-  path needs no drag, which is the path for touch and for the keyboard.
+  same box (a reorder, not offered when what moves is the whole box), and "New Box" (a split). With a
+  place chosen, the two boxes show stacked and every gap is a plus button. Pressing one queues the move,
+  and so does a drag onto it. Esc cancels the bar. Enter or Space on the grip opens the same bar. Every
+  control is a button, so the path needs no drag, which is the path for touch and for the keyboard.
 
 "Some Cards" moves one card or a range of cards in one section, with a gap in front of every card of the
 destination and one at each section's end. Each card's name stands beside its gap, in a column of 11rem

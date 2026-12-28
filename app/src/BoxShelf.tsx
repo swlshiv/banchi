@@ -125,6 +125,12 @@ function rangeOf(record: WorkingBox, lifted: Lifted): { first: number; last: num
   return { first: lifted.section, last: lifted.section }
 }
 
+/** Whether what moves has another place in its own box. Sections that are the whole box have none. */
+function hasOtherPlace(record: WorkingBox, lifted: Lifted): boolean {
+  const { first, last } = rangeOf(record, lifted)
+  return lifted.scope === 'cards' || first > 1 || last < record.sections_detail.length
+}
+
 function movingCount(record: WorkingBox, first: number, last: number): number {
   return record.sections_detail
     .filter((d) => d.section >= first && d.section <= last)
@@ -874,10 +880,11 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           canPickCards={!dirtied.has(source.box)}
           dirtied={dirtied}
           onScope={(scope) => {
-            setLifted({ ...lifted, scope })
+            const next = { ...lifted, scope }
+            setLifted(next)
             setPicked(null)
-            /* Cards are picked before their box. A whole box has no other place inside itself. */
-            if (scope === 'cards' || (scope === 'all' && dest === source.box)) setDest(null)
+            /* Cards are picked before their box. A box with no place left for what moves is let go. */
+            if (scope === 'cards' || (dest === source.box && !hasOtherPlace(source, next))) setDest(null)
           }}
           onDest={setDest}
           onCancel={putDown}
@@ -1138,7 +1145,7 @@ function LiftBar({
             </Button>
           )
         })}
-        {(total > 1 && lifted.scope !== 'all') || cardMode ? (
+        {hasOtherPlace(source, lifted) ? (
           <Button
             variant={dest === source.box ? 'primary' : 'default'}
             aria-pressed={dest === source.box}
