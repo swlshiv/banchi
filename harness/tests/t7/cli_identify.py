@@ -2795,6 +2795,48 @@ def _group_answer_sent_copies(checks: Checks) -> None:
         )
 
 
+def _refusal_and_row_say_one_name(checks: Checks) -> None:
+    """The refusal's words for a run are the words its row on Past Runs draws. `run_names.json` holds the rows
+    and the words, and `app/tests/run-panel.spec.ts` draws the same rows. Here the server must send those rows
+    and say those words."""
+    shared = json.loads(Path(__file__).with_name("run_names.json").read_text())
+    with isolated_home():
+        for number, name in shared["boxes"].items():
+            for _ in range(2):
+                capture_server.do_capture(capture_payload(int(number)))
+            capture_server.do_put_box(int(number), {"name": name})
+        bids = {int(number): Store().read().inventory.box(int(number)).bid for number in shared["boxes"]}
+        for run in shared["runs"]:
+            row = run["row"]
+            manifest: dict = {"created_at": run["created_at"]}
+            if row["scope"]:
+                manifest["scope"] = dict(row["scope"], bid=bids[row["box"]])
+            if row["photographed"] is not None:
+                manifest["submitted"] = [str(i) for i in range(row["photographed"])]
+            if "holds" in run:
+                places = (place.split("/") for place in run["holds"])
+                manifest["cards"] = {f"{b}/{i}": {"cid": cid_at(int(b), int(i))} for b, i in places}
+            directory = files.runs_dir() / run["run"]
+            directory.mkdir(parents=True)
+            (directory / "manifest.json").write_text(json.dumps(manifest))
+        with central_clock("2026-12-20T12:00"):
+            for number in shared["deleted"]:
+                capture_server.do_delete_box(number)
+
+        for run in shared["runs"]:
+            sent = pipeline_routes._summary(files.runs_dir() / run["run"])
+            row = {key: sent[key] for key in run["row"]}
+            if row["scope"]:
+                row["scope"] = {key: value for key, value in row["scope"].items() if key != "bid"}
+            row["already_answered"] = row["already_answered"] or 0
+            checks.equal(row, run["row"], f"the server sends the shared row of {run['run']}")
+            checks.equal(
+                capture_server._runs_to_pick([run["run"]]),
+                [run["said"]],
+                f"the refusal says {run['run']} in the words of its row",
+            )
+
+
 def check_identity_binding(checks: Checks) -> None:
     """identity-follows-sku.md, lane 3a's own coverage. Every server writer that sets a SKU
     binds through `Inventory.bind_sku` — never `set_state` with an identity kwarg — the new
@@ -2810,6 +2852,8 @@ def check_identity_binding(checks: Checks) -> None:
     checks.note("")
     checks.note("IDENTITY BINDING — every SKU writer through bind_sku "
                 "(identity-follows-sku.md)")
+
+    _refusal_and_row_say_one_name(checks)
 
     # ------------------------------------------------------ do_review_answer: bound_by=answer
     with isolated_home():
@@ -2865,8 +2909,8 @@ def check_identity_binding(checks: Checks) -> None:
             sentence,
         )
         checks.ok(
-            "pick the card's run of Dec 14," in sentence,
-            "and the run by the Central day of its own stamp, the day Past Runs says of it",
+            "pick the card's run that says " in sentence and ", Dec 14, 2026 at 6:16 PM, open Match" in sentence,
+            "and the run by the Central day and time of its own stamp, as Past Runs says them",
             sentence,
         )
         checks.ok(
@@ -2875,7 +2919,7 @@ def check_identity_binding(checks: Checks) -> None:
             sentence,
         )
 
-        # RUNS OF ONE DAY. Past Runs draws a run's box and its count of cards beside its day.
+        # RUNS OF ONE DAY. Past Runs draws a run's box, its count of cards, its day and its time.
         capture_server.do_put_box(60, {"name": "Commons"})
 
         def made_run(name: str, created: str, box: int, cards: int) -> None:
@@ -2897,11 +2941,12 @@ def check_identity_binding(checks: Checks) -> None:
         made_run("2026-12-10-box61-01", "2026-12-10T18:00:00+00:00", 61, 7)
         lone = refused_said()
         checks.ok(
-            "Dec 14" in lone and "Commons" not in lone and re.search(r"\b\d+ cards?\b", lone) is None,
-            "control: the only run of its day is named by the day alone",
+            "pick the card's run that says Commons, 12 Cards, Dec 14, 2026 at 6:16 PM, open Match" in lone,
+            "the only run of its day is named by its box, count, day and time too",
             lone,
         )
-        made_run("2026-12-14-box61-02", "2026-12-14T20:00:00+00:00", 61, 7)
+        # In the card's run's own minute, over another box with another count.
+        made_run("2026-12-14-box61-02", "2026-12-15T00:16:30+00:00", 61, 7)
         shared = refused_said()
         checks.ok(
             "Commons" in shared,
@@ -2909,13 +2954,13 @@ def check_identity_binding(checks: Checks) -> None:
             shared,
         )
         checks.ok(
-            re.search(r"\b12 cards\b", shared) is not None and re.search(r"\b7 cards\b", shared) is None,
+            re.search(r"\b12 Cards\b", shared) is not None and re.search(r"\b7 Cards\b", shared) is None,
             "with two runs on one day, the refusal gives the card's run's count of cards, not the other run's",
             shared,
         )
         checks.ok(
-            re.search(r"\d:\d\d", shared) is None,
-            "control: runs of one day whose box or count differ are told apart with no start time",
+            "Commons, 12 Cards, Dec 14, 2026 at 6:16 PM, open Match" in shared,
+            "control: runs of one minute whose box or count differ say the time with no seconds",
             shared,
         )
         # A third run of that day reads like the card's run: only the start time differs. It claims a card of the
@@ -2926,14 +2971,14 @@ def check_identity_binding(checks: Checks) -> None:
         made_run("2026-12-14-box60-03", "2026-12-14T21:30:00+00:00", 60, 12)
         alike = refused_said()
         checks.ok(
-            "Commons (12 cards) at 6:16 PM" in alike,
-            "two runs of one day that read the same are told apart by the Central time the card's run started",
+            "Commons, 12 Cards, Dec 14, 2026 at 6:16 PM, open Match" in alike,
+            "two runs of one day that read the same but for their time are told apart by the card's run's Central time",
             alike,
         )
         made_run("2026-12-14-box60-03", "2026-12-15T00:16:40+00:00", 60, 12)
         one_minute = refused_said()
         checks.ok(
-            "Commons (12 cards) at 6:16:00 PM" in one_minute,
+            "Commons, 12 Cards, Dec 14, 2026 at 6:16:00 PM, open Match" in one_minute,
             "and where those two started in one minute, the time gives the seconds",
             one_minute,
         )
@@ -4249,6 +4294,10 @@ def check_identify_preflight_stage(checks: Checks) -> None:
                 listed_runs[run_dirs[-1].name].get("no_answer"), ["4/3", "4/4"],
                 "NO ANSWER: and so does each row of the run list, which Home counts from",
             )
+            checks.equal(
+                [listed_runs[d.name].get("already_answered") for d in (run_dirs[0], run_dirs[-1])], [0, 2],
+                "ALREADY ANSWERED: and so does each row of the run list, which counts a run's cards before its match",
+            )
             checks.equal(answered_before(run_dirs[0]), 0, "ALREADY ANSWERED: the run that paid for both cards skipped none")
             checks.equal(answered_before(run_dirs[-1]), 2, "ALREADY ANSWERED: the second press sent neither card, so both")
             second_run = runs.open_run(run_dirs[-1])
@@ -4259,6 +4308,43 @@ def check_identify_preflight_stage(checks: Checks) -> None:
             )
             second_run.set(submitted=None)
             checks.equal(answered_before(run_dirs[-1]), None, "ALREADY ANSWERED: a run with no record of what it sent cannot say")
+
+            # A run is counted before its press writes its answers file, and a refused send writes none.
+            card_photo((200, 200, 30)).save(caps / "4-005.jpg", "JPEG")
+            (caps / "4-005.json").write_text(json.dumps({"box": 4, "position": 5, "game": "pokemon"}), "utf-8")
+
+            def counted() -> list:
+                """The newest run's row and folder: cards sent, cards answered before, answers file written."""
+                newest = sorted(d for d in files.runs_dir().iterdir() if d.is_dir() and d not in run_dirs)[-1]
+                row = next(r for r in pipeline_routes.do_pipeline_runs()["runs"] if r["run"] == newest.name)
+                return [row.get("photographed"), row.get("already_answered"), (newest / "identifications.json").is_file()]
+
+            during: list = []
+
+            def refused_batch(requests, log=None, on_submit=None):
+                during.append(counted())
+                raise batch.BatchError("refused by the stub")
+
+            cmd_identify.batch.run_batch = refused_batch
+            with quiet():
+                cmd_identify.run(
+                    cli_entry.build_parser().parse_args(["identify", str(caps), "--crop", "--engine", "haiku"]),
+                    [].append,
+                )
+            checks.equal(
+                during, [[1, 2, False]],
+                "ALREADY ANSWERED: a run list read during the send counts the two cards answered from the store",
+            )
+            checks.equal(
+                counted(), [1, 2, False],
+                "ALREADY ANSWERED: and so does a run whose send was refused, which wrote no answers file",
+            )
+            refused_run = sorted(d for d in files.runs_dir().iterdir() if d.is_dir() and d not in run_dirs)[-1]
+            checks.equal(
+                runs.open_run(refused_run).manifest.get("already_answered"),
+                {key: payload[key]["photo_sha256"] for key in ("4/1", "4/2")},
+                "ALREADY ANSWERED: the press records each stored answer's card name, which places the run in its box",
+            )
         finally:
             cmd_identify.batch.run_batch = real_run_batch
             cmd_identify.images.prepare = real_prepare
@@ -5448,6 +5534,22 @@ def check_box_true_index(checks: Checks) -> None:
             inventory._log(
                 "box_deleted", None, box=1, bid=entry.bid, name=entry.name, cards=53, buried=0,
             )
+
+        # --- the number is free: no registry entry, and the deletion record says so -----------
+        def departed() -> list:
+            row = pipeline_routes._summary(files.runs_dir() / OLD_RUN, pipeline_routes._box_names())
+            return [row["box_bid"], row["box_former"], row["box_name"]]
+
+        checks.equal(
+            departed(), [old_bid, True, "Pokemon shakedown"],
+            "NUMBER NOT REUSED: a run over a deleted drawer says Deleted and keeps the drawer's name",
+        )
+        manifest(OLD_RUN, "2026-08-22T10:12:00+00:00", None)
+        checks.equal(
+            departed(), [None, True, None],
+            "NUMBER NOT REUSED: a run with no drawer index says Deleted, and takes no name it cannot prove",
+        )
+        manifest(OLD_RUN, "2026-08-22T10:12:00+00:00", old_bid)
 
         # --- the replacement, allocated the lowest free NUMBER (D20) ----------------------
         with Store().write() as snapshot:
@@ -12223,8 +12325,12 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         return runs.latest().directory
 
     def join(run_dir) -> tuple:
+        # A send refuses prices read before today, and an export is dated by its file time. The fixture's is
+        # the checkout's, which a run over midnight Central leaves on the day before.
+        export = files.runs_dir().parent / FIXTURE_EXPORT.name
+        shutil.copyfile(FIXTURE_EXPORT, export)
         with quiet() as said:
-            cli_entry.main(["join", str(run_dir), "--export", str(FIXTURE_EXPORT)])
+            cli_entry.main(["join", str(run_dir), "--export", str(export)])
         table = run_dir / "pricing.json"
         rows = json.loads(table.read_text("utf-8"))["skus"] if table.is_file() else []
         bound = {f"{at['box']}/{at['index']}": row["sku"] for row in rows for at in row.get("positions") or []}
