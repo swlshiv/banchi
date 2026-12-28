@@ -1464,7 +1464,7 @@ def _empty_reasons(empty: dict, trimmed: list, step: str) -> "PipelineRefusal":
             f"cut-off, and this send lists only the cards above it."
         )
     if live:
-        names = f" ({', '.join(gone[:5])}{f' and {len(gone) - 5} more' if len(gone) > 5 else ''})" if gone else ""
+        names = f" ({_named_cards([{'name': name} for name in gone])})" if gone else ""
         said.append(f"TCGplayer already had every copy of {live} card{'s' if live != 1 else ''}{names}.")
     if capped:
         # THE CAPPED-CARD CLAUSE (D7): a card `--cap` closed had no clause here at all, silently

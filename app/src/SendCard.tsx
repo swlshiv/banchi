@@ -485,9 +485,9 @@ function JoinFirst({
   })
   const joined =
     keys.length > 0
-      ? `Joined ${batch} again.${told.join('')} ${download ? 'Write the file.' : 'Press Send.'}`
+      ? `Joined ${batch} again.${told.join('')} ${download ? 'Write the File.' : 'Press Send.'}`
       : rematch
-        ? `Joined ${batch} again for ${cards}. ${download ? 'Write the file.' : 'Press Send.'} A card that has no listing yet waits in Review.`
+        ? `Joined ${batch} again for ${cards}. ${download ? 'Write the File.' : 'Press Send.'} A card that has no listing yet waits in Review.`
         : `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a ${out} leaves ${them} out. Answer ${them} there, or ${download ? 'write the file' : 'press Send'}.`
   const done = download ? 'written' : 'sent'
   const offer = sentWithout
