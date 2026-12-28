@@ -2582,7 +2582,7 @@ export function Pricing() {
   const oneList = listed.size > 0 || offeredAtLoad.size > 0 || offeredWhenBare.size > 0
   /** THE TRACK BEFORE THE PRICE, decided by the load: what TCGplayer holds now stands in it, and on
    *  a narrower page so do the copies orders have bought (`BoughtPart`). */
-  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0 || boughtAtLoad?.has(row.sku)))
+  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0))
   /** THE SEND COLUMN is drawn where any row can carry a tick: a live listing's suggestion, or a new copy that can wait for one. */
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
