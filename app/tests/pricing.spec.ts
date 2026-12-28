@@ -3657,23 +3657,57 @@ test(title, async ({ page }) => {
   }
 })
 
-/* A ROW LOADED AS BOUGHT KEEPS ITS HEADING AND ITS FIGURE UNTIL THE NEXT LOAD (D313), and the server may add its copies
- * at once. So the room of the bought part says that they are no longer bought, and what to do. */
-test('a stand-down leaves a bought row where it stands, and the row says the copies are no longer bought and to reload', async ({ page }) => {
+/* A ROW LOADED AS BOUGHT KEEPS ITS HEADING AND ITS FIGURE UNTIL THE NEXT LOAD (D313), while the orders may stop holding
+ * its copies. So the room of the bought part says what is so, and what to do. A stand-down leaves the cards in the box. A
+ * pull made on another device takes them out, and this screen reads that with the next write it cannot vouch for. */
+for (const { pulled, held, onHand, words, never, title } of [
+  {
+    pulled: false,
+    held: 2,
+    onHand: 2,
+    words: /no longer bought/i,
+    never: /none left to pull/i,
+    title: 'a stand-down leaves a bought row where it stands, and the row says the copies are no longer bought and to reload',
+  },
+  {
+    pulled: true,
+    held: 1,
+    onHand: 3,
+    words: /none left to pull/i,
+    never: /no longer bought/i,
+    title: 'a pull made elsewhere leaves a bought row where it stands, and the row says none is left to pull, not that it is no longer bought',
+  },
+])
+test(title, async ({ page }) => {
   const heading = 'Every copy that could be sent is bought by an order'
-  let stoodDown = false
-  const row = () => ({
-    ...sku({ add_to_quantity: stoodDown ? 2 : 0, copies: 2, committed: stoodDown ? 0 : 2, at_cap: !stoodDown, nothing_to_add: stoodDown ? null : heading }),
-    on_hand: 2,
-    bought: stoodDown ? 0 : 2,
-    bought_orders: stoodDown ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 2)],
-  })
+  let moved = false
+  const row = () => {
+    const boxed = pulled && moved ? onHand - held : onHand
+    return {
+      ...sku({
+        add_to_quantity: moved && !pulled ? held : 0,
+        copies: boxed,
+        committed: moved ? 0 : held,
+        at_cap: pulled || !moved,
+        nothing_to_add: moved ? null : heading,
+        listing: { pushed: 0, staged: 0, live: onHand - held, sold_here: 0 },
+      }),
+      on_hand: boxed,
+      bought: moved ? 0 : held,
+      bought_orders: moved ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], held)],
+    }
+  }
   const send = () =>
-    checkedReceipt(stoodDown ? {} : { sold_unpulled: 2, sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 2)] })
+    checkedReceipt(moved ? {} : { sold_unpulled: held, sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], held)] })
   await setViewport(page, { width: 1440, height: 900 })
-  await open(page, { skus: () => [row()], sends: () => ({ ...SENDS_NONE, sends: [send()] }) })
+  await open(page, {
+    skus: () => [row()],
+    sends: () => ({ ...SENDS_NONE, sends: [send()] }),
+    /* A save the store did not confirm reads everything again, the bought count included. */
+    ...(pulled ? { corpusSave: { status: 500, code: 'server_error' } } : {}),
+  })
   await page.route(/\/orders\/close$/, async (route) => {
-    stoodDown = true
+    moved = true
     const closed = [{ source: 'TCGplayer', number: 'ORDER-1', sku: '8608459' }]
     await route.fulfill({
       status: 200,
@@ -3682,15 +3716,22 @@ test('a stand-down leaves a bought row where it stands, and the row says the cop
     })
   })
   const drawn = page.locator('.pricing-row')
-  await expect(drawn, 'precondition: the row says its copies are bought').toContainText('2 bought, not pulled')
-  await expect(drawn, 'control: a bought row says nothing of a reload').not.toContainText(/no longer bought|reload/i)
+  await expect(drawn, 'precondition: the row says its copies are bought').toContainText(`${held} bought, not pulled`)
+  await expect(drawn, 'control: a bought row says nothing of a reload').not.toContainText(/no longer bought|none left to pull|reload/i)
   await expect(page.getByText(heading, { exact: true }).first(), 'precondition: the row stands under the bought heading').toBeVisible()
   await settleFonts(page)
   const before = await settledBox(drawn)
 
-  await unpulledLine(page, 2).getByRole('button', { name: 'Stand Down 1 Order', exact: true }).click()
-  await expect(drawn, 'the row reads the orders again').not.toContainText('2 bought, not pulled')
-  await expect.soft(drawn, 'the row says the copies are no longer bought').toContainText(/no longer bought/i)
+  if (pulled) {
+    moved = true
+    await field(page).fill('19.99')
+    await field(page).press('Tab')
+  } else {
+    await unpulledLine(page, held).getByRole('button', { name: 'Stand Down 1 Order', exact: true }).click()
+  }
+  await expect(drawn, 'the row reads the orders again').not.toContainText(`${held} bought, not pulled`)
+  await expect.soft(drawn, 'the row says what became of the bought copies').toContainText(words)
+  await expect.soft(drawn, 'and not the other thing').not.toContainText(never)
   await expect.soft(drawn, 'and what to do').toContainText(/reload/i)
   await expect.soft(page.getByText(heading, { exact: true }).first(), 'the row keeps its heading').toBeVisible()
   const after = await settledBox(drawn)
