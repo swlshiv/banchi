@@ -3245,6 +3245,83 @@ test('the retirement keeps its panel, because the reason is the write', async ({
   await expect(page.locator('.inventory-retire-reasons')).toBeVisible()
 })
 
+test('over the Retire dialog, Tab reaches the presses of the standing messages, and still nothing of the page behind', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  await raiseReceipt(page)
+  await raiseRefusal(page)
+
+  /* Where each stop of one long round stands. */
+  const stopped = () =>
+    page.evaluate(() => {
+      const at = document.activeElement
+      if (at?.closest('[role="dialog"]')) return 'dialog'
+      const message = at?.closest('.bn-toasts .bn-toast')
+      if (!message) return `behind: ${at?.tagName} ${at?.getAttribute('aria-label') ?? ''}`
+      const kind = message.classList.contains('bn-toast-refusal') ? 'refusal' : 'receipt'
+      return `${kind} ${at?.classList.contains('bn-toast-close') ? 'Dismiss' : (at?.textContent ?? '').trim()}`
+    })
+  for (const key of ['Tab', 'Shift+Tab']) {
+    const stops: string[] = []
+    for (let press = 0; press < 24; press += 1) {
+      await page.keyboard.press(key)
+      stops.push(await stopped())
+    }
+    expect(stops.filter((stop) => stop.startsWith('behind')), `${key} left the dialog for the page behind`).toEqual([])
+    for (const reached of ['refusal Dismiss', 'receipt Dismiss']) expect.soft(stops, `${key} never reaches the ${reached}`).toContain(reached)
+    expect.soft(stops.some((stop) => stop.startsWith('receipt Undo')), `${key} never reaches the receipt’s Undo`).toBe(true)
+    /* The round goes back into the dialog after the messages. */
+    expect.soft(stops.slice(-12), `${key} does not come back into the dialog`).toContain('dialog')
+  }
+
+  /* A dismissed toast keeps a blank box, marked `data-leaving`, while another toast stands. */
+  const refusal = page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])')
+  for (let press = 0; press < 24 && (await stopped()) !== 'refusal Dismiss'; press += 1) await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(refusal, 'Enter on the reached Dismiss left the refusal standing').toHaveCount(0)
+  await expect(dialog, 'dismissing the message by keyboard closed the dialog').toBeVisible()
+  /* The panel takes the focus of the message that went, not its first control: there the next Enter would close it. */
+  await expect.soft(dialog, 'with a receipt standing, the dismissed refusal did not leave focus on the dialog').toBeFocused()
+  /* The last message goes the same way. */
+  for (let press = 0; press < 24 && (await stopped()) !== 'receipt Dismiss'; press += 1) await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.bn-toasts .bn-toast:not([data-leaving])'), 'Enter on the reached Dismiss left the receipt standing').toHaveCount(0)
+  await expect(dialog, 'with no message left, the dismissed receipt did not leave focus on the dialog').toBeFocused()
+})
+
+/* A message's words are the browser's own, to drag over and copy. Its buttons, and the blank box that a pressed one
+ * leaves for a moment, take a press without taking the focus. */
+test('a drag over a message’s words selects them, and a press on the box a pressed message left takes no focus', async ({ page }) => {
+  await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+  await setViewport(page, { width: 1440, height: 900 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  await raiseReceipt(page)
+  await raiseRefusal(page)
+  /* Held still, so the box that the pressed message leaves still takes presses at the second one. */
+  await page.clock.pauseAt(new Date('2030-01-01T10:05:00'))
+
+  const refusal = page.locator('.bn-toasts .bn-toast-refusal')
+  const words = (await refusal.locator('.bn-toast-title').boundingBox())!
+  const middle = words.y + words.height / 2
+  await page.mouse.move(words.x + 1, middle)
+  await page.mouse.down()
+  await page.mouse.move(words.x + words.width - 1, middle, { steps: 8 })
+  await page.mouse.up()
+  expect.soft(await page.evaluate(() => window.getSelection()?.toString() ?? ''), 'a drag over a message’s words selects nothing').toContain('Nothing was paid for')
+
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+  await cancel.focus()
+  const dismiss = (await refusal.getByRole('button', { name: 'Dismiss' }).boundingBox())!
+  await page.mouse.click(dismiss.x + dismiss.width / 2, dismiss.y + dismiss.height / 2)
+  await expect(refusal, 'the pressed refusal keeps no guarded box, so nothing is tested').toHaveAttribute('data-guard')
+  await expect.soft(cancel, 'the press on Dismiss took the focus').toBeFocused()
+  await cancel.focus()
+  await page.mouse.click(words.x + words.width / 2, middle)
+  await expect(cancel, 'a press on the box that the pressed message left took the focus').toBeFocused()
+})
+
 // ----------------------------------- the master set: a fifth reason, and the receipt's take-off line
 // (docs/specs/master-set.md, sections 4 and 5)
 
@@ -5555,35 +5632,79 @@ async function expectRowStates(within: Locator, where: string, gives: 'To Releas
     await expect.soft(lines.filter({ hasText: sku }).locator('.bn-pill'), `${where} does not mark ${sku} ${state}`).toHaveText(state)
 }
 
-test('a listing held for its live copies says what works, before the Release and on its receipt', async ({ page }) => {
-  await open(page, HELD_BOXES)
-  /* A listing that neither gives up a copy nor is held, sent first, so the held one has to be moved up. */
-  const idle = { sku: '8937999', condition: 'Near Mint', copies_here: 1, before: { staged: 1 }, releases: {}, after: { staged: 1 }, still_held: false, also_in_boxes: [] }
-  const listings = [idle, ...PLAN.listings]
-  await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: { ...PLAN, skus: 4, listings } }))
-  await page.route(/\/boxes\/\d+\/listings\/release$/, (route) =>
-    route.fulfill({
-      json: { box: 2, released: 2, listings, skus: listings.map((row) => row.sku), given_up: { staged: 3 }, still_held: ['8937371'], frees_box: false, also_in_boxes: [7], listings_after: { staged: 4 } },
-    }),
-  )
-  await openBoxOps(page)
-  await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
-  const panel = page.locator('.boxops-confirm')
-  await expect(panel, 'control: the plan is drawn').toContainText('8937371')
-  await expect.soft(panel, 'the plan does not say to check what is live').toContainText(CHECK_LIVE)
-  await expect.soft(panel, 'the plan does not offer the move').toContainText(A_MOVE)
-  await expect.soft(panel, 'the plan does not say when TCGplayer was read').toContainText(READ_DAY)
-  await expect.soft(panel, 'the plan’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
-  await expectRowStates(panel, 'the plan', 'To Release')
+/** A line that wraps still reads as one line: its parts sit closer than two lines do, its pill holds no more room than
+ *  the longest words it can say, and no wrapped fact starts with a dot. */
+async function expectRowLayout(within: Locator, where: string) {
+  const seen = await within.locator('.boxops-line').evaluateAll((rows) => {
+    const box = (el: Element) => el.getBoundingClientRect()
+    const dot = (el: Element, at: '::before' | '::after') => getComputedStyle(el, at).content.includes('·')
+    const longest = rows.map((row) => row.querySelector('.bn-pill')!).find((pill) => pill.textContent === 'Needs Nothing')!
+    const out = { wrappedAges: 0, wrappedFacts: 0, dots: 0, loose: [] as string[], wide: [] as string[], dotFirst: [] as string[] }
+    rows.forEach((row, i) => {
+      const [text, age] = Array.from(row.children)
+      const next = rows[i + 1]
+      if (age !== undefined && next !== undefined && box(age).top >= box(text!).bottom - 1) {
+        out.wrappedAges += 1
+        const inside = box(age).top - box(text!).bottom
+        const between = box(next).top - box(row).bottom
+        if (inside >= between) out.loose.push(`${inside}px inside its line, ${between}px to the next`)
+      }
+      const room = box(row.querySelector('.bn-pill-room')!).width
+      if (room > box(longest).width + 1) out.wide.push(`${room}px held, ${box(longest).width}px needed`)
+      const facts = Array.from(text!.lastElementChild!.children)
+      facts.forEach((fact, n) => {
+        if (dot(fact, '::before') || dot(fact, '::after')) out.dots += 1
+        if (n === 0 || fact.getClientRects()[0]!.top < Array.from(facts[n - 1]!.getClientRects()).at(-1)!.bottom - 1) return
+        out.wrappedFacts += 1
+        if (dot(fact, '::before')) out.dotFirst.push(fact.textContent ?? '')
+      })
+    })
+    return out
+  })
+  expect(seen.wrappedAges, `control: no reading date of ${where} wraps`).toBeGreaterThan(0)
+  expect(seen.wrappedFacts, `control: no fact of ${where} wraps`).toBeGreaterThan(0)
+  expect(seen.dots, `control: the facts of ${where} draw no dot`).toBeGreaterThan(0)
+  expect.soft(seen.loose, `a wrapped date of ${where} stands no nearer its own line than the next`).toEqual([])
+  expect.soft(seen.wide, `a state pill of ${where} holds more room than its longest words`).toEqual([])
+  expect.soft(seen.dotFirst, `a line of ${where} starts with a dot`).toEqual([])
+}
 
-  await panel.getByRole('button', { name: 'TCGplayer holds none of these — release' }).click()
-  const receipt = page.locator('.boxops-receipt')
-  await expect(receipt, 'control: the receipt counts the listings that gave a copy up').toContainText('Released 2 SKUs')
-  await expect.soft(receipt, 'the receipt does not say to check what is live').toContainText(CHECK_LIVE)
-  await expect.soft(receipt, 'the receipt does not offer the move').toContainText(A_MOVE)
-  await expect.soft(receipt, 'the receipt’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
-  await expectRowStates(receipt, 'the receipt', 'Released')
-})
+for (const width of [1440, 820]) {
+  test(`a listing held for its live copies says what works, before the Release and on its receipt, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    /* A long box name and a held listing shared with it: its facts and its reading date wrap. */
+    const far = { ...HELD_BOXES.boxes[1]!, name: 'ME01 spares on the top shelf by the window' }
+    await open(page, { boxes: [HELD_BOXES.boxes[0]!, far] })
+    /* A listing that neither gives up a copy nor is held, sent first, so the held one has to be moved up. */
+    const idle = { sku: '8937999', condition: 'Near Mint', copies_here: 1, before: { staged: 1 }, releases: {}, after: { staged: 1 }, still_held: false, also_in_boxes: [] }
+    const listings = [idle, ...PLAN.listings.map((row) => (row.still_held ? { ...row, also_in_boxes: [{ box: 7, copies: 1 }] } : row))]
+    await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: { ...PLAN, skus: 4, listings } }))
+    await page.route(/\/boxes\/\d+\/listings\/release$/, (route) =>
+      route.fulfill({
+        json: { box: 2, released: 2, listings, skus: listings.map((row) => row.sku), given_up: { staged: 3 }, still_held: ['8937371'], frees_box: false, also_in_boxes: [7], listings_after: { staged: 4 } },
+      }),
+    )
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
+    const panel = page.locator('.boxops-confirm')
+    await expect(panel, 'control: the plan is drawn').toContainText('8937371')
+    await expect.soft(panel, 'the plan does not say to check what is live').toContainText(CHECK_LIVE)
+    await expect.soft(panel, 'the plan does not offer the move').toContainText(A_MOVE)
+    await expect.soft(panel, 'the plan does not say when TCGplayer was read').toContainText(READ_DAY)
+    await expect.soft(panel, 'the plan’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
+    await expectRowStates(panel, 'the plan', 'To Release')
+    await expectRowLayout(panel, 'the plan')
+
+    await panel.getByRole('button', { name: 'TCGplayer holds none of these — release' }).click()
+    const receipt = page.locator('.boxops-receipt')
+    await expect(receipt, 'control: the receipt counts the listings that gave a copy up').toContainText('Released 2 SKUs')
+    await expect.soft(receipt, 'the receipt does not say to check what is live').toContainText(CHECK_LIVE)
+    await expect.soft(receipt, 'the receipt does not offer the move').toContainText(A_MOVE)
+    await expect.soft(receipt, 'the receipt’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
+    await expectRowStates(receipt, 'the receipt', 'Released')
+    await expectRowLayout(receipt, 'the receipt')
+  })
+}
 
 test('a Release plan in which no listing gives anything offers no press and says why', async ({ page }) => {
   await open(page, HELD_BOXES)
@@ -5648,17 +5769,10 @@ test('a reclaim that another device made first counts again and offers no press'
       ? route.fulfill({ json: { box: 2, reclaimable: { cards: 0, bytes: 0, indices: [], cids: [] }, reclaimed: { cards: 2, indices: [3, 7] }, on_hand_photos: 3 } })
       : route.fallback(),
   )
+  const said = 'ME01 commons holds no sold card with a photograph still on disk, and 2 were reclaimed already. Only sold cards give up their photographs. Retired cards keep theirs, and cards on hand need theirs for the pull preview.'
   await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) => {
     gone = true
-    return route.fulfill({
-      status: 409,
-      json: {
-        error: {
-          code: 'nothing_to_reclaim',
-          message: 'ME01 commons holds no sold card with a photograph still on disk, and 2 were reclaimed already. Only sold cards give up their photographs. Retired cards keep theirs, and cards on hand need theirs for the pull preview.',
-        },
-      },
-    })
+    return route.fulfill({ status: 409, json: { error: { code: 'nothing_to_reclaim', message: said } } })
   })
   await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
   await page.getByRole('button', { name: 'Delete 2 photographs from ME01 commons permanently' }).click()
@@ -5667,6 +5781,12 @@ test('a reclaim that another device made first counts again and offers no press'
   await expect(panel, 'the count was not read again').toContainText('Nothing to reclaim')
   await expect(panel.getByRole('button', { name: /permanently$/ }), 'the press stays under the refusal').toHaveCount(0)
   await expect(panel.locator('.boxops-confirm-text'), 'nothing is counted below').not.toContainText('counted below')
+  await expect.soft(panel.locator('.bn-notice'), 'the refusal and the count read again are not one notice').toHaveCount(1)
+  await expect.soft(panel.getByText(said).filter({ visible: true }), 'the server’s sentence stands as plain text').toHaveCount(0)
+  const disclosure = panel.getByText('What the server said')
+  await expect(disclosure, 'the server’s sentence has no disclosure').toHaveCount(1)
+  await disclosure.click()
+  await expect(panel.getByText(said), 'the disclosure does not hold the server’s sentence').toBeVisible()
 })
 
 test('a reclaim that deleted no photograph says so, and keeps no digest claim', async ({ page }) => {
@@ -6289,10 +6409,9 @@ test('the plan names what each SKU gives up, what it keeps, and which box holds 
   const panel = page.locator('.boxops-confirm')
   await expect(panel).toContainText(/check(ed)? TCGplayer/i)
 
-  /* THE BUDGET, VISIBLE. The owner's ruling of 2026-08-24: each SKU gives up at most the
-     copies this box holds, so a release reached from box 2 can never give up what only box
-     7's copies could account for. The line says both halves. */
-  await expect(panel).toContainText('8937370 2 staged keeps 3 staged also ME01 spares (3)')
+  /* A release from box 2 never gives up what box 7's copies back. The line says both halves, with each stage in the
+     words of the screen. */
+  await expect(panel).toContainText('8937370 2 waiting to go live keeps 3 waiting to go live also ME01 spares (3)')
 
   /* AND THE OUTCOME A PERSON WOULD OTHERWISE READ AS A BUG. A shared SKU leaves a remainder,
      a remainder keeps the card listing-held, so the box stays refused after a release that
@@ -7884,7 +8003,12 @@ for (const late of [
     const shown = await told.innerText()
     expect(!/\bRelease\b/.test(shown) || /check/i.test(shown), 'Release is named with no condition').toBe(true)
     await expect(told.getByText(listed.message), 'the toast reads out the server’s list').toBeHidden()
+    /* The press opens the words and takes no focus from the control of the sheet that holds it. */
+    await openBoxOps(page)
+    const closer = sheet.getByRole('button', { name: 'Close' })
+    await closer.focus()
     await told.getByText('What the server said').click()
+    await expect.soft(closer, 'the press on "What the server said" took the focus from the sheet').toBeFocused()
     await expect(told.getByText(listed.message), 'the server’s words cannot be reached').toBeVisible()
   })
 }
@@ -8053,8 +8177,11 @@ for (const landed of RECEIPT_WRITES) {
   })
 }
 
-for (const undo of ['in this window', 'on another device', 'on another device with no other read'] as const) {
-  test(`a Move undone ${undo} before its box is opened again leaves no receipt there`, async ({ page }) => {
+const READ_FAILS = 'on another device and the read fails'
+
+for (const undo of ['in this window', 'on another device', 'on another device with no other read', READ_FAILS] as const) {
+  /* A read that fails shows nothing new, so the receipt is shown as it stands. */
+  test(`a Move undone ${undo} before its box is opened again ${undo === READ_FAILS ? 'keeps its receipt' : 'leaves no receipt there'}`, async ({ page }) => {
     let moved = 0
     const boxes = () => ({ boxes: STOCKED.boxes.map((record) => (record.box === 2 ? { ...record, moved } : record)) })
     await open(page, boxes, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
@@ -8090,7 +8217,19 @@ for (const undo of ['in this window', 'on another device', 'on another device wi
       await page.evaluate(() => (window.location.hash = '#/inventory?box=2'))
       await reread
     }
+    let failed = 0
+    if (undo === READ_FAILS) {
+      await page.route(/\/boxes(\?.*)?$/, (route) => {
+        failed += 1
+        return route.fulfill({ status: 500, json: { error: { code: 'store_error', message: 'The boxes could not be read.' } } })
+      })
+    }
     await manageAtTheFront(page, 'ME01 commons')
+    if (undo === READ_FAILS) {
+      await expect.poll(() => failed, { message: 'control: opening Manage did not read the boxes again' }).toBeGreaterThan(0)
+      await expect(sheet.getByText(/Moved 1 card from ME01 commons/), 'the Move receipt is lost with the read that failed').toBeVisible()
+      return
+    }
     /* With no other read, opening Manage is what has to read the undone count. */
     await expect.soft(censusValue(page, 'Moved'), 'the Moved figure is not the one the store holds now').toHaveText('0')
     await expect(sheet, 'the sheet says cards were moved after the Move was undone').not.toContainText(/Moved \d/)
@@ -15290,41 +15429,115 @@ for (const [press, raise, target] of [
 }
 
 /* A faded toast keeps a blank box, which over a dialog would lift the standing toasts over more of it. The box goes with
- * the next toast. Until then it keeps its row, also when the dialog grows with no press, so no refusal moves. */
-test('a receipt that expired over the Retire dialog keeps its row as the dialog grows, until a new refusal drops it', async ({ page }) => {
+ * the next toast. Until then it keeps its row, also when the dialog grows with no press, so no refusal moves. In the short
+ * window a place anew would follow the grown dialog, though the old place still covers no title, foot press or Undo. */
+/* `line` is what the dialog's body grows by. With none given, it grows just enough that the Cancel button, moved down by
+ * half the growth, ends a pixel above the top refusal: under the blank box, and under no message that is drawn. */
+for (const { size, refusals, line } of [
+  { size: { width: 820, height: 1180 }, refusals: 3, line: 40 },
+  { size: { width: 820, height: 820 }, refusals: 3, line: 40 },
+  { size: { width: 820, height: 820 }, refusals: 1, line: undefined },
+]) test(`a receipt that expired over the Retire dialog keeps its row as the dialog grows, until a new refusal drops it, with ${refusals} ${refusals === 1 ? 'refusal' : 'refusals'} at ${size.width}x${size.height}`, async ({ page }) => {
   await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
-  await setViewport(page, { width: 820, height: 1180 })
+  await setViewport(page, size)
   const dialog = await openCopyDialog(page, 'Retire', 9)
   await settleAnimations(page)
+  /* With several refusals over an older receipt, the receipt stands apart in a row of its own. With one refusal the
+     receipt is the newer of the two, in front of it in one cell, and stands the higher. */
+  if (refusals === 1) await raiseRefusal(page)
   await raiseReceipt(page, 60_000)
-  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
-  await expect(page.locator('.bn-toasts .bn-toast-receipt'), 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+  for (let n = 1; n < refusals; n += 1) await raiseRefusal(page)
+  if (refusals > 1) {
+    await raiseRefusal(page)
+    await expect(page.locator('.bn-toasts .bn-toast-receipt'), 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+  } else {
+    await expect(page.locator('.bn-toasts[data-cell]'), 'the stack is not one cell, so the blank box would not stand just over the refusal').toHaveCount(1)
+  }
   await page.clock.runFor(61_000)
   await expect(page.locator('.bn-toasts .bn-toast[data-leaving]'), 'the receipt did not expire and keep its box').toHaveCount(1)
   await settleAnimations(page)
 
   const refusal: Control[] = [['the newest refusal', page.locator('.bn-toasts .bn-toast-refusal').last()]]
   const before = await placesOf(refusal)
-  const close = (await page.locator('.bn-toasts .bn-toast-close').last().boundingBox())!
+  const close = (await page.locator('.bn-toasts .bn-toast-refusal .bn-toast-close').last().boundingBox())!
   const height = (await dialog.boundingBox())!.height
-  /* What a late read does: the body gains a line, and no one has pressed anything. */
-  await dialog.locator('.inv-dialog-body').evaluate((body) => {
-    const line = document.createElement('p')
-    line.style.height = '40px'
-    line.textContent = 'One more line, read after the dialog opened.'
-    body.append(line)
-  })
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+  const foot = async () => {
+    const at = (await cancel.boundingBox())!
+    return at.y + at.height
+  }
+  /* The stack's own box, which holds the blank box where it was laid out: the fade leaves it drawn lower. */
+  const column = (await page.locator('.bn-toasts').boundingBox())!
+  const top = (await page.locator('.bn-toasts .bn-toast-refusal').last().boundingBox())!.y
+  const grow = line ?? Math.max(4, Math.floor(2 * (top - 1 - (await foot()))))
+  /* What a late read does: the body gains a line, or a few pixels, and no one has pressed anything. */
+  await dialog.locator('.inv-dialog-body').evaluate(
+    (body, [tall, asLine]) => {
+      if (!asLine) {
+        body.style.paddingBottom = `${Number.parseFloat(getComputedStyle(body).paddingBottom) + tall}px`
+        return
+      }
+      const added = document.createElement('p')
+      added.style.height = `${tall}px`
+      added.textContent = 'One more line, read after the dialog opened.'
+      body.append(added)
+    },
+    [grow, line !== undefined] as const,
+  )
   await afterPaint(page)
   await settleAnimations(page)
   expect((await dialog.boundingBox())!.height, 'the dialog did not grow, so the stack had no cause to move').toBeGreaterThan(height)
+  if (line === undefined) {
+    expect(await foot(), 'the grown dialog does not put Cancel under the blank box, so nothing is tested').toBeGreaterThan(column.y)
+    expect(await foot(), 'the grown dialog puts Cancel under the refusal itself, so the refusal may rightly move').toBeLessThanOrEqual(top)
+  }
   expect.soft(await placesOf(refusal), 'the refusal moved with no press').toEqual(before)
   await page.mouse.click(close.x + close.width / 2, close.y + close.height / 2)
-  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'a press on the place of its X did not close the refusal').toHaveCount(2)
+  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'a press on the place of its X did not close the refusal').toHaveCount(refusals - 1)
   /* Its fade runs out, so the next toast finds its box blank too. */
   await page.clock.runFor(300)
 
   await raiseRefusal(page)
-  await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(3)
+  await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(refusals)
+})
+
+/* The kept place has a limit: a title that grows under the stack with no press moves the stack off it. */
+test('a title of the Retire dialog that grows under the standing refusals with no press is uncovered', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 820 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  const title = dialog.locator('h2')
+  const top = (await page.locator('.bn-toasts .bn-toast-refusal').last().boundingBox())!.y
+  /* What a long name read late does. */
+  await title.evaluate((el, under) => {
+    el.style.minHeight = `${under - el.getBoundingClientRect().top + 40}px`
+  }, top)
+  await afterPaint(page)
+  await settleAnimations(page)
+  expect((await title.boundingBox())!.height, 'the title did not grow, so nothing is tested').toBeGreaterThan(60)
+  expect(await covered(page, [['the title', title]]), 'the stack stayed on the title').toEqual([])
+})
+
+/* Above the foot the kept place has a second limit: a body that grows with no press brings its choices under the stack. */
+test('a body of the Retire dialog that grows under the standing refusals above its foot, with no press, keeps every choice uncovered', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 820 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  await expect(page.locator('.bn-toasts[data-over]'), 'the refusals do not stand above the foot, so nothing is tested').toHaveCount(1)
+  const choices = (await dialog.locator('.inventory-retire-reason').all()).map((at, n): Control => [`reason ${n + 1}`, at])
+  expect(choices.length, 'the Retire dialog has no choice to read').toBeGreaterThan(0)
+  expect(await covered(page, choices), 'the refusals cover a choice before the dialog grows').toEqual([])
+  const height = (await dialog.boundingBox())!.height
+  /* What a long read that lands late does. */
+  await dialog.locator('.inv-dialog-body').evaluate((body) => {
+    body.style.paddingBottom = `${Number.parseFloat(getComputedStyle(body).paddingBottom) + 160}px`
+  })
+  await afterPaint(page)
+  await settleAnimations(page)
+  expect((await dialog.boundingBox())!.height, 'the dialog did not grow, so nothing is tested').toBeGreaterThan(height)
+  expect(await covered(page, choices), 'the refusals stayed, and the grown dialog put these choices under them').toEqual([])
 })
 
 /* The answer to an Undo takes the row its receipt left. Dropping that row from under the refusals would move each of them
