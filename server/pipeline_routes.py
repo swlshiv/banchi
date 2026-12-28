@@ -634,6 +634,14 @@ def _selection_captures(selection: selection_mod.Selection, snapshot=None) -> Li
     return captures
 
 
+def _naming_inventory(selection: selection_mod.Selection) -> Optional[master.Inventory]:
+    """The inventory an empty refusal reads: it names the drawers and says whether a `state` has any card.
+    None where the selection names neither, or there is no store."""
+    if not (selection.box or selection.state):
+        return None
+    return selection_mod.stored_inventory(lambda: Store().read().inventory)
+
+
 def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["sidecar.Capture"], int]:
     """`(captures, scanned)` from `selection_mod.resolve`, the one resolver the CLI child uses.
 
@@ -656,8 +664,7 @@ def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["
 
     try:
         return selection_mod.resolve(
-            selection, files.home(), read_inventory=read_inventory, run_keys=_run_keys,
-            run_photos=lambda name: run_files.open_run(_open_run(name)).photograph_digests(),
+            selection, files.home(), read_inventory=read_inventory, run_keys=_run_keys, run_photos=_run_photos,
         )
     except OSError as failure:
         folder = failure.filename
@@ -670,6 +677,11 @@ def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["
         raise PipelineRefusal(
             HTTPStatus.NOT_FOUND if exc.empty else HTTPStatus.BAD_REQUEST, exc.code, str(exc)
         ) from None
+
+
+def _run_photos(name: str) -> Optional[set]:
+    """The digests of the photographs of `--run <name>`, as `selection_mod.resolve` reads them."""
+    return run_files.open_run(_open_run(name)).photograph_digests()
 
 
 def _run_keys(name: str) -> List[str]:
@@ -1258,15 +1270,20 @@ def _send_keys(captures: Sequence["sidecar.Capture"]) -> List[str]:
 
 
 UNREADABLE_CLAIM_SENTENCE = "Sending stopped because one saved record cannot be read. Nothing was sent."
+# A count and a cost check were asked for, not a send, so each says what it could not do.
+UNCOUNTED_CLAIM_SENTENCE = "The waiting cards were not counted because one saved record cannot be read."
+UNCOSTED_CLAIM_SENTENCE = "The cost was not checked because one saved record cannot be read."
 
 
-def _unreadable_claim_sentence(exc: Exception) -> str:
+def _unreadable_claim_sentence(exc: Exception, sentence: str = UNREADABLE_CLAIM_SENTENCE) -> str:
     """The refusal for a live claim the store cannot read. The detail (the row keys) goes to stderr, not the screen."""
     print(f"unreadable claim: {exc}", file=sys.stderr)
-    return UNREADABLE_CLAIM_SENTENCE
+    return sentence
 
 
-def _claim_conflict(captures: Sequence["sidecar.Capture"], snapshot=None, starting=None) -> Optional[dict]:
+def _claim_conflict(
+    captures: Sequence["sidecar.Capture"], snapshot=None, starting=None, unreadable: str = UNREADABLE_CLAIM_SENTENCE
+) -> Optional[dict]:
     """Which of these cards a live submission is already holding, or None. ONE press, ONE answer.
 
     THE COURTESY HALF OF THE GUARD (D174), AND IT IS NOT THE GUARD. The binding one is
@@ -1306,17 +1323,29 @@ def _claim_conflict(captures: Sequence["sidecar.Capture"], snapshot=None, starti
     except files.UnreadableClaim as exc:
         # A live claim that will not parse is not "no conflict": the write's own check refuses,
         # and the press is told so now, in the same refusal shape a held card gets.
-        raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc)) from None
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc, unreadable)) from None
     keys = _send_keys(captures)
     overlap = held.overlap(keys) if live else []
     if not overlap:
         return _starting_conflict(keys, starting)
+    cards = sum(len(shared) for _, shared in overlap)
+    stopped_cards = sum(len(shared) for sub, shared in overlap if not _claim_running(sub))
     return {
-        "cards": sum(len(shared) for _, shared in overlap),
+        "cards": cards,
         "receipts": [sub.receipt for sub, _ in overlap],
         "runs": [sub.run for sub, _ in overlap if sub.run],
-        "sentence": claims.conflict_sentence(overlap),
+        "sentence": claims.conflict_sentence(overlap, running=_claim_running),
+        "boxes": _boxes_of(key for _, shared in overlap for key in shared),
+        # Holders can differ: `stopped_cards` of the `cards` wait for an unlock, and the rest are being read.
+        "stopped_cards": stopped_cards,
+        "stopped": stopped_cards == cards,
+        "started_at": min(sub.started_at for sub, _ in overlap),
     }
+
+
+def _boxes_of(keys: Iterable[str]) -> List[int]:
+    """The box numbers of these position keys, for the screen to name."""
+    return sorted({int(key.split("/")[0]) for key in keys})
 
 
 def _starting_reads() -> List[Tuple[str, List[str]]]:
@@ -1353,6 +1382,10 @@ def _starting_conflict(keys: Sequence[str], starting: List[Tuple[str, List[str]]
         "receipts": [],
         "runs": runs_held,
         "sentence": f"{len(cards)} of these cards {'is' if len(cards) == 1 else 'are'} in a read that is starting",
+        "boxes": _boxes_of(cards),
+        "stopped_cards": 0,
+        "stopped": False,
+        "started_at": None,
     }
 
 
@@ -1367,6 +1400,12 @@ def _claim_collect(run: Optional[str]) -> dict:
         "collectable": not live and not run_files.answers_expired(manifest),
         "collecting": live and bool(manifest.get("collect_started")),
     }
+
+
+def _claim_running(sub) -> bool:
+    """The claim's holder still runs, or its run is being collected: a Collect starts its child before
+    that child takes the claim over, so until then the claim names the holder that is gone."""
+    return claims.holder_alive(sub) or _claim_collect(sub.run)["collecting"]
 
 
 def _claim_rows(held=None) -> List[dict]:
@@ -1563,16 +1602,13 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
     return rows
 
 
-def _held_among(conn, keys: Sequence[str]) -> Tuple[List[str], List[str]]:
-    """The `keys` a live claim holds (D174), and of those the ones whose holder is gone: no run is
-    reading them, and they wait for a release. Read over the poll's own read-only connection.
+def _held_among(live: Sequence, keys: Sequence[str], starting: List[Tuple[str, List[str]]]) -> Tuple[List[str], List[str]]:
+    """The `keys` a run holds, and of those the ones whose run has stopped: no run is reading them, and
+    they wait for a release. A card is held by a claim of `live` (D174), or by a read that has not
+    claimed yet (`starting`, from `_starting_reads`). The sweep poll and `/pipeline/waiting` both ask here.
 
-    The holder is asked only of a claim that holds one of `keys`, so a poll with none asks nothing.
-    A claim that will not parse is passed over here and nowhere it matters: the press itself
-    refuses over it, in its own sentence, and a polled count has no place to say one.
+    Whether a run still goes is asked only of a claim that holds one of `keys`, so a read with none asks nothing.
     """
-    table = claims.Submissions.ENTRIES
-    live = claims.Submissions(entries=Rows(table, source=store_db.source(conn, table.name), track=False)).live(strict=False)
     held: set = set()
     stuck: set = set()
     for claim in live:
@@ -1580,9 +1616,19 @@ def _held_among(conn, keys: Sequence[str]) -> Tuple[List[str], List[str]]:
         if not shared:
             continue
         held |= shared
-        if not claims.holder_alive(claim):
+        if not _claim_running(claim):
             stuck |= shared
+    for _, pressed in starting:
+        held |= set(pressed).intersection(keys)
     return [key for key in keys if key in held], [key for key in keys if key in stuck]
+
+
+def _claims_read_over(conn) -> List:
+    """The live claims, read over the poll's own read-only connection. A claim that will not parse is passed
+    over here and nowhere it matters: the press itself refuses over it, in its own sentence, and a polled
+    count has no place to say one."""
+    table = claims.Submissions.ENTRIES
+    return claims.Submissions(entries=Rows(table, source=store_db.source(conn, table.name), track=False)).live(strict=False)
 
 
 def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
@@ -1666,8 +1712,9 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
                            "unadopted": unadopted_keys, "aside": set_aside}[detail],
                     detail, sweep.why() if detail == "paid" else {}, games_of,
                 )
-            elif paid_keys:  # the poll alone: the band's press leaves out the cards a live claim holds (D174)
-                held_keys, stuck_keys = _held_among(conn, paid_keys)
+            elif paid_keys:  # the poll alone: the band's press leaves out the cards a run holds (D174)
+                starting = _starting_reads()  # before the claims (`_claim_conflict` says why)
+                held_keys, stuck_keys = _held_among(_claims_read_over(conn), paid_keys, starting)
         finally:
             conn.close()
     return {
@@ -1969,7 +2016,8 @@ def do_pipeline_submission_release(receipt: str, payload: dict) -> dict:
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST, "receipt_invalid", f"{receipt!r} is not a receipt."
         )
-    with Store().write() as writable:
+    # Under the press lock, so a Collect cannot start between this check and the release.
+    with _PRESS_LOCK, Store().write() as writable:
         claim = writable.submissions.get(receipt)
         if claim is None:
             raise PipelineRefusal(
@@ -1980,6 +2028,12 @@ def do_pipeline_submission_release(receipt: str, payload: dict) -> dict:
         was_live = claim.live
         cards = len(claim.keys)
         run = claim.run
+        if was_live and _claim_collect(run)["collecting"]:
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "claim_being_collected",
+                "That send is being collected, so its cards were not unlocked. Nothing changed. Wait for collecting to end.",
+            )
         writable.submissions.release(receipt, claims.BY_OPERATOR)
     return {
         "receipt": receipt,
@@ -2165,7 +2219,9 @@ def _preflight(send: Send) -> dict:
     captures, scanned = _resolved(send.selection, snapshot)
     if not captures:
         try:
-            selection_mod.refuse_empty(send.selection, scanned, files.home())
+            selection_mod.refuse_empty(
+                send.selection, scanned, files.home(), snapshot.inventory, run_keys=_run_keys, run_photos=_run_photos
+            )
         except selection_mod.SelectionError as exc:
             raise PipelineRefusal(HTTPStatus.NOT_FOUND, exc.code, str(exc)) from None
     return {
@@ -2175,14 +2231,14 @@ def _preflight(send: Send) -> dict:
         # THE CARDS THIS QUOTE IS FOR, BY NAME. The press sends this list as `keys`, so a card
         # photographed after the quote is not bought with no figure for it.
         "keys": list(dict.fromkeys(_send_keys(captures))),
-        "sentence": send.selection.sentence(),
+        "sentence": send.selection.sentence(snapshot.inventory),
         "scope": _scope_for_send(captures, snapshot),
         "capture_dirs": [str(root) for root in send.selection.roots(files.home())],
         "console": text,
         # THE SAME COURTESY THE BOX CHECK USED TO BE, IN THE ONE VOCABULARY THAT HAS AN ANSWER
         # FOR EVERY PRESS (D174). Null where nothing is claimed, so a screen branching on it
         # reads exactly as it did when `busy_run` sat beside it.
-        "claimed": _claim_conflict(captures, snapshot, starting),
+        "claimed": _claim_conflict(captures, snapshot, starting, UNCOSTED_CLAIM_SENTENCE),
         "total": _total(text, captures),
     }
 
@@ -2296,14 +2352,12 @@ def do_pipeline_waiting(payload: dict) -> dict:
         if exc.status != HTTPStatus.NOT_FOUND:
             raise
         keys = []
-    held: set = set()
     try:
-        for _, shared in snapshot.submissions.overlap(keys):
-            held.update(shared)
+        live = snapshot.submissions.live()
     except files.UnreadableClaim as exc:  # an unreadable claim is not "no claims"
-        raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc)) from None
-    for _, pressed in starting:
-        held.update(set(keys).intersection(pressed))
+        sentence = _unreadable_claim_sentence(exc, UNCOUNTED_CLAIM_SENTENCE)
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", sentence) from None
+    held = set(_held_among(live, keys, starting)[0])
     free = sorted(key for key in set(keys) if key not in held)
     return {"keys": free, "claimed": len(set(keys)) - len(free), **({"held": sorted(held)} if held else {})}
 
@@ -2447,12 +2501,11 @@ def do_pipeline_crop_preview(payload: dict) -> dict:
     captures = [c for c in _selection_captures(selection) if c.has_position]
     total = len(captures)
     if total == 0:
-        raise PipelineRefusal(
-            HTTPStatus.NOT_FOUND,
-            "selection_is_empty",
-            f"Nothing to preview: {selection.sentence()} names no photograph carrying a "
-            f"position.",
+        inventory = _naming_inventory(selection)
+        said = selection_mod.state_empty(selection, inventory, run_keys=_run_keys, run_photos=_run_photos) or (
+            f"{selection.sentence(inventory)} names no photograph carrying a position"
         )
+        raise PipelineRefusal(HTTPStatus.NOT_FOUND, "selection_is_empty", f"Nothing to preview: {said}.")
 
     # WRAPS RATHER THAN CLAMPS. The stepper is held down as often as it is tapped, and a
     # clamp at the end of a 543-card box leaves the operator pressing a key that does
@@ -2755,7 +2808,10 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     captures, scanned = _resolved(send.selection)
     if not captures:
         try:
-            selection_mod.refuse_empty(send.selection, scanned, files.home())
+            selection_mod.refuse_empty(
+                send.selection, scanned, files.home(), _naming_inventory(send.selection),
+                run_keys=_run_keys, run_photos=_run_photos,
+            )
         except selection_mod.SelectionError as exc:
             raise PipelineRefusal(HTTPStatus.NOT_FOUND, exc.code, str(exc)) from None
     # THE CARD-LEVEL REFUSAL, BEFORE THE CHILD STARTS (D174). IT IS NOT THE BINDING GUARD AND
@@ -2767,8 +2823,12 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     with _PRESS_LOCK:
         conflict = _claim_conflict(captures)
         if conflict is not None:
-            # A read that is only starting holds no claim yet, so there is none to unlock.
-            way = ", or unlock its cards on this screen if its holder is gone" if conflict["receipts"] else ""
+            # A claim names its unlock, on the condition that its holder is gone. A send being collected does not,
+            # since its release is refused, and a starting read holds no claim to unlock.
+            collected = [run for run in conflict["runs"] if _claim_collect(run)["collecting"]]
+            way = ""
+            if len(conflict["receipts"]) > len(collected):
+                way = ", or unlock its cards on this screen if its holder is gone"
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "cards_already_claimed",

@@ -5606,7 +5606,6 @@
         ".claims-title { font-size }",
         ".claims-title { font-weight }",
         ".claims-who { color }",
-        ".claims-who { font-family }",
         ".claims-who { font-size }",
         "@media (max-width: 639px) .claims-act .bn-btn { .bn-btn }"
       ]
