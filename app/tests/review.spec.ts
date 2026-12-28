@@ -6049,6 +6049,9 @@ test('the check before a clarified answer shows each card once, the dearest rule
   const unpriced = lines.filter({ hasText: "Kai'Sa" })
   await expect.soft(unpriced, 'the line does not say the listing is unpriced').toContainText('no market price')
   await expect.soft(unpriced, 'the dearest priced listing given up is not said').toContainText(/and 1 more, up to \$1\.27/)
+  await expect.soft(unpriced, '"no market price" stands after the count, so it reads as part of that figure').toContainText(
+    /no market price[\s\S]*and 1 more, up to \$1\.27/,
+  )
   await expect.soft(unpriced, 'a ruled-out listing of another name is not named').toContainText('Daughter of the Void')
   const ahriLine = lines.filter({ hasText: 'Ahri' })
   await expect(ahriLine).toContainText('Origins')
@@ -6060,6 +6063,9 @@ test('the check before a clarified answer shows each card once, the dearest rule
   await expect(blueLine).toContainText('$314.30')
   await expect.soft(lines.nth(2)).toContainText('Blue Sentinel')
   await expect(lines.filter({ hasText: 'Lillia' })).toContainText('$90.36')
+  await expect.soft(lines.filter({ hasText: 'Lillia' }), 'the named listing\'s price does not stand before the count of the others').toContainText(
+    /\$90\.36[\s\S]*and 1 more/,
+  )
   await expect.soft(lines.nth(3)).toContainText('Lillia')
   await expect(check).toContainText('$5.48')
   await expect.soft(check, 'the summary does not count the unpriced listing').toContainText(
@@ -6075,6 +6081,36 @@ test('the check before a clarified answer shows each card once, the dearest rule
   await expect.soft(cells.nth(2)).toContainText('Blue Sentinel')
   await expect.soft(cells.nth(3)).toContainText('Blue Sentinel')
   await expect.soft(cells.nth(4)).toContainText('Lillia')
+})
+
+test('a copy that gives up an unpriced listing and a dear priced one shows the dear figure', async ({ page }) => {
+  const unpriced = { ...tieRow('9300013', 'Ahri, Nine-Tailed Fox', '255/298', JUDGE, 'Promo', '0'), market: null }
+  await open(page, [tie(1, [...ahri(1).candidates, unpriced]), blue(2)])
+  await clarify(page, 'Promo')
+  await groupPress(page, 2).click()
+
+  const cell = page.locator('.review-group-cell').filter({ hasText: 'Ahri' })
+  await expect.soft(cell, 'the photograph does not show the dear figure').toContainText(/Ruled out\s*\$10,?000\.00/)
+  await expect.soft(cell.getByTitle('The dearest priced listing ruled out for this copy. Another has no market price')).toBeVisible()
+  await expect(page.locator('.review-group').getByRole('row').filter({ hasText: 'Ahri' })).toContainText(
+    /no market price[\s\S]*and 1 more, up to \$10,?000\.00/,
+  )
+})
+
+test('G then Enter answers the group although the focus was left on Clarify', async ({ page }) => {
+  const sent = await open(page, TIES)
+  await stubGroupAnswer(page, sent)
+  await clarify(page, 'Promo')
+  await openClarify(page)
+  await page.keyboard.press('Escape')
+  await expect(clarifyTrigger(page), 'the closed list did not give the focus back to Clarify').toBeFocused()
+
+  await page.keyboard.press('g')
+  await expect(page.locator('.review-group')).toBeVisible()
+  await page.keyboard.press('Enter')
+
+  await expect.poll(() => writes(sent).length, 'Enter on the check did not answer the group').toBe(1)
+  await expect(clarifyList(page), 'Enter reopened the Clarify list').toBeHidden()
 })
 
 test('no double press and no doubled key writes a clarified group past its check', async ({ page }) => {
@@ -6103,6 +6139,10 @@ test('no double press and no doubled key writes a clarified group past its check
   await afterPaint(page)
   expect(writes(sent), 'Enter on Leave Out answered the group').toEqual([])
   await expect(page.locator('.review-group-cell').first().getByRole('button', { name: /Left out/i })).toBeVisible()
+  await expect(
+    page.locator('.review-group-cell').first().getByRole('button', { name: /Left out/i }),
+    'a keyboard press on Leave Out lost its place',
+  ).toBeFocused()
 
   await page.getByRole('button', { name: /One at a time/ }).focus()
   await page.keyboard.press('Enter')
@@ -6136,7 +6176,18 @@ test('Leave out takes a copy out of the answer, and the write carries the kept l
   await groupPress(page, 4).click()
 
   const check = page.locator('.review-group')
-  await page.locator('.review-group-cell').filter({ hasText: 'Ahri' }).getByRole('button', { name: /Leave out/i }).click()
+  const cells = page.locator('.review-group-cell')
+
+  /* With every copy left out, the check says so and counts no zero. */
+  await expect(cells).toHaveCount(4)
+  for (let at = 0; at < 4; at += 1) await cells.nth(at).getByRole('button', { name: /Leave out/i }).click()
+  await expect.soft(check.getByRole('heading', { level: 2 }), 'the title of an empty answer').toHaveText('Every Card Is Left Out')
+  await expect.soft(page.locator('.review-group-confirm'), 'the button of an empty answer').toContainText('No Card to Answer')
+  await expect(page.locator('.review-group-confirm')).toBeDisabled()
+  await expect.soft(check, 'the check counts zero cards').not.toContainText(/all 0/i)
+  for (let at = 0; at < 4; at += 1) await cells.nth(at).getByRole('button', { name: /Left out/i }).click()
+
+  await cells.filter({ hasText: 'Ahri' }).getByRole('button', { name: /Leave out/i }).click()
 
   await expect(check).toContainText('Answer all 3 together?')
   await expect(page.locator('.review-group-confirm')).toContainText('Answer all 3 together')
@@ -6144,8 +6195,9 @@ test('Leave out takes a copy out of the answer, and the write carries the kept l
   await expect(check).toContainText('$4.30')
   await expect(check, 'the sum still counts the left-out copy').not.toContainText('$4.98')
 
-  await page.locator('.review-group-confirm').click()
-  await expect.poll(() => writes(sent).length).toBe(1)
+  /* Enter after a pointer press on Leave Out is the answer's, not a second press that puts the copy back. */
+  await page.keyboard.press('Enter')
+  await expect.poll(() => writes(sent).length, 'Enter after a click on Leave Out did not answer the kept cards').toBe(1)
   const body = writes(sent)[0]!.body as { answers: { index: number; sku: string }[]; facts?: unknown }
   expect(body.answers.map((one) => `${one.index}:${one.sku}`).sort()).toEqual(['2:9300021', '3:9300031', '6:9300021'])
   expect(body.facts, 'the route is not told which facts chose the listings').toEqual([{ field: 'rarity', value: 'Promo' }])
@@ -6156,15 +6208,23 @@ test('the receipt of a clarified group says the count and the clarification, and
   await stubGroupAnswer(page, sent)
   await clarify(page, 'Promo')
   await groupPress(page, 4).click()
+  await page.locator('.review-group-cell').filter({ hasText: 'Lillia' }).getByRole('button', { name: /Leave out/i }).click()
   await page.locator('.review-group-confirm').click()
 
   const receipt = page.locator('.review-receipt')
-  await expect(receipt).toContainText('Answered all 4 together')
+  await expect(receipt).toContainText('Answered all 3 together')
   await expect(receipt).toContainText(/Not Promo|1 clarification/i)
   await expect(receipt, 'the receipt shows a reason code').not.toContainText('set_ambiguous')
 
   await receipt.getByRole('button', { name: 'Undo' }).click()
-  await expect.poll(() => reversals(sent).sort()).toEqual(['/review/2/1/answer', '/review/2/2/answer', '/review/2/3/answer', '/review/2/6/answer'])
+  await expect.poll(() => reversals(sent).sort()).toEqual(['/review/2/1/answer', '/review/2/2/answer', '/review/2/6/answer'])
+
+  /* The copy that was left out is under the facts again, so the header offers every copy and rules its listings out. */
+  await expect(groupPress(page, 4), 'the left-out copy stayed outside the facts after Undo').toBeVisible()
+  await groupPress(page, 4).click()
+  const lillia = page.locator('.review-group').getByRole('row').filter({ hasText: 'Lillia' })
+  await expect(lillia).toContainText('$90.36')
+  await expect(lillia).not.toContainText(/left out/i)
 })
 
 test('a refused clarified group says what the server said, keeps the check, and offers the reload', async ({ page }) => {
