@@ -6,7 +6,7 @@
 Prints the repo-relative suites that load `<path>`, one per line, sorted:
 `harness/tests/tN_*.py` (a module with a top-level `run`), `harness/tests/t7/<group>.py` (a
 module with a top-level `CHECKS`), `harness/tests/t7_box_map.py` in place of whole T7 (below), `app/tests/unit/*.unit.ts`, the browser specs `app/tests/*.spec.ts`
-and the script self-tests (`scripts/*-selftest.py`, `scripts/*-selftest.sh`,
+and the script self-tests (`scripts/*-selftest.py`, `scripts/*-selftest.sh`, `scripts/*-selftest.mjs`,
 `scripts/docs_audit/selftest_*.py`, which `docs-audit.py --self-test` runs). A file no suite reaches prints
 nothing and exits 0. Only a bad argument exits nonzero. When unsure it selects more: an
 unparseable module reaches every file of the packages, never none.
@@ -52,7 +52,8 @@ A SELF-TEST reaches what `scripts/guard-scope.py` `subjects_for` derives from it
 `EXTRA_SUBJECTS` (a subject `NARROW` drops or reads only for existence is left out), and what its own source
 imports or names by a literal. A file a Python self-test names in backticks in the first paragraph of its docstring
 is its subject, and is reached: a tool such as `eslint` loads its config with no path in the code. The imports of
-each Python file so reached are followed, its literals are not. A self-test prints itself, and so does a `ROSTER`
+each Python file so reached are followed, its literals are not. A node self-test (`.mjs`) also reaches its relative
+imports, at any depth. A self-test prints itself, and so does a `ROSTER`
 test under another name (`scripts/screen-freshness.mjs`), for itself alone.
 
 THE HOMES IT REUSES, never copies: `scripts/guard-scope.py` for the Python scan (`_PathCollector`,
@@ -104,7 +105,8 @@ _AGGREGATOR_NAME = posixpath.basename(AGGREGATOR)[:-3]
 GROUP_DIR = "harness/tests/t7/"
 BOX_MAP = "harness/tests/t7_box_map.py"  # a group in one file beside the aggregator
 UNIT_DIR = "app/tests/unit"
-_SELFTESTS = ("scripts/*-selftest.py", "scripts/*-selftest.sh", "scripts/docs_audit/selftest_*.py")
+_SELFTESTS = ("scripts/*-selftest.py", "scripts/*-selftest.sh", "scripts/*-selftest.mjs",
+              "scripts/docs_audit/selftest_*.py")
 CACHE_KEEP = 20
 _HOMES = ("tests-for.py", "guard-scope.py", "browser-scope.py")
 # Folders no suite's reach depends on: git's own, installed packages, run output and nested worktrees.
@@ -726,6 +728,8 @@ class Reach:
                 for path in web:
                     reach |= self.web_closure(path)
                 reach.update(self.docstring_subjects(test))
+            elif self.kind(test) == "web":  # node runs it: a relative import brings its own imports
+                reach |= self.web_closure(test)
             reach = self.gs._follow_package_imports(reach, [test], self.packages)
             reach.add(test)
             found.append((test, reach))
