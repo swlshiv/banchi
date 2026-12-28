@@ -1584,6 +1584,27 @@ for (const [what, stopped] of HOME_CHECKS) {
   })
 }
 
+/* THE SIGN-IN LINE LEADS, AND WHAT WAITS ON PRICING IS STILL COUNTED BEHIND IT: the copies to send, the card that
+ * needs a price and the copies written by hand that TCGplayer has not confirmed. */
+test('the sign-in line keeps the counts to send, to price and not confirmed behind it', async ({ page }) => {
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/status$/, (route) => json(route, statusWith(0)))
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) => json(route, mixedWorklist()))
+  await page.route(/\/pipeline\/sends$/, (route) =>
+    json(route, { sends: [], unconfirmed: { copies: 3, stamps: ['20260924-093000'] }, due: true, check_at: null, now: '2026-09-24T12:00:00+00:00' }),
+  )
+  await page.route(/\/pipeline\/live-check$/, (route) =>
+    route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message: 'Nothing was checked.' } }) }),
+  )
+  await page.goto('/#/')
+  const standing = page.locator('.home-standing')
+  await expect(standing.locator('.home-standing-say'), 'control: the sign-in line leads').toContainText(/sign-in expired/i)
+  const behind = standing.locator('.home-standing-behind')
+  await expect.soft(behind, 'the copies to send are counted').toContainText(/send 2 cop|2 copies[^.]*send/i)
+  await expect.soft(behind, 'the card that needs a price is counted').toContainText(/1 card needs a price|price 1 card/i)
+  await expect.soft(behind, 'the copies not confirmed are counted').toContainText(/3 [^.]*not confirmed/i)
+})
+
 /* A HIGHER-RANKED LINE leads elsewhere, so the sign-in named behind it carries its own way to Pricing. */
 type StoppedCheck = Exclude<(typeof HOME_CHECKS)[number][1], null>
 /** Home with cards waiting in Review, over a live check that `stopped` ended. Answers the link to Pricing behind that line. */
