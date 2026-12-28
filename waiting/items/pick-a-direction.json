@@ -1,10 +1,14 @@
 {
   "added": "2026-12-27T01:47:51Z",
   "alone": true,
-  "context": "Goal: every screen gets one look, and you pick it from pictures.\nWhy yours: only you can say which drawing you would like to work in.\nFive new drawings stand first on the page: two for pulling cards, two for Pricing and one for an open card.\nEach one can be pressed. The cards and photos are yours, and the buyers are made up.\nOnly the layout of these three screens waits for your marks. The rest of the design work goes on.",
-  "holds": "The new layouts of pulling cards, Pricing and an open card (step design-pass) wait for your marks.",
+  "closed": "2026-12-27T22:33:53Z",
+  "context": "Goal: every screen gets one look, and you pick it from pictures.\nWhy yours: only you can say which drawing you would like to work in.\nFive new drawings stand first on the page: two for pulling cards, two for Pricing and one for an open card.\nEach one can be pressed. The cards and photos are yours, and the buyers are made up.\nOnly the layout of these three screens waits for your marks. The rest of the design work goes on.\nOwner, 16:28 CST, December 27, in chat: \"Ok I answered all of questions and your taste area. The acutal mockups I have not answered at all yet as I assume there's already a ton of input provided to utilize first before needing to use my time.\" So the session picks by his answers and comes back with one finished proposal for each job.",
   "home": "step design-pass",
   "kind": "task",
+  "lastAnswer": {
+    "at": "2026-12-27T22:28:00Z",
+    "note": "Ok I answered all of questions and your taste area. The acutal mockups I have not answered at all yet as I assume there's already a ton of input provided to utilize first before needing to use my time."
+  },
   "links": [
     {
       "label": "The picture page",
@@ -18,14 +22,11 @@
   "rankWhy": "It decides the look of three screens, and their build waits for it.",
   "repo": "swlshiv/banchi",
   "short": "Pick a direction",
-  "status": "open",
+  "status": "closed",
   "steps": [
     "Open the picture page.",
     "Press Try It Live on a drawing, and use it as you would at the box.",
     "Press \"Like it\", \"Some of it\" or \"Not for me\", and write what you would keep or change."
-  ],
-  "stops": [
-    "step design-pass"
   ],
   "title": "Mark the drawings you want Banchi to follow"
 }

@@ -1,14 +1,14 @@
 {
   "answers": {
-    "sorts-off-public-site": {
-      "at": "2026-12-27T21:31:28.120Z",
-      "choice": "c",
+    "december-orders-marked": {
+      "at": "2026-12-27T22:02:28.183Z",
+      "choice": "a",
       "followup": true,
-      "item": "sorts-off-public-site",
-      "label": "C: Leave them public",
-      "n": 313,
-      "note": "Claude settings I believe has my stance on public facing items, I want you to point all your privacy doctrine to the same levle don't be more witholding of public data than I ask. ",
-      "optionId": "leave-public"
+      "item": "december-orders-marked",
+      "label": "A: Yes",
+      "n": 309,
+      "note": "Banchi should auto close orders only on completed not when marked shipped (that's what the stand down button is for me to use/decide/judge)",
+      "optionId": "close-by-itself"
     }
   },
   "asks": {},
@@ -71,82 +71,6 @@
     }
   },
   "items": {
-    "box-run-words": {
-      "added": "2026-12-27T21:04:07Z",
-      "context": "Goal: You read one plain word for the place where your cards stand, and one for a group of cards that Banchi reads and lists.\nProblem (goal): You asked on October 27 to give up both words, nobody has your new ones yet, and you still say box yourself.\nBased on (read): docs/decisions/D331-glossary-rulings.md:38 says that both words still wait for you.\nBased on (read): app/src/Pricing.tsx:1966 already says batch, while app/src/ReviewQueue.tsx:2027 says Past Runs.\nDeparts from: the screens say box and run \u2014 run gets a new word, and box gets the word that you pick\nWaiting on: the rename of the words on your screens; the review session starts it after your answer.",
-      "group": "glossary-words",
-      "holds": "The rename of the words on your screens (step glossary-full-rename) waits for these two words.",
-      "home": "step glossary-full-rename",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-27T21:27:34.790Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "Idk if I asked to ditch the word run rather than the \"concept\" of a \"run\" ? batch definitely beats run tho if that's plausible "
-      },
-      "n": 314,
-      "options": [
-        {
-          "gain": "You keep the word that you use every day.",
-          "how": "Run becomes batch on every screen, and box stays.",
-          "id": "batch-keep-box",
-          "key": "a",
-          "label": "Batch, and keep box",
-          "lose": "Box stays although you asked for it to go, and batch then also stands in paid read batch, which is another thing.",
-          "source": "GLOSSARY.md:92"
-        },
-        {
-          "gain": "Both words go, as you asked.",
-          "how": "Run becomes batch, and box becomes crate.",
-          "id": "batch-and-crate",
-          "key": "b",
-          "label": "Batch, and crate",
-          "lose": "You learn a new word for the thing on your shelf, and every place that says box changes.",
-          "source": "unmeasured: checked your messages since October 27 for the word crate; you never typed it, which does not say how it would feel"
-        },
-        {
-          "gain": "Both words are yours.",
-          "how": "You type the two words in the note box.",
-          "id": "own-two-words",
-          "key": "c",
-          "label": "Write your own two",
-          "lose": "You have to think of them.",
-          "source": "unmeasured: checked the rename plan; it names no other pair"
-        }
-      ],
-      "port": false,
-      "rank": 3,
-      "rankAt": "2026-12-27T21:54:25Z",
-      "rankWhy": "The rename of the screens' words cannot start without these two.",
-      "recommended": "a",
-      "replied": "2026-12-27T21:54:25Z",
-      "reply": "Both, by your own words: on October 27 you wrote that we had \"already tried hard to abandon the phrasing and concept of \"runs\" and \"boxes\"\". The page for runs was gone by then. What is left is a list behind Review, and the word itself.\nBatch works, and Pricing says it already. With option A run becomes batch on every screen, and box stays, since you say box yourself.",
-      "repo": "swlshiv/banchi",
-      "short": "Box and run words",
-      "shown": [
-        {
-          "id": "batch-keep-box",
-          "key": "a",
-          "label": "Batch, and keep box"
-        },
-        {
-          "id": "batch-and-crate",
-          "key": "b",
-          "label": "Batch, and crate"
-        },
-        {
-          "id": "own-two-words",
-          "key": "c",
-          "label": "Write your own two"
-        }
-      ],
-      "status": "open",
-      "stops": [
-        "step glossary-full-rename"
-      ],
-      "title": "You asked for 'run' and 'box' to go: what replaces them?",
-      "why": "Box is your own everyday word, and batch already stands on Pricing."
-    },
     "december-orders-marked": {
       "added": "2026-12-26T18:00:48-06:00",
       "alone": true,
@@ -159,13 +83,23 @@
           },
           "replied": "2026-12-27T20:20:21Z",
           "reply": "Yes, a stand-down is right. It closes the orders here and marks nothing sold, so your 138 cards stay in their boxes and stay for sale.\nI changed the steps to that: two presses, each with an Undo. The second one clears 964 older orders that are completed and paid, and that Banchi still counts as owed."
+        },
+        {
+          "answer": {
+            "at": "2026-12-27T21:31:28.120Z",
+            "note": "I had no idea banchi counts that many orders owned, I've pressed stand doenw through the app many times, maybe stand down just isn't working correctly?"
+          },
+          "replied": "2026-12-27T21:53:25Z",
+          "reply": "Stand Down does work: it closed 130 orders for you on December 25, and 997 in all. My card was wrong. It counted those as still open, so the two presses on it were not needed.\nWhat you run into is another fault. Banchi closes an order when it ships, and opens it again when TCGplayer moves it on to completed. Ten such orders ask you for 16 copies now, Saul Ibarra's among them, and Stand Down skips them because a part of each is marked sold.\nSo the card asks something else now: may a completed order close by itself?"
         }
       ],
       "home": "step completed-orders-stay-closed",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-27T21:31:28.120Z",
-        "note": "I had no idea banchi counts that many orders owned, I've pressed stand doenw through the app many times, maybe stand down just isn't working correctly?"
+        "at": "2026-12-27T22:02:28.183Z",
+        "choice": "a",
+        "followup": true,
+        "note": "Banchi should auto close orders only on completed not when marked shipped (that's what the stand down button is for me to use/decide/judge)"
       },
       "n": 309,
       "options": [
@@ -189,12 +123,12 @@
         }
       ],
       "port": false,
-      "rank": 1,
-      "rankAt": "2026-12-27T21:53:25Z",
-      "rankWhy": "It ends a press that you repeat every few weeks.",
+      "rank": 9,
+      "rankAt": "2026-12-27T22:33:54Z",
+      "rankWhy": "Your pick is filed, and nothing waits for this card.",
       "recommended": "a",
-      "replied": "2026-12-27T21:53:25Z",
-      "reply": "Stand Down does work: it closed 130 orders for you on December 25, and 997 in all. My card was wrong. It counted those as still open, so the two presses on it were not needed.\nWhat you run into is another fault. Banchi closes an order when it ships, and opens it again when TCGplayer moves it on to completed. Ten such orders ask you for 16 copies now, Saul Ibarra's among them, and Stand Down skips them because a part of each is marked sold.\nSo the card asks something else now: may a completed order close by itself?",
+      "replied": "2026-12-27T22:33:54Z",
+      "reply": "Got it: only completed closes an order by itself. Today Banchi also closes one as soon as it is marked shipped, by your ruling of September 13, so that goes too.\nWhen it lands, the ten completed orders leave your list, and 22 shipped ones with 35 copies come back to it. Stand Down then takes those as well, also one with a part marked sold.",
       "repo": "swlshiv/banchi",
       "short": "Completed orders",
       "shown": [
@@ -212,194 +146,6 @@
       "status": "open",
       "title": "May an order that TCGplayer calls completed close by itself?",
       "why": "A completed order has already gone out, so nothing is left to do for it."
-    },
-    "five-screen-words": {
-      "added": "2026-12-27T21:04:07Z",
-      "context": "Goal: Each thing has one name on your screens.\nProblem (rule): On December 5 you chose to judge the new words one by one, your comment of December 27 settles export and Trimmed, and the last three still need your word.\nBased on (read): docs/decisions/D331-glossary-rulings.md:39 says that the word list waits for your review.\nBased on (read): app/src/Pricing.tsx:193 and the lines named at the other options hold the words of today.\nTick each word that you want. A word with no tick stays as it is today. For another word, write it in the note.\nDeparts from: today's words are Match market, export, held back, Pulled or Removed, and written, not confirmed \u2014 each word that you tick takes the old one's place\nWaiting on: the rename of the words on your screens; the review session changes each word that you tick.",
-      "group": "glossary-words",
-      "holds": "The rename of the words on your screens (step glossary-full-rename) waits for these words.",
-      "home": "step glossary-full-rename",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-27T21:27:34.790Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "A explain why we need? B let's keep it as export if that's what tcgplayer calls it? C approved. is D necessary to implement? should E be unknown rather than unexplained??"
-      },
-      "multi": true,
-      "n": 315,
-      "options": [
-        {
-          "gain": "Match then means one thing: the step that finds the card in a photo.",
-          "how": "The price rule on Pricing that says Match market says At Market.",
-          "id": "at-market",
-          "key": "a",
-          "label": "At Market",
-          "lose": "You relearn the name of the rule that you use most.",
-          "note": "Not needed: Match Market stays when this has no tick.",
-          "source": "app/src/Pricing.tsx:193"
-        },
-        {
-          "gain": "The name says what is in the file.",
-          "how": "TCGplayer's file with all cards and prices, called the export today, is called the Product List.",
-          "id": "product-list",
-          "key": "b",
-          "label": "Product List",
-          "lose": "TCGplayer calls it an export itself, so you meet two names for one file.",
-          "note": "Settled by you: it stays export.",
-          "source": "app/src/ReviewQueue.tsx:3123"
-        },
-        {
-          "gain": "Held back then never sounds like a card that you keep out yourself.",
-          "how": "Copies that a send leaves out because TCGplayer already has them are called Trimmed, not held back.",
-          "id": "trimmed",
-          "key": "c",
-          "label": "Trimmed",
-          "lose": "The send notice gets a word that you have not used yet.",
-          "note": "Settled by you: Trimmed.",
-          "source": "app/src/SendCard.tsx:1122"
-        },
-        {
-          "gain": "One name for one act, and no new word.",
-          "how": "A card that you took out of its box by hand says Removed on Review too, where it says Pulled today.",
-          "id": "taken-out",
-          "key": "d",
-          "label": "Removed on both screens",
-          "lose": "You have said pulled for this yourself.",
-          "note": "Now means: both screens say Removed, and no new word comes.",
-          "source": "app/src/ReviewQueue.tsx:778 and app/src/cardState.ts:172"
-        },
-        {
-          "gain": "One short word, which Pricing uses already.",
-          "how": "Copies in your upload file that TCGplayer has not confirmed say Not Confirmed.",
-          "id": "unexplained",
-          "key": "e",
-          "label": "Not Confirmed",
-          "lose": "The line no longer says that the file was written.",
-          "note": "Now means: Not Confirmed, in place of Unexplained.",
-          "source": "app/src/SendCard.tsx:2126"
-        }
-      ],
-      "port": false,
-      "rank": 4,
-      "rankAt": "2026-12-27T21:55:00Z",
-      "rankWhy": "It belongs with the words for box and run, since one rename takes both answers.",
-      "recommended": [
-        "c",
-        "d",
-        "e"
-      ],
-      "replied": "2026-12-27T21:55:00Z",
-      "reply": "A: we do not need it. Match also names the step that finds the card in your photo, and At Market would only keep the two apart. Match Market stays.\nB: it stays export, since TCGplayer says so too.\nC: Trimmed it is.\nD: no new word is needed. Review says Pulled and Inventory says Removed for the same act, so both would say Removed.\nE: Unknown already stands on Orders, for cards that Banchi has never seen. I suggest Not Confirmed, which Pricing says already.\nIf that is right, tap the star and send: C, D and E.",
-      "repo": "swlshiv/banchi",
-      "short": "Five screen words",
-      "shown": [
-        {
-          "id": "at-market",
-          "key": "a",
-          "label": "At Market"
-        },
-        {
-          "id": "product-list",
-          "key": "b",
-          "label": "Product List"
-        },
-        {
-          "id": "trimmed",
-          "key": "c",
-          "label": "Trimmed"
-        },
-        {
-          "id": "taken-out",
-          "key": "d",
-          "label": "Taken Out"
-        },
-        {
-          "id": "unexplained",
-          "key": "e",
-          "label": "Unexplained"
-        }
-      ],
-      "status": "open",
-      "stops": [
-        "step glossary-full-rename"
-      ],
-      "title": "Which of these five new words do you want on your screens?",
-      "why": "Trimmed is your own pick, Removed ends two names for one act, and Pricing uses Not Confirmed already."
-    },
-    "hand-kept-on-device": {
-      "added": "2026-12-26T18:00:48-06:00",
-      "alone": true,
-      "context": "Goal: A card that was taken out of its box is never forgotten.\nProblem (rule): a written rule of Banchi makes a closed page forget the card that was pulled and not yet marked sold, so it lies outside its box and stays for sale, and lifting that rule for this one card needs your word.\nBased on (read): docs/decisions/D027-session-state-is-device-local.md:41 says that a new tab starts empty, and names no word of yours for it.\nBased on (notes): a second reader tried to refute the change and found no wrong sale by it, on two devices, two tabs or after a restore.\nDeparts from: a closed page forgets the card in hand \u2014 the device remembers that one card until it is sold or put back, and checks it against your store each time.\nWaiting on: the fix pulled-card-is-not-lost, which lands after your answer; the review session goes on with its other points.",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-27T20:10:50.661Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "\"a written rule of Banchi makes a closed page forget the card that was pulled and not yet marked sold, so it lies outside its box and stays for sale,\" can you explain the logic behind the rule?"
-          },
-          "replied": "2026-12-27T20:20:21Z",
-          "reply": "The rule was written for Capture. A page that you close and open again starts clean there, because a photo that was still being saved yesterday must not ask you today for a card that nobody holds. So whatever belongs to one sitting is forgotten when its page closes.\nOn December 23 a session, not you, put Cards to Pull under the same rule. There the logic does not hold: when the page closes, the card is still in your hand, and it stays for sale until it is marked sold. You set the rule aside once already, for Capture's own settings, because closing a browser does not end your work.\nSo nothing speaks for it here, and I still recommend option A."
-        }
-      ],
-      "holds": "The fix pulled-card-is-not-lost waits for this answer.",
-      "home": "step pulled-card-is-not-lost",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-27T21:31:28.120Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "When would a card be \"pulled\" and then not marked sold? "
-      },
-      "n": 305,
-      "options": [
-        {
-          "gain": "A card in the hand is never lost from sight.",
-          "how": "Cards to Pull shows the card again, with the time of the pull, when the page opens the next time.",
-          "id": "remember-the-card",
-          "key": "a",
-          "label": "Yes, until it is sold or put back",
-          "lose": "A tablet that stays closed for days still shows a card from days ago, with its date.",
-          "source": "app/src/Fulfillment.tsx"
-        },
-        {
-          "gain": "No rule changes.",
-          "how": "The page asks whether to leave while a card is in the hand.",
-          "id": "ask-before-leaving",
-          "key": "b",
-          "label": "No, ask before the page closes",
-          "lose": "An iPad asks nothing before it closes a page, so the card is still forgotten there.",
-          "source": "app/src/useLeaveWarning.ts"
-        }
-      ],
-      "port": false,
-      "rank": 2,
-      "rankAt": "2026-12-27T21:54:25Z",
-      "rankWhy": "One finished fix waits for this answer.",
-      "recommended": "a",
-      "replied": "2026-12-27T21:54:25Z",
-      "reply": "Only on Cards to Pull, because it takes two presses there: Pull when the card leaves its box, then Mark It Sold. If the page closes between the two, the card is in a hand or on the table, and Banchi still offers it for sale. On Orders one press does both.",
-      "repo": "swlshiv/banchi",
-      "short": "Remember a pulled card",
-      "shown": [
-        {
-          "id": "remember-the-card",
-          "key": "a",
-          "label": "Yes, until it is sold or put back"
-        },
-        {
-          "id": "ask-before-leaving",
-          "key": "b",
-          "label": "No, ask before the page closes"
-        }
-      ],
-      "status": "open",
-      "stops": [
-        "lane pulled-card-is-not-lost"
-      ],
-      "title": "May a device remember the card that was just pulled?",
-      "why": "It is the only way that works on an iPad."
     },
     "investment-count-arrivals": {
       "added": "2026-12-27T21:04:07Z",
@@ -450,37 +196,6 @@
       "status": "open",
       "title": "May the report on your investment buys count arrivals from your Mail Day backup?",
       "why": "It brings the value closer to the truth, and no name reaches the report."
-    },
-    "pick-a-direction": {
-      "added": "2026-12-27T01:47:51Z",
-      "alone": true,
-      "context": "Goal: every screen gets one look, and you pick it from pictures.\nWhy yours: only you can say which drawing you would like to work in.\nFive new drawings stand first on the page: two for pulling cards, two for Pricing and one for an open card.\nEach one can be pressed. The cards and photos are yours, and the buyers are made up.\nOnly the layout of these three screens waits for your marks. The rest of the design work goes on.",
-      "holds": "The new layouts of pulling cards, Pricing and an open card (step design-pass) wait for your marks.",
-      "home": "step design-pass",
-      "kind": "task",
-      "links": [
-        {
-          "label": "The picture page",
-          "url": "https://claude.ai/artifact/VJ593duThN1FZQG6fcUsAm"
-        }
-      ],
-      "n": 310,
-      "port": false,
-      "rank": 1,
-      "rankAt": "2026-12-27T01:47:51Z",
-      "rankWhy": "It decides the look of three screens, and their build waits for it.",
-      "repo": "swlshiv/banchi",
-      "short": "Pick a direction",
-      "status": "open",
-      "steps": [
-        "Open the picture page.",
-        "Press Try It Live on a drawing, and use it as you would at the box.",
-        "Press \"Like it\", \"Some of it\" or \"Not for me\", and write what you would keep or change."
-      ],
-      "stops": [
-        "step design-pass"
-      ],
-      "title": "Mark the drawings you want Banchi to follow"
     },
     "slabs-daily-read": {
       "added": "2026-12-26T18:00:48-06:00",
@@ -534,82 +249,10 @@
       "status": "open",
       "title": "What should My Slabs do by itself?",
       "why": "The daily read helps every day, and the list helps only on the day that you sell a stack."
-    },
-    "sorts-off-public-site": {
-      "added": "2026-12-27T21:04:07Z",
-      "alone": true,
-      "context": "Goal: Your Riftbound and Spiritforged card sorts are seen by you and by nobody else.\nProblem (risk): Anyone can read both card sorts on GitHub today, and what is taken off there does not come back the same way, so it needs your word.\nBased on (measured): both sort pages stand on two public branches of swlshiv/banchi, read on December 27, 2026.\nBased on (read): .claude/layout-extras.json:29 and :36 list both pages, so each copy of your pages puts them there again.\nBased on (notes): a session wrote on October 27 that you want the Spiritforged sort private.\nThe design drafts of the play signal show parts of a sort too: draft pull request 1210 and seven more branches.\nDeparts from: both sort pages are copied to GitHub \u2014 they come off, and no later copy puts them back\nWaiting on: nothing stopped; the review session does it after your answer.",
-      "home": "step riftbound-sort-off-public-repo",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-27T21:31:28.120Z",
-        "choice": "c",
-        "followup": true,
-        "note": "Claude settings I believe has my stance on public facing items, I want you to point all your privacy doctrine to the same levle don't be more witholding of public data than I ask. "
-      },
-      "n": 313,
-      "options": [
-        {
-          "gain": "Nobody finds a sort by looking through the project.",
-          "how": "Both pages and the play-signal drafts are saved on your Mac, then they leave GitHub and are copied there no more.",
-          "id": "off-leave-history",
-          "key": "a",
-          "label": "Take them off, leave the old history",
-          "lose": "Someone who digs in the old history can still read them, and after a change of Claude account these two pages come back only from your Mac.",
-          "source": "unmeasured: checked which branches hold the pages; how long GitHub keeps old copies is not known"
-        },
-        {
-          "gain": "The old copies go as well.",
-          "how": "The same, then the old history on GitHub is rewritten and GitHub support is asked to clear its own copies.",
-          "id": "off-clear-history",
-          "key": "b",
-          "label": "Take them off, and clear the old history",
-          "lose": "It cannot be undone, and every session that works from that history has to start again from a fresh copy.",
-          "source": "unmeasured: checked which branches hold the pages; no rewrite was tried, so its effect is not known"
-        },
-        {
-          "gain": "No work, and a change of Claude account brings both pages back by itself.",
-          "how": "Nothing changes.",
-          "id": "leave-public",
-          "key": "c",
-          "label": "Leave them public",
-          "lose": "Anyone can go on reading your sorts.",
-          "source": "(measured 2026-12-27, both pages stand on two public branches)"
-        }
-      ],
-      "port": false,
-      "rank": 5,
-      "rankAt": "2026-12-27T21:54:25Z",
-      "rankWhy": "It is settled, and only your last word on it is open.",
-      "recommended": "a",
-      "replied": "2026-12-27T21:54:25Z",
-      "reply": "They stay public. Your rule from claude-settings now counts for everything I do here: only secrets stay private, and names, card sorts and drafts do not. I ask you first only before a home address, an email or a phone number would go public.",
-      "repo": "swlshiv/banchi",
-      "short": "Card sorts on GitHub",
-      "shown": [
-        {
-          "id": "off-leave-history",
-          "key": "a",
-          "label": "Take them off, leave the old history"
-        },
-        {
-          "id": "off-clear-history",
-          "key": "b",
-          "label": "Take them off, and clear the old history"
-        },
-        {
-          "id": "leave-public",
-          "key": "c",
-          "label": "Leave them public"
-        }
-      ],
-      "status": "open",
-      "title": "Take your two private card sorts off GitHub?",
-      "why": "It ends the easy way in at once, loses no design work, and breaks no session."
     }
   },
   "meta": {
-    "lastSend": "2026-12-27T21:31:28.120Z",
+    "lastSend": "2026-12-27T22:28:00Z",
     "page": {
       "checked": "All questions older than 36 hours were reviewed on 2026-12-27 against main at 206caa7b7: 120 closed, eight asked fresh (312 to 319), four newer ones kept.",
       "identity": {
@@ -625,21 +268,9 @@
     }
   },
   "receipts": {
-    "box-run-words": {
-      "read": "2026-12-27T21:54:25Z"
-    },
     "december-orders-marked": {
-      "read": "2026-12-27T21:50:25Z"
-    },
-    "five-screen-words": {
-      "read": "2026-12-27T21:55:00Z"
-    },
-    "hand-kept-on-device": {
-      "read": "2026-12-27T21:54:25Z"
-    },
-    "sorts-off-public-site": {
-      "filed": "2026-12-27T21:54:25Z",
-      "read": "2026-12-27T21:54:25Z"
+      "filed": "2026-12-27T22:33:54Z",
+      "read": "2026-12-27T22:33:54Z"
     }
   },
   "v": 1

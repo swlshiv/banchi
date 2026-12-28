@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-27T22:02:28.183Z",
+  "choice": "a",
+  "followup": true,
+  "item": "december-orders-marked",
+  "label": "A: Yes",
+  "n": 309,
+  "note": "Banchi should auto close orders only on completed not when marked shipped (that's what the stand down button is for me to use/decide/judge)",
+  "optionId": "close-by-itself"
+}
