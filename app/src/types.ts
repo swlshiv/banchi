@@ -1535,6 +1535,12 @@ export type GroupAnswerRow = {
   name?: string | null
 }
 
+/** One clarification on `POST /review/group-answer`: the value of that field is ruled out on every card it sends. */
+export type ClarifyFact = {
+  field: 'rarity' | 'set' | 'condition'
+  value: string
+}
+
 /** What `POST /review/group-answer` answers. One direction only — the reversal is the
  *  single answer's `{"undo": true}`, looped per position by the screen holding the group
  *  receipt, so a partial reversal reports per position instead of pretending a group has
@@ -1553,7 +1559,8 @@ export type GroupAnswerResult = {
   /** Every answered position, in request order. */
   answered: string[]
   count: number
-  reason: string
+  /** Null where a clarified group spans more than one reason. */
+  reason: string | null
   /** The one condition GRADE the whole group shared — `near mint` for every real group on
    *  this store. It was `condition`, the full string, until 2026-09-12: the group may now
    *  mix finishes (`Near Mint` beside `Near Mint Foil`), so a single condition at the top
@@ -2509,7 +2516,7 @@ export type PricingSku = {
   /** True while a copy held for a disputed read is not yet in Review: a send puts it there, so Send stays on with no
    *  copy ready. Only the pricing worklist answers it. */
   held_to_queue?: boolean
-  /** The sentence about this SKU's copies held for a disputed read, or `null`. It counts them. The row draws it,
+  /** The sentence about this SKU's copies held for a disputed read or with no listing now, or `null`. It counts them. The row draws it,
    *  whether or not other copies go, except under the heading `nothing_to_add` files it under. Only the pricing
    *  worklist answers it. */
   held_for_read?: string | null
@@ -2697,7 +2704,7 @@ export type RosterRun = RunSummary & {
 
 /** A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR RUN WAS JOINED: the run, the first places by
  *  name, and how many more. `waiting` where each of them already waits in Review. `rematch` where the join
- *  matches a card again, one that lost its listing to an emptied claim. Rides a `join_first` refusal's `data.join`. */
+ *  matches a card again, one that lost its listing to a claim. Rides a `join_first` refusal's `data.join`. */
 export type JoinOwed = { run: string; places: string[]; keys?: string[]; more: number; created_at: string | null; waiting?: boolean; rematch?: boolean }
 
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards
@@ -3163,8 +3170,9 @@ export type RunSummary = {
 }
 
 /** One reason the automatic match could not run. `step` says whether the catalogue fetch or the
- *  match itself refused. `message` is the server's own sentence, drawn behind a disclosure. */
-export type RunMatchProblem = { code: string; message: string; step: 'fetch' | 'join' }
+ *  match itself refused. `message` is the server's own sentence, drawn behind a disclosure. `signed_in_at` is
+ *  sent on a sign-in refusal that a later save answers: the time of that save. */
+export type RunMatchProblem = { code: string; message: string; step: 'fetch' | 'join'; signed_in_at?: number }
 
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
@@ -3341,6 +3349,15 @@ export type ClaimConflict = {
   receipts: string[]
   runs: string[]
   sentence: string
+  /* The four below are absent from an older server, which the screen reads as a run that may still go. */
+  /** The box numbers of the held cards. */
+  boxes?: number[]
+  /** How many of `cards` no run goes on with: they wait for an unlock. */
+  stopped_cards?: number
+  /** True where no run of these cards goes on: every one waits for an unlock. */
+  stopped?: boolean
+  /** When the first of the sends that hold them started. Null for a read that holds no claim yet. */
+  started_at?: string | null
 }
 
 /** One live claim on the cards a run is paying to read (`GET /pipeline/submissions`).
@@ -5332,8 +5349,9 @@ export type SalesFacts = {
 }
 
 /** One step of the price refresh, as `inventory/price-refresh.json` records it. `last_ok_at` is the
- *  time "Prices as of" keeps drawing while a later try fails. */
-export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string }
+ *  time "Prices as of" keeps drawing while a later try fails. A step the sign-in stopped carries `signed_in_at`,
+ *  the time of a later save, where there is one (`server/pipeline_routes.py` `_later_save`). */
+export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string; signed_in_at?: number }
 
 /** `GET /pipeline/prices/refresh`: where "Refresh now" is, and the note of how the last one ended. */
 export type PricesRefreshState = {

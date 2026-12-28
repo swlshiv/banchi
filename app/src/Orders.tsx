@@ -118,11 +118,12 @@ import {
   cardAim,
   saleStillHere,
   stillHereOrderNote,
+  needsSignIn,
 } from './server'
 import type { Failure, Unconfirmed } from './server'
 import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
-import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
+import { SignInNotice, SignInRow, useSignIn, type SignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures, TITLE_CONDITION } from './OrdersMissing'
 import { aheadOfRead, goneFromStop, saleUntold, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, shortSharesOf, useWalkShorts, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyersOwed, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, rereadWalk, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
@@ -603,6 +604,7 @@ function StatusPicker({
   preview,
   loading,
   failure,
+  signIn,
   filter,
   busy,
   onChange,
@@ -612,6 +614,9 @@ function StatusPicker({
   readonly preview: OrdersPreview | null
   readonly loading: boolean
   readonly failure: Failure | null
+  /** The sign-in press for a count that a sign-in stopped, or null where the sheet says why and holds the press below,
+   *  or where a save has answered the refusal. */
+  readonly signIn: SignIn | null
   readonly filter: OrderFetchFilter
   readonly busy: boolean
   readonly onChange: (next: OrderFetchFilter) => void
@@ -646,7 +651,35 @@ function StatusPicker({
 
   return (
     <div className="orders-statuses bn-well" role="group" aria-label="Which orders to fetch">
-      {failure !== null ? (
+      {failure !== null && signIn === null && needsSignIn(failure.code) ? (
+        /* Why is said by the sheet's one sign-in notice, or a save has answered it. This says only what did not happen. */
+        <div className="orders-statuses-state">
+          <p className="orders-statuses-note">The orders were not counted.</p>
+          <Button size="sm" icon="refresh" onClick={onRetry}>
+            Count them again
+          </Button>
+        </div>
+      ) : failure !== null && signIn !== null && needsSignIn(failure.code) ? (
+        <div className="orders-statuses-state">
+          <SignInNotice
+            signIn={signIn}
+            compact={false}
+            stopped="the orders were not counted"
+            code={failure.code}
+            detail={failure.message}
+            beside={
+              <Button size="sm" icon="refresh" onClick={onRetry}>
+                Count them again
+              </Button>
+            }
+            again={
+              <Button size="sm" icon="refresh" onClick={onRetry}>
+                Count them again
+              </Button>
+            }
+          />
+        </div>
+      ) : failure !== null ? (
         <div className="orders-statuses-state">
           <SettingsTrouble failure={failure} />
           <Button size="sm" icon="refresh" onClick={onRetry}>
@@ -1947,10 +1980,6 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const [receipt, setReceipt] = useState<FetchReceiptData | null>(null)
   /** The store's own sheet: fetch, paste and both stand-downs (UX-165, UX-193). */
   const [storeOpen, setStoreOpen] = useState(false)
-  /* The fetch refusal an expired TCGplayer sign-in causes, and the one press that answers it, on the page and in the sheet. */
-  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
-  const signIn = useSignIn(failure, expired !== null || storeOpen)
-
   /* The Add Orders sheet is the person's own scroll. A stand-down's answer pushes its button down, so where either leaves
      the window the sheet moves only as far as shows them, the answer first. Once for each failure: opening the sheet
      again moves nothing. */
@@ -1977,6 +2006,17 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const [vocab, setVocab] = useState<OrdersPreview | null>(null)
   const [vocabBusy, setVocabBusy] = useState(false)
   const [vocabFailure, setVocabFailure] = useState<Failure | null>(null)
+  /* The refusal that a fresh TCGplayer sign-in fixes, from the fetch or from the status count, and the one press
+     that answers it, on the page and in the sheet. */
+  const refusedFetch = failure !== null && needsSignIn(failure.code) ? failure : null
+  const countStopped = vocabFailure !== null && needsSignIn(vocabFailure.code)
+  const signIn = useSignIn(failure, refusedFetch !== null || countStopped || storeOpen)
+  /* A refusal from before a save made elsewhere is not said again (`answeredElsewhere`). */
+  const fetchAnswered = refusedFetch !== null && signIn.answeredElsewhere(refusedFetch)
+  const expired = fetchAnswered ? null : refusedFetch
+  const countAnswered = vocabFailure !== null && countStopped && signIn.answeredElsewhere(vocabFailure)
+  /* The count that the sheet's notice answers: the open picker's. */
+  const sheetCount = countStopped && !countAnswered && pickerOpen ? vocabFailure : null
   /** The panel, so a press that OPENS it can bring it into view. On a phone the well is taller
    *  than the viewport and the picker lands below the fold, so the ask — which the operator did
    *  not go looking for — would be an answered press that appears to have done nothing. */
@@ -2402,18 +2442,18 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         if (!live.current) return
         const trouble = noAnswerFailure(err, () => unconfirmedListRead('fetch', fetchPress(range)))
         /* A lost answer keeps its own words. A refusal of the call to TCGplayer says what came: the server's remedy stays,
-           and its "Nothing was read" goes, untrue under a receipt of orders read and said by the title elsewhere. An
-           expired sign-in takes its title from `expiredTitle`. */
+           and its "Nothing was read" goes, untrue under a receipt of orders read and said by the title elsewhere. A
+           sign-in refusal is titled by `SignInNotice`. */
         const said =
           !askingOrders || trouble.title !== undefined
             ? trouble
             : askingNext
               ? {
                   ...trouble,
-                  ...(isSignInExpired(trouble.code) ? {} : { title: 'The earlier orders came in' }),
+                  ...(needsSignIn(trouble.code) ? {} : { title: 'The earlier orders came in' }),
                   message: trouble.message.replace(NOTHING_WAS_READ, ''),
                 }
-              : isSignInExpired(trouble.code)
+              : needsSignIn(trouble.code)
                 ? trouble
                 : fetchRefusal(trouble, fetchPress(range))
         setFailure({ ...said, from: 'add', fetched: true, range, press: fetchPress(range) })
@@ -2436,11 +2476,12 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
    *  goes on in the same window. */
   const onFetch = (range?: string) => runFetch(range)
   /* A receipt beside it means an earlier batch of this press was read. */
-  const expiredTitle = `The TCGplayer sign-in has expired, so no ${receipt === null ? '' : 'more '}orders were read.`
+  const stoppedFetch = `no ${receipt === null ? '' : 'more '}orders were read`
   /* With the Add Orders sheet closed, nothing it holds is on the page, so the sentence says where it is. A list with no
      order has no way into the sheet: it draws its own fetch button and paste box. */
-  const pageFailure =
-    failure?.press !== undefined && !storeOpen && (payload?.orders.length ?? 0) > 0 && failure.message.includes(failure.press)
+  const pageFailure = fetchAnswered
+    ? null
+    : failure?.press !== undefined && !storeOpen && (payload?.orders.length ?? 0) > 0 && failure.message.includes(failure.press)
       ? { ...failure, message: `Open Add Orders. ${failure.message}` }
       : failure
   const fetchTrouble =
@@ -2449,7 +2490,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     ) : (
       <SignInNotice
         signIn={signIn}
-        title={expiredTitle}
+        stopped={stoppedFetch}
         code={expired.code}
         detail={expired.message}
         compact={false}
@@ -2467,7 +2508,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
    *  back on the answer. Called when the panel is opened and on its retry, never on a timer:
    *  it is fifteen search pages on this account's three-month window, which is cheap enough to
    *  press and not cheap enough to poll. */
+  const { reset: resetSignIn } = signIn
   const loadVocabulary = useCallback(() => {
+    resetSignIn()
     setVocabBusy(true)
     setVocabFailure(null)
     void (async () => {
@@ -2482,7 +2525,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         if (live.current) setVocabBusy(false)
       }
     })()
-  }, [])
+  }, [resetSignIn])
 
   const onTogglePicker = () => {
     const next = !pickerOpen
@@ -2553,6 +2596,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         preview={vocab}
         loading={vocabBusy}
         failure={vocabFailure}
+        signIn={storeOpen || countAnswered ? null : signIn}
         filter={filter}
         busy={busy === 'fetch'}
         onChange={onFilterChange}
@@ -3155,7 +3199,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      the well's buttons, or inside the stand-down panel that was pressed, between its words and its button. A Manage press
      is said in its own sheet. */
   const sheetTrouble = (panel?: Trouble['panel']) =>
-    expired === null && failure !== null && failure.from !== 'manage' && failure.panel === panel ? (
+    expired === null && !fetchAnswered && failure !== null && failure.from !== 'manage' && failure.panel === panel ? (
       <div className="orders-store-trouble" ref={panel === undefined ? undefined : showAnswer}>
         {fetchTrouble}
       </div>
@@ -3232,7 +3276,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         /* A list with no buyer on it says the failure under its empty state. Its own fetch press is in the Add Orders
            sheet, so the notice of a failed fetch carries one. */
         emptyTrouble={
-          storeOpen || expired !== null ? null : (
+          storeOpen || expired !== null || fetchAnswered ? null : (
             <OrdersTrouble
               failure={failure?.fetched === true ? failure : pageFailure}
               action={
@@ -3303,7 +3347,13 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         {sheetTrouble()}
         <div className="orders-signin">
           <SignInRow signIn={signIn} />
-          <SignInNotice signIn={signIn} sheet title={expired === null ? undefined : expiredTitle} code={expired?.code} detail={expired?.message} />
+          <SignInNotice
+            signIn={signIn}
+            sheet
+            stopped={expired !== null ? stoppedFetch : sheetCount !== null ? 'the orders were not counted' : undefined}
+            code={(expired ?? sheetCount)?.code}
+            detail={(expired ?? sheetCount)?.message}
+          />
         </div>
         {receipt === null ? null : (
           <FetchReceipt

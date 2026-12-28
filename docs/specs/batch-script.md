@@ -122,6 +122,7 @@ trusted. `--dry-run` claims nothing.
 The same commit that banks the answers (§4.6) releases the claim, or neither happens. A run that
 dies before that commit keeps its claim on purpose. The batch is paid for, and its results keep for
 29 days. So the cards stay held until someone looks. The way out is the Unlock button on `#/runs`.
+A claim of a run that is being collected is offered no Unlock, and the release route refuses it.
 `--run-dir` re-entering a run releases that run's own claim as it resumes. It is refused while another
 live process holds a claim of that run.
 
@@ -191,22 +192,27 @@ where it names the SKU's set by the join's own rules, a prefix of its name and i
 never where it is the whole name of another set that the store knows
 (`pipeline/identity_binding.py` `claims_disagree`). The card waits in Review
 as `claim_changed`, also where a person had closed an earlier question, and the question names the listing that
-came off. A stood-down card stays stood down. A join, a send or a queue refresh gives the card only a listing
+came off. A stood-down card stays stood down. A join or a queue refresh gives the card only a listing
 that the corrected claims agree with (`cli/resolve.py` `claim_refusals`), also where the set was not needed to
-find the number or the name released the rarity claim. An emptied claim rules out no listing, so until a join
-answers it a send takes no listing for the card, and a send that would first refresh stale prices, which joins,
-is refused as for a join. A join answers it for each card that it read with the claims the card has now,
-whatever it found (`cli/cmd_join.py` `apply_join`). A match closes the question, and a person's answer closes
-it too. Where no listing matches, the card stays in Review, and a send of that run alone is refused until a join
-records its answer for the card. The refusal names the card and the run, and the Send screen offers Join Again
-there (`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not refused for it: it leaves the card
-out. The worklist's rows and counts leave out each card that a send will queue: an emptied claim, an answer read
-under another game, a corrected claim that agrees with no listing the match gives it, and a declined newer read
-(`cli/resolve.py` `send_leaves`). A card the send would match to another listing stays counted. A SKU a person
-chose stays. The SKU of a
-copy that may be out at TCGplayer stays too: Correct Answer moves it. A run collected after the game was
-corrected records the game each card was sent as, so the card goes to Review. A run with no card record takes
-an answer only onto a photograph whose digest it saved.
+find the number or the name released the rarity claim. A join answers the claim for each card that it read with
+the claims the card has now, whatever it found (`cli/cmd_join.py` `apply_join`). A match closes the question,
+and a person's answer closes it too.
+
+A send takes no copy of a card whose claim took its listing off (`identity_source` `read`), also where its match
+would give the card another listing, since no screen has shown that listing (`cli/resolve.py` `send_leaves`). The
+worklist's rows and counts leave the card out too, and its old row says what takes it up: Join Again, an answer in
+Review, or nothing for a game with no card list (`server/pipeline_routes.py` `cards_with_no_listing`). A row with
+no other copy stays while Join Again or an answer can take the card up. Until a join answers a claim, a send of
+that run alone is refused. The refusal names the card and the run, and the Send screen offers Join Again there
+(`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not refused for it: it leaves the card out. A send
+that would first refresh stale prices, which joins, is refused as for a join, so no card whose claim took its
+listing off is matched unseen (`cli/resolve.py` `claim_waiting`). A card that no join ever bound is matched and
+sent as any card is, save one whose saved read is for another game, or whose declined newer read still waits in
+Review (`cli/resolve.py` `send_leaves`).
+
+A SKU a person chose stays. The SKU of a copy that may be out at TCGplayer stays too: Correct Answer moves it.
+A run collected after the game was corrected records the game each card was sent as, so the card goes to Review.
+A run with no card record takes an answer only onto a photograph whose digest it saved.
 
 Every first answer is saved before a retry is sent, and that save lets go of each card the retry does not
 hold. A retry batch that was taken and has not answered leaves the run open and holds only its cards. What

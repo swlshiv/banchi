@@ -10,6 +10,8 @@ import {
   getRuns,
   getRecentStatus,
   getStatus,
+  isSignInExpired,
+  needsSignIn,
   onServerBoot,
   photoUrl,
   storeFaultSentence,
@@ -29,16 +31,18 @@ import type {
 import { useCardCrop, usePhotoWidth } from './cardCrop'
 import { finishWords } from './CardHero'
 import { Button, cropStyle, cropZoom, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
-import { boxTitle } from './kit/data'
+import { boxTitle, LineLink } from './kit/data'
 import { dayMonth, weekdayDate } from './dates'
 import { missingCopies, openCopiesOwed } from './orderBuyers'
-import { isUnreadNote, pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
+import { isUnreadNote, behindWay, pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
 import { runMade, RunPlaceName, StagePill, stageOf, whenLabel } from './RunsStage'
 import { placeWordsOf } from './position'
 import { FREE_READ, isFreeReaderRun, runBoxList, runCardsSaid, runPlaceLabel } from './runScope'
 import { hubState } from './OrdersHubStore'
 import { useLiveCheck } from './liveCheck'
+import { useSavedSince } from './SignIn'
+import { useRereadOnWrite } from './afterWrite'
 import { matchesOut, matchWaiting, onMatches, waitingForMatch } from './autoMatch'
 import { storedBoxRecency } from './deviceMemory'
 import './Home.css'
@@ -297,11 +301,18 @@ function StandingLine({ standing: say, busy, onRetry }: { readonly standing: Sta
   const behind =
     say.behind.length === 0 && say.problem === null ? null : (
       <p className="home-standing-behind" ref={(el) => titled(el)}>
-        {say.behind.map((label, i) => (
-          <span key={i} className="home-standing-behind-lab" data-unread={isUnreadNote(label) ? 'true' : undefined}>
-            {label}
-          </span>
-        ))}
+        {say.behind.map((label, i) => {
+          const way = behindWay(label)
+          return way === null ? (
+            <span key={i} className="home-standing-behind-lab" data-unread={isUnreadNote(label) ? 'true' : undefined}>
+              {label}
+            </span>
+          ) : (
+            <LineLink key={i} className="home-standing-behind-lab" href={way}>
+              {label}
+            </LineLink>
+          )
+        })}
       </p>
     )
   /* A row that cannot be pressed is PROSE, not a control: it drops the surface, the ring and
@@ -608,6 +619,7 @@ export function Home() {
   /* A VISIT TO HOME RUNS A DUE LIVE CHECK (the owner's Q3 ruling): a send whose wait ended
      while the app was closed is checked here, by itself. */
   const liveCheck = useLiveCheck()
+  const savedSince = useSavedSince()
   /* AND A VISIT TO HOME MATCHES A FINISHED READING (the owner's Q4 ruling, on Q3's two halves):
      a run whose reading ended while the app was closed is matched here, by itself. */
   const readRunsAgain = runs.retry
@@ -631,6 +643,9 @@ export function Home() {
   useLayoutEffect(() => {
     if (runRows !== null) void matchWaiting(runRows)
   }, [runRows])
+  /* A WRITE PRESSED ON A TOAST WHILE HOME IS OPEN reads the runs again. A saved sign-in is one: a run that the sign-in
+     stopped then waits for its match, and the new list is what asks for it, as a visit does. */
+  useRereadOnWrite(async () => readRunsAgain())
   /* A RUNNING RUN IS WATCHED, so one that finishes while Home is open stops saying it is running, and so is a
      match that is out, which may be long: a run matched meanwhile stops saying it is matching. A read that fails
      keeps the last list, and the poll asks again. */
@@ -757,6 +772,12 @@ export function Home() {
     runs: runsNow.state === 'ready' ? runsNow.value : null,
     runsFailed: runsNow.state === 'failed',
     unconfirmed: liveCheck.status?.unconfirmed.copies ?? null,
+    signIn:
+      liveCheck.failure === null || savedSince(liveCheck.failure) || !needsSignIn(liveCheck.failure.code)
+        ? null
+        : isSignInExpired(liveCheck.failure.code)
+          ? 'expired'
+          : 'missing',
     book: bookNow.state === 'ready' ? bookNow.value : null,
     bookFailed: bookNow.state === 'failed',
     answered: {

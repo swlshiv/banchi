@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
-import { revealServerSaid, sealEveryTest } from './shell'
+import { revealServerSaid, sealEveryTest, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
 import { setViewport } from './phoneSwitch'
 
 /* THE FOURTH COMMAND, OVER THE WHOLE STORE — asserted where nothing else can see it (D87).
@@ -588,6 +588,37 @@ test('a match that left listings as they were says so and counts them, not that 
   await expect.soft(page.locator('.bn-toast').filter({ hasText: 'Store reconciled' }), 'the toast says every listing was written').toContainText('3 listings left as they were.')
 })
 
+/* A CHECK THAT FINDS NOTHING ASKS FOR NO CHANGE. The press may stay, to record that a check ran.
+ * A sale the export already shows is still taken off in the store, so a match with no copy to correct can still
+ * raise what is for sale. */
+for (const found of [
+  { copies: 0, caughtUp: 0, says: /nothing would change in the live quantities/i },
+  { copies: 0, caughtUp: 1, says: /no live copy would be corrected.*already shows 1 sale that the store still takes off, so the copies for sale may go up/i },
+  { copies: 4, caughtUp: 0, says: /would correct 4 live copies/ },
+]) {
+  const also = found.caughtUp ? ` and ${found.caughtUp} sale the export already shows` : ''
+  test(`a preview that would correct ${found.copies} copies${also} says what would change`, async ({ page }) => {
+    await open(page)
+    await page.route(/\/pipeline\/reconcile-live$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, exit_code: 0, wrote: false, console: REPORT, counts: { copies: found.copies, recorded: 0, caught_up: found.caughtUp } }),
+      }),
+    )
+    await pick(page)
+    await expect(panel(page)).toContainText('Preview')
+    await expect(panel(page)).toContainText(found.says)
+    if (found.copies === 0 && found.caughtUp === 0) {
+      await expect.soft(panel(page), 'a change of nothing is offered to be written').not.toContainText(/correct 0|to write it/i)
+      await expect.soft(panel(page), 'the press is said to only record the check').not.toContainText(/only to record/i)
+    }
+    if (found.caughtUp) {
+      await expect.soft(panel(page), 'a change to a listing is called nothing').not.toContainText(/nothing would change/i)
+    }
+  })
+}
+
 /* `live_read_at` is the store's own reading time on the answer, the field `LiveReconcile.tsx` names.
    `harness/tests/t7/emit_pricing.py` pins that the route sends it. */
 for (const answer of [
@@ -838,4 +869,21 @@ test('Copy on a run log that worked raises no failure', async ({ page }) => {
 
   await expect(panel(page).getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1)
   await expect(said(page)).toHaveCount(0)
+})
+
+/* `server/pipeline_routes.py` `do_live_export` passes `tcg_export`'s refusal through, under its own code. */
+test('a fetch of the live listings an expired sign-in stopped offers the sign-in press, and fetches again after the save', async ({ page }) => {
+  let fetches = 0
+  await open(page)
+  await page.route(/\/pipeline\/live-export$/, async (route) => {
+    fetches += 1
+    const message =
+      "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written."
+    await route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message } }) })
+  })
+  const saves = await stubSignIn(page)
+  await panel(page).getByRole('button', { name: 'Fetch your live listings' }).click()
+  await expect.poll(() => fetches, { message: 'control: the fetch reached the server' }).toBe(1)
+  await expect(panel(page).getByRole('button', { name: SIGN_IN_PRESS }), 'the sheet offers the sign-in press').toBeVisible()
+  await signInThenTriedAgain(panel(page), saves, () => fetches, /try again|fetch your live listings/i)
 })
