@@ -1,34 +1,38 @@
-# Tools open where pressed (directed designer, direction: it opens in the page, where he pressed)
+# Tools open where pressed (directed designer, direction: finish the page that stands)
 
-Page: `side-job-directed-1.html`. States: `#s=rest|orders|fetching|came|came-open|signin|box|cost|cost-move|behind|long|long-mid|hold`, plus `&t=dark` or `&t=light`. 1440 first. At 820 it is one column and the press row stays one line, so the neck never crosses another control.
+Page: `side-job-directed-1.html`. Add `&t=dark` or `&t=light` to `#s=` `rest`, `orders`, `fetching`, `fetching-open`, `came`, `came-open`, `signin-shut`, `signin`, `box`, `cost`, `cost-move`, `cost-release`, `cost-delete`, `behind`, `behind-card`, `long`, `long-mid`, `hold`, `held`. `#s=orders&old=1` shows Stand Down.
 
-**Idea.** The press becomes the tab of what it opened. Press and tool share one lit edge, so the source and the way out are in one place.
+**Idea.** The press is the lamp. What was pressed turns solid, a neck of that color runs down, and what it opened is lit from that point. One part does this for a bar press, a section, a risky act, a card and a price row. A risky act lights red.
+
+**Gives up.** One tool per page. A second filled press can stand beside Start Walk or Read the 17. The page grows where a tool opens.
 
 ## Choices (gain, loss, pick)
 
-1. **Joined tab, no header, no Close button.** Gain: the press is the title and the close (press again, or Esc). Loss: each tool needs a press with words. Pick: keep.
-2. **Nothing has its own scroller.** A tool taller than the window pins its press row to the top and its act buttons to the bottom. The page moves only far enough to show the tool, never past the row, and goes back on close. Gain: 300 cards with no box inside a box. Loss: the page is long. Pick: keep.
-3. **The answer of a closed tool stands on its press and its nav icon.** New buyers join the foot of the list, so no row moves under him. Loss: he does not see them until he presses or scrolls. Pick: keep.
-4. **Every act with no way back shows its cost in the same tool, then takes a second press.** Move a section, delete sold photos, release. No confirm window. Pick: keep.
-5. **The list behind a count is a wall of cards** with a filter per reason. Gain: 17 cards in one view, matched by eye. Loss: today's per-reason headings. The reason's fix line shows when its filter is on. Pick: wall.
+1. **No header, no Close button.** Gain: the press is the title and the way out (press again, or Esc). Loss: each tool needs a press with words. Pick: keep.
+2. **Every act with no way back shows its cost under its own press, then takes a second press.** Move and Delete Box show the real cards that go. Delete Sold Photos shows no picture, because the sample has none of the sold cards. Pick: keep.
+3. **The list behind a count is a wall of cards.** A card opens in place under its row; arrows walk the cards. Sorted by reason, or by box. Pick: keep.
 
 ## Departures from today
 
-- `Owner grant: yes`. Departs from: `BoxBrowse.tsx` `BoxIdentity`, where Manage is a gear in the left panel. The box gets a full-width line above both columns, so its tool gets the whole page.
-- `Owner grant: yes`. Departs from: `Pricing.tsx` `HoldPanel`, three reasons. A fourth, No Reason, writes the empty reason that `pipeline/decisions.py` `UNSPECIFIED` already takes.
-- `Owner grant: yes`. Departs from: `BoxOps.tsx`, where Move takes cards and a section is not an act. The box ruler moves one section, and `+ Section 14` adds one at the next card. Section Starts, Section Names, Claims and Move Cards stay as presses (their insides are not drawn).
-- Not drawn: the not-filed count's price-list fetch and "What the server said" (`ReviewBandSheet.tsx`). Both stay inside the tool.
+- `Owner grant: yes`. Departs from: `BoxBrowse.tsx` `BoxIdentity`, where Manage is a gear in the left panel. The box gets a full-width line above both columns.
+- `Owner grant: yes`. Departs from: `BoxOps.tsx`, where Move takes cards. A section on the box ruler moves whole, and `+ Section 14` adds one.
+- `Owner grant: yes`. Departs from: `Pricing.tsx` `HoldPanel`, three reasons. No Reason is a fourth, chosen at the start, and writes `pipeline/decisions.py` `UNSPECIFIED`.
+- `Owner grant: yes`. Departs from: `Pricing.tsx`, where a row's hold press is a lock. It is the word Hold.
+- `Owner grant: yes`. Departs from: `ReviewBandSheet.tsx` `Row`, a link to Inventory. The card opens in place.
+- Not drawn: the not-filed count's price-list fetch, "What the server said", and the insides of Section Starts, Section Names, Claims and Move Cards.
 
 ## Least sure
 
-1. A tool in a narrow list column (a buyer's own orders). The rule below moves that press to a full-width row, and I did not draw it.
-2. The wall sorts by reason. A pull from the boxes wants place order.
-3. A fetch that ends while he is far down another screen is seen only on the nav icon.
+1. Manage Box holds many presses in one tool: the name, four editors, each section and three acts.
+2. A tool for a press in a narrow list column. The rule moves it to a full-width row, and no state draws it.
+3. A fetch that ends while another screen is up shows only on the Orders icon.
+
+**At 820:** one column; the three risky acts stay in one row, so each cost still opens under its press.
 
 ## The rule for all 22 (`Sheet`, `Overlay kind="sheet"`)
 
 1. **Size:** the full width of its column, as tall as its content, never a scroller of its own.
-2. **Where:** directly under the press or row, joined to it; a press in a narrow column moves to a full-width row.
+2. **Where:** directly under the press or row, which lights and joins it; a press inside a tool does the same one level down.
 3. **Dimmed:** nothing; what is below moves down once and comes back.
-4. **Closes:** its press again or Esc, focus goes back, typed words stay; one tool open per page; only an act with no way back asks twice.
-5. **At 820:** the same, one column; a tool taller than the window pins its press on top and its buttons at the foot. No bottom sheet.
+4. **Closes:** its press again or Esc, focus goes back, typed words stay; one tool per page; only an act with no way back asks twice.
+5. **At 820:** the same, one column; a tool taller than the window pins its press on top. No bottom sheet.
