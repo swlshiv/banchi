@@ -840,13 +840,14 @@ test('the Add sheet has a Cert, a Grader and an Add that stays off while the cer
   await expect.poll(() => unloadPrevented(page), 'a closed sheet still holds the page').toBe(false)
 })
 
-test('the grader list on screen is the one in store/slabs.GRADERS, in its order', async ({ page }) => {
+test('the grader list on screen is store/slabs.GRADERS without a bare Beckett, in its order', async ({ page }) => {
   /* A dynamic import, so only this case fails while `slabGraders.ts` is missing. */
   const { SLAB_GRADERS } = await import('../src/slabGraders')
   await open(page)
   await expect(dataRows(page)).toHaveCount(5)
   const sheet = await openAdd(page)
-  expect(await graderChoices(sheet)).toEqual([...SLAB_GRADERS])
+  /* The server reads BGS and BVG as `beckett`, so a bare Beckett choice would ask what BGS asks. */
+  expect(await graderChoices(sheet)).toEqual(SLAB_GRADERS.filter((one) => one !== 'beckett'))
 })
 
 test('adding a slab sends its cert and grader once, closes the sheet and says what the route sent', async ({ page }) => {

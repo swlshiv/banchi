@@ -1350,13 +1350,15 @@ test('the shelf states two distinct counts: priced at the last reading, and neve
 
   await stubShelf(page, { sealed_excluded: { names: 2, reason: 'sealed product has no card record' } })
   await page.reload()
-  await expect(shelf, 'a sealed count above zero is said').toContainText(/\b2 sealed\b/)
+  /* Each note is its own element with no space between two, so a count is matched on its note. */
+  const note = (text: RegExp) => shelf.locator('.revenue-shelf-note').filter({ hasText: text })
+  await expect(note(/^2 sealed$/), 'a sealed count above zero is said').toHaveCount(1)
 
   await stubShelf(page, { unmarked: { names: 0 } })
   await page.reload()
   await expect(shelf).toContainText('9 of 10 priced')
-  await expect.soft(shelf, 'a count of zero cards without a price is not drawn').not.toContainText(/\b0 cards?\b/)
-  await expect.soft(shelf, 'a count of zero sealed is not drawn').not.toContainText(/\b0 sealed\b/)
+  await expect.soft(note(/^0 cards? /), 'a count of zero cards without a price is not drawn').toHaveCount(0)
+  await expect.soft(note(/^0 sealed$/), 'a count of zero sealed is not drawn').toHaveCount(0)
 })
 
 /* The newest reading of the line, on a clock of Sep 19: "the last N days" is true of today's only. */
@@ -1925,7 +1927,7 @@ test('15. a column split limits Measures to one pick, no split allows several', 
   await choose(page, 'Columns', 'Nothing')
   await trigger(page, 'Measure').click()
   await expect(page.getByRole('listbox', { name: 'Measure' })).toHaveAttribute('aria-multiselectable', 'true')
-  await option(page, 'On hand').click()
+  await option(page, 'On Hand').click()
   await expect(picked('Measure'), 'two picks with no split').toHaveCount(2)
   await page.keyboard.press('Escape')
   // One column per measure, plus the row-name column.
