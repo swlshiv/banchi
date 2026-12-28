@@ -3165,10 +3165,8 @@ export function Pricing() {
   /* EVERY PRICE CHANGE THE PRESS NAMES: the run rows' and the live listings'. One named as having no file at these batches is
      left out of the press, and is said to be. */
   const noFileHere = noFile.batches === batchesKey(loaded) ? noFile.skus : NO_FILE.skus
-  const [changes, leftOut] = useMemo(() => {
-    const named = [...priceChanges, ...listedChanges]
-    return [named.filter((change) => !noFileHere.has(change.sku)), named.filter((change) => noFileHere.has(change.sku))]
-  }, [priceChanges, listedChanges, noFileHere])
+  const changes = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => !noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
+  const leftOut = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
 
   /* THE SEND BAR'S FIGURES, as the mockup's `tally` counts them, in whole cents: new copies at their price,
      live prices that rise or fall, and new copies at a price the owner typed. A copy waiting on a tick, a kept-off
