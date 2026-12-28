@@ -164,7 +164,7 @@ None.
 
 | File | Protects | Governs |
 | --- | --- | --- |
-| `app/tests/codes.spec.ts` | what opens on Codes waits for a box, orders the boxes by name, warns before a reserve, and keeps its cards apart. | none |
+| `app/tests/codes.spec.ts` | what opens on Codes waits for a box, lists the most recent box first, warns before a reserve, and keeps its cards apart. | none |
 | `harness/tests/t8_codes.py` | Code-card QR decode is exact, a code is never sold twice, and a premium code never lands in a bulk lot. | none |
 
 ## Store, identity and prices
