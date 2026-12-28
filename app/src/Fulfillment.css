@@ -224,9 +224,9 @@
   align-items: center;
   column-gap: var(--bn-4);
   /* The band reaches both edges of the window, and its content keeps the column's width. */
-  margin-inline: calc(50% - 50vw);
+  margin-inline: calc(var(--ff-pad) * -1);
   /* The bottom edge is where scrolled content tucks under the bar, so it holds the 12px target gap. */
-  padding: var(--bn-3) calc(50vw - 50%) var(--bn-5);
+  padding: var(--bn-3) var(--ff-pad) var(--bn-5);
   background: var(--bn-bg);
 }
 /* `100vw` counts a scroll bar's width, which must not scroll the page sideways. `clip` keeps the bar sticky. */
@@ -1195,7 +1195,7 @@
 }
 /* A little taller while a sale stays said under the receipt: one press on the X closes those words too, so they are in
    sight without a scroll as far as the screen allows. */
-.ff-sheet:has(.ff-receipt-also) { --ff-sheet-max: min(60vh, 560px); --ff-sheet-max: min(60dvh, 560px); }
+.ff-sheet:has(.ff-receipt-also) { --ff-sheet-max: min(50vh, 420px); --ff-sheet-max: min(50dvh, 420px); }
 @media (max-width: 767px) {
   .ff-sheet {
     bottom: 0;
