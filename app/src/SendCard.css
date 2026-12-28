@@ -366,7 +366,7 @@
 /* WHERE THE DOORS SIT BEHIND MORE (`Pricing.css`) the press is narrow and its longest words take three lines: set close,
    they stay in its box. */
 @container bn-page (max-width: 899px) {
-  .send-act .send-press.send-press-wide { line-height: var(--bn-lh-tight); }
+  
 }
 
 /* THE LINE THAT NAMES EVERY PRICE THE PRESS CHANGES: its sentence, its toggle at the end of the same row, and a list that
