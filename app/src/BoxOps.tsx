@@ -407,7 +407,8 @@ function ClosedTrouble({ open, trouble }: { open: boolean; trouble: Failure | nu
 /** What the writes sent from a box's sheet leave for that box: the one that is still out, and the receipt of one that
  *  landed. A sheet closed before the answer finds both on its next opening. A Move's receipt names the section picked at
  *  the press, because a later opening holds no pick. A later Undo can make it false, so it also holds the count of
- *  writes when it landed (`mark`) and the box as read at the press (`from`). */
+ *  writes when it landed (`mark`) and the box as read at the press (`from`). A Move's receipt that waited for an opening
+ *  is not shown until the box is read again: `unread` is the box as it stood when that read was asked. */
 type Written = {
   readonly out: Out | null
   readonly claimed: BoxClaimResult | null
@@ -417,11 +418,12 @@ type Written = {
     readonly mark: number | null
     readonly from: BoxRecord
   } | null
+  readonly unread: BoxRecord | null
   readonly released: ListingReleaseResult | null
   readonly reclaimed: PhotoReclaimResult | null
 }
 
-const NOTHING_WRITTEN: Written = { out: null, claimed: null, moved: null, released: null, reclaimed: null }
+const NOTHING_WRITTEN: Written = { out: null, claimed: null, moved: null, unread: null, released: null, reclaimed: null }
 
 /* By box, outside the screen: the walk can leave the box, and the screen can be left, while a write is out. A box with a
  * write out sends no second one, whatever opens its sheet next. */
@@ -520,15 +522,31 @@ export function BoxOps({ open, ...props }: BoxOpsProps) {
   const held = heldAs(props.record)
   const written = useSyncExternalStore(watchWritten, () => writtenFor(held))
   /* A receipt lasts as long as the opening that draws it: an Undo or a later move can make it false after that. One that
-   * lands with no such opening waits for the next, and a Move's is dropped there if it was undone since. */
-  const drawn = useRef(props.record)
-  drawn.current = props.record
+   * lands with no such opening waits for the next. An Undo on another device shows only in a new read of the box, so a
+   * waiting Move's asks for one, and is dropped if that read shows the Move undone. */
+  const drawn = useRef(props)
+  drawn.current = props
   useLayoutEffect(() => {
     if (!open) return
     const waiting = writtenFor(held).moved
-    if (waiting !== null && moveUndone(waiting, drawn.current)) noteWritten(held, { moved: null })
-    return () => noteWritten(held, { claimed: null, moved: null, released: null, reclaimed: null })
+    if (waiting !== null) {
+      if (moveUndone(waiting, drawn.current.record)) noteWritten(held, { moved: null })
+      else {
+        noteWritten(held, { unread: drawn.current.record })
+        drawn.current.onShowAgain()
+      }
+    }
+    return () => {
+      /* A Move's receipt that the sheet closed on before the read landed was never shown, so it goes on waiting. */
+      const { moved, unread } = writtenFor(held)
+      noteWritten(held, { claimed: null, moved: unread === null ? null : moved, unread: null, released: null, reclaimed: null })
+    }
   }, [open, held])
+  useLayoutEffect(() => {
+    const { moved, unread } = writtenFor(held)
+    if (!open || unread === null || props.record === unread) return
+    noteWritten(held, { unread: null, moved: moved !== null && moveUndone(moved, props.record) ? null : moved })
+  }, [open, held, props.record])
   /* Bound to this box, so an answer that lands after the walk moved on is still filed under the box it was sent for. */
   const note = (patch: Partial<Written>) => noteWritten(held, patch)
   return open ? <BoxSheet key={box} {...props} kept={kept} written={written} note={note} /> : null
@@ -555,7 +573,7 @@ function BoxSheet({
   const [editing, setEditing] = useState<Editing>(null)
   /* Every write `useSheetWrite` sends is sent from an open editor, so the editor names the row that is out. */
   const { busy, trouble, write } = useSheetWrite(undefined, [written.out !== null, (on) => note({ out: on ? editing : null })])
-  const { claimed, moved } = written
+  const { claimed, moved, unread } = written
   /* A PRESS FROM A SHEET ANOTHER DEVICE HAS PASSED (`box_changed`). Each whole-box write names the box by the
    * `content_digest` this sheet drew. Refused, the sheet stays as it was read, and the answer stands at the pressed
    * button (nothing on the sheet moves) until Show It Again. `now` is the box read after the refusal, for the count.
@@ -911,7 +929,7 @@ function BoxSheet({
   const startEdit = (which: Exclude<Editing, null>) => {
     setRefused(null)
     setProposed(null)
-    note({ claimed: null, moved: null, released: null, reclaimed: null })
+    note({ claimed: null, moved: null, unread: null, released: null, reclaimed: null })
     const held = which === 'move' ? kept.current.get(record.box) : undefined
     if (which === 'move') kept.current.delete(record.box)
     setTicks(held?.ticks ?? null)
@@ -1088,18 +1106,21 @@ function BoxSheet({
             {claimed === null ? null : <ClaimReceipt result={claimed} boxLabel={record.name ?? UNNAMED_BOX} cards={cards} />}
 
             {moved === null ? null : (
-              <Notice
-                tone="ok"
-                title={`Moved ${count(moved.result.moved, 'card', 'cards')} from ${record.name ?? UNNAMED_BOX} to ${boxName(boxes, moved.result.to_box)}${
-                  moved.section === undefined
-                    ? ''
-                    : `, Section ${moved.section.section}${moved.section.name ? ` (${moved.section.name})` : ''}`
-                }.`}
-              >
-                The {count(moved.result.moved, 'position', 'positions')} left behind
-                {moved.result.moved === 1 ? ' stays' : ' stay'} permanently empty — the same gap a sale
-                or a retirement leaves.
-              </Notice>
+              /* Laid out and unseen until the read lands, so nothing moves when it shows. */
+              <div className={unread === null ? undefined : 'boxops-unread'}>
+                <Notice
+                  tone="ok"
+                  title={`Moved ${count(moved.result.moved, 'card', 'cards')} from ${record.name ?? UNNAMED_BOX} to ${boxName(boxes, moved.result.to_box)}${
+                    moved.section === undefined
+                      ? ''
+                      : `, Section ${moved.section.section}${moved.section.name ? ` (${moved.section.name})` : ''}`
+                  }.`}
+                >
+                  The {count(moved.result.moved, 'position', 'positions')} left behind
+                  {moved.result.moved === 1 ? ' stays' : ' stay'} permanently empty — the same gap a sale
+                  or a retirement leaves.
+                </Notice>
+              </div>
             )}
 
             <SettingsTrouble failure={trouble} />
@@ -1901,12 +1922,23 @@ function boxName(boxes: readonly BoxRecord[], box: number): string {
   return found === undefined ? 'another box' : (found.name ?? UNNAMED_BOX)
 }
 
+/* A listing is held for its live copies, gives copies up, or needs nothing. The held ones are listed first, so the
+ * person who is told to take them off can find each one. */
+const rowRank = (row: BoxListingRow): number => (row.still_held ? 0 : Object.keys(row.releases).length > 0 ? 1 : 2)
+const heldFirst = (rows: readonly BoxListingRow[]): BoxListingRow[] => [...rows].sort((a, b) => rowRank(a) - rowRank(b))
+
+/** The longest of a line's state words. Every pill holds its width, so the SKUs line up. */
+const NEEDS_NOTHING = 'Needs Nothing'
+
 function ListingLine({
   row,
   at,
   boxes = [],
+  released = false,
 }: {
   row: BoxListingRow
+  /** The line is on a receipt, so what it gave up is done. */
+  released?: boolean
   at?: string | null
   /** The registry, to name the other boxes a SKU is also held in (S1: never the number). */
   boxes?: readonly BoxRecord[]
@@ -1915,23 +1947,33 @@ function ListingLine({
   const keeps = Object.entries(row.after)
   return (
     <p className="boxops-machine boxops-line">
-      <span className="boxops-line-text bn-facts">
-        <span>{row.sku}</span>{' '}
-        <span>{gives.length === 0 ? 'nothing' : gives.map(([k, n]) => `${n} ${k}`).join(' ')}</span>
-        {keeps.length === 0 ? null : (
-          <>
-            {' '}
-            <span>keeps {keeps.map(([k, n]) => `${n} ${k}`).join(' ')}</span>
-          </>
-        )}
-        {row.also_in_boxes.length === 0 ? null : (
-          <>
-            {' '}
-            <span>
-              also {row.also_in_boxes.map((o) => `${boxName(boxes, o.box)} (${o.copies})`).join(', ')}
-            </span>
-          </>
-        )}
+      <span className="boxops-line-text">
+        <Pill size="sm" roomFor={NEEDS_NOTHING} tone={row.still_held ? 'warn' : gives.length > 0 ? 'ok' : 'default'}>
+          {row.still_held ? 'Held' : gives.length === 0 ? NEEDS_NOTHING : released ? 'Released' : 'To Release'}
+        </Pill>{' '}
+        <span className="bn-facts">
+          <span>{row.sku}</span>
+          {gives.length === 0 ? null : (
+            <>
+              {' '}
+              <span>{gives.map(([k, n]) => `${n} ${k}`).join(' ')}</span>
+            </>
+          )}
+          {keeps.length === 0 ? null : (
+            <>
+              {' '}
+              <span>keeps {keeps.map(([k, n]) => `${n} ${k}`).join(' ')}</span>
+            </>
+          )}
+          {row.also_in_boxes.length === 0 ? null : (
+            <>
+              {' '}
+              <span>
+                also {row.also_in_boxes.map((o) => `${boxName(boxes, o.box)} (${o.copies})`).join(', ')}
+              </span>
+            </>
+          )}
+        </span>
       </span>
       {/* A SKU held for its live copies is held by the figure its row was read from, so its age is that figure's. */}
       <ReadingAge at={row.still_held ? row.live_observed_at : at} />
@@ -1945,7 +1987,7 @@ const LIVE_WAY =
   'Take them off at TCGplayer, then on Runs press Refresh to Check What Is Live and press Match the store, then press Release. Or move the cards to another box.'
 
 function heldForLive(n: number): string {
-  return `${count(n, 'SKU', 'SKUs')} ${n === 1 ? 'has' : 'have'} more copies live at TCGplayer than other boxes hold, so ${n === 1 ? 'it gives' : 'they give'} up nothing.`
+  return `The ${n === 1 ? 'SKU' : count(n, 'SKU', 'SKUs')} marked Held below ${n === 1 ? 'has' : 'have'} more copies live at TCGplayer than other boxes hold, so ${n === 1 ? 'it gives' : 'they give'} up nothing.`
 }
 
 /* THE LISTING RELEASE — D34. Two steps and the first is free: opening the row fetches the plan,
@@ -2046,8 +2088,8 @@ function ReleaseListings({
             </>
           )}
         </Notice>
-        {receipt.listings.map((row) => (
-          <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} />
+        {heldFirst(receipt.listings).map((row) => (
+          <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} released />
         ))}
       </div>
     )
@@ -2105,7 +2147,7 @@ function ReleaseListings({
                 )}
               </Notice>
               <div className="boxops-lines">
-                {plan.listings.map((row) => (
+                {heldFirst(plan.listings).map((row) => (
                   <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} />
                 ))}
               </div>

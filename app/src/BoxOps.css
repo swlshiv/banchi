@@ -269,3 +269,5 @@
 
 /* A figure named in a toast is never split at its hyphen. */
 .boxops-figure-name { white-space: nowrap; }
+/* A receipt that waits for a new read of its box: it holds its place and is not yet seen. */
+.boxops-unread { visibility: hidden; }
