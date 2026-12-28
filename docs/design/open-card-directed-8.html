@@ -331,9 +331,11 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .crow .nm span{white-space:nowrap}
 .crow .nm.f:not(:empty){border-top:1px solid var(--bn-line);padding-top:3px;margin-top:1px}
 .crow .nm.f:not(:empty)::before{top:3px}
-/* the two photos meet as they do in a lane: an upright seam between them, the names after the pair */
-.crow.gone{grid-template-columns:100px var(--pw,72px) 8px var(--pw,72px) minmax(0,1fr)}
-.crow.gone .mid{margin:0 -6px;height:calc(var(--pw,72px)*461/330);align-self:center;display:flex;justify-content:center;width:auto}
+/* the two photos meet as they do in a lane: an upright seam between them, the names after the pair. No grid gaps here, so the
+   seam costs the names nothing: they are as wide as in an open row, and a name that stood on one line stays on one */
+.crow.gone{grid-template-columns:106px var(--pw,72px) 8px var(--pw,72px) minmax(0,1fr);column-gap:0;padding-right:4px}
+.crow.gone .names{margin-left:6px}
+.crow.gone .mid{height:calc(var(--pw,72px)*461/330);align-self:center;display:flex;justify-content:center;width:auto}
 .crow.gone .mid::before{content:'';height:100%;border-left:2px dashed var(--bn-accent)}
 .crow.fresh .ph.f{animation:meet var(--bn-t-layout) var(--bn-ease) backwards}
 @keyframes meet{from{transform:translateX(120px)}}
@@ -345,8 +347,8 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .foot-more{flex:none;display:flex;justify-content:center;gap:var(--in);height:32px}
 .foot-more .btn{height:32px}
 
-/* ---- Manage Box: opens under the row whose box name was pressed, joined to it. The rows draw their photos smaller, so every
-   copy keeps both neighbors and Mark Sold in one view. A box with no copy of this card opens on top. ---- */
+/* ---- Manage Box: opens under the section whose box name was pressed, joined to it. The lanes draw their photos smaller, so
+   every copy keeps both neighbors and Mark Sold in one view. A box with no copy of this card opens on top. ---- */
 .copies.boxed{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;row-gap:var(--out);flex:1;overflow:auto;scrollbar-width:none}
 .boxed>.lrow{min-height:0}
 .boxed>.lrow.from>.sec:not(.from){margin-bottom:var(--in)}
@@ -355,6 +357,13 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .boxed>.lrow.from>.sec.from:not(:only-child){padding-bottom:calc(var(--in) + 3px)}
 .boxed>.lrow+.managebox{margin-top:calc(0px - var(--out))}
 .managebox{display:flex;flex-direction:column;min-width:0}
+/* In the rows the pressed section is the tab, as a lane's section is: its line runs on into the form under it. The rows above
+   stand above the form and the others go on under it. */
+.scroll>.managebox{margin:-1.5px 1px 0;flex:none}
+.scroll>.page.over{padding-bottom:0}
+.scroll>.page.below{margin-top:var(--out)}
+.block.from{position:relative;z-index:2;box-shadow:none;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0}
+.block.from::after{content:'';position:absolute;inset:0;border:1.5px solid var(--bn-accent);border-bottom:0;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;pointer-events:none}
 .bhead .shut{display:inline-flex;align-items:center;gap:8px}
 .mhead{display:flex;align-items:center;gap:10px;height:37.5px;padding:0 10px;white-space:nowrap;align-self:flex-start;min-width:240px;background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-bottom:0;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;position:relative;z-index:2;margin-bottom:-1.5px}
 .mhead .boxname .ic{width:18px;height:18px;stroke-width:2}
@@ -464,6 +473,8 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .narrow .copies.rows-view{gap:var(--in)}
 .narrow .scroll{overflow:visible}
 .narrow .page{display:flex;flex-direction:column;gap:var(--in);padding:0}
+.narrow .scroll>.managebox{margin:-1.5px 0 0}
+.narrow .scroll>.page.below{margin-top:var(--in)}
 .narrow .gallery{display:flex;flex-direction:column;align-items:stretch}
 .narrow .strip{flex-wrap:wrap}
 .narrow .tile{flex:0 0 52px}
@@ -549,7 +560,7 @@ const BOXES = S.boxes.map(b => ({name:b.name, cards:b.cards, sections:b.sections
 let st;
 /* gone: the copies that left this view, in the order they left: {i, k:'sold'|'retired'|'moved', to} */
 const fresh = () => ({card:'moon', gone:[], fresh:null, q:'', cur:null, pick:0, sort:null, price:false, held:null, hover:null,
-  zoom:null, details:false, tree:false, off:0, from:0, box:null, boxAt:null, pickSec:null, cost:null, choose:null, photosGone:false, released:false});
+  zoom:null, details:false, tree:false, off:0, from:0, box:null, boxAt:null, boxCol:null, boxTop:null, onTop:false, pickSec:null, cost:null, choose:null, photosGone:false, released:false});
 const card = () => CARDS[st.card];
 const isNarrow = () => document.documentElement.classList.contains('narrow');
 const goneOf = i => st.gone.find(g => g.i===i);
@@ -883,7 +894,7 @@ function crow(i){
   const near = g ? photo(back,'Back','b')+'<div class="mid"></div>'+photo(front,'Front','f')+names : photo(back,'Back','b')+names+photo(front,'Front','f');
   return `<article class="crow${cls(i)}" data-c="${i}"><div class="l">${l}</div>${near}${chooser(i)}</article>`;
 }
-const block = (s, legend) => `<section class="block" aria-label="${s.g.box} section ${s.g.section}"><div class="bhead">${secHead(s, false, legend)}</div>${s.idx.map(crow).join('')}</section>`;
+const block = (s, legend) => `<section class="block" data-box="${esc(s.g.box)}" data-sec="${s.g.section}" aria-label="${s.g.box} section ${s.g.section}"><div class="bhead">${secHead(s, false, legend)}</div>${s.idx.map(crow).join('')}</section>`;
 /* Two columns of equal rows, balanced so that neither runs out long before the other. The view is a window of whole rows: it
    moves by rows, stays full, and ends on the last copy. */
 const HEAD = 37, GAP = 8;
@@ -934,6 +945,7 @@ function pages(room){
 function shift(d, slide){
   if(!win) return;
   const to = Math.max(0, Math.min(win.max, st.off+d)); if(to===st.off) return;
+  if(underRows()) shutBox();
   if(slide) st.from = to-st.off;
   st.off = to; st.choose = null; stage();
 }
@@ -989,7 +1001,102 @@ function copiesHtml(){
     if(k<0){ out.unshift(loose()); tracks.unshift('auto'); }
     return `<div class="copies boxed" style="grid-template-rows:${tracks.join(' ')}">${out.join('')}</div>`;
   }
-  return `<div class="copies rows-view">${st.box?loose():''}<div class="scroll win"></div></div>`;
+  return `<div class="copies rows-view">${st.box && !underRows()?loose():''}<div class="scroll win"></div></div>`;
+}
+
+/* ---------- Manage Box in the rows ---------- */
+const underRows = () => !!st.box && !st.onTop && mode()==='rows' && card().copies.some(c => c.box===st.box);
+/* The form opens under the pressed section, as it does under a lane row. Pressed in the list, where there is no name among the
+   rows to stay still, it opens on top when the box's section is out of view. Nothing above or beside the pressed name moves: the rows
+   there stand as they stood, the form takes the full width under them, and the others go on under it. A section too tall to leave
+   the form room is parted where the form still fits, and goes on under it as "Continued". */
+function under(){
+  const sc = $('.rows-view .scroll'), page = sc.firstElementChild, narrow = isNarrow();
+  const match = i => card().copies[i].box===st.box && (st.boxAt===null || card().copies[i].section===st.boxAt);
+  if(win){
+    /* the rows under the window come along, so the form pushes them down instead of hiding them */
+    const tall = new Map($$('.rows-view .crow').map(r => [r.dataset.c, r.style.height]));
+    page.innerHTML = win.v.map((c,x) => `<div class="col">${blocks(c.list.slice(c.s)).map((s,j) => block(s, !j && !x)).join('')}</div>`).join('');
+    $$('.rows-view .crow').forEach(r => { r.style.height = tall.get(r.dataset.c) || ''; });
+  }
+  const cols = [...page.children];
+  const find = (col, any) => [...col.children].find(b => b.dataset.box===st.box && (any || st.boxAt===null || +b.dataset.sec===st.boxAt));
+  const order = cols[st.boxCol] ? [cols[st.boxCol], ...cols.filter(c => c!==cols[st.boxCol])] : cols;
+  const from = order.map(c => find(c)).find(Boolean) || order.map(c => find(c,true)).find(Boolean);
+  /* named in the list, not among the rows: it goes under the section only where that needs no scroll */
+  const listed = !narrow && st.boxCol===null;
+  const onTop = () => { st.onTop = true; stage(); };
+  if(listed && !win.v.some(c => c.list.slice(c.s,c.e).some(x => match(x.i)))){ onTop(); return; }
+  if(!from){
+    /* every row of the box stands above the window: the window goes to it */
+    const c = win.v.find(c => c.list.some(x => match(x.i)));
+    st.off = c.list.findIndex(x => match(x.i)); stage(); return;
+  }
+  const mineCol = from.parentElement, at = cols.indexOf(mineCol);
+  sc.insertAdjacentHTML('beforeend', `<section class="managebox" aria-label="Manage ${esc(st.box)}"><div class="mbody${narrow?' tl tr':at?' tr':' tl'}">${manageBody()}</div></section>`);
+  const form = sc.lastElementChild;
+  /* measured without the line that a picked section adds, so picking one moves no row above the form */
+  const need = form.offsetHeight - (st.pickSec===null ? 0 : 40);
+  const top = page.getBoundingClientRect().top, end = el => el.getBoundingClientRect().bottom - top;
+  const room = narrow ? innerHeight - top - 8 : sc.parentElement.clientHeight - 40;
+  const max = room - need;
+  const mine = [...from.querySelectorAll('.crow')];
+  if(listed && end(mine[0]) > max){ onTop(); return; }
+  const k = Math.max(1, mine.filter(r => end(r) <= max+.5).length);
+  const line = end(mine[k-1]);
+  const rest = cols.map(col => {
+    const rows = [...col.querySelectorAll('.crow')];
+    if(col===mineCol) return rows.slice(rows.indexOf(mine[k-1])+1);
+    return rows.filter(r => !(r.getBoundingClientRect().top - top < line-1 && end(r) <= Math.max(max,line)-GAP+.5));
+  });
+  const below = document.createElement('div'); below.className = 'page below';
+  rest.forEach(rows => {
+    const to = document.createElement('div'); to.className = 'col'; below.appendChild(to);
+    const parts = rows.reduce((out,r) => {
+      const last = out[out.length-1];
+      if(last && last.b===r.parentElement) last.rows.push(r); else out.push({b:r.parentElement, rows:[r]});
+      return out;
+    }, []);
+    parts.forEach(({b, rows}) => {
+      if(b.querySelectorAll('.crow').length===rows.length){ to.appendChild(b); return; }
+      const g = groups(card()).find(g => g.box===b.dataset.box && g.section===+b.dataset.sec);
+      to.insertAdjacentHTML('beforeend', block({g, idx:[], cont:true}, false));
+      to.lastElementChild.append(...rows);
+    });
+  });
+  from.classList.add('from'); page.classList.add('over');
+  /* what fold() added at 820 to keep the first view whole has no place between a section and its form */
+  [from, ...below.querySelectorAll('.block')].forEach(b => { b.style.marginBottom = ''; });
+  const others = cols.filter(c => c!==mineCol && c.lastElementChild).map(c => end(c.lastElementChild)+GAP);
+  const line2 = Math.max(end(from), ...others);
+  from.style.height = (line2 - (from.getBoundingClientRect().top - top) + 1.5)+'px';
+  from.querySelector('.boxname').outerHTML = shutBtn();
+  if(below.querySelector('.crow')) sc.appendChild(below);
+  /* under the form both columns start anew, at the plain row height */
+  below.querySelectorAll('.crow').forEach(r => { r.style.height = ''; });
+  if(narrow) return;
+  /* at rest the view ends on whole rows, or on the form */
+  const formEnd = form.getBoundingClientRect().bottom - top;
+  let last = formEnd;
+  if(below.isConnected){
+    const y0 = below.getBoundingClientRect().top, space = room - (y0 - top);
+    const fit = [...below.children].map(col => [...col.querySelectorAll('.crow')].filter(r => r.getBoundingClientRect().bottom - y0 <= space+.5));
+    const ends = fit.map(f => f.length ? f[f.length-1].getBoundingClientRect().bottom - y0 : 0), low = Math.max(...ends);
+    fit.forEach((f,x) => {
+      const add = f.length ? (low-ends[x])/f.length : 0;
+      if(add>.5 && add<=24) below.children[x].querySelectorAll('.crow').forEach(r => { r.style.height = (r.getBoundingClientRect().height+add)+'px'; });
+    });
+    if(low) last = y0 - top + low + 1;
+  }
+  const full = sc.parentElement.clientHeight;
+  sc.style.height = Math.min(Math.max(room, Math.min(full, formEnd)), last)+'px';
+  sc.style.overflow = 'auto';
+  sc.scrollTop = st.boxTop ?? Math.max(0, formEnd - full);
+  sc.onscroll = () => {
+    st.boxTop = sc.scrollTop;
+    const held = document.activeElement?.closest('#more') && document.activeElement.dataset.act;
+    more(); if(held) ($(`#more [data-act=${held}]`) || $('#more .btn'))?.focus({preventScroll:true});
+  };
 }
 
 /* ---------- search ---------- */
@@ -1098,9 +1205,11 @@ function stage(){
       const p = pages(room);
       if(!isNarrow()) { sc.style.flex = 'none'; sc.style.height = win.room+'px'; }
       sc.innerHTML = p.html; sc.parentElement.style.setProperty('--rh', p.rh+'px'); sc.parentElement.style.setProperty('--pw', p.pw+'px');
-      level(); more(); fold();
+      level(); fold();
+      if(underRows()) under();
+      more();
       let turn = 0;
-      sc.onwheel = e => { if(!win || !win.max) return; e.preventDefault(); turn += e.deltaY; if(Math.abs(turn)<40) return; const d = Math.sign(turn); turn = 0; shift(d, false); };
+      sc.onwheel = e => { if(underRows() || !win || !win.max) return; e.preventDefault(); turn += e.deltaY; if(Math.abs(turn)<40) return; const d = Math.sign(turn); turn = 0; shift(d, false); };
     }
   }
   draw(); fitPhotos(); fitPlaces();
@@ -1125,11 +1234,20 @@ function level(){
 /* How many copies stand outside the view, under the rows. */
 function more(){
   $('#more')?.remove();
-  if(!win || !win.max) return;
-  const above = win.v.reduce((t,c) => t+c.s, 0), under = win.v.reduce((t,c) => t+c.list.length-c.e, 0);
+  const sc = $('.rows-view .scroll');
+  if(!sc || !win) return;
+  const open = underRows();
+  let above = win.v.reduce((t,c) => t+c.s, 0), below = win.v.reduce((t,c) => t+c.list.length-c.e, 0), up = 'up', down = 'down';
+  if(open){
+    /* with the form open the view scrolls, so the counts are what stands outside it now */
+    const a = sc.getBoundingClientRect(), rows = [...sc.querySelectorAll('.crow')].map(r => r.getBoundingClientRect());
+    above += rows.filter(r => r.bottom <= a.top+1).length; below = rows.filter(r => r.bottom > a.bottom+1).length;
+    if(sc.scrollTop>0) up = 'boxup'; down = 'boxdown';
+  } else if(!win.max) return;
+  if(!above && !below) return;
   const b = (act, k, word) => k ? `<button class="btn tint" data-act="${act}">${k} ${word} ${ic('down')}</button>` : '';
-  $('.rows-view .scroll').insertAdjacentHTML('afterend', `<div class="foot-more" id="more">${b('up',above,'Above')}${b('down',under,'Below')}</div>`);
-  const up = $('#more [data-act=up] .ic'); if(up) up.style.transform = 'rotate(180deg)';
+  sc.insertAdjacentHTML('afterend', `<div class="foot-more" id="more">${b(up,above,'Above')}${b(down,below,'Below')}</div>`);
+  const i = $('#more [data-act$=up] .ic'); if(i) i.style.transform = 'rotate(180deg)';
 }
 function render(){ list(); stage(); }
 
@@ -1174,13 +1292,18 @@ function openKey(k){
   Object.assign(st, {q:'', cur:null, pick:0, price:false, held:null, hover:null, box:null, choose:null});
   $('#q').blur(); render(); seeRow();
 }
-function openBox(name, at){ Object.assign(st, {box:name, boxAt:at, pickSec:null, cost:null, choose:null, price:false, q:''}); render(); }
+function openBox(name, at, col){ Object.assign(st, {box:name, boxAt:at, boxCol:col, boxTop:null, onTop:false, pickSec:null, cost:null, choose:null, price:false, q:''}); render(); }
 const shutBox = () => Object.assign(st, {box:null, pickSec:null, cost:null});
 const flipPrice = () => { st.price = !st.price; if(st.price) shutBox(); stage(); };
 /* A key sells only a copy that is in view; out of view, the first press brings it there. */
 function inView(i){
   const row = document.querySelector(`[data-c="${i}"]`);
   if(isNarrow() || !win){ if(!row) return false; const r = row.getBoundingClientRect(); if(r.top>=0 && r.bottom<=innerHeight) return true; row.scrollIntoView({block:'nearest'}); return false; }
+  if(row && underRows()){
+    const a = row.closest('.scroll').getBoundingClientRect(), r = row.getBoundingClientRect();
+    if(r.top>=a.top-1 && r.bottom<=a.bottom+1) return true;
+    row.scrollIntoView({block:'nearest'}); return false;
+  }
   if(row) return true;
   const c = win.v.find(c => c.list.some(x => x.i===i)); if(!c) return false;
   const k = c.list.findIndex(x => x.i===i);
@@ -1215,7 +1338,13 @@ document.addEventListener('click', e => {
   else if(a==='clear'){ st.q = ''; st.cur = null; render(); }
   else if(a==='price') flipPrice();
   else if(a==='tree'){ st.tree = !st.tree; list(); }
-  else if(a==='box'){ const sn = el.closest('.bhead,.mhead')?.querySelector('.sn'); openBox(el.dataset.b, sn ? +sn.textContent.replace(/\D/g,'') : null); }
+  else if(a==='box'){
+    const sn = el.closest('.bhead,.mhead')?.querySelector('.sn'), col = el.closest('.col'), y = el.getBoundingClientRect().top;
+    openBox(el.dataset.b, sn ? +sn.textContent.replace(/\D/g,'') : null, col ? [...col.parentElement.children].indexOf(col) : null);
+    /* at 820 the page itself scrolls: the pressed name stays where it was */
+    if(isNarrow()){ const n = $('[data-act=closebox]'); if(n) scrollBy(0, n.getBoundingClientRect().top - y); }
+  }
+  else if(a==='boxdown' || a==='boxup'){ const sc = $('.rows-view .scroll'); sc.scrollBy({top:(a==='boxdown'?1:-1)*(sc.clientHeight-HEAD), behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'}); }
   else if(a==='closebox'){ st.box = null; st.pickSec = null; st.cost = null; stage(); }
   else if(a==='picksec'){ st.pickSec = st.pickSec===n ? null : n; stage(); }
   else if(a==='put') putSection(+el.dataset.at);
@@ -1310,6 +1439,7 @@ function boot(){
 }
 /* a deep link that opens a press shows the copy it was made on */
 function reveal(){
+  if(st.box && isNarrow()) $('.scroll>.managebox')?.scrollIntoView({block:'nearest'});
   if(!st.choose) return;
   const i = st.choose.i, row = () => document.querySelector(`[data-c="${i}"]`);
   const c = !row() && win && win.v.find(c => c.list.some(x => x.i===i));
