@@ -1590,7 +1590,7 @@ function PricesRefreshed({ send }: { readonly send: SendSummary }) {
 }
 
 /** A list of left-out prices longer than this is closed behind its press. A refusal's words name as many. */
-const LEFT_OPEN_MAX = 5
+const LEFT_OPEN_MAX = 0
 
 /** Price changes left out of a send: the ones a press's receipt names, and `ahead`, the ones the next press will not
  *  carry. A price TCGplayer moved is named by `ResendPrices` instead, which offers it again at the figure TCGplayer shows now. */
