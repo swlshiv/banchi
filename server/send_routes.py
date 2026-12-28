@@ -2714,7 +2714,6 @@ def _settle(directory: Path, caught: BaseException) -> None:
         if claim is not None:
             _release(stamp, "stopped")
         shutil.rmtree(directory, ignore_errors=True)
-        _ASKED.written = False
         return
     if claim is not None and not on_disk.get("copies"):
         on_disk["copies"] = {sku: int(n) for sku, n in claim.skus.items() if int(n) > 0}

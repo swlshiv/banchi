@@ -8383,21 +8383,47 @@ def check_refused_send_says_the_next_step(checks: Checks) -> None:
             HTTPStatus.GATEWAY_TIMEOUT, "step_timed_out", "That step did not finish in time."), 504),
         ("a busy store", lambda: files.LockTimeout("the store is locked"), 503),
     ):
-        with _case(checks, f"{label}, before TCGplayer is asked to take anything"), send_portal() as portal, synced_home():
-            run_dir, _ = seam_run(checks, cards)
-            portal["live"] = _live_export_bytes(empty)
+        # `at` names the step that fails: None is the first one, "emit" the step that writes the file.
+        for press, how, at in (("a send", {"confirm": True}, None), ("a file write", {"download": True}, None),
+                               ("a file write at the step that writes the file", {"download": True}, "emit")):
+            named = f"{label}, {press}"
+            with _case(checks, f"{named}, before TCGplayer is asked to take anything"), send_portal() as portal, synced_home():
+                run_dir, _ = seam_run(checks, cards)
+                portal["live"] = _live_export_bytes(empty)
 
-            def fails(argv, timeout, failure=failure):
-                raise failure()
+                reached: list = []
 
-            with _patched(pipeline_routes, "_run_sync", fails):
-                got, body = _send_over_wire({"runs": [run_dir.name], "confirm": True})
-            error = body.get("error") or {}
-            checks.equal(got, status, f"{label}: control, the press fails: {error}")
-            checks.equal([name for kind, name in portal["calls"] if kind == "POST"], [],
-                         f"{label}: control, nothing was asked of TCGplayer")
-            checks.equal((error.get("data") or {}).get("not_sent"), True,
-                         f"{label}: the answer says nothing was sent")
+                def fails(argv, timeout, failure=failure, at=at, real=pipeline_routes._run_sync, reached=reached):
+                    if at is None or at in argv:
+                        reached.append(argv)
+                        raise failure()
+                    return real(argv, timeout)
+
+                with _patched(pipeline_routes, "_run_sync", fails):
+                    got, body = _send_over_wire({"runs": [run_dir.name], **how})
+                checks.equal(len(reached), 1, f"{named}: control, the failing step is reached")
+                error = body.get("error") or {}
+                checks.equal(got, status, f"{named}: control, the press fails: {error}")
+                checks.equal([name for kind, name in portal["calls"] if kind == "POST"], [],
+                             f"{named}: control, nothing was asked of TCGplayer")
+                checks.equal((error.get("data") or {}).get("not_sent"), True,
+                             f"{named}: the answer says nothing was sent")
+
+    # A SCREEN READS `not_sent` ON A FILE WRITE AS "nothing was written", so it is off once the file stands.
+    def cannot_release(stamp, by):
+        raise files.LockTimeout("the store is locked")
+
+    with _case(checks, "a file write that fails after the copies are counted"), send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes(empty)
+        with _patched(send_routes, "_release", cannot_release):
+            got, body = _send_over_wire({"runs": [run_dir.name], "download": True})
+        error = body.get("error") or {}
+        checks.equal((got, error.get("code")), (503, "store_busy"), f"control, the press fails: {error}")
+        written = [path.name for path in send_routes.sends_dir().glob("*/import*.csv")]
+        checks.equal(written, ["import.csv"], "control: the file was written")
+        checks.equal((error.get("data") or {}).get("not_sent"), None,
+                     "the answer does not say that nothing was written")
 
 
 def check_send_review_r6(checks: Checks) -> None:
