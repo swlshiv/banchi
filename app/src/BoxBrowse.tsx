@@ -1555,10 +1555,7 @@ export function BoxBrowse({
   const hiddenBySold = useMemo(() => onShelf.length - visible.length, [onShelf, visible])
   /* The open box's two figures count each card by the search answer's copy, as the box list does, so its line and its
      row agree. The box's own cards can be newer than the answer: a sale reads them again and not the answer. */
-  const counted = (row: Row) => {
-    const copy = matched?.get(row.key)
-    return copy !== undefined && countedMatch(copy.state, copyDeparted(copy), hideSold)
-  }
+  const counted = (row: Row) => countedMatch(row.card.state, hasDeparted(row.card), hideSold)
   const matchCount = inQuery.filter(counted).length
   const hereCount = visible.filter(counted).length
 
