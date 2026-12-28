@@ -267,6 +267,9 @@ async function open(
       box_names?: string[]
       /** The batch's cards still waiting in Review, on the run list. Default: none. */
       queued?: number
+      /** The run's box is deleted, and `followed`: the run still finds its cards. */
+      box_former?: boolean
+      followed?: boolean
     }[]
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
