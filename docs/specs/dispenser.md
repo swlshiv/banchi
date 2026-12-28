@@ -31,7 +31,8 @@ landed. Two pushes are never unanswered at once. Nothing starts by itself after 
 
 **Movement that may be a card** is a fire that brought no landing, or a settle the trigger reads as
 unchanged, no card or stalled. It counts no card. After a COMPLETE, nothing is pushed on top of it. A
-shake and an exposure step are no card.
+fire that comes after an END, before the next START, holds the push the same way: the picture is still
+and is not the last photo's. A shake and an exposure step are no card.
 
 **What the camera cannot see.** A card that never moves the picture enough to be judged, or that moves
 less than a landing and looks like the last photo (a shake), reads as no card, and the dealer pushes
@@ -44,7 +45,8 @@ again.
 | a shake (the trigger refuses it) | none | none | unchanged |
 | END, after CLEARED or not, and no landing | none | none | an empty push (below) |
 | COMPLETE, and no landing or movement that may be a card within `LANDING_WAIT_MS` | none | none | an empty push (below) |
-| END after movement that may be a card, and no landing | none | none | an empty push: END says no card came out |
+| END after movement that may be a card, and no landing or fire after the END | none | none | an empty push: END says no card came out |
+| END, then a fire before the next START | counted | one | held for the photo |
 | COMPLETE, movement that may be a card, and no photo within `SAVE_WAIT_MS` | none counted | none | none: "Stopped: no photo came after the last card." |
 | a landing after that wait, before the next START | counted | one | held for the photo |
 | a landing, then END | counted | one | held for the photo |
@@ -87,15 +89,15 @@ card's photo is taken.
   own capture id. The session key holds every unsaved id, oldest first, and a reload reports each one.
 - A photo counts for a card only if it fires after that card's START.
 - One card, one photo (an owner trace: 71 deals, 79 photos; the owner granted the gate on page item 173, option A: Capture refuses a fire before COMPLETE). `dealer.mayPhotograph()` is the
-  question Capture asks before it grabs a frame. While dealing it is yes only after this card's COMPLETE
-  and before this card's photo. A fire's ask also records that a card may be there, granted or refused.
+  question Capture asks before it grabs a frame. While dealing it is yes only after this card's COMPLETE,
+  or for a fire that comes after its END, and before this card's photo. A fire's ask also records that a card may be there, granted or refused.
   The Capture button asks with `mayPhotograph(false)`: a press is no signal from the camera.
   A fire before COMPLETE saw the card before it still on the stand (traced
   fires at 76 and 233 ms after START, real landings 560 ms and later); a fire after the photo is the same card
   settling. A refusal grabs nothing and saves nothing and is marked `photo-refused`. Not dealing, it is yes unless a START is still in the air (then a fire is the card before). A card
   that Stop left unphotographed stays owed its photo, even if Start has begun a new run. The debt lasts
   `SAVE_WAIT_MS`, or `LANDING_WAIT_MS` after a COMPLETE with no landing. The new run's first COMPLETE ends it.
-  A card that never landed is owed nothing. A card whose only fire came before its COMPLETE ends in the no-photo stop below, never in silence. After an END such a fire holds nothing: the push is empty.
+  A card that never landed is owed nothing. A card whose only fire came before its COMPLETE ends in the no-photo stop below, never in silence. Where the word is END, a fire before it holds nothing: the push is empty.
 - A save that rejects is retried once with the same bytes. A second failure stops the dealer, sends STOP
   and says "Stopped: a photo was not saved." The screen names the card that failed ("Box 5, Card 1 was not
   saved") and offers Retry saving. Saves queued behind a failure never send. Retry saving re-sends the held

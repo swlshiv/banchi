@@ -304,9 +304,10 @@ export function createDealer({
     if (of.answer === 'end' || of.answer === 'empty') of.answer = 'complete'
   }
   /* The camera saw movement that may be a card. A `landed` one is a card: it counts, and it takes back an END. One
-   * that is not proven only holds the next push after a COMPLETE, since END says no card left the hopper. While a
-   * stopped run's card is owed, either belongs to that card. */
-  const sighted = (landed: boolean) => {
+   * that is not proven holds the next push after a COMPLETE, and after an END only when it `fired`: the trigger then
+   * holds a still picture that is not the last photo's. A jolt after an END holds nothing, since END says no card
+   * left the hopper. While a stopped run's card is owed, any of these belongs to that card. */
+  const sighted = (landed: boolean, fired = false) => {
     if (owed?.answer === 'complete') {
       if (landed) owedFor(SAVE_WAIT_MS)
       return
@@ -314,7 +315,8 @@ export function createDealer({
     if (state !== 'dealing' && owed !== push) return // movement after a run is no card of it
     if (!landed) {
       push.maybe = true
-      if (push.answer === 'empty') push.answer = 'complete' // the COMPLETE was read as empty before this came
+      // the last word was read as final before this came
+      if (push.answer === 'empty' || (fired && push.answer === 'end')) push.answer = 'complete'
     } else if (!push.seen) {
       arrived(push)
       if (owed === push) owedFor(SAVE_WAIT_MS)
@@ -473,13 +475,14 @@ export function createDealer({
      *  is no card. */
     sighted,
     /** May the screen photograph now? Capture asks before it grabs a frame. While dealing, a card is photographed
-     *  once, and only after its COMPLETE: a fire before COMPLETE sees the card before it still on the stand
+     *  once, and only after its last word: a fire before it sees the card before it still on the stand
      *  (traced fires at 76 and 233 ms after START; real landings came 560 ms or later), and a fire after the
-     *  card's photo is the same card settling again. A refusal is marked in the trace. Not dealing: yes, unless
-     *  a START is still in the air. An ask from the camera's fire means a card may be there, granted or not. It is
-     *  no landing, so it counts no card. `camera: false`, a press, only asks. */
+     *  card's photo is the same card settling again. The last word is COMPLETE, or an END that a fire comes
+     *  after. A refusal is marked in the trace. Not dealing: yes, unless a START is still in the air. An ask from
+     *  the camera's fire means a card may be there, granted or not. It is no landing, so it counts no card.
+     *  `camera: false`, a press, only asks. */
     mayPhotograph(camera = true): boolean {
-      if (camera) sighted(false)
+      if (camera) sighted(false, true)
       if (owed?.answer === 'complete') return true // a stopped run's landed card is still owed its photo, even to a run begun since
       if (state !== 'dealing') {
         if (!awaiting) return true
