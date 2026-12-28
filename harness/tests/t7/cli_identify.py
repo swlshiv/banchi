@@ -112,10 +112,11 @@ def _assert_identity_round_trip(checks: Checks, before: dict, after: dict, label
 
 def _one_open_one_closed(box: int, index: int, open_name: str, closed_name: str) -> None:
     """One card with an open question in `open_name` and an already closed one in `closed_name`.
-    The open entry goes first: `Queue.upsert` refuses once either queue holds a closed one."""
+    The open entry goes first: `Queue.upsert` refuses once either queue holds a closed one. The closed one is
+    written directly, since no writer asks a second question in the other queue."""
     with Store().write() as snapshot:
         snapshot.queue(open_name).upsert(entry(box, index))
-        snapshot.queue(closed_name).upsert(entry(box, index, cleared_by_human=True))
+        snapshot.queue(closed_name).entries[f"{box}/{index}"] = entry(box, index, cleared_by_human=True)
 
 
 def _questions_closed(key: str, names: tuple) -> tuple:

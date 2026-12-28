@@ -78,3 +78,15 @@ def movers(
             found.append(Mover(sku, then, current, change))
     found.sort(key=lambda m: (-abs(m.change), m.sku))
     return found, unmeasured
+
+
+def unpriced(
+    listed: Dict[str, date],
+    now: Dict[str, str],
+    points_of: Callable[[str], Iterable[PointLike]],
+) -> int:
+    """How many of `movers`' unmeasured SKUs have a baseline and only lack a current reading."""
+    return sum(
+        1 for sku, day in listed.items()
+        if _money(now.get(sku)) is None and baseline_at(points_of(sku), day) is not None
+    )

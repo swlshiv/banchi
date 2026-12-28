@@ -1938,6 +1938,11 @@ export function Gallery() {
                   </span>
                 </div>
               </Spec>
+              <Spec name="truncate-narrow-two" label="truncate, two lines below the wide desk" says="A long sentence, cut after two lines on a narrow page and after one on a wide one.">
+                <div className="kit-row" style={{ width: 160 }}>
+                  <span className="bn-truncate bn-truncate-narrow-two">Cut after two lines on a narrow page, after one on a wide</span>
+                </div>
+              </Spec>
               <Spec name="table" label="table" says="A table with its numbers aligned to the right." wide>
                 <div className="bn-panel kit-table-scroll" role="region" aria-label="Table specimen" tabIndex={0}>
                   <table className="bn-table">
