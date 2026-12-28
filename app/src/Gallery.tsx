@@ -592,7 +592,6 @@ function FailureSpecimens() {
         <div className="kit-row">
           <ReloadButton busy={reloading} onReload={() => pulse(setReloading)} hotkey={false} />
           <ReloadButton busy onReload={noop} hotkey={false} />
-          <ReloadButton busy="queued" onReload={noop} hotkey={false} />
         </div>
       </Spec>
       <Spec name="failure-notice" label="failure notice: a retry and a refusal" says="A failure that may pass, and one that will not.">
@@ -1559,7 +1558,6 @@ export function Gallery() {
                     none="No choice would settle another card."
                     groups={[]}
                     facts={[]}
-                    disabled
                   />
                 </div>
               </Spec>
