@@ -833,10 +833,10 @@ test('a set list stopped by an expired sign-in offers the sign-in press, and is 
   saves = await stubSignIn(page)
   await page.keyboard.press('h')
   const field = page.locator('.capture-open')
-  await expect(field, 'control: the list says why it is empty').toContainText('TCGplayer session has expired')
+  await expect(field, 'control: the list says why it is empty').toContainText('TCGplayer sign-in has expired')
   await expect(field.getByRole('button', { name: SIGN_IN_PRESS }), 'the set field offers the sign-in press').toBeVisible()
   await signInThenTriedAgain(field, saves, () => asked, /try again/i)
-  await expect(field, 'the reason goes once the list is read').not.toContainText('TCGplayer session has expired')
+  await expect(field, 'the reason goes once the list is read').not.toContainText('TCGplayer sign-in has expired')
 })
 
 // ------------------------------- the vocabulary is drawn as a RULE, not only offered (D65)
