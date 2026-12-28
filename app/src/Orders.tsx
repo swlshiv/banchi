@@ -1431,8 +1431,8 @@ function fillLabel(reason: OrderFillReason, owed: number): string {
   return owed === 1 ? 'Shipped This by Hand' : `Shipped These ${owed} by Hand`
 }
 
-/** The label of a stand-down press that names a count of orders ("Stand down 2 orders"). */
-const standDownLabel = (n: number, noun: string): string => `Stand down ${countOf(n, noun)}`
+/** The label of a stand-down press that names a count of orders ("Stand Down 2 Orders"). */
+const standDownLabel = (n: number, noun: 'Order' | 'Shipped Order'): string => `Stand Down ${countOf(n, noun)}`
 
 /** A pull is recorded: it becomes the newest standing pull, taking the rank from the one before it. */
 function notePull(note: PullNote): void {
@@ -2732,7 +2732,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     void (async () => {
       setBusy('close')
       setFailure(null)
-      const label = standDownLabel(rows.length, 'shipped order')
+      const label = standDownLabel(rows.length, 'Shipped Order')
       const names = lineNames(rows, rawCards)
       try {
         const aim = rows.map((row) => ({ source: row.source, number: row.number }))
@@ -2885,7 +2885,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     void (async () => {
       setBusy('reconcile')
       setFailure(null)
-      const label = standDownLabel(candidates, 'order')
+      const label = standDownLabel(candidates, 'Order')
       const names = lineNames(payload?.orders ?? [], rawCards)
       try {
         const done = await afterWrite(() => reconcileBacklog(cutoff)).finally(rereadWalk)
@@ -3323,12 +3323,12 @@ function BacklogPrompt({
       </h3>
       <p>
         TCGplayer says {joinPhrases(statuses.map((status) => `“${status}”`))}, and here they still owe copies. Standing down
-        marks nothing sold.
+        marks nothing sold, and takes part-sold orders too, whatever their date.
       </p>
       {answer}
       <div className="orders-standdown-row">
         <Button busy={busyHere} disabled={busy !== null} onClick={() => onStandDown(candidates, 'shipped_elsewhere')}>
-          {standDownLabel(candidates.length, 'shipped order')}
+          {standDownLabel(candidates.length, 'Shipped Order')}
         </Button>
       </div>
     </section>
@@ -3456,7 +3456,7 @@ function ReconcileBacklogPanel({
             if (valid) onPress(cutoff, candidates.length)
           }}
         >
-          {standDownLabel(candidates.length, 'order')}
+          {standDownLabel(candidates.length, 'Order')}
         </Button>
       </div>
     </section>
@@ -4231,11 +4231,12 @@ function PullStage({
     const open = allGroups.flatMap((group) => group.open)
     return new Set(openOrdersWanting(open, answers, copiesBySku(open, answers), 'shared'))
   }, [allGroups, answers])
-  /* "Partly picked" also lists by copies: a shortage two buyers share, and a gone-out buyer's own, since
-     `missingCopies` counts both and Home's press opens this list. */
+  /* "Partly picked" also lists by copies: a shortage two buyers share, and one on an order that went out, which does not
+     decide the buyer's state (`statusOrdersOf`). Every count of open orders takes a shipped one in (D63), so
+     `missingCopies` counts both, and Home's press opens this list. */
   const listedShort = (group: BuyerGroup) =>
     group.open.some((order) => sharedShort.has(order.key)) ||
-    (walksOnlyGoneOut(group) && groupFacetCopies(group, answers, 'short').copies > 0)
+    groupFacetCopies({ ...group, open: group.open.filter(hasGoneOut) }, answers, 'short').copies > 0
   /* SEVERAL PICKS, ONE FACET (owner's ruling 2026-09-28, D270): a group passes when it matches ANY
      picked value. "Done" is read against the closed groups, every other value against the open
      ones, so Done plus another pick is the union of both sets. */
@@ -4891,7 +4892,9 @@ function PullStage({
     const parts = picks.map((value) => groupFacetCopies(group, answers, value))
     const copies = parts.reduce((sum, part) => sum + part.copies, 0)
     if (copies === 0) return shows.includes('short') && group.open.some((order) => sharedShort.has(order.key)) ? 'shares' : null
-    const word = picks.length > 1 ? 'unfilled' : { flagged: 'flagged', noneleft: 'short', short: 'still owed' }[picks[0]!]
+    /* A buyer whose orders went out with nothing sold has no part picked: the word is "short" (D304). */
+    const unpicked = walksOnlyGoneOut(group) && soldCopiesOf(group.orders) === 0
+    const word = picks.length > 1 ? 'unfilled' : { flagged: 'flagged', noneleft: 'short', short: unpicked ? 'short' : 'still owed' }[picks[0]!]
     return { copies, orders: new Set(parts.flatMap((part) => part.keys)).size, word }
   }
 
@@ -4942,9 +4945,9 @@ function PullStage({
   const { toPick: owedToPick, notInBoxes, shipped: onShipped } = totalCopies(saidCounts)
   /* A BUYER'S OWN COUNTS AS THE WALK KNOWS THEM, for the panel and the Manage sheet, which are read off the orders: the
      copies the plan knows are missing join "not in boxes", and a copy the newer plan finds back leaves it. */
-  const buyerCounts = (group: BuyerGroup, seen = answers): ReadonlyMap<string, CopyCounts> =>
+  const buyerCounts = (orders: readonly OrderRow[], seen = answers): ReadonlyMap<string, CopyCounts> =>
     new Map(
-      [...copiesBySku(group.open, seen)].map(([sku, own]) => {
+      [...copiesBySku(orders, seen)].map(([sku, own]) => {
         const said = saidCounts.get(sku)?.notInBoxes
         const read = walkedCounts.get(sku)?.notInBoxes
         if (said === undefined || read === undefined) return [sku, own] as const
@@ -4953,10 +4956,14 @@ function PullStage({
         return [sku, { ...own, toPick: owed - notInBoxes, notInBoxes }] as const
       }),
     )
-  const unboxed = shownGroup === null ? 0 : totalCopies(buyerCounts(shownGroup, walkAnswers)).notInBoxes - totalCopies(copiesBySku(shownGroup.open, walkAnswers)).notInBoxes
+  const unboxedIn = (orders: readonly OrderRow[]) =>
+    totalCopies(buyerCounts(orders, walkAnswers)).notInBoxes - totalCopies(copiesBySku(orders, walkAnswers)).notInBoxes
+  /* The figures count every open order. The pill counts the orders that decide it (`statusOrdersOf`). */
+  const unboxed = shownGroup === null ? 0 : unboxedIn(shownGroup.open)
+  const statusUnboxed = shownGroup === null ? 0 : unboxedIn(statusOrdersOf(shownGroup))
   /* The buyer's cards the orders read calls missing and the walk plan finds every copy of. */
   const backSkus = (group: BuyerGroup): ReadonlySet<string> => {
-    const said = buyerCounts(group)
+    const said = buyerCounts(group.open)
     return new Set(
       [...copiesBySku(group.open, answers)].filter(([sku, own]) => own.notInBoxes > 0 && said.get(sku)?.notInBoxes === 0).map(([sku]) => sku),
     )
@@ -4965,7 +4972,7 @@ function PullStage({
   const headStatus =
     shownGroup === null
       ? 'done'
-      : statusWithUnboxed(worstStatus(shownGroup, walkAnswers), shownGroup, walkAnswers, unboxed, onHandNow, walk.receipts)
+      : statusWithUnboxed(worstStatus(shownGroup, walkAnswers), shownGroup, walkAnswers, statusUnboxed, onHandNow, walk.receipts)
   /* The orders read lags the walk's own sales, and a return reads the plan alone. For a card a copy of which is sold or
      gone, the walk head counts no more than the walk still asks of it, and "sold" takes the walk's own sales that the
      read does not count yet, so "to pick", "not in boxes" and "sold" add up in every frame. */
@@ -4994,6 +5001,13 @@ function PullStage({
     !walkDone &&
     walkedGroups.every((group) => group.open.every(hasGoneOut)) &&
     hasCopiesToShip(walkedGroups.flatMap((group) => group.orders))
+  /* THE FOOT TAKES ITS ROOM BEFORE IT IS DRAWN (D313): a sale can bring it, and the column that sale holds would stand
+     it over the rows. So a walk that can end this way draws it unseen: an order that went out keeps the walk going, and
+     another has a parcel to fill. */
+  const shipRoom =
+    !walkDone &&
+    walkedGroups.some((group) => walkableOf(group).some(hasGoneOut)) &&
+    walkedGroups.some((group) => group.orders.some((order) => !order.terminal && !hasGoneOut(order) && (order.open || order.recorded > 0)))
   const toShipping = (
     <a className="bn-btn bn-btn-primary" href="#/shipping">
       <Icon name="truck" size={16} />
@@ -5021,7 +5035,7 @@ function PullStage({
         </div>
       )
     ) : shownGroup === null ? null : (
-      <OrderPanel group={shownGroup} answers={walkAnswers} status={headStatus} behind={behind} soldBehind={soldBehind} unboxed={unboxed} onManage={() => setManageKey(shownGroup.key)} />
+      <OrderPanel group={shownGroup} answers={walkAnswers} status={headStatus} behind={behind} soldBehind={soldBehind} unboxed={unboxed} statusUnboxed={statusUnboxed} onManage={() => setManageKey(shownGroup.key)} />
     )
 
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
@@ -5088,7 +5102,7 @@ function PullStage({
             emptySays={saysToPick ? undefined : `No unmarked card on ${shownKeys.size === 1 ? 'this shipped order' : 'these shipped orders'} is in a box.`}
           />
           {missingPlaced ? <MissingCards cards={missing} late={latePictures} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
-          {shipUnderWalk ? <div className="orders-walk-ship">{toShipping}</div> : null}
+          {shipUnderWalk || shipRoom ? <div className={shipUnderWalk ? 'orders-walk-ship' : 'orders-walk-ship is-held'}>{toShipping}</div> : null}
         </>
       )}
     </section>
@@ -5215,7 +5229,8 @@ function PullStage({
             answers={answers}
             status={manageGroup.key === shownGroup?.key ? headStatus : (statusByGroup.get(manageGroup.key) ?? 'done')}
             unboxed={manageGroup.key === shownGroup?.key ? unboxed : 0}
-            shortOrders={openOrdersWanting(manageGroup.open, answers, buyerCounts(manageGroup), 'notInBoxes')}
+            statusUnboxed={manageGroup.key === shownGroup?.key ? statusUnboxed : 0}
+            shortOrders={openOrdersWanting(manageGroup.open, answers, buyerCounts(manageGroup.open), 'notInBoxes')}
             backSkus={backSkus(manageGroup)}
             lanesByOrder={lanesByOrder}
             store={store}
@@ -5296,6 +5311,7 @@ function ManagePanel({
   onReopen,
   onBack,
   unboxed,
+  statusUnboxed,
   shortOrders,
   backSkus,
 }: {
@@ -5304,6 +5320,8 @@ function ManagePanel({
   readonly status: Status
   /** As the walk head's: the copies only the walk plan knows are missing, so the two say one figure. */
   readonly unboxed: number
+  /** `unboxed` over the orders that decide the pill (`statusOrdersOf`). */
+  readonly statusUnboxed: number
   /** The open orders that want a card this buyer is short of (`orderPill`). */
   readonly shortOrders: readonly string[]
   /** The cards the walk plan finds every copy of again (`orderPill`). */
@@ -5448,7 +5466,7 @@ function ManagePanel({
   }
 
   const figures = figuresOf(group, answers, unboxed)
-  const pill = statusPill(status, group, answers, unboxed)
+  const pill = statusPill(status, group, answers, statusUnboxed)
   return (
     <div className="orders-manage-orders">
       <SettingsFigures title="Overview">
@@ -5537,6 +5555,10 @@ function buyerDoneSay(orders: BuyerGroup['orders']): string {
   return `${said}, ${held} on ${several ? 'Orders' : 'an Order'} Not Shipping`
 }
 
+/** An order that shipped says so, and keeps the word once its copies are sold, so a sale changes no row's height
+ *  (D313). A stood-down order drops it. */
+const saysShipped = (order: OrderRow): boolean => isShipped(order.status) && (order.open || order.recorded >= order.wanted)
+
 /** A buyer's three figures, each over ONE set (UX-168, UX-235). `owed` is what the open orders
  *  still want (`openCopiesOwed`). `short` is the copies that cannot be pulled (`copiesBySku`), so owed
  *  less short is the cards in the walk. `sold` is `soldCopiesOf` over every order the buyer has, open or done.
@@ -5551,8 +5573,9 @@ function figuresOf(
   const sold = soldCopiesOf(group.orders)
   const walkable = walkableOf(group)
   const counts = totalCopies(copiesBySku([...group.open, ...walkable.filter((order) => !order.open)], answers))
-  /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. */
-  const mixed = group.open.length > 0 && walkable.some((order) => !order.open)
+  /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. A filled shipped order
+     keeps the figure, at 0, so the sale that fills it takes no figure away (D313). */
+  const mixed = group.open.length > 0 && (walkable.some(hasGoneOut) || group.orders.some(saysShipped))
   return { owed, sold, short: Math.max(0, Math.min(counts.notInBoxes + unboxed, owed)), shipped: mixed ? counts.shipped : null }
 }
 
@@ -5584,7 +5607,7 @@ function lookWords(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder
     not_a_single: 'flagged',
   }
   /* What the buyer's orders are short of only together is `short`, as the line reason of that name. */
-  const tally = new Map<string, number>([['short', totalCopies(copiesBySku(group.open, answers)).shared + unboxed]])
+  const tally = new Map<string, number>([['short', totalCopies(copiesBySku(statusOrdersOf(group), answers)).shared + unboxed]])
   for (const order of statusOrdersOf(group)) {
     for (const line of liveLinesOf(order, answers)) {
       const said = words[lineReason(order, line)]
@@ -5633,10 +5656,10 @@ function statusWithUnboxed(
     const other = statusOrdersOf(group).some((order) =>
       liveLinesOf(order, answers).some((line) => lineReason(order, line) !== 'resolved' && !isShortReason(lineReason(order, line))),
     )
-    const back = totalCopies(copiesBySku(group.open, answers)).notInBoxes + unboxed <= 0
+    const back = totalCopies(copiesBySku(statusOrdersOf(group), answers)).notInBoxes + unboxed <= 0
     return back && !other && (status === 'short' || status === 'look') ? 'ready' : status
   }
-  const noneLeft = group.open.some((order) =>
+  const noneLeft = statusOrdersOf(group).some((order) =>
     liveLinesOf(order, answers).some(
       (line) =>
         line.owed > 0 &&
@@ -5670,9 +5693,10 @@ function statusPill(
   if (walksOnlyGoneOut(group)) return { ...(isShippedOnly(group) && hasCopiesToShip(group.orders) ? STATUS_PILL.done : SHIPPED_PILL), ...room }
   /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
   if (status === 'done' && allCanceled(group.orders)) return { ...CANCELED_PILL, ...room }
-  if (status === 'short' && soldCopiesOf(group.orders) === 0) {
-    /* Nothing is picked, so the pill says the shortage itself: the "not in boxes" figure beside it. */
-    const { short } = figuresOf(group, answers, unboxed)
+  const deciding = statusOrdersOf(group)
+  if (status === 'short' && soldCopiesOf(group.orders.filter((order) => !order.open || deciding.includes(order))) === 0) {
+    /* Nothing is picked, so the pill says the shortage itself, over the orders that decide it. */
+    const short = totalCopies(copiesBySku(deciding, answers)).notInBoxes + unboxed
     return { ...SHORT_PILL, label: short > 0 ? `${short} short` : SHORT_PILL.label, ...room }
   }
   const label = statusWords(status, group, answers, unboxed)
@@ -5702,9 +5726,8 @@ function BuyerRow({
   readonly onSelect: () => void
 }) {
   const figures = figuresOf(group, answers)
-  /* An order that shipped says so here in one word of plain text, never a chip. It keeps the word once its copies are
-     sold, so a sale changes no row's height (D313). A stood-down order drops it. */
-  const shipped = group.orders.filter((order) => isShipped(order.status) && (order.open || order.recorded >= order.wanted)).length
+  /* An order that shipped says so here in one word of plain text, never a chip (`saysShipped`). */
+  const shipped = group.orders.filter(saysShipped).length
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest' })
@@ -5755,6 +5778,7 @@ function OrderPanel({
   behind,
   soldBehind,
   unboxed,
+  statusUnboxed,
   onManage,
 }: {
   readonly group: BuyerGroup
@@ -5766,10 +5790,12 @@ function OrderPanel({
   readonly soldBehind: number
   /** The copies the walk plan knows are missing and the orders read still counts to pick. */
   readonly unboxed: number
+  /** `unboxed` over the orders that decide the pill (`statusOrdersOf`). */
+  readonly statusUnboxed: number
   readonly onManage: () => void
 }) {
   const figures = figuresOf(group, answers, unboxed)
-  const pill = statusPill(status, group, answers, unboxed)
+  const pill = statusPill(status, group, answers, statusUnboxed)
   const toPick = Math.max(0, figures.owed - figures.short - behind)
   /* The walk's own sales never take the three figures past what these orders want. */
   const wanted = group.orders.reduce((sum, order) => sum + order.wanted, 0)

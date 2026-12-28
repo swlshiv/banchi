@@ -317,37 +317,40 @@ export type CopyCounts = {
   readonly notInBoxes: number
   /** The part of `notInBoxes` that no line's own `outstanding` says: each line can be filled alone, not all together. */
   readonly shared: number
-  /** What shipped orders can still have, from the copies the open orders leave (D63). */
+  /** What orders that went out, open or not, can still have from the copies the others leave (D63). An open one's
+   *  copies are counted in `toPick` and `notInBoxes` too. */
   readonly shipped: number
 }
 
-/** The copies shipped orders can still have of one SKU: the open orders take theirs first (D63). The head, the panel
- *  and the walk rows all take the share from here. */
-export function shippedShareOf(shippedOwed: number, onHand: number, openOwed: number): number {
-  return Math.min(shippedOwed, Math.max(0, onHand - openOwed))
+/** The copies orders that went out can still have of one SKU: the orders still to send take theirs first (D63). The head,
+ *  the panel and the walk rows all take the share from here. */
+export function shippedShareOf(shippedOwed: number, onHand: number, unsentOwed: number): number {
+  return Math.min(shippedOwed, Math.max(0, onHand - unsentOwed))
 }
 
 /** THE ONE RULE FOR WHAT IS LEFT TO PICK, per SKU over `orders`. Every order that wants a card is offered every copy of
  *  it (D212), so a shortage belongs to the SKU and never to one line: what the open orders owe past the copies on hand.
  *  `toPick` plus `notInBoxes` is what they owe. The headline, a buyer's figures, the walk and Home all count from this. */
 export function copiesBySku(orders: readonly OrderRow[], answers: ReadonlyMap<string, ResolvedOrder>): ReadonlyMap<string, CopyCounts> {
-  const sums = new Map<string, { owed: number; unfilled: number; onHand: number; shipped: number }>()
+  const sums = new Map<string, { owed: number; unfilled: number; onHand: number; unsent: number; shipped: number }>()
   for (const order of orders) {
     for (const line of liveLinesOf(order, answers)) {
-      const sum = sums.get(line.sku) ?? { owed: 0, unfilled: 0, onHand: 0, shipped: 0 }
+      const sum = sums.get(line.sku) ?? { owed: 0, unfilled: 0, onHand: 0, unsent: 0, shipped: 0 }
       sum.onHand = Math.max(sum.onHand, line.on_hand)
       if (order.open) {
         sum.owed += line.owed
         sum.unfilled += line.outstanding
-      } else sum.shipped += Math.max(0, line.owed - line.outstanding)
+      }
+      if (order.open && !hasGoneOut(order)) sum.unsent += line.owed
+      else sum.shipped += Math.max(0, line.owed - line.outstanding)
       sums.set(line.sku, sum)
     }
   }
   return new Map(
-    [...sums].map(([sku, { owed, unfilled, onHand, shipped }]) => {
+    [...sums].map(([sku, { owed, unfilled, onHand, unsent, shipped }]) => {
       const notInBoxes = Math.min(owed, Math.max(unfilled, owed - onHand))
       const shared = notInBoxes - Math.min(owed, unfilled)
-      return [sku, { toPick: owed - notInBoxes, notInBoxes, shared, shipped: shippedShareOf(shipped, onHand, owed) }]
+      return [sku, { toPick: owed - notInBoxes, notInBoxes, shared, shipped: shippedShareOf(shipped, onHand, unsent) }]
     }),
   )
 }
@@ -485,10 +488,12 @@ export function walkableOf(group: BuyerGroup): OrderRow[] {
   return group.orders.filter(ownsAWalkableBody)
 }
 
-/** The orders a buyer's status speaks about: the open ones, or for a buyer with none, the walkable
- *  ones, so a shipped order never changes what an open buyer is said to need. */
+/** The orders a buyer's status speaks about: the open ones still to send, so an order that went out never hides a
+ *  parcel that can go. With none still to send, the open ones; with none open, the walkable ones. */
 export function statusOrdersOf(group: BuyerGroup): OrderRow[] {
-  return group.open.length > 0 ? group.open : walkableOf(group)
+  if (group.open.length === 0) return walkableOf(group)
+  const unsent = group.open.filter((order) => !hasGoneOut(order))
+  return unsent.length > 0 ? unsent : group.open
 }
 
 /** A buyer walked only for orders that already shipped: there is no to-pick figure to say (D63). */
@@ -519,12 +524,13 @@ export const STATUS_RANK: Record<Status, number> = { look: 0, unresolved: 1, sho
 
 export function worstStatus(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>): Status {
   let worst: Status = 'done'
-  for (const order of statusOrdersOf(group)) {
+  const deciding = statusOrdersOf(group)
+  for (const order of deciding) {
     const status = statusOf(order, answers.get(order.key) ?? null)
     if (STATUS_RANK[status] < STATUS_RANK[worst]) worst = status
   }
-  /* Ready means every copy the buyer is owed is in the boxes (D296), which each line alone cannot say. */
-  if (worst === 'ready' && totalCopies(copiesBySku(group.open, answers)).shared > 0) return 'short'
+  /* Ready means every copy these orders are owed is in the boxes (D296), which each line alone cannot say. */
+  if (worst === 'ready' && totalCopies(copiesBySku(deciding, answers)).shared > 0) return 'short'
   return worst
 }
 
