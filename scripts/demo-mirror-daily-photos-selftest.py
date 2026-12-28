@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import uuid
 from pathlib import Path
 
@@ -114,26 +115,44 @@ def stop_writers():
     writers.clear()
 
 
-locked = []  # read-only folders the cases make; opened again before the run folder goes
+locked = []  # the folders the cases make unremovable
 
 
 def lock(path):
-    """A folder neither git nor rmtree can remove: a file inside a read-only directory."""
+    """A folder that neither of drop_tree's removal calls can remove, once `refuse_removal` wraps the module."""
     path.mkdir(parents=True, exist_ok=True)
     (path / "f").write_text("1")
-    path.chmod(0o555)
-    locked.append(path)
+    locked.append(os.path.realpath(path))
 
 
-def unlock_all():
-    for p in locked:
-        with contextlib.suppress(OSError):
-            p.chmod(0o755)
+def holds_locked(tree):
+    tree = os.path.realpath(tree)
+    return any(os.path.exists(p) and (p == tree or p.startswith(tree + os.sep)) for p in locked)
+
+
+def refuse_removal(m):
+    """Plant the failure at the module's own removal calls, `git worktree remove` and `shutil.rmtree`,
+    for a tree that holds a locked folder. A file mode cannot do this: root ignores it."""
+    real_sh, real_rmtree = m.sh, m.shutil.rmtree
+
+    def sh(*cmd, cwd=None, check=True):
+        if cmd[:3] == ("git", "worktree", "remove") and holds_locked(cmd[-1]):
+            if check:
+                raise m.Stop("git worktree remove failed: planted")
+            return ""
+        return real_sh(*cmd, cwd=cwd, check=check)
+
+    def rmtree(path, ignore_errors=False):
+        if not holds_locked(path):
+            real_rmtree(path, ignore_errors=ignore_errors)
+        elif not ignore_errors:
+            raise PermissionError("planted: %s cannot be removed" % path)
+
+    m.sh, m.shutil = sh, types.SimpleNamespace(rmtree=rmtree)
 
 
 atexit.register(shutil.rmtree, RF, ignore_errors=True)
 atexit.register(stop_writers)  # last in, first out: the writers die before their folder goes, even if a case raises
-atexit.register(unlock_all)
 
 
 def git(cwd, *a, check=True):
@@ -298,6 +317,7 @@ def load_daily():
     for k, v in FAST_WAITS.items():
         if hasattr(m, k):
             setattr(m, k, v)
+    refuse_removal(m)
     return m
 
 
