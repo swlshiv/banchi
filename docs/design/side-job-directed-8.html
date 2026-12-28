@@ -138,6 +138,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .on>.ic,.on .lampink{color:var(--lamp)}
 .on .kbd{color:var(--lamp);border-color:color-mix(in srgb,var(--lamp) 50%,transparent)}
 .press-danger{--lamp:var(--bn-danger)}
+.on:focus-visible{outline:none;text-decoration:underline 2px var(--lamp);text-underline-offset:5px}
 /* one width shut and open: the letter and Esc take the same room */
 .bar .btn .kbd{min-width:34px}
 .hold-w.btn{padding:0}
@@ -205,11 +206,14 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .view img{width:auto;max-width:100%}
 .view .nb,.view .ruler{width:100%}
 .view .nb{align-items:center;text-align:center;line-height:26px}
-.view .nb span{white-space:normal;max-width:100%}
+.view .nb span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 
 .rows button:focus-visible{outline-offset:-2px}
 .more{height:24px;padding:0 var(--bn-2);font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3);line-height:28px;text-align:right;white-space:nowrap}
 .more[hidden]{display:none}
+.more{display:flex;justify-content:flex-end;gap:var(--bn-3)}
+.more[hidden]{display:none}
+.more .hidn{margin-right:auto;height:24px;padding:0;border:0;background:transparent;font:inherit;color:var(--bn-accent);cursor:pointer}
 .more .below{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0;border:0;background:transparent;font:inherit;color:var(--bn-pill-ink-ok);cursor:pointer}
 .more .new{width:8px;height:8px;border-radius:50%;background:var(--bn-ok)}
 
@@ -221,7 +225,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .bar .search{width:240px;padding-left:var(--bn-7)}
 .search-wrap>.ic{position:absolute;left:var(--bn-3);color:var(--bn-ink-3)}
 .w-read{width:184px}
-.w-add{width:232px}.w-pull{width:152px}.w-filter{width:156px}.w-walk{width:132px;margin-left:var(--bn-3)}
+.w-add{width:232px}.w-pull{width:152px}.w-filter{width:156px}.w-walk{width:132px;margin-left:auto}
 .split{display:flex;width:232px;gap:2px}
 .split .btn{min-width:0}
 .split .main{flex:1;overflow:hidden;border-radius:var(--bn-r-lg) 0 0 var(--bn-r-lg);justify-content:flex-start}
@@ -251,7 +255,10 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .walk .wh h2{font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .walk .wh div{display:flex;gap:var(--bn-3);white-space:nowrap;color:var(--bn-ink-3)}
 .walk .wh b{color:var(--bn-ink)}
-.walk button{height:56px}
+.walk button,.walk .row.owed{height:56px}
+.plist .row.owed{cursor:default;color:var(--bn-ink-3)}
+.plist .row.owed .t{white-space:normal;line-height:1.2}
+.pick.none{display:block;padding:var(--bn-4)}
 .walk button img{width:36px;border-radius:2px;box-shadow:none}
 .plist.walk button .t{white-space:normal;overflow:visible;line-height:1.2;text-wrap:balance}
 .walk button .c{font:700 var(--bn-fs-xl)/1 var(--bn-font-mono)}
@@ -260,7 +267,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 
 .pick{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--bn-5);padding:var(--bn-4)}
 .pick .shot img{width:320px}
-.pick h2{font:800 var(--bn-fs-3xl)/1.15 var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick h2{font:800 var(--bn-fs-3xl)/1.25 var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pick .top{display:flex;justify-content:space-between;gap:var(--bn-4);align-items:flex-start;padding-bottom:var(--bn-2)}
 .pick .meta{display:flex;gap:var(--bn-4);color:var(--bn-ink-3);white-space:nowrap;overflow:hidden}
 .take{font:800 48px/1 var(--bn-font-display);white-space:nowrap}
@@ -286,7 +293,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .views span{padding:6px 12px;border-radius:var(--bn-r-sm);font-weight:600;font-size:var(--bn-fs-md)}
 .views span.on2{background:var(--bn-surface);box-shadow:var(--bn-shadow-1)}
 .boxline{gap:var(--bn-5)}
-.boxline .name{font:800 var(--bn-fs-2xl)/1 var(--bn-font-display);white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.boxline .name{font:800 var(--bn-fs-2xl)/1.3 var(--bn-font-display);white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
 .boxline .figs{display:flex;gap:var(--bn-4);color:var(--bn-ink-3);white-space:nowrap}
 .boxline .figs b{font:700 var(--bn-fs-xl)/1 var(--bn-font-display);color:var(--bn-ink);margin-right:5px}
 .boxline .mini{flex:1;display:flex;gap:2px;height:12px;min-width:80px}
@@ -362,21 +369,22 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .count[disabled]{cursor:default;background:transparent;box-shadow:none}
 .count[disabled] b{color:var(--bn-ink-3)}
 .band .acts{margin-left:auto;display:flex;gap:var(--bn-2)}
-.rvbelow{display:grid;grid-template-columns:480px minmax(0,1fr);gap:var(--bn-6);margin-top:var(--bn-4)}
-.rvbelow .card-img{width:480px}
-.quest{display:flex;flex-direction:column}
-.quest .where{margin-top:auto;display:flex;flex-direction:column;align-items:flex-start;gap:var(--bn-3)}
+.rvbelow{display:grid;grid-template-columns:320px minmax(0,1fr);gap:var(--bn-5);padding:var(--bn-4);margin-top:var(--bn-4)}
+.rvbelow .card-img{width:320px}
+.quest{display:flex;flex-direction:column;min-width:0}
+.quest .where{display:flex;flex-direction:column;align-items:flex-start;gap:var(--bn-2)}
+.quest>div.where{margin-top:var(--bn-5)}
 .quest .where .ruler{align-self:stretch;margin:0}
 .quest h2{font:800 var(--bn-fs-3xl)/1.15 var(--bn-font-display)}
 .quest>div{margin-top:var(--bn-2)}
-.ans{display:flex;align-items:center;gap:var(--bn-4);width:100%;height:96px;margin-top:var(--bn-3);padding:0 var(--bn-4);border:0;border-radius:var(--bn-r-lg);background:var(--bn-surface);box-shadow:var(--bn-shadow-1);cursor:pointer;text-align:left}
+.ans{display:flex;align-items:center;gap:var(--bn-4);width:100%;flex:1 1 88px;margin-top:var(--bn-3);padding:0 var(--bn-4);border:0;border-radius:var(--bn-r-lg);background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);cursor:pointer;text-align:left}
 .ans .nm{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display);display:block}
 .ans .pr{margin-left:auto;font-size:var(--bn-fs-2xl)}
 .ans[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--bn-ok);background:var(--bn-ok-tint)}
 
 /* ===== Pricing ===== */
 .table{margin-top:var(--bn-3);background:var(--bn-surface);border-radius:var(--bn-r-xl);box-shadow:var(--bn-shadow-1)}
-.th,.tr{display:grid;grid-template-columns:40px minmax(0,1.5fr) minmax(0,1fr) 88px 88px 112px 72px 128px;gap:var(--bn-4);align-items:center;padding:0 var(--bn-3)}
+.th,.tr{display:grid;grid-template-columns:40px minmax(0,1fr) minmax(0,1fr) 88px 88px 112px 72px 128px;gap:var(--bn-4);align-items:center;padding:0 var(--bn-3)}
 .th{position:sticky;top:0;z-index:3;background:var(--bn-surface);border-radius:var(--bn-r-xl) var(--bn-r-xl) 0 0;height:36px;color:var(--bn-ink-3);font-size:var(--bn-fs-md);font-weight:600;border-bottom:1px solid var(--bn-line);white-space:nowrap}
 .tr{height:var(--row-h,64px);border-bottom:1px solid var(--bn-line);position:relative;scroll-margin:40px 0}
 .tr img{width:40px;border-radius:3px}
@@ -384,8 +392,10 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .tr .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .sn{color:var(--bn-ink-3);font-size:var(--bn-fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .why{color:var(--bn-pill-ink-warn);font-weight:600;font-size:var(--bn-fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tr .why.held{color:var(--bn-ink)}
-.said2{display:block;font-weight:400;color:var(--bn-ink-3);overflow:hidden;text-overflow:ellipsis}
+.tr .why.held,.tr .why2.held{color:var(--bn-ink);white-space:normal;line-height:1.3}
+.heldtop{display:flex;gap:var(--bn-4);white-space:nowrap}
+.heldtop .al{font-weight:800}
+.said2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:400;color:var(--bn-ink-2)}
 .th.stuck{border-radius:0}
 .r{text-align:right}
 .tr .mk{font-family:var(--bn-font-mono)}
@@ -399,7 +409,7 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .pricejoint:not(.up)>.fold{padding-bottom:var(--bn-1)}
 .joint.pricejoint.up>.fold{padding-top:var(--bn-1)}
 .pricejoint>.tr{border-bottom-color:transparent;margin:0 calc(-1 * var(--bn-1))}
-.hold{display:grid;grid-template-columns:auto minmax(0,1.6fr) minmax(0,1fr);gap:var(--bn-4);padding:var(--bn-1)}
+.hold{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--bn-5);padding:var(--bn-1)}
 .hold>img{width:120px;align-self:start}
 .pricejoint .tool{display:flex;flex-direction:column}
 .pricejoint .hold{flex:1}
@@ -409,11 +419,14 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .why-btn{display:flex;justify-content:space-between;align-items:center;gap:var(--bn-2);min-height:44px;padding:0 var(--bn-3) 0 var(--bn-4);border:0;border-radius:var(--bn-r-lg);background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);cursor:pointer;font:800 var(--bn-fs-xl)/1.2 var(--bn-font-display);white-space:nowrap}
 .why-btn:hover{box-shadow:inset 0 0 0 2px var(--bn-accent)}
 .why-btn .kbd{font-weight:600}
-.hcol label{display:flex;gap:var(--bn-2);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
-.hcol .note{flex:1;flex-direction:column;gap:var(--bn-1)}
-.hcol .note textarea{flex:1;height:auto;min-height:40px;resize:none;padding:var(--bn-2) var(--bn-3);color:var(--bn-ink)}
-.hcol .above{align-items:center;justify-content:flex-end}
-.hcol .alert{width:104px;text-align:right;font-family:var(--bn-font-mono)}
+.hcol label{display:flex;align-items:center;gap:var(--bn-2);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
+.extra{display:flex;gap:var(--bn-5)}
+.hcol .note{flex:1;min-width:0}
+.hcol .note input{flex:1;color:var(--bn-ink)}
+.hcol .alert{width:104px;text-align:right;font-family:var(--bn-font-mono);color:var(--bn-ink)}
+.hcol .alert[aria-invalid]{border-color:var(--bn-danger);box-shadow:0 0 0 1px var(--bn-danger)}
+.hcol .bad{color:var(--bn-danger);font-weight:700;text-align:right;white-space:nowrap}
+.hcol .bad[hidden]{display:none}
 
 @media (prefers-reduced-motion:reduce){.ring,.bill{animation:none}.bill{display:none}}
 
@@ -427,8 +440,8 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
   .bar .search{width:100%}
   .w-walk{margin-left:auto}
   .w-filter{width:auto}
-  .rvbelow{grid-template-columns:296px minmax(0,1fr);gap:var(--bn-5)}
-  .rvbelow .card-img{width:296px}
+  .rvbelow{grid-template-columns:280px minmax(0,1fr);gap:var(--bn-4)}
+  .rvbelow .card-img{width:280px}
   .quest h2{font-size:var(--bn-fs-2xl)}
   /* the buyers and this buyer's cards at the left, the card and its places beside them */
   .work{grid-template-columns:248px minmax(0,1fr);grid-template-rows:auto 1fr}
@@ -439,14 +452,18 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
   .pick>div:last-child{display:contents}
   .pick .shot{grid-area:1/1}
   .pick .shot img{width:184px}
-  .pick .top{grid-area:1/2;flex-direction:column;justify-content:space-between;align-self:stretch;min-width:0;padding:0}
+  .pick.short{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto}
+  .pick.short .top{grid-row:1}
+  .pick.short .rows,.pick.short .more{display:none}
+  .pick .top{grid-area:1/2;flex-direction:column;justify-content:flex-start;gap:var(--bn-5);align-self:stretch;min-width:0;padding:0}
+  .pick>div:last-child>.more{grid-column:1/-1;justify-content:center}
   .pick .top>div:first-child{align-self:stretch}
   .pick .meta{flex-wrap:wrap;gap:var(--bn-1) var(--bn-3)}
   .pick>div:last-child>.rows{grid-area:2/1/3/3}
   .inv.work{grid-template-columns:minmax(0,1fr)}
   .inv.work>div:first-child{display:none}
   .inv.work .pick{grid-area:auto}
-  .lt-body{grid-template-columns:minmax(0,1fr) 216px;gap:var(--bn-3)}
+  .lt-body{grid-template-columns:minmax(0,1fr) 248px;gap:var(--bn-3)}
   /* two lines: the place over the name, so neither is cut */
   .lr{grid-template-columns:16px minmax(0,1fr) 96px;grid-template-rows:auto auto;align-content:center;column-gap:var(--bn-2);row-gap:2px;padding:0 var(--bn-1)}
   .lr img{display:none}
@@ -486,16 +503,18 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
   .why2,.low2{display:block}
   .low2{color:var(--bn-ink-3)}
   .why2{color:var(--bn-pill-ink-warn);font-weight:600;font-size:var(--bn-fs-md);white-space:nowrap}
-  .why2.held{color:var(--bn-ink)}
+  .tr.isheld{line-height:1.15}
+  .tr.isheld .why2{line-height:1.15}
+  .why2 .said2{-webkit-line-clamp:1}
   .tr .holdbtn{width:88px}
   .tr .holdbtn .kbd{display:none}
   .tr .holdbtn.on .kbd{display:inline-flex;position:static}
   .sendq .grp{gap:var(--bn-3)}
   .sendq .sp+.btn{margin-left:auto}
-  .hold{gap:var(--bn-3);grid-template-columns:auto minmax(0,1.9fr) minmax(0,1fr)}
+  .hold{gap:var(--bn-3)}
+  .extra{gap:var(--bn-3)}
   .cons{font-size:var(--bn-fs-lg)}
-  .hcol .above{gap:var(--bn-1)}
-  .hcol .alert{width:64px}
+  .hcol .alert{width:80px}
   .why-btn{font-size:var(--bn-fs-lg);padding:0 var(--bn-2) 0 var(--bn-3)}
 }
 /* the 820 state seen from a wide window: the page in a frame of that width */
@@ -555,6 +574,11 @@ var CHANGED={'Odile Ferris':'New Address','Dev Anand Rao':'Now Parcel','Emeka Ob
 var OLD=P.buyers.filter(function(b){ return NEW_NAMES.indexOf(b.name)<0; });
 var NEWB=P.buyers.filter(function(b){ return NEW_NAMES.indexOf(b.name)>=0; });
 var STALE=['Matteo Ricci','Saoirse Byrne','Gideon Marsh','Nadia Petrov'];
+/* two buyers with nothing in the boxes (sealed packs), and four with a line the store has not seen */
+var NOBOX=[{name:'Marisol Okafor',inBoxes:0,notInBoxes:2,ship:'Envelope',ordered:'3 days ago',owes:[['Unleashed Booster Pack',2]]},
+  {name:'Tamsin Rowe',inBoxes:0,notInBoxes:1,ship:'Parcel',ordered:'2 days ago',owes:[['Origins Booster Display',1]]}];
+NOBOX.forEach(function(b){ P.buyers.push(b); OLD.push(b); });
+var UNSEEN=['Emeka Obi','Rafferty Cole','Nadia Petrov','Alistair Crane'];
 var boxOf=function(n){ return P.boxes.filter(function(b){ return b.name===n; })[0]; };
 var boxRank=function(n){ return P.boxes.map(function(b){ return b.name; }).indexOf(n); };
 var walkOrder=function(a,b){ return boxRank(a.box)-boxRank(b.box) || a.sec-b.sec || a.card-b.card; };
@@ -597,7 +621,7 @@ function fresh(){ return {
   tool:{orders:null,inventory:null,review:null,pricing:null},   /* one open tool on each screen */
   inner:{orders:null,inventory:null,review:null,pricing:null},  /* one level down */
   up:{}, buyer:'Theo Brandt', card:0, came:false, fetch:null, signin:false, sold:{},
-  draft:{paste:'', statuses:{0:true,1:false,2:false,3:false}, name:WB, dest:'WB1 R5', show:'open', hidebox:false, hideunk:false, over:'15', floor:'0.15'},
+  draft:{paste:'', statuses:{0:true,1:false,2:false,3:false}, name:WB, dest:'WB1 R5', show:'open', hidebox:true, hideunk:false, over:'15', floor:'0.15'},
   rename:null, moved:null, added:false, released:false, photosGone:false, boxGone:false, stood:false, old:false,
   pasted:false, landedAway:false, formDraft:{}, formSaved:{},
   holdDraft:{}, held:{}, row:0, sent:false, read:null, answer:null,
@@ -723,7 +747,7 @@ function select(i){
   i=Math.max(0,Math.min(rows.length-1,i)); S.sel[id]=i; looked(id)[rows[i].key]=1;
   $$('.lr',list).forEach(function(el,n){ el.setAttribute('aria-selected',n===i); if(n===i) $('.mk',el).innerHTML=ic('check'); });
   list.setAttribute('aria-activedescendant','lr-'+i);
-  var view=$('.view',list.parentNode); view.innerHTML=viewHTML(rows[i]); sizeView(view,list);
+  var view=$('.view',list.parentNode); view.innerHTML=viewHTML(rows[i]); sizeView(view,list); fitNames();
   $('.lt-head .seen',app).textContent=seenSay(id,rows);
   /* the list moves by whole rows only */
   var h=$('.lr',list).offsetHeight, n=Math.round(list.clientHeight/h), top=Math.round(list.scrollTop/h);
@@ -747,6 +771,10 @@ function buyersNow(){
   if(S.old&&S.stood) b=b.filter(function(x){ return STALE.indexOf(x.name)<0; });
   return b;
 }
+/* today's two filters: each takes whole buyers off the list */
+var noBox=function(b){ return b.inBoxes===0; };
+var unseen=function(b){ return UNSEEN.indexOf(b.name)>=0; };
+function buyersShown(){ return buyersNow().filter(function(b){ return !(S.draft.hidebox&&noBox(b)) && !(S.draft.hideunk&&unseen(b)); }); }
 function addPress(t){
   var open=t==='add'||t==='new', at=' id="p-add" data-act="open" data-tool="'+(S.came?'new':'add')+'" aria-expanded="'+open+'"';
   var answer='<span><b>'+NEWB.length+'</b> New</span><span class="ch"><b>'+Object.keys(CHANGED).length+'</b> Changed</span>';
@@ -787,8 +815,8 @@ function filterTool(){
   var d=S.draft;
   var chip=function(k,label,n){ return '<button class="chip" data-act="show" data-v="'+k+'" aria-pressed="'+(d.show===k)+'"'+(d.show===k?' data-first':'')+'>'+label+' <b>'+n+'</b></button>'; };
   return '<div class="slim">'+chip('open','Open',buyersNow().length)+chip('all','All',fmt(allBuyers()))+'<span class="sp"></span>'+
-    '<label><input type="checkbox" data-hide="hidebox"'+(d.hidebox?' checked':'')+'>Hide Not in Boxes<b class="cnt">'+sum(buyersNow(),function(b){ return b.notInBoxes; })+'</b></label>'+
-    '<label><input type="checkbox" data-hide="hideunk"'+(d.hideunk?' checked':'')+'>Hide Unknown<b class="cnt">4</b></label></div>';
+    '<label><input type="checkbox" data-hide="hidebox"'+(d.hidebox?' checked':'')+'>Hide Not in Boxes<b class="cnt">'+buyersNow().filter(noBox).length+'</b></label>'+
+    '<label><input type="checkbox" data-hide="hideunk"'+(d.hideunk?' checked':'')+'>Hide Unknown<b class="cnt">'+buyersNow().filter(unseen).length+'</b></label></div>';
 }
 
 function copyRow(k,p,box,sec,card){
@@ -800,9 +828,9 @@ function copyRow(k,p,box,sec,card){
 /* every buyer ever, the open ones first: invented, and only the open ones are drawn */
 var allBuyers=function(){ return 1189+(S.came?NEWB.length:0); };
 function walkArea(buyers,pick){
-  var all=S.draft.show==='all', total=all?allBuyers():buyers.length;
+  var all=S.draft.show==='all', hid=buyersNow().length-buyers.length, total=all?allBuyers()-hid:buyers.length;
   if(!buyers.some(function(b){ return b.name===S.buyer; })) S.buyer=buyers[0].name;
-  var me=P.buyers.filter(function(b){ return b.name===S.buyer; })[0], mine=cardsOf(S.buyer), idx=Math.min(S.card,mine.length-1), k=mine[idx], c=k.c;
+  var me=P.buyers.filter(function(b){ return b.name===S.buyer; })[0], mine=cardsOf(S.buyer), idx=Math.min(S.card,mine.length-1), k=mine[idx], c=k&&k.c;
   var pre='p'+P.buyers.indexOf(me)+'-';
   var h='<div class="work"><div class="panel plist buyers"><div class="ph"><span><b>'+fmt(total)+'</b>Buyers</span><span><b>'+pick+'</b>To Pick</span></div><div class="rows" data-fit="36" data-cap="7" data-max="'+total+'" data-list="buyers">';
   /* new buyers stand under the ones already here: a fetch never moves a row */
@@ -811,20 +839,22 @@ function walkArea(buyers,pick){
     var tag=S.came&&CHANGED[b.name]?'<span class="tag">Changed</span>':(S.old&&STALE.indexOf(b.name)>=0?'<span class="tag">October</span>':'');
     h+='<button data-act="buyer" data-b="'+esc(b.name)+'" aria-current="'+(b.name===S.buyer)+'">'+mark+'<span class="t">'+esc(b.name)+'</span>'+tag+'<span class="c">'+(b.inBoxes-soldOf('p'+P.buyers.indexOf(b)+'-'))+'</span></button>';
   });
-  h+='</div><div class="more" hidden></div></div><div class="panel plist walk"><div class="wh"><h2>'+esc(S.buyer)+'</h2><div><b>'+me.ship+'</b><span>'+me.ordered.replace('days ago','Days Ago').replace('today','Today').replace('1 Days','1 Day')+'</span></div></div><div class="rows" data-fit="56" data-cap="5" data-max="'+mine.length+'" data-list="walk">';
+  h+='</div><div class="more" data-hid="'+hid+'" hidden></div></div><div class="panel plist walk"><div class="wh"><h2>'+esc(S.buyer)+'</h2><div><b>'+me.ship+'</b><span>'+me.ordered.replace('days ago','Days Ago').replace('today','Today').replace('1 Days','1 Day')+'</span></div></div><div class="rows" data-fit="56" data-cap="5" data-max="'+(mine.length+(me.owes||[]).length)+'" data-list="walk">';
+  (me.owes||[]).forEach(function(o){ h+='<div class="row owed"><span class="t">'+o[0]+'</span><span class="c">'+o[1]+'</span></div>'; });
   mine.forEach(function(m,i){
     var left=m.qty-soldOf(pre+i+'-');
     h+='<button data-act="card" data-i="'+i+'" aria-current="'+(i===idx)+'"'+(left<=0?' class="done"':'')+' title="'+esc(m.c.name)+'">'+img(m.c.photo,'',true)+'<span class="t">'+esc(short(m.c.name))+'</span><span class="c">'+Math.max(0,left)+'</span></button>';
   });
   h+='</div><div class="more" hidden></div></div>';
+  if(!c) return h+'<div class="panel pick none"><h2>Nothing in Boxes</h2></div></div>';
   var places=c.places;
   h+='<div class="panel pick"><div class="shot">'+img(places[0].cut?c.photo:places[0].photo,c.name)+'</div><div style="min-width:0"><div class="top"><div style="min-width:0"><h2>'+esc(c.name)+'</h2><div class="meta"><span>'+c.number+'</span><span class="set">'+esc(c.set)+'</span><span>Market <span class="money">'+money(c.market)+'</span></span></div></div><div class="take"><small>Take</small>'+Math.max(0,k.qty-soldOf(pre+idx+'-'))+'</div></div>';
   h+='<div class="rows" data-fit="96" data-max="'+places.length+'" data-list="copies">'+places.map(function(p,i){ return copyRow(pre+idx+'-'+i,p,p.box,p.section,p.card); }).join('')+'</div><div class="more" hidden></div></div></div></div>';
   return h;
 }
 function ordersScreen(){
-  var t=tool(), buyers=buyersNow(), sold=soldOf('p');
-  var owed=sum(buyers,function(b){ return b.inBoxes+b.notInBoxes; })-sold, pick=sum(buyers,function(b){ return b.inBoxes; })-sold, gone=sum(buyers,function(b){ return b.notInBoxes; });
+  var t=tool(), buyers=buyersNow(), shown=buyersShown(), sold=soldOf('p');
+  var owed=sum(buyers,function(b){ return b.inBoxes+b.notInBoxes; })-sold, pick=sum(shown,function(b){ return b.inBoxes; })-sold, gone=sum(buyers,function(b){ return b.notInBoxes; });
   var h='<div class="head"><h1>'+ic('cart')+'Orders</h1><div class="stats"><span><b>'+owed+'</b>Owed</span><span><b>'+gone+'</b>Not in Boxes</span></div></div>';
   var fo=t==='filter';
   var bar='<div class="bar"><span class="search-wrap">'+ic('search')+'<input class="field search" data-key="search" placeholder="Buyer or Order" aria-label="Buyer or order">'+kbd('/')+'</span>';
@@ -839,7 +869,7 @@ function ordersScreen(){
   else if(t==='new') h+=joint('#p-add',bar,'New cards',listTool('new','New cards',newHead()));
   else if(t==='filter') h+=joint('#p-filter',bar,'Filter',filterTool());
   else h+=bar;
-  return h+walkArea(buyers,pick);
+  return h+walkArea(shown,pick);
 }
 
 /* ================= Inventory ================= */
@@ -956,10 +986,10 @@ function reviewScreen(){
   band+='<button class="count'+(open?' on':'')+'" id="p-band" data-act="open" data-tool="band" aria-expanded="'+open+'"><b class="lampink">'+n+'</b><span><span class="long">Waiting for </span>Paid Look</span>'+kbd(open?'Esc':'P')+'</button>';
   band+='<button class="count" disabled><b>0</b><span>Not Looked at Yet</span></button>';
   band+='<button class="count"><b>38</b><span>Waiting for You</span></button>';
-  band+='<div class="acts">'+(S.read?'<button class="btn lg" data-act="stopread">Reading <span class="read-n">'+S.read.n+'</span> of '+n+', Stop</button>':'<button class="btn lg primary" data-act="read" aria-label="Read the '+n+', about '+money(n*PER_READ)+'">Read the '+n+' <span>~'+money(n*PER_READ)+'</span></button>')+'<button class="btn lg">'+ic('camera')+'Capture</button></div></div>';
+  band+='<div class="acts">'+(S.read?'<button class="btn lg" data-act="stopread"><span>Reading <span class="read-n">'+S.read.n+'</span> of '+n+', Stop</span></button>':'<button class="btn lg primary" data-act="read" aria-label="Read the '+n+', about '+money(n*PER_READ)+'">Read the '+n+' <span>~'+money(n*PER_READ)+'</span></button>')+'<button class="btn lg">'+ic('camera')+'Capture</button></div></div>';
   h+=open?joint('#p-band',band,n+' waiting for a paid look',listTool('band','Cards waiting for a paid look',bandHead())):band;
-  var q=P.cards[2];
-  h+='<div class="rvbelow"><div>'+img(q.places[0].photo,q.name)+'</div><div class="quest"><h2>Which Set Is It From?</h2><div class="dim">Two sets share this number</div>';
+  var q=P.cards.filter(function(c){ return c.name==='Last Rites'; })[0];
+  h+='<div class="panel rvbelow"><div>'+img(q.places[0].photo,q.name)+'</div><div class="quest"><h2>Which Set Is It From?</h2><div class="dim">Two sets share this number</div>';
   [[q.set,q.market],['Promotional Cards',q.market*14]].forEach(function(a,i){
     h+='<button class="ans" data-act="answer" data-a="'+(i+1)+'" aria-pressed="'+(S.answer===i+1)+'">'+kbd(i+1)+'<span><span class="nm">'+esc(q.name)+'</span><span class="dim">'+esc(a[0])+', '+q.number+'</span></span><span class="pr money">'+money(a[1])+'</span></button>';
   });
@@ -969,12 +999,14 @@ function reviewScreen(){
 }
 
 /* ================= Pricing ================= */
+/* the alert price as he typed it, in the one money form; never shortened */
+function price(t){ var v=parseFloat(String(t).replace(/[$,\s]/g,'')); return isFinite(v)?'$'+v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):esc(t); }
 function holdDraft(i){ return S.holdDraft[i]||(S.holdDraft[i]={note:'',alert:''}); }
 function holdTool(r,i){
   var d=holdDraft(i);
   var h='<div class="hold">'+img(r.photo,r.name)+'<div class="hcol"><div class="cons">'+(r.live?fmt(r.live)+(r.live===1?' live copy comes':' live copies come')+' off at the next send':'No send lists it until you release it')+'</div>';
   h+='<div class="reasons" role="group" aria-label="Hold and say why">'+REASON_KEYS.map(function(k,n){ return '<button class="why-btn" data-act="reason" data-r="'+k[0]+'"'+(n===0?' data-first':'')+'><span>'+k[1]+'</span>'+kbd(k[2])+'</button>'; }).join('')+'</div>';
-  h+='</div><div class="hcol"><label class="note">Note<textarea class="field" data-hold="note" rows="2">'+esc(d.note)+'</textarea></label><label class="above">Alert Above $<input class="field lg alert" data-hold="alert" value="'+esc(d.alert)+'" inputmode="decimal"></label></div></div>';
+  h+='<div class="extra"><label class="note">Note<input class="field lg" data-hold="note" value="'+esc(d.note)+'"></label><label class="above">Alert Above $<input class="field lg alert" data-hold="alert" value="'+esc(d.alert)+'" inputmode="decimal"></label></div><p class="bad" role="alert" hidden>Type a number, like 1.50</p></div></div>';
   return h;
 }
 function ruleTool(){
@@ -1014,12 +1046,11 @@ function pricingScreen(){
   h+='<div class="table"><div class="th"><span></span><span>Card</span><span>Why It Needs You</span><span class="r">Market<span class="low2">Lowest</span></span><span class="r">Lowest</span><span class="r">Your Price</span><span class="r">On Hand</span><span></span></div>';
   ROWS.forEach(function(r,i){
     var open=t&&t.row===i, held=S.held[i];
-    var said=held?[held.note?esc(held.note):'',held.alert?'Alert Above $'+esc(held.alert.replace('$','')):''].filter(Boolean).join(', '):'';
-    var why=held?'<span class="why held">Held: '+REASON_KEYS.filter(function(k){ return k[0]===held.reason; })[0][1]+(said?'<span class="said2">'+said+'</span>':'')+'</span>':'<span class="why">'+R.why[r.why].words+'</span>';
+    var why=held?'<span class="why held"><span class="heldtop"><span>Held: '+REASON_KEYS.filter(function(k){ return k[0]===held.reason; })[0][1]+'</span>'+(held.alert?'<span class="al">Alert Above '+price(held.alert)+'</span>':'')+'</span>'+(held.note?'<span class="said2" title="'+esc(held.note)+'">'+esc(held.note)+'</span>':'')+'</span>':'<span class="why">'+R.why[r.why].words+'</span>';
     var why2=why.replace('class="why ','class="why2 ').replace('class="why"','class="why2"');
     var btn=held?'<button class="btn holdbtn" data-act="release-row" data-i="'+i+'">'+ic('undo')+'Release</button>'
       :'<button class="btn holdbtn'+(open?' on':'')+'" data-act="hold" data-i="'+i+'" aria-expanded="'+!!open+'">Hold '+kbd(open?'Esc':'H')+'</button>';
-    var row='<div class="tr" data-row="'+i+'" tabindex="'+(S.row===i?0:-1)+'">'+img(r.photo,'',i>14)+'<span style="min-width:0"><div class="nm">'+esc(r.name)+'</div><div class="sn">'+r.number+' '+esc(r.set)+(r.foil?', Foil':'')+'</div>'+why2+'</span>'+why+'<span class="mk r">'+money(r.market)+'<span class="low2">'+(r.low!=null?money(r.low):'None')+'</span></span><span class="mk r">'+(r.low!=null?money(r.low):'None')+'</span><input class="field pf" data-key="pf'+i+'" value="'+Number(r.next).toFixed(2)+'" aria-label="Price of '+esc(r.name)+'"'+(held?' disabled':'')+'><span class="r mk">'+r.onHand+'</span>'+btn+'</div>';
+    var row='<div class="tr'+(held?' isheld':'')+'" data-row="'+i+'" tabindex="'+(S.row===i?0:-1)+'">'+img(r.photo,'',i>14)+'<span style="min-width:0"><div class="nm">'+esc(r.name)+'</div><div class="sn">'+r.number+' '+esc(r.set)+(r.foil?', Foil':'')+'</div>'+why2+'</span>'+why+'<span class="mk r">'+money(r.market)+'<span class="low2">'+(r.low!=null?money(r.low):'None')+'</span></span><span class="mk r">'+(r.low!=null?money(r.low):'None')+'</span><input class="field pf" data-key="pf'+i+'" value="'+Number(r.next).toFixed(2)+'" aria-label="Price of '+esc(r.name)+'"'+(held?' disabled':'')+'><span class="r mk">'+r.onHand+'</span>'+btn+'</div>';
     h+=open?joint('.holdbtn.on',row,'Hold '+r.name,holdTool(r,i),{up:S.up.pricing,cls:'pricejoint'}):row;
   });
   return h+'</div>';
@@ -1084,7 +1115,7 @@ function fit(){
       if(j&&room<0) room=window.innerHeight-(top-j.offsetHeight)-30;
       n=Math.floor(room/h);
       var cap=narrow&&+el.getAttribute('data-cap'); if(cap) n=Math.min(n,cap);
-      if(more&&n<max) n=Math.min(n,Math.floor((room-24)/h));
+      if(more&&(n<max||+more.getAttribute('data-hid'))) n=Math.min(n,Math.floor((room-24)/h));
       /* under an open tool a list with no room for one row shows its count, never half a row */
       n=Math.max(j?0:1,Math.min(max,el.children.length,n));
       if(narrow&&j&&top<window.innerHeight&&top+n*h>window.innerHeight){
@@ -1100,8 +1131,21 @@ function fit(){
     countMore(el,h);
   });
   $$('.lt-body .view',app).forEach(function(v){ var l=$('.rows',v.parentNode); v.style.height=l.style.height; sizeView(v,l); });
+  fitNames();
+  var pk=$('.pick',app), pr=pk&&$('.rows',pk);
+  if(narrow&&tool()&&pr&&(!pr.clientHeight||pr.getBoundingClientRect().top>=window.innerHeight)&&pk.getBoundingClientRect().top<window.innerHeight&&pk.getBoundingClientRect().bottom>window.innerHeight){
+    var fits=window.innerHeight-$('.shot img',pk).getBoundingClientRect().top-24;
+    if(fits>=200){ pk.classList.add('short'); $('.shot img',pk).style.width=Math.min(184,Math.floor(fits*330/461))+'px'; }
+  }
   var long=$(':scope > .joint',app);
   if(long&&$('.lt',long)){ long.style.marginBottom=''; var free=window.innerHeight-(long.getBoundingClientRect().bottom+window.scrollY); if(free>-4&&free<130) long.style.marginBottom=Math.max(24,free+8)+'px'; }
+}
+/* a neighbor keeps one line: a long name is set smaller, never wrapped */
+function fitNames(){
+  $$('.view .nb span, .copy .nb span, .quest .nb span',app).forEach(function(e){
+    var fs=18; e.style.fontSize='';
+    while(e.scrollWidth>e.clientWidth+0.5&&fs>14) e.style.fontSize=(--fs)+'px';
+  });
 }
 /* the card's name shrinks before it is ever cut */
 function titles(){
@@ -1116,10 +1160,11 @@ function countMore(el,h){
   var more=el.nextElementSibling; if(!more||!more.classList.contains('more')) return;
   /* a list that does not show all keeps the line, so nothing shrinks when he reaches its end */
   var seen=Math.round((el.scrollTop+el.clientHeight)/h), left=+el.getAttribute('data-max')-seen;
-  more.hidden=+el.getAttribute('data-max')*h<=el.clientHeight+1;
+  var hid=+more.getAttribute('data-hid')||0;
+  more.hidden=!hid&&+el.getAttribute('data-max')*h<=el.clientHeight+1;
   /* new buyers under the fold are named, and one press brings them up */
   var fresh=[].slice.call(el.children,seen).filter(function(c){ return c.querySelector('.new'); }).length;
-  more.innerHTML=left<=0?'':fresh?'<button class="below" data-act="below"><i class="new"></i>'+(fresh===left?fmt(left)+' New Below':fmt(left)+' More, '+fresh+' New')+'</button>':fmt(left)+' More';
+  more.innerHTML=(hid?'<button class="hidn" data-act="showhid">'+hid+' Hidden</button>':'')+'<span>'+(left<=0?'':fresh?'<button class="below" data-act="below"><i class="new"></i>'+(fresh===left?fmt(left)+' New Below':fmt(left)+' More, '+fresh+' New')+'</button>':fmt(left)+' More')+'</span>';
 }
 /* pictures of cards: each tile is the card's own shape, the rows are whole, the count says where he is */
 function fitGrid(el){
@@ -1163,8 +1208,7 @@ function turnPage(d){
 /* the price table: its first view ends on a whole row */
 function rowHeight(){
   var th=$('.th',app); if(!th) return;
-  var j=$(':scope > .joint > .fold',app);
-  var top=$('.table',app).getBoundingClientRect().top+window.scrollY+th.offsetHeight-(j?j.offsetHeight:0);
+  var top=$('.table',app).getBoundingClientRect().top+window.scrollY+th.offsetHeight;
   var avail=window.innerHeight-top, n=Math.max(1,Math.floor(avail/64));
   app.style.setProperty('--row-h',(avail/n)+'px');
 }
@@ -1176,7 +1220,7 @@ function wholeRows(){
   var row=$('.tr',j).getBoundingClientRect().height, t=$('.tool',j), im=$('.hold>img',j), narrow=window.innerWidth<=1100;
   t.style.minHeight=''; im.style.width='';
   var room=j.getBoundingClientRect().height-row, frame=room-t.getBoundingClientRect().height;
-  var least=Math.max(narrow?250:312,room), take;
+  var least=Math.max(narrow?312:376,room), take;
   if(j.classList.contains('up')){ var start=$('.table',app).getBoundingClientRect().top+window.scrollY-S.base; take=start+Math.ceil((least-start)/row)*row; }
   else take=Math.ceil((least-1)/row)*row;
   var tall=take-frame, pad=t.firstElementChild;
@@ -1276,6 +1320,9 @@ function sell(k,box,sec){
 }
 function hold(reason){
   var at=tool().row, d=holdDraft(at);
+  if(d.alert.trim()&&!/^\$?\s*(\d[\d,]*(\.\d*)?|\.\d+)$/.test(d.alert.trim())){
+    var field=$('[data-hold="alert"]',app); field.setAttribute('aria-invalid','true'); $('.hcol .bad',app).hidden=false; field.focus(); field.select(); return;
+  }
   S.held[at]={reason:reason,note:d.note.trim(),alert:d.alert.trim()};
   delete S.holdDraft[at];
   closeTool(); focusOn('[data-act="release-row"][data-i="'+at+'"]');
@@ -1302,6 +1349,7 @@ document.addEventListener('click',function(e){
   var el=e.target.closest('[data-act]'); if(!el||el.disabled) return;
   var a=el.getAttribute('data-act'), d=S.draft, i=+el.getAttribute('data-i');
   if(a==='open'){ var t=el.getAttribute('data-tool'); if(isOpen(t)&&!el.closest('.tool')) closeTool(); else openTool(t); }
+  else if(a==='showhid'){ if(tool()!=='filter') openTool('filter'); focusOn('[data-hide="hidebox"]'); }
   else if(a==='hold'){ var cur=tool(); if(cur&&cur.row===i) closeTool(); else { if(cur) closeTool(); openTool('hold',i); } }
   else if(a==='inner'){ var id=el.getAttribute('data-in'); if(inner()===id) closeInner(); else openInner(id); }
   else if(a==='closeinner') closeInner();
@@ -1344,10 +1392,10 @@ document.addEventListener('input',function(e){
     var had=S.draft.paste; S.draft[k]=t.value;
     if(k==='paste'){ var was=S.pasted; S.pasted=false; if(was||!had!==!t.value) render(); }
   }
-  if(h&&tool()&&tool().row!==undefined) holdDraft(tool().row)[h]=t.value;
+  if(h&&tool()&&tool().row!==undefined){ holdDraft(tool().row)[h]=t.value; if(h==='alert'){ t.removeAttribute('aria-invalid'); $('.hcol .bad',app).hidden=true; } }
   var form=t.getAttribute('data-form'); if(form) (S.formDraft[form]=S.formDraft[form]||{})[t.getAttribute('data-n')]=t.value;
   if(t.hasAttribute('data-st')) S.draft.statuses[t.getAttribute('data-st')]=t.checked;
-  if(t.hasAttribute('data-hide')) S.draft[t.getAttribute('data-hide')]=t.checked;
+  if(t.hasAttribute('data-hide')){ var hide=t.getAttribute('data-hide'); S.draft[hide]=t.checked; S.card=0; S.listTop.buyers=0; keepStill('#p-filter',function(){}); focusOn('[data-hide="'+hide+'"]'); }
 });
 document.addEventListener('change',function(e){
   var k=e.target.getAttribute('data-key');
@@ -1454,11 +1502,12 @@ var STATES={
   hold:{screen:'pricing', hold:1},
   foot:{screen:'pricing', hold:'foot'},
   /* more states a builder reads */
-  held:{screen:'pricing', row:1, held:{1:{reason:'bullish',note:'',alert:''}}},
+  held:{screen:'pricing', row:1, held:{1:{reason:'bullish',note:'Waiting on the next set, then list it',alert:'9.00'}}},
   answered:{came:true},
   pasted:{tool:'add', paste:'[{"order":"sample"}]'},
   statuses:{tool:'add', inner:'statuses'},
   filter:{tool:'filter'},
+  nothing:{tool:'filter', buyer:'Marisol Okafor', draft:{hidebox:false}},
   move:{screen:'inventory', tool:'manage', inner:'sec12'},
   release:{screen:'inventory', tool:'manage', inner:'release'},
   delete:{screen:'inventory', tool:'manage', inner:'delete', released:true},
@@ -1482,7 +1531,8 @@ function fromHash(){
   var st=STATES[q.s==='narrow'?(q.of||'behind'):q.s]||{};
   clearInterval(timer); clearInterval(readTimer); mem={}; bandCache={};
   S=fresh();
-  ['screen','came','signin','card','band','released','rename','row'].forEach(function(k){ if(st[k]!==undefined) S[k]=st[k]; });
+  if(st.draft) Object.assign(S.draft,st.draft);
+  ['screen','buyer','came','signin','card','band','released','rename','row'].forEach(function(k){ if(st[k]!==undefined) S[k]=st[k]; });
   ['fetch','sold','held','sel','listTop'].forEach(function(k){ if(st[k]) S[k]=JSON.parse(JSON.stringify(st[k])); });
   if(st.rename) S.draft.name=st.rename;
   if(st.paste){ S.draft.paste=st.paste; S.pasted=true; }

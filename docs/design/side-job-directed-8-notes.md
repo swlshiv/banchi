@@ -19,6 +19,11 @@ a short tool the work shows whole rows and counts the rest ("1 More").
 **Held still.** The press that opened a tool shows `Esc`, inner presses too, and keeps its width. A
 filter on the Review list keeps the tool's height. A sale changes the counts of the copy's own box.
 
+**Finished.** A held row never shortens its alert price. A neighbor keeps one line, set smaller if
+it must. In the hold panel the card is the large thing and Note is one line, as today. A bad alert
+price is refused beside its field, as today. With Review shut, the card is 320 wide and its place
+stands under the answers.
+
 **Departs from.** Every other behavior is today's.
 - Departs from: `app/src/Pricing.tsx` `HoldPanel`, which picks a reason and then confirms. Here one
   press on a reason holds, and Release stands where Hold stood. The three reasons, Bullish focused
@@ -32,23 +37,32 @@ filter on the Review list keeps the tool's height. A sale changes the counts of 
   `Owner grant: yes`
 - Departs from: `app/src/Pricing.tsx`, which has no key for the filter, the rule or Send. Here they
   are `F`, `R` and `S`. `Owner grant: yes`
+- Departs from: `app/src/Orders.tsx` "Hide unpullable". Here it is "Hide Not in Boxes". It still
+  hides whole buyers and starts ticked (`pullableAtRest`). `Owner grant: yes`
+- Departs from: `app/src/Orders.tsx`, which counts hidden buyers only in the filter. Here "2 Hidden"
+  stands under the buyers and opens the filter. `Owner grant: yes`
 
 **820.** Each tool still opens under its press. On Orders the buyers and the buyer's cards stand left
 of the card. A list tool keeps its list beside a narrower card. Pricing puts why a row needs him under
-the name, and the lowest price under the market price.
+the name, and the lowest price under the market price. A card under a deep tool shows whole, with its
+places left out. A held note keeps one line there.
 
 **Sample data.** Cards, places and prices come from `real-cards/`. Orders, sign-in, storage and the
-paste answer are invented. A photo that is only a piece of its card is swapped or left out. The grid
+paste answer are invented, with two buyers who have nothing in the boxes and four with an unknown
+card. A photo that is only a piece of its card is swapped or left out. The grid
 of sold photos borrows pictures from the price list. Filter "All" counts every buyer and draws only
 the open ones.
 
 **Drawn and not wired.** The Pricing filter chips, the search fields, Map and Sets, the box list,
 Cards to Pull, Start Walk and Capture. Motion was not judged.
 
+**More states.** `held`, `nothing` (a buyer with nothing in boxes), `filter`, `statuses`, `pasted`,
+`move`, `claims`, `release`, `delete`, `renamed`, `send`, `rule`, `answered`.
+
 **Undrawn, with their place.**
 - Retire or move one copy on Inventory: a press at the end of its place row, opening under that row.
 - Ticks on buyers: a box left of each buyer's name.
-- A refused send or alert price, and the other screens.
+- A refused send, and the other screens.
 
 ## The rule
 
