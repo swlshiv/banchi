@@ -122,6 +122,7 @@ trusted. `--dry-run` claims nothing.
 The same commit that banks the answers (§4.6) releases the claim, or neither happens. A run that
 dies before that commit keeps its claim on purpose. The batch is paid for, and its results keep for
 29 days. So the cards stay held until someone looks. The way out is the Unlock button on `#/runs`.
+A claim of a run that is being collected is offered no Unlock, and the release route refuses it.
 `--run-dir` re-entering a run releases that run's own claim as it resumes. It is refused while another
 live process holds a claim of that run.
 
