@@ -1770,7 +1770,7 @@ export function ReviewQueue() {
          and nothing else records that the answer still stands. */
       const tell = (notice: Refusal, final?: Refusal) =>
         setRefusal((prev) =>
-          joined(prev, { ...notice, answers, sticky: true, undoOf: receipt.key, final: final === undefined ? undefined : { ...final, sticky: true } }),
+          joined(prev, { ...notice, answers, undoOf: receipt.key, final: final === undefined ? undefined : { ...final, sticky: true } }),
         )
 
       const walk = async () => {
