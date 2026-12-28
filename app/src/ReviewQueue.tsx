@@ -2186,7 +2186,7 @@ export function ReviewQueue() {
       if (Number.isInteger(pick) && chosen !== undefined) {
         event.preventDefault()
         /* A held key is one press. */
-        if (!event.repeat) closeCard(current, chosen.choice)
+        closeCard(current, chosen.choice)
       }
       return
     }
