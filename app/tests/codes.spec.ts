@@ -18,8 +18,6 @@ const box = (number: number, name: string): BoxRecord => ({
   bid: number,
   name,
   sections: [],
-  state: 'open',
-  capacity: 100,
   fill: 4,
   next_index: 5,
   cards: 4,
