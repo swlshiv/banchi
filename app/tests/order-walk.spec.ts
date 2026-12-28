@@ -3841,9 +3841,12 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
   /* `app/src/server.ts` `isFinalUndoRefusal`: only a 4xx answer takes the pull off the list. A 5xx is a retry kind, so the
      same press can clear it, and the next U reaches the same copy again. */
   let failures = 0
+  /* The plan lists no copy sold by then, as the server answers it. A refused undo puts none back. */
+  const gone = new Set<string>()
   const wire = await open(page, {
-    plan: renumberPlan(),
+    plan: () => renumberPlan(gone),
     refreshed: renumbered,
+    onPull: (body) => gone.add(`3/${(body as { targets: PullTarget[] }).targets[0]!.index}`),
     refuse: (body) => {
       if (body.undo !== true || body.targets?.[0]?.cid !== CID_B || failures === 2) return null
       failures += 1
@@ -3868,14 +3871,18 @@ test('an undo the server fails with a 5xx keeps the pull: each next U retries th
     page.locator('.bn-toast-receipt:not([data-leaving])', { hasText: 'Card 15' }),
     'the failure message takes the place of the copy\u2019s receipt',
   ).toHaveCount(0, { timeout: 3000 })
+  /* The walk reads its plan again after a failed undo, so each press and check below runs after that read. */
+  await (await page.waitForResponse(/\/orders\/walk-plan$/)).finished()
 
   await page.getByRole('heading', { name: 'Orders' }).click()
+  const reread = page.waitForResponse(/\/orders\/walk-plan$/)
   await page.keyboard.press('u')
   await expect.poll(() => undosOf(wire).length, { message: 'the next U sends a second undo' }).toBe(2)
   expect(
     (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.cid,
     'the next U retries the same copy, copy B',
   ).toBe(CID_B)
+  await (await reread).finished()
   await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the second failed Undo has ended').toBeEnabled()
   await expect(
     page.locator('.bn-toast:not([data-leaving])'),
