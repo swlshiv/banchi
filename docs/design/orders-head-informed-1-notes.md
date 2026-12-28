@@ -1,23 +1,23 @@
 # Orders head, informed: today's screen, finished
 
-**Idea.** The same parts in the same places. One line and one height for each row, no fact said twice, and no press that cannot act.
-**Gives up.** The Hidden and Sent figures. The new-tab mark on Cards to Pull. With a long walk, the buyer list shows 3 or 4 rows. Add Orders and Manage open side sheets today, and this page does not redraw them.
-**At 820.** The figures take their own line, the left column is 268px, the card head stacks, the photo sits above the copies, and the key caps hide.
+**Idea.** Today's parts in today's places. The figures read at the box are the biggest type, the card photos are as large as the window lets them be, no fact stands twice, and no press shows that cannot act.
+**Gives up.** The Hidden and Sent figures. The new-tab mark on Cards to Pull. A long walk scrolls so the buyer list keeps six rows.
+**At 820.** The photo stands beside the card's name, copies take the full width, and a long row of cards ends in "+N".
 **States.** `#s=first|several|short|done|filter|narrow`, with `&t=dark|light`.
 
-Each item: was, is, file in `app/src/` and component. Then gain, loss, pick. Every pick is yes unless said.
+Each item: was, is, file in `app/src/` and component, then gain and loss. Pick is yes unless said.
 
-1. **Figures.** Was four stacked figures, and the buyer count stood three times. Is one line beside the title, and one count that reads "9 of 11" with Show All when a filter hides a buyer. `Orders.tsx` `HeadlineStats`, `FilterBar` `count` prop. Gain: one row back. Loss: Show All also turns off both hides. `Owner grant: yes` (labels in Title Case, against DESIGN.md R5 for captions).
-2. **Bar.** Was bare icon presses, a tall Start Walk with a caption, and two counts. Is all 34px: search and Filter over the left column, Start Walk, then Add Orders and Cards to Pull with words. `Orders.tsx` `PullStage`, `storeControls`; `kit/filters.tsx` `FilterBar`. Gain: each press says what it does. Loss: the walk's buyer count under Start Walk.
-3. **Buyer card.** Was the state on its own row, Fold and Picked always drawn. Is name and state, order number, one figures line, 8px inside a group and 16px between. `Orders.tsx` `OrderPanel`. Fold All shows at two sections or more, Hide Picked above zero. Loss: a row appears after the first sale of a walk.
-4. **Walk rows.** Was "Pick N" on each row. Is slot numbers, name (never cut) and one number. Slot numbers, section names and the ruler pin are 18px, to read at the box. A long walk ends on a whole row with "N more below". `OrdersWalkPane.tsx` `WalkList`; `Orders.css`. Loss: the word Pick.
-5. **Card strip.** Is shorter, a badge only above one, no "not in boxes" tag. `OrdersWalkPane.tsx` `WalkStrip`. Loss: that count is on the buyer card only.
-6. **Card head.** Was name, rarity, Hidden, Sent, and figures on two baselines. Is two lines at left, and On Hand, Live, Market in one face on one baseline. `CardHero.tsx` `CardHeroHead`, `HeroLead`.
-7. **Pick.** Was a band over the photo and copies. Is "Pick N" once, over the copies, in ink. `Orders.tsx` `OrderPickPane` `.orders-take`.
-8. **Mark Sold.** Was a pale tint. Is solid accent with a larger sold icon, no word. `CardLocations.tsx` `MarkSoldButton`; `CardLocations.css`. Loss: three strong blocks in one column.
-9. **Key caps.** Was the key in the tooltip only. Is 1 to 3 and U beside the sale and Undo presses, off their faces. `CardLocations.tsx` `MarkSoldButton`, `UndoSaleButton`. Gain: the key is on screen. Loss: more marks.
-10. **Copy row.** Neighbors get the full width and do not wrap at 1440. Back and Front stand at both ends of the box strip and of the ruler, not on a row under each. Ruler and box figures are 13px. `PositionBar.tsx` `PositionBar`, `PositionBar.css`; `PlaceNeighbors.tsx`. Gain: two rows back on each copy. Loss: both are shorter. `Owner grant: yes` (D260 writes the two words under each).
-11. **Arrows.** Previous and Next show only with two picks or more, on the "more elsewhere" line. `OrdersWalkPane.tsx` `PickNav`.
-12. **Filter window.** Was mixed heights and marks on several edges. Is 34px rows, 8px apart, counts and marks on one right edge, 16px before the two hide rows. `kit/filters.tsx`, `kit/filters.css`. Loss: other screens use this window and change with it.
+1. **Figures.** Four stacked figures, the buyer count three times. Now one line. "9 of 11" with Show All when a hide takes a row away. `Orders.tsx` `HeadlineStats`. Loss: Show All turns off both hides. `Owner grant: yes` (Title Case captions, against DESIGN.md R5).
+2. **Bar.** Bare icons and a tall Start Walk. Now one height, words on each press, and Start Walk in the accent with W (today it has no key). `Orders.tsx` `PullStage`, `storeControls`. Loss: the bar's middle is empty.
+3. **Add Orders, Manage.** Side sheets. Now a window under the press: fetch first, paste unfolds, the stand-down with its date only when an order is old. `Orders.tsx` `wellOf`, `ReconcileBacklogPanel`, `ManagePanel`. Loss: Manage drops the line editor, which this page does not draw. `BacklogPrompt` shows only for shipped orders, and the sample has none.
+4. **Finished buyer.** Now leaves the list, so the list and the count agree. The buyer card keeps Done, Sold and Go to Shipping. `Orders.tsx` list filter. Departs from: today's row behaviour was not checked. Loss: Undo is on the copy only.
+5. **Buyer card.** Name and state on one line, gear on the order line, no zero figure, Fold All beside the figures. A walk says "Walk" and repeats no count. `Orders.tsx` `OrderPanel`.
+6. **Walk rows.** Slot numbers at 22px take the full width, the name (16px) and "either" stand under them. No name is cut. `OrdersWalkPane.tsx` `WalkList`. `Owner grant: yes` ("(either)" loses its brackets and moves beside the count).
+7. **Lists.** The walk and the buyers say how many stand above and below, and a press moves there. New.
+8. **Card row.** Bigger cards on the page ground, never cut. `OrdersWalkPane.tsx` `WalkStrip`.
+9. **Copy row.** The card number is 28px. Neighbors wrap as whole sides. Back and Front stand once, beside both rulers. The mark on the box strip sits under the section number. `PositionBar.tsx`, `PlaceNeighbors.tsx`. `Owner grant: yes` (D260 writes the two words under each).
+10. **Mark Sold and Undo.** The same size in the same place. Sale is solid, Undo is an accent outline. The icon stays. `CardLocations.tsx`. 
+11. **Photo.** A press shows the same picture, whole. A copy that lost an edge borrows one that did not. `CardHero.tsx`. The card data misses two cut photos, which the page names itself.
+12. **Filter window.** Rows of one height, one right edge. It grows to cover the buyer card when only a sliver would show. `kit/filters.tsx`. Loss: other screens change with it.
 
-**Least sure.** Item 10, the words moved to the ends. Item 4, "N more below" and the short list under a long walk. Item 1, what Show All turns off.
+**Least sure.** Item 4, the finished row leaving. Item 7, counts that include the missing lines. Item 6, where "either" stands.
