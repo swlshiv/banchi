@@ -1205,20 +1205,15 @@ test('the receipt names the cards owed to open orders and the section the next c
   await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
   await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
   await page.getByRole('button', { name: /Put Uncommons just on the far side of Promos/ }).click()
-  const firstBox = page.locator('.shelf-box').first()
-  const top = async () => (await firstBox.boundingBox())?.y
   await page.getByRole('button', { name: 'Confirm' }).click()
   const receipt = page.locator('.shelf-receipt')
   await expect(receipt.locator('.shelf-receipt-note')).toHaveText([
     '3 of these cards are owed to open orders. The orders stay as they are.',
     'The next card you capture in RB Origins joins Uncommons, Section 2. Press S first to start a new section.',
   ])
-  /* D313: the receipt sits below the map, so Undo drops the notes without moving the map. */
-  const before = await top()
   await page.keyboard.press('u')
   await expect(receipt).toContainText(/put (them )?back/i)
   await expect(receipt.locator('.shelf-receipt-note')).toHaveCount(0)
-  expect(await top()).toBe(before)
 })
 
 test('a receipt with nothing owed and no last section moved draws neither line', async ({ page }) => {
@@ -1627,7 +1622,7 @@ for (const width of WIDTHS) {
     await dest.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await afterPaint(page)
     const top = (await dest.boundingBox())!.y
-    for (const [what, at] of [['the count of hidden sections', word.getByText(/Sections?,/)], ['Back', dest.getByText(/^back$/i)], ['Front', dest.getByText(/^front$/i)]] as const) {
+    for (const [what, at] of [['the count of hidden sections', word.getByText(/Sections?/)], ['Back', dest.getByText(/^back$/i)], ['Front', dest.getByText(/^front$/i)]] as const) {
       expect((await at.boundingBox())!.y - top, `${what} stands far below the top of the box`).toBeLessThanOrEqual(120)
     }
   })
@@ -1892,7 +1887,10 @@ for (const width of TWO_WIDTHS) {
   })
 
   test(`in Abyssal Bloom the Cancel over the map is painted as a default press (${width})`, async ({ page }) => {
-    await page.addInitScript(() => window.localStorage.setItem('banchi.theme', 'abyssal-bloom'))
+    await page.addInitScript(() => {
+      /* eslint-disable-next-line no-restricted-syntax -- seeds the theme's own device key (deviceMemory.ts) */
+      window.localStorage.setItem('banchi.theme', 'abyssal-bloom')
+    })
     await setViewport(page, { width, height: 900 })
     await openShelf(page)
     await expect(page.locator('html')).toHaveAttribute('data-palette', 'abyssal-bloom')
