@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 
 import { Button, Count, EmptyState, FailureNotice, Icon, Money, Page, ReloadButton, Section, Select, Sheet, Skeleton, SkeletonText } from './kit'
 import { toast } from './kit/toast'
-import { dayDate } from './dates'
+import { dayDate, utcDay } from './dates'
 import { count } from './kit/dataRules'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { addSlab, describeFailure, failureTone, getSlabDetail, getSlabs, removeSlab, type Failure } from './server'
@@ -29,13 +29,13 @@ const CONF_WORD: Record<number, string> = { 1: 'Very low', 2: 'Low', 3: 'Fair', 
 const NO_NAME = 'Unnamed Slab'
 const DASH = '—'
 
-/** Sales windows in the order Card Ladder's speed block lists them, with the words for each. */
-const WINDOWS: ReadonlyArray<readonly [string, string]> = [
-  ['twoWeekData', 'Two weeks'],
-  ['oneMonthData', 'One month'],
-  ['oneQuarterData', 'Three months'],
-  ['sixMonthData', 'Six months'],
-  ['oneYearData', 'One year'],
+/** Sales windows in the order Card Ladder's speed block lists them: the words for each and the days it reaches back. */
+const WINDOWS: ReadonlyArray<readonly [string, string, number]> = [
+  ['twoWeekData', 'Two weeks', 14],
+  ['oneMonthData', 'One month', 30],
+  ['oneQuarterData', 'Three months', 91],
+  ['sixMonthData', 'Six months', 182],
+  ['oneYearData', 'One year', 365],
 ]
 
 type Column = { readonly name: string; readonly width: number; readonly num?: boolean }
@@ -696,6 +696,13 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
   const sameValue = estimate !== null && estimate === amount(newest?.cl_value)
   const speed = newest?.speed ?? null
   const sales = detail?.sales.slice(0, 5) ?? []
+  /* Counted from the stored sales, back from the day of the newest read. Card Ladder's `velocity` has no known
+     unit, so it is not drawn. A slab with no sale has nothing to count. */
+  const soldWithin = (days: number): string => {
+    if (newest === null || detail === null || detail.sales.length === 0) return DASH
+    const start = utcDay(Date.parse(newest.day) - days * 86_400_000)
+    return detail.sales.filter((sale) => sale.date.slice(0, 10) > start).length.toLocaleString('en-US')
+  }
   /* Rows the sales list holds a place for, from the list row, which is there from the first paint: one for "no sales", else five (D313). */
   const held = row.note === 'no sales' ? 1 : 5
   return (
@@ -780,7 +787,7 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
             <span className="slabs-fig">Sales</span>
             <span className="slabs-fig">Average price</span>
           </li>
-          {WINDOWS.map(([id, words]) => {
+          {WINDOWS.map(([id, words, days]) => {
             const one = speed?.[id]
             return loading ? (
               <li key={id} className="slabs-row">
@@ -789,7 +796,7 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
             ) : (
               <li key={id} className="slabs-row slabs-speed">
                 <span>{words}</span>
-                <span className="slabs-fig">{one?.velocity == null ? DASH : one.velocity.toLocaleString('en-US')}</span>
+                <span className="slabs-fig">{soldWithin(days)}</span>
                 <Money value={amount(one?.averagePrice)} />
               </li>
             )

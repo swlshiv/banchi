@@ -259,6 +259,10 @@ These hold until a later route changes them.
   again." It never names the settings key (section 2 does).
 - The detail's Sales speed section heads its count column "Sales", not "Velocity". The numbers
   line up under their headings.
+- The number under "Sales" is a whole count of the slab's stored sales at its grade, back from
+  the day of the newest read: 14, 30, 91, 182 or 365 days. The average price is Card Ladder's.
+  The screen does not draw `velocity` (3.4), because its unit is unmeasured. A slab with no sale
+  shows a dash.
 - Sales speed shows the windows Card Ladder returns: two weeks, one month, three months, six
   months and one year (`_WINDOWS` in `server/slabs_routes.py`). Card Ladder has no 7-day window,
   and the screen never invents one.
@@ -387,5 +391,4 @@ Kind: build. Platform: macOS, over the capture server.
 - Why `estimatedValue` trails the newest sale, and by how long. One PSA 10 card showed it in
   its sales list. A Riftbound card's two last-sale fields also differ, but its sales list is
   unchecked. The cause is unmeasured.
-- The unit of `velocity` in the sales speed (3.4). The screen shows the number under the
-  label "Sales" with no unit.
+- The unit of `velocity` in the sales speed (3.4). The screen does not draw it (4.8).
