@@ -382,6 +382,9 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .brow{flex:none;height:var(--bh);display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:var(--bn-4);padding:0 var(--bn-4) 0 var(--bn-2);border-radius:var(--bn-r-lg);background:var(--paper);box-shadow:var(--paper-shadow);text-align:left;white-space:nowrap}
 .brow:hover{box-shadow:inset 0 0 0 1px var(--bn-line-strong),var(--paper-shadow)}
 .brow .pic{height:calc(var(--bh) - 16px);width:calc((var(--bh) - 16px) * 330 / 461)}
+.brow .pic.divider{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--bn-1);background:var(--well);box-shadow:inset 0 0 0 1.5px var(--bn-line-strong)}
+.brow .pic.divider span{font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3)}
+.brow .pic.divider b{font:800 var(--bn-fs-2xl)/1 var(--bn-font-display);font-variant-numeric:tabular-nums}
 .brow .name{display:flex;flex-direction:column;gap:var(--bn-1);min-width:0}
 .brow .name b{font:800 var(--bn-fs-3xl)/1.1 var(--bn-font-display);letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis}
 .brow .name span{font-size:15px;font-weight:600;color:var(--bn-ink-2)}
@@ -472,6 +475,7 @@ html[data-narrow] .sheet .row{grid-template-columns:minmax(0,1fr);gap:var(--bn-1
   <main id="page" style="flex:1;min-width:0"></main>
 </div>
 <script src="real-cards/inventory.js"></script>
+<script src="real-cards/pricing.js"></script>
 <script>
 const ICONS={stop:"M6 6h12v12H6z",camera:"M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",cameraOff:"M4 4l16 16 M9 5h6l2 3h3v10 M16.5 19H4V8h3.5 M10 10.5a4 4 0 0 0 5 5",play:"M6 4l14 8-14 8z",pause:"M7 4h4v16H7z M13 4h4v16h-4z",box:"M21 8l-9-4-9 4v9l9 4 9-4z M3 8l9 4 9-4 M12 12v9",divider:"M4 12h16 M8 4v4 M8 16v4 M16 4v4 M16 16v4",chevronDown:"M6 9l6 6 6-6",chevronRight:"M9 6l6 6-6 6",chevronUp:"M6 15l6-6 6 6",alert:"M12 3l10 18H2z M12 10v5 M12 18h.01",layers:"M12 2.6l9 5 -9 5 -9 -5z M3 12.6l9 5 9 -5 M3 16.6l9 5 9 -5",tag:"M3.4 12V4h8l9 9 -8 8z M7.9 8.5h0.01",eye:"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",trash:"M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3",settings:"M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",home:"M3 11l9-8 9 8v10H3z M9 21v-6h6v6",inbox:"M3 13l3-8h12l3 8v6H3z M3 13h5l2 3h4l2-3h5",cart:"M3 4h2l2.4 11h11l2-8H6.2 M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z M18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",truck:"M3 5.6h11v10H3z M14 9.6h4l3 3v3h-7z M7 18.6a2 2 0 1 0 0 -4 2 2 0 0 0 0 4z M17 18.6a2 2 0 1 0 0 -4 2 2 0 0 0 0 4z",dollar:"M12 2v20 M17 6.5H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6",qr:"M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h2v2h-2z M18 14h2v2h-2z M14 18h2v2h-2z M18 18h2v2h-2z",hand:"M8.9 11.6V5.6a1.5 1.5 0 0 1 3 0v6 M11.9 10.6V4.6a1.5 1.5 0 0 1 3 0v7 M14.9 11.6V6.6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1 -6 6h-1a6 6 0 0 1 -5 -2.7L3.9 14.1a1.6 1.6 0 0 1 2.5 -2L8.9 14.6",search:"M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4",sun:"M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4",moon:"M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"};
 const icon=(n,s=16)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
@@ -486,6 +490,8 @@ const HOME=STOCK.boxes.findIndex(b=>b.name==='WB1 R3');
 const PICK=12;          /* the section the sitting shoots into */
 const SHOT=24;          /* cards of this sitting; Section 12 holds 44 in the data after it */
 const src=p=>`real-cards/photos/${p}.jpg`;
+/* The Pokémon box holds Pokémon cards (pricing.js), less the two whose photo lost an edge. */
+const POKE=window.PRICES.rows.filter(c=>c.game==='Pokemon'&&!['2/113','2/152'].includes(c.photo));
 /* Eighteen cards in a sitting of more: the first six are other copies, in another order, so no run repeats. */
 const stackAt=i=>STACK[(i<6?i*5+9:i)%STACK.length];
 
@@ -612,8 +618,10 @@ const nextNo=()=>boxNow()&&secNow()?boxNow().counts[S.sec-1]+1:null;
 const newest=()=>S.cards[S.cards.length-1];
 /* The number of the card at the camera, when the section is still unanswered: the one after the last saved. A Clear does not change it. */
 const atCamera=()=>nextNo()??(S.boxes[S.box??S.before?.box??HOME].counts[PICK-1]+1);
-/* The cards that stood in the box before this sitting. Sample photos from the same set. */
-const standing=(n,sec=PICK)=>STACK[(n*7+3+(sec-PICK)*5+STACK.length*9)%STACK.length];
+/* The card that stood at one place of one box before this sitting. Its box row, Front Card and Behind It all ask
+   here, so they show one card. Sample photos. */
+const cardAt=(box,sec,n)=>S.boxes[box].name.startsWith('ME01')?POKE[(n*7+sec*5)%POKE.length]
+  :STACK[(n*7+3+(sec-PICK)*5+(box-HOME)+STACK.length*9)%STACK.length];
 function front(){
   if(newest()||S.box===null)return null;
   /* While the section is asked, no section is claimed: the card is the one at the front of the whole box. */
@@ -687,16 +695,17 @@ function boxList(){
   return `<div class="inline boxwrap" role="dialog" aria-label="Box"><input class="bn-input" id="boxq" data-fk="boxq" data-auto autocomplete="off" placeholder="Box name or number" aria-label="Box name or number">
     <div class="inline boxlist">${S.boxes.map((b,i)=>`<button class="opt ${i===(S.box??0)?'hi':''}" tabindex="-1" aria-pressed="${S.box===i}" data-act="box:${i}" data-q="${b.name.toLowerCase()}"><span>${b.name}</span><span class="n">${b.counts.reduce((a,c)=>a+c,0)}</span></button>`).join('')}</div></div>`;
 }
-/* A box's front card: the last card of its last section that holds one. Sample photos, but the Pokémon box shows its Pokémon card. */
+/* What stands at the front of a box, as the press on its row shows it: the last card of its last section, or that
+   section's divider card while it holds none. */
 function frontOf(i){
-  const b=S.boxes[i], sec=b.counts.findLastIndex(n=>n>0)+1;
-  if(i===HOME)return standing(b.counts[sec-1],sec);
-  return STOCK.list.find(c=>b.name.startsWith(c.set.split(':')[0]))??STACK[(i*5+1)%STACK.length];
+  const c=S.boxes[i].counts, sec=c.length;
+  if(!c[sec-1])return `<span class="pic divider" role="img" aria-label="Section ${sec} of ${S.boxes[i].name}, no card yet"><span>Section</span><b>${sec}</b></span>`;
+  const card=cardAt(i,sec,c[sec-1]);
+  return `<span class="pic"><img src="${src(card.photo)}" alt="${card.name}, front card of ${S.boxes[i].name}"></span>`;
 }
 function boxesPanel(){
   return `<section class="spot boxes" aria-label="Boxes"><div class="head"><h2>Boxes</h2><input class="bn-input" id="boxq" data-fk="boxq" autocomplete="off" placeholder="Box name or number" aria-label="Box name or number"></div>
-    <div class="brows">${S.boxes.map((b,i)=>{ const card=frontOf(i);
-      return `<button class="brow ${i===0?'hi':''}" data-act="box:${i}" data-fk="pick:${i}" data-q="${b.name.toLowerCase()}"><span class="pic"><img src="${src(card.photo)}" alt="Front card of ${b.name}"></span><span class="name"><b>${b.name}</b><span>${count(b.counts.length,'Section')}</span></span><i>${b.counts.reduce((a,c)=>a+c,0)}</i></button>`; }).join('')}</div></section>`;
+    <div class="brows">${S.boxes.map((b,i)=>`<button class="brow ${i===0?'hi':''}" data-act="box:${i}" data-fk="pick:${i}" data-q="${b.name.toLowerCase()}">${frontOf(i)}<span class="name"><b>${b.name}</b><span>${count(b.counts.length,'Section')}</span></span><i>${b.counts.reduce((a,c)=>a+c,0)}</i></button>`).join('')}</div></section>`;
 }
 function sectionRow(){
   const b=boxNow();
@@ -879,7 +888,7 @@ const said=where=>S.note&&noteAt()===where?`<span class="bn-pill end" role="stat
 /* Before the first capture the place holds the card at the front of the section, so the two numbers stand from the start. */
 function frontPanel(){
   const f=front(); if(!f)return '';
-  const card=f.n?standing(f.n,f.sec):null;
+  const card=f.n?cardAt(f.box,f.sec,f.n):null;
   const pic=card?`<span class="lpic"><img src="${src(card.photo)}" alt="${card.name}"></span>`:`<span class="lpic divider">Section<b>${f.sec}</b></span>`;
   /* A new section holds only its divider card, so it has a box and a section and no card number.
      No words stand under the number: the set-up's claims are not this card's. */
@@ -910,7 +919,8 @@ function behind(box,sec,n,max){
     for(;k>0&&max>0;k--){
       if(mine.has(`${box}:${at}:${k}`))continue;
       if(at!==cur){ li+=divider(box,at); cur=at; max--; }
-      li+=`<li><span class="pic"><img src="${src(standing(k,at).photo)}" alt="${standing(k,at).name}"></span><span class="cap"><b class="old">${k}</b></span></li>`; max--;
+      const card=cardAt(box,at,k);
+      li+=`<li><span class="pic"><img src="${src(card.photo)}" alt="${card.name}"></span><span class="cap"><b class="old">${k}</b></span></li>`; max--;
     }
   }
   return li;
@@ -1010,33 +1020,34 @@ function arrive(){
   was={top:key,len:S.cards.length,open:S.open,tune:S.tune,first:false};
 }
 /* Whole rows of cards, sized from the column's width, so the gap between columns is the gap between rows. Under All
-   they are about as large as before the press or larger; the list scrolls in whole rows, and the panel ends at them. */
-let tileW=0;
+   the panel runs to the foot and the rows fill its height: a sitting that fits takes cards as large as that height
+   lets them; a longer one scrolls in whole rows. */
 function fitTiles(){
   const rows=document.querySelector('.sitting .rows'); if(!rows||isNarrow())return;
-  const panel=rows.closest('.sitting'), ul=rows.querySelector('.tiles'); if(!ul)return;
-  panel.style.flex=rows.style.flex=rows.style.height='';
+  const ul=rows.querySelector('.tiles'); if(!ul)return;
   const H=rows.clientHeight, W=rows.clientWidth;
   const wide=(cols,w=W)=>(w-8*(cols-1))/cols;
   const rowH=(cols,w)=>wide(cols,w)*461/330+24;
   const set=(cols,rowh,height)=>{ ul.style.gridTemplateColumns=`repeat(${cols},minmax(0,1fr))`; ul.style.setProperty('--rowh',rowh+'px'); ul.style.height=height+'px'; };
-  ul.classList.remove('scrolls'); ul.style.width=''; rows.querySelector('.scrollbar')?.remove();
+  ul.classList.remove('scrolls'); Object.assign(ul.style,{width:'',rowGap:'',justifyContent:''}); rows.querySelector('.scrollbar')?.remove();
   if(S.all&&newest()){
-    const least=(tileW||wide(5))*.94;
-    /* of the column counts that keep that size, the one whose whole rows leave the least room under them */
-    const fit=w=>{ let best=null;
-      for(let cols=8;cols>=3;cols--){ if(wide(cols,w)<least)continue;
-        const rowh=rowH(cols,w), n=Math.floor((H+8)/(rowh+8)); if(n<1)continue;
-        const height=n*(rowh+8)-8; if(!best||height>best.height)best={cols,rowh,height}; }
-      return best||{cols:3,rowh:rowH(3,w),height:H}; };
-    const end=h=>{ panel.style.flex=rows.style.flex='none'; rows.style.height=h+'px'; };
-    let b=fit(W);
-    const total=Math.ceil(ul.children.length/b.cols)*(b.rowh+8)-8;
-    if(total<=H){ set(b.cols,b.rowh,total); return end(total); }
-    b=fit(W-16);
+    /* the narrowest card of a list that scrolls */
+    const cards=ul.children.length, least=76;
+    /* the widest card of which r rows stand in the height */
+    const tall=r=>((H+8)/r-32)*330/461;
+    /* r rows of cards w wide: the columns reach both edges, and the height left over goes between the rows */
+    const lay=(cols,r,w)=>{ const rowh=w*461/330+24, gap=r>1?Math.min(32,(H-r*rowh)/(r-1)):8;
+      ul.style.gridTemplateColumns=`repeat(${cols},${w}px)`; ul.style.justifyContent='space-between';
+      ul.style.setProperty('--rowh',rowh+'px'); ul.style.rowGap=gap+'px'; ul.style.height=r*rowh+(r-1)*gap+'px'; };
+    let fit=null;
+    for(let cols=3;cols<=8;cols++){ const r=Math.ceil(cards/cols), w=Math.min(wide(cols),tall(r)); if(!fit||w>fit.w)fit={cols,r,w}; }
+    if(fit.w>=70) return lay(fit.cols,fit.r,fit.w);
     ul.classList.add('scrolls'); ul.style.width=(W-16)+'px';
-    set(b.cols,b.rowh,b.height); end(b.height);
-    return scrollbar(rows,ul,b.height);
+    let cols=8; while(cols>3&&wide(cols,W-16)<least)cols--;
+    let r=6; while(r>1&&Math.min(wide(cols,W-16),tall(r))<least)r--;
+    const w=Math.max(0,Math.min(wide(cols,W-16),tall(r)));
+    lay(cols,r,w);
+    return scrollbar(rows,ul,ul.offsetHeight);
   }
   let best=null;
   for(const cols of [5,4,6]){ if(best&&best.left<=48)break;
@@ -1046,7 +1057,6 @@ function fitTiles(){
     if(!best||left<best.left)best={cols,rowh,height,left};
   }
   if(!best)return;
-  tileW=wide(best.cols);
   set(best.cols,best.rowh,best.height);
 }
 /* The drawn bar follows the list, and a drag or a press on it moves the list. */

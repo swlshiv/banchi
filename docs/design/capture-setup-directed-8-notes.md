@@ -6,6 +6,8 @@ Designer kind: directed. Direction: finish the page that stands, keep its idea.
 
 **Gives up.** The camera is a middle column, not a full stage. "All" and the larger photo each take the right column while open. Under 1280 wide the presence meter is not drawn.
 
+**All** runs to the foot, and its rows fill the height. A sitting that fits takes the largest cards that hold it (24 cards: about 74 px at 1440 and 1540 by 900, a little under Recent's). A longer one scrolls in whole rows of cards at least 76 px wide.
+
 **At 820.** The saved card stands under the camera beside the column; below both, the counts in one line and eight Recent cards. Under 1200 wide this fold applies. At 820 by 1180 nothing is cut; a shorter window scrolls.
 
 ## Least sure
@@ -32,5 +34,5 @@ Today is `app/src/CaptureScreen.tsx`; the rest keeps its behaviour.
 
 ## For the builder
 
-- Front Card, Behind It and the box list need a read of each box's front card and a section's cards. The photos here are samples.
+- A box row, its Front Card and Behind It read one place, so one read serves all three. A box whose front section is empty shows that section's divider card, in the row and after the press. The photos are samples; the Pokémon box's come from `pricing.js`.
 - Every state has an address: `#s=<state>&t=dark|light`; every stop `#s=missed&k=<key>`, listed at `#s=stops`; `d=1` opens Details.
