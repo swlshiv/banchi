@@ -3524,6 +3524,7 @@ export function BoxBrowse({
             setHeldManage(null)
             void readBoxes()
           }}
+          boxesFailure={boxesFailure}
           onCardLeft={
             onCardLeft === undefined
               ? undefined

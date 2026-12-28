@@ -351,6 +351,8 @@ type BoxOpsProps = {
   onStale: (read: BoxRecord) => void
   /** Show It Again: hand the sheet the box as it is now. */
   onShowAgain: () => void
+  /** Why the newest read of the boxes failed, or null. A new failure is a new object. */
+  boxesFailure?: Failure | null
 }
 
 /** A refused Move's choices. The sheet closes so the card can be shown, and the next press of Move on that box starts
@@ -523,9 +525,12 @@ export function BoxOps({ open, ...props }: BoxOpsProps) {
   const written = useSyncExternalStore(watchWritten, () => writtenFor(held))
   /* A receipt lasts as long as the opening that draws it: an Undo or a later move can make it false after that. One that
    * lands with no such opening waits for the next. An Undo on another device shows only in a new read of the box, so a
-   * waiting Move's asks for one, and is dropped if that read shows the Move undone. */
+   * waiting Move's asks for one, and is dropped if that read shows the Move undone. A read that fails shows nothing new,
+   * so the receipt is shown as it stands. */
   const drawn = useRef(props)
   drawn.current = props
+  /* The failure that already stood when the waiting receipt asked for its read. */
+  const failedBefore = useRef(props.boxesFailure)
   useLayoutEffect(() => {
     if (!open) return
     const waiting = writtenFor(held).moved
@@ -533,6 +538,7 @@ export function BoxOps({ open, ...props }: BoxOpsProps) {
       if (moveUndone(waiting, drawn.current.record)) noteWritten(held, { moved: null })
       else {
         noteWritten(held, { unread: drawn.current.record })
+        failedBefore.current = drawn.current.boxesFailure
         drawn.current.onShowAgain()
       }
     }
@@ -544,9 +550,10 @@ export function BoxOps({ open, ...props }: BoxOpsProps) {
   }, [open, held])
   useLayoutEffect(() => {
     const { moved, unread } = writtenFor(held)
-    if (!open || unread === null || props.record === unread) return
+    const failed = Boolean(props.boxesFailure) && props.boxesFailure !== failedBefore.current
+    if (!open || unread === null || (props.record === unread && !failed)) return
     noteWritten(held, { unread: null, moved: moved !== null && moveUndone(moved, props.record) ? null : moved })
-  }, [open, held, props.record])
+  }, [open, held, props.record, props.boxesFailure])
   /* Bound to this box, so an answer that lands after the walk moved on is still filed under the box it was sent for. */
   const note = (patch: Partial<Written>) => noteWritten(held, patch)
   return open ? <BoxSheet key={box} {...props} kept={kept} written={written} note={note} /> : null
@@ -1951,18 +1958,19 @@ function ListingLine({
         <Pill size="sm" roomFor={NEEDS_NOTHING} tone={row.still_held ? 'warn' : gives.length > 0 ? 'ok' : 'default'}>
           {row.still_held ? 'Held' : gives.length === 0 ? NEEDS_NOTHING : released ? 'Released' : 'To Release'}
         </Pill>{' '}
-        <span className="bn-facts">
+        {/* The dot of a dotline ends its fact, so a line that wraps never starts with one. */}
+        <span className="bn-dotline boxops-line-facts">
           <span>{row.sku}</span>
           {gives.length === 0 ? null : (
             <>
               {' '}
-              <span>{gives.map(([k, n]) => `${n} ${k}`).join(' ')}</span>
+              <span>{gives.map(([k, n]) => `${n} ${stageWords(k)}`).join(', ')}</span>
             </>
           )}
           {keeps.length === 0 ? null : (
             <>
               {' '}
-              <span>keeps {keeps.map(([k, n]) => `${n} ${k}`).join(' ')}</span>
+              <span>keeps {keeps.map(([k, n]) => `${n} ${stageWords(k)}`).join(', ')}</span>
             </>
           )}
           {row.also_in_boxes.length === 0 ? null : (
@@ -2088,9 +2096,11 @@ function ReleaseListings({
             </>
           )}
         </Notice>
-        {heldFirst(receipt.listings).map((row) => (
-          <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} released />
-        ))}
+        <div className="boxops-lines">
+          {heldFirst(receipt.listings).map((row) => (
+            <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} released />
+          ))}
+        </div>
       </div>
     )
   }
@@ -2287,6 +2297,10 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
 
   if (record.sold === 0) return null
 
+  /* A press refused because nothing was left is answered by the count read again: that count says it once, and holds
+   * the server's words. */
+  const counted = plan?.reclaimable.cards === 0 && trouble?.code === 'nothing_to_reclaim' ? trouble : null
+
   return (
     <>
       <SettingsOp
@@ -2326,7 +2340,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
           {loading ? <p className="bn-field-hint">Counting what a reclaim would delete…</p> : null}
 
           {plan === null ? null : (
-            <Notice tone={plan.reclaimable.cards === 0 ? 'info' : 'warn'}>
+            <Notice tone={plan.reclaimable.cards === 0 ? 'info' : 'warn'} code={counted?.code} detail={counted?.message}>
               {plan.reclaimable.cards === 0 ? (
                 <>
                   Nothing to reclaim: no sold card in {record.name ?? UNNAMED_BOX} still has a photograph on disk
@@ -2351,7 +2365,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
             </Notice>
           )}
 
-          <SettingsTrouble failure={trouble} />
+          <SettingsTrouble failure={counted === null ? trouble : null} />
           <div className="boxops-actions">
             <Button
               variant="ghost"

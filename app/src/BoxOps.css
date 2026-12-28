@@ -127,16 +127,19 @@
 }
 .boxops-confirm-text { font-size: var(--bn-fs-md); color: var(--bn-ink-2); line-height: 1.5; }
 .boxops-confirm-text strong { color: var(--bn-ink); }
-.boxops-lines { display: flex; flex-direction: column; gap: var(--bn-1); }
-/* One SKU's line: what it gives up, and how old the figures it is quoting are. */
+.boxops-lines { display: flex; flex-direction: column; gap: var(--bn-2); }
+/* One SKU's line: what it gives up, and how old the figures it is quoting are. No row gap inside it, so a part that
+ * wraps stays closer to its own line than to the next one. */
 .boxops-line {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--bn-3);
+  column-gap: var(--bn-3);
   flex-wrap: wrap;
 }
-.boxops-line-text { min-width: 0; overflow-wrap: anywhere; }
+/* The state, then the facts in a column of their own that wraps beside it. */
+.boxops-line-text { display: flex; align-items: baseline; gap: var(--bn-2); min-width: 0; overflow-wrap: anywhere; }
+.boxops-line-facts { column-gap: var(--bn-2); }
 .boxops-machine {
   font-family: var(--bn-font-mono);
   font-size: var(--bn-fs-xs);
