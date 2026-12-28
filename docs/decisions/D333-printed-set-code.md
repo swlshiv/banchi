@@ -6,7 +6,8 @@ title: The printed set code and the accepted free read break a set tie
 # D333 — The printed set code and the accepted free read break a set tie
 
 **Two sources say which set a Riftbound card is from, and the join uses each only to break a set tie.** The paid
-read may copy the card's printed set code. An accepted free read carries the set that it matched.
+read may copy the card's printed set code. An accepted free read carries the set that it matched. The print that
+this Mac reads is held by its own limits (D2).
 
 The join settles by either one only where no operator hint covers the tie. Copying a printed code is not guessing.
 Naming a set is, and the paid read is never asked for one.

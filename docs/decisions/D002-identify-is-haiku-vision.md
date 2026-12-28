@@ -8,15 +8,23 @@ The second engine is a stock-photo matcher. It runs an open image-embedding mode
 
 **The matcher never guesses, and Haiku reads only the cards it does not accept.** The free matcher runs first. Cards under the accuracy threshold get a second look from Haiku, then reach the queue. So Haiku does not read every card.
 
-One press runs the matcher over every selected card. A card is accepted only when its margin is at least 0.05. The floor must hold. The best answer must share no card name with a printing that has no stock image. The pool must be complete. Every other card goes to a Haiku batch in the same press.
+One press runs the matcher over every selected card. A card is accepted only when its margin is at least 0.04. The floor must hold. The best answer must share no card name with a printing that has no stock image. The pool must be complete. Every other card goes to a Haiku batch in the same press.
 
 Haiku's answer is never saved on its own. It goes to the review queue with the photo, Haiku's answer and the matcher's top pick. The press states the free count, the second-look count and the cost before any spend. It needs the paid confirm (D180).
 
-**What stays true of Haiku.** OCR was researched and rejected at about 85-90% accuracy. Haiku costs about a tenth of a cent a card through the Batch API. That is negligible, so cost is not the reason the matcher exists. The set hint is an optional accelerator that the capture app records. Identification works without it. What it adds is unmeasured. A T1 run with `BANCHI_T1_SET_HINT=1` measures it.
+**This Mac reads the printed set code and collector number, free, before Review asks** (owner, 2026-12-28 00:22 CST, page item 323). `identify/printread.py` reads them off the top card with macOS text recognition, on Riftbound cards only. OCR was rejected as the identifier at about 85-90% accuracy, and it is still not one: the print never names a card alone. Measured: where it read a card and a name agreed, it matched 192 of 192 of the owner's answers. On a run of 262 cards it read 250, all equal to the paid read.
+
+- It may settle a card that would be asked about its two readers, an unsure paid read or a set tie. The printed set and number are one catalog card, and a name agrees: one of the free reader's top three, or the name printed on the card. The join then takes that card as if both readers had named it.
+- It never settles a number that a promo or bundle set also sells, a number with a signature twin, a card whose claim or listing the owner set, or a game other than Riftbound.
+- A card about to be stored as another card than it prints goes to Review, with both cards offered and the printed one first.
+- The paid read is bought as before. The print never takes its place.
+- The print is kept on the card as `read_print`, so a later join, send and queue refresh say the same. It is never the set hint or `read_set_code` (D333).
+
+**What stays true of Haiku.** Haiku costs about a tenth of a cent a card through the Batch API. That is negligible, so cost is not the reason the matcher exists. The set hint is an optional accelerator that the capture app records. Identification works without it. What it adds is unmeasured. A T1 run with `BANCHI_T1_SET_HINT=1` measures it.
 
 **The free read may also run in the background.** It reads captured cards that have no answer. It writes one identification row and never changes card state. It never spends. A card it cannot accept waits for a press. A paid press over cards it matched asks every time, and the default answer is skip. The design is `docs/specs/identify-engine-pick.md`, section 8.
 
-**Haiku does two things the matcher cannot.** It reads the printed collector number. It reports a finish, which feeds D3 (variants resolve by a fixed ladder).
+**Haiku does two things the matcher cannot.** It reads the printed collector number on a card of any game and on any system. It reports a finish, which feeds D3 (variants resolve by a fixed ladder).
 
 **TCGplayer Scan & Identify was evaluated and rejected as a pipeline component.** It is UI-only with no API contract. It inserts a manual browser step into an autonomous flow. It does not guarantee a per-image mapping to position. It couples identification to one platform. No integration code is written, ever.
 

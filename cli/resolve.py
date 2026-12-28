@@ -489,6 +489,30 @@ def accepted_set(saved, card: Optional[master.Card], number: Optional[str]) -> O
     return said.get("set") or None
 
 
+def print_evidence(saved, card: Optional[master.Card]) -> Dict[str, object]:
+    """The `printed`, `accepted_name` and `held_look` of a `join.IdentifiedCard` (D2): the print the
+    card's record keeps, and the free reader's names that may agree with it. `saved` is the cache's
+    answer at the card's place, taken only where it is this card's and this reading's. Empty where no
+    print was read, or the card holds a product. The one home, for every builder that routes."""
+    said = None if card is None or card.sku else card.read_print
+    if not said or not said.get("code") or not said.get("number"):
+        return {}
+    printed = join.PrintRead(str(said["code"]), str(said["number"]), tuple(said.get("names") or ()))
+    out: Dict[str, object] = {"printed": printed}
+
+    def head(number) -> str:
+        return join.number_index_key(str(number or "").partition("/")[0])
+
+    if (saved is None or saved.cid not in (None, card.cid)
+            or saved.game not in (None, card.game or games.DEFAULT_GAME)
+            or head(saved.identification.get("number")) != head(card_reading(card).number)):
+        return out
+    out["held_look"] = _second_look(saved.second_look)
+    if saved.engine == ENGINE_MATCHER and saved.second_look is None:
+        out["accepted_name"] = saved.identification.get("name")
+    return out
+
+
 class CardReading(NamedTuple):
     """`card_reading`'s own answer — never constructed by a caller."""
 
@@ -2871,6 +2895,7 @@ def _resolve(
                 set_hint=record.get("set_hint"),
                 set_code=identification.get("set_code"),
                 accepted_set=accepted_set(saved, held, number),
+                **print_evidence(saved, held),
                 # Backfilled above, where the catalog partition needed it first. A GAME
                 # STRING NOBODY REGISTERED IS CARRIED THROUGH UNCHANGED, not coerced:
                 # `join.lookup_for` refuses it by name.

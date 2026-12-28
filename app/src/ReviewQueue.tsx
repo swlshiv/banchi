@@ -316,6 +316,24 @@ function sentence(entry: QueueEntryWire): Segment[] {
       ]
     }
 
+    case 'print_disagrees': {
+      /* The printed card is the first one offered. Its set is named too: a reprint differs in nothing else. */
+      const printed = entry.candidates[0]
+      const printedName = text(printed?.name)
+      const printedNumber = text(printed?.number)
+      const printedSet = text(printed?.set)
+      return [
+        say('The card is printed as '),
+        ...(printedName === null ? [say('another card')] : [cardName(printedName)]),
+        ...(printedNumber === null ? [] : [say(' '), value(printedNumber)]),
+        ...(printedSet === null ? [] : [say(`, ${printedSet}`)]),
+        say('. It was read as '),
+        ...(name === null ? [say('a card with no name')] : [cardName(name)]),
+        ...(number === null ? [] : [say(' '), value(number)]),
+        say('. Pick the card that is right.'),
+      ]
+    }
+
     case 'free_reader_disagrees': {
       /* The filed card is named too: its listing is one of the choices below, and pressing it confirms the filing. */
       const filedName = text(entry.filed?.name)
@@ -461,6 +479,8 @@ const QUESTIONS: Readonly<Record<string, string>> = {
   /* `pipeline/routing.py:READERS_DISAGREE` and `SECOND_LOOK_UNSURE`. */
   readers_disagree: 'Which reader is right?',
   second_look_unsure: 'Is this the card?',
+  /* `pipeline/routing.py:PRINT_DISAGREES`. */
+  print_disagrees: 'Which card is this?',
   /* `pipeline/routing.py:CLEARED_ANSWER_UNREADABLE`: a saved answer for this card cannot be used. */
   cleared_answer_unreadable: 'Which card is this?',
   /* `pipeline/routing.py:CLAIM_CHANGED`: a corrected claim took the card's listing off. */

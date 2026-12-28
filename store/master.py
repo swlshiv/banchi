@@ -725,6 +725,10 @@ class Card:
     # The set code printed on the card, as the paid read saw it (D333). Riftbound
     # only. Replaced whole by the next identification, as `detected_finish` is.
     read_set_code: Optional[str] = None
+    # THE SET CODE AND NUMBER PRINTED ON THE CARD, as this Mac read them off the photograph (D2,
+    # `identify/printread.py`): `{"code", "number", "names"}`. Its own field, never the set hint or
+    # `read_set_code`. Replaced whole by the next identification, and dropped with its photograph.
+    read_print: Optional[dict] = None
     sku: Optional[str] = None
     condition: Optional[str] = None
     # THE SET, AS THE CATALOGUE NAMES IT (D213).
@@ -2728,9 +2732,10 @@ class Inventory:
         detected_finish: Optional[str] = None,
         read_disputes: Optional[bool] = None,
         set_code: Optional[str] = None,
+        printed: Optional[dict] = None,
     ) -> None:
         """One identification. Writes the EVIDENCE (`read_name`, `read_number`,
-        `read_printed_total`, `confidence`, `detected_finish`, `read_set_code`) unconditionally — an
+        `read_printed_total`, `confidence`, `detected_finish`, `read_set_code`, `read_print`) unconditionally — an
         identification REPLACES the reading, it does not merge into it — and writes the
         IDENTITY (`name`, `number`, `printed_total`) only where nothing else is answering
         for it (docs/specs/identity-follows-sku.md §4.2: "On a card with no SKU the
@@ -2765,6 +2770,7 @@ class Inventory:
         # saying nothing.
         card.detected_finish = detected_finish
         card.read_set_code = set_code
+        card.read_print = printed
         if card.identity_source != IDENTITY_SKU:
             card.name = name
             card.number = number
@@ -2931,6 +2937,7 @@ class Inventory:
             confidence=card.confidence,
             detected_finish=card.detected_finish,
             set_code=card.read_set_code,
+            printed=card.read_print,
         )
 
     def unbind_sku(
