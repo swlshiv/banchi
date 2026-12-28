@@ -904,7 +904,7 @@ class OrderedLine(NamedTuple):
         sold by hand. A copy leaves only where something else accounts for it: a card pulled or marked
         sold, a copy `Ledger.bought` holds, or one given back. Any other copy went out with no card
         recorded, so the claim keeps it and no count offers it."""
-        return min(self.quantity, len(self.pulled) + self.held + max(marked, self.given_back))
+        return min(self.quantity, len(self.pulled) + self.held + marked + self.given_back)
 
 
 class Bought(NamedTuple):
