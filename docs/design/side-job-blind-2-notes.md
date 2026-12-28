@@ -1,58 +1,60 @@
-# Side jobs: blind design 2
+# Side jobs: blind design 2, finished
 
-Designer kind: blind. Mockup: `side-job-blind-2.html`. Drawn at 1440 by 900, light and dark. Every card, figure and box in it is made up.
+Designer kind: blind first, then directed. Direction: finish the page that stands, keep its idea. Neither round read the app. Mockup: `side-job-blind-2.html`. Drawn at 1440 by 900, light and dark. Every card, figure and box in it is made up.
 
-At 820 the Set, Number, Where and 30 days columns drop, the card tiles wrap 4 across, and each job still opens from its row (not drawn).
+At 820 the Set, Number, Where and 30 days columns drop, the head controls would need a second line, the card tiles go 4 across, and each job still opens from its row (not drawn).
 
 ## Addresses
 
 `side-job-blind-2.html#s=<state>&t=<light|dark>&c=<around|bench>`
 
 - States: `rest`, `orders`, `fetching`, `came`, `signin`, `box`, `cost`, `behind`, `long`, `hold`.
-- Extra states: `landed` (the answer arrives while the job is closed), `nothing`, `holding`, `copies`, `move`, `moved`, `letgo`.
+- Extra states: `landed` (the answer arrives while the job is closed), `read` (answer read and closed), `nothing`, `holding`, `card` (the row's card large), `visit` (one of the 300), `copies`, `move`, `moved`, `letgo`.
 - `&tags=1` shows the Today and New tags.
 - Element to focus per option: `#choice-around`, `#choice-bench`.
 
 ## Keys
 
-`N` fetch or open the answer. `Shift N` other ways to fetch. `B` box. `M` the 17. `O` the 300. `H` hold. `C` copies of the row. `1` to `4` reason. `U` put back on sale. `R` rename. `Esc` leave. `Enter` the main press. `Cmd Enter` confirm an act that cannot be taken back. Arrows or `J` `K` move rows; arrows walk the card tiles. `Backspace` return from a visited card.
+`N` fetch, or open an unread answer. `A` the last answer. `Shift N` other ways to fetch. `B` box. `M` the 17. `O` the 300. `H` hold. `V` the row's card large. `C` its copies. `1` to `4` reason. `U` put back on sale. `R` rename. `/` name field of the 300. `G` go to the row of the card shown. `Backspace` back to all the cards, or back to the row you came from. `Esc` leave. `Enter` the main press. `Cmd Enter` confirm an act that cannot be taken back. With no job open, arrows or `J` `K` move rows. With a job open, arrows walk its tiles, cards, sections or reasons, and the rows stay put.
 
 ## Choices
 
-1. **Option: Around the row** (bold). The chosen row never moves. The job hangs from it, and the row and job share one outline. Gain: the row is beside the job, and the way back is no move at all. Loss: the job covers rows below, so only that row and the rows above stay readable. **Pick.**
-2. **Option: Bench below.** A fixed bench holds the row's card large and every job. Gain: no row is ever covered, and the card stays in view. Loss: 8 fewer rows all day, the 300 show 18 at a time, and one-press jobs leave the bench mostly empty.
-3. **One head for every job:** job name, `row 14 Esc`, then what it does or what it did. Gain: one thing to learn. Loss: a one-press job still takes one row of height.
-4. **A job takes only the room it needs:** a strip for hold, a block for the box, the whole lower sheet for 17, both sides of the row for 300. A row near the bottom sends the job upward. Gain: small jobs hide little. Loss: the job's height differs by job.
-5. **New orders fetches on the press.** The job opens only for an answer, a sign-in, or the `...` button (2 years, kinds, pasted text). Gain: one press, and he goes on working. Loss: this one button acts before it opens.
-6. **The answer finds him** on the job's button and in the last cell of the chosen row. Each part has a hide control. Gain: he sees it where he is looking. Loss: it shows twice.
-7. **Hold is two presses:** `Hold`, then a reason directly below (`H` then `1` to `4`). The added word saves as he types. Gain: short travel. Loss: the far reason is 430 px from the first press.
-8. **The box is drawn from the side:** one divider per section, width by card count. Press a section to move it. Gain: he sees the box he holds. Loss: more than about 12 sections need scrolling, which is not drawn.
-9. **Acts that cannot be taken back** ask over the job, in place, and show the photos or places lost. `Keep` sits where the first press was. `Enter` never deletes. Gain: a double press is safe. Loss: deleting takes a move or `Cmd Enter`.
-10. **Assumption:** the three acts that cannot be taken back are move a section, delete photos and let a box go. Rename and add section have an undo.
-11. **The cards behind a number:** tall tiles up to 18, compact tiles above that. A tile goes to its card and leaves a `Back to row 14` button. Gain: all 17 show at once. Loss: going to a card scrolls the list.
-12. **300 cards:** a map by box above the row (press a box to narrow, darker is older) and a name filter. The map has a hide control. Gain: he can cut 300 fast. Loss: it covers the rows above too.
-13. **Colour by job:** blue orders, violet box, pink figures, amber (dark: lime) hold. Dark is neon on near black. System font, as the house tokens say. Loss: four hues are more to look at than one.
-14. **Parts added to the list:** Where, 30 days, Your price, Hold, and the figures 17 and 300 in the head. The job asks for none of the first three. Where and 30 days have a hide control. Gain: the space across 1440 carries facts. Loss: it changes the list, not only the side job. **Owner grant: yes.**
+1. **Option: Around the row** (bold). The chosen row never moves. The job hangs from it, and row and job share one outline. A job is always a whole number of rows, so no row is cut. Gain: the row sits beside the job, and the way back is no move at all. Loss: a big job covers many rows. **Pick.**
+2. **Option: Bench below.** A fixed bench holds the card large and every job. Gain: no row is covered. Loss: 8 fewer rows all day, few tiles show at once, and one-press jobs leave the bench mostly empty.
+3. **One head for every job:** job name, `row 14 Esc`, then what it does or did. Gain: one thing to learn. Loss: a one-press job still takes one row.
+4. **The job stays with its row until it is closed.** A press on another row only closes the job; a second press picks that row. Arrows never move the job. Gain: the row he came from cannot be lost. Loss: moving on from an open hold strip by mouse takes two presses.
+5. **One card view for every card.** A tile of the 17 or the 300, a copy, or the row's own picture or `Look` button opens that card large in the job, with its place, prices, price field, hold and 30-day line. Hold and price act on the card shown and no other. `Back` returns to the tiles where they were, and arrows walk them one card at a time. Gain: he can match the card in his hand, and no act can land on another row. Loss: the tiles are hidden while one card is open; the row gains a `Look` button (it has a hide control).
+6. **Going to the true row** is a second press inside the card view, for cards that are in this list. The list scrolls so that row sits where the old one did, and `Back to row 14` reopens the job on the same card. Gain: the place in the 17 is kept. Loss: two presses to reach the row.
+7. **New orders is three parts of one fixed width:** fetch, the last answer, other ways. Gain: one press fetches, and the answer stays reachable until the next fetch. Loss: a wider control in the head.
+8. **The answer finds him** on that control and in the last cell of the chosen row. Each part has a hide control. Gain: he sees it where he is looking. Loss: it shows twice.
+9. **Hold is two presses:** `Hold`, then a reason directly below (`H` then `1` to `4`). The `Held` mark is a button that brings the strip back, with `Put back on sale`. A typed word belongs to its own card. Gain: holding and undoing both work by mouse or key. Loss: the far reason is 430 px from the first press.
+10. **The box is drawn from the side:** one section per divider, width by card count, its front card whole, then one edge per card with the sold ones tall and coloured. Gain: size and sold share read by eye, and no card is cut to a sliver. Loss: more than about 12 sections need scrolling, which is not drawn.
+11. **Acts that cannot be taken back** ask in place and show what is lost. The safe button sits exactly where the first press was, and the delete or move button sits at the far end. `Enter` never deletes. Gain: a double press is safe. Loss: deleting takes a move or `Cmd Enter`.
+12. **Assumption:** the three acts that cannot be taken back are move a section, delete photos and let a box go. Rename and add section have an undo.
+13. **300 cards:** a two-row map on the other side of the chosen row (press a box to narrow; the stronger the tick, the older the price) and a name filter. The map has a hide control. Gain: he can cut 300 fast, and the column headings stay. Loss: it covers two more rows.
+14. **Colour by job:** blue orders, violet box, pink figures, amber (dark: lime) hold. Dark is neon on near black. System font. Loss: four hues are more to look at than one.
+15. **Parts added to the list:** Where, 30 days, Your price, Look, Hold, and the figures 17 and 300 in the head. Columns and `Look` have hide controls. Gain: the space across 1440 carries facts. Loss: it changes the list, not only the side job. **Owner grant: yes.**
 
 ## Critique
 
-⚠️ DEGRADED: single-context (no sub-agent tool). Score 30 of 40. The detector found 0 issues.
+⚠️ DEGRADED: single-context (no sub-agent tool). Score 33 of 40. The detector found 0 issues.
 
-Fixed:
+Fixed in this round:
 
-- The question over the box was cut by the job's head.
-- Let a box go had no way to show its cost.
-- A moved section stayed in the box.
-- A new section had no name field.
-- The orders answer overran its button.
-- The Hold reasons sat under `Esc`.
-- The fetch needed two presses.
-- The bench had no Stop button while a fetch ran.
-- A keyboard press lost the focus.
+- A card visited from the 300 was written over row 14.
+- A press on another row, or an arrow, dragged the open job away.
+- A held card had no mouse way back.
+- The orders answer could be read once only.
+- Delete sat partly where Free had been pressed.
+- One-row strips covered one row and a slice of the next.
+- The 17 tiles, the rows, the order price and the line colours disagreed.
+- The box sections showed slivers of card faces.
+- The copies strip cut its tiles; tiles stretched or clipped in upward and bench jobs.
+- Your price took letters; a hold word carried to the next row.
 
 Open:
 
-- The `...` view holds 8 controls in one line.
+- The other-ways strip holds 8 controls in one line.
 - Order tiles do not open an order.
 - No help screen lists the keys.
 
@@ -60,4 +62,4 @@ Open:
 
 1. Should New orders fetch on the press, or open first and wait for a second press?
 2. Is moving a section an act that cannot be taken back?
-3. Is the 300-card box map worth covering the rows above?
+3. Is the 300-card box map worth two more rows?
