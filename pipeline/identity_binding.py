@@ -183,7 +183,7 @@ def claim_corrected(
         if captured_at and isinstance(at, str) and at < captured_at:
             continue
         changed = event.get("changed") if event.get("event") == CORRECTED else None
-        if isinstance(changed, Mapping) and set(changed) - {"note"}:
+        if isinstance(changed, Mapping) and set(changed):
             return True
     return False
 
