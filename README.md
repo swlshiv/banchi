@@ -13,8 +13,8 @@ reaches no real store ([`docs/specs/demo.md`](docs/specs/demo.md)).
 
 ## Quick start
 
-You need `make`, `git`, and the Python and Node.js versions that CI pins in
-[`checks.yml`](.github/workflows/checks.yml).
+You need `make`, `git`, and the Python and Node.js versions that
+[`.tool-versions`](.tool-versions) pins for CI.
 
 ```sh
 git clone https://github.com/swlshiv/banchi.git banchi

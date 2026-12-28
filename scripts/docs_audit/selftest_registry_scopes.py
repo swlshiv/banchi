@@ -540,7 +540,7 @@ def _fake_action(run_dir: Path) -> None:
 def _draft_split_cases(ok, run_dir: Path) -> None:
     """`touched` only picks and waits for no job, so its check exists from the start of the run. The
     shared merge tool reads the test runners by name (claude-settings `merge/merge_host.py`,
-    `DRAFT_TEST_JOB`), and no edited test file starts no runner."""
+    `DRAFT_TEST_JOB`), and a draft with no edited test file still starts one, which runs no test."""
     text = _DRAFT_WORKFLOW.read_text(encoding="utf-8")
     touched, parts = _job_block(text, "touched"), _job_block(text, "parts")
     ok(not re.search(r"(?m)^    needs:", touched), "the job `touched` needs no job", touched)
@@ -549,8 +549,8 @@ def _draft_split_cases(ok, run_dir: Path) -> None:
        "the name of the job `parts` starts with `run (ubuntu`", str(names))
     ok("\n      parts: ${{ steps.count.outputs.parts }}\n" in touched,
        "`touched` hands on the count from its step `count`", touched)
-    skip = "    if: ${{ github.event.pull_request.draft && needs.touched.outputs.parts != '[]' }}"
-    ok(skip in parts.splitlines(), "the job `parts` is skipped for a count of `[]`", parts)
+    ok("    if: ${{ github.event.pull_request.draft }}" in parts.splitlines(),
+       "the job `parts` runs on every draft", parts)
     ok("        shard: ${{ fromJSON(needs.touched.outputs.parts) }}" in parts.splitlines(),
        "the job `parts` starts one runner per counted part", parts)
 
@@ -560,7 +560,7 @@ def _draft_split_cases(ok, run_dir: Path) -> None:
         return
     _fake_action(run_dir)
     for name, label, paths, wanted in (
-        ("zero", "with no edited test file the count is `[]`", ["docs/notes/x.md"], "[]"),
+        ("zero", "with no edited test file the count starts one part", ["docs/notes/x.md"], "[1]"),
         ("one", "control: one edited test file counts one part", ["scripts/janitor-selftest.sh"], "[1]"),
         ("three", "control: a harness module and both kinds of self-test count three parts",
          ["harness/tests/t7_x.py", "scripts/serve-selftest.py", "scripts/janitor-selftest.sh"], "[1, 2, 3]"),

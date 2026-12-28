@@ -30,7 +30,7 @@ env:
 jobs:
   # THE PICK, WHICH RUNS NO TEST. It needs nothing, so a check named `touched` exists from the start of the run: the merge tool
   # reads that name, and each `run (ubuntu, ...)` check. `shards` is one string of spec paths per browser runner, and `parts`
-  # numbers the runners of the `parts` job: one per edited file the profile picks, three at most. `[]` starts none.
+  # numbers the runners of the `parts` job: one per edited file the profile picks, at least one and three at most.
   touched:
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -54,6 +54,7 @@ jobs:
         run: python3 scripts/browser-scope.py draft-shards
 
       # The count comes from the action's own pick in the claude-settings download, so it covers each kind of file the profile picks.
+      # A runner with no file runs no test and stays green. On a `batch-` head the parts start and pick nothing.
       - name: Count the runners for the edited unit files, harness modules and script self-tests
         id: count
         run: |
@@ -69,7 +70,7 @@ jobs:
 
           files = action.mutate_shared._changed_files(".", "HEAD^1", "HEAD")
           picked = action.picked_suites(".", action.mutate_guard.REPLAY_PROFILES["banchi"], files)[1]
-          line = "parts=" + json.dumps(list(range(1, min(len(picked), 3) + 1)))
+          line = "parts=" + json.dumps(list(range(1, max(1, min(len(picked), 3)) + 1)))
           print(line)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(line + "\n")
@@ -80,7 +81,7 @@ jobs:
   parts:
     name: run (ubuntu, ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: [touched]
-    if: ${{ github.event.pull_request.draft && needs.touched.outputs.parts != '[]' }}
+    if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -100,11 +101,11 @@ jobs:
       # would be no folder to save.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: '3.12'
+          python-version-file: .tool-versions
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
+          node-version-file: .tool-versions
 
       # Some harness checks commit inside their own temp repositories, and a runner has no identity by default.
       - name: Identify git
@@ -198,7 +199,7 @@ jobs:
               lines.extend([said, ""] + [f"- `{path}`" for path in found] + [""])
 
           block("Unit files, harness modules and script self-tests", "the `run (ubuntu, i of n)` jobs", os.environ["TOUCHED"], modules,
-                "None picked, so the `run (ubuntu, i of n)` jobs did not run, and this run proves no unit file, no harness module "
+                "None picked, so the `run (ubuntu, i of n)` jobs ran no test, and this run proves no unit file, no harness module "
                 "and no script self-test.")
           block("Browser specs", "the `browser` jobs", os.environ["BROWSER"], specs,
                 "None edited, so no browser runner started." if os.environ["PICK"] == "success"
