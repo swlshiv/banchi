@@ -375,6 +375,10 @@
 @container bn-page (max-width: 899px) {
   .send-act .send-press.send-press-wide { line-height: var(--bn-lh-tight); }
   .send-act .send-press .send-press-takes { display: none; }
+  /* Above a phone two lines stand inside one control height, under 768 too, where the phone's taller padding reaches. */
+  @media (min-width: 640px) {
+    .send-act .send-press.send-press-wide { padding-block: var(--bn-0-5); }
+  }
 }
 
 /* THE LINE THAT NAMES EVERY PRICE THE PRESS CHANGES: its sentence, its toggle at the end of the same row, and a list that
