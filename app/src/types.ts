@@ -3061,6 +3061,9 @@ export type RunSummary = {
    *  a long time ago etc. it's confusing."* Absent or false is the ordinary case and reads
    *  exactly as it always did. */
   box_former?: boolean | null
+  /** With `box_former`: the run still finds its cards by photograph where they stand now, so it needs no
+   *  Rebind. Sent by the worklist's roster and the single-run read, not by the run list. */
+  followed?: boolean
   started_by?: string | null
   /** A child process is still driving this run.
    *
@@ -3171,11 +3174,13 @@ export type RunMatchProblem = { code: string; message: string; step: 'fetch' | '
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
  *  was retired as an empty slot, so there is nothing to join. `cut_off` comes with `ran` true: the
- *  join was stopped by a signal, so no problem is recorded and the run still waits. */
+ *  join was stopped by a signal, so no problem is recorded and the run still waits. `not_recorded`
+ *  comes with `ran` true too: the join recorded nothing, its `problem` says why, and the run's match
+ *  record is left as it was. */
 export type RunMatchAnswer = {
   ran: boolean
   ok?: boolean
-  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join' | 'cut_off'
+  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join' | 'cut_off' | 'not_recorded'
   problem?: RunMatchProblem
   summary: RunSummary
 }

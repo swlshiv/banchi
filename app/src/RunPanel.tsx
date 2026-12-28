@@ -471,13 +471,18 @@ type StepOut = {
   readonly counts: JoinPreviewCounts | null
 }
 
+type Answered = { readonly ok: boolean; readonly differences?: boolean; readonly sentence?: string | null }
+
+/** A press that answered `ok` with a sentence of its own ran and recorded nothing. */
+const recordedNothing = (preview: boolean, out: Answered) => !preview && out.ok && (out.sentence ?? null) !== null
+
 /** A step's answer in two words, after its title. */
-const stepVerdict = (out: { readonly ok: boolean; readonly differences?: boolean }) =>
-  out.differences === true ? 'found differences' : out.ok ? 'finished' : 'refused'
+const stepVerdict = (preview: boolean, out: Answered) =>
+  out.differences === true ? 'found differences' : recordedNothing(preview, out) ? 'not recorded' : out.ok ? 'finished' : 'refused'
 
 /** The title of a step's answer. A preview writes nothing, so it never takes the step's own name. */
-const answerTitle = (step: Command, preview: boolean, out: { readonly ok: boolean; readonly differences?: boolean }) =>
-  `${preview ? 'Preview' : TITLES[step]} ${stepVerdict(out)}`
+const answerTitle = (step: Command, preview: boolean, out: Answered) =>
+  `${preview ? 'Preview' : TITLES[step]} ${stepVerdict(preview, out)}`
 
 /** What a preview found, under the names the joined run's own figures take. */
 function previewSaid(counts: JoinPreviewCounts | null): string {
@@ -672,6 +677,9 @@ const noAnswerSaid = (detail: RunDetail) =>
   `No ${(detail.usage.output_tokens ?? 0) > 0 ? 'usable ' : ''}answer came back for ${theseCards(cardsSent(detail) ?? 2)}.`
 
 const cardsOf = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
+
+/** How many cards of a run a press of Join Again would take up, as its row and its Match line say it. */
+const waitsSaid = (n: number) => `${cardsOf(n)} ${n === 1 ? 'waits' : 'wait'} for Join Again`
 
 /** Whether the server knows that no card of this run still waits for a read: a later one took them all. */
 const noneWaits = (detail: RunDetail) => detail.to_identify != null && detail.to_identify.length === 0
@@ -1236,6 +1244,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
       const answer = await afterWrite(() => matchAgain(openRun))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
+      /* The join ran and recorded nothing, and the server says why. */
+      else if (answer.reason === 'not_recorded') {
+        const body = openRunNow.current === openRun ? answer.problem?.message : ranElsewhere(openRun)
+        toast({ kind: 'status', title: 'Match not recorded', body, ttlMs: 8000 })
+      }
       /* Another tab or a price refresh holds this run's match, so this press took nothing. */
       else if (answer.reason === 'running') {
         /* A second press is answered in the first one's place. */
@@ -1485,15 +1498,16 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         setStepOut({ step, ok, console: said, preview, differences, sentence, counts })
         setOpenStep(step)
       }
+      const unrecorded = recordedNothing(result.dry_run, result)
       toast({
-        kind: differences ? 'status' : result.ok ? 'ok' : 'refusal',
+        kind: differences || unrecorded ? 'status' : result.ok ? 'ok' : 'refusal',
         title: answerTitle(step, result.dry_run, result),
         body: !here
           ? ranElsewhere(run)
           : differences || result.ok
             ? 'The answer is in the step below.'
             : 'The step below says why.',
-        ttlMs: result.ok ? 4000 : 8000,
+        ttlMs: result.ok && !unrecorded ? 4000 : 8000,
       })
     },
     [ranElsewhere],
@@ -1631,11 +1645,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               </>
             ) : null}
           </span>
-          {row.join_again ? (
-            <span className="run-row-waits">
-              {`${cardsOf(row.join_again)} ${row.join_again === 1 ? 'waits' : 'wait'} for Join Again`}
-            </span>
-          ) : null}
+          {row.join_again ? <span className="run-row-waits">{waitsSaid(row.join_again)}</span> : null}
         </span>
         {/* After the facts, so a screen reader hears the whole name before the stage. */}
         <span className="run-row-side">
@@ -1704,8 +1714,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         return withMore(st === 'done' ? readSaid(detail) : 'Reads each card from its photo')
       }
       case 'join':
-        if (st === 'done')
-          return `${count(detail.counts.skus)} products, ${count(toReview)} to review`
+        if (st === 'done') {
+          const waiting = detail.join_again ? `, ${waitsSaid(detail.join_again)}` : ''
+          return `${count(detail.counts.skus)} products, ${count(toReview)} to review${waiting}`
+        }
         if (st === 'current') return 'Matches each card to its TCGplayer product'
         return 'After identify'
       case 'emit':
@@ -1733,11 +1745,16 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const troubleFor = (keys: readonly BusyKey[]) =>
     trouble !== null && keys.includes(trouble.key) ? banner(trouble.failure, () => setTrouble(null)) : null
 
-  const result = (cmd: Command) =>
-    stepOut === null || stepOut.step !== cmd ? null : (
+  const result = (cmd: Command) => {
+    if (stepOut === null || stepOut.step !== cmd) return null
+    const unrecorded = recordedNothing(stepOut.preview, stepOut)
+    return (
       <div className={`run-result${stepOut.ok || stepOut.differences ? '' : ' run-result-refused'}`}>
         <div className="run-result-head">
-          <Pill tone={stepOut.differences ? 'warn' : stepOut.ok ? 'ok' : 'danger'} icon={stepOut.ok ? 'check' : 'alert'}>
+          <Pill
+            tone={stepOut.differences || unrecorded ? 'warn' : stepOut.ok ? 'ok' : 'danger'}
+            icon={stepOut.ok && !unrecorded ? 'check' : 'alert'}
+          >
             {answerTitle(cmd, stepOut.preview, stepOut)}
           </Pill>
           <IconButton size="sm" icon="x" label="Dismiss" onClick={() => setStepOut(null)} />
@@ -1746,6 +1763,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         <LogWell text={stepOut.console} label={`What ${TITLES[cmd]} printed`} />
       </div>
     )
+  }
 
   /* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the server's own words behind the
      disclosure, and one door. */
@@ -1919,11 +1937,13 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 {runBoxList(detail) === null ? null : <p className="runs-detail-boxes bn-fs-sm bn-ink-2">{runBoxList(detail)}</p>}
               </div>
               <div className="runs-detail-side">
-                {/* D145's repair, offered ONLY where the store can no longer join this run —
-                    a drawer reused since (`detail.box_former`). It is a press, not a route
-                    change (D313): the sheet opens over this same header. */}
-                {detail.box_former === true ? (
-                  <Button size="sm" variant="default" onClick={() => setRescueOpen(true)}>
+                {/* D145's repair, offered ONLY where the store can no longer join this run:
+                    its drawer is gone (`detail.box_former`) and its cards are not found by
+                    photograph either (`detail.followed`). The row standing in does not say
+                    the second, so the press waits for the run's own answer. It is a press,
+                    not a route change (D313): the sheet opens over this same header. */}
+                {detail.box_former === true && detail.followed !== true ? (
+                  <Button size="sm" variant="default" disabled={loading} onClick={() => setRescueOpen(true)}>
                     Rebind
                   </Button>
                 ) : null}

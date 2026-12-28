@@ -16,14 +16,14 @@
  * more: a match that itself takes the server down must not be asked round and round.
  *
  * AN ASK THAT GOT NO ANSWER IS ASKED AGAIN, after `ASK_AGAIN_MS` and within the same three. Until then the run is
- * not "Matching": nothing runs.
+ * not "Matching": nothing runs. So is one whose join recorded nothing (`not_recorded`): the run still waits.
  *
  * AN ASK ANSWERED `running` TOOK NOTHING: another tab or a price refresh holds that run's match.
  * It stays a match that is out, and is asked again until nothing holds it. That ask says how the
  * match ended, or takes it. */
 
 import { describeFailure, gotNoAnswer, matchRun, onServerBoot } from './server'
-import type { RunSummary } from './types'
+import type { RunMatchAnswer, RunSummary } from './types'
 
 const MAX_ASKS = 3
 const asked = new Set<string>()
@@ -43,6 +43,11 @@ const failed = new Map<string, { readonly code: string; readonly message: string
 export const matchFailure = (run: string) => failed.get(run) ?? null
 
 const CUT_OFF = { code: 'cut_off', message: 'The match stopped before it finished.' }
+
+/** What to keep against a run whose ask matched nothing and recorded nothing on it, else null: a restart killed
+ *  the join, or the join recorded nothing. */
+const nothingRecorded = (answer: RunMatchAnswer) =>
+  answer.reason === 'cut_off' ? CUT_OFF : answer.reason === 'not_recorded' ? (answer.problem ?? null) : null
 
 /* THE MATCHES THIS SITTING HAS OUT, whichever screen asked, so a screen that mounts meanwhile still waits for them. */
 let out = 0
@@ -80,7 +85,8 @@ export function matchAgain(run: string) {
   return whileMatching(async () => {
     try {
       const answer = await matchRun(run, true)
-      if (answer.reason === 'cut_off') failed.set(run, CUT_OFF)
+      const unsaid = nothingRecorded(answer)
+      if (unsaid !== null) failed.set(run, unsaid)
       return answer
     } catch (err) {
       failed.set(run, describeFailure(err))
@@ -110,11 +116,11 @@ const MATCHES_AT_ONCE = 3
 async function askOne(row: RunSummary): Promise<'held' | 'lost' | 'answered'> {
   failed.delete(row.run)
   try {
-    const reason = (await matchRun(row.run)).reason
-    if (reason === 'running') return 'held'
-    /* A restart killed the join: nothing matched and nothing was recorded. */
-    if (reason === 'cut_off') {
-      failed.set(row.run, CUT_OFF)
+    const answer = await matchRun(row.run)
+    if (answer.reason === 'running') return 'held'
+    const unsaid = nothingRecorded(answer)
+    if (unsaid !== null) {
+      failed.set(row.run, unsaid)
       return 'lost'
     }
   } catch (err) {

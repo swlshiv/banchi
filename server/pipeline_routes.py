@@ -3498,6 +3498,13 @@ def do_pipeline_run(name: str) -> dict:
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
+    # A RUN THAT STILL FINDS ITS CARDS BY PHOTOGRAPH NEEDS NO REBIND, and a press there can write a second run.
+    # Read only for a departed drawer, and here rather than in the list, which is polled on a read budget.
+    if body["box_former"]:
+        try:
+            body["followed"] = _follows_its_cards(directory, Store().read())
+        except Exception as exc:  # noqa: BLE001 - a store that will not read costs the flag, never the run
+            files.log_cause("followed run", exc)
     # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two screens say
     # one number. Absent where the store cannot be read: the page draws the last join's.
     if body["joined"] and names:
@@ -4958,6 +4965,8 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             and _follows_its_cards(entry, snapshot)
         )
         if follows:
+            # Said on the row, so its chip does not read "Box deleted" for a run that still sends.
+            summary["followed"] = True
             reads.followed.add(entry.name)
             # THE LEDGER BELOW COUNTS COPIES OFF THESE POSITIONS, so they are re-addressed here
             # and not only on the per-run route: the screen's count has to be the send's.
@@ -9750,10 +9759,11 @@ def _prices_refresh_steps(
     trouble: List[str] = []
     for name, found in fetched.items():
         result = do_pipeline_step(name, "join", {"fetched": found})
-        if result["ok"]:
+        # A `sentence` beside `ok` is a join that recorded nothing, so it is not counted as joined.
+        if result["ok"] and not result.get("sentence"):
             joined += 1
         else:
-            trouble.append((result["console"].strip().splitlines() or [""])[-1])
+            trouble.append(result.get("sentence") or (result["console"].strip().splitlines() or [""])[-1])
     # RUNS WAITING AT PHASE JOIN are priced by the press that already joins them, which fetches or
     # reuses the game's export. A run whose last try left a problem is NOT tried again here (`do_run_match`
     # answers `problem_stands`, one fetch a day, D104): it stays waiting for its own "retry" press. That
@@ -11770,6 +11780,17 @@ def _match_locked(name: str, directory: Path, payload: dict, open_read: bool) ->
             "console": result["console"],
             "summary": _summary(directory),
         }
+    if result.get("sentence"):
+        # THE JOIN RECORDED NOTHING: cards were added to the run while it ran. It refused nothing, so the run's
+        # match record stays as it was and a later call joins again. The answer still says why it did not match.
+        return {
+            "ran": True,
+            "ok": False,
+            "reason": "not_recorded",
+            "problem": {"code": "match_not_recorded", "message": result["sentence"], "step": "join"},
+            "console": result["console"],
+            "summary": _summary(directory),
+        }
     _write_match(directory, {"at": at, "problem": None, "fetched": fetched})
     return {"ran": True, "ok": True, "console": result["console"], "summary": _summary(directory)}
 
@@ -11899,9 +11920,11 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
 
     code, text = _run_sync(argv, STEP_TIMEOUT_S)
     text, counts = _split_counts(text)
+    # A join can exit 0 and record nothing (`cli/cmd_join.py` `record_join`).
+    recorded = cmd_join.ADDED_MID_JOIN not in text
     # A JOIN THAT WORKED ENDS WHAT STOPPED THE AUTOMATIC MATCH, whoever pressed it. A run whose read is
     # still open stays on that step, so its record is all that says the cards were not matched.
-    if step == "join" and code == 0 and not payload.get("dry_run") and (_read_match(directory) or {}).get("problem"):
+    if step == "join" and code == 0 and recorded and not payload.get("dry_run") and (_read_match(directory) or {}).get("problem"):
         _write_match(directory, {"at": clock.now_iso(), "problem": None})
     # THE RUN PANEL CUTS A LONG LINE OFF, so a join the price file stopped says it short there.
     # The command keeps its whole message for a terminal. `sentence` is that line, which the panel draws in
@@ -11918,7 +11941,7 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
                 text = sentence = cmd_prices.SETTING_JOIN_LINE if setting else cmd_prices.UNREADABLE_JOIN_LINE
         elif run_resolve.NO_EXPORT_RECORDED in text:
             sentence = run_resolve.NO_EXPORT_LINE
-    elif step == "join" and not payload.get("dry_run") and cmd_join.ADDED_MID_JOIN in text:
+    elif step == "join" and not payload.get("dry_run") and not recorded:
         sentence = cmd_join.NOT_RECORDED_LINE
     return {
         "ok": code == 0,

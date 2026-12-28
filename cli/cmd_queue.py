@@ -37,7 +37,8 @@ NOTHING_TO_WRITE = "nothing to write — every open entry already reads the way 
 
 
 def _recorded_exports(root: Optional[Path] = None) -> "List[Tuple[str, Path]]":
-    """Every export the JOINED runs recorded, oldest first, deduped by path.
+    """Every export the JOINED runs recorded, oldest first, deduped by path. A recorded file that is no longer
+    there is listed too, so the caller can tell a lost file from a store with no joined run.
 
     OLDEST FIRST BECAUSE `catalogs_from` LETS THE LAST FILE WIN. A game two runs both
     recorded an export for answers off the freshest reading, which is D87's rule applied to
@@ -78,8 +79,7 @@ def _recorded_exports(root: Optional[Path] = None) -> "List[Tuple[str, Path]]":
             path = Path(str(raw))
             if not path.is_absolute():
                 path = files.home() / path
-            if path.is_file():
-                found.append((str(block.get("mtime") or ""), path))
+            found.append((str(block.get("mtime") or ""), path))
     found.sort()
     seen: set = set()
     out: "List[Tuple[str, Path]]" = []
@@ -132,16 +132,17 @@ def refresh(args, say) -> int:
         chose = "named on the command line"
     else:
         recorded = _recorded_exports()
-        paths = [path for _, path in recorded]
+        paths = [path for _, path in recorded if path.is_file()]
         chose = "recorded by the joined runs, newest per game"
         if not paths:
             say("")
             say("no export to resolve against.")
-            say(
-                "    Every open entry was queued by a join, and a join records the export it "
-                "used — so an empty list here means no run in this checkout has been joined. "
-                "Name one with `--export <file.csv>`."
+            why = (
+                "The joined runs recorded export files, and none of them is where it was saved."
+                if recorded
+                else "A join records the export it used, and no run in this checkout has been joined."
             )
+            say(f"    {why} Name one with `--export <file.csv>`.")
             _say_unread(args, say)
             return 1
 

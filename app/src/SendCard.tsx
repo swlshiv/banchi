@@ -396,7 +396,8 @@ function JoinFirst({
       /* The whole of what the join printed: a refusal's cause stands above its closing line. */
       setSaid({ detail: result.console?.trim() })
       setNext(result.matched === undefined ? null : result)
-      setState(result.ok ? 'joined' : 'refused')
+      /* A `sentence` beside `ok` is a join that recorded nothing, so the batch is not said to be joined. */
+      setState(result.ok && !result.sentence ? 'joined' : 'refused')
       if (result.ok) onJoined()
     } catch (err) {
       const failure = describeFailure(err)
