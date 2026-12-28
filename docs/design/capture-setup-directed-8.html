@@ -72,7 +72,8 @@ svg.i{flex:none;display:block}
 .nav[aria-current]{background:var(--bn-nav-tint-2);color:var(--bn-nav-accent-2)}
 .nav[aria-current]::before{content:'';position:absolute;left:-12px;top:8px;bottom:8px;width:3px;border-radius:2px;background:currentColor}
 .navgap{height:var(--bn-4)}
-.rail .foot{margin-top:auto;font-size:var(--bn-fs-md);color:var(--bn-ink-3);text-align:center;line-height:1.3}
+.rail .foot{margin-top:auto;font-size:var(--bn-fs-md);color:var(--bn-ink-3);text-align:center;line-height:1.3;cursor:default}
+.rail .foot small{display:block;font-size:var(--bn-fs-md);margin-top:var(--bn-2)}
 
 /* ---- kit.css: buttons, tags, keys, fields ---- */
 .bn-btn{--btn-h:var(--bn-control-h);position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--bn-2);height:var(--btn-h);padding:0 var(--bn-4);border-radius:var(--bn-r);border:1px solid transparent;font-size:var(--bn-fs-md);font-weight:600;line-height:1;white-space:nowrap;background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);transition:background-color var(--bn-t-fast) var(--bn-ease);user-select:none}
@@ -99,6 +100,7 @@ svg.i{flex:none;display:block}
 .bn-pill-ok,:root[data-theme='dark'] .bn-pill-ok{background:var(--bn-ok-tint);color:var(--bn-pill-ink-ok)}
 .bn-input{width:100%;min-height:var(--bn-control-h);padding:0 var(--bn-3);border-radius:var(--bn-r);border:1px solid var(--bn-field-edge);background:var(--bn-surface);color:var(--bn-ink);font-size:var(--bn-fs-md)}
 .bn-input::placeholder{color:var(--bn-ink-3)}
+.bn-input:disabled{opacity:.45}
 .bn-input:focus-visible{outline:none;border-color:var(--bn-accent);box-shadow:0 0 0 3px var(--bn-accent-tint-2)}
 .bn-panel{background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1);min-width:0;padding:var(--in);display:flex;flex-direction:column;gap:var(--in)}
 .bn-label{font-size:var(--bn-fs-md);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--bn-ink-3);white-space:nowrap}
@@ -106,7 +108,7 @@ svg.i{flex:none;display:block}
 .ph .end{margin-left:auto}
 
 /* ---- the page: one title row, then three columns that fill the window ---- */
-.page{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--out);padding:var(--bn-3) var(--bn-6) var(--out);height:100vh;min-height:860px;--left-w:320px;--right-w:clamp(360px,26vw,400px)}
+.page{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--out);padding:var(--bn-3) var(--bn-6) var(--out);height:100vh;min-height:900px;--left-w:clamp(312px,23.3vw,336px);--right-w:clamp(392px,28.4vw,408px)}
 .top{flex:none;display:grid;grid-template-columns:var(--left-w) minmax(0,1fr);column-gap:var(--out);align-items:center;height:44px}
 .title{display:flex;align-items:center;gap:var(--bn-3);font:800 var(--bn-fs-3xl)/1.1 var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap}
 .title svg{color:var(--bn-ink-3)}
@@ -130,8 +132,9 @@ svg.i{flex:none;display:block}
 /* the bar never wraps: it gives up its hint first, then its fact */
 .bar .say{display:contents}
 @container (max-width:860px){ .page:not(.narrow) .bar .hint{display:none} }
-.said{flex:none;margin:calc(var(--in) - var(--out)) 0 0 calc(var(--left-w) + var(--out));display:flex;gap:var(--bn-4);align-items:baseline;flex-wrap:wrap;padding:var(--bn-2) var(--bn-3);border-radius:var(--bn-r);background:var(--bn-surface);box-shadow:var(--bn-shadow-1);font-size:var(--bn-fs-md);color:var(--bn-ink-2)}
-.said code{font-family:var(--bn-font-mono);color:var(--bn-ink-3)}
+.bar.open .say{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:var(--bn-0-5);overflow:hidden}
+.bar.open .words{font-size:var(--bn-fs-base);font-weight:600;line-height:1.15;white-space:nowrap}
+.bar.open code{font:500 var(--bn-fs-md)/1.15 var(--bn-font-mono);color:var(--bn-ink-2);white-space:nowrap}
 @keyframes drop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @keyframes come{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -146,15 +149,18 @@ button.arow:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--bn-line-strong
 .arow .v.none{color:var(--bn-ink-3)}
 .arow.asks{background:var(--bn-accent-tint);box-shadow:inset 0 0 0 2px var(--bn-accent)}
 .arow.asks .k,.arow.asks .v.none{color:var(--bn-ink)}
-.arow.card{min-height:56px;background:transparent}
-.arow.card .v{font-size:var(--bn-fs-5xl);line-height:1;letter-spacing:-.03em}
+.arow.card{min-height:96px;background:transparent}
+.arow.card .v{font-size:88px;line-height:1;letter-spacing:-.04em;margin-left:-4px}
+.arow.card .v.long{font-size:64px}
 .arow.card.held .v{color:var(--bn-ink-3)}
-.arow.card .v.none{font-size:var(--bn-fs-3xl)}
+.arow.card .v.none{font-size:var(--bn-fs-4xl);margin-left:0}
 .textb{font-size:var(--bn-fs-md);font-weight:700;color:var(--bn-accent);height:var(--bn-control-h-sm);padding:0 var(--bn-1-5);border-radius:var(--bn-r-sm)}
 .textb:hover{background:var(--bn-accent-tint)}
 
-.asksec{display:flex;flex-direction:column;gap:var(--in);padding:var(--in);border-radius:var(--bn-r);background:var(--bn-accent-tint);box-shadow:inset 0 0 0 2px var(--bn-accent)}
-.asksec .q{display:flex;align-items:center;justify-content:space-between;font:800 var(--bn-fs-xl)/1.2 var(--bn-font-display);padding:0 var(--bn-1)}
+/* the question stands where the section and the number would: same height, so nothing moves at the answer */
+.asksec{height:148px;flex:none;display:flex;flex-direction:column;justify-content:space-between;gap:var(--in);padding:var(--in);border-radius:var(--bn-r);background:var(--bn-accent-tint);box-shadow:inset 0 0 0 2px var(--bn-accent)}
+.asksec .q{flex:1;display:flex;align-items:center;justify-content:space-between;font:800 var(--bn-fs-3xl)/1.1 var(--bn-font-display);letter-spacing:-.02em;padding:0 var(--bn-1) 0 var(--bn-2)}
+.asksec .two .bn-btn{--btn-h:52px;font-size:var(--bn-fs-base)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:var(--in)}
 .two .bn-btn{padding:0 var(--bn-1);gap:var(--bn-1-5)}
 
@@ -165,27 +171,43 @@ button.arow:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--bn-line-strong
 .opt[aria-pressed='true']{font-weight:700;background:var(--bn-accent-tint);box-shadow:inset 0 0 0 1px var(--bn-accent)}
 .opt.hi,.opt:focus-visible{outline:2px solid var(--bn-accent);outline-offset:-2px}
 .opt .n{margin-left:auto;font-size:var(--bn-fs-md);color:var(--bn-ink-2);font-variant-numeric:tabular-nums}
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--bn-1)}
+.grid2 .opt{justify-content:center;background:var(--well)}
+.grid2 .opt[aria-pressed='true']{background:var(--bn-accent-tint)}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--bn-1)}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--bn-1)}
 .grid4 .bn-input{grid-column:span 2;min-height:32px}
 .grid3 .opt,.grid4 .opt,.grid5 .opt{justify-content:center;padding:0 var(--bn-1);background:var(--well)}
 .grid3 .opt[aria-pressed='true'],.grid4 .opt[aria-pressed='true'],.grid5 .opt[aria-pressed='true']{background:var(--bn-accent-tint)}
 .grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--bn-1)}
-.grid5 .opt{flex-direction:column;gap:0;min-height:44px;line-height:1.15}
+.grid5 .opt{flex-direction:column;gap:0;min-height:48px;line-height:1.15}
 .grid5 .opt b{font:800 var(--bn-fs-xl)/1.1 var(--bn-font-display)}
-.grid5 .opt span{font-size:var(--bn-fs-md);font-weight:500;color:var(--bn-ink-3)}
+.grid5 .opt span{font-size:var(--bn-fs-md);font-weight:500;color:var(--bn-ink-3);letter-spacing:-.01em;white-space:nowrap}
+.boxlist{gap:var(--bn-0-5);max-height:172px;overflow-y:auto}
+.boxlist .opt{min-height:27px;flex:none}
+#boxq{min-height:32px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--in)}
 .pair .bn-btn{padding:0 var(--bn-1);font-size:var(--bn-fs-md);gap:var(--bn-1-5)}
 
-/* ---- Stack and Rig: every row in the first view ---- */
-.claims{gap:var(--bn-1)}
-.crow{display:grid;grid-template-columns:20px 68px minmax(0,1fr);align-items:center;column-gap:var(--bn-2);min-height:32px;padding:0 var(--bn-1);border-radius:var(--bn-r-sm);white-space:nowrap}
+/* ---- the column: the next card, the claims, the foot. It fills the window, so no bare gap is left ---- */
+.next{flex:none;height:calc(356px + clamp(0px,100vh - 900px,36px))}
+.next .bn-btn-xl{flex:none;height:calc(52px + clamp(0px,100vh - 900px,36px))}
+.next .pair{margin-top:auto}
+.pair.one{grid-template-columns:1fr}
+.claimsbox{flex:1 1 0px;min-height:0;display:flex;flex-direction:column;gap:var(--out)}
+.claims{flex:1 1 184px;min-height:0;gap:var(--bn-1)}
+.claims.long{flex-basis:384px}
+.claims .ph{flex:none}
+.crow{flex:1 0 32px;display:grid;grid-template-columns:20px 68px minmax(0,1fr);align-items:center;column-gap:var(--bn-2);padding:0 var(--bn-1);border-radius:var(--bn-r-sm);white-space:nowrap}
+.claims.opened .crow{flex:0 0 32px}
 .crow .n{font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-2)}
 button.crow{width:100%;text-align:left}
 button.crow:hover{background:var(--bn-hover)}
 .crow .val{justify-self:end;display:flex;align-items:center;gap:var(--bn-1-5);font-size:var(--bn-fs-base);font-weight:600}
 .crow .val svg{color:var(--bn-ink-3)}
 .crow .val.q{color:var(--bn-ink-3);font-weight:500}
+.crow .val.warn,.crow .val.warn svg{color:var(--bn-warn);font-weight:700}
+.crow .val small{font-size:var(--bn-fs-md);font-weight:600}
 .bn-seg{justify-self:end;display:inline-flex;gap:var(--bn-0-5);padding:var(--bn-0-5);border-radius:var(--bn-r);background:var(--bn-surface-2)}
 .bn-seg-item{height:28px;min-width:32px;padding:0 var(--bn-2);border-radius:var(--bn-r-sm);font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
 .bn-seg-item:hover{color:var(--bn-ink)}
@@ -193,6 +215,31 @@ button.crow:hover{background:var(--bn-hover)}
 /* Chosen is a state, not a press: a tint, so the solid accent stays on what he presses. */
 :root[data-theme='dark'] .bn-seg-item[aria-pressed='true']{background:color-mix(in srgb,var(--bn-accent) 20%,var(--bn-surface-2));color:var(--bn-ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bn-accent) 55%,transparent)}
 .claims .inline{padding:0 var(--bn-1) var(--bn-1)}
+/* Background Match has no key: its name takes the name and value columns, the switch ends the row */
+.crow.match{grid-template-columns:20px minmax(0,1fr) auto}
+.crow.match .n{grid-column:2}
+.sw{justify-self:end;display:flex;align-items:center;gap:var(--bn-2);font-size:var(--bn-fs-base);font-weight:600}
+.sw i{display:block;width:34px;height:20px;border-radius:10px;background:var(--bn-surface-2);box-shadow:inset 0 0 0 1px var(--bn-field-edge);position:relative}
+.sw i::after{content:'';position:absolute;width:12px;height:12px;left:4px;top:4px;border-radius:50%;background:var(--bn-ink-3);transition:left var(--bn-t-fast) var(--bn-ease)}
+[aria-checked='true'] .sw i{background:var(--bn-accent-tint-2);box-shadow:inset 0 0 0 1px var(--bn-accent)}
+[aria-checked='true'] .sw i::after{left:18px;background:var(--bn-accent)}
+[aria-checked='false'] .sw{color:var(--bn-ink-3)}
+.gridcol{display:grid;grid-auto-flow:column;grid-template-columns:auto auto;justify-content:stretch;gap:var(--bn-1)}
+.gridcol .opt{padding:0 var(--bn-2);background:var(--well);min-height:28px;font-size:var(--bn-fs-md)}
+.gridcol .opt[aria-pressed='true']{background:var(--bn-accent-tint)}
+.claims.long .gridcol{flex:1}
+.foot-row{flex:none;display:grid;grid-template-columns:112px minmax(0,1fr);gap:var(--in)}
+.foot-row .bn-btn:first-child:last-child{grid-column:1 / -1}
+
+/* a window shorter than the drawn one: the number and the rows give up the height, nothing is cut */
+@media (max-height:899px){
+  .page:not(.narrow){min-height:844px}
+  .arow.card,.lplace .arow.card{min-height:72px}
+  .arow.card .v{font-size:64px}
+  .page:not(.narrow) .next{height:336px}
+  .grid5 .opt{min-height:42px}
+  .crow{flex-basis:30px}
+}
 
 /* ---- the camera. A stop colors its frame, never the picture ---- */
 .stage{min-height:0;min-width:0;display:flex;flex-direction:column;border-radius:var(--bn-r-xl);overflow:hidden;color:var(--bn-stage-ink);background:radial-gradient(120% 70% at 50% -10%,var(--bn-stage-bg-2),var(--bn-stage-bg) 75%);box-shadow:0 0 0 1px color-mix(in srgb,var(--bn-stage-ink) 10%,transparent),var(--bn-shadow-1)}
@@ -203,10 +250,12 @@ button.crow:hover{background:var(--bn-hover)}
 button.lamp{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bn-stage-ink) 28%,transparent)}
 button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transparent)}
 .lamp .bn-kbd{background:transparent;border-color:color-mix(in srgb,var(--bn-stage-ink) 32%,transparent);color:var(--bn-stage-ink)}
+.stage{container-type:inline-size}
+@container (max-width:470px){ .stage-head .bn-kbd{display:none} .meter i{width:40px!important} }
 .meter{margin-left:auto;display:flex;align-items:center;gap:var(--bn-2);font-size:var(--bn-fs-md);color:color-mix(in srgb,var(--bn-stage-ink) 68%,transparent)}
 .meter i{display:block;width:72px;height:6px;border-radius:3px;background:color-mix(in srgb,var(--bn-stage-ink) 16%,transparent);position:relative;overflow:hidden}
 .meter i::after{content:'';position:absolute;inset:0 var(--fill,40%) 0 0;background:var(--bn-stage-ok)}
-.viewfinder{flex:1;min-height:0;display:grid;padding:var(--bn-1) var(--bn-4) var(--bn-2)}
+.viewfinder{flex:1;min-height:0;display:grid;padding:var(--bn-1) var(--bn-4) var(--bn-4)}
 .viewport{container-type:size;min-height:0;display:grid;place-items:center}
 .frame{width:min(calc(100cqh*9/16),100cqw);aspect-ratio:9/16;border-radius:var(--bn-r-lg);background:var(--bn-stage-bg);box-shadow:0 0 0 1px color-mix(in srgb,var(--bn-stage-ink) 14%,transparent);position:relative;display:grid;place-items:center}
 .frame .shot{width:92%;border-radius:3.6% / 2.6%}
@@ -220,9 +269,10 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .frame.watch .corner{border-color:var(--bn-stage-ok)}
 .frame.halt{box-shadow:0 0 0 4px var(--bn-stage-danger)}
 .frame.look{box-shadow:0 0 0 4px var(--bn-stage-warn)}
-:root[data-theme='dark'] .frame.halt{box-shadow:0 0 0 4px var(--bn-danger)}
-:root[data-theme='dark'] .frame.look{box-shadow:0 0 0 4px var(--bn-warn)}
 .frame.halt .corner,.frame.look .corner{display:none}
+:root[data-theme='dark'] .frame.watch{box-shadow:0 0 0 2px var(--bn-stage-ok),0 0 56px -8px color-mix(in srgb,var(--bn-stage-ok) 55%,transparent)}
+:root[data-theme='dark'] .frame.halt{box-shadow:0 0 0 4px var(--bn-danger),0 0 64px -6px color-mix(in srgb,var(--bn-danger) 75%,transparent)}
+:root[data-theme='dark'] .frame.look{box-shadow:0 0 0 4px var(--bn-warn),0 0 64px -6px color-mix(in srgb,var(--bn-warn) 65%,transparent)}
 .note{display:flex;flex-direction:column;align-items:center;gap:var(--bn-4)}
 .glyph{width:64px;height:64px;border-radius:var(--bn-r-xl);display:grid;place-items:center;background:color-mix(in srgb,var(--bn-stage-ink) 8%,transparent)}
 .note p{font:700 var(--bn-fs-xl)/1.2 var(--bn-font-display)}
@@ -236,36 +286,47 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .tune .acts .bn-btn{background:color-mix(in srgb,var(--bn-stage-ink) 10%,transparent);color:var(--bn-stage-ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bn-stage-ink) 24%,transparent)}
 .tune .acts span{margin-right:var(--bn-2);white-space:nowrap}
 
-/* ---- the right column: counts, the saved card, the cards before it ---- */
-.counts{gap:0;padding:var(--in) var(--bn-3)}
-.cnt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;min-height:24px;white-space:nowrap}
-.cnt span{font-size:var(--bn-fs-md);color:var(--bn-ink-3)}
-.cnt b{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display);font-variant-numeric:tabular-nums;text-align:right}
-.cnt.bad span,.cnt.bad b{color:var(--bn-danger);font-weight:800}
-.cnt.fine b{color:var(--bn-pill-ink-ok)}
-.lastbody{display:grid;grid-template-columns:168px minmax(0,1fr);gap:var(--bn-3)}
+/* ---- the right column: the saved card, level with the next card; then the sitting ---- */
+.lastpanel{flex:none}
+.lastbody{display:grid;grid-template-columns:176px minmax(0,1fr);grid-template-areas:'pic place' 'act act';gap:var(--in) var(--bn-3)}
 .lastbody.new,.tiles li.new,.inline.new,.tune.new{animation:come var(--bn-t) var(--bn-ease) backwards}
-.lpic{display:block;width:100%;aspect-ratio:330/461;border-radius:var(--bn-r);overflow:hidden;cursor:zoom-in}
+.lastbody.new .lpic{animation:landed 900ms var(--bn-ease)}
+@keyframes landed{0%{box-shadow:0 0 0 4px var(--bn-ok),0 0 40px var(--bn-ok)}100%{box-shadow:0 0 0 0 transparent,0 0 0 transparent}}
+.lpic{grid-area:pic;display:block;width:100%;aspect-ratio:330/461;border-radius:var(--bn-r);overflow:hidden;cursor:zoom-in;align-self:start}
 .lpic img{display:block;width:100%;height:100%;object-fit:contain}
 .lpic.will-go{box-shadow:0 0 0 3px var(--bn-danger)}
 .lpic.will-go img{opacity:.45}
-.lside{display:flex;flex-direction:column;gap:var(--in);min-width:0}
-.lside .arow{grid-template-columns:52px minmax(0,1fr);min-height:32px;padding:0 0 0 var(--bn-1);background:transparent}
-.lside .arow.card{min-height:52px}
-.meta{display:flex;flex-wrap:wrap;gap:var(--bn-1);padding:0 var(--bn-1)}
-.acts-row{display:flex;gap:var(--in);align-items:center;margin-top:auto}
-.acts-row .bn-btn{flex:1}
-.acts-row .bn-icon-btn{width:var(--bn-control-h);height:var(--bn-control-h);box-shadow:var(--bn-btn-shadow);border-radius:var(--bn-r)}
-.lastbody.zoom{grid-template-columns:minmax(0,1fr)}
-.lastbody.zoom .lpic{cursor:zoom-out}
-.empty{display:grid;grid-template-columns:168px minmax(0,1fr);gap:var(--bn-3);align-items:center}
-.empty i{display:block;aspect-ratio:330/461;border-radius:var(--bn-r);border:1.5px dashed var(--bn-line-strong)}
-.empty p{font:700 var(--bn-fs-lg)/1.3 var(--bn-font-display);color:var(--bn-ink-3)}
+.lpic.blank{cursor:default;border:1.5px dashed var(--bn-line-strong)}
+.lplace{grid-area:place;display:flex;flex-direction:column;gap:var(--in);min-width:0;position:relative}
+.lplace .arow{grid-template-columns:56px minmax(0,1fr);background:transparent;padding:0 0 0 var(--bn-1)}
+.meta{display:flex;flex-wrap:nowrap;gap:var(--bn-1);padding:0 var(--bn-1);min-height:22px}
+.acts-row{grid-area:act;display:flex;gap:var(--in);align-items:center}
+.acts-row .bn-input{flex:1;min-width:0}
+.acts-row .bn-icon-btn{width:var(--bn-control-h);height:var(--bn-control-h);box-shadow:var(--bn-btn-shadow);border-radius:var(--bn-r);flex:none}
+.acts-row .bn-icon-btn:disabled{opacity:.45}
+/* a larger photo grows downward: the place keeps its line and Undo stays above the picture */
+.lastpanel.zoom{flex:1;min-height:0}
+.zoom .lastbody{flex:1;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:'place' 'act' 'pic'}
+.zoom .lpic{cursor:zoom-out;justify-self:center;height:100%;width:auto;max-width:100%;min-height:0}
+.zoom .lplace .meta{position:absolute;right:0;bottom:var(--bn-4)}
+
+.sitting{flex:1;min-height:0}
+.counts{gap:0;padding:var(--in) var(--bn-3)}
+.sitting .cnts{flex:none;padding:0 var(--bn-1) var(--in);border-bottom:1px solid var(--bn-line)}
+.cnt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;min-height:24px;white-space:nowrap}
+.cnt span{font-size:var(--bn-fs-md);color:var(--bn-ink-3)}
+.cnt b{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display);font-variant-numeric:tabular-nums;text-align:right}
+.cnt b.q{color:var(--bn-ink-3)}
+.cnt.bad span,.cnt.bad b{color:var(--bn-danger);font-weight:800}
+.cnt.bad b{font-size:var(--bn-fs-2xl);line-height:1.1}
+.cnt.fine b{color:var(--bn-pill-ink-ok)}
 
 .recent{flex:1;min-height:0}
-.recent .rows{flex:1;min-height:0;container-type:size}
+.recent .rows,.sitting .rows{flex:1;min-height:0;container-type:size}
 .tiles{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-content:start;gap:var(--in);--rowh:calc((100cqw - 24px)/4*461/330 + 22px);height:max(var(--rowh),calc(round(down,100cqh + 8px,var(--rowh) + 8px) - 8px));overflow:hidden}
-.tiles li{display:flex;flex-direction:column;height:var(--rowh)}
+.tiles li{display:flex;flex-direction:column;height:var(--rowh);scroll-snap-align:start}
+.all .tiles{overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none}
+.sitting.all .ph .bn-pill{margin-left:auto}
 .pic{display:block;width:100%;aspect-ratio:330/461;border-radius:var(--bn-r-sm);overflow:hidden}
 .pic img{display:block;width:100%;height:100%;object-fit:contain}
 .pic.will-go{box-shadow:0 0 0 3px var(--bn-danger)}
@@ -273,28 +334,25 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .cap{display:flex;align-items:center;justify-content:space-between;height:22px;padding-left:var(--bn-0-5)}
 .cap .bn-icon-btn{width:24px;height:22px}
 .cap b{font:800 var(--bn-fs-xl)/1 var(--bn-font-display);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.tiles li.divider{grid-column:1 / -1;height:auto;flex-direction:row;align-items:center;gap:var(--bn-2);font-size:var(--bn-fs-md);font-weight:700;color:var(--bn-ink-2)}
-.tiles li.divider::after{content:'';flex:1;height:1px;background:var(--bn-line-strong)}
-.recent.all{flex:none}
-.recent.all .rows{flex:none;container-type:inline-size}
-.recent.all .tiles{height:auto}
+/* a section starts on a divider card, the size of a card, as it does in the box */
+.divc .pic{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--bn-1);background:var(--well);box-shadow:inset 0 0 0 1.5px var(--bn-line-strong)}
+.divc .pic span{font-size:var(--bn-fs-md);font-weight:600;color:var(--bn-ink-3);white-space:nowrap}
+.divc .pic b{font:800 var(--bn-fs-4xl)/1 var(--bn-font-display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .ghost i{display:block;aspect-ratio:330/461;border-radius:var(--bn-r-sm);border:1.5px dashed var(--bn-line-strong)}
-.ghost::after{content:'';width:24px;height:8px;margin-top:7px;border-radius:var(--bn-r-sm);background:var(--bn-line-strong)}
-.review{flex:none;margin-top:auto}
 
 .scrim{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bn-stage-bg) 68%,transparent)}
 .dialog{width:440px;max-width:calc(100vw - 32px);padding:var(--bn-5);border-radius:var(--bn-r-xl);background:var(--bn-surface);box-shadow:var(--bn-shadow-3);display:grid;grid-template-columns:96px minmax(0,1fr);gap:var(--bn-4)}
+.dialog.plain{grid-template-columns:minmax(0,1fr)}
 .dialog h2{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display)}
 .dialog .where{font-size:var(--bn-fs-base);font-weight:700;color:var(--bn-ink-2)}
 .dialog p{font-size:var(--bn-fs-base);color:var(--bn-ink-2);margin-top:var(--bn-2)}
 .dialog .foot{grid-column:1 / -1;display:flex;justify-content:flex-end;gap:var(--bn-2)}
 
-/* ---- 820: the column beside the camera, then the cards already shot ---- */
+/* ---- 820: the column beside the camera, then the saved card and the sitting ---- */
 .page.narrow{height:auto;min-height:100vh;padding:var(--bn-3) var(--out) var(--out);--left-w:300px}
-.narrow .top{grid-template-columns:auto minmax(0,1fr)}
+.narrow .top{grid-template-columns:auto minmax(0,1fr);column-gap:var(--bn-3)}
 .narrow .title svg{display:none}
 .narrow .title{font-size:var(--bn-fs-2xl)}
-.narrow .top{column-gap:var(--bn-3)}
 .narrow .bar{gap:var(--bn-2);padding-right:var(--bn-1)}
 .narrow .bar .what{font-size:var(--bn-fs-lg);padding:0 var(--bn-3);gap:var(--bn-1-5)}
 /* at 820 the fact stands over what to do, inside the same slim bar */
@@ -305,23 +363,35 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .narrow .bar .bn-btn{padding:0 var(--bn-2)}
 .narrow .bar .bn-kbd,.narrow .stage-head .bn-kbd{display:none}
 .narrow .bar .more{padding:0 var(--bn-1)}
+.narrow .bar.open .what{font-size:0;gap:0}
+.narrow .bar.open .words{font-size:var(--bn-fs-md);white-space:normal}
+.narrow .bar.open code{display:none}
 .narrow .meter i{width:40px}
-.mid{flex:none;display:grid;grid-template-columns:var(--left-w) minmax(0,1fr);grid-template-rows:minmax(calc(100vh - 88px),auto);column-gap:var(--out);min-height:760px}
-.below{display:grid;grid-template-columns:var(--left-w) minmax(0,1fr);column-gap:var(--out);align-items:start}
-.below{row-gap:var(--out)}
+.narrow .crow{grid-template-columns:20px 60px minmax(0,1fr)}
+.narrow .crow.match{grid-template-columns:20px minmax(0,1fr) auto}
+.narrow .bn-seg-item{padding:0 var(--bn-1-5)}
+.mid{flex:none;display:grid;grid-template-columns:var(--left-w) minmax(0,1fr);grid-template-rows:minmax(calc(100vh - 88px),auto);column-gap:var(--out);min-height:812px}
+.below{display:grid;grid-template-columns:408px minmax(0,1fr);gap:var(--out);align-items:stretch}
 .below .recent{grid-column:1 / -1}
 .below .recent .rows{container-type:inline-size;flex:none}
 .below .tiles{--rowh:auto;height:auto;grid-template-columns:repeat(8,minmax(0,1fr))}
 .below .tiles li{height:auto}
 .below .tiles li:nth-child(n+17){display:none}
 .below .recent.all .tiles li{display:flex}
-.narrow .said{margin-left:0}
+.below .counts{padding:var(--in) var(--bn-4)}
+.below .counts .cnt{flex:1;align-items:center}
+.below .counts .cnt + .cnt{border-top:1px solid var(--bn-line)}
+.below .counts .cnt span{font-size:var(--bn-fs-lg)}
+.below .counts .cnt b{font-size:var(--bn-fs-4xl)}
+.below .lastpanel.zoom{grid-column:1 / -1}
+.below .zoom .lpic{height:auto;width:100%;max-width:364px}
 html[data-fixed] .app{width:820px}
 @media (min-height:1100px){ .mid{grid-template-rows:minmax(calc(100vh - 384px),auto)} }
 
 /* ---- every stop, for the builder ---- */
 .sheet{display:flex;flex-direction:column;gap:var(--in);padding:var(--bn-4) var(--bn-6)}
 .sheet h2{font:800 var(--bn-fs-xl)/1.3 var(--bn-font-display);margin-block:var(--bn-2)}
+.sheet .who{font-size:var(--bn-fs-md);color:var(--bn-ink-3)}
 .sheet .row{display:grid;grid-template-columns:200px 1000px;gap:var(--bn-3);align-items:center}
 .sheet .row > span{font:500 var(--bn-fs-md)/1.3 var(--bn-font-mono);color:var(--bn-ink-3)}
 </style>
@@ -333,7 +403,7 @@ html[data-fixed] .app{width:820px}
 </div>
 <script src="real-cards/inventory.js"></script>
 <script>
-const ICONS={camera:"M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",play:"M6 4l14 8-14 8z",pause:"M7 4h4v16H7z M13 4h4v16h-4z",box:"M21 8l-9-4-9 4v9l9 4 9-4z M3 8l9 4 9-4 M12 12v9",divider:"M4 12h16 M8 4v4 M8 16v4 M16 4v4 M16 16v4",chevronDown:"M6 9l6 6 6-6",chevronRight:"M9 6l6 6-6 6",chevronUp:"M6 15l6-6 6 6",alert:"M12 3l10 18H2z M12 10v5 M12 18h.01",layers:"M12 2.6l9 5 -9 5 -9 -5z M3 12.6l9 5 9 -5 M3 16.6l9 5 9 -5",tag:"M3.4 12V4h8l9 9 -8 8z M7.9 8.5h0.01",eye:"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",trash:"M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3",settings:"M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",home:"M3 11l9-8 9 8v10H3z M9 21v-6h6v6",inbox:"M3 13l3-8h12l3 8v6H3z M3 13h5l2 3h4l2-3h5",cart:"M3 4h2l2.4 11h11l2-8H6.2 M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z M18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",truck:"M3 5.6h11v10H3z M14 9.6h4l3 3v3h-7z M7 18.6a2 2 0 1 0 0 -4 2 2 0 0 0 0 4z M17 18.6a2 2 0 1 0 0 -4 2 2 0 0 0 0 4z",dollar:"M12 2v20 M17 6.5H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6",qr:"M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h2v2h-2z M18 14h2v2h-2z M14 18h2v2h-2z M18 18h2v2h-2z",hand:"M8.9 11.6V5.6a1.5 1.5 0 0 1 3 0v6 M11.9 10.6V4.6a1.5 1.5 0 0 1 3 0v7 M14.9 11.6V6.6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1 -6 6h-1a6 6 0 0 1 -5 -2.7L3.9 14.1a1.6 1.6 0 0 1 2.5 -2L8.9 14.6",search:"M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4",sun:"M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4",moon:"M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"};
+const ICONS={camera:"M4 8h3l2-3h6l2 3h3v11H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",cameraOff:"M4 4l16 16 M9 5h6l2 3h3v10 M16.5 19H4V8h3.5 M10 10.5a4 4 0 0 0 5 5",play:"M6 4l14 8-14 8z",pause:"M7 4h4v16H7z M13 4h4v16h-4z",box:"M21 8l-9-4-9 4v9l9 4 9-4z M3 8l9 4 9-4 M12 12v9",divider:"M4 12h16 M8 4v4 M8 16v4 M16 4v4 M16 16v4",chevronDown:"M6 9l6 6 6-6",chevronRight:"M9 6l6 6-6 6",chevronUp:"M6 15l6-6 6 6",alert:"M12 3l10 18H2z M12 10v5 M12 18h.01",layers:"M12 2.6l9 5 -9 5 -9 -5z M3 12.6l9 5 9 -5 M3 16.6l9 5 9 -5",tag:"M3.4 12V4h8l9 9 -8 8z M7.9 8.5h0.01",eye:"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",trash:"M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3",settings:"M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",home:"M3 11l9-8 9 8v10H3z M9 21v-6h6v6",inbox:"M3 13l3-8h12l3 8v6H3z M3 13h5l2 3h4l2-3h5",cart:"M3 4h2l2.4 11h11l2-8H6.2 M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z M18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",truck:"M3 5.6h11v10H3z M14 9.6h4l3 3v3h-7z M7 18.6a2 2 0 1 0 0 -4 2 2 0 0 0 0 4z M17 18.6a2 2 0 1 0 0 -4 2 2 0 0 0 0 4z",dollar:"M12 2v20 M17 6.5H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6",qr:"M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h2v2h-2z M18 14h2v2h-2z M14 18h2v2h-2z M18 18h2v2h-2z",hand:"M8.9 11.6V5.6a1.5 1.5 0 0 1 3 0v6 M11.9 10.6V4.6a1.5 1.5 0 0 1 3 0v7 M14.9 11.6V6.6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1 -6 6h-1a6 6 0 0 1 -5 -2.7L3.9 14.1a1.6 1.6 0 0 1 2.5 -2L8.9 14.6",search:"M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4",sun:"M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4",moon:"M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"};
 const icon=(n,s=16)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 const kbd=k=>`<kbd class="bn-kbd">${k}</kbd>`;
 
@@ -365,6 +435,10 @@ const PRESETS={
   ask:{sitting:SHOT,askNew:true},
   stall:{sitting:SHOT,dealer:'dealing',stop:'stall'},
   'no-box':{box:null,sec:null,camera:false,motion:false,dealer:'none'},
+  cleared:{box:null,sec:null,wasCleared:true},
+  clear:{dialog:'clear'},
+  zoom:{sitting:SHOT,dealer:'dealing',zoom:true},
+  all:{sitting:SHOT,dealer:'dealing',all:true},
   stops:{sitting:SHOT}
 };
 
@@ -401,21 +475,29 @@ const STOPS={
   image:['image_required, image_invalid, image_not_jpeg','danger','Bad Picture',SAFE,'Check the camera feed',['Resume'],'','image_invalid'],
   large:['image_too_large','danger','Photo Too Large',SAFE,'Lower the camera size',['Resume'],'','image_too_large'],
   server:['server_error','danger','Server Fault',SAFE,'Wait, then resume',['Resume'],'If it repeats, restart the app on the Mac.','server_error'],
-  stall:['card never settled','warn','1 Card Passed','Not saved','Feed it again',['Done'],'No photo was taken.',''],
-  passed:['passed cards, under any stop','danger','2 Cards Passed','Not saved','Feed them again',['Resume'],'',''],
+  stall:['card never settled','warn','1 Card Passed',SAFE,'Feed it again',['Done'],'No photo was taken.',''],
+  passed:['passed cards, under any stop','danger','2 Cards Passed',SAFE,'Feed them again',['Resume'],'',''],
   empty:['empty stand','warn','Stand Read Empty','Card {n} not taken','Clear the stand',['Re-baseline'],'The baseline was likely taken with something on the stand.',''],
   carried:['unconfirmed before a reload','warn','1 Card Unconfirmed',SAFE,'Capture that card again',['Done'],'',''],
 };
 /* A held photo shuts the presses that move where cards go (CaptureScreen.tsx refuseWhileSaving). */
 const HELD=['unsaved','disk','cannot'];
 const SECTION_STOPS=['expired','gone','respaced'];
-/* One card is known not to be saved: the count says so until it is. */
+/* The dispenser's own stops: the bar holds their press, so the column does not draw a second one. */
+const DEALER_STOPS=['dealend','silent','fault'];
+/* A card is missing: Gaps says how many until it is taken. */
 const LOSES=['unsaved','disk','cannot','expired','gone','respaced','owed','busy','store','down','origin','passed','empty','stall'];
-/* Of those, the ones where no photo was made. */
-const NOT_TAKEN=['expired','gone','respaced','owed','passed','empty','stall'];
 /* A stop that halts captures. The dispenser's own stops and a passed card do not. */
 const soft=['dealend','silent','fault','stall','empty','carried'];
 
+/* Games, their rarities, finishes and set codes: pipeline/games.py. export_needs_hint marks the one that needs a Set Hint. */
+const GAMES={
+  'Riftbound':{sets:['UNL','SFD','OGN','VEN'],rarity:['Common','Uncommon','Rare','Epic','Showcase','Promo'],finish:['Normal','Foil']},
+  'Pokémon':{needs:true,sets:['ME01','SV09','SV05'],rarity:['Common','Uncommon','Rare','Holo Rare','Double Rare','Radiant Rare','ACE SPEC Rare','Illustration Rare','Ultra Rare','Special Illustration Rare','Hyper Rare','Secret Rare','Rainbow Rare'],finish:['Normal','Holo','Reverse']},
+  'One Piece':{sets:['OP09','OP10','OP11'],rarity:['Common','Uncommon','Rare','Super Rare','Secret Rare','TR','Leader','PR','DON!!'],finish:['Normal','Foil']},
+  'Misc':{sets:[],rarity:[],finish:[]},
+};
+const DEFAULT_GAME='Pokémon';
 
 let was={top:null,open:null,tune:false,first:true};
 let S, stateName='ready', shown=null, byKey=false, noteTimer=0;
@@ -430,14 +512,15 @@ function load(){
   const p=PRESETS[stateName];
   const boxes=STOCK.boxes.map(b=>({name:b.name,counts:b.sections.map(s=>s.cards)}));
   boxes[HOME].counts[PICK-1]-=SHOT;   /* before the sitting */
-  S=Object.assign({box:HOME,sec:PICK,camera:true,motion:true,paused:false,dealer:'idle',stop:null,detail:false,open:null,askNew:false,tune:false,dialog:null,all:false,zoom:false,note:'',
-    claims:{Game:'Riftbound','Set Hint':'UNL',Rarity:'None',Finish:'Foil',Camera:'Cam Link 4K',Rotation:'90°'}},p,{boxes,cards:[]});
+  S=Object.assign({box:HOME,sec:PICK,camera:true,motion:true,paused:false,dealer:'idle',stop:null,detail:false,open:null,askNew:false,tune:false,dialog:null,all:false,zoom:false,match:true,note:'',before:null,
+    claims:{Game:'Riftbound','Set Hint':'UNL',Rarity:[],Finish:['Foil'],Camera:'Cam Link 4K',Rotation:'90°'}},p,{boxes,cards:[]});
   const asked=S.sec; if(p.sitting){S.sec=PICK; for(let i=0;i<p.sitting;i++)save(true); S.sec=asked;}
-  S.matched=Math.max(0,S.cards.length-2);
+  if(p.wasCleared){ S.box=HOME; S.sec=PICK; clearSetup(); }
   if(h.get('d')==='1')S.detail=true;
   if(h.get('o'))S.open=h.get('o');
   if(h.get('a')==='1')S.all=true;
-  if(S.stop&&!soft.includes(S.stop)&&S.motion){}
+  if(h.get('z')==='1')S.zoom=true;
+  if(h.get('g')&&GAMES[h.get('g')]){ pickGame(h.get('g')); S.claims['Set Hint']=h.get('h')||''; }
   shown=null; was.first=true; document.activeElement?.blur?.(); shape(); render();
 }
 function shape(){
@@ -449,7 +532,7 @@ const isNarrow=()=>document.documentElement.hasAttribute('data-narrow');
 
 /* ---- what is true now ---- */
 const boxNow=()=>S.box===null?null:S.boxes[S.box];
-const secNow=()=>typeof S.sec==='number'?S.sec:null;
+const secNow=()=>boxNow()&&typeof S.sec==='number'?S.sec:null;
 const nextNo=()=>boxNow()&&secNow()?boxNow().counts[S.sec-1]+1:null;
 const newest=()=>S.cards[S.cards.length-1];
 /* The number of the card at the camera, when the section is still unanswered: the one after the last saved. */
@@ -457,7 +540,10 @@ const atCamera=()=>nextNo()??(boxNow()?boxNow().counts[PICK-1]+1:1);
 const halts=()=>!!S.stop&&!soft.includes(S.stop);
 /* An owed card is taken by the very press its bar asks for. */
 const canShoot=()=>!!(S.box!==null&&S.camera&&secNow()&&(!halts()||S.stop==='owed'));
+/* Whether the machine is looking for a card. Nothing that says so is drawn when it is not. */
+const watching=()=>!!(S.camera&&S.motion&&!S.paused&&!halts()&&S.box!==null&&secNow()&&S.dealer!=='none');
 const fill=t=>t.replace('{n}',atCamera()).replace('{last}',newest()?.n??0);
+const count=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 
 function rail(){
   const n=(i,g,on,label)=>`<span class="nav ${g}" ${on?'aria-current="page"':''} title="${label}">${icon(i,18)}</span>`;
@@ -468,7 +554,7 @@ function rail(){
     n('cart','g3',0,'Orders')+n('truck','g3',0,'Shipping')+n('dollar','g3',0,'Sales')+'<span class="navgap"></span>'+
     n('box','g4',0,'Inventory')+n('qr','g4',0,'Codes')+n('layers','g4',0,'Slabs')+'<span class="navgap"></span>'+
     n('hand','',0,'Cards to Pull')+n('search','',0,'Go To')+n(dark?'sun':'moon','',0,'Theme')+
-    `<span class="foot">Sample<br>data</span>`;
+    `<span class="foot" title="Designer kind: directed. Direction: finish the page that stands, keep its idea.">Sample<br>data<small>Directed</small></span>`;
 }
 
 /* ---- the slim bar ---- */
@@ -480,16 +566,18 @@ function bar(key,opts={}){
     return `<button class="bn-btn ${first?'bn-btn-primary':''}" data-act="stop:${a}" data-fk="stop:${a}" ${first&&!opts.sheet?'data-first':''}>${label}${hintKey}</button>`;
   }).join('');
   const det=STOPS[key][6]||STOPS[key][7]?`<button class="more" data-act="detail" data-fk="detail" aria-expanded="${!!opts.open}">${icon('chevronRight',14)}Details</button>`:'';
-  return `<div class="bar ${tone==='warn'?'warn':''} ${opts.enter?'enter':''}" role="alert"><span class="what">${icon('alert',20)}${fill(what)}</span><span class="say"><span class="fact">${fill(fact)}</span><span class="hint">${fill(hint)}</span></span><span class="acts">${det}${presses}</span></div>`;
+  /* Details swaps the sentence for the server's words and code, in the same bar. */
+  const said=opts.open?`<span class="words">${STOPS[key][6]}</span><code>${STOPS[key][7]}</code>`:`<span class="fact">${fill(fact)}</span><span class="hint">${fill(hint)}</span>`;
+  return `<div class="bar ${tone==='warn'?'warn':''} ${opts.enter?'enter':''} ${opts.open?'open':''}" role="alert"><span class="what">${icon('alert',20)}${fill(what)}</span><span class="say">${said}</span><span class="acts">${det}${presses}</span></div>`;
 }
 function topRow(){
   const b=S.stop?bar(S.stop,{open:S.detail,enter:!was.first&&shown!==S.stop}):'';
-  const said=S.stop&&S.detail&&(STOPS[S.stop][6]||STOPS[S.stop][7])?`<div class="said">${STOPS[S.stop][6]?`<span>${STOPS[S.stop][6]}</span>`:''}${STOPS[S.stop][7]?`<code>${STOPS[S.stop][7]}</code>`:''}</div>`:'';
-  return `<header class="top"><h1 class="title">${icon('camera',24)}Capture</h1><div class="slot">${b}</div></header>${said}`;
+  return `<header class="top"><h1 class="title">${icon('camera',24)}Capture</h1><div class="slot">${b}</div></header>`;
 }
 
-/* ---- the column: the next card's address, then what runs the rig ---- */
+/* ---- the column: the next card's place, then what runs the rig ---- */
 const chev=()=>icon('chevronDown',14);
+const numClass=n=>String(n).length>2?'long':'';
 function boxRow(){
   const b=boxNow();
   return `<button class="arow ${b?'':'asks'}" data-act="open:box" data-fk="box" aria-expanded="${S.open==='box'}">
@@ -497,145 +585,212 @@ function boxRow(){
 }
 function boxList(){
   return `<div class="inline" role="dialog" aria-label="Box"><input class="bn-input" id="boxq" data-fk="boxq" data-auto autocomplete="off" placeholder="Box name or number" aria-label="Box name or number">
-    ${S.boxes.map((b,i)=>`<button class="opt ${i===(S.box??0)?'hi':''}" tabindex="-1" aria-pressed="${S.box===i}" data-act="box:${i}"><span>${b.name}</span><span class="n">${b.counts.reduce((a,c)=>a+c,0)}</span></button>`).join('')}</div>`;
+    <div class="inline boxlist">${S.boxes.map((b,i)=>`<button class="opt ${i===(S.box??0)?'hi':''}" tabindex="-1" aria-pressed="${S.box===i}" data-act="box:${i}"><span>${b.name}</span><span class="n">${b.counts.reduce((a,c)=>a+c,0)}</span></button>`).join('')}</div></div>`;
 }
 function sectionRow(){
   const b=boxNow();
-  if(S.sec==='ask'&&!S.stop){
-    return `<div class="asksec"><div class="q">Which Section?<button class="bn-icon-btn" data-act="open:section" data-fk="section" aria-label="All sections">${chev()}</button></div>
-      <div class="two"><button class="bn-btn bn-btn-primary" data-act="keep" data-fk="keep" data-ask>Keep Section ${PICK}${kbd('↵')}</button><button class="bn-btn" data-act="last" data-fk="last">Last Section${kbd(']')}</button></div></div>`;
-  }
-  const v=secNow()?`<span class="v">${S.sec}<small>of ${b.counts.length}</small></span>`:`<span class="v none">${b?'—':'Locked'}</span>`;
+  const v=secNow()?`<span class="v">${S.sec}<small>of ${b.counts.length}</small></span>`:`<span class="v none">—</span>`;
   return `<button class="arow ${S.sec==='ask'?'asks':''}" data-act="open:section" data-fk="section" ${b?'':'disabled'} aria-expanded="${S.open==='section'}">
     <span class="k">Section</span>${v}<span class="e">${kbd('[')}${kbd(']')}${chev()}</span></button>`;
 }
+/* Today's section list (CaptureScreen.tsx, the Section OpenField): the far end says back, the near end front, the rest their count. */
 function sectionList(){
-  const c=boxNow().counts;
-  return `<div class="inline grid5" role="listbox" aria-label="Section">${c.map((n,i)=>`<button class="opt" data-num="${i+1}" data-fk="sec:${i+1}" ${(secNow()??c.length)===i+1?'data-auto':''} aria-pressed="${S.sec===i+1}" data-act="sec:${i+1}" title="${n} cards"><b>${i+1}</b><span>${n}</span></button>`).join('')}</div>`;
+  const c=boxNow().counts, at=S.sec==='ask'?PICK:secNow()??c.length;
+  return `<div class="inline grid5" role="listbox" aria-label="Section">${c.map((n,i)=>`<button class="opt" data-num="${i+1}" data-fk="sec:${i+1}" ${at===i+1?'data-auto':''} aria-pressed="${S.sec===i+1}" data-act="sec:${i+1}"><b>${i+1}</b><span>${i===0?'back':i===c.length-1?'front':count(n,'card')}</span></button>`).join('')}</div>`;
 }
 function cardRow(){
   const no=nextNo();
   const ask=S.askNew?`<button class="textb" data-act="notnow" data-fk="notnow">Not Now</button>`:'';
-  return `<div class="arow card ${halts()?'held':''}" role="status"><span class="k">Card</span><span class="v ${no?'':'none'}">${no??'—'}</span><span class="e">${ask}</span></div>`;
+  return `<div class="arow card ${halts()?'held':''}" role="status"><span class="k">Card</span><span class="v ${no?numClass(no):'none'}">${no??'—'}</span><span class="e">${ask}</span></div>`;
 }
-function nextPanel(){
-  const d={none:['play','Connect Dispenser','connect'],idle:['play','Start Dispenser','start'],dealing:['pause','Stop Dispenser','stopd']}[S.dealer];
-  /* The dispenser starts only when a capture could, in motion (CaptureScreen.tsx dealerReason). While a bar
-     stands, its press is the one way on. */
+function askBlock(){
+  return `<div class="asksec"><div class="q">Which Section?<button class="bn-icon-btn" data-act="open:section" data-fk="section" aria-label="All sections" aria-expanded="false">${chev()}</button></div>
+    <div class="two"><button class="bn-btn bn-btn-primary" data-act="keep" data-fk="keep" data-ask>Keep Section ${PICK}${kbd('↵')}</button><button class="bn-btn" data-act="last" data-fk="last">Last Section${kbd(']')}</button></div></div>`;
+}
+function dealerRow(){
+  const d={none:['','Connect Dispenser','connect'],idle:['play','Start Dispenser','start'],dealing:['pause','Stop Dispenser','stopd']}[S.dealer];
+  /* The dispenser starts only when a capture could, in motion (CaptureScreen.tsx dealerReason). Under its own
+     stop the bar holds the press, so none is drawn here. */
+  const inBar=DEALER_STOPS.includes(S.stop);
   const dOff=S.dealer==='idle'&&(!!S.stop||!canShoot()||!S.motion);
   const canDivide=S.box!==null&&secNow()&&!HELD.includes(S.stop);
+  return `<div class="pair ${inBar?'one':''}">${inBar?'':`<button class="bn-btn bn-btn-lg" data-act="${d[2]}" data-fk="dealer" ${dOff?'disabled':''}>${d[0]?icon(d[0]):''}${d[1]}</button>`}
+    <button class="bn-btn bn-btn-lg ${S.askNew?'bn-btn-tint':''}" data-act="divide" data-fk="divide" ${canDivide?'':'disabled'}>${S.askNew?'':icon('divider')}New Section${S.askNew?'?':''}${kbd('S')}</button></div>`;
+}
+function nextPanel(){
   const head=`<div class="ph"><span class="bn-label">Next Card</span></div>`;
-  if(S.open==='box') return `<section class="bn-panel" aria-label="Next card">${head}${boxRow()}${boxList()}</section>`;
-  const middle=S.open==='section'?sectionList():`${cardRow()}
-    <button class="bn-btn ${S.stop?'':'bn-btn-primary'} bn-btn-xl bn-btn-block" data-act="capture" data-fk="capture" ${canShoot()&&S.stop!=='owed'?'':'disabled'}>${icon('camera',18)}Capture${kbd('C')}</button>`;
-  return `<section class="bn-panel" aria-label="Next card">${head}${boxRow()}${sectionRow()}${middle}
-    <div class="pair"><button class="bn-btn bn-btn-lg" data-act="${d[2]}" data-fk="dealer" ${dOff?'disabled':''}>${icon(d[0])}${d[1]}</button>
-    <button class="bn-btn bn-btn-lg ${S.askNew?'bn-btn-tint':''}" data-act="divide" data-fk="divide" ${canDivide?'':'disabled'}>${S.askNew?'':icon('divider')}New Section${S.askNew?'?':''}${kbd('S')}</button></div>
-  </section>`;
+  const panel=inner=>`<section class="bn-panel next" aria-label="Next card">${head}${boxRow()}${inner}</section>`;
+  if(S.open==='box') return panel(boxList()+dealerRow());
+  const shoot=`<button class="bn-btn ${S.stop||!canShoot()?'':'bn-btn-primary'} bn-btn-xl bn-btn-block" data-act="capture" data-fk="capture" ${canShoot()&&S.stop!=='owed'?'':'disabled'}>${icon('camera',18)}Capture${kbd('C')}</button>`;
+  const asking=S.sec==='ask'&&!S.stop&&S.box!==null;
+  const middle=S.open==='section'?sectionRow()+sectionList():asking?askBlock()+shoot:sectionRow()+cardRow()+shoot;
+  return panel(middle+dealerRow());
 }
 
-const OPTIONS={Game:['Riftbound','Pokémon','Magic'],'Set Hint':['UNL','SFD','OGN','VEN','ME01','None'],Rarity:['None','Common','Uncommon','Rare','Epic','Showcase'],Finish:['None','Normal','Foil'],Camera:['Cam Link 4K','FaceTime HD','Off'],Rotation:['0°','90°','180°','270°'],Trigger:['Manual','Motion']};
-const SEG=['Finish','Rotation','Trigger'];
-const FIELD={g:'Game',h:'Set Hint',r:'Rarity',f:'Finish',v:'Camera',o:'Rotation',t:'Trigger'};
 const KEY={Game:'G','Set Hint':'H',Rarity:'R',Finish:'F',Camera:'V',Rotation:'O',Trigger:'T'};
-const value=n=>n==='Camera'?(S.camera?S.claims.Camera:'Off'):n==='Trigger'?(S.paused?'Paused':S.motion?'Motion':'Manual'):S.claims[n];
-function claim(name){
-  const v=value(name);
-  if(SEG.includes(name)){
-    const now=name==='Trigger'?(S.motion||S.paused?'Motion':'Manual'):v;
-    return `<div class="crow">${kbd(KEY[name])}<span class="n">${name}</span><span class="bn-seg" role="group" aria-label="${name}">${OPTIONS[name].map((o,i)=>`<button class="bn-seg-item" data-num="${i+1}" data-fk="${now===o?name:name+':'+o}" aria-pressed="${now===o}" data-act="set:${name}:${i}">${o}</button>`).join('')}</span></div>`;
+const FIELD={g:'Game',h:'Set Hint',r:'Rarity',f:'Finish',v:'Camera',o:'Rotation',t:'Trigger'};
+const SEG=['Finish','Rotation','Trigger'];
+const STACK_FIELDS=['Game','Set Hint','Rarity'];
+const game=()=>GAMES[S.claims.Game];
+function options(name){
+  if(name==='Game')return Object.keys(GAMES);
+  if(name==='Set Hint')return [...game().sets,'None'];
+  if(name==='Rarity'||name==='Finish')return ['None',...game()[name.toLowerCase()]];
+  return {Camera:['Cam Link 4K','FaceTime HD','Off'],Rotation:['0°','90°','180°','270°'],Trigger:['Manual','Motion']}[name];
+}
+/* Rarity and Finish are sets (CaptureScreen.tsx toggleRarity, toggleFinish): each press adds or takes one. */
+const many=name=>name==='Rarity'||name==='Finish';
+const isOn=(name,o)=>many(name)?(o==='None'?!S.claims[name].length:S.claims[name].includes(o))
+  :name==='Set Hint'?(S.claims[name]||'None')===o
+  :name==='Camera'?(S.camera?S.claims.Camera:'Off')===o
+  :name==='Trigger'?(S.motion||S.paused?'Motion':'Manual')===o
+  :S.claims[name]===o;
+/* What a row reads, and its tone. Set Hint: today's orange Needed, and its "names no set" (CaptureScreen.tsx, the Set Hint Row). */
+function reads(name){
+  if(name==='Set Hint'){
+    const h=S.claims[name];
+    if(!h) return game().needs?['Needed','warn']:['None','q'];
+    return game().sets.includes(h)?[h,'']:[`${h} <small>names no set</small>`,'warn'];
   }
-  const open=S.open===name;
+  if(name==='Rarity'){ const r=S.claims.Rarity; return !r.length?['None','q']:[r.length>2?`${r.length} Claimed`:r.join(', '),'']; }
+  if(name==='Camera') return S.camera||S.stop==='lost'?[S.claims.Camera.replace(' 4K',''),S.camera?'':'q']:['Off','q'];
+  return [S.claims[name],''];
+}
+function claim(name){
+  if(SEG.includes(name)){
+    if(name==='Finish'&&game().finish.length<2)return '';
+    const opts=options(name), lit=opts.findIndex(o=>isOn(name,o));
+    return `<div class="crow">${kbd(KEY[name])}<span class="n">${name}</span><span class="bn-seg" role="group" aria-label="${name}">${opts.map((o,i)=>`<button class="bn-seg-item" data-num="${i+1}" data-fk="${i===lit?name:name+':'+o}" aria-pressed="${isOn(name,o)}" data-act="set:${name}:${i}">${o}</button>`).join('')}</span></div>`;
+  }
+  if(name==='Rarity'&&game().rarity.length<2)return '';
+  const open=S.open===name, [v,tone]=reads(name);
   let list='';
   if(open){
-    const grid=name==='Set Hint'?'grid4':'grid3';
-    list=`<div class="inline ${grid}" role="listbox" aria-label="${name}">${OPTIONS[name].map((o,i)=>`<button class="opt" data-num="${i+1}" data-fk="opt:${o}" ${v===o?'data-auto':''} aria-pressed="${v===o}" data-act="set:${name}:${i}">${o}</button>`).join('')}${name==='Set Hint'?`<input class="bn-input" data-fk="setq" placeholder="Set code" aria-label="Another set code">`:''}</div>`;
+    const opts=options(name), long=name==='Rarity';
+    const cls=long?'gridcol':name==='Set Hint'?'grid4':name==='Game'?'grid2':'grid3';
+    const style=long?` style="grid-template-rows:repeat(${Math.ceil(opts.length/(opts.length>9?2:3))},auto);grid-template-columns:repeat(${opts.length>9?2:3},auto)"`:'';
+    list=`<div class="inline ${cls}" role="listbox" aria-label="${name}"${style}>${opts.map((o,i)=>`<button class="opt" data-num="${i+1}" data-fk="opt:${o}" ${isOn(name,o)?'data-auto':''} aria-pressed="${isOn(name,o)}" data-act="set:${name}:${i}">${o}</button>`).join('')}${name==='Set Hint'?`<input class="bn-input" data-fk="setq" placeholder="Set code" aria-label="Another set code">`:''}</div>`;
   }
-  const shownV=name==='Camera'?(S.stop==='lost'?'Lost':v.replace(' 4K','')):v;
-  return `<button class="crow" data-act="open:${name}" data-fk="${name}" aria-expanded="${open}">${kbd(KEY[name])}<span class="n">${name}</span><span class="val ${v==='None'||v==='Off'?'q':''}">${shownV}${icon(open?'chevronUp':'chevronDown',13)}</span></button>${list}`;
+  return `<button class="crow" data-act="open:${name}" data-fk="${name}" aria-expanded="${open}">${kbd(KEY[name])}<span class="n">${name}</span><span class="val ${tone}">${v}${icon(open?'chevronUp':'chevronDown',13)}</span></button>${list}`;
 }
-const claims=()=>`<section class="bn-panel claims" aria-label="Stack"><div class="ph"><span class="bn-label">Stack</span></div>${['Game','Set Hint','Rarity','Finish'].map(claim).join('')}</section>
-  <section class="bn-panel claims" aria-label="Rig"><div class="ph"><span class="bn-label">Rig</span></div>${['Camera','Rotation','Trigger'].map(claim).join('')}</section>`;
+/* Today's last rows of the rail: the Background Match switch, and Clear at the foot. */
+const matchRow=()=>`<button class="crow match" role="switch" aria-checked="${S.match}" data-act="match" data-fk="match"><span class="n">Background Match</span><span class="sw">${S.match?'On':'Off'}<i></i></span></button>`;
+function claims(){
+  const head=t=>`<div class="ph"><span class="bn-label">${t}</span></div>`;
+  /* An open field takes the other rows of its own panel. Only a long rarity list takes both panels.
+     Nothing outside them moves. */
+  if(S.open==='Rarity'&&game().rarity.length>8) return `<div class="claimsbox"><section class="bn-panel claims opened long" aria-label="Stack">${head('Stack')}${claim('Rarity')}</section></div>`;
+  const inStack=STACK_FIELDS.includes(S.open), inRig=S.open==='Camera';
+  return `<div class="claimsbox"><section class="bn-panel claims ${inStack?'opened':''}" aria-label="Stack">${head('Stack')}${inStack?claim(S.open):['Game','Set Hint','Rarity','Finish'].map(claim).join('')}</section>
+    <section class="bn-panel claims ${inRig?'opened':''}" aria-label="Rig">${head('Rig')}${inRig?claim('Camera'):['Camera','Rotation','Trigger'].map(claim).join('')+matchRow()}</section></div>`;
+}
+/* Anything to clear (CaptureScreen.tsx setupChosen). */
+const chosen=()=>S.box!==null||!!S.claims['Set Hint']||S.claims.Finish.length>0||S.claims.Rarity.length>0||S.claims.Game!==DEFAULT_GAME;
+const clearPress=()=>S.before&&!chosen()
+  ?`<button class="bn-btn bn-btn-lg" data-act="unclear" data-fk="clear">Undo Clear</button>`
+  :`<button class="bn-btn bn-btn-lg" data-act="ask:clear" data-fk="clear" ${chosen()?'':'disabled'}>Clear</button>`;
+const review=()=>S.box===null?'':`<button class="bn-btn bn-btn-lg review" data-fk="review">${icon('inbox')}Review${kbd(',Q')}</button>`;
+const foot=()=>`<div class="foot-row">${clearPress()}${review()}</div>`;
 
 /* ---- the camera ---- */
 function tune(){
   if(!S.tune)return '';
-  const fires=S.cards.length;
-  const hud=[['phase',S.dealer==='dealing'?'settled':'armed'],['d','0.04'],['tlo','0.06'],['thi','0.18'],['typ','0.05'],['dbase','0.31'],['floor','0.12'],['fires',fires],['same','1'],['empty','0'],['stall','0'],['rescue','1'],['escape','0'],['uniform','0']];
-  return `<div class="tune" id="tune">${S.motion?`<p class="hud">${hud.map(([k,v])=>`<span><em>${k}</em>${v}</span>`).join('')}</p>`:''}
-    <div class="acts">${S.motion?`<button class="bn-btn" data-fk="rebase">Re-baseline</button><span>Empty stand first</span>`:''}<button class="bn-btn" data-fk="trace">Save Trace</button><span>1,930 frames</span></div></div>`;
+  const hud=[['phase',S.dealer==='dealing'?'settled':'armed'],['d','0.04'],['tlo','0.06'],['thi','0.18'],['typ','0.05'],['dbase','0.31'],['floor','0.12'],['fires',S.cards.length],['same','1'],['empty','0'],['stall','0'],['rescue','1'],['escape','0'],['uniform','0']];
+  const live=S.camera&&S.motion;
+  return `<div class="tune" id="tune">${live?`<p class="hud">${hud.map(([k,v])=>`<span><em>${k}</em>${v}</span>`).join('')}</p>`:''}
+    <div class="acts">${live?`<button class="bn-btn" data-fk="rebase">Re-baseline</button><span>Empty stand first</span>`:''}<button class="bn-btn" data-fk="trace">Save Trace</button><span>1,930 frames</span></div></div>`;
 }
 function stage(){
+  const eyes=watching();
   let lamps='';
   if(S.camera){
-    const stopped=S.stop&&S.stop!=='stall'&&S.motion;
-    const mode=S.paused||stopped?`<span class="lamp">${icon('pause',13)}Paused</span>`
-      :!S.motion?`<span class="lamp">Manual</span>`
-      :S.dealer==='none'?'':`<span class="lamp ok">${icon('eye',13)}Watching</span>`;
-    const press=(S.motion||S.paused)&&!S.stop?`<button class="lamp" data-act="pause" data-fk="pause">${icon(S.paused?'play':'pause',13)}${S.paused?'Resume':'Pause'}${kbd('Space')}</button>`:'';
+    const mode=eyes?`<span class="lamp ok">${icon('eye',13)}Watching</span>`
+      :S.paused||(halts()&&S.motion)?`<span class="lamp">${icon('pause',13)}Paused</span>`
+      :!S.motion?`<span class="lamp">Manual</span>`:'';
+    const press=(eyes||S.paused)&&!S.stop?`<button class="lamp" data-act="pause" data-fk="pause">${icon(S.paused?'play':'pause',13)}${S.paused?'Resume':'Pause'}${kbd('Space')}</button>`:'';
     lamps=`<span class="lamp live">Live</span>${mode}${press}`;
   }
   const atLens=S.camera&&(S.dealer==='dealing'||halts()||S.cards.length);
   /* A stop shows the card at the camera; else the last one still lies there. */
   const card=halts()||S.dealer==='dealing'?stackAt(S.cards.length):(newest()??stackAt(S.cards.length));
+  /* A camera that is off or gone is one glyph. The bar or the press says which. */
   const inside=!S.camera
-    ?`<div class="note"><span class="glyph">${icon('camera',30)}</span><p>${S.stop==='lost'?'Camera Lost':'Camera Off'}</p>${S.stop?'':`<button class="bn-btn bn-btn-primary bn-btn-lg" data-act="camera" data-fk="camera">${icon('camera')}Turn On Camera</button>`}</div>`
+    ?`<div class="note"><span class="glyph" role="img" aria-label="No camera picture">${icon('cameraOff',30)}</span>${S.stop?'':`<button class="bn-btn ${S.box===null?'':'bn-btn-primary'} bn-btn-lg" data-act="camera" data-fk="camera">${icon('camera')}Turn On Camera</button>`}</div>`
     :atLens?`<img class="shot" src="${src(card.photo)}" alt="Card on the stand">`:'<div class="tray" role="img" aria-label="Empty stand"></div>';
   const tone=S.stop?STOPS[S.stop][1]:null;
-  const cls=tone==='danger'?'halt':tone==='warn'?'look':S.camera&&S.motion&&S.dealer!=='none'?'watch':'';
+  const cls=tone==='danger'?'halt':tone==='warn'?'look':eyes?'watch':'';
   return `<section class="stage" aria-label="Viewfinder">
-    <div class="stage-head">${lamps}${S.camera&&S.motion?`<span class="meter">Presence<i style="--fill:${atLens?'30%':'96%'}"></i></span>`:''}</div>
+    <div class="stage-head">${lamps}${eyes?`<span class="meter">Presence<i style="--fill:${atLens?'30%':'96%'}"></i></span>`:''}</div>
     <div class="viewfinder"><div class="viewport"><div class="frame ${cls}"><span class="corner a"></span><span class="corner b"></span><span class="corner c"></span><span class="corner d"></span>${inside}</div></div></div>
     ${tune()}
-    <div class="stage-foot">${S.tune?'':S.motion?`<span>${S.dealer==='dealing'?'settled':'armed'}</span><span>${S.cards.length} fires</span>`:''}<button class="lamp" data-act="tune" data-fk="tune" aria-expanded="${S.tune}" aria-controls="tune">${icon('settings',13)}Tuning${icon(S.tune?'chevronDown':'chevronUp',13)}</button></div></section>`;
+    <div class="stage-foot">${!S.tune&&eyes?`<span>${S.dealer==='dealing'?'settled':'armed'}</span><span>${count(S.cards.length,'fire')}</span>`:''}<button class="lamp" data-act="tune" data-fk="tune" aria-expanded="${S.tune}" aria-controls="tune">${icon('settings',13)}Tuning${icon(S.tune?'chevronDown':'chevronUp',13)}</button></div></section>`;
 }
 
 /* ---- the right column ---- */
 function counts(){
   const got=S.cards.length;
   const lost=S.stop&&LOSES.includes(S.stop)?(S.stop==='passed'?2:1):0;
-  const row=(k,v,cls='')=>`<div class="cnt ${cls}"><span>${k}</span><b>${v}</b></div>`;
-  const verdict=lost?row(NOT_TAKEN.includes(S.stop)?'Not Taken':'Not Saved',lost,'bad'):halts()||!got?'':row('Gaps','None','fine');
+  const row=(k,v,cls='',q='')=>`<div class="cnt ${cls}"><span>${k}</span><b class="${q}">${v}</b></div>`;
+  /* Three rows that never come or go. */
+  const gaps=lost?row('Gaps',lost,'bad'):got?row('Gaps','None','fine'):row('Gaps','—','','q');
+  const matched=S.match?row('Matched',Math.max(0,got-2)):row('Matched','—','','q');
   /* A sitting that spans boxes says where it went. */
   const by=new Map(); S.cards.forEach(c=>by.set(c.box,(by.get(c.box)||0)+1));
   const split=by.size<2?'':[...by].map(([i,n])=>row(S.boxes[i].name,n)).join('');
-  return `<section class="bn-panel counts" aria-label="This sitting">${row('Captured',got)}${row('Matched',S.matched)}${verdict}${split}</section>`;
+  return `${row('Captured',got)}${matched}${gaps}${split}`;
 }
-/* The same form as the next card's address. */
-const place=c=>`<div class="arow"><span class="k">Box</span><span class="v">${S.boxes[c.box].name}</span></div>
-  <div class="arow"><span class="k">Section</span><span class="v">${c.sec}</span></div>
-  <div class="arow card"><span class="k">Card</span><span class="v">${c.n}</span></div>`;
+/* The saved card's place, in the very rows of the next card's, so the two numbers stand on one line. */
+const place=(c,tags)=>`<div class="arow"><span class="k">Box</span><span class="v ${c?'':'none'}">${c?S.boxes[c.box].name:'—'}</span></div>
+  <div class="arow"><span class="k">Section</span><span class="v ${c?'':'none'}">${c?c.sec:'—'}</span></div>
+  <div class="arow card"><span class="k">Card</span><span class="v ${c?numClass(c.n):'none'}">${c?c.n:'—'}</span></div>
+  <p class="meta">${tags}</p>`;
 function lastPanel(){
   const c=newest();
-  if(!c) return `<section class="bn-panel" aria-label="Last capture"><div class="ph"><span class="bn-label">Last Capture</span></div><div class="empty"><i></i><p>Nothing captured yet.</p></div></section>`;
-  return `<section class="bn-panel" aria-label="Last capture"><div class="ph"><span class="bn-label">Last Capture</span><span class="bn-pill bn-pill-ok end">Saved</span></div>
-    <div class="lastbody ${S.zoom?'zoom':''}"><button class="lpic" data-act="zoom" data-fk="zoom" aria-label="${S.zoom?'Smaller':'Larger'} photo of Card ${c.n}" data-i="0"><img src="${src(c.photo)}" alt="${c.name}"></button>
-      <div class="lside">${place(c)}
-        <p class="meta"><span class="bn-pill">Riftbound</span><span class="bn-pill">UNL</span><span class="bn-pill">Foil</span></p>
-        <input class="bn-input" data-fk="notefield" placeholder="Add a note…" aria-label="Note on the last capture">
-        <div class="acts-row"><button class="bn-btn" data-act="undo" data-fk="undo" data-i="0">Undo${kbd('U')}</button><button class="bn-icon-btn" data-act="ask:0" data-fk="drop:0" title="Remove just this card" aria-label="Remove just Card ${c.n}">${icon('trash',16)}</button></div>
-      </div></div></section>`;
+  const zoom=S.zoom&&!!c;
+  const tags=c?[c.game,c.hint,c.finish].filter(Boolean).map(t=>`<span class="bn-pill">${t}</span>`).join(''):'';
+  const pic=c?`<button class="lpic" data-act="zoom" data-fk="zoom" aria-label="${zoom?'Smaller':'Larger'} photo of Card ${c.n}" data-i="0"><img src="${src(c.photo)}" alt="${c.name}"></button>`:'<span class="lpic blank" role="img" aria-label="Nothing captured yet"></span>';
+  return `<section class="bn-panel lastpanel ${zoom?'zoom':''}" aria-label="Last capture"><div class="ph"><span class="bn-label">Last Capture</span>${c?'<span class="bn-pill bn-pill-ok end">Saved</span>':''}</div>
+    <div class="lastbody">${pic}<div class="lplace">${place(c,tags)}</div>
+      <div class="acts-row"><input class="bn-input" data-fk="notefield" placeholder="Add a note…" aria-label="Note on the last capture" ${c?'':'disabled'}><button class="bn-btn" data-act="undo" data-fk="undo" data-i="0" ${c?'':'disabled'}>Undo${kbd('U')}</button><button class="bn-icon-btn" data-act="ask:0" data-fk="drop:0" title="Remove just this card" aria-label="Remove just ${c?'Card '+c.n:'this card'}" ${c?'':'disabled'}>${icon('trash',16)}</button></div>
+    </div></section>`;
 }
-/* The cards before the last one, newest first. A divider names the section or box where the sitting crossed. */
-function recent(){
-  const list=S.cards.slice().reverse(), older=list.slice(1);
+/* The cards before the last one, newest first. A divider card stands where the sitting crossed a section or a box. */
+function tiles(){
+  /* Under All the Last Capture panel is not drawn, so the newest card leads the tiles. */
+  const all=S.all&&!isNarrow();
+  const list=S.cards.slice().reverse(), older=all?list:list.slice(1);
   let cur=list[0];
   const li=older.map((c,j)=>{
-    const i=j+1; let d='';
-    if(c.sec!==cur.sec||c.box!==cur.box){ d=`<li class="divider">${c.box!==cur.box?S.boxes[c.box].name+', ':''}Section ${c.sec}</li>`; cur=c; }
+    const i=all?j:j+1; let d='';
+    if(c.sec!==cur.sec||c.box!==cur.box){
+      d=`<li class="divc"><span class="pic" role="img" aria-label="${S.boxes[c.box].name}, Section ${c.sec} starts"><span>${c.box!==cur.box?S.boxes[c.box].name:'Section'}</span><b>${c.sec}</b></span></li>`; cur=c; }
     return d+`<li><button class="pic" data-act="back:${i}" data-fk="back:${i}" data-i="${i}" title="Undo back to Card ${c.n}" aria-label="Undo back to Card ${c.n}"><img src="${src(c.photo)}" alt="${c.name}"></button>
       <span class="cap"><b>${c.n}</b><button class="bn-icon-btn" data-act="ask:${i}" data-fk="drop:${i}" title="Remove just this card" aria-label="Remove just Card ${c.n}">${icon('trash',14)}</button></span></li>`;
   }).join('');
-  const more=older.length>(isNarrow()?16:8)?`<button class="textb" data-act="all" data-fk="all" aria-expanded="${S.all}">${S.all?'Fewer':'All '+list.length}</button>`:'';
-  const said=S.note?`<span class="bn-pill end" role="status">${S.note}</span>`:'';
-  const body=`<div class="rows"><ul class="tiles">${older.length?li:'<li class="ghost"><i></i></li>'.repeat(8)}</ul></div>`;
-  return `<section class="bn-panel recent ${S.all?'all':''}" aria-label="Recent captures"><div class="ph"><span class="bn-label">Recent</span>${more}${said}</div>${body}</section>`;
+  return {body:`<div class="rows"><ul class="tiles">${older.length?li:'<li class="ghost"><i></i></li>'.repeat(8)}</ul></div>`,older:older.length};
 }
-const review=()=>S.box===null?'':`<button class="bn-btn bn-btn-lg bn-btn-block review" data-fk="review">${icon('inbox')}Review${kbd(',Q')}</button>`;
+function recentHead(older){
+  const more=older>(isNarrow()?16:8)||S.all?`<button class="textb" data-act="all" data-fk="all" aria-expanded="${S.all}">${S.all?'Fewer':'All'}</button>`:'';
+  const said=S.note?`<span class="bn-pill end" role="status">${S.note}</span>`:'';
+  return `<div class="ph"><span class="bn-label">Recent</span>${more}${said}</div>`;
+}
+function sitting(){
+  const t=tiles();
+  return `<section class="bn-panel sitting ${S.all?'all':''}" aria-label="This sitting"><div class="cnts">${counts()}</div>${recentHead(t.older)}${t.body}</section>`;
+}
+function narrowBelow(){
+  const t=tiles();
+  const c=`<section class="bn-panel counts" aria-label="This sitting">${counts()}</section>`;
+  const r=`<section class="bn-panel recent ${S.all?'all':''}" aria-label="Recent captures">${recentHead(t.older)}${t.body}</section>`;
+  return S.zoom&&newest()?lastPanel():lastPanel()+c+r;
+}
 
-/* Today's dialog (CaptureScreen.tsx removeConfirm): removing one card is permanent. */
+/* Today's dialogs (CaptureScreen.tsx removeConfirm and clearOpen): centred, and Enter confirms the clear. */
 function dialog(){
   if(S.dialog===null)return '';
+  if(S.dialog==='clear') return `<div class="scrim"><div class="dialog plain" role="alertdialog" aria-modal="true" aria-label="Clear the setup?">
+    <div><h2>Clear the setup?</h2><p>Resets the box, game, and claims. The camera, rotation, and store are untouched.</p></div>
+    <div class="foot"><button class="bn-btn bn-btn-lg" data-act="cancel" data-fk="cancel" data-auto>Cancel</button><button class="bn-btn bn-btn-lg bn-btn-primary" data-act="clear" data-fk="doclear">Clear${kbd('↵')}</button></div></div></div>`;
   const c=S.cards[S.cards.length-1-S.dialog];
   return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="Remove just this card">
     <span class="pic"><img src="${src(c.photo)}" alt=""></span>
@@ -644,39 +799,58 @@ function dialog(){
     <div class="foot"><button class="bn-btn bn-btn-lg" data-act="cancel" data-fk="cancel" data-auto>Cancel</button><button class="bn-btn bn-btn-lg bn-btn-danger-solid" data-act="remove" data-fk="remove">${icon('trash')}Remove This Card</button></div></div></div>`;
 }
 function sheet(){
-  return `<div class="sheet"><h2>Every stop, one slim bar each</h2>
+  return `<div class="sheet"><h2>Every stop, one slim bar each</h2><p class="who">Designer kind: directed. Direction: finish the page that stands, keep its idea.</p>
   ${Object.keys(STOPS).map(k=>`<div class="row"><span>${STOPS[k][0]}</span>${bar(k,{sheet:true})}</div>`).join('')}</div>`;
 }
 
 function render(){
   const held=document.activeElement?.dataset?.fk;
+  const scrolled=document.querySelector('.all .tiles')?.scrollTop||0;
   rail();
   const page=document.getElementById('page');
   if(stateName==='stops') page.innerHTML=sheet();
-  else if(isNarrow()) page.innerHTML=`<div class="page narrow">${topRow()}<div class="mid"><div class="left">${nextPanel()}${claims()}</div>${stage()}</div>
-      <div class="below"><div class="right">${counts()}${review()}</div>${lastPanel()}${recent()}</div></div>${dialog()}`;
-  else page.innerHTML=`<div class="page">${topRow()}<div class="cols"><div class="left">${nextPanel()}${claims()}${review()}</div>${stage()}<div class="right">${counts()}${lastPanel()}${recent()}</div></div></div>${dialog()}`;
+  else if(isNarrow()) page.innerHTML=`<div class="page narrow">${topRow()}<div class="mid"><div class="left">${nextPanel()}${claims()}${foot()}</div>${stage()}</div>
+      <div class="below">${narrowBelow()}</div></div>${dialog()}`;
+  else page.innerHTML=`<div class="page">${topRow()}<div class="cols"><div class="left">${nextPanel()}${claims()}${foot()}</div>${stage()}<div class="right">${S.all&&newest()?'':lastPanel()}${S.zoom&&newest()&&!S.all?'':sitting()}</div></div></div>${dialog()}`;
+  const t=document.querySelector('.all .tiles'); if(t)t.scrollTop=scrolled;
   arrive();
   fit();
+  fitTiles();
   place_(held);
 }
 /* Motion only for what has just arrived: a saved card, an opened list, the tuning readout. */
 function arrive(){
-  const top=newest(), key=top?`${top.box}:${top.sec}:${top.n}`:null;
+  const top=newest(), key=top?`${top.box}:${top.sec}:${top.n}:${S.cards.length}`:null;
   if(!was.first){
-    if(key&&key!==was.top) document.querySelectorAll('.lastbody,.tiles li:first-child').forEach(e=>e.classList.add('new'));
+    if(key&&key!==was.top&&S.cards.length>was.len) document.querySelectorAll('.lastbody,.tiles li:first-child').forEach(e=>e.classList.add('new'));
     if(S.open&&S.open!==was.open) document.querySelectorAll('.inline').forEach(e=>e.classList.add('new'));
     if(S.tune&&!was.tune) document.getElementById('tune')?.classList.add('new');
   }
-  was={top:key,open:S.open,tune:S.tune,first:false};
+  was={top:key,len:S.cards.length,open:S.open,tune:S.tune,first:false};
+}
+/* Whole rows of cards, and as little bare room under them as 3, 4 or 5 columns allow. */
+function fitTiles(){
+  const rows=document.querySelector('.sitting .rows'); if(!rows)return;
+  const ul=rows.querySelector('.tiles'), W=rows.clientWidth, H=rows.clientHeight;
+  let best=null;
+  for(const cols of [4,3,5]){
+    const rowh=(W-8*(cols-1))/cols*461/330+22, n=Math.floor((H+8)/(rowh+8));
+    if(n<1)continue;
+    const height=n*(rowh+8)-8, left=H-height;
+    if(!best||(best.left>48&&left<best.left))best={cols,rowh,height,left};
+  }
+  if(!best)return;
+  ul.style.gridTemplateColumns=`repeat(${best.cols},minmax(0,1fr))`;
+  ul.style.setProperty('--rowh',best.rowh+'px');
+  ul.style.height=best.height+'px';
+  if(ul.querySelector('.ghost')) ul.innerHTML='<li class="ghost"><i></i></li>'.repeat(best.cols*Math.floor((best.height+8)/(best.rowh+8)));
 }
 /* The bar never cuts a sentence: a part that does not fit is left out whole. */
 function fit(){
   document.querySelectorAll('.bar').forEach(b=>{
-    for(const part of [b.querySelector('.hint'),b.querySelector('.fact')]){
-      part.style.display='';
-    }
+    for(const part of b.querySelectorAll('.hint,.fact')) part.style.display='';
     const hint=b.querySelector('.hint'), fact=b.querySelector('.fact');
+    if(!hint)return;
     if(hint.offsetParent&&hint.scrollWidth>hint.clientWidth)hint.style.display='none';
     if(fact.offsetParent&&b.scrollWidth>b.clientWidth)fact.style.display='none';
   });
@@ -690,7 +864,7 @@ function place_(held){
   const key=S.stop||(ask?'ask':null);
   let to=null;
   if(S.dialog!==null) to=at('.dialog [data-fk="'+held+'"]')||at('.dialog [data-auto]');
-  else if(S.open&&S.open!=='section'&&S.open!=='box') to=SEG.includes(S.open)?has(held)||has(S.open):has(held)&&held.startsWith('opt:')?has(held):at('.inline [data-auto]');
+  else if(S.open&&S.open!=='section'&&S.open!=='box') to=SEG.includes(S.open)?has(held)||has(S.open):has(held)&&held.startsWith('opt:')?has(held):at('.inline [data-auto]')||at('.inline .opt');
   else if(S.open) to=(held&&at('.inline [data-fk="'+held+'"]'))||at('.inline [data-auto]')||at('.inline .opt');
   else if(first&&shown!==key) to=first;
   else if(ask&&shown!==key) to=ask;
@@ -709,10 +883,11 @@ function save(quiet){
   const b=boxNow(), c=stackAt(S.cards.length);
   b.counts[S.sec-1]++;
   const n=b.counts[S.sec-1];
-  S.cards.push({box:S.box,sec:S.sec,n,name:c.name,photo:c.photo});
-  if(!quiet){S.matched++; S.note='';}
+  const f=S.claims.Finish;
+  S.cards.push({box:S.box,sec:S.sec,n,name:c.name,photo:c.photo,game:S.claims.Game,hint:S.claims['Set Hint'],finish:f.length===1?f[0]:''});
+  if(!quiet)S.note='';
 }
-function popNewest(){ const c=S.cards.pop(); S.boxes[c.box].counts[c.sec-1]--; S.matched=Math.min(S.matched,S.cards.length); return c; }
+function popNewest(){ const c=S.cards.pop(); S.boxes[c.box].counts[c.sec-1]--; return c; }
 function chooseSection(n){
   S.sec=n; S.open=null; S.askNew=false; S.detail=false;
   /* The answer does not take the photo (D300): the card stays owed, and the bar asks for it. */
@@ -722,9 +897,18 @@ function removeOne(i){
   const at=S.cards.length-1-i, c=S.cards[at];
   S.cards.splice(at,1);
   S.cards.slice(at).forEach(x=>{ if(x.box===c.box&&x.sec===c.sec) x.n--; });
-  S.boxes[c.box].counts[c.sec-1]--; S.matched=Math.min(S.matched,S.cards.length);
+  S.boxes[c.box].counts[c.sec-1]--;
   flash(`Removed Card ${c.n}`);
 }
+/* CaptureScreen.tsx clearSetup: box, game and claims. The camera, the rotation and the store stay. */
+function clearSetup(){
+  S.before={box:S.box,sec:S.sec,claims:{...S.claims}};
+  S.box=null; S.sec=null; S.askNew=false; S.open=null;
+  if(S.dealer==='dealing')S.dealer='idle';
+  Object.assign(S.claims,{Game:DEFAULT_GAME,'Set Hint':'',Rarity:[],Finish:[]});
+}
+/* CaptureScreen.tsx pickGame: a new game drops the finish and rarity claims. The Set Hint stays and says if it names no set. */
+function pickGame(g){ Object.assign(S.claims,{Game:g,Finish:[],Rarity:[]}); }
 function motionTo(on){ S.motion=on; S.paused=false; }
 function pause(){ if(S.paused)motionTo(true); else if(S.motion){S.motion=false;S.paused=true;} else motionTo(true); }
 function capture(){ if(!canShoot())return; save(); S.askNew=false; if(S.stop==='owed')S.stop=null; }
@@ -736,17 +920,21 @@ function act(a){
     if((v==='box'||v==='section')&&shut()) {}
     else { S.open=S.open===v?null:v; if(!S.open)back=v; }
   }
-  else if(k==='box'){ S.box=+v; chooseSection(boxNow().counts.length); back='box'; }
+  else if(k==='box'){ S.box=+v; S.before=null; chooseSection(boxNow().counts.length); back='box'; }
   else if(k==='sec'){ if(!shut()){chooseSection(+v); back='section';} else S.open=null; }
   else if(k==='keep'){ chooseSection(PICK); }
   else if(k==='last'){ chooseSection(boxNow().counts.length); }
   else if(k==='set'){
-    const o=OPTIONS[v][+w];
+    const o=options(v)[+w];
     if(v==='Camera'){ S.camera=o!=='Off'; if(S.camera)S.claims.Camera=o; }
     else if(v==='Trigger')motionTo(o==='Motion');
+    else if(v==='Game')pickGame(o);
+    else if(v==='Set Hint')S.claims[v]=o==='None'?'':o;
+    else if(many(v)){ const had=S.claims[v]; S.claims[v]=o==='None'?[]:options(v).filter(x=>x!=='None'&&(x===o?!had.includes(o):had.includes(x))); }
     else S.claims[v]=o;
-    S.open=null; back=v;
+    if(v!=='Rarity'){ S.open=null; back=v; }
   }
+  else if(k==='match'){ S.match=!S.match; }
   else if(k==='camera'){ S.camera=true; }
   else if(k==='connect'){ S.dealer='idle'; motionTo(true); }
   else if(k==='start'){ if(!canShoot())return; S.dealer='dealing'; motionTo(true); S.askNew=false; }
@@ -756,9 +944,11 @@ function act(a){
   else if(k==='tune'){ S.tune=!S.tune; }
   else if(k==='zoom'){ S.zoom=!S.zoom; }
   else if(k==='undo'){ if(!shut()&&S.cards.length){ const c=popNewest(); flash(`Removed Card ${c.n}`); } }
-  else if(k==='back'){ if(!shut()){ let n=+v+1, c; const many=n; while(n--)c=popNewest(); flash(many>1?`Removed ${many} Cards`:`Removed Card ${c.n}`); } }
-  else if(k==='ask'){ if(!shut())S.dialog=+v; }
-  else if(k==='cancel'){ back='drop:'+S.dialog; S.dialog=null; }
+  else if(k==='back'){ if(!shut()){ let n=+v+1, c; const all=n; while(n--)c=popNewest(); flash(all>1?`Removed ${all} Cards`:`Removed Card ${c.n}`); } }
+  else if(k==='ask'){ if(v==='clear'){ if(!shut())S.dialog='clear'; } else if(!shut())S.dialog=+v; }
+  else if(k==='cancel'){ back=S.dialog==='clear'?'clear':'drop:'+S.dialog; S.dialog=null; }
+  else if(k==='clear'){ clearSetup(); S.dialog=null; back='clear'; }
+  else if(k==='unclear'){ Object.assign(S,{box:S.before.box,sec:S.before.sec,claims:S.before.claims,before:null}); back='clear'; }
   else if(k==='remove'){ removeOne(S.dialog); S.dialog=null; }
   else if(k==='divide'){
     if(shut()){} else if(S.box!==null&&secNow()) { boxNow().counts.push(0); S.sec=boxNow().counts.length; S.askNew=false; }
@@ -808,7 +998,11 @@ document.addEventListener('mousedown',()=>{byKey=false;});
 document.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase(), el=document.activeElement;
-  if(S.dialog!==null){ if(k==='escape')act('cancel'); return; }
+  if(S.dialog!==null){
+    if(k==='escape')act('cancel');
+    else if(k==='enter'&&S.dialog==='clear'){ e.preventDefault(); if(!e.repeat)act('clear'); }
+    return;
+  }
   if(S.open){
     const scope=SEG.includes(S.open)?`[data-act^="set:${S.open}:"]`:'.inline .opt';
     const opts=[...document.querySelectorAll(scope)].filter(o=>o.style.display!=='none');
@@ -816,7 +1010,7 @@ document.addEventListener('keydown',e=>{
     if(k.startsWith('arrow')){
       e.preventDefault(); if(!opts.length)return;
       const step=k==='arrowdown'||k==='arrowright'?1:-1;
-      if(S.open==='box'){ const at=opts.findIndex(o=>o.classList.contains('hi')), to=(at+step+opts.length)%opts.length; opts.forEach((o,i)=>o.classList.toggle('hi',i===to)); }
+      if(S.open==='box'){ const at=opts.findIndex(o=>o.classList.contains('hi')), to=(at+step+opts.length)%opts.length; opts.forEach((o,i)=>o.classList.toggle('hi',i===to)); opts[to].scrollIntoView({block:'nearest'}); }
       else { const at=opts.indexOf(el); opts[(at+step+opts.length)%opts.length].focus(); }
       return;
     }
@@ -836,12 +1030,14 @@ document.addEventListener('keydown',e=>{
   else if(k==='s')act('divide');
   else if(k==='b')act('open:box');
   else if(k===']'&&SECTION_STOPS.includes(S.stop))act('stop:Last Section');
-  else if((k==='['||k===']')&&S.box!==null){ if(shut()){render();return;} const n=boxNow().counts.length, cur=secNow()??n; act('sec:'+Math.max(1,Math.min(n,cur+(k==='['?-1:1)))); }
+  else if(k===']'&&S.sec==='ask'&&S.box!==null)act('last');
+  /* While a section is asked, [ answers nothing: only the two named presses and the list do. */
+  else if((k==='['||k===']')&&S.box!==null&&S.sec!=='ask'){ if(shut()){render();return;} const n=boxNow().counts.length, cur=secNow()??n; act('sec:'+Math.max(1,Math.min(n,cur+(k==='['?-1:1)))); }
   else if(FIELD[k])act('open:'+FIELD[k]);
-  else if(k==='escape'){ S.detail=false; render(); }
+  else if(k==='escape'){ S.detail=false; if(S.zoom)S.zoom=false; render(); }
 });
 addEventListener('hashchange',load);
-addEventListener('resize',()=>{ const was=isNarrow(); shape(); if(was!==isNarrow())render(); });
+addEventListener('resize',()=>{ const was=isNarrow(); shape(); if(was!==isNarrow())render(); else fitTiles(); });
 load();
 </script>
 <style id="fonts">
