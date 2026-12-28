@@ -103,6 +103,9 @@
    one width when a take-off becomes owed or is sent, and the doors beside it hold still. */
 .send-press .send-toggle { justify-items: center; }
 
+/* A count and its noun on the press stay on one line. */
+.send-whole { white-space: nowrap; }
+
 /* A receipt with ONE file link keeps the link beside its sentence where the kit would move a
    compact notice's action to a second row (the `.send-suggestions` rule), so the receipt does not
    grow for the link. Two links take their own line, so the receipt's presses stay side by side. */
@@ -352,21 +355,29 @@
 .send-toggle > [data-hidden] { visibility: hidden; }
 
 /* THE PRESS'S WIDTH COMES FROM THE PAGE, never from its words or the row's free space, so neither a count that grows from
-   1 to 312 nor a line beside the doors moves a door. On a narrow page it leaves the two doors their 17rem. */
+   1 to 312 nor a line beside the doors moves a door. On a narrow page it leaves the two doors their 17rem. ITS HEIGHT IS
+   A FLOOR, so no word is ever cut: two close-set lines stand inside one control height, and more make it taller. */
 @media (min-width: 768px) {
   .send-act .send-press.send-press-wide {
     flex: 0 0 min(clamp(25rem, 40cqi, 28rem), 100cqi - 17rem);
+    height: auto;
+    min-height: var(--btn-h);
+    padding-block: var(--bn-0-5);
     white-space: normal;
-    line-height: var(--bn-lh-snug);
+    line-height: var(--bn-lh-tight);
     text-align: left;
     text-wrap: balance;
   }
 }
 
-/* WHERE THE DOORS SIT BEHIND MORE (`Pricing.css`) the press is narrow and its longest words take three lines: set close,
-   they stay in its box. */
+/* WHERE THE DOORS SIT BEHIND MORE (`Pricing.css`) the press is narrow and its longest words take three lines: set close. */
 @container bn-page (max-width: 899px) {
   .send-act .send-press.send-press-wide { line-height: var(--bn-lh-tight); }
+  /* Above a phone it holds three lines and the space around them whatever it says, so nothing under it moves when its
+     words change (D313). */
+  @media (min-width: 768px) {
+    .send-act .send-press.send-press-wide { min-height: calc(3lh + var(--bn-2)); }
+  }
 }
 
 /* THE LINE THAT NAMES EVERY PRICE THE PRESS CHANGES: its sentence, its toggle at the end of the same row, and a list that
