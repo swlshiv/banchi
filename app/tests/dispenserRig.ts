@@ -12,8 +12,8 @@ export const CARD = 170
 
 /** One reply to a START: the word, how long after the START it comes, and what the stand does as it is sent: a card
  *  lands (the lens is crossed, as `crossLens` does, and settles on that level), or the card on it is shaken. A shake
- *  stays; a `jolts` one moves and settles back onto the same picture. */
-export type Reply = { word: string; at: number; lands?: number; shakes?: boolean; jolts?: boolean }
+ *  stays; a `jolts` one moves and settles back onto the same picture. `exposes` is the camera's gain from then on. */
+export type Reply = { word: string; at: number; lands?: number; shakes?: boolean; jolts?: boolean; exposes?: number }
 
 /** `script[n]` holds the replies to START `n + 1`. A START past the script gets one COMPLETE after 420 ms, and an
  *  empty `script[n]` gets none: the test says the word itself, with `window.__say`. */
@@ -37,13 +37,14 @@ export async function fakeBluetooth(page: Page, script: Reply[][] = []): Promise
         const n = w.__writes.filter((x) => x === 'MOTOR:START').length
         for (const reply of scripted[n - 1] ?? [{ word: 'MOTOR:COMPLETE', at: 420 } as Reply]) {
           setTimeout(() => { // keep: recorded dealer reply delay
-            const scene = (window as unknown as { __scene?: { path: number[]; patch: boolean; jolt: number } }).__scene
+            const scene = (window as unknown as { __scene?: { path: number[]; patch: boolean; jolt: number; gain: number } }).__scene
             if (scene !== undefined && reply.lands !== undefined) {
               scene.patch = false
               scene.path = [...Array.from({ length: 10 }, (_, i) => 60 + i * 16), reply.lands]
             }
             if (scene !== undefined && reply.shakes === true) scene.patch = true
             if (scene !== undefined && reply.jolts === true) scene.jolt = 8 // draws: a few frames of the stream
+            if (scene !== undefined && reply.exposes !== undefined) scene.gain = reply.exposes
             w.__say(reply.word)
           }, reply.at)
         }
@@ -271,24 +272,28 @@ export async function injectScene(page: Page): Promise<void> {
     // `path`: the levels the next draws take, one per draw (`crossLens`); `arrived` fires after the last
     // `patch`: a sixth of the watch region a shade darker, which is a card shifted a little on the stand
     // `jolt`: that many draws carry the patch, and the picture then comes back
-    const scene = { base: first, path: [] as number[], arrived: null as (() => void) | null, patch: false, jolt: 0 }
+    const scene = { base: first, path: [] as number[], arrived: null as (() => void) | null, patch: false, jolt: 0, gain: 1 }
+    const grey = (level: number) => {
+      const v = Math.min(255, Math.round(level * scene.gain))
+      return `rgb(${v},${v},${v})`
+    }
     const draw = () => {
       const next = scene.path.shift()
       if (next !== undefined) scene.base = next
-      context.fillStyle = `rgb(${scene.base},${scene.base},${scene.base})`
+      context.fillStyle = grey(scene.base)
       context.fillRect(0, 0, 640, 360)
       if (scene.base !== first) {
         for (let y = 0; y < 360; y += 40) {
           const up = Math.min(255, scene.base + 40)
           const down = Math.max(0, scene.base - 40)
-          context.fillStyle = `rgb(${up},${up},${up})`
+          context.fillStyle = grey(up)
           context.fillRect(0, y, 640, 20)
-          context.fillStyle = `rgb(${down},${down},${down})`
+          context.fillStyle = grey(down)
           context.fillRect(0, y + 20, 640, 20)
         }
         if (scene.patch || scene.jolt > 0) {
           const shade = Math.max(0, scene.base - 60)
-          context.fillStyle = `rgb(${shade},${shade},${shade})`
+          context.fillStyle = grey(shade)
           context.fillRect(192, 108, 128, 144)
         }
       }
