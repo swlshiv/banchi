@@ -161,6 +161,43 @@ test('a fire while the previous save is still out is photographed, not swallowed
   await control(page, 'Stop dispenser').click()
 })
 
+/* A WAITING START COUNTS AS DEALING FOR THE SHUTTER. Stop then Start with card 2 in the air while card 1 is still
+ * saving: card 2 was dealt, so its photo is taken, and nothing is pushed on it first. Every press and the device's
+ * word come in one turn of the page, well inside the 1 s that a stopped push is waited for. */
+test('Stop then Start with a card in the air and a save still out: that card is photographed before the next push', async ({ page }) => {
+  await ready(page, true, false, [[done(CARD)], []])
+  const wire = await slowCapture(page, 0)
+  wire.hold()
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1) // card 1 is photographed and its save is out
+  await expect.poll(async () => (await writes(page)).filter((w) => w === 'MOTOR:START').length).toBe(2)
+  const button = await control(page, 'Stop dispenser').elementHandle()
+  const pushes = await page.evaluate(
+    async ([toggle, level]) => {
+      const drawn = () => new Promise((done) => window.requestAnimationFrame(() => window.requestAnimationFrame(done)))
+      const press = toggle as HTMLElement
+      press.click() // Stop
+      await drawn()
+      press.click() // Start
+      await drawn()
+      const w = window as unknown as { __say: (word: string) => void; __writes: string[]; __scene: { path: number[] } }
+      w.__say('MOTOR:COMPLETE')
+      await drawn()
+      const sent = w.__writes.filter((x) => x === 'MOTOR:START').length
+      w.__scene.path = [...Array.from({ length: 10 }, (_, i) => 60 + i * 16), level as number] // card 2 lands
+      return sent
+    },
+    [button, CARD - 60] as const,
+  )
+  expect.soft(pushes, 'the next card was pushed before card 2 was photographed').toBe(2)
+  await expect.poll(() => keptIds(page), { message: 'card 2 is photographed behind save 1', timeout: 8_000 }).toBe(2)
+  await expect.poll(async () => (await writes(page)).filter((w) => w === 'MOTOR:START').length, { message: 'the waiting Start never went' }).toBe(3)
+  wire.release()
+  await control(page, 'Stop dispenser').click()
+})
+
 test('saves reach the server in capture order: card 2 is sent only after card 1 has answered', async ({ page }) => {
   await ready(page, true)
   const wire = await slowCapture(page, 2_000)
