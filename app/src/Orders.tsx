@@ -5230,7 +5230,7 @@ function PullStage({
             status={manageGroup.key === shownGroup?.key ? headStatus : (statusByGroup.get(manageGroup.key) ?? 'done')}
             unboxed={manageGroup.key === shownGroup?.key ? unboxed : 0}
             statusUnboxed={manageGroup.key === shownGroup?.key ? statusUnboxed : 0}
-            shortOrders={openOrdersWanting(statusOrdersOf(manageGroup), answers, buyerCounts(statusOrdersOf(manageGroup)), 'notInBoxes')}
+            shortOrders={openOrdersWanting(statusOrdersOf(manageGroup), answers, buyerCounts(statusOrdersOf(manageGroup)), 'notInBoxes').slice(0, 1)}
             backSkus={backSkus(manageGroup)}
             lanesByOrder={lanesByOrder}
             store={store}
