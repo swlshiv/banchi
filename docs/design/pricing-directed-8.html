@@ -515,35 +515,34 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .log .lh{height:30px;border:0;color:var(--bn-ink-3);font-size:13px;font-weight:600}
 .log .lr b{font:600 17px var(--bn-font-mono);text-align:right;letter-spacing:-.04em}
 .log .lh span:nth-child(-n+4):not(:first-child){text-align:right}
+.log .pvm{height:calc(40px + var(--grow,0px) / 4);min-width:40px;padding:0 4px;font-size:14px;border-radius:3px}
 .log .films{display:flex;gap:3px;overflow:hidden;position:relative;height:calc(40px + var(--grow,0px) / 4)}
 .log .films img{width:calc((40px + var(--grow,0px) / 4) * .7158);height:calc(40px + var(--grow,0px) / 4);border-radius:3px;flex:none}
 .log .st{display:flex;align-items:center;justify-content:flex-end;gap:var(--bn-2)}
 
-.tool.snug{width:fit-content;max-width:100%}
-.tool.snug .th{gap:var(--bn-7)}
 /* three cards or fewer stand beside their controls */
 .tool.trio{display:grid;grid-template-columns:auto auto;justify-content:space-between;align-content:start;column-gap:var(--bn-7)}
 .tool.trio .th,.tool.trio .mg{grid-column:1}
 .tool.trio .mg{align-self:start}
 .tool.trio .preview{grid-column:2;grid-row:1/3;margin-top:0;gap:var(--bn-6)}
-.check{display:flex;gap:var(--bn-7);margin-top:var(--bn-3)}
-.check .counts{width:220px;flex:none}
+.check{display:flex;align-items:stretch;gap:var(--bn-7);margin-top:var(--bn-3)}
+.check .counts{flex:1;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--bn-7)}
 .diff{display:flex;gap:var(--bn-4);white-space:nowrap}
-.diff img{width:115px;height:160px;border-radius:7px;box-shadow:var(--lie);display:block;flex:none}
+.diff img{width:calc((160px + var(--grow,0px)) * .7158);height:calc(160px + var(--grow,0px));border-radius:7px;box-shadow:var(--lie);display:block;flex:none}
 .diff>div{display:flex;flex-direction:column;gap:var(--bn-1);width:190px}
 .diff b{font-weight:700;font-size:16px;font-family:var(--bn-font-display);overflow:hidden;text-overflow:ellipsis}
 .diff .money{font-size:22px;font-weight:800}
 .diff .state{font-size:14px;color:var(--bn-ink-2)}
 .diff .bn-btn{margin-top:auto}
-.counts div{display:flex;justify-content:space-between;align-items:baseline;height:40px;line-height:40px;border-top:1px solid var(--bn-line);white-space:nowrap}
-.counts b{font:700 22px var(--bn-font-mono);letter-spacing:-.04em}
-.counts div:first-child{border-top:0}
+.counts div{display:flex;flex-direction:column;justify-content:center;border-top:1px solid var(--bn-line);white-space:nowrap}
+.counts b{font:700 calc(40px + var(--grow,0px) / 6)/1 var(--bn-font-mono);letter-spacing:-.06em}
+.counts span{font:700 16px var(--bn-font-display);margin-top:8px}
 .pvm{flex:none;align-self:flex-start;height:var(--pvh,134px);min-width:64px;display:grid;place-items:center;font:700 18px var(--bn-font-mono);color:var(--bn-ink-2);border:1px solid var(--bn-line-strong);border-radius:6px}
 
 .mg{display:flex;align-items:center;gap:var(--bn-5);flex-wrap:wrap;margin-top:var(--bn-3)}
 .mg .bn-input{width:96px}
-.tick{display:flex;align-items:center;gap:var(--bn-2);font-weight:600;font-size:13px;white-space:nowrap;cursor:pointer}
-.tick input{width:18px;height:18px;accent-color:var(--bn-accent)}
+.own{display:flex;align-items:center;gap:var(--bn-2);font-weight:600;font-size:13px;white-space:nowrap;cursor:pointer}
+.own input{width:18px;height:18px;accent-color:var(--bn-accent)}
 
 /* ---- a settled group: one thin strip of its cards ---- */
 .strip{display:flex;align-items:center;gap:var(--bn-4);height:52px;border-bottom:1px solid var(--bn-line);white-space:nowrap}
@@ -553,12 +552,15 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .strip .what{display:block;font-size:13px;font-weight:600;color:var(--bn-ink-2)}
 .strip .sum{width:96px;flex:none;text-align:right;font:600 15px var(--bn-font-mono);letter-spacing:-.04em}
 .strip .sum.same{font:600 13px var(--bn-font-ui);letter-spacing:0;color:var(--bn-ink-3)}
-.strip .thumbs{position:relative;flex:1;min-width:0;display:flex;overflow:hidden;align-items:center;height:50px}
-.strip .thumbs img{width:34px;height:47px;border-radius:3px;flex:none;box-shadow:-2px 0 5px -1px rgba(0,0,0,.55)}
+.strip .thumbs{position:relative;flex:1;min-width:0;display:flex;gap:3px;overflow:hidden;align-items:center;height:50px}
+.strip .thumbs img{width:34px;height:47px;border-radius:3px;flex:none}
+.strip .pvm{align-self:center;height:47px;min-width:40px;padding:0 4px;font-size:14px;border-radius:3px}
 .strip .bn-btn,.strip .nobtn{width:88px;flex:none;--btn-h:30px}
+.strip.answer .what{color:var(--bn-ink)}
 .strips.slim .strip{height:42px}
 .strips.slim .thumbs{height:40px}
 .strips.slim .thumbs img{width:27px;height:38px}
+.strips.slim .pvm{height:38px;min-width:34px;font-size:13px}
 .strips.slim .id{display:flex;align-items:baseline;gap:var(--bn-4);width:388px}
 .strips.slim .strip h2{width:192px;flex:none}
 
@@ -572,7 +574,7 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .gh .sp{flex:1}
 .gh .age{margin-right:var(--bn-2)}
 .gh .armed{box-shadow:0 0 0 2px var(--bn-bg),0 0 0 4px var(--bn-accent)}
-.said{font-size:14px;font-weight:700;color:var(--bn-bg);background:var(--bn-ink);border-radius:var(--bn-r);padding:0 var(--bn-3);height:var(--bn-control-h);line-height:var(--bn-control-h);white-space:nowrap}
+.said{font-size:14px;font-weight:700;color:var(--bn-ink);white-space:nowrap}
 .wall,#list{position:relative}
 .wall{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:var(--rg,var(--bn-4)) var(--bn-4);padding-top:var(--bn-2)}
 .wall.far{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -611,6 +613,12 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .ln.short .o{text-decoration:line-through;margin-right:2px}
 .ln.pct .o{display:none}
 .ln .bn-pill{margin-left:auto;height:18px;padding:0 5px;flex:none}
+.tick{width:20px;height:20px;border-radius:50%;background:var(--bn-ok);color:var(--bn-bg);display:grid;place-items:center;flex:none}
+.tick svg{width:13px;height:13px}
+.tick svg path{stroke-width:2.6}
+.tile.done .pic img{filter:saturate(.35) opacity(.55)}
+:root[data-theme='dark'] .tile.done .pic img{filter:saturate(.45) brightness(.55)}
+.tile.done.open .pic img{filter:none}
 .tile.off .pic img{filter:grayscale(1) opacity(.5)}
 :root[data-theme='dark'] .tile.off .pic img{filter:grayscale(.85) brightness(.75)}
 .ftile{display:flex;gap:var(--bn-4);align-items:stretch}
@@ -632,6 +640,11 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .panel.fresh,.joint.fresh{animation:unfold var(--bn-t) var(--bn-ease-out)}
 @keyframes unfold{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 .pc{flex:1;min-width:0;display:flex;flex-direction:column}
+.panel.bare{min-height:0}
+.panel.bare .facts{border-top:0;margin-top:0;padding-top:0}
+.narrow .panel.bare{flex-wrap:wrap}
+.narrow .panel.bare .pd{flex:1 1 0;width:auto}
+.narrow .panel.bare .pc{flex:1 0 100%}
 .vh{display:flex;align-items:baseline;gap:var(--bn-3);white-space:nowrap;overflow:hidden}
 .vh h3{font-size:var(--bn-fs-2xl);font-weight:800}
 .vh span{font-size:14px;color:var(--bn-ink-2);overflow:hidden;text-overflow:ellipsis}
@@ -655,11 +668,13 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .field:focus-within{box-shadow:0 0 0 3px var(--bn-accent)}
 .field.asking{box-shadow:0 0 0 3px var(--bn-warn)}
 .says{display:flex;align-items:center;gap:var(--bn-2);min-height:20px;font-size:14px;white-space:nowrap}
+.says:empty{display:none}
+.sg{font-family:var(--bn-font-ui);letter-spacing:0}
 .says .bn-pill{margin-left:auto}
 .copies{display:flex;align-items:center;gap:var(--bn-2);height:34px;white-space:nowrap}
 .copies .lbl{margin-right:auto}
 .copies b{font:800 22px var(--bn-font-mono);min-width:34px;text-align:center}
-.copies .bn-btn{width:34px;padding:0;font:600 18px var(--bn-font-mono)}
+.copies .bn-btn{width:34px;padding:0;font:600 18px var(--bn-font-ui)}
 .copies .of{font-size:13px;color:var(--bn-ink-3)}
 .picks{display:flex;flex-direction:column;gap:var(--bn-1)}
 .pick{display:flex;align-items:center;gap:var(--bn-3);height:36px;flex:none;padding:0 var(--bn-2) 0 var(--bn-3);border-radius:var(--bn-r);background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);font-weight:600;font-size:14px;white-space:nowrap}
@@ -708,9 +723,10 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .lr .v{font:500 15px var(--bn-font-mono);letter-spacing:-.04em}
 .lr svg.spark{width:118px;height:32px;overflow:visible}
 .lr .stp{display:flex;align-items:center;justify-content:space-between}
-.lr .stp button{width:28px;height:28px;border-radius:var(--bn-r-sm);background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);color:var(--bn-accent);font:600 16px var(--bn-font-mono);text-align:center}
+.lr .stp button{width:28px;height:28px;border-radius:var(--bn-r-sm);background:var(--bn-btn-bg);box-shadow:var(--bn-btn-shadow);color:var(--bn-accent);font:600 16px var(--bn-font-ui);text-align:center}
 .lr .stp button:disabled{opacity:var(--bn-disabled)}
 .lr .stp b{font:700 16px var(--bn-font-mono)}
+.lr .nostp{text-align:center}
 .lr .pf{display:flex;align-items:center;gap:3px;height:34px;padding:0 var(--bn-2);border-radius:var(--bn-r);background:var(--bn-surface);border:1px solid var(--bn-field-edge);min-width:0}
 .lr .pf i{font:400 13px var(--bn-font-mono);font-style:normal;color:var(--bn-ink-3)}
 .lr .pf input{width:100%;min-width:0;border:0;background:none;outline:0;font:700 16px var(--bn-font-mono);letter-spacing:-.04em;text-align:right;color:var(--bn-money)}
@@ -772,6 +788,7 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .fails{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--bn-4);margin-top:var(--bn-5)}
 .fg{grid-column:span var(--c);display:grid;grid-template-columns:repeat(var(--c),minmax(0,1fr));grid-template-rows:32px 1fr;gap:var(--bn-3) var(--bn-4);min-width:0}
 .fg>.sech{grid-column:1/-1;margin:0}
+.fg>.fail{grid-row:2}
 .fail{display:flex;flex-direction:column;min-width:0;border-radius:var(--bn-r-xl);background:var(--tray);box-shadow:var(--bn-shadow-2);padding:var(--bn-3)}
 .fail .shot{height:var(--fh);display:flex;justify-content:center;gap:var(--bn-2)}
 .fail .shot img{width:var(--fw);height:var(--fh);border-radius:9px;box-shadow:var(--lie);display:block}
@@ -816,17 +833,16 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .narrow .gh{top:var(--toph)}
 .narrow .gh{gap:var(--bn-2)}
 .narrow .gh h2{font-size:var(--bn-fs-xl)}
-.narrow .gh:has(.said) .money,.narrow .gh:has(.said) [data-act="alt"]{display:none}
 .narrow .gh .bn-kbd,.narrow .gh .age,.narrow .gh .sub{display:none}
 .narrow .tool{padding:var(--bn-3) var(--bn-4)}
 .narrow .tool .th{flex-wrap:wrap;row-gap:var(--bn-2)}
 .narrow .bn-seg{max-width:100%;flex-wrap:wrap}
 .narrow .ftile{flex-direction:column;align-items:center;gap:4px}
-.narrow .ftile .fi{flex:none;width:calc(var(--fch) * .7158)}
+.narrow .ftile .fi{flex:none;width:min(100%,max(calc(var(--fch) * .7158),180px))}
 .narrow .ftile .plot,.narrow .ftile .met{display:none}
 .narrow .panel{flex-wrap:wrap;gap:var(--bn-4)}
 /* at 820 the chart and the price stand side by side, so the choices are in the first view */
-.narrow .panel{flex-wrap:nowrap;margin-left:0;margin-right:0;padding:var(--bn-4)}
+.narrow .panel{flex-wrap:nowrap;padding:var(--bn-4)}
 .narrow .pc{flex:1 1 0;min-width:0}
 .narrow .facts{gap:var(--bn-4)}
 .narrow .pd{flex:0 0 372px;width:372px;min-width:0}
@@ -866,8 +882,12 @@ main{margin-left:var(--bn-rail-w);padding:0 var(--bn-7) var(--bn-2);min-width:0;
 .narrow .ready .outwall.few{grid-template-columns:minmax(0,1fr)}
 .narrow .sent-h{flex-wrap:wrap}
 .narrow .check,.narrow .log .lr{grid-template-columns:minmax(0,1fr)}
+.narrow .check{flex-direction:column;gap:var(--bn-4)}
+.narrow .counts div{height:80px}
 .narrow .log .lr{grid-template-columns:minmax(0,1fr) 56px 46px 46px 250px;gap:var(--bn-2)}
-.narrow .log .films,.narrow .log .lh span:nth-child(5){display:none}
+.narrow .log .lh span:nth-child(5){display:none}
+.narrow .log .lr:not(.lh){height:auto;padding:6px 0;row-gap:4px}
+.narrow .log .films{grid-column:1/-1;grid-row:2}
 .narrow .top .neck.lit::after{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -900,7 +920,7 @@ const plural = (c,a,b) => c===1?a:(b||a+'s');
 const Copies = c => n(c)+' '+plural(c,'Copy','Copies');
 const Cards = c => n(c)+' '+plural(c,'Card');
 const Prices = c => n(c)+' '+plural(c,'Price');
-const signed = v => (v>0?'+':v<0?'−':'')+'$'+m(Math.abs(v));
+const signed = v => (v>0?'+':v<0?'<span class="sg">−</span>':'')+'$'+m(Math.abs(v));
 const short = s => String(s).replace('(Alternate Art)','(Alt Art)');
 const pctWord = (a,b) => { const p=Math.round((b/a-1)*100); return !p ? 'same' : `<span class="${b>a?'up':'down'}">${b>a?'+':'−'}${n(Math.abs(p))}%</span>`; };
 const nameHtml = s => { const m = short(s).match(/^(.*?)( \([^)]*\))$/); return m ? `<span class="m">${esc(m[1])}</span><span class="s">${esc(m[2])}</span>` : `<span class="m">${esc(short(s))}</span>`; };
@@ -927,7 +947,8 @@ const TAKE = new Map(PULL.cards.map(c=>[c.name+'|'+c.number, c.take]));
 
 let ROWS, IDS, view, openId, panel, holdPick, tool, manage, ruleSet, filter, find, sortBy, shown, undoStack, pressed, G, editing, asking, receipt, justOpened, checked, loose;
 /* armed: a group press that waits for its second key. pin: the group he jumped to keeps the key until he scrolls */
-let armed=null, armTimer, pin=false;
+/* answer: what the last press on many cards did, with its Undo */
+let armed=null, armTimer, pin=false, answer=null;
 
 function fresh(){
   ROWS = P.rows.map(r=>{
@@ -938,7 +959,7 @@ function fresh(){
   });
   IDS = new Map(ROWS.map(r=>[r.id,r]));
   view='desk'; openId=null; panel='card'; holdPick={reason:'none',note:'',alert:''}; tool=null; manage=null; ruleSet={kind:'over',pct:15,under:1,floor:0.15,scope:'all'};
-  filter='all'; find=''; sortBy={k:'market',d:-1}; shown=60; undoStack=[]; pressed={}; G='far'; editing=null; asking=null; receipt=null; justOpened=false; checked='4 min ago'; loose=null; armed=null; pin=false;
+  filter='all'; find=''; sortBy={k:'market',d:-1}; shown=60; undoStack=[]; answer=null; pressed={}; G='far'; editing=null; asking=null; receipt=null; justOpened=false; checked='4 min ago'; loose=null; armed=null; pin=false;
 }
 const byId = id => IDS.get(id);
 const order = k => ROWS.filter(r=>r.why===k).sort((a,b)=>(b.market||0)-(a.market||0) || (b.low||0)-(a.low||0));
@@ -952,7 +973,7 @@ function choicePrice(r, ch){
   if(ch==='rule') return rule(r);
   if(ch==='take') return r.next0;
   if(ch==='keep') return r.why==='far' ? r.mine : r.price;
-  if(ch==='low') return r.low;
+  if(ch==='low') return r.low==null ? null : Math.max(P.rule.floor, r.low);
   if(ch==='market') return r.market;
   return null;
 }
@@ -993,23 +1014,23 @@ function facts(r){
   const high=Math.max(...t), c14=t[L-1]/t[L-15]-1, c7=t[L-1]/t[L-8]-1, under=Math.round((1-t[L-1]/high)*100);
   return {high,c14,c7,under};
 }
-function moving(r){
-  const f=facts(r); if(!f) return false;
-  const last=r.trend[r.trend.length-1];
-  return r.why==='down' ? (f.c14<=-.05 || f.c7<=-.10) : (f.c14>=.05 || f.c7>=.10) && last>=.75*f.high;
-}
+/* the last seven days decide the word, the lit end of each chart and Hold N Still Climbing */
+const week = r => { const f=facts(r); return f ? Math.round(f.c7*100) : 0; };
+const way = r => week(r)>=2 ? 1 : week(r)<=-2 ? -1 : 0;
+const wayColor = r => way(r)>0 ? 'var(--bn-ok)' : way(r)<0 ? 'var(--bn-danger)' : 'var(--bn-ink-2)';
+const moving = r => way(r) === (r.why==='down' ? -1 : 1);
+/* the open card's head says what its tile does not: the market's week, and how far it stands under its high */
 function verdict(r){
-  const f=facts(r);
-  const c14 = f ? `${f.c14>=0?'up':'down'} ${Math.abs(Math.round(f.c14*100))}% in 14 days` : '';
-  const hi = f ? (f.under ? `${f.under}% under its ${$m(f.high)} high` : `at its ${$m(f.high)} high`) : '';
-  const C = s => s.charAt(0).toUpperCase()+s.slice(1);
-  if(r.why==='far') return [`${times(r)} the Market`, f && r.mine>f.high ? `The market never reached ${$m(r.mine)}` : ''];
-  if(r.why==='up') return [moving(r) ? 'Still Climbing' : f && f.c14>=.05 ? 'Climbing Again' : f && f.under>=25 ? 'Fallen Back' : 'Levelled Off', `${C(c14)}, ${hi}`];
-  if(r.why==='down') return [moving(r) ? 'Still Falling' : f && f.c14>=.03 ? 'Turned Up' : 'Levelled Off', `${C(c14)}, ${hi}`];
-  if(r.why==='slow') return [`Unsold ${r.days} Days`, C(c14)];
-  if(r.why==='thin') return ['One Sale in 30 Days', C(hi)];
-  if(r.why==='none') return r.price==null ? ['No Market Price', 'It stays off until you type one'] : ['No Market Price', `Listed at ${$m(r.price)}`];
-  return ['60 Days', f ? `${C(c14)}, ${hi}` : ''];
+  const f=facts(r), p7=week(r), w=way(r);
+  const wk = !f ? '' : p7 ? `${p7>0?'Up':'Down'} ${Math.abs(p7)}% in 7 days` : 'Level over 7 days';
+  const hi = !f ? '' : f.under ? `${f.under}% under its high` : 'At its high';
+  const both = [wk, hi && hi.replace(/^At/,'at')].filter(Boolean).join(', ');
+  if(r.why==='far') return [w>0?'Market Climbing':w<0?'Market Falling':'Market Level', both];
+  if(r.why==='up') return [w>0?'Still Climbing':w<0?'Turned Down':'Levelled Off', both];
+  if(r.why==='down') return [w<0?'Still Falling':w>0?'Turned Up':'Levelled Off', both];
+  if(r.why==='slow') return [`Unsold ${r.days} Days`, wk];
+  if(r.why==='thin') return ['One Sale in 30 Days', hi];
+  return ['60 Days', both];
 }
 
 /* ---------- a price, and the one line that says the change ---------- */
@@ -1022,7 +1043,7 @@ function priceHtml(r){
 const was = (e,p) => `<span class="w">Was </span><span class="o">${$m(e)}</span> ${pctWord(e,p)}`;
 function change(r){
   const p=priceOf(r), e=earlier(r);
-  if(isOff(r)) return r.hold && r.hold.reason!=='none' ? REASON[r.hold.reason] : 'Stays off';
+  if(isOff(r)) return r.hold && r.hold.reason!=='none' ? REASON[r.hold.reason] : '';
   if(p==null) return 'Type a price, or Hold';
   if(r.why==='far' && p===r.mine) return `${times(r)} the ${$m(r.market)} market`;
   if(e!=null && p!==e) return was(e,p);
@@ -1044,19 +1065,22 @@ function addsHtml(r){
 }
 
 /* ---------- tiles ---------- */
-const attrs = (r,cls) => `class="tile ${cls}${r.id===openId?' open':''}${isOff(r)?' off':''}" data-act="open" data-id="${r.id}" role="button" tabindex="0" aria-expanded="${r.id===openId}" aria-label="${esc(r.name)}"`;
+/* a waiting card that he has settled: its tick */
+const settledOne = r => !!(r.why && r.s);
+const tickHtml = r => settledOne(r) && !isOff(r) ? `<span class="tick" title="Settled">${TICK}</span>` : '';
+const attrs = (r,cls) => `class="tile ${cls}${r.id===openId?' open':''}${isOff(r)?' off':settledOne(r)?' done':''}" data-act="open" data-id="${r.id}" role="button" tabindex="0" aria-expanded="${r.id===openId}" aria-label="${esc(r.name)}"`;
 const picHtml = r => `<div class="pic"><img src="${PHOTO(r)}" alt="${esc(r.name)}" loading="lazy"></div>`;
 const foilMark = r => r.foil && ROWS.some(x=>x!==r && x.name===r.name && !x.foil) ? '<span class="fo"> Foil</span>' : '';
 const holdQ = r => isOff(r) ? '' : `<button class="holdq" data-act="hold" data-id="${r.id}" tabindex="-1">Hold</button>`;
 const tile = r => `<div ${attrs(r,'')}>${picHtml(r)}
   <div class="nm"><span class="nt" title="${esc(r.name)}${r.foil?' Foil':''}">${nameHtml(r.name)}${foilMark(r)}</span>${holdQ(r)}</div>
-  <div class="pr">${priceHtml(r)}${addsHtml(r)}</div>
+  <div class="pr">${priceHtml(r)}${tickHtml(r)}${addsHtml(r)}</div>
   <div class="ln"><span class="t">${change(r)}</span>${tagHtml(r)}</div></div>`;
 const farTile = r => { const f=facts(r), p=priceOf(r), met=r.trend.filter(v=>v>=p).length;
   return `<div ${attrs(r,'ftile')}>${picHtml(r)}
   <div class="fi"><div class="nm"><span class="nt" title="${esc(r.name)}">${nameHtml(r.name)}</span></div>
-  <div class="pr">${priceHtml(r)}</div>
-  <div class="ln"><span class="t">${change(r)}</span></div>
+  <div class="pr">${priceHtml(r)}${tickHtml(r)}</div>
+  <div class="ln"><span class="t">${change(r)}</span>${tagHtml(r)}</div>
   <div class="ln" style="position:relative">${isOff(r)?(r.live?comes(r.live):''):r.addSel&&p!=null?`Adds ${r.addSel}`:''}${holdQ(r)}</div>
   <div class="plot" data-mini="${r.id}"></div>
   <div class="met">${isOff(r)?'':met?`Market reached it ${met} of ${r.trend.length} days`:`Never reached in ${r.trend.length} days`}</div></div></div>`; };
@@ -1078,8 +1102,9 @@ function pickRows(r){
     if(!typed && p!=null && r.price!=null && p!==r.price) add('stay', p>r.price?'Raise To':'Lower To', p, 'N');
     add('keep','Keep',r.price!=null?r.price:r.next0,'K');
   }
-  if((r.why==='far'||r.why==='thin'||!r.why) && rule(r)!=null && rule(r)!==r.price) add('rule','15% Over',rule(r),'R');
-  if(r.low!=null) add('low','Match Lowest',r.low,'L');
+  if((r.why==='far'||r.why==='thin'||!r.why) && rule(r)!=null && rule(r)!==r.price && !(r.why==='thin' && rule(r)===r.next0)) add('rule','15% Over',rule(r),'R');
+  /* a lowest price under the rule's floor is offered at the floor, and named for it */
+  if(r.low!=null) add('low', r.low<P.rule.floor?'Never Under':'Match Lowest', choicePrice(r,'low'), 'L');
   if(p==null){ L.unshift({act:'type',w:'Type a Price',k:'0–9',lead:true}); return L; }
   const ch = r.d ? r.d.ch : r.why ? BY[r.why].lead : '';
   let lead = L.find(x=>x.act===ch && x.v===p) || L.find(x=>x.v===p);
@@ -1088,14 +1113,17 @@ function pickRows(r){
   return L;
 }
 function pickHtml(r,o){
-  return `<button class="pick${o.lead?' lead':''}" data-act="${o.act}"><span class="w">${o.w}</span>${o.v!=null?`<small>${met(r,o.v)}</small><span class="v">${$m(o.v)}</span>`:''}${kbd(o.k)}</button>`;
+  const said = r.why==='far' && o.act==='keep' && !isNarrow();
+  return `<button class="pick${o.lead?' lead':''}" data-act="${o.act}"><span class="w">${o.w}</span>${o.v!=null?`<small>${said?'':met(r,o.v)}</small><span class="v">${$m(o.v)}</span>`:''}${kbd(o.k)}</button>`;
 }
 function saysHtml(r){
   if(asking===r.id) return `<b>${(parseRaw(editing.raw)/r.market).toFixed(1)}× the ${$m(r.market)} market</b>`;
+  /* on the wall the tile above says the change; a row does not, so its panel does */
+  if(view!=='rows') return '';
   const p=priceOf(r), e=earlier(r);
-  if(isOff(r)) return r.live>0 ? comes(r.live) : 'Stays off';
-  if(p==null) return change(r);
-  return (e!=null && p!==e ? pctWord(e,p) : r.why==='far' ? '' : 'Stays')+tagHtml(r);
+  if(isOff(r)) return r.live>0 ? comes(r.live) : '';
+  if(p==null) return '';
+  return (e!=null && p!==e ? pctWord(e,p) : '')+(isNarrow()?tagHtml(r):'');
 }
 /* only what the chart, the field and the choices do not already say */
 function factsHtml(r){
@@ -1107,19 +1135,26 @@ function cardPanel(r){
   const value = editing && editing.id===r.id ? editing.raw : off ? '' : (p==null?'':m(p));
   const pend = editing && editing.id===r.id && parseRaw(editing.raw)>0 && far(r,parseRaw(editing.raw));
   const solid = !pend && goes(r) && p!=null && !off;
-  return `<div class="pc"><div class="vh"><h3>${v}</h3><span>${fig}</span></div><div class="plot" data-plot="${r.id}"></div><div class="facts">${factsHtml(r)}</div></div>
-    <div class="pd"><div class="who"><b>${esc(short(r.name))}</b>${esc(r.set)} ${r.number}${r.foil?' Foil':''}${CUT.has(r.photo)?', photo cut by the camera':''}</div>
+  const bare = !r.trend.length;
+  /* the name stands on the tile or the row above */
+  const who = view==='rows' ? (CUT.has(r.photo)?'<div class="who">Photo cut by the camera</div>':'') : `<div class="who">${esc(r.set)} ${r.number}${r.foil?' Foil':''}${CUT.has(r.photo)?', photo cut by the camera':''}</div>`;
+  const hand = `${who}
       <label class="field${solid?' set':''}${asking===r.id?' asking':''}"><i>$</i><input data-hand inputmode="decimal" autocomplete="off" value="${value}" placeholder="${off?'Kept Off':'Type a price'}" aria-label="Price of ${esc(r.name)}"></label>
       <div class="says">${saysHtml(r)}</div>
-      <div class="copies"><span class="lbl">Copies to Add</span><button class="bn-btn" data-act="step" data-v="-1" ${r.addSel?'':'disabled'} aria-label="One less copy">−</button><b>${r.addSel}</b><button class="bn-btn" data-act="step" data-v="1" ${r.addSel<cap(r)?'':'disabled'} aria-label="One more copy">+</button><span class="of">of ${cap(r)}</span></div>
-      <div class="picks">${pickRows(r).map(o=>pickHtml(r,o)).join('')}
-      ${off||asking===r.id?'':`<button class="pick" data-act="hold" data-id="${r.id}"><span class="w">Hold</span><small>${r.live?`takes ${r.live} off sale`:'nothing goes up'}</small>${kbd('H')}</button>`}</div>
+      ${cap(r)||r.addSel?`<div class="copies"><span class="lbl">Copies to Add</span><button class="bn-btn" data-act="step" data-v="-1" ${r.addSel?'':'disabled'} aria-label="One less copy">−</button><b>${r.addSel}</b><button class="bn-btn" data-act="step" data-v="1" ${r.addSel<cap(r)?'':'disabled'} aria-label="One more copy">+</button><span class="of">of ${cap(r)}</span></div>`:''}`;
+  const picks = `<div class="picks">${pickRows(r).map(o=>pickHtml(r,o)).join('')}
+      ${off||asking===r.id?'':`<button class="pick" data-act="hold" data-id="${r.id}"><span class="w">Hold</span><small>${r.live?`takes ${r.live} off sale`:'nothing goes up'}</small>${kbd('H')}</button>`}</div>`;
+  const factsRow = `<div class="facts">${factsHtml(r)}</div>`;
+  if(bare) return `<div class="pd">${hand}</div><div class="pd">${picks}</div><div class="pc">${factsRow}</div>`;
+  return `<div class="pc"><div class="vh"><h3>${v}</h3><span>${fig}</span></div><div class="plot" data-plot="${r.id}"></div>${factsRow}</div>
+    <div class="pd">${hand}
+      ${picks}
     </div>`;
 }
 function holdPanel(r){
   return `<div class="pc"><div class="vh"><h3>${r.live?`${r.live} Live ${plural(r.live,'Copy','Copies')} ${r.live===1?'Comes':'Come'} Down`:'No Copy Goes Up'}</h3><span>${r.live?'at the next Send':''}</span></div><div class="plot" data-plot="${r.id}"></div></div>
     <div class="holdtool">
-    <div class="who"><b>${esc(short(r.name))}</b>${esc(r.set)} ${r.number}${r.foil?' Foil':''}</div>
+    <div class="who">${esc(r.set)} ${r.number}${r.foil?' Foil':''}</div>
     <div class="reasons" role="group" aria-label="Why">${REASONS.map(([k,w,key])=>`<button class="reason" data-act="reason" data-v="${k}" aria-pressed="${holdPick.reason===k}">${w}${kbd(key)}</button>`).join('')}</div>
     <div class="hfields"><label style="flex:1"><span class="lbl">Note</span><input class="bn-input" data-note value="${esc(holdPick.note)}"></label>
       <label style="width:130px"><span class="lbl">Alert Above, $</span><input class="bn-input num-in" style="width:100%" data-alert inputmode="decimal" value="${esc(holdPick.alert)}"></label></div>
@@ -1127,7 +1162,7 @@ function holdPanel(r){
       <button class="bn-btn bn-btn-primary bn-btn-lg" data-act="keepoff">Keep It Off ${kbd('⏎')}</button></div>
   </div>`;
 }
-const panelHtml = r => `<div class="panel${justOpened?' fresh':''}" id="panel" role="region" aria-label="${esc(r.name)}">${panel==='hold'?holdPanel(r):cardPanel(r)}</div>`;
+const panelHtml = r => `<div class="panel${justOpened?' fresh':''}${panel!=='hold'&&!r.trend.length?' bare':''}" id="panel" role="region" aria-label="${esc(r.name)}">${panel==='hold'?holdPanel(r):cardPanel(r)}</div>`;
 
 /* ---------- groups ---------- */
 const moneyOf = k => { let s=0,c=0; for(const r of order(k)){ const p=priceOf(r); if(r.price!=null && p!=null && !isOff(r)){ const q=r.live+r.addSel; s+=(p-r.price)*q; c+=q; } } return [cents(s),c]; };
@@ -1149,11 +1184,11 @@ function groupHead(k){
   if(k==='up'||k==='down'||k==='slow'){ const [s,c]=moneyOf(k); money=`<span class="money ${s>0?'up':s<0?'down':''}">${signed(s)}</span><span class="sub">on ${Copies(c).toLowerCase()}</span>`; }
   const open = manage && manage.k===k;
   return `<div class="gh"><h2>${BY[k].title}</h2>${money}<span class="sp"></span>
-    <span class="sub age">Market ${AGE}</span>
+    ${openBlocks()[0].k===k?`<span class="sub age">Market ${AGE}</span>`:''}
     ${loose && k===G?`<button class="bn-btn bn-btn-ghost" data-act="reopen" data-k="${loose}">Undo ${BY[loose].short} ${kbd('U')}</button>`:''}
     ${alt?`<button class="bn-btn bn-btn-ghost" data-act="alt" data-k="${k}">${alt}</button>`:''}
     <button class="bn-btn neck${open?' lit':''}" data-act="manage" data-k="${k}" aria-expanded="${open}" style="--neck:13px">Manage ${open?kbd('Esc'):''}</button>
-    <button class="bn-btn bn-btn-primary${armed&&armed.k===k?' armed':''}" data-act="group" data-k="${k}"${armed&&armed.k===k?` style="min-width:${armed.w}px"`:''}>${armed&&armed.k===k?'Again to '+lead.replace(/ Prices?\b.*$|,.*$/,''):lead} ${kbd('⇧⏎')}</button></div>`;
+    <button class="bn-btn bn-btn-primary${armed&&armed.k===k?' armed':''}" data-act="group" data-k="${k}"${armed&&armed.k===k?` style="min-width:${armed.w}px"`:''}>${armed&&armed.k===k?'Press Again: '+lead.replace(/ Prices?\b.*$|,.*$/,''):lead} ${kbd('⇧⏎')}</button></div>`;
 }
 function section(k, W){
   const rs=order(k), b=BY[k];
@@ -1162,7 +1197,7 @@ function section(k, W){
   const at = rs.findIndex(r=>r.id===openId);
   const after = at<0 ? -1 : Math.min(rs.length, (Math.floor(at/per)+1)*per)-1;
   rs.forEach((r,i)=>{ wall += k==='far' ? farTile(r) : tile(r); if(i===after) wall+=panelHtml(byId(openId)); });
-  return `<section class="grp" data-k="${k}" id="g-${k}">${groupHead(k)}${manage&&manage.k===k?manageHtml():''}<div class="wall${k==='far'?' far':''}">${wall}</div></section>`;
+  return `<section class="grp" data-k="${k}" id="g-${k}">${groupHead(k)}${manage&&manage.k===k?manageHtml():''}${answer&&answer.k===k?answerHtml():''}<div class="wall${k==='far'?' far':''}">${wall}</div></section>`;
 }
 
 /* ---------- Manage a group ---------- */
@@ -1184,17 +1219,23 @@ function manageHtml(){
     <div class="th"><span class="lbl">Set To</span><div class="bn-seg" role="group">${SETS(k).map(([v,w])=>`<button class="bn-seg-item" data-act="mset" data-v="${v}" aria-pressed="${manage.set===v}">${w}</button>`).join('')}</div>
       <span class="sp"></span>${climbing.length?`<button class="bn-btn" data-act="climbing">Hold ${climbing.length} Still Climbing</button>`:''}</div>
     <div class="mg"><label class="fx"><span class="lbl">Only Under Market, $</span><input class="bn-input num-in" data-under inputmode="decimal" value="${manage.under||''}"></label>
-      ${typedN?`<label class="tick"><input type="checkbox" data-mine ${manage.mine?'checked':''}>Replace ${typedN} of your typed ${plural(typedN,'price')}</label>`:''}
+      ${typedN?`<label class="own"><input type="checkbox" data-mine ${manage.mine?'checked':''}>Replace ${typedN} of your typed ${plural(typedN,'price')}</label>`:''}
       <span style="flex:1"></span>
       <button class="bn-btn bn-btn-primary bn-btn-lg" data-act="mapply" ${change.length?'':'disabled'}>Apply to ${Cards(change.length)} ${kbd('⏎')}</button></div>
     <div class="preview" data-total="${change.length}">${change.slice(0,14).map(({r,p})=>`<div class="pv"><img src="${PHOTO(r)}" alt="${esc(r.name)}" title="${esc(r.name)}"><span class="money">${p==null?'Off':$m(p)}</span><small>${p==null?(r.live?comes(r.live):'Stays off'):p===(r.price!=null?r.price:r.mine)?'Stays':r.price!=null?`Was ${$m(r.price)}`:r.mine!=null?`Was ${$m(r.mine)}`:'New'}</small></div>`).join('')}</div>
   </div>`;
 }
+function applyRule(){
+  const plan=rulePlan(); if(!plan.length) return;
+  save(); plan.forEach(({r,p})=>{ r.next=p; }); tool=null;
+  answerWith(null,'Price Rule',`${n(plan.length)} ${plural(plan.length,'price')} changed`,plan.map(x=>x.r)); render(); scrollTo(0,0);
+}
 function applyManage(){
   const {change}=managePlan(); if(!change.length) return;
   save(); const k=manage.k;
   for(const {r,p} of change){ if(manage.set==='off') keepOff(r); else r.d={ch:manage.set,price:p}; r.s=true; }
-  manage=null; if(groupDone(k)) settled(k); else render();
+  const kept = manage.set==='off';
+  manage=null; if(groupDone(k)) settled(k); else { answerWith(k, BY[k].title, kept?`${n(change.length)} kept off`:`${Prices(change.length).toLowerCase()} set`, change.map(x=>x.r)); render(); }
 }
 
 /* ---------- settled: one thin strip ---------- */
@@ -1212,9 +1253,18 @@ function strip(k){
   const frozen = receipt && receipt.strips[k], {what,sum:s} = frozen || stripFacts(k);
   return `<section class="strip" id="s-${k}"><span class="ok">${TICK}</span><span class="id"><h2>${b.title}</h2><span class="what">${what}</span></span>
     <span class="sum ${s>0?'up':s<0?'down':'same'}">${s?signed(s):'No change'}</span>
-    <span class="thumbs">${rs.map(r=>`<img src="${PHOTO(r)}" alt="" title="${esc(r.name)}: ${isOff(r)||priceOf(r)==null?'Kept Off':$m(priceOf(r))}">`).join('')}</span>
+    <span class="thumbs" data-total="${rs.length}">${rs.map(r=>`<img src="${PHOTO(r)}" alt="" title="${esc(r.name)}: ${isOff(r)||priceOf(r)==null?'Kept Off':$m(priceOf(r))}">`).join('')}</span>
     ${frozen?'<span class="nobtn"></span>':`<button class="bn-btn bn-btn-ghost" data-act="reopen" data-k="${k}">Undo ${undoStack.length&&undoStack[undoStack.length-1].settled===k?kbd('U'):''}</button>`}</section>`;
 }
+
+/* ---------- a press that changed many folds into a strip with its Undo, until the next act ---------- */
+function answerHtml(){
+  const a=answer;
+  return `<section class="strip answer"><span class="ok">${TICK}</span><span class="id"><h2>${a.title}</h2><span class="what">${a.what}</span></span>
+    <span class="thumbs" data-total="${a.ids.length}">${a.ids.slice(0,60).map(id=>{ const r=byId(id); return `<img src="${PHOTO(r)}" alt="" title="${esc(r.name)}: ${priceOf(r)==null?'Kept Off':$m(priceOf(r))}">`; }).join('')}</span>
+    <button class="bn-btn" data-act="undo">Undo ${kbd('U')}</button></section>`;
+}
+const answerWith = (k,title,what,rows) => { answer={k,title,what,ids:rows.map(r=>r.id),depth:undoStack.length}; };
 
 /* ---------- the one line at the top ---------- */
 /* a trimmed copy was held back because TCGplayer had it, and a removed one he took down: neither failed to arrive */
@@ -1268,9 +1318,9 @@ function sendsTool(){
     ['Dec 26, 8:40 PM',212,9,31,'<span class="bn-pill">2 Trimmed</span><button class="bn-btn" data-act="tool" data-v="check">See Live</button>',film(1)],
     ['Dec 24, 6:05 PM',164,22,8,live,film(2)],
     ['Dec 21, 1:17 PM',301,0,46,live,film(3)]];
-  if(receipt) L.unshift(['Just Now',receipt.added,receipt.rose,receipt.fell,missing()?`<span class="bn-pill bn-pill-warn">${missing()} Did Not Arrive</span><button class="bn-btn" data-act="arrived">Open</button>`:live,receipt.went.map(x=>byId(x.id)).slice(0,22)]);
+  if(receipt) L.unshift(['Just Now',receipt.added,receipt.rose,receipt.fell,missing()?`<span class="bn-pill bn-pill-warn">${missing()} Did Not Arrive</span><button class="bn-btn" data-act="arrived">Open</button>`:live,receipt.went.map(x=>byId(x.id))]);
   return `<div class="tool" role="region" aria-label="Sends"><div class="log"><div class="lr lh" style="height:30px"><span>Sent</span><span>Copies</span><span>Rose</span><span>Fell</span><span></span><span></span></div>
-    ${L.slice(0,4).map(([w,c,u,d,st,cards])=>`<div class="lr"><span>${w}</span><b>${n(c)}</b><b>${n(u)}</b><b>${n(d)}</b><span class="films">${cards.map(r=>`<img src="${PHOTO(r)}" alt="" title="${esc(r.name)}">`).join('')}</span><span class="st">${st}</span></div>`).join('')}</div></div>`;
+    ${L.slice(0,4).map(([w,c,u,d,st,cards])=>`<div class="lr"><span>${w}</span><b>${n(c)}</b><b>${n(u)}</b><b>${n(d)}</b><span class="films" data-total="${cards.length}">${cards.slice(0,22).map(r=>`<img src="${PHOTO(r)}" alt="" title="${esc(r.name)}">`).join('')}</span><span class="st">${st}</span></div>`).join('')}</div></div>`;
 }
 /* one card stands removed on TCGplayer: the same one that a send reports */
 const gone = () => ROWS.filter(r=>!r.why && r.live0>2 && r.add0>0 && !CUT.has(r.photo) && r.name.length<=30).sort((a,b)=>b.market-a.market).slice(2,3);
@@ -1278,8 +1328,8 @@ function takeBack(r){ r.takenBack=true; r.addSel=1; if(receipt){ const x=receipt
 function checkTool(){
   const live=sum(ROWS,r=>r.live), cards=ROWS.filter(r=>r.live>0).length, g=gone();
   const unsure = receipt ? receipt.fails.filter(x=>!x.fixed && x.state==='Not Confirmed').length : 0;
-  return `<div class="tool snug" role="region" aria-label="Live Check"><div class="th"><h3>TCGplayer, ${checked}</h3><span class="sp"></span><button class="bn-btn" data-act="recheck">Check Again</button></div>
-    <div class="check"><div class="counts"><div><span>Live Copies</span><b>${n(live)}</b></div><div><span>Live Cards</span><b>${n(cards)}</b></div><div><span>Removed</span><b>${g.length}</b></div><div><span>Not Confirmed</span><b>${unsure}</b></div></div>
+  return `<div class="tool" role="region" aria-label="Live Check"><div class="th"><h3>TCGplayer, ${checked}</h3><span class="sp"></span><button class="bn-btn" data-act="recheck">Check Again</button></div>
+    <div class="check"><div class="counts"><div><b>${n(live)}</b><span>Live Copies</span></div><div><b>${n(cards)}</b><span>Live Cards</span></div><div><b>${g.length}</b><span>Removed</span></div><div><b>${unsure}</b><span>Not Confirmed</span></div></div>
     ${g.map(r=>`<div class="diff"><img src="${PHOTO(r)}" alt="${esc(r.name)}"><div><b title="${esc(r.name)}">${esc(short(r.name))}</b><span class="money">${$m(priceOf(r))}</span><span class="state">You took 1 down there</span><button class="bn-btn" data-act="takeback" data-id="${r.id}" ${r.takenBack?'disabled':''}>${r.takenBack?'In the Next Send':'Take Back'}</button></div></div>`).join('')}</div></div>`;
 }
 const toolHtml = () => tool==='rule'?ruleTool():tool==='sends'?sendsTool():tool==='check'?checkTool():'';
@@ -1309,11 +1359,15 @@ function spark(r){
   const t=r.trend; if(!t.length) return '<svg class="spark"></svg>';
   const lo=Math.min(...t), hi=Math.max(...t), L=t.length;
   const pt=(v,i)=>(i/(L-1)*118).toFixed(1)+' '+(29-(v-lo)/((hi-lo)||1)*26).toFixed(1);
-  const from=Math.max(0,L-15), c=L>14?t[L-1]/t[L-15]-1:0;
-  return `<svg class="spark" viewBox="0 0 118 32" aria-label="Market, ${L} days"><path d="M${t.map(pt).join('L')}" fill="none" stroke="var(--bn-ink-4)" stroke-width="1.4"/><path d="M${t.slice(from).map((v,i)=>pt(v,i+from)).join('L')}" fill="none" stroke="${c>=.03?'var(--bn-ok)':c<=-.03?'var(--bn-danger)':'var(--bn-ink-2)'}" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+  const from=Math.max(0,L-8);
+  return `<svg class="spark" viewBox="0 0 118 32" aria-label="Market, ${L} days"><path d="M${t.map(pt).join('L')}" fill="none" stroke="var(--bn-ink-4)" stroke-width="1.4"/><path d="M${t.slice(from).map((v,i)=>pt(v,i+from)).join('L')}" fill="none" stroke="${wayColor(r)}" stroke-width="2.4" stroke-linecap="round"/></svg>`;
 }
+/* the column of copies that the list in view counts: the Kept Off filter counts as See All does */
+const countCol = () => filter==='kept' ? SPECIAL.offall : SPECIAL[filter] && SPECIAL[filter].col ? SPECIAL[filter] : null;
 function lrow(r){
-  const off=isOff(r), open=r.id===openId;
+  const off=isOff(r), open=r.id===openId, col=countCol();
+  /* nothing of this card can be sent: none live and none left to add, as when an order bought them all */
+  const sends = has(r) && (r.live>0 || cap(r)>0);
   return `<div class="lr${open?' open':''}" data-act="open" data-id="${r.id}" tabindex="0" aria-expanded="${open}">
     <img class="th" loading="lazy" src="${PHOTO(r)}" alt="">
     <span class="who2"><b title="${esc(r.name)}">${esc(short(r.name))}</b><span>${esc(r.set)} ${r.number}${r.foil?' Foil':''}</span></span>
@@ -1321,10 +1375,10 @@ function lrow(r){
     <span class="v r c-x">${r.price!=null?$m(r.price):`<span class="quiet">${has(r)?'New':'–'}</span>`}</span>
     <span class="c-x">${spark(r)}</span>
     <span class="v r c-x">${n(r.sold30)}</span><span class="v r c-x">${r.onHand}</span><span class="v r c-x">${r.live}</span>
-    <span class="stp"><button data-act="rstep" data-v="-1" data-id="${r.id}" ${r.addSel?'':'disabled'} aria-label="One less copy">−</button><b>${r.addSel}</b><button data-act="rstep" data-v="1" data-id="${r.id}" ${r.addSel<cap(r)?'':'disabled'} aria-label="One more copy">+</button></span>
-    ${has(r)?`<label class="pf"><i>$</i><input data-price="${r.id}" inputmode="decimal" autocomplete="off" value="${off?'':m(priceOf(r))}" placeholder="${off?'Off':''}" aria-label="Price of ${esc(r.name)}"></label>`:'<span class="v r quiet" title="No copy on hand or live">–</span>'}
-    ${SPECIAL[filter] && SPECIAL[filter].col ? `<span class="v r count">${n(SPECIAL[filter].of(r))}</span>` : `<span class="c-x">${off?'<span class="bn-pill">Kept Off</span>':MATCH.below(r)?'<span class="bn-pill bn-pill-warn">Below Low</span>':MATCH.atm(r)?'<span class="bn-pill">At Market</span>':r.bought?`<span class="bn-pill">${r.bought} Bought</span>`:''}</span>`}
-    ${off||has(r)?`<button class="hq" data-act="${off?'release':'hold'}" data-id="${r.id}">${off?'Release':'Hold'}</button>`:'<span></span>'}
+    ${cap(r)||r.addSel?`<span class="stp"><button data-act="rstep" data-v="-1" data-id="${r.id}" ${r.addSel?'':'disabled'} aria-label="One less copy">−</button><b>${r.addSel}</b><button data-act="rstep" data-v="1" data-id="${r.id}" ${r.addSel<cap(r)?'':'disabled'} aria-label="One more copy">+</button></span>`:`<span class="v quiet nostp" title="No copy left to add">–</span>`}
+    ${sends?`<label class="pf"><i>$</i><input data-price="${r.id}" inputmode="decimal" autocomplete="off" value="${off?'':m(priceOf(r))}" placeholder="${off?'Off':''}" aria-label="Price of ${esc(r.name)}"></label>`:`<span class="v r quiet" title="${has(r)?'Every copy is bought':'No copy on hand or live'}">–</span>`}
+    ${col ? `<span class="v r count">${n(col.of(r))}</span>` : `<span class="c-x">${off?'<span class="bn-pill">Kept Off</span>':MATCH.below(r)?'<span class="bn-pill bn-pill-warn">Below Low</span>':MATCH.atm(r)?'<span class="bn-pill">At Market</span>':r.bought?`<span class="bn-pill">${r.bought} Bought</span>`:''}</span>`}
+    ${off||sends?`<button class="hq" data-act="${off?'release':'hold'}" data-id="${r.id}">${off?'Release':'Hold'}</button>`:'<span></span>'}
   </div>${open?panelHtml(r):''}`;
 }
 const sortHead=(k,label,cls)=>`<button class="sort ${cls||''}${sortBy.k===k?' on':''}" data-act="sort" data-s="${k}">${label}${sortBy.k===k?`<svg viewBox="0 0 12 12"><path d="${sortBy.d<0?'M6 2v8M2.5 6.5L6 10l3.5-3.5':'M6 10V2M2.5 5.5L6 2l3.5 3.5'}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`:''}</button>`;
@@ -1333,10 +1387,11 @@ function rowsView(){
   const special = SPECIAL[filter];
   const seg = special ? `<h2 style="font-size:var(--bn-fs-xl);font-weight:800">${special.t}</h2><span class="quiet" style="font-size:13px">${Cards(rs.length)}${special.of?`, ${Copies(sum(rs,special.of))}`:''}</span>`
     : `<div class="bn-seg" role="group" aria-label="Which cards">${FILTERS.map(([k,w])=>`<button class="bn-seg-item" data-act="filter" data-f="${k}" aria-pressed="${filter===k}">${w} <span class="mono">${n(inRows(k).length)}</span></button>`).join('')}</div>`;
-  return `<section class="rows${special&&special.col?' counted':''}"><div class="rowsbar">${seg}<span class="sp"></span>
+  const col = countCol();
+  return `<section class="rows${col?' counted':''}"><div class="rowsbar">${seg}<span class="sp"></span>
       <label class="find"><input class="bn-input" id="find" value="${esc(find)}" placeholder="Name, set or number" aria-label="Find a card">${kbd('/')}</label>
       <button class="bn-btn" data-act="desk">Back ${kbd('Esc')}</button></div>
-    ${rs.length?`<div class="cols"><span></span>${sortHead('name','Card','l')}${sortHead('market','Market')}${sortHead('low','Lowest')}${sortHead('listed','Listed','c-x')}<span class="c-x">60 Days</span>${sortHead('sold','Sold','c-x')}${sortHead('hand','On Hand','c-x')}${sortHead('live','Live','c-x')}${sortHead('add','To Add')}${sortHead('price','Sends At')}${special&&special.col?`<span class="r">${special.col}</span>`:'<span class="c-x"></span>'}<span></span></div>`:''}
+    ${rs.length?`<div class="cols"><span></span>${sortHead('name','Card','l')}${sortHead('market','Market')}${sortHead('low','Lowest')}${sortHead('listed','Listed','c-x')}<span class="c-x">60 Days</span>${sortHead('sold','Sold','c-x')}${sortHead('hand','On Hand','c-x')}${sortHead('live','Live','c-x')}${sortHead('add','To Add')}${sortHead('price','Sends At')}${col?`<span class="r">${col.col}</span>`:'<span class="c-x"></span>'}<span></span></div>`:''}
     <div id="list">${rs.length?rs.slice(0,shown).map(lrow).join(''):`<div class="nocard">No card matches “${esc(find)}”<button class="bn-btn" data-act="nofind">Clear ${kbd('Esc')}</button></div>`}</div></section>`;
 }
 function more(){
@@ -1438,11 +1493,11 @@ function sent(W){
   const kept=ROWS.filter(r=>r.off>0).sort((a,b)=>!!b.hold-!!a.hold || (b.market||0)-(a.market||0));
   const miss=missing();
   const group = (test, title, press) => { const ix=rc.fails.map((x,i)=>[x,i]).filter(([x])=>test(x)); if(!ix.length) return '';
-    return `<div class="fg" style="--c:${ix.length}"><div class="sech"><h2>${title(ix.filter(([x])=>!x.fixed).length)}</h2>${press||''}</div>${ix.map(([x,i])=>failTile(x,i)).join('')}</div>`; };
+    return `<div class="fg" style="--c:${ix.length}">${title?`<div class="sech"><h2>${title(ix.filter(([x])=>!x.fixed).length)}</h2>${press||''}</div>`:''}${ix.map(([x,i])=>failTile(x,i)).join('')}</div>`; };
   return `<section>
     <div class="sent-h"><span class="huge">${n(live)}</span><div><h2>Copies Live</h2>
       <div class="sub"><b>${n(rc.added)}</b> went up, <b>${n(rc.rose)}</b> prices rose, <b>${n(rc.fell)}</b> fell${rc.down?`, <b>${n(rc.down)}</b> came down`:''}</div></div></div>
-    <div class="fails" style="--fw:${W.fw}px;--fh:${W.fh}px">${group(x=>!NOT_LOST.has(x.state), ()=>miss?`${miss} Did Not Arrive`:'All Arrived', held()?'<button class="bn-btn" data-act="anyway">Send Anyway</button>':'')}${group(x=>x.state==='Trimmed', c=>c?`${c} Trimmed`:'Trimmed')}${group(x=>x.state==='Removed', c=>c?`${c} Removed`:'Removed')}</div>
+    <div class="fails" style="--fw:${W.fw}px;--fh:${W.fh}px">${group(x=>!NOT_LOST.has(x.state), ()=>miss?`${miss} Did Not Arrive`:'All Arrived', held()?'<button class="bn-btn" data-act="anyway">Send Anyway</button>':'')}${group(x=>x.state==='Trimmed')}${group(x=>x.state==='Removed')}</div>
     <div class="sech"><h2>Kept Off</h2><span class="sub">${Copies(sum(kept,r=>r.off))}</span><span class="sp"></span><button class="bn-btn bn-btn-ghost" data-act="see" data-f="offall">See All ${n(kept.length)}</button></div>
     <div class="keptrow" style="--kn:${W.kn}">${kept.slice(0,W.kn).map(r=>figCard(r,Copies(r.off),`<small class="cn">${esc(short(r.name))}</small>${r.hold&&r.hold.reason!=='none'?`<small>${REASON[r.hold.reason]}</small>`:''}`)).join('')}</div>
   </section>`;
@@ -1469,8 +1524,8 @@ function chart(r,w,h,mini){
   let lo=Math.min(...vals), hi=Math.max(...vals); const span=(hi-lo)||1; lo-=span*.08; hi+=span*.03;
   const X=i=>i/(L-1)*(W-6), Y=v=>h-bot-(v-lo)/(hi-lo)*(h-top-bot);
   const path=(a,o)=>a.map((v,i)=>(i?'L':'M')+X(i+o).toFixed(1)+' '+Y(v).toFixed(1)).join('');
-  const f=facts(r), col=!f?'var(--bn-ink-2)':f.c14>=.03?'var(--bn-ok)':f.c14<=-.03?'var(--bn-danger)':'var(--bn-ink-2)';
-  const from=Math.max(0,L-15), hiI=t.indexOf(Math.max(...t));
+  const col=wayColor(r);
+  const from=Math.max(0,L-8), hiI=t.indexOf(Math.max(...t));
   let labels='';
   if(mini){
     const x=marks[0];
@@ -1518,7 +1573,8 @@ function sizes(){
   const fch = Math.floor(Math.max(narrow?200:ch*.9, Math.min(fit, (narrow?colW:colW-GAP-150)/RATIO)));
   const lead = narrow ? 0 : Math.max(0, Math.min(48, Math.floor(fit-fch)));
   /* before Send: six strips, the figures, two rows of what goes */
-  const rdh = narrow ? 0 : Math.max(500, H-TOP-BLOCKS.length*42-8-16);
+  /* an answer strip over them takes its own height, so Send stays in view */
+  const rdh = narrow ? 0 : Math.max(500, H-TOP-BLOCKS.length*42-8-16-(answer&&!answer.k?52:0));
   const outW = W - (narrow?0:320+32);
   const oh0 = narrow ? 230 : Math.floor((rdh-32)/2-66), ow0=Math.floor(oh0*RATIO);
   /* as many as fill the width with the same 16 px gap as every other wall */
@@ -1548,6 +1604,7 @@ function render(){
   const mField=act&&['data-under','data-pct','data-floor'].find(a=>act.hasAttribute(a));
   const focusId=act&&act.classList&&act.classList.contains('tile')?act.dataset.id:null;
   const sy=scrollY;
+  if(answer && answer.depth!==undoStack.length) answer=null;
   const W=sized=sizes();
   root.style.setProperty('--fch',W.fch+'px'); root.style.setProperty('--lead',W.lead+'px'); root.style.setProperty('--n',W.n); root.style.setProperty('--ph',W.ph+'px'); root.style.setProperty('--rh',W.rh+'px');
   let body='';
@@ -1562,12 +1619,12 @@ function render(){
     }
     if(run) body+=`<div class="strips">${run}</div>`;
   }
-  $('#app').innerHTML = top() + toolHtml() + body;
+  $('#app').innerHTML = top() + toolHtml() + (answer && !answer.k ? answerHtml() : '') + body;
   root.style.setProperty('--toph', $('.top').offsetHeight+'px');
   $('#app').style.paddingBottom = '';
   drawPlots();
-  $$('[data-mini]').forEach(p=>{ p.innerHTML=chart(byId(p.dataset.mini),p.clientWidth,p.clientHeight,true); });
   fit();
+  $$('[data-mini]').forEach(p=>{ p.innerHTML=chart(byId(p.dataset.mini),p.clientWidth,p.clientHeight,true); });
   roomBelow();
   scrollTo(0,sy);
   join();
@@ -1592,15 +1649,9 @@ function whole(row, spread){
   }
   if(spread) row.style.justifyContent = cut ? 'space-between' : 'flex-start';
 }
-/* a settled group shows every card: they overlap as far as the strip needs */
-function fan(row){
-  const all=row.children, c=all.length; if(c<2) return;
-  const w=all[0].offsetWidth, room=row.clientWidth-parseFloat(getComputedStyle(row).paddingLeft), step=Math.min(w+3,(room-w)/(c-1));
-  for(let i=1;i<c;i++) all[i].style.marginLeft=(step-w)+'px';
-}
 const over = e => e.scrollWidth>e.clientWidth;
 function fit(){
-  $$('.strip .thumbs').forEach(fan);
+  $$('.strip .thumbs').forEach(row=>whole(row));
   /* a name is never cut: smaller first, then the Alt Art mark moves beside the price */
   $$('.tile:not(.ftile) .nm>.nt').forEach(nt=>{
     const full=()=>over(nt.querySelector('.m'));
@@ -1609,12 +1660,13 @@ function fit(){
     if(full() && art){
       art.remove();
       const pr=nt.closest('.tile').querySelector('.pr');
-      pr.querySelector('.price').insertAdjacentHTML('afterend','<span class="art">Alt Art</span>');
+      (pr.querySelector('.tick')||pr.querySelector('.price')).insertAdjacentHTML('afterend','<span class="art">Alt Art</span>');
       const yours=pr.querySelector('.yours'); if(over(pr) && yours) yours.remove();
     }
     /* last, the champion's subtitle goes; the tile's title keeps the whole name */
     const m=nt.querySelector('.m'); if(full() && m.textContent.includes(',')) m.textContent=m.textContent.replace(/,.*$/,'');
   });
+  $$('.tile.done .pr').forEach(pr=>{ const y=pr.querySelector('.yours'); if(y && over(pr)) y.remove(); });
   $$('.fig .cn').forEach(e=>{
     if(over(e) && e.textContent.includes(',')) e.textContent=e.textContent.replace(/,[^(]*?(?= \(|$)/,'');
     /* then the mark in brackets moves to the line below the name */
@@ -1639,10 +1691,9 @@ function fit(){
   root.style.setProperty('--grow','0px');
   if(!(tool||manage)) return;
   const box=$('#app .tool'); if(!box) return;
-  under();
   /* the pressed button's neck reaches the box it opened */
   const lit=$('.neck.lit'); if(lit && !isNarrow()){ const gap=box.getBoundingClientRect().top-lit.getBoundingClientRect().bottom; if(gap>0 && gap<60) lit.style.setProperty('--neck',Math.ceil(gap+5)+'px'); }
-  if(view!=='desk' || box.classList.contains('snug') || box.classList.contains('trio')){ box.querySelectorAll('.preview,.films').forEach(row=>whole(row,true)); return; }
+  if(view!=='desk' || box.classList.contains('trio')){ box.querySelectorAll('.preview,.films').forEach(row=>whole(row,true)); return; }
   const at = manage ? $(`#g-${manage.k}`) : null;
   const tile = at ? at.querySelector('.tile') : $('#app .tool ~ .grp .tile');
   if(tile){
@@ -1652,18 +1703,13 @@ function fit(){
   }
   box.querySelectorAll('.preview,.films').forEach(row=>whole(row,true));
 }
-/* a box as wide as what it holds stands under its press */
-function under(){
-  const box=$('#app .tool.snug'), lit=$('.neck.lit'); if(!box || !lit) return;
-  box.style.marginLeft='0px';
-  const b=box.getBoundingClientRect(), l=lit.getBoundingClientRect(), edge=$('.top').getBoundingClientRect().right-(isNarrow()?16:32);
-  box.style.marginLeft=Math.max(0, Math.min(edge-b.right, l.left+l.width/2-b.left-b.width/2))+'px';
-}
 /* the walls end on a whole row: the gap between rows takes what the window leaves over */
 function wholeRows(){
   root.style.removeProperty('--rg'); root.style.setProperty('--fch', sized.fch+'px');
   if(view!=='desk') return;
   const top=$('.top').offsetHeight;
+  const told=$('#app > .strip.answer, #g-far .strip.answer');
+  if(told && !isNarrow() && $('#g-far')) root.style.setProperty('--fch', Math.max(260, sized.fch-told.offsetHeight)+'px');
   if(isNarrow()){
     /* the first view: the far cards give up what would cut the next wall's first row */
     const next=$('.grp:not(#g-far) .tile'), far=$('#g-far');
@@ -1719,11 +1765,11 @@ let booting=true;
 
 /* ---------- acts ---------- */
 const snap = () => ({rows:ROWS.map(r=>[r.d,r.s,r.addSel,r.off,r.mine,r.hold,r.next,r.price,r.live]), openId, view, G, pressed:Object.assign({},pressed)});
-function save(){ undoStack.push(snap()); }
+function save(){ answer=null; undoStack.push(snap()); }
 function undo(){
   const s=undoStack.pop(); if(!s){ say('Nothing to undo'); return; }
   s.rows.forEach((x,i)=>{ const r=ROWS[i]; [r.d,r.s,r.addSel,r.off,r.mine,r.hold,r.next,r.price,r.live]=x; });
-  ({openId,view,G,pressed}=s); editing=null; asking=null; panel='card'; loose=null;
+  ({openId,view,G,pressed}=s); editing=null; asking=null; panel='card'; loose=null; answer=null;
   /* a group that comes back is the group on screen, and the one that the key acts on */
   if(s.settled){ G=s.settled; openId=null; render(); toHead(G); } else render();
 }
@@ -1744,10 +1790,11 @@ function fly(k){
   if(still.matches || booting) return ()=>{};
   const imgs=$$(`#g-${k} .pic img`).slice(0,18).map(i=>[i.src,i.getBoundingClientRect()]);
   return ()=>{
-    const to=$$(`#s-${k} .thumbs img`); if(!to.length) return;
+    const to=$$(`#s-${k} .thumbs img`), more=$(`#s-${k} .thumbs .pvm`); if(!to.length) return;
     imgs.forEach(([src,a],i)=>{
-      if(a.top>innerHeight || !to[i]) return;
-      const t=to[i].getBoundingClientRect();
+      const at = to[i] && !to[i].hidden ? to[i] : more;
+      if(a.top>innerHeight || !at) return;
+      const t=at.getBoundingClientRect();
       const c=new Image(); c.src=src; c.className='fly';
       Object.assign(c.style,{left:a.left+'px',top:a.top+'px',width:a.width+'px',height:a.height+'px',transformOrigin:'0 0'});
       document.body.appendChild(c);
@@ -1781,6 +1828,9 @@ function showEnd(k){
   const tiles=$$(`#g-${k} .tile`), stick=$('.top').offsetHeight+48;
   const tops=tiles.map(t=>t.getBoundingClientRect().top+scrollY), end=tiles[tiles.length-1].getBoundingClientRect().bottom+scrollY;
   const row=tops.find(t=>end-t<=innerHeight-stick) || tops[tops.length-1];
+  /* the next wall's head never stands at the foot with no card under it */
+  const sec=$(`#g-${k}`), next=sec.nextElementSibling;
+  if(next){ const short=row-stick+innerHeight-(next.getBoundingClientRect().top+scrollY); if(short>0) sec.style.paddingBottom=Math.ceil(parseFloat(getComputedStyle(sec).paddingBottom)+short)+'px'; }
   scrollTo({top:row-stick, behavior:still.matches?'auto':'smooth'});
 }
 function groupPress(k, ch, byKey){
@@ -1793,7 +1843,7 @@ function groupPress(k, ch, byKey){
       $('#toast').textContent='Press Shift Enter again to settle'; armTimer=setTimeout(disarm,4000); return;
     }
   }
-  clearTimeout(armTimer); armed=null;
+  clearTimeout(armTimer); armed=null; answer=null;
   const drop=fly(k); save(); editing=null; asking=null;
   pressed[k]=order(k).filter(r=>!r.s).map(r=>({id:r.id,d:r.d,addSel:r.addSel,off:r.off,mine:r.mine,hold:r.hold}));
   for(const r of order(k)){
@@ -1836,11 +1886,11 @@ function focusCard(id){ const t=$(`[data-act="open"][data-id="${id}"]`); if(t) t
 function open(id){
   if(editing && !commitTyping(false)) return;
   if(openId===id && panel==='card'){ openId=null; render(); return; }
-  openId=id; panel='card'; justOpened=true; loose=null; const r=byId(id); if(r.why) G=r.why; manage=null; tool=null; render(); reveal(id);
+  openId=id; panel='card'; justOpened=true; loose=null; answer=null; const r=byId(id); if(r.why) G=r.why; manage=null; tool=null; render(); reveal(id);
   focusCard(id);
 }
 function openHold(id){
-  editing=null; asking=null; openId=id; panel='hold'; justOpened=true; holdPick={reason:'bullish',note:'',alert:''}; manage=null; tool=null; render(); reveal(id);
+  editing=null; asking=null; answer=null; openId=id; panel='hold'; justOpened=true; holdPick={reason:'bullish',note:'',alert:''}; manage=null; tool=null; render(); reveal(id);
 }
 function keepItOff(){
   const r=byId(openId); save(); r.hold=Object.assign({},holdPick); keepOff(r); if(r.why) r.s=true; closeNext(r);
@@ -1874,9 +1924,10 @@ function commitTyping(settle){
 }
 function showArrived(){ editing=null; asking=null; openId=null; tool=null; manage=null; view='sent'; render(); scrollTo(0,0); }
 function toReady(){ if(held()){ showArrived(); return; } if(!unsent()) return; editing=null; asking=null; openId=null; tool=null; manage=null; view='ready'; render(); scrollTo(0,0); }
-function toDesk(){ view='desk'; openId=null; tool=null; editing=null; asking=null; find=''; filter='all'; if(!openBlocks().length) view=unsent()?'ready':'sent'; if(view==='sent'&&!receipt) view='ready'; render(); scrollTo(0,0); }
-function toRows(f){ if(editing && !commitTyping(false)) return; view='rows'; filter=f||'all'; sortBy={k:'market',d:-1}; shown=60; openId=null; tool=null; manage=null; render(); scrollTo(0,0); }
+function toDesk(){ answer=null; view='desk'; openId=null; tool=null; editing=null; asking=null; find=''; filter='all'; if(!openBlocks().length) view=unsent()?'ready':'sent'; if(view==='sent'&&!receipt) view='ready'; render(); scrollTo(0,0); }
+function toRows(f){ if(editing && !commitTyping(false)) return; answer=null; view='rows'; filter=f||'all'; sortBy={k:'market',d:-1}; shown=60; openId=null; tool=null; manage=null; render(); scrollTo(0,0); }
 function jump(k){
+  answer=null;
   if(view!=='desk'){ view='desk'; openId=null; tool=null; render(); }
   if(groupDone(k)){ render(); const s=$(`#s-${k}`); if(s){ s.scrollIntoView({block:'center'}); s.animate([{background:'var(--bn-accent-tint-2)'},{background:'transparent'}],{duration:900}); } return; }
   G=k; pin=true; armed=null; openId=null; editing=null; asking=null; manage=null; render(); if(document.activeElement) document.activeElement.blur();
@@ -1905,15 +1956,16 @@ document.addEventListener('click',e=>{
   else if(act==='step'){ if(step(byId(openId),+v)) render(); }
   else if(act==='group') groupPress(k);
   else if(act==='alt') groupPress(k, k==='thin'?'take':'keep');
-  else if(act==='manage'){ manage = manage&&manage.k===k ? null : {k, set:BY[k].lead, under:0, mine:false}; openId=null; tool=null; G=k; render(); const el=$(`#g-${k}`); if(manage) scrollTo({top:Math.max(0,el.offsetTop-$('.top').offsetHeight), behavior:still.matches?'auto':'smooth'}); }
+  else if(act==='undo') undo();
+  else if(act==='manage'){ answer=null; manage = manage&&manage.k===k ? null : {k, set:BY[k].lead, under:0, mine:false}; openId=null; tool=null; G=k; render(); const el=$(`#g-${k}`); if(manage) scrollTo({top:Math.max(0,el.offsetTop-$('.top').offsetHeight), behavior:still.matches?'auto':'smooth'}); }
   else if(act==='mset'){ manage.set=v; render(); }
   else if(act==='mapply') applyManage();
-  else if(act==='climbing'){ const rs=order('up').filter(r=>!r.s && moving(r)); save(); rs.forEach(r=>{ keepOff(r); r.s=true; }); manage=null; if(groupDone('up')) settled('up'); else render(); }
-  else if(act==='tool'){ tool = tool===v?null:v; openId=null; manage=null; render(); scrollTo(0,0); }
+  else if(act==='climbing'){ const rs=order('up').filter(r=>!r.s && !isOff(r) && moving(r)); save(); rs.forEach(r=>{ keepOff(r); r.s=true; }); manage=null; if(groupDone('up')) settled('up'); else { answerWith('up', BY.up.title, `${n(rs.length)} kept off`, rs); render(); } }
+  else if(act==='tool'){ answer=null; tool = tool===v?null:v; openId=null; manage=null; render(); scrollTo(0,0); }
   else if(act==='rkind'){ ruleSet.kind=v; render(); }
   else if(act==='rscope'){ ruleSet.scope=v; render(); }
-  else if(act==='saverule'){ const plan=rulePlan(); save(); plan.forEach(({r,p})=>{ r.next=p; }); tool=null; render(); say(`${Prices(plan.length)} Changed`); }
-  else if(act==='clear'){ if(!b.dataset.sure){ b.dataset.sure='1'; b.textContent='Press Again to Clear'; return; } save(); ROWS.filter(r=>r.how==='typed'&&!r.why&&!r.d).forEach(r=>{ const p=rule(r); if(p!=null) r.d={ch:'rule',price:p}; }); render(); }
+  else if(act==='saverule') applyRule();
+  else if(act==='clear'){ if(!b.dataset.sure){ b.dataset.sure='1'; b.textContent='Press Again to Clear'; return; } save(); const rs=ROWS.filter(r=>r.how==='typed'&&!r.why&&!r.d&&rule(r)!=null); rs.forEach(r=>{ r.d={ch:'rule',price:rule(r)}; }); answerWith(null,'Price Rule',`${n(rs.length)} typed ${plural(rs.length,'price')} cleared`,rs); tool=null; render(); }
   else if(act==='recheck'){ checked='just now'; render(); }
   else if(act==='takeback'){ takeBack(byId(id)); render(); }
   else if(act==='jump') jump(k);
@@ -1987,7 +2039,7 @@ document.addEventListener('keydown',e=>{
   }
   if(a && a.tagName==='INPUT' && !inHand && a.type!=='checkbox'){
     if(key==='escape'){ a.blur(); if(panel==='hold'){ panel='card'; render(); } return; }
-    if(key==='enter'){ e.preventDefault(); if(panel==='hold') keepItOff(); else if(manage) applyManage(); else a.blur(); }
+    if(key==='enter'){ e.preventDefault(); if(panel==='hold') keepItOff(); else if(manage) applyManage(); else if(tool==='rule') applyRule(); else a.blur(); }
     return;
   }
   if(panel==='hold' && openId){
@@ -2003,6 +2055,7 @@ document.addEventListener('keydown',e=>{
     if(a && a.tagName==='BUTTON') return;
     if(editing){ e.preventDefault(); commitTyping(true); return; }
     if(manage){ e.preventDefault(); applyManage(); return; }
+    if(tool==='rule'){ e.preventDefault(); applyRule(); return; }
     if(a && a.dataset.id && a.dataset.id!==openId){ e.preventDefault(); open(a.dataset.id); return; }
     if(openId){ e.preventDefault(); const b=$('#panel .pick.lead'); if(b) b.click(); return; }
     return;

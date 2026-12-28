@@ -7,7 +7,7 @@
 **Least sure**
 
 1. A clicked group press settles cards below the edge that were not seen. Its key first shows the last card and asks again. A click settles at once, because Undo stays on the strip.
-2. A strip holds every card of its wall, so a wall of 34 reads as overlapping slivers.
+2. A settled card is marked by a tick and quiet art. In the dark it is quiet enough to be read as kept off, which shows the words and no tick.
 3. On a tile, Hold is a button on the card's art that shows only on hover or focus.
 
 **Departures**
@@ -18,9 +18,15 @@
 4. A locked Send says why on the button, not on a line below it (D273, one press sends listings live). Owner grant: yes
 5. Not drawn: the one-card price change with its Undo (D273), "Download the file instead" and the take-offs still owed (`app/src/SendCard.tsx`). A port keeps them. Owner grant: yes
 
-**Kept from the app:** Hold opens on Bullish (`app/src/Pricing.tsx` `HoldPanel`), Send Anyway opens the lock, and a copy TCGplayer already had is Trimmed, not missing (`app/src/SendCard.tsx` `TrimList`).
+**Kept from the app:** Hold opens on Bullish (`app/src/Pricing.tsx` `HoldPanel`), Send Anyway opens the lock, a copy TCGplayer already had is Trimmed, not missing (`app/src/SendCard.tsx` `TrimList`), and a card worth less than the floor lists at the floor, so Match Lowest never offers less (D99, the floor is the lowest price).
 
-**At 820** the rail stays. The wall tabs and the other 976 take a second line, walls hold four cards a row, the three far cards drop their charts, Below Low moves onto the art, the open card puts its chart beside its price, strips take two lines, and the cards after a send become rows. Rows keep Market, Lowest, To Add and the price.
+**Rules the drawing follows**
+
+- A press that changes many cards answers in one strip with the cards, the count and Undo. It stays until the next act.
+- The last 7 days decide Climbing, Falling or Level (a move under 2% is Level). Charts light the same 7 days.
+- A strip and a preview show whole cards, then one +N.
+
+**At 820** the rail stays. The wall tabs and the other 976 take a second line, walls hold four cards a row, the three far cards drop their charts, Below Low moves onto the art, the open card puts its chart beside its price, strips take two lines, and the cards after a send become rows that keep their pictures. Rows keep Market, Lowest, To Add and the price.
 
 **For the builder**
 
