@@ -629,10 +629,15 @@ export function Pill({
   className,
   title,
   roomFor,
+  onRemove,
+  removeLabel,
   children,
 }: {
   /** The full text, for a row that clips the pill. */
   readonly title?: string
+  /** A pill the person may take off: it draws a cross, named `removeLabel`, and cuts a long word. */
+  readonly onRemove?: () => void
+  readonly removeLabel?: string
   /** A longer word this icon pill may come to say: the pill holds that width now, so the change moves nothing (D313). */
   readonly roomFor?: string
   readonly tone?: PillTone
@@ -650,6 +655,7 @@ export function Pill({
     size === 'sm' ? 'bn-pill-sm' : '',
     mono ? 'bn-pill-mono' : '',
     outline ? 'bn-pill-outline' : '',
+    onRemove === undefined ? '' : 'bn-pill-removable',
     className ?? '',
   ]
     .filter(Boolean)
@@ -657,7 +663,14 @@ export function Pill({
   const pill = (
     <span className={classes} title={title}>
       {icon ? <Icon name={icon} size={size === 'sm' ? 10 : 12} /> : null}
-      {children}
+      {onRemove === undefined ? (
+        children
+      ) : (
+        <>
+          <span className="bn-pill-text">{children}</span>
+          <IconButton icon="x" size="sm" label={removeLabel ?? 'Remove'} onClick={onRemove} />
+        </>
+      )}
     </span>
   )
   if (roomFor === undefined) return pill
@@ -1771,14 +1784,14 @@ export function applyTheme(theme: Theme): void {
    is how a new screen inherits every other screen's frame (D272). */
 export { Page, PageRouteContext, usePageRoute, Verdict, Toolbar, StatusSlot, Loading, Skeleton, SkeletonText, Section } from './Page'
 export type { PageProps, PageRoute } from './Page'
-export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, layersFull, useInOverlay, listenScreenKeys, useScreenKeys, type OwnLayer, type ScreenKeyRules } from './overlay'
+export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, layersFull, useInOverlay, listenScreenKeys, useScreenKeys, PHONE_WIDTH, type OwnLayer, type ScreenKeyRules } from './overlay'
 export type { OverlayLayerOptions } from './overlay'
 
 /* ---- the data primitives and the sheet registry (kit-data) ---------------------------------
    Screens import these from here, never from `./data` or `./sheets` directly. */
 export {
-  Money, MONEY_CLASS, Count, FilterCount, PickPanel, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
-  ProductLink, OrderLink, Location, boxesMostRecentFirst, countText, PHONE_WIDTH,
+  Money, MONEY_CLASS, Count, CheckTable, FilterCount, PickPanel, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
+  ProductLink, OrderLink, Location, boxesMostRecentFirst, countText,
 } from './data'
 export type {
   BoxRecency, StatusKind, StatusTone, CardThumbSize, PickOption, FilterFacet, FilterValue, SortOption, SortValue,
@@ -1789,7 +1802,8 @@ export { matchQuery, didYouMean } from './match'
 
 /* ---- the filter bar, and the URL view state it is built to sit in (kit-filtering) -----------
    Screens import these from here too, never from `./filters` or `./viewState` directly. */
-export { FilterBar, HideToggle, SortHeader } from './filters'
+export { FactFilter, FilterBar, HideToggle, SortHeader, type FactChoice } from './filters'
+export type { CheckLine } from './data'
 export type { FilterBarProps, FilterBarSearch, FilterBarSort, FilterBarHide, FilterBarCount } from './filters'
 export { countFacets, filterRows, withCounts } from './facets'
 export type { FacetValueOf } from './facets'

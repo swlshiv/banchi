@@ -7,8 +7,9 @@ import { PositionLabel } from './PositionLabel'
 import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { HistoryFloatSpecimen } from './HistoryFloat'
+import { TrendCell } from './PriceTrend'
 import {
-  Button, Chip, ConfirmSheet, EmptyState, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
+  Button, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
   DidYouMean, EmptyFrame, FailureNotice, PageHeader, QueuedMark, QueuedNote, ServerSaid, ShipTo, Skeleton, SkeletonText, UnreadLine,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
@@ -305,6 +306,7 @@ const TEXT_ROLES: readonly { cls: string; name: string; sample: string }[] = [
   { cls: 'bn-fs-sm', name: 'Metadata size, 12px', sample: 'Box One and Box Two' },
   { cls: 'bn-fs-xs', name: 'Smallest fact size, 11px', sample: '40 Cards, Dec 27' },
   { cls: 'bn-plain', name: 'Plain, a fact inside a colored note: ink', sample: 'Section 3 has 41 cards.' },
+  { cls: 'bn-ok-ink', name: 'Success ink, the tick of a finished job', sample: 'All 3 Sold' },
 ]
 
 const TYPE_SCALE: readonly { token: string; px: number; role: string }[] = [
@@ -372,6 +374,9 @@ function useHeldStates(): void {
         if ('cssRules' in rule) walk(rule as CSSGroupingRule)
         if (!(rule instanceof CSSStyleRule)) continue
         const was = rule.selectorText
+        /* A rule for what is NOT under the pointer or in focus gets no twin: the twin would match the part even while
+           the pointer is on it. */
+        if (/:not\([^()]*:(hover|focus)/.test(was)) continue
         const held = was.replace(/:(hover|focus-visible|focus-within|focus)(?![\w-])/g, (_real: string, state: string) => `:is(${HELD[state]})`)
         if (held === was) continue
         /* A selector the browser refuses, such as a state after a pseudo-element, gets no twin. */
@@ -1359,7 +1364,7 @@ export function Gallery() {
                   </span>
                 </div>
               </Spec>
-              <Spec label="small type, with the focus ring inside" says="A small press in a dense row, with its focus ring drawn inside the edge.">
+              <Spec label="small type, with the focus ring inside" says="A small-type press whose focus ring sits inside its edge.">
                 <div className="kit-row kit-row-wrap">
                   <Button variant="tint" className="bn-btn-small-type bn-tnum bn-focus-inset">
                     +12 Sections
@@ -1530,6 +1535,61 @@ export function Gallery() {
                   <Pill tone="warn" outline>
                     parked
                   </Pill>
+                </div>
+              </Spec>
+              <Spec label="removable, fact filter" says="A pill with a cross, a fact filter and one that is off.">
+                <div className="kit-row kit-row-wrap">
+                  <Pill onRemove={() => undefined} removeLabel="Remove Not Promo">
+                    Not Promo
+                  </Pill>
+                  <FactFilter
+                    label="Clarify"
+                    ask="What do you know about these cards?"
+                    hint="Each choice rules out listings."
+                    none="No choice would settle another card."
+                    groups={[{ label: 'Rarity', choices: [{ key: 'promo', label: 'Not Promo', note: '4 ready', onPick: () => undefined }] }]}
+                    facts={[{ key: 'epic', lead: 'Rarity', text: 'Not Epic', onRemove: () => undefined }]}
+                  />
+                  <FactFilter
+                    label="Clarify"
+                    ask="What do you know about these cards?"
+                    hint="Each choice rules out listings."
+                    none="No choice would settle another card."
+                    groups={[]}
+                    facts={[]}
+                    disabled
+                  />
+                </div>
+              </Spec>
+              <Spec label="check table, flagged cells, a ruled-out row" says="A check table, flagged cells on the dark panel and a ruled-out row." wide>
+                <CheckTable
+                  label="What each card is answered as"
+                  summary={['3 cards answered', '4 listings ruled out']}
+                  heads={['Card', 'Copies', 'Answered as', 'Dearest ruled out']}
+                  lines={[
+                    { key: 'warn', flag: 'warn', cells: ['Ahri', '1 card', <Money value={0.68} />, <Money value={10000} />] },
+                    { key: 'plain', cells: ['Blue Sentinel', '2 cards', <Money value={1.89} />, <Money value={314.3} />] },
+                    { key: 'out', flag: 'out', cells: ['Lillia', 'Left out', <Money value={1.27} />, <Money value={90.36} />], instead: ['Stays in the queue', null] },
+                  ]}
+                />
+                <div className="bn-well bn-well-dark">
+                  <div className="kit-row kit-row-wrap">
+                    <span className="bn-flagged" data-flag="warn">
+                      <CardThumb src={SPECIMEN_PHOTO} alt="A card to be looked at" />
+                      <Pill tone="warn" size="sm" icon="alert">
+                        Ruled out <Money value={10000} />
+                      </Pill>
+                    </span>
+                    <span className="bn-flagged" data-flag="out">
+                      <CardThumb src={SPECIMEN_PHOTO} alt="A card left out" />
+                    </span>
+                  </div>
+                </div>
+                <div className="kit-row kit-row-wrap">
+                  <button type="button" className="bn-btn" data-bn-ruled-out="" disabled>
+                    <span>Ruled-out listing</span>
+                    <Money value={10000} />
+                  </button>
                 </div>
               </Spec>
               <Spec label="slot and live count: room kept for what arrives" says="A slot that keeps its room for a pill.">
@@ -1975,6 +2035,27 @@ export function Gallery() {
                   </table>
                 </div>
               </Spec>
+              <Spec label="chosen row, in a screen's own list" says="Two rows of a screen's own list, the second one chosen.">
+                <div className="bn-panel">
+                  <div className="bn-list-row">Box 3, RB Epics</div>
+                  <div className="bn-list-row bn-here">Box 4, WB1 R2</div>
+                </div>
+              </Spec>
+              <Spec label="price trend, read now and read long ago" says="A price trend read now, then one read long ago.">
+                {[false, true].map((stale) => (
+                  <TrendCell
+                    key={String(stale)}
+                    read={{
+                      kind: 'read',
+                      stale,
+                      ranges: [
+                        { range: 'month', from: null, to: null, fraction: '0.12', points: ['1.00', '1.05', '1.12'] },
+                        { range: 'annual', from: null, to: null, fraction: '0', points: ['1.00', '1.02', '1.00'] },
+                      ],
+                    }}
+                  />
+                ))}
+              </Spec>
               <Spec label="list rows" says="Three rows, the middle one current.">
                 <div className="bn-panel bn-list">
                   <button type="button" className="bn-list-row">
@@ -2040,9 +2121,12 @@ export function Gallery() {
               <Spec name="photo-pending" label="photo, pending" says="Card photo frames still waiting for an answer.">
                 <div className="kit-row">
                   <CardThumb src={null} alt="Abra" size="sm" pending />
-                  <CardThumb src={null} alt="Abra" size="md" pending />
+                  <CardThumb src={null} alt="Abra" size="md" pending busy />
                   <CardThumb src={null} alt="Abra" size="lg" pending />
                 </div>
+              </Spec>
+              <Spec name="photo-pending-still" label="photo, pending and not marked busy" says="A blank card frame that no read is sure to fill.">
+                <CardThumb src={null} alt="Abra" size="md" pending busy={false} />
               </Spec>
               <Spec name="pick-states" label="pick list, empty and long words" says="A list with no choices, and a long choice.">
                 <Select label="Set" value={null} options={[]} onChange={noop} />
@@ -2063,6 +2147,13 @@ export function Gallery() {
 
           <Section id="kit-filtering" data-kit-section="filtering" className="kit-section" title="Filter bar" lede="One filter bar, one hide toggle, one sortable table header, and the match highlight — composed from the pieces above.">
             <FilterSpecimens />
+            <Spec name="hide-toggle-row" label="hide toggle, as a row" says="A hide toggle as one full row with a note.">
+              <div style={{ width: '320px', maxWidth: '100%' }}>
+                <HideToggle checked={false} onChange={noop} note="4 ready" block>
+                  Not Promo
+                </HideToggle>
+              </div>
+            </Spec>
             <Spec name="filterbar-off" label="filter bar, off" says="A filter bar whose filter press is off.">
               <FilterBar
                 disabled
