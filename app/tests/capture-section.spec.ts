@@ -1956,9 +1956,9 @@ for (const [width, height] of [
 }
 
 /* KEYBOARD AT 390. Capture's open list has no arrow-key handler (`[` and `]` step the pick and
- * never open the list), so the keyboard path is the native one: focus starts on the first
- * option and Tab walks the rest. Each focused option must stay inside the list and above the
- * tab bar, down to the last row. */
+ * never open the list), so the keyboard path is the native one: focus starts on the picked
+ * option, here the last row, and Shift+Tab and Tab walk the rest. Each focused option must stay
+ * inside the list and above the tab bar, up to the first row and down to the last. */
 test('walking the open list by keyboard keeps the focused option in view to the last row at 390', async ({
   page,
 }) => {
@@ -1972,8 +1972,11 @@ test('walking the open list by keyboard keeps the focused option in view to the 
   await sectionRow(page).click()
   await expect(page.locator('.capture-open-pinned')).toBeVisible()
   const tabTop = (await page.locator('.bn-tabbar').boundingBox())!.y
-  for (let at = 0; at < 12; at += 1) {
-    if (at > 0) await page.keyboard.press('Tab')
+  // From the picked last row up to the first, then down to the last again.
+  const up = Array.from({ length: 12 }, (_, step) => 11 - step)
+  const down = Array.from({ length: 11 }, (_, step) => step + 1)
+  for (const [step, at] of [...up, ...down].entries()) {
+    if (step > 0) await page.keyboard.press(step < up.length ? 'Shift+Tab' : 'Tab')
     const focused = page.locator('.capture-open-pinned .capture-opt:focus')
     await expect(focused).toContainText(`Section ${at + 1} of 12`)
     await afterPaint(page)
