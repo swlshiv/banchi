@@ -9,6 +9,7 @@ import type {
   CardAim,
   CardSummary,
   CaptureSitting,
+  DividerMove,
   FinishClaim,
   GameEntry,
   GameRegistry,
@@ -880,14 +881,6 @@ const oldestLanded = (landed: Landed): Landed => (landed.earlier === null ? land
 /** A section a note names: its box, and the box's sections when the note was written. Its number and count are read
  *  at render, so a remove or another window's divider shows. */
 type Named = { box: number; span: SectionDetail; spans: readonly SectionDetail[] }
-/** A box row with the start of an empty last section as the next capture numbers it: that card goes right behind the
- *  divider. The store's `start` counts an index that a remove released as a card still to come. */
-const startingAtNextCard = <T extends BoxRecord>(row: T): T => {
-  const spans = row.sections_detail ?? []
-  const last = spans[spans.length - 1]
-  if (last === undefined || last.count !== 0 || row.on_hand == null) return row
-  return { ...row, sections_detail: [...spans.slice(0, -1), { ...last, start: row.on_hand + 1 }] }
-}
 /** A divider that was taken out leaves no step: `landed` without any S, newest or older, that put it in. */
 const withoutDivider = (landed: Landed | null, div: string): Landed | null => {
   if (landed === null) return null
@@ -1810,7 +1803,7 @@ export function CaptureScreen() {
       const held = new Map(prev.map((entry) => [entry.box, entry]))
       const taken = rows.map((row) => {
         const now = held.get(row.box)
-        return now !== undefined && (now.asked ?? 0) > asked ? now : { ...startingAtNextCard(row), asked }
+        return now !== undefined && (now.asked ?? 0) > asked ? now : { ...row, asked }
       })
       const named = new Set(rows.map((row) => row.box))
       // A full list keeps an unnamed box only where its row was taken after the list was asked for.
@@ -2170,6 +2163,19 @@ export function CaptureScreen() {
     pendingDividerRef.current = value
     writeSession(SESSION_KEYS.pendingDivider, value === null ? null : JSON.stringify(value))
   }, [])
+  /* A delete of the box's newest card can move a divider down: `U` follows its key, and the box is read again. */
+  const followDividers = useCallback(
+    (of: number, moved: readonly DividerMove[] | undefined) => {
+      if (moved === undefined) return
+      const pending = pendingDividerRef.current
+      if (pending !== null && pending.box === of) {
+        const now = (div: string) => moved.find((move) => move.from === div)?.to ?? div
+        setPendingDivider({ ...pending, div: now(pending.div), priorDiv: pending.priorDiv && now(pending.priorDiv) })
+      }
+      void readBoxes()
+    },
+    [readBoxes, setPendingDivider],
+  )
   /* THE SAME FINDING'S OTHER HALF: A U PRESSED WHILE AN S IS STILL IN FLIGHT MUST NEVER FALL
    * THROUGH TO `undoBack` — that deletes a real card, and there is no capture yet for a
    * divider that has not finished opening to be "built on". `doSection` sets this to its own
@@ -4775,6 +4781,7 @@ export function CaptureScreen() {
             // row's own "next card N" stayed one too high until the next `GET /boxes` — the
             // number every other "next card" on this screen now also reads (D313's one number).
             if (target.sectionDiv !== null) patchSectionCount(target.box, target.sectionDiv, -1)
+            followDividers(target.box, undone.dividers_moved)
           } catch (err) {
             // STOP, do not carry on down the plan. The next card is only undoable because
             // this one was going to be gone, so continuing would aim at a card that is no
@@ -4845,7 +4852,7 @@ export function CaptureScreen() {
         setBusy(false)
       }
     },
-    [askAheadAgain, patchOnHand, patchSectionCount, readStrip, refuseWhileSaving, stampSlot, undoStack],
+    [askAheadAgain, followDividers, patchOnHand, patchSectionCount, readStrip, refuseWhileSaving, stampSlot, undoStack],
   )
   /* STABLE HANDLES FOR THE FILMSTRIP'S MEMOIZED TILES: the ref is re-pointed each render, the
    * callbacks never change identity, so a tile re-renders only when its own props move. */
@@ -5097,6 +5104,7 @@ export function CaptureScreen() {
         // THE SAME FIX AS `undoBack`'s: this card also leaves its section, so the section's
         // own count comes back down with it.
         if (target.sectionDiv !== null) patchSectionCount(target.box, target.sectionDiv, -1)
+        followDividers(target.box, result.dividers_moved)
         setRevision((prev) => prev + 1)
         setReplayed(null)
         setUndoNote({
@@ -5143,7 +5151,7 @@ export function CaptureScreen() {
         setRemoveBusy(false)
       }
     },
-    [askAheadAgain, boxRecords, patchOnHand, patchSectionCount, readStrip, refreshShotLabels, refuseWhileSaving],
+    [askAheadAgain, boxRecords, followDividers, patchOnHand, patchSectionCount, readStrip, refreshShotLabels, refuseWhileSaving],
   )
 
 

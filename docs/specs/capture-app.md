@@ -328,8 +328,8 @@ it shares their trigger primitive.
   names no later sections. Where the new divider was taken out, which the screen says only when
   the box also has fewer sections than the note was written with, the note says
   `The new section is gone.`, with no check, no closed count and no later sections.
-- While the last section is empty, its first card is the box's next card, because that card
-  goes right behind the divider. The screen does not count a place that a removed card left.
+- The next card number of an empty last section is the store's. A delete of the box's newest card
+  brings the divider behind it down, so no place that the card left is counted.
 - An `S` on a pick that the box no longer holds, or holds under other dividers, writes no
   divider. The pick goes, as at a capture, and the `S` is owed like any other. The note says to
   choose a section in the Section row, until one is chosen, and the first motion fire after it

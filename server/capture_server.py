@@ -5489,6 +5489,7 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
 
         photo_deleted = _unlink(photo)
         sidecar_deleted = _unlink(sidecar)
+        moved = inventory.release_slot(box, card.order_key)
         released = inventory.next_index(box)
         # D58, THE R1D FIX: the app's own on-hand count of this box drifts from the moment
         # of the LAST `GET /boxes` and never updates on a capture or an undo, so the screen
@@ -5547,6 +5548,8 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # than decrementing a number it holds itself, which would drift the moment another
         # device (D13) touched the same box.
         "on_hand": on_hand,
+        # Present only where this delete moved a divider, so a screen that holds its key can follow it.
+        **({"dividers_moved": moved} if moved else {}),
     }
 
 
@@ -5878,6 +5881,8 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             if cached is not None:
                 snapshot.cache.entries[new_key] = cached
 
+        moved = inventory.release_slot(box, card.order_key)
+
         # ----------------------------------------------------------------- the history
         _history(
             inventory,
@@ -5941,6 +5946,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         "next_index": released,
         # D58's counted number, after this remove.
         "on_hand": on_hand,
+        **({"dividers_moved": moved} if moved else {}),
     }
 
 

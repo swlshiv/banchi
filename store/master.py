@@ -2219,6 +2219,35 @@ class Inventory:
             return float(layout[-1])
         return key
 
+    def release_slot(self, box, key: float) -> List[Dict[str, str]]:
+        """A delete took the record at order key `key`. Where that was the box's highest key, a
+        divider right behind it now counts the freed place as one still to fill, so an empty last
+        section would start one number past the next card. Each such divider comes down behind the
+        new highest key. A planned divider farther out keeps its number.
+
+        Answers the dividers that moved, as `{"from": key, "to": key}`."""
+        top = self.box_order(box).top
+        if float(key) <= top:
+            return []
+        try:
+            stored = [float(d) for d in self.sections_for(box)]
+        except BadSections:
+            return []  # a layout that will not read moves nothing
+        back = float(int(top) + 1)
+        out = [back if top + 1 < d <= float(key) + 1 else d for d in stored]
+        # Two dividers never share a key: the one in front goes halfway down to the highest card.
+        for at in range(len(out) - 2, -1, -1):
+            if out[at] >= out[at + 1]:
+                out[at] = (top + out[at + 1]) / 2
+        moved = [
+            {"from": divider_key(was), "to": divider_key(to)}
+            for was, to in zip(stored, out)
+            if was != to
+        ]
+        if moved:
+            self.set_sections(box, out)
+        return moved
+
     # ---------------------------------------------- a section as a sub-box (subbox-capture)
 
     def dividers_of(self, box) -> List[float]:
