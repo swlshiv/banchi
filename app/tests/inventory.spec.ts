@@ -5545,9 +5545,27 @@ test('a box with no listing hold is offered no release at all', async ({ page })
 const CHECK_LIVE = /Check What Is Live/i
 const A_MOVE = /\bmov(e|ing)\b/i
 const READ_DAY = /\bAug(ust)? 20\b|\b20 Aug|\d+ (days?|months?)\b/i
+const NAMES_THE_HELD = /marked Held below/
+
+/** Each listing line says its state, and the held one stands first and the one that needs nothing last. */
+async function expectRowStates(within: Locator, where: string, gives: 'To Release' | 'Released') {
+  const lines = within.locator('.boxops-line')
+  await expect.soft(lines, `${where} does not list the held listing first`).toContainText([/8937371/, /8937200/, /8937370/, /8937999/])
+  for (const [sku, state] of [['8937371', 'Held'], ['8937200', gives], ['8937370', gives], ['8937999', 'Needs Nothing']] as const)
+    await expect.soft(lines.filter({ hasText: sku }).locator('.bn-pill'), `${where} does not mark ${sku} ${state}`).toHaveText(state)
+}
 
 test('a listing held for its live copies says what works, before the Release and on its receipt', async ({ page }) => {
   await open(page, HELD_BOXES)
+  /* A listing that neither gives up a copy nor is held, sent first, so the held one has to be moved up. */
+  const idle = { sku: '8937999', condition: 'Near Mint', copies_here: 1, before: { staged: 1 }, releases: {}, after: { staged: 1 }, still_held: false, also_in_boxes: [] }
+  const listings = [idle, ...PLAN.listings]
+  await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: { ...PLAN, skus: 4, listings } }))
+  await page.route(/\/boxes\/\d+\/listings\/release$/, (route) =>
+    route.fulfill({
+      json: { box: 2, released: 2, listings, skus: listings.map((row) => row.sku), given_up: { staged: 3 }, still_held: ['8937371'], frees_box: false, also_in_boxes: [7], listings_after: { staged: 4 } },
+    }),
+  )
   await openBoxOps(page)
   await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
   const panel = page.locator('.boxops-confirm')
@@ -5555,12 +5573,16 @@ test('a listing held for its live copies says what works, before the Release and
   await expect.soft(panel, 'the plan does not say to check what is live').toContainText(CHECK_LIVE)
   await expect.soft(panel, 'the plan does not offer the move').toContainText(A_MOVE)
   await expect.soft(panel, 'the plan does not say when TCGplayer was read').toContainText(READ_DAY)
+  await expect.soft(panel, 'the plan’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
+  await expectRowStates(panel, 'the plan', 'To Release')
 
   await panel.getByRole('button', { name: 'TCGplayer holds none of these — release' }).click()
   const receipt = page.locator('.boxops-receipt')
   await expect(receipt, 'control: the receipt counts the listings that gave a copy up').toContainText('Released 2 SKUs')
   await expect.soft(receipt, 'the receipt does not say to check what is live').toContainText(CHECK_LIVE)
   await expect.soft(receipt, 'the receipt does not offer the move').toContainText(A_MOVE)
+  await expect.soft(receipt, 'the receipt’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
+  await expectRowStates(receipt, 'the receipt', 'Released')
 })
 
 test('a Release plan in which no listing gives anything offers no press and says why', async ({ page }) => {
@@ -8000,9 +8022,29 @@ for (const landed of RECEIPT_WRITES) {
     await expect(sheet).toHaveCount(0)
 
     await goToBox(page, 'ME01 commons')
+    /* A Move's receipt is not to be seen before the box is read again, so that read is held on the first opening. */
+    let readBoxes = () => {}
+    if (landed.what === 'a Move') {
+      const read = new Promise<void>((resolve) => (readBoxes = resolve))
+      let asked = false
+      await page.route(/\/boxes(\?.*)?$/, async (route) => {
+        asked = true
+        await read
+        await route.fallback()
+      })
+      await page.getByRole('button', { name: 'Manage' }).click()
+      await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
+      await expect.soft.poll(() => asked, { message: 'opening Manage did not read the boxes again' }).toBe(true)
+      await expect.soft(sheet.getByText(landed.receipt), 'the receipt is seen before the box was read again').toBeHidden()
+      /* Closed before the read lands, the receipt was never seen, so it goes on waiting. */
+      await sheet.getByRole('button', { name: 'Close' }).click()
+      await expect(sheet).toHaveCount(0)
+      readBoxes()
+    }
     await page.getByRole('button', { name: 'Manage' }).click()
     await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
     await expect(sheet, 'the receipt of the write is lost with the sheet that sent it').toContainText(landed.receipt)
+    if (landed.what === 'a Move') await expect(sheet.getByText(landed.receipt), 'the receipt stays unseen after the read landed').toBeVisible()
 
     await sheet.getByRole('button', { name: 'Close' }).click()
     await goToBox(page, 'ME01 spares')
@@ -8011,7 +8053,7 @@ for (const landed of RECEIPT_WRITES) {
   })
 }
 
-for (const undo of ['in this window', 'on another device'] as const) {
+for (const undo of ['in this window', 'on another device', 'on another device with no other read'] as const) {
   test(`a Move undone ${undo} before its box is opened again leaves no receipt there`, async ({ page }) => {
     let moved = 0
     const boxes = () => ({ boxes: STOCKED.boxes.map((record) => (record.box === 2 ? { ...record, moved } : record)) })
@@ -8028,9 +8070,12 @@ for (const undo of ['in this window', 'on another device'] as const) {
     await sheet.getByRole('button', { name: 'Close' }).click()
     await expect(sheet).toHaveCount(0)
     const answered = page.waitForResponse((response) => /\/inventory\/2\/move$/.test(response.url()))
+    /* The screen reads the boxes once the Move lands, and holds that read: one card moved. */
+    const landedRead = page.waitForResponse((response) => /\/boxes(\?|$)/.test(response.url()))
     moved = 1
     write.release()
     await answered
+    await landedRead
     await afterPaint(page)
 
     /* The Undo takes the card back, so the next read counts none moved. */
@@ -8038,7 +8083,7 @@ for (const undo of ['in this window', 'on another device'] as const) {
     if (undo === 'in this window') {
       await undoAMoveFromARefusedDelete(page, { box: 2, index: 1, cid: 'moved:one' })
       await page.getByRole('button', { name: 'Cancel' }).click()
-    } else {
+    } else if (undo === 'on another device') {
       /* No write of this window's says it: leaving and coming back reads the boxes again. */
       await leaveWalk(page, 'another screen')
       const reread = page.waitForResponse((response) => /\/boxes(\?|$)/.test(response.url()))
@@ -8046,6 +8091,8 @@ for (const undo of ['in this window', 'on another device'] as const) {
       await reread
     }
     await manageAtTheFront(page, 'ME01 commons')
+    /* With no other read, opening Manage is what has to read the undone count. */
+    await expect.soft(censusValue(page, 'Moved'), 'the Moved figure is not the one the store holds now').toHaveText('0')
     await expect(sheet, 'the sheet says cards were moved after the Move was undone').not.toContainText(/Moved \d/)
   })
 }
