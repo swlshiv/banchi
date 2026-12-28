@@ -10,7 +10,7 @@ THE CONTRACT THIS PROVES
 - Prints one repo-relative suite per line, exact strings: `harness/tests/tN_*.py` (a module that defines a
   top-level `run`), `harness/tests/t7/<group>.py` (a group that defines a top-level `CHECKS`),
   `app/tests/unit/*.unit.ts`, the browser specs `app/tests/*.spec.ts` and the script self-tests
-  (`scripts/*-selftest.py`, `scripts/*-selftest.sh`, `scripts/docs_audit/selftest_*.py`).
+  (`scripts/*-selftest.py`, `scripts/*-selftest.sh`, `scripts/*-selftest.mjs`, `scripts/docs_audit/selftest_*.py`).
   No `./`, no absolute path, no duplicate.
 - A file no suite reaches: exit 0, empty output. Nonzero exit only on a bad argument.
 - Stdlib only. A missing `vendor/`, `demo-assets/` or `node_modules/` is no error.
@@ -84,7 +84,7 @@ TIMEOUT = 120
 UNIT_TIMEOUT = 300
 # The kinds the real-tree cases compare exactly, then the browser specs and script self-tests.
 _OLD_KINDS = r"harness/tests/t\d+_\w+\.py|harness/tests/t7/\w+\.py|app/tests/unit/[\w-]+\.unit\.ts"
-_NEW_KINDS = (r"app/tests/[\w-]+\.spec\.ts|scripts/[\w-]+-selftest\.(?:py|sh)|"
+_NEW_KINDS = (r"app/tests/[\w-]+\.spec\.ts|scripts/[\w-]+-selftest\.(?:py|sh|mjs)|"
               r"scripts/docs_audit/selftest_\w+\.py")
 SUITE_FORMAT = re.compile(rf"^({_OLD_KINDS}|{_NEW_KINDS})$")
 NEW_KIND = re.compile(rf"^({_NEW_KINDS})$")
@@ -1195,6 +1195,7 @@ def real_unmapped_app_file_reaches_every_spec() -> None:
 _PY_TEST = "scripts/alpha-selftest.py"
 _SH_TEST = "scripts/beta-selftest.sh"
 _AUDIT_TEST = "scripts/docs_audit/selftest_gamma.py"
+_NODE_TEST = "scripts/delta-selftest.mjs"
 SELFTEST_TREE = {
     _PY_TEST: (
         "import subprocess\nimport sys\nfrom pathlib import Path\n\n"
@@ -1214,6 +1215,10 @@ SELFTEST_TREE = {
         "ROOT = Path(__file__).resolve().parents[2]\n"
         "TOOL = ROOT / 'scripts' / 'gamma_tool.py'\n"
         "NAMED = 'docs/gamma.md'\n"),
+    _NODE_TEST: "import { tool } from './delta_tool.mjs'\n\ntool()\n",
+    "scripts/delta_tool.mjs": "import { leaf } from './delta_leaf.mjs'\n\nexport const tool = () => leaf\n",
+    "scripts/delta_leaf.mjs": "export const leaf = 1\n",
+    "scripts/delta_far.mjs": "export const far = 1\n",
     "scripts/alpha_tool.py": "from pipeline import run_leaf\n",
     "scripts/beta_tool.py": "from pipeline import shell_leaf\n",
     "scripts/beta_sib.py": "X = 1\n",
@@ -1274,6 +1279,33 @@ def docs_audit_selftest_reaches_what_it_imports_runs_or_names() -> None:
     if not require_selector():
         return
     expect_selftest(tree, _AUDIT_TEST, ("pipeline/audit_leaf.py", "scripts/gamma_tool.py", "docs/gamma.md"))
+
+
+@case
+def node_selftest_reaches_itself_and_what_it_imports() -> None:
+    CURRENT[0] = "node_selftest_reaches_itself_and_what_it_imports"
+    tree = selftest_tree(_current_run())
+    if not require_selector():
+        return
+    expect_selftest(tree, _NODE_TEST, ("scripts/delta_tool.mjs", "scripts/delta_leaf.mjs"))
+    select_expect("scripts/delta_far.mjs", ["scripts/delta_far.mjs"], tree, [])
+
+
+@case
+def real_kit_adoption_selftest_is_picked() -> None:
+    """The node self-tests are found by glob: a path written here would make the selector print this file for it."""
+    CURRENT[0] = "real_kit_adoption_selftest_is_picked"
+    tool = "scripts/kit-adoption.mjs"
+    tests = [f"scripts/{p.name}" for p in sorted((ROOT / "scripts").glob("*-selftest.mjs"))]
+    scope = [expect((ROOT / tool).is_file(), f"scope: {tool} left the tree"),
+             expect(bool(tests), "scope: the tree has no node self-test")]
+    if not all(scope) or not require_selector():
+        return
+    for test in tests:
+        select_expect(test, [test], ROOT, [test])
+    code, lines, err = run_selector([tool], ROOT)
+    if expect(code == 0, f"{tool}: the selector exited {code}, expected 0 ({err.strip()[-200:]})"):
+        expect(any(test in lines for test in tests), f"{tool}: no node self-test is printed")
 
 
 @case
