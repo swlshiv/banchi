@@ -7,8 +7,9 @@ import ts from 'typescript'
 import { THEMES } from '../src/deviceMemory'
 import { addAxe, runAxe } from './axe'
 import { wear } from './themeAttrs'
-import { sealEveryTest, settleAnimations, dismissToasts, everyStackHidesNothingItNeedNot, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, covered, settleAnimations, dismissToasts, everyStackHidesNothingItNeedNot, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
+import { focusUnderDialog } from './focusHeld'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
 
 /* THE ROW SHAPES `#/gallery` DRAWS THAT NOTHING ELSE IN THIS APP EVER DRAWS.
@@ -1560,6 +1561,94 @@ for (const [kind, name, verbs] of [
     })
   }
 }
+
+/* A MESSAGE REPLACED, OR A PRESS TAKEN AWAY, HANDS ITS FOCUS BACK to the dialog under it. */
+for (const [how, act] of [
+  ['a newer word about one thing replaces the message', 'replace'],
+  ['its press is cleared', 'clear'],
+] as const) {
+  test(`the focus stays in the open dialog when ${how}`, async ({ page }) => {
+    const opener = page.locator('[data-kit-open="confirm"]')
+    await opener.scrollIntoViewIfNeeded()
+    await opener.click()
+    await expect(page.locator('[data-bn-overlay="modal"]')).toBeVisible()
+    const id = await page.evaluate(async () => {
+      const kit = (await import('/src/kit/toast.tsx' as string)) as {
+        toastOnce: (input: { kind: 'receipt'; title: string; about: string; ttlMs: number; action: { label: string; onPress: () => void } }) => number
+      }
+      return kit.toastOnce({ kind: 'receipt', title: 'Marked sold', about: 'one-card', ttlMs: 0, action: { label: 'Undo', onPress: () => undefined } })
+    })
+    const press = page.locator('.bn-toasts').getByRole('button', { name: how.startsWith('its') ? 'Undo' : 'Dismiss', exact: true })
+    await press.focus()
+    await expect(press, 'control: the message holds the focus').toBeFocused()
+
+    await page.evaluate(
+      async ([what, at]) => {
+        const kit = (await import('/src/kit/toast.tsx' as string)) as {
+          toastOnce: (input: { kind: 'receipt'; title: string; about: string; ttlMs: number }) => number
+          clearToastAction: (id: number) => void
+        }
+        if (what === 'clear') kit.clearToastAction(at as number)
+        else kit.toastOnce({ kind: 'receipt', title: 'Marked sold again', about: 'one-card', ttlMs: 0 })
+      },
+      [act, id] as const,
+    )
+
+    expect(await focusUnderDialog(page), 'the focus of the message that changed dropped').toBe('the dialog or a message')
+  })
+}
+
+/* A STACK IN ITS CORNER MOVES when only the dialog's content changes under it, so no choice stays covered. */
+test('a choice that a dialog gains under a standing refusal in the corner is not covered', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  const opener = page.locator('[data-kit-open="dialog"]')
+  await opener.scrollIntoViewIfNeeded()
+  await opener.click()
+  const dialog = page.locator('[data-bn-overlay="dialog"]')
+  await expect(dialog).toBeVisible()
+  await settleAnimations(page)
+  await raiseRefusal(page)
+  const stack = page.locator('.bn-toasts')
+  expect(
+    await stack.evaluate((el) => [el.hasAttribute('data-over'), el.hasAttribute('data-beside')]),
+    'control: the stack stands in its corner',
+  ).toEqual([false, false])
+  const stood = (await page.locator('.bn-toasts .bn-toast').boundingBox())!
+
+  /* What a late read does: the body gains a choice, and no one has pressed anything. This dialog has no foot, and it
+     is centered, so it grows by half at each end. */
+  await dialog.locator('.inv-dialog-body').evaluate((body, under) => {
+    const gap = document.createElement('div')
+    gap.style.cssText = `flex:none;height:${2 * (under + 70 - body.getBoundingClientRect().bottom) - 60}px`
+    const choice = document.createElement('button')
+    choice.textContent = 'A choice read late'
+    choice.style.cssText = 'display:block;flex:none;width:100%;height:60px'
+    body.append(gap, choice)
+  }, stood.y)
+  await afterPaint(page)
+  await settleAnimations(page)
+
+  const choice: Control[] = [['the late choice', dialog.getByRole('button', { name: 'A choice read late' })]]
+  const late = (await choice[0]![1].boundingBox())!
+  expect(
+    late.x < stood.x + stood.width && late.x + late.width > stood.x && late.y < stood.y + stood.height && late.y + late.height > stood.y,
+    `the choice ${JSON.stringify(late)} did not grow under the place of the stack ${JSON.stringify(stood)}, so nothing is tested`,
+  ).toBe(true)
+  const stayed = await covered(page, choice)
+  const probe = await page.evaluate((was) => {
+    const s = document.querySelector('.bn-toasts')!
+    const p = document.querySelector('[data-bn-overlay="dialog"]')!
+    const r = (e: Element) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round).join(',') }
+    const b = p.querySelector('.inv-dialog-body')!
+    return `was ${JSON.stringify(was)} now ${[...s.attributes].map((a) => a.name + '=' + a.value).join(';')} toast ${r(s.querySelector('.bn-toast')!)} panel ${p.className} ${r(p)} body ${r(b)} ${b.scrollHeight}/${b.clientHeight} ${getComputedStyle(b).overflowY} choice ${r(b.lastElementChild!)} presses ${[...p.querySelectorAll('button')].map((x) => x.textContent + ':' + r(x)).join(' ')}`
+  }, stood)
+  expect(probe).toBe('')
+  /* A window resize places the stack anew: this proves that a clear place exists. */
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')))
+  await settleAnimations(page)
+  expect(await covered(page, choice), 'control: placed anew, the stack leaves the choice clear').toEqual([])
+  expect(stayed, 'the stack stayed on the choice that the dialog gained').toEqual([])
+})
 
 /* A STANDING TOAST IS NEVER REBUILT OR MOVED IN THE TREE when a dialog opens or closes: either restarts its drain bar, drops
  * what was pressed inside it and reads the alert out again. */
