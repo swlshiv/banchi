@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 
 import { Icon, type IconName } from './Icon'
 import { cropStyle, IconButton, type Crop } from './index'
-import { STATUS_TONES, UNNAMED_BOX, type StatusKind } from './dataRules'
+import { STATUS_TONES, UNNAMED_BOX, listWords, type StatusKind } from './dataRules'
 import { matchQuery } from './match'
 import { hasSheet, openSheet, sheetHref } from './sheets'
 import { useOverlayLayer } from './overlay'
@@ -125,12 +125,6 @@ export function Count({
       )}
     </span>
   )
-}
-
-/** `a`, `a and b`, `a, b and c`. */
-function listWords(items: readonly string[]): string {
-  if (items.length <= 1) return items[0] ?? ''
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1] ?? ''}`
 }
 
 /** What a narrowed list says above itself: `12 of 40 cards, filtered by Pokémon and Rare` and a
