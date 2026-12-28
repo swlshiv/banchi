@@ -4280,7 +4280,8 @@ test('the census greps to the store, and the identity line says what the box hol
   await expect(censusValue(page, 'Sold')).toHaveText('1')
   await expect(censusValue(page, 'Retired')).toHaveText('1')
   await expect(censusValue(page, 'Fill')).toHaveText('7')
-  await expect(censusValue(page, 'Next capture')).toHaveText('8')
+  /* The stored slot mark is not a card number, so no cell draws it. */
+  await expect(page.locator('.bn-set-census-cell', { hasText: 'Next capture' })).toHaveCount(0)
 
   /* THE NOTES UNDER FILL AND NEXT CAPTURE ARE CUT (UX-259, cut list #17): the figures stand on
      their labels, and the store's word "index" is not one of them (D196). */
@@ -10747,10 +10748,9 @@ test("the box's census and its forecast are told apart, and the fill says which 
   await expect(censusValue(page, 'Fill')).toHaveText('7')
 
   /* NEXT INDEX IS NOT A CENSUS FIGURE. `Captured`, `Sold` and `Fill` describe what is in the box;
-     `Next index` is D10's high-water mark — what the allocator hands out next — and it is named
-     apart from them rather than sitting in the row as a fourth count of cards. */
-  await expect(censusValue(page, 'Next capture')).toHaveText('8')
-  await expect(page.locator('.bn-set-census-cell', { hasText: 'Next capture' })).toHaveCount(1)
+     D10's high-water mark is what the allocator hands out next, counts the cards that left, and is
+     drawn nowhere. */
+  await expect(page.locator('.bn-set-census-cell', { hasText: 'Next capture' })).toHaveCount(0)
 
   /* A box has no seal (`D299`), so no census figure can be a frozen one. */
   expect(await page.locator('.bn-set-census').innerText()).not.toMatch(/sealed|so far/)
