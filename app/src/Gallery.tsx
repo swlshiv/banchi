@@ -1305,7 +1305,7 @@ export function Gallery() {
           <Section id="kit-buttons" data-kit-section="buttons" className="kit-section" title="Buttons" lede="Eight variants, four sizes. Tint is the one worded act in a repeated row. Primary is the one thing to do; danger is red; money moments carry the figure in the label.">
             <div className="kit-grid">
               {VARIANTS.map((v) => (
-                <Spec key={v} name={`button-${v}`} label={v} says={`The ${v} button in four sizes, with extras, off, busy and queued.`}>
+                <Spec key={v} name={`button-${v}`} label={v} says={`The ${v} button in four sizes, with extras, off, busy, waiting and queued.`}>
                   <div className="kit-row kit-row-wrap">
                     {SIZES.map((s) => (
                       <Button key={s} variant={v} size={s}>
@@ -1331,6 +1331,9 @@ export function Gallery() {
                     </Button>
                     <Button variant={v} icon="refresh" busy="labeled">
                       Running
+                    </Button>
+                    <Button variant={v} icon="play" busy="waiting">
+                      Waiting
                     </Button>
                     <Button variant={v} busy="queued">
                       Queued

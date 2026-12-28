@@ -8231,14 +8231,15 @@ export function CaptureScreen() {
               block
               icon={dealer.state === 'dealing' ? 'pause' : 'play'}
               className="capture-dealer"
-              busy={dealer.state === 'connecting'}
+              /* A Start that waits for the stopped card says so here, and the same press takes it back. */
+              busy={dealer.waiting ? 'waiting' : dealer.state === 'connecting'}
               disabled={
                 !dealerSupported() ||
                 (dealerIdle && dealerReason !== null) ||
                 dealer.state === 'connecting'
               }
               onClick={() =>
-                void (dealer.state === 'dealing'
+                void (dealer.state === 'dealing' || dealer.waiting
                   ? dealer.stop()
                   : dealerIdle
                     ? dealer.start()

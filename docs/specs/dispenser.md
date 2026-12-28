@@ -148,7 +148,8 @@ card's photo is taken.
   "Needs Chrome on the Mac".
 - A Start pressed while the last START awaits its `MOTOR:COMPLETE` or `MOTOR:END` waits for it, or 1 s after Stop. A
   Start pressed while the stopped card has no photo waits for that photo (table above). Every stop cancels a waiting
-  Start.
+  Start. While a Start waits, the button is busy with its words kept (`busy="waiting"`), and a press on it takes the
+  Start back.
 - Stop sends `MOTOR:STOP` after any write in flight. A card already moving still lands.
 - Dealing stops when: Capture unmounts; the tab is hidden; capture halts (`halt !== null`); the
   dropped count rises since Start; the camera stops being ready; motion is switched off.
