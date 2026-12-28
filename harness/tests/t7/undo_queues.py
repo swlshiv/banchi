@@ -6496,10 +6496,10 @@ def check_queue_refresh_command(checks: Checks) -> None:
             snap = Store().read()
             return {e.position for q in (snap.review, snap.parked) for e in q.open_entries}
 
-        def run_command(write: bool):
+        def run_command(write: bool, as_json: bool = False):
             lines: list = []
             code = cmd_queue.run(
-                SimpleNamespace(queue_command="refresh", export=[str(export)], write=write),
+                SimpleNamespace(queue_command="refresh", export=[str(export)], write=write, json=as_json),
                 lines.append,
             )
             return code, lines
@@ -6511,7 +6511,7 @@ def check_queue_refresh_command(checks: Checks) -> None:
             from server import pipeline_routes
 
             def in_process(argv, _timeout):
-                code, lines = run_command("--write" in argv)
+                code, lines = run_command("--write" in argv, "--json" in argv)
                 return code, "\n".join(lines)
 
             with mock.patch.object(pipeline_routes, "_run_sync", in_process):
@@ -6757,6 +6757,18 @@ def check_queue_refresh_command(checks: Checks) -> None:
                 no_export(route(False, ())),
                 (3, [(run, 1)], True),
                 "with no export at all it counts every open card, those in no run too, and says the pass stopped",
+            )
+            never = "no run in this checkout has been joined"
+            said = route(False, ())["console"]
+            checks.ok(never in said, "control: with no joined run it says that none has been joined", said[-400:])
+            runs.open_run(run_dir.directory).set(
+                joined=True, export={"path": str(home / "gone.csv"), "mtime": "2026-01-01T00:00:00+00:00"}
+            )
+            said = route(False, ())["console"]
+            checks.ok(
+                "none of them is where it was saved" in said and never not in said,
+                "with the joined run's export file gone it says so, and not that no run was joined",
+                said[-400:],
             )
 
 CHECKS = (

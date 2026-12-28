@@ -217,13 +217,13 @@ def _join(keys, export: Path) -> None:
     assert code == 0, f"the join exited {code}"
 
 
-def _refresh(export: Path, *, write: bool = False) -> list:
+def _refresh(export: Path, *, write: bool = False, as_json: bool = False) -> list:
     """`queue refresh`, the verb a person runs: a preview, or with `write` the real pass. Returns what it said."""
     from cli import __main__ as cli_entry
     from cli import cmd_queue
 
     lines: list = []
-    argv = ["queue", "refresh", "--export", str(export), *(["--write"] if write else [])]
+    argv = ["queue", "refresh", "--export", str(export), *(["--write"] if write else []), *(["--json"] if as_json else [])]
     with quiet():
         code = cmd_queue.run(cli_entry.build_parser().parse_args(argv), lines.append)
     assert code == 0, f"the refresh exited {code}"
@@ -753,8 +753,8 @@ def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
         checks.ok(bool(run) and run != other.directory.name, "(precondition) the cards that leave are in two runs")
 
         def in_process(argv, _timeout):
-            _refresh(export, write="--write" in argv)
-            return 0, ""
+            lines = _refresh(export, write="--write" in argv, as_json="--json" in argv)
+            return 0, "".join(f"{line}\n" for line in lines)
 
         with mock.patch.object(pipeline_routes, "_run_sync", in_process):
             answer = pipeline_routes.do_queue_refresh({"write": True})
@@ -762,7 +762,8 @@ def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
         checks.equal((answer.get("left"), sorted((row["run"], row.get("left")) for row in answer.get("runs") or [])),
                      (3, sorted([(run, 2), (other.directory.name, 1)])),
                      "2. the write answers how many cards left Review, and each run that holds them with its own count")
-        checks.equal((again.get("left"), again.get("runs")), (0, []), "2. a second write answers that none left")
+        checks.equal((again.get("wrote"), again.get("left"), again.get("runs")), (False, None, None),
+                     "2. a second write answers that it wrote nothing, so it names no card as left")
         checks.equal(_review((free,)), [(free, mismatch)], "2. after --write the free match is still held for Review")
         checks.equal(Store().read().inventory.cards[free].sku, None, "2. and bound to nothing")
         checks.equal(_review((paid,)), [], "control: a paid read whose own name agrees releases the claim on a refresh")
@@ -1600,6 +1601,8 @@ def check_card_named_mid_join(checks: Checks) -> None:
             code, lines = ran["join"]
             return code, "\n".join(map(str, lines))
 
+        standing = {"code": "match_refused", "message": "an earlier match stopped here", "step": "join"}
+        pipeline_routes._write_match(run_dir, {"at": "2026-10-22T14:00:00-05:00", "problem": standing})
         with mock.patch.object(resolve, "load", named_mid_join):
             with mock.patch.object(pipeline_routes, "_run_sync", in_process):
                 answer = pipeline_routes.do_pipeline_step(runs.open_run(run_dir).directory.name, "join", {})
@@ -1609,6 +1612,8 @@ def check_card_named_mid_join(checks: Checks) -> None:
                 "0. a join that was not recorded answers its own sentence for the screen",
                 repr((answer.get("ok"), answer.get("sentence"))),
             )
+            checks.equal((pipeline_routes._read_match(run_dir) or {}).get("problem"), standing,
+                         "0. and leaves the problem that stood on the run")
             disk = runs.open_run(run_dir).manifest
             named = {e["cid"] for e in (disk.get("cards") or {}).values()}
             checks.ok(cid_at(*(int(n) for n in k2.split("/"))) in named, "(precondition) the reader named k2 into the run mid-join",
