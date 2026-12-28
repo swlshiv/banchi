@@ -2099,7 +2099,7 @@ function ReleaseListings({
     return (
       <div className="boxops-receipt">
         <Notice
-          tone={receipt.frees_box ? 'ok' : 'warn'}
+          tone="ok"
           title={`Released ${count(receipt.released, 'SKU', 'SKUs')} in ${record.name ?? UNNAMED_BOX}${
             gave.length === 0 ? '.' : `, giving up ${gave.map(([stage, n]) => `${n} ${stageWords(stage)}`).join(', ')}.`
           }`}
