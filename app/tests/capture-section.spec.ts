@@ -191,9 +191,9 @@ async function open(
   /** The next capture re-spaces the box, as the store does when a section is full: every divider key and
    *  the token move, and the answer names the card's section under them. */
   respaceOnCapture: () => void
-  /** From here every `GET /boxes` waits. Each one carries the box as it was when it was ASKED, so a read
+  /** From here every `GET /boxes` waits, or the next `only` of them. Each one carries the box as it was when it was ASKED, so a read
    *  released late is an old list. The returned releases are in the order asked: `true` answers a 500. */
-  holdReads: () => ((fail?: boolean) => Promise<void>)[]
+  holdReads: (only?: number) => ((fail?: boolean) => Promise<void>)[]
   /** Another device takes the divider keyed `div` out: every later `GET /boxes` is without that section. */
   removeSection: (div: string) => void
   /** Another window changes the dividers: the store holds `next` from here, under a new layout token. */
@@ -213,7 +213,7 @@ async function open(
     grabHeld: () => Promise<boolean>
     releaseGrab: () => Promise<void>
     respaceOnCapture: () => void
-    holdReads: () => ((fail?: boolean) => Promise<void>)[]
+    holdReads: (only?: number) => ((fail?: boolean) => Promise<void>)[]
     removeSection: (div: string) => void
     otherWindow: (next: Span[]) => void
     otherDeviceCard: (div: string) => void
@@ -231,7 +231,10 @@ async function open(
     respaceOnCapture: () => {
       respace = true
     },
-    holdReads: () => (heldReads = []),
+    holdReads: (only = Infinity) => {
+      holdLimit = only
+      return (heldReads = [])
+    },
     opens: [],
     closes: [],
     sweepPuts: [],
@@ -252,6 +255,7 @@ async function open(
   let respace = false
   let respaced = false
   let heldReads: ((fail?: boolean) => Promise<void>)[] | null = null
+  let holdLimit = Infinity
   let six: 'undeclared' | 'empty-last' | null = options.six ?? null
 
   await page.addInitScript(() => {
@@ -321,7 +325,7 @@ async function open(
   await page.route(/\/boxes$/, async (route) => {
     const body = JSON.stringify({ boxes: options.boxes ?? [boxRow(), ...(six === null ? [] : [sixRow(six)])] })
     let fail = false
-    if (heldReads !== null && route.request().method() === 'GET') {
+    if (heldReads !== null && heldReads.length < holdLimit && route.request().method() === 'GET') {
       let go!: (failed: boolean) => void
       const gate = new Promise<boolean>((resolve) => (go = resolve))
       heldReads.push(async (failed = false) => {
@@ -1001,12 +1005,19 @@ test('a later read that moves the divider Keep offered does not call the section
   const keep = halted(page).getByRole('button', { name: /^Keep / })
   await expect(keep, 'control: the stop offers the picked section under its number now').toHaveText('Keep section 3')
   const said = halted(page).locator('.capture-halt-text')
-  const readAgain = async (spans: Span[]) => {
+  // A read still out from before the change is joined and carries the old box, so ask until a request sent
+  // after the change is answered. `landsLate` lets such a read land once both presses have joined it.
+  const readAgain = async (spans: Span[], landsLate?: () => Promise<void>) => {
     wire.otherWindow(spans)
-    const read = page.waitForResponse(/\/boxes$/)
-    await page.keyboard.press('b')
-    await read
-    await page.keyboard.press('Escape')
+    let late = landsLate
+    await expect(async () => {
+      const asked = page.waitForRequest(/\/boxes$/, { timeout: 1000 })
+      await page.keyboard.press('b')
+      await page.keyboard.press('Escape')
+      await late?.()
+      late = undefined
+      await (await asked).response()
+    }, 'no read was asked after the other window changed the box').toPass({ timeout: 15_000 })
   }
 
   // Four sections still, and no divider is keyed "6": it moved one card toward the front.
@@ -1026,8 +1037,12 @@ test('a later read that moves the divider Keep offered does not call the section
   await expect.soft(said, 'a section that only moved is called gone').not.toContainText(/\bis gone\b/)
   await expect.soft(said, 'the stop does not say that the section changed').toContainText('section 3 changed after a re-space')
 
-  // Only his divider is taken out.
-  await readAgain(namedAt(sectionsHolding([2, 8, 0])))
+  // Only his divider is taken out. The read that closing the Section field starts is still out when the box changes.
+  await sectionRow(page).click()
+  const reads = wire.holdReads(1)
+  await page.keyboard.press('Escape')
+  await expect.poll(() => reads.length, { message: 'control: closing the Section field reads the boxes' }).toBe(1)
+  await readAgain(namedAt(sectionsHolding([2, 8, 0])), () => reads[0]!())
   await expect(said, 'the stop does not say that the section is gone').toContainText(/\bis gone\b/)
 })
 
