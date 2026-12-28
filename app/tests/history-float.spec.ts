@@ -1,7 +1,7 @@
 // Protects: The floating price-history card opens by focus or by its door, sits above its row by default, covers neither the row nor the next price field, keeps focus where its mode says, holds its size while history loads, and draws the product chart with the owner's asking step line and the suggestion dot. Its name carries the full card name as a title. On `#/pricing` it opens above the focused row, follows that row when the list above changes, and stays open while focus is in the list. It reads a row's history and prices once, only for the row where focus rests, and tries a failed sales read again on the next open. A send ends its kept reads, so the next open reads again, and a read begun before the send is not served after it. With no room above a row it opens below, inside the list, ending 8px left of the price column and clear of the sidebar or rail, and opened above it never overlaps the Send bar. Its title names the row whose price field has focus. Esc closes it and leaves focus in the price field. Each `#/pricing` row, a kept-off one too, has a history door that opens the card for that row, takes focus and gives it back on Esc.
 // Governs: D313, D278, D227
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import { raiseReceipt, raiseRefusal, sealEveryTest } from './shell'
+import { covered, raiseReceipt, raiseRefusal, sealEveryTest, type Control } from './shell'
 import { setViewport } from './phoneSwitch'
 import { marketVertices, priceScale, productHistory } from './routeFixtures'
 import { markNow, readShifts, sumOf, watchShifts } from './layoutShift'
@@ -1507,6 +1507,34 @@ test('standing refusals leave Full History of the history card reachable', async
   const f = await boxOf(full)
   const stack = await boxOf(page.locator('.bn-toasts'))
   expect(await reached(), `Full History at ${JSON.stringify(f)}, card ${JSON.stringify(c)}, stack ${JSON.stringify(stack)}`).toBe('reached')
+})
+
+/* NOR ON THE PRICE FIELD THAT OPENED THE CARD, which he retypes in. A card under its row has that field over it, so the
+ * place above the card is the field's. The row is scrolled up until there is no room for the card above it. */
+for (const { width, height, top } of [
+  { width: 1440, height: 900, top: 380 },
+  { width: 820, height: 1180, top: 500 },
+]) test(`standing refusals leave the price field of a card under its row clear at ${width}x${height}`, async ({ page }) => {
+  await page.clock.setFixedTime(ON)
+  await setViewport(page, { width, height })
+  await seedPopulatedPricing(page, 16)
+  await page.route(HISTORY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadWithAsking()) }))
+  await page.goto(PRICING)
+  await expect(listRow(page, 3)).toBeVisible()
+  await settleMotion(page)
+  await listRow(page, 3).evaluate((el, t) => window.scrollBy({ top: el.getBoundingClientRect().top - t, behavior: 'instant' }), top)
+  await settleMotion(page)
+  await listPrice(page, 3).focus()
+  await cardLoaded(page)
+  await expect(card(page), 'scope: the card is under its row, so the field is over the card').toHaveAttribute('data-placement', 'below')
+
+  const field: Control[] = [['the price field', listPrice(page, 3)]]
+  expect(await covered(page, field), 'control: with no message, the field is clear').toEqual([])
+  for (const count of [1, 2, 3]) {
+    await raiseRefusal(page)
+    await afterPaint(page)
+    expect.soft(await covered(page, field), `messages cover the price field that opened the card, with ${count} standing`).toEqual([])
+  }
 })
 
 test.describe('#/pricing card words', () => {
