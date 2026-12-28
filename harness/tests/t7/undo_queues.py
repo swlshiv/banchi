@@ -3322,6 +3322,10 @@ def _release(box: int) -> None:
         capture_server.do_release_box_listings(box, {"confirm": True})
 
 
+# Match the store exists only once the live listings were fetched, so the fetch is named first.
+_FETCH_THEN_MATCH = re.compile(r"press Fetch your live listings.*press Match the store", re.DOTALL)
+
+
 def _release_keeps_live(checks: Checks) -> None:
     for said, held in (("live only", (0, 0, 14)), ("live with sent counts", (1, 2, 5))):
         with isolated_home():
@@ -3345,6 +3349,11 @@ def _release_keeps_live(checks: Checks) -> None:
             checks.ok(
                 "TCGplayer" in said_why and "no listing at any stage" not in said_why,
                 f"({said}) and the refusal says why: the copies are live at TCGplayer",
+                said_why,
+            )
+            checks.ok(
+                bool(_FETCH_THEN_MATCH.search(said_why)),
+                f"({said}) and the Release refusal names the fetch before the match",
                 said_why,
             )
 
@@ -3389,6 +3398,7 @@ def _release_receipt_and_delete_way(checks: Checks) -> None:
             "with a live copy holding the box, the refusal names TCGplayer or a move, never Release alone",
             refused,
         )
+        checks.ok(bool(_FETCH_THEN_MATCH.search(refused)), "the Delete refusal names the fetch before the match", refused)
         _move(4, 1, 6)
         answers(checks, lambda: capture_server.do_delete_box(4), "(control) the move the refusal names frees the box")
 
