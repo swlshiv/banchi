@@ -6113,11 +6113,12 @@ test('a saved kept card ends its ask, and U on that save brings the ask back', a
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await expect(sectionNoteLine(page), 'the saved card does not lead back to the new section').toContainText('Pick Section 3.')
   await expect(sectionNoteLine(page), 'the line asks for a card that is saved').not.toContainText(ask)
-  await expect.poll(() => unloadPrevented(page), { message: 'the card is saved, and a reload still asks' }).toBe(false)
+  await expect.poll(() => unloadPrevented(page), { message: 'the new section is not picked, and a reload does not ask' }).toBe(true)
   // The next card goes to the newest section, so nothing is left to say.
   await sectionRow(page).click()
   await page.locator('.capture-opt').filter({ hasText: /Section 3 of 4/ }).click()
   await expect(keptDone(page), 'the step with no card left stays on screen').toHaveCount(0)
+  await expect.poll(() => unloadPrevented(page), { message: 'the pick is made, and a reload still asks' }).toBe(false)
   await page.keyboard.press('u')
   await expect(sectionNoteLine(page), 'U took the save back, and no line asks for the card').toContainText(ask)
   await expect.poll(() => unloadPrevented(page), { message: 'the card is owed again, and a reload does not ask' }).toBe(true)
@@ -6146,7 +6147,7 @@ test('a save settles the kept card of its own section, and U gives that card bac
   await fedIn(2, CARD - 80, 3)
   await expect(sectionNoteLine(page), 'with both cards saved the line still asks').toContainText('Pick Section 4.')
   await expect(sectionNoteLine(page)).not.toContainText(/feed the card/)
-  await expect.poll(() => unloadPrevented(page), { message: 'both cards are saved, and a reload still asks' }).toBe(false)
+  await expect.poll(() => unloadPrevented(page), { message: 'the new section is not picked, and a reload does not ask' }).toBe(true)
   // A move to another screen asks by the same count.
   const asked: string[] = []
   page.on('dialog', (dialog) => {
@@ -6177,11 +6178,20 @@ test('a kept step of two cards, one of them fed and refused, does not call them 
   await sectionRow(page).click()
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 4/ }).click()
   await expect(sectionRow(page)).toContainText('Section 2 of 4')
+  const answers: number[] = []
+  page.on('response', (r) => {
+    if (/\/capture$/.test(r.url())) answers.push(r.status())
+  })
   wire.bumpToken()
   await page.getByRole('button', { name: 'Capture', exact: true }).click()
   await expect(halted(page)).toContainText('Nothing was written')
+  // Another card reaches the lens, so the answer does not take the refused one again.
+  await feed(page, CARD - 40)
+  await expect(passedLine(page)).toContainText('2 cards')
   await halted(page).getByRole('button', { name: /^Keep / }).click()
   await expect(halted(page)).toHaveCount(0)
+  await afterPaint(page)
+  expect(answers, 'scope: the refused card was taken again, so it may be saved').toEqual([409])
   await expect(sectionNoteLine(page), 'scope: the note names the two cards').toContainText('cards from before you pressed Section')
   await expect(sectionNoteLine(page), 'two cards are called `it`').not.toHaveText(/\bcards\b[^.]*\bif it is not\b/i)
 })
@@ -6271,12 +6281,20 @@ test('a card set aside from before S, then fed and refused, is no longer asked f
   await sectionRow(page).click()
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 4/ }).click()
   await expect(sectionRow(page)).toContainText('Section 2 of 4')
+  const answers: number[] = []
+  page.on('response', (r) => {
+    if (/\/capture$/.test(r.url())) answers.push(r.status())
+  })
   wire.bumpToken()
   await page.getByRole('button', { name: 'Capture', exact: true }).click()
   await expect(halted(page)).toContainText('Nothing was written')
+  // Another card reaches the lens, so the answer does not take the refused one again.
+  await feed(page, CARD - 40)
+  await expect(passedLine(page)).toContainText('2 cards')
   await halted(page).getByRole('button', { name: /^Keep / }).click()
   await expect(halted(page)).toHaveCount(0)
   await afterPaint(page)
+  expect(answers, 'scope: the refused card was taken again, so it may be saved').toEqual([409])
   const told = await owedSays(page)
   expect.soft(told, 'the refused card is still asked for only if he has not fed it').not.toMatch(hedged)
   expect.soft(told, 'the step for the refused card is dropped').toMatch(/(feed|capture) the card|refused/i)
