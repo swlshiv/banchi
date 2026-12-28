@@ -290,7 +290,13 @@ type Bucket = {
   /** `now` falls inside `[start, end)` — the one bucket a naive read would mistake for a
    *  collapse rather than for "not over yet". */
   readonly inProgress: boolean
+  /** The days this bucket holds when a typed range cuts it, and `null` when it keeps them all. */
+  readonly part: string | null
 }
+
+/** The first and last days a typed range lets in, as the exclusive bounds it sums between. `null`
+ *  for a side nobody typed. */
+type TypedRange = { readonly from: Date | null; readonly to: Date | null }
 
 /** The bucket key, its own start/end, and its label — one shape both grains share, computed
  *  once per date rather than duplicated at every call site. */
@@ -314,7 +320,17 @@ function bucketRangeOf(at: Date, granularity: Granularity): { readonly key: stri
  *  selection actually reaches `now` (`forceNow`, `null` for a closed custom range that ended
  *  before today) — a month with no sale yet still has to be ON the strip to be marked in
  *  progress rather than simply missing. */
-function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow: Date | null): Bucket[] {
+function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow: Date | null, typed: TypedRange): Bucket[] {
+  /* A cut bucket is named by the days it holds, never by days the range leaves out or that have not come. */
+  const partOf = (start: Date, end: Date): string | null => {
+    const from = typed.from !== null && start < typed.from && typed.from < end ? typed.from : null
+    const to = typed.to !== null && end > typed.to ? typed.to : null
+    if (from === null && to === null) return null
+    const first = from ?? start
+    const reached = forceNow !== null && dayAfter(forceNow) < end ? dayAfter(forceNow) : end
+    const days = weekOf(first, to ?? reached)
+    return granularity === 'month' ? `${days}, ${first.getFullYear()}` : days
+  }
   const by = new Map<string, { start: Date; end: Date; label: string; gross: number; orders: Set<string> }>()
   for (const sale of sales) {
     const { key, start, end, label } = bucketRangeOf(sale.at, granularity)
@@ -340,6 +356,7 @@ function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow
       gross: b.gross,
       orders: b.orders.size,
       inProgress: forceNow !== null && forceNow >= b.start && forceNow < b.end,
+      part: partOf(b.start, b.end),
     }))
 }
 
@@ -853,8 +870,12 @@ function SalesView() {
   const granularity: Granularity = spanDays <= GRANULARITY_THRESHOLD_DAYS ? 'week' : 'month'
 
   const buckets = useMemo(
-    () => buildBuckets(inPeriod, granularity, nowInScope ? now : null),
-    [inPeriod, granularity, nowInScope, now],
+    () =>
+      buildBuckets(inPeriod, granularity, nowInScope ? now : null, {
+        from: period === 'custom' && customFrom !== null ? windowStart : null,
+        to: nowInScope ? null : nominalEnd,
+      }),
+    [inPeriod, granularity, nowInScope, now, period, customFrom, windowStart, nominalEnd],
   )
 
   const activeRange = activeBucket === null ? null : buckets.find((b) => b.key === activeBucket) ?? null
@@ -1269,7 +1290,7 @@ function SalesView() {
     >
       <section className="revenue-summary">
         <div className="revenue-summary-lead">
-          <p className="bn-eyebrow">{`Gross, ${activeRange?.label ?? periodPhrase}`}</p>
+          <p className="bn-eyebrow">{`Gross, ${activeRange?.part ?? activeRange?.label ?? periodPhrase}`}</p>
           <Money value={total} className="revenue-summary-figure" />
           <p className="revenue-verdict-said">
             {saidCounts}
@@ -1308,38 +1329,34 @@ function SalesView() {
 
         <h2 className="bn-sr">{granularity === 'week' ? 'By Week' : 'By Month'}</h2>
         <div className="revenue-months" ref={scrollToEnd} key={`${granularity}-${buckets.length}`} role="group" aria-label={granularity === 'week' ? 'Filter by week' : 'Filter by month'}>
-          {buckets.map((b, i) => {
-            /* A typed range can start inside its first week or month, which then holds only part of it. */
-            const startsInside = period === 'custom' && customFrom !== null && b.start < windowStart
-            return (
-              <button
-                type="button"
-                key={b.key}
-                className="revenue-month-col"
-                data-current={b.inProgress}
-                aria-pressed={activeBucket === b.key}
-                aria-label={activeBucket === b.key ? `${b.label}, show every ${granularity}, ${moneyGrouped(b.gross)}` : undefined}
-                style={{ '--i': i } as CSSProperties}
-                title={activeBucket === b.key ? `Show every ${granularity}` : `${b.orders.toLocaleString()} ${b.orders === 1 ? 'order' : 'orders'}`}
-                onClick={() => setActiveBucket((cur) => (cur === b.key ? null : b.key))}
-              >
-                <span className="revenue-month-barwrap">
-                  {b.gross > 0 ? <span className="revenue-month-v">{moneyGrouped(b.gross)}</span> : null}
-                  <span
-                    className="revenue-month-bar"
-                    data-zero={b.gross === 0 ? 'true' : undefined}
-                    data-ongoing={b.inProgress && b.gross > 0 ? 'true' : undefined}
-                    style={{ height: b.gross === 0 ? 2 : `max(6px, calc((100% - 24px) * ${b.gross / bmax}))` }}
-                  />
-                </span>
-                <span className="revenue-month-label">
-                  {b.label}
-                  {b.inProgress || startsInside ? <Pill size="sm" tone="accent">Partial</Pill> : null}
-                  {activeBucket === b.key ? <Icon name="x" size={12} aria-hidden="true" /> : null}
-                </span>
-              </button>
-            )
-          })}
+          {buckets.map((b, i) => (
+            <button
+              type="button"
+              key={b.key}
+              className="revenue-month-col"
+              data-current={b.inProgress}
+              aria-pressed={activeBucket === b.key}
+              aria-label={activeBucket === b.key ? `${b.label}, show every ${granularity}, ${moneyGrouped(b.gross)}` : undefined}
+              style={{ '--i': i } as CSSProperties}
+              title={activeBucket === b.key ? `Show every ${granularity}` : `${b.orders.toLocaleString()} ${b.orders === 1 ? 'order' : 'orders'}`}
+              onClick={() => setActiveBucket((cur) => (cur === b.key ? null : b.key))}
+            >
+              <span className="revenue-month-barwrap">
+                {b.gross > 0 ? <span className="revenue-month-v">{moneyGrouped(b.gross)}</span> : null}
+                <span
+                  className="revenue-month-bar"
+                  data-zero={b.gross === 0 ? 'true' : undefined}
+                  data-ongoing={b.inProgress && b.gross > 0 ? 'true' : undefined}
+                  style={{ height: b.gross === 0 ? 2 : `max(6px, calc((100% - 24px) * ${b.gross / bmax}))` }}
+                />
+              </span>
+              <span className="revenue-month-label">
+                {b.label}
+                {b.inProgress || b.part !== null ? <Pill size="sm" tone="accent">Partial</Pill> : null}
+                {activeBucket === b.key ? <Icon name="x" size={12} aria-hidden="true" /> : null}
+              </span>
+            </button>
+          ))}
         </div>
 
         {shelfColumn}

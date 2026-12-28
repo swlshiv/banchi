@@ -254,27 +254,15 @@
    shrink under it the way a flex item already does by default. */
 .revenue-board-who .bn-datalink,
 .revenue-tile-l1 .bn-datalink { min-width: 0; max-width: 100%; }
+/* A name in a tile or a board row wraps and is never cut: the card number at its end is what tells
+   two printings apart. It is a block so that it wraps inside its column, and `min-width: 0` lets it
+   shrink in a tile's flex row, where a flex item is otherwise as wide as its content. */
 .revenue-tile-name {
   font: 700 var(--bn-fs-lg) / 1.25 var(--bn-font-display);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  /* THE MISSING HALVES OF THE ELLIPSIS RULE (item 1 and item 9a, review round, the same
-     root cause both times). This element is a plain `<span>`, inline by default, and
-     `overflow`/`ellipsis` do NOTHING on an inline box — they need a box with a bounded
-     width, which an inline element never has. Inside a flex row (the podium tile) the
-     browser blockifies a flex ITEM automatically, so it worked there by accident; inside
-     the board's plain `<div>` (`.revenue-board-who`) it stayed genuinely inline, its text
-     ran past the card's own edge with no ellipsis, and the neighbouring grid columns' text
-     drew underneath it — both the title clipping (item 9a) and part of what looked like the
-     bar's own overlap (item 1) were this one rule never applying outside a flex parent.
-     `display: block` makes it a real box everywhere, not only where its parent happens to
-     be flex; `max-width: 100%` bounds it to that box; `min-width: 0` is the flex-item half,
-     kept for the podium's own flex row, where a flex item's default min-width is its
-     content's width and would otherwise refuse to shrink at all. */
   display: block;
   max-width: 100%;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .revenue-tile-secondary { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
 .revenue-tile-meta { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
@@ -346,8 +334,6 @@
 .revenue-board li:last-child { border-bottom: 0; }
 .revenue-board-rk { font: 700 var(--bn-fs-md) / 1 var(--bn-font-display); color: var(--bn-ink-3); text-align: right; }
 .revenue-board-who { min-width: 0; }
-/* A row's name wraps: the card number at its end is what tells two printings apart. */
-.revenue-board .revenue-tile-name { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .revenue-board-track {
   position: relative;
   display: block;

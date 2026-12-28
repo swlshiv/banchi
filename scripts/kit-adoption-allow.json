@@ -4094,7 +4094,6 @@
         ".revenue-tile-money small { color }",
         ".revenue-tile-money small { font-size }",
         ".revenue-tile-name { font }",
-        ".revenue-tile-name { text-overflow }",
         ".revenue-tile-rank { backdrop-filter }",
         ".revenue-tile-rank { background }",
         ".revenue-tile-rank { border-radius }",

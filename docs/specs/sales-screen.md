@@ -19,12 +19,13 @@ parsing, resolution or the ledger.
    behind it. A second line compares it with the period right before it. While the current period
    is unfinished, the comparison cuts both sides to the same number of elapsed days and says so in
    words. Where no earlier period exists (`all time`), it says that instead. With a month or week
-   pressed, the verdict reads that bucket alone, names it, and compares nothing.
+   pressed, the verdict reads that bucket alone, names it, and compares nothing. A bucket that a
+   custom range cuts is named by the days it keeps, such as `Sep 2–6`.
 2. **The month or week strip.** One row per bucket that has a real sale, with gross, order count and
    a sparkline over the strip. A wide window buckets by month. A window of 60 days or fewer buckets
    by week. The range decides the grain and no control does. The bucket that holds today always
-   draws, marked as partial, so a half-finished month is never read as a decline. So is the first
-   bucket of a custom range that starts inside it. Each row is a button. Selecting one cross-filters
+   draws, marked as partial, so a half-finished month is never read as a decline. So is a first or
+   last bucket that a custom range cuts. Each row is a button. Selecting one cross-filters
    the screen's sales to that bucket. The column is marked, and a second press clears it.
 3. **The product table.** One row per line's own `name`, with copies sold, gross and last-sold date.
    It is searchable by name and sortable by any column, with `aria-sort` on the active one and
@@ -32,7 +33,8 @@ parsing, resolution or the ledger.
    copies and unit price. The order number is whole and opens the order, and copies and price stand
    under the table's own columns.
 
-Above the table, the board names the top ten. A name there wraps and is never cut. Under Show All,
+Above the table, three tiles and the board under them name the top ten. A name there wraps and is
+never cut. Under Show All,
 Show Fewer stays at the bottom of the window.
 
 A `Segmented` period control (`3 months`, `6 months`, `This year`, `All time`, `Custom`) filters all
@@ -81,8 +83,8 @@ entry.
 - **A share under one percent reads "<1%".** `pctLabel` rounds a real nonzero share down to that
   and never to a false `0%`. It draws nothing for a $0 line.
 - **The heading over the product table is "What sold".** It is true under any sort.
-- **`.revenue-tile-name` is `display: block`,** so its ellipsis rule works outside a flex row. An
-  inline box ignores `overflow` and `text-overflow`.
+- **`.revenue-tile-name` is `display: block`,** so a long name wraps inside its column in a tile's
+  flex row and in a board row alike.
 - **"Last sold" and its date share one line.** Three podium tiles on the same sale date then repeat
   one sentence, which `text-checks.spec.ts` is built to catch. `text-shape-allow.json` lists it by
   route if a fixture produces the coincidence.
