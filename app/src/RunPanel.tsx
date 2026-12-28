@@ -1563,7 +1563,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           <span className="run-row-meta bn-fs-xs bn-muted bn-tnum" title="When this run was made">
             <span>{runCardsSaid(row)}</span>{' '}
             <span className="run-row-when">{made.day}</span>{' '}
-            {made.time === null ? null : <span>{made.time}</span>}
+            
             {isFreeReaderRun(row) ? (
               <>
                 {' '}
