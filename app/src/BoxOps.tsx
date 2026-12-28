@@ -2202,7 +2202,7 @@ function ReleaseListings({
                 disabled={out !== null && out !== 'release'}
                 onClick={() => void run()}
               >
-                Release {count(freed, 'copy', 'copies')} TCGplayer does not hold
+                TCGplayer holds none of the copies given up — release
               </Button>
             )}
           </div>
