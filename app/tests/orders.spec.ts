@@ -9866,11 +9866,30 @@ for (const write of OFF_WALK_WRITES) {
 test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why nothing was sent', async ({ page }) => {
   const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
   let failing = true
+  let holdRead = false
+  let releaseRead: () => void = () => {}
+  const readGate = new Promise<void>((done) => { releaseRead = done })
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    if (holdRead) { holdRead = false; await readGate }
+    await route.fallback()
+  })
+  let undoHeld = false
+  let releaseUndo: () => void = () => {}
+  const undoGate = new Promise<void>((done) => { releaseUndo = done })
+  await page.route(/\/orders\/pull$/, async (route) => {
+    const body = route.request().postDataJSON() as { undo?: boolean }
+    if (body.undo !== true || failing || undoHeld) return route.fallback()
+    undoHeld = true
+    wire.push({ method: 'POST', path: '/orders/pull', body })
+    await undoGate
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SPARE_PULL, undone: true }) })
+  })
   await answerWhen(page, wire, /\/orders\/pull$/, (body) => failing && body?.undo === true, SERVER_500_ANSWER)
   await walkTakesKeys(page)
   await page.keyboard.press('1')
   await expect(page.locator('.bn-toast-receipt')).toBeVisible()
   await page.getByRole('heading', { name: 'Orders' }).click()
+  holdRead = true
   await page.keyboard.press('u')
   const retry = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: UNDO_TITLE }) }).locator('.bn-toast-action')
   await expect(retry, 'control: the failed undo offers another try').toBeVisible()
@@ -9890,6 +9909,8 @@ test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why no
   ).toHaveCount(2, { timeout: 3000 })
   await expect(nothing, 'control: one of the two says nothing was sent').toHaveCount(1)
 
+  releaseRead()
+  await expect(page.locator(`${CURRENT_PICK} .card-locations-row`).nth(1).getByRole('button', { name: /^Mark Sold/ }), 'probe: the late read dropped the newer sale\u2019s receipt').toBeVisible()
   /* "Nothing was sent" is filed with the card's words, so the next words about that card take its place. */
   failing = false
   await page.getByRole('heading', { name: 'Orders' }).click()
@@ -9897,6 +9918,8 @@ test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why no
   await expect.poll(() => undoCalls(wire), { message: 'control: U undoes the newer sale' }).toBe(2)
   await expect(page.locator(`${CURRENT_PICK} .card-locations-row`).nth(1).getByRole('button', { name: /^Mark Sold/ }), 'control: that Undo is answered').toBeVisible()
   await page.keyboard.press('u')
+  await afterPaint(page)
+  releaseUndo()
   await expect.poll(() => undoCalls(wire), { message: 'control: U then undoes the older sale' }).toBe(3)
   await expect(nothing, '"Nothing was sent" still stands after its card was put back').toHaveCount(0, { timeout: 3000 })
 })
