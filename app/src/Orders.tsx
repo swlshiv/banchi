@@ -5414,7 +5414,7 @@ function ManagePanel({
             onReread={onReread}
             variant="panel"
             hidePicks
-            wantsShort={shortOrders.includes(order.key)}
+            wantsShort={true}
             backSkus={backSkus}
           />
           {/* A line already closed says so in its own box (`OrderLineRow`); every other failure is said here. */}
