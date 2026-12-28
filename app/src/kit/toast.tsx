@@ -207,7 +207,6 @@ export function toastOnce(input: ToastInput & { readonly about: string }): numbe
   const ttlMs = input.ttlMs ?? (anew ? ttlOf(input.kind) : old.ttlMs)
   const drawn = anew ? document.querySelector('.bn-toasts')?.children[toasts.indexOf(old)] : undefined
   const inPlace = drawn === undefined ? old.inPlace : { height: heightOf(drawn), apart: drawn.hasAttribute('data-apart') }
-  giveFocusBack(old.id)
   window.clearTimeout(clocks.get(old.id))
   clocks.delete(old.id)
   toasts = toasts.map((t) => (t.id === old.id ? { ...input, id, ttlMs, inPlace } : t))
