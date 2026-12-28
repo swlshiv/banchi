@@ -20,8 +20,10 @@ a short tool the work shows whole rows and counts the rest ("1 More").
 filter on the Review list keeps the tool's height. A sale changes the counts of the copy's own box.
 
 **Finished.** A held row never shortens its alert price. A neighbor keeps one line, set smaller if
-it must. In the hold panel the card is the large thing and Note is one line, as today. A bad alert
-price is refused beside its field, as today. With Review shut, the card is 320 wide and its place
+it must. In the hold panel the three reasons stand under the Hold press that opened them. The large
+card, Note and the alert price stand at the left. Both columns are 320 wide. Note is one line and a
+bad alert price is refused beside its field, as today. A box name shows whole in the box list, on two
+lines if it must, with the fill bar under it. With Review shut, the card is 320 wide and its place
 stands under the answers.
 
 **Departs from.** Every other behavior is today's.
@@ -49,12 +51,16 @@ places left out. A held note keeps one line there.
 
 **Sample data.** Cards, places and prices come from `real-cards/`. Orders, sign-in, storage and the
 paste answer are invented, with two buyers who have nothing in the boxes and four with an unknown
-card. A photo that is only a piece of its card is swapped or left out. The grid
-of sold photos borrows pictures from the price list. Filter "All" counts every buyer and draws only
-the open ones.
+card. A photo that is a piece of its card, or carries a piece of the next one, is swapped for another
+photo of the print or left out of the picture lists. Five prints with no second photo are cut again
+from the whole photo and held inside the page (`RECUT`). Rift Herald and Vilemaw have no whole photo:
+each shows cut when its buyer's card is open. The grid of sold photos borrows pictures from the price
+list. Filter "All" counts every buyer and draws only the open ones. "Directed" in the navigation foot
+names this drawing and is not part of the app.
 
 **Drawn and not wired.** The Pricing filter chips, the search fields, Map and Sets, the box list,
-Cards to Pull, Start Walk and Capture. Motion was not judged.
+Cards to Pull, Start Walk and Capture. Motion was not judged by eye. Under reduced motion the code
+drops the unfold, the spinner, the bills and the smooth scroll.
 
 **More states.** `held`, `nothing` (a buyer with nothing in boxes), `filter`, `statuses`, `pasted`,
 `move`, `claims`, `release`, `delete`, `renamed`, `send`, `rule`, `answered`.
