@@ -8799,6 +8799,13 @@ def check_empty_state_refusal_blames_no_missing_folder(checks: Checks) -> None:
     store whose photographs are in `photos/`. The fixture: one card, identified, its photograph in `photos/` and no
     `captures/cards` directory, then `--state captured`. Read through both doors a person uses, the command and the
     preflight route.
+
+    It also holds what the refusal says, which the screen draws verbatim: with no card in the state it says so, and does
+    not say that cards of that state name no photograph; with such a card whose photograph is gone, it says no photo was
+    found. The photo preview's empty refusal says the same.
+
+    A section, a run and a path are terms too. Where every photograph is there, each door says no card they name is still
+    to be read; a missing photograph is claimed only for a card that every term names.
     """
     from cli import __main__ as cli_entry
     from harness.tests.t7.common import quiet as quiet_out
@@ -8837,6 +8844,123 @@ def check_empty_state_refusal_blames_no_missing_folder(checks: Checks) -> None:
             route_code, route_text = refused.code, str(refused)
         checks.equal(route_code, "selection_is_empty", "10. the preflight route refuses the same selection as empty")
         checks.ok(not blames_folder(route_text), "10. and its sentence does not say no photos were found or that the capture folder does not exist", f"said: {route_text!r}")
+
+        def refusal(route, payload: dict) -> str:
+            try:
+                route(payload)
+            except pipeline_routes.PipelineRefusal as refused:
+                return str(refused)
+            return "did not refuse"
+
+        checks.ok("Nothing to identify: no card is still to be read." in text, "10. the command says no card is still to be read", f"said: {text.strip()!r}")
+        checks.equal(route_text, "Nothing to identify: no card is still to be read.", "10. the preflight route says no card is still to be read")
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "box": 9}),
+            "Nothing to identify: no card in box 9 is still to be read.",
+            "10. with a box it says no card in that box is still to be read",
+        )
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_crop_preview, {"state": "captured"}),
+            "Nothing to preview: no card is still to be read.",
+            "10. the photo preview says no card is still to be read",
+        )
+
+        with Store().write() as snapshot:
+            snapshot.inventory.cards.get(master.position_key(3, 1)).state = master.CAPTURED
+        photos.path(cid).unlink()
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured"}),
+            "Nothing to identify: no photo was found for a card that is still to be read.",
+            "10. with a card still to be read and its photograph gone it says no photo was found",
+        )
+
+    # A section, a run and a path are terms too: a missing photograph is claimed only for a card that every term names.
+    with isolated_home():
+        home = files.home()
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(3))
+        with Store().write() as snapshot:
+            snapshot.inventory.set_sections(3, [1, 3])
+            read_card = snapshot.inventory.cards.get(master.position_key(3, 3))
+            read_card.state = master.IDENTIFIED
+            drawer = snapshot.inventory.box_title(3)
+            read_cid = read_card.cid
+            cids = [snapshot.inventory.cards.get(master.position_key(3, i)).cid for i in (1, 2, 3)]
+        run = runs.create("t7-all-read")
+        run.set(label="t7-all-read")
+        run.write_identifications({"cards": {"3/3": {"photo": str(photos.path(read_cid))}}})
+        elsewhere = home / "elsewhere"
+        elsewhere.mkdir()
+        checks.ok(all(photos.path(cid).is_file() for cid in cids), "10. the fixture: all three photographs are on disk")
+        read, _ = selection_mod.resolve(
+            selection_mod.Selection(run=run.name), home, read_inventory=lambda: Store().read().inventory,
+            run_keys=lambda _name: run.answered_keys(), run_photos=lambda _name: run.photograph_digests(),
+        )
+        checks.equal([c.key for c in read], ["3/3"], "10. the fixture: the run names the one card that is read")
+
+        for label, payload, flags, said_of in (
+            ("a section", {"box": 3, "section": 2}, ["--box", "3", "--section", "2"], f"in {drawer}, section 2"),
+            ("a run", {"run": run.name}, ["--run", run.name], f"in the cards of run {run.name}"),
+            ("a path", {"paths": [str(elsewhere)]}, [str(elsewhere)], f"under {elsewhere}"),
+        ):
+            wanted = f"no card {said_of} is still to be read."
+            payload = {"state": "captured", **payload}
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_preflight, payload),
+                f"Nothing to identify: {wanted}",
+                f"10. with {label} the check says no card there is still to be read",
+            )
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_crop_preview, payload),
+                f"Nothing to preview: {wanted}",
+                f"10. with {label} the photo preview says the same",
+            )
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_identify, {**payload, "engine": "haiku", "confirm": True}),
+                f"Nothing to identify: {wanted}",
+                f"10. with {label} the paid press says the same",
+            )
+            with quiet_out() as said:
+                cli_entry.main(["identify", *flags, "--state", "captured", "--engine", "haiku", "--dry-run"])
+            text = said.getvalue()
+            checks.ok(f"Nothing to identify: {wanted}" in text, f"10. with {label} the command says the same", f"said: {text.strip()!r}")
+
+        for cid in cids[:2]:
+            photos.path(cid).unlink()
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "box": 3, "section": 1}),
+            f"Nothing to identify: no photo was found for a card in {drawer}, section 1 that is still to be read.",
+            "10. a section whose cards to read lost their photographs says no photo was found",
+        )
+        checks.equal(
+            refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "box": 3, "section": 2}),
+            f"Nothing to identify: no card in {drawer}, section 2 is still to be read.",
+            "10. and the section beside it still claims no missing photograph",
+        )
+
+    # A lost photograph is under a named path only where one of its card's two addresses is.
+    with isolated_home():
+        home = files.home()
+        capture_server.do_capture(capture_payload(5))
+        with Store().write() as snapshot:
+            lost = snapshot.inventory.cards.get(master.position_key(5, 1)).cid
+        photos.path(lost).unlink()
+        elsewhere, other_box, own_box = home / "elsewhere", home.joinpath(*selection_mod.CAPTURES, "box3"), home.joinpath(*selection_mod.CAPTURES, "box5")
+        for folder in (elsewhere, other_box, own_box):
+            folder.mkdir(parents=True)
+
+        for folder, label in ((elsewhere, "an empty folder"), (other_box, "another box's capture folder")):
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "paths": [str(folder)]}),
+                f"Nothing to identify: no card under {folder} is still to be read.",
+                f"10. a card whose lost photograph was never filed under {label} is not reported as under it",
+            )
+        for folder, label in ((home / "photos", "the photo store"), (own_box, "its own box's capture folder")):
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "paths": [str(folder)]}),
+                f"Nothing to identify: no photo was found for a card under {folder} that is still to be read.",
+                f"10. a lost photograph is still reported under {label}",
+            )
 
 
 # ----------------------------------------- a paid run ends joined (identify-engine-pick.md, section 7)
@@ -12164,6 +12288,7 @@ def check_paid_second_press_is_refused_while_the_first_starts(checks: Checks) ->
                 "a read that is only starting holds no claim, so the refusal names no release",
                 str(second),
             )
+            checks.ok("unlock" not in str(second), "and it names no unlock, since there is no claim to unlock", str(second))
             before = len(spawned)
             other, _ = _press(box=4)
             checks.ok(other is None and len(spawned) == before + 1, "a press over other cards starts (control)",
@@ -13888,6 +14013,170 @@ def check_paid_press_against_a_locked_store_says_so(checks: Checks) -> None:
             checks.equal(f"--run-dir {run_dir.directory}" in text, sent, f"{label}: whether a resume is offered\n{text}")
 
 
+# ----------------------------------------------- before a paid read, the server says what it reads
+
+
+def _refused(call) -> tuple:
+    """(status, code, sentence) of the refusal `call` raised, or (None, None, its answer)."""
+    try:
+        answer = call()
+    except pipeline_routes.PipelineRefusal as refused:
+        return refused.status, refused.code, str(refused)
+    return None, None, repr(answer)
+
+
+def check_read_sweep_poll_holds_the_cards_of_a_starting_read(checks: Checks) -> None:
+    """A read holds no claim until it has hashed its photographs. The polled read names its cards as held all the same."""
+    with isolated_home():
+        _capture_cards(2, set_hint="sv9")
+        _capture_cards(1, box=4, set_hint="sv9")
+        cards = Store().read().inventory.cards
+        pipeline_routes.sweep.remember_tried({key: card.capture_id or "" for key, card in cards.items()})
+        asked = "3/1,3/2,4/1"
+        with _fake_children() as spawned:
+            refused, _ = _press(box=3)
+            checks.ok(refused is None and len(spawned) == 1, "the press starts a read (control)", repr(refused))
+            checks.equal(_claimed_keys(), [], "and no claim is written yet (control)")
+            poll = pipeline_routes.do_pipeline_match_sweep(asked)
+            checks.equal(sorted(poll["paid_keys"]), ["3/1", "3/2", "4/1"], "all three wait for a paid look (control)")
+            waiting = pipeline_routes.do_pipeline_waiting({"box": 3})
+            checks.equal(waiting.get("held"), ["3/1", "3/2"], "the count of waiting cards holds them already (control)")
+            checks.equal(sorted(poll["held_keys"]), ["3/1", "3/2"], "the polled read names the starting read's cards as held")
+            checks.equal(poll["stuck_keys"], [], "and none of them as locked by a stopped run (control)")
+            spawned[0].returncode = 1
+            checks.equal(
+                pipeline_routes.do_pipeline_match_sweep(asked)["held_keys"], [], "once the child has ended they are free (control)"
+            )
+
+
+def check_read_quote_sentence_says_what_he_named(checks: Checks) -> None:
+    """The line the Cost step draws over a paid read: no raw state word, and a box by the name he gave it."""
+    from pipeline import selection as selection_mod
+
+    with isolated_home():
+        _capture_cards(2, box=34)
+        with Store().write() as snapshot:
+            snapshot.inventory.set_name(34, "Box 15")
+        by_state = pipeline_routes.do_pipeline_preflight({"state": "captured", "engine": "haiku"})
+        checks.equal(by_state["total"]["cards"], 2, "the quote is over both cards (control)")
+        checks.ok("captured" not in by_state["sentence"].lower(), "the default quote's line holds no raw state word", by_state["sentence"])
+        said = pipeline_routes.do_pipeline_preflight({"box": 34, "engine": "haiku"})["sentence"]
+        checks.ok("Box 15" in said, "a quote over a named box says its name", said)
+        checks.ok("box 34" not in said.lower(), "and not its number", said)
+    for state in master.STATES:
+        said = selection_mod.Selection(state=state).sentence()
+        checks.ok(said != state, f"the line over every {state} card is not the bare state word", said)
+
+
+def check_read_quote_says_whether_the_holder_still_runs(checks: Checks) -> None:
+    """The quote's `claimed` says `stopped` (no holder of these cards runs) and `started_at`, the holder's start."""
+    with isolated_home():
+        _capture_cards(2)
+        _claim("3/1")
+        started = Store().read().submissions.live()[0].started_at
+
+        def claimed() -> dict:
+            return pipeline_routes.do_pipeline_preflight({"box": 3, "engine": "haiku"})["claimed"] or {}
+
+        held = claimed()
+        checks.equal(held.get("cards"), 1, "the quote names the held card (control)")
+        checks.equal(held.get("stopped"), False, "a send that still runs is not called stopped")
+        checks.equal(held.get("started_at"), started, "and the quote carries when it started, for a clock time")
+        checks.equal(held.get("stopped_cards"), 0, "and none of its cards waits for an unlock")
+        with _other_process() as other:
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            checks.ok(not submissions.holder_alive(Store().read().submissions.live()[0]), "the holder has ended (control)")
+            checks.equal(claimed().get("stopped"), True, "a send that has stopped is called stopped")
+            _claim("3/2")
+            mixed = claimed()
+            checks.equal(mixed.get("cards"), 2, "a second send, still running, holds the other card (control)")
+            checks.equal(mixed.get("stopped_cards"), 1, "only the stopped send's card waits for an unlock")
+            checks.equal(mixed.get("stopped"), False, "and the two together are not called stopped")
+
+
+def check_read_release_refuses_a_run_being_collected(checks: Checks) -> None:
+    """A Collect runs under a claim whose first holder is gone. That claim is not released under it, and no
+    sentence calls its read stopped or names an unlock."""
+    with isolated_home(), _other_process() as other:
+        _cut_off_run()
+        _hold_as(other.pid)
+        _end_uncollected(other)
+        with _fake_children() as spawned:
+            pipeline_routes.do_run_collect(runs.latest().directory.name, {"confirm": True})
+            [row] = pipeline_routes._claim_rows()
+            checks.equal(
+                (row["holder_alive"], row["collecting"]), (False, True),
+                "the claim's holder is gone and its run is being collected (control)",
+            )
+
+            moved = _reshoot_refusal(1)
+            checks.ok("being read by a paid run" in moved, "the re-shoot refusal says the card is being read by a paid run", moved)
+            checks.ok(
+                "stopped before it finished" not in moved and "unlock" not in moved.lower(),
+                "and it says neither that the read stopped nor to unlock the card",
+                moved,
+            )
+            refused, _ = _press(box=3)
+            pressed = str(refused)
+            checks.equal(getattr(refused, "code", None), "cards_already_claimed", "a press over them is refused (control)")
+            sentence, _, way = pressed.partition(". Two live batches")
+            checks.ok("holder is gone" not in sentence, "its sentence does not call the collected send's holder gone", sentence)
+            checks.ok("unlock" not in way.lower(), "and the way out it names holds no unlock", way)
+
+            def release() -> dict:
+                return pipeline_routes.do_pipeline_submission_release(row["receipt"], {"confirm": True})
+
+            status, _, said = _refused(release)
+            checks.equal(status, HTTPStatus.CONFLICT, f"the release is refused while the Collect runs: {said}")
+            checks.equal(_claimed_keys(), ["3/1", "3/2"], "and the cards stay locked")
+
+            _new_photo()
+            _claim("3/3")
+            refused, _ = _press(box=3)
+            _, _, way = str(refused).partition(". Two live batches")
+            checks.ok(
+                "unlock" in way.lower(), "with a second send that is not being collected, the way out names the unlock", way
+            )
+            if status is not None:
+                spawned[0].returncode = 1
+                _, _, said = _refused(release)
+                checks.equal(_claimed_keys(), ["3/3"], f"once the Collect has ended, the release frees them (control): {said}")
+
+
+def check_read_unreadable_claim_says_what_was_not_counted(checks: Checks) -> None:
+    """One claim record cannot be read. The count and the cost check were asked for, not a send."""
+    with isolated_home():
+        _capture_cards(2)
+        conn = db.connect(Store().directory)
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO submissions (key, pid, state, started_at, run, payload) "
+                    "VALUES ('bad', 0, 'live', '2026-09-01T00:00:00+00:00', NULL, ?)",
+                    ('{"pid": "x"}',),
+                )
+        finally:
+            conn.close()
+        for label, route, payload in (
+            ("the count of waiting cards", pipeline_routes.do_pipeline_waiting, {"state": "captured"}),
+            ("the cost check", pipeline_routes.do_pipeline_preflight, {"box": 3, "engine": "haiku"}),
+        ):
+            _, code, said = _refused(lambda route=route, payload=payload: route(payload))
+            checks.equal(code, "claim_unreadable", f"{label} is refused (control)")
+            lower = said.lower()
+            checks.ok("sending stopped" not in lower, f"{label} does not say that a send stopped", said)
+            checks.ok("nothing was sent" not in lower, f"{label} speaks of no send", said)
+            checks.ok("count" in lower or "cost" in lower, f"{label} says what was not counted", said)
+        with _fake_children() as spawned:
+            refused, _ = _press(box=3)
+            checks.ok(
+                refused is not None and "Nothing was sent" in str(refused) and not spawned,
+                "a press to spend is still refused as a send that did not go (control)",
+                str(refused),
+            )
+
+
 CHECKS = (
     check_cli_seams,
     check_code_ledger,
@@ -13995,4 +14284,9 @@ CHECKS = (
     check_paid_gone_card_line_says_what_happened,
     check_paid_changed_card_is_named_once,
     check_paid_press_against_a_locked_store_says_so,
+    check_read_sweep_poll_holds_the_cards_of_a_starting_read,
+    check_read_quote_sentence_says_what_he_named,
+    check_read_quote_says_whether_the_holder_still_runs,
+    check_read_release_refuses_a_run_being_collected,
+    check_read_unreadable_claim_says_what_was_not_counted,
 )
