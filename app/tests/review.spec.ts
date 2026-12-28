@@ -2745,6 +2745,19 @@ test('a press that starts a run says so in the Identify dialog, and raises no to
   await afterPaint(page)
   const said = await page.locator('.bn-toasts .bn-toast').allTextContents()
   expect(said.filter((text) => /started/i.test(text)), 'a toast repeats what the dialog already says').toEqual([])
+  /* The receipt's own press takes a single press, not the second press of a double press. */
+  const watch = composer.locator('.runs-composer-foot').getByRole('button', { name: 'Watch the run' })
+  await settleAnimations(page)
+  const at = (await watch.boundingBox())!
+  const x = at.x + at.width / 2
+  const y = at.y + at.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+  await afterPaint(page)
+  await expect(composer, 'the second press of a double press closed the receipt').toHaveCount(1)
+  await page.mouse.click(x, y)
+  await expect(composer, 'a single press on Watch the run no longer closes the sheet').toHaveCount(0)
 })
 
 /* A refused check draws a notice, and the next press takes it off, so the dialog shrinks under the pointer. The second
@@ -3057,6 +3070,58 @@ test('with no recorded spend on the model in use, the press takes the free check
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(checked?.body?.keys, 'the figure is for the cards the press sends').toEqual(spends[0]?.body.keys)
+})
+
+/* THE CARDS TO READ CHANGE WHILE THE PRESS STANDS, as when a card is captured. The last figure stays until the next one
+ * is there, and one check is out at a time, so the press never goes away while the free reader works. */
+test('with no recorded spend, a change of the cards keeps the last figure and starts one check at a time', async ({ page }) => {
+  await page.clock.install()
+  await waiting(page, 12)
+  await runsReads(page, [runRow({ photographed: 100, usage: {} })], keysOf(12))
+  const checks: { keys: number; answer: (usd: number) => void }[] = []
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
+    const keys = (route.request().postDataJSON() as { keys: string[] }).keys.length
+    let answer: (usd: number) => void = () => {}
+    const figure = new Promise<number>((done) => (answer = done))
+    checks.push({ keys, answer })
+    if (checks.length === 1) answer(0.07)
+    const usd = await figure
+    await route.fulfill(
+      routeJson({
+        ok: true,
+        exit_code: 0,
+        selection: { keys: keysOf(keys) },
+        sentence: `${keys} cards`,
+        scope: null,
+        capture_dirs: ['/tmp/captures/cards'],
+        console: `estimated cost $${usd.toFixed(2)}\n`,
+        claimed: null,
+        total: { photographs: keys, cache_hits: 0, to_send: keys, estimate_usd: usd, cards: keys, ...NO_FREE_FIELDS },
+      }),
+    )
+  })
+  const sweep = await paidWait(page, keysOf(12))
+  await open(page)
+  await expect(press(page)).toHaveText(/^Read the 12 left, about \$0\.07$/i)
+
+  /* The band's idle poll finds one more card. */
+  const nextSweep = async (cards: number) => {
+    sweep.paidKeys = keysOf(cards)
+    const read = page.waitForResponse(/\/pipeline\/match\/sweep/)
+    await page.clock.fastForward(21_000)
+    await read
+    await afterPaint(page)
+  }
+  await nextSweep(13)
+  await expect.poll(() => checks.length, { message: 'the changed cards were not checked (control)' }).toBe(2)
+  await expect.soft(page.locator('.review-band-read'), 'the press went away while the next figure is out').toContainText('$0.07', { timeout: 2000 })
+  await nextSweep(14)
+  expect.soft(checks.length, 'a second check started while one was still out').toBe(2)
+
+  checks[1]!.answer(0.08)
+  await expect.poll(() => checks.at(-1)?.keys, { message: 'the newest cards are never checked' }).toBe(14)
+  checks.at(-1)!.answer(0.09)
+  await expect(press(page), 'the press does not end on the newest cards’ figure').toHaveText(/^Read the 14 left, about \$0\.09$/i)
 })
 
 /* NEITHER FIGURE CAN BE READ: the run list fails, then the free check. No press spends with no named cost. */
@@ -3834,6 +3899,39 @@ test.describe('the Review summary band', () => {
     await expect(band(page), 'a cost that was read is called unread').not.toContainText('was not read')
   })
 
+  for (const [what, read] of [
+    ['count', /\/pipeline\/match\/sweep\?/],
+    ['queue', /\/queues$/],
+  ] as const) {
+    test(`when the ${what} read fails, the band’s own line says that the counts did not load`, async ({ page }) => {
+      await seed(page)
+      await page.route(read, (route) => route.fulfill(storeDown))
+      const failed = page.waitForResponse(read)
+      await openReview(page)
+      await failed
+      await expect(health(page), 'the figures are blank and the band says nothing about why').toContainText(
+        /did not load|not (be )?(counted|read|loaded)|could not (load|read|count)/i,
+      )
+    })
+  }
+
+  /* THE NOTICE NAMES ONLY WHAT IT STOPS: a sitting names its own cards, so its paid press still works. */
+  test('with a sitting open and the waiting list unread, nothing says identifying is stopped beside the paid press', async ({ page }) => {
+    await seed(page)
+    await page.route(/\/pipeline\/waiting$/, (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'claim_unreadable', message: 'The waiting cards were not counted because one saved record cannot be read.' } }),
+      }),
+    )
+    await openReview(page)
+    const notice = page.locator('.review-identify-refusal')
+    await expect(notice, 'the failed read is not said (control)').toContainText('one saved record cannot be read')
+    await expect(press(page), 'the sitting’s paid press stands (control)').toHaveText(/^Read the 2 left, about \$0\.06$/i)
+    await expect(notice, 'the notice says that nothing can be identified beside a press that identifies').not.toContainText(/nothing can be identified/i)
+  })
+
   /* THE CARD UNDER THE BAND COUNTS THE WHOLE STORE, so a band that counts one sitting says so in words on screen. */
   for (const sittingOpen of [true, false]) {
     test(`the band ${sittingOpen ? 'names the sitting it counts' : 'names no sitting when none is open'}, with cards waiting outside it`, async ({ page }) => {
@@ -4471,7 +4569,9 @@ test.describe('the Review band sheets', () => {
     const rowOf = (key: string, fate: Fate) => {
       const [box, index] = key.split('/').map(Number) as [number, number]
       const why = wire.why[key]
-      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: cidOf(box, index) }
+      /* A card number that is not the slot, so no screen can pass the slot off as one. */
+      const place = { section: 2, card: index + 40 }
+      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: cidOf(box, index), ...place, place }
       if (fate === 'paid') return { ...base, code: why?.code ?? null, candidates: why?.candidates ?? (why?.code ? CANDIDATES : []) }
       if (fate === 'matched' || fate === 'unadopted') {
         const said = { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
@@ -4549,6 +4649,21 @@ test.describe('the Review band sheets', () => {
   }
 
   test.beforeEach(async ({ page }) => stubStore(page))
+
+  /* The row's section and card are what `_sweep_rows` must send (`check_read_sweep_rows_name_section_and_card`). */
+  test('a sheet row says a card’s place as Section and Card, never as a slot', async ({ page }) => {
+    await seed(page)
+    await openReview(page)
+    await loaded(page)
+    await openCount(page, /not (?:yet )?looked at(?: yet)?$/i)
+    const rows = sheet(page).locator('.rbs-row')
+    await expect(rows, 'the sheet lists both cards (control)').toHaveCount(2)
+    const row = rows.first()
+    await expect(row).toContainText('Band box')
+    await expect.soft(row, 'the place is said as a slot').not.toContainText(/\bslot\b/i)
+    await expect.soft(row, 'the place names no section').toContainText('Section 2')
+    await expect.soft(row, 'the place names no card number').toContainText('Card 46')
+  })
 
   for (const size of SIZES) {
     test.describe(`${size.width}`, () => {
