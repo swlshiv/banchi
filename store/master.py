@@ -2241,9 +2241,12 @@ class Inventory:
         section would start one number past the next card. Each such divider comes down behind the
         new highest key.
 
-        A divider farther out keeps its number, and so does one the deleted card stood at or
-        behind: that card went in behind a planned divider (`_behind_empty_section`), and its
-        delete gives the plan back as it was.
+        A divider farther out keeps its number. A planned divider stands past the next card. A
+        card that went in behind one (`_behind_empty_section`) and is deleted gives the plan
+        back as it was: no divider moves, one that `S` put behind that card too.
+
+        Two dividers never share a key. Where two come to the next card, the one in front goes
+        halfway down, and its section still starts at that card.
 
         Answers the dividers that moved, as `{"from": key, "to": key}`."""
         top = self.box_order(box).top
@@ -2254,8 +2257,10 @@ class Inventory:
         except BadSections:
             return []  # a layout that will not read moves nothing
         back = float(int(top) + 1)
+        # The card went in behind a planned divider, so nothing comes down onto or past the plan.
+        if any(back < d <= float(key) for d in stored):
+            return []
         out = [back if max(top + 1, float(key)) < d <= float(key) + 1 else d for d in stored]
-        # Two dividers never share a key: the one in front goes halfway down to the highest card.
         for at in range(len(out) - 2, -1, -1):
             if out[at] >= out[at + 1]:
                 out[at] = (top + out[at + 1]) / 2
