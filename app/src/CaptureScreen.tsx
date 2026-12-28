@@ -1954,7 +1954,8 @@ export function CaptureScreen() {
     if (halt === null) return
     const node = haltRef.current
     if (node === null) return
-    node.querySelector<HTMLButtonElement>('.capture-resume:not([data-none])')?.focus({ preventScroll: true })
+    if (!(document.activeElement instanceof HTMLInputElement) && !node.contains(document.activeElement))
+      node.querySelector<HTMLButtonElement>('.capture-resume:not([data-none])')?.focus({ preventScroll: true })
     node.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, [halt])
   const [busy, setBusy] = useState(false)
@@ -2884,7 +2885,7 @@ export function CaptureScreen() {
    *  divider or an on-hand patch touches `boxRecords`. `resolvedFor` is the box this effect has
    *  already answered for, `null` counting as its own box needing no resolution. */
   const resolvedSectionFor = useRef<number | null | 'none'>('none')
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (box === null) {
       resolvedSectionFor.current = 'none'
       setRestoredFor(null)
