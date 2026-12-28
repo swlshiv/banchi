@@ -147,6 +147,56 @@
       "title": "May an order that TCGplayer calls completed close by itself?",
       "why": "A completed order has already gone out, so nothing is left to do for it."
     },
+    "fix-five-wrong-cards": {
+      "added": "2026-12-28T06:03:00Z",
+      "alone": true,
+      "context": "Goal: Banchi sells and pulls the card that lies in the box.\nProblem (money): Five cards are stored as another card than their photo shows, and correcting your real inventory needs your word: shall I correct all five?\nBased on (measured): I looked at the photo of each of the five on December 27, and each one prints another card than Banchi holds.\nBased on (measured): the only Mystic Poro foil in Banchi is one of them, and its listing showed 1 live when it was last read on September 26.\nDeparts from: the store as it is now \u2014 five cards change their name, number and set, by the Correct press of the card, each with its Undo.\nWaiting on: nothing stopped; I correct them on your yes.\nWB1 R4, Section 8, Card 60: stored as Mystic Poro ($0.20), the photo shows Mystic Vortex ($0.21).\nBOX 2 ROW 4, Section 7, Card 69: stored as Pyke, Dockside Butcher ($13.51), the photo shows Pyke, Returned ($3.46).\nBOX 2 ROW 1, Section 8, Card 30: stored as Body Rune of Origins ($1.13), the photo prints SFD R04a ($1.49).\nWB1 R2, Section 3, Card 21: stored as Order Rune of Origins ($2.38), the photo prints UNL R06a ($3.02).\nWB1 R2, Section 13, Card 37: stored as Fiora, Worthy 180/221 ($0.51), the photo prints 180a/221 ($2.22).",
+      "home": "step paid-reads-where-they-count",
+      "kind": "decision",
+      "n": 322,
+      "options": [
+        {
+          "gain": "A sale of any of these five leads you to the card that was sold.",
+          "how": "I correct the five cards, one by one, and read each back.",
+          "id": "correct-all-five",
+          "key": "a",
+          "label": "Yes",
+          "lose": "If I misread a photo, one card is wrong until you press Undo.",
+          "source": "unmeasured: checked the five photos by eye; no second reader looked at all five"
+        },
+        {
+          "gain": "Nothing in your inventory changes without your eye on it.",
+          "how": "The five stay as they are, and you look at them yourself.",
+          "id": "leave-the-five",
+          "key": "b",
+          "label": "No",
+          "lose": "A buyer of the Pyke or the Mystic Poro would get the wrong card.",
+          "source": "(measured 2026-12-27, the store holds both cards under the wrong name)"
+        }
+      ],
+      "rank": 1,
+      "rankAt": "2026-12-28T06:03:00Z",
+      "rankWhy": "One of the five stands behind a live listing that he cannot fill.",
+      "recommended": "a",
+      "ref": "step paid-reads-where-they-count (a paid read only where it changes the answer)",
+      "repo": "swlshiv/banchi",
+      "short": "Fix five wrong cards",
+      "shown": [
+        {
+          "id": "correct-all-five",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "leave-the-five",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Set these five stored cards to what is printed on them?",
+      "why": "Each photo shows the printed name or number clearly, and each change has an Undo."
+    },
     "investment-count-arrivals": {
       "added": "2026-12-27T21:04:07Z",
       "alone": true,
@@ -196,6 +246,56 @@
       "status": "open",
       "title": "May the report on your investment buys count arrivals from your Mail Day backup?",
       "why": "It brings the value closer to the truth, and no name reaches the report."
+    },
+    "print-read-before-review": {
+      "added": "2026-12-28T06:03:00Z",
+      "alone": true,
+      "context": "Goal: fewer questions in Review, with no wrong card.\nProblem (rule): Banchi's rule turned down a free text reader on the Mac, and your own data now says that it is right when a name agrees with it: may I change that rule?\nBased on (ruling): decisions/D002-identify-is-haiku-vision (time unknown), may be stale: it rejects such a reader at about 85 to 90 percent, and your own answers now measure it at 192 right of 192 where a name agrees.\nBased on (measured): on 192 of your own answers where the print and a name agreed, the print was right 192 times (December 27, replayed on a copy of your data).\nBased on (measured): on the 262 cards of your paid run of 22:07 CST it read 250, and all 250 agree with the paid read.\nDeparts from: D002, a card is named by the free picture match, then by a paid read \u2014 the Mac also reads the small printed set and number, and a card that would be asked is settled when that and a name agree.\nWaiting on: this reader only; the first part, where the free match settles its own set, is being built now.\nIt runs only on a card that would otherwise be asked, and as a warning when the print disagrees with the card about to be stored.\nOn the run of 22:07 it would have taken away about 7 of your 23 questions. Cards with a promo twin are still asked.",
+      "home": "step paid-reads-where-they-count",
+      "kind": "decision",
+      "n": 323,
+      "options": [
+        {
+          "gain": "About 7 of 23 Review questions would have gone away tonight, and a wrong free match is caught before it is stored.",
+          "how": "I build the reader, test it on your answers of tonight, and rewrite D002.",
+          "id": "read-the-print",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A card lying under the top one could be read by mistake and named with no question.",
+          "source": "(measured 2026-12-27, the read took the card underneath on 2 photos of the stock, and the name check stopped both)"
+        },
+        {
+          "gain": "No new reader has to be kept right.",
+          "how": "Cards are named as today, and Review asks as today.",
+          "id": "keep-d002",
+          "key": "b",
+          "label": "No",
+          "lose": "You keep answering set questions that the card itself answers.",
+          "source": "(measured 2026-12-27, about 7 of the 23 questions of tonight's run)"
+        }
+      ],
+      "rank": 2,
+      "rankAt": "2026-12-28T06:03:00Z",
+      "rankWhy": "It takes away more Review questions, and one part of the work is already being built without it.",
+      "recommended": "a",
+      "ref": "step paid-reads-where-they-count (a paid read only where it changes the answer); decision D002 (who names a card)",
+      "repo": "swlshiv/banchi",
+      "short": "Read the print for free",
+      "shown": [
+        {
+          "id": "read-the-print",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "keep-d002",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Let your Mac read the printed set and number before Review asks you?",
+      "why": "It was right on every answer of yours that it could be tested on, and it never settles a card alone."
     },
     "slabs-daily-read": {
       "added": "2026-12-26T18:00:48-06:00",
@@ -252,7 +352,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-28T05:44:00Z",
+    "lastSend": "2026-12-27T22:28:00Z",
     "page": {
       "checked": "All questions older than 36 hours were reviewed on 2026-12-27 against main at 206caa7b7: 120 closed, eight asked fresh (312 to 319), four newer ones kept.",
       "identity": {

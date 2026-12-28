@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-28T06:03:00Z",
+  "alone": true,
+  "context": "Goal: fewer questions in Review, with no wrong card.\nProblem (rule): Banchi's rule turned down a free text reader on the Mac, and your own data now says that it is right when a name agrees with it: may I change that rule?\nBased on (ruling): decisions/D002-identify-is-haiku-vision (time unknown), may be stale: it rejects such a reader at about 85 to 90 percent, and your own answers now measure it at 192 right of 192 where a name agrees.\nBased on (measured): on 192 of your own answers where the print and a name agreed, the print was right 192 times (December 27, replayed on a copy of your data).\nBased on (measured): on the 262 cards of your paid run of 22:07 CST it read 250, and all 250 agree with the paid read.\nDeparts from: D002, a card is named by the free picture match, then by a paid read \u2014 the Mac also reads the small printed set and number, and a card that would be asked is settled when that and a name agree.\nWaiting on: this reader only; the first part, where the free match settles its own set, is being built now.\nIt runs only on a card that would otherwise be asked, and as a warning when the print disagrees with the card about to be stored.\nOn the run of 22:07 it would have taken away about 7 of your 23 questions. Cards with a promo twin are still asked.",
+  "home": "step paid-reads-where-they-count",
+  "kind": "decision",
+  "n": 323,
+  "options": [
+    {
+      "gain": "About 7 of 23 Review questions would have gone away tonight, and a wrong free match is caught before it is stored.",
+      "how": "I build the reader, test it on your answers of tonight, and rewrite D002.",
+      "id": "read-the-print",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A card lying under the top one could be read by mistake and named with no question.",
+      "source": "(measured 2026-12-27, the read took the card underneath on 2 photos of the stock, and the name check stopped both)"
+    },
+    {
+      "gain": "No new reader has to be kept right.",
+      "how": "Cards are named as today, and Review asks as today.",
+      "id": "keep-d002",
+      "key": "b",
+      "label": "No",
+      "lose": "You keep answering set questions that the card itself answers.",
+      "source": "(measured 2026-12-27, about 7 of the 23 questions of tonight's run)"
+    }
+  ],
+  "rank": 2,
+  "rankAt": "2026-12-28T06:03:00Z",
+  "rankWhy": "It takes away more Review questions, and one part of the work is already being built without it.",
+  "recommended": "a",
+  "ref": "step paid-reads-where-they-count (a paid read only where it changes the answer); decision D002 (who names a card)",
+  "repo": "swlshiv/banchi",
+  "short": "Read the print for free",
+  "shown": [
+    {
+      "id": "read-the-print",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "keep-d002",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Let your Mac read the printed set and number before Review asks you?",
+  "why": "It was right on every answer of yours that it could be tested on, and it never settles a card alone."
+}
