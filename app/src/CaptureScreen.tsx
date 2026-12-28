@@ -51,9 +51,8 @@ import {
   PHOTO_ALREADY_STORED,
 } from './server'
 import { Dialog as Overlay } from './kit/overlay'
-import { SignInNotice, SignInPress, useSavedSince, useSignIn } from './SignIn'
+import { SignInNotice, SignInPress, signInTitle, useSavedSince, useSignIn } from './SignIn'
 import { resolveSetHint } from './setHint'
-import { listingsStoppedSays } from './SignIn'
 import type { HintVerdict, SetOption } from './setHint'
 import { manualTrigger } from './trigger'
 import { motionTrigger } from './motion'
@@ -599,7 +598,7 @@ function hintReason(code: string | null, message?: string | null): string {
   if (!code) return ''
   // The sign-in — the likeliest of these by far. Said as every screen says it, without its last stop.
   if (code === 'tcg_session_expired' || code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed')
-    return (listingsStoppedSays(code) ?? '').replace(/\.$/, '')
+    return signInTitle(code, 'the set list could not be read').replace(/\.$/, '')
   // The portal, or the way out to it. None of it is fixed at the lens, so none of it carries a
   // verb the operator cannot perform here: they say what is wrong and stop.
   if (code === 'tcg_blocked') return 'TCGplayer refused this client'

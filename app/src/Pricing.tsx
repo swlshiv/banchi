@@ -164,7 +164,7 @@ import { copiesTaken, HeldOffList, PricesList, receiptWaiting, refusalTitle, Res
 import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, why as whyNotSent, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
-import { LIVE_STOPPED, SignInNotice, useSignIn } from './SignIn'
+import { LIVE_STOPPED, SignInNotice, useSavedSince, useSignIn } from './SignIn'
 import { useRead } from './useRead'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
 
@@ -4301,6 +4301,7 @@ export function Pricing() {
     liveExpired !== null || refreshStopped !== null || checkExpired !== null || (shipStopped !== undefined && !('unwritten' in shipStopped) && needsSignIn(shipStopped.code)),
   )
   const { reset: resetSignIn } = signIn
+  const savedSince = useSavedSince()
   /* A live read refused from before a save made elsewhere is not said again. */
   const liveSaid = liveExpired !== null && signIn.answeredElsewhere(liveExpired) ? null : liveFailure
   /* A live read that the sign-in stopped is said above the list, with its press. */
@@ -5357,7 +5358,7 @@ export function Pricing() {
               trendsFailed={savedFailed}
               narrow={narrow}
               refreshed={refreshed}
-              saidByRefresh={readView ? undefined : refreshSaid(refresh.state, refresh.refused)}
+              saidByRefresh={readView ? undefined : refreshSaid(refresh.state, refresh.refused, savedSince)}
             />
           )
           return readView ? (

@@ -788,12 +788,15 @@ test('a set vocabulary that could not be fetched leaves the hint field working',
   await hint.fill('sv09')
   await expect(hint).toHaveValue('sv09')
 
-  // The note says it as every screen does: the sign-in, and the press that mends it.
+  // The note says it as every screen does: the sign-in, with the press that mends it under it.
   const note = hintNote(page)
   await expect(note, 'scope: the note is the one for a missing sign-in').toContainText('stored exactly as typed')
   await expect.soft(note, 'no other screen says `session` here').not.toContainText(/session/i)
   await expect.soft(note).toContainText(/sign-in/i)
-  await expect.soft(note, 'the note names no press').toContainText(/Press .+ on Orders/)
+  await expect
+    .soft(note, 'the note says why, and sends nobody to another screen')
+    .toHaveText('No usable TCGplayer sign-in is saved, so the set list could not be read. The hint is stored exactly as typed.')
+  await expect.soft(page.locator('.capture-open').getByRole('button', { name: SIGN_IN_PRESS }), 'the set field offers the sign-in press').toBeVisible()
 })
 
 test('an expired session says so where the suggestions would have been', async ({ page }) => {
@@ -808,9 +811,10 @@ test('an expired session says so where the suggestions would have been', async (
 
   /* An expired sign-in and a game with no sets give the same empty list, so the note says which
      it is, in the words every screen uses for it, with the press that mends it. */
-  await expect(hintNote(page)).toContainText(
-    'The TCGplayer sign-in has expired. Press Use Chrome’s Sign-in under Add Orders on Orders',
+  await expect(hintNote(page)).toHaveText(
+    'The TCGplayer sign-in has expired, so the set list could not be read. The hint is stored exactly as typed.',
   )
+  await expect(page.locator('.capture-open').getByRole('button', { name: SIGN_IN_PRESS }), 'with the press that mends it').toBeVisible()
 
   /* And it is still only a note: the field takes text exactly as before. */
   const hint = page.getByLabel(/set hint/i)

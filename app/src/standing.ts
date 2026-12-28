@@ -472,6 +472,13 @@ function rankOf(input: StandingInput): Standing | null {
   /* 3a — the sign-in the automatic live check found dead. Nothing is sent or fetched until it is saved again, and
           the press is on Pricing. */
   if (signIn !== null) {
+    /* WHAT WAITS ON PRICING IS STILL COUNTED BEHIND IT, since this line stands where those ranks would. A match or a
+       second read changes the copies to send and the cards to price, so no count of them is said while one is out. */
+    if (input.pricingFailed || (input.matching !== true && input.rereading !== true)) {
+      add(readyCopies, readyCopies === 1 ? 'copy to send' : 'copies to send', (readyCopies ?? 0) > 0)
+      add(needsPrice, needsPrice === 1 ? 'card needs a price' : 'cards need a price', (needsPrice ?? 0) > 0)
+    }
+    add(unconfirmed, unconfirmed === 1 ? 'copy not confirmed' : 'copies not confirmed', (unconfirmed ?? 0) > 0)
     return {
       key: 'signin',
       tone: 'warn',
@@ -480,7 +487,7 @@ function rankOf(input: StandingInput): Standing | null {
       say: [t(signIn.say)],
       href: '#/pricing',
       kbd: ',P',
-      behind: unread,
+      behind: behind.filter((line) => line !== signIn.behind),
       problem,
       running: live !== null && live.length > 0,
     }

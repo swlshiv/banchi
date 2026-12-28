@@ -1,8 +1,8 @@
 /* USE CHROME'S SIGN-IN: the one press that takes the TCGplayer sign-in from Chrome on the Mac and saves it
  * (`docs/design/session-button/`, `server/session_routes.py`). One home for the press, its states and its
  * receipt: every refusal a sign-in fixes and the Add Orders sheet draw these. The sentence that such a
- * refusal opens with is written here. A line that says why in its own words (a take-off, the capture
- * screen's set list) draws the press beside them (`SignInPress`).
+ * refusal opens with is written here. A line that says why itself (a take-off, the capture screen's
+ * set list) draws the press beside it (`SignInPress`).
  *
  * A part of a screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place
  * is answered in every place that holds that hook. Pricing holds two, the screen's and the send card's, so a
