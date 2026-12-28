@@ -741,7 +741,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
       const height = heightOf(el)
       const before = heights.current.get(el) ?? height
       heights.current.set(el, height)
-      if (height !== before) standAgain(el, panel)
+      if (height > before) standAgain(el, panel)
     })
     sizes.observe(el, { box: 'border-box' })
     return () => sizes.disconnect()
