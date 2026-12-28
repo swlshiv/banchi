@@ -21,7 +21,7 @@ THREE SESSION NOTES ALREADY WARNED ABOUT THIS AND IT HAPPENED ANYWAY.
 `pkill-f-is-machine-wide.md`, `dont-bounce-the-owners-servers.md` and
 `a-pgrep-waiter-matches-itself.md` are all in this project's memory, all written after earlier
 instances of the same class. A note that has to be remembered is not a guard — which is this
-repo's standing preference everywhere else (D16, D17, D42, and claude-settings decisions/the-janitor-is-one-machine-wide-sweep.md, "The janitor is one machine-wide sweep").
+repo's standing preference everywhere else (D16, D17, D42, and claude-settings decision janitor-one-machine-wide-sweep, "The janitor is one machine-wide sweep").
 
 THE RULE THAT MAKES A MECHANICAL GUARD POSSIBLE, and the whole reason this is not a heuristic:
 every process an agent session legitimately needs to kill was STARTED BY THAT SESSION and lives
