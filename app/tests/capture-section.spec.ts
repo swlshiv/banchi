@@ -744,7 +744,15 @@ test('leaving a box whose last section goes, with a filled earlier section picke
 
 // Leaving box 5 for box 6 sends the DELETE, and the test holds it. Then the screen moves to `to`
 // (box `to` shows the name `shown`) before the held answer lands. `extra` adds that box to the list.
-async function changeWhileDeleteInFlight(page: Page, extra: object[], to: number, shown: string): Promise<void> {
+// A null `to` picks no second box, so no later box change holds the removal note back.
+// `meanwhile` acts on that screen while the answer is still held.
+async function changeWhileDeleteInFlight(
+  page: Page,
+  extra: object[],
+  to: number | null,
+  shown: string,
+  meanwhile: () => Promise<void> = async () => undefined,
+): Promise<void> {
   const wire = await open(page, { boxes: [BOX, sixRow('undeclared'), ...extra], six: 'undeclared' })
   let markInFlight: () => void = () => undefined
   const inFlight = new Promise<void>((resolve) => {
@@ -763,8 +771,9 @@ async function changeWhileDeleteInFlight(page: Page, extra: object[], to: number
   })
   await pickBox(page, 6)
   await inFlight
-  await pickBox(page, to)
+  if (to !== null) await pickBox(page, to)
   await expect(page.locator('.capture-box-val')).toContainText(shown)
+  await meanwhile()
   const answered = page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/boxes\/5\/sections/.test(r.url()))
   releaseAnswer()
   await answered
@@ -788,6 +797,15 @@ test('a change to box 6 and back to box 5 while the divider DELETE is in flight 
   // The screen is back on box 5, the box that is leaving, when the held answer lands. A note
   // that the answer brings must not show on it.
   await changeWhileDeleteInFlight(page, [], 5, 'Sub-box test')
+})
+
+test('an S on the new box keeps its note when the divider DELETE of the box left answers after it', async ({ page }) => {
+  // Box 6 is picked once, so only the S's own note can hold the removal note back.
+  await changeWhileDeleteInFlight(page, [], null, 'Second drawer', async () => {
+    await page.keyboard.press('s')
+    await expect(page.locator('.capture-section-note')).toContainText('from card')
+  })
+  await expect(page.locator('.capture-section-note'), 'the late removal answer took the place of the S note').toContainText('from card')
 })
 
 test('a box pick while the frame is still being grabbed sends no leaving DELETE', async ({ page }) => {
@@ -2481,7 +2499,13 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   const posts = capturePosts(page)
   await page.keyboard.press('c')
   await expect.poll(() => posts.length).toBe(1)
-  await pickBox(page, 6)
+  /* `b` asks for the boxes again, and Enter before that answer picks off the old row. */
+  const boxesRead = page.waitForResponse((r) => r.request().method() === 'GET' && /\/boxes$/.test(r.url()))
+  await page.keyboard.press('b')
+  await boxesRead
+  await afterPaint(page)
+  await page.keyboard.type('6')
+  await page.keyboard.press('Enter')
   const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
   await expect(warning).toBeVisible()
   const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))

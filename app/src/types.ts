@@ -3163,8 +3163,9 @@ export type RunSummary = {
 }
 
 /** One reason the automatic match could not run. `step` says whether the catalogue fetch or the
- *  match itself refused. `message` is the server's own sentence, drawn behind a disclosure. */
-export type RunMatchProblem = { code: string; message: string; step: 'fetch' | 'join' }
+ *  match itself refused. `message` is the server's own sentence, drawn behind a disclosure. `signed_in_at` is
+ *  sent on a sign-in refusal that a later save answers: the time of that save. */
+export type RunMatchProblem = { code: string; message: string; step: 'fetch' | 'join'; signed_in_at?: number }
 
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
@@ -5073,6 +5074,10 @@ export type SendSummary = {
    *  prices come from. `was` is the older day it replaced. Absent on a receipt made before it. */
   refresh?: { ran: boolean; ok?: boolean; was?: string | null; export_day: string | null } | null
   stamp: string
+  /** The id that the press which wrote this receipt carried. Null or absent on a receipt whose press named none. */
+  press_id?: string | null
+  /** What that press did to the kept suggestions, as its own answer says it. */
+  kept_suggestions?: Pick<SendAnswer, 'held' | 'moved' | 'left_out'>
   kind: 'send' | 'download'
   state: SendState
   at: string
@@ -5219,6 +5224,8 @@ export type RefusedPrice = {
 /** `GET /pipeline/sends`. `due` is the one bit the timer and the visit check both read. */
 export type SendsStatus = {
   sends: SendSummary[]
+  /** The `press_id` of the press running now, which may have no receipt yet. Null when none runs. */
+  pressing?: string | null
   unconfirmed: { copies: number; stamps: string[] }
   due: boolean
   check_at: string | null
@@ -5326,8 +5333,9 @@ export type SalesFacts = {
 }
 
 /** One step of the price refresh, as `inventory/price-refresh.json` records it. `last_ok_at` is the
- *  time "Prices as of" keeps drawing while a later try fails. */
-export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string }
+ *  time "Prices as of" keeps drawing while a later try fails. A step the sign-in stopped carries `signed_in_at`,
+ *  the time of a later save, where there is one (`server/pipeline_routes.py` `_later_save`). */
+export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string; signed_in_at?: number }
 
 /** `GET /pipeline/prices/refresh`: where "Refresh now" is, and the note of how the last one ended. */
 export type PricesRefreshState = {

@@ -309,7 +309,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   transition: opacity var(--bn-t-fast) var(--bn-ease), scale var(--bn-t) var(--bn-ease-spring);
 }
 .orders-index-item.is-selected,
-.orders-index-item.is-selected:hover { background: var(--bn-accent-tint); }
+.orders-index-item.is-selected:hover { background: var(--bn-row-here); }
 .orders-index-item.is-selected::before { opacity: 1; scale: 1 1; }
 .orders-index-item.is-selected .orders-index-number { color: var(--bn-accent); }
 .orders-index-main { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
@@ -363,11 +363,16 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   gap: var(--bn-3);
   padding: var(--bn-4);
   border-radius: var(--bn-r-lg);
-  background: var(--bn-ok-tint);
+  background: linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface);
+  --bn-ink-3: var(--bn-ink-2);
   font-weight: 600;
 }
 .orders-walk-done p { display: flex; align-items: center; gap: var(--bn-2); }
-.orders-walk-done .bn-icon { color: var(--bn-ok); }
+/* WALK MODE MAKES THE BANNER THE WINDOW'S WIDTH, so its press would stand in the corner the messages rise from, and the
+   kit moves its stack only off a dialog. The press goes under the words, on the left. */
+@container orders (min-width: 560px) and (max-width: 999px) {
+  .orders-stage.is-walking .orders-walk-done { flex-direction: column; align-items: flex-start; }
+}
 /* Nothing sold and nothing shipped is no success: a plain ground. */
 .orders-walk-done.is-plain { background: var(--bn-surface-2); }
 .orders-walk-tools {
@@ -423,7 +428,6 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   transition: background-color var(--bn-t-fast) var(--bn-ease), color var(--bn-t-fast) var(--bn-ease);
 }
 .orders-walk-press:hover { background: var(--bn-hover); }
-.orders-walk-press[aria-current='true'] { background: var(--bn-accent-tint); }
 .orders-walk-slot { grid-area: slot; display: grid; justify-items: start; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
 /* The slot keeps the room of the numbers it was first drawn with (`data-room`), so a sale does not change the row. */
 .orders-walk-slot > span,
@@ -534,7 +538,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-walk-line.is-done .orders-walk-name,
 .orders-walk-line.is-done .orders-walk-slot { color: var(--bn-ink-3); }
 .orders-walk-line.is-done .orders-walk-name { text-decoration: line-through; }
-.orders-walk-line.is-done .orders-walk-pick { color: var(--bn-ok); }
+.orders-walk-line.is-done .orders-walk-pick { color: var(--bn-word-ok); }
 .orders-walk-empty { padding: var(--bn-3); font-size: var(--bn-fs-md); }
 
 /* ---- the card pane: `CardHero.tsx:CardPane` and `CardLocations.tsx:CardLocations`, reused
@@ -655,8 +659,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   color: var(--bn-ink);
   overflow-wrap: anywhere;
 }
-.orders-line-desc { display: flex; flex-wrap: wrap; gap: var(--bn-0-5) var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
-.orders-line-desc > * + *::before { content: '·'; margin-right: var(--bn-2); color: var(--bn-ink-4); }
+/* The facts are a `.bn-dotline`, so a wrapped line never starts with a separator. */
+.orders-line-desc { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--bn-0-5) var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 
 /* THE FIGURE IS WHAT IS LEFT (the owner's ruling): the remaining count carries the display
    weight, and what has already gone sits under it at caption size. Never a fraction. */
@@ -705,15 +709,16 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   align-items: start;
   padding: var(--bn-3) var(--bn-4);
   border-radius: var(--bn-r);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
+  --bn-ink-3: var(--bn-ink-2); /* a notice's quiet words */
   color: var(--bn-ink);
 }
 .orders-reason > .bn-icon { margin-top: var(--bn-0-5); color: var(--bn-accent); }
-.orders-reason-warn { background: var(--bn-warn-tint); }
+.orders-reason-warn { background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); }
 .orders-reason-warn > .bn-icon { color: var(--bn-warn); }
-.orders-reason-danger { background: var(--bn-danger-tint); }
+.orders-reason-danger { background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); }
 .orders-reason-danger > .bn-icon { color: var(--bn-danger); }
-.orders-reason-ok { background: var(--bn-ok-tint); }
+.orders-reason-ok { background: linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface); }
 .orders-reason-ok > .bn-icon { color: var(--bn-ok); }
 .orders-reason .orders-tag { align-self: start; }
 /* The reason's code, behind a disclosure (D196): the label says it in words. */
@@ -847,7 +852,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 .orders-map-count { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); white-space: nowrap; }
 .orders-map-count b { font-weight: 700; color: var(--bn-ink); font-variant-numeric: tabular-nums; }
-.orders-map-spoken { display: inline-flex; align-items: baseline; gap: var(--bn-1); font-size: var(--bn-fs-xs); color: var(--bn-warn); white-space: nowrap; }
+.orders-map-spoken { display: inline-flex; align-items: baseline; gap: var(--bn-1); font-size: var(--bn-fs-xs); color: var(--bn-word-warn); white-space: nowrap; }
 .orders-map-spoken .bn-icon { align-self: center; }
 .orders-map-sections { display: flex; flex-wrap: wrap; gap: var(--bn-1); }
 .orders-map-sect {
@@ -864,7 +869,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-map-sect b { font-weight: 700; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 /* Inside the leading box, the section holding the most of this card — the same rule one
    register down, and the same quiet treatment. */
-.orders-map-sect[data-lead='true'] { color: var(--bn-accent); box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2); background: var(--bn-accent-tint); }
+.orders-map-sect[data-lead='true'] { color: var(--bn-accent); box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2); background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface); }
 .orders-map-sect[data-lead='true'] b { color: inherit; }
 
 /* ---- picks ---------------------------------------------------------------------- */
@@ -945,7 +950,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   border-radius: var(--bn-r-full);
   box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2);
   color: var(--bn-accent);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
   font-size: var(--bn-fs-2xs);
   font-weight: 600;
   letter-spacing: var(--bn-tracking-caps);
@@ -1057,11 +1062,13 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 /* WHAT WAS DROPPED, drawn louder than a note: it is the PII boundary reporting itself. A paste that could not be read
    wears the same warning. */
 .orders-paste-dropped,
-.orders-paste-note.is-problem { background: var(--bn-warn-tint); }
+.orders-paste-note.is-problem { background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); }
 .orders-paste-dropped .bn-icon,
 .orders-paste-note.is-problem .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
 .orders-paste-dropped .bn-mono { font-size: var(--bn-fs-sm); }
-/* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. */
+/* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. A paste refused whole
+   lists its reasons the same way, in its notice. */
+.orders-refused,
 .orders-unread ul { display: flex; flex-direction: column; gap: var(--bn-2); list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
 /* A failed press's answer in the Add Orders sheet, under the paste well or where a stand-down panel was, and the fetch
    receipt under the sign-in keep the sheet's gap between groups. Inside a panel the answer takes the panel's own gap. */
@@ -1302,10 +1309,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-receipt-absent .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-accent); }
 .orders-receipt-absent .bn-mono { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 
-/* Phones: the row grows to a thumb target and the head stacks rather than squeezing a mono
-   string into nothing. */
+/* Phones: the head stacks rather than squeezing a mono string into nothing. */
 @media (max-width: 767px) {
-  .orders-status { min-height: var(--bn-control-h); }
   .orders-statuses-head { align-items: stretch; }
 }
 
@@ -1317,7 +1322,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   gap: var(--bn-2);
   padding: var(--bn-3);
   border-radius: var(--bn-r);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
   font-size: var(--bn-fs-sm);
   color: var(--bn-ink-2);
   line-height: 1.5;
@@ -1332,9 +1337,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 /* THE THUMB FLOOR (D117). This sheet's phone block is width-only and this was not in it: the
    fetch panel's native checkboxes are 16 x 16. An iPad in portrait is 820px wide and all
    thumb, so the arm is on the POINTER as well as the width. The filter select and the status
-   select both clear the floor already — `--bn-control-h` itself raises below 768px
+   select both clear the floor already — `--bn-control-h` itself raises below 640px
    (tokens.css) — so neither needs a rule here. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   /* the box keeps its drawn size; the label that wraps it takes the tap */
   .orders-status { min-height: var(--bn-control-h-sm); }
 }
@@ -1449,6 +1454,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 /* Where the pane is hidden the walk column draws them instead, in place of its empty line. */
 @container orders (min-width: 560px) { .orders-missing.is-fallback { display: none; } }
+/* A failed walk read is said once: by the card pane, with its Try Again, where the pane is shown. The walk column keeps
+   the room of its own notice. */
+@container orders (min-width: 560px) { .orders-walk .orders-walk-unread { visibility: hidden; } }
 /* HELD FROM A MARK SOLD PRESS (`HoldWalkHeight`): the walk scrolls in place, shaded while there is more below. */
 @container orders (min-width: 560px) {
   .orders-walk[data-held] { height: var(--orders-walk-held); }
@@ -1482,7 +1490,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 /* The cards pulled for lines that are not going out, one row each: name, the place it left, the press. */
 .orders-putback { display: flex; flex-direction: column; gap: var(--bn-2); }
 .orders-putback-says { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
-.orders-putback-list { display: flex; flex-direction: column; gap: var(--bn-2); margin: 0; padding: 0; list-style: none; }
+/* Cards stand further apart than the parts of one, so a press never reads as the next card's. */
+.orders-putback-list { display: flex; flex-direction: column; gap: var(--bn-4); margin: 0; padding: 0; list-style: none; }
 .orders-putback-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--bn-2); }
 .orders-putback-name { flex: 1 1 auto; font-weight: 600; }
 .orders-putback-place { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }

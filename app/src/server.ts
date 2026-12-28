@@ -337,6 +337,18 @@ export function cardThatLeft(refusal: unknown): LeftCard | null {
   const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
   return (data as { readonly left?: LeftCard } | null | undefined)?.left ?? null
 }
+/** The two codes that mean the saved TCGplayer sign-in has expired. */
+export function isSignInExpired(code: string): boolean {
+  return code === 'order_session_expired' || code === 'tcg_session_expired'
+}
+
+const NO_SIGN_IN_CODES: ReadonlySet<string> = new Set(['order_cookie_missing', 'order_cookie_malformed', 'tcg_cookie_missing', 'tcg_cookie_malformed'])
+
+/** A refusal that a fresh TCGplayer sign-in fixes: the saved one has expired, or none usable is saved. A screen that
+ *  says one of these draws the press (`SignIn.tsx` `SignInNotice`). */
+export function needsSignIn(code: string): boolean {
+  return isSignInExpired(code) || NO_SIGN_IN_CODES.has(code)
+}
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other
  *  refusal drops the pull from the screen's undo list, whatever its code. */
@@ -3263,6 +3275,8 @@ export async function sendCopies(
     moves?: readonly LiveMove[]
     /** The digest of the typed prices the screen read. The send refuses `corpus_moved` when they were saved since. */
     revision?: string
+    /** The screen's own id for this press. Its receipt gives it back, so a lost answer is settled from the receipt. */
+    pressId?: string
   } = {},
 ): Promise<SendAnswer> {
   return (await request('/pipeline/send', {
@@ -3270,6 +3284,7 @@ export async function sendCopies(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       runs,
+      ...(options.pressId === undefined ? {} : { press_id: options.pressId }),
       ...(options.revision === undefined ? {} : { revision: options.revision }),
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
@@ -3289,8 +3304,8 @@ export async function sendCopies(
  * limit on the live price it reads itself (refused `suggestion_past_cap`).
  * **This changes what buyers pay.**
  */
-export async function sendSuggestions(prices: readonly PriceChange[], revision?: string): Promise<SendAnswer> {
-  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
+export async function sendSuggestions(prices: readonly PriceChange[], revision?: string, pressId?: string): Promise<SendAnswer> {
+  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision, pressId })
 }
 
 /** The owner has read what the check after the wait found of one mark-down. */

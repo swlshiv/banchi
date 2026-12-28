@@ -525,6 +525,9 @@ GAMES = (
             "VEN": "Vendetta",
             "RAD": "Radiance",
         },
+        # The set of an accepted free read breaks a set tie, under the same limits as the printed
+        # code (D333). A game without this line asks, until that is measured for it.
+        "accepted_read_breaks_set_tie": True,
         # Seven cells; six are claimed. Counts across the whole English catalogue:
         # Common 2850, Uncommon 2625, Rare 1310, Showcase 1305, Promo 1090, Epic 765,
         # None 133.
