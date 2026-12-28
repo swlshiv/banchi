@@ -119,7 +119,8 @@ export type StandingInput = {
  *  enough to be drawn whole in the lines its frame holds (`Home.css` `.home-standing-say`). */
 const SIGN_IN_WORDS = {
   expired: { say: ' — the TCGplayer sign-in expired. See Pricing.', behind: 'The TCGplayer sign-in has expired' },
-  missing: { say: ' — no usable TCGplayer sign-in is saved. See Pricing.', behind: 'No usable TCGplayer sign-in is saved' },
+  /* No "See Pricing." here: it does not fit, and the line is itself the link to Pricing. */
+  missing: { say: ' — no usable TCGplayer sign-in is saved.', behind: 'No usable TCGplayer sign-in is saved' },
 } as const
 
 /** Said behind every line that counts while the run list is unread: no count holds a run that waits for its match. */
