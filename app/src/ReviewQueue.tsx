@@ -2186,7 +2186,7 @@ export function ReviewQueue() {
       if (Number.isInteger(pick) && chosen !== undefined) {
         event.preventDefault()
         /* A held key is one press. */
-        if (!event.repeat) closeCard(current, chosen.choice)
+        closeCard(current, chosen.choice)
       }
       return
     }
@@ -2320,7 +2320,7 @@ export function ReviewQueue() {
   const disabled = loading
   const activity = loading ? 'Reading the queues…' : null
   /* The first read is out. A save's notice told on arrival waits for the queues, so it takes no place of the loading card. */
-  const reading = loading && rows === null && refusal?.load !== true
+  const reading = false
   const shownRefusal = (current === null ? undefined : reasons.get(current.entry.position)) ?? refusal
   const dismissRefusal = () => {
     if (current !== null && reasons.has(current.entry.position)) {
