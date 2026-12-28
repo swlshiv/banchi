@@ -1,127 +1,105 @@
-# Side jobs, drawn blind, finished by a directed designer
+# Side jobs, blind design
 
-Page: `side-job-blind-1.html`. Designer kind: blind, then directed: finish the page that stands and
-keep its idea. Every figure, card, set, box and order on it is a sample. No current screen was read,
-so nothing on the page is labelled as existing today.
+Page: `side-job-blind-1.html`. Designer kind: blind. Every figure, card, set, box and order is a
+sample. No current screen was read, so nothing is labelled as existing today.
 
-Address: `#c=rows|bench&s=<state>&t=light|dark`. With no `c`, the page opens Borrowed rows.
-States: rest, orders, fetching, arrived, came, nothing, signin, box, move, cost, behind, detail,
-long, holding, hold. Focus ids: `pick-rows`, `pick-bench`.
+Address: `#c=rows|desk&s=<state>&t=light|dark`. With no `c`, the page opens Under your row.
+States: rest, orders, fetching, came, signin, box, cost, behind, long, hold.
+Also: arrived, nothing, move, detail, holding. Focus ids: `pick-rows`, `pick-desk`.
 
-At 820 (not drawn): each row puts set and number under the name, the job keys wrap to a second line,
-card tiles go two to a line, and Card bench drops under a list cut to the rows around the chosen one.
+At 820 (not drawn): set and number go under the name, the three job keys lose their words and keep
+their letters, and card tiles wrap to five a line inside a job that scrolls.
 
 ## The two concepts
 
-1. **Borrowed rows** (the bold one, my pick). There is no panel, window or drawer. A side job writes
-   itself into the list's own rows, and the chosen row stays lit in its place.
-   - Gain: nothing slides and the chosen row never moves. The full width serves the job.
-   - Loss: while a job is open, the rows it borrows cannot be read.
+1. **Under your row** (the bold one, my pick). There is no panel or window. Every job starts on the
+   chosen row and writes itself into the rows under it: one line for a small job, eight rows for a
+   large one.
+   - Gain: one place for every job. Nothing above the row changes. The keys are where the eyes are.
+   - Loss: the rows under it cannot be read while a job is open.
    - Pick: yes.
-2. **Card bench**. A fixed right side holds the chosen card large. A job takes its place.
-   - Gain: the whole list stays readable during every job.
-   - Loss: the list loses almost half its width. It is a side region, although it never slides or
-     covers the list.
-   - Pick: no. Take it only if the neighbour rows must stay readable.
-   - Owner grant: yes, for a permanent side region, next to the dislike of side panels.
+2. **Desk below**. Eight list rows, then a fixed desk that always shows the chosen card's copies.
+   Each job takes the desk.
+   - Gain: nothing is ever covered, and the copies show with no press.
+   - Loss: eight rows in view, not sixteen.
+   - Pick: no.
 
-## Choices inside Borrowed rows
+## Choices
 
-3. **The chosen row is fixed while a job is open.** Enter in its price saves and says so beside the
-   field. Arrows walk the cards of an open Cards job, never the list.
-   - Gain: a job cannot swap to another card under the hand, and Escape returns to the same row.
-   - Loss: to price the next row, he closes the job first.
+3. **The job keys sit on the chosen row** (N, B, H; C is the Have figure). No top bar.
+   - Gain: almost no travel, one more row, and the fetch answer lands on the line being read.
+   - Loss: fetching is not about one card, yet its key moves with the row. The other rows are bare
+     on the right.
    - Pick: keep.
-4. **The column names come down with the row.** Box and Cards put their bar where the names were, and
-   the names sit over the chosen row.
-   - Gain: each figure he compares has its name.
-   - Loss: one borrowed row goes to the names, and the list rows above them have none.
+4. **The job hangs under the row, and over it only when too few rows are under it.**
+   - Gain: the row never moves.
+   - Loss: two directions to learn.
    - Pick: keep.
-5. **Orders hang under the chosen row.** When there is no room under it, they stand over it, with the
-   bar at the top and the names over the row.
-   - Gain: one rule for both places.
-   - Loss: two places to look.
+5. **Walking down keeps the chosen row in the top half.** The list scrolls under it from the eighth
+   row. A click never scrolls.
+   - Gain: a job almost always opens downward.
+   - Loss: the list moves on each arrow press past the middle.
+   - Pick: keep. Drop it if the list must scroll only at its edge.
+6. **A box is drawn from above, one edge for each card.** Sold edges are lit and stand taller. The
+   copies of the chosen card are white in dark and black in light. One section opens as pictures.
+   - Gain: 412 cards, 9 sections and 38 sold are one look. The same drawing shows where cards stand.
+   - Loss: an edge is too thin to press; a press takes the section.
    - Pick: keep.
-6. **Box and cards are drawn as tiles with whole pictures.** A section shows its sold cards first,
-   then others, then a count of the rest. A colour bar marks a sold card, and the section's count of
-   sold cards wears the same bar.
-   - Gain: the pictures can be told apart. 17 cards stand on one screen, and 20 at a time of 300.
-   - Loss: card fields no longer stand in the list's columns.
+7. **Cards behind a number: four box strips, then 18 pictures a page.** A press on a strip jumps to
+   that box.
+   - Gain: 17 cards fit with no scroll, and 300 show where they are piled.
+   - Loss: 300 cards are 17 pages. The find field narrows by box or section.
    - Pick: keep.
-7. **A long list is grouped by place.** A strip under the tiles gives each box its share of the 300.
-   A press goes to that box.
-   - Gain: a jump by box, and the strip says where he is.
-   - Loss: one row of tiles space. Sections inside a box are not grouped.
+8. **Copy edges in the list** (the hide control is in the bar at the top). Each row shows one edge
+   for each copy, at most 40.
+   - Gain: stock reads by eye, in the same drawing as the box.
+   - Loss: it repeats the Have figure.
    - Pick: keep.
-8. **One card opens beside the cards that stand around it** in its section.
-   - Gain: the neighbours help him find the place in the box.
-   - Loss: it needs a photo for each card in the section.
+9. **One colour per job**: orders cyan, box violet, cards lime, hold amber, and pink-red for what
+   cannot be taken back.
+   - Gain: the colour names the open job before a word is read.
+   - Loss: five hues.
    - Pick: keep.
-9. **One colour per job**: orders cyan, box violet, cards lime, hold amber, and red for what cannot
-   be taken back.
-   - Gain: the key, the bar and the rows say which job is open before a word is read.
-   - Loss: five hues are more to see than one accent.
-   - Pick: keep.
-10. **A press on N fetches at once.** The job opens with the dots key or Shift N. While it is open,
-    the key only names it and closes it; Fetch, Stop and Renew are in the job alone.
-    - Gain: each act has one press on screen.
-    - Loss: Stop moves from the key into the job while the job is open.
+10. **A press on N fetches at once.** Older, some kinds and pasted text are behind the dots key or
+    Shift N, on one line.
+    - Gain: the common fetch is one press.
+    - Loss: the rare choices have a second key.
     - Pick: keep.
-11. **The answer waits in the key** until it is opened. Then N fetches again.
-    - Gain: no rows change on their own while he works.
-    - Loss: a person who looks only at his row can miss it for a moment.
+11. **The answer waits in the N key** until it is opened. No rows open by themselves.
+    - Gain: nothing changes under the hand.
+    - Loss: it can be missed for a moment.
     - Pick: keep.
-12. **Hold borrows the one row under the chosen row.** H shows four reasons there; a number or a click
-    holds, and the word field takes its place. The held mark and the word stay beside the name.
-    - Gain: two presses, and no figure is covered while he judges.
-    - Loss: the next row is hidden for those two presses.
+12. **Hold is H, then 1 to 4.** The word field then takes the cursor. H on a held card opens the
+    word again; R releases and W goes back to the word.
+    - Gain: two presses, and a stray H loses nothing.
+    - Loss: just after a hold, R types a letter, so its key cap is dimmed.
     - Pick: keep. The four reason names are samples.
-13. **H never releases.** On a held card it opens that row again. Release is its own press (R), and
-    the word comes back on the next hold.
-    - Gain: a stray H loses nothing.
-    - Loss: a release is two presses.
-    - Pick: keep.
-14. **A confirm covers only the rows on one side of the chosen row**, shows every picture it costs,
-    and takes the D key. Enter and Escape keep.
+13. **A question about a lasting act covers only its own job**, shows what it costs, and takes D.
+    Enter and Escape keep.
     - Gain: a stray Enter destroys nothing.
-    - Loss: D is one more key to learn.
+    - Loss: one more key to learn.
     - Pick: keep.
-15. **A figure pressed on another row marks that row** in the job's colour. The chosen row stays lit.
-    - Gain: both rows stay in view, and there is no way to lose the place.
-    - Loss: two marked rows during that job.
-    - Pick: keep.
-16. **A press on a dimmed row answers there**: close the job first, with Escape. It does not move him.
-    - Gain: a stray click cannot lose the place.
-    - Loss: two presses to go to another row.
-    - Pick: keep.
-17. **Rows are 48 px high, and the chosen card's picture stands out of its row.** 16 rows are on
-    screen.
-    - Gain: a list picture has over half as much area again as at 42 px, and the card in his hand has
-      a larger one.
-    - Loss: two rows fewer, and the lifted picture covers part of the picture above it.
-    - Pick: keep.
-18. **The chosen row in the light look is a solid ink band**; in the dark look it is a white frame.
-    - Gain: it cannot be lost among job rows.
-    - Loss: it is heavy.
+14. **A figure pressed on another row marks that row** and opens its cards under the chosen row.
+    - Gain: both rows stay in view and the place is not lost.
+    - Loss: two marked rows.
     - Pick: keep.
 
 ## Assumptions for the builder
 
-19. The figure counts cards of one name, so "why it is counted" reads this printing, foil or older
-    printing. If the figure can count something else, the tiles and the chips take those reasons.
-20. Enter on a card opens it inside the same job. It does not leave the list.
-21. A move and a delete of photos keep each card's record. The page says so under the photo confirm.
-    Check that it is true before the words ship.
-22. A section added by mistake can be removed while it is empty.
+15. The figure counts cards of one name, so the reasons read this printing, foil or older printing.
+16. A move and a delete of photos keep each card's record. The photo question says so. Check it
+    before the words ship.
+17. Card corners and small tags use radii under 8 px, so they read as cards and marks.
 
 ## Critique
 
-Run as one context (DEGRADED): one design pass, then the detector. Fixed in this pass: the lifted
-picture hid the whole picture above it, the word "sold" repeated on every sold card, two filter
-controls that changed nothing on a short list, and Enter on a focused card tile opened another card.
+⚠️ DEGRADED: single-context (no sub-agent tool). One design pass, then the detector.
 
-Detector: the glow in the dark look stays, because the brief asks for neon. The stripes on the
-fetch key stay, because they show a run.
+Fixed: cut rows in the cards, orders and photo-cost views; focus rings lost on the dark row and on
+a filled bar; a held tag that pushed the name up; bar buttons that shifted when words changed; no
+spoken notice for a fetch answer; gaps off the 4 px step; presses that still worked behind a
+question.
 
-Open: with 300 cards, a box can hold over a hundred of one name. The strip goes to the box, not to
-the section; the find field does that. Card bench has the shared fixes and no redesign.
+Detector: the glow stays (the dark look is meant to be neon). The stripes stay (they show a run).
+
+Open: the right side of the other rows is bare (choice 3). Font sizes are in px in this mockup.

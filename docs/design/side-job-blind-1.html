@@ -3,314 +3,255 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Side jobs: borrowed rows and card bench (blind, finished)</title>
+<title>Side jobs: under your row, or a desk below (blind)</title>
 <style>
 :root {
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
   --radius: 8px;
-  --row: 48px;
-  --ui: system-ui, -apple-system, sans-serif;
-  --fig: "DIN Alternate", "DIN Condensed", system-ui, sans-serif;
-
-  --bg: #e9ebf5; --surface: #ffffff; --surface-2: #f3f4fb; --line: #dee1ee; --edge: #c3c7db;
-  --ink: #11121c; --muted: #545971; --art: #2b2e42;
-  --orders: #00709f; --box: #6330d9; --behind: #2c7300; --hold: #9c4f00; --danger: #c4084e;
-  --up: #08714a; --down: #b0103c;
-  --here: #11121c; --on-hue: #ffffff;
-  --heads-bg: #2a2c3d; --heads-ink: #d6d8ea;
+  --row: 52px;
+  --bg: #e8eaf4; --surface: #ffffff; --line: #e1e3ef; --edge: #c3c7dc;
+  --ink: #0f1122; --muted: #555a77; --art: #282c48; --sliver: #a9aec9; --well: #f1f2f9;
+  --orders: #0064c2; --box: #6a2be2; --cards: #1f7a1c; --hold: #a35000; --danger: #c90a53;
+  --up: #08774a; --down: #b30f3d;
+  --on-hue: #ffffff;
+  --you: #10122b; --you-ink: #ffffff; --you-muted: #b9bedc; --you-edge: #6a6f93;
 }
 :root[data-theme="dark"] {
-  --bg: #040407; --surface: #0a0b12; --surface-2: #11121c; --line: #1b1d2b; --edge: #33364d;
-  --ink: #eef0fb; --muted: #9096b3; --art: #2b2f4b;
-  --orders: #1fe5ff; --box: #bd8fff; --behind: #b9ff2e; --hold: #ffb31f; --danger: #ff3579;
-  --up: #3cf6a2; --down: #ff6c8e;
-  --here: #ffffff; --on-hue: #04040a;
-  --heads-bg: #1d1f2d; --heads-ink: #c9cce0;
+  --bg: #04040a; --surface: #090a12; --line: #171928; --edge: #31354f;
+  --ink: #eef1ff; --muted: #8f95b5; --art: #232746; --sliver: #3b4064; --well: #0f101b;
+  --orders: #00e5ff; --box: #b97dff; --cards: #a6ff1f; --hold: #ffb200; --danger: #ff2d7e;
+  --up: #2ff59c; --down: #ff6c8c;
+  --on-hue: #04050b;
+  --you: #191c36; --you-ink: #ffffff; --you-muted: #b4bad9; --you-edge: #5b6190;
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { background: var(--bg); color: var(--ink); font: 13px/1.25 var(--ui); overflow-x: hidden; font-variant-numeric: tabular-nums; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.25 system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums; overflow-x: hidden; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; }
-:focus-visible { outline: 2px solid var(--here); outline-offset: 1px; }
+:focus-visible { outline: 2px solid var(--hue, var(--ink)); outline-offset: 2px; }
+.num { font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
+.muted { color: var(--muted); }
+.card-art { background: var(--art); border-radius: 4px; flex: none; position: relative; }
 
 /* mockup frame, not part of the product */
-.mock { height: 28px; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); background: #6d6f7c; color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; }
+.mock { height: 28px; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); background: #6b6d7a; color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; }
 .mock b { background: #fff; color: #17181f; padding: 1px 6px; border-radius: 4px; }
 .mock a, .mock button { color: #fff; text-decoration: none; font-size: 12px; }
 .mock a.on { text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
 .mock .opt { display: inline-flex; border: 1px solid #fff; border-radius: 4px; }
-.mock .opt a, .mock .opt button { padding: 1px 6px; }
+.mock .opt a, .mock .opt button { padding: 0 6px; }
 .mock .opt a.on { background: #fff; color: #17181f; text-decoration: none; }
 .mock .states { display: flex; gap: var(--space-2); }
-.mock .right { margin-inline-start: auto; display: flex; gap: var(--space-3); }
+.mock .right { margin-inline-start: auto; }
 
-/* shared */
-.card-art { background: var(--art); border-radius: 3px; flex: none; width: 30px; height: 45px; position: relative; }
-.k { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid currentColor; border-radius: 4px; font: 700 11px/1 var(--ui); opacity: .85; }
-.fig { font-family: var(--fig); font-size: 16px; letter-spacing: .01em; }
-.muted { color: var(--muted); }
-.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--radius); white-space: nowrap; background: var(--surface); }
-.chip:hover { border-color: var(--hue, var(--here)); }
-.chip[aria-pressed="true"] { background: var(--hue); border-color: var(--hue); color: var(--on-hue); font-weight: 700; }
-.chip.primary { background: var(--hue); border-color: var(--hue); color: var(--on-hue); font-weight: 700; }
-.chip.danger { background: var(--danger); border-color: var(--danger); color: var(--on-hue); font-weight: 700; }
-.chip[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
-.delta { font: 700 11px/1 var(--ui); padding: 3px 5px; border-radius: 4px; color: var(--up); background: color-mix(in srgb, var(--up) 14%, transparent); }
-.delta.down { color: var(--down); background: color-mix(in srgb, var(--down) 14%, transparent); }
-.delta.flat { color: var(--muted); background: var(--surface-2); }
-input.price { width: 112px; height: 32px; padding: 0 8px; border: 2px solid var(--here); border-radius: var(--radius); background: var(--surface); font: 700 18px var(--fig); }
-input.price::placeholder { color: var(--muted); font-weight: 400; }
-input.text, textarea.text { border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); height: 28px; padding: 0 10px; min-width: 0; }
-.have { font: 700 17px var(--fig); min-width: 44px; height: 30px; padding: 0 8px; border-radius: var(--radius); border: 1px solid var(--edge); }
-.have:hover { border-color: var(--behind); color: var(--behind); }
-.held { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: var(--radius); background: var(--hold); color: var(--on-hue); font-weight: 700; font-size: 12px; white-space: nowrap; }
-.saved { font-weight: 800; font-size: 12px; color: var(--up); }
-
-/* app top bar */
-.app { width: 100%; max-width: 1440px; margin-inline: auto; }
-.top { height: 44px; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4); background: var(--surface); border-bottom: 1px solid var(--line); position: relative; }
-.title { display: flex; align-items: baseline; gap: var(--space-2); font-weight: 700; font-size: 15px; width: 188px; }
-.title .fig { font-size: 24px; }
-.key { height: 32px; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); border-radius: var(--radius); border: 1px solid var(--edge); white-space: nowrap; font-weight: 600; }
-.key .k { background: var(--hue); border-color: var(--hue); color: var(--on-hue); opacity: 1; }
-.key:hover { border-color: var(--hue); }
-.key.on { border-color: var(--hue); background: color-mix(in srgb, var(--hue) 18%, transparent); box-shadow: inset 0 -2px 0 var(--hue); }
-.key.solid { background: var(--hue); border-color: var(--hue); color: var(--on-hue); }
-.key.solid .k { background: transparent; border-color: var(--on-hue); color: var(--on-hue); }
-:root[data-theme="dark"] .key.solid { box-shadow: 0 0 18px color-mix(in srgb, var(--hue) 60%, transparent); }
-.orders-key { display: flex; width: 340px; gap: var(--space-1); }
-.orders-key .key:first-child { flex: 1; min-width: 0; position: relative; overflow: hidden; }
-.orders-key .side { width: 48px; justify-content: center; padding: 0; }
-.run-fill { position: absolute; inset: 0; left: -24px; background: repeating-linear-gradient(115deg, color-mix(in srgb, var(--orders) 30%, transparent) 0 10px, transparent 10px 20px); animation: run 1s linear infinite; }
-@keyframes run { to { transform: translateX(22px); } }
-.orders-key .key > span { position: relative; }
-.big-n { font: 700 20px var(--fig); }
-.runline { position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--orders); }
-
-/* ---------- borrowed rows ---------- */
-.board { position: relative; background: var(--surface); }
-.cols, .row { display: grid; grid-template-columns: 40px 30px minmax(0, 334px) 230px 90px 120px 190px 190px minmax(0, 1fr); column-gap: var(--space-3); align-items: center; padding: 0 var(--space-4); }
-.cols { height: 40px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+/* ---------- the list ---------- */
+.app { width: 100%; max-width: 1440px; margin-inline: auto; background: var(--surface); }
+.cols, .row { display: grid; grid-template-columns: 36px 30px 256px 172px 72px 80px 128px 124px 56px minmax(0, 1fr); column-gap: var(--space-3); align-items: center; padding: 0 var(--space-4) 0 12px; border-left: 4px solid transparent; white-space: nowrap; }
+.cols { height: 40px; color: var(--muted); font-size: 12px; border-bottom: 2px solid var(--line); }
+.cols .title { font-size: 15px; font-weight: 800; color: var(--ink); }
+.r { text-align: right; }
 .slots { position: relative; height: calc(16 * var(--row)); }
-.slot { position: absolute; left: 0; right: 0; }
-.row { height: var(--row); border-bottom: 1px solid var(--line); border-left: 4px solid transparent; padding-left: 12px; white-space: nowrap; }
-.row > * { overflow: hidden; text-overflow: ellipsis; }
-.row > .card-art { overflow: visible; }
-.row .idx { color: var(--muted); font-size: 12px; text-align: right; padding-right: 2px; }
-.row .namecell { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.row .name { font-weight: 600; font-size: 14px; }
-.row .word-shown { overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--muted); }
+.slots.desked { height: calc(8 * var(--row)); }
+.slot { position: absolute; left: 0; right: 0; height: var(--row); }
+.row { height: 100%; border-bottom: 1px solid var(--line); }
+.row .idx { color: var(--muted); font-size: 12px; text-align: right; }
+.row .card-art { width: 30px; height: 45px; border-radius: 3px; }
+.row .namecell { align-self: stretch; position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; align-items: flex-start; }
+.row .name { font-weight: 650; font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.row .have { font-weight: 800; font-size: 16px; height: 34px; border-radius: var(--radius); border: 1px solid var(--edge); }
+.row .have:hover { border-color: var(--cards); color: var(--cards); }
 .row .sug { display: flex; align-items: center; gap: var(--space-2); }
-.row .price-cell { display: flex; align-items: center; gap: var(--space-2); }
-.row .off { color: var(--hold); font-weight: 700; }
-.row s { margin-inline-end: var(--space-2); }
+.delta { font-weight: 700; font-size: 11px; padding: 4px 4px; border-radius: 4px; color: var(--up); background: color-mix(in srgb, var(--up) 13%, transparent); }
+.delta.down { color: var(--down); background: color-mix(in srgb, var(--down) 13%, transparent); }
+.row .typed { padding-left: 12px; }
+.tally { display: flex; gap: 2px; align-items: center; overflow: hidden; }
+.tally i { width: 3px; height: 24px; flex: none; border-radius: 1px; background: var(--sliver); }
+.tally i.out { background: var(--hold); height: 34px; }
+.slot.about .tally i { background: var(--cards); }
+.held { position: absolute; left: 0; bottom: 2px; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-weight: 700; font-size: 11px; line-height: 14px; }
+.held b { background: var(--hold); color: var(--on-hue); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+.held span { overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+.off { color: var(--hold); font-weight: 800; padding-left: 12px; }
 
-/* the list under an open job: dimmed by colour, so every word stays readable */
-.board.busy .slot.list .row, .board.busy .slot.list .name, .board.busy .slot.list .have { color: var(--muted); }
-.board.busy .slot.list .have { border-color: var(--line); }
-.board.busy .slot.list .card-art { opacity: .4; }
-.board.busy .slot.list .delta { color: var(--muted); background: var(--surface-2); }
-.nudge { position: absolute; top: 9px; z-index: 5; height: 30px; box-shadow: 0 6px 16px rgba(0, 0, 0, .3); border: 2px solid var(--here); font-weight: 700; }
+/* his row */
+.slot.you { z-index: 4; }
+.slot.you .row { background: var(--you); color: var(--you-ink); border: 0; border-left: 4px solid var(--hue, var(--you-ink)); box-shadow: inset 0 0 0 2px var(--hue, transparent); }
+:root[data-theme="dark"] .slot.you .row { box-shadow: inset 0 0 0 2px var(--hue, #fff), 0 0 24px color-mix(in srgb, var(--hue, #fff) 45%, transparent); }
+.slot.you .idx { background: var(--you-ink); color: var(--you); border-radius: 4px; font-weight: 800; font-size: 13px; text-align: center; padding: 4px 0; }
+.slot.you .card-art { outline: 2px solid var(--you-ink); }
+.slot.you .muted { color: var(--you-muted); }
+.slot.you :focus-visible { outline-color: #ffbe3d; }
+.slot.you .have { border-color: var(--you-edge); }
+.slot.you .delta { color: #5cf5ae; background: rgba(92, 245, 174, .16); }
+.slot.you .delta.down { color: #ff94ab; background: rgba(255, 148, 171, .18); }
+.slot.you .held b { background: #ffbe3d; color: #10122b; }
+.slot.you .off { color: #ffbe3d; }
+input.price { width: 100%; height: 34px; padding: 0 8px; border: 2px solid #fff; border-radius: var(--radius); background: #fff; color: #10122b; font-weight: 800; font-size: 17px; }
+input.price::placeholder { color: #6a6f8c; font-weight: 500; }
+:root[data-theme="dark"] input.price { background: #05060d; color: #fff; border-color: #fff; }
+:root[data-theme="dark"] input.price::placeholder { color: #9298ba; }
 
-.slot.subject .row { background: color-mix(in srgb, var(--behind) 10%, var(--surface)); box-shadow: inset 0 0 0 2px var(--behind); border-radius: var(--radius); }
+/* the three job keys on his row */
+.hand { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+.jk { height: 34px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: var(--radius); border: 1px solid var(--you-edge); white-space: nowrap; font-weight: 700; position: relative; overflow: hidden; }
+.jk:hover { border-color: var(--k); }
+.jk > * { position: relative; }
+.jk .cap { background: var(--k); color: #10122b; border-color: var(--k); }
+.jk.on, .jk.solid { background: var(--k); border-color: var(--k); color: #10122b; }
+.jk.on .cap, .jk.solid .cap { background: #10122b; color: var(--k); border-color: #10122b; }
+.slot.you .jk { --k: #c9cce6; }
+.slot.you .jk.orders { --k: #3fd4ff; }
+.slot.you .jk.box { --k: #c29bff; }
+.slot.you .jk.hold { --k: #ffbe3d; }
+.slot.you .jk.alarm { --k: #ff7aa9; }
+.jk.main { width: 164px; }
+.jk.side { width: 38px; justify-content: center; padding: 0; }
+.jk.box { width: 62px; }
+.jk.hold { width: 66px; }
+.stripes { position: absolute !important; inset: 0 0 0 -24px; background: repeating-linear-gradient(115deg, color-mix(in srgb, var(--k) 40%, transparent) 0 10px, transparent 10px 20px); animation: run 1s linear infinite; }
+@keyframes run { to { transform: translateX(22px); } }
+@media (prefers-reduced-motion: reduce) { .stripes { animation: none; } }
+.cap { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid currentColor; border-radius: 4px; font: 800 11px/1 system-ui, sans-serif; flex: none; }
 
-.slot.here { z-index: 3; }
-.slot.here .row { background: color-mix(in srgb, var(--here) 9%, var(--surface)); border: 2px solid var(--here); border-radius: var(--radius); padding-left: 14px; padding-right: 14px; box-shadow: 0 6px 18px rgba(0, 0, 0, .28); }
-:root[data-theme="dark"] .slot.here .row { box-shadow: 0 0 22px rgba(255, 255, 255, .28); }
-.slot.here .idx { background: var(--here); color: var(--surface); border-radius: 4px; font-weight: 800; font-size: 13px; text-align: center; padding: 4px 0; }
-.slot.here .row > * { overflow: visible; }
-.slot.here .word-shown { overflow: hidden; }
-/* the card in his hand: the chosen row's picture stands out of the row */
-.slot.here .row { grid-template-rows: minmax(0, 1fr); }
-.slot.here .row > .card-art { width: 44px; height: 66px; justify-self: center; align-self: end; border-radius: 5px; border: 2px solid var(--here); box-shadow: 0 8px 20px rgba(0, 0, 0, .45); z-index: 2; }
+/* a row that a job is about, when it is not his row */
+.slot.about .row { box-shadow: inset 0 0 0 2px var(--cards); background: color-mix(in srgb, var(--cards) 12%, var(--surface)); border-radius: var(--radius); }
+.nudge { position: absolute; top: 10px; z-index: 6; background: var(--you); color: #fff; border: 2px solid #fff; height: 32px; padding: 0 8px; border-radius: var(--radius); display: inline-flex; gap: 4px; align-items: center; font-weight: 700; box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
 
-:root[data-theme="light"] .slot.here .row { background: var(--here); color: #fff; }
-:root[data-theme="light"] .slot.here .idx { background: #fff; color: var(--here); }
-:root[data-theme="light"] .slot.here .row .muted, :root[data-theme="light"] .slot.here .word-shown { color: #c5c8db; }
-:root[data-theme="light"] .slot.here .delta { color: #6ff0b4; background: rgba(111, 240, 180, .16); }
-:root[data-theme="light"] .slot.here .delta.down { color: #ff9db4; background: rgba(255, 157, 180, .18); }
-:root[data-theme="light"] .slot.here input { background: #fff; color: var(--here); border-color: #fff; }
-:root[data-theme="light"] .slot.here .have { border-color: #6a6e86; }
-:root[data-theme="light"] .slot.here .saved { color: #6ff0b4; }
-:root[data-theme="light"] .slot.here .off { color: #ffc56b; }
-:root[data-theme="light"] .slot.here .held { background: #ffc56b; color: var(--here); }
-:root[data-theme="light"] .slot.here :focus-visible { outline: 3px solid #ffb31f; outline-offset: 0; }
-
-/* column names that follow the chosen row when a job stands between them */
-.slot.heads { z-index: 2; }
-.slot.heads .cols > span:first-child { visibility: hidden; }
-.slot.heads .cols { height: 100%; align-items: end; padding-bottom: 6px; background: var(--heads-bg); color: var(--heads-ink); border: 0; border-left: 4px solid transparent; padding-left: 16px; border-radius: var(--radius) var(--radius) 0 0; font-weight: 600; }
-
-/* the job: rows borrowed from the list */
-.jr { height: 100%; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4) 0 12px; border-left: 4px solid var(--hue); background: color-mix(in srgb, var(--hue) 10%, var(--surface)); border-bottom: 1px solid color-mix(in srgb, var(--hue) 28%, transparent); white-space: nowrap; overflow: hidden; }
-.slot.job { z-index: 2; }
-.bar { height: 100%; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4) 0 0; background: var(--hue); color: var(--on-hue); white-space: nowrap; }
-.bar .badge { align-self: stretch; width: 56px; display: grid; place-items: center; font: 800 18px var(--ui); background: rgba(0, 0, 0, .2); }
-.bar .what { font-weight: 800; font-size: 15px; }
-.bar .chip { background: transparent; border-color: color-mix(in srgb, var(--on-hue) 55%, transparent); color: var(--on-hue); }
-.bar .chip:hover { border-color: var(--on-hue); }
-.bar .chip.primary, .bar .chip[aria-pressed="true"] { background: var(--on-hue); border-color: var(--on-hue); color: var(--hue); font-weight: 800; }
-.bar input.text { background: color-mix(in srgb, var(--on-hue) 14%, transparent); border-color: color-mix(in srgb, var(--on-hue) 50%, transparent); color: var(--on-hue); }
-.bar input.text::placeholder { color: color-mix(in srgb, var(--on-hue) 80%, transparent); }
-.bar input.boxname { font-weight: 800; font-size: 15px; width: 190px; }
-.bar .end { margin-inline-start: auto; }
-.why-note { visibility: hidden; font-weight: 700; }
+/* ---------- one job: a line under his row, and what unfolds below it ---------- */
+.job { position: absolute; left: 0; right: 0; z-index: 3; display: flex; flex-direction: column; background: color-mix(in srgb, var(--hue) 9%, var(--surface)); border: 2px solid var(--hue); border-top: 0; box-shadow: 0 22px 34px -12px rgba(10, 10, 40, .35); }
+.job.up { flex-direction: column-reverse; border-top: 2px solid var(--hue); border-bottom: 0; box-shadow: 0 -22px 34px -12px rgba(10, 10, 40, .35); }
+.job.desk { position: relative; border-top: 2px solid var(--hue); box-shadow: none; height: calc(8 * var(--row)); }
+:root[data-theme="dark"] .job { background: color-mix(in srgb, var(--hue) 6%, #05050b); box-shadow: 0 0 30px color-mix(in srgb, var(--hue) 40%, transparent); }
+.bar { height: 48px; flex: none; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3) 0 0; background: var(--hue); color: var(--on-hue); white-space: nowrap; }
+.job.line .bar { height: 100%; }
+.bar :focus-visible { outline-color: var(--on-hue); }
+:root[data-theme="dark"] .bar :focus-visible { outline-color: var(--hue); }
+:root[data-theme="dark"] .bar { background: color-mix(in srgb, var(--hue) 16%, #04040a); color: var(--ink); border-bottom: 1px solid color-mix(in srgb, var(--hue) 70%, transparent); }
+.badge { align-self: stretch; width: 48px; flex: none; display: grid; place-items: center; font-weight: 900; font-size: 20px; background: rgba(0, 0, 0, .24); }
+:root[data-theme="dark"] .badge { background: var(--hue); color: #04050b; }
+.what { font-weight: 800; font-size: 16px; }
+.what.slot-w { min-width: 208px; }
+.freed { min-width: 112px; text-align: center; }
+:root[data-theme="dark"] .what { color: var(--hue); }
+.big { font-weight: 900; font-size: 22px; letter-spacing: -.02em; }
+.end { margin-inline-start: auto; }
+.sep { width: 1px; height: 24px; background: currentColor; opacity: .35; flex: none; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: var(--radius); white-space: nowrap; font-weight: 600; flex: none; }
+.chip:hover { border-color: currentColor; }
+.chip[aria-pressed="true"], .chip.go { background: var(--on-hue); border-color: var(--on-hue); color: var(--hue); font-weight: 800; }
+:root[data-theme="dark"] .chip[aria-pressed="true"], :root[data-theme="dark"] .chip.go { background: var(--hue); border-color: var(--hue); color: #04050b; }
+.chip[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.seg { display: inline-flex; gap: 2px; }
+.why-note { visibility: hidden; font-weight: 700; font-size: 12px; }
 .chip[aria-disabled="true"]:hover + .why-note, .chip[aria-disabled="true"]:focus-visible + .why-note, .why-note.on { visibility: visible; }
-:root[data-theme="dark"] .bar { background: color-mix(in srgb, var(--hue) 17%, #040407); color: var(--ink); border-bottom: 2px solid var(--hue); box-shadow: 0 0 24px color-mix(in srgb, var(--hue) 45%, transparent); position: relative; z-index: 1; }
-:root[data-theme="dark"] .bar .badge { background: var(--hue); color: #04040a; }
-:root[data-theme="dark"] .bar .what { color: var(--hue); }
-:root[data-theme="dark"] .bar .chip { color: var(--ink); border-color: color-mix(in srgb, var(--hue) 55%, transparent); }
-:root[data-theme="dark"] .bar .chip.primary, :root[data-theme="dark"] .bar .chip[aria-pressed="true"] { background: var(--hue); border-color: var(--hue); color: #04040a; }
-:root[data-theme="light"] .bar .chip.danger { background: #fff; color: var(--danger); border-color: #fff; font-weight: 800; }
-:root[data-theme="dark"] .bar input.text { color: var(--ink); background: var(--surface); border-color: color-mix(in srgb, var(--hue) 55%, transparent); }
-:root[data-theme="dark"] .bar input.text::placeholder { color: var(--muted); }
-@media (prefers-reduced-motion: reduce) { .run-fill { animation: none; } }
+.bar input, .field { height: 32px; min-width: 0; padding: 0 8px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: color-mix(in srgb, currentColor 12%, transparent); }
+.bar input::placeholder { color: inherit; opacity: .75; }
+.bar input.boxname { font-weight: 800; font-size: 16px; width: 176px; }
+.bar input.word { width: 420px; }
+.bar input.word:focus ~ .rel .cap { opacity: .3; }
+.body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: 4px 12px; }
 
-/* a band of borrowed rows that holds cards or box sections */
-.band { height: 100%; display: grid; gap: var(--space-2); padding: 2px var(--space-4) 2px 12px; border-left: 4px solid var(--hue); background: color-mix(in srgb, var(--hue) 10%, var(--surface)); }
-.band.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.band.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.tilejob { display: flex; gap: var(--space-3); align-items: center; min-width: 0; padding: 2px var(--space-2); border-radius: var(--radius); border: 2px solid transparent; background: var(--surface); text-align: left; position: relative; }
-.tilejob:hover { border-color: color-mix(in srgb, var(--hue) 55%, transparent); }
-.tilejob.sel { border-color: var(--hue); background: color-mix(in srgb, var(--hue) 22%, var(--surface)); }
-:root[data-theme="dark"] .tilejob.sel { box-shadow: 0 0 16px color-mix(in srgb, var(--hue) 55%, transparent); }
-.tilejob .card-art { width: 70px; height: 105px; border-radius: 5px; }
-.tilejob .facts2 { display: flex; flex-direction: column; gap: 3px; min-width: 0; white-space: nowrap; align-items: flex-start; }
-.tilejob .facts2 b { font-size: 13px; }
-.tilejob .facts2 .fig { font-weight: 700; font-size: 18px; }
-.tilejob .num { font-size: 12px; color: var(--muted); }
-.tilejob .num.other { color: var(--ink); font-weight: 700; }
-.tilejob .enter { position: absolute; right: 6px; bottom: 6px; }
-.why { font-weight: 700; font-size: 11px; padding: 2px 7px; border-radius: var(--radius); border: 1px solid var(--edge); white-space: nowrap; }
-.why.w1 { border-color: transparent; padding-inline: 0; color: var(--muted); font-weight: 400; }
-.why.w2 { background: var(--behind); border-color: var(--behind); color: var(--on-hue); }
-.why.w3 { border-style: dashed; border-color: var(--ink); }
-
-.sect { display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); min-width: 0; padding: 2px var(--space-2); border-radius: var(--radius); background: var(--surface); }
-.sect .head { display: flex; align-items: center; gap: var(--space-3); height: 26px; white-space: nowrap; }
-.sect .head .idx { color: var(--muted); font-size: 12px; width: 14px; text-align: right; }
-.sect .head b { font-size: 14px; }
-.sect .head .chip { margin-inline-start: auto; height: 24px; }
-.sect .head input.text { height: 24px; width: 200px; }
-.strip { display: flex; gap: var(--space-1); overflow: hidden; }
-.strip .card-art { width: 56px; height: 84px; border-radius: 4px; }
-.card-art.sold::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: var(--box); border-radius: 0 0 4px 4px; }
-.sect .soldn { color: var(--box); font-weight: 800; border-bottom: 3px solid var(--box); line-height: 1.1; }
-.card-art.nophoto { background: transparent !important; border: 1px dashed var(--edge); }
-.more { flex: none; width: 44px; height: 84px; display: grid; place-items: center; border: 1px dashed var(--edge); border-radius: 4px; font: 700 15px var(--fig); color: var(--muted); }
-.dest { display: flex; align-items: center; gap: var(--space-2); height: 84px; white-space: nowrap; }
-
-.strip-jump { height: 100%; display: flex; align-items: stretch; gap: 3px; padding: 6px var(--space-4) 6px 12px; border-left: 4px solid var(--hue); background: color-mix(in srgb, var(--hue) 10%, var(--surface)); position: relative; }
-.strip-jump button { min-width: 112px; display: flex; align-items: center; justify-content: center; gap: var(--space-2); border-radius: 4px; background: color-mix(in srgb, var(--behind) 20%, var(--surface)); white-space: nowrap; font-weight: 600; }
-.strip-jump button:hover { background: color-mix(in srgb, var(--behind) 36%, var(--surface)); }
-.strip-jump button[aria-current="true"] { background: var(--behind); color: var(--on-hue); font-weight: 800; }
-
-.ocell { display: flex; gap: var(--space-3); align-items: center; min-width: 0; background: var(--surface); border-radius: var(--radius); padding: 0 var(--space-3); white-space: nowrap; }
-.ocell .txt { display: flex; flex-direction: column; gap: var(--space-1); min-width: 120px; }
-.ocell .what2 { color: var(--orders); font-weight: 700; }
-.ocell .card-art, .onew .card-art { width: 52px; height: 78px; border-radius: 4px; }
-.card-art.cancelled::after { content: "cancelled"; position: absolute; inset: 0; display: grid; place-items: center; background: rgba(4, 4, 10, .66); color: #fff; font: 800 9px var(--ui); border-radius: 4px; }
-.onew { display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); min-width: 0; background: var(--surface); border-radius: var(--radius); padding: 0 var(--space-2); white-space: nowrap; }
-.onew .line { display: flex; align-items: baseline; gap: var(--space-2); font-size: 12px; }
-.onew .line b { font-size: 13px; }
-.onew .line .fig { margin-inline-start: auto; font-weight: 700; }
-.onew .cardsrow { display: flex; gap: 3px; }
-.band.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.band.six { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-1); }
-textarea.text.paste { flex: 1; height: 80px; padding: 8px 10px; resize: none; }
-
-.confirm { position: absolute; left: 0; right: 0; z-index: 6; background: color-mix(in srgb, var(--danger) 11%, var(--surface)); border: 2px solid var(--danger); border-radius: var(--radius); display: flex; flex-direction: column; justify-content: center; gap: var(--space-4); padding: var(--space-3) var(--space-6); box-shadow: 0 18px 40px rgba(0, 0, 0, .35); overflow: hidden; }
-:root[data-theme="dark"] .confirm { box-shadow: 0 0 34px color-mix(in srgb, var(--danger) 55%, transparent); }
-.confirm h2 { font-size: 20px; line-height: 1.2; display: flex; align-items: baseline; gap: var(--space-4); }
-.confirm h2 em { font: 700 34px var(--fig); font-style: normal; color: var(--danger); }
-.confirm .cost { display: flex; flex-wrap: wrap; gap: 6px; }
-.confirm .cost .card-art { width: 67px; height: 100px; border-radius: 6px; }
-.confirm .cost.many .card-art { width: 50px; height: 75px; border-radius: 4px; }
-.confirm .acts { display: flex; align-items: center; gap: var(--space-3); }
-.confirm .acts .chip { height: 34px; padding: 0 var(--space-4); }
-
-.detail { height: 100%; display: flex; gap: var(--space-6); padding: var(--space-3) var(--space-4) var(--space-3) 68px; border-left: 4px solid var(--hue); background: color-mix(in srgb, var(--hue) 10%, var(--surface)); align-items: center; }
-.detail > .card-art { width: 236px; height: 354px; border-radius: 12px; }
-.detail .place-facts { display: flex; flex-direction: column; gap: var(--space-3); width: 270px; align-items: flex-start; font-size: 15px; }
-.detail .place-facts .big { font: 700 40px/1 var(--fig); }
-.detail .around { display: flex; flex-direction: column; gap: var(--space-2); }
-.detail .around .run { display: flex; gap: var(--space-2); }
-.detail .around figure { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); }
-.detail .around .card-art { width: 124px; height: 186px; border-radius: 6px; }
-.detail .around figure.me .card-art { outline: 3px solid var(--hue); outline-offset: 2px; }
-.detail .around figure:not(.me) .card-art { opacity: .55; }
-.detail .around figcaption { font: 700 16px var(--fig); }
-
-/* Hold borrows the one row under his */
-.holdrow { padding-left: 98px; }
-.holdrow .word { width: 460px; height: 32px; }
-.holdrow .chip { height: 32px; }
-.holdrow .chip .k { color: var(--hue); }
-.holdrow .chip.primary .k { color: var(--on-hue); }
-.holdrow:focus-within .rk { opacity: .3; }
-
-/* ---------- card bench ---------- */
-.bench-wrap { display: grid; grid-template-columns: 764px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: calc(40px + 16 * var(--row)); }
-.blist { background: var(--surface); border-right: 1px solid var(--line); min-width: 0; }
-.blist .cols, .blist .row { grid-template-columns: 30px 30px minmax(0, 1fr) 132px 56px 64px 64px 48px; column-gap: var(--space-2); padding-right: var(--space-2); }
-.blist .row { padding-left: 4px; }
-.blist .cols { padding-left: 8px; }
-.blist .row.here { background: color-mix(in srgb, var(--here) 9%, var(--surface)); outline: 2px solid var(--here); outline-offset: -2px; border-radius: var(--radius); }
-.blist .row.here .idx { background: var(--here); color: var(--surface); border-radius: 4px; font-weight: 800; text-align: center; padding: 3px 0; }
-.bench { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; background: var(--bg); }
-.tabs { height: 40px; display: flex; gap: var(--space-1); align-items: end; padding: 0 var(--space-3); background: var(--surface-2); border-bottom: 2px solid var(--hue); }
-.tab { height: 34px; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); border-radius: var(--radius) var(--radius) 0 0; font-weight: 700; --hue: var(--here); }
-.tab .k { background: var(--hue); border-color: var(--hue); color: var(--on-hue); opacity: 1; }
+/* the box seen from above: one edge for each card */
+.tray { display: flex; gap: 8px; align-items: flex-end; }
+.sec { min-width: 82px; display: flex; flex-direction: column; flex-basis: 0; }
+.tab { height: 30px; align-self: stretch; display: flex; align-items: baseline; gap: 4px; padding: 8px 8px 0; border-radius: var(--radius) var(--radius) 0 0; background: color-mix(in srgb, var(--hue) 14%, var(--surface)); white-space: nowrap; overflow: hidden; text-align: left; }
+.tab b { font-size: 13px; }
+.tab .n { font-weight: 800; font-size: 13px; }
+.tab .s { margin-inline-start: auto; color: var(--hue); font-weight: 800; font-size: 12px; }
 .tab.on { background: var(--hue); color: var(--on-hue); }
-.tab.on .k { background: transparent; border-color: var(--on-hue); }
-.tabs .esc { margin-inline-start: auto; align-self: center; }
-.bbody { flex: 1; min-height: 0; overflow: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
-.desk { display: grid; grid-template-columns: 428px minmax(0, 1fr); gap: var(--space-4); align-items: start; }
-.desk > .card-art { width: 428px; height: 642px; border-radius: 18px; }
-.facts { display: flex; flex-direction: column; gap: var(--space-4); }
-.facts h1 { font-size: 24px; line-height: 1.1; }
-.facts .pair { display: flex; flex-direction: column; gap: var(--space-2); }
-.stat { background: var(--surface); border-radius: var(--radius); padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); border: 1px solid var(--line); }
-.stat b { font: 700 30px var(--fig); }
-.stat span { color: var(--muted); font-size: 12px; }
-.facts input.price { width: 100%; height: 56px; font-size: 32px; }
-.facts .reasons { display: flex; flex-direction: column; gap: var(--space-2); --hue: var(--hold); }
-.facts .reasons .chip { height: 36px; }
-.wide { height: 40px; justify-content: center; }
-.bh { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.bh h2 { font-size: 20px; margin-inline-end: auto; }
-.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-3) var(--space-2); }
-.tile { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; text-align: left; font-size: 11px; }
-.tile .card-art { width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 6px; }
-.tile .why { font-size: 10px; padding: 1px 5px; }
-.tile .why.w1 { padding-inline: 0; }
-.pockets { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
-.pocket { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--hue); border-radius: var(--radius); padding: var(--space-2) var(--space-3) var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
-.pocket .fan { display: flex; justify-content: center; gap: var(--space-1); }
-.pocket .fan .card-art { width: 42px; height: 63px; }
-.pocket .foot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
-.pocket .chip { height: 24px; font-size: 12px; }
-.olist { display: flex; flex-direction: column; gap: var(--space-1); }
-.oline { display: grid; grid-template-columns: 90px 1fr auto; align-items: center; gap: var(--space-3); background: var(--surface); border-radius: var(--radius); padding: 4px var(--space-3); border-left: 4px solid var(--orders); }
-.ogrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
-.ogrid .onew { padding: var(--space-2); }
-.ogrid .onew .card-art { width: 46px; height: 69px; }
-.bench .confirm { left: var(--space-3); right: var(--space-3); top: 92px; bottom: var(--space-3); justify-content: flex-start; overflow: auto; }
-.bench .confirm h2 { flex-direction: column; gap: var(--space-2); }
-.bench .confirm .cost .card-art { width: 50px; height: 75px; }
-.stamp { position: relative; width: 428px; height: 642px; }
-.stamp .card-art { width: 428px; height: 642px; border-radius: 18px; }
-.stamp .held { position: absolute; left: -6px; right: -6px; top: 280px; height: 60px; justify-content: center; font-size: 24px; }
+.tab.on .s { color: inherit; }
+.tab input { width: 100%; height: 22px; margin-top: -4px; border: 1px solid var(--hue); border-radius: 4px; padding: 0 4px; background: var(--surface); color: var(--ink); }
+.edges { height: 76px; display: flex; align-items: flex-end; gap: 1px; padding: 0 4px 4px; background: var(--well); border-bottom: 5px solid color-mix(in srgb, var(--hue) 55%, var(--surface)); border-radius: 0 0 4px 4px; }
+.edges i { flex: 1 1 0; min-width: 0; height: 56px; background: var(--sliver); border-radius: 1px; }
+.edges i.sold { background: var(--hue); height: 70px; }
+.edges i.freed { background: transparent; box-shadow: inset 0 0 0 1px var(--hue); height: 70px; }
+.edges i.me { background: var(--ink); height: 70px; }
+:root[data-theme="dark"] .edges i.sold { box-shadow: 0 0 7px var(--hue); }
+.secline { display: flex; align-items: center; gap: var(--space-3); height: 32px; white-space: nowrap; }
+.secline .chip { height: 28px; }
+.key { display: inline-flex; align-items: center; gap: 4px; }
+.sw { width: 4px; height: 16px; border-radius: 1px; background: var(--ink); }
+.sw.sold { background: var(--hue); }
+.fan { display: flex; gap: 8px; align-items: flex-start; }
+.fan .card-art { width: 122px; height: 183px; border-radius: 7px; }
+.fan .card-art.sold::after { content: "sold"; position: absolute; left: 6px; bottom: 6px; padding: 2px 8px; border-radius: 4px; background: var(--hue); color: var(--on-hue); font: 800 11px system-ui, sans-serif; }
+.fan .card-art.me { outline: 3px solid var(--ink); outline-offset: -3px; }
+.fan .card-art.gone { background: transparent; border: 1px dashed var(--edge); }
+.more { width: 62px; height: 183px; border: 1px dashed var(--edge); border-radius: 7px; font-weight: 800; font-size: 14px; color: var(--muted); flex: none; }
+.empty { align-self: center; height: 183px; display: flex; align-items: center; }
+
+/* where the cards behind a number stand: each box as a long shelf */
+.shelves { display: flex; gap: 8px; flex: none; }
+.shelf { min-width: 150px; flex-basis: 0; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.shelf .label { display: flex; gap: 4px; align-items: baseline; white-space: nowrap; font-size: 12px; }
+.shelf .label b { color: var(--hue); font-size: 13px; }
+.strip { height: 30px; position: relative; background: var(--well); border-bottom: 4px solid color-mix(in srgb, var(--hue) 55%, var(--surface)); border-radius: 0 0 3px 3px; }
+.strip .win { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--hue) 28%, transparent); border-radius: 3px; min-width: 10px; }
+.strip u { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--edge); }
+.strip i { position: absolute; top: 4px; bottom: 0; width: 2px; background: var(--hue); }
+.strip i.cur { top: -2px; width: 4px; margin-left: -1px; background: var(--ink); z-index: 1; }
+:root[data-theme="dark"] .strip i { box-shadow: 0 0 6px var(--hue); }
+.grid { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px 8px; }
+.tile { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0; padding: 4px 2px 1px; border-radius: var(--radius); background: var(--surface); border: 2px solid transparent; min-width: 0; white-space: nowrap; overflow: hidden; }
+.tile:hover { border-color: color-mix(in srgb, var(--hue) 60%, transparent); }
+.tile.sel { border-color: var(--hue); background: color-mix(in srgb, var(--hue) 22%, var(--surface)); }
+:root[data-theme="dark"] .tile.sel { box-shadow: 0 0 14px color-mix(in srgb, var(--hue) 65%, transparent); }
+.tile .card-art { width: 58px; height: 87px; border-radius: 5px; margin-bottom: 2px; }
+.tile b { font-size: 14px; }
+.tile .b { font-size: 11px; color: var(--muted); }
+.tile .set { font-size: 11px; color: var(--muted); letter-spacing: -.015em; }
+.tile .set.other { color: var(--ink); font-weight: 800; }
+.kind { position: absolute; top: 4px; right: calc(50% + 32px); font-weight: 800; font-size: 10px; line-height: 14px; padding: 0 4px; border-radius: 3px; }
+.tile { position: relative; }
+.kind.k2 { background: var(--hue); color: var(--on-hue); }
+.kind.k3 { border: 1px dashed var(--ink); }
+.one { display: flex; gap: var(--space-6); align-items: flex-start; }
+.one > .card-art { width: 188px; height: 282px; border-radius: 11px; }
+.one .facts { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; width: 250px; }
+.one .facts .place { font-weight: 900; font-size: 34px; line-height: 1.05; letter-spacing: -.02em; }
+.one .run { display: flex; gap: var(--space-2); margin-inline-start: var(--space-4); }
+.one figure { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); }
+.one figure .card-art { width: 120px; height: 180px; border-radius: 8px; }
+.one figure:not(.me) .card-art { opacity: .72; }
+.one figure.me .card-art { outline: 3px solid var(--hue); outline-offset: 2px; }
+.one figcaption { font-weight: 800; font-size: 14px; }
+
+/* orders that came */
+.orders-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 4px; flex: 1; min-height: 0; }
+.order { background: var(--surface); border-radius: var(--radius); padding: 4px var(--space-2); display: flex; flex-direction: column; gap: 4px; border: 2px solid transparent; min-width: 0; white-space: nowrap; }
+.order .h { display: flex; align-items: baseline; gap: var(--space-2); }
+.order .h b:first-child { font-size: 14px; }
+.order .h .money { margin-inline-start: auto; font-weight: 800; font-size: 15px; }
+.order .pics { display: flex; gap: var(--space-1); }
+.order .card-art { width: 48px; height: 72px; border-radius: 5px; }
+.order.chg { border-color: var(--hue); background: color-mix(in srgb, var(--hue) 16%, var(--surface)); }
+:root[data-theme="dark"] .order.chg { box-shadow: 0 0 14px color-mix(in srgb, var(--hue) 50%, transparent); }
+.order .tag { font-weight: 800; color: var(--hue); }
+.order .card-art.cx::after { content: "✕"; position: absolute; inset: 0; display: grid; place-items: center; border-radius: 5px; background: rgba(5, 5, 12, .62); color: #ff7aa9; font: 900 26px system-ui, sans-serif; }
+textarea.paste { flex: 1; resize: none; border: 2px dashed color-mix(in srgb, var(--hue) 60%, transparent); border-radius: var(--radius); background: var(--surface); padding: var(--space-3); }
+
+/* the question before an act that cannot be taken back */
+.ask { position: absolute; inset: 0; z-index: 5; background: color-mix(in srgb, var(--danger) 12%, var(--surface)); border: 3px solid var(--danger); display: flex; flex-direction: column; justify-content: center; gap: var(--space-3); padding: 0 var(--space-4); }
+:root[data-theme="dark"] .ask { background: color-mix(in srgb, var(--danger) 13%, #05050b); box-shadow: 0 0 34px color-mix(in srgb, var(--danger) 60%, transparent); }
+.ask h2 { display: flex; align-items: baseline; gap: var(--space-4); font-size: 19px; }
+.ask h2 em { font-style: normal; font-weight: 900; font-size: 44px; line-height: 1; letter-spacing: -.02em; color: var(--danger); }
+.ask .pics { display: flex; flex-wrap: wrap; gap: 4px; }
+.ask .pics .card-art { width: 67px; height: 100px; border-radius: 6px; }
+.ask .pics.many .card-art { width: 46px; height: 69px; border-radius: 4px; }
+.ask .acts { display: flex; align-items: center; gap: var(--space-3); }
+.ask .acts .chip { height: 36px; padding: 0 var(--space-4); background: var(--surface); color: var(--ink); }
+.ask .acts .chip.no { background: var(--danger); border-color: var(--danger); color: var(--on-hue); font-weight: 800; }
 </style>
 </head>
 <body>
 <div class="mock" id="mock"></div>
-<div class="app" id="app"></div>
+<div id="app"></div>
+<div id="live" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>
 <script>
 'use strict';
 /* ---------- sample data ---------- */
-const ROW = 48, ROWS = 16;
+const ROW = 52, TOTAL = 95;
 let seed = 7;
 const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 const pick = a => a[Math.floor(rnd() * a.length)];
@@ -320,403 +261,272 @@ const B = ['Leviathan', 'Cartographer', 'Regent', 'Stag', 'Djinn', 'Colossus', '
 const seen = new Set();
 function cardName() { let n; do { n = pick(A) + ' ' + pick(B); } while (seen.has(n)); seen.add(n); return n; }
 const pad = n => String(n).padStart(3, '0');
-const LIST = Array.from({ length: 95 }, () => {
+const LIST = Array.from({ length: TOTAL }, () => {
   const today = Math.round((0.3 + Math.pow(rnd(), 3) * 24) * 20) / 20;
   const sugg = Math.max(0.25, Math.round(today * (0.82 + rnd() * 0.5) * 20) / 20);
   return { name: cardName(), set: pick(SETS), no: pad(1 + Math.floor(rnd() * 204)) + '/204', today, sugg, have: pick([1, 1, 2, 2, 3, 4, 4, 6, 8, 12]) };
 });
 Object.assign(LIST[13], { name: 'Glimmerfen Oracle', set: 'Saltglass Expanse', no: '112/204', today: 4.80, sugg: 6.25, have: 17 });
 const OLDER = { set: 'Brinewater', no: '031/180' };
-const REASONS = ['Damaged', 'Keeping it', 'Wrong printing?', 'Price is moving'];
-const BOXES = ['Bulk commons', 'Foil binder', 'Trade box'];
+const REASONS = ['Damaged', 'Keeping it', 'Wrong printing', 'Price moving'];
 const SECTIONS = [['Mythics', 28, 2], ['Foils', 41, 6], ['White', 55, 5], ['Blue', 52, 4], ['Black', 48, 7], ['Red', 50, 3], ['Green', 47, 4], ['Artifacts', 53, 5], ['Lands', 38, 2]];
-const ALLBOXES = ['Duskwater rares', ...BOXES];
-const SECNAMES = {
-  'Duskwater rares': SECTIONS.map(s => s[0]),
-  'Bulk commons': ['White', 'Blue', 'Black', 'Red', 'Green', 'Gold', 'Artifacts', 'Lands', 'Tokens'],
-  'Foil binder': ['Full art', 'Showcase', 'Borderless', 'Promos', 'Rares', 'Uncommons', 'Commons', 'Tokens', 'Lands'],
-  'Trade box': ['Front', 'Wants', 'Decks', 'Singles', 'Playsets', 'Older', 'Foreign', 'Signed', 'Back'],
-};
-const WHY = ['', 'This printing', 'Foil', 'Older printing'];
-/* a different card for each place in a box: n counts through the whole box */
+const BOXES = [
+  { name: 'Duskwater rares', size: 412, secs: SECTIONS.map(s => s[0]) },
+  { name: 'Bulk commons', size: 1180, secs: ['White', 'Blue', 'Black', 'Red', 'Green', 'Gold', 'Artifacts', 'Lands', 'Tokens'] },
+  { name: 'Foil binder', size: 360, secs: ['Full art', 'Showcase', 'Borderless', 'Promos', 'Rares', 'Uncommons', 'Commons', 'Tokens', 'Lands'] },
+  { name: 'Trade box', size: 240, secs: ['Front', 'Wants', 'Decks', 'Singles', 'Playsets', 'Older', 'Foreign', 'Signed', 'Back'] },
+];
+const KIND = ['', 'Same', 'Foil', 'Older'];
 const poolName = n => A[n % 20] + ' ' + B[(Math.floor(n / 20) * 3 + n) % 20];
+/* the sold cards stand at fixed places inside their section */
+const soldAt = (i, sold, n) => Array.from({ length: sold }, (_, k) => (3 + i + k * Math.floor(n / sold) + (k * k) % 3) % n);
 
+const copyCache = new Map();
 function copies(row, total) {
+  const id = row + ':' + total;
+  if (copyCache.has(id)) return copyCache.get(id);
   const split = total === 17 ? [11, 4, 2] : total === 300 ? [236, 28, 36] : [total, 0, 0];
-  const why = [];
-  split.forEach((n, i) => { for (let j = 0; j < n; j++) why.push(i + 1); });
   let s = (total * 31 + 5 + row * 7919) % 2147483646 + 1;
   const r = () => (s = (s * 48271) % 2147483647) / 2147483647;
   r(); r();
-  for (let i = why.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [why[i], why[j]] = [why[j], why[i]]; }
-  const weigh = () => { if (total < 100) return Math.floor(r() * r() * 4); const x = r(); return x < .2 ? 0 : x < .72 ? 1 : x < .9 ? 2 : 3; };
-  const all = why.map(w => { const bx = w === 2 ? 2 : weigh(); return { why: w, bx, box: ALLBOXES[bx], sec: Math.floor(r() * 9) }; })
-    .sort((a, b) => a.bx - b.bx || a.sec - b.sec);
-  let at = 0;
-  all.forEach((c, i) => { const p = all[i - 1]; at = p && p.bx === c.bx && p.sec === c.sec ? at + 1 + Math.floor(r() * 2) : 1 + Math.floor(r() * 9); c.pos = at; c.secName = SECNAMES[c.box][c.sec]; });
+  const taken = new Set(), all = [];
+  split.forEach((n, w) => {
+    for (let j = 0; j < n; j++) {
+      const x = r();
+      const bx = w === 1 ? 2 : x < .3 ? 0 : x < .78 ? 1 : x < .9 ? 3 : 2;
+      let at;
+      do { at = Math.floor(r() * BOXES[bx].size); } while (taken.has(bx + ':' + at));
+      taken.add(bx + ':' + at);
+      const per = BOXES[bx].size / 9;
+      let sec = Math.min(8, Math.floor(at / per)), from = Math.floor(sec * per);
+      if (bx === 0) { from = 0; sec = 0; while (at >= from + SECTIONS[sec][1]) { from += SECTIONS[sec][1]; sec++; } }
+      all.push({ why: w + 1, bx, at, sec, pos: at - from + 1 });
+    }
+  });
+  all.sort((a, b) => a.bx - b.bx || a.at - b.at);
+  copyCache.set(id, all);
   return all;
 }
 const NEW_ORDERS = [[2, '18.40'], [1, '6.25'], [3, '41.10'], [1, '2.75'], [4, '23.90'], [1, '12.00'], [2, '7.15'], [1, '33.50'], [3, '9.80'], [1, '4.80'], [2, '15.60'], [1, '1.95']];
-const CHANGED = [['58-2041', 'Cancelled 1 card', 2, '$11.20'], ['58-2044', 'New address', 1, '$48.00'], ['58-2050', 'Refunded $2.10', 3, '$19.75']];
+const CHANGED = [['58-2041', 'Cancelled', 2, '11.20'], ['58-2044', 'New address', 1, '48.00'], ['58-2050', 'Refunded $2.10', 3, '19.75']];
 
 /* ---------- state ---------- */
 let S, timer = null;
 function fresh() {
-  let at = 0;
   return {
-    cur: 13, top: 6, job: null, subject: null, hold: null, confirm: null, moving: null, keepFocus: null, saved: null, nudge: null, told: false,
-    orders: { status: 'idle', seen: false, secs: 0, last: '09:12', reach: 0, kinds: [true, true, true, false], paste: '' },
-    box: { name: 'Duskwater rares', off: 0, sections: SECTIONS.map(s => { const o = { n: s[0], cards: s[1], sold: s[2], from: at }; at += s[1]; return o; }), freed: false, gone: false },
-    behind: { filter: 0, off: 0, sel: 0, detail: null, q: '' },
+    cur: 13, top: 6, job: null, about: null, confirm: null, moving: false, nudge: null, told: false, keep: null,
+    orders: { status: 'idle', seen: false, secs: 0, last: '09:12', reach: 0, kinds: [true, true, true, false], paste: '', pasting: false },
+    box: { name: 'Duskwater rares', good: 'Duskwater rares', secs: SECTIONS.map((s, i) => ({ n: s[0], cards: s[1], sold: s[2], id: i })), open: 0, page: 0, freed: false, gone: false },
+    cards: { filter: 0, sel: 0, off: 0, one: false, q: '' },
     prices: {}, holds: {}, words: {},
   };
 }
 let concept = 'rows', stateName = 'rest';
 const hidden = new Set();
-let view = { cap: 20, cols: 4 };
 
 /* ---------- helpers ---------- */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const art = (name, cls = '') => `<div class="card-art ${cls}" data-name="${esc(name)}"></div>`;
 const money = n => '$' + n.toFixed(2);
-const delta = c => { const p = Math.round((c.sugg / c.today - 1) * 100); return `<span class="delta ${p < 0 ? 'down' : p === 0 ? 'flat' : ''}">${p > 0 ? '+' : ''}${p}%</span>`; };
-const chip = (label, act, o = {}) => `<button class="chip ${o.cls || ''}" data-act="${act}"${o.arg !== undefined ? ` data-arg="${o.arg}"` : ''}${o.pressed !== undefined ? ` aria-pressed="${o.pressed}"` : ''}${o.off ? ` aria-disabled="true" aria-label="${esc(label + '. ' + o.off)}"` : ''}>${o.k ? `<span class="k ${o.kcls || ''}">${o.k}</span>` : ''}${label}</button>`;
-const subj = () => S.subject === null ? S.cur : S.subject;
-const sold = () => S.box.sections.reduce((a, s) => a + s.sold, 0);
-const cards = () => S.box.sections.reduce((a, s) => a + s.cards, 0);
-const secCards = (s, n = s.cards) => Array.from({ length: Math.min(n, s.cards) }, (_, i) => poolName(s.from + i));
-const busy = () => !!(S.job || S.hold);
+const cap = k => `<span class="cap" aria-hidden="true">${k}</span>`;
+const chip = (label, act, o = {}) => `<button class="chip ${o.cls || ''}" data-act="${act}"${o.arg !== undefined ? ` data-arg="${o.arg}"` : ''}${o.pressed !== undefined ? ` aria-pressed="${o.pressed}"` : ''}${o.off ? ` aria-disabled="true" aria-label="${esc(label + '. ' + o.off)}"` : ''}>${o.k ? cap(o.k) : ''}${label}</button>`;
+const subj = () => S.about === null ? S.cur : S.about;
+const soldN = () => S.box.secs.reduce((a, s) => a + s.sold, 0);
+const cardsN = () => S.box.secs.reduce((a, s) => a + s.cards, 0);
+const firstOf = s => SECTIONS.slice(0, s.id).reduce((a, x) => a + x[1], 0);
 
-function behindList() {
-  let all = copies(subj(), LIST[subj()].have).map((c, i) => Object.assign(c, { n: i }));
-  if (S.behind.filter) all = all.filter(c => c.why === S.behind.filter);
-  const q = S.behind.q.trim().toLowerCase();
-  if (q) all = all.filter(c => (c.box + ' ' + c.secName).toLowerCase().includes(q));
-  return all;
-}
-const printing = c => { const r = LIST[subj()]; return c.why === 3 ? OLDER : { set: r.set, no: r.no }; };
-const picName = c => LIST[subj()].name + (c.why === 3 ? ', ' + OLDER.set : '');
-
-/* ---------- top bar ---------- */
-function ordersKey() {
+/* ---------- his row and the list ---------- */
+function ordersKeys() {
   const o = S.orders, open = S.job === 'orders';
-  const n = '<span class="k">N</span>';
-  const fetched = '<span><b class="big-n">12</b> new &nbsp; <b class="big-n">3</b> changed</span>';
-  const running = `<span>Fetching <b class="big-n" id="secs">0:${String(o.secs).padStart(2, '0')}</b></span>`;
-  const fill = o.status === 'run' ? '<i class="run-fill"></i>' : '';
-  /* open: the key only names the job and closes it; every act is in the job */
-  if (open) {
-    const label = o.status === 'run' ? running : '<span>New orders</span>';
-    return `<div class="orders-key"><button class="key on" style="--hue:var(--${o.status === 'signin' ? 'danger' : 'orders'})" data-act="ordersOpen">${fill}${n}${label}</button></div>`;
-  }
-  const side = `<button class="key side" style="--hue:var(--orders)" data-act="ordersOpen" title="Older, some kinds, or pasted text (Shift N)" aria-label="More ways to fetch">&#8943;</button>`;
-  let main;
-  if (o.status === 'run') main = `<button class="key" style="--hue:var(--orders)" data-act="ordersOpen">${fill}${n}${running}</button><button class="key side" style="--hue:var(--orders)" data-act="stop">Stop</button>`;
-  else if (o.status === 'done' && !o.seen) main = `<button class="key solid" style="--hue:var(--orders)" data-act="ordersOpen">${n}${fetched}</button>${side}`;
-  else if (o.status === 'signin') main = `<button class="key solid" style="--hue:var(--danger)" data-act="renew">${n}<span>Renew sign-in</span></button>${side}`;
-  else main = `<button class="key" style="--hue:var(--orders)" data-act="fetch">${n}<span>${o.status === 'done' ? 'Fetch again' : o.status === 'nothing' ? 'Nothing new at ' + o.last : 'Fetch new orders'}</span></button>${side}`;
-  return `<div class="orders-key">${main}</div>`;
+  const btn = (cls, act, inner, label) => `<button class="jk ${cls}" data-act="${act}"${label ? ` aria-label="${label}" title="${label}"` : ''}>${inner}</button>`;
+  const more = btn('orders side', 'ordersOpen', '&#8943;', 'Older, some kinds, or pasted text (Shift N)');
+  if (open) return btn('orders main on' + (o.status === 'signin' ? ' alarm' : ''), 'ordersOpen', cap('N') + 'Orders') + btn('orders side', 'ordersOpen', '&#8943;', 'Close New orders');
+  if (o.status === 'run') return btn('orders main', 'ordersOpen', `<i class="stripes"></i>${cap('N')}<span>Fetching <span id="secs">0:${String(o.secs).padStart(2, '0')}</span></span>`) + btn('orders side', 'stop', '&#9632;', 'Stop the fetch (S)');
+  if (o.status === 'done' && !o.seen) return btn('orders main solid', 'ordersOpen', cap('N') + '<span>12 new, 3 changed</span>') + more;
+  if (o.status === 'signin') return btn('orders alarm main solid', 'renew', cap('N') + 'Renew sign-in') + more;
+  return btn('orders main', 'fetch', cap('N') + (o.status === 'nothing' ? 'Nothing new' : 'Fetch orders')) + more;
 }
-const title = () => `<div class="title">To price <span class="fig">95</span></div>`;
-function topRows() {
-  return `<header class="top">${title()}${ordersKey()}
-    <button class="key ${S.job === 'box' ? 'on' : ''}" style="--hue:var(--box)" data-act="box"><span class="k">B</span>Box</button>
-    <button class="key ${S.job === 'behind' ? 'on' : ''}" style="--hue:var(--behind)" data-act="behind"><span class="k">C</span>Cards</button>
-    <button class="key ${S.hold || S.holds[S.cur] ? 'on' : ''}" style="--hue:var(--hold)" data-act="hold"><span class="k">H</span>Hold</button>
-    ${S.orders.status === 'run' ? '<i class="runline"></i>' : ''}</header>`;
+function hand() {
+  return `<span class="hand">${ordersKeys()}<button class="jk box ${S.job === 'box' ? 'on' : ''}" data-act="box">${cap('B')}Box</button><button class="jk hold ${S.job === 'hold' ? 'on' : ''}" data-act="hold">${cap('H')}Hold</button></span>`;
 }
-
-/* ---------- list row ---------- */
-const COLS = `<div class="cols"><span style="text-align:right">#</span><span></span><span>Name</span><span>Set</span><span>Number</span><span>Today</span><span>Suggested</span><span>Your price</span><span>Have</span></div>`;
-function listRow(i, here) {
+function listRow(i, you) {
   const r = LIST[i], h = S.holds[i], v = S.prices[i] || '';
-  const mark = h ? `<span class="held">Held: ${REASONS[h.reason]}</span>${h.word ? `<span class="word-shown">${esc(h.word)}</span>` : ''}` : '';
+  const p = Math.round((r.sugg / r.today - 1) * 100);
+  const mark = h ? `<span class="held"><b>Held: ${REASONS[h.reason]}</b><span>${esc(h.word)}</span></span>` : '';
   let price;
-  if (h) price = `<span>${v ? `<s class="fig">$${esc(v)}</s>` : ''}<span class="off">Off sale</span></span>`;
-  else if (here) price = `<span class="price-cell"><input class="price" data-key="price" data-row="${i}" value="${esc(v)}" placeholder="&#8629; ${r.sugg.toFixed(2)}" inputmode="decimal" aria-label="Your price for ${esc(r.name)}">${S.saved === i ? '<span class="saved">&#10003; saved</span>' : ''}</span>`;
-  else price = `<span class="fig">${v ? '$' + esc(v) : ''}</span>`;
-  return `<div class="row"><span class="idx">${i + 1}</span>${art(r.name)}<span class="namecell"><span class="name">${r.name}</span>${mark}</span><span class="muted">${r.set}</span><span class="muted">${r.no}</span><span class="fig">${money(r.today)}</span><span class="sug"><span class="fig">${money(r.sugg)}</span>${delta(r)}</span>${price}<span><button class="have" data-act="have" data-arg="${i}" title="Show these ${r.have} (C)">${r.have}</button></span></div>`;
+  if (h) price = '<span class="off">Off sale</span>';
+  else if (you) price = `<span><input class="price" data-key="price" data-row="${i}" value="${esc(v)}" placeholder="&#8629; ${r.sugg.toFixed(2)}" inputmode="decimal" aria-label="Your price for ${esc(r.name)}"></span>`;
+  else price = `<span class="num typed">${v ? '$' + esc(v) : ''}</span>`;
+  const tally = `<span class="tally" aria-hidden="true">${hidden.has('edges') ? '' : '<i></i>'.repeat(Math.min(r.have - (h ? 1 : 0), 40)) + (h ? '<i class="out"></i>' : '')}</span>`;
+  return `<div class="row"><span class="idx">${i + 1}</span>${art(r.name)}<span class="namecell"><span class="name">${r.name}</span>${mark}</span><span class="muted">${r.set}</span><span class="muted">${r.no}</span><span class="num">${money(r.today)}</span><span class="sug"><span class="num">${money(r.sugg)}</span><span class="delta ${p < 0 ? 'down' : ''}">${p > 0 ? '+' : ''}${p}%</span></span>${price}<button class="have" data-act="have" data-arg="${i}" title="Show these ${r.have} (C)" aria-label="${r.have} cards, show them">${r.have}</button>${you ? hand() : tally}</div>`;
 }
+const header = () => `<div class="cols"><span class="r">#</span><span></span><span><span class="title">${TOTAL} to price</span></span><span>Set</span><span>Number</span><span>Today</span><span>Suggested</span><span>Your price</span><span>Have &nbsp;${cap('C')}</span><span></span></div>`;
 
-/* ---------- the jobs as borrowed rows ---------- */
-const back = () => chip(`row ${S.cur + 1}`, 'close', { k: 'Esc', cls: 'end' });
-const bar = (hue, key, inner) => `<div class="bar" style="--hue:var(--${hue})"><span class="badge">${key}</span>${inner}${back()}</div>`;
-
-/* a job either hangs by the row (parts, each with a height) or takes the board as bands of tiles (whole) */
+/* ---------- the four jobs: {hue, key, line, body, ask} ---------- */
+const backChip = () => chip(`row ${S.cur + 1}`, 'close', { k: 'Esc', cls: 'end' });
 const JOBS = {
   orders() {
     const o = S.orders;
-    if (o.status === 'signin') {
-      return { hue: 'danger', bar: bar('danger', 'N', `<span class="what">Marketplace sign-in ran out.</span><span>Nothing was fetched.</span>${chip('Renew sign-in and fetch', 'renew', { k: '&#8629;', cls: 'primary' })}`), parts: [] };
-    }
-    const parts = [];
-    let inner;
-    if (o.status === 'run') inner = `<span class="what">Reading orders</span><span>since ${o.last}. You can keep working.</span>${chip('Stop', 'stop', { cls: 'primary' })}`;
-    else if (o.status === 'done') {
-      inner = `<span class="what"><b class="big-n">12</b> new &nbsp; <b class="big-n">3</b> changed</span><span>came 09:41, since ${o.last}</span>${chip('Fetch again', 'fetch', { k: 'N' })}`;
-      let at = 30;
-      const take = n => { const a = Array.from({ length: n }, (_, i) => poolName(at + i * 7)); at += 31; return a; };
-      parts.push({ h: 96, html: `<div class="band three">${CHANGED.map((c, i) => { const names = take(c[2]); return `<div class="ocell"><span class="txt"><b>Order ${c[0]}</b><span class="what2">${c[1]}</span><span><span class="muted">${c[2]} ${c[2] > 1 ? 'cards' : 'card'}</span> &nbsp; <b class="fig">${c[3]}</b></span></span>${names.map((n, k) => art(n, i === 0 && k === 1 ? 'cancelled' : '')).join('')}</div>`; }).join('')}</div>` });
-      [0, 6].forEach(from => parts.push({ h: 120, html: `<div class="band six">${NEW_ORDERS.slice(from, from + 6).map((x, i) => `<div class="onew"><span class="line"><b>58-${2061 + from + i}</b><span class="muted">${x[0]} ${x[0] > 1 ? 'cards' : 'card'}</span><span class="fig">$${x[1]}</span></span><span class="cardsrow">${take(x[0]).map(n => art(n)).join('')}</span></div>`).join('')}</div>` }));
-    } else {
-      inner = o.status === 'nothing' ? `<span class="what">Nothing new.</span><span>Checked at 09:41.</span>` : `<span class="what">Last fetched ${o.last}</span><span>Takes up to 1 min.</span>`;
-      inner += chip('Fetch', 'fetch', { k: '&#8629;', cls: 'primary' });
-      parts.push({ h: ROW, html: `<div class="jr">${['Since ' + o.last, '30 days', '2 years'].map((t, i) => chip(t, 'reach', { arg: i, pressed: o.reach === i })).join('')}<span style="width:24px"></span>${['Paid', 'To ship', 'Shipped', 'Cancelled'].map((t, i) => chip(t, 'kind', { arg: i, pressed: o.kinds[i] })).join('')}</div>` });
-      parts.push({ h: ROW * 2, html: `<div class="jr"><textarea class="text paste" data-key="paste" placeholder="Paste text copied from the marketplace" aria-label="Pasted order text">${esc(o.paste)}</textarea>${chip('Read it', 'readPaste')}</div>` });
-    }
-    return { hue: 'orders', bar: bar('orders', 'N', inner), parts };
-  },
-
-  box() {
-    const b = S.box, ns = sold(), nc = cards();
-    if (b.gone) return { hue: 'box', whole: true, bar: bar('box', 'B', `<span class="what">${esc(b.name)} is gone.</span>`), items: [], cols: 2, min: 118 };
-    const why = `${nc} cards are in it. Move its sections out first.`;
-    const inner = `<input class="text boxname" data-key="boxname" value="${esc(b.name)}" aria-label="Box name" title="Rename (R)">
-      <span><b class="fig">${nc}</b> cards</span><span><b class="fig">${ns}</b> sold</span>
-      ${chip('Add section', 'addSec', { k: 'A' })}
-      ${b.freed ? '<b>1.2 GB freed</b>' : chip('Free 1.2 GB', 'askFree', { k: 'F' })}
-      ${chip('Delete box', 'askGone', { k: 'X', off: nc ? why : '' })}${nc ? `<span class="why-note ${S.told ? 'on' : ''}">${why}</span>` : ''}`;
-    const items = b.sections.map((s, i) => {
-      const name = s.isNew ? `<input class="text" data-key="sec" data-sec="${i}" value="${esc(s.n)}" placeholder="Name the section" aria-label="Section name">` : `<b>${esc(s.n)}</b>`;
-      const shown = Math.min(10, s.cards);
-      const strip = S.moving === i
-        ? `<div class="dest"><span>${s.cards} cards go to</span>${BOXES.map((t, n) => chip(t, 'moveTo', { arg: n })).join('')}${chip('Cancel', 'escape', { k: 'Esc' })}</div>`
-        : `<div class="strip">${secCards(s, shown).map((n, k) => art(n, k < s.sold ? (b.freed ? 'sold nophoto' : 'sold') : '')).join('')}${s.cards > shown ? `<span class="more">+${s.cards - shown}</span>` : ''}${s.cards ? '' : '<span class="muted" style="align-self:center">No cards yet</span>'}</div>`;
-      return `<div class="sect"><div class="head"><span class="idx">${i + 1}</span>${name}<span><b class="fig">${s.cards}</b> cards</span>${s.sold ? `<span class="soldn">${s.sold} sold</span>` : ''}${s.cards ? chip('Move', 'move', { arg: i }) : chip('Remove', 'removeSec', { arg: i })}</div>${strip}</div>`;
-    });
-    let confirm = null;
-    if (S.confirm === 'photos') confirm = `<h2><em>1.2 GB</em>Delete 76 photos of these ${ns} sold cards. They cannot be brought back.</h2>
-      <div class="cost">${b.sections.flatMap(s => secCards(s, s.sold)).map(n => art(n)).join('')}</div>
-      <div class="acts">${chip('Delete 76 photos', 'doFree', { k: 'D', cls: 'danger' })}${chip('Keep them', 'keep', { k: '&#8629;' })}<span class="muted">Each card keeps its name, price and sale.</span></div>`;
-    if (S.confirm && S.confirm.move !== undefined) {
-      const s = b.sections[S.confirm.sec], to = BOXES[S.confirm.move];
-      confirm = `<h2><em>${s.cards}</em>cards of ${esc(s.n)} move to ${to} and get new places. This cannot be undone.</h2>
-      <div class="cost many">${secCards(s).map(n => art(n)).join('')}</div>
-      <div class="acts">${chip(`Move ${s.cards} cards`, 'doMove', { k: 'D', cls: 'danger' })}${chip('Leave them', 'keep', { k: '&#8629;' })}</div>`;
-    }
-    if (S.confirm === 'gone') confirm = `<h2><em>0</em>cards. The box ${esc(b.name)} is deleted for good.</h2><div class="acts">${chip('Delete box', 'doGone', { k: 'D', cls: 'danger' })}${chip('Keep it', 'keep', { k: '&#8629;' })}</div>`;
-    return { hue: 'box', whole: true, bar: bar('box', 'B', inner), items, cols: 2, min: 118, off: b.off, confirm };
-  },
-
-  behind() {
-    const r = LIST[subj()], all = behindList(), st = S.behind, total = r.have;
-    const full = copies(subj(), total), count = w => full.filter(c => c.why === w).length;
-    const chips = [];
-    [1, 2, 3].forEach(w => { if (count(w) && count(w) < total) chips.push(chip(`${WHY[w]} ${count(w)}`, 'filter', { arg: w, pressed: st.filter === w })); });
-    if (chips.length) chips.unshift(chip('All ' + total, 'filter', { arg: 0, pressed: st.filter === 0 }));
-    const what = `<span class="what">${total} ${total > 1 ? 'cards' : 'card'} of ${r.name}${S.subject === null ? '' : ', row ' + (S.subject + 1)}</span>`;
-    const items = all.map((c, n) => {
-      const p = printing(c);
-      return `<button class="tilejob ${n === st.sel ? 'sel' : ''}" data-act="go" data-arg="${n}" aria-label="${esc(`${c.box}, ${c.secName}, card ${c.pos}, ${WHY[c.why]}`)}">${art(picName(c))}<span class="facts2"><span class="num">${c.box}</span><span class="fig">${c.secName} ${c.pos}</span><span class="num ${c.why === 3 ? 'other' : ''}">${p.set} ${p.no}</span><span class="why w${c.why}">${WHY[c.why]}</span></span>${n === st.sel && st.detail === null ? '<span class="k enter">&#8629;</span>' : ''}</button>`;
-    });
-    if (!items.length) items.push(`<div class="tilejob" style="justify-content:center">No card stands there.${chip('Clear', 'clearFind')}</div>`);
-    let inner = what, detail = null;
-    if (st.detail !== null && all.length) {
-      const c = all[st.detail] || all[0], p = printing(c), start = Math.max(1, c.pos - 2);
-      const around = Array.from({ length: 5 }, (_, i) => start + i);
-      inner += `<span><b class="fig">${st.detail + 1}</b> of <b class="fig">${all.length}</b></span>${chip('Back to the ' + total, 'escape', { k: '&#8629;', cls: 'primary' })}`;
-      detail = `<div class="detail">${art(picName(c))}
-        <div class="place-facts"><b style="font-size:20px">${r.name}</b><span class="muted">${p.set} ${p.no}</span><span>${c.box}, ${c.secName}</span><span class="big">card ${c.pos}</span><span class="why w${c.why}">${WHY[c.why]}</span></div>
-        <div class="around"><span class="muted">Around it in ${c.secName}</span><div class="run">${around.map(p2 => `<figure class="${p2 === c.pos ? 'me' : ''}">${art(p2 === c.pos ? picName(c) : poolName(c.bx * 97 + c.sec * 13 + p2 + 5))}<figcaption>${p2}</figcaption></figure>`).join('')}</div></div></div>`;
-    } else {
-      inner += chips.join('') + (total > 8 ? `<input class="text" data-key="find" style="width:180px" value="${esc(st.q)}" placeholder="/ box or section" aria-label="Find by box or section">` : '');
-    }
-    return { hue: 'behind', whole: true, bar: bar('behind', 'C', inner), items, cols: 4, min: 112, off: st.off, detail, list: all };
-  },
-};
-
-/* ---------- borrowed rows: the board ---------- */
-function board() {
-  const cs = S.cur - S.top, job = S.job ? JOBS[S.job]() : null;
-  const used = new Array(ROWS).fill(false);
-  let head = COLS, out = '', extra = '';
-  const put = (top, h, cls, html, hue) => { out += `<div class="slot ${cls}" style="top:${top}px;height:${h}px${hue ? `;--hue:var(--${hue})` : ''}">${html}</div>`; };
-  const claim = (i, n) => { for (let k = i; k < i + n; k++) if (k >= 0 && k < ROWS) used[k] = true; };
-  const heads = at => { put(at * ROW, ROW, 'heads', COLS); claim(at, 1); };
-  put(cs * ROW, ROW, 'here', listRow(S.cur, true)); claim(cs, 1);
-
-  if (job && job.whole) {
-    head = `<div style="height:40px">${job.bar}</div>`;
-    /* the column names come down over his row; at the very top they go under it */
-    heads(cs > 0 ? cs - 1 : cs + 1);
-    const sub = S.job === 'behind' && S.subject !== null ? S.subject - S.top : -1;
-    if (sub >= 0 && sub < ROWS) { put(sub * ROW, ROW, 'subject', listRow(S.subject, false)); claim(sub, 1); }
-
-    const items = job.items, cols = job.cols;
-    if (job.detail) {
-      const below = ROWS - 1 - cs, start = below >= 8 ? cs + 1 : 0, len = below >= 8 ? below : cs - 1;
-      put(start * ROW, len * ROW, 'job', job.detail, job.hue); claim(start, len);
-    }
-    /* runs of free rows; each takes as many bands as fit */
-    const regionsNow = () => {
-      const free = [];
-      for (let i = 0; i < ROWS; i++) if (!used[i]) { const last = free[free.length - 1]; if (last && last.at + last.len === i) last.len++; else free.push({ at: i, len: 1 }); }
-      free.forEach(f => { f.n = Math.floor(f.len * ROW / job.min); });
-      return free.filter(f => f.n > 0);
-    };
-    let regions = regionsNow();
-    const long = !job.detail && items.length > regions.reduce((a, f) => a + f.n * cols, 0);
-    let strip = null;
-    if (long && S.job === 'behind') {
-      for (let i = ROWS - 1; i >= 0; i--) if (!used[i]) { strip = i; used[i] = true; break; }
-      regions = regionsNow();
-    }
-    const under = regions.filter(f => f.at > cs);
-    const fitsUnder = items.length <= under.reduce((a, f) => a + f.n * cols, 0);
-    const use = fitsUnder ? under : regions;
-    const cap = use.reduce((a, f) => a + f.n * cols, 0);
-    view = { cap: Math.max(cols, cap), cols };
-    let off = long ? (job.off || 0) : 0;
-    if (job.detail) off = cap ? Math.floor(S.behind.detail / cap) * cap : 0;
-    off = Math.max(0, Math.min(off, Math.max(0, Math.ceil((items.length - cap) / cols) * cols)));
-    const shown = items.slice(off, off + cap);
-    let k = 0;
-    for (const f of use) {
-      if (k >= shown.length) break;
-      const n = Math.min(f.n, Math.ceil((shown.length - k) / cols));
-      const rows = n === f.n ? f.len : Math.min(f.len, Math.ceil(n * (f.len * ROW / f.n) / ROW));
-      const h = rows * ROW / n;
-      for (let i = 0; i < n; i++, k += cols) put(f.at * ROW + i * h, h, 'job', `<div class="band ${cols === 4 ? 'four' : 'two'}">${shown.slice(k, k + cols).join('')}</div>`, job.hue);
-      claim(f.at, rows);
-    }
-    if (strip !== null) {
-      const list = job.list, from = off, to = Math.min(off + cap, list.length);
-      const segs = ALLBOXES.map((name, bx) => ({ name, bx, n: list.filter(c => c.bx === bx).length })).filter(s => s.n);
-      put(strip * ROW, ROW, 'job', `<div class="strip-jump"><span style="align-self:center;width:150px;white-space:nowrap"><b class="fig">${from + 1}</b> to <b class="fig">${to}</b> of <b class="fig">${list.length}</b></span>${segs.map(s => { const first = list.findIndex(c => c.bx === s.bx); const on = first < to && first + s.n > from; return `<button data-act="jump" data-arg="${s.bx}" style="flex:${s.n} 1 0" aria-current="${on}">${s.name} <b class="fig">${s.n}</b></button>`; }).join('')}</div>`, job.hue);
-    }
-    if (job.confirm) {
-      const below = ROWS - 1 - cs, at = below >= 8 ? cs + 1 : 0, len = below >= 8 ? below : cs - 1;
-      extra += `<div class="confirm" role="alertdialog" aria-label="Confirm" style="top:${at * ROW + 2}px;height:${len * ROW - 4}px">${job.confirm}</div>`;
-    }
-  } else if (job) {
-    const parts = [{ h: ROW, html: job.bar }, ...job.parts];
-    const need = Math.ceil(parts.reduce((a, p) => a + p.h, 0) / ROW);
-    if (need <= ROWS - 1 - cs) {
-      let y = (cs + 1) * ROW;
-      parts.forEach((p, i) => { const h = i === parts.length - 1 && i ? (cs + 1 + need) * ROW - y : p.h; put(y, h, 'job', p.html, job.hue); y += h; });
-      claim(cs + 1, need);
-    } else {
-      /* no room under: the job takes what is above, its bar where the column names were, and the names come down over his row */
-      head = `<div style="height:40px">${job.bar}</div>`;
-      heads(Math.max(0, cs - 1));
-      const room = (cs - 1) * ROW, total = job.parts.reduce((a, p) => a + p.h, 0);
-      let y = 0;
-      job.parts.forEach(p => { const h = p.h * Math.max(1, room / total); put(y, h, 'job', p.html, job.hue); y += h; });
-      claim(0, total ? cs - 1 : 0);
-    }
-  } else if (S.hold) {
-    const at = cs < ROWS - 1 ? cs + 1 : cs - 1;
-    const h = S.holds[S.cur];
-    const inner = S.hold === 'pick'
-      ? REASONS.map((t, n) => chip(t, 'reason', { arg: n, k: n + 1 })).join('') + chip('Cancel', 'escape', { k: 'Esc' })
-      : `<input class="text word" data-key="word" data-row="${S.cur}" value="${esc(h.word)}" placeholder="Add a word of your own" aria-label="A word of your own">${chip('Release', 'release', { k: 'R', kcls: 'rk' })}${chip('Done', 'done', { k: '&#8629;', cls: 'primary' })}`;
-    put(at * ROW, ROW, 'job', `<div class="jr holdrow">${inner}</div>`, 'hold'); claim(at, 1);
-  }
-
-  for (let i = 0; i < ROWS; i++) {
-    if (used[i]) continue;
-    const r = S.top + i;
-    if (r > 94) continue;
-    const tag = S.nudge && S.nudge.row === r ? `<button class="chip nudge" data-act="close" style="left:${S.nudge.x}px"><span class="k">Esc</span>close ${S.job === 'behind' ? 'Cards' : S.job === 'box' ? 'Box' : 'New orders'} first</button>` : '';
-    put(i * ROW, ROW, 'list', listRow(r, false) + tag);
-  }
-  return `<main class="board ${job ? 'busy' : ''}" id="pick-rows">${head}<div class="slots" id="slots">${out}${extra}</div></main>`;
-}
-
-/* ---------- card bench ---------- */
-function benchList() {
-  let out = '';
-  for (let i = S.top; i < S.top + ROWS; i++) {
-    const r = LIST[i], h = S.holds[i];
-    out += `<div class="row ${i === S.cur ? 'here' : ''}" data-act="choose" data-arg="${i}"><span class="idx">${i + 1}</span>${art(r.name)}<span class="name">${r.name}</span><span class="muted">${r.set}</span><span class="muted">${r.no.slice(0, 3)}</span><span class="fig">${money(r.today)}</span><span class="fig" style="font-weight:700">${h ? '<span class="held" style="height:20px;padding:0 6px;font-size:11px">Held</span>' : S.prices[i] ? '$' + esc(S.prices[i]) : money(r.sugg)}</span><span><button class="have" data-act="have" data-arg="${i}">${r.have}</button></span></div>`;
-  }
-  return `<section class="blist"><div class="cols"><span style="text-align:right">#</span><span></span><span>Name</span><span>Set</span><span>No.</span><span>Today</span><span>Price</span><span>Have</span></div>${out}</section>`;
-}
-function benchBody() {
-  const r = LIST[subj()], o = S.orders;
-  if (S.job === 'orders') {
-    if (o.status === 'signin') return { b: `<div class="bh"><h2>Marketplace sign-in ran out.</h2></div><div>Nothing was fetched.</div><button class="chip primary wide" data-act="renew"><span class="k">&#8629;</span>Renew sign-in and fetch</button>` };
-    if (o.status === 'run') return { b: `<div class="bh"><h2>Reading orders since ${o.last}</h2>${chip('Stop', 'stop', { cls: 'primary' })}</div>` };
+    if (o.status === 'signin') return { hue: 'danger', key: 'N', line: `<span class="what">Marketplace sign-in ran out.</span>${chip('Renew sign-in and fetch', 'renew', { k: '&#8629;', cls: 'go' })}` };
+    if (o.status === 'run') return { hue: 'orders', key: 'N', line: `<span class="what">Fetching orders since ${o.last}</span>${chip('Stop', 'stop', { k: 'S', cls: 'go' })}` };
     if (o.status === 'done') {
       let at = 30;
       const take = n => { const a = Array.from({ length: n }, (_, i) => poolName(at + i * 7)); at += 31; return a; };
-      CHANGED.forEach(c => take(c[2]));
-      return { b: `<div class="bh"><h2>12 new, 3 changed</h2>${chip('Fetch again', 'fetch', { k: 'N' })}</div>
-      <div class="olist">${CHANGED.map(c => `<div class="oline"><b>${c[0]}</b><b style="color:var(--orders)">${c[1]}</b><span class="fig">${c[3]}</span></div>`).join('')}</div>
-      <div class="ogrid">${NEW_ORDERS.map((x, i) => `<div class="onew"><span class="line"><b>58-${2061 + i}</b><span class="muted">${x[0]} ${x[0] > 1 ? 'cards' : 'card'}</span><span class="fig">$${x[1]}</span></span><span class="cardsrow">${take(x[0]).map(n => art(n)).join('')}</span></div>`).join('')}</div>` };
+      const changed = CHANGED.map((c, i) => `<div class="order chg"><span class="h"><b>${c[0]}</b><span class="tag">${c[1]}</span><span class="money">$${c[3]}</span></span><span class="pics">${take(c[2]).map((n, k) => art(n, i === 0 && k === 1 ? 'cx' : '')).join('')}</span></div>`).join('');
+      const added = NEW_ORDERS.map((x, i) => `<div class="order"><span class="h"><b>58-${2061 + i}</b><span class="money">$${x[1]}</span></span><span class="pics">${take(x[0]).map(n => art(n)).join('')}</span></div>`).join('');
+      return { hue: 'orders', key: 'N', line: `<span class="what"><span class="big">12</span> new &nbsp; <span class="big">3</span> changed</span><span>since ${o.last}</span>${chip('Fetch again', 'fetch', { k: 'N' })}`, body: `<div class="orders-grid">${changed}${added}</div>`, rows: 8 };
     }
-    return { b: `<div class="bh"><h2>${o.status === 'nothing' ? 'Nothing new.' : 'Last fetched ' + o.last}</h2></div>
-      <button class="chip primary wide" data-act="fetch"><span class="k">&#8629;</span>Fetch new orders</button>
-      <div class="bh">${['Since ' + o.last, '30 days', '2 years'].map((t, i) => chip(t, 'reach', { arg: i, pressed: o.reach === i })).join('')}</div>
-      <div class="bh">${['Paid', 'To ship', 'Shipped', 'Cancelled'].map((t, i) => chip(t, 'kind', { arg: i, pressed: o.kinds[i] })).join('')}</div>
-      <textarea class="text paste" style="flex:none;height:120px" data-key="paste" placeholder="Paste text copied from the marketplace" aria-label="Pasted order text">${esc(o.paste)}</textarea>` };
-  }
-  if (S.job === 'box') {
-    const j = JOBS.box(), b = S.box, nc = cards();
-    if (b.gone) return { b: `<div class="bh"><h2>${esc(b.name)} is gone.</h2></div>` };
-    const why = `${nc} cards are in it. Move its sections out first.`;
-    return { confirm: j.confirm, b: `<div class="bh"><input class="text boxname" style="font-weight:800;font-size:18px;height:34px;margin-inline-end:auto" data-key="boxname" value="${esc(b.name)}" aria-label="Box name"><span><b class="fig">${nc}</b> cards</span><span><b class="fig">${sold()}</b> sold</span></div>
-      <div class="bh">${chip('Add section', 'addSec', { k: 'A' })}${b.freed ? '<b>1.2 GB freed</b>' : chip('Free 1.2 GB', 'askFree', { k: 'F' })}${chip('Delete box', 'askGone', { k: 'X', off: nc ? why : '' })}${nc ? `<span class="why-note ${S.told ? 'on' : ''}">${why}</span>` : ''}</div>
-      <div class="pockets">${b.sections.map((s, i) => `<div class="pocket"><div class="fan">${secCards(s, 4).map(n => art(n)).join('')}</div>
-        <div class="foot">${s.isNew ? `<input class="text" data-key="sec" data-sec="${i}" value="${esc(s.n)}" placeholder="Name" aria-label="Section name" style="width:100%">` : `<b>${esc(s.n)}</b><b class="fig">${s.cards}</b>`}</div>
-        <div class="foot">${S.moving === i ? BOXES.map((t, n) => `<button class="chip" data-act="moveTo" data-arg="${n}" title="${t}">${t.split(' ')[0]}</button>`).join('') : `<span class="muted">${s.sold} sold</span>${s.cards ? chip('Move', 'move', { arg: i }) : chip('Remove', 'removeSec', { arg: i })}`}</div></div>`).join('')}</div>` };
-  }
-  if (S.job === 'behind') {
-    const all = behindList(), st = S.behind, total = r.have, full = copies(subj(), total);
-    view = { cap: 20, cols: 1 };
-    if (st.detail !== null) {
-      const c = all[st.detail] || all[0], p = printing(c);
-      return { b: `<div class="bh"><h2>${st.detail + 1} of ${all.length}</h2>${chip('Back to the ' + total, 'escape', { k: '&#8629;' })}</div><div class="desk">${art(picName(c))}<div class="facts"><h1>${r.name}</h1><div>${p.set} ${p.no}</div><div class="stat"><span>${c.box}, ${c.secName}</span><b>card ${c.pos}</b></div><div><span class="why w${c.why}">${WHY[c.why]}</span></div></div></div>` };
+    const line = `<span class="what slot-w">${o.status === 'nothing' ? 'Nothing new since ' + o.last : 'New orders'}</span>${chip('Fetch', 'fetch', { k: '&#8629;', cls: 'go' })}<span class="sep"></span><span class="seg">${['Since ' + o.last, '30 days', '2 years'].map((t, i) => chip(t, 'reach', { arg: i, pressed: o.reach === i })).join('')}</span><span class="sep"></span><span class="seg">${['Paid', 'To ship', 'Shipped', 'Cancelled'].map((t, i) => chip(t, 'kind', { arg: i, pressed: o.kinds[i] })).join('')}</span><span class="sep"></span>${chip('Paste', 'pasting', { k: 'P', pressed: o.pasting })}`;
+    const body = o.pasting ? `<textarea class="paste" data-key="paste" placeholder="Paste text copied from the marketplace" aria-label="Pasted order text">${esc(o.paste)}</textarea><span class="secline">${chip('Read it', 'readPaste')}</span>` : null;
+    return { hue: 'orders', key: 'N', line, body, rows: body ? 4 : 1 };
+  },
+
+  box() {
+    const b = S.box, ns = soldN(), nc = cardsN();
+    if (b.gone) return { hue: 'box', key: 'B', line: `<span class="what">${esc(b.name)} is deleted.</span>` };
+    const why = `${nc} cards are in it. Move them out first.`;
+    const line = `<input class="boxname" data-key="boxname" value="${esc(b.name)}" aria-label="Box name" title="Rename (R)"><span><span class="big">${nc}</span> cards</span><span><span class="big">${ns}</span> sold</span><span class="sep"></span>${chip('Add section', 'addSec', { k: 'A' })}${b.freed ? '<b class="freed">1.2 GB freed</b>' : chip('Free 1.2 GB', 'askFree', { k: 'F' })}${chip('Delete box', 'askGone', { k: 'X', off: nc ? why : '' })}${nc ? `<span class="why-note ${S.told ? 'on' : ''}">${why}</span>` : ''}`;
+    b.open = Math.max(0, Math.min(b.open, b.secs.length - 1));
+    const mine = copies(S.cur, LIST[S.cur].have).filter(c => c.bx === 0);
+    const tray = b.secs.map((s, i) => {
+      const sold = new Set(s.sold ? soldAt(s.id, s.sold, s.cards) : []);
+      const me = new Set(mine.filter(c => c.sec === s.id).map(c => c.pos - 1));
+      const edges = Array.from({ length: s.cards }, (_, k) => `<i class="${sold.has(k) ? (b.freed ? 'freed' : 'sold') : me.has(k) ? 'me' : ''}"></i>`).join('');
+      const tab = s.isNew
+        ? `<span class="tab"><input data-key="sec" data-sec="${i}" value="${esc(s.n)}" placeholder="Name" aria-label="Section name"></span>`
+        : `<button class="tab ${i === b.open ? 'on' : ''}" data-act="openSec" data-arg="${i}" aria-label="${esc(s.n)}, ${s.cards} cards, ${s.sold} sold" title="${s.sold} sold"><b>${esc(s.n)}</b><span class="n">${s.cards}</span></button>`;
+      return `<div class="sec" style="flex-grow:${Math.max(s.cards, 26)}">${tab}<div class="edges" aria-hidden="true" data-act="openSec" data-arg="${i}">${edges}</div></div>`;
+    }).join('');
+    const s = b.secs[b.open];
+    let secline = '', fan = '';
+    if (s) {
+      const per = 10, sold = new Set(s.sold ? soldAt(s.id, s.sold, s.cards) : []), from = Math.min(b.page * per, Math.max(0, s.cards - 1));
+      const meAt = new Set(mine.filter(c => c.sec === s.id).map(c => c.pos - 1));
+      secline = S.moving
+        ? `<b class="num">Move ${esc(s.n)} to</b>${BOXES.slice(1).map((t, n) => chip(t.name, 'moveTo', { arg: n + 1, k: n + 1 })).join('')}${chip('Cancel', 'escape', { k: 'Esc' })}`
+        : `<b class="num">${esc(s.n)}</b><span class="key"><i class="sw sold"></i>${s.sold} sold</span>${meAt.size ? `<span class="key"><i class="sw me"></i>${meAt.size} ${LIST[S.cur].name}</span>` : ''}${s.cards ? chip('Move to a box', 'move', { k: 'M' }) : chip('Remove', 'removeSec', { k: 'M' })}<span class="muted end">${s.cards ? `${from + 1} to ${Math.min(s.cards, from + per)} of ${s.cards}` : ''}</span>`;
+      const shown = Array.from({ length: Math.min(per, s.cards - from) }, (_, k) => {
+        const at = from + k, me = meAt.has(at), isSold = sold.has(at);
+        return art(me ? LIST[S.cur].name : poolName(firstOf(s) + at), (isSold ? (b.freed ? 'sold gone' : 'sold') : '') + (me ? ' me' : ''));
+      }).join('');
+      fan = s.cards ? shown + (s.cards > per ? `<button class="more" data-act="page" aria-label="Next ${per} cards">${from + per < s.cards ? '+' + (s.cards - from - per) : '&#8634;'}</button>` : '') : '<span class="empty muted">No cards yet</span>';
     }
-    const chips = [chip('All ' + total, 'filter', { arg: 0, pressed: st.filter === 0 })];
-    [1, 2, 3].forEach(w => { const n = full.filter(c => c.why === w).length; if (n && n < total) chips.push(chip(`${WHY[w]} ${n}`, 'filter', { arg: w, pressed: st.filter === w })); });
-    return { b: `<div class="bh">${chips.join('')}<input class="text" data-key="find" style="width:170px" value="${esc(st.q)}" placeholder="/ box or section" aria-label="Find by box or section"></div><div class="tiles">${all.map((c, i) => `<button class="tile" data-act="go" data-arg="${i}">${art(picName(c))}<b>${c.secName} ${c.pos}</b><span class="muted">${c.box}</span><span class="why w${c.why}">${WHY[c.why]}</span></button>`).join('')}</div>` };
-  }
-  /* rest: the pricing desk */
-  const h = S.holds[S.cur], v = S.prices[S.cur] || '';
-  const left = h ? `<div class="stamp">${art(r.name)}<span class="held">Held: ${REASONS[h.reason]}</span></div>` : art(r.name);
-  const lower = h
-    ? `<input class="text" style="height:36px" data-key="word" data-row="${S.cur}" value="${esc(h.word)}" placeholder="Add a word" aria-label="A word of your own"><button class="chip wide" data-act="release"><span class="k">R</span>Release</button>`
-    : `<input class="price" data-key="price" data-row="${S.cur}" value="${esc(v)}" placeholder="&#8629; ${r.sugg.toFixed(2)}" inputmode="decimal" aria-label="Your price">
-       ${S.hold === 'pick' ? `<div class="reasons">${REASONS.map((t, n) => chip(t, 'reason', { arg: n, k: n + 1 })).join('')}</div>` : `<button class="chip wide" data-act="hold"><span class="k">H</span>Hold back</button>`}`;
-  return { b: `<div class="desk">${left}<div class="facts"><h1>${r.name}</h1><div class="muted">${r.set} ${r.no}</div>
-    <div class="pair"><div class="stat"><span>Today</span><b>${money(r.today)}</b></div><div class="stat"><span>Suggested</span><b style="color:var(--up)">${money(r.sugg)}</b></div></div>
-    ${lower}
-    <button class="chip wide" data-act="behind"><span class="k">C</span>${r.have} cards</button></div></div>` };
+    const body = `<div class="tray">${tray}</div><div class="secline">${secline}</div><div class="fan">${fan}</div>`;
+    let ask = null;
+    if (S.confirm === 'photos') ask = `<h2><em>1.2 GB</em>76 photos of these ${ns} sold cards are deleted for good.</h2><div class="pics">${b.secs.flatMap(x => x.sold ? soldAt(x.id, x.sold, x.cards).map(k => art(poolName(firstOf(x) + k))) : []).join('')}</div><div class="acts">${chip('Delete 76 photos', 'doFree', { k: 'D', cls: 'no' })}${chip('Keep them', 'keep', { k: '&#8629;' })}<span class="muted">Names, prices and sales stay.</span></div>`;
+    else if (S.confirm === 'gone') ask = `<h2><em>0</em>cards. ${esc(b.name)} is deleted for good.</h2><div class="acts">${chip('Delete box', 'doGone', { k: 'D', cls: 'no' })}${chip('Keep it', 'keep', { k: '&#8629;' })}</div>`;
+    else if (S.confirm) ask = `<h2><em>${s.cards}</em>cards of ${esc(s.n)} move to ${BOXES[S.confirm.to].name} and get new places. No undo.</h2><div class="pics many">${Array.from({ length: s.cards }, (_, k) => art(poolName(firstOf(s) + k))).join('')}</div><div class="acts">${chip(`Move ${s.cards} cards`, 'doMove', { k: 'D', cls: 'no' })}${chip('Leave them', 'keep', { k: '&#8629;' })}</div>`;
+    return { hue: 'box', key: 'B', line, body, ask, rows: 8 };
+  },
+
+  cards() {
+    const r = LIST[subj()], st = S.cards, total = r.have, full = copies(subj(), total);
+    const list = cardList();
+    st.sel = Math.max(0, Math.min(st.sel, list.length - 1));
+    st.off = st.sel < st.off || st.sel >= st.off + 18 ? Math.floor(st.sel / 18) * 18 : st.off;
+    const count = w => full.filter(c => c.why === w).length;
+    const chips = [1, 2, 3].filter(w => count(w) && count(w) < total).map(w => chip(`${w === 1 ? 'This printing' : w === 2 ? 'Foil' : 'Older printing'} ${count(w)}`, 'filter', { arg: w, pressed: st.filter === w }));
+    if (chips.length) chips.unshift(chip('All ' + total, 'filter', { arg: 0, pressed: st.filter === 0 }));
+    let line = `<span class="what"><span class="big">${total}</span> &nbsp;${r.name}${S.about === null ? '' : ', row ' + (S.about + 1)}</span>`;
+    const sel = list[st.sel];
+    const printing = c => c.why === 3 ? OLDER : r;
+    const picName = c => r.name + (c.why === 3 ? ', ' + OLDER.set : '');
+    const page = st.one ? [] : list.slice(st.off, st.off + 18);
+    const shelves = BOXES.map((bx, i) => {
+      const here = list.filter(c => c.bx === i);
+      const win = page.filter(c => c.bx === i);
+      const lit = here.map(c => `<i class="${c === sel ? 'cur' : ''}" style="left:${(c.at / bx.size * 99.4).toFixed(2)}%"></i>`).join('');
+      const band = list.length > 18 && win.length ? `<span class="win" style="left:${(win[0].at / bx.size * 100).toFixed(2)}%;width:${((win[win.length - 1].at - win[0].at) / bx.size * 100).toFixed(2)}%"></span>` : '';
+      return `<button class="shelf" style="flex-grow:${bx.size}" data-act="jump" data-arg="${i}" aria-label="${bx.name}: ${here.length} of these cards"><span class="label"><span>${bx.name}</span><b>${here.length}</b></span><span class="strip" aria-hidden="true">${dividers(i)}${band}${lit}</span></button>`;
+    }).join('');
+    let body;
+    if (!sel) body = `<div class="shelves">${shelves}</div><span class="secline">No card stands there.${chip('Clear', 'clearFind')}</span>`;
+    else if (st.one) {
+      const p = printing(sel), name = BOXES[sel.bx].name, secName = BOXES[sel.bx].secs[sel.sec];
+      const start = Math.max(1, sel.pos - 3);
+      const why = sel.why === 1 ? 'This printing' : sel.why === 2 ? 'Foil' : 'Older printing';
+      line += `<span><b class="num">${st.sel + 1}</b> of <b class="num">${list.length}</b></span>${chip('All of them', 'escape', { k: '&#8629;', cls: 'go' })}`;
+      body = `<div class="shelves">${shelves}</div><div class="one">${art(picName(sel))}<div class="facts"><span class="num">${name}</span><span class="place">${secName}<br>card ${sel.pos}</span><span>${r.name}</span><span class="muted">${p.set} ${p.no}</span><b class="num">${why}</b></div><div class="run">${Array.from({ length: 7 }, (_, i) => start + i).map(n => `<figure class="${n === sel.pos ? 'me' : ''}">${art(n === sel.pos ? picName(sel) : poolName(sel.bx * 97 + sel.sec * 13 + n + 5))}<figcaption>${n}</figcaption></figure>`).join('')}</div></div>`;
+    } else {
+      line += chips.join('') + (total > 8 ? `<input data-key="find" style="width:168px" value="${esc(st.q)}" placeholder="/ box or section" aria-label="Find by box or section">` : '');
+      if (list.length > 18) line += `<span><b class="num">${st.off + 1} to ${Math.min(st.off + 18, list.length)}</b> of ${list.length}</span>`;
+      body = `<div class="shelves">${shelves}</div><div class="grid">${page.map((c, i) => { const n = st.off + i, p = printing(c); return `<button class="tile ${n === st.sel ? 'sel' : ''}" data-act="go" data-arg="${n}" aria-label="${esc(`${BOXES[c.bx].name}, ${BOXES[c.bx].secs[c.sec]}, card ${c.pos}, ${KIND[c.why]} printing`)}">${art(picName(c))}${c.why > 1 ? `<span class="kind k${c.why}">${KIND[c.why]}</span>` : ''}<b>${BOXES[c.bx].secs[c.sec]} ${c.pos}</b><span class="b">${BOXES[c.bx].name}</span><span class="set ${c.why === 3 ? 'other' : ''}">${p.set} ${p.no}</span></button>`; }).join('')}</div>`;
+    }
+    return { hue: 'cards', key: 'C', line, body, rows: 8 };
+  },
+
+  hold() {
+    const h = S.holds[S.cur];
+    const line = h
+      ? `<input class="word" data-key="word" data-row="${S.cur}" value="${esc(h.word)}" placeholder="Add a word of your own" aria-label="A word of your own" title="W">${chip('Done', 'done', { k: '&#8629;', cls: 'go' })}${chip('Release', 'release', { k: 'R', cls: 'rel' })}`
+      : `<span class="what">Hold</span>${REASONS.map((t, n) => chip(t, 'reason', { arg: n, k: n + 1 })).join('')}`;
+    return { hue: 'hold', key: 'H', line };
+  },
+};
+function dividers(b) {
+  const sizes = b === 0 ? SECTIONS.map(s => s[1]) : Array(9).fill(BOXES[b].size / 9);
+  let at = 0;
+  return sizes.slice(0, -1).map(n => { at += n; return `<u style="left:${(at / BOXES[b].size * 100).toFixed(2)}%"></u>`; }).join('');
 }
-function bench() {
-  const o = S.orders, job = S.job;
-  const hue = job === 'orders' ? (o.status === 'signin' ? 'danger' : 'orders') : job === 'box' ? 'box' : job === 'behind' ? 'behind' : (S.hold || S.holds[S.cur]) ? 'hold' : 'here';
-  const tab = (id, label, k, act, h) => `<button class="tab ${job === id ? 'on' : ''}" style="--hue:var(--${h})" data-act="${act}">${k ? `<span class="k">${k}</span>` : ''}${label}</button>`;
-  const body = benchBody();
-  return `<header class="top">${title()}${ordersKey()}${o.status === 'run' ? '<i class="runline"></i>' : ''}</header>
-  <div class="bench-wrap">${benchList()}<section class="bench" id="pick-bench" style="--hue:var(--${hue})">
-    <div class="tabs">${tab(null, 'Card', '', 'close', 'here')}${tab('box', 'Box', 'B', 'box', 'box')}${tab('behind', 'Cards', 'C', 'behind', 'behind')}${job ? chip(`row ${S.cur + 1}`, 'close', { k: 'Esc', cls: 'esc' }) : ''}</div>
-    <div class="bbody">${body.b}</div>
-    ${body.confirm ? `<div class="confirm" role="alertdialog" aria-label="Confirm">${body.confirm}</div>` : ''}
-  </section></div>`;
+function cardList() {
+  let all = copies(subj(), LIST[subj()].have);
+  if (S.cards.filter) all = all.filter(c => c.why === S.cards.filter);
+  const q = S.cards.q.trim().toLowerCase();
+  if (q) all = all.filter(c => (BOXES[c.bx].name + ' ' + BOXES[c.bx].secs[c.sec]).toLowerCase().includes(q));
+  return all;
+}
+
+/* ---------- render ---------- */
+function jobHtml(job, rows, cls, style) {
+  return `<section class="job ${cls} ${rows === 1 ? 'line' : ''}" style="--hue:var(--${job.hue});${style}" aria-label="Side job"><div class="bar"><span class="badge">${job.key}</span>${job.line}${concept === 'desk' && !S.job ? '' : backChip()}</div>${job.body ? `<div class="body">${job.body}${job.ask ? `<div class="ask" role="alertdialog" aria-label="Confirm">${job.ask}</div>` : ''}</div>` : ''}</section>`;
+}
+function screen() {
+  const desk = concept === 'desk';
+  let job = S.job ? JOBS[S.job]() : desk ? JOBS.cards() : null;
+  /* the desk never empties: a one-line job takes the desk's bar and your row's cards stay under it */
+  if (desk && !job.body) job = { ...job, body: JOBS.cards().body };
+  const n = desk ? 8 : 16;
+  if (desk) S.top = Math.max(0, Math.min(S.top, S.cur), S.cur - 7);
+  const slot = S.cur - S.top;
+  const about = S.job === 'cards' && S.about !== null ? S.about : -1;
+  let out = '';
+  for (let i = 0; i < n; i++) {
+    const r = S.top + i;
+    if (r >= TOTAL) break;
+    const you = r === S.cur;
+    const tag = S.nudge && S.nudge.row === r ? `<button class="nudge" data-act="close" style="left:${S.nudge.x}px">${cap('Esc')}closes this job first</button>` : '';
+    const hue = you && job && !desk ? `;--hue:var(--${job.hue})` : '';
+    out += `<div class="slot ${you ? 'you' : ''} ${r === about ? 'about' : ''}" data-row="${r}" style="top:${i * ROW}px${hue}">${listRow(r, you)}${tag}</div>`;
+  }
+  if (job && !desk) {
+    /* one place: under his row; over it only when too few rows are under it */
+    const rows = job.rows || 1, up = slot + rows > n - 1;
+    out += jobHtml(job, rows, up ? 'up' : '', `top:${(up ? slot - rows : slot + 1) * ROW}px;height:${rows * ROW}px`);
+  }
+  return `<main class="app" id="pick-${concept}">${header()}<div class="slots ${desk ? 'desked' : ''}">${out}</div>${desk ? jobHtml(job, 8, 'desk', '') : ''}</main>`;
 }
 
 /* ---------- mockup frame ---------- */
-const NAMES = { rows: 'Borrowed rows', bench: 'Card bench' };
+const NAMES = { rows: 'Under your row', desk: 'Desk below' };
 const STATES = ['rest', 'orders', 'fetching', 'arrived', 'came', 'nothing', 'signin', 'box', 'move', 'cost', 'behind', 'detail', 'long', 'holding', 'hold'];
 const theme = () => document.documentElement.dataset.theme;
 const link = (c, s, t) => `#c=${c}&s=${s}&t=${t}`;
 function mockBar() {
-  return `<b>Sample</b><span>No figure is real. Directed: finish the blind page.</span>
+  return `<b>Sample</b><span>No figure is real. Blind.</span>
   ${Object.keys(NAMES).filter(c => !hidden.has(c)).map(c => `<span class="opt"><a class="${concept === c ? 'on' : ''}" href="${link(c, stateName, theme())}">${NAMES[c]}</a><button data-hide="${c}" aria-label="Hide ${NAMES[c]}">&#215;</button></span>`).join('')}
+  ${hidden.has('edges') ? '' : '<span class="opt"><button data-hide="edges">Copy edges &#215;</button></span>'}
   <span class="states">${STATES.map(s => `<a class="${s === stateName ? 'on' : ''}" href="${link(concept, s, theme())}">${s}</a>`).join('')}</span>
-  <span class="right"><a href="${link(concept, stateName, theme() === 'dark' ? 'light' : 'dark')}">${theme() === 'dark' ? 'Light' : 'Dark'}</a></span>`;
+  <a class="right" href="${link(concept, stateName, theme() === 'dark' ? 'light' : 'dark')}">${theme() === 'dark' ? 'Light' : 'Dark'}</a>`;
 }
-
-/* ---------- render ---------- */
 function render() {
   const a = document.activeElement;
-  const keep = S.keepFocus || (a && a.dataset && a.dataset.key ? { key: a.dataset.key, at: a.selectionStart } : null);
-  S.keepFocus = null;
-  $('#app').innerHTML = concept === 'rows' ? topRows() + board() : bench();
+  const keep = S.keep || (a && a.dataset && a.dataset.key ? { key: a.dataset.key, at: a.selectionStart } : null);
+  S.keep = null;
+  $('#app').innerHTML = screen();
   $('#mock').innerHTML = mockBar();
+  const said = { run: 'Fetching orders', done: '12 new, 3 changed', nothing: 'Nothing new', signin: 'Sign-in ran out' }[S.orders.status] || '';
+  if ($('#live').textContent !== said) $('#live').textContent = said;
   if (keep) {
     const el = $(`[data-key="${keep.key}"]`);
     if (el) { el.focus({ preventScroll: true }); if (keep.at != null) el.setSelectionRange(keep.at, keep.at); }
@@ -725,17 +535,33 @@ function render() {
 
 /* ---------- acts ---------- */
 const blur = () => { if (document.activeElement) document.activeElement.blur(); };
-function move(d) {
-  S.cur = Math.max(0, Math.min(94, S.cur + d));
+function walk(d) {
+  S.cur = Math.max(0, Math.min(TOTAL - 1, S.cur + d));
   if (S.cur < S.top) S.top = S.cur;
-  if (S.cur > S.top + ROWS - 1) S.top = S.cur - ROWS + 1;
-  S.saved = null;
+  /* his row stays in the top half while he walks, so a job has its room under it */
+  if (S.cur > S.top + 7) S.top = Math.min(TOTAL - 16, S.cur - 7);
+  if (S.cur > S.top + 15) S.top = S.cur - 15;
 }
-function choose(i) { if (i !== S.cur) { S.cur = i; S.hold = null; S.saved = null; S.behind = { filter: 0, off: 0, sel: 0, detail: null, q: S.behind.q }; } }
+function choose(i) { if (i !== S.cur) { S.cur = i; Object.assign(S.cards, { filter: 0, sel: 0, off: 0, one: false }); } }
+function close() { S.job = null; S.confirm = null; S.moving = false; S.told = false; S.nudge = null; S.about = null; S.cards.one = false; }
+function leave() { close(); S.keep = { key: 'price' }; }
+function open(j) { close(); S.job = j; blur(); }
+function openCards(row) {
+  open('cards');
+  S.about = row === S.cur ? null : row;
+  Object.assign(S.cards, { filter: 0, sel: 0, off: 0, one: false });
+}
+function openBox() {
+  open('box');
+  const mine = copies(S.cur, LIST[S.cur].have).find(c => c.bx === 0);
+  const i = mine ? S.box.secs.findIndex(s => s.id === mine.sec) : -1;
+  S.box.open = Math.max(0, i);
+  S.box.page = i < 0 ? 0 : Math.floor((mine.pos - 1) / 10);
+}
 function startFetch() {
   clearInterval(timer);
-  S.orders.status = 'run'; S.orders.secs = 0; S.orders.seen = false;
-  if (S.job === 'orders') S.job = null;
+  Object.assign(S.orders, { status: 'run', secs: 0, seen: false, pasting: false });
+  if (S.job === 'orders') leave();
   const st = S;
   timer = setInterval(() => {
     if (st !== S || S.orders.status !== 'run') return clearInterval(timer);
@@ -745,75 +571,58 @@ function startFetch() {
     if (S.orders.secs >= 6) { clearInterval(timer); S.orders.status = 'done'; S.orders.seen = S.job === 'orders'; render(); }
   }, 1000);
 }
-/* keep the picked card on screen, moving by whole bands */
-function follow() {
-  const st = S.behind, { cap, cols } = view;
-  if (st.sel < st.off) st.off = Math.floor(st.sel / cols) * cols;
-  if (st.sel >= st.off + cap) st.off = (Math.floor(st.sel / cols) + 1) * cols - cap;
-}
-function scrollBehind(bands) {
-  const n = behindList().length, st = S.behind, { cap, cols } = view;
-  st.off = Math.max(0, Math.min(Math.max(0, Math.ceil((n - cap) / cols) * cols), st.off + bands * cols));
-  st.sel = Math.max(st.off, Math.min(st.sel, st.off + cap - 1, n - 1));
-}
-function close() {
-  S.job = null; S.confirm = null; S.moving = null; S.hold = null; S.told = false; S.nudge = null; S.subject = null;
-}
-const open = j => { close(); S.job = j; S.saved = null; blur(); };
-const leave = () => { close(); S.keepFocus = { key: 'price' }; };
 function escape() {
   S.nudge = null;
-  if (S.confirm) { S.confirm = null; S.moving = null; }
-  else if (S.hold) leave();
-  else if (S.moving !== null) S.moving = null;
-  else if (S.job === 'behind' && S.behind.detail !== null) S.behind.detail = null;
+  if (S.confirm) { S.confirm = null; S.moving = false; }
+  else if (S.moving) S.moving = false;
+  else if (S.cards.one) S.cards.one = false;
   else leave();
-}
-function openBehind(row) {
-  open('behind');
-  S.subject = row === S.cur ? null : row;
-  S.behind = { filter: 0, off: 0, sel: 0, detail: null, q: '' };
 }
 const ACT = {
   fetch: () => startFetch(),
+  renew: () => startFetch(),
   stop: () => { clearInterval(timer); S.orders.status = 'idle'; },
-  renew: () => { startFetch(); },
-  ordersOpen: () => { if (S.job === 'orders') leave(); else { open('orders'); if (S.orders.status === 'done') S.orders.seen = true; } },
-  readPaste: () => { if (S.orders.paste.trim()) { S.orders.paste = ''; S.orders.status = 'done'; S.orders.seen = true; } },
+  ordersOpen: () => { if (S.job === 'orders') return leave(); open('orders'); if (S.orders.status === 'done') S.orders.seen = true; },
+  pasting: () => { S.orders.pasting = !S.orders.pasting; if (S.orders.pasting) S.keep = { key: 'paste' }; },
+  readPaste: () => { if (S.orders.paste.trim()) Object.assign(S.orders, { paste: '', pasting: false, status: 'done', seen: true }); },
   reach: n => { S.orders.reach = n; },
   kind: n => { S.orders.kinds[n] = !S.orders.kinds[n]; },
-  box: () => { if (S.job === 'box') leave(); else open('box'); },
-  behind: () => { if (S.job === 'behind') leave(); else openBehind(S.cur); },
-  have: i => { if (concept === 'bench') { choose(i); openBehind(i); } else openBehind(i); },
-  choose: i => choose(i),
-  /* H never releases: on a held card it opens the card's hold row, and Release is its own press */
-  hold: () => { if (S.hold) return leave(); const held = !!S.holds[S.cur]; close(); S.hold = held ? 'word' : 'pick'; blur(); },
+  box: () => { if (S.job === 'box') leave(); else openBox(); },
+  openSec: i => { S.box.open = i; S.box.page = 0; S.moving = false; },
+  page: () => { const s = S.box.secs[S.box.open]; S.box.page = (S.box.page + 1) * 10 < s.cards ? S.box.page + 1 : 0; },
+  have: i => { if (concept === 'desk') { choose(i); openCards(i); } else openCards(i); },
+  cardsKey: () => { if (S.job === 'cards') leave(); else openCards(S.cur); },
+  hold: () => { if (S.job === 'hold') return leave(); open('hold'); },
+  reason: n => { S.holds[S.cur] = { reason: n, word: S.words[S.cur] || '' }; S.keep = { key: 'word' }; },
   release: () => { if (!S.holds[S.cur]) return; S.words[S.cur] = S.holds[S.cur].word; delete S.holds[S.cur]; leave(); },
   done: () => leave(),
-  reason: n => { S.holds[S.cur] = { reason: n, word: S.words[S.cur] || '' }; S.hold = 'word'; S.keepFocus = { key: 'word' }; },
-  close: leave, escape,
-  addSec: () => { S.box.sections.push({ n: '', cards: 0, sold: 0, from: 412, isNew: true }); S.keepFocus = { key: 'sec' }; },
-  removeSec: i => { if (!S.box.sections[i].cards) S.box.sections.splice(i, 1); },
-  askFree: () => { if (!S.box.freed) S.confirm = 'photos'; },
-  askGone: () => { if (!cards()) S.confirm = 'gone'; },
+  close: leave,
+  escape,
+  addSec: () => { S.box.secs.push({ n: '', cards: 0, sold: 0, id: 9, isNew: true }); S.box.open = S.box.secs.length - 1; S.box.page = 0; S.keep = { key: 'sec' }; },
+  removeSec: () => { if (!S.box.secs[S.box.open].cards) S.box.secs.splice(S.box.open, 1); },
+  askFree: () => { if (!S.box.freed) { S.confirm = 'photos'; blur(); } },
+  askGone: () => { if (!cardsN()) { S.confirm = 'gone'; blur(); } },
   doFree: () => { S.box.freed = true; S.confirm = null; },
   doGone: () => { S.box.gone = true; S.confirm = null; },
-  keep: () => { S.confirm = null; S.moving = null; },
-  move: i => { S.moving = i; },
-  moveTo: n => { S.confirm = { sec: S.moving, move: n }; },
-  doMove: () => { S.box.sections.splice(S.confirm.sec, 1); S.confirm = null; S.moving = null; },
-  filter: n => { S.behind.filter = n; S.behind.off = 0; S.behind.sel = 0; },
-  clearFind: () => { S.behind.q = ''; S.behind.filter = 0; },
-  go: n => { S.behind.sel = n; S.behind.detail = n; },
-  jump: b => { const i = behindList().findIndex(c => c.bx === b); if (i < 0) return; S.behind.off = Math.floor(i / view.cols) * view.cols; S.behind.sel = i; },
+  keep: () => { S.confirm = null; S.moving = false; },
+  move: () => { S.moving = true; },
+  moveTo: n => { S.confirm = { to: n }; blur(); },
+  doMove: () => { S.box.secs.splice(S.box.open, 1); S.confirm = null; S.moving = false; S.box.page = 0; },
+  filter: n => Object.assign(S.cards, { filter: n, sel: 0, off: 0 }),
+  clearFind: () => Object.assign(S.cards, { q: '', filter: 0, sel: 0, off: 0 }),
+  go: n => { S.cards.sel = n; S.cards.one = true; },
+  jump: b => { const i = cardList().findIndex(c => c.bx === b); if (i >= 0) Object.assign(S.cards, { sel: i, off: Math.floor(i / 18) * 18 }); },
 };
-function act(name, arg) { S.nudge = null; ACT[name](arg); render(); }
+const ANSWERS = ['doFree', 'doGone', 'doMove', 'keep', 'escape', 'close'];
+/* while a question about a lasting act stands, only its two answers and the way out work */
+function act(name, arg) { if (S.confirm && !ANSWERS.includes(name)) return; S.nudge = null; ACT[name](arg); render(); }
 
 document.addEventListener('click', e => {
   const hide = e.target.closest('[data-hide]');
   if (hide) {
     hidden.add(hide.dataset.hide);
     const left = Object.keys(NAMES).find(c => !hidden.has(c));
+    if (!left) hidden.delete(hide.dataset.hide);
     if (left && concept === hide.dataset.hide) concept = left;
     render(); return;
   }
@@ -822,40 +631,40 @@ document.addEventListener('click', e => {
     if (el.getAttribute('aria-disabled') === 'true') { S.told = true; render(); return; }
     act(el.dataset.act, el.dataset.arg === undefined ? undefined : Number(el.dataset.arg)); return;
   }
-  const row = e.target.closest('.board .slot.list');
-  if (row && !e.target.closest('input')) {
-    const i = S.top + Math.round(parseFloat(row.style.top) / ROW);
-    /* under an open job the press says how to get the list back; it never moves his row */
-    if (S.job) S.nudge = { row: i, x: Math.max(100, Math.min(1200, e.clientX - row.getBoundingClientRect().left - 60)) };
+  const row = e.target.closest('.slot');
+  if (row && !e.target.closest('input') && !row.classList.contains('you')) {
+    const i = Number(row.dataset.row);
+    /* under an open job a press on another row says how to get free; it never moves his row */
+    if (S.job && concept === 'rows') S.nudge = { row: i, x: Math.max(90, Math.min(1180, e.clientX - row.getBoundingClientRect().left - 60)) };
     else choose(i);
     render();
   }
 });
-
 document.addEventListener('input', e => {
   const t = e.target, k = t.dataset.key;
-  if (k === 'price') { S.prices[t.dataset.row] = t.value; S.saved = null; }
-  if (k === 'word' && S.holds[t.dataset.row]) S.holds[t.dataset.row].word = t.value;
+  if (k === 'price') S.prices[t.dataset.row] = t.value;
+  if (k === 'word' && S.holds[t.dataset.row]) { S.holds[t.dataset.row].word = t.value; const el = $('.slot.you .held span'); if (el) el.textContent = t.value; }
   if (k === 'paste') S.orders.paste = t.value;
-  if (k === 'boxname') { S.box.name = t.value; if (t.value.trim()) S.box.named = t.value; }
-  if (k === 'sec') S.box.sections[t.dataset.sec].n = t.value;
-  if (k === 'find') { S.behind.q = t.value; S.behind.off = 0; S.behind.sel = 0; render(); }
+  if (k === 'boxname') { S.box.name = t.value; if (t.value.trim()) S.box.good = t.value; }
+  if (k === 'sec') S.box.secs[t.dataset.sec].n = t.value;
+  if (k === 'find') { Object.assign(S.cards, { q: t.value, sel: 0, off: 0 }); render(); }
 });
-
 document.addEventListener('focusout', e => {
-  if (e.target.dataset && e.target.dataset.key === 'boxname' && !e.target.value.trim()) e.target.value = S.box.name = S.box.named || 'Duskwater rares';
+  if (e.target.dataset && e.target.dataset.key === 'boxname' && !e.target.value.trim()) e.target.value = S.box.name = S.box.good;
 });
-
 document.addEventListener('wheel', e => {
-  if (concept === 'rows' && e.target.closest('#slots')) {
-    e.preventDefault();
-    const d = Math.sign(e.deltaY) * Math.max(1, Math.round(Math.abs(e.deltaY) / ROW));
-    if (S.job === 'behind' && S.behind.detail === null) { scrollBehind(Math.sign(d)); render(); }
-    else if (!busy()) {
-      S.top = Math.max(0, Math.min(95 - ROWS, S.top + d));
-      S.cur = Math.max(S.top, Math.min(S.top + ROWS - 1, S.cur));
-      render();
-    }
+  if (!e.target.closest('.slots, .job')) return;
+  const inJob = e.target.closest('.job');
+  if (e.target.closest('textarea')) return;
+  e.preventDefault();
+  const d = Math.sign(e.deltaY);
+  if (!d) return;
+  if (inJob && inJob.querySelector('.grid')) { S.cards.sel = Math.max(0, Math.min(cardList().length - 1, S.cards.off + d * 18)); render(); return; }
+  if (!inJob && !S.job) {
+    S.top = Math.max(0, Math.min(TOTAL - 16, S.top + d));
+    const n = concept === 'desk' ? 8 : 16;
+    S.cur = Math.max(S.top, Math.min(S.top + n - 1, S.cur));
+    render();
   }
 }, { passive: false });
 
@@ -866,23 +675,19 @@ document.addEventListener('keydown', e => {
   if (typing) {
     const k = t.dataset.key;
     if (k === 'price') {
-      /* while a job is open his row stays his row: the price is saved and nothing moves */
-      if (key === 'ArrowDown' || key === 'ArrowUp') {
-        if (!busy()) { e.preventDefault(); move(key === 'ArrowDown' ? 1 : -1); S.keepFocus = { key: 'price' }; render(); }
-        else if (S.job === 'behind') { e.preventDefault(); t.blur(); command(key, false); }
-      } else if (key === 'Enter') {
+      if ((key === 'ArrowDown' || key === 'ArrowUp') && !S.job) { e.preventDefault(); walk(key === 'ArrowDown' ? 1 : -1); S.keep = { key: 'price' }; render(); }
+      else if (key === 'Enter') {
         e.preventDefault();
         if (!t.value) S.prices[S.cur] = LIST[S.cur].sugg.toFixed(2);
-        if (!busy()) { move(1); S.keepFocus = { key: 'price' }; } else { S.saved = S.cur; t.blur(); }
+        if (!S.job) { walk(1); S.keep = { key: 'price' }; } else t.blur();
         render();
-      } else if (/^[a-z]$/i.test(key)) { e.preventDefault(); t.blur(); command(key, e.shiftKey); }
+      } else if (/^[a-z/]$/i.test(key) || (S.job && key.startsWith('Arrow'))) { e.preventDefault(); t.blur(); command(key, e.shiftKey); }
     } else if (key === 'Enter' && k !== 'paste') { e.preventDefault(); t.blur(); if (k === 'word') act('done'); else render(); }
     return;
   }
   if (key === 'Enter' && t.matches('button, a')) return;
   if (command(key, e.shiftKey)) e.preventDefault();
 });
-
 function command(key, shift) {
   const k = key.toLowerCase();
   if (S.confirm) {
@@ -890,41 +695,47 @@ function command(key, shift) {
     else if (key === 'Enter') act('keep');
     return true;
   }
-  if (S.hold === 'pick' && /^[1-4]$/.test(key)) { act('reason', Number(key) - 1); return true; }
-  if (S.hold === 'word' && k === 'r') { act('release'); return true; }
-  if (S.hold === 'word' && key === 'Enter') { act('done'); return true; }
+  if (S.job === 'hold' && !S.holds[S.cur] && /^[1-4]$/.test(key)) { act('reason', Number(key) - 1); return true; }
+  if (S.job === 'hold' && S.holds[S.cur] && k === 'r') { act('release'); return true; }
+  if (S.job === 'hold' && S.holds[S.cur] && k === 'w') { const el = $('[data-key="word"]'); if (el) el.focus(); return true; }
+  if (S.job === 'hold' && S.holds[S.cur] && key === 'Enter') { act('done'); return true; }
+  if (S.job === 'box' && S.moving && /^[1-3]$/.test(key)) { act('moveTo', Number(key)); return true; }
   if (k === 'n') {
-    if (shift) act('ordersOpen');
-    else if (S.orders.status === 'done' && !S.orders.seen) act('ordersOpen');
-    else if (S.orders.status === 'signin') act('renew');
-    else act('fetch');
+    const o = S.orders;
+    if (shift || o.status === 'run' || (o.status === 'done' && !o.seen)) act('ordersOpen');
+    else act(o.status === 'signin' ? 'renew' : 'fetch');
     return true;
   }
   if (k === 'b') { act('box'); return true; }
-  if (k === 'c') { act('behind'); return true; }
+  if (k === 'c') { act('cardsKey'); return true; }
   if (k === 'h') { act('hold'); return true; }
-  if (S.job === 'orders' && key === 'Enter') { act(S.orders.status === 'signin' ? 'renew' : 'fetch'); return true; }
+  if (S.job === 'orders') {
+    if (key === 'Enter') { act(S.orders.status === 'signin' ? 'renew' : 'fetch'); return true; }
+    if (k === 's' && S.orders.status === 'run') { act('stop'); return true; }
+    if (k === 'p') { act('pasting'); return true; }
+  }
+  if (k === 's' && S.orders.status === 'run') { act('stop'); return true; }
   if (S.job === 'box') {
+    const n = S.box.secs.length;
     if (k === 'a') { act('addSec'); return true; }
     if (k === 'f') { act('askFree'); return true; }
-    if (k === 'x') { if (cards()) { S.told = true; render(); } else act('askGone'); return true; }
+    if (k === 'm' && S.box.secs[S.box.open]) { act(S.box.secs[S.box.open].cards ? 'move' : 'removeSec'); return true; }
+    if (k === 'x') { if (cardsN()) { S.told = true; render(); } else act('askGone'); return true; }
     if (k === 'r') { const el = $('[data-key="boxname"]'); if (el) { el.focus(); el.select(); } return true; }
+    if (key === 'ArrowRight' || key === 'ArrowLeft') { act('openSec', (S.box.open + (key === 'ArrowRight' ? 1 : n - 1)) % n); return true; }
+    if (key === 'ArrowDown') { if (S.box.secs[S.box.open].cards > 10) act('page'); return true; }
   }
-  if (S.job === 'behind') {
-    const n = behindList().length, st = S.behind;
+  if (S.job === 'cards') {
+    const n = cardList().length, st = S.cards;
     if (key === '/') { const el = $('[data-key="find"]'); if (el) el.focus(); return true; }
-    if (key === 'Enter') { if (st.detail === null) act('go', st.sel); else act('escape'); return true; }
-    const step = { ArrowRight: 1, ArrowLeft: -1, j: 1, k: -1, ArrowDown: view.cols, ArrowUp: -view.cols, PageDown: view.cap, PageUp: -view.cap }[key];
-    if (step) {
-      st.sel = Math.max(0, Math.min(n - 1, st.sel + step));
-      if (st.detail !== null) st.detail = st.sel; else follow();
-      render(); return true;
-    }
+    if (key === 'Enter') { if (st.one) act('escape'); else act('go', st.sel); return true; }
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: st.one ? 1 : 9, ArrowUp: st.one ? -1 : -9, PageDown: 18, PageUp: -18 }[key];
+    if (step) { st.sel = Math.max(0, Math.min(n - 1, st.sel + step)); render(); return true; }
     return false;
   }
-  if (!busy()) {
-    if (key === 'ArrowDown' || k === 'j') { move(1); render(); return true; }
-    if (key === 'ArrowUp' || k === 'k') { move(-1); render(); return true; }
+  if (!S.job) {
+    if (key === 'ArrowDown' || k === 'j') { walk(1); render(); return true; }
+    if (key === 'ArrowUp' || k === 'k') { walk(-1); render(); return true; }
     if (key === 'Enter') { const el = $('[data-key="price"]'); if (el) el.focus(); return true; }
   }
   return false;
@@ -935,22 +746,22 @@ function preset(s) {
   clearInterval(timer);
   S = fresh();
   LIST[13].have = s === 'long' ? 300 : 17;
-  const worked = () => { S.cur = 15; S.prices = { 13: '6.25', 14: LIST[14].sugg.toFixed(2) }; };
+  const walked = () => { S.cur = 15; S.top = 8; S.prices = { 13: '6.25', 14: LIST[14].sugg.toFixed(2) }; };
   const p = {
     orders: () => { S.job = 'orders'; },
-    fetching: () => { worked(); S.orders.status = 'run'; S.orders.secs = 18; },
-    arrived: () => { worked(); S.orders.status = 'done'; },
-    came: () => { worked(); S.orders.status = 'done'; S.orders.seen = true; S.job = 'orders'; },
+    fetching: () => { walked(); S.orders.status = 'run'; S.orders.secs = 18; },
+    arrived: () => { walked(); S.orders.status = 'done'; },
+    came: () => { S.orders.status = 'done'; S.orders.seen = true; S.job = 'orders'; },
     nothing: () => { S.orders.status = 'nothing'; S.orders.last = '09:41'; S.job = 'orders'; },
     signin: () => { S.orders.status = 'signin'; S.job = 'orders'; },
-    box: () => { S.job = 'box'; },
-    move: () => { S.job = 'box'; S.moving = 3; },
-    cost: () => { S.job = 'box'; S.confirm = 'photos'; },
-    behind: () => { S.job = 'behind'; },
-    detail: () => { S.job = 'behind'; S.behind.sel = 4; S.behind.detail = 4; },
-    long: () => { S.job = 'behind'; },
-    holding: () => { S.hold = 'pick'; },
-    hold: () => { S.holds[13] = { reason: 0, word: '' }; S.hold = 'word'; S.keepFocus = { key: 'word' }; },
+    box: () => { openBox(); },
+    move: () => { openBox(); S.box.open = 3; S.box.page = 0; S.moving = true; },
+    cost: () => { openBox(); S.confirm = 'photos'; },
+    behind: () => { openCards(13); },
+    detail: () => { openCards(13); S.cards.sel = 6; S.cards.one = true; },
+    long: () => { openCards(13); },
+    holding: () => { S.job = 'hold'; },
+    hold: () => { S.holds[13] = { reason: 0, word: '' }; S.job = 'hold'; S.keep = { key: 'word' }; },
   };
   if (p[s]) p[s]();
 }
