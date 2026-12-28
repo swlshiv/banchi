@@ -646,23 +646,27 @@ button.lrow:hover { background: var(--bn-hover); }
 .stats .num { font-size: var(--bn-fs-xl); }
 .dot { align-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--bn-live); }
 .copies { display: flex; flex-direction: column; gap: var(--g); min-width: 0; }
-.copies > ul { display: flex; flex-direction: column; gap: var(--g); }
+#copies { position: relative; display: flex; flex-direction: column; gap: var(--g); overflow-y: auto; scrollbar-width: none; }
 .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'place act' 'nb nb' 'where where'; align-items: center; column-gap: var(--bn-3); row-gap: var(--g); padding: var(--bn-3) var(--bn-4) var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
-.place { grid-area: place; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--bn-4); min-width: 0; font-size: var(--bn-fs-xl); font-weight: 600; line-height: 1; }
+.place { grid-area: place; display: flex; flex-wrap: nowrap; overflow: hidden; padding-top: 2px; align-items: baseline; column-gap: var(--bn-4); min-width: 0; font-size: var(--bn-fs-xl); font-weight: 600; line-height: 1; }
 .place > span { white-space: nowrap; }
-.place b { font-family: var(--bn-font-display); font-size: var(--bn-fs-5xl); font-weight: var(--bn-w-display); line-height: 0.92; letter-spacing: var(--bn-tracking-tight); font-variant-numeric: lining-nums; }
-.place small { font-size: var(--bn-fs-xl); color: var(--bn-ink-3); }
+.place b { font-family: var(--bn-font-display); font-size: 2.67em; font-weight: var(--bn-w-display); line-height: 0.92; letter-spacing: var(--bn-tracking-tight); font-variant-numeric: lining-nums; }
+.place small { font-size: 1em; color: var(--bn-ink-3); }
 .nbs { grid-area: nb; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: var(--bn-3); font-size: var(--bn-fs-xl); font-weight: 700; line-height: var(--bn-lh-snug); }
 .side { display: flex; align-items: center; gap: var(--g); min-width: 0; }
-.side.front { justify-content: flex-end; text-align: right; }
+.side.back { justify-content: flex-end; text-align: right; }
 .side img { flex: none; width: 36px; height: 50px; border-radius: var(--bn-r-xs); }
 .side .two b { font-size: var(--bn-fs-xl); font-weight: 700; }
 .side .edge-w { font-size: var(--bn-fs-md); color: var(--bn-ink-3); white-space: nowrap; }
-.herecard { color: var(--bn-ink); }
+.self { display: block; width: 40px; height: 56px; border-radius: var(--bn-r-xs); box-shadow: 0 0 0 2px var(--mark); }
+.self.out { box-shadow: none; border: 2px dashed var(--bn-ink-3); }
 .act { grid-area: act; display: flex; justify-content: flex-end; }
 .sell, .undo { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-3); width: 128px; height: var(--bn-control-h-lg); border-radius: var(--bn-r-lg); font-size: var(--bn-fs-base); font-weight: 700; white-space: nowrap; }
 .sell { background: var(--bn-accent); color: var(--bn-on-accent); box-shadow: var(--bn-shadow-1), inset 0 1px 0 rgba(255,255,255,0.3); }
 .sell:hover { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
+/* a spare copy sells by the same press; the filled one is the copy the walk takes */
+.sell.alt { background: var(--bn-accent-tint); color: var(--bn-accent); box-shadow: none; }
+.sell.alt:hover { background: var(--bn-accent-tint-2); box-shadow: none; }
 .sell svg { transition: transform var(--bn-t) var(--bn-ease-out); }
 .sell:hover svg { transform: scale(1.12); }
 .sell .kbd, .undo .kbd { color: inherit; border-color: color-mix(in srgb, currentColor 45%, transparent); }
@@ -685,9 +689,9 @@ button.lrow:hover { background: var(--bn-hover); }
 .ruler { grid-column: 2; grid-row: 2; position: relative; height: 30px; border-radius: var(--bn-r-sm); background: var(--bn-surface-2); box-shadow: inset 0 0 0 1px var(--bn-line-strong); }
 .tk { position: absolute; bottom: 0; width: 1px; height: var(--bn-1); background: var(--bn-line-strong); }
 .tk.major { height: var(--bn-2); background: var(--bn-ink-3); }
-.tk-n, .edge { position: absolute; top: 45%; transform: translateY(-50%); font-size: var(--bn-fs-md); line-height: 1; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
+.tk-n, .edge { position: absolute; top: 55%; transform: translateY(-50%); font-size: var(--bn-fs-md); line-height: 1; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 .tk-n { transform: translate(-50%, -50%); }
-.want { position: absolute; top: 5px; bottom: 5px; width: 5px; margin-left: -2.5px; border-radius: var(--bn-r-full); background: var(--bn-ink-3); }
+.want { position: absolute; top: 0; height: 9px; width: 8px; margin-left: -4px; border-radius: 0 0 4px 4px; background: var(--mark); }
 .pinline { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: var(--bn-r-full); background: var(--mark); }
 .pin { position: absolute; top: 50%; transform: translate(-50%, -50%); min-width: 36px; height: 28px; display: grid; place-items: center; padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--mark); color: var(--mark-ink); font-size: var(--bn-fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
 
@@ -705,19 +709,23 @@ button.wr:hover { background: var(--bn-hover); }
 .wr.is-sold img, .wr.is-gone img { opacity: var(--bn-disabled); }
 .wr.is-sold .r svg { color: var(--bn-ok); }
 .wr.is-gone .r { color: var(--bn-danger); }
+.wr.is-gone .two b { color: var(--bn-ink-2); }
 /* the card just taken: its envelope and its Undo, on its own row */
 .taken { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: var(--g); height: 56px; padding: 0 var(--bn-2); border-radius: var(--bn-r); box-shadow: inset 0 0 0 2px var(--bn-accent); }
 .taken img { width: 28px; height: 39px; border-radius: 3px; }
 .taken .undo { width: auto; padding: 0 var(--bn-2) 0 var(--bn-3); gap: var(--g); height: var(--bn-control-h); border-radius: var(--bn-r); }
+.lastbox { display: flex; flex-direction: column; gap: var(--g); padding: var(--bn-2); }
+.lastbox .btn { width: 100%; }
+.taken.stood { grid-template-columns: minmax(0, 1fr) auto; }
 .who-walk { display: flex; align-items: center; justify-content: space-between; width: 100%; height: var(--bn-control-h); padding: 0 var(--bn-2); border-top: 1px solid var(--bn-line-strong); font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-accent); white-space: nowrap; }
 .who-walk[aria-expanded='true'] svg { transform: rotate(180deg); }
 .walklist .listbox { padding: 0; background: none; box-shadow: none; }
 
 .stage { display: flex; flex-direction: column; gap: var(--bn-4); min-width: 0; container: stage / inline-size; }
 .s-head { display: grid; grid-template-columns: minmax(0, 1fr) 240px; column-gap: var(--gg); align-items: end; min-height: 72px; }
-.s-place { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--bn-5); font-size: var(--bn-fs-3xl); font-family: var(--bn-font-display); font-weight: 700; line-height: 1; white-space: nowrap; }
-.s-place b { font-size: 64px; font-weight: var(--bn-w-display); letter-spacing: var(--bn-tracking-tight); line-height: 0.9; }
-.s-place small { font-size: var(--bn-fs-2xl); color: var(--bn-ink-3); }
+.s-place { display: flex; align-items: baseline; flex-wrap: nowrap; min-width: 0; overflow: hidden; padding-top: 3px; column-gap: var(--bn-5); font-size: var(--bn-fs-3xl); font-family: var(--bn-font-display); font-weight: 700; line-height: 1; white-space: nowrap; }
+.s-place b { font-size: 2.29em; font-weight: var(--bn-w-display); letter-spacing: var(--bn-tracking-tight); line-height: 0.9; }
+.s-place small { font-size: 0.79em; color: var(--bn-ink-3); }
 .s-turn { display: flex; flex-wrap: wrap; padding: 0 var(--bn-4); row-gap: var(--bn-1-5); align-items: center; gap: var(--bn-3); font-family: var(--bn-font-display); font-size: var(--bn-fs-3xl); font-weight: var(--bn-w-display); line-height: 1; white-space: nowrap; }
 .s-turn .pill { order: -1; font-family: var(--bn-font-ui); font-size: var(--bn-fs-base); height: var(--bn-control-h-sm); }
 .s-mid { display: grid; grid-template-columns: minmax(0, 1fr) 240px; column-gap: var(--gg); align-items: stretch; }
@@ -746,11 +754,7 @@ button.wr:hover { background: var(--bn-hover); }
 .in .nbx { font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-pill-ink-warn); }
 .in ul { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--bn-1); }
 .in img { display: block; width: 100%; aspect-ratio: 330 / 461; border-radius: 3px; }
-.take { display: flex; align-items: center; justify-content: space-between; gap: var(--g); border-top: 1px solid var(--bn-line-strong); padding-top: var(--bn-3); font-size: var(--bn-fs-xl); font-weight: 700; white-space: nowrap; }
-.pips { display: flex; gap: var(--bn-1); }
-.pips i { width: 12px; height: 18px; border-radius: 3px; box-shadow: inset 0 0 0 2px var(--bn-ink-3); }
-.pips i.on { background: var(--bn-ink); box-shadow: none; }
-.pips i.had { background: var(--bn-ok); box-shadow: none; }
+.take { border-top: 1px solid var(--bn-line-strong); padding-top: var(--bn-3); font-size: var(--bn-fs-xl); font-weight: 700; white-space: nowrap; }
 .act-col .btns { display: flex; flex-direction: column; gap: var(--g); }
 .act-col .sell { width: 100%; height: 72px; font-size: var(--bn-fs-lg); }
 .act-col .btn { width: 100%; height: var(--bn-control-h-lg); font-size: var(--bn-fs-base); }
@@ -758,19 +762,31 @@ button.wr:hover { background: var(--bn-hover); }
 .s-where .boxstrip { height: 24px; }
 .s-where .ruler { height: 36px; }
 
-/* ==== all picked ==== */
-.done { display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; }
-.done-h { display: flex; align-items: center; justify-content: space-between; gap: var(--gg); }
+/* ==== all picked, and one buyer's envelope: the cards large and named ==== */
+.done, .trayview { display: flex; flex-direction: column; gap: var(--bn-3); min-width: 0; }
+.done-h { display: flex; align-items: center; justify-content: space-between; gap: var(--gg); min-height: var(--bn-control-h-lg); }
 .done-h .figs b { font-size: var(--bn-fs-5xl); line-height: 1; }
 .done-h .figs .fig > span { font-size: var(--bn-fs-xl); font-weight: 600; color: var(--bn-ink); }
 .done-h .btn { min-width: 240px; }
-.env { display: grid; grid-template-columns: 56px 200px minmax(0, 1fr) 140px; align-items: center; column-gap: var(--bn-3); height: 68px; padding: 0 var(--bn-4); border-bottom: 1px solid var(--bn-line); }
-.env:last-child { border-bottom: 0; }
-.env > .num { font-size: var(--bn-fs-3xl); text-align: right; }
-.env .two b { font-size: var(--bn-fs-xl); }
-.thumbs { display: flex; gap: var(--bn-1); min-width: 0; overflow: hidden; }
-.thumbs img { flex: 1 1 0; min-width: 0; max-width: 40px; aspect-ratio: 330 / 461; border-radius: 3px; }
-.env .owed { justify-self: end; font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-pill-ink-warn); white-space: nowrap; }
+.faces { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--bn-3) var(--bn-2); min-width: 0; }
+.faces li { width: var(--face, 88px); min-width: 0; }
+.face { position: relative; display: block; }
+.face img, .face .noart { display: grid; width: 100%; aspect-ratio: 330 / 461; border-radius: var(--bn-r-sm); box-shadow: var(--bn-shadow-2); }
+.face .x { position: absolute; right: -4px; bottom: -4px; min-width: 30px; padding: 3px var(--bn-1-5); border-radius: var(--bn-r-sm); background: var(--mark); color: var(--mark-ink); font-family: var(--bn-font-display); font-weight: var(--bn-w-display); font-size: var(--bn-fs-xl); line-height: 1.1; text-align: center; }
+.slip .faces { column-gap: 5px; }
+.faces b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: var(--bn-1-5); font-size: var(--bn-fs-md); font-weight: 600; line-height: var(--bn-lh-snug); }
+.tray { --face: 176px; padding: var(--bn-5); }
+.tray .faces { gap: var(--bn-5) var(--bn-4); }
+.tray .faces b { font-size: var(--bn-fs-xl); font-weight: 700; margin-top: var(--bn-2); }
+.slips { position: relative; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; scroll-snap-type: y mandatory; }
+.slip { --face: 73px; display: grid; grid-template-columns: 40px 132px minmax(0, 1fr); align-items: start; column-gap: var(--bn-3); padding: var(--bn-3); border-bottom: 1px solid var(--bn-line-strong); scroll-snap-align: start; }
+.slip:last-child { border-bottom: 0; }
+.slip > .num { font-size: var(--bn-fs-4xl); line-height: 1; text-align: right; }
+.slip-who { display: flex; flex-direction: column; gap: var(--bn-1-5); min-width: 0; }
+.slip-who b { font-size: var(--bn-fs-lg); font-weight: 700; white-space: nowrap; line-height: var(--bn-lh-tight); }
+.slip-who span { display: inline-flex; align-items: center; gap: var(--g); font-size: var(--bn-fs-base); color: var(--bn-ink-2); white-space: nowrap; }
+.slip-who .owed { font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-pill-ink-warn); }
+.done .more { padding: 0 var(--bn-4); border-top: 0; }
 
 .bill { position: absolute; left: 50%; top: 50%; color: var(--bn-ok); pointer-events: none; animation: bill var(--bn-t-draw) var(--bn-ease-out) forwards; animation-delay: calc(var(--i) * var(--bn-stagger)); opacity: 0; }
 @keyframes bill { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(var(--rot)); } }
@@ -782,38 +798,52 @@ button.wr:hover { background: var(--bn-hover); }
 .lightbox img { height: min(92vh, 92vw * 461 / 330); aspect-ratio: 330 / 461; border-radius: var(--bn-r-xs); }
 .toast { position: fixed; left: 50%; bottom: var(--bn-6); transform: translateX(-50%); z-index: var(--bn-z-toast); display: flex; align-items: center; gap: var(--bn-4); padding: var(--bn-3) var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-surface-3); box-shadow: var(--bn-shadow-3), 0 0 0 1px var(--bn-line-strong); font-size: var(--bn-fs-lg); font-weight: 600; white-space: nowrap; }
 
-/* ==== narrower than the desk: the section ruler draws finer ==== */
+/* ==== narrower than the desk: the section ruler draws finer, then gives way ==== */
 @container app (max-width: 1365px) {
   .segs { gap: 1px; }
   .segs button { min-width: 6px; }
 }
-/* ==== 820: the same parts; the press column moves under the three cards ==== */
-@container app (max-width: 900px) {
-  .app, .page { --col: 264px; --gg: var(--bn-3); }
-  .who-sub { flex-wrap: wrap; }
-  .who-sub .btn { margin-left: auto; }
-  .page { padding: var(--bn-4) var(--bn-3); }
-  .head, .figs { column-gap: var(--bn-4); }
-  .head .figs { flex-basis: 100%; }
+@container app (max-width: 1199px) {
+  .app, .page { --col: 288px; --gg: var(--bn-3); }
+  .head, .figs { column-gap: var(--bn-5); }
+  .showall { margin-left: calc(-1 * var(--bn-4)); }
   .segs { display: none; }
-  .route { flex: 1; }
-  .manage .btn { padding: 0 var(--bn-1); }
-  .showall { margin-left: calc(-1 * var(--bn-3)); }
-  .bar .btn { padding: 0 var(--bn-3); }
+  .bar .kbd { display: none; }
   .walkbtn { min-width: 0; }
-  .bar .kbd, .route-l { display: none; }
-  .search svg { display: none; }
-  .wr { grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: var(--g); }
-  .wr img, .wr .r:not(:has(svg)) { display: none; }
-  .taken { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--g); }
-  .taken img { display: none; }
-  .taken .undo .kbd { display: none; }
+  .manage .btn { padding: 0 var(--bn-1); }
+  .slip { grid-template-columns: 40px minmax(0, 1fr); row-gap: var(--g); --face: 76px; padding: var(--bn-3); }
+  .slip .faces { grid-column: 2; }
+  .done-h .btn { min-width: 0; }
+}
+.cardwrap { min-width: 0; container: card / inline-size; }
+/* the copies keep their place on one line: the presses narrow first */
+.copies { container: copies / inline-size; }
+@container copies (max-width: 600px) {
+  .place { column-gap: var(--bn-2); font-size: var(--bn-fs-lg); }
+  .place b { font-size: 2.5em; }
+  .sell, .undo { width: 88px; gap: var(--g); }
+  .undo svg { display: none; }
+  .foot .nav .kbd { display: none; }
+  .nbs { column-gap: var(--g); }
+  .side .two b { font-size: var(--bn-fs-lg); }
+}
+/* too narrow for the card beside its copies: the card lies flat over them */
+@container card (max-width: 759px) {
+  .cardarea { grid-template-columns: minmax(0, 1fr); row-gap: var(--bn-3); }
+  .cardcol { display: grid; grid-template-columns: 148px minmax(0, 1fr); column-gap: var(--bn-3); align-items: start; }
+  .cardcol .ident { grid-column: 2; grid-row: 1; }
+  .cardcol .photo { grid-column: 1; grid-row: 1 / 3; }
+  .cardcol .stats { grid-column: 2; grid-row: 2; }
+  .ident h2 { font-size: var(--bn-fs-2xl); white-space: normal; }
+  .tray { --face: 132px; padding: var(--bn-3); }
+}
+/* the walk: the press column moves under the three cards */
+@container stage (max-width: 759px) {
+  .s-head { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--g); }
+  .s-place { font-size: var(--bn-fs-xl); column-gap: var(--bn-3); }
+  .s-turn { padding: 0; font-size: var(--bn-fs-2xl); }
   .s-mid { grid-template-columns: minmax(0, 1fr); row-gap: var(--bn-3); }
   .flip { gap: var(--g); }
-  .s-place { font-size: var(--bn-fs-xl); column-gap: var(--bn-3); white-space: normal; }
-  .s-place b { font-size: var(--bn-fs-5xl); }
-  .s-place small { font-size: var(--bn-fs-xl); }
-  .s-turn { font-size: var(--bn-fs-2xl); }
   .pane.main .two b { font-size: var(--bn-fs-xl); }
   .pane.near .two b { font-size: var(--bn-fs-lg); }
   .act-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--g) var(--bn-3); align-items: start; }
@@ -821,29 +851,36 @@ button.wr:hover { background: var(--bn-hover); }
   .in { margin: 0; grid-column: 1; }
   .in ul { display: none; }
   .act-col .btns { grid-column: 2; grid-row: 1 / 4; align-self: center; }
-  .s-head { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--g); }
-  .s-turn { padding: 0; }
-  .take { border: 0; padding: 0; justify-content: flex-start; }
+  .take { grid-column: 1; border: 0; padding: 0; font-size: var(--bn-fs-base); }
   .s-where { padding: var(--bn-3); }
   .s-where .seg { min-width: 0; font-size: var(--bn-fs-md); }
-  .cardarea { grid-template-columns: minmax(0, 1fr); row-gap: var(--bn-3); }
-  .cardcol { display: grid; grid-template-columns: 148px minmax(0, 1fr); column-gap: var(--bn-3); align-items: start; }
-  .cardcol .ident { grid-column: 2; grid-row: 1; }
-  .cardcol .photo { grid-column: 1; grid-row: 1 / 3; }
-  .cardcol .stats { grid-column: 2; grid-row: 2; }
-  .ident h2 { font-size: var(--bn-fs-2xl); white-space: normal; }
-  .place { column-gap: var(--g); font-size: var(--bn-fs-xl); }
-  .place b { font-size: var(--bn-fs-4xl); }
-  .side img { display: none; }
-  .nbs { column-gap: var(--g); }
-  .sell, .undo { width: 72px; gap: var(--g); }
+  .slot.gone strong { font-size: var(--bn-fs-2xl); white-space: nowrap; }
+  .slot.gone em { font-size: var(--bn-fs-lg); }
+}
+/* ==== 820 ==== */
+@container app (max-width: 900px) {
+  .app, .page { --col: 264px; --gg: var(--bn-3); }
+  .who-sub { flex-wrap: wrap; column-gap: var(--bn-1); }
+  .who-sub .mono { font-size: var(--bn-fs-xs); }
+  .who-sub .btn { margin-left: auto; }
+  .page { padding: var(--bn-4) var(--bn-3); }
+  .head, .figs { column-gap: var(--bn-4); }
+  .head .figs { flex-basis: 100%; }
+  .route { flex: 1; }
+  .showall { margin-left: calc(-1 * var(--bn-3)); }
+  .bar .btn { padding: 0 var(--bn-3); }
+  .route-l { display: none; }
+  .search svg { display: none; }
+  .wr { grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: var(--g); }
+  .wr img, .wr .r:not(:has(svg)):not(.nh) { display: none; }
+  .taken { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--g); }
+  .taken img { display: none; }
+  .taken .undo .kbd { display: none; }
+  .place b { font-size: 2.25em; }
+  .sell, .undo { width: 72px; }
   .sell .kbd, .undo .kbd { display: none; }
   .act-col .sell { width: 100%; }
   .act-col .sell .kbd { display: inline-flex; }
-  .env { grid-template-columns: 32px 156px minmax(0, 1fr); padding: 0 var(--bn-3); }
-  .thumbs { flex-wrap: wrap; gap: var(--bn-0-5); }
-  .thumbs img { flex: 0 0 20px; }
-  .env .owed { display: none; }
 }
 </style>
 <script>
@@ -867,7 +904,8 @@ button.wr:hover { background: var(--bn-hover); }
 <script>
 'use strict';
 /* Orders with its walk. Every card, place, neighbor, count and price comes from real-cards/*.js. Buyers are invented.
-   Keys: / search, W walk, 1-9 mark sold, Space or Enter take and go on, X not here, U undo, arrows step, Esc close. */
+   Keys: / search, W walk, 1-9 mark sold, Space or Enter take and go on, X not here, U takes back the newest act,
+   arrows step, Esc close. A reviewer's address may press: #s=<state>&t=dark&do=key:x;key:Space;.wr.is-gone */
 
 /* ---------------------------------------------------------------- icons: app/src/kit/Icon.tsx paths */
 const P = {
@@ -943,7 +981,8 @@ let S;
 function fresh() {
   return { selected: 'Beatriz Nunes', ticked: new Set(), query: '', asc: true, hideUnpull: true, hideUnknown: false, filterOpen: false,
     tool: null, paste: '', statusOpen: false, standOpen: false, fetched: '', cutoff: '2026-12-25', stood: new Set(),
-    current: null, spares: new Set(), zoom: false, sales: [], gone: [], walk: null, moved: false };
+    current: null, spares: new Set(), zoom: false, sales: [], gone: [], log: [], walk: null, moved: false, hopped: 0,
+    shows: new Set(['open']), facet: null, one: false };
 }
 
 /* ---- what is sold, what is not where it should be, and what each buyer still lacks */
@@ -981,8 +1020,11 @@ function neighbor(c, dir) {
 /* ---- the lists */
 const isUnpull = (n) => toPickOf(n) === 0 && soldFor(n) === 0 && nbOf(n) > 0;
 const openNames = () => DAY.filter((n) => owedOf(n) > 0);
+const SHOWS = [['short', 'Short', (n) => owedOf(n) > 0 && nbOf(n) > 0], ['ready', 'Ready', (n) => owedOf(n) > 0 && !nbOf(n)],
+  ['open', 'Open', (n) => owedOf(n) > 0], ['done', 'Done', (n) => owedOf(n) === 0 && soldEver(n) > 0 && !S.stood.has(n)]];
+const shown = (n) => SHOWS.some(([k, , is]) => (!S.shows.size || S.shows.has(k)) && is(n));
 function passes(n) {
-  if (owedOf(n) === 0) return false;
+  if (!shown(n)) return false;
   if (S.hideUnpull && isUnpull(n)) return false;
   if (S.hideUnknown && UNKNOWN.has(n)) return false;
   return !S.query || `${n} ${orderNo(n)}`.toLowerCase().includes(S.query.toLowerCase());
@@ -996,16 +1038,16 @@ const walkNames = () => listNames().filter((n) => toPickOf(n) > 0 && (!S.ticked.
    as it is wanted. A copy counts for the oldest order first. */
 function plan(names) {
   const want = new Map();
-  for (const n of names) for (const l of linesOf(n)) {
-    const left = l.qty - S.sales.filter((s) => s.buyer === n && s.id === l.id).length;
+  for (const n of [...names].sort((a, b) => ageOf(b) - ageOf(a))) for (const l of linesOf(n)) {
+    const left = l.qty - S.sales.filter((s) => s.buyer === n && s.id === l.id).length - S.gone.filter((g) => g.short === n && g.id === l.id).length;
     if (left > 0) { if (!want.has(l.id)) want.set(l.id, []); for (let i = 0; i < left; i++) want.get(l.id).push(n); }
   }
-  const stops = [];
+  const stops = [], used = new Set();
   while (want.size) {
     const by = new Map();
     for (const [id, who] of want) {
       const per = new Map();
-      for (const c of copiesOf(id)) if (!offShelf(c.key)) { if (!per.has(c.sect)) per.set(c.sect, []); per.get(c.sect).push(c); }
+      for (const c of copiesOf(id)) if (!offShelf(c.key) && !used.has(c.key)) { if (!per.has(c.sect)) per.set(c.sect, []); per.get(c.sect).push(c); }
       for (const [sect, cs] of per) {
         const e = by.get(sect) || { key: sect, give: 0, stock: 0, take: [] };
         e.give += Math.min(who.length, cs.length); e.stock += cs.length; e.take.push({ id, cs: cs.sort((a, b) => a.card - b.card).slice(0, who.length) });
@@ -1015,11 +1057,21 @@ function plan(names) {
     const best = [...by.values()].sort((a, b) => b.give - a.give || b.stock - a.stock || a.key.localeCompare(b.key, 'en', { numeric: true }))[0];
     if (!best) break;
     const entries = best.take.flatMap((t) => t.cs).sort((a, b) => a.card - b.card);
-    for (const e of entries) e.buyer = want.get(e.id).shift();
+    for (const e of entries) { e.buyer = want.get(e.id).shift(); used.add(e.key); }
     for (const t of best.take) if (!want.get(t.id)?.length) want.delete(t.id);
     stops.push({ key: best.key, entries });
   }
   return stops;
+}
+const unmarked = () => { S.gone = S.gone.filter((g) => !g.none); };
+/* Not Here can leave fewer copies than buyers, also after the walk is planned again. A buyer the plan cannot
+   serve goes without, and the figures count it. */
+function settle() {
+  for (const n of S.walk.names) for (const l of linesOf(n)) {
+    const lacks = l.qty - [...S.sales].filter((s) => s.buyer === n && s.id === l.id).length
+      - S.gone.filter((g) => g.short === n && g.id === l.id).length - pending().filter((e) => e.buyer === n && e.id === l.id).length;
+    for (let i = 0; i < lacks; i++) S.gone.push({ key: `none:${l.id}:${n}:${i}`, id: l.id, buyer: n, to: null, short: n, added: null, none: true });
+  }
 }
 const entries = () => S.walk.stops.flatMap((s) => s.entries);
 const pending = () => entries().filter((e) => !offShelf(e.key));
@@ -1030,12 +1082,37 @@ const stopOf = (e) => S.walk.stops.find((s) => s.entries.some((x) => x.key === e
 function startWalk(at) {
   const names = walkNames();
   if (!names.length) return;
+  unmarked();
   S.walk = { names, stops: plan(names), cur: null, miss: null, buyersOpen: false };
+  settle();
+  if (!S.walk.stops.length) { S.walk = null; return; } /* nothing left to serve: the figures now say so */
   const stop = S.walk.stops.find((s) => s.key === at) || S.walk.stops[0];
   S.walk.cur = stop?.entries[0].key;
   S.tool = null; S.filterOpen = false;
 }
-function stopWalk() { S.walk = null; S.current = null; }
+function stopWalk() {
+  S.walk = null; S.current = null;
+  if (!toPickOf(S.selected)) S.selected = listNames().find((n) => toPickOf(n) > 0) || S.selected;
+}
+const sectOf = (key) => { const [, box, sec] = key.split(':'); return posKey(box, sec); };
+/* Plan the walk again: a buyer left, joined or was stood down. What is taken or marked stays in its place,
+   so its row and its Undo stay; the section in the hand stays first. */
+function replan(names) {
+  const w = S.walk, here = w.cur ? sectOf(w.cur) : '';
+  const kept = w.stops.map((s) => ({ key: s.key, entries: s.entries.filter((e) => isSold(e.key) || (isGone(e.key) && names.includes(e.buyer))) })).filter((s) => s.entries.length);
+  unmarked();
+  const next = plan(names).sort((a, b) => (b.key === here) - (a.key === here));
+  for (const s of next) {
+    const had = kept.find((k) => k.key === s.key);
+    if (had) had.entries = [...had.entries, ...s.entries].sort((a, b) => a.card - b.card);
+    else kept.push(s);
+  }
+  w.names = names; w.stops = kept; w.miss = null; w.back = null;
+  settle();
+  const left = pending();
+  w.cur = (left.find((e) => e.sect === here) || left[0] || entries()[entries().length - 1])?.key || null;
+  if (!w.cur) stopWalk();
+}
 /* the next card still to take after this one; past the end, the first one left */
 function goOn(from) {
   const all = entries(), i = all.findIndex((e) => e.key === from);
@@ -1043,11 +1120,19 @@ function goOn(from) {
   S.walk.cur = next ? next.key : from;
   S.moved = true;
 }
+function record(e, buyer) { S.sales.push({ key: e.key, id: e.id, buyer }); S.log.push({ t: 'sale', key: e.key }); }
+/* out of a Not Here: back to the card he was on, or on to the next one */
+function leaveMiss() {
+  const m = S.walk.miss, back = S.walk.back;
+  S.walk.miss = null; S.walk.back = null;
+  if (back && !offShelf(back)) { S.walk.cur = back; S.moved = true; } else goOn(m);
+}
 function take() {
-  if (!S.walk || walkDone()) return;
-  if (S.walk.miss) { const m = S.walk.miss; S.walk.miss = null; goOn(m); render(); return; }
+  if (!S.walk) return;
+  if (S.walk.miss) { leaveMiss(); render(); return; }
+  if (walkDone()) return;
   const e = current(); if (offShelf(e.key)) return;
-  S.sales.push({ key: e.key, id: e.id, buyer: e.buyer });
+  record(e, e.buyer);
   goOn(e.key); render(); burst(e.key);
 }
 /* Not Here writes nothing to stock. The walk takes another copy: in this section, else a later one; else the
@@ -1062,33 +1147,60 @@ function notHere() {
   const elsewhere = here || free.find((c) => later.some((s) => s.key === c.sect)) || free[0];
   const mark = { key: e.key, id: e.id, buyer: e.buyer, to: elsewhere?.key || null, short: elsewhere ? null : e.buyer, added: null };
   if (elsewhere) {
-    const n = { ...elsewhere, buyer: e.buyer };
-    let stop = S.walk.stops.find((s) => s.key === n.sect);
-    if (!stop) { stop = { key: n.sect, entries: [] }; S.walk.stops.push(stop); }
-    stop.entries.push(n); stop.entries.sort((a, b) => a.card - b.card);
-    mark.added = n.key;
+    put({ ...elsewhere, buyer: e.buyer });
+    mark.added = elsewhere.key;
   }
   S.gone.push(mark);
   S.walk.miss = e.key; S.walk.cur = e.key;
   render();
 }
+/* U takes back the newest act: a Not Here that is up, else a sale or a stand-down. */
 function undo() {
   if (S.walk?.miss) return foundIt();
-  const last = S.sales.pop(); if (!last) return;
-  if (S.walk) { S.walk.cur = last.key; S.moved = false; }
+  const last = S.log[S.log.length - 1]; if (!last) return;
+  if (last.t === 'sale') return undoSale(last.key);
+  S.log.pop();
+  for (const n of last.names) S.stood.delete(n);
+  if (S.walk) replan(DAY.filter((n) => S.walk.names.includes(n) || last.walked.includes(n)));
+  else { S.selected = last.selected; S.current = null; }
+  render();
+}
+function undoSale(key) {
+  const sale = S.sales.find((x) => x.key === key); if (!sale) return;
+  S.sales = S.sales.filter((x) => x !== sale);
+  S.log = S.log.filter((a) => !(a.t === 'sale' && a.key === key));
+  if (!S.walk) { S.selected = sale.buyer; S.current = sale.id; }
+  else if (entries().some((e) => e.key === key)) { S.walk.miss = null; S.walk.back = null; S.walk.cur = key; S.moved = false; }
+  else replan(DAY.filter((n) => S.walk.names.includes(n) || n === sale.buyer));
   render();
 }
 function foundIt() {
   const key = S.walk.miss, m = S.gone.find((g) => g.key === key);
-  if (m?.added) for (const s of S.walk.stops) s.entries = s.entries.filter((x) => x.key !== m.added);
-  S.walk.stops = S.walk.stops.filter((s) => s.entries.length);
   S.gone = S.gone.filter((g) => g !== m);
-  S.walk.miss = null; S.walk.cur = key; render();
+  for (const stop of S.walk.stops) stop.entries = stop.entries.filter((x) => x.key !== key);
+  S.walk.cur = key;
+  replan(S.walk.names);
+  if (!S.walk) return render();
+  const other = pending().find((e) => e.id === m.id && e.buyer === m.buyer);
+  if (!pending().some((e) => e.key === key) && other) {
+    for (const stop of S.walk.stops) stop.entries = stop.entries.filter((x) => x.key !== other.key);
+    put({ ...copiesOf(m.id).find((c) => c.key === key), buyer: m.buyer });
+    S.walk.stops = S.walk.stops.filter((x) => x.entries.length);
+  }
+  if (pending().some((e) => e.key === key)) S.walk.cur = key;
+  else toast(`${nameParts(CARD.get(m.id).name)[0]} is back in stock`);
+  render();
+}
+/* one more copy in the walk, in its own section, back to front */
+function put(entry) {
+  let stop = S.walk.stops.find((x) => x.key === entry.sect);
+  if (!stop) { stop = { key: entry.sect, entries: [] }; S.walk.stops.push(stop); }
+  stop.entries.push(entry); stop.entries.sort((a, b) => a.card - b.card);
 }
 /* Arrows look ahead or back without selling. At an end they go round, and say so. */
 function stepWalk(d) {
+  if (S.walk.miss) { leaveMiss(); render(); return; }
   if (walkDone()) return toast('All picked');
-  S.walk.miss = null;
   const all = pending(), i = all.findIndex((e) => e.key === current().key);
   let j = i + d, said = '';
   if (j >= all.length) { j = 0; said = 'Last card passed. Back to the first.'; }
@@ -1115,6 +1227,41 @@ function nameParts(n) {
 const two = (n) => { const [a, b] = nameParts(n); return `<span class="two"><b>${esc(a)}</b>${b ? `<span>${esc(b)}</span>` : ''}</span>`; };
 const fig = (n, label) => `<span class="fig"><b>${n}</b><span>${label}</span></span>`;
 const shipIc = (name) => ic(BUYER.get(name).ship === 'Parcel' ? 'box' : 'mail', 20);
+/* what is in a buyer's envelope: one picture for each card, with how many */
+function envelopeOf(name) {
+  const by = new Map();
+  for (const s of S.sales.filter((x) => x.buyer === name)) {
+    const [, box, sec, card] = s.key.split(':');
+    const copy = CARD.get(s.id).places.find((p) => p.box === box && p.section === +sec && p.card === +card);
+    if (!by.has(s.id)) by.set(s.id, { name: CARD.get(s.id).name, photo: pictureOf(s.id, copy).photo, qty: 0 });
+    by.get(s.id).qty++;
+  }
+  return [...by.values()];
+}
+const faces = (cards) => `<ul class="faces">${cards.map((c) => `<li title="${esc(c.name)}"><span class="face">${c.photo ? `<img src="${src(c.photo)}" alt="">` : `<span class="noart">${ic('box', 28)}</span>`}${c.qty > 1 ? `<span class="x">${c.qty}×</span>` : ''}</span><b>${esc(nameParts(c.name)[0])}</b></li>`).join('')}</ul>`;
+/* the newest act, with its Undo, where the walk keeps the card just taken */
+const undoBtn = (act, v, label, key) => `<button class="undo" data-a="${act}" data-v="${v}" aria-label="${label}">Undo${key ? '<span class="kbd">U</span>' : ''}</button>`;
+const newestIs = (key) => { const a = S.log[S.log.length - 1]; return !!a && a.t === 'sale' && a.key === key && !S.walk?.miss; };
+function takenRow(sale, id) {
+  const c = CARD.get(sale.id), pic = pictureOf(sale.id, copiesOf(sale.id).find((x) => x.key === sale.key));
+  return `<div class="taken" ${id}><img src="${src(pic.photo)}" alt=""><span class="two"><b>${esc(nameParts(c.name)[0])}</b><span>${esc(sale.buyer)}</span></span>${undoBtn('undosale', sale.key, `Undo sale of ${esc(c.name)}`, newestIs(sale.key))}</div>`;
+}
+const stoodRow = (a) => `<div class="taken stood"><span class="two"><b>${esc(a.title)}</b><span>${esc(a.sub)}</span></span>${undoBtn('undo', '', 'Undo stand down', !S.walk?.miss)}</div>`;
+/* shown over the buyer's card when the newest act is not already in view there */
+function lastHtml() {
+  const a = S.log[S.log.length - 1];
+  if (!a) return '';
+  if (a.t === 'stood') return `<div class="panel lastbox">${stoodRow(a)}</div>`;
+  const sale = S.sales.find((x) => x.key === a.key);
+  const line = currentCard();
+  if (line?.id === sale.id && !envelopeShows() && !allDone() && copiesFor(line).shown.some((c) => c.key === sale.key)) return '';
+  const inView = sale.buyer === S.selected && envelopeShows() && !allDone();
+  return `<div class="panel lastbox">${takenRow(sale, '')}${toPickOf(sale.buyer) || inView || allDone() ? '' : `<button class="btn btn-lg" data-a="ship">${ic('truck')}Go to Shipping</button>`}</div>`;
+}
+const allPicked = () => S.sales.length > 0 && openNames().every((n) => !toPickOf(n));
+const allDone = () => allPicked() && !S.one;
+/* a buyer with nothing left to pick shows his envelope, until a card is pressed */
+const envelopeShows = () => S.current === null && !toPickOf(S.selected);
 
 function boxStrip(c) {
   const box = PULL.boxes.find((b) => b.name === c.box);
@@ -1128,11 +1275,11 @@ function ruler(now, sold, wants = []) {
   for (let k = pitch; k < of; k += pitch) {
     const major = k % every === 0;
     t += `<span class="tk ${major ? 'major' : ''}" style="left:${at(k)}%"></span>`;
-    if (major && !wants.some((w) => Math.abs(at(k) - at(w)) < 3) && (sold || Math.abs(at(k) - at(now.card)) > 7) && at(k) > 7 && at(k) < 85) t += `<span class="tk-n" style="left:${at(k)}%">${k}</span>`;
+    if (major && (sold || Math.abs(at(k) - at(now.card)) > 7) && at(k) > 7 && at(k) < 85) t += `<span class="tk-n" style="left:${at(k)}%">${k}</span>`;
   }
   const mark = sold ? '' : `<span class="pinline" style="left:${at(now.card)}%"></span><span class="pin" style="left:clamp(18px, ${at(now.card)}%, calc(100% - 18px))">${now.card}</span>`;
-  const first = (sold || at(now.card) > 9) && !wants.some((w) => at(w) < 6) ? '<span class="edge" style="left:8px">1</span>' : '';
-  const last = (sold || at(now.card) < 90) && !wants.some((w) => at(w) > 93) ? `<span class="edge" style="right:8px">${of}</span>` : '';
+  const first = (sold || at(now.card) > 9) ? '<span class="edge" style="left:8px">1</span>' : '';
+  const last = (sold || at(now.card) < 90) ? `<span class="edge" style="right:8px">${of}</span>` : '';
   return `<div class="ruler">${t}${first}${last}${mark}</div>`;
 }
 const whereHtml = (c, now, sold, wants) => `<span class="end-w">Back</span>${boxStrip(c)}${ruler(now, sold, wants)}<span class="end-w front">Front</span>`;
@@ -1166,9 +1313,14 @@ function popHtml() {
   const unknown = open.filter((n) => UNKNOWN.has(n)).length;
   const row = (a, mark, words, right, extra = '') => `<li><button class="frow" data-a="${a}" ${extra}>${mark}<span>${words}</span><span class="r">${right}</span></button></li>`;
   const box = `<span class="box">${ic('check', 11, 3)}</span>`;
+  const head = (k, words, value) => row('facet', '<span></span>', `<span class="l">${words}</span>${value}`, ic('chevronDown', 16), `data-v="${k}" aria-expanded="${S.facet === k}"`);
+  const choice = (act, v, words, n, on) => row(act, box, words, n, `data-v="${v}" aria-pressed="${on}"`);
+  const showWords = S.shows.size ? SHOWS.filter(([k]) => S.shows.has(k)).map(([, w]) => w).join(', ') : 'All';
+  const shows = S.facet === 'show' ? SHOWS.filter(([k, , is]) => S.shows.has(k) || DAY.some(is)).map(([k, w, is]) => choice('show', k, w, DAY.filter(is).length, S.shows.has(k))).join('') : '';
+  const statuses = S.facet === 'status' ? choice('st', 'ready', STATUSES[0], open.length, false) : '';
   return `<div class="pop under-r" role="dialog" aria-label="Filters" id="filter-window"><ul>
-      ${row('show', '<span></span>', '<span class="l">Show</span>Open', ic('x', 16))}
-      ${row('status', '<span></span>', '<span class="l">Status</span>Any', ic('chevronDown', 16))}
+      ${head('show', 'Show', showWords)}${shows}
+      ${head('status', 'Status', 'Any')}${statuses}
       ${row('sort', '<span></span>', `<span class="l">Sort</span>${S.asc ? 'Oldest Order' : 'Newest Order'}`, ic(S.asc ? 'sortAsc' : 'sortDesc', 18))}
     </ul>${unpull || unknown ? `<ul>
       ${unpull ? row('h-unpull', box, 'Hide Unpullable', unpull, `aria-pressed="${S.hideUnpull}"`) : ''}
@@ -1209,7 +1361,7 @@ function barHtml() {
       ${S.filterOpen ? popHtml() : ''}
     </div>
     <div class="bar-r">
-      <button class="btn btn-lg walkbtn ${walking ? '' : 'btn-primary'}" data-a="walk" id="walk-btn" ${walking || walkNames().length ? '' : 'disabled'}>${ic(walking ? 'x' : 'play')}${walking ? 'Stop Walk' : 'Start Walk'}<span class="kbd" aria-hidden="true">W</span></button>
+      <button class="btn btn-lg walkbtn ${walking ? '' : 'btn-primary'}" data-a="walk" id="walk-btn" ${walking || walkNames().length ? '' : 'disabled'}>${ic(walking ? 'x' : 'play')}${walking ? (walkDone() ? 'Close Walk' : 'Stop Walk') : 'Start Walk'}<span class="kbd" aria-hidden="true">W</span></button>
       ${routeHtml()}
       <div class="bar-acts">
         <button class="btn btn-lg" data-a="pullpage">Cards to Pull</button>
@@ -1220,14 +1372,20 @@ function barHtml() {
 }
 
 /* ---------------------------------------------------------------- one buyer */
-/* the buyer's cards, by the section that gives each one */
+/* The buyer's cards, by the section that gives each one. The places are the walk's own plan, so this view
+   and the walk name one place for one card. */
+function planFor(name) {
+  const walked = walkNames();
+  return plan(walked.includes(name) ? walked : openNames().filter((n) => toPickOf(n) > 0));
+}
 function buyerCards(name) {
+  const planned = planFor(name).flatMap((s) => s.entries).filter((e) => e.buyer === name);
   const lines = linesOf(name).map((l) => {
-    const cs = copiesOf(l.id), by = new Map();
-    for (const c of cs) by.set(c.sect, (by.get(c.sect) || 0) + 1);
     const sold = S.sales.filter((s) => s.buyer === name && s.id === l.id);
-    const sect = sold.length ? posKey(...sold[0].key.split(':').slice(1, 3)) : [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en', { numeric: true }))[0][0];
-    return { ...l, sect, left: l.qty - sold.length - S.gone.filter((g) => g.short === name && g.id === l.id).length };
+    const mine = planned.filter((e) => e.id === l.id);
+    let sects = [...new Set([...mine.map((e) => e.sect), ...sold.map((s) => sectOf(s.key))])];
+    if (!sects.length) sects = [copiesOf(l.id)[0].sect];
+    return { ...l, sect: sects[0], sects, mine: mine.map((e) => e.key), left: l.qty - sold.length - S.gone.filter((g) => g.short === name && g.id === l.id).length };
   });
   const groups = new Map();
   for (const l of lines) { if (!groups.has(l.sect)) groups.set(l.sect, []); groups.get(l.sect).push(l); }
@@ -1245,19 +1403,18 @@ function whoHtml() {
   const found = buyerCards(n).map(([sect, lines]) => `<div class="grp"><span>${sectName(sect)}</span></div>${lines.map((l) => {
     const c = CARD.get(l.id), sold = S.sales.filter((s) => s.buyer === n && s.id === l.id)[0];
     const pic = pictureOf(l.id, c.places.find((p) => posKey(p.box, p.section) === sect));
-    return `<button class="lrow ${l.left ? '' : 'is-done'}" data-a="card" data-v="${l.id}" ${cur?.id === l.id ? 'aria-current="true"' : ''}><img src="${src(pic.photo)}" alt="">${two(c.name)}<span class="r">${l.left ? l.left : ic('check', 18, 2.5)}</span></button>`;
+    return `<button class="lrow ${l.left ? '' : 'is-done'}" data-a="card" data-v="${l.id}" ${cur?.id === l.id && !envelopeShows() ? 'aria-current="true"' : ''}><img src="${src(pic.photo)}" alt="">${two(c.name)}<span class="r">${l.left ? l.left : ic('check', 18, 2.5)}</span></button>`;
   }).join('')}`).join('');
   const nbTotal = miss.reduce((a, m) => a + m.qty, 0);
   const lack = nbTotal ? `<button class="grp" data-a="miss" aria-expanded="${S.missOpen !== false}"><span class="t">${ic('chevronDown', 16)}Not in Boxes</span><span class="r">${nbTotal}</span></button>
     ${S.missOpen !== false ? miss.map((m) => `<div class="lrow miss">${m.photo ? `<img src="${src(m.photo)}" alt="">` : `<span class="noart">${ic('box')}</span>`}<span class="two"><b>${esc(nameParts(m.name)[0])}</b><span>${m.why}</span></span><span class="r">${m.qty}</span></div>`).join('') : ''}` : '';
   const manage = S.tool === 'manage';
-  return `<section class="panel who" aria-label="The buyer" id="buyer-card">
+  return `${lastHtml()}<section class="panel who" aria-label="The buyer" id="buyer-card">
     <div class="who-h">
       <div class="who-top"><h2 data-fit>${esc(n)}</h2>${pill}</div>
       <div class="who-sub"><span class="mono">${orderNo(n)}</span><button class="btn btn-quiet ${manage ? 'is-tab' : ''}" data-a="manage" aria-expanded="${manage}">Manage</button></div>
       ${manage ? `<div class="drawer manage under-r" role="dialog" aria-label="Manage"><button class="btn" data-a="stand" data-v="Not Shipping">Not Shipping</button><button class="btn" data-a="stand" data-v="Shipped Elsewhere">Shipped Elsewhere</button></div>` : ''}
     </div>
-    ${!pick && !S.stood.has(n) && soldEver(n) ? `<button class="btn btn-lg btn-primary" data-a="ship">${ic('truck')}Go to Shipping</button>` : ''}
     ${found || lack ? `<div><div class="stops" id="stops">${found}${lack}</div><div class="more" id="stops-more" hidden></div></div>` : ''}
   </section>`;
 }
@@ -1271,40 +1428,50 @@ function buyersHtml(walkPick) {
   }).join('')}</ul><div class="more" id="list-more" hidden></div></div>`;
 }
 
-function copyHtml(c, i, canSell) {
+function copyHtml(c, i, canSell, pull) {
   const sold = isSold(c.key), now = numberOf(c);
   const newest = S.sales.length && S.sales[S.sales.length - 1].key === c.key;
   const where = `${c.box}, Section ${c.section}, ${sold ? 'sold card' : `Card ${now.card}`}`;
   let act = '';
-  if (sold && newest) act = `<button class="undo" data-a="undo" data-v="${c.key}" aria-label="Undo sale: ${where}">${ic('undo', 18, 2)}Undo<span class="kbd">U</span></button>`;
+  if (sold && newest) act = `<button class="undo" data-a="undosale" data-v="${c.key}" aria-label="Undo sale: ${where}">${ic('undo', 18, 2)}Undo${newestIs(c.key) ? '<span class="kbd">U</span>' : ''}</button>`;
   else if (sold) act = `<span class="pill pill-ok">${ic('check', 12)}Sold</span>`;
-  else if (canSell) act = `<button class="sell" data-a="sell" data-v="${c.key}" aria-label="Mark Sold: ${where}" title="Mark Sold">${ic('sold', 26, 2.25)}${i < 9 ? `<span class="kbd">${i + 1}</span>` : ''}</button>`;
+  else if (canSell) act = `<button class="sell ${pull ? '' : 'alt'}" data-a="sell" data-v="${c.key}" aria-label="Mark Sold: ${where}" title="Mark Sold">${ic('sold', 26, 2.25)}${i < 9 ? `<span class="kbd">${i + 1}</span>` : ''}</button>`;
   const side = (dir) => {
     const nb = neighbor(c, dir === 'back' ? -1 : 1);
     if (!nb) return `<span class="side ${dir}"><span class="edge-w">${dir === 'back' ? 'Back of Box' : 'Front of Box'}</span></span>`;
     const img = `<img src="${src(nb.photo)}" alt="">`;
-    return `<span class="side ${dir}">${dir === 'back' ? img + two(nb.name) : two(nb.name) + img}</span>`;
+    return `<span class="side ${dir}">${dir === 'back' ? two(nb.name) + img : img + two(nb.name)}</span>`;
   };
+  const self = sold ? '<span class="self out"></span>' : `<img class="self" src="${src(pictureOf(c.id, c).photo)}" alt="This card">`;
   return `<li class="copy ${sold ? 'is-gone' : ''}">
-    <p class="place"><span>${c.box}</span><span>Section ${c.section}</span>${sold ? '<span>Sold</span>' : `<span>Card <b>${now.card}</b> <small>of ${now.of}</small></span>`}</p>
+    <p class="place" data-fit="14"><span>${c.box}</span><span>Section ${c.section}</span>${sold ? '<span>Sold</span>' : `<span>Card <b>${now.card}</b> <small>of ${now.of}</small></span>`}</p>
     <div class="act">${act}</div>
-    <div class="nbs">${side('back')}${sold ? '<span></span>' : HERE}${side('front')}</div>
+    <div class="nbs">${side('back')}${self}${side('front')}</div>
     <div class="where">${whereHtml(c, now, sold)}</div>
   </li>`;
 }
 /* the copies in the section that gives the card come first, back to front; the rest unfold under them */
 function copiesFor(line) {
   const all = copiesOf(line.id);
-  const here = all.filter((c) => c.sect === line.sect).sort((a, b) => a.card - b.card);
-  const rest = all.filter((c) => c.sect !== line.sect);
+  const here = all.filter((c) => line.sects.includes(c.sect)).sort((a, b) => line.sects.indexOf(a.sect) - line.sects.indexOf(b.sect) || a.card - b.card);
+  const rest = all.filter((c) => !line.sects.includes(c.sect));
   return { here, rest, shown: S.spares.has(line.id) ? [...here, ...rest] : here };
 }
+/* nothing left to pick: the envelope, its cards large and named. An envelope with nothing from the boxes
+   shows what the buyer is still owed. */
+function envelopeHtml(name) {
+  const got = envelopeOf(name), miss = missingOf(name);
+  const cards = got.length ? got : miss;
+  const count = cards.reduce((a, c) => a + c.qty, 0);
+  return `<div class="cardwrap"><div class="trayview" id="trayview">
+    <div class="done-h"><div class="figs">${fig(count, got.length ? 'in the envelope' : 'not in boxes')}</div>${got.length ? `<button class="btn btn-lg btn-primary" data-a="ship">${ic('truck')}Go to Shipping</button>` : ''}</div>
+    <div class="panel tray">${faces(cards)}</div>
+  </div></div>`;
+}
 function cardHtml() {
+  if (allDone()) return doneHtml(DAY.filter((n) => soldFor(n)));
   const line = currentCard();
-  if (!line) {
-    const miss = missingOf(S.selected)[0];
-    return miss ? `<div class="cardarea" id="cardarea"><div class="cardcol"><div class="ident"><h2>${esc(miss.name)}</h2></div></div></div>` : '<div></div>';
-  }
+  if (!line || envelopeShows()) return envelopeHtml(S.selected);
   const c = CARD.get(line.id), { here, rest, shown } = copiesFor(line);
   const pic = pictureOf(line.id, here.find((x) => !offShelf(x.key)) || here[0]);
   const gone = S.sales.filter((s) => s.id === line.id).length;
@@ -1312,7 +1479,7 @@ function cardHtml() {
   const live = c.name === STOCK.card.name ? STOCK.card.live - gone : row ? Math.max(0, row.live - gone) : 0;
   const [a, b] = nameParts(c.name);
   const many = flatCards(S.selected).length > 1;
-  return `<div class="cardarea" id="cardarea">
+  return `<div class="cardwrap"><div class="cardarea" id="cardarea">
     <div class="cardcol">
       <div class="ident"><h2 data-fit>${esc(a)}</h2>${b ? `<span class="rest">${esc(b)}</span>` : ''}
         <p class="meta"><span class="mono">${c.number}</span><span>${c.set}</span><span>${c.rarity}</span>${c.foil ? `<span class="pill pill-line">${ic('sparkles', 12)}Foil</span>` : ''}</p></div>
@@ -1324,13 +1491,13 @@ function cardHtml() {
       </ul>
     </div>
     <div class="copies">
-      <ul>${shown.map((x, i) => copyHtml(x, i, line.left > 0)).join('')}</ul>
+      <div><ul id="copies">${shown.map((x, i) => copyHtml(x, i, line.left > 0, !line.mine.length || line.mine.includes(x.key))).join('')}</ul><div class="more" id="copies-more" hidden></div></div>
       <div class="foot">
         ${rest.length ? `<button class="btn btn-quiet" data-a="spares" data-v="${line.id}" aria-expanded="${S.spares.has(line.id)}">${S.spares.has(line.id) ? 'Fewer' : `${rest.length} More Elsewhere`}${ic('chevronDown', 14)}</button>` : ''}
-        ${many ? `<div class="nav"><button class="iconbtn" data-a="step" data-v="-1" aria-label="Previous Card">${ic('chevronLeft', 18)}</button><span class="kbd">←</span><span class="kbd">→</span><button class="iconbtn" data-a="step" data-v="1" aria-label="Next Card">${ic('chevronRight', 18)}</button></div>` : ''}
+        ${many ? `<div class="nav"><button class="btn btn-quiet" data-a="step" data-v="-1"><span class="kbd">←</span>Previous Card</button><button class="btn btn-quiet" data-a="step" data-v="1">Next Card<span class="kbd">→</span></button></div>` : ''}
       </div>
     </div>
-  </div>`;
+  </div></div>`;
 }
 
 /* ---------------------------------------------------------------- the walk's list: every copy in standing order */
@@ -1346,15 +1513,17 @@ function walkListHtml() {
       const c = CARD.get(e.id), sold = isSold(e.key), gone = isGone(e.key);
       const nth = gone ? 0 : (seen.set(e.id, (seen.get(e.id) || 0) + 1), seen.get(e.id));
       const pic = pictureOf(e.id, e);
-      if (sold && last && last.key === e.key) return `<div class="taken" id="taken"><img src="${src(pic.photo)}" alt="${esc(c.name)}"><span class="two"><b>${esc(c.name.split(/, | \(/)[0])}</b><span>${esc(e.buyer)}</span></span><button class="undo" data-a="undo" data-v="${e.key}" aria-label="Undo sale of ${esc(c.name)}">Undo<span class="kbd">U</span></button></div>`;
+      if (sold && last && last.key === e.key) return takenRow(last, 'id="taken"');
       const is = cur && e.key === cur.key;
-      const right = sold ? ic('check', 18, 2.5) : gone ? ic('x', 18, 2.5) : copies.get(e.id) > 1 ? `${nth} of ${copies.get(e.id)}` : '';
-      return `<button class="wr ${sold ? 'is-sold' : ''} ${gone ? 'is-gone' : ''}" data-a="entry" data-v="${e.key}" ${is ? 'aria-current="true"' : ''}><span class="no num">${sold || gone ? '' : numberOf(e).card}</span><img src="${src(pic.photo)}" alt="">${two(c.name)}<span class="r">${right}</span></button>`;
+      const right = sold ? ic('check', 18, 2.5) : gone ? 'Not Here' : copies.get(e.id) > 1 ? `${nth} of ${copies.get(e.id)}` : '';
+      return `<button class="wr ${sold ? 'is-sold' : ''} ${gone ? 'is-gone' : ''}" data-a="entry" data-v="${e.key}" ${is ? 'aria-current="true"' : ''}><span class="no num">${sold || gone ? '' : numberOf(e).card}</span><img src="${src(pic.photo)}" alt="">${two(c.name)}<span class="r ${gone ? 'nh' : ''}">${right}</span></button>`;
     }).join('');
   }).join('');
-  return `<section class="panel walklist" aria-label="The walk, back to front" id="walklist">
+  const act = S.log[S.log.length - 1];
+  const before = act?.t === 'sale' && !entries().some((e) => e.key === act.key) ? takenRow(S.sales.find((x) => x.key === act.key), '') : '';
+  return `${act?.t === 'stood' ? `<div class="panel lastbox">${stoodRow(act)}</div>` : before ? `<div class="panel lastbox">${before}</div>` : ''}<section class="panel walklist" aria-label="The walk, back to front" id="walklist">
     ${w.buyersOpen ? buyersHtml(true) : `<div><div class="stops" id="stops">${body}</div><div class="more" id="stops-more" hidden></div></div>`}
-    <button class="who-walk" data-a="walkbuyers" aria-expanded="${w.buyersOpen}">${w.names.length} ${w.names.length === 1 ? 'Buyer' : 'Buyers'}${ic('chevronDown', 16)}</button>
+    <button class="who-walk" data-a="walkbuyers" aria-expanded="${w.buyersOpen}">Buyers${ic('chevronDown', 16)}</button>
   </section>`;
 }
 
@@ -1383,17 +1552,15 @@ function stageHtml() {
     const label = `<span class="dir">${dir === 'back' ? '← Back' : 'Front →'}</span>`;
     return `<div class="pane near">${nb ? `<img src="${src(nb.photo)}" alt="${esc(nb.name)}">` : '<div class="slot"></div>'}<div>${label}${two(nb ? nb.name : dir === 'back' ? 'Back of Box' : 'Front of Box')}</div></div>`;
   };
-  /* how many of this card the walk takes here and elsewhere, and how many are in hand */
-  const mineAll = entries().filter((x) => x.id === e.id && !isGone(x.key));
-  const had = mineAll.filter((x) => isSold(x.key)).length;
-  const total = mineAll.length + S.gone.filter((g) => g.id === e.id && g.short).length;
+  /* how many of this card this buyer still takes from this section; one needs no words */
+  const takes = pending().filter((x) => x.id === e.id && x.buyer === e.buyer && x.sect === e.sect).length;
   let mid, place, turn, act;
   const inside = S.sales.filter((s) => s.buyer === e.buyer);
   const boxed = toPickOf(e.buyer) + inside.length, lacks = nbOf(e.buyer);
-  const envelope = `<div class="in"><span>${inside.length} of ${boxed} in</span>${inside.length ? `<ul>${inside.map((s) => { const [, b, sec, card] = s.key.split(':'); const cp = CARD.get(s.id).places.find((p) => p.box === b && p.section === +sec && p.card === +card); return `<li><img src="${src(pictureOf(s.id, cp).photo)}" alt="${esc(CARD.get(s.id).name)}"></li>`; }).join('')}</ul>` : ''}${lacks ? `<span class="nbx">${lacks} not in boxes</span>` : ''}</div>`;
+  const envelope = `<div class="in">${boxed ? `<span>${inside.length} of ${boxed} in</span>` : ''}${inside.length ? `<ul>${inside.map((s) => { const [, b, sec, card] = s.key.split(':'); const cp = CARD.get(s.id).places.find((p) => p.box === b && p.section === +sec && p.card === +card); return `<li><img src="${src(pictureOf(s.id, cp).photo)}" alt="${esc(CARD.get(s.id).name)}"></li>`; }).join('')}</ul>` : ''}${lacks ? `<span class="nbx">${lacks} not in boxes</span>` : ''}</div>`;
   if (miss) {
-    const to = miss.to ? entries().find((x) => x.key === miss.to) : null;
-    const next = to ? (to.sect === e.sect ? `Another at Card ${numberOf(to).card}` : `Another in ${sectName(to.sect)}`) : `${esc(miss.short)} goes without`;
+    const to = miss.short ? null : entries().find((x) => x.key === miss.to) || pending().find((x) => x.id === miss.id && x.buyer === miss.buyer);
+    const next = to ? (isSold(to.key) ? 'Another copy is in' : to.sect === e.sect ? `Another at Card ${numberOf(to).card}` : `Another in ${sectName(to.sect)}`) : `${esc(miss.buyer)} goes without`;
     mid = `<div class="pane main"><div class="slot gone" role="status"><strong>Not at Card ${now.card}</strong><em>${next}</em><span>Look either side</span></div>${two(c.name)}</div>`;
     act = `<div class="for"><span class="k">For</span><b>${esc(e.buyer)}</b><span class="ship">${shipIc(e.buyer)}${BUYER.get(e.buyer).ship}</span></div>
       ${envelope}
@@ -1402,11 +1569,11 @@ function stageHtml() {
     mid = `<div class="pane main"><button class="photo" data-a="zoom" data-v="${pic.photo}" aria-label="Show ${esc(c.name)} larger"><img src="${src(pic.photo)}" alt="${esc(c.name)}"></button>${two(c.name)}</div>`;
     act = `<div class="for"><span class="k">For</span><b>${esc(e.buyer)}</b><span class="ship">${shipIc(e.buyer)}${BUYER.get(e.buyer).ship}</span></div>
       ${envelope}
-      <div class="take">${total > 1 ? `<span>Take ${total}</span><span class="pips" aria-label="${had} of ${total} taken">${Array.from({ length: total }, (_, i) => `<i class="${i < had ? 'had' : i === had ? 'on' : ''}"></i>`).join('')}</span>` : '<span>Take 1</span>'}</div>
+      ${takes > 1 ? `<p class="take">Take ${takes} Copies Here</p>` : ''}
       <div class="btns"><button class="sell" data-a="take" aria-label="Mark Sold">${ic('sold', 34, 2)}<span class="kbd">Space</span></button><button class="btn" data-a="nothere">Not Here<span class="kbd">X</span></button></div>`;
   }
-  place = `<p class="s-place"><span>${e.box}</span><span>Section ${e.section}</span><span>Card <b>${now.card}</b> <small>of ${now.of}</small></span></p>`;
-  if (miss) place = `<p class="s-place"><span>${e.box}</span><span>Section ${e.section}</span></p>`;
+  place = `<p class="s-place" data-fit="18"><span>${e.box}</span><span>Section ${e.section}</span><span>Card <b>${now.card}</b> <small>of ${now.of}</small></span></p>`;
+  if (miss) place = `<p class="s-place" data-fit="18"><span>${e.box}</span><span>Section ${e.section}</span></p>`;
   turn = miss ? '<span></span>' : `<p class="s-turn">${turnWords(e)}</p>`;
   const wants = stopOf(e).entries.filter((x) => x.key !== e.key && !offShelf(x.key)).map((x) => numberOf(x).card);
   return `<div class="stage ${S.moved ? 'moved' : ''}" id="stage">
@@ -1415,15 +1582,13 @@ function stageHtml() {
     <div class="panel s-where"><div class="where">${whereHtml(e, miss ? { card: now.card, of: now.of } : now, !!miss, wants)}</div></div>
   </div>`;
 }
-function doneHtml() {
-  const names = [...S.walk.names].sort((a, b) => S.sales.filter((s) => s.buyer === b).length - S.sales.filter((s) => s.buyer === a).length);
+/* all picked: one envelope for each buyer, checked against its cards */
+function doneHtml(walked) {
+  const names = [...walked].sort((a, b) => soldFor(b) - soldFor(a)).filter((n) => soldFor(n));
   const shorts = S.gone.filter((g) => g.short).length;
   return `<div class="done" id="done">
     <div class="done-h"><div class="figs">${fig(S.sales.length, 'sold')}${shorts ? fig(shorts, 'short') : ''}</div><button class="btn btn-lg btn-primary" data-a="ship">${ic('truck')}Go to Shipping</button></div>
-    <ul class="panel">${names.map((n) => {
-      const got = S.sales.filter((s) => s.buyer === n);
-      return `<li class="env"><span class="num">${got.length}</span><span class="two"><b>${esc(n)}</b><span>${BUYER.get(n).ship}</span></span><span class="thumbs">${got.map((s) => { const [, b, sec, card] = s.key.split(':'); const cp = CARD.get(s.id).places.find((p) => p.box === b && p.section === +sec && p.card === +card); return `<img src="${src(pictureOf(s.id, cp).photo)}" alt="${esc(CARD.get(s.id).name)}">`; }).join('')}</span><span class="owed">${nbOf(n) ? `${nbOf(n)} not in boxes` : ''}</span></li>`;
-    }).join('')}</ul>
+    <div class="panel"><ul class="slips" id="slips">${names.map((n) => `<li class="slip"><span class="num">${soldFor(n)}</span><div class="slip-who"><b>${esc(n)}</b><span>${shipIc(n)}${BUYER.get(n).ship}</span>${nbOf(n) ? `<span class="owed">${nbOf(n)} not in boxes</span>` : ''}</div>${faces(envelopeOf(n))}</li>`).join('')}</ul><div class="more" id="slips-more" hidden></div></div>
   </div>`;
 }
 
@@ -1433,19 +1598,28 @@ function railHtml() {
   return `<span class="rail-logo" title="banchi"><svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-label="banchi"><path d="M3 11V3h8 M27 19v8h-8"/></svg></span>
     ${a('home', 'Home')}<hr>${a('camera', 'Capture')}${a('inbox', 'Review')}${a('tag', 'Pricing')}<hr>${a('cart', 'Orders', true)}${a('truck', 'Shipping')}${a('dollar', 'Sales')}<hr>${a('box', 'Inventory')}${a('qr', 'Codes')}${a('layers', 'Slabs')}
     <button data-a="theme" aria-label="Theme" title="Theme">${ic(dark ? 'sun' : 'moon')}</button>
-    <p class="rail-foot" title="Directed designer 8. Direction: the one finished proposal for this job.">Sample<br>data<br>directed</p>`;
+    <p class="rail-foot" title="Directed designer 8. Direction: finish the page that stands, keep its idea.">Sample<br>data<br>directed</p>`;
 }
 
 /* ---------------------------------------------------------------- fitting: the first view ends where something ends */
 const $ = (id) => document.getElementById(id);
 const topOf = (el, box) => el.offsetTop - box.firstElementChild.offsetTop;
-function more(foot, list, items, act) {
+function more(foot, list, items) {
   const from = list.scrollTop, to = from + list.clientHeight;
   const rows = [...list.querySelectorAll(items)];
   const above = rows.filter((el) => topOf(el, list) < from - 2).length;
   const below = rows.filter((el) => topOf(el, list) + el.offsetHeight > to + 2).length;
   foot.hidden = !above && !below;
   foot.innerHTML = `<span>${above ? `${above} above` : ''}</span><span>${below ? `${below} below` : ''}</span>`;
+}
+/* scroll a list so that a row or head stands at its top edge: no row is ever cut in half */
+function snapTo(list, el) {
+  list.scrollTop = topOf(el, list);
+  if (list.scrollTop >= topOf(el, list) - 1) return;
+  const first = [...list.children].find((k) => topOf(k, list) >= list.scrollTop);
+  if (!first) return;
+  list.style.maxHeight = `${list.scrollHeight - topOf(first, list)}px`;
+  list.scrollTop = topOf(first, list);
 }
 /* a list takes the room it has and ends on a whole row */
 function clip(list, room) {
@@ -1458,13 +1632,38 @@ function clip(list, room) {
   list.style.maxHeight = `${h}px`;
   return true;
 }
-function fit() {
+/* the envelope list ends on a whole row of cards, which may sit inside one buyer's block */
+function clipFaces(list, room) {
+  if (list.scrollHeight <= room) return false;
+  const base = list.getBoundingClientRect().top - list.scrollTop;
+  const rows = new Map();
+  list.querySelectorAll('.slip .faces li').forEach((li, i) => {
+    const r = li.getBoundingClientRect(), key = `${[...list.children].indexOf(li.closest('.slip'))}:${li.offsetTop}`;
+    rows.set(key, Math.max(rows.get(key) || 0, Math.ceil(r.bottom - base) + 10));
+  });
+  const fits = [...rows.values()].filter((b) => b <= room - 28);
+  if (!fits.length) return false;
+  list.style.maxHeight = `${Math.max(...fits)}px`;
+  return true;
+}
+/* a line that may not wrap shrinks until it fits */
+function fitLines() {
   for (const h of document.querySelectorAll('[data-fit]')) {
     h.style.fontSize = '';
-    for (let s = parseFloat(getComputedStyle(h).fontSize); h.scrollWidth > h.clientWidth && s > 18; ) h.style.fontSize = `${--s}px`;
+    const least = +h.dataset.fit || 18;
+    for (let s = parseFloat(getComputedStyle(h).fontSize); h.scrollWidth > h.clientWidth && s > least; ) h.style.fontSize = `${--s}px`;
   }
+}
+function fit() {
+  fitLines();
   const floor = window.innerHeight - 16;
-  const narrow = document.querySelector('.page').clientWidth < 836;
+  const slips = $('slips');
+  if (slips) {
+    const foot2 = $('slips-more');
+    slips.style.maxHeight = '';
+    const room = floor - (slips.getBoundingClientRect().top + window.scrollY) - 8;
+    if (clipFaces(slips, room)) { more(foot2, slips, '.slip'); slips.onscroll = () => more(foot2, slips, '.slip'); }
+  }
   const stops = $('stops'), foot = $('stops-more');
   if (S.walk) {
     const panel = $('walklist');
@@ -1490,15 +1689,16 @@ function fit() {
           for (const el of all) { const e = topOf(el, stops) + el.offsetHeight - stops.scrollTop; if (e <= room - 28) h = e; }
           stops.style.maxHeight = `${h}px`;
         }
-        more(foot, stops, '.wr, .taken', 'walk');
-        stops.onscroll = () => more(foot, stops, '.wr, .taken', 'walk');
+        more(foot, stops, '.wr, .taken');
+        stops.onscroll = () => more(foot, stops, '.wr, .taken');
       }
     }
     const flip = $('flip');
     if (flip) {
       /* the three cards are as large as the window and the row let them be; they stay in the box's order */
       const w = flip.clientWidth, gap = parseFloat(getComputedStyle(flip).columnGap);
-      const below = $('stage').querySelector('.s-where').offsetHeight + 16 + 60 + (narrow ? 150 : 0);
+      const narrow = $('stage').clientWidth < 760;
+      const below = $('stage').querySelector('.s-where').offsetHeight + 16 + 60 + (narrow ? $('stage').querySelector('.act-col').offsetHeight + 16 : 0);
       const tall = floor - (flip.getBoundingClientRect().top + window.scrollY) - below;
       const main = Math.floor(Math.max(180, Math.min(360, tall * 330 / 461, (w - 2 * gap) / (narrow ? 2.1 : 2.2))));
       const side = Math.floor(Math.max(90, Math.min(main * 0.66, (w - 2 * gap - main) / 2)));
@@ -1509,12 +1709,21 @@ function fit() {
     return;
   }
   const area = $('cardarea');
-  if (area && !narrow) {
+  const stacked = !!area && area.clientWidth < 760;
+  if (area && !stacked) {
     const photo = area.querySelector('.photo');
-    if (photo) {
-      const rest = area.querySelector('.cardcol').offsetHeight - photo.offsetHeight;
-      const tall = floor - (area.getBoundingClientRect().top + window.scrollY) - rest;
-      area.style.setProperty('--photo', `${Math.floor(Math.max(260, Math.min(340, tall * 330 / 461)))}px`);
+    const rest = area.querySelector('.cardcol').offsetHeight - photo.offsetHeight;
+    const tall = floor - (area.getBoundingClientRect().top + window.scrollY) - rest;
+    area.style.setProperty('--photo', `${Math.floor(Math.max(250, Math.min(300, tall * 330 / 461)))}px`);
+    fitLines(); /* the copy column has its width now */
+  }
+  if (area) {
+    const copies = $('copies'), foot2 = $('copies-more');
+    const room = floor - (copies.getBoundingClientRect().top + window.scrollY) - area.querySelector('.foot').offsetHeight - 12;
+    if (clip(copies, Math.max(200, room))) {
+      const sold = copies.querySelector('[data-a="undosale"]')?.closest('.copy');
+      if (sold && topOf(sold, copies) + sold.offsetHeight > parseFloat(copies.style.maxHeight)) snapTo(copies, sold);
+      more(foot2, copies, '.copy'); copies.onscroll = () => more(foot2, copies, '.copy');
     }
   }
   const list = $('buyers'), who = $('buyer-card');
@@ -1526,7 +1735,12 @@ function fit() {
   if (stops) {
     stops.style.maxHeight = ''; foot.hidden = true;
     const over = top + who.offsetHeight + 12 + listLeast - floor;
-    if (over > 0 && clip(stops, Math.max(240, stops.offsetHeight - over))) { more(foot, stops, '.lrow', 'who'); stops.onscroll = () => more(foot, stops, '.lrow', 'who'); }
+    if (over > 0 && clip(stops, Math.max(240, stops.offsetHeight - over))) {
+      const row = stops.querySelector('[aria-current]');
+      const low = row ? topOf(row, stops) + row.offsetHeight - parseFloat(stops.style.maxHeight) : 0;
+      if (low > 0) snapTo(stops, [...stops.children].find((k) => topOf(k, stops) >= low));
+      more(foot, stops, '.lrow'); stops.onscroll = () => more(foot, stops, '.lrow');
+    }
   }
   if (list) {
     const room = floor - (list.getBoundingClientRect().top + window.scrollY) - 8;
@@ -1544,10 +1758,10 @@ function render() {
   const had = document.activeElement?.id, caret = document.activeElement?.selectionStart;
   $('rail').innerHTML = railHtml();
   let body;
-  if (S.walk) body = `<div class="col-l">${walkListHtml()}</div>${walkDone() ? doneHtml() : stageHtml()}`;
+  if (S.walk) body = `<div class="col-l">${walkListHtml()}</div>${walkDone() && !S.walk.miss ? doneHtml(S.walk.names) : stageHtml()}`;
   else body = `<div class="col-l">${whoHtml()}${buyersHtml()}</div>${cardHtml()}`;
   $('page').innerHTML = `${headHtml()}${barHtml()}${S.tool === 'add' ? addDrawer() : ''}<div class="body">${body}</div>${S.zoom ? `<div class="lightbox" data-a="unzoom"><img src="${src(S.zoom)}" alt=""></div>` : ''}`;
-  if (document.querySelector('.page').clientWidth < 836) $('q').placeholder = 'Search';
+  if (document.querySelector('.page').clientWidth < 1136) $('q').placeholder = 'Search';
   fit();
   S.moved = false;
   if (had === 'q' || had === 'paste') { const q = $(had); if (q) { q.focus(); q.setSelectionRange(caret, caret); } }
@@ -1562,7 +1776,7 @@ function toast(words, undoFn) {
 }
 function burst(key) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const b = document.querySelector(`[data-a="undo"][data-v="${CSS.escape(key)}"]`);
+  const b = document.querySelector(`[data-a="undosale"][data-v="${CSS.escape(key)}"]`);
   if (!b) return;
   for (let i = 0; i < 8; i++) {
     const s = document.createElement('span'); s.className = 'bill';
@@ -1571,21 +1785,33 @@ function burst(key) {
     s.innerHTML = ic('bill', 22); s.addEventListener('animationend', () => s.remove()); b.appendChild(s);
   }
 }
+/* the buyer in front is finished or stood down: the next one in the list takes its place */
+function moveOn(order, from) {
+  const i = order.indexOf(from);
+  const next = [...order.slice(i + 1), ...order.slice(0, i)].find((n) => passes(n) && toPickOf(n) > 0) || listNames().find((n) => n !== from);
+  if (next) { S.selected = next; S.current = null; S.missOpen = true; S.hopped = performance.now(); }
+}
 function sell(key) {
   const line = currentCard(); if (!line || line.left <= 0 || isSold(key)) return;
-  S.sales.push({ key, id: line.id, buyer: S.selected }); S.current = line.id; render(); burst(key);
+  const order = listNames(), buyer = S.selected;
+  record({ key, id: line.id }, buyer); S.current = line.id; S.one = false;
+  if (!toPickOf(buyer)) moveOn(order, buyer);
+  render(); burst(key);
 }
-function standDown(names, words) {
+function standDown(names, title, sub) {
+  const order = listNames(), selected = S.selected, walked = S.walk ? [...S.walk.names] : [];
   for (const n of names) { S.stood.add(n); S.ticked.delete(n); }
-  S.tool = null; S.standOpen = false; render();
-  toast(words, () => { for (const n of names) S.stood.delete(n); render(); });
+  S.log.push({ t: 'stood', names, title, sub, selected, walked });
+  S.tool = null; S.standOpen = false;
+  if (S.walk) replan(S.walk.names.filter((n) => !S.stood.has(n)));
+  else if (S.stood.has(S.selected)) moveOn(order, S.selected);
+  render();
 }
-function choose(n) { S.selected = n; S.current = null; S.tool = null; S.missOpen = true; render(); }
+function choose(n) { S.selected = n; S.current = null; S.tool = null; S.missOpen = true; S.one = true; render(); }
 function stepCard(d) {
-  const l = flatCards(S.selected), i = l.findIndex((x) => x.id === currentCard().id);
+  const l = flatCards(S.selected); if (!l.length) return;
+  const i = l.findIndex((x) => x.id === currentCard().id);
   S.current = l[(i + d + l.length) % l.length].id; render();
-  const row = document.querySelector('.lrow[aria-current]'), box = $('stops');
-  if (row && box?.style.maxHeight) row.scrollIntoView({ block: 'nearest' });
 }
 function fetchSaid(words) { S.fetched = words; render(); }
 
@@ -1597,8 +1823,10 @@ document.addEventListener('click', (ev) => {
     return;
   }
   const a = el.dataset.a, v = el.dataset.v;
-  if (a === 'sell') sell(v);
+  /* the second press of a double click must not sell the next buyer's card, which now stands there */
+  if (a === 'sell') { if (ev.detail < 2 || performance.now() - S.hopped > 600) sell(v); }
   else if (a === 'take') take();
+  else if (a === 'undosale') undoSale(v);
   else if (a === 'nothere') notHere();
   else if (a === 'found') foundIt();
   else if (a === 'undo') undo();
@@ -1606,19 +1834,22 @@ document.addEventListener('click', (ev) => {
   else if (a === 'tick') { if (S.walk) toggleWalker(v); else { S.ticked.has(v) ? S.ticked.delete(v) : S.ticked.add(v); S.tool = null; render(); } }
   else if (a === 'walk') { S.walk ? stopWalk() : startWalk(); render(); }
   else if (a === 'seg') { if (!S.walk) startWalk(v); else { const e = S.walk.stops.find((s) => s.key === v).entries.find((x) => !offShelf(x.key)); if (e) { S.walk.miss = null; S.walk.cur = e.key; } } render(); }
-  else if (a === 'entry') { if (!offShelf(v)) { S.walk.miss = null; S.walk.cur = v; S.moved = true; render(); } }
+  else if (a === 'entry') {
+    if (isGone(v)) { if (!S.walk.miss) S.walk.back = S.walk.cur; S.walk.miss = v; S.walk.cur = v; render(); }
+    else if (!isSold(v)) { S.walk.miss = null; S.walk.back = null; S.walk.cur = v; S.moved = true; render(); }
+  }
   else if (a === 'walkbuyers') { S.walk.buyersOpen = !S.walk.buyersOpen; render(); }
-  else if (a === 'card') { S.current = +v; render(); }
-  else if (a === 'miss') { S.missOpen = S.missOpen === false; render(); if (S.missOpen) $('stops').scrollTop = $('stops').scrollHeight; }
+  else if (a === 'card') { S.current = +v; S.one = true; render(); }
+  else if (a === 'miss') { S.missOpen = S.missOpen === false; render(); const box = $('stops'); if (S.missOpen && box.style.maxHeight) { snapTo(box, box.querySelector('[data-a="miss"]')); box.onscroll?.(); } }
   else if (a === 'spares') { S.spares.has(+v) ? S.spares.delete(+v) : S.spares.add(+v); render(); }
   else if (a === 'step') stepCard(+v);
   else if (a === 'filter') { S.filterOpen = !S.filterOpen; S.tool = null; render(); }
   else if (a === 'h-unpull') { S.hideUnpull = !S.hideUnpull; render(); }
   else if (a === 'h-unknown') { S.hideUnknown = !S.hideUnknown; render(); }
   else if (a === 'sort') { S.asc = !S.asc; render(); }
-  else if (a === 'show') toast('Open is the only view here');
-  else if (a === 'status') toast('Every status shows');
-  else if (a === 'showall') { S.hideUnpull = false; S.hideUnknown = false; S.query = ''; render(); }
+  else if (a === 'facet') { S.facet = S.facet === v ? null : v; render(); }
+  else if (a === 'show') { S.shows.has(v) ? S.shows.delete(v) : S.shows.add(v); render(); }
+  else if (a === 'showall') { S.shows = new Set(['open']); S.hideUnpull = false; S.hideUnknown = false; S.query = ''; render(); }
   else if (a === 'clear') { S.query = ''; render(); }
   else if (a === 'zoom') { S.zoom = v; render(); }
   else if (a === 'unzoom') { S.zoom = false; render(); }
@@ -1631,8 +1862,8 @@ document.addEventListener('click', (ev) => {
   else if (a === 'st') el.setAttribute('aria-pressed', el.getAttribute('aria-pressed') !== 'true');
   else if (a === 'readpaste') { S.paste = ''; fetchSaid('No new orders in this text'); }
   else if (a === 'standopen') { S.standOpen = !S.standOpen; render(); }
-  else if (a === 'standold') { const names = oldOpen(); standDown(names, `Stood down ${names.length} ${names.length === 1 ? 'order' : 'orders'}`); }
-  else if (a === 'stand') standDown([S.selected], `${S.selected}: ${v}`);
+  else if (a === 'standold') { const names = oldOpen(); standDown(names, `Stood Down ${names.length} ${names.length === 1 ? 'Order' : 'Orders'}`, names.length > 1 ? `${names[0]} and ${names.length - 1} More` : names[0]); }
+  else if (a === 'stand') standDown([S.selected], v, S.selected);
   else if (a === 'pullpage') toast('Cards to Pull opens in a new tab');
   else if (a === 'ship') toast('Shipping opens');
   else if (a === 'nav') ev.preventDefault();
@@ -1642,7 +1873,7 @@ function toggleWalker(name) {
   const now = new Set(S.walk.names);
   now.has(name) ? now.delete(name) : now.add(name);
   if (!now.size) return toast('One buyer stays in the walk');
-  S.walk.names = DAY.filter((n) => now.has(n)); S.walk.stops = plan(S.walk.names); S.walk.miss = null; S.walk.cur = pending()[0]?.key;
+  replan(DAY.filter((n) => now.has(n)));
   S.ticked = now; render();
 }
 document.addEventListener('input', (ev) => { if (ev.target.id === 'q') { S.query = ev.target.value; render(); } else if (ev.target.id === 'paste') { const had = !!S.paste; S.paste = ev.target.value; if (had !== !!S.paste) render(); } });
@@ -1675,7 +1906,7 @@ document.addEventListener('keydown', (ev) => {
   const line = currentCard(); if (!line) return;
   if (k === 'ArrowLeft') { ev.preventDefault(); stepCard(-1); }
   else if (k === 'ArrowRight') { ev.preventDefault(); stepCard(1); }
-  else if (/^[1-9]$/.test(k) && !ev.repeat) { const c = copiesFor(line).shown[+k - 1]; if (c) sell(c.key); }
+  else if (/^[1-9]$/.test(k) && !ev.repeat && !envelopeShows() && !allDone()) { const c = copiesFor(line).shown[+k - 1]; if (c) sell(c.key); }
 });
 window.addEventListener('resize', () => render());
 
@@ -1686,7 +1917,7 @@ function paint(dark) {
   const r = document.documentElement;
   if (dark) { r.dataset.theme = 'dark'; r.dataset.palette = 'abyssal-bloom'; } else { delete r.dataset.theme; delete r.dataset.palette; }
 }
-function sellAhead(n) { for (let i = 0; i < n; i++) { const e = current(); S.sales.push({ key: e.key, id: e.id, buyer: e.buyer }); goOn(e.key); } S.moved = false; }
+function sellAhead(n) { for (let i = 0; i < n; i++) { const e = current(); record(e, e.buyer); goOn(e.key); } S.moved = false; }
 function build(state) {
   S = fresh();
   $('app').classList.toggle('is-narrow', state === 'narrow');
@@ -1717,6 +1948,11 @@ function replay(h) {
     document.querySelector(v === undefined ? `[data-a="${a}"]` : `[data-a="${a}"][data-v="${CSS.escape(v)}"]`)?.click();
   }
   for (const k of (h.get('keys') || '').split(',').filter(Boolean)) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k === 'Space' ? ' ' : k, bubbles: true }));
+  /* presses and keys in one order: do=key:x;key:Space;.wr.is-gone;filter */
+  for (const t of (h.get('do') || '').split(';').filter(Boolean)) {
+    if (t.startsWith('key:')) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: t === 'key:Space' ? ' ' : t.slice(4), bubbles: true }));
+    else { const [a, v] = t.split(':'); document.querySelector(/^[.#\[]/.test(t) ? t : v === undefined ? `[data-a="${a}"]` : `[data-a="${a}"][data-v="${CSS.escape(v)}"]`)?.click(); }
+  }
 }
 window.addEventListener('hashchange', fromHash);
 fromHash();
