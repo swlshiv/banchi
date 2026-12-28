@@ -3928,7 +3928,12 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
     for label, status, ordered, offset, stood_down, live, takeable, sold in rows:
         with _case(checks, f"shipped orders: {label}"), send_portal() as portal, synced_home():
             stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
-            _open_order(ARTICUNO_SKU, ordered, "O-SHIPPED", _from_press(stamp, offset), status)
+            # A shipped order holds cards captured by the last time the store saw it change, so the order
+            # older than the send is seen then too, before the cards were captured.
+            _open_order(
+                ARTICUNO_SKU, ordered, "O-SHIPPED", _from_press(stamp, offset), status,
+                seen=_from_press(stamp, offset) if offset < 0 else None,
+            )
             if stood_down:
                 with Store().write() as snapshot:
                     snapshot.ledger.close_line(order_store.order_key("TCGplayer", "O-SHIPPED"), ARTICUNO_SKU, stood_down)
@@ -4567,6 +4572,50 @@ def _check_bought_ways_out(checks: Checks) -> None:
             checks.equal(figures(), (free, on_hand, 0), f"bought ({label}): the count of held copies falls at once")
             undo()
             checks.equal(figures(), (2, 4, 1), f"bought ({label}): undo holds the copy again")
+
+    # THE COPY WAS SENT, so a claim holds it. A line stood down as shipped elsewhere says that the card
+    # went out with no pull (D203), so the copy stays counted out. Only a line that is canceled or
+    # refunded gives its copy back. `old` is a claim with no first reading, as main wrote it.
+    # label, copies sent (all on hand), live before the order, live after it
+    for label, sent, shown, left in (
+        ("1 sent, 1 live", 1, 1, 0),
+        ("3 sent, 3 live", 3, 3, 2),
+        ("2 sent, 1 live", 2, 1, 0),
+    ):
+        for claim, status, reason, free in (
+            ("new", "Pending", order_store.CLOSE_SHIPPED_ELSEWHERE, 0),
+            ("new", _IN_TRANSIT, order_store.CLOSE_SHIPPED_ELSEWHERE, 0),
+            ("old", "Pending", order_store.CLOSE_SHIPPED_ELSEWHERE, 0),
+            ("new", "Pending", order_store.CLOSE_NOT_SHIPPING, 1),  # control: the card is still in the box
+        ):
+            case = f"{label}, {claim} claim, {status}, {reason}"
+            with _case(checks, f"bought, a sent copy stood down: {case}"), send_portal() as portal, synced_home():
+                run_dir, _ = _bought_seam(checks, _articuno_cards(range(1, sent + 1)), live={ARTICUNO_SKU: 0})
+                portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+                stamp = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]["stamp"]
+                _age_receipt(stamp)
+                checks.equal(_pushed_count(ARTICUNO_SKU), sent, f"control: ({case}) every copy is sent")
+                if claim == "old":
+                    with Store().write() as snapshot:
+                        snapshot.inventory.listing(ARTICUNO_SKU).first_reading = None
+
+                def read(quantity: int) -> None:
+                    moment = clock.iso(datetime.now(timezone.utc))
+                    with Store().write() as snapshot:
+                        listing = snapshot.inventory.listing(ARTICUNO_SKU)
+                        listing.observe_live(quantity, moment)
+                        listing.sight(moment)
+
+                read(shown)
+                _open_order(ARTICUNO_SKU, 1, _WAY_ORDER, clock.iso(datetime.now(timezone.utc)), status)
+                read(left)
+                checks.equal(_offered(), 0, f"control: ({case}) nothing is offered while the line owes the copy")
+                capture_server.do_order_close({"lines": [line], "reason": reason})
+                checks.equal(_offered(), free, f"A STOOD-DOWN SENT COPY ({case}): copies offered")
+                # A press that would repeat the first one row for row is refused for that, so one copy sends none.
+                if sent > 1:
+                    went, refused = _bought_send(portal, run_dir, left)
+                    checks.equal(went, free, f"A STOOD-DOWN SENT COPY ({case}): copies the next press sends ({refused})")
 
     # ONE SALE IS TAKEN OFF ONCE: a card marked sold by hand is the shipped order's own copy.
     with _case(checks, "bought: a shipped copy marked sold by hand"), synced_home():
@@ -5412,7 +5461,8 @@ _MODEL_ROWS = (
         "a hand mark recorded as a shipped line's fill is not also that line's other card", 4,
         (
             "send", "mark", "check", "unmark", "order two", "order two", "ship", "ship", "mark", "already shipped",
-            "send", "mark", "fill",
+            # The stood-down line's copy went out, so only a new card leaves one to send.
+            "capture", "send", "mark", "fill",
         ),
     ),
     (
@@ -5557,8 +5607,18 @@ class _ModelShelf:
                 gone += max(0, min(owed[order.number], there - gone))
         return total + gone
 
+    def went_out(self) -> int:
+        """The copies of lines stood down as already shipped: they went out with no pull (D203)."""
+        return sum(
+            max(0, order.stood - order.mistaken)
+            for order in self.orders
+            if order.reason == order_store.CLOSE_SHIPPED_ELSEWHERE
+        )
+
     def free(self) -> int:
-        return max(0, len(self.boxed()) - self.listed - self.sent - self.waiting())
+        # NO CLAIM HOLDS THE COPY LISTED BY HAND, so its stand-down may offer it (`holds` allows either).
+        gone = max(0, self.went_out() - self.listed_outside)
+        return max(0, len(self.boxed()) - self.listed - self.sent - self.waiting() - gone)
 
     def holds(self) -> int:
         """The copies the offer may stay under the truth by. Each hold, and the event that ends it:
@@ -5576,7 +5636,8 @@ class _ModelShelf:
         held = entry.held_copies if entry is not None else 0
         # NO READING TELLS A MARK AFTER A TRUE FILL FROM ONE AFTER A MISTAKEN FILL, so a low offer may stand.
         beside = len({order.number for order in self.beside_mistake.values() if order.mistaken})
-        return undated + marked + self.either + beside + self.lost + max(self.removed, held) + self.taking
+        outside = min(self.went_out(), int(self.listed_outside))
+        return undated + marked + self.either + beside + self.lost + max(self.removed, held) + self.taking + outside
 
     def bound(self) -> int:
         """The most Take Back may offer: the sent copies TCGplayer does not show and nobody has."""
@@ -5972,8 +6033,9 @@ WHAT THE MODEL TAKES AS TRUE:
   - A hand mark beside an order that still owes a card is that order's card (the first such line).
     With no such order it is a listed copy that sold (D7), or a copy from the box when nothing is
     listed.
-  - A canceled line and a line stood down as already shipped leave the card in the box, free. Only
-    the canceled one puts a sent copy back on what Take Back may offer: the other was bought.
+  - A canceled line leaves the card in the box, free, and puts a sent copy back on what Take Back may
+    offer. A line stood down as already shipped went out with no pull (D203): its copy is not free. The
+    one exception is the copy listed by hand, which no send claims: it may read either way.
   - A copy removed at TCGplayer by hand and a take-off leave their card in the box, free.
   - A shipped order's card was captured before the store saw it shipped: it holds no later one.
 
