@@ -219,6 +219,19 @@ export function isSharedOrderNumber(
 
 export type Status = 'ready' | 'short' | 'look' | 'unresolved' | 'done'
 
+/** TCGplayer's own word says this order shipped, in transit or delivered. Such an order stays open until it is stood
+ *  down or completed (D63), so `terminal` does not say it. A positive match: a word not seen yet is not shipped. */
+export function isShipped(status: string | null): boolean {
+  // eslint-disable-next-line no-restricted-syntax -- fixed wire-status word, not a typed query.
+  return (status ?? '').trim().toLowerCase().startsWith('shipped')
+}
+
+/** The feed says these cards went out: a shipped order, open or not, or a completed one, which is `terminal` and not
+ *  canceled. `store/orders.py` `has_gone_out` is the store's side of this. */
+export function hasGoneOut(order: OrderRow): boolean {
+  return !isCanceled(order.status) && (order.terminal || isShipped(order.status))
+}
+
 /** A line whose on-hand copies were all pulled FOR THIS ORDER is short, not "none left"
  *  (UX-196): the owner's own sale is not a problem to look at. */
 export function lineReason(order: OrderRow, line: ResolvedLine): OrderLineReason {
@@ -453,9 +466,9 @@ export function soldCopiesOf(orders: readonly OrderRow[]): number {
 }
 
 /** A copy is recorded as going out on one of these orders and the feed has not shipped it, so there is a parcel to
- *  send. A shipped or canceled order is `terminal`. */
+ *  send. A completed or canceled order is `terminal`; a shipped one can still be open. */
 export function hasCopiesToShip(orders: readonly OrderRow[]): boolean {
-  return soldCopiesOf(orders.filter((order) => !order.terminal)) > 0
+  return soldCopiesOf(orders.filter((order) => !order.terminal && !hasGoneOut(order))) > 0
 }
 
 /** A buyer's orders that still own a walkable body: what the walk is over. */

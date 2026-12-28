@@ -46,8 +46,8 @@ entry.
   The verdict states how many canceled orders were placed in the period. An order with no date
   counts under `All time` alone.
   `Revenue.tsx:isCanceled` compares the wire's `status` with the single word `canceled`. That is
-  narrower than `store/orders.py:TERMINAL_STATUSES`, which also covers Shipped and Delivered. Both
-  are real revenue and both stay.
+  narrower than `store/orders.py:TERMINAL_STATUSES`, which also covers Completed - Paid. A completed
+  order is real revenue, as a shipped one is, and both stay.
 - **No buyer detail.** `OrderRow.buyer` is never read. That question belongs to `#/orders` (D193).
 - **Sealed and singles share one list**, sorted the same way. A Singles, Sealed and All switch
   narrows it and never re-sorts it. `isSealed` in `Revenue.tsx` is true when `kind` is `sealed` or

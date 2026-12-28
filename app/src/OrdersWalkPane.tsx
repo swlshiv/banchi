@@ -87,7 +87,7 @@ export type WalkUndoFn = (
  *  whose remaining (`owed` minus those sales) is smallest
  *  and still positive — the fewest-remaining-first rule, because the order closest to done is
  *  the one a single short copy is most likely to finish. Ties go to the order placed longest
- *  ago. AN OPEN ORDER COMES FIRST: a shipped order that still owes takes a press only when no
+ *  ago. AN OPEN ORDER COMES FIRST: a completed order that still owes takes a press only when no
  *  open order of the take owes the card, whatever their figures and ages. AN ORDER WITH NOTHING LEFT OWED IS NEVER PICKED — no `for[0]` fallback
  *  (`docs/specs/order-walk-plan.md` §8): the caller who used to fall through to a
  *  full order now gets `null` and refuses the press before the server has to. */
@@ -1284,7 +1284,8 @@ const drawnAs = (held: HeldPlan): string => JSON.stringify([held.plan, [...held.
 
 /* ------------------------------------------------------------------------ the walk, as a hook */
 
-/** An order that shipped and still owes copies. `open` alone is false too for an order a sale has just filled. */
+/** A completed order that still owes copies, which the walk says as shipped. A shipped order is open until it is
+ *  stood down. `open` alone is false too for an order a sale has just filled. */
 const shippedOwing = (order: OrderRow | undefined): boolean => order !== undefined && !order.open && ownsAWalkableBody(order)
 
 /** IS `keys` STILL THE WALK THAT `held` IS FOR, and which of its orders then stand closed. An order that a press of this

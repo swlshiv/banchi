@@ -56,7 +56,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace, placeSaid, placeWithoutCardOf, saysNoSpot, PLACE_UNKNOWN } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, hasCopiesToShip, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, hasCopiesToShip, unshippingLines, statusOrdersOf, isShippedOnly, isShipped, hasGoneOut, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -996,7 +996,8 @@ const STATUS_PILL: Record<Status, { label: string; tone: PillTone; icon: IconNam
 /** A shortage with nothing picked yet: "Partly picked" would be untrue (D304). */
 const SHORT_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Short', tone: 'warn', icon: 'box' }
 
-/** A shipped order that still owes copies is short of nothing (D63): its one word is the feed's. */
+/** An order that shipped and still owes copies says so in this one word, the feed's (D63): an open one waits to be
+ *  stood down, and a completed one is short of nothing. */
 const SHIPPED_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Shipped', tone: 'default', icon: 'truck' }
 
 const CANCELED_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Canceled', tone: 'default', icon: 'x' }
@@ -1017,7 +1018,7 @@ function orderPill(order: OrderRow, answer: ResolvedOrder | null, wantsShort = f
   const own = statusOf(order, found)
   const onlyShort = found !== null && liveLinesOf(order, new Map([[order.key, found]])).every((line) => line.reason === 'resolved' || isShortReason(line.reason))
   const status = (own === 'look' && onlyShort) || (own === 'ready' && wantsShort) ? 'short' : own
-  if (!order.open && status !== 'done') return SHIPPED_PILL
+  if (hasGoneOut(order) && status !== 'done') return SHIPPED_PILL
   return status === 'short' && soldCopiesOf([order]) === 0 ? SHORT_PILL : STATUS_PILL[status]
 }
 
@@ -2876,12 +2877,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
   /* -------------------------------------------------------- the one-time backlog reconcile */
 
-  /* D203. A SECOND backlog `is_terminal_status` cannot see: orders
-     TCGplayer settled to `Completed - Paid` two years before this screen existed, carrying
-     zero recorded copies. `ReconcileBacklogPanel` computes WHICH ones from what this screen
-     already read; the press sends only the cutoff, and the store recomputes the candidate set
-     itself at that moment, closes every line of every match with `shipped_elsewhere`, and
-     claims no copy. */
+  /* D203. A SECOND backlog the feed's word leaves open: old orders carrying zero recorded
+     copies. `ReconcileBacklogPanel` computes WHICH ones from what this screen already read; the
+     press sends only the cutoff, and the store recomputes the candidate set itself at that
+     moment, closes every line of every match with `shipped_elsewhere`, and claims no copy. */
   const onReconcileBacklog = (cutoff: string, candidates: number) => {
     void (async () => {
       setBusy('reconcile')
@@ -3288,16 +3287,12 @@ export function Orders() {
  *  handled. The status PROPOSES the set here and the operator presses. That is `make merge`'s
  *  bargain: automate the lookup, never the decision.
  *
- *  IT IS NOT COSMETIC, WHICH IS WHY IT LEADS RATHER THAN HIDING IN A MENU. `resolve_all` walks
- *  open orders oldest first and `_Draw._taken` stops two orders claiming one copy, so a shipped
- *  order that is still open takes copies away from one that still needs picking. Measured on the
- *  owner's store on 2026-09-06: 69 of 83 open orders were already shipped, holding 31 physical
- *  copies, and three live lines read `short` while their copies sat on the shelf.
+ *  A SHIPPED ORDER STAYS OPEN until it is stood down or completed (D63), and this is the one
+ *  press that takes every open shipped order, one with a copy marked sold too. The old-orders
+ *  panel below skips a part-sold order and goes by date (D203), and Pricing's press names only
+ *  orders whose cards are on a send. A shipped order with no open line is not counted.
  *
- *  THE STATUS STRINGS ARE READ, NEVER MATCHED AGAINST A LIST THIS FILE HOLDS. A hard-coded
- *  roster here would be the same guess the server refuses to make, one layer up. What this knows
- *  is the negative — an order whose status this operator has NOT got queued for picking — and it
- *  shows the strings it found so the sentence names them. */
+ *  The sentence names the status strings it found. */
 function BacklogPrompt({
   open,
   busy,
@@ -3310,27 +3305,10 @@ function BacklogPrompt({
   /** A failed press of this panel, said above its button, and in the panel's place once the panel is gone. */
   readonly answer: ReactNode
 }) {
-  /* IT MATCHES THE POSITIVE AND FAILS CLOSED, AND THE FIRST BUILD DID THE OPPOSITE.
-     `status !== 'Ready to Ship'` is the open-ended negative D113 argues against for the SERVER,
-     and writing it here was that same guess one layer up: `app/tests/orders.spec.ts` fixes an
-     order at `Ready to ship` — a lower-case `s` — and the negative proposed it for stand-down
-     immediately. A live order swept into a bulk close is the one outcome this control must never
-     produce, and the vocabulary was never published, so a case a future status invents must land
-     on the SAFE side by construction rather than by someone remembering to add it.
-
-     So: an order is a candidate only where TCGplayer's own word SAYS it has gone. A status this
-     rule does not recognise is left open — the status quo, and visible — where the negative would
-     have swept it in. `Cancelled`, whenever that word first appears, is not proposed here at all,
-     which is right: a cancellation is `not_shipping` and a decision, not a backlog. */
-  const candidates = useMemo(
-    /* A NULL STATUS IS NOT A CANDIDATE EITHER, which falls out of the positive match rather than
-       needing its own guard: the feed said nothing, so nothing here says it has gone.
-       D271: 'shipped' is a fixed wire-status word, not a typed query, so this is not a
-       hand-rolled search. */
-    // eslint-disable-next-line no-restricted-syntax -- fixed wire-status word, not a typed query.
-    () => open.filter((row) => (row.status ?? '').trim().toLowerCase().startsWith('shipped')),
-    [open],
-  )
+  /* IT MATCHES THE POSITIVE AND FAILS CLOSED (`isShipped`, D113). A live order swept into a bulk close is
+     the one outcome this control must never produce, so a status it does not recognize, and none at all,
+     are left open and visible. */
+  const candidates = useMemo(() => open.filter((row) => isShipped(row.status)), [open])
   const statuses = useMemo(
     () => [...new Set(candidates.map((row) => row.status))].sort(),
     [candidates],
@@ -5515,9 +5493,9 @@ function stoodDownSince(before: OrderRow, after: OrderRow | undefined): boolean 
   )
 }
 
-/** The feed shipped one of these orders, whatever was recorded here. `terminal` is `is_terminal_status`. */
+/** The feed shipped one of these orders, whatever was recorded here (`hasGoneOut`). */
 function anyShipped(orders: BuyerGroup['orders']): boolean {
-  return orders.some((one) => one.terminal && !isCanceled(one.status))
+  return orders.some(hasGoneOut)
 }
 
 /** The held-back copies of these orders (`heldBackCopiesOf`) in words, or null where there are none. A copy with a card

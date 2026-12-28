@@ -274,7 +274,9 @@ below hold for the walk in that screen.
 - **The bulk tick controls act on the rows in view**, because only those rows can hold a tick. One
   control toggles every shown buyer into the walk (`Walk N`, and `Stop` when all are ticked).
 - The walked set is the selected order plus every ticked one. The walk covers the orders that own a
-  walkable body (`ownsAWalkableBody`), not only the open ones. A shipped order can still owe copies.
+  walkable body (`ownsAWalkableBody`), not only the open ones. A completed order can still owe copies.
+  Where this spec sets shipped orders apart from open ones, it means completed orders with copies
+  unrecorded. A shipped order that has not completed is open, and counts as open (D063).
 - **Opening a buyer is not ticking one.** `#/orders` opens the first buyer in the list on its own,
   as `#/inventory` opens its first box. The tick set stays empty. On a phone no sheet opens by
   itself.
