@@ -1949,9 +1949,6 @@ export function BoxBrowse({
      so a press must open it. A card or a printing picked out of the answer is a new answer too. */
   const pressed = useRef<Shelf | null>(null)
   useEffect(() => {
-    pressed.current = null
-  }, [resolvedCard, resolvedVariant])
-  useEffect(() => {
     if (shelves.length === 0) return
     const askedFor = wanted.current
     const honorable = askedFor !== null && shelves.includes(askedFor)
@@ -1988,7 +1985,6 @@ export function BoxBrowse({
     const query = filtered ? (results?.query ?? null) : null
     const fresh = query !== null && query !== shelfAnswered.current
     shelfAnswered.current = query
-    if (fresh) pressed.current = null
     setShelf((prev) => {
       /* THE HASH'S BOX IS A DIRECTED NAVIGATION, NOT A RE-RANK — same reasoning as a press:
        * the operator (or a deep link) named a specific drawer, so a stale row from the one
@@ -1999,7 +1995,7 @@ export function BoxBrowse({
       if (honorable) return askedFor
       if (!fresh && prev !== null && pool.includes(prev)) return prev
       /* The pressed box, while it still holds a match. */
-      if (!fresh && typeof prev === 'number' && prev === pressed.current && reachableBoxes.includes(prev)) return prev
+      if (typeof prev === 'number' && prev === pressed.current && reachableBoxes.includes(prev)) return prev
       /* THE ONE BRANCH THAT IS A SEARCH RE-RANK: a fresh answer moves the walk to the
        * fullest box on its own, with no press behind it (D132). This is the case D313's
        * row-hold below exists for. */
