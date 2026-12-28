@@ -1255,9 +1255,9 @@ export function Pricing() {
    *  whether a card has a file depends on them. The key is the pick and not the loaded list, which a send shortens. */
   const [noFile, setNoFile] = useState(NO_FILE)
   const noteNoFile = useCallback(
-    (skus: readonly string[]) => {
+    (skus: readonly string[], runs: readonly string[] = []) => {
       if (skus.length === 0) return
-      const batches = batchesKey([...picked])
+      const batches = batchesKey(runs)
       setNoFile((was) => ({ batches, skus: new Set([...(was.batches === batches ? was.skus : []), ...skus]) }))
     },
     [picked],
@@ -1720,7 +1720,7 @@ export function Pricing() {
        reload adds. One whose card adds copies goes with those copies, so it is no price change of its own. */
     if (recounts) {
       const adds = new Set(fresh.skus.filter((one) => !one.at_cap).map((one) => one.sku))
-      setAfterReload((fresh.live ?? []).filter((one) => !adds.has(one.sku)))
+      setAfterReload((fresh.live ?? []).filter((one) => filed?.get(one.sku) === 'at_rule' && one.group === 'suggested' && !adds.has(one.sku)))
     }
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival nor the stored holds, which key
        on the load (`loadKey`), so no row moves (D313). */
@@ -1956,7 +1956,7 @@ export function Pricing() {
   /* The worklist gives that count, so a worklist with no answer is the screen's own failure. One that answers with the
      store unread carries no count, and that is said rather than drawn as none waiting. A mark-down read sends no new
      card, so it counts the cards that wait only where one batch is loaded, as the line under it says. */
-  const waitsCounted = !readView || loaded.length === 1
+  const waitsCounted = true
   const queuedUnread = waitsCounted && (work?.runs ?? []).some((one) => one.in_review === undefined)
   /* EVERY LOADED BATCH'S CARDS ARE LEFT OUT OF THE SEND. Batches share cards, so the server counts each card once; a
      recorded bundle carries each batch's count alone, and those are added up. A part of the count is not the count. */
@@ -3183,7 +3183,7 @@ export function Pricing() {
 
   /* EVERY PRICE CHANGE THE PRESS NAMES: the run rows' and the live listings'. One named as having no file at these batches is
      left out of the press, and is said to be. */
-  const noFileHere = noFile.batches === batchesKey([...picked]) ? noFile.skus : NO_FILE.skus
+  const noFileHere = noFile.batches === batchesKey(loaded) ? noFile.skus : NO_FILE.skus
   const changes = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => !noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
   const leftOut = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
 
