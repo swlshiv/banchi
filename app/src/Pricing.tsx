@@ -850,6 +850,9 @@ function byValue(a: PricingSku, b: PricingSku): number {
   return vb - va || a.name.localeCompare(b.name)
 }
 
+/** A row's figures at a load that filed it at its limit with copies bought (`BoughtPart`). */
+type BoughtAtLoad = { readonly copies: number; readonly onHand: number }
+
 /** A ROW'S PLACE IS TAKEN ONCE, ON ARRIVAL (D313, D181): every row's group, live listings included, the reason
  *  heading it stands under (`groupOf`), and the order of the new copies. A price typed on a row may give it a flag, a
  *  saved floor may move the server's group, and an order may change what it can send; the row does not move for any
@@ -859,8 +862,7 @@ type Arrival = {
   group: ReadonlyMap<string, LiveGroup>
   why: ReadonlyMap<string, string | null>
   order: ReadonlyMap<string, number>
-  /** The copies orders had bought of each row that loaded at its limit (`BoughtPart`). */
-  bought: ReadonlyMap<string, number>
+  bought: ReadonlyMap<string, BoughtAtLoad>
 }
 
 /** The group a row files in, on the server's word. A row that takes its listing's suggestion (`offer`) sits in the
@@ -923,7 +925,7 @@ function takeArrival(
   closed.sort(byValue)
   const order = new Map<string, number>()
   for (const row of [...flagged, ...rest, ...closed]) order.set(row.sku, order.size)
-  const bought = new Map(all.flatMap((row) => (row.at_cap && (row.bought ?? 0) > 0 ? [[row.sku, row.bought ?? 0] as const] : [])))
+  const bought = new Map(all.flatMap((row) => (row.at_cap && (row.bought ?? 0) > 0 ? [[row.sku, { copies: row.bought ?? 0, onHand: row.on_hand ?? 0 }] as const] : [])))
   return { key, group, why, order, bought }
 }
 
@@ -1024,8 +1026,9 @@ function LiveCount({ live, soldHere, age }: { live: number; soldHere: number | u
  *
  *  A ROW LOADED AT ITS LIMIT KEEPS ITS HEADING AND ITS FIGURE UNTIL THE NEXT LOAD (D313), and the
  *  server may add its copies at once. So where orders hold fewer copies than at the load (`atLoad`,
- *  0 for any other row), the part says so and what to do, in the room the load drew. */
-function BoughtPart({ name, bought, atLoad, orders }: { name: string; bought: number; atLoad: number; orders: readonly OwingOrder[] }) {
+ *  0 for any other row), the part says so and what to do, in the room the load drew. A pull lowers the
+ *  count too: where as many cards have left the box (`gone`), the part says only that none is left to pull. */
+function BoughtPart({ name, bought, atLoad, gone, orders }: { name: string; bought: number; atLoad: number; gone: number; orders: readonly OwingOrder[] }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => setOpen(false), [])
@@ -1078,7 +1081,7 @@ function BoughtPart({ name, bought, atLoad, orders }: { name: string; bought: nu
       <span className="pricing-bought-said">
         {bought === 0 ? (
           <>
-            <span>No longer bought.</span>
+            <span>{gone >= atLoad ? 'None left to pull.' : 'No longer bought.'}</span>
             <span>Press Reload.</span>
           </>
         ) : (
@@ -5387,7 +5390,7 @@ export function Pricing() {
                     heldForRead={!readView && !underHeldHead(sku, group.head) ? (sku.held_for_read ?? null) : null}
                     heldUnderHead={!readView && underHeldHead(sku, group.head) ? (sku.held_for_read_copies ?? 0) : 0}
                     load={loadKey}
-                    boughtAtLoad={boughtAtLoad?.get(sku.sku) ?? 0}
+                    boughtAtLoad={boughtAtLoad?.get(sku.sku)}
                     unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!nowTrack ? undefined : (() => {
                       const one = own ?? offer
@@ -5890,8 +5893,8 @@ function PricingRow({
   heldUnderHead: number
   /** The load the row is drawn from: its reason line takes its size once per load. */
   load: string
-  /** The copies orders had bought when the load filed this row at its limit, or 0 (`BoughtPart`). */
-  boughtAtLoad: number
+  /** Undefined unless the load filed this row at its limit with copies bought. */
+  boughtAtLoad: BoughtAtLoad | undefined
   /** What a rule pressed this visit left the row without, said under the field, or null. */
   unpriced: string | null
   /** The price TCGplayer holds now, drawn before the arrow when the field holds a different one. Undefined
@@ -6081,8 +6084,8 @@ function PricingRow({
           {sku.listing === null || (sku.listing.live ?? 0) === 0 ? null : (
             <LiveCount live={sku.listing.live} soldHere={sku.listing.sold_here} age={readAge} />
           )}
-          {!source.copies || Math.max(sku.bought ?? 0, boughtAtLoad) <= 0 ? null : (
-            <BoughtPart name={sku.name} bought={sku.bought ?? 0} atLoad={boughtAtLoad} orders={sku.bought_orders ?? []} />
+          {!source.copies || Math.max(sku.bought ?? 0, boughtAtLoad?.copies ?? 0) <= 0 ? null : (
+            <BoughtPart name={sku.name} bought={sku.bought ?? 0} atLoad={boughtAtLoad?.copies ?? 0} gone={(boughtAtLoad?.onHand ?? 0) - (sku.on_hand ?? 0)} orders={sku.bought_orders ?? []} />
           )}
           {(sku.listing?.held_copies ?? 0) <= 0 ? null : (
             /* D273 R-S4: the copies the owner took down by hand are held, never missing. The caption is
