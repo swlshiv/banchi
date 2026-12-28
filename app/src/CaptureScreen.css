@@ -536,7 +536,7 @@
 
 /* ---- the shutter, and what stands before it ----------------------------------------------------------- */
 .capture-controls { display: flex; flex-direction: column; gap: var(--bn-2); padding: var(--bn-1-5) 0 0; }
-.capture-shutter { --btn-h: 52px; font-size: var(--bn-fs-lg); border-radius: var(--bn-r-lg); }
+body:has(.capture-pauseplay.is-paused) .capture-shutter { margin-top: 8px; } .capture-shutter { --btn-h: 52px; font-size: var(--bn-fs-lg); border-radius: var(--bn-r-lg); }
 .capture-shutter .bn-kbd { height: 22px; min-width: 22px; font-size: var(--bn-fs-sm); margin-left: var(--bn-2); }
 /* UX-136: the hover lift used to be `translateY(-1px)`, on the `transform` property base.css
    deliberately leaves alone so its own press floor's `translate: 0 1px` (a DIFFERENT
