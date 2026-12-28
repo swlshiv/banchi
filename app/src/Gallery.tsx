@@ -373,7 +373,7 @@ function useHeldStates(): void {
         /* A rule for what is NOT under the pointer or in focus gets no twin: the twin would match the part even while
            the pointer is on it. */
         if (/:not\([^()]*:(hover|focus)/.test(was)) continue
-        const held =was.replace(/:(hover|focus-visible|focus-within|focus)(?![\w-])/g, (_real: string, state: string) => `:is(${HELD[state]})`)
+        const held = was.replace(/:(hover|focus-visible|focus-within|focus)(?![\w-])/g, (_real: string, state: string) => `:is(${HELD[state]})`)
         if (held === was) continue
         /* A selector the browser refuses, such as a state after a pseudo-element, gets no twin. */
         try {
