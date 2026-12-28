@@ -1338,3 +1338,21 @@ test('a push that only jolts the card on the stand ends in the no-photo stop, no
   expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'a card was pushed on top of what may be a card')
     .toBe('Stopped: no photo came after the last card. Check the tray. | pushes 2 | rows 1')
 })
+
+/* THE CAMERA'S EXPOSURE IS NO CARD. It steps 1.4x over the card on the stand as a push that moved none is answered.
+ * The card stays at 110, so the step clips no band. */
+for (const word of ['MOTOR:END', 'MOTOR:COMPLETE']) {
+  test(`an exposure step during an empty push that ends in ${word} counts no card`, async ({ page }) => {
+    await ready(page, true, false, [[done(110)], [{ word, at: 500, exposes: 1.4 }], gaveUp, gaveUp, gaveUp])
+    const wire = await slowCapture(page, 0)
+    const start = control(page, 'Start dispenser')
+    await expect(start).toBeEnabled({ timeout: 5_000 })
+    await start.click()
+    const said = page.locator('.capture-dealer-said')
+    await expect(said).toHaveText(/^Dealing/)
+    await expect(said).not.toHaveText(/^Dealing/, { timeout: 30_000 }) // the run is over, however it ended
+    const pushes = (await writes(page)).filter((w) => w === 'MOTOR:START').length
+    expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'the exposure step was taken for a card')
+      .toBe('Out of cards after 1 | pushes 4 | rows 1')
+  })
+}
