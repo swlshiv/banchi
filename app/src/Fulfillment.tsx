@@ -46,7 +46,7 @@ import {
   SALE_CHANGED,
 } from './server'
 import { PullConfirm } from './PullConfirm'
-import { shipToOf } from './orderBuyers'
+import { pickRank, shipToOf } from './orderBuyers'
 import { isRecord } from './orderPaste'
 import { withOwed } from './orderView'
 import { SearchField } from './SearchField'
@@ -611,15 +611,21 @@ function stillOwed(item: Owed, gone: ReadonlySet<string>): Owed | null {
 }
 
 /** Every copy the owed cards name, as the `Sellable` a sale through its order needs, by copy key. The order is the
- *  oldest one still owing the SKU (`pipeline/walkplan.py:demand`'s own order). With every order filled the oldest is
- *  still named, and the server refuses the press: the copy is never sold around the order. */
+ *  one of the lowest `pickRank` still owing the SKU, and among those the oldest (`pipeline/walkplan.py:demand`'s own
+ *  order). With every order filled the oldest is still named, and the server refuses the press: the copy is never sold
+ *  around the order. */
 function claimsOf(owed: readonly Owed[], orders: ReadonlyMap<string, OrderRow>): Map<string, Sellable> {
   const map = new Map<string, Sellable>()
   for (const item of owed) {
-    const known = item.refs.filter((candidate) => orders.has(candidate.key))
-    const ref: WalkPlanRef | undefined = known.find((candidate) => candidate.owed !== 0) ?? known[0]
-    const row = ref === undefined ? undefined : orders.get(ref.key)
-    if (ref === undefined || row === undefined) continue
+    const known = item.refs.flatMap((ref: WalkPlanRef) => {
+      const row = orders.get(ref.key)
+      return row === undefined ? [] : [{ ref, row }]
+    })
+    /* The sort is stable, so the oldest stays first within a rank. */
+    const owing = known.filter(({ ref }) => ref.owed !== 0).sort((a, b) => pickRank(a.row) - pickRank(b.row))
+    const claim = owing[0] ?? known[0]
+    if (claim === undefined) continue
+    const { ref, row } = claim
     for (const copy of item.copies) {
       if (copy.capture_id === null || GONE.has(copy.state) || copy.place.located === false) continue
       map.set(copy.key, {

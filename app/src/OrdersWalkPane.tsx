@@ -29,7 +29,7 @@ import { dismissToast, toast, toastOnce } from './kit/toast'
 import { withinRoundLimit } from './afterWrite'
 import { placePartsOf, placeSaid, placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel, withOwed } from './orderView'
-import { ownsAWalkableBody, shippedShareOf, type CopyCounts } from './orderBuyers'
+import { ownsAWalkableBody, pickRank, shippedShareOf, type CopyCounts } from './orderBuyers'
 import { saleAbout } from './OrdersHubStore'
 import { SectionTitle } from './SectionTitle'
 import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
@@ -87,8 +87,9 @@ export type WalkUndoFn = (
  *  whose remaining (`owed` minus those sales) is smallest
  *  and still positive — the fewest-remaining-first rule, because the order closest to done is
  *  the one a single short copy is most likely to finish. Ties go to the order placed longest
- *  ago. AN OPEN ORDER COMES FIRST: a completed order that still owes takes a press only when no
- *  open order of the take owes the card, whatever their figures and ages. AN ORDER WITH NOTHING LEFT OWED IS NEVER PICKED — no `for[0]` fallback
+ *  ago. BUT `pickRank` COMES BEFORE BOTH: a shipped or completed order that still owes takes a press
+ *  only when no order of the take whose cards have not gone out owes the card, whatever their figures
+ *  and ages. AN ORDER WITH NOTHING LEFT OWED IS NEVER PICKED — no `for[0]` fallback
  *  (`docs/specs/order-walk-plan.md` §8): the caller who used to fall through to a
  *  full order now gets `null` and refuses the press before the server has to. */
 function pickOrderFor(
@@ -96,7 +97,7 @@ function pickOrderFor(
   ordersByKey: ReadonlyMap<string, OrderRow>,
   unanswered: ReadonlyMap<string, number>,
 ): OrderRow | null {
-  let best: { order: OrderRow; remaining: number; placedAt: string } | null = null
+  let best: { order: OrderRow; rank: number; remaining: number; placedAt: string } | null = null
   for (const ref of take.for) {
     const order = ordersByKey.get(ref.key)
     if (order === undefined) continue
@@ -108,13 +109,13 @@ function pickOrderFor(
        in, which is backwards from "placed longest ago" (an unknown age is not a claim of
        great age). An order with no `placed_at` now loses every tie to one with a real date. */
     const placedAt = order.placed_at ?? '\uFFFF'
+    const rank = pickRank(order)
     if (
       best === null ||
-      (order.open && !best.order.open) ||
-      (order.open === best.order.open &&
-        (remaining < best.remaining || (remaining === best.remaining && placedAt < best.placedAt)))
+      rank < best.rank ||
+      (rank === best.rank && (remaining < best.remaining || (remaining === best.remaining && placedAt < best.placedAt)))
     ) {
-      best = { order, remaining, placedAt }
+      best = { order, rank, remaining, placedAt }
     }
   }
   return best === null ? null : best.order

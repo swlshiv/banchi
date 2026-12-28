@@ -443,9 +443,10 @@ write refuses a full line.
   keeps no tally of its own. `_walk_plan_order_ref` puts `owed` on every ref: the ledger's own
   `outstanding`, zeroed for a stood-down line. Each sale and undo answers with its order's `owed`
   (`do_order_pull`), and the walk sets its held figure from that answer (`applyOwed`). A sale still
-  queued or sending is taken off first (`unansweredOf`). A press is recorded on an open order before a
-  shipped one: `pickOrderFor` takes a shipped order that still owes only when no open order of the pick
-  still owes the card. Among the open orders, or else the shipped ones, it takes the ref whose remaining
+  queued or sending is taken off first (`unansweredOf`). A press is recorded on an order whose cards
+  have not gone out before one that shipped or completed (`app/src/orderBuyers.ts` `pickRank`): an open
+  order not shipped, then an open shipped one, then a completed one that still owes. Within one of those
+  ranks it takes the ref whose remaining
   (`owed` less those sales) is smallest and still positive. It returns `null`,
   never `for[0]`, once no ref owes. Ties go to the order placed longest ago. The order closest to done
   is the one a single short copy most likely finishes. `pickOrderFor` must never fall back to

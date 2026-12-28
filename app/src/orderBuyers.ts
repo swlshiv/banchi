@@ -232,6 +232,14 @@ export function hasGoneOut(order: OrderRow): boolean {
   return !isCanceled(order.status) && (order.terminal || isShipped(order.status))
 }
 
+/** Which of the orders owing one card takes a sale first, the lowest rank winning: an open order whose cards have not
+ *  gone out, then an open one that shipped, then a closed one. A sale never lands on a parcel that already went while a
+ *  live order wants the card. The walk and Cards to Pull both pick by it. */
+export function pickRank(order: OrderRow): number {
+  if (!order.open) return 2
+  return hasGoneOut(order) ? 1 : 0
+}
+
 /** A line whose on-hand copies were all pulled FOR THIS ORDER is short, not "none left"
  *  (UX-196): the owner's own sale is not a problem to look at. */
 export function lineReason(order: OrderRow, line: ResolvedLine): OrderLineReason {
@@ -485,6 +493,12 @@ export function statusOrdersOf(group: BuyerGroup): OrderRow[] {
 /** A buyer walked only for orders that already shipped: there is no to-pick figure to say (D63). */
 export function isShippedOnly(group: BuyerGroup): boolean {
   return group.open.length === 0 && walkableOf(group).length > 0
+}
+
+/** Every order this buyer is walked for went out already, open or not, so their one status is the feed's word (D63). */
+export function walksOnlyGoneOut(group: BuyerGroup): boolean {
+  const walked = walkableOf(group)
+  return walked.length > 0 && walked.every(hasGoneOut)
 }
 
 export function statusOf(order: OrderRow, answer: ResolvedOrder | null): Status {

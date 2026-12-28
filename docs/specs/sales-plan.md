@@ -73,7 +73,7 @@ Three layers, in order of what they cost to reach.
   `server/order_transport.py` drops it on purpose. Recovering it widens a security boundary. That
   needs the owner's word, named for that field. No session may do it alone.
 - **Never modeled (NOT BUILT).** A refund, a return and a partial cancellation have no state in the
-  data model. The terminal status vocabulary holds three words, and none is a refund. If the feed
+  data model. The terminal status vocabulary holds two words, and neither is a refund. If the feed
   reported one, it would be stored as is and read as open. First, someone must check what the feed
   reports for a refunded order. Only then can a state be designed for it.
 
