@@ -17,12 +17,12 @@ import {
   failureTone,
   unconfirmedWrite,
 } from './server'
-import type { ExportAsked, ExportFetched, ExportScope, RunDetail, RunSummary } from './types'
+import type { ExportAsked, ExportFetched, ExportScope, JoinPreviewCounts, RunDetail, RunSummary } from './types'
 import { usePoll } from './usePoll'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { readUpload } from './csvUpload'
 import { Button, EmptyState, Icon, IconButton, Loading, Money, Notice, Pill, Retry, Segmented, Select, ServerSaid, Stat } from './kit'
-import { toast } from './kit/toast'
+import { toast, toastOnce } from './kit/toast'
 import { RunFiles, shownRunFiles } from './RunFiles'
 import { RunRescue } from './RunRescue'
 import { FileButton } from './RunsDrop'
@@ -467,21 +467,38 @@ type StepOut = {
   /** A compare that ran and found mismatches: not `ok`, and not a refusal. */
   readonly differences: boolean
   readonly sentence: string | null
+  /** What a preview of a join would do. Null for every other answer. */
+  readonly counts: JoinPreviewCounts | null
 }
 
 /** A step's answer in two words, after its title. */
 const stepVerdict = (out: { readonly ok: boolean; readonly differences?: boolean }) =>
   out.differences === true ? 'found differences' : out.ok ? 'finished' : 'refused'
 
+/** The title of a step's answer. A preview writes nothing, so it never takes the step's own name. */
+const answerTitle = (step: Command, preview: boolean, out: { readonly ok: boolean; readonly differences?: boolean }) =>
+  `${preview ? 'Preview' : TITLES[step]} ${stepVerdict(out)}`
+
+/** What a preview found, under the names the joined run's own figures take. */
+function previewSaid(counts: JoinPreviewCounts | null): string {
+  const nothing = 'This was a preview, so nothing changed.'
+  if (counts === null) return nothing
+  const products = `${count(counts.skus)} product${counts.skus === 1 ? '' : 's'}`
+  const found = `${cardsOf(counts.cards_in)} in, ${products}, ${count(counts.queued_main)} to review and ${count(counts.queued_parked)} parked`
+  return `${nothing} A match would show ${found}.`
+}
+
 /** What a step's answer means, above the command's own words. */
-function stepSaid({ step, ok, preview, differences, sentence }: StepOut): string {
+function stepSaid({ step, ok, preview, differences, sentence, counts }: StepOut): string {
   if (differences) return 'The comparison with TCGplayer ran and found differences. What the server said lists them.'
   if (!ok) {
     const what = preview ? 'The preview did not run.' : `${TITLES[step]} did not finish.`
     if (sentence !== null) return `${what} ${sentence}`
     return `${what} What the server said holds the reason.${preview ? '' : ' Fix what it names, then press it again.'}`
   }
-  if (preview) return 'This was a preview, so nothing changed.'
+  if (preview) return previewSaid(counts)
+  /* A join that recorded nothing says so itself: it counted no card above. */
+  if (sentence !== null) return sentence
   if (step === 'join') return 'The match finished. Any card it sent to Review or parked is counted above.'
   if (step === 'reconcile') return 'The comparison with TCGplayer is done.'
   return 'The file is written.'
@@ -783,6 +800,40 @@ function leftSaid(n: number): string {
   return `${n} card${n === 1 ? ' of this run was' : 's of this run were'} not read and went back to waiting.`
 }
 
+/** A TCGplayer refusal, in the server's own sentence. Where TCGplayer could not be reached at all, that
+ *  sentence is the network's error, so a plain one stands and the error sits behind "What the server said". */
+function TcgSaid({
+  tone,
+  code,
+  message,
+  stopped,
+}: {
+  readonly tone: 'warn' | 'danger'
+  readonly code: string | undefined
+  readonly message: string
+  readonly stopped: string
+}) {
+  return code === 'tcg_unreachable' ? (
+    <Notice tone={tone} title={`TCGplayer did not answer, so ${stopped}.`} code={code} detail={message}>
+      Check the connection, then press Fetch from TCGplayer.
+    </Notice>
+  ) : (
+    <Notice tone={tone} code={code}>
+      {message}
+    </Notice>
+  )
+}
+
+/** The paid batch ids: machine text (D210), closed until pressed, and still copied from there for a check in the
+ *  Anthropic console. */
+function BatchIds({ ids }: { readonly ids: readonly string[] }) {
+  return ids.length === 0 ? null : (
+    <ServerSaid className="bn-said-alone">
+      <p className="bn-mono runs-batch">{ids.join(', ')}</p>
+    </ServerSaid>
+  )
+}
+
 /* THE IDENTIFY STEP'S ONE HELD PLACE FOR WHAT BECAME OF THE RUN. Every state a run can move to under the
  * person shares one grid cell, so the block is as tall as its tallest state from the first paint and
  * nothing below it moves. A hidden state is out of reach and unread (`.runs-became [data-off]`). */
@@ -932,7 +983,7 @@ function RunBecame({
             </p>
           ))}
         </div>
-        <span className="bn-mono runs-batch">{detail.batch_ids.join(', ')}</span>
+        <BatchIds ids={detail.batch_ids} />
       </div>
     )
   }
@@ -1187,7 +1238,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
       /* Another tab or a price refresh holds this run's match, so this press took nothing. */
       else if (answer.reason === 'running') {
-        toast({ kind: 'status', title: 'This run is already being matched', body: 'The run updates when that match ends.' })
+        /* A second press is answered in the first one's place. */
+        toastOnce({ kind: 'status', title: 'This run is already being matched', body: 'The run updates when that match ends.', about: `matching/${openRun}` })
       } else if (answer.reason === 'cut_off') {
         const body = openRunNow.current === openRun ? 'Press Try again.' : ranElsewhere(openRun)
         toast({ kind: 'refusal', title: 'The match stopped before it finished', body, ttlMs: 8000 })
@@ -1217,6 +1269,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     setScopeFailed(null)
     setTrouble(null)
     setRunDown(null)
+  }, [openRun])
+
+  /* A RUN OPENS WITH ITS HEAD IN VIEW. The list scrolls with the page, so a run pressed far down it would open
+     above what shows. The mark stands at the top of the detail's column, so nothing moves where that already
+     shows. */
+  const detailTop = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    if (openRun !== null) detailTop.current?.scrollIntoView({ block: 'nearest' })
   }, [openRun])
 
   /* The detail poll runs only while a run is open, restarts on the spot when a DIFFERENT run
@@ -1421,18 +1481,18 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       const here = openRunNow.current === run
       const differences = result.differences === true
       if (here) {
-        const { ok, console: said, dry_run: preview, sentence = null } = result
-        setStepOut({ step, ok, console: said, preview, differences, sentence })
+        const { ok, console: said, dry_run: preview, sentence = null, counts = null } = result
+        setStepOut({ step, ok, console: said, preview, differences, sentence, counts })
         setOpenStep(step)
       }
       toast({
         kind: differences ? 'status' : result.ok ? 'ok' : 'refusal',
-        title: `${TITLES[step]} ${stepVerdict(result)}`,
+        title: answerTitle(step, result.dry_run, result),
         body: !here
           ? ranElsewhere(run)
           : differences || result.ok
             ? 'The answer is in the step below.'
-            : 'The step below says what to do.',
+            : 'The step below says why.',
         ttlMs: result.ok ? 4000 : 8000,
       })
     },
@@ -1678,7 +1738,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       <div className={`run-result${stepOut.ok || stepOut.differences ? '' : ' run-result-refused'}`}>
         <div className="run-result-head">
           <Pill tone={stepOut.differences ? 'warn' : stepOut.ok ? 'ok' : 'danger'} icon={stepOut.ok ? 'check' : 'alert'}>
-            {TITLES[cmd]} {stepVerdict(stepOut)}
+            {answerTitle(cmd, stepOut.preview, stepOut)}
           </Pill>
           <IconButton size="sm" icon="x" label="Dismiss" onClick={() => setStepOut(null)} />
         </div>
@@ -1809,6 +1869,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
       {/* ---------------------------------------------------------------- the detail */}
       <section className="runs-detail">
+        <span ref={detailTop} />
         {openRun === null ? (
           !loaded ? (
             /* Until the list has answered once, nothing here is known — least of all that there
@@ -1841,7 +1902,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               <div className="runs-detail-title">
                 <span className="bn-eyebrow runs-detail-eyebrow">
                   {isFreeReaderRun(detail) || reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
-                  <span className="runs-detail-when">{runWhen(detail.run, detail.created_at)}</span>
+                  {/* The day and age, then the clock time its row says (`runMade`), seconds too where two runs need them. */}
+                  <span className="runs-detail-when">
+                    {[runWhen(detail.run, detail.created_at), runMade(detail, runs).time].filter(Boolean).join(', ')}
+                  </span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}
@@ -1928,6 +1992,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 {troubleFor(['collect'])}
                 {/* A read still open has this step as its own, so what stopped the match of its saved cards stands here. */}
                 {detail.phase !== 'join' ? matchProblem() : null}
+                {/* A refused Try again is said where its button stands. */}
+                {detail.phase !== 'join' ? troubleFor(['match']) : null}
                 <div className="runs-kv-row">
                   {detail.usage.input_tokens != null ? (
                     <span className="bn-muted">
@@ -1944,8 +2010,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   {detail.usage.cost_usd == null && detail.usage.input_tokens != null ? (
                     <span className="bn-muted">Cost not known</span>
                   ) : null}
-                  {detail.batch_ids.length > 0 && !cutOff(detail) && detail.collecting_since == null && !collectedHere.has(detail.run) ? (
-                    <span className="bn-mono runs-batch">{detail.batch_ids.join(', ')}</span>
+                  {!cutOff(detail) && detail.collecting_since == null && !collectedHere.has(detail.run) ? (
+                    <BatchIds ids={detail.batch_ids} />
                   ) : null}
                   {freeRun(detail) && (detail.collected || detail.joined) ? (
                     /* THE FREE READER'S RECEIPT: what it matched, and how many went to the second
@@ -1966,7 +2032,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               {detail.nothing_to_join === true ? (
                 <p className="runs-step-lede">
                   {detail.nothing_written === true
-                    ? `No answer was written to a card. At each place, the card is gone, or Banchi could not confirm that its photograph is the one this batch sent.${
+                    ? `${
+                        detail.nothing_answered === true
+                          ? `${noAnswerSaid(detail)} There is nothing to match.`
+                          : 'No answer was written to a card. At each place, the card is gone, or Banchi could not confirm that its photograph is the one this batch sent.'
+                      }${
                         /* Review reads only the present sitting while one is open. */
                         loading || detail.outside_sitting === true ? '' : ' A card still in its box can be read again from Review.'
                       }`
@@ -2041,9 +2111,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     that names the counts, the width and the screen that fixes it, and a
                     second wording on this side is a second thing to keep true. */}
                 {scopeInfo !== null && scopeInfo.asked === null && scopeInfo.message !== null ? (
-                  <Notice tone="warn" code={scopeInfo.reason ?? undefined}>
-                    {scopeInfo.message}
-                  </Notice>
+                  <TcgSaid tone="warn" code={scopeInfo.reason ?? undefined} message={scopeInfo.message} stopped="the sets could not be checked" />
                 ) : null}
 
                 {scopeFailed === null ? null : (
@@ -2219,16 +2287,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                             well is the context for: a tick the portal does not know, a
                             vocabulary that would not load. */}
                         {scopeInfo.message === null || scopeInfo.asked === null ? null : (
-                          <Notice tone="warn" code={scopeInfo.reason ?? undefined}>
-                            {scopeInfo.message}
-                          </Notice>
+                          <TcgSaid tone="warn" code={scopeInfo.reason ?? undefined} message={scopeInfo.message} stopped="the sets could not be checked" />
                         )}
                       </div>
                     )}
                   </div>
                 ) : null}
 
-                {troubleFor(['join', 'preview', 'match', 'fetch', 'exports'])}
+                {troubleFor(detail.phase === 'join' ? ['join', 'preview', 'match', 'fetch', 'exports'] : ['join', 'preview', 'fetch', 'exports'])}
 
                 {fetched === null ? null : (
                   /* THE RECEIPT. Reassurance, refusing nothing: what came down, how big it was,
@@ -2299,9 +2365,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                         detail={fetchExpired.message}
                       />
                     ) : (
-                      <Notice tone="danger" code={fetchRefusal.code}>
-                        {fetchRefusal.message}
-                      </Notice>
+                      <TcgSaid tone="danger" code={fetchRefusal.code} message={fetchRefusal.message} stopped="the export was not fetched" />
                     )}
                   </div>
                 )}

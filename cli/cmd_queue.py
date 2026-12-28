@@ -32,7 +32,7 @@ from store.session import Store
 from cli import cmd_join, cmd_prices, requeue, runs
 from cli import resolve as run_resolve
 
-#: The line a `--write` with nothing to change prints. `POST /queues/refresh` reads it to answer that it wrote nothing.
+#: The line a `--write` with nothing to change prints.
 NOTHING_TO_WRITE = "nothing to write — every open entry already reads the way this pass resolves it."
 
 

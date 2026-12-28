@@ -3013,6 +3013,8 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** With it: no answer was written to a card. Without it, every card was retired as an empty slot. */
   nothing_written?: boolean
+  /** With `nothing_written`: no answer came back to write. */
+  nothing_answered?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
   /** Cards of this run that a press of Join Again would take up. */
@@ -3544,6 +3546,14 @@ export type RunStarted = {
   failed: RunStartFailure[]
 }
 
+/** A join preview's figures (`cli/cmd_join.py` `_join_counts`), named as a joined run's own counts are. */
+export type JoinPreviewCounts = {
+  cards_in: number
+  skus: number
+  queued_main: number
+  queued_parked: number
+}
+
 /** A free step's result. A non-zero `exit_code` arrives as a 200 with `ok: false` — `emit`
  *  refusing while a price is unanswered is the most useful thing that command does, and an
  *  HTTP error would put a stack trace where the sentence naming the SKU belongs. */
@@ -3553,8 +3563,11 @@ export type RunStepResult = {
   step: 'join' | 'emit' | 'reconcile'
   run: string
   console: string
-  /** A refusal's own line for the screen, drawn in plain view. Null where the command's words stay in `console`. */
+  /** A step's own line for the screen, drawn in plain view: a refusal, or a join that recorded nothing. Null
+   *  where the command's words stay in `console`. */
   sentence?: string | null
+  /** A preview of a join: what the match would do. Null for every other press. */
+  counts?: JoinPreviewCounts | null
   /** A compare that ran and found mismatches. `ok` is false then too. */
   differences?: boolean
   dry_run: boolean

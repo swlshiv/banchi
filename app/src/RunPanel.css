@@ -404,7 +404,7 @@
   gap: var(--bn-2) var(--bn-4);
   font-size: var(--bn-fs-sm);
 }
-.runs-batch { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow-wrap: anywhere; }
+.runs-batch { margin: 0; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow-wrap: anywhere; }
 /* ONE HELD PLACE: every state shares the cell, and the ones not shown keep their size. */
 .runs-became-block { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
 .runs-became { display: grid; align-self: stretch; }
@@ -543,6 +543,11 @@
 .run-receipt-file { margin: 0; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow-wrap: anywhere; }
 
 .run-retired { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); margin-top: var(--bn-1); font-family: var(--bn-font-mono); }
+/* Each link is a target of its own, taller under a finger. */
+.run-retired a { display: inline-flex; align-items: center; min-height: 24px; }
+@media (pointer: coarse) {
+  .run-retired a { min-height: 44px; }
+}
 .run-note { display: flex; flex-direction: column; gap: var(--bn-2); }
 .run-result {
   display: flex;

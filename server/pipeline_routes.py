@@ -134,8 +134,8 @@ sys.path.insert(0, str(REPO_ROOT))
 # `AGENT_ENV`): the caller that knows about `.env` supplies the value, the way this file
 # already supplies `Market` a cache directory it cannot discover for itself.
 import envfile  # noqa: E402
+from cli import cmd_join  # noqa: E402
 from cli import cmd_prices  # noqa: E402
-from cli import cmd_queue  # noqa: E402
 from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
@@ -3383,9 +3383,11 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # Of those, the ones with no answer saved that the operator has released and no resume has taken up.
         "released": len(released),
         # The run has no card to join, so the screen draws no join, file or compare for it. Every card was
-        # retired as an empty slot, or, with `nothing_written`, no answer was written to a card.
+        # retired as an empty slot, or, with `nothing_written`, no answer was written to a card. With
+        # `nothing_answered` too, no answer came back to write.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
         "nothing_written": bool(manifest.get("nothing_written")),
+        "nothing_answered": bool(manifest.get("nothing_answered")),
         # THE CARDS THIS RUN'S READ RETIRED AS EMPTY SLOTS (`identify` records them) AND STILL RETIRED, by place.
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
@@ -6540,8 +6542,8 @@ def do_queue_refresh(payload: dict) -> dict:
     answer = {
         "ok": code == 0,
         "exit_code": code,
-        # A write with nothing to change wrote nothing: the command says so in its own constant line.
-        "wrote": write and code == 0 and cmd_queue.NOTHING_TO_WRITE not in console,
+        # A write with nothing to change wrote nothing: the command's own count says so.
+        "wrote": write and code == 0 and bool((counts or {}).get("touched")),
         "console": console,
         "counts": counts,
     }
@@ -10600,18 +10602,23 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
 
 
 def nothing_to_join(directory: Path) -> bool:
-    """True when every card this run holds was retired as an empty slot, or when it holds no card and only
-    answers written to none (`no_card`, `cli/cmd_identify.py`), so the run has no card to join and no game
-    to ask TCGplayer for. Both ways into a join ask this first: the `identify` press that just ended
-    (`cli/cmd_identify.py`), and `do_run_match`, which the screen calls for any run waiting at join. A run
-    whose cards cannot be read, or that holds one card still on hand, is not empty: the join runs as before."""
+    """True when every card this run holds was retired as an empty slot, or when it holds no card: only
+    answers written to none (`no_card`, `cli/cmd_identify.py`), or a collected send that no answer came back
+    for. The run then has no card to join and no game to ask TCGplayer for. Both ways into a join ask this
+    first: the `identify` press that just ended (`cli/cmd_identify.py`), and `do_run_match`, which the screen
+    calls for any run waiting at join. A run whose cards cannot be read, or that holds one card still on
+    hand, is not empty: the join runs as before."""
     try:
-        saved = run_files.open_run(directory).read_identifications()
+        run = run_files.open_run(directory)
+        saved = run.read_identifications()
     except run_files.RunError:
         return False
     cards = saved.get("cards") or {}
     if not cards:
-        return bool(saved.get("no_card"))
+        manifest = run.manifest
+        # Cards held unread for Review are no `cards` rows either, and they were not sent.
+        sent = manifest.get("collected") and manifest.get("batch_ids") and not manifest.get("held_for_review")
+        return bool(saved.get("no_card") or sent)
     held = Store().read().inventory.cards
     return all(
         key in held and held[key].state == master.RETIRED and held[key].retire_reason == master.EMPTY_SLOT
@@ -10626,9 +10633,15 @@ def settle_nothing_to_join(directory: Path) -> bool:
     if not nothing_to_join(directory):
         return False
     run = run_files.open_run(directory)
-    # NO CARD AT ALL is not an empty slot: every answer was for a card it could not be written to.
-    unwritten = not run.read_identifications().get("cards")
-    run.set(nothing_to_join=True, **({"nothing_written": True} if unwritten else {}))
+    # NO CARD AT ALL is not an empty slot: every answer was for a card it could not be written to, or none
+    # came back at all.
+    saved = run.read_identifications()
+    unwritten = not saved.get("cards")
+    run.set(
+        nothing_to_join=True,
+        **({"nothing_written": True} if unwritten else {}),
+        **({"nothing_answered": True} if unwritten and not saved.get("no_card") else {}),
+    )
     return True
 
 
@@ -11854,7 +11867,7 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv += _exports_for_join(directory, payload)
         argv += _pricing_flags(payload)
         if payload.get("dry_run"):
-            argv.append("--dry-run")
+            argv += ["--dry-run", "--json"]
     elif step == "emit":
         argv += _exports_for_join(directory, payload)
         argv += _pricing_flags(payload)
@@ -11885,13 +11898,14 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv.append(str(_store_upload(directory, staged, "staged-")))
 
     code, text = _run_sync(argv, STEP_TIMEOUT_S)
+    text, counts = _split_counts(text)
     # A JOIN THAT WORKED ENDS WHAT STOPPED THE AUTOMATIC MATCH, whoever pressed it. A run whose read is
     # still open stays on that step, so its record is all that says the cards were not matched.
     if step == "join" and code == 0 and not payload.get("dry_run") and (_read_match(directory) or {}).get("problem"):
         _write_match(directory, {"at": clock.now_iso(), "problem": None})
     # THE RUN PANEL CUTS A LONG LINE OFF, so a join the price file stopped says it short there.
     # The command keeps its whole message for a terminal. `sentence` is that line, which the panel draws in
-    # plain view.
+    # plain view. A join that has no price list, or that recorded nothing, says so there too.
     sentence = None
     if step == "join" and code != 0:
         if (lost := cmd_prices.lost_prices()) and lost in text:
@@ -11902,6 +11916,10 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
             except ValueError as said:
                 setting = hasattr(said, "setting")
                 text = sentence = cmd_prices.SETTING_JOIN_LINE if setting else cmd_prices.UNREADABLE_JOIN_LINE
+        elif run_resolve.NO_EXPORT_RECORDED in text:
+            sentence = run_resolve.NO_EXPORT_LINE
+    elif step == "join" and not payload.get("dry_run") and cmd_join.ADDED_MID_JOIN in text:
+        sentence = cmd_join.NOT_RECORDED_LINE
     return {
         "ok": code == 0,
         "exit_code": code,
@@ -11909,6 +11927,8 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         "run": directory.name,
         "console": text,
         "sentence": sentence,
+        # What a preview of the join would do, as figures. Null for every other press.
+        "counts": counts,
         # A compare that ran and found mismatches exits non-zero too, and it did move what landed.
         "differences": step == "reconcile" and run_files.NOT_CLEAN in text,
         "dry_run": bool(payload.get("dry_run")) and step == "join",
