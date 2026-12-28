@@ -1,5 +1,6 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
+import { readFileSync } from 'node:fs'
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerReload, offered, openScreen, PLAIN_SCREEN, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
 import { NAMED_RUNS, NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
@@ -1349,34 +1350,23 @@ for (const at of [
   })
 }
 
-/* A refused answer in Review names the start time of a run whose day and words another run shares, so the rows
- * of Past Runs draw it too, on the Central clock. */
+/* A refused answer in Review names a run in the words of its row. `run_names.json` holds the rows and the
+ * words, and `harness/tests/t7/cli_identify.py` holds the server to the same file. */
+const RUN_NAMES = JSON.parse(readFileSync(new URL('../../harness/tests/t7/run_names.json', import.meta.url), 'utf8')) as {
+  runs: { run: string; created_at: string; said: string; row: Record<string, unknown> }[]
+}
+
 test('Past Runs rows that read alike each show the time the run started', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
-  const made = (run: string, clock: string, more: Record<string, unknown> = {}) =>
-    runRow({ run, created_at: `${run.slice(0, 10)}T${clock}-05:00`, ...more })
-  const ticked = { scope: { box: 9, whole_box: false, cards: 5 } }
-  const box12 = { box: 12, scope: { box: 12, whole_box: true, cards: null } }
-  await open(page, {
-    runs: [
-      /* Alike, in two minutes. A row that reads otherwise started in the first one's minute. */
-      made('2026-08-24-box9-01', '14:14:05'),
-      made('2026-08-24-box9-02', '16:30:00'),
-      made('2026-08-24-box9-03', '14:14:30', ticked),
-      /* Alike, in one minute. */
-      made('2026-08-24-box12-01', '15:05:10', box12),
-      made('2026-08-24-box12-02', '15:05:40', box12),
-      /* The words of the first two, on another day. */
-      made('2026-08-23-box9-01', '14:14:05'),
-    ],
-  })
-  const started = (run: string) => page.locator(`.run-row[title="${run}"] .run-row-started`)
-  await expect(started('2026-08-24-box9-01'), 'a row that reads like another of its day does not say when it started').toHaveText('2:14 PM')
-  await expect(started('2026-08-24-box9-02'), 'the other row of the pair does not say when it started').toHaveText('4:30 PM')
-  await expect(started('2026-08-24-box12-01'), 'two alike runs of one minute are not told apart by seconds').toHaveText('3:05:10 PM')
-  await expect(started('2026-08-24-box12-02'), 'the second run of that minute does not give its seconds').toHaveText('3:05:40 PM')
-  await expect(started('2026-08-24-box9-03'), 'a row whose words differ draws a time').toHaveCount(0)
-  await expect(started('2026-08-23-box9-01'), 'the only such row of its day draws a time').toHaveCount(0)
+  await page.clock.setFixedTime(new Date('2026-12-26T12:00:00-06:00'))
+  await open(page, { runs: RUN_NAMES.runs.map(({ run, created_at, row }) => runRow({ run, created_at, ...row })) })
+  await expect(page.locator('.run-row')).toHaveCount(RUN_NAMES.runs.length)
+  for (const { run, said } of RUN_NAMES.runs) {
+    const row = page.locator(`.run-row[title="${run}"]`)
+    const place = await row.locator('.run-row-scope').textContent()
+    const [cards, day, time, ...free] = await row.locator('.run-row-meta > span').allTextContents()
+    const drawn = [place, cards, `${day} at ${time}`, ...free].join(', ').replace(/\s+/g, ' ')
+    expect.soft(drawn, `the row of ${run} does not say the words of the refusal`).toBe(said)
+  }
 })
 
 /* `photographed` is how many cards the run was sent over. A card whose read failed is one of them. */
