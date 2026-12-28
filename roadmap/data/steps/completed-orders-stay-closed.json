@@ -1,10 +1,10 @@
 {
   "title": "A completed order closes by itself, a shipped one waits for him",
-  "status": "todo",
+  "status": "doing",
   "phase": "Audit: to do",
   "why": "Banchi closes an order when TCGplayer calls it shipped, and opens it again when the word changes to Completed - Paid (store/orders.py TERMINAL_STATUSES leaves that word out). Stand Down then skips an order with a part marked sold (server/capture_server.py _reconcile_candidates).",
   "note": "Measured on 2026-12-27 in the store: ten completed orders ask for 16 copies, and 22 shipped ones with 35 copies come back the same way. Page item 309 asks whether a completed order closes by itself. The press for shipped orders under Add Orders can never show, since a shipped order is not open; the one on Pricing works. Owner, 16:02 CST, 2026-12-27, page item 309, option a, with his note: an order closes by itself only when TCGplayer calls it completed, not when it is marked shipped, since Stand Down is his own press to use, decide and judge. This also ends his ruling of September 13 that a shipped or delivered order closes on that word. So the set of finished words becomes canceled and completed, a shipped order stays open until he stands it down or TCGplayer completes it, and Stand Down also takes a shipped order with a part marked sold. Measured on 2026-12-27: ten completed orders with 16 copies go, and 22 shipped ones with 35 copies come back to his list.",
   "ask": null,
   "order": 19,
-  "updatedAt": "2026-12-27T16:33:08-06:00"
+  "updatedAt": "2026-12-27T19:37:58-06:00"
 }
