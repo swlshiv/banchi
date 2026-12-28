@@ -2104,7 +2104,6 @@ export function ReviewQueue() {
   /* His own Reload also takes the notices off. A read that the screen asks for itself leaves them standing. */
   const reload = useCallback(() => {
     setRefusal((prev) => (prev?.load === true ? prev : null))
-    setReasons(new Map())
     setFront([])
     reread()
   }, [reread])
