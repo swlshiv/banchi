@@ -6618,6 +6618,42 @@ test('no double press and no doubled key writes a clarified group past its check
   await expect(page.locator('.review-group')).toHaveCount(0)
 })
 
+/* The second click of a double press must not put the copy back, or the next answer takes it. */
+for (const hand of [{ name: 'by mouse', width: 1440, touch: false }, { name: 'by two taps', width: 820, touch: true }]) {
+  test.describe(`a double press on Leave Out ${hand.name}`, () => {
+    test.use({ hasTouch: hand.touch })
+
+    test(`a double press ${hand.name} at ${hand.width} leaves the copy out, and the next Enter answers without it`, async ({ page }) => {
+      const sent = await open(page, TIES)
+      await stubGroupAnswer(page, sent)
+      await setViewport(page, { width: hand.width, height: DESK.height })
+      await clarify(page, 'Promo')
+      await groupPress(page, 4).click()
+
+      const cell = page.locator('.review-group-cell').filter({ hasText: 'Ahri' })
+      const button = cell.getByRole('button', { name: /Leave out|Left out/i })
+      /* The locator's own press checks that nothing covers the button, and scrolls until nothing does. */
+      if (hand.touch) {
+        await button.tap()
+        await button.tap()
+      } else {
+        await button.dblclick()
+      }
+      await afterPaint(page)
+      await expect.soft(button, 'the second press of a double press put the copy back').toHaveText(/Left out/i)
+
+      await page.keyboard.press('Enter')
+      await expect.poll(() => writes(sent).length, 'Enter after a double press on Leave Out did not answer the group').toBe(1)
+      const body = writes(sent)[0]!.body as { answers: { index: number; sku: string }[] }
+      expect(body.answers.map((one) => `${one.index}:${one.sku}`).sort(), 'the answer took the left-out copy').toEqual([
+        '2:9300021',
+        '3:9300031',
+        '6:9300021',
+      ])
+    })
+  })
+}
+
 test('an Enter held from the press that opened the check does not answer the group, and a fresh Enter does', async ({ page }) => {
   const sent = await open(page, TIES)
   await stubGroupAnswer(page, sent)
