@@ -3257,6 +3257,13 @@ test('over the Retire dialog, Tab reaches the presses of the standing messages, 
   await page.keyboard.press('Enter')
   await expect(refusal, 'Enter on the reached Dismiss left the refusal standing').toHaveCount(0)
   await expect(dialog, 'dismissing the message by keyboard closed the dialog').toBeVisible()
+  /* The panel takes the focus of the message that went, not its first control: there the next Enter would close it. */
+  await expect.soft(dialog, 'with a receipt standing, the dismissed refusal did not leave focus on the dialog').toBeFocused()
+  /* The last message goes the same way. */
+  for (let press = 0; press < 24 && (await stopped()) !== 'receipt Dismiss'; press += 1) await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.bn-toasts .bn-toast:not([data-leaving])'), 'Enter on the reached Dismiss left the receipt standing').toHaveCount(0)
+  await expect(dialog, 'with no message left, the dismissed receipt did not leave focus on the dialog').toBeFocused()
 })
 
 /* A message's words are the browser's own, to drag over and copy. Its buttons, and the blank box that a pressed one
@@ -7769,7 +7776,12 @@ for (const late of [
     /* The server's sentence lists cards and SKUs, so it waits behind its own press. */
     const told = toastSaying(page, late.said[0])
     await expect(told.getByText(listed.message), 'the toast reads out the server’s list').toBeHidden()
+    /* The press opens the words and takes no focus from the control of the sheet that holds it. */
+    await openBoxOps(page)
+    const closer = sheet.getByRole('button', { name: 'Close' })
+    await closer.focus()
     await told.getByText('What the server said').click()
+    await expect.soft(closer, 'the press on "What the server said" took the focus from the sheet').toBeFocused()
     await expect(told.getByText(listed.message), 'the server’s words cannot be reached').toBeVisible()
   })
 }
