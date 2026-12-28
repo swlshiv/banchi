@@ -5071,6 +5071,142 @@ def check_group_answer(checks: Checks) -> None:
             "and the null kept its promise: that member's undo is refused",
         )
 
+    _group_answer_by_facts(checks)
+
+
+def _group_answer_by_facts(checks: Checks) -> None:
+    """A group answer under clarifications: each card offers several rows, and `facts` rules them down to one.
+
+    A fact is `{"field": "rarity" | "set" | "condition", "value": ...}` and means "not this value". The route
+    checks for itself that the facts leave each card exactly the row sent, and one failing card writes nothing.
+    """
+
+    def row(sku: str, set_name: str = "SV09", rarity: str = "Rare", condition: str = "Near Mint") -> dict:
+        return dict(CANDIDATES[0], sku=sku, set=set_name, rarity=rarity, condition=condition)
+
+    offered = {
+        1: [row("9301"), row("9302", "SVP", "Promo")],
+        2: [row("9311"), row("9312", "SVP", "Promo"), row("9313", "SVJ", "Promo")],
+        3: [row("9321"), row("9322", "SVP", "Promo"), row("9323", "SVJ", "Promo"), row("9324", "SV08")],
+        4: [row("9331"), row("9332", condition="Near Mint Holofoil")],
+        5: [row("9341"), row("9342", "SVP", "Promo"), row("9343", "SVJ", "Secret")],
+        6: [row("9351"), row("9352", "SVP", "Promo")],
+        # 7 to 11: two readings disagree. 12 has one row. 13 is an ordinary `low_confidence` tie.
+        7: [row("9361"), row("9362", "SVP", "Promo")],
+        8: [row("9371"), row("9372", "SVP", "Promo")],
+        9: [row("9381"), row("9382", "SVP", "Promo")],
+        10: [dict(row("9391"), found_by="number"), dict(row("9392", "SVP", "Promo"), found_by="name")],
+        11: [row("9401"), row("9402", "SVP", "Promo")],
+        12: [row("9411")],
+        13: [row("9421"), row("9422", "SVP", "Promo")],
+    }
+    pick = {"name": "Other", "number": "001/001", "set": "SV09", "reason": "the name differs"}
+    extra = {
+        7: {"reason": "name_disputed"},
+        8: {"reason": "free_reader_disagrees"},
+        9: {"reason": "readers_disagree"},
+        10: {"reason": "set_ambiguous"},
+        11: {"reason": "low_confidence", "confidence": "high", "read": {"matcher_pick": pick}},
+        13: {"reason": "low_confidence", "confidence": "high"},
+    }
+    facts = [
+        {"field": "rarity", "value": "Promo"},
+        {"field": "set", "value": "SV08"},
+        {"field": "condition", "value": "Near Mint Holofoil"},
+    ]
+
+    def member(index: int, at: int = 0) -> dict:
+        chosen = offered[index][at]
+        return {"box": 6, "index": index, "sku": chosen["sku"], "condition": chosen["condition"], "cid": cid_at(6, index)}
+
+    def state() -> list:
+        store = Store().read()
+        queued = {**store.review.entries, **store.parked.entries}
+        return [(store.inventory.get(f"6/{i}").sku, queued[f"6/{i}"].cleared_by_human) for i in offered]
+
+    with isolated_home():
+        for _ in offered:
+            capture_server.do_capture(capture_payload(6))
+        with Store().write() as snapshot:
+            for index, rows in offered.items():
+                snapshot.inventory.set_state(f"6/{index}", master.IDENTIFIED)
+                # 6/6 is parked, so no fact may answer it.
+                queue = snapshot.parked if index == 6 else snapshot.review
+                queue.upsert(entry(6, index, candidates=rows, **extra.get(index, {})))
+            _seed_sku_table(snapshot, [r for rows in offered.values() for r in rows])
+
+        def refused(members: list, place: int, label: str) -> None:
+            before = state()
+            got = _refusal_text(lambda: capture_server.do_review_group_answer({"answers": members, "facts": facts}))
+            checks.ok(
+                got is not None and f"Section 1, Card {place}" in got[1],
+                f"{label}: the group is refused and the card is named",
+                f"got {got!r}",
+            )
+            checks.equal(state(), before, f"{label}: nothing is written")
+
+        refused([member(1), member(5)], 5, "facts that leave a card two rows")
+        refused([member(1), member(5, 1)], 5, "a row that the facts rule out")
+        refused([member(1), dict(member(2), sku="9301")], 2, "a row that is not the card's own")
+        refused([member(1), member(6)], 6, "a parked card")
+        answers(
+            checks,
+            lambda: capture_server.do_review_answer(
+                6, 5, {"sku": "9341", "condition": "Near Mint", "cid": cid_at(6, 5)}
+            ),
+            "setup: one card is answered from another window",
+        )
+        refused([member(1), member(5)], 5, "a card answered meanwhile")
+
+        # Each alone, so that one wrong acceptance does not decide the next case.
+        for index, label in (
+            (7, "a name_disputed card"),
+            (8, "a free_reader_disagrees card"),
+            (9, "a readers_disagree card"),
+            (10, "a card whose rows say which reading found each"),
+            (11, "an older low_confidence card with a second reader's pick"),
+            (12, "a card that the facts rule nothing out of"),
+        ):
+            refused([member(index)], index, label)
+        answers(
+            checks,
+            lambda: capture_server.do_review_group_answer({"answers": [member(13)], "facts": facts}),
+            "a low_confidence card with no second reader's pick is still answered by the facts",
+        )
+
+        group = [member(i) for i in (1, 2, 3, 4)]
+        body = answers(
+            checks,
+            lambda: capture_server.do_review_group_answer({"answers": group, "facts": facts}),
+            "cards of two to four rows, each left one row by the facts, answer as one group",
+        )
+        if body is None:
+            return
+        checks.equal(
+            [Store().read().inventory.get(f"6/{i}").sku for i in (1, 2, 3, 4)],
+            ["9301", "9311", "9321", "9331"],
+            "each card carries the row that the facts kept",
+        )
+        lines = [last_event(f"6/{i}") for i in (1, 2, 3, 4)]
+        checks.equal(
+            [(line.get("event"), line.get("group")) for line in lines],
+            [("answered", 4)] * 4,
+            "one history line for each card, tagged with the group",
+        )
+        checks.ok(
+            all(f["value"] in json.dumps(line.get("facts")) for line in lines for f in facts),
+            "and each line is tagged with the facts",
+            f"got {[line.get('facts') for line in lines]!r}",
+        )
+        for index in (1, 2, 3, 4):
+            answers(
+                checks,
+                lambda at=index: capture_server.do_review_answer(6, at, {"undo": True, "cid": cid_at(6, at)}),
+                f"card {index} of the group is undone",
+            )
+        checks.equal(state()[:4], [(None, False)] * 4, "the undo of all puts every card back to waiting")
+
+
 # ------------------------------------------------------------------------------ mark sold
 
 
