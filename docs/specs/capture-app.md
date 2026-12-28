@@ -296,7 +296,8 @@ A card that passes is recorded, or the screen says why not:
 - A kept card has no photo, so the screen knows only the section it is from. Once an `S` has landed,
   a card saved in an older section that the step names settles one card of the step there. `U` or a
   remove of that save asks for it again. With no card left, the step says only to pick the newest
-  section, and goes once the next card goes there.
+  section, and goes once the next card goes there. While that pick is owed, a reload asks, and a
+  move to another screen asks nothing for it.
 - A save where cards go anyway settles nothing, because it may be the next card of the pile. So the
   step has its own `Done` press. `Done`, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
   later divider keeps it, and the cards from before the earlier `S` are still asked for. A divider

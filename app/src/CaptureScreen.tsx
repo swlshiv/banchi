@@ -5952,6 +5952,9 @@ export function CaptureScreen() {
     swallowed.halted > 0 ||
     (triggerMode !== 'manual' && (motionDiag?.stalled ?? 0) > stallsSpent)
   useHoldUnsavedWork(noteDraft.trim() !== noteStored)
+  /* A kept step with no card left still owes the pick of the newest section. A reload would drop that line, and the
+     next card would go into an old section, so a reload asks. A move to another screen asks nothing for it. */
+  useHoldUnsavedWork(Object.values(keptIn).some((step) => step.olds.length + step.after.length === 0))
   /* An S still out leaves too: `U` learns of its divider only from the answer. A photo's or a section's sentence
      comes before the one for an owed card. */
   const saving = photoOut || heldView.length > 0 || sectionBusy
