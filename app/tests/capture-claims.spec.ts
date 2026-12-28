@@ -682,7 +682,7 @@ test('S puts a divider in front of the next card, and sends no index', async ({ 
   /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-list-part + .capture-list-part::before`
      draws it, so the two facts' own text runs together with no separator character. */
   await expect(page.locator('.capture-section-note p')).toContainText(/Section 2(?!\d)/)
-  // The new section's first card is its card 1 (D260); 41 is its place counted through the box.
+  // The new section's first card is its card 1; 41 is its place counted through the box.
   await expect(page.locator('.capture-section-note p')).not.toContainText(/card 41(?!\d)/i)
 
   /* THE BODY IS EMPTY, and that is the contract rather than a detail. The divider goes
