@@ -415,7 +415,7 @@ function floats(panel: HTMLElement): boolean {
 }
 
 function fieldOf(panel: HTMLElement): HTMLElement | null {
-  return panel === floatingCard ? cardField() : null
+  return null
 }
 
 function crosses(a: DOMRect, b: DOMRect): boolean {
