@@ -696,13 +696,13 @@ walking to a box needs the first to get near it and the second to land on it.
 numbered section strip sits above the card ruler. The ruler marks the card with a filled cell, a
 centered pin, one number chip and ticks. The ruler's own bounds are written inside its two ends. The argument
 is resolution: across a whole box a card is a sliver, and across one section it can be landed on.
-The Fulfiller's bar draws the box strip alone.
+The Fulfiller's bar draws one strip and no ruler. The strip is the card's section. It is the box where the place names no section.
 
 Two cues separate the two scales, and neither is a new color. The ruler is taller than the strip
 (`app/src/PositionBar.css` holds the sizes). The ruler has graduations and one number chip at the
 pin. The strip has section chips. So the scales cannot be confused at
 any width. With the ruler, neither strip has a caption, and there is no caret. Without the ruler, the strip marks the server's
-`fraction`. With it, the strip's bar stands in the card's own section chip, and the ruler marks the
+`fraction`. The Fulfiller's section strip is the exception. It marks the card's place within its section, the count his caption says (`app/src/position.ts` `sectionMarkOf`). With the ruler, the strip's bar stands in the card's own section chip, and the ruler marks the
 center of the card's cell.
 
 **A section states its count in cards**, with no `slots` or `so far`.

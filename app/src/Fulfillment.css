@@ -913,13 +913,13 @@
    place and Pull are in the window without a scroll. Stacked, the photograph alone is taller
    than a laptop's window at 820. The side is its own flex column so the button growing never
    moves the place above it.
-   THE PHOTO COLUMN IS 320px BELOW 900: the photograph's floor (docs/DESIGN.md), and no wider,
-   because a wider one leaves the 32px position label too little room and it wraps to three
-   lines at 768. */
+   THE PHOTO COLUMN IS 408px BELOW 1100, NOT 320: a refused crop answers the whole 9/16
+   photograph, which `contain` paints at 0.786 of the 63/88 frame, so a narrower column takes
+   its short edge under the 320px floor (docs/DESIGN.md). */
 @media (min-width: 768px) {
   .ff-card {
     display: grid;
-    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 408px) minmax(0, 1fr);
     column-gap: var(--bn-7);
     align-items: start;
   }
@@ -933,8 +933,11 @@
   }
   .ff-card-head, .ff-where, .ff-action { order: 0; }
 }
-@media (min-width: 900px) {
-  .ff-card { grid-template-columns: minmax(0, 380px) minmax(0, 1fr); }
+/* Below 900 the text column is narrow: a smaller gap and inset keep the box and section of the place
+   label on one line. */
+@media (min-width: 768px) and (max-width: 899px) {
+  .ff-card { column-gap: var(--bn-3); }
+  .ff-where { padding: var(--bn-4) var(--bn-3); }
 }
 @media (min-width: 1100px) {
   .ff-card { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); column-gap: var(--bn-8); }
@@ -1391,13 +1394,14 @@
   animation: bn-fade var(--bn-t) var(--bn-ease-out) backwards;
 }
 .ff-zoom-img {
-  /* THE BOX IS A CARD'S SHAPE FROM FIRST PAINT: the largest one that fits the screen under the
-   * hint, so the hint does not move when the bytes land. A refused crop answers the whole photo,
-   * which `contain` keeps inside this box. */
-  width: min(100%, calc((100vh - 120px) * 63 / 88));
-  width: min(100%, calc((100dvh - 120px) * 63 / 88));
-  height: auto;
-  aspect-ratio: 63 / 88;
+  /* THE HEIGHT IS SET FROM FIRST PAINT, what fits under the hint, so the hint does not move when
+   * the bytes land. The width follows the photograph's own shape, a card's until it lands. A window
+   * narrower than that card caps the height instead. */
+  height: min(calc(100vh - 120px), calc((100vw - 2 * var(--bn-5)) * 88 / 63));
+  height: min(calc(100dvh - 120px), calc((100vw - 2 * var(--bn-5)) * 88 / 63));
+  width: auto;
+  max-width: 100%;
+  aspect-ratio: auto 63 / 88;
   object-fit: contain;
   /* A pinch here enlarges the photograph, which is what he pinched for. */
   touch-action: pinch-zoom;
