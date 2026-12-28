@@ -23,8 +23,7 @@
   --bn-page-backdrop:none;--bn-row-stripe:transparent;
   --card-bg:var(--bn-surface);
   /* the card's own light: the tokens' accent and ink, never the warm glow of shadow-3 */
-  --card-shadow:0 2px 6px rgba(15,18,23,.10),0 28px 64px -20px rgba(15,18,23,.42);
-  --danger-shadow:0 2px 6px rgba(15,18,23,.10),0 28px 64px -20px rgba(15,18,23,.42);
+  --card-shadow:0 2px 6px rgba(15,18,23,.10),0 28px 64px -20px rgba(15,18,23,.42);--glow:38%;--fill:color-mix(in srgb,var(--bn-accent) 24%,transparent);
   --bn-font-display:'Manrope',system-ui,sans-serif;--bn-font-ui:'Inter',system-ui,sans-serif;--bn-font-mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
   --bn-fs-md:13px;--bn-fs-base:14px;--bn-fs-lg:16px;--bn-fs-xl:18px;--bn-fs-2xl:22px;--bn-fs-3xl:28px;
   --bn-fs-5xl:48px;
@@ -45,8 +44,7 @@
   --bn-shadow-accent:0 8px 28px -8px rgba(53,228,255,.65);
   --bn-btn-bg:var(--bn-surface-3);--bn-btn-bg-hover:#0f2740;--bn-btn-shadow:0 0 0 1px var(--bn-line-strong),0 1px 2px rgba(0,0,0,.4);
   --card-bg:var(--bn-surface);
-  --card-shadow:0 2px 4px rgba(0,0,0,.5),0 30px 70px -18px rgba(0,0,0,.9);
-  --danger-shadow:0 2px 4px rgba(0,0,0,.5),0 30px 70px -18px rgba(0,0,0,.9);
+  --card-shadow:0 2px 4px rgba(0,0,0,.5),0 30px 70px -18px rgba(0,0,0,.9);--glow:60%;--fill:color-mix(in srgb,var(--bn-accent) 36%,transparent);
   --bn-page-backdrop:radial-gradient(1200px 700px at 85% -10%,rgba(53,228,255,.16),transparent 60%),radial-gradient(900px 600px at -10% 90%,rgba(255,46,196,.14),transparent 55%),radial-gradient(700px 500px at 60% 60%,rgba(41,255,176,.10),transparent 60%);
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -105,8 +103,6 @@ select.input{appearance:none;padding-right:28px;background-image:linear-gradient
 .nav svg.i{width:19px;height:19px}
 .nav:hover{background:var(--bn-hover);color:var(--bn-ink)}
 .nav[aria-current]{background:var(--bn-accent-tint);color:var(--bn-accent)}
-.nav .badge{position:absolute;top:-1px;right:-4px;min-width:20px;height:20px;border-radius:10px;background:var(--bn-accent);color:var(--bn-on-accent);font:700 13px/20px var(--bn-font-mono);padding:0 4px;text-align:center}
-.nav .ring{position:absolute;inset:3px 4px;border-radius:50%;background:conic-gradient(var(--bn-accent) calc(var(--p)*1%),var(--bn-line-strong) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px))}
 .rail .gap{height:12px}
 .rail .foot{margin-top:auto;font-size:13px;line-height:1.3;text-align:center;color:var(--bn-ink-3)}
 .rail .foot p{margin-top:14px}
@@ -117,28 +113,42 @@ h1{font:800 var(--bn-fs-3xl)/1.1 var(--bn-font-display);letter-spacing:-.02em}
 .titlebar .sum{font-size:var(--bn-fs-base);color:var(--bn-ink-3);display:flex;gap:var(--bn-4)}
 .titlebar .sum b{color:var(--bn-ink);font:600 16px var(--bn-font-mono);margin-right:4px}
 .titlebar .back{align-self:center}
+.titlebar{position:relative}
+.titlebar .away{position:absolute;right:0;top:-1px;height:34px;align-items:center}
 .toolbar{display:flex;align-items:center;gap:var(--bn-2);min-height:var(--bn-control-h)}
 .toolbar .spacer{flex:1}
 .search{display:flex;align-items:center;gap:var(--bn-2);height:var(--bn-control-h);border:1px solid var(--bn-field-edge);border-radius:var(--bn-r);padding:0 var(--bn-2) 0 var(--bn-3);background:var(--bn-surface);color:var(--bn-ink-3);width:300px;white-space:nowrap;flex:none}
 .search kbd{margin-left:auto}
 .panel{background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1)}
 
-/* THE READOUT: what happened at Add Orders stays beside it, in the bar, at one size */
-.readout{display:flex;align-items:center;height:var(--bn-control-h);flex:0 1 auto;min-width:0;white-space:nowrap}
-.readout .ago{font-size:13px;color:var(--bn-ink-3);padding-left:var(--bn-1)}
-.gauge{position:relative;display:flex;align-items:center;gap:var(--bn-4);height:var(--bn-control-h);padding:0 3px 0 14px;border-radius:var(--bn-r);background:var(--bn-surface);box-shadow:0 0 0 1px var(--bn-accent),var(--bn-shadow-1);overflow:hidden;isolation:isolate}
-.gauge.run{width:460px}
-.gauge .track{flex:1;min-width:40px;height:10px;border-radius:5px;background:var(--bn-line-strong);overflow:hidden}
-.gauge .track i{display:block;height:100%;border-radius:5px;background:var(--bn-accent);box-shadow:0 0 12px var(--bn-accent);transition:width .4s linear}
-.gauge strong{font-size:var(--bn-fs-lg);font-weight:600}
-.gauge .fig{font:800 var(--bn-fs-2xl)/1 var(--bn-font-display);letter-spacing:-.01em}
-.gauge .fig small{font:600 var(--bn-fs-base) var(--bn-font-ui);margin-left:6px;letter-spacing:0}
-.gauge .fig.new{color:var(--bn-accent-hover)}
-.gauge .fig.chg{color:var(--bn-warn)}
-.gauge .btn{--h:28px}
-:root:not([data-theme='dark']) .gauge .btn:not(.btn-primary){box-shadow:0 0 0 1px var(--bn-line-strong)}
-.gauge.lit{animation:lit .9s var(--bn-ease)}
-@keyframes lit{from{box-shadow:0 0 0 4px var(--bn-accent),var(--bn-shadow-1)}}
+/* THE PRESS IS THE JOB: what a press's card holds is worn by the press itself, lit, open or shut */
+.job{position:relative;display:flex;align-items:center;min-width:0;height:var(--bn-control-h);border-radius:var(--bn-r);white-space:nowrap}
+.job .slot{position:relative;z-index:1;display:flex;align-items:center;min-width:0;height:100%}
+.job .ago{font-size:13px;color:var(--bn-ink-3);padding-left:var(--bn-3)}
+.job.lit{background:var(--bn-surface);box-shadow:0 0 0 2px var(--bn-accent),0 0 28px -4px color-mix(in srgb,var(--bn-accent) 55%,transparent)}
+.job.lit>.press{z-index:1;background:transparent;box-shadow:none}
+.job.lit>.press:hover{background:var(--bn-accent-tint)}
+/* a running job fills its press from left to right */
+.job.run::before{content:'';position:absolute;left:0;top:0;bottom:0;width:calc(var(--p)*1%);border-radius:var(--bn-r) 0 0 var(--bn-r);background:var(--fill);box-shadow:inset -3px 0 0 var(--bn-accent),8px 0 22px -6px var(--bn-accent);transition:width .4s linear}
+.seg{display:flex;align-items:center;gap:var(--bn-3);height:100%;min-width:0;padding:0 3px 0 var(--bn-4);border-left:1px solid var(--bn-line-strong)}
+.seg.run{width:320px;justify-content:space-between;border-left:0}
+.seg .fig{display:flex;align-items:baseline;gap:6px;font-size:var(--bn-fs-base);font-weight:600}
+.seg .fig b{font:800 var(--bn-fs-3xl)/1 var(--bn-font-display);letter-spacing:-.02em}
+.seg .fig.new{color:var(--bn-accent-hover)}
+.seg .fig.chg{color:var(--bn-warn)}
+.seg .kept{font-size:var(--bn-fs-base);font-weight:700;color:var(--bn-accent-hover)}
+.seg code{font:500 13px var(--bn-font-mono);color:var(--bn-ink-2);overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.seg .btn{--h:28px}
+.seg .btn-tint{margin-right:0}
+:root:not([data-theme='dark']) .seg .btn:not(.btn-primary){box-shadow:0 0 0 1px var(--bn-line-strong)}
+.job.lit.flash{animation:lit .9s var(--bn-ease)}
+@keyframes lit{from{box-shadow:0 0 0 6px var(--bn-accent),0 0 60px 8px color-mix(in srgb,var(--bn-accent) 70%,transparent)}}
+/* typed words, kept, on the press that holds them */
+.draftword{max-width:120px;overflow:hidden;text-overflow:ellipsis;padding:0 7px;line-height:20px;height:20px;border-radius:5px;background:var(--bn-accent);color:var(--bn-on-accent);font:700 13px/20px var(--bn-font-mono)}
+.press.lit{box-shadow:0 0 0 2px var(--bn-accent),0 0 24px -4px color-mix(in srgb,var(--bn-accent) 60%,transparent)!important}
+.stat.press .draftword{margin-left:2px}
+#manage.lit{padding:0 8px;gap:6px}#manage.lit svg{display:none}#manage.lit .draftword{max-width:108px;margin-right:-2px}
+.typedtag{color:var(--bn-accent-hover);font-weight:700;font-size:14px;max-width:340px;overflow:hidden;text-overflow:ellipsis}
 
 /* ---- Orders and Inventory ---- */
 .split{display:flex;gap:16px;flex:1;min-height:0}
@@ -228,11 +238,11 @@ button.stat:hover{background:var(--bn-btn-bg-hover)}
 svg.i.solid path.f{fill:currentColor}
 
 /* ======== THE CARD AT THE PRESS: the press is the card's tab ======== */
-.float{--tc:var(--bn-accent);position:fixed;z-index:40;display:flex;flex-direction:column;background:var(--card-bg);border-radius:var(--bn-r-xl);box-shadow:var(--card-shadow);border:2px solid var(--tc);transform-origin:var(--ox) var(--oy);animation:grow var(--bn-t) var(--bn-ease) backwards}
+.float{--tc:var(--bn-accent);position:fixed;z-index:40;display:flex;flex-direction:column;background:var(--card-bg);border-radius:var(--bn-r-xl);box-shadow:var(--card-shadow),0 0 56px -10px color-mix(in srgb,var(--tc) var(--glow),transparent);border:2px solid var(--tc);transform-origin:var(--ox) var(--oy);animation:grow var(--bn-t) var(--bn-ease) backwards}
 @keyframes grow{from{opacity:0;transform:scale(.92)}}
 .float.folding{animation:fold var(--bn-t-fast) ease-in forwards;pointer-events:none}
 @keyframes fold{to{opacity:0;transform:scale(.6)}}
-@media (prefers-reduced-motion:reduce){.float,.float.folding,.gauge.lit{animation-duration:.01ms}}
+@media (prefers-reduced-motion:reduce){.float,.float.folding,.job.lit.flash{animation-duration:.01ms}.job.run::before,.fill::before{transition:none}}
 .tab{position:absolute;font-style:normal;background:var(--card-bg);border:2px solid var(--tc);pointer-events:none}
 .tab.up{border-bottom:0;border-radius:11px 11px 0 0}
 .tab.down{border-top:0;border-radius:0 0 11px 11px}
@@ -241,8 +251,7 @@ svg.i.solid path.f{fill:currentColor}
 .fil{position:absolute;width:12px;height:12px;pointer-events:none;background:radial-gradient(circle at var(--at),transparent 9.5px,var(--tc) 10px,var(--tc) 11.8px,var(--card-bg) 12.3px)}
 .press.is-open{z-index:43;background:transparent!important;box-shadow:none!important;color:var(--bn-ink);border-color:transparent}
 .row-of-press{background:var(--bn-accent-tint)!important}
-.press .draft{position:absolute;top:-4px;right:-4px;width:10px;height:10px;border-radius:50%;background:var(--bn-accent);box-shadow:0 0 0 2px var(--bn-bg)}
-.S{width:360px}.M{width:400px}.L{width:1280px}
+.S{width:360px}.M{width:440px}.L{width:1280px}
 .fh{display:flex;align-items:center;gap:var(--bn-3);padding:12px 12px 10px 20px;flex:none}
 .fh h3{font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .fh.quiet{padding:10px 12px 6px 20px}
@@ -261,6 +270,15 @@ svg.i.solid path.f{fill:currentColor}
 .checks{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:14px}
 .checks label{display:flex;gap:8px;align-items:center;white-space:nowrap}
 .checks input{width:16px;height:16px;accent-color:var(--bn-accent)}
+.fill{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:space-between;height:52px;flex:none;padding:0 10px 0 16px;border-radius:var(--bn-r-lg);box-shadow:inset 0 0 0 2px var(--bn-accent);white-space:nowrap}
+.fill::before{content:'';position:absolute;z-index:-1;left:0;top:0;bottom:0;width:calc(var(--p)*1%);background:var(--fill);box-shadow:inset -3px 0 0 var(--bn-accent);transition:width .4s linear}
+.fill span{font-size:var(--bn-fs-base);font-weight:600}
+.fill b{font:800 var(--bn-fs-3xl)/1 var(--bn-font-display);margin-right:6px}
+/* the new cards, whole, as he will find them */
+.hand{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.hand button{border:0;background:transparent;padding:0;border-radius:4px;aspect-ratio:330/461}
+.hand img{display:block;width:100%;height:100%;border-radius:4px}
+.hand button:hover{box-shadow:0 0 0 2px var(--bn-accent)}
 .arrived{display:flex;align-items:center;gap:var(--bn-4);height:46px;padding:0 6px 0 16px;border-radius:var(--bn-r-lg);box-shadow:inset 0 0 0 2px var(--bn-accent);white-space:nowrap}
 .arrived b{font:800 var(--bn-fs-xl) var(--bn-font-display);color:var(--bn-accent-hover)}
 .arrived b.chg{color:var(--bn-warn)}
@@ -274,31 +292,36 @@ svg.i.solid path.f{fill:currentColor}
 .rows .a{flex:none;border:0;border-top:1px solid var(--bn-line);background:transparent;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;height:38px;padding:0 8px;white-space:nowrap}
 .rows .a:hover{background:var(--bn-accent-tint)}
 .rows .a b{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis}
-.rows .a .what{color:var(--bn-warn);font-weight:700;font-size:14px}
+.rows .a .what{display:flex;align-items:center;gap:8px;color:var(--bn-warn);font-weight:700;font-size:14px}
+.rows .a .what img{width:23px;height:32px;border-radius:2px}
 .rows .a .r{font:600 14px var(--bn-font-mono)}
 .rows.all .a{height:30px}
-.disclose{align-self:flex-start;margin:-4px -12px}
+.again{justify-content:space-between;margin:-2px -12px}
 
 /* Manage Box */
-.act{display:grid;grid-template-columns:1fr 104px;gap:2px 12px;align-items:center;border-radius:var(--bn-r)}
+.act{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:2px 12px;align-items:center;border-radius:var(--bn-r)}
 .act strong{font-size:var(--bn-fs-base);font-weight:600}
 .act .cost{grid-column:1;font-size:13px;color:var(--bn-ink-3)}
-.act .cost em{font-style:normal;color:var(--bn-danger);font-weight:700}
-.act .cost.done{color:var(--bn-ok);font-weight:700}
-.act>.btn{grid-column:2;grid-row:1/3;width:104px}
-.act.pick{grid-template-columns:1fr 1fr 104px;gap:6px 8px}
-.act.pick strong{grid-column:1/-1}
-.act.pick>.input{grid-row:2}
-.act.pick>.btn{grid-column:3;grid-row:2}
-.act.pick .cost{grid-column:1/-1;grid-row:3}
-.acting{background:var(--bn-danger-tint);box-shadow:0 0 0 6px var(--bn-danger-tint)}
+.act>.btn{grid-column:2;grid-row:1/3;width:96px}
+.noundo{display:flex;flex-direction:column;border-top:2px solid var(--bn-danger);margin:2px 0 0}
+.noundo>h4{font:800 var(--bn-fs-base) var(--bn-font-display);color:var(--bn-danger);padding:8px 0 2px}
+.noundo .act{grid-template-columns:68px minmax(0,1fr) 96px;gap:0 12px;min-height:58px;padding:7px 0}
+.noundo .act+.act{border-top:1px solid var(--bn-line)}
+.noundo .n{grid-column:1;grid-row:1/3;text-align:right;font:800 var(--bn-fs-3xl)/1 var(--bn-font-display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.noundo strong,.noundo .cost{grid-column:2;white-space:nowrap}
+.noundo .act>.btn{grid-column:3}
+.noundo .where{grid-column:2/4;display:flex;gap:8px;padding-top:6px}
+.noundo .where .input{width:132px}
+.noundo .done .n{color:var(--bn-ok)}
+.noundo .done .cost{color:var(--bn-ok);font-weight:700}
+.noundo .acting{background:var(--bn-danger-tint);box-shadow:0 0 0 6px var(--bn-danger-tint)}
 .links{display:flex;gap:2px;margin:0 -8px}
 .links .btn{color:var(--bn-ink-3);padding:0 8px}
 
 /* the one thing that may stand over a card */
-.confirm{--tc:var(--bn-danger);z-index:41;box-shadow:var(--danger-shadow)}
+.confirm{--tc:var(--bn-danger);z-index:41}
 .strip{display:flex;gap:6px;align-items:center}
-.strip img{width:52px;height:73px;border-radius:5px}
+.strip img{width:58px;height:81px;border-radius:5px}
 .strip span{font:700 18px var(--bn-font-mono);color:var(--bn-ink-3);margin-left:6px}
 .big{display:flex;align-items:baseline;gap:10px;white-space:nowrap;font:800 var(--bn-fs-5xl)/1 var(--bn-font-display);letter-spacing:-.02em}
 .big small{font:600 var(--bn-fs-lg) var(--bn-font-ui);color:var(--bn-ink-2);letter-spacing:0}
@@ -311,9 +334,9 @@ svg.i.solid path.f{fill:currentColor}
 
 /* Hold */
 .holdwho{display:flex;gap:14px;align-items:center}
-.holdwho img{width:84px;height:117px;border-radius:6px;flex:none}
+.holdwho img{width:112px;height:156px;border-radius:7px;flex:none}
 .holdwho p{font-size:13px;color:var(--bn-ink-3)}
-.holdwho strong{display:block;font:800 var(--bn-fs-xl)/1.25 var(--bn-font-display);margin:8px 0 4px}
+.holdwho strong{display:block;font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);margin:10px 0 6px;text-wrap:balance}
 .reasons{display:grid;grid-template-columns:1fr 1fr;gap:var(--bn-2)}
 .reasons .btn{justify-content:space-between;height:40px;padding:0 10px 0 14px}
 .reasons .btn kbd{margin-right:0}
@@ -329,18 +352,20 @@ svg.i.solid path.f{fill:currentColor}
 .chip b{font:600 13px var(--bn-font-mono)}
 .chip[aria-pressed='true']{background:var(--bn-accent-tint-2);color:var(--bn-ink);box-shadow:inset 0 0 0 1px var(--bn-accent)}
 .lb{display:flex;gap:18px;padding:0 20px;min-height:0;flex:1;overflow:hidden}
-.pv{width:330px;flex:none;display:flex;flex-direction:column;gap:8px;padding-bottom:12px;min-height:0}
-.pv img{width:330px;height:461px;border-radius:14px;box-shadow:0 16px 44px -14px rgba(0,0,0,.6)}
+.pv{width:300px;flex:none;display:flex;flex-direction:column;gap:8px;padding-bottom:12px;min-height:0}
+.pv>*{flex:none}
+.pv img{width:300px;height:419px;border-radius:14px;box-shadow:0 18px 50px -14px rgba(0,0,0,.6)}
+:root[data-theme='dark'] .pv img{box-shadow:0 0 56px -12px color-mix(in srgb,var(--bn-accent) 45%,transparent)}
 .pv h4{font:800 var(--bn-fs-2xl)/1.2 var(--bn-font-display);letter-spacing:-.01em;margin-top:4px}
 .pv .set{font-size:var(--bn-fs-base);color:var(--bn-ink-3)}
-.pv .at{display:flex;gap:16px;align-items:baseline;font-size:var(--bn-fs-xl);font-weight:700;white-space:nowrap}
-.pv .at span{color:var(--bn-ink-3);font-weight:500}
-.pv .at b{font:700 var(--bn-fs-2xl) var(--bn-font-mono);color:var(--bn-ink);margin-left:6px}
+.pv .bxn{font-size:var(--bn-fs-xl);font-weight:700;margin-top:4px}
+.pv .at{display:flex;gap:24px;align-items:baseline;white-space:nowrap;font-size:var(--bn-fs-xl);color:var(--bn-ink-3);font-weight:600}
+.pv .at b{font:800 40px/1 var(--bn-font-display);letter-spacing:-.02em;color:var(--bn-ink);margin-left:8px}
 .pv .nbs{font-size:13px;color:var(--bn-ink-3)}
 .pv .btn{align-self:flex-start;margin-top:2px}
 .lw{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
 .cols{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));column-gap:18px;align-items:start}
-.cells{display:grid;grid-template-columns:38px minmax(0,1fr) 104px 28px 42px;column-gap:8px;align-items:center;white-space:nowrap}
+.cells{display:grid;grid-template-columns:42px minmax(0,1fr) 104px 28px 42px;column-gap:8px;align-items:center;white-space:nowrap}
 .lockhead{display:flex;align-items:center;justify-content:center;gap:4px}
 .gridhead{flex:none;border-bottom:1px solid var(--bn-line);padding-bottom:4px}
 .gridhead .cells{padding:0 8px;font-size:13px;font-weight:600;color:var(--bn-ink-3)}
@@ -348,18 +373,18 @@ svg.i.solid path.f{fill:currentColor}
 .lw .view{scrollbar-width:thin}
 .reason{position:sticky;top:0;z-index:2;background:var(--card-bg);display:flex;gap:10px;align-items:flex-end;height:30px;padding:0 8px 4px;font-size:14px;font-weight:700;white-space:nowrap}
 .reason b{font:600 14px var(--bn-font-mono);color:var(--bn-ink-3)}
-.rowc{border:0;background:transparent;text-align:left;height:56px;width:100%;padding:0 8px;border-radius:var(--bn-r)}
+.rowc{border:0;background:transparent;text-align:left;height:60px;width:100%;padding:0 8px;border-radius:var(--bn-r)}
 .rowc:hover{background:var(--bn-hover)}
 .rowc[aria-current]{background:var(--bn-accent-tint-2);box-shadow:inset 0 0 0 2px var(--bn-accent)}
 .rowc:focus-visible{outline-offset:-2px}
-.rowc img{width:38px;height:53px;border-radius:4px}
+.rowc img{width:42px;height:59px;border-radius:4px}
 .rowc .t{min-width:0}
 .rowc .t b{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .rowc .t span{display:block;font-size:13px;color:var(--bn-ink-3);overflow:hidden;text-overflow:ellipsis}
 .rowc .bx{font-size:var(--bn-fs-xl);font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .rowc .at{font:700 18px var(--bn-font-mono);text-align:right}
 .lw .more{margin-top:2px}
-.lw .scroller .reason{height:56px;align-items:flex-end;padding-bottom:8px}
+.lw .scroller .reason{height:60px;align-items:flex-end;padding-bottom:8px}
 .listfoot{justify-content:flex-start;align-items:center;gap:18px;font-size:13px;color:var(--bn-ink-3);padding:9px 20px}
 .listfoot span{display:flex;gap:6px;align-items:center}
 .listfoot .count{margin-left:auto;font-family:var(--bn-font-mono)}
@@ -375,11 +400,11 @@ svg.i.solid path.f{fill:currentColor}
   .li .s{display:none}
   .btn{--h:42px}.btn-sm{--h:40px}.btn-lg{--h:46px}.li{height:46px}
   kbd{display:none}
-  .gauge{padding-left:10px;gap:8px}.gauge.run{width:auto}.gauge .when,.gauge .track{display:none}.gauge .fig{font-size:18px}.gauge .fig small{font-size:13px;margin-left:4px}
+  .seg{gap:8px;padding-left:10px}.seg.run{width:196px}.seg .fig b{font-size:22px}.seg.two{display:none}
   .find{width:220px}.fh.lh{flex-wrap:wrap;gap:8px}.fh.lh .chips{order:3;width:100%}
-  .pv{width:220px}.pv img{width:220px;height:307px}.pv .at{flex-wrap:wrap;gap:4px 12px}
-  .cells{grid-template-columns:minmax(0,1fr) 108px 26px 38px}
-  .rowc img,.cells>:first-child{display:none}
+  .pv{width:220px}.pv img{width:220px;height:307px}.pv .at{flex-wrap:wrap;gap:4px 12px}.pv .at b{font-size:28px}
+  .cells{grid-template-columns:42px minmax(0,1fr) 108px 26px 38px}
+  #manage.lit .draftword{max-width:60px}
   .listfoot .keys{display:none}
   .stage{width:300px}.stage img{width:260px}.answer{width:100%}
   .tr{grid-template-columns:40px minmax(0,1fr) 80px 100px 44px;gap:10px}.tr>:nth-child(3),.tr>:nth-child(5),.tr>:nth-child(6){display:none}
@@ -480,7 +505,7 @@ function reset() {
     answer: false,        /* the last fetch answered: readable until the next fetch */
     looked: false,        /* he asked to see it */
     showAll: false, lit: false,
-    signedOut: false, stood: false, reclaimed: false, released: false, added: false, boxGone: false, boxName: null,
+    signedOut: false, stood: false, moved: null, reclaimed: false, released: false, added: false, boxGone: false, boxName: null,
     held: new Map(), lastHeld: null, look: null,
     draft: { paste: '', statuses: false, showPaste: false, name: 'WB1 R3', moveSec: '13', moveTo: 'WB1 R4', find: '', chip: 'all', scroll: 0, sel: 0, hold: {} },
   });
@@ -494,12 +519,7 @@ function rail() {
   const cur = { orders: 'Orders', inventory: 'Inventory', review: 'Review', pricing: 'Pricing' }[app.screen];
   $('#rail').innerHTML = `<div class="logo" title="banchi"><i></i><i></i></div>` + NAV.map((n) => {
     if (!n) return '<div class="gap"></div>';
-    let extra = '';
-    if (n[1] === 'Orders' && app.screen !== 'orders') {
-      if (app.job) extra = `<span class="ring" style="--p:${Math.round(app.job.done / app.job.total * 100)}"></span>`;
-      else if (app.answer && !app.looked) extra = `<span class="badge">${FIG.newOrders}</span>`;
-    }
-    return `<button class="nav" data-nav="${n[1]}" title="${n[1]}" aria-label="${n[1]}"${n[1] === cur ? ' aria-current="page"' : ''}>${ico(n[0])}${extra}</button>`;
+    return `<button class="nav" data-nav="${n[1]}" title="${n[1]}" aria-label="${n[1]}"${n[1] === cur ? ' aria-current="page"' : ''}>${ico(n[0])}</button>`;
   }).join('') + `<div class="foot">Sample<br>data<p title="Designer kind: directed. Direction: a card that floats at the press.">Directed:<br>a card<br>at the<br>press</p></div>`;
 }
 
@@ -513,21 +533,27 @@ function buyerRows() {
   }).join('');
 }
 
-/* What the bar says beside Add Orders. One size in every state, so nothing moves and nothing grows. */
-function readout() {
-  if (app.job) {
-    const pct = app.job.done / app.job.total * 100;
-    return `<div class="gauge run" role="status"><strong><span class="word">Fetching </span><span class="num">${app.job.done}</span> of <span class="num">${app.job.total}</span></strong><span class="track"><i style="width:${pct}%"></i></span><button class="btn btn-sm" data-act="stop">Stop<kbd>⌘.</kbd></button></div>`;
-  }
-  if (app.stood) return `<div class="gauge" role="status"><strong><span class="num">${FIG.oldOrders}</span> Stood Down</strong><button class="btn btn-sm" data-act="unstand">Undo<kbd>U</kbd></button></div>`;
-  if (app.answer) return `<div class="gauge${app.lit ? ' lit' : ''}" role="status"><span class="fig new">${FIG.newOrders}<small>New</small></span><span class="fig chg">${CHANGED.length}<small>Changed</small></span><span class="sub when">just now</span><button class="btn btn-sm" data-act="show">Show<kbd>A</kbd></button></div>`;
-  return `<span class="ago">Fetched ${FIG.lastFetch}</span>`;
+/* What Add Orders holds, worn by the press: a running job, an answer, an act to undo, typed words. */
+function slot() {
+  if (app.job) return `<div class="seg run"><span class="fig"><b class="num" data-done>${app.job.done}</b>of ${app.job.total}</span><button class="btn btn-sm" data-act="stop">Stop<kbd>⌘.</kbd></button></div>`;
+  const segs = [];
+  if (app.answer) segs.push(`<span class="fig new"><b>${FIG.newOrders}</b>New</span><span class="fig chg"><b>${CHANGED.length}</b>Changed</span><button class="btn btn-sm btn-primary" data-act="show">Show</button>`);
+  if (app.stood) segs.push(`<span class="fig"><b>${FIG.oldOrders}</b>Stood Down</span><button class="btn btn-sm" data-act="unstand">Undo<kbd>U</kbd></button>`);
+  if (app.draft.paste) segs.push(`<span class="kept">Paste kept</span><code>${esc(app.draft.paste.slice(0, 40))}</code>`);
+  if (!segs.length) return `<span class="ago">Fetched ${FIG.lastFetch}</span>`;
+  return segs.map((h, i) => `<div class="seg${i ? ' two' : ''}" role="status">${h}</div>`).join('');
 }
+const pct = () => app.job ? app.job.done / app.job.total * 100 : 0;
 function paintReadout() {
   const el = $('#readout'); if (!el) return;
+  const job = el.parentElement, isOpen = !!open && open.key === 'add';
   const had = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.act : null;
-  el.innerHTML = readout();
-  el.style.visibility = open && open.key === 'add' && !app.job ? 'hidden' : '';
+  el.innerHTML = slot();
+  el.style.visibility = isOpen ? 'hidden' : '';
+  job.classList.toggle('lit', !isOpen && !!(app.job || app.answer || app.stood || app.draft.paste));
+  job.classList.toggle('run', !isOpen && !!app.job);
+  job.classList.toggle('flash', !isOpen && !!app.lit);
+  job.style.setProperty('--p', pct());
   app.lit = false;
   if (had) $(`[data-act="${had}"]`, el)?.focus({ preventScroll: true });
 }
@@ -555,6 +581,7 @@ function cardPane(c, copies, figs, here) {
     <div class="pane-body"><img class="hero" src="${pic(c.photo)}" alt="${esc(c.name)}">${scroller(copies.map((p, i) => copyRow(p, here && i === 0)).join(''), 'Copies', 'copies')}</div></section>`;
 }
 
+const boxCards = (name) => STOCK.boxes.find((x) => x.name === name).cards + (!app.moved ? 0 : name === 'WB1 R3' ? -app.moved.n : name === app.moved.to ? app.moved.n : 0);
 const SCREENS = {
   orders() {
     const b = PULL.buyers[app.buyer];
@@ -566,8 +593,7 @@ const SCREENS = {
         <div class="search">${ico('search')}Buyer or order<kbd>/</kbd></div>
         <button class="btn hide-narrow">${ico('hand')}Cards to Pull</button>
         <button class="btn">${ico('filter')}Filters</button>
-        <button class="btn press" id="add" data-press="add" aria-haspopup="dialog">${ico('plus')}Add Orders<kbd>A</kbd></button>
-        <div class="readout" id="readout">${readout()}</div>
+        <div class="job" id="job"><button class="btn press" id="add" data-press="add" aria-haspopup="dialog">${ico('plus')}Add Orders<kbd>A</kbd></button><div class="slot" id="readout"></div></div>
         <span class="spacer"></span>
         ${app.walk ? '<button class="btn btn-primary" data-act="endwalk">End Walk</button>' : '<button class="btn btn-primary">Start Walk</button>'}
       </div>
@@ -592,14 +618,14 @@ const SCREENS = {
       figs = `<div><b>${app.boxGone ? copies.length : c.onHand}</b>on hand</div><div><b>${c.live}</b>live</div><div><b class="money">${money(c.market)}</b>market</div>`;
     }
     const name = r3 ? app.boxName || box.name : box.name;
-    const secs = box.sections.map((s) => `<div class="sec"><span>Section ${s.n}</span><span>${s.cards}</span></div>`).join('') + (r3 && app.added ? '<div class="sec"><span>Section 14</span><span>0</span></div>' : '');
+    const secs = box.sections.map((s) => `<div class="sec"><span>Section ${s.n}</span><span>${r3 && app.moved && app.moved.sec === s.n ? 0 : s.cards}</span></div>`).join('') + (r3 && app.added ? '<div class="sec"><span>Section 14</span><span>0</span></div>' : '');
     return `<div class="titlebar"><h1>Inventory</h1>${look ? `<button class="btn btn-sm back" data-act="backlist">${ico('back')}${app.count} Waiting<kbd>esc</kbd></button>` : ''}</div>
       <div class="split"><div class="col" id="boxcol">
-        <div class="panel list boxes">${boxes.map((x) => `<button class="li" aria-selected="${x.name === boxName}"><span class="n">${esc(x.name === 'WB1 R3' ? app.boxName || x.name : x.name)}</span><span class="c" style="width:5ch">${x.cards}</span></button>`).join('')}</div>
+        <div class="panel list boxes">${boxes.map((x) => `<button class="li" aria-selected="${x.name === boxName}"><span class="n">${esc(x.name === 'WB1 R3' ? app.boxName || x.name : x.name)}</span><span class="c" style="width:5ch">${boxCards(x.name)}</span></button>`).join('')}</div>
         <div class="panel boxpanel">
           ${app.boxGone ? '<div class="gone" tabindex="-1" id="gone">WB1 R3 is gone. There is no undo.</div>' : ''}
           <div class="boxhead" id="boxhead"><h2>${esc(name)}</h2>${r3 ? `<button class="btn btn-sm press" id="manage" data-press="manage" aria-haspopup="dialog">${ico('gear')}Manage<kbd>M</kbd></button>` : ''}</div>
-          <div class="boxfig"><span><b>${box.cards}</b>on hand</span>${r3 ? `<span><b>${FIG.sold}</b>sold</span>` : ''}</div>
+          <div class="boxfig"><span><b>${boxCards(boxName)}</b>on hand</span>${r3 ? `<span><b>${FIG.sold}</b>sold</span>` : ''}</div>
           ${scroller(secs, 'Sections', 'secs')}
         </div></div>
         ${cardPane(c, copies, figs, !!look)}</div>`;
@@ -672,6 +698,8 @@ function render() {
   rail();
   $('#page').innerHTML = SCREENS[app.screen]();
   $$('#page .scroller').forEach(fitList);
+  paintAway();
+  paintReadout();
   Object.keys(pressKeys()).forEach(markPress);
 }
 
@@ -684,15 +712,25 @@ const rowOf = (key, press) => key.startsWith('hold:') ? press.closest('.tr') : k
 
 function markPress(key) {
   const el = pressEl(key); if (!el) return;
-  $$('.draft', el).forEach((n) => n.remove());
+  $$('.draftword', el).forEach((n) => n.remove());
   const isOpen = open && open.key === key;
   el.classList.toggle('is-open', !!isOpen);
   el.setAttribute('aria-expanded', String(!!isOpen));
-  if (!isOpen && isDirty(key)) el.insertAdjacentHTML('beforeend', '<span class="draft" title="What you typed is kept"></span>');
+  if (key === 'add') return paintReadout();
+  const kept = !isOpen && isDirty(key);
+  el.classList.toggle('lit', kept);
+  if (key === 'manage' && kept) el.insertAdjacentHTML('beforeend', `<span class="draftword" title="Typed, not saved">${esc(app.draft.name)}</span>`);
+  if (key === 'behind' && kept) el.insertAdjacentHTML('beforeend', `<span class="draftword" title="Your search is kept">${esc(app.draft.find)}</span>`);
+  if (key.startsWith('hold:')) {
+    const row = el.closest('.tr'), sub = $('.sub', row), d = app.draft.hold[key.slice(5)];
+    $('.typedtag', sub)?.remove();
+    if (kept) sub.insertAdjacentHTML('beforeend', `<span class="typedtag">Typed, not held: ${esc([d.watch && 'above $' + d.watch, d.note].filter(Boolean).join(', '))}</span>`);
+  }
 }
 function isDirty(key) {
   if (key === 'add') return !!app.draft.paste;
   if (key === 'manage') return !app.boxGone && app.draft.name !== (app.boxName || 'WB1 R3');
+  if (key === 'behind') return !!app.draft.find;
   if (key.startsWith('hold:')) { const d = app.draft.hold[key.slice(5)]; return !!(d && (d.note || d.watch)); }
   return false;
 }
@@ -767,7 +805,6 @@ function tabFor(el, press, edge, c, clone) {
 
 function openCard(key, opts = {}) {
   const press = pressEl(key); if (!press) return;
-  closeFound();
   if (open && open.key === key) { if (!opts.keep) closeCard(true); return; }
   if (open) closeCard(false);                       /* the first one folds into its press */
   const el = document.createElement('div');
@@ -780,7 +817,6 @@ function openCard(key, opts = {}) {
   if (key === 'manage') $('#boxhead').classList.add('row-of-press');
   markPress(key);
   draw();
-  paintReadout();
   focusCard();
 }
 function focusCard() {
@@ -815,7 +851,6 @@ function closeCard(focusBack) {
   setTimeout(() => el.remove(), 130);
   markPress(key);
   rail();
-  if (key === 'add') paintReadout();
   if (focusBack) pressEl(key)?.focus({ preventScroll: true });
 }
 
@@ -833,52 +868,55 @@ const rareRow = () => {
     : `<span class="grow"><strong class="num">${FIG.oldOrders}</strong> orders before ${FIG.oldBefore}, none picked</span><button class="btn btn-sm" data-act="stand">Stand Down</button>`}</div>`;
   return `<div class="rare"><button class="btn btn-ghost btn-sm" data-act="years"${off}>Fetch Two Years</button><button class="btn btn-ghost btn-sm" data-act="statuses" aria-expanded="${d.statuses}">All Statuses ▾</button><button class="btn btn-ghost btn-sm" data-act="paste" aria-expanded="${d.showPaste}">Paste<kbd>⌘V</kbd></button></div>${statuses}${paste}${old}`;
 };
+/* the new cards of the last fetch, one picture each: what the walk will hold */
+const NEW_CARDS = NEW_BY.flatMap(([i, n]) => {
+  const b = PULL.buyers[i].name, mine = PULL.cards.filter((c) => c.for.some((f) => f.buyer === b));
+  return Array.from({ length: n }, (_, k) => ({ i, c: mine[k % mine.length] }));
+});
+const goneCard = () => PULL.cards.find((c) => c.for.some((f) => f.buyer === PULL.buyers[CHANGED[0][0]].name));
 const CARDS = {
   add() {
     if (app.answer && app.looked && !app.job && !app.signedOut) {
-      const changed = CHANGED.map(([i, s]) => `<button class="a" data-buyer="${i}"><b>${esc(PULL.buyers[i].name)}</b><span class="what">${s}</span></button>`).join('');
+      const changed = CHANGED.map(([i, st], k) => `<button class="a" data-buyer="${i}"><b>${esc(PULL.buyers[i].name)}</b><span class="what">${k ? '' : `<img src="${pic(goneCard().photo)}" alt="${esc(goneCard().name)}" title="${esc(goneCard().name)}">`}${st}</span></button>`).join('');
       const all = app.showAll ? `<div class="rows all">${NEW_BY.map(([i, n]) => `<button class="a" data-buyer="${i}"><b>${esc(PULL.buyers[i].name)}</b><span class="r">${n} ${n === 1 ? 'card' : 'cards'}</span></button>`).join('')}</div>` : '';
+      const hand = `<div class="hand">${NEW_CARDS.map(({ i, c }) => `<button data-buyer="${i}" title="${esc(c.name)}, ${esc(PULL.buyers[i].name)}" aria-label="${esc(c.name)} for ${esc(PULL.buyers[i].name)}"><img src="${pic(c.photo)}" alt=""></button>`).join('')}</div>`;
       return { size: 'M', label: 'Add Orders, the last fetch', html: quiet('Fetched just now') + `<div class="fb">
         <div class="figs"><span><b>${FIG.newOrders}</b>New Orders</span><span><b>${FIG.newCards}</b>Cards</span></div>
         <div class="rows">${changed}</div>
-        <button class="btn btn-ghost btn-sm disclose" data-act="all" aria-expanded="${app.showAll}">${app.showAll ? 'Hide the ' + FIG.newOrders : 'All ' + FIG.newOrders + ' New'} ▾</button>${all}
+        ${app.showAll ? all : hand}
         <button class="btn btn-primary btn-lg btn-block" data-act="walk" data-focus>Walk ${FIG.newCards} New Cards<kbd>↵</kbd></button>
-        <button class="btn btn-block" data-act="again">${ico('refresh')}Fetch Again</button>
+        <div class="line again"><button class="btn btn-ghost btn-sm" data-act="all" aria-expanded="${app.showAll}">${app.showAll ? 'Show the Cards' : 'All ' + FIG.newOrders + ' Buyers'} ▾</button><button class="btn btn-ghost btn-sm" data-act="again">${ico('refresh')}Fetch Again</button></div>
         ${rareRow()}</div>` };
     }
     let lead;
     if (app.signedOut) lead = `<div class="warnbox">${ico('key')}<span>TCGplayer signed you out</span></div>
       <button class="btn btn-primary btn-lg btn-block" data-act="signin" data-focus>Use Chrome's Sign-in<kbd>↵</kbd></button>
       <button class="btn btn-lg btn-block" disabled title="Sign in first">${ico('refresh')}Fetch from TCGplayer</button>`;
-    else if (app.job) lead = `<button class="btn btn-lg btn-block" disabled data-act="running" title="A fetch is running">${ico('refresh')}Fetching…</button>`;
+    else if (app.job) lead = `<div class="fill" style="--p:${pct()}"><span><b class="num" data-done>${app.job.done}</b>of ${app.job.total}</span><button class="btn btn-sm" data-act="stop">Stop<kbd>⌘.</kbd></button></div>`;
     /* it came while this card was open: one line in the place of the press, and the card keeps its size */
     else if (app.answer) lead = `<div class="arrived" role="status"><b>${FIG.newOrders} New</b><b class="chg">${CHANGED.length} Changed</b><button class="btn btn-primary" data-act="show" data-focus>Show<kbd>↵</kbd></button></div>`;
     else lead = `<button class="btn btn-primary btn-lg btn-block" data-act="fetch" data-focus>${ico('refresh')}Fetch from TCGplayer<kbd>↵</kbd></button>`;
-    return { size: 'M', label: 'Add Orders', html: quiet(app.answer ? 'Fetched just now' : `Fetched ${FIG.lastFetch}`) + `<div class="fb">${lead}${rareRow()}</div>` };
+    return { size: 'M', label: 'Add Orders', html: quiet(app.job ? 'Fetching from TCGplayer' : app.answer ? 'Fetched just now' : `Fetched ${FIG.lastFetch}`) + `<div class="fb">${lead}${rareRow()}</div>` };
   },
   manage() {
     const d = app.draft, box = STOCK.boxes.find((x) => x.name === 'WB1 R3');
-    const name = app.boxName || box.name;
+    const name = app.boxName || box.name, cards = boxCards('WB1 R3');
     const others = STOCK.boxes.filter((x) => x.name !== 'WB1 R3');
     const asking = (w) => open && open.asking === w ? ' acting' : '';
-    const photos = box.cards + (app.reclaimed ? 0 : FIG.sold);
+    const photos = cards + (app.reclaimed ? 0 : FIG.sold);
+    const sec = box.sections.find((s) => String(s.n) === d.moveSec);
+    const act = (id, done, n, title, words, press, extra = '') => `<div class="act${done ? ' done' : ''}${asking(id)}" id="act-${id}" tabindex="-1"><b class="n">${thousands(n)}</b><strong>${title}</strong><span class="cost">${words}</span>${done ? '' : press}${extra}</div>`;
+    const press = (id, verb, off = '') => `<button class="btn btn-danger" data-act="c-${id}"${off}>${verb}…</button>`;
     return { size: 'M', label: 'Manage ' + name, html: quiet('Box Name') + `<div class="fb">
-      <div class="line"><input class="input grow" data-in="name" data-focus aria-label="Box name" value="${esc(d.name)}"><button class="btn" data-act="rename" style="width:104px"${d.name.trim() && d.name !== name ? '' : ' disabled title="Type a new name first"'}>Rename</button></div>
+      <div class="line"><input class="input grow" data-in="name" data-focus aria-label="Box name" value="${esc(d.name)}"><button class="btn" data-act="rename" style="width:96px"${d.name.trim() && d.name !== name ? '' : ' disabled title="Type a new name first"'}>Rename</button></div>
       <div class="act"><strong>Add a Section</strong><span class="cost">${app.added ? 'Section 14 is in, and empty' : `After Section ${box.sections.length}. Moves no card`}</span>${app.added ? '<button class="btn" data-act="unsection">Undo<kbd>U</kbd></button>' : '<button class="btn" data-act="section">Add</button>'}</div>
-      <div class="rule"></div>
-      <div class="act pick${asking('move')}"><strong>Move a Section</strong>
-        <select class="input" data-in="moveSec" aria-label="Section">${box.sections.map((s) => `<option value="${s.n}"${String(s.n) === d.moveSec ? ' selected' : ''}>Section ${s.n}</option>`).join('')}</select>
-        <select class="input" data-in="moveTo" aria-label="To box">${others.map((x) => `<option${x.name === d.moveTo ? ' selected' : ''}>${x.name}</option>`).join('')}</select>
-        <button class="btn btn-danger" data-act="c-move">Move…</button>
-        <span class="cost">${box.sections.find((s) => String(s.n) === d.moveSec).cards} cards get new places. <em>No undo</em></span></div>
-      <div class="act${asking('photos')}" id="act-photos" tabindex="-1"><strong>Delete Sold Photos</strong>${app.reclaimed
-        ? `<span class="cost done">${FIG.sold} photos gone. ${FIG.soldMB} MB back</span>`
-        : `<span class="cost">${FIG.sold} photos, frees ${FIG.soldMB} MB. <em>No undo</em></span><button class="btn btn-danger" data-act="c-photos">Delete…</button>`}</div>
-      <div class="act${asking('release')}" id="act-release" tabindex="-1"><strong>Release ${esc(name)}</strong>${app.released
-        ? `<span class="cost done">${listedCards} listed cards let go</span>`
-        : `<span class="cost">Lets go of ${listedCards} listed cards. <em>No undo</em></span><button class="btn btn-danger" data-act="c-release">Release…</button>`}</div>
-      <div class="act${asking('box')}"><strong>Delete ${esc(name)}</strong><span class="cost">${thousands(box.cards)} cards, ${thousands(photos)} photos. ${app.released ? '<em>No undo</em>' : 'Release it first'}</span><button class="btn btn-danger" data-act="c-box"${app.released ? '' : ' disabled title="Some cards are still listed. Release the box first."'}>Delete…</button></div>
-      <div class="rule"></div>
+      <div class="noundo"><h4>No Undo</h4>
+        ${app.moved ? act('move', true, app.moved.n, `Section ${app.moved.sec} moved`, `cards now in ${app.moved.to}`, '') : act('move', false, sec.cards, 'Move a Section', 'cards get new places', press('move', 'Move'),
+          `<div class="where"><select class="input" data-in="moveSec" aria-label="Section">${box.sections.map((s) => `<option value="${s.n}"${String(s.n) === d.moveSec ? ' selected' : ''}>Section ${s.n}</option>`).join('')}</select><select class="input" data-in="moveTo" aria-label="To box">${others.map((x) => `<option${x.name === d.moveTo ? ' selected' : ''}>${x.name}</option>`).join('')}</select></div>`)}
+        ${app.reclaimed ? act('photos', true, FIG.soldMB, 'MB came back', `${FIG.sold} sold photos gone`, '') : act('photos', false, FIG.sold, 'Delete Sold Photos', `photos, frees ${FIG.soldMB} MB`, press('photos', 'Delete'))}
+        ${app.released ? act('release', true, listedCards, `${esc(name)} released`, 'listed cards let go', '') : act('release', false, listedCards, `Release ${esc(name)}`, 'listed cards let go', press('release', 'Release'))}
+        ${act('box', false, cards, `Delete ${esc(name)}`, app.released ? `cards and ${thousands(photos)} photos` : 'cards. Release it first', press('box', 'Delete', app.released ? '' : ' disabled title="Some cards are still listed. Release the box first."'))}
+      </div>
       <div class="links"><button class="btn btn-ghost btn-sm">Set Claims</button><button class="btn btn-ghost btn-sm">Name Sections</button></div>
     </div>` };
   },
@@ -907,7 +945,7 @@ const CARDS = {
       `${xBtn()}</div><div class="lb"><aside class="pv" id="pv">${n ? preview(flat[d.sel]) : ''}</aside>
         <div class="lw"><div class="gridhead"><div class="cols" style="--n:${columns.length}">${columns.map(() => colhead).join('')}</div></div>
         ${long || narrow() ? scroller(body, 'Cards', 'listbody') : `<div class="view listbody">${body}</div>`}</div></div>
-       <div class="ff listfoot"><span class="keys"><kbd>↑</kbd><kbd>↓</kbd>Move</span><span class="keys"><kbd>↵</kbd>Open in Inventory</span><span class="keys"><kbd>/</kbd>Find</span><span class="count">${n === app.count ? `${n} cards` : `${n} of ${app.count}`}</span></div>`,
+       <div class="ff listfoot"><span class="keys"><kbd>↑</kbd><kbd>↓</kbd>Move</span><span class="keys"><kbd>/</kbd>Find</span><span class="count">${n === app.count ? `${n} cards` : `${n} of ${app.count}`}</span></div>`,
       after: (el) => {
         const sc = $('.lw .scroller', el);
         if (sc) { fitLong(sc, el); $('.view', sc).scrollTop = d.scroll; countMore(sc); }
@@ -932,7 +970,8 @@ const CARDS = {
 function preview({ c, g }) {
   return `<img src="${pic(c.photo)}" alt="${esc(c.name)}"><h4>${esc(c.name)}</h4>
     <div class="set">${c.number} ${setName(c.set)}${c.foil ? ' Foil' : ''}</div>
-    <div class="at">${esc(c.box)}<span>Section<b>${c.section}</b></span><span>Card<b>${c.card}</b></span></div>
+    <div class="bxn">${esc(c.box)}</div>
+    <div class="at"><span>Section<b>${c.section}</b></span><span>Card<b>${c.card}</b></span></div>
     <div class="nbs">${neighbors(c)}</div>
     <button class="btn" data-act="goto">Open in Inventory<kbd>↵</kbd></button>`;
 }
@@ -947,10 +986,10 @@ function select(i, focus) {
 function fitLong(sc, el) {
   const view = $('.view', sc), more = $('.more', sc);
   const room = window.innerHeight - 12 - view.getBoundingClientRect().top - $('.listfoot', el).offsetHeight - 34;
-  let n = Math.max(3, Math.floor(room / 56));
+  let n = Math.max(3, Math.floor(room / 60));
   /* a group's name never stands last with none of its cards */
   if (view.children[n - 1]?.classList.contains('reason')) n -= 1;
-  view.style.flex = 'none'; view.style.height = (n * 56) + 'px';
+  view.style.flex = 'none'; view.style.height = (n * 60) + 'px';
   more.hidden = false;
   el.style.top = el.style.top; /* the card keeps its place; only its foot moves */
 }
@@ -968,18 +1007,20 @@ function backToList() {
 
 /* ---- the confirm: the only card that may stand over another ---- */
 const BOX3 = () => STOCK.boxes.find((x) => x.name === 'WB1 R3');
+const strip = (list, total) => `<div class="strip">${list.slice(0, 4).map((c) => `<img src="${pic(c.photo)}" alt="${esc(c.name)}">`).join('')}${total > Math.min(4, list.length) ? `<span>+${thousands(total - Math.min(4, list.length))}</span>` : ''}</div>`;
+const inR3 = (sec) => { const names = new Set(); return PLACES.filter((p) => p.box === 'WB1 R3' && (!sec || p.section === sec) && !names.has(p.name) && names.add(p.name)); };
 const CONFIRMS = {
   photos: () => ({ size: 'S', title: `Delete ${FIG.sold} Photos`, go: `Delete ${FIG.sold} Photos`, body:
-    `<div class="strip">${STOCK.list.slice(1, 5).map((c) => `<img src="${pic(c.photo)}" alt="${esc(c.name)}">`).join('')}<span>+${FIG.sold - 4}</span></div>
+    `${strip(STOCK.list.slice(1, 5), FIG.sold)}
      <div class="big">${FIG.soldMB} MB<small>come back</small></div><div class="sub">Sold cards stay on record.<br>Photos of cards on hand stay.</div><strong>A deleted photo cannot be taken again.</strong>` }),
-  move: () => { const s = BOX3().sections.find((x) => String(x.n) === app.draft.moveSec); return { size: 'S', title: `Move Section ${s.n}`, go: `Move ${s.cards} Cards`, body: `<div class="big">${s.cards}<small>cards to ${esc(app.draft.moveTo)}</small></div><div class="sub">Each gets a new place. Section ${s.n} in WB1 R3 stays empty.</div><strong>This cannot be taken back.</strong>` }; },
+  move: () => { const s = BOX3().sections.find((x) => String(x.n) === app.draft.moveSec); return { size: 'S', title: `Move Section ${s.n}`, go: `Move ${s.cards} Cards`, body: `${strip(inR3(s.n), s.cards)}<div class="big">${s.cards}<small>cards to ${esc(app.draft.moveTo)}</small></div><div class="sub">Each gets a new place. Section ${s.n} in WB1 R3 stays empty.</div><strong>This cannot be taken back.</strong>` }; },
   release: () => ({ size: 'M', title: 'Release WB1 R3', go: 'TCGplayer Holds None, Release', body:
     `<div class="big">${listedCards}<small>listed cards let go</small></div>
      <div class="sub">${LISTED.length} listings, counted ${FIG.countAge}. Banchi cannot see whether TCGplayer still holds them: check there first.</div>
      ${scroller(LISTED.map((l) => `<div class="l"><img src="${pic(l.photo)}" alt=""><div style="min-width:0"><b>${esc(l.name)}</b><span>${l.also.length ? 'Also ' + l.also.map(([b, n]) => `${b} (${n})`).join(', ') : 'In no other box'}</span></div><i class="r" style="font-style:normal">${l.n}</i></div>`).join(''), 'Listings', 'lst')}
      <strong>This cannot be taken back.</strong>` }),
-  box: () => ({ size: 'M', title: 'Delete WB1 R3', go: `Delete WB1 R3 and ${BOX3().cards} Cards`, body:
-    `<div class="big">${BOX3().cards}<small>cards and their photos</small></div>
+  box: () => ({ size: 'M', title: 'Delete WB1 R3', go: `Delete WB1 R3 and ${boxCards('WB1 R3')} Cards`, body:
+    `${strip(inR3(), boxCards('WB1 R3'))}<div class="big">${boxCards('WB1 R3')}<small>cards and their photos</small></div>
      <div class="sub">Every record and photo in the box goes. ${FIG.sold} sold records stay on the Deleted Boxes shelf, without photos.</div><strong>This cannot be taken back.</strong>` }),
 };
 function openConfirm(what) {
@@ -1012,13 +1053,17 @@ function confirmed(what) {
   }
   if (what === 'photos') app.reclaimed = true;
   if (what === 'release') app.released = true;
+  if (what === 'move') {
+    app.moved = { sec: Number(app.draft.moveSec), to: app.draft.moveTo, n: BOX3().sections.find((x) => String(x.n) === app.draft.moveSec).cards };
+    render(); $('#boxhead').classList.add('row-of-press');
+  }
   draw();
-  if (what === 'move') open.el.focus(); else $('#act-' + what, open.el)?.focus();
+  $('#act-' + what, open.el)?.focus();
 }
 
 /* ---- the job: it runs whether or not its card is up ---- */
 function startFetch(done = 0) {
-  app.answer = false; app.looked = false; app.showAll = false; app.walk = false;
+  app.showAll = false; app.walk = false;
   app.job = { done, total: FIG.total };
   app.job.timer = setInterval(() => {
     app.job.done = Math.min(app.job.total, app.job.done + 3);
@@ -1027,10 +1072,14 @@ function startFetch(done = 0) {
   if (open && open.key === 'add') { draw(); open.el.focus(); }
   tick();
 }
-function tick() { paintReadout(); if (app.screen !== 'orders') rail(); }
+function tick() {
+  paintReadout();
+  if (open && open.key === 'add') { const f = $('.fill', open.el); if (f) { f.style.setProperty('--p', pct()); $('[data-done]', f).textContent = app.job.done; } }
+  paintAway();
+}
 function stopFetch() {
   clearInterval(app.job.timer); app.job = null;
-  paintReadout(); rail();
+  paintReadout(); paintAway();
   if (open && open.key === 'add') { draw(); focusCard(); }
 }
 /* The answer comes as one line: in the bar, and in the card only if he left it open. Nothing grows and nothing opens. */
@@ -1043,8 +1092,7 @@ function finishFetch() {
     paintReadout();
   }
   if (open && open.key === 'add') draw();
-  rail();
-  if (!open && app.screen !== 'orders') foundCard();
+  if (app.screen !== 'orders') { app.lit = true; paintAway(); app.lit = false; }
 }
 function showAnswer() {
   app.looked = true;
@@ -1066,10 +1114,9 @@ function section(on) {
 
 /* ---- presses, typing, keys ---- */
 document.addEventListener('pointerdown', (e) => {
-  if (foundEl && !foundEl.contains(e.target)) closeFound();
   if (!open) return;
   if (confirmEl) { if (!confirmEl.contains(e.target)) e.preventDefault(); return; }
-  if (open.el.contains(e.target) || e.target.closest('[data-press],#readout,[data-more]')) return;
+  if (open.el.contains(e.target) || e.target.closest('[data-press],#readout,#away,[data-more]')) return;
   if (isBusy(open.key) || isDirty(open.key)) return;   /* it runs, or he typed: it stays */
   closeCard(false);
 });
@@ -1078,7 +1125,7 @@ document.addEventListener('click', (e) => {
   if (more) {
     const view = $('.view', more.parentElement);
     const end = view.scrollTop + view.clientHeight >= view.scrollHeight - 4;
-    view.scrollTo({ top: end ? 0 : view.scrollTop + view.clientHeight + (view.classList.contains('listbody') ? -56 : view.classList.contains('lst') ? 0 : 10), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+    view.scrollTo({ top: end ? 0 : view.scrollTop + view.clientHeight + (view.classList.contains('listbody') ? -60 : view.classList.contains('lst') ? 0 : 10), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
     return;
   }
   const press = e.target.closest('[data-press]');
@@ -1087,8 +1134,8 @@ document.addEventListener('click', (e) => {
   if (un) { setHeld(un.dataset.unhold, false); return; }
   const nav = e.target.closest('[data-nav]');
   if (nav && SCREEN_OF[nav.dataset.nav]) {
-    const show = nav.closest('.float');
-    closeFound(); closeCard(false); app.screen = SCREEN_OF[nav.dataset.nav]; app.look = null; render();
+    const show = nav.hasAttribute('data-show');
+    closeCard(false); app.screen = SCREEN_OF[nav.dataset.nav]; app.look = null; render();
     if (show) showAnswer();
     return;
   }
@@ -1156,7 +1203,7 @@ document.addEventListener('input', (e) => {
   app.draft[k] = e.target.value;
   if (k === 'find') { app.draft.scroll = 0; app.draft.sel = 0; const at = e.target.selectionStart; draw(); const n = $('[data-in="find"]', open.el); n.focus(); n.setSelectionRange(at, at); }
   if (k === 'name') { const btn = $('[data-act="rename"]', open.el); btn.disabled = !e.target.value.trim() || e.target.value === (app.boxName || 'WB1 R3'); }
-  if (k === 'paste') { $('[data-act="read"]', open.el).disabled = !e.target.value; $('#kept', open.el).textContent = e.target.value ? 'Kept until you read it' : ''; }
+  if (k === 'paste') { paintReadout(); $('[data-act="read"]', open.el).disabled = !e.target.value; $('#kept', open.el).textContent = e.target.value ? 'Kept until you read it' : ''; }
   if (k === 'moveSec' || k === 'moveTo') draw();
 });
 document.addEventListener('scroll', (e) => {
@@ -1175,7 +1222,6 @@ document.addEventListener('keydown', (e) => {
     if (confirmEl) closeConfirm(true);
     else if (open) closeCard(true);
     else if (app.look) backToList();
-    else closeFound();
     e.preventDefault();
     return;
   }
@@ -1223,7 +1269,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (k === 'a' && app.screen === 'orders') openCard('add', { keep: true });
   if (k === 'm' && app.screen === 'inventory') openCard('manage', { keep: true });
-  if (k === 'o' && foundEl) { foundEl.querySelector('[data-nav]').click(); return; }
+  if (k === 'o' && $('#away [data-show]')) { $('#away [data-show]').click(); return; }
   if (k === 'w' && app.screen === 'review') openCard('behind', { keep: true });
   if (k === 'h' && app.screen === 'pricing' && !open) { const id = active.closest?.('.tr')?.dataset.row || heldOne(); openCard('hold:' + id); }
 });
@@ -1237,23 +1283,15 @@ window.addEventListener('resize', () => {
   render(); if (k) openCard(k, { keep: true });
 });
 
-/* The answer to a job he has left: one line at its page in the rail. It takes no focus. */
-let foundEl = null;
-function closeFound() { if (foundEl) { foundEl.remove(); foundEl = null; } }
-function foundCard() {
-  closeFound();
-  const press = $('[data-nav="Orders"]');
-  const el = document.createElement('div');
-  el.className = 'float'; if (app.instant) el.style.animation = 'none'; el.setAttribute('role', 'status');
-  el.innerHTML = `<div class="fb" style="flex:1;padding:0 10px 0 16px;flex-direction:row;align-items:center;white-space:nowrap;overflow:visible"><strong style="margin-right:12px">${FIG.newOrders} New, ${CHANGED.length} Changed</strong><button class="btn btn-primary btn-sm" data-nav="Orders">Show<kbd>O</kbd></button></div>`;
-  document.body.appendChild(el);
-  foundEl = el;
-  const p = press.getBoundingClientRect();
-  const left = p.right + 20, top = p.top - 3;
-  el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.height = (p.height + 6) + 'px';
-  tabFor(el, press, 'left', { left, top, w: el.offsetWidth, h: el.offsetHeight });
-  $('.badge', press)?.remove();
-  press.style.position = 'relative'; press.style.zIndex = 43;
+/* A job he has left travels with him as its own press, in the title line. It takes no focus and covers nothing. */
+function paintAway() {
+  $('#away')?.remove();
+  if (app.screen === 'orders' || !(app.job || (app.answer && !app.looked))) return;
+  const bar = $('.titlebar'); if (!bar) return;
+  const inner = app.job
+    ? `<div class="seg run"><span class="fig"><b class="num">${app.job.done}</b>of ${app.job.total}</span><button class="btn btn-sm" data-act="stop">Stop<kbd>⌘.</kbd></button></div>`
+    : `<div class="seg"><span class="fig new"><b>${FIG.newOrders}</b>New</span><span class="fig chg"><b>${CHANGED.length}</b>Changed</span><button class="btn btn-sm btn-primary" data-nav="Orders" data-show>Show<kbd>O</kbd></button></div>`;
+  bar.insertAdjacentHTML('beforeend', `<div class="job lit away${app.job ? ' run' : ''}${app.lit ? ' flash' : ''}" id="away"${app.job ? '' : ' role="status"'} style="--p:${pct()}"><button class="btn press" data-nav="Orders">${ico('plus')}Add Orders</button>${inner}</div>`);
 }
 
 /* ======== the states, each by its address ======== */
@@ -1265,7 +1303,7 @@ function go() {
   document.documentElement.dataset.theme = t;
   document.documentElement.dataset.palette = 'abyssal-bloom';
   if (app.job) clearInterval(app.job.timer);
-  $$('.float').forEach((n) => n.remove()); open = null; confirmEl = null; foundEl = null;
+  $$('.float').forEach((n) => n.remove()); open = null; confirmEl = null;
   reset();
   app.instant = true;
   const still = () => { if (app.job) clearInterval(app.job.timer); };   /* a picture holds its moment */
@@ -1290,9 +1328,9 @@ function go() {
   if (s === 'behind' || s === 'long') openCard('behind');
   if (s === 'hold') openCard('hold:' + heldOne());
   if (s === 'held') { app.draft.hold[heldOne()] = { reason: 'b', watch: '', note: '' }; setHeld(heldOne(), true); }
-  if (s === 'two') { fetchAt(31); openCard('hold:' + heldOne()); rail(); }
+  if (s === 'two') { fetchAt(31); openCard('hold:' + heldOne()); }
   if (s === 'corner') { const view = $('#table .view'), foot = view.getBoundingClientRect().bottom; const last = $$('.tr[data-row]', view).filter((n) => n.getBoundingClientRect().bottom <= foot + 2).pop(); openCard('hold:' + last.dataset.row); }
-  if (s === 'found') { app.answer = true; app.fetched = true; rail(); foundCard(); }
+  if (s === 'found') { app.answer = true; app.fetched = true; paintAway(); }
   app.instant = false;
 }
 
