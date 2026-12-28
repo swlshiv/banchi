@@ -12,6 +12,7 @@ import { iconTip } from './iconTooltip'
 import { heldFocus } from './focusHeld'
 import { storeReadsAfter } from './storeReads'
 import { phoneOff, setViewport } from './phoneSwitch'
+import { expectFilterRowsLineUp } from './ordersFilterSheet'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { addStatusToast } from './statusToast'
 
@@ -12033,6 +12034,23 @@ async function withHide<T>(page: Page, fn: (toggle: Locator) => Promise<T>): Pro
   await page.keyboard.press('Escape')
   await expect(popover).toBeHidden()
   return out
+}
+
+for (const width of [1440, 820]) {
+  test(`the rows of the Inventory filter window line up, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    /* `GET /boxes` sends one `facet_cells` row per box, game, set, rarity and departed state. */
+    const cell = { box: 2, game: 'pokemon', set: 'Journey Together', rarity: 'Common', gone: false, count: 5 }
+    await open(page, { ...BOXES, facet_cells: [cell, { ...cell, gone: true, count: 2 }] }, STORE, () => PRICING, SALE, { hideSold: null })
+    const trigger = page.locator('.browse-filterbar .bn-filterbar-trigger:visible')
+    const barHeight = await trigger.evaluate((el) => el.getBoundingClientRect().height)
+    /* One pick is set, so the window holds a cross as well as arrows. */
+    await pickFacet(page, 'Game', /Pok/)
+    const body = page.locator('.bn-filterbar-sheet-body')
+    await expect(body.locator('.bn-fchip-clear')).toBeVisible()
+    await settleMotion(page)
+    await expectFilterRowsLineUp(body, barHeight, 1)
+  })
 }
 
 /** The trigger's badge counts what differs from rest, and In stock only ON is rest. */

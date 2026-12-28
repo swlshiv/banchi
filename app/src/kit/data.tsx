@@ -20,10 +20,6 @@ import './data.css'
 export { STATUS_TONES, UNNAMED_BOX, boxesMostRecentFirst, boxTitle } from './dataRules'
 export type { BoxRecency, StatusKind, StatusTone } from './dataRules'
 
-/** The media query of a phone, for a screen that draws another shape there. It lives in this file because
- *  `data.css` declares the same width, which D123's breakpoint row asks of a file holding one. */
-export const PHONE_WIDTH = '(max-width: 767px)'
-
 /* THE KIT'S DATA PRIMITIVES: how a figure, a card, a box, a place, a status and a filter are
  * drawn, ONE WAY EACH, on every screen.
  *
@@ -449,6 +445,7 @@ export function CardThumb({
   focus,
   className,
   pending = false,
+  busy = true,
   fallbackSrc = null,
 }: {
   /** The photograph's URL, or null when there is none. */
@@ -465,6 +462,9 @@ export function CardThumb({
   /** The answer is not final yet: the slot holds its size and draws neither a photo nor the
    *  no-photo state. Ignored once `src` is set. */
   readonly pending?: boolean
+  /** Whether a `pending` slot is marked busy. False for a blank slot that no read is sure to fill,
+   *  such as a card with no record, so nothing waits on it. */
+  readonly busy?: boolean
 }) {
   const [failedSrcs, setFailedSrcs] = useState<readonly string[]>([])
   const shown = src !== null && failedSrcs.includes(src) && fallbackSrc !== null ? fallbackSrc : src
@@ -473,7 +473,7 @@ export function CardThumb({
       <span
         className={['bn-thumb', `bn-thumb-${size}`, className ?? ''].filter(Boolean).join(' ')}
         data-pending="true"
-        aria-busy="true"
+        aria-busy={busy || undefined}
       />
     )
   }
