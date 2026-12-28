@@ -479,7 +479,7 @@ export function createDealer({
      *  a START is still in the air. An ask from the camera's fire means a card may be there, granted or not. It is
      *  no landing, so it counts no card. `camera: false`, a press, only asks. */
     mayPhotograph(camera = true): boolean {
-      if (camera) sighted(false)
+      if (camera) sighted(true)
       if (owed?.answer === 'complete') return true // a stopped run's landed card is still owed its photo, even to a run begun since
       if (state !== 'dealing') {
         if (!awaiting) return true

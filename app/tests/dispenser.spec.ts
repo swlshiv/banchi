@@ -1225,3 +1225,41 @@ test('a run that meets CLEARED, an END in mid-stack, a COMPLETE with no card and
   expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'the run did not end with one row a card')
     .toBe(`Out of cards after 4 | pushes ${SITTING.length} | rows 4`)
 })
+
+/* A PRESS IS NO SIGNAL FROM THE CAMERA. The press and the device's END come in one turn of the page, right after
+ * Stop, so both are well inside the time the stopped push is still waited for. */
+test('a Capture press after Stop with a push out counts no card when the device says END', async ({ page }) => {
+  await ready(page, true, false, [[]])
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  const stop = await control(page, 'Stop dispenser').elementHandle()
+  const shutter = await page.locator('.capture-shutter').elementHandle()
+  await page.evaluate(
+    async ([halt, press]) => {
+      ;(halt as HTMLElement).click()
+      await new Promise((drawn) => window.requestAnimationFrame(() => window.requestAnimationFrame(drawn)))
+      ;(press as HTMLElement).click()
+      ;(window as unknown as { __say: (word: string) => void }).__say('MOTOR:END')
+    },
+    [stop, shutter],
+  )
+  await expect(page.locator('.capture-dealer-said')).toHaveText('Stopped after 0 cards')
+  expect(capturePosts).toBe(0)
+})
+
+/* MOVEMENT TOO SMALL TO BE A LANDING, ONTO THE SAME PICTURE, proves no card only when nothing was pushed. After a
+ * push's COMPLETE it may be a card, so nothing is pushed on it. */
+test('a push that only jolts the card on the stand ends in the no-photo stop, not in another push', async ({ page }) => {
+  await ready(page, true, false, [[done(170)], [{ word: 'MOTOR:COMPLETE', at: 420, jolts: true }], gaveUp, gaveUp, gaveUp])
+  const wire = await slowCapture(page, 0)
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  const said = page.locator('.capture-dealer-said')
+  await expect(said).toHaveText(/^Dealing/)
+  await expect(said).not.toHaveText(/^Dealing/, { timeout: 30_000 }) // the run is over, however it ended
+  const pushes = (await writes(page)).filter((w) => w === 'MOTOR:START').length
+  expect(`${await said.textContent()} | pushes ${pushes} | rows ${wire.posts()}`, 'a card was pushed on top of what may be a card')
+    .toBe('Stopped: no photo came after the last card. Check the tray. | pushes 2 | rows 1')
+})

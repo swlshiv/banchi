@@ -1230,7 +1230,7 @@ export function motionTrigger(
           landings = machine.diag.landings
           onSighting?.(true)
         }
-        if (event === 'suppressed:unchanged' || event === 'suppressed:no-card' || event === 'stalled') onSighting?.(false)
+        
         /* BOTH FIRING VERDICTS REACH THE SCREEN. `fire:rescued` differs from `fire` in what
          * it says about the frame, never in what the screen must do with it — a card that is
          * about to be replaced needs its photograph now. The distinction is for the trace and

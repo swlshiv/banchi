@@ -8195,7 +8195,7 @@ export function CaptureScreen() {
                   setPressNote({ kind: 'dealer', text: 'The dispenser takes each photo. Stop it to take one by hand.' })
                   return
                 }
-                void doCapture(false) // a press is no signal from the camera
+                void doCapture()
               }}
               disabled={shutterDisabled}
               aria-describedby={
