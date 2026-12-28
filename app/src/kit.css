@@ -72,6 +72,10 @@
    flex row on #/gallery (`gallery.spec.ts`'s truncate case) with `.bn-truncate` exactly as
    it already stood; nothing added. */
 .bn-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines below the wide desk, for a sentence that one line cuts where no hover reads its end. */
+@media (max-width: 1199px) {
+  .bn-truncate.bn-truncate-narrow-two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+}
 .bn-tnum { font-variant-numeric: tabular-nums; }
 .bn-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* SAME-KIND FACTS ON ONE LINE, dot-joined by CSS rather than typed into a string (D218). Wrap
@@ -152,6 +156,12 @@
 .bn-medium { font-weight: var(--bn-w-medium); }
 .bn-muted { color: var(--bn-ink-3); }
 .bn-faint { color: var(--bn-ink-3); }
+/* The second ink: a fact that is quieter than the body and louder than a caption. */
+.bn-ink-2 { color: var(--bn-ink-2); }
+/* The metadata size, for a line that no other part draws. */
+.bn-fs-sm { font-size: var(--bn-fs-sm); }
+/* The smallest size a fact is read at, for a line that no other part draws. */
+.bn-fs-xs { font-size: var(--bn-fs-xs); }
 /* A fact inside a colored note, in the ink of ordinary words. */
 .bn-plain { color: var(--bn-ink); }
 /* The tick of a finished job, in the success ink. */
@@ -2178,7 +2188,7 @@ img.bn-crop[data-cropped='true'] {
   text-transform: uppercase;
   color: var(--bn-ink-2);
 }
-.bn-set-picker-card { display: flex; padding: var(--bn-1-5) var(--bn-3) var(--bn-1-5) var(--bn-6); font-variant-numeric: tabular-nums; }
+.bn-set-picker-card { display: flex; padding: var(--bn-1-5) var(--bn-3) var(--bn-1-5) var(--bn-6); font-variant-numeric: tabular-nums; transition: background-color var(--bn-t-fast) var(--bn-ease); }
 .bn-set-picker-card:hover { background: var(--bn-hover); }
 
 /* the phone: thumb sizes */

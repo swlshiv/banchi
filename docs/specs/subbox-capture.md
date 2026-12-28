@@ -265,7 +265,10 @@ pick or an S never moves the shutter or the blocker list (D313).
 The row names the picked section, its ordinal, and its own name if it has one. It also names
 the next card number within it. That number is `SectionDetail.start + count`. For an empty
 last section the screen takes `start` from the box's card count, not from the server: the next
-card goes right behind that divider (`startingAtNextCard`).
+card goes right behind that divider (`startingAtNextCard`). After a remove of the newest card,
+the server's `start` is one too high, and Manage box shows it. A change to
+`pipeline/join.py` `Position`'s `_divider` cannot mend it: the box then holds the same records and
+dividers as one whose layout was typed one card ahead, where I5 keeps the typed number.
 `patchSectionCount` moves it per capture, the way `patchOnHand` moves the Box row's own
 count, and moves the `start` of every later section by the same number. When the pick is not the last section, the row also says where the card physically
 goes. It reads "behind the section N divider" (the physical model in section 2). Tap or Enter
