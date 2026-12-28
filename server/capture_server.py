@@ -9011,6 +9011,18 @@ def _game_export(game: str) -> Tuple[Optional[tcgcsv.Export], Dict[str, Path]]:
         header = header or export.header
         rows.extend(row for row in export.rows if row.get(tcgcsv.SKU_COLUMN) in new)
         held.update(dict.fromkeys(new, path))
+    most = {}
+    for path in paths:
+        counts = {}
+        for row in tcgcsv.read_export(path).rows:
+            name = str(row.get(tcgcsv.SET_COLUMN) or "").strip()
+            counts[name] = counts.get(name, 0) + 1
+        for name, count in counts.items():
+            if name and (name not in most or count > most[name][0]):
+                most[name] = (count, path)
+    pick = [(row, path) for name, (_n, path) in most.items() for row in tcgcsv.read_export(path).rows
+            if str(row.get(tcgcsv.SET_COLUMN) or "").strip() == name]
+    rows, held = [row for row, _p in pick], {row.get(tcgcsv.SKU_COLUMN): path for row, path in pick}
     answer = (tcgcsv.Export(header, tuple(rows)) if held else None), held
     if whole:
         _GAME_EXPORTS[game] = (versions, answer)
@@ -9346,7 +9358,7 @@ def _runs_to_pick(runs: Sequence[str]) -> List[str]:
 def _sku_unknown_remedy(cards: int = 1, runs: Sequence[Optional[str]] = ()) -> str:
     whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
     if runs and all(_run_day_said(run) for run in runs):
-        *first, last = _runs_to_pick(runs)
+        *first, last = [_run_day_said(run) for run in runs]
         # Each name holds commas, so several names are set apart by semicolons.
         pick = f"pick {whose} run that says {'; '.join(first) + ' or ' if first else ''}{last}"
         where = ""

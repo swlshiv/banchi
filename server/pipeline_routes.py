@@ -4456,7 +4456,7 @@ def _unsent_ledger(
             if card is None or card.sku:
                 continue
             why = leaves(card)
-            if why is None and key in per_run.get(card.run or "", {}).get(sku, ()):
+            if why is None:
                 continue
             if sku in listed_as and join.read_holds_back(card, False, partial(closed, key), listed_as[sku]):
                 continue
