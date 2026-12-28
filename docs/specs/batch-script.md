@@ -205,8 +205,9 @@ no other copy stays while Join Again or an answer can take the card up. Until a 
 that run alone is refused. The refusal names the card and the run, and the Send screen offers Join Again there
 (`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not refused for it: it leaves the card out. A send
 that would first refresh stale prices, which joins, is refused as for a join, so no card whose claim took its
-listing off is matched unseen (`cli/resolve.py` `claim_waiting`). A card that no join ever bound is still matched
-and sent.
+listing off is matched unseen (`cli/resolve.py` `claim_waiting`). A card that no join ever bound is matched and
+sent as any card is, save one whose saved read is for another game, or whose declined newer read still waits in
+Review (`cli/resolve.py` `send_leaves`).
 
 A SKU a person chose stays. The SKU of a copy that may be out at TCGplayer stays too: Correct Answer moves it.
 A run collected after the game was corrected records the game each card was sent as, so the card goes to Review.
