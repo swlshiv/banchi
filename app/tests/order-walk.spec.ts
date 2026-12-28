@@ -4736,30 +4736,44 @@ for (const { shipped, head, why, said } of [
     said: 'a shipped order that is still open owes, the head reads Shipped',
   },
 ]) {
-  test(`after the open order\u2019s card is picked and ${said} and offers Go to Shipping`, async ({ page }) => {
-    const before = wanting([shipped, ADA], 2)
-    /* The reads after the sale: the open order is filled, and its copy has left the plan. */
-    const after = wanting([shipped, { ...ADA, recorded: 1 }], 2)
-    const filled: OrdersPayload = { ...after.orders, orders: after.orders.orders.map((one) => (one.number === ADA.number ? { ...one, open: false } : one)) }
-    const left = after.plan.stops[0]!.takes[0]!
-    let sold = false
-    const wire = await open(page, {
-      orders: () => (sold ? filled : before.orders),
-      plan: () => (sold ? walkPlanOf([walkPlanStop({ takes: [{ ...left, wanted: 1, copies: left.copies.slice(1) }] })]) : before.plan),
-      cards: before.cards,
-      onPull: () => {
-        sold = true
-      },
+  for (const width of [820, 1440]) {
+    test(`after the open order\u2019s card is picked and ${said} and offers Go to Shipping, over no row, at ${width}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      const before = wanting([shipped, ADA], 2)
+      /* The reads after the sale: the open order is filled, and its copy has left the plan. */
+      const after = wanting([shipped, { ...ADA, recorded: 1 }], 2)
+      const filled: OrdersPayload = { ...after.orders, orders: after.orders.orders.map((one) => (one.number === ADA.number ? { ...one, open: false } : one)) }
+      const left = after.plan.stops[0]!.takes[0]!
+      let sold = false
+      const wire = await open(page, {
+        orders: () => (sold ? filled : before.orders),
+        plan: () => (sold ? walkPlanOf([walkPlanStop({ takes: [{ ...left, wanted: 1, copies: left.copies.slice(1) }] })]) : before.plan),
+        cards: before.cards,
+        onPull: () => {
+          sold = true
+        },
+      })
+      const pill = page.locator('.orders-panel-facts .bn-pill')
+      await expect(pill, 'control: with the open order owing, the head is not Done').not.toContainText('Done')
+      const press = page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' })
+      await expect(press, 'control: an order still to send owes, so there is no press to Shipping yet').toHaveCount(0)
+
+      await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().click()
+      await expect.poll(() => pullsOf(wire).length, 'the sale reaches the server').toBe(1)
+
+      await expect.soft(pill, why).toHaveText(head)
+      await expect.soft(press, 'the press to Shipping stands under the walk').toHaveAttribute('href', /shipping$/)
+
+      /* The walk's one row is all there is to read, and the sale that brings the press holds the column. */
+      await expect(walkLines(page), 'control: the walk has one row').toHaveCount(1)
+      await expect(walkLines(page), 'control: the row says its copy for the shipped order').toContainText('1 on shipped orders', { useInnerText: true })
+      await expect(page.locator('.orders-walk'), 'control: the walk column is held').toHaveAttribute('data-held', '')
+      await settleMotion(page)
+      await afterPaint(page)
+      const [row, foot] = [(await walkLines(page).boundingBox())!, (await press.boundingBox())!]
+      expect.soft(row.y + row.height, 'without a scroll, the row stands above Go to Shipping').toBeLessThanOrEqual(foot.y)
     })
-    const pill = page.locator('.orders-panel-facts .bn-pill')
-    await expect(pill, 'control: with the open order owing, the head is not Done').not.toContainText('Done')
-
-    await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().click()
-    await expect.poll(() => pullsOf(wire).length, 'the sale reaches the server').toBe(1)
-
-    await expect.soft(pill, why).toHaveText(head)
-    await expect.soft(page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' }), 'the press to Shipping stands under the walk').toHaveAttribute('href', /shipping$/)
-  })
+  }
 }
 
 const headline = (page: Page) => page.locator(`${VIEW} .bn-verdict .bn-stat-value`)
@@ -4866,6 +4880,27 @@ for (const onHand of [2, 3]) {
     await expect(headline(page), 'headline: owed, buyers, to pick, not in boxes').toHaveText(['2', '2', '2', '0'])
     await expect(stripShort(page), 'the strip calls no copy missing').toHaveCount(0)
     await expect(missingRegion(page), 'no missing list').toHaveCount(0)
+  })
+}
+
+/* "On shipped orders" is one set in the panel and in the head: the orders that went out, one still open too. Its copy
+   is in "to pick" as well, since the order is owed. */
+for (const { wants, onHand, where, title } of [
+  { wants: [ADA, { ...ADA_SHIPPED, stillOpen: true }], onHand: 2, where: 'panel', title: 'the buyer\u2019s panel says the copy of a shipped order that is still open "on shipped orders"' },
+  { wants: [ADA, { ...ADA_SHIPPED, stillOpen: true }, BEN], onHand: 3, where: 'head', title: 'the head of several buyers says the copy of a shipped order that is still open "on shipped orders"' },
+] as const) {
+  test(title, async ({ page }) => {
+    await open(page, wanting(wants, onHand))
+    await expect(panelFigure(page, 'to pick'), 'control: both of Ada\u2019s open orders are to pick').toHaveText('2')
+    if (where === 'panel') {
+      await expect(panelFigure(page, 'on shipped orders'), 'the panel says one of them is on a shipped order').toHaveText('1')
+      return
+    }
+    await startWalking(page)
+    await expect(page.locator('.orders-walk-title'), 'control: the walk holds both buyers').toHaveText('2 buyers')
+    const sub = page.locator('.orders-walk-sub')
+    await expect(sub, 'control: every order\u2019s copy is to pick').toContainText('3 cards to pick')
+    await expect(sub, 'the head says the one on a shipped order').toContainText('1 on shipped orders')
   })
 }
 
@@ -5647,7 +5682,9 @@ for (const width of [820, 1440]) {
 }
 
 /* Every open order is filled and a shipped order still owes, so "Go to Shipping" comes under rows that fill the held
- * column. It stands whole at the column's foot, and the rows scroll behind it. */
+ * column. The column holds the press's room from the first paint, so the last row stands above the press with no
+ * scroll. A row that arrives later is one more than the held column has room for: the press stays at the column's
+ * foot and the rows scroll behind it. */
 for (const width of [820, 1440]) {
   test(`under held rows that fill the column, Go to Shipping is whole and takes the press, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
@@ -5656,7 +5693,10 @@ for (const width of [820, 1440]) {
       { sku: SKU_B, name: 'Tricksy Tentacles', number: 'ORD-B', buyer: 'Ben Franklin', index: 22, cid: CID_B },
       { sku: '9400003', name: 'Keeper of Masks', number: 'ORD-A-SHIPPED', buyer: 'Ada Lovelace', index: 23, cid: CID_C },
       { sku: '9400004', name: 'Dragonite', number: 'ORD-A-SHIPPED', buyer: 'Ada Lovelace', index: 24, cid: CID_D },
+      /* The shipped order's third card: no plan lists a copy of it until a later return to the window. */
+      { sku: '9400005', name: 'Mewtwo', number: 'ORD-A-SHIPPED', buyer: 'Ada Lovelace', index: 25, cid: cidOf('e') },
     ]
+    let found = false
     const sold = new Set<string>()
     const skusOf = (body: unknown) => (body as { targets: PullTarget[] }).targets.map((target) => cards.find((card) => card.index === target.index)!.sku)
     const takes = cards.map(({ sku, name, number, buyer, index, cid }) =>
@@ -5677,7 +5717,7 @@ for (const width of [820, 1440]) {
       )
     await open(page, {
       orders,
-      plan: () => walkPlanOf([walkPlanStop({ takes: takes.filter((take) => !sold.has(take.sku)) })]),
+      plan: () => walkPlanOf([walkPlanStop({ takes: takes.filter((take) => !sold.has(take.sku) && (found || take.sku !== '9400005')) })]),
       cards: groupedCards(walkPlanOf([walkPlanStop({ takes })])),
       onPull: (body) => skusOf(body).forEach((sku) => sold.add(sku)),
     })
@@ -5705,30 +5745,47 @@ for (const width of [820, 1440]) {
 
     expect.soft(await tops(), 'the rows keep their places when the press comes').toEqual(stood)
     await expect(walk, 'control: the walk column is held').toHaveAttribute('data-held', '')
-    const column = await walk.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, more: el.scrollHeight - el.clientHeight }))
-    expect(column.bottom, 'control: the whole walk column is inside the window').toBeLessThanOrEqual(900)
-    expect(column.more, 'control: the rows and the press do not fit the held column together').toBeGreaterThan(0)
-    await expect.soft(done, 'Go to Shipping is whole inside the window').toBeInViewport({ ratio: 1, timeout: 2000 })
+    const measured = () => walk.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, more: el.scrollHeight - el.clientHeight }))
     /* The sales' messages float over the screen for a moment; the question here is what the column draws over the press. */
     await page.addStyleTag({ content: '.bn-toasts { display: none !important; }' })
-    expect
-      .soft(
-        await done.evaluate((el) => {
-          const box = el.getBoundingClientRect()
-          return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
-        }),
-        'Go to Shipping takes the press at its center',
-      )
-      .toBe(true)
+    const wholePress = async (when: string) => {
+      await expect.soft(done, `${when}: Go to Shipping is whole inside the window`).toBeInViewport({ ratio: 1, timeout: 2000 })
+      expect
+        .soft(
+          await done.evaluate((el) => {
+            const box = el.getBoundingClientRect()
+            return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+          }),
+          `${when}: Go to Shipping takes the press at its center`,
+        )
+        .toBe(true)
+    }
+    const lastRowAbove = async (when: string) => {
+      const last = page.locator('.orders-walk-line').last()
+      await expect.soft(last, `${when}: the last row is whole`).toBeInViewport({ ratio: 1, timeout: 2000 })
+      const [row, press] = [(await last.boundingBox())!, (await done.boundingBox())!]
+      expect.soft(row.y + row.height, `${when}: the last row stands above Go to Shipping`).toBeLessThanOrEqual(press.y)
+    }
 
+    const atRest = await measured()
+    expect(atRest.bottom, 'control: the whole walk column is inside the window').toBeLessThanOrEqual(900)
+    expect.soft(atRest.more, 'the held column has room for the rows and the press together').toBeLessThanOrEqual(0)
+    await wholePress('at rest')
+    await lastRowAbove('without a scroll')
+
+    found = true
+    await returnRead(page)
+    await expect(walkLines(page), 'control: the return read brings one row more').toHaveCount(5)
+    await settleMotion(page)
+    await afterPaint(page)
+    await expect(walk, 'control: the walk column is still held').toHaveAttribute('data-held', '')
+    expect((await measured()).more, 'control: the fifth row is more than the held column has room for').toBeGreaterThan(0)
+    await wholePress('with rows past the column')
     await walk.evaluate((el) => {
       el.scrollTop = el.scrollHeight
     })
     await afterPaint(page)
-    const last = page.locator('.orders-walk-line').last()
-    await expect.soft(last, 'scrolled to the end, the last row is whole').toBeInViewport({ ratio: 1, timeout: 2000 })
-    const [row, press] = [(await last.boundingBox())!, (await done.boundingBox())!]
-    expect.soft(row.y + row.height, 'scrolled to the end, the last row stands above Go to Shipping').toBeLessThanOrEqual(press.y)
+    await lastRowAbove('scrolled to the end')
   })
 }
 
