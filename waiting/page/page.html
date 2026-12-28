@@ -3143,7 +3143,7 @@ function changeKept(it, rec) {
   if (at) at.focus({ preventScroll: true });
 }
 function keepPick(it) { delete state.changing[it.id]; delete state.draft[it.id]; edited(); saveDraft(); render(); }
-// That answers it goes through Send, so it has Send's Undo and its wake. A refused write keeps no draft, so no later Send closes the item unasked.
+// That answers it goes through Send, so it has Send's Undo, but sends no comment: the writer finds the close at its next wake. A refused write keeps no draft, so no later Send closes the item unasked.
 async function closeKept(it) {
   state.draft[it.id] = { act: "close" };
   await sendAll([it], it);
@@ -4145,10 +4145,15 @@ function unsentWords(r) {
   const raw = route === "about" ? repOf(r.it ? r.key : r.id).text : route === "add" ? state.add[r.it.id] : (state.draft[r.it.id] || {}).note;
   return String(raw || "").trim();
 }
-// The last time he replied or answered on a row's question: a saved or filed answer with its messages, or an ask about the item; on an ask, any ask of its thread.
+// The item number a thread is about: a later ask in the thread may carry no `about`.
+const threadAbout = (t) => (askMembers(t).find((a) => Number.isFinite(a.about)) || {}).about;
+// The last time he replied or answered on a row's question. An item's question holds its saved or filed answer with the messages, and each thread
+// about it. An ask's holds its thread, and the question of the item it is about, open or closed.
 function actedAt(r) {
-  const acts = r.it ? [...[state.answers[r.id], lastOf(r.it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]), ...(askKnown() ? askAll().filter((a) => a.about === r.it.n) : [])] : askMembers(r.t);
-  return Math.max(0, ...acts.map((a) => Date.parse(a.at)).filter(Number.isFinite));
+  const n = r.it ? r.it.n : threadAbout(r.t), it = r.it || (n == null ? null : feed.all.find((i) => i.n === n));
+  const said = it ? [state.answers[it.id], lastOf(it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]) : [];
+  const asked = n != null && askKnown() ? askThreads().filter((t) => threadAbout(t) === n).flatMap(askMembers) : [];
+  return Math.max(0, ...[...(r.it ? [] : askMembers(r.t)), ...said, ...asked].map((a) => Date.parse(a.at)).filter(Number.isFinite));
 }
 // True while the row's own ask is being saved or can be undone: its receipt and Undo are drawn in the row.
 const rowReceipt = (key) => receiptAt("@" + key);
@@ -4519,6 +4524,8 @@ addEventListener("resize", queueFitBarNote);
 // record's `read` confirms a read. The writer reads asks/ at each wake and turn start (SKILL.md), so the unsent case says that.
 // SKILL.md forbids a session to reply in a comment thread, so neither line sends the owner there.
 const TOLD = "A wake was sent.";
+// A close starts no turn, so its receipt claims only the save.
+const CLOSE_SAVED = () => "Saved. " + askWriter() + " files it at its next wake.";
 const NOT_TOLD = (code) => withCode("No session was told. It waits for " + askWriter() + "'s next wake or turn start.", code);
 // The page writer reads an answer at its wake, and the answer's receiver is the item's roadmap step, so no session is told.
 const ANSWER_NOT_TOLD = (code) => withCode("No session was told. " + askWriter() + " reads its answer at its next wake or turn start.", code);
@@ -4539,7 +4546,7 @@ function fitBytes(text) {
 const ownerCut = (o) => { const cp = [...plain(o)]; return cp.length > MAX_OWNER ? cp.slice(0, MAX_OWNER - 1).join("") + "…" : cp.join("") || "?"; };
 function noticeText(entries, head, tail) {
   const owners = [...new Set(entries.map((e) => ownerCut(e.owner)))].join(", ");
-  const line = entries.map((e) => { const note = plain(e.note).slice(0, MAX_NOTE); return e.n + (tail ? "" : " " + (e.act === "park" ? "park" : e.act === "close" ? "question closed" : e.act === "added" ? "added" : e.commentOnly ? "comment" : e.choice ? choiceText(e.choice) : e.done ? "done" : "note, not done") + (note ? " (" + note + ")" : "")); }).join(", ");
+  const line = entries.map((e) => { const note = plain(e.note).slice(0, MAX_NOTE); return e.n + (tail ? "" : " " + (e.act === "park" ? "park" : e.act === "added" ? "added" : e.commentOnly ? "comment" : e.choice ? choiceText(e.choice) : e.done ? "done" : "note, not done") + (note ? " (" + note + ")" : "")); }).join(", ");
   return fitBytes(head + " Owners: " + owners + ". Items: " + line + (tail || "."));
 }
 // Asked before the answer write, so only the write and the send sit between the click and the send.
@@ -4635,7 +4642,7 @@ async function sendAll(list, solo, words) {
       delete state.changing[it.id];
       if (more) { state.add[it.id] = more; saveAdd(); }
       shutStripBox(it.id);
-      entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : closes ? { n: it.n, act: "close", owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
+      if (!closes) entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
     }
     for (const it of refused ? [] : adds) {
       const text = typed.get(it.id);
@@ -4784,7 +4791,8 @@ function openSent(wrote, at, solo, page) {
   // An earlier bar Send whose Undo still counts keeps its receipt until that window ends.
   if (page) state.sentPanels.filter((x) => x.page).forEach((x) => { if (undoLeft(x) > 0 || x.busy) x.replaced = true; else dropPanel(x); });
   sayUndone("");
-  const p = { wrote, at, solo: solo || null, page: !!page, status: wrote.some((w) => !w.withdrawn) ? "Telling Claude…" : "" };
+  const saved = wrote.filter((w) => !w.withdrawn);
+  const p = { wrote, at, solo: solo || null, page: !!page, status: !saved.length ? "" : saved.every((w) => w.act === "close") ? CLOSE_SAVED() : "Telling Claude…" };
   state.sentPanels.push(p);
   renderSent();
   p.undoTimer = setInterval(() => {
@@ -4998,7 +5006,7 @@ async function undoSend(p) {
   hold();
   const back = undone.find((w) => w.boxed), box = back && $("srt-i-" + back.it.id);
   if (box) box.focus({ preventScroll: true });
-  const told = undone.filter((w) => !w.withdrawn); // a withdraw told no session, so its undo tells none
+  const told = undone.filter((w) => !w.withdrawn && w.act !== "close"); // a withdraw and a close told no session, so their undo tells none
   if (told.length) {
     const can = await canTell();
     // An undone overturn leaves the ruling in force, so it is told apart from items that are open again.
@@ -5104,8 +5112,8 @@ function askReturned(t) {
   return { d, words: "You marked this read" + (askStamps(t).includes(d) ? "" : " " + fmt(t.dismissed)) + ". This reply landed after." };
 }
 const askHasHome = (t) => typeof t.home === "string" && !!t.home.trim();
-// An ask is routed when a session answered it, wrote its home, and no record in the thread waits. A routed ask shows as one line (its home and the short reply) until the owner opens it.
-// An ask with no home is not routed: it shows as it always did, in full when its answer is new and as a fold when seen.
+// An ask is routed when a session answered it, wrote its home, and no record in the thread waits. A new routed ask shows as one line (its home and the short reply) until the owner opens it; in the Read group it is drawn open.
+// An ask with no home is not routed: it shows as it always did, in full when its answer is new or it is in the Read group.
 const askRouted = (t) => !!askReply(t) && askHasHome(t) && !askWaitsIn(t);
 // A routed ask answered before READ_FROM, the time this change shipped, counts as read, so no old answer comes back as a line. A thread with a `dismissed` field, set or null, is the owner's own mark: Mark unread keeps it out of this rule.
 const READ_FROM = Date.parse("2026-11-10T18:00:00Z");
@@ -5624,6 +5632,8 @@ function writeDismissed(k, to, opened, group) {
 function closeAsk(k) {
   const t = threadOf(k); if (!t) return;
   const newest = Math.max(...askStamps(t));
+  // It answers the thread, so a row he opened in New replies leaves too.
+  delete strip.open["a-" + k]; delete strip.kept["a-" + k];
   return writeDismissed(k, new Date(askWaitsIn(t) && Number.isFinite(newest) ? newest : Date.now()).toISOString(), false, askGroup(t));
 }
 // Off while a reply in the thread is being sent or can be undone, so its Undo stays in reach.
@@ -5654,7 +5664,8 @@ function askLineEl(t) {
     typed ? heldWords(typed) : null, askRowLine(t));
 }
 function askItem(t) {
-  const s = askState, k = t.id, routed = askRouted(t), isOpen = () => (routed ? s.open[k] === true : askIsOpen(t));
+  // A card in the Read group never folds: the question and its answer show with no press (owner, 18:52 CST Dec 27, 2026).
+  const s = askState, k = t.id, routed = askRouted(t), read = askGroup(t) === "read", isOpen = () => read || (routed ? s.open[k] === true : askIsOpen(t));
   // Kept for the visit: opening the card marks it read, and the card still says why it came back.
   const returned = askReturned(t);
   if (returned) s.back[k] = returned;
@@ -5684,7 +5695,7 @@ function askItem(t) {
   }
   const head = h("div", { class: "ahead" }, askShape(t), h("span", { class: "aby" }, "You asked" + (fmt(t.at) ? ", " + fmt(t.at) : "")),
     answered || askNotReadWords(t) ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
-    answered ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
+    answered && !read ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
   const body = [...(answered ? askAnswer(t) : []), ...t.reps.flatMap(askMine)];
   const fresh = latest && askFresh(latest);
   return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, s.back[k] ? h("p", { class: "reline" }, s.back[k].words) : null, h("p", { class: "atext" }, t.text),
