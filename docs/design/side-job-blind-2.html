@@ -13,7 +13,7 @@
   --job-orders:#0050e6;--job-box:#7a22e0;--job-count:#c80064;--job-hold:#9a5200;
   --on-job:#ffffff;--up:#05713f;--down:#bd3a06;--danger:#c10b28;
   --art:#272b3d;--art-edge:#272b3d;
-  --tint:9%;--glow:none;
+  --tint:9%;--glow:0 0 0 transparent;
   color-scheme:light;
 }
 :root[data-theme="dark"]{
@@ -22,7 +22,7 @@
   --job-orders:#1fe4ff;--job-box:#bd85ff;--job-count:#ff45a8;--job-hold:#ccff2b;
   --on-job:#06070c;--up:#38ff9e;--down:#ff8a5c;--danger:#ff4a63;
   --art:#1b1f30;--art-edge:#30364f;
-  --tint:8%;--glow:0 0 16px color-mix(in srgb,var(--job) 55%,transparent);
+  --tint:9%;
   color-scheme:dark;
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -31,6 +31,7 @@ body{background:var(--surface);color:var(--ink);font:13px/1.35 system-ui,-apple-
 button,input,textarea{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer}
 :focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+section:focus-visible{outline:none}
 kbd{font:700 11px/16px system-ui,sans-serif;min-width:18px;padding:0 4px;border:1px solid currentColor;border-radius:4px;text-align:center;opacity:.75}
 
 /* mock frame */
@@ -50,6 +51,9 @@ body.tags .tag{display:block}
 
 /* job colours */
 .j-orders{--job:var(--job-orders)}.j-box{--job:var(--job-box)}.j-count{--job:var(--job-count)}.j-hold{--job:var(--job-hold)}
+/* the dark glow is declared on the job's own element, where --job has a value */
+:root[data-theme="dark"] :is(.j-orders,.j-box,.j-count,.j-hold){--glow:0 0 20px color-mix(in srgb,var(--job) 60%,transparent)}
+:root[data-theme="dark"] :is(.big,.huge,.fig b,.face .num){text-shadow:0 0 14px color-mix(in srgb,var(--job) 55%,transparent)}
 
 /* art */
 .card-art{display:block;flex:none;aspect-ratio:2/3;background:var(--art);border-radius:4px;box-shadow:inset 0 0 0 1px var(--art-edge)}
@@ -101,14 +105,15 @@ body.tags .tag{display:block}
 .row .price{height:28px;width:100%;border:1px solid var(--line-2);border-radius:var(--radius);background:var(--surface);text-align:right;padding:0 var(--space-2);font-weight:700}
 .row.done .price{border-color:transparent;background:transparent}
 .row.chosen{background:var(--surface-chosen);box-shadow:inset 6px 0 0 var(--ink)}
-.have{height:28px;width:100%;text-align:right;border-radius:var(--radius);font-weight:700}
-.row.chosen .have{border:1px solid var(--line-2);padding:0 var(--space-2)}
+.have{height:28px;width:100%;text-align:right;border-radius:var(--radius);font-weight:800;border:1px solid transparent;padding:0 var(--space-2);color:var(--job-count)}
+.row.chosen .have{border-color:var(--job-count)}
 .end{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2);min-width:0}
 .holdbtn{display:flex;align-items:center;gap:var(--space-1);height:28px;padding:0 var(--space-2);border:1px solid var(--job-hold);color:var(--job-hold);border-radius:var(--radius);font-weight:700}
 .mail{display:flex;align-items:center;gap:var(--space-1);height:28px;padding:0 var(--space-2);border-radius:var(--radius);font-weight:700;font-size:12px;border:1px solid var(--job);color:var(--job);white-space:nowrap}
 .heldmark{display:flex;align-items:center;gap:var(--space-1);height:28px;padding:0 var(--space-2);border-radius:var(--radius);font-weight:800;font-size:12px;background:var(--job-hold);color:var(--on-job);white-space:nowrap;box-shadow:var(--glow)}
 .heldmark:hover{outline:2px solid var(--ink);outline-offset:1px}
 .row.isheld .sug,.row.isheld .today{text-decoration:line-through;color:var(--ink-2)}
+.mail.new{background:var(--job);color:var(--on-job);box-shadow:var(--glow);font-size:15px}
 .changed-have{color:var(--job-orders);font-weight:800}
 
 /* AROUND THE ROW: the chosen row and its job are one outlined shape */
@@ -160,6 +165,10 @@ body.tags .tag{display:block}
 .change .card-art{width:28px}
 .paste{width:100%;flex:1;min-height:64px;resize:none;border:1px dashed var(--job);border-radius:var(--radius);background:var(--surface);padding:var(--space-2)}
 
+.hang .body>.orders-grid{flex:1;min-height:0;grid-auto-rows:minmax(0,1fr)}
+.hang .order .fan{flex:1;height:auto;min-height:0}
+.hang .order .fan .card-art{height:100%;width:auto}
+
 /* box, seen from the side: the front card of each section, then one edge for each card */
 .boxside{display:flex;align-items:stretch;gap:var(--space-1);flex:1;min-height:0;border-bottom:8px solid var(--job);padding:0 var(--space-1)}
 .sect{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:var(--space-2);min-width:0;padding:var(--space-2);border:1px solid var(--line-2);border-bottom:0;border-radius:var(--radius) var(--radius) 0 0;background:var(--surface);text-align:left}
@@ -193,11 +202,16 @@ body.tags .tag{display:block}
 .ask .head .gb{color:var(--danger)}
 .photos{display:grid;grid-template-columns:repeat(19,48px);justify-content:space-between;gap:var(--space-1)}
 .photos .card-art{width:48px}
-.places{display:flex;gap:var(--space-6);font-size:20px;font-weight:800}
-.moving{display:flex;gap:var(--space-4);align-items:flex-end;flex:1;min-height:0}
-.moving .card-art{height:100%;max-height:112px}
-.moving .comb{display:grid;grid-auto-flow:column;grid-auto-columns:8px;column-gap:2px;align-items:end;height:40px}
-.moving .comb i{height:28px;background:var(--line-2)}.moving .comb i.gone{height:40px;background:var(--job)}
+.moving{display:flex;gap:var(--space-4);align-items:stretch;flex:1;min-height:0}
+.moving .side{display:flex;gap:var(--space-3);align-items:flex-end;flex:1;min-width:0;padding:var(--space-3);border:2px solid var(--job);border-radius:var(--radius)}
+.moving .side.from{border:2px dashed var(--line-2);opacity:.6}
+.moving .side>.card-art{height:100%;max-height:144px;width:auto}
+.moving .side>div{display:flex;flex-direction:column;gap:var(--space-2);flex:1;min-width:0;font-size:24px;font-weight:800;white-space:nowrap}
+.moving .from>div>span:last-child{text-decoration:line-through;text-decoration-color:var(--danger);text-decoration-thickness:3px}
+.moving .arrow{align-self:center;font-size:40px;font-weight:800;color:var(--danger)}
+.moving .comb{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);column-gap:2px;align-items:end;height:48px}
+.moving .comb i{height:32px;background:var(--line-2)}.moving .comb i.gone{height:48px;background:var(--job)}
+.bench .moving .side>.card-art{max-height:96px}.bench .moving .side>div{font-size:18px}
 
 /* cards behind a number */
 .tiles{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));grid-auto-rows:224px;gap:var(--space-2);align-content:start}
@@ -218,7 +232,6 @@ body.tags .tag{display:block}
 .tiles.compact .tile .card-art{width:52px;align-self:center;margin:0}
 .tiles.compact .tile>div{display:flex;flex-direction:column;min-width:0;flex:1}
 .tiles.compact .tile .whyline b{font-size:13px}
-.tiles.copies{grid-template-columns:repeat(3,224px);overflow:visible}
 
 /* one card, large: the card shown is the only card any press here touches */
 .cv{display:flex;gap:var(--space-6);flex:1;min-height:0}
@@ -260,11 +273,8 @@ body.tags .tag{display:block}
 .bench-list .row .card-art{width:20px}
 .bench{position:absolute;left:0;right:0;bottom:0;height:378px;display:flex;border-top:2px solid var(--line-2);background:var(--surface-2);z-index:10}
 .bench.on{border-top-color:var(--job)}
-.hero{width:232px;flex:none;display:flex;flex-direction:column;align-items:center;gap:var(--space-2);padding:var(--space-3);border-inline-end:1px solid var(--line-2);background:var(--surface)}
-.hero .card-art{width:160px;border-radius:var(--radius)}
-.hero .nm{font-weight:800;font-size:15px;text-align:center}
-.hero .px{display:flex;align-items:baseline;gap:var(--space-2)}
-.hero .px b{font-size:28px;font-weight:800}
+.hero{width:232px;flex:none;display:flex;align-items:center;justify-content:center;border-inline-end:1px solid var(--line-2);background:var(--surface)}
+.hero .card-art{width:208px;border-radius:var(--radius)}
 .stage{flex:1;min-width:0;display:flex;flex-direction:column}
 .tabs{display:flex;gap:var(--space-1);height:44px;flex:none;border-bottom:2px solid var(--line-2);padding:0 var(--space-3);align-items:flex-end}
 .bench.on .tabs{border-bottom-color:var(--job)}
@@ -277,6 +287,8 @@ body.tags .tag{display:block}
 .tabs .back{margin-inline-start:auto;align-self:center;width:auto;height:32px;border-radius:var(--radius)}
 .stage .lip{padding-inline:var(--space-4)}
 .stage .body{padding-top:0}
+.stage .tabs+.body{padding-top:var(--space-3)}
+.bench .tile.bigcopy .card-art{height:auto;width:128px;align-self:center}
 .faces{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3);padding:var(--space-4);height:100%}
 .face{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:var(--space-3);text-align:left;padding:var(--space-4);border-radius:var(--radius);background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--job);min-width:0}
 .face .num{font-size:56px;font-weight:800;letter-spacing:-.03em;line-height:1;color:var(--job)}
@@ -294,15 +306,42 @@ body.tags .tag{display:block}
 .bench .photos .card-art{width:40px}.bench .photos{grid-template-columns:repeat(19,40px)}
 .bench .facts{gap:var(--space-1);width:368px}.bench .facts h2{font-size:20px}.bench .facts .where{font-size:15px}.bench .prices b{font-size:18px}
 .holdpane{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3)}
-.holdpane button{height:112px;font-size:18px;justify-content:center}
+.holdpane button{height:auto;font-size:24px;justify-content:center}
 
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:var(--space-3);flex:1;min-height:0}
+.choices .btn{height:auto;justify-content:center;font-size:18px}
+.choices .wide2{grid-column:span 2}
+.choices .btn[aria-pressed="true"]{background:color-mix(in srgb,var(--job) 16%,var(--surface));border:2px solid var(--job);color:var(--ink)}
+.bigpane{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-4);border:2px dashed var(--job);border-radius:var(--radius);background:var(--surface)}
+.huge{font-size:40px;font-weight:800;letter-spacing:-.02em;color:var(--job);line-height:1.1}
+.bigpane .btn{height:56px;min-width:280px;justify-content:center;font-size:18px}
+.order.wait{background:transparent;border:1px dashed var(--job);animation:wait 1.2s ease-in-out infinite alternate}
+.order .slot{width:33px;height:50px;border:1px dashed var(--job);border-radius:4px}
+.change.wait{height:44px;animation:wait 1.2s ease-in-out infinite alternate}
+@keyframes wait{from{opacity:.35}to{opacity:.85}}
+.bigcopies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:var(--space-3);flex:1;min-height:0}
+.tile.bigcopy{flex-direction:row;gap:var(--space-4);padding:var(--space-3)}
+.tile.bigcopy .card-art{height:100%;width:auto;margin:0;align-self:flex-start;border-radius:var(--radius)}
+.bigcopy>div{display:flex;flex-direction:column;justify-content:center;gap:var(--space-2);min-width:0}
+.bigcopy .cond{font-size:28px;font-weight:800;color:var(--job);line-height:1.1}
+.bigcopy .where{font-size:15px;font-weight:800;white-space:normal}
+.bigcopy .px{font-size:20px;font-weight:800}
+.lost{display:flex;gap:var(--space-1);flex:1;min-height:0;border-bottom:8px solid var(--danger);padding:0 var(--space-1)}
+.sticker{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;width:240px;flex:none;margin-inline-end:var(--space-4);padding:var(--space-4);border:2px solid var(--danger);border-bottom:0;border-radius:var(--radius) var(--radius) 0 0}
+.sticker b{font-size:56px;font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--danger);text-decoration:line-through;text-decoration-thickness:4px}
+.sticker span{font-size:18px;font-weight:800;text-decoration:line-through}
+.divider{display:flex;flex-direction:column;gap:var(--space-1);flex:1;min-width:0;padding:var(--space-2);border:1px dashed var(--danger);border-bottom:0;border-radius:var(--radius) var(--radius) 0 0;white-space:nowrap;overflow:hidden}
+.divider b{font-size:20px;font-weight:800;text-decoration:line-through;text-decoration-color:var(--danger);text-decoration-thickness:2px}
+.divider span{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis}
+.bench .divider b{font-size:15px}.bench .sticker{width:176px}
+.holdpane{grid-auto-rows:minmax(0,1fr);flex:1;min-height:0}
 body.no-look .lookbtn,body.no-cols .cv .chart{display:none}
 body.no-look .pic{cursor:default}
 body.no-cols .grid-row{grid-template-columns:28px 24px minmax(0,1fr) 136px 72px 48px 72px 88px 88px 220px}
 body.no-cols .xtra,body.no-mail .mail.j-orders{display:none}
 .body .acts .say{font-size:14px}
 @media (max-width:820px){
-  .grid-row{grid-template-columns:28px 24px minmax(0,1fr) 48px 88px 88px 120px}
+  .grid-row{grid-template-columns:28px 24px minmax(0,1fr) 48px 88px 88px 168px}
   .grid-row>.wide{display:none}
   .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
@@ -338,6 +377,7 @@ function series(c){
   var d=c.sug-c.today,amp=Math.max(Math.abs(d)*0.45,c.today*0.012);
   return c.noise.map(function(x,k){return k===0?c.today:k===11?c.sug:c.today+d*k/11+x*amp;});
 }
+CARDS[18].have=17;
 var MOVES=[[41,64],[3,58],[27,-47],[52,44],[8,41],[66,38],[19,-36],[73,35],[35,33],[11,31],[88,-30],[47,29],[22,28],[59,-27],[95,27],[31,26],[80,25.5]];
 MOVES.forEach(function(m){var c=CARDS[m[0]-1];c.sug=cents(c.today*(1+m[1]/100));});
 function pctOf(c){return Math.round((c.sug/c.today-1)*100);}
@@ -364,7 +404,7 @@ var hidden={};
 var RH=44,TOP=48,HEAD=28;
 function fresh(c,theme){return {c:c,t:theme,s:"rest",sel:14,first:9,job:null,fetch:"idle",answer:null,view:"answer",secs:14,question:null,held:{},words:{},prices:{},paste:"",pasteOpen:false,narrow:"",boxName:"Tidebound mix",oldName:null,sect:null,since:0,kinds:[true,true,true],newSect:false,shown:null,copy:0,reasons:false,back:null,ovbox:null,moved:{},empty:false,last:"9:14",secName:"",sortJ:0,sortS:0,sold:false,scroll:{},cur:null};}
 var STATES=["rest","orders","fetching","came","signin","box","cost","behind","long","hold"];
-var EXTRA=["landed","read","nothing","holding","card","visit","copies","move","moved","letgo"];
+var EXTRA=["landed","read","nothing","holding","card","visit","copies","many","move","movecost","moved","letgo"];
 function setState(s){
   var c=S?S.c:"around",t=S?S.t:"light";S=fresh(c,t);S.s=s;
   function typed(){S.sel=17;[14,15,16].forEach(function(n){S.prices[n]=CARDS[n-1].sug.toFixed(2);});}
@@ -378,6 +418,7 @@ function setState(s){
   if(s==="signin"){S.job="orders";S.fetch="signin";}
   if(s==="box")S.job="box";
   if(s==="move"){S.job="box";S.sect=3;}
+  if(s==="movecost"){S.job="box";S.sect=3;S.question="move";S.dest="B2";}
   if(s==="cost"){S.job="box";S.question="photos";}
   if(s==="moved"){S.job="box";S.moved={3:"B2"};}
   if(s==="letgo"){S.job="box";S.empty=true;S.question="letgo";}
@@ -386,6 +427,7 @@ function setState(s){
   if(s==="card")S.job="card";
   if(s==="visit"){S.job="stale";S.shown="s5";S.cur="s5";}
   if(s==="copies")S.job="copies";
+  if(s==="many"){S.sel=19;S.job="copies";}
   if(s==="holding")S.job="hold";
   if(s==="hold"){S.job="hold";S.held[14]={reason:1,word:""};}
 }
@@ -397,7 +439,7 @@ function orderTiles(){
   return '<div class="orders-grid">'+ORDERS.map(function(o,k){
     var fan="";for(var j=0;j<Math.min(o[1],3);j++)fan+=art(o[3]?"Gloamfin Leviathan":NAMES[(k*5+j*3)%NAMES.length]);
     if(o[1]>3)fan+='<span class="more">+'+(o[1]-3)+'</span>';
-    return '<div class="order'+(o[3]?" mine":"")+'"><div class="l"><b>#'+o[0]+'</b><b>'+money(o[2])+'</b></div><div class="fan">'+fan+(o[3]?'<span class="more mineflag">row 14<br>3 \u2192 2</span>':'')+'</div></div>';
+    return '<div class="order'+(o[3]?" mine":"")+'"><div class="l"><b>#'+o[0]+'</b><b>'+money(o[2])+'</b></div><div class="fan">'+fan+(o[3]?'<span class="more mineflag">row 14</span>':'')+'</div></div>';
   }).join("")+'</div>';
 }
 function changes(){
@@ -407,11 +449,19 @@ function changes(){
 function jobOrders(bench){
   var j={hue:"orders",name:"New orders",mid:"",body:"",rows:1,right:!bench};
   var ways=S.view==="ways"||(S.fetch==="idle"&&!S.answer);
+  var last='<span class="quiet">last '+S.last+'</span>';
   if(S.fetch==="running"){
     j.mid='<span class="spin"></span><span class="say">Fetching '+clock()+'</span><button class="btn" data-a="stop">Stop</button><span class="quiet">Esc leaves it running</span>';
     j.running=true;
+    if(bench)j.body=waitTiles();
   }else if(S.fetch==="signin"){
-    j.mid='<span class="say">Your marketplace sign-in ran out</span><button class="btn go" data-a="fetch">Renew and fetch <kbd>\u23ce</kbd></button>';
+    if(bench){j.mid=last;j.body='<div class="bigpane"><span class="huge">Sign-in ran out</span><button class="btn go" data-a="fetch">Renew and fetch <kbd>\u23ce</kbd></button></div>';}
+    else j.mid='<span class="say">Sign-in ran out</span><button class="btn go" data-a="fetch">Renew and fetch <kbd>\u23ce</kbd></button>';
+  }else if(ways&&bench&&!S.pasteOpen){
+    j.mid=last;
+    j.body='<div class="choices">'+["Since last","30 days","2 years"].map(function(l,k){return '<button class="btn" data-a="since" data-v="'+k+'" aria-pressed="'+(S.since===k)+'">'+l+'</button>';}).join("")+
+      ["Paid","Shipped","Cancelled"].map(function(l,k){return '<button class="btn" data-a="kind" data-v="'+k+'" aria-pressed="'+S.kinds[k]+'">'+l+'</button>';}).join("")+
+      '<button class="btn" data-a="pasteopen" aria-pressed="false">Paste text'+(S.paste?" (kept)":"")+'</button><button class="btn go wide2" data-a="fetch">Fetch newest <kbd>\u23ce</kbd></button></div>';
   }else if(ways){
     j.mid=seg("since",["Since last","30 days","2 years"],S.since)+
       '<div class="seg">'+["Paid","Shipped","Cancelled"].map(function(l,k){return '<button data-a="kind" data-v="'+k+'" aria-pressed="'+S.kinds[k]+'">'+l+'</button>';}).join("")+'</div>'+
@@ -421,45 +471,59 @@ function jobOrders(bench){
     j.mid='<span class="big">12 new</span><span class="big">3 changed</span><span class="quiet">since 9:14</span><button class="btn" data-a="fetch">Fetch again</button>';
     j.body=orderTiles()+changes();j.rows=9;
   }else{
-    j.mid='<span class="big">Nothing new</span><span class="quiet">since 9:14</span><button class="btn" data-a="fetch">Fetch again</button>';
+    var said=S.answer.kind==="stopped"?["Stopped","nothing fetched"]:["Nothing new","since 9:14"];
+    if(bench){j.mid=last;j.body='<div class="bigpane"><span class="huge">'+said[0]+'</span><span class="quiet">'+said[1]+'</span><button class="btn go" data-a="fetch">Fetch again</button></div>';}
+    else j.mid='<span class="big">'+said[0]+'</span><span class="quiet">'+said[1]+'</span><button class="btn" data-a="fetch">Fetch again</button>';
   }
   return j;
 }
+/* a fetch holds the places its answer will take */
+function waitTiles(){
+  var t="",c="";for(var k=0;k<12;k++)t+='<div class="order wait"><div class="l"><b>\u00a0</b></div><div class="fan"><span class="slot"></span></div></div>';
+  for(var q=0;q<3;q++)c+='<div class="change wait"></div>';
+  return '<div class="orders-grid" aria-hidden="true">'+t+'</div><div class="changes" aria-hidden="true">'+c+'</div>';
+}
 function soldHere(){var n=0;SECTIONS.forEach(function(x,k){if(!S.moved[k])n+=x[2];});return n;}
 function inBox(){var n=0;SECTIONS.forEach(function(x,k){if(!S.empty&&!S.moved[k])n+=x[1];});return n;}
+function movedSum(){
+  var by={};Object.keys(S.moved).forEach(function(k){by[S.moved[k]]=(by[S.moved[k]]||0)+SECTIONS[k][1];});
+  return Object.keys(by).map(function(b){return by[b]+" moved to "+b;}).join(", ");
+}
 function gb(){return (soldHere()*1.2/38).toFixed(1)+" GB";}
 function comb(n,sold){
   var step=n/sold,at={},h="";for(var k=0;k<sold;k++)at[Math.floor(k*step+step*0.6)]=1;
   for(var c=0;c<n;c++)h+=at[c]?'<i class="gone"></i>':'<i></i>';
   return '<span class="comb" aria-hidden="true">'+h+'</span>';
 }
-function letBtn(left){return '<button class="btn letgo" aria-disabled="true" title="'+left+' cards are still in it. Move every section out first.">Let box go</button><span class="why">'+left+' cards still in it</span>';}
+function letBtn(){return '<button class="btn letgo" aria-disabled="true" title="Cards are still in it. Move every section out first.">Let box go</button><span class="why">not empty</span>';}
 /* the question replaces the sections, and its safe press sits exactly on the press that asked it */
 function askBox(left){
   var q=S.question,sec=SECTIONS[S.sect===null?3:S.sect],head,more="",acts;
   if(q==="photos"){
     var ph="";for(var k=0;k<soldHere();k++)ph+=art(NAMES[(k*3+1)%NAMES.length]);
-    head='<b class="gb">Frees '+gb()+'</b><span class="say">These '+soldHere()+' photos of sold cards are gone for good. The sales stay in your records.</span>';
+    head='<b class="gb">Frees '+gb()+'</b><span class="say">'+soldHere()+' photos of sold cards go for good. The sales stay.</span>';
     more='<div class="photos">'+ph+'</div>';
-    acts='<button class="btn danger" data-a="do-photos">Delete '+soldHere()+' photos <kbd>\u2318\u23ce</kbd></button><span class="sep"></span><button class="btn go free" data-a="noask">Keep them <kbd>Esc</kbd></button><span class="ghost" style="display:contents"><span class="ghost" style="display:flex;gap:12px;align-items:center" inert>'+letBtn(left)+'</span></span>';
+    acts='<button class="btn danger" data-a="do-photos">Delete photos <kbd>\u2318\u23ce</kbd></button><span class="sep"></span><button class="btn go free" data-a="noask">Keep them <kbd>Esc</kbd></button><span class="ghost" style="display:contents"><span class="ghost" style="display:flex;gap:12px;align-items:center" inert>'+letBtn()+'</span></span>';
   }else if(q==="move"){
-    head='<b>'+sec[1]+' cards get new places</b><b class="gb">'+sec[0]+' to '+S.dest+'</b><span class="say">Their old places are given up. This cannot be undone.</span>';
-    more='<div class="moving">'+art(NAMES[((S.sect===null?3:S.sect)*4)%NAMES.length])+comb(sec[1],sec[2])+'</div><div class="places"><span>A7 \u00b7 '+((S.sect===null?3:S.sect)+1)+' \u00b7 1\u2013'+sec[1]+'</span><span class="gb">\u2192</span><span>'+S.dest+' \u00b7 7 \u00b7 1\u2013'+sec[1]+'</span></div>';
-    acts='<span class="movelbl ghost">Move '+sec[0]+' to</span><span class="ways"><button class="btn go" data-a="noask">Leave it <kbd>Esc</kbd></button></span><span class="sep"></span><button class="btn danger" data-a="do-move">Move '+sec[1]+' cards <kbd>\u2318\u23ce</kbd></button>';
+    head='<b>'+sec[1]+' cards get new places</b><b class="gb">'+sec[0]+' to '+S.dest+'</b><span class="say">No undo.</span>';
+    var at=S.sect===null?3:S.sect,front=art(NAMES[(at*4)%NAMES.length]);
+    more='<div class="moving"><div class="side from">'+front+'<div>'+comb(sec[1],sec[2])+'<span>A7 \u00b7 '+(at+1)+' \u00b7 1\u2013'+sec[1]+'</span></div></div><span class="arrow" aria-label="to">\u2192</span><div class="side">'+front+'<div>'+comb(sec[1],sec[2])+'<span>'+S.dest+' \u00b7 7 \u00b7 1\u2013'+sec[1]+'</span></div></div></div>';
+    acts='<span class="movelbl ghost">Move '+sec[0]+' to</span><span class="ways"><button class="btn go" data-a="noask">Leave it <kbd>Esc</kbd></button></span><span class="sep"></span><button class="btn danger" data-a="do-move">Move them <kbd>\u2318\u23ce</kbd></button>';
   }else{
-    head='<b class="gb">Box A7 goes</b><span class="say">Its name and its place labels are gone for good. No card is in it.</span>';
+    head='<b class="gb">Box A7 goes</b><span class="say">Its name and '+SECTIONS.length+' place labels go for good.</span>';
+    more='<div class="lost"><div class="sticker"><b>A7</b><span>'+esc(S.boxName)+'</span></div>'+SECTIONS.map(function(x,k){return '<div class="divider"><b>A7 \u00b7 '+(k+1)+'</b><span>'+x[0]+'</span></div>';}).join("")+'</div>';
     acts='<button class="btn danger" data-a="do-letgo">Let box go <kbd>\u2318\u23ce</kbd></button><span class="sep"></span><button class="btn go letgo" data-a="noask">Keep the box <kbd>Esc</kbd></button>';
   }
   return '<div class="ask" role="alertdialog" aria-label="Cannot be taken back"><div class="head">'+head+'</div>'+more+'</div><div class="acts">'+acts+'</div>';
 }
 function jobBox(){
   var j={hue:"box",name:"Box A7",rows:8};
-  var gone=Object.keys(S.moved),left=inBox(),n=0,sold=0;
-  SECTIONS.forEach(function(x,k){if(!S.empty&&!S.moved[k]){n++;sold+=x[2];}});
+  var gone=Object.keys(S.moved),left=inBox(),n=0;
+  SECTIONS.forEach(function(x,k){if(!S.empty&&!S.moved[k])n++;});
   if(S.newSect&&!S.empty)n++;
   j.mid='<input class="field name" data-f="boxName" aria-label="Box name (R)" value="'+esc(S.boxName)+'">'+(S.oldName?'<button class="btn" data-a="unname">Undo name</button>':'')+
-    '<span class="say">'+left+' cards</span><span class="quiet">'+n+' sections</span><span class="quiet">'+sold+' sold</span>'+
-    (gone.length?'<span class="say">'+gone.map(function(k){return SECTIONS[k][1]+' moved to '+S.moved[k];}).join(", ")+'</span>':'');
+    '<span class="quiet">'+n+' sections</span>'+
+    (gone.length?'<span class="say">'+movedSum()+'</span>':'');
   if(S.question){j.body=askBox(left);return j;}
   var secs=SECTIONS.map(function(x,k){
     if(S.empty||S.moved[k])return "";
@@ -474,8 +538,8 @@ function jobBox(){
       acts='<span class="movelbl">Move '+SECTIONS[S.sect][0]+' to</span><span class="ways">'+["B2","B5","C1","D4"].map(function(x){return '<button class="btn danger" data-a="move" data-v="'+x+'">'+x+'</button>';}).join("")+'</span><button class="btn" data-a="unsect">Not now</button>';
     }else acts='<span class="why">Press a section to move it</span>';
   }
-  acts+='<span class="sep"></span>'+(S.freed?'<span class="say">'+gb()+' freed</span>':S.empty?'':'<button class="btn danger free" data-a="ask-photos">Free '+gb()+' <span class="quiet">'+soldHere()+' sold photos</span></button>')+
-    (S.empty?(S.gone?'<span class="say">Box A7 is gone</span>':'<button class="btn danger letgo" data-a="ask-letgo">Let box go</button>'):letBtn(left));
+  acts+='<span class="sep"></span>'+(S.freed?'<span class="say">'+S.freed+' freed</span>':S.empty?'':'<button class="btn danger free" data-a="ask-photos">Free '+gb()+' <span class="quiet">'+soldHere()+' sold photos</span></button>')+
+    (S.empty?(S.gone?'<span class="say">Box A7 is gone</span>':'<button class="btn danger letgo" data-a="ask-letgo">Let box go</button>'):letBtn());
   j.body='<div class="boxside">'+secs+'</div><div class="acts">'+acts+'</div>';
   return j;
 }
@@ -491,6 +555,10 @@ function smallTile(x){
   var c=x.card;
   return '<button class="tile'+(S.cur===x.key&&x.copy===undefined?" cur":"")+'" data-a="view" data-v="'+x.key+'"'+(x.copy===undefined?'':' data-copy="'+x.copy+'"')+'>'+art(c.name)+'<div><span class="nm">'+c.name+'</span><span class="meta">'+c.set+' \u00b7 '+c.no.slice(0,3)+'</span><span class="whyline"><b>'+x.why+'</b><span>'+(x.whys||money(c.today))+'</span></span><span class="place">'+x.place+heldTag(x.key)+'</span></div></button>';
 }
+function bigCopy(x){
+  var w=x.place.split(" \u00b7 ");
+  return '<button class="tile bigcopy'+(S.copy===x.copy&&S.cur===x.key?" cur":"")+'" data-a="view" data-v="'+x.key+'" data-copy="'+x.copy+'">'+art(x.card.name)+'<div><span class="cond">'+x.why+'</span><span class="where">Box '+w[0]+', section '+w[1]+', card '+w[2]+'</span><span class="quiet">in since '+COPIES[x.copy%3][1]+'</span><span class="px">'+money(x.card.today)+'</span><span class="place">'+heldTag(x.key)+'</span></div></button>';
+}
 function byPlace(a,b){return a.place.localeCompare(b.place,undefined,{numeric:true});}
 function jumpList(){var l=JUMPED.slice();if(S.sortJ===1)l.sort(byPlace);return l;}
 function staleList(){
@@ -501,7 +569,7 @@ function staleList(){
 }
 function copyList(){
   var key=String(S.sel),c=cardOf(key),n=haveOf(key),t=[];
-  for(var k=0;k<n;k++)t.push({key:key,copy:k,card:c,why:COPIES[k%3][0],place:[c.place,"A7 \u00b7 3 \u00b7 42","C1 \u00b7 2 \u00b7 8"][k%3]+(k>2?" \u00b7 "+(k+1):"")});
+  for(var k=0;k<n;k++)t.push({key:key,copy:k,card:c,why:COPIES[k%3][0],place:[c.place,"A7 \u00b7 3 \u00b7 42","C1 \u00b7 2 \u00b7 8"][k]||BOXES[k%5]+" \u00b7 "+(1+k%9)+" \u00b7 "+(1+(k*13)%60)});
   return t;
 }
 function siblings(){return S.job==="jumped"?jumpList():S.job==="stale"?staleList():S.job==="copies"?copyList():[];}
@@ -525,7 +593,6 @@ function cardView(key,h){
   if(S.job==="jumped")why=signed(pctOf(c))+" since you listed it";
   else if(S.job==="stale")why=STALE[+key.slice(1)].why+" without a new price";
   else if(S.job==="copies"){var co=copyList()[S.copy]||copyList()[0];why=co.why+", in since "+COPIES[co.copy%3][1];where=co.place.split(" \u00b7 ");}
-  else why=haveOf(key)+(haveOf(key)===1?" copy":" copies")+" in stock";
   var acts;
   var hb='<button class="holdbtn j-hold" data-a="reasons">Hold <kbd>H</kbd></button>';
   var goto=row&&+key!==S.sel?'<button class="btn" data-a="go" data-v="'+key+'">Go to row '+key+' <kbd>G</kbd></button>':'';
@@ -535,20 +602,20 @@ function cardView(key,h){
   }else acts='<div class="cvacts">'+hb+goto+'</div>';
   if(held&&goto)acts='<div class="cvacts">'+goto+'</div>'+acts;
   return '<div class="cv">'+(S.c==="bench"?'':art(c.name,"big-art","width:"+Math.round(h*2/3)+"px;height:"+h+"px"))+
-    '<div class="facts"><h2>'+c.name+'</h2><span class="quiet">'+c.set+' \u00b7 '+c.no+'</span><span class="where">Box '+where[0]+', section '+where[1]+', card '+where[2]+'</span><span class="why">'+why+(held?', held: '+REASONS[held.reason]:'')+'</span>'+
+    '<div class="facts"><h2>'+c.name+'</h2><span class="quiet">'+c.set+' \u00b7 '+c.no+'</span><span class="where">Box '+where[0]+', section '+where[1]+', card '+where[2]+'</span>'+(why||held?'<span class="why">'+[why,held?'held: '+REASONS[held.reason]:''].filter(Boolean).join(", ")+'</span>':'')+
     '<div class="prices"><div><small>Today</small><b>'+money(c.today)+'</b></div><div><small>Suggested</small><b class="'+(c.sug>=c.today?"up":"down")+'" style="color:var(--'+(c.sug>=c.today?"up":"down")+')">'+money(c.sug)+'</b></div>'+
     (held?'<div><small>Your price</small><b class="quiet">off sale</b></div>':'<div><small>Your price</small><input class="price" data-f="price" data-v="'+key+'" inputmode="decimal" aria-label="Your price for '+c.name+'" placeholder="'+c.sug.toFixed(2)+'" value="'+(S.prices[key]||"")+'"></div>')+'</div>'+acts+'</div>'+chart(c)+'</div>';
 }
 /* a card opened from a list of cards: the frame keeps its size, and two arrows walk the list */
 function walker(j,label){
   var l=siblings(),i=0;l.forEach(function(x,k){if(S.job==="copies"?x.copy===S.copy:x.key===S.shown)i=k;});
-  j.nav='<button class="back" data-a="unview">\u2039 All '+l.length+label+' <kbd>\u232b</kbd></button>';
+  j.nav='<button class="back" data-a="unview">\u2039 All'+label+' <kbd>\u232b</kbd></button>';
   j.mid='<button class="btn" data-a="step" data-v="-1" aria-label="Card before"'+(i===0?' aria-disabled="true"':'')+'>\u2190</button><span class="say">'+(i+1)+' of '+l.length+'</span><button class="btn" data-a="step" data-v="1" aria-label="Next card"'+(i===l.length-1?' aria-disabled="true"':'')+'>\u2192</button>';
 }
 function jobJumped(bench){
   var h=this.h,j={hue:"count",name:"Jumped",rows:12};
   if(S.shown){walker(j,"");j.body=cardView(S.shown,h);return j;}
-  j.mid='<span class="big">17</span><span class="say">moved 25% or more since you listed them</span>'+seg("sort",["Biggest move","By box"],S.sortJ);
+  j.mid='<span class="say">moved 25%+ since listed</span>'+seg("sort",["Biggest move","By box"],S.sortJ);
   j.body=bench?grid(jumpList(),5,h):h>=456?'<div class="tiles">'+jumpList().map(tallTile).join("")+'</div>':grid(jumpList(),6,h);
   return j;
 }
@@ -557,7 +624,7 @@ function jobStale(bench){
   if(S.shown){walker(j,"");j.body=cardView(S.shown,h);}
   else{
     var n=staleList().length;
-    j.mid='<span class="big">'+n+'</span><span class="say">'+(n<300?'of 300':'not repriced in 90 days')+'</span><input class="field" data-f="narrow" aria-label="Narrow by name, key /" placeholder="Type a name   /" value="'+esc(S.narrow)+'">'+seg("sort",["Oldest","By box"],S.sortS)+(S.ovbox?'<button class="btn" data-a="ovbox" data-v="">All boxes</button>':'');
+    j.mid=(n<300?'<span class="big">'+n+'</span><span class="say">match</span>':'<span class="say">no new price in 90 days</span>')+'<input class="field" data-f="narrow" aria-label="Narrow by name, key /" placeholder="Type a name   /" value="'+esc(S.narrow)+'">'+seg("sort",["Oldest","By box"],S.sortS)+(S.ovbox?'<button class="btn" data-a="ovbox" data-v="">All boxes</button>':'');
     j.body=n?grid(staleList(),bench?6:7,h):'<div class="acts"><span class="say">No card has that name.</span><button class="btn" data-a="clear">Clear</button></div>';
   }
   if(!bench)j.over=overview();
@@ -569,13 +636,12 @@ function overview(){
     return '<button class="ovbox" style="flex:'+b[1]+' 1 0" data-a="ovbox" data-v="'+b[0]+'" aria-pressed="'+(S.ovbox===b[0])+'"><span class="h"><b>'+b[0]+'</b><span>'+b[1]+' cards</span></span><span class="comb2" aria-hidden="true">'+t+'</span></button>';
   }).join("")+'<div class="ovkey"><span><i style="--a:100%"></i>312 days</span><span><i style="--a:25%"></i>90 days</span></div></div>';
 }
-function jobCopies(){
-  var h=this.h,j={hue:"count",name:"Copies",rows:4};
-  var l=copyList(),n=l.length,c=cardOf(String(S.sel));
-  if(S.shown){walker(j,n===1?" copy":" copies");j.body=cardView(S.shown,h);j.rows=8;return j;}
-  j.mid='<span class="big">'+n+'</span><span class="say">'+(n===1?"copy":"copies")+' of '+c.name+'</span>';
-  j.body='<div class="tiles compact copies" style="height:'+(Math.ceil(n/3)*92-8)+'px;max-height:'+h+'px;overflow-y:auto">'+l.map(smallTile).join("")+'</div>';
-  j.rows=n>3?6:4;
+function jobCopies(bench){
+  var h=this.h,j={hue:"count",name:"Copies",rows:4,mid:""};
+  var l=copyList(),n=l.length;
+  if(S.shown){walker(j," copies");j.body=cardView(S.shown,h);j.rows=8;return j;}
+  j.body=n>3?grid(l,bench?5:7,h):'<div class="bigcopies">'+l.map(bigCopy).join("")+'</div>';
+  j.rows=n>3?99:6;
   return j;
 }
 function jobCard(){
@@ -589,7 +655,7 @@ function jobHold(bench){
   var keys=REASONS.map(function(r,k){return '<button class="btn" data-a="reason" data-v="'+k+'" aria-pressed="'+(!!h&&h.reason===k)+'"><kbd>'+(k+1)+'</kbd>'+r+'</button>';}).join("");
   var word='<input class="field" data-f="word" data-v="'+key+'" aria-label="A word of your own, optional" placeholder="Add a word" value="'+esc(h?h.word:S.words[key]||"")+'">';
   var undo=h?'<button class="btn" data-a="unhold">Put back on sale <kbd>U</kbd></button>':'';
-  if(bench){j.mid=(h?'<span class="say">Off sale</span>':'<span class="say">Why keep it off sale?</span>')+word+undo;j.body='<div class="holdpane">'+keys+'</div>';}
+  if(bench){j.mid=word+undo;j.body='<div class="holdpane">'+keys+'</div>';}
   else j.mid=undo+word+keys;
   return j;
 }
@@ -599,11 +665,12 @@ function fitRows(count,cols,room){
   var k=Math.max(1,Math.min(Math.ceil(count/cols),Math.floor((room*RH-60)/92)));
   return Math.min(room,Math.ceil((k*92+60)/RH));
 }
+function copyRows(room){var n=haveOf(String(S.sel));return n>3?fitRows(n,7,room):6;}
 /* rows is what a job asks for; n is what it gets, and h the height left under its head */
 function build(bench,avail){
-  var rows={jumped:12,stale:avail,card:8,copies:S.shown?8:(haveOf(String(S.sel))>3?6:4)}[S.job];
+  var rows={jumped:12,stale:avail,card:8,copies:S.shown?8:copyRows(avail)}[S.job];
   var n=Math.min(rows||avail,avail);
-  return JOBS[S.job].call({h:bench?262:n*RH-4-40-24},bench);
+  return JOBS[S.job].call({h:bench?280:n*RH-4-40-24},bench);
 }
 function backBtn(){return '<button class="back" data-a="close" aria-label="Close and go back to row '+S.sel+'">\u21a9 row '+S.sel+' <kbd>Esc</kbd></button>';}
 
@@ -626,9 +693,10 @@ function rowHtml(n,bench){
   if(ch){
     var mail="";
     if(!S.job&&!bench){
-      if(S.fetch==="running")mail='<button class="mail j-orders" data-a="answer"><span class="spin"></span> orders</button>';
-      else if(S.fetch==="signin")mail='<button class="mail j-orders" data-a="answer">Sign-in ran out <kbd>N</kbd></button>';
-      else if(S.answer&&!S.answer.seen)mail='<button class="mail j-orders" data-a="answer">'+(S.answer.kind==="came"?"12 orders":"nothing new")+' <kbd>N</kbd></button>';
+      var note=function(mark,name,cls){return '<button class="mail j-orders'+(cls||"")+'" data-a="answer" aria-label="'+name+', key N" title="'+name+'">'+mark+' <kbd>N</kbd></button>';};
+      if(S.fetch==="running")mail=note('<span class="spin"></span>',"Fetching orders");
+      else if(S.fetch==="signin")mail=note("!","Sign-in ran out"," new");
+      else if(S.answer&&!S.answer.seen)mail=note("\u2193",S.answer.kind==="came"?"New orders came":"Nothing new"," new");
     }
     if(S.back!==null&&S.sel!==S.back.sel)mail='<button class="mail j-count" data-a="return">Back to row '+S.back.sel+' <kbd>\u232b</kbd></button>';
     var look=mail?'':'<button class="lookbtn" data-a="look" data-v="'+n+'">Look <kbd>V</kbd></button>';
@@ -643,11 +711,14 @@ function rowHtml(n,bench){
 function fig(job,k,n,word){return '<button class="fig j-count" data-a="open" data-v="'+job+'" aria-expanded="'+(S.job===job)+'"><span class="k">'+k+'</span><b>'+n+'</b><span>'+word+'</span></button>';}
 /* three parts of one size in every state: fetch, the last answer, other ways */
 function chips(){
-  var open=S.job==="orders",st;
-  function ans(label,hot){return '<button class="ans'+(hot?" hot":"")+'" data-a="answer" aria-expanded="'+(open&&S.view==="answer")+'">'+label+'</button>';}
-  if(S.fetch==="running")st=ans('<span class="spin"></span> '+clock(),false)+'<button class="stop" data-a="stop" aria-label="Stop fetching" title="Stop fetching">\u25a0</button>';
-  else if(S.fetch==="signin")st=ans("Sign-in ran out",true);
-  else if(S.answer)st=ans((S.answer.kind==="came"?"12 new \u00b7 3 changed":"Nothing new")+' <kbd>A</kbd>',!S.answer.seen);
+  var open=S.job==="orders",st,here=open&&(S.view==="answer"||S.fetch!=="idle");
+  function ans(label,hot,name){return '<button class="ans'+(hot?" hot":"")+'" data-a="answer" aria-expanded="'+here+'"'+(name?' aria-label="'+name+'"':'')+'>'+label+'</button>';}
+  if(S.fetch==="running")st=ans('<span class="spin"></span>'+(here?'':' '+clock()),false,"Fetching")+'<button class="stop" data-a="stop" aria-label="Stop fetching" title="Stop fetching"'+(here?' style="visibility:hidden"':'')+'>\u25a0</button>';
+  else if(S.fetch==="signin")st=here?ans("!",true,"Sign-in ran out"):ans("Sign-in ran out",true);
+  else if(S.answer){
+    var words=({came:"12 new \u00b7 3 changed",nothing:"Nothing new",stopped:"Stopped"})[S.answer.kind];
+    st=here?ans('\u2713 <kbd>A</kbd>',false,words):ans(words+' <kbd>A</kbd>',!S.answer.seen);
+  }
   else st='<span class="last">last '+S.last+'</span>';
   return '<div class="chips"><div class="chipbox j-orders"><button class="chip orders" data-a="orders" title="Fetch the newest orders"><span class="k">N</span><span class="nm">\u21bb New orders</span></button><span class="status">'+st+'</span><button class="more-ways" data-a="ways" aria-label="Other ways to fetch" title="2 years, some kinds, pasted text (Shift N)" aria-expanded="'+(open&&S.view==="ways")+'">\u22ef</button></div>'+
     '<button class="chip box j-box" data-a="open" data-v="box" aria-expanded="'+(S.job==="box")+'"><span class="k">B</span><span class="nm">Box A7</span><span class="st">'+inBox()+' cards</span></button></div>';
@@ -664,10 +735,10 @@ function renderAround(app){
   if(S.job){
     var rowTop=TOP+HEAD+(S.sel-S.first)*RH,rowBot=rowTop+RH;
     var below=Math.floor((H-rowBot)/RH),above=Math.floor((rowTop-TOP-HEAD)/RH);
-    var want={orders:S.view==="ways"&&S.pasteOpen?5:(S.view==="answer"&&S.answer&&S.answer.kind==="came"&&S.fetch==="idle"?9:1),box:8,jumped:12,stale:99,card:8,copies:S.shown?8:(haveOf(String(S.sel))>3?6:4),hold:1}[S.job];
+    var want={orders:S.view==="ways"&&S.pasteOpen?5:(S.view==="answer"&&S.answer&&S.answer.kind==="came"&&S.fetch==="idle"?9:1),box:8,jumped:12,stale:99,card:8,copies:S.shown?8:copyRows(12),hold:1}[S.job];
     var up=Math.min(want,12)>below&&above>below;
     var room=up?above:below;
-    var fit=S.job==="stale"?fitRows(300,7,room):S.job==="jumped"&&room<12?fitRows(17,6,room):room;
+    var fit=S.job==="stale"?fitRows(300,7,room):S.job==="copies"&&!S.shown&&haveOf(String(S.sel))>3?copyRows(room):S.job==="jumped"&&room<12?fitRows(17,6,room):room;
     var j=build(false,fit);
     var k=Math.min(j.rows,fit),h=k*RH;
     var lip='<div class="lip">'+(j.running?'<div class="bar"></div>':'')+'<div class="tab"><span>'+j.name+'</span></div>'+backBtn()+(j.nav||"")+'<div class="mid'+(j.right?" right":"")+'">'+j.mid+'</div></div>';
@@ -690,20 +761,21 @@ function renderBench(app){
   var c=S.shown?cardOf(S.shown):CARDS[S.sel-1];
   var j=S.job?build(true,8):null;
   function tab(job,k,hue,label,st){return '<button role="tab" class="j-'+hue+'" data-a="'+(job==="orders"?"answer":"open")+'" data-v="'+job+'" aria-selected="'+(S.job===job)+'"><span class="k">'+k+'</span>'+label+'<span class="st">'+st+'</span></button>';}
-  var tabs='<div class="tabs" role="tablist">'+tab("orders","N","orders","New orders",S.fetch==="running"?clock():(S.answer&&!S.answer.seen?"12 in":""))+tab("box","B","box","Box A7","")+tab("jumped","M","count","Jumped","17")+tab("stale","O","count","Old prices","300")+tab("hold","H","hold",S.held[S.sel]?"Held":"Hold back","")+(S.fetch==="running"&&S.job!=="orders"?'<button class="stopfetch" data-a="stop">\u25a0 Stop fetching</button>':'')+(S.job?backBtn():'')+'</div>';
+  var tabs='<div class="tabs" role="tablist">'+tab("orders","N","orders","New orders",S.job&&S.job!=="orders"?(S.fetch==="running"?clock():(S.answer&&!S.answer.seen?"\u2193":"")):"")+tab("box","B","box","Box A7","")+tab("jumped","M","count","Jumped",S.job?"17":"")+tab("stale","O","count","Old prices",S.job?"300":"")+tab("hold","H","hold",S.held[S.sel]?"Held":"Hold back","")+(S.fetch==="running"&&S.job!=="orders"?'<button class="stopfetch" data-a="stop">\u25a0 Stop fetching</button>':'')+(S.job?backBtn():'')+'</div>';
   var inner;
   if(j){
-    inner='<div class="lip">'+(j.running?'<div class="bar"></div>':'')+(j.nav||"")+'<div class="mid">'+j.mid+'</div></div><div class="body">'+j.body+'</div>';
+    var lip=j.mid||j.nav?'<div class="lip">'+(j.running?'<div class="bar"></div>':'')+(j.nav||"")+'<div class="mid">'+j.mid+'</div></div>':'';
+    inner=lip+'<div class="body">'+j.body+'</div>';
   }else{
     var fan=function(o){var s="";for(var k=0;k<5;k++)s+=art(NAMES[(k*3+o)%NAMES.length]);return '<span class="fan">'+s+'</span>';};
     inner='<div class="faces">'+
-      '<button class="face j-orders" data-a="orders"><span class="num">'+(S.fetch==="running"?clock():S.answer?"12":"\u21bb")+'</span>'+fan(2)+'<span class="say">'+(S.fetch==="running"?"Fetching":S.answer?"new orders":"Fetch newest, last "+S.last)+'</span></button>'+
-      '<button class="face j-box" data-a="open" data-v="box"><span class="num">'+inBox()+'</span>'+fan(9)+'<span class="say">'+esc(S.boxName)+', '+soldHere()+' sold</span></button>'+
-      '<button class="face j-count" data-a="open" data-v="jumped"><span class="num">17</span>'+fan(14)+'<span class="say">jumped 25% or more</span></button>'+
-      '<button class="face j-count" data-a="open" data-v="stale"><span class="num">300</span>'+fan(21)+'<span class="say">old prices</span></button></div>';
+      '<button class="face j-orders" data-a="orders"><span class="num">'+(S.fetch==="running"?clock():S.answer?"12":"\u21bb")+'</span>'+fan(2)+'<span class="say">'+(S.fetch==="running"?"Fetching":S.answer?"new":"last "+S.last)+'</span></button>'+
+      '<button class="face j-box" data-a="open" data-v="box"><span class="num">'+inBox()+'</span>'+fan(9)+'<span class="say">'+soldHere()+' sold</span></button>'+
+      '<button class="face j-count" data-a="open" data-v="jumped"><span class="num">17</span>'+fan(14)+'<span class="say">moved 25%+</span></button>'+
+      '<button class="face j-count" data-a="open" data-v="stale"><span class="num">300</span>'+fan(21)+'<span class="say">90 days unpriced</span></button></div>';
   }
   app.innerHTML='<div class="top" style="height:44px"><div class="title"><b>95</b><span>to price</span></div></div><div class="bench-list"><div class="grid-row lhead">'+COLS+'</div>'+rows+'</div>'+
-    '<section id="choice-bench" class="bench'+(j?' on j-'+j.hue:'')+'" aria-label="Bench"><div class="hero">'+art(c.name)+'<span class="nm">'+c.name+'</span><span class="quiet">'+c.set+' \u00b7 '+c.no+'</span><span class="px"><span class="quiet">'+money(c.today)+'</span><b>'+money(c.sug)+'</b></span></div><div class="stage">'+tabs+inner+'</div></section>'+
+    '<section id="choice-bench" class="bench'+(j?' on j-'+j.hue:'')+'" aria-label="Bench"><div class="hero">'+art(c.name)+'</div><div class="stage">'+tabs+inner+'</div></section>'+
     '<span class="tag" style="top:48px;left:120px">Today: price list</span><span class="tag" style="top:'+(H-benchH-8)+'px;left:12px">New: bench for every job</span>';
 }
 
@@ -711,13 +783,13 @@ function renderBench(app){
 var OPTS=[["around","Around the row"],["bench","Bench below"]];
 function frame(){
   var f=document.getElementById("frame");
-  f.innerHTML='<b>Sample: no card or figure here is real</b><span title="Directed design: finish the page that stands, keep its idea">Directed: finished</span><span class="grp">'+OPTS.filter(function(o){return !hidden[o[0]];}).map(function(o){
+  f.innerHTML='<b>Sample: no card or figure here is real</b><span title="Drawn from the job alone, without reading the app">Blind design 2</span><span class="grp">'+OPTS.filter(function(o){return !hidden[o[0]];}).map(function(o){
     return '<span class="opt"><button data-h="opt" data-v="'+o[0]+'" aria-pressed="'+(S.c===o[0])+'">'+o[1]+'</button><button class="x" data-h="hide" data-v="'+o[0]+'" title="Hide this option" aria-label="Hide '+o[1]+'">\u2715</button></span>';}).join("")+
     '</span><span class="grp">'+STATES.map(function(s){return '<button data-h="state" data-v="'+s+'" aria-pressed="'+(S.s===s)+'">'+s+'</button>';}).join("")+'</span>'+
     '<span class="grp">'+[["no-cols","Columns"],["no-mail","Row answer"],["no-map","Box map"],["no-look","Look"]].map(function(x){var off=document.body.classList.contains(x[0]);return '<span class="opt"><button data-h="part" data-v="'+x[0]+'" aria-pressed="false" title="'+(off?"Show":"Hide")+' this part">'+(off?"<s>"+x[1]+"</s>":x[1]+" \u2715")+'</button></span>';}).join("")+'</span>'+
     '<span class="grp" style="margin-inline-start:auto"><button data-h="theme">'+(S.t==="dark"?"Light":"Dark")+'</button><button data-h="tags" aria-pressed="'+document.body.classList.contains("tags")+'" title="Today: the price list. New: the side job surface."><span class="tagchip">Today / New</span></button></span>';
 }
-var lastShown=null;
+var lastShown=null,lastJob=null;
 function render(){
   document.documentElement.setAttribute("data-theme",S.t);
   var app=document.getElementById("app");
@@ -734,6 +806,9 @@ function render(){
   else if(lastShown&&!S.shown&&S.cur){var t=app.querySelector('.tile[data-v="'+S.cur+'"]');if(t)t.focus({preventScroll:true});}
   else if(btn){var same=app.querySelector('[data-a="'+btn+'"]'+(bv===null?'':'[data-v="'+bv+'"]'));if(same)same.focus({preventScroll:true});}
   lastShown=S.shown;
+  var opened=S.job&&S.job!==lastJob&&!S.question,box=app.querySelector(".hang,.bench.on"),now=document.activeElement;
+  if(opened&&box&&!/INPUT|TEXTAREA/.test(now.tagName)&&!now.classList.contains("tile")){box.setAttribute("tabindex","-1");box.focus({preventScroll:true});}
+  lastJob=S.job;
 }
 
 /* ---------- acts ---------- */
@@ -779,7 +854,7 @@ function act(a,v,el){
   else if(a==="ways")openOrders("ways");
   else if(a==="close")close();
   else if(a==="fetch")fetchRun();
-  else if(a==="stop"){stopTimer();S.fetch="idle";S.answer=S.before||null;if(S.job==="orders"&&!S.answer)leave();}
+  else if(a==="stop"){stopTimer();S.fetch="idle";S.answer=S.before||{kind:"stopped",seen:true};S.view="answer";}
   else if(a==="since")S.since=+v;
   else if(a==="kind")S.kinds[+v]=!S.kinds[+v];
   else if(a==="pasteopen")S.pasteOpen=!S.pasteOpen;
@@ -790,7 +865,7 @@ function act(a,v,el){
   else if(a==="ask-photos")S.question="photos";
   else if(a==="move"){S.question="move";S.dest=v;}
   else if(a==="noask")S.question=null;
-  else if(a==="do-photos"){S.question=null;S.freed=true;}
+  else if(a==="do-photos"){S.question=null;S.freed=gb();}
   else if(a==="do-move"){S.question=null;S.moved[S.sect]=S.dest;S.sect=null;if(Object.keys(S.moved).length===SECTIONS.length)S.empty=true;}
   else if(a==="ask-letgo")S.question="letgo";
   else if(a==="do-letgo"){S.question=null;S.gone=true;}
@@ -803,8 +878,8 @@ function act(a,v,el){
   else if(a==="view"){S.shown=v;S.cur=v;S.reasons=false;if(el&&el.hasAttribute("data-copy"))S.copy=+el.getAttribute("data-copy");}
   else if(a==="unview"){S.shown=null;S.reasons=false;}
   else if(a==="step")step(+v);
-  else if(a==="go"){S.back={sel:S.sel,first:S.first,job:S.job,cur:v};var n=+v;leave();scrollRow(n);S.sel=n;}
-  else if(a==="return"){var b=S.back;if(b){S.sel=b.sel;S.first=b.first;S.back=null;leave();S.job=b.job;S.cur=b.cur;lastShown=b.cur;}}
+  else if(a==="go"){S.back={sel:S.sel,first:S.first,job:S.job,cur:v,shown:S.shown};var n=+v;leave();scrollRow(n);S.sel=n;}
+  else if(a==="return"){var b=S.back;if(b){S.sel=b.sel;S.first=b.first;S.back=null;leave();S.job=b.job;S.cur=b.cur;S.shown=b.shown;}}
   else if(a==="reasons")S.reasons=!S.reasons;
   else if(a==="reason")hold(shownKey(),+v);
   else if(a==="unhold"){delete S.held[shownKey()];S.reasons=false;if(S.job==="hold")leave();}
