@@ -588,10 +588,11 @@ function FailureSpecimens() {
       <Spec name="retry" label="retry: shows that it is trying" says="A failure whose retry press spins when pressed.">
         <Retry title="The server did not answer." code="unreachable" busy={trying} onRetry={() => pulse(setTrying)} />
       </Spec>
-      <Spec name="reload" label="reload: one place, one key" says="The reload press at rest and busy.">
+      <Spec name="reload" label="reload: one place, one key" says="The reload press at rest, busy and queued.">
         <div className="kit-row">
           <ReloadButton busy={reloading} onReload={() => pulse(setReloading)} hotkey={false} />
           <ReloadButton busy onReload={noop} hotkey={false} />
+          <ReloadButton busy="queued" onReload={noop} hotkey={false} />
         </div>
       </Spec>
       <Spec name="failure-notice" label="failure notice: a retry and a refusal" says="A failure that may pass, and one that will not.">
@@ -707,6 +708,9 @@ function HeldSpecimens() {
       <HeldSpec name="held-hide-toggle" label="hide toggle" says="A hide toggle held in hover, then in focus.">
         <HideToggle checked={false} onChange={noop}>
           Hide sold
+        </HideToggle>
+        <HideToggle checked={false} onChange={noop} note="4 ready" block>
+          Not Promo
         </HideToggle>
       </HeldSpec>
       <HeldSpec name="held-section-pick" label="section pick" says="A section list held in hover, then in focus.">
@@ -1547,6 +1551,15 @@ export function Gallery() {
                     none="No choice would settle another card."
                     groups={[{ label: 'Rarity', choices: [{ key: 'promo', label: 'Not Promo', note: '4 ready', onPick: () => undefined }] }]}
                     facts={[{ key: 'epic', lead: 'Rarity', text: 'Not Epic', onRemove: () => undefined }]}
+                  />
+                  <FactFilter
+                    label="Clarify"
+                    ask="What do you know about these cards?"
+                    hint="Each choice rules out listings."
+                    none="No choice would settle another card."
+                    groups={[]}
+                    facts={[]}
+                    disabled
                   />
                 </div>
               </Spec>
