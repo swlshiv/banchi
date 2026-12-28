@@ -62,7 +62,7 @@ Rewritten in place on each run by compliance-check.
 | tool-versions: node | pass | in shape | 22 in .tool-versions, and each setup step matches it | none cited |
 | tool-versions: python | pass | in shape | 3.12 is older than 3.15, with its reason | .tool-versions:3 |
 | facts | in shape | in shape | 0 claim(s) checked in 0 record(s) | none cited |
-| hand | in shape | in shape | child 2ebab04165d2b72c16d782457bc1c5e84be8a7d3, parent c1de89f1b51d925ba5592109f16e4406871b738b | none cited |
+| hand | in shape | in shape | child 47985b188e0cc698e28b7256fb69b3090cc01626, parent c1de89f1b51d925ba5592109f16e4406871b738b; child 2ebab04165d2b72c16d782457bc1c5e84be8a7d3, parent c1de89f1b51d925ba5592109f16e4406871b738b: readme-serves-person, local-rule-checks, tests-first, model-raise, lane-worktrees, main-by-pr, branch-protection, silent-undo, screen-checks, own-checks, test-temp-files, old-pins, ios-by-hand, folder-rules, design-records, cited-id-names, ci-rollup-needs, ci-required-checks, ci-done, ci-fetch-depth, ci-longest-job, ci-queue-narrowing, ci-self-hosted, record-files, records-page, child-prose-ste, ci-action-pins, ci-pipe-exit | none cited |
 | hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-required-checks | pass | in shape | "all-jobs-passed" | ran gh api repos/swlshiv/banchi/rules/branches/main |
