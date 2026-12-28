@@ -3088,6 +3088,14 @@ test('a paste is projected before it is sent, and what was dropped is named', as
   for (const renamed of ['orderNumber', 'createdAt', 'orderDate', 'orderStatus', 'products']) {
     await expect(dropped, 'a field read under another name is not said to be dropped').not.toContainText(renamed)
   }
+
+  /* One field left behind is "It", and two or more are "They". */
+  await page.locator('textarea.orders-paste-box').fill(JSON.stringify({ source: 'TCGplayer', number: 'TCG-3', email: 'ada@example.com', lines: [{ sku: SKU, quantity: 1 }] }))
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  await expect(dropped, 'one dropped field is said in the singular').toContainText('email. It stayed in this browser.')
+  await page.locator('textarea.orders-paste-box').fill(JSON.stringify({ source: 'TCGplayer', number: 'TCG-4', email: 'ada@example.com', shippingAddress: '1 Analytical Way', lines: [{ sku: SKU, quantity: 1 }] }))
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  await expect(dropped, 'control: two dropped fields are said in the plural').toContainText('They stayed in this browser.')
 })
 
 /* The screen refuses an unreadable order itself and never sends it, so only the ledger on screen says
@@ -10393,12 +10401,30 @@ function twoOrderPlan(more: readonly WalkPlanStop[] = []): WalkPlan {
 
 /* The next read either finds the copy gone, so the store may have sold it for this order ("Gone"), or finds it still on
    the shelf under a line that no longer asks for it ("Not needed", which says to put it back). Where the store's answer
-   about the copy fails, neither is known ("Not known") until a later read tells. */
+   about the copy fails, neither is known ("May be sold") until a press on the store notice reads the walk plan again:
+   the copies read alone settles nothing, so the notice stays where only the plan read fails. A buyer of the line, with
+   two buyers walked, reads the chip's word. */
 for (const [left, untold] of [[true, false], [false, false], [true, true], [false, true]] as const) {
-  const also = `${left ? '' : ', and a copy still on the shelf reads Not needed'}${untold ? ', after Not known while the store could not say' : ''}`
+  const also = `${left ? '' : ', and a copy still on the shelf reads Not needed'}${untold ? ', after May be sold while the store could not say' : ''}`
   test(`a Mark Sold that got no answer keeps its row when the next plan no longer lists the copy${also}`, async ({ page }) => {
     let committed = false
     let silent = untold
+    let planDown = false
+    let plans = 0
+    const grace = { key: `TCGplayer:${OTHER_ORDER}`, number: OTHER_ORDER, buyer: 'Grace Hopper', owed: 1 }
+    const graceStop = walkPlanStop({
+      key: 'box/3/section/6',
+      section: 6,
+      order: 4,
+      takes: [walkPlanTake({ sku: '2222222', name: 'Bystander', number_display: '060', for: [grace], copies: [walkPlanCopy({ index: 60, slot: 60, card: 60, label: 'Box 3, Section 6, Card 60', capture_id: 'cap-grace' })] })],
+    })
+    /* Grace owes another card, so her order changes nothing of Volcanion's figures. */
+    const hers = line({ order: grace.number, order_key: grace.key, sku: '2222222', line: { ...line().line, sku: '2222222', name: 'Bystander', number: '060' }, picks: [pick({ index: 60, capture_id: 'cap-grace', card_name: 'Bystander', card_number: '060' })] })
+    const pair = twoOrderBuyer()
+    const three: OrdersPayload = payloadOf(
+      [...pair.orders, order({ key: grace.key, number: grace.number, buyer: grace.buyer, lines: [hers.line], progress: progressOf({ wanted: 1, recorded: 0 }).map((row) => ({ ...row, sku: '2222222' })) })],
+      [...pair.resolution.orders, { key: grace.key, number: grace.number, complete: false, outstanding: 1, lines: [hers] }],
+    )
     const newcomer = walkPlanStop({
       key: 'box/3/section/4',
       section: 4,
@@ -10411,15 +10437,21 @@ for (const [left, untold] of [[true, false], [false, false], [true, true], [fals
     /* The server committed the sale and the answer was lost: the next plan lists no Volcanion, and a card the walk did
        not hold makes the walk take the new plan. */
     await open(page, {
-      orders: twoOrderBuyer(),
-      walkPlan: () => (committed ? walkPlanOf([...twoOrderPlan().stops.slice(1), newcomer]) : twoOrderPlan()),
+      orders: three,
+      walkPlan: () => (committed ? walkPlanOf([...twoOrderPlan([graceStop]).stops.slice(1), newcomer]) : twoOrderPlan([graceStop])),
       inventoryCards: left ? {} : { '3/21': inventoryCard({ cid: 'cap-a' }) },
+    })
+    await page.route(/\/orders\/walk-plan$/, (route) => {
+      plans += 1
+      return planDown ? route.fulfill({ status: 500, body: '' }) : route.fallback()
     })
     await page.route(/\/inventory\/copies$/, (route) => (committed && silent ? route.fulfill({ status: 500, body: '' }) : route.fallback()))
     await page.route(/\/orders\/pull$/, async (route) => {
       committed = true
       await route.abort()
     })
+    await page.getByRole('checkbox', { name: /^Walk Grace/ }).check()
+    await expect(page.locator(`${CURRENT_PICK} .orders-take-names`), 'control: two buyers are walked, so the line names its own').toContainText('Ada')
     await expect(page.locator(CURRENT_PICK), 'control: the walk stands on Volcanion').toContainText('Volcanion')
     await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
     await expect(page.locator('.bn-toast-refusal'), 'control: the lost answer is said').toBeVisible()
@@ -10429,14 +10461,31 @@ for (const [left, untold] of [[true, false], [false, false], [true, true], [fals
     await expect(page.locator(CURRENT_PICK), 'and the card pane does not move to another card').toContainText('Volcanion')
     const row = page.locator('.orders-walk-line').filter({ hasText: 'Volcanion' }).locator('.orders-walk-pick')
     const chip = page.locator(`${CURRENT_PICK} .orders-pick-live`)
+    const buyerCount = page.locator(`${CURRENT_PICK} .orders-take-names .orders-take-n`)
     if (untold) {
-      await expect(row, 'while the store cannot say, the row does not claim to know').toHaveText('Not known')
-      await expect(chip, 'nor does the card head').toHaveText('Not Known')
+      await expect.soft(row, 'while the store cannot say, the row does not claim to know').toHaveText('May be sold')
+      await expect.soft(chip, 'nor does the card head').toHaveText('May Be Sold')
+      await expect.soft(buyerCount, 'nor does the buyer\u2019s count under it').toHaveText('May Be Sold')
+      const note = page.locator('.orders-store-note')
+      const again = note.getByRole('button', { name: 'Try again' })
+      await expect(again, 'control: the store notice offers a press').toBeVisible()
+      /* The copies read succeeds and the plan read does not: nothing is settled, so the press stays. */
       silent = false
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      planDown = true
+      const asked = plans
+      const copiesRead = page.waitForResponse(/\/inventory\/copies$/)
+      await again.click()
+      await copiesRead
+      await expect.configure({ soft: true }).poll(() => plans, { message: 'Try again reads the walk plan too' }).toBeGreaterThan(asked)
+      await afterPaint(page)
+      await expect(again, 'while the walk cannot tell, there is still something to press').toBeVisible()
+      planDown = false
+      await again.click()
     }
     await expect(row, 'the row says whether the copy left').toHaveText(left ? 'Gone' : 'Not needed')
     await expect(chip, 'the card head says the same').toHaveText(left ? 'Gone' : 'Not Needed')
+    await expect.soft(buyerCount, 'the buyer\u2019s count says the same').toHaveText(left ? 'Gone' : 'Not Needed')
+    await expect(page.locator('.orders-store-note'), 'nothing is left to read again').toHaveCount(0)
   })
 }
 
