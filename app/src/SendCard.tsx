@@ -1600,8 +1600,6 @@ const LEFT_WHY: Record<string, string> = {
   not_live: 'no copy is live now',
   adds_copies: 'its new copies carry the price',
   held: 'the card is held, so its copies come off',
-  no_file: 'change it at TCGplayer',
-  no_game: 'change it at TCGplayer',
 }
 
 /** WHAT A RECEIPT HOLDS, for its words (`server/send_routes.py` `_carries`): copies to send, price
@@ -1642,16 +1640,18 @@ function PricesLeft({ notes, ahead = false, cards }: { readonly notes: SendSumma
   const gameless = left.filter((note) => note.why === 'no_game').length
   const label = 'Price Changes Left Out'
   const rows = left.map((note) => {
-    const why = LEFT_WHY[note.why] ?? 'left out'
+    /* A CARD WITH NO FILE TO GO IN SAYS ITS NEW PRICE ALONE: the notice says once where to change it. */
+    const why = note.why === 'no_file' || note.why === 'no_game' ? null : (LEFT_WHY[note.why] ?? 'left out')
     /* THE PRICE THAT DID NOT GO, so he can set it at TCGplayer. */
     const price = note.price || null
     return {
       sku: note.sku,
       name: note.name,
       facts: cards.get(note.sku),
-      figure: price === null ? why : (
+      figure: price === null ? (why ?? undefined) : (
         <>
-          <Money value={Number(price)} />, {why}
+          <Money value={Number(price)} />
+          {why === null ? null : `, ${why}`}
         </>
       ),
     }
@@ -3056,11 +3056,12 @@ export function SendCard({
   /* A SEND THAT ALSO SENDS SOMETHING NAMES WHAT COMES OFF, where its words would end "to TCGplayer". */
   const takeWords =
     heldCopies > 0 ? (
-      <>
+      /* A narrow page draws none of it (`SendCard.css`): the line beside the press says how many come off. */
+      <span className="send-press-takes">
         {', Take '}
         {whole(count(heldCopies, 'Copy', 'Copies'))}
         {' Off'}
-      </>
+      </span>
     ) : null
   /* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313: a press changes what is on the
      screen, never where the rest of it is). Its label named the live copies on two lines at a

@@ -370,14 +370,11 @@
   }
 }
 
-/* WHERE THE DOORS SIT BEHIND MORE (`Pricing.css`) the press is narrow and its longest words take three lines: set close. */
+/* WHERE THE DOORS SIT BEHIND MORE (`Pricing.css`) the press is narrow: its lines are set close, and it leaves the copies
+   that come off to the line beside it. */
 @container bn-page (max-width: 899px) {
   .send-act .send-press.send-press-wide { line-height: var(--bn-lh-tight); }
-  /* Above a phone it holds three lines and the space around them whatever it says, so nothing under it moves when its
-     words change (D313). */
-  @media (min-width: 768px) {
-    .send-act .send-press.send-press-wide { min-height: calc(3lh + var(--bn-2)); }
-  }
+  .send-act .send-press .send-press-takes { display: none; }
 }
 
 /* THE LINE THAT NAMES EVERY PRICE THE PRESS CHANGES: its sentence, its toggle at the end of the same row, and a list that
