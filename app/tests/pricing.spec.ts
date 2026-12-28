@@ -14383,7 +14383,10 @@ for (const [what, says] of [
     await expect(card, 'and no longer says the sign-in has expired').not.toContainText(/has expired/i)
     await card.getByRole('button', { name: /^try again$/i }).click()
     await expect.poll(() => sendPosts(wire).length, { message: 'Try Again sends again' }).toBe(3)
-    expect(sendPosts(wire)[2]?.body, 'with the rows the stopped press held').toEqual(sendPosts(wire)[1]?.body)
+    /* Each press has a number of its own (`press_id`): the stopped one is settled, so this is a new press of the same rows. */
+    const [stopped, again] = [1, 2].map((n) => sendPosts(wire)[n]?.body as { press_id?: string })
+    expect({ ...again, press_id: null }, 'with the rows the stopped press held').toEqual({ ...stopped, press_id: null })
+    expect(again?.press_id, 'under a number of its own').not.toBe(stopped?.press_id)
   })
 }
 
