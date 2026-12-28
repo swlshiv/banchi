@@ -8,7 +8,7 @@ import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { HistoryFloatSpecimen } from './HistoryFloat'
 import {
-  Button, CardThumb, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, HideToggle, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
+  Button, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
   DidYouMean, EmptyFrame, FailureNotice, PageHeader, QueuedMark, QueuedNote, ServerSaid, ShipTo, Skeleton, SkeletonText, UnreadLine,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
