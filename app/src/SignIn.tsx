@@ -45,6 +45,10 @@ const MAC_ONLY = 'Works on the Mac only, where Chrome holds the sign-in.'
 const KEYCHAIN = 'If the Mac asks about Chrome Safe Storage, enter the Mac’s password and choose Allow.'
 const TCGPLAYER = 'https://store.tcgplayer.com/'
 
+export function listingsStoppedSays(code: string | undefined): string | null {
+  return code === undefined ? null : ACT
+}
+
 /** What the sign-in stopped, where the live read is what failed. */
 export const LIVE_STOPPED = 'Banchi could not read what is live'
 
