@@ -2914,11 +2914,12 @@ function GroupConfirm({
                     }
                   />
                 )}
-                {/* The room is there on every cell of a check, so the words under the photographs stand in one line. */}
+                {/* Every cell of a check holds room for a pill of one line. A taller pill makes its own cell's room,
+                    so a left-out copy keeps its pill unseen and nothing moves. */}
                 {!clarified ? null : (
                   <span className="review-group-dear">
-                    {!dear || out ? null : figure === null ? (
-                      <Pill tone="warn" size="sm" icon="alert" title="A listing ruled out for this copy has no market price">
+                    {!dear ? null : figure === null ? (
+                      <Pill tone="warn" size="sm" icon="alert" className={out ? 'bn-unseen' : ''} title="A listing ruled out for this copy has no market price">
                         Ruled out, no price
                       </Pill>
                     ) : (
@@ -2926,6 +2927,7 @@ function GroupConfirm({
                         tone="warn"
                         size="sm"
                         icon="alert"
+                        className={out ? 'bn-unseen' : ''}
                         title={
                           lost === UNPRICED
                             ? 'The dearest priced listing ruled out for this copy. Another has no market price'
@@ -2946,7 +2948,8 @@ function GroupConfirm({
                     size="sm"
                     aria-pressed={out}
                     onClick={(event) => {
-                      onLeaveOut(row.entry.position)
+                      /* A double press is one press: its second click would put the copy back. */
+                      if (event.detail < 2) onLeaveOut(row.entry.position)
                       /* A pointer press leaves no focus here: the next Enter is the answer's, not a second press that
                          puts the copy back. A keyboard press keeps its place. */
                       if (event.detail > 0) event.currentTarget.blur()
