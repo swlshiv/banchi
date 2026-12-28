@@ -2106,13 +2106,14 @@ def check_print_settles_an_asked_card(checks: Checks) -> None:
             checks.equal([_reason(k) for k in settled], [None] * 4, "and the send asks no disputed-name question")
 
     with isolated_home():  # a run that no join has read: the send's own resolve settles it
-        export = _riftbound_export()
         free = _printable()
         with _printed({free: ([_code_line(MIRROR)], BOX)}):
             _press([free], {}, _paid(STRIKE), picks={free: _picks(MIRROR)})
+            export = _riftbound_export()  # after the press, so no join has bound the card
             from cli import runs
 
             directory = runs.latest().directory
+            checks.equal(Store().read().inventory.cards[free].sku, None, "(precondition) the card is not bound before the send")
             filed = _send(directory, "--export", str(export))
         checks.equal((filed.get(MIRROR[2]), _reason(free)), (1, None),
                      "a send of a run never joined lists the printed card and asks nothing")
@@ -2126,10 +2127,10 @@ def check_print_never_settles_past_its_limits(checks: Checks) -> None:
     with isolated_home():
         export = _riftbound_export()
         control, code, number, two_codes, two_numbers, sideways, blur, nameless, twin = (_printable() for _ in range(9))
-        unhinted = _shoot({}, hint="Unleashed", game="riftbound", size=PRINT_SIZE)
-        reclaimed, noted, under_name = _printable(), _printable(), _printable()
-        corrections = {unhinted: {"set_hint": ""}, reclaimed: {"rarity_claim": ["Epic"]}, noted: {"note": "a bent corner"}}
-        keys = [control, code, number, two_codes, two_numbers, sideways, blur, nameless, twin, under_name, *corrections]
+        # Hinted to another set than it prints, so it still waits, with no listing, when he clears the hint.
+        unhinted = _shoot({}, hint="Vendetta", game="riftbound", size=PRINT_SIZE)
+        under_name = _printable()
+        keys = [control, code, number, two_codes, two_numbers, sideways, blur, nameless, twin, under_name, unhinted]
         good = _code_line(RUNE)
         promo = ("Calm Rune", "R02b")  # also sold as a promo, under the same number
         reads = {
@@ -2144,23 +2145,23 @@ def check_print_never_settles_past_its_limits(checks: Checks) -> None:
             twin: ([_code_line(promo)], BOX),
             # The one name that agrees stands below the number, where the card underneath lies.
             under_name: ([good, _line(RUNE[0], 0.15)], BOX),
-            **{k: ([good], BOX) for k in corrections},
+            unhinted: ([good], BOX),
         }
         picks = {k: _picks(RUNE, of="Vendetta") for k in keys}
         picks[nameless] = picks[under_name] = _picks(STRIKE)
         picks[twin] = _picks(promo)
         with _printed(reads):
             _press(keys, {}, _paid(RUNE), picks=picks, paid_by={twin: _paid(promo)})
-            for key, claim in corrections.items():  # corrected on the screen, after the print was read
-                box, index = map(int, key.split("/"))
-                capture_server.do_put_card(box, index, dict(claim, cid=cid_at(box, index)))
+            _join_latest_run(export)  # asks him about the hinted card
+            waiting = (_reason(unhinted), Store().read().inventory.cards[unhinted].sku)
+            _correct(unhinted, set_hint="")  # corrected on the screen, after the print was read
             _join_latest_run(export)
             _refresh(export, write=True)
 
+        checks.equal(waiting, (routing.PRINT_DISAGREES, None),
+                     "(precondition) the hinted card waits with no listing when the hint is cleared")
         checks.equal(Store().read().inventory.cards[unhinted].set_hint or None, None, "(precondition) the set hint was cleared")
         checks.equal(_reason(unhinted), SET_AMBIGUOUS, "a card whose set hint he cleared is still asked")
-        checks.equal(_reason(reclaimed), SET_AMBIGUOUS, "a card whose rarity claim he corrected is still asked")
-        checks.equal(_reason(noted), None, "(control) a note is no claim: the print still settles the card")
         checks.equal(_reason(control), None, "(control) the same card with a clear print is settled")
         for key, label in (
             (code, "a code that is no set's"),
@@ -2181,6 +2182,22 @@ def check_print_never_settles_past_its_limits(checks: Checks) -> None:
                                               "capture_id": f"adopt-{next(_N)}", "cid": cid_at(box, index)})
         checks.equal(Store().read().inventory.cards[twin].read_print, None,
                      "a reshoot drops the old photograph's print")
+
+    with isolated_home():  # corrected before any join: there is no listing to take off, only the history
+        reclaimed, noted = _printable(), _printable()
+        corrections = {reclaimed: {"rarity_claim": ["Epic"]}, noted: {"note": "a bent corner"}}
+        with _printed({k: ([good], BOX) for k in corrections}):
+            _press(list(corrections), {}, _paid(RUNE), picks={k: _picks(RUNE, of="Vendetta") for k in corrections})
+            export = _riftbound_export()  # the export arrives after the press
+            unbound = [Store().read().inventory.cards[k].sku for k in corrections]
+            for key, claim in corrections.items():
+                _correct(key, **claim)
+            _join_latest_run(export)
+            _refresh(export, write=True)
+
+        checks.equal(unbound, [None, None], "(precondition) neither card has a listing when he corrects it")
+        checks.equal(_reason(reclaimed), SET_AMBIGUOUS, "a card whose rarity claim he corrected is still asked")
+        checks.equal(_reason(noted), None, "(control) a note is no claim: the print still settles the card")
 
 
 def check_print_outside_the_top_card_is_not_read(checks: Checks) -> None:
