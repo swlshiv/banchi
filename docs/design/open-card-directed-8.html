@@ -78,7 +78,7 @@ kbd{font:600 13px/1 var(--bn-font-mono);color:var(--bn-ink-3);min-width:20px;hei
 :root[data-theme=dark] .pill{background:var(--bn-surface-3)}
 
 /* ---- the shell ---- */
-.app{position:relative;display:grid;grid-template-columns:64px clamp(272px,19.5vw,300px) minmax(0,1fr);height:100vh;min-height:760px}
+.app{position:relative;display:grid;grid-template-columns:64px clamp(300px,21vw,324px) minmax(0,1fr);height:100vh;min-height:760px}
 .rail{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 8px 8px;background:var(--bn-surface);border-right:1px solid var(--bn-line);z-index:5}
 :root[data-theme=dark] .rail{background:var(--bn-surface-2)}
 .rail .mark{width:34px;height:40px;fill:var(--bn-ink);margin-bottom:12px;flex:none}
@@ -102,21 +102,24 @@ kbd{font:600 13px/1 var(--bn-font-mono);color:var(--bn-ink-3);min-width:20px;hei
 .find .ic{color:var(--bn-ink-4);width:16px;height:16px}
 .find input{flex:1;min-width:0;outline:0;font-size:15px}
 .find input::placeholder{color:var(--bn-ink-3)}
-.cols,.row{display:grid;grid-template-columns:29px minmax(0,1fr) 48px 28px;column-gap:8px;align-items:center;padding:0 8px}
+.cols,.row{display:grid;grid-template-columns:29px minmax(0,1fr) 42px 28px;column-gap:4px;align-items:center;padding:0 4px}
 .cols{margin:8px 4px 0;height:28px;border-bottom:1px solid var(--bn-line);flex:none}
 .cols button{font-size:13px;color:var(--bn-ink-3);white-space:nowrap;justify-self:end}
 .cols button:first-child{grid-column:1/3;justify-self:start}
 .cols button[aria-pressed=true]{color:var(--bn-accent);font-weight:600}
-.rows{flex:1;min-height:0;overflow:auto;padding:4px 4px 0;scrollbar-width:none}
+.pin{flex:none;margin:4px 4px 0;padding-bottom:4px;border-bottom:1px solid var(--bn-line)}
+.pin:empty{display:none}
+.rows{flex:1;min-height:0;overflow:auto;padding:0 4px;margin-top:4px;scrollbar-width:none}
 .row{width:100%;height:52px;border-radius:var(--bn-r);text-align:left;position:relative}
 .row:hover{background:var(--bn-hover)}
-.row[aria-selected=true]{background:var(--bn-accent-tint)}
+.row[aria-selected=true]{background:var(--bn-accent-tint);box-shadow:inset 0 0 0 1.5px var(--bn-accent)}
 .row.cur{box-shadow:inset 0 0 0 1.5px var(--bn-ink-4)}
 .th{width:29px;height:41px;display:block}
 .th img{width:100%;height:100%;object-fit:contain;display:block;border-radius:2px}
-.rn{font-size:14px;font-weight:600;line-height:1.2;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.rn.two{display:block}
-.rn small{display:block;font-size:13px;font-weight:400;color:var(--bn-ink-3);white-space:nowrap}
+.rn{font-size:14px;font-weight:600;line-height:18px;min-width:0;display:block;white-space:nowrap}
+.rn b,.rn small{display:block;overflow:hidden;text-overflow:ellipsis}
+.rn b{font-weight:600}
+.rn small{font-size:13px;line-height:16px;font-weight:400;color:var(--bn-ink-3)}
 .rn mark{background:none;color:var(--bn-accent);font-weight:700}
 .row .m{font:600 13px var(--bn-font-mono);text-align:right;color:var(--bn-money);letter-spacing:-.04em}
 .row .h{font:800 17px var(--bn-font-display);text-align:right}
@@ -132,232 +135,205 @@ kbd{font:600 13px/1 var(--bn-font-mono);color:var(--bn-ink-3);min-width:20px;hei
 .tree li b{font:800 16px var(--bn-font-display)}
 
 /* ---- the work: head, then the card beside its copies ---- */
-.priced .sec.lone{flex-basis:124px}
-.stage{position:relative;display:flex;flex-direction:column;gap:var(--out);min-width:0;min-height:0;padding:12px var(--out) var(--out)}
-.head{flex:none;height:60px;display:flex;align-items:flex-start;gap:var(--out);position:relative;z-index:3}
-.ident{min-width:0;flex:0 1 auto;display:flex;flex-direction:column;justify-content:center;height:60px;margin-right:auto}
-.ident h2{font-size:30px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.meta{display:flex;gap:8px;align-items:center;margin-top:4px;font-size:14px;color:var(--bn-ink-2);white-space:nowrap}
-.price{height:60px;display:flex;align-items:center;gap:16px;padding:0 12px 0 16px;border-radius:var(--bn-r-lg);background:var(--bn-surface);box-shadow:var(--bn-shadow-1);border:1.5px solid transparent;text-align:left;flex:none}
-.price:hover{border-color:var(--bn-accent)}
-.price .now b{display:block;font-size:30px;line-height:1}
-.price .now span{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--bn-ink-3);margin-top:4px;white-space:nowrap}
-.chg{display:grid;grid-template-columns:auto auto;column-gap:8px;row-gap:4px;align-items:baseline;font-size:13px;color:var(--bn-ink-2);white-space:nowrap}
-.chg b{font:700 15px var(--bn-font-mono);color:var(--bn-ink);justify-self:end;letter-spacing:-.04em}
-.price>.ic{color:var(--bn-accent);width:20px;height:20px}
-.price[aria-expanded=true]{border-color:var(--bn-accent);border-bottom-color:transparent;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;height:calc(60px + var(--out) + 2px);margin-bottom:calc(-1*var(--out) - 2px);padding-bottom:var(--out);box-shadow:none;position:relative;z-index:4}
-.price[aria-expanded=true]>.ic{transform:rotate(180deg)}
-.asks{height:60px;display:grid;grid-template-columns:auto auto;align-content:center;column-gap:12px;row-gap:6px;align-items:baseline;font-size:13px;color:var(--bn-ink-3);white-space:nowrap;flex:none;justify-content:end}
-.asks b{font:700 16px var(--bn-font-mono);color:var(--bn-money);text-align:right;letter-spacing:-.04em}
+.stage{--cardw:148px;position:relative;display:flex;flex-direction:column;gap:var(--out);min-width:0;min-height:0;padding:12px var(--out) var(--out)}
 
-/* ---- price over time: opens at the price, joined to it, and pushes the copies down ---- */
-.history{flex:none;height:172px;background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-radius:var(--bn-r-lg);padding:8px 16px 6px;display:flex;gap:var(--out);position:relative;z-index:2}
-.hplot{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
-.hhead{display:flex;gap:16px;align-items:baseline;font-size:13px;color:var(--bn-ink-3);white-space:nowrap;height:20px}
-.hhead h3{font-size:16px;color:var(--bn-ink)}
-.hhead b{font:700 14px var(--bn-font-mono);color:var(--bn-ink);margin-left:4px;letter-spacing:-.04em}
-.read{margin-left:auto;display:flex;gap:12px}
-.plot{flex:1;min-height:0;position:relative}
+/* the head: the name, then the price. The price's history is the same block grown taller */
+.head{flex:none;display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);column-gap:var(--out);align-items:start}
+.ident{min-width:0;height:76px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.ident h2{font-size:30px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--bn-ink-2);white-space:nowrap;height:20px}
+.asks{display:flex;gap:16px;align-items:baseline;font-size:13px;color:var(--bn-ink-3);white-space:nowrap;height:20px}
+.asks b{font:700 16px var(--bn-font-mono);color:var(--bn-money);margin-left:6px;letter-spacing:-.04em}
+.price{height:76px;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"now chg plot chev";column-gap:20px;align-items:center;padding:0 8px 0 16px;border-radius:var(--bn-r-lg);background:var(--bn-surface);box-shadow:var(--bn-shadow-1);border:1.5px solid transparent;cursor:pointer;min-width:0}
+.price:hover{border-color:var(--bn-accent)}
+.price.flat{justify-self:start;grid-template-columns:auto;grid-template-areas:"now";padding:0 16px;cursor:default}
+.price.flat:hover{border-color:transparent}
+.pnow{grid-area:now;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left}
+.pnow b{font-size:32px;line-height:1}
+.pnow span{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--bn-ink-3);white-space:nowrap}
+.flat .pnow{cursor:default}
+.chg{grid-area:chg;display:grid;grid-template-columns:auto auto;column-gap:8px;row-gap:4px;align-items:baseline;font-size:13px;color:var(--bn-ink-2);white-space:nowrap}
+.chg b{font:700 15px var(--bn-font-mono);color:var(--bn-ink);justify-self:end;letter-spacing:-.04em}
+.plot{grid-area:plot;min-width:0;height:56px;align-self:center;position:relative}
 .plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.sales{width:272px;flex:none;display:flex;flex-direction:column;justify-content:space-between;border-left:1px solid var(--bn-line);padding-left:var(--out)}
-.sales table{width:100%;border-collapse:collapse}
-.sales th{font-size:13px;font-weight:400;color:var(--bn-ink-3);text-align:right;padding:0;height:20px;vertical-align:middle}
-.sales th:first-child{text-align:left;font-weight:700;color:var(--bn-ink)}
-.sales td{text-align:right;height:22px;font:700 14px var(--bn-font-mono);letter-spacing:-.04em;border-top:1px solid var(--bn-line)}
-.sales td:first-child{text-align:left;font:600 13px var(--bn-font-ui);letter-spacing:0;color:var(--bn-ink-2)}
+.pchev{grid-area:chev;width:32px;height:32px;display:grid;place-items:center;border-radius:var(--bn-r);align-self:center}
+.pchev .ic{color:var(--bn-accent);width:20px;height:20px}
+.price.open{height:128px;cursor:default;border-color:var(--bn-accent);grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto 1fr;grid-template-areas:"now plot sales" "chg plot sales";column-gap:14px;padding:8px 36px 8px 14px;position:relative}
+.price.open .pnow{cursor:pointer;align-self:start}
+.price.open .chg{align-self:end;row-gap:2px}
+.price.open .plot{height:auto;align-self:stretch}
+.price.open .pchev{position:absolute;right:2px;top:4px}
+.price.open .pchev .ic{transform:rotate(180deg)}
+.sales{grid-area:sales;border-collapse:collapse;align-self:center;border-left:1px solid var(--bn-line)}
+.sales th{font-size:13px;font-weight:400;color:var(--bn-ink-3);text-align:right;padding:0 0 0 10px;height:18px;line-height:18px;white-space:nowrap}
+.sales th:first-child{text-align:left;font-weight:700;color:var(--bn-ink);padding-left:12px}
+.sales td:first-child{padding-left:12px}
+.sales th:first-child i{display:inline-block;width:8px;height:8px;background:var(--bn-ink);transform:rotate(45deg);margin-right:7px}
+.sales td{text-align:right;height:20px;padding:0 0 0 10px;font:700 14px/20px var(--bn-font-mono);letter-spacing:-.04em;border-top:1px solid var(--bn-line)}
+.sales td:first-child{text-align:left;font:600 13px/20px var(--bn-font-ui);letter-spacing:0;color:var(--bn-ink-2)}
 .sales td.got{color:var(--bn-money)}
 .sales td.mk{color:var(--bn-ink-3)}
-.legend{display:flex;flex-wrap:wrap;gap:0 12px;font-size:13px;color:var(--bn-ink-3);white-space:nowrap}
-.legend span{display:inline-flex;gap:6px;align-items:center}
-.legend i{width:14px;height:0;border-top:2.5px solid var(--bn-money)}
-.legend i.lh{height:10px;border:0;background:color-mix(in srgb,var(--bn-money) 22%,transparent);border-radius:2px}
-.legend i.sale{width:9px;height:9px;border:0;background:var(--bn-ink);transform:rotate(45deg)}
-.legend i.ask{border-top:2px dashed var(--bn-live)}
-.legend i.vol{width:4px;height:11px;border:0;background:var(--bn-ink-4)}
+.read{position:absolute;left:34px;top:-2px;display:none;gap:10px;font-size:13px;color:var(--bn-ink-3);white-space:nowrap;background:var(--bn-surface);box-shadow:var(--bn-shadow-2);border-radius:var(--bn-r-sm);padding:2px 8px;pointer-events:none;z-index:2}
+.read b{font:700 14px var(--bn-font-mono);color:var(--bn-ink);margin-left:4px;letter-spacing:-.04em}
+.plot:hover .read{display:flex}
 svg.ch text{font:400 13px var(--bn-font-ui);fill:var(--bn-ink-3)}
-svg.ch text.s{font:700 13px var(--bn-font-mono);fill:var(--bn-ink);paint-order:stroke;stroke:var(--bn-surface);stroke-width:4px;letter-spacing:-.04em}
 svg.ch text.y{fill:var(--bn-live)}
 svg.ch .mk{fill:none;stroke:var(--bn-money);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-svg.ch .lh{fill:var(--bn-money);opacity:.14}
+svg.ch .lh{fill:var(--bn-money);opacity:.22}
 svg.ch .grid{stroke:var(--bn-line)}
 svg.ch .yours{stroke:var(--bn-live);stroke-width:1.5;stroke-dasharray:5 4}
-svg.ch .sale{fill:var(--bn-ink);stroke:var(--bn-surface);stroke-width:2}
+svg.ch .sale{fill:var(--bn-ink);stroke:var(--bn-surface);stroke-width:1.5}
 svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .plot:hover svg.ch .cross{opacity:1}
-svg.ch .vol{fill:var(--bn-ink-4);opacity:.45}
 
 /* ---- the card beside its copies ---- */
-.open{flex:1;min-height:0;display:grid;grid-template-columns:196px minmax(0,1fr);grid-template-rows:minmax(0,1fr);column-gap:var(--out)}
-.side{display:flex;flex-direction:column;min-width:0;min-height:0;gap:var(--out)}
-.big{width:196px;aspect-ratio:330/461;display:block;cursor:zoom-in;flex:none;position:relative}
-.big img{width:100%;height:100%;object-fit:contain;display:block;border-radius:4.6% / 3.3%;box-shadow:var(--bn-shadow-2)}
-.big span{position:absolute;left:8px;right:8px;bottom:8px;background:var(--bn-surface);border-radius:var(--bn-r-sm);box-shadow:var(--bn-shadow-2);padding:4px 8px;font-size:13px;font-weight:700;text-align:center;line-height:1.3}
+.open{flex:1;min-height:0;display:grid;grid-template-columns:var(--cardw) minmax(0,1fr);grid-template-rows:minmax(0,1fr);column-gap:var(--out)}
+.side{display:flex;flex-direction:column;min-width:0;min-height:0}
+.big{width:var(--cardw);aspect-ratio:330/461;display:block;cursor:zoom-in;flex:none;border-radius:4.6% / 3.3%}
+.big img{width:100%;height:100%;object-fit:contain;display:block;border-radius:inherit;box-shadow:var(--bn-shadow-2)}
+.cap{height:28px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:700;white-space:nowrap;flex:none}
+.cap.idle{font-weight:400;color:var(--bn-ink-3)}
 .counts{display:flex;flex-direction:column}
 .counts>*{display:flex;justify-content:space-between;align-items:baseline;height:32px;border-bottom:1px solid var(--bn-line);font-size:14px;color:var(--bn-ink-2);width:100%;text-align:left}
 .counts b{font:800 22px var(--bn-font-display);color:var(--bn-ink);letter-spacing:-.02em}
 .counts .live span::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--bn-live);margin-right:8px;vertical-align:1px}
 .counts .over b{color:var(--bn-warn)}
-.sidelinks{display:flex;flex-direction:column;align-items:flex-start;gap:var(--in);margin-top:calc(-1*var(--in))}
+.sidelinks{display:flex;flex-direction:column;align-items:flex-start;gap:var(--in);margin-top:var(--in)}
 .sidelinks .btn{margin-left:-8px;height:28px}
-.details{display:flex;flex-direction:column;gap:var(--in)}
-.keys{margin-top:auto;display:grid;grid-template-columns:auto 1fr;gap:6px 8px;align-items:center;font-size:13px;color:var(--bn-ink-3)}
-.keys span:nth-child(odd){display:flex;gap:2px}
+.stepkeys{display:flex;align-items:center;gap:4px;height:28px;font-size:13px;color:var(--bn-ink-2);white-space:nowrap}
+.details{margin-top:var(--in)}
 
-/* ---- copies as lanes, grouped by section ---- */
+/* ---- the copies: rows of section blocks, one lane form for every copy ---- */
 .copies{display:flex;flex-direction:column;gap:var(--out);min-width:0;min-height:0}
-.sec{display:grid;grid-template-columns:112px minmax(0,1fr);background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1);min-height:0;flex:var(--w,1) 1 0}
-.sec.lone{flex:0 0 176px}
-.spine{display:flex;flex-direction:column;align-items:flex-start;padding:10px 8px 10px 12px;border-right:1px solid var(--bn-line);min-width:0}
+.lrow{flex:1 1 0;min-height:0;max-height:calc(var(--pw,96px)*461/330 + 320px);display:grid;column-gap:var(--out)}
+.sec{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1)}
+.bhead{display:flex;align-items:baseline;gap:8px;height:36px;padding:0 10px;border-bottom:1px solid var(--bn-line);white-space:nowrap;flex:none;min-width:0;overflow:hidden}
+.bhead>*{align-self:center}
 .boxname{display:inline-flex;align-items:center;gap:2px;font:800 18px/1.2 var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap;border-radius:var(--bn-r-sm);margin-left:-4px;padding:2px 4px}
 .boxname .ic{width:16px;height:16px;color:var(--bn-accent)}
 .boxname:hover{background:var(--bn-accent-tint)}
-.spine .sn{font-size:18px;color:var(--bn-ink-2);margin-top:4px;white-space:nowrap}
-.spine small{font-size:13px;color:var(--bn-ink-3);margin-top:auto;white-space:nowrap}
-.lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);min-width:0;min-height:0}
-.lane{position:relative;min-width:0;min-height:0;container-type:size}
-.lane:nth-child(3n+2),.lane:nth-child(3n){border-left:1px solid var(--bn-line)}
-.lane:nth-child(n+4){border-top:1px solid var(--bn-line)}
-.lane>.in{position:absolute;inset:6px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"num num" "pair pair" "acts acts";row-gap:var(--in)}
-.sell,.acts .btn{height:32px}
+.bhead .sn{font-size:18px;color:var(--bn-ink-2)}
+.bhead small{font-size:13px;color:var(--bn-ink-3);margin-left:auto}
+.lanes{flex:1;min-height:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.lane{position:relative;min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);row-gap:6px;padding:6px 4px 8px}
+.lane+.lane{border-left:1px solid var(--bn-line)}
 .lane.hand{background:var(--bn-accent-tint)}
 .lane.hand::after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--bn-accent);border-radius:var(--bn-r);pointer-events:none}
-.num{grid-area:num;display:flex;align-items:baseline;gap:8px;height:44px;min-width:0;white-space:nowrap}
+.num{display:flex;align-items:baseline;gap:8px;height:52px;min-width:0;white-space:nowrap;padding:0 4px}
 .num .lab{font-size:18px;color:var(--bn-ink-2)}
-.num b{font:800 52px/44px var(--bn-font-display);letter-spacing:-.04em}
+.num b{font:800 56px/52px var(--bn-font-display);letter-spacing:-.045em}
+.num .sold{font:800 38px/52px var(--bn-font-display);letter-spacing:-.03em}
+.num .wascard{font-size:18px;color:var(--bn-ink-2)}
+.num .sold.moved{font-size:32px}
+.dest{display:flex;flex-direction:column;align-self:center;min-width:0;font-size:13px;line-height:16px;color:var(--bn-ink-2)}
+.dest b{font:700 14px/16px var(--bn-font-ui);letter-spacing:0;color:var(--bn-ink);overflow:hidden;text-overflow:ellipsis}
 .was{font-size:14px;font-weight:700;color:var(--bn-warn);background:var(--bn-warn-tint);border-radius:var(--bn-r-sm);padding:2px 6px;align-self:center;white-space:nowrap}
-.ruler{flex:1;min-width:0;margin:0 2px 0 6px;align-self:center;position:relative;height:16px}
+.ruler{flex:1;min-width:0;margin-left:4px;align-self:center;position:relative;height:16px}
 .ruler::before{content:'';position:absolute;left:0;right:0;top:6px;height:4px;border-radius:2px;background:var(--bn-line-strong)}
 .ruler i{position:absolute;top:0;width:4px;height:16px;border-radius:2px;background:var(--bn-ink);transform:translateX(-50%)}
-.ruler span{position:absolute;top:17px;font-size:13px;line-height:13px;color:var(--bn-ink-3)}
+.ruler span{position:absolute;top:18px;font-size:13px;line-height:13px;color:var(--bn-ink-3)}
 .ruler span:nth-of-type(1){left:0}.ruler span:nth-of-type(2){right:0}
-.pair{grid-area:pair;display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr);grid-template-rows:minmax(0,1fr) 54px;row-gap:4px;min-height:0}
-.ph{container-type:size;display:flex;align-items:center;min-width:0;min-height:0}
+.body{display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:0;min-width:0}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr);align-items:center;flex:none}
+.ph{display:flex;align-items:center;min-width:0}
 .ph.b{justify-content:flex-end}
-.ph>*{width:min(100cqw, calc(100cqh * 330 / 461));aspect-ratio:330/461;display:block;border-radius:4.6% / 3.3%;cursor:zoom-in;flex:none}
+.ph>*{width:var(--pw,88px);aspect-ratio:330/461;display:block;border-radius:4.6% / 3.3%;cursor:zoom-in;flex:none}
 .ph img{width:100%;height:100%;object-fit:contain;display:block;border-radius:inherit;box-shadow:var(--bn-shadow-2)}
 .ph .edge{border:1.5px dashed var(--bn-line-strong);display:grid;place-items:center;text-align:center;font-size:13px;line-height:1.3;color:var(--bn-ink-3);cursor:default}
-.mid{display:grid;place-items:center;min-width:0}
-.mid svg{width:24px;height:29px;fill:var(--bn-ink-2)}
+.mid{display:grid;place-items:center;min-width:0;align-self:stretch}
+.mid svg{width:11px;height:16px;fill:var(--bn-ink-2)}
 .lane.hand .mid svg{fill:var(--bn-accent)}
-.nm{min-width:0;text-align:center;line-height:20px;align-self:start}
-.nm b{display:block;font-size:17px;font-weight:700;line-height:20px;text-wrap:balance}
-.nm span{display:block;font-size:13px;line-height:16px;color:var(--bn-ink-2);text-wrap:balance}
-.nm.b{grid-column:1;grid-row:2;text-align:right}
-.nm.f{grid-column:3;grid-row:2;text-align:left}
-.pair .nm span{margin-top:1px}
+/* the two names: the back one first and from the left, the front one after it and from the right. One part, in lanes and rows */
+.names{display:flex;flex-direction:column;min-width:0;padding:0 6px;height:68px;flex:none}
+.nm{min-width:0;min-height:19px;display:flex;flex-direction:column;position:relative;white-space:nowrap}
+.nm.f{align-items:flex-end;text-align:right}
+.nm b{font-size:16px;font-weight:700;line-height:19px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.nm span{font-size:13px;line-height:15px;color:var(--bn-ink-2);max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .nm .away{font-weight:700;color:var(--bn-ink)}
-.acts{grid-area:acts;display:flex;align-items:center;gap:4px;min-width:0}
-.acts .spacer{margin-left:auto}
-.sell{min-width:64px;padding:0 8px 0 12px}
+.acts{display:flex;align-items:center;gap:4px;min-width:0;height:32px}
+.words{display:flex;margin-left:auto}
+.words .btn{height:32px;padding:0 7px}
+/* a copy picked by J or K shows the keys of its two words */
+.words .btn kbd{margin-left:-3px}
+.words.keys .btn{padding:0 3px}
+.sell{height:32px;min-width:36px;padding:0;width:36px}
+.sell:has(kbd){width:auto;padding:0 6px 0 9px;gap:6px}
 .sell .ic{width:20px;height:20px}
-.undo{flex:none}
+.undo{height:32px;flex:none}
 .searching .sell kbd{display:none}
-/* the sold lane closes up: the two neighbors now touch in the box, so they slide together */
-.lane.sold .pair{grid-template-columns:minmax(0,1fr) 8px minmax(0,1fr)}
-.lane.sold .mid::before{content:'';height:100%;border-left:2px dashed var(--bn-accent)}
+/* a copy that left closes up: the two neighbors now touch in the box, so they slide together at a dashed seam */
+.gone .pair{grid-template-columns:minmax(0,1fr) 8px minmax(0,1fr)}
+.lane.gone .mid::before{content:'';height:100%;border-left:2px dashed var(--bn-accent)}
 .lane.fresh .pair{animation:close var(--bn-t-layout) var(--bn-ease) backwards}
-@keyframes close{from{grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr)}}
-.num .sold{font:800 34px/44px var(--bn-font-display)}
-.num .wascard{font-size:18px;color:var(--bn-ink-2)}
+@keyframes close{from{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr)}}
+.lane .pair{padding:0}
 
-/* a lane with little height (price history open): the acts move up beside the number */
-@container (max-height: 252px){
-  .lane>.in{grid-template-rows:auto minmax(0,1fr);grid-template-areas:"num acts" "pair pair";align-content:stretch}
-  .num .ruler{display:none}
-  .num{gap:6px;height:40px}
-  .num b{font-size:40px;line-height:40px}
-  .num .sold{font-size:28px;line-height:40px}
-  .was{font-size:13px;padding:1px 4px}
-  .acts{gap:2px}
-  .acts .spacer{display:none}
-  .acts .words{display:flex;flex-direction:column}
-  .acts .words{align-items:stretch}
-  .acts .words .btn{height:20px;padding:0 4px;justify-content:flex-start}
-  .sell{min-width:0;height:36px}
-}
-.words{display:flex;gap:4px}
-.acts>.words{margin-left:auto}
+/* ---- Move and Retire answer under the photos, never over them ---- */
+.choose{position:absolute;left:4px;right:4px;bottom:4px;z-index:3;background:var(--bn-surface);border-radius:var(--bn-r);box-shadow:var(--bn-shadow-3);padding:4px 6px 6px;display:flex;flex-direction:column;gap:4px}
+.choose header{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px;white-space:nowrap;height:24px}
+.choose header .btn{height:22px;padding:0 4px;gap:6px}
+.choose .opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.choose .opts .btn{height:28px;padding:0 4px}
 
-/* a section of one copy: the same parts laid across, number and press in the first column */
-.sec.lone .lane>.in{grid-template-columns:calc(100cqw / 3 - 20px) minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"num pair" "acts pair";column-gap:0;row-gap:12px;inset:8px 12px}
-.sec.lone .lane{grid-column:1/-1}
-.sec.lone .num{height:44px;padding-right:24px;align-self:end}
-.sec.lone .num .ruler{display:block}
-.sec.lone .num b{font-size:52px;line-height:44px}
-.sec.lone .acts{padding-right:24px;align-self:start}
-.sec.lone .acts .words{flex-direction:row}
-.sec.lone .acts .words .btn{height:36px;padding:0 8px}
-.sec.lone .pair{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) 108px 28px 108px minmax(0,1fr);column-gap:8px;align-self:stretch;grid-row:1/3}
-.sec.lone.sold1 .pair,.sec.lone .lane.sold .pair{grid-template-columns:minmax(0,1fr) 108px 8px 108px minmax(0,1fr)}
-.sec.lone .lane.fresh .pair{animation-name:close1}
-@keyframes close1{from{grid-template-columns:minmax(0,1fr) 108px 40px 108px minmax(0,1fr)}}
-.sec.lone .nm{grid-row:1;align-self:center}
-.sec.lone .nm.b{grid-column:1}.sec.lone .ph.b{grid-column:2;grid-row:1}.sec.lone .mid{grid-column:3;grid-row:1}.sec.lone .ph.f{grid-column:4;grid-row:1}.sec.lone .nm.f{grid-column:5}
-
-/* ---- Move and Retire answer inside the lane ---- */
-.choose{position:absolute;inset:4px;z-index:3;background:var(--bn-surface);border-radius:var(--bn-r);box-shadow:var(--bn-shadow-3);padding:8px;display:flex;flex-direction:column;gap:var(--in)}
-.choose header{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px}
-.choose .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:4px;overflow:auto;min-height:0}
-.lanes>.lane>.choose{top:auto}
-.sec.lone .lanes>.lane>.choose{top:4px}
-.sec.lone .choose .opts{grid-template-columns:repeat(6,minmax(0,1fr))}
-.choose .opts .btn{height:32px;padding:0 8px}
-
-/* ---- many copies: one row a copy, two columns, a section still one block ---- */
-.copies.rows-view{gap:0;overflow:auto;scrollbar-width:none;scroll-snap-type:y mandatory}
-.page{flex:none;display:grid;grid-template-columns:1fr 1fr;column-gap:var(--out);align-content:start;scroll-snap-align:start;padding:1px 1px var(--out)}
-.col{display:flex;flex-direction:column;gap:var(--out);min-width:0}
-.block{background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1);padding:0 8px 0 12px}
-.bhead{display:flex;align-items:center;gap:12px;height:36px;border-bottom:1px solid var(--bn-line);white-space:nowrap}
-.bhead .sn{font-size:18px;color:var(--bn-ink-2)}
-.bhead small{font-size:13px;color:var(--bn-ink-3)}
-.bhead .sides{margin-left:auto;display:flex;gap:16px;font-size:13px;color:var(--bn-ink-3)}
-.block{position:relative}
-.crow{display:grid;grid-template-columns:104px var(--pw,80px) minmax(0,1fr) var(--pw,80px);column-gap:8px;align-items:center;height:var(--rh,116px);position:relative}
+/* ---- many copies: the same parts, one row a copy, two columns that scroll together ---- */
+.copies.rows-view{gap:var(--in)}
+.scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:none;scroll-snap-type:y mandatory}
+.page{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--out);align-content:start;scroll-snap-align:start;padding:1px}
+.col{display:flex;flex-direction:column;gap:var(--in);min-width:0}
+.block{background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1)}
+.block .bhead{padding:0 12px}
+.sides{margin-left:auto;display:flex;gap:16px;font-size:13px;color:var(--bn-ink-3)}
+.block .bhead small{margin-left:0}
+.crow{display:grid;grid-template-columns:88px var(--pw,72px) minmax(0,1fr) var(--pw,72px);column-gap:6px;align-items:center;height:var(--rh,108px);position:relative;padding:0 6px}
 .crow+.crow{border-top:1px solid var(--bn-line)}
-.crow.hand{background:var(--bn-accent-tint);box-shadow:0 0 0 2px var(--bn-accent);border-radius:var(--bn-r)}
-.crow .l{display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0}
-.crow .num{height:36px;gap:6px}
-.crow .num .lab{font-size:15px}
-.crow .num b{font-size:38px;line-height:36px}
-.crow .num .sold{font-size:26px;line-height:36px}
-.crow .num .wascard{font-size:14px}
-.crow .was{font-size:13px;padding:1px 4px}
-.crow .l .acts{gap:4px}
-.crow .sell{height:30px}
-.crow .undo{height:30px}
-.crow .words{margin-left:-6px;gap:0}
-.crow .words .btn{height:22px;padding:0 6px;font-weight:500}
-.crow .ph{height:100%;padding:4px 0}
-.crow .ph.b{justify-content:flex-end}
-.names{display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0}
-.names .nm:empty{display:none}.names .nm:empty + .nm.f{border-top:0}
-.names .nm{align-self:stretch;text-align:left;position:relative;padding-left:14px}
-.names .nm.f{text-align:right;padding:4px 14px 0 0;border-top:1px solid var(--bn-line)}
-.names .nm::before{content:'\25C2';position:absolute;left:0;top:0;color:var(--bn-ink-3);font-size:14px}
-.names .nm.f::before{content:'\25B8';left:auto;right:0;top:4px}
-.names .nm b{font-size:17px;line-height:19px}
-.names .nm span{font-size:13px;line-height:16px}
-.crow.sold .ph.b{margin-right:0}
-.crow.sold .nm b{color:var(--bn-ink)}
-.crow .choose{inset:2px 0;flex-direction:row;align-items:center;padding:8px}
-.crow .choose header{flex-direction:column;align-items:flex-start;gap:4px;width:104px;flex:none}
-.crow .choose header .btn{padding:0;gap:6px}
-.crow .choose .opts{flex:1;grid-template-columns:repeat(3,minmax(0,1fr))}
-.more{align-self:flex-start}
+.crow.hand{background:var(--bn-accent-tint);box-shadow:inset 0 0 0 2px var(--bn-accent);border-radius:var(--bn-r)}
+.crow .l{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-width:0;padding-left:4px}
+.crow .tag{display:flex;gap:6px;align-items:center;font-size:13px;line-height:16px;height:16px;color:var(--bn-ink-2);white-space:nowrap}
+.crow .tag em{font-style:normal;font-weight:700;color:var(--bn-warn);background:var(--bn-warn-tint);border-radius:var(--bn-r-sm);padding:0 4px}
+.crow .big-n{font:800 36px/36px var(--bn-font-display);letter-spacing:-.045em;white-space:nowrap}
+.crow .big-n.sold{font-size:23px;letter-spacing:-.03em}
+.crow .l .sell,.crow .l .undo{height:28px;margin-top:2px}
+.crow .l .undo{padding:0 4px;gap:4px}
+.crow .l .undo .ic{width:16px;height:16px}
+.crow .words{margin:2px 0 0 -6px}
+.crow .words .btn{height:20px;padding:0 6px;font-weight:500}
+.crow .ph>*{width:var(--pw,72px)}
+.crow .names{padding:0;gap:2px;height:auto}
+.crow .nm{padding-left:11px;white-space:normal}
+.crow .nm.f{padding:0 11px 0 0}
+.crow .nm:not(:empty)::before{content:'\25C2';position:absolute;left:0;top:0;color:var(--bn-ink-3);font-size:13px;line-height:19px}
+.crow .nm.f:not(:empty)::before{content:'\25B8';left:auto;right:0}
+.crow .nm b{font-size:15px;white-space:normal;text-wrap:balance}
+.crow .nm span{white-space:nowrap}
+.crow .nm.f:not(:empty){border-top:1px solid var(--bn-line);padding-top:3px;margin-top:1px}
+.crow .nm.f:not(:empty)::before{top:3px}
+.crow.gone .nm.f:not(:empty){border-top:2px dashed var(--bn-accent)}
+.crow .choose{left:calc(88px + var(--pw) + 16px);right:calc(var(--pw) + 10px);top:2px;bottom:2px;padding:2px 4px;box-shadow:var(--bn-shadow-3);gap:2px}
+.crow .choose header{height:22px}
+.crow .choose .opts{gap:2px}
+.crow .choose .opts .btn{height:24px;font-size:13px;padding:0 2px}
+.foot-more{flex:none;display:flex;justify-content:center;height:32px}
+.foot-more .btn{height:32px}
 
-/* ---- Manage Box: opens from the box's name, in the page ---- */
-.copies.box-view{overflow:auto;scrollbar-width:none;gap:var(--out)}
-.manage{flex:none}
-.mtab{display:inline-flex;align-items:center;gap:12px;height:40px;padding:0 12px 0 16px;background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-bottom:0;border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;position:relative;z-index:2;margin-bottom:-1.5px}
-.mtab b{font:800 18px var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap}
-.mtab .ic{color:var(--bn-accent)}
-.mbody{background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-radius:0 var(--bn-r-lg) var(--bn-r-lg) var(--bn-r-lg);padding:var(--out);display:flex;flex-direction:column;gap:var(--out)}
+/* ---- Manage Box: opens at the box name pressed, in the room of its own row of copies ---- */
+.managebox{flex:1 1 0;min-height:0;display:grid;grid-template-rows:36px minmax(0,1fr);column-gap:var(--out)}
+.mhead{display:flex;align-items:center;gap:10px;padding:0 10px;white-space:nowrap;min-width:0;grid-row:1;background:var(--bn-surface);border-radius:var(--bn-r-lg) var(--bn-r-lg) 0 0;box-shadow:var(--bn-shadow-1)}
+.mhead.tab{background:var(--bn-surface);box-shadow:none;border:1.5px solid var(--bn-accent);border-bottom:0;position:relative;z-index:2;margin-bottom:-1.5px;height:calc(36px + 1.5px)}
+.mhead.tab .boxname .ic{width:18px;height:18px}
+.mhead .sn{font-size:18px;color:var(--bn-ink-2)}
+.mhead .nums,.bhead .nums{margin-left:auto;display:flex;align-items:baseline;gap:10px}
+.bhead .nums span{font-size:13px;color:var(--bn-ink-3)}
+.bhead .nums b{font:800 20px var(--bn-font-display)}
+.mhead .nums span{font-size:13px;color:var(--bn-ink-3)}
+.mhead .nums b{font:800 22px var(--bn-font-display)}
+.mbody{grid-column:1/-1;grid-row:2;background:var(--bn-surface);border:1.5px solid var(--bn-accent);border-radius:var(--bn-r-lg);padding:12px var(--out) 8px;display:flex;flex-direction:column;gap:14px;min-width:0;overflow:hidden}
+.mbody.from-left{border-top-left-radius:0}
+.mbody.full{border-top-left-radius:0;border-top-right-radius:0}
 .mrow{display:flex;align-items:center;gap:var(--in);min-width:0}
 .mrow label{font-size:13px;color:var(--bn-ink-3);width:44px}
 .field{height:36px;width:220px;border:1px solid var(--bn-ink-4);border-radius:var(--bn-r);padding:0 10px;background:var(--bn-surface);font-size:14px;font-weight:600}
-.mcounts{margin-left:auto;display:grid;grid-template-columns:auto auto;column-gap:12px;align-items:baseline;justify-items:end;font-size:13px;color:var(--bn-ink-3)}
-.mcounts b{font:800 18px/1.15 var(--bn-font-display);color:var(--bn-ink)}
+.mcounts{margin-left:auto;display:flex;gap:16px;align-items:baseline;font-size:13px;color:var(--bn-ink-3)}
+.mcounts b{font:800 20px var(--bn-font-display);color:var(--bn-ink);margin-left:6px}
 .group{display:flex;flex-direction:column;gap:var(--in)}
 .glab{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--bn-ink-3);height:20px}
 .glab b{font-size:14px;color:var(--bn-ink)}
@@ -370,51 +346,47 @@ svg.ch .vol{fill:var(--bn-ink-4);opacity:.45}
 .strip .tile[aria-pressed=true]{border-color:var(--bn-accent);background:var(--bn-accent);color:var(--bn-on-accent);transform:translateY(-4px);transition:transform var(--bn-t) var(--bn-ease)}
 .strip .tile[aria-pressed=true] small{color:inherit}
 .tile.add{flex:0 0 auto;padding:0 12px;background:none;border:1.5px dashed var(--bn-ink-4);font-weight:600;font-size:13px;color:var(--bn-accent);white-space:nowrap}
+:root[data-theme=dark] .tile.add{background:none}
 .slot{flex:0 0 14px;margin:0 -2px;border-radius:4px;background:var(--bn-accent-tint);border:1.5px dashed var(--bn-accent)}
 .slot:hover{background:var(--bn-accent)}
-.moveto{display:flex;gap:var(--in);align-items:center;flex-wrap:wrap;font-size:14px;min-height:36px;color:var(--bn-ink-2)}
+.moveto{display:flex;gap:var(--in);align-items:center;font-size:14px;height:32px;color:var(--bn-ink-2);white-space:nowrap}
 .moveto .btn{height:32px}
 .moveto em{margin-left:auto;font-style:normal;display:flex;gap:6px;align-items:center;font-size:13px;color:var(--bn-ink-3)}
-.risky{display:grid;grid-template-columns:1fr 1fr;gap:var(--in)}
-.risk{display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border-radius:var(--bn-r);box-shadow:var(--bn-btn-shadow);background:var(--bn-btn-bg);font-weight:700;font-size:14px;white-space:nowrap;text-align:left}
+.risky{display:grid;grid-template-columns:1fr 1fr;gap:var(--in);height:44px;flex:none}
+.risk{display:flex;align-items:center;gap:10px;height:44px;padding:0 16px;border-radius:var(--bn-r);box-shadow:var(--bn-btn-shadow);background:var(--bn-btn-bg);font-weight:700;font-size:14px;white-space:nowrap;text-align:left}
+.risk:hover{background:var(--bn-btn-bg-hover)}
 .risk .ic{color:var(--bn-danger)}
-.risk b{margin-left:auto;font:800 18px var(--bn-font-display)}
-.risk small{font-size:13px;color:var(--bn-ink-3);font-weight:400}
-.risk[aria-expanded=true]{box-shadow:0 0 0 1.5px var(--bn-danger);background:var(--bn-danger-tint)}
-.cost{display:flex;align-items:center;gap:var(--in);padding:8px 8px 8px 16px;border-radius:var(--bn-r);background:var(--bn-danger-tint);font-size:14px;font-weight:600;min-height:52px}
-.cost p{margin-right:auto}
-.more-ops{display:flex;gap:4px;border-top:1px solid var(--bn-line);padding-top:var(--in);margin-bottom:-8px;flex-wrap:wrap}
-.more-ops .btn:last-child{margin-left:auto}
-.box-view .sec{flex:1 0 208px;max-height:320px}
-.box-view .sec.lone{flex:0 0 176px}
-.strips{display:flex;flex-direction:column;gap:var(--in);flex:none}
-.strip1{display:flex;align-items:center;gap:16px;height:40px;padding:0 12px;background:var(--bn-surface);border-radius:var(--bn-r);box-shadow:var(--bn-shadow-1);white-space:nowrap;font-size:18px}
-.strip1 .sn{color:var(--bn-ink-2)}
-.strip1 .cards{margin-left:auto;display:flex;align-items:baseline;gap:12px}
-.strip1 .cards span{font-size:15px;color:var(--bn-ink-2)}
-.strip1 .cards b{font:800 22px var(--bn-font-display)}
+.risk[disabled]{opacity:.45;cursor:default}
+.cost{display:flex;align-items:center;gap:var(--in);padding:0 4px 0 16px;border-radius:var(--bn-r);background:var(--bn-danger-tint);font-size:14px;font-weight:600;height:44px;flex:none;white-space:nowrap}
+.cost p{margin-right:auto;overflow:hidden;text-overflow:ellipsis}
+.more-ops{display:flex;gap:4px;border-top:1px solid var(--bn-line);padding-top:var(--in);flex-wrap:nowrap;margin-top:auto}
+.more-ops .btn{height:32px}
+.more-ops .btn:last-child.danger{margin-left:auto}
 
 /* ---- search: the prints of one name, side by side ---- */
-.gallery{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--p),minmax(0,1fr));gap:var(--out)}
-.print{display:flex;flex-direction:column;gap:var(--out);background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1);padding:var(--out);min-width:0;min-height:0;border:2px solid transparent}
+.found{flex:none;height:44px;display:flex;align-items:center}
+.found h2{font-size:30px;line-height:1.1;white-space:nowrap}
+.gallery{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--p),minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:var(--out);align-items:start}
+.print{display:flex;flex-direction:column;gap:var(--out);background:var(--bn-surface);border-radius:var(--bn-r-lg);box-shadow:var(--bn-shadow-1);padding:var(--out);min-width:0;max-height:100%;border:2px solid transparent}
 .print.hand{border-color:var(--bn-accent)}
 .ptop{display:flex;gap:var(--out);flex:none}
 .ptop .pic{width:var(--pc);height:calc(var(--pc) * 461 / 330);flex:none;cursor:zoom-in}
 .ptop .pic img{width:100%;height:100%;object-fit:contain;border-radius:4.6% / 3.3%;box-shadow:var(--bn-shadow-2);display:block}
 .facts{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--in)}
-.facts h3{font-size:24px;line-height:1.15}
-.facts .no{font:700 18px var(--bn-font-mono);color:var(--bn-ink-2)}
+.facts h3{font:700 30px/1.1 var(--bn-font-mono);letter-spacing:-.04em;white-space:nowrap}
+.facts .set{font-size:18px;color:var(--bn-ink-2);white-space:nowrap}
 .facts .tags{display:flex;flex-wrap:wrap;gap:4px}
 .facts .mk{margin-top:var(--in)}
 .facts .mk b{font-size:36px;display:block;line-height:1.1}
 .facts .mk span{font-size:13px;color:var(--bn-ink-3)}
 .facts .counts{margin-top:var(--in)}
 .facts .open-btn{margin-top:auto;height:44px;font-size:14px}
-.places{flex:1;min-height:0;overflow:auto;scrollbar-width:none}
+.places{flex:0 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;scroll-snap-type:y proximity}
+.place{scroll-snap-align:start}
 .place{display:grid;grid-template-columns:76px 96px minmax(0,1fr);column-gap:8px;align-items:baseline;padding:5px 0;border-top:1px solid var(--bn-line)}
 .place .bx{font:800 18px var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap}
 .place .sn{font-size:18px;color:var(--bn-ink-2);white-space:nowrap}
-.place .cs{display:flex;flex-wrap:wrap;gap:0 14px;align-items:baseline;font-size:13px;color:var(--bn-ink-3)}
+.place .cs{display:flex;flex-wrap:wrap;gap:0 14px;align-items:baseline}
 .place .cs b{font:800 22px var(--bn-font-display);color:var(--bn-ink)}
 .place.hd{border:0;padding:0 0 4px;font-size:13px;color:var(--bn-ink-3)}
 
@@ -428,42 +400,44 @@ svg.ch .vol{fill:var(--bn-ink-4);opacity:.45}
 .zoom img{width:100%;height:100%;object-fit:contain;border-radius:4.6% / 3.3%;display:block}
 .zoom p{position:absolute;left:calc(100% + 24px);top:0;width:220px;font:800 24px/1.2 var(--bn-font-display)}
 .zoom p small{display:flex;gap:6px;align-items:center;font:400 13px var(--bn-font-ui);margin-top:16px;color:#bfe3ee}
-.toast{position:fixed;left:72px;bottom:56px;width:256px;background:var(--bn-surface);box-shadow:var(--bn-shadow-3);border-radius:var(--bn-r-lg);padding:10px 14px;z-index:30;font-size:14px}
+.toast{position:fixed;left:72px;bottom:56px;width:284px;background:var(--bn-surface);box-shadow:var(--bn-shadow-3);border-radius:var(--bn-r-lg);padding:10px 14px;z-index:30;font-size:14px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
 /* ---- 820 wide: the list stays, the card stands small beside its counts, copies are one row each ---- */
 .narrow .app{grid-template-columns:64px 212px minmax(0,1fr);height:auto;min-height:100vh;max-width:820px}
 .narrow .rail,.narrow .list{position:sticky;top:0;height:100vh;align-self:start}
-.narrow .stage{padding:var(--in);gap:var(--in)}
+.narrow .stage{--cardw:112px;padding:var(--in);gap:var(--in)}
 .narrow .views{flex-direction:column;align-items:flex-start;height:auto;gap:var(--in)}
 .narrow .cols,.narrow .row{grid-template-columns:29px minmax(0,1fr) 22px;column-gap:6px;padding:0 6px}
 .narrow .row .m,.narrow .cols button[data-k=market]{display:none}
 .narrow .rn{font-size:13px}.narrow .row .h{font-size:15px}
 .narrow .cols button:first-child{font-size:13px}
-.narrow .head{height:auto;flex-wrap:wrap;gap:var(--in)}
-.narrow .ident{flex:1 0 100%;height:auto}
-.narrow .price{margin-right:auto}
-.narrow .price[aria-expanded=true]{height:calc(60px + var(--in) + 2px);margin-bottom:calc(-1*var(--in) - 2px);padding-bottom:var(--in)}
-.narrow .history{flex-direction:column;height:auto;gap:var(--in)}
-.narrow .hhead{flex-wrap:wrap;height:auto;row-gap:2px}
-.narrow .read{margin-left:0;width:100%}
-.narrow .plot{flex:none;height:150px}
-.narrow .sales{width:auto;border-left:0;padding-left:0;gap:var(--in)}
+.narrow .head{grid-template-columns:minmax(0,1fr);row-gap:var(--in)}
+.narrow .ident{height:auto}
+.narrow .price{column-gap:12px;padding:0 4px 0 12px}
+.narrow .price.open{height:auto;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto 100px auto;grid-template-areas:"now chg chev" "plot plot plot" "sales sales sales";row-gap:8px}
+.narrow .price.open .chg{justify-self:start;align-self:center}
+.narrow .price.open{padding:8px 4px 8px 12px}
+.narrow .sales{border-left:0;width:100%}
+.narrow .sales th:first-child,.narrow .sales td:first-child{padding-left:0}
 .narrow .open{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;row-gap:var(--in)}
-.narrow .side{display:grid;grid-template-columns:112px minmax(0,1fr);column-gap:var(--out);row-gap:0;align-content:start}
-.narrow .big{width:112px;grid-row:span 3}
-.narrow .big span{display:none}
-.narrow .keys{display:none}
+.narrow .side{display:grid;grid-template-columns:var(--cardw) minmax(0,1fr);column-gap:var(--out);row-gap:0;align-content:start}
+.narrow .big{grid-row:span 3}
+.narrow .cap{display:none}
 .narrow .sidelinks{flex-direction:row;margin:var(--in) 0 0}
-.narrow .copies.rows-view{overflow:visible;gap:var(--in)}
+.narrow .copies.rows-view{gap:var(--in)}
+.narrow .scroll{overflow:visible}
 .narrow .page{display:flex;flex-direction:column;gap:var(--in);padding:0}
-.narrow .col{gap:var(--in)}
-.narrow .gallery{display:flex;flex-direction:column}
+.narrow .gallery{display:flex;flex-direction:column;align-items:stretch}
 .narrow .strip{flex-wrap:wrap}
 .narrow .tile{flex:0 0 52px}
-.narrow .risky{grid-template-columns:1fr}
-.narrow .cost{flex-wrap:wrap}
-.narrow .copies.box-view{overflow:visible}
+.narrow .tile.add{flex:0 0 auto}
+.narrow .risky{grid-template-columns:1fr;height:auto}
+.narrow .cost{flex-wrap:wrap;height:auto;padding:8px;white-space:normal}
+.narrow .more-ops,.narrow .moveto{flex-wrap:wrap;height:auto}
+.rows-view .managebox{flex:none}
+.narrow .managebox{grid-template-rows:auto auto}
+.narrow .mhead{grid-column:1/-1!important;height:36px}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -478,6 +452,7 @@ svg.ch .vol{fill:var(--bn-ink-4);opacity:.45}
     <div class="views"><h1>Inventory</h1><div class="seg"><button aria-current="true">List</button><button data-act="away">Map</button><button data-act="away">Sets</button></div></div>
     <label class="find"><svg class="ic" viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4"/></svg><input id="q" placeholder="Search Cards" autocomplete="off" spellcheck="false" aria-label="Search Cards"><kbd id="qk">/</kbd></label>
     <div class="cols" id="cols"></div>
+    <div class="pin" id="pin"></div>
     <div class="rows" id="rows" role="listbox" aria-label="Cards"></div>
     <div class="tree" id="tree"></div>
   </aside>
@@ -497,8 +472,6 @@ const usd = n => '$' + n.toFixed(2);
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const day = d => MON[+d.slice(5,7)-1] + ' ' + (+d.slice(8,10));
 const TODAY = S.history[S.history.length-1].at;
-/* Two box figures the data does not hold; the notes name them. */
-const BOXFIG = {soldPhotos:212, listed:37};
 
 /* app/src/kit/Icon.tsx */
 const P = {
@@ -527,15 +500,19 @@ CARDS.moon = {...S.card, key:'moon', copies:S.copies, history:S.history, sales:S
 CARDS.vi = {...S.many.card, key:'vi', copies:S.many.copies, print:S.many.card.photo};
 S.prints.forEach((f,fi) => f.prints.forEach((p,pi) => { CARDS['p'+fi+'-'+pi] = {...p, key:'p'+fi+'-'+pi, print:p.photo}; }));
 const keyOf = row => Object.keys(CARDS).find(k => same(CARDS[k], row));
-const ALL = S.list.slice();
-Object.values(CARDS).forEach(c => { if(!ALL.some(x => same(x,c))) ALL.push(c); });
+const LIST = S.list.map(c => ({...c, key:keyOf(c)}));
 const BOXES = S.boxes.map(b => ({name:b.name, cards:b.cards, sections:b.sections.map(x => ({...x}))}));
 
 let st;
-const fresh = () => ({card:'moon', sold:[], fresh:null, q:'', cur:null, pick:0, sort:null, price:false, held:null, hover:null,
-  zoom:null, details:false, tree:false, box:null, pickSec:null, cost:null, choose:null, photosGone:false, released:false});
+/* gone: the copies that left this view, in the order they left: {i, k:'sold'|'retired'|'moved', to} */
+const fresh = () => ({card:'moon', gone:[], fresh:null, q:'', cur:null, pick:0, sort:null, price:false, held:null, hover:null,
+  zoom:null, details:false, tree:false, box:null, boxAt:null, pickSec:null, cost:null, choose:null, photosGone:false, released:false});
 const card = () => CARDS[st.card];
 const isNarrow = () => document.documentElement.classList.contains('narrow');
+const goneOf = i => st.gone.find(g => g.i===i);
+const gone = i => !!goneOf(i);
+const count = k => st.gone.filter(g => g.k===k).length;
+const onHand = () => card().onHand - count('sold') - count('retired');
 function groups(c){
   const out = [];
   c.copies.forEach((k,i) => {
@@ -545,24 +522,19 @@ function groups(c){
   });
   return out;
 }
-/* Lanes while every copy fits three lane rows; else one row a copy. */
-function mode(){
-  const c = card();
-  if(isNarrow() || c.copies.length>7) return 'rows';
-  return groups(c).reduce((t,g) => t+Math.ceil(g.idx.length/3), 0) <= 3 ? 'lanes' : 'rows';
-}
-/* The place as it is now: a sale moves every later card of its section one toward the back. */
+/* Lanes up to 7 copies; more, one row a copy. */
+const mode = () => isNarrow() || card().copies.length>7 ? 'rows' : 'lanes';
+/* The place as it is now: a copy that left moves every later card of its section one toward the back. */
 function placeNow(i){
   const c = card().copies[i];
-  const gone = st.sold.map(j => card().copies[j]).filter(s => s.box===c.box && s.section===c.section && s!==c);
-  const before = gone.filter(s => s.card < c.card).length;
-  return st.sold.includes(i) ? {card:c.card, of:c.of, was:null} : {card:c.card-before, of:c.of-gone.length, was:before ? c.card : null};
+  const left = st.gone.map(g => card().copies[g.i]).filter(s => s.box===c.box && s.section===c.section && s!==c);
+  const before = left.filter(s => s.card < c.card).length;
+  return gone(i) ? {card:c.card, of:c.of, was:null} : {card:c.card-before, of:c.of-left.length, was:before ? c.card : null};
 }
-const onHand = () => card().onHand - st.sold.length;
-const soldIn = g => g.idx.filter(i => st.sold.includes(i)).length;
+const goneIn = g => g.idx.filter(gone).length;
 
-/* The neighbor as the box is now: a sold copy is gone. With `past`, a run of this same card is passed to the first card
-   that differs, because two of the same card give the hand no landmark. */
+/* The neighbor as the box is now: a copy that left is not there. With `past`, a run of this same card is passed to the first
+   card that differs, because two of the same card give the hand no landmark. */
 function beside(i, side, past){
   const all = card().copies, step = side==='back' ? -1 : 1;
   let cur = all[i], away = 1;
@@ -571,18 +543,18 @@ function beside(i, side, past){
     if(!n) return {n:null, away};
     const j = all.findIndex(k => k.box===cur.box && k.section===cur.section && k.card===cur.card+step);
     if(j<0) return {n, away};
-    if(st.sold.includes(j)){ cur = all[j]; continue; }
+    if(gone(j)){ cur = all[j]; continue; }
     if(!past) return {n, away};
     cur = all[j]; away++;
   }
 }
+/* A card's name in two parts: the name, then its title or print mark, which stands under it. */
 function split(n){
   const m = n.match(/^(.*?) \((.*)\)$/), base = m ? m[1] : n, at = base.indexOf(', ');
   const mark = m ? m[2].replace('Alternate Art','Alt Art') : '';
   return [at<0 ? base : base.slice(0,at), [at<0 ? '' : base.slice(at+2), mark].filter(Boolean).join(', ')];
 }
 const bare = n => n.replace(/ \((Alternate Art|R06a)\)$/,'');
-const printPhoto = c => c.print;
 const copyPhoto = i => card().copies[i].cut ? card().print : card().copies[i].photo;
 
 /* ---------- the shell ---------- */
@@ -593,6 +565,8 @@ function rail(){
     + b('cart','Orders') + b('truck','Shipping') + b('dollar','Sales') + '<div class="grp"></div>' + b('box','Inventory') + b('qr','Codes') + b('layers','Slabs')
     + `<div class="foot">${b('hand','Cards to Pull')}${b('search','Go To')}${b('sun','Theme','theme')}<div class="sample">Sample<br>data</div></div>`;
 }
+
+/* ---------- the list ---------- */
 function family(){
   if(st.q.trim().length < 3) return null;
   const q = st.q.trim().toLowerCase();
@@ -600,123 +574,140 @@ function family(){
   return f.length===1 ? f[0] : null;
 }
 function shown(){
-  const fam = family();
-  let l = ALL.map(c => ({...c, key:keyOf(c)}));
-  const q = st.q.trim().toLowerCase();
+  const fam = family(), q = st.q.trim().toLowerCase();
+  let l = LIST.slice();
   if(q) l = l.filter(c => c.name.toLowerCase().includes(q));
   if(st.sort) l.sort((a,b) => b[st.sort]-a[st.sort]);
-  else if(!q && !S.list.some(c => same(c, card()))) l.sort((a,b) => (b.key===st.card) - (a.key===st.card));
   if(fam){
     const rows = fam.prints.map((p,pi) => ({...p, key:'p'+fam.i+'-'+pi}));
     l = rows.concat(l.filter(c => !rows.some(r => same(r,c))));
   }
   return l;
 }
+/* The open card when the list does not hold it: it stands above the list, marked, and is not counted. */
+function pinned(l){
+  if(family() || st.q || l.some(c => c.key===st.card)) return null;
+  return {...card(), key:st.card, photo:card().print};
+}
 function hl(n){
   const q = st.q.trim().toLowerCase(), at = q ? n.toLowerCase().indexOf(q) : -1;
   return at<0 ? esc(n) : esc(n.slice(0,at))+'<mark>'+esc(n.slice(at,at+q.length))+'</mark>'+esc(n.slice(at+q.length));
 }
+function rowHtml(c, n, names){
+  const fam = family();
+  const open = fam ? n===st.pick : c.key===st.card;
+  const cur = !fam && n===st.cur && !open;
+  const [a,b] = split(c.name), under = names[bare(c.name)]>1 ? c.number+(c.foil?' Foil':'') : b;
+  const img = c.key && CARDS[c.key] ? CARDS[c.key].print : c.photo;
+  return `<button class="row${cur?' cur':''}" role="option" data-act="row" data-n="${n}" aria-selected="${!!open}" title="${esc(c.name)}">
+    <span class="th"><img src="${PH(img)}" alt="" loading="lazy"></span>
+    <span class="rn"><b>${hl(a)}</b>${under?`<small>${esc(under)}</small>`:''}</span>
+    <span class="m">${usd(c.market)}</span>
+    <span class="h">${c.key===st.card ? onHand() : c.onHand}</span></button>`;
+}
 function list(){
-  const l = shown(), fam = family();
+  const l = shown(), box = $('#rows'), top = box.scrollTop;
   const names = {}; l.forEach(c => names[bare(c.name)] = (names[bare(c.name)]||0)+1);
   $('#cols').innerHTML = `<button data-act="sort" data-k="">${l.length} ${l.length===1?'Card':'Cards'}</button>`
     + `<button data-act="sort" data-k="market" aria-pressed="${st.sort==='market'}">Market</button>`
     + `<button data-act="sort" data-k="onHand" aria-pressed="${st.sort==='onHand'}" title="On Hand">Qty</button>`;
-  $('#rows').innerHTML = l.length ? l.map((c,n) => {
-    const open = fam ? n===st.pick : (c.key===st.card && st.cur===null);
-    const cur = !fam && n===st.cur;
-    const which = names[bare(c.name)]>1;
-    const img = c.key && CARDS[c.key] ? CARDS[c.key].print : c.photo;
-    return `<button class="row${cur?' cur':''}" role="option" data-act="row" data-n="${n}" aria-selected="${!!open}">
-      <span class="th"><img src="${PH(img)}" alt="" loading="lazy"></span>
-      <span class="rn${which?' two':''}">${hl(which?bare(c.name):c.name)}${which?`<small>${esc(c.number)}</small>`:''}</span>
-      <span class="m">${usd(c.market)}</span>
-      <span class="h">${c.key===st.card ? onHand() : c.onHand}</span></button>`;
-  }).join('') : `<div class="none"><b>No Card Matches “${esc(st.q)}”</b><button class="btn" data-act="clear">Clear Search <kbd>Esc</kbd></button></div>`;
+  const pin = pinned(l);
+  $('#pin').innerHTML = pin ? rowHtml(pin, -1, names) : '';
+  box.innerHTML = l.length ? l.map((c,n) => rowHtml(c,n,names)).join('')
+    : `<div class="none"><b>No Card Matches “${esc(st.q)}”</b><button class="btn" data-act="clear">Clear Search <kbd>Esc</kbd></button></div>`;
   $('#qk').textContent = st.q ? 'Esc' : '/';
   document.documentElement.classList.toggle('searching', !!st.q);
   if($('#q').value!==st.q) $('#q').value = st.q;
   $('#tree').innerHTML = `<button data-act="tree" aria-expanded="${st.tree}">${BOXES.length} Boxes ${ic('down')}</button>`
     + (st.tree ? `<ul>${BOXES.map(b => `<li><button data-act="box" data-b="${esc(b.name)}">${esc(b.name)}<b>${b.cards}</b></button></li>`).join('')}</ul>` : '');
-  wholeRows();
+  wholeRows(); box.scrollTop = top;
 }
 /* The list ends on a whole row. */
 function wholeRows(){
   const r = $('#rows'); r.style.flex = r.style.height = '';
-  const n = Math.floor((r.clientHeight-4)/52); if(r.children.length > n){ r.style.flex = 'none'; r.style.height = (n*52+4)+'px'; }
+  const n = Math.floor(r.clientHeight/52); if(r.children.length > n){ r.style.flex = 'none'; r.style.height = (n*52)+'px'; }
+}
+/* The open card, or the row the arrows stand on, stays in sight: the list moves only when it has to. */
+function seeRow(){
+  const box = $('#rows'), row = box.querySelector(st.cur!==null ? `.row[data-n="${st.cur}"]` : '.row[aria-selected="true"]');
+  /* the pinned card stands above the list and is always in sight */
+  if(!row) return;
+  const k = [...box.children].indexOf(row), view = Math.floor(box.clientHeight/52), first = Math.round(box.scrollTop/52);
+  if(k<first || k>=first+view) box.scrollTop = Math.max(0, k - Math.floor(view/2))*52;
 }
 
 /* ---------- head and price ---------- */
-function series(){ const c = card(); return c.history ? c.history.map(d => d.market) : (c.trend || null); }
+const series = () => { const c = card(); return c.history ? c.history.map(d => d.market) : null; };
 function changes(){
-  const s = series(); if(!s) return '';
-  const now = s[s.length-1];
+  const s = series(), now = s[s.length-1];
   const one = (from, label) => { const pc = (now-from)/from*100; return `<b>${pc>0.05?'▲':pc<-0.05?'▼':''}${Math.abs(pc).toFixed(1)}%</b><span>${label}</span>`; };
   return `<span class="chg">${one(s[s.length-31],'30 Days')}${one(s[0], s.length+' Days')}</span>`;
 }
+function salesTable(){
+  const c = card(), sales = [...c.sales].sort((a,b) => a.at.localeCompare(b.at));
+  const marketOn = at => c.history.find(d => d.at===at).market;
+  return `<table class="sales"><thead><tr><th scope="col" aria-label="Your Sales"><i></i>Sold</th><th scope="col">You Got</th><th scope="col">Market</th></tr></thead><tbody>${sales.map(x => `<tr><td>${day(x.at)}</td><td class="got">${usd(x.price)}</td><td class="mk">${usd(marketOn(x.at))}</td></tr>`).join('')}</tbody></table>`;
+}
 function head(){
   const c = card(), s = series(), alt = /Alternate Art/.test(c.name);
-  const tag = `<span class="now"><b class="mono money">${usd(c.market)}</b><span>Market, ${day(TODAY)}${s?'<kbd>P</kbd>':''}</span></span>`;
-  const price = s ? `<button class="price" data-act="price" aria-expanded="${st.price}">${tag}${changes()}${ic('down')}</button>` : `<div class="price">${tag}</div>`;
-  const asks = [c.price ? `<span>Your Price</span><b>${usd(c.price)}</b>` : (c.price===undefined?'':'<span>Not Listed</span><b></b>'), c.low ? `<span>Lowest Listing</span><b>${usd(c.low)}</b>` : ''].join('');
+  const asks = [c.price ? `<span>Your Price<b>${usd(c.price)}</b></span>` : (c.price===undefined?'':'<span>Not Listed</span>'), c.low ? `<span>Lowest Listing<b>${usd(c.low)}</b></span>` : ''].join('');
+  const now = `<b class="mono money">${usd(c.market)}</b><span>Market, ${day(TODAY)}${s?'<kbd>P</kbd>':''}</span>`;
+  let price;
+  if(!s) price = `<div class="price flat"><div class="pnow">${now}</div></div>`;
+  else price = `<div class="price${st.price?' open':''}"${st.price?'':' data-act="price"'} role="group" aria-label="Price">
+      <button class="pnow" data-act="price" aria-expanded="${st.price}">${now}</button>${changes()}
+      <div class="plot" id="plot"></div>${st.price?salesTable():''}
+      <button class="pchev" data-act="price" aria-label="${st.price?'Close':'Open'} Price History">${ic('down')}</button></div>`;
   return `<header class="head"><div class="ident"><h2>${esc(bare(c.name))}</h2>
-    <div class="meta"><span>${esc(c.set)}</span><span>${esc(c.number)}</span>${c.foil?'<span class="pill">Foil</span>':''}<span class="pill">${esc(c.rarity)}</span>${alt?'<span class="pill">Alt Art</span>':''}<span class="pill">${esc(c.condition)}</span></div></div>
-    ${price}${asks?`<div class="asks">${asks}</div>`:''}</header>`;
+    <div class="meta"><span>${esc(c.set)}</span><span>${esc(c.number)}</span>${c.foil?'<span class="pill">Foil</span>':''}<span class="pill">${esc(c.rarity)}</span>${alt?'<span class="pill">Alt Art</span>':''}<span class="pill">${esc(c.condition)}</span></div>
+    ${asks?`<div class="asks">${asks}</div>`:''}</div>${price}</header>`;
 }
-const STEPS = [.05,.1,.2,.25,.5,1,2,2.5,5,10,20,25,50,100];
-function chart(W, H){
+/* At rest a line with his sales on it. Open, the same line with its scale, the low-to-high band and a reading under the pointer. */
+function chart(W, H, open){
   const c = card(), s = series(), h = c.history, n = s.length;
-  const pool = s.concat(c.price?[c.price]:[]).concat((c.sales||[]).map(x => x.price));
-  const highs = h ? h.map(d => d.high).sort((a,b) => a-b) : [];
-  const max = Math.max(...pool.map(v => v*1.08), h ? highs[Math.floor(highs.length*.95)] : 0);
-  const step = STEPS.find(v => max/v <= 3.4) || 200, top = Math.ceil(max/step-1e-9)*step;
-  const vol = h ? 20 : 0, L = 36, R = c.price ? 48 : 6, T = 8, B = 18+vol;
-  const x = i => L + i*(W-L-R)/(n-1), y = v => T + (top-Math.max(0,Math.min(top,v)))/top*(H-T-B);
-  const line = s.map((v,i) => (i?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)).join('');
+  const max = Math.max(...s, c.price||0, ...c.sales.map(x => x.price), ...(open ? h.map(d => d.high) : []));
+  const min = open ? 0 : Math.min(...s, ...c.sales.map(x => x.price)) - 1;
+  const top = open ? Math.ceil(max/5)*5 : max+1;
+  const L = open ? 30 : 4, R = c.price ? (open ? 40 : 38) : 4, T = open ? 6 : 5, B = open ? 17 : 5;
+  const x = i => L + i*(W-L-R)/(n-1), y = v => T + (top-v)/(top-min)*(H-T-B);
   let o = '';
-  for(let v=0; v<=top+1e-9; v+=step){ const t = +v.toFixed(2); o += `<line class="grid" x1="${L}" x2="${W-R}" y1="${y(t)}" y2="${y(t)}"/><text x="${L-6}" y="${y(t)+4}" text-anchor="end">${t===0?'$0':step<1?usd(t):'$'+t}</text>`; }
-  if(h){
+  if(open){
+    for(let v=0; v<=top; v+=10) o += `<line class="grid" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L-5}" y="${y(v)+4}" text-anchor="end">$${v}</text>`;
     o += `<path class="lh" d="${h.map((d,i) => (i?'L':'M')+x(i)+' '+y(d.high)).join('')}${h.map((d,i) => 'L'+x(n-1-i)+' '+y(h[n-1-i].low)).join('')}Z"/>`;
-    const vm = Math.max(...h.map(d => d.sold)), base = H-18, w = Math.max(1.5,(W-L-R)/n-1.6);
-    h.forEach((d,i) => { const bh = d.sold/vm*(vol-2); o += `<rect class="vol" x="${x(i)-w/2}" y="${base-bh}" width="${w}" height="${bh}"/>`; });
   }
-  o += `<path class="mk" d="${line}"/>`;
-  if(c.price){ const py = y(c.price); o += `<line class="yours" x1="${L}" x2="${W-R}" y1="${py}" y2="${py}"/><text class="y" x="${W-R+6}" y="${py-2}">Yours</text><text class="y" x="${W-R+6}" y="${py+13}">${usd(c.price)}</text>`; }
-  (c.sales||[]).forEach(sl => {
-    const i = h.findIndex(d => d.at===sl.at), px = x(i), py = y(sl.price), r = 6;
-    const above = sl.price >= s[i];
-    o += `<path class="sale" d="M${px} ${py-r}L${px+r} ${py}L${px} ${py+r}L${px-r} ${py}Z"/><text class="s" x="${px}" y="${above ? py-10 : py+21}" text-anchor="middle">${usd(sl.price)}</text>`;
-  });
-  o += `<text x="${x(0)}" y="${H-3}">${h?day(h[0].at):n+' Days Ago'}</text><text x="${x(n-1)}" y="${H-3}" text-anchor="end">${h?day(h[n-1].at):'Today'}</text>`;
-  o += `<line class="cross" y1="${T}" y2="${H-B}" x1="-9" x2="-9"/>`;
-  return `<svg class="ch" viewBox="0 0 ${W} ${H}" data-l="${L}" data-r="${R}" data-w="${W}" role="img" aria-label="Market price over ${n} days">${o}</svg>`;
+  if(c.price) o += `<line class="yours" x1="${L}" x2="${W-R}" y1="${y(c.price)}" y2="${y(c.price)}"/><text class="y" x="${W-R+5}" y="${y(c.price)+4}">Yours</text>`;
+  o += `<path class="mk" d="${s.map((v,i) => (i?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)).join('')}"/>`;
+  c.sales.forEach(sl => { const i = h.findIndex(d => d.at===sl.at), px = x(i), py = y(sl.price), r = open?5.5:4.5;
+    o += `<path class="sale" d="M${px} ${py-r}L${px+r} ${py}L${px} ${py+r}L${px-r} ${py}Z"><title>${day(sl.at)}, ${usd(sl.price)}</title></path>`; });
+  if(open) o += `<text x="${x(0)}" y="${H-2}">${day(h[0].at)}</text><text x="${x(n-1)}" y="${H-2}" text-anchor="end">${day(h[n-1].at)}</text><line class="cross" y1="${T}" y2="${H-B}" x1="-9" x2="-9"/>`;
+  return `<svg class="ch" viewBox="0 0 ${W} ${H}" data-l="${L}" data-r="${R}" data-w="${W}" role="img" aria-label="Market price over ${n} days, with your sales">${o}</svg>`;
 }
-function readout(i){
-  const c = card(), s = series();
-  if(!c.history) return `<span>${i===s.length-1?'Today':(s.length-1-i)+' Days Ago'}<b>${usd(s[i])}</b></span>`;
-  const d = c.history[i];
-  return `<span>${day(d.at)}<b>${usd(d.market)}</b></span><span>Low<b>${usd(d.low)}</b></span><span>High<b>${usd(d.high)}</b></span><span>Sold, All Sellers<b>${d.sold}</b></span>`;
-}
-function history(){
-  const c = card(), s = series();
-  const sales = c.sales ? [...c.sales].sort((a,b) => a.at.localeCompare(b.at)) : [];
-  const marketOn = at => c.history.find(d => d.at===at).market;
-  return `<section class="history" aria-label="Price over time">
-    <div class="hplot"><div class="hhead"><h3>${s.length} Days</h3><div class="read" id="read">${readout(s.length-1)}</div></div><div class="plot" id="plot"></div></div>
-    <div class="sales">
-      ${sales.length ? `<table><thead><tr><th scope="col">Your Sales</th><th scope="col">You Got</th><th scope="col">Market</th></tr></thead><tbody>${sales.map(x => `<tr><td>${day(x.at)}</td><td class="got">${usd(x.price)}</td><td class="mk">${usd(marketOn(x.at))}</td></tr>`).join('')}</tbody></table>` : '<table><thead><tr><th scope="col">No Sales Yet</th></tr></thead></table>'}
-      <div class="legend"><span><i></i>Market</span>${c.history?'<span><i class="lh"></i>Low to High</span>':''}${sales.length?'<span><i class="sale"></i>Your Sale</span>':''}${c.price?'<span><i class="ask"></i>Your Price</span>':''}${c.history?'<span><i class="vol"></i>Sold per Day</span>':''}</div>
-    </div></section>`;
+function draw(){
+  const p = $('#plot'); if(!p) return;
+  const open = st.price, h = card().history;
+  p.innerHTML = chart(p.clientWidth|0, p.clientHeight|0, open) + (open ? '<div class="read" id="read"></div>' : '');
+  if(!open) return;
+  p.onmousemove = e => {
+    const sv = p.querySelector('svg'), r = sv.getBoundingClientRect(), L = +sv.dataset.l, R = +sv.dataset.r, W = +sv.dataset.w;
+    const n = h.length, i = Math.max(0, Math.min(n-1, Math.round((e.clientX-r.left-L)/(W-L-R)*(n-1)))), d = h[i];
+    const x = L+i*(W-L-R)/(n-1), cr = sv.querySelector('.cross'); cr.setAttribute('x1',x); cr.setAttribute('x2',x);
+    $('#read').innerHTML = `<span>${day(d.at)}<b>${usd(d.market)}</b></span><span>Low<b>${usd(d.low)}</b></span><span>High<b>${usd(d.high)}</b></span><span>Sold<b>${d.sold}</b></span>`;
+  };
 }
 
 /* ---------- the card column ---------- */
+function capHtml(j){
+  if(j===null || !card().copies[j]) return '<div class="cap idle" id="cap"><kbd>Z</kbd>Enlarge</div>';
+  const k = card().copies[j];
+  return `<div class="cap" id="cap">${k.cut ? 'Photo Cut, Print Shown' : `Card ${placeNow(j).card}, This Copy`}</div>`;
+}
 function side(){
-  const c = card(), i = st.hover ?? st.held;
-  const hand = i!==null && c.copies[i];
+  const c = card(), j = st.hover ?? st.held;
   const over = c.live > onHand();
-  const sold = (c.sold0||0) + st.sold.length;
+  const sold = (c.sold0||0) + count('sold');
   return `<aside class="side">
-    <div class="big" data-act="zoom" role="button" tabindex="0" aria-label="Enlarge"><img id="bigimg" src="${PH(hand?copyPhoto(i):c.print)}" alt="${esc(c.name)}">${hand?`<span id="cap">${capText(i)}</span>`:''}</div>
+    <div class="big" data-act="zoom" role="button" tabindex="0" aria-label="Enlarge"><img id="bigimg" src="${PH(j!==null&&c.copies[j]?copyPhoto(j):c.print)}" alt="${esc(c.name)}"></div>
+    ${capHtml(j)}
     <div class="counts">
       <div><span>On Hand</span><b>${onHand()}</b></div>
       ${c.live===undefined||c.live===null?'':`<div class="live${over?' over':''}"><span>Live</span><b>${c.live}</b></div>`}
@@ -725,14 +716,10 @@ function side(){
     <div class="sidelinks">
       <button class="btn ghost" data-act="details" aria-expanded="${st.details}">${st.details?'Hide':'Show'} Details <kbd>D</kbd></button>
       <button class="btn ghost" data-act="away">Wrong Card?</button>
+      ${c.copies.length>1?'<span class="stepkeys"><kbd>J</kbd><kbd>K</kbd>Step Copies</span>':''}
     </div>
-    ${st.details?`<div class="counts"><div><span>Game</span><span>${esc(c.game)}</span></div>${c.sold0!==undefined?`<div><span>Captured</span><b>${c.onHand+c.sold0}</b></div>`:''}</div>`:''}
-    <div class="keys"><span><kbd>J</kbd><kbd>K</kbd></span><span>Copy</span><span><kbd>←</kbd><kbd>→</kbd></span><span>Card</span><span><kbd>Z</kbd></span><span>Enlarge</span>${mode()==='rows'?'<span><kbd>S</kbd></span><span>Mark Sold</span>':''}<span><kbd>M</kbd><kbd>R</kbd></span><span>Move, Retire</span></div>
+    ${st.details?`<div class="counts details"><div><span>Game</span><span>${esc(c.game)}</span></div>${c.sold0!==undefined?`<div><span>Captured</span><b>${c.onHand+c.sold0}</b></div>`:''}</div>`:''}
   </aside>`;
-}
-function capText(i){
-  const k = card().copies[i];
-  return k.cut ? 'Photo Cut, Showing the Print' : `Card ${placeNow(i).card}, This Copy`;
 }
 function setHover(i){
   if(st.hover===i) return;
@@ -740,8 +727,7 @@ function setHover(i){
   const big = $('.big'); if(!big) return;
   const j = i ?? st.held;
   $('#bigimg').src = PH(j===null ? card().print : copyPhoto(j));
-  $('#cap')?.remove();
-  if(j!==null) big.insertAdjacentHTML('beforeend', `<span id="cap">${capText(j)}</span>`);
+  $('#cap').outerHTML = capHtml(j);
   $$('.lane,.crow').forEach(e => e.classList.toggle('hand', +e.dataset.c===j));
 }
 
@@ -755,13 +741,15 @@ function nbName(x, cls){
   const away = x.away>1 ? `<span class="away">${x.away} Cards Away</span>` : '';
   if(!x.n) return `<div class="nm ${cls}">${away}</div>`;
   const [a,b] = split(x.n.name);
-  return `<div class="nm ${cls}"><b>${esc(a)}</b>${away || (b?`<span>${esc(b)}</span>`:'')}</div>`;
+  return `<div class="nm ${cls}" title="${esc(x.n.name)}"><b>${esc(a)}</b>${away || (b?`<span>${esc(b)}</span>`:'')}</div>`;
 }
 const where = i => `${card().copies[i].box}, section ${card().copies[i].section}, card ${placeNow(i).card}`;
-const sellBtn = (i, key) => `<button class="btn tint sell" data-act="sell" data-i="${i}" aria-label="Mark Sold, ${where(i)}" title="Mark Sold">${ic('sold')}${key?`<kbd>${key}</kbd>`:''}</button>`;
-const undoBtn = i => `<button class="btn undo" data-act="undo" data-i="${i}" aria-label="Undo sale, ${where(i)}">${ic('undo')}Undo${st.sold[st.sold.length-1]===i?' <kbd>U</kbd>':''}</button>`;
-const words = i => `<span class="words"><button class="btn ghost" data-act="choose" data-k="move" data-i="${i}" aria-label="Move, ${where(i)}">Move</button><button class="btn ghost" data-act="choose" data-k="retire" data-i="${i}" aria-label="Retire, ${where(i)}">Retire</button></span>`;
 const keyFor = i => i<9 ? i+1 : (st.held===i ? 'S' : '');
+const sellBtn = i => { const k = keyFor(i); return `<button class="btn tint sell" data-act="sell" data-i="${i}" aria-label="Mark Sold, ${where(i)}" title="Mark Sold">${ic('sold')}${k?`<kbd>${k}</kbd>`:''}</button>`; };
+const undoBtn = i => `<button class="btn undo" data-act="undo" data-i="${i}" aria-label="Undo, ${where(i)}">${ic('undo')}Undo${st.gone.length && st.gone[st.gone.length-1].i===i?' <kbd>U</kbd>':''}</button>`;
+const words = i => { const keys = st.held===i && mode()==='lanes';
+  return `<span class="words${keys?' keys':''}">${[['move','Move','M'],['retire','Retire','R']].map(([k,w,key]) => `<button class="btn ghost" data-act="choose" data-k="${k}" data-i="${i}" aria-label="${w}, ${where(i)}" title="${w} (${key})">${w}${keys?` <kbd>${key}</kbd>`:''}</button>`).join('')}</span>`; };
+const LEFT = {sold:'Sold', retired:'Retired', moved:'Moved'};
 /* app/src/cardState.ts RETIRE_REASONS */
 const REASONS = ['Removed','Damaged','Lost','Given Away','Master Set'];
 function chooser(i){
@@ -769,147 +757,233 @@ function chooser(i){
   const c = card().copies[i], move = st.choose.k==='move';
   const opts = move ? BOXES.filter(b => b.name!==c.box).map(b => b.name) : REASONS;
   return `<div class="choose" role="group" aria-label="${move?'Move to a Box':'Retire'}"><header>${move?'Move To':'Retire'}<button class="btn ghost" data-act="nochoose">Cancel <kbd>Esc</kbd></button></header>
-    <div class="opts">${opts.map(o => `<button class="btn" data-act="away">${esc(o)}</button>`).join('')}</div></div>`;
+    <div class="opts">${opts.map(o => `<button class="btn" data-act="${move?'move':'retire'}" data-i="${i}" data-to="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`;
 }
 function ruler(of, at, ends){
   return `<span class="ruler" role="img" aria-label="Card ${at} of ${of}, counted from the back"><i style="left:${((at-.5)/of*100).toFixed(1)}%"></i>${ends?'<span>Back</span><span>Front</span>':''}</span>`;
 }
-function numLine(i, ends, row){
-  const c = card().copies[i], p = placeNow(i);
-  if(st.sold.includes(i)) return `<div class="num"><span class="sold">Sold</span><span class="wascard">was ${c.card}</span></div>`;
-  return `<div class="num"><span class="lab">Card</span><b>${p.card}</b>${p.was?`<span class="was">was ${p.was}</span>`:''}${row||p.was?'':ruler(p.of,p.card,ends)}</div>`;
-}
-const cls = i => `${st.sold.includes(i)?' sold':''}${st.fresh===i?' fresh':''}${(st.hover??st.held)===i?' hand':''}`;
-const legendAt = () => groups(card()).flatMap(g => g.idx).find(i => !st.sold.includes(i) && !placeNow(i).was);
-function lane(i, lone){
-  const sold = st.sold.includes(i), back = beside(i,'back',!sold), front = beside(i,'front',!sold);
-  const acts = sold ? undoBtn(i) : sellBtn(i, keyFor(i)) + words(i);
-  const mid = `<div class="mid">${sold?'':MARK}</div>`;
-  const pair = lone
-    ? nbName(back,'b') + photo(back,'Back','b') + mid + photo(front,'Front','f') + nbName(front,'f')
-    : photo(back,'Back','b') + mid + photo(front,'Front','f') + nbName(back,'b') + nbName(front,'f');
-  const g = groups(card()).find(g => g.idx.includes(i));
-  return `<article class="lane${cls(i)}" data-c="${i}"><div class="in">${numLine(i, i===legendAt(), false)}<div class="pair">${pair}</div><div class="acts">${acts}</div></div>${chooser(i)}</article>`;
+const cls = i => `${gone(i)?' gone':''}${st.fresh===i?' fresh':''}${(st.hover??st.held)===i?' hand':''}`;
+/* The rulers name their ends once: on the first lane whose ruler has the room for it. */
+const legendAt = () => pack().flatMap(row => row.segs.filter(s => !slim(row,s)).flatMap(s => s.idx)).find(i => !gone(i) && !placeNow(i).was);
+function lane(i, slim){
+  const c = card().copies[i], g = goneOf(i), p = placeNow(i), back = beside(i,'back',!g), front = beside(i,'front',!g);
+  const num = g ? (g.k==='moved' ? `<span class="sold moved">${LEFT[g.k]}</span><span class="dest"><b>to ${esc(g.to)}</b>was ${c.card}</span>`
+      : `<span class="sold">${LEFT[g.k]}</span><span class="wascard">was ${c.card}</span>`)
+    : `<span class="lab">Card</span><b>${p.card}</b>${slim?`<span class="lab of">of ${p.of}</span>`:''}${p.was?`<span class="was">was ${p.was}</span>`:ruler(p.of,p.card,i===legendAt())}`;
+  return `<article class="lane${cls(i)}" data-c="${i}"><div class="num">${num}</div>
+    <div class="body"><div class="pair">${photo(back,'Back','b')}<div class="mid">${g?'':MARK}</div>${photo(front,'Front','f')}</div>
+    <div class="names">${nbName(back,'b')}${nbName(front,'f')}</div></div>
+    <div class="acts">${g ? undoBtn(i) : sellBtn(i) + words(i)}</div>${chooser(i)}</article>`;
 }
 const boxBtn = b => `<button class="boxname" data-act="box" data-b="${esc(b)}" aria-label="Manage ${esc(b)}">${esc(b)}${ic('down')}</button>`;
-function section(g, lone){
-  const cards = g.of - soldIn(g);
-  return `<section class="sec${lone?' lone':''}" style="--w:${Math.ceil(g.idx.length/3)}" aria-label="${g.box} section ${g.section}">
-    <div class="spine">${st.box===g.box?'':boxBtn(g.box)}${st.box===g.box?`<span class="boxname">${esc(g.box)}</span>`:''}<span class="sn">Section ${g.section}</span><small>${cards} Cards</small></div>
-    <div class="lanes">${g.idx.map(i => lane(i, lone)).join('')}</div></section>`;
+const secSize = s => s.cont ? 'Continued' : (s.g.of - goneIn(s.g))+' Cards';
+/* A block one lane wide has no room for the section's size in its head: it stands after the card number. */
+const secHead = (s, slim) => `${boxBtn(s.g.box)}<span class="sn">Section ${s.g.section}</span>${slim?'':`<small>${secSize(s)}</small>`}`;
+
+/* ---------- lanes: rows of section blocks ---------- */
+/* How many lanes a row takes, and how wide the narrowest lane then is. Picked once a card, from the resting page: the most that
+   gives the neighbors' photos their largest size, so one copy, two copies and seven all fill, and opening the price moves no
+   lane to another row. */
+let CAP = 4, LANE = 213;
+function fitRows(){
+  const stageBox = $('#stage');
+  const W = stageBox.clientWidth - 32 - 148 - 16, H = Math.max(760, innerHeight) - 12 - 76 - 16 - 16;
+  const most = Math.min(4, Math.max(...groups(card()).map(g => g.idx.length)));
+  let best = -1;
+  for(let cap=most; cap<=4; cap++){
+    const rows = pack(cap), rowH = (H - 16*(rows.length-1))/rows.length;
+    const laneW = Math.min(...rows.map(r => (W - 16*(r.segs.length-1))/r.n));
+    const pw = Math.min((laneW-22)/2, (rowH-230)*330/461, 300);
+    if(pw>best+.5){ best = pw; CAP = cap; LANE = laneW; }
+  }
 }
-function lanes(){
-  const g = groups(card());
-  return `<div class="copies">${g.map(x => section(x, x.idx.length===1)).join('')}</div>`;
+function pack(cap=CAP){
+  const rows = [];
+  groups(card()).forEach(g => {
+    for(let at=0; at<g.idx.length; at+=cap){
+      const idx = g.idx.slice(at, at+cap);
+      let row = rows[rows.length-1];
+      if(!row || row.n + idx.length > cap) rows.push(row = {n:0, segs:[]});
+      row.segs.push({g, idx, cont:at>0}); row.n += idx.length;
+    }
+  });
+  return rows;
 }
+const template = row => row.segs.map(s => `minmax(0,${s.idx.length}fr)`).join(' ');
+const slim = (row, s) => s.idx.length===1 && LANE<270;
+const lrow = row => `<div class="lrow" style="grid-template-columns:${template(row)}">${row.segs.map(s => `<section class="sec" aria-label="${s.g.box} section ${s.g.section}"><div class="bhead">${secHead(s, slim(row,s))}</div><div class="lanes">${s.idx.map(i => lane(i, slim(row,s))).join('')}</div></section>`).join('')}</div>`;
 
 /* ---------- many copies ---------- */
 function crow(i){
-  const sold = st.sold.includes(i), back = beside(i,'back',!sold), front = beside(i,'front',!sold);
-  return `<article class="crow${cls(i)}" data-c="${i}">
-    <div class="l">${numLine(i,false,true)}<div class="acts">${sold ? undoBtn(i) : sellBtn(i, keyFor(i))}</div>${sold?'':words(i)}</div>
-    ${photo(back,'Back','b')}<div class="names">${nbName(back,'')}${nbName(front,'f')}</div>${photo(front,'Front','f')}
-    ${chooser(i)}</article>`;
+  const c = card().copies[i], g = goneOf(i), p = placeNow(i), back = beside(i,'back',!g), front = beside(i,'front',!g);
+  const l = g
+    ? `<span class="tag">${g.to && g.k==='moved' ? 'to '+esc(g.to) : 'was '+c.card}</span><span class="big-n sold">${LEFT[g.k]}</span>${undoBtn(i)}`
+    : `<span class="tag">Card${p.was?`<em>was ${p.was}</em>`:''}</span><span class="big-n">${p.card}</span>${sellBtn(i)}${words(i)}`;
+  return `<article class="crow${cls(i)}" data-c="${i}"><div class="l">${l}</div>${photo(back,'Back','b')}<div class="names">${nbName(back,'b')}${nbName(front,'f')}</div>${photo(front,'Front','f')}${chooser(i)}</article>`;
 }
-function block(g, idx, cont, legend){
-  const cards = g.of - soldIn(g);
-  return `<section class="block" aria-label="${g.box} section ${g.section}"><div class="bhead">${boxBtn(g.box)}<span class="sn">Section ${g.section}</span><small>${cont?'Continued':cards+' Cards'}</small>${legend?'<span class="sides"><span>&#9666; Back</span><span>Front &#9656;</span></span>':''}</div>${idx.map(crow).join('')}</section>`;
-}
-/* Two columns of equal rows. A long section runs on into the next column with its head repeated, and the view ends on a
+const block = (s, legend) => `<section class="block" aria-label="${s.g.box} section ${s.g.section}"><div class="bhead">${secHead(s)}${legend?'<span class="sides"><span>&#9666; Back</span><span>Front &#9656;</span></span>':''}</div>${s.idx.map(crow).join('')}</section>`;
+/* Two columns of equal rows that scroll together, balanced so that neither runs out long before the other. A view ends on a
    whole row. */
 function pages(room){
-  const g = groups(card());
-  if(isNarrow()) return `<div class="page"><div class="col">${g.map((x,k) => block(x, x.idx, false, !k)).join('')}</div></div>`;
-  const HEAD = 36, GAP = 16, MIN = 112, inner = room - GAP - 1;
-  const cols = []; let col = null, used = 0;
-  const open = () => { cols.push(col = []); used = 0; };
-  open();
-  g.forEach(x => {
-    let seg = null, started = false;
-    x.idx.forEach(i => {
-      let need = MIN + (seg ? 0 : HEAD + (col.length?GAP:0));
-      if(used + need > inner && col.length){ open(); seg = null; need = MIN+HEAD; }
-      if(!seg){ col.push(seg = {g:x, idx:[], cont:started}); started = true; }
-      seg.idx.push(i); used += need;
-    });
+  const gs = groups(card());
+  if(isNarrow()) return {html:`<div class="page"><div class="col">${gs.map((g,k) => block({g, idx:g.idx}, !k)).join('')}</div></div>`, rh:112, pw:72};
+  const HEAD = 37, GAP = 8, all = gs.flatMap(g => g.idx.map(i => ({g,i})));
+  const rh = Math.max(106, Math.min(124, Math.floor((room - 2*HEAD - GAP - 2) / Math.max(3, Math.min(6, Math.ceil(all.length/2))))));
+  /* rows into section blocks; a block that goes on from the page or column before says so */
+  const blocks = list => list.reduce((out,x) => {
+    const last = out[out.length-1];
+    if(last && last.g===x.g) last.idx.push(x.i);
+    else out.push({g:x.g, idx:[x.i], cont:x.g.idx[0]!==x.i});
+    return out;
+  }, []);
+  const tall = list => blocks(list).reduce((t,s) => t + HEAD + s.idx.length*rh, 0) + Math.max(0, blocks(list).length-1)*GAP;
+  let at = 0;
+  for(let k=1; k<=all.length; k++) if(Math.max(tall(all.slice(0,k)), tall(all.slice(k))) < Math.max(tall(all.slice(0,at)), tall(all.slice(at)))) at = k;
+  const paged = [all.slice(0,at), all.slice(at)].map(list => {
+    const out = [[]];
+    list.forEach(x => { const page = out[out.length-1]; if(page.length && tall(page.concat(x)) > room-2) out.push([x]); else page.push(x); });
+    return out.map(blocks);
   });
-  const rows = c => c.reduce((t,s) => t+s.idx.length, 0);
-  const rh = Math.min(132, Math.min(...cols.map(c => Math.floor((inner - c.length*HEAD - (c.length-1)*GAP - 2) / rows(c)))));
-  const out = [];
-  for(let k=0;k<cols.length;k+=2) out.push(cols.slice(k,k+2));
-  return out.map(p => `<div class="page" style="--rh:${rh}px;--pw:${Math.min(88, Math.floor((rh-8)*330/461))}px;height:${room}px">${p.map(c => `<div class="col">${c.map((s,k) => block(s.g, s.idx, s.cont, !k)).join('')}</div>`).join('')}</div>`).join('');
+  let html = '';
+  for(let k=0; k<Math.max(...paged.map(p => p.length)); k++)
+    html += `<div class="page" style="height:${room}px">${paged.map(p => `<div class="col">${(p[k]||[]).map((s,j) => block(s, !j)).join('')}</div>`).join('')}</div>`;
+  return {html, rh, pw:Math.min(72, Math.floor((rh-8)*330/461))};
 }
 
 /* ---------- Manage Box (app/src/BoxOps.tsx) ---------- */
-function manage(){
-  const b = BOXES.find(x => x.name===st.box);
-  const p = st.pickSec;
-  const strip = [];
+function manageBody(){
+  const b = BOXES.find(x => x.name===st.box), p = st.pickSec, strip = [];
   b.sections.forEach((s,k) => {
     if(p!==null && p!==s.n && (k===0 || b.sections[k-1].n!==p)) strip.push(`<button class="slot" data-act="put" data-at="${k}" aria-label="Put Section ${p} here"></button>`);
     strip.push(`<button class="tile" style="--n:${Math.max(30,s.cards)}" data-act="picksec" data-n="${s.n}" aria-pressed="${p===s.n}" aria-label="Section ${s.n}, ${s.cards} cards"><b>${s.n}</b><small>${s.cards}</small></button>`);
   });
   if(p!==null && b.sections[b.sections.length-1].n!==p) strip.push(`<button class="slot" data-act="put" data-at="${b.sections.length}" aria-label="Put Section ${p} at the front"></button>`);
   const pc = p===null ? null : b.sections.find(s => s.n===p);
-  const cost = st.cost==='photos' ? `<div class="cost"><p>${BOXFIG.soldPhotos} photos go for good. The records stay.</p><button class="btn" data-act="nocost">Keep</button><button class="btn danger-solid" data-act="do-photos">${ic('trash')}Delete ${BOXFIG.soldPhotos} Photos</button></div>`
-    : st.cost==='release' ? `<div class="cost"><p>A card still listed could sell from an empty slot.</p><button class="btn" data-act="nocost">Keep</button><button class="btn danger-solid" data-act="do-release">I Checked TCGplayer, Release</button></div>` : '';
-  return `<section class="manage" aria-label="Manage ${esc(b.name)}">
-    <button class="mtab" data-act="closebox"><b>${esc(b.name)}</b>${ic('x')}<kbd>Esc</kbd></button>
-    <div class="mbody">
-      <div class="mrow"><label for="bname">Name</label><input class="field" id="bname" value="${esc(b.name)}"><button class="btn" data-act="rename">Rename</button>
-        <div class="mcounts"><span>Cards</span><b>${b.cards}</b><span>Sections</span><b>${b.sections.length}</b></div></div>
-      <div class="group"><div class="glab"><span>Back</span><b>Move a Section</b><span>Front</span></div>
-        <div class="strip">${strip.join('')}<button class="tile add" data-act="addsec">+ Add Section</button></div>
-        ${pc ? `<div class="moveto"><span>Section ${pc.n} to</span>${BOXES.filter(x => x.name!==b.name).map(x => `<button class="btn" data-act="away">${esc(x.name)}</button>`).join('')}<em><kbd>←</kbd><kbd>→</kbd><kbd>Enter</kbd>Put Down</em></div>` : ''}</div>
-      <div class="risky">
-        <button class="risk" data-act="cost" data-k="photos" aria-expanded="${st.cost==='photos'}" ${st.photosGone?'disabled':''}>${ic('trash')}Delete Sold Photos<b>${st.photosGone?0:BOXFIG.soldPhotos}</b></button>
-        <button class="risk" data-act="cost" data-k="release" aria-expanded="${st.cost==='release'}" ${st.released?'disabled':''}>Release Box<b>${st.released?0:BOXFIG.listed}</b><small>Listed</small></button>
-      </div>
-      ${cost}
-      <div class="more-ops"><button class="btn ghost" data-act="away">Section Starts</button><button class="btn ghost" data-act="away">Section Names</button><button class="btn ghost" data-act="away">Claims</button><button class="btn ghost" data-act="away">Move Cards</button><button class="btn ghost danger" data-act="away" ${st.released?'':'disabled'}>${st.released?'Delete Box':'Release Box to Delete It'}</button></div>
-    </div></section>`;
+  /* A risky press asks in its own place: the line takes the room of the two presses, so nothing moves. */
+  const risk = st.cost==='photos' ? `<div class="cost"><p>Sold photos go for good. The records stay.</p><button class="btn" data-act="nocost">Keep</button><button class="btn danger-solid" data-act="do-photos">${ic('trash')}Delete Sold Photos</button></div>`
+    : st.cost==='release' ? `<div class="cost"><p>A card still listed could sell from an empty slot.</p><button class="btn" data-act="nocost">Keep</button><button class="btn danger-solid" data-act="do-release">I Checked TCGplayer, Release</button></div>`
+    : `<div class="risky"><button class="risk" data-act="cost" data-k="photos" ${st.photosGone?'disabled':''}>${ic('trash')}${st.photosGone?'Sold Photos Deleted':'Delete Sold Photos'}</button>
+        <button class="risk" data-act="cost" data-k="release" ${st.released?'disabled':''}>${st.released?'Box Released':'Release Box'}</button></div>`;
+  return `<div class="mrow"><label for="bname">Name</label><input class="field" id="bname" value="${esc(b.name)}"><button class="btn" data-act="rename">Rename</button>
+      <div class="mcounts"><span>Cards<b>${b.cards}</b></span><span>Sections<b>${b.sections.length}</b></span></div></div>
+    <div class="group"><div class="glab"><span>Back</span><b>Move a Section</b><span>Front</span></div>
+      <div class="strip">${strip.join('')}<button class="tile add" data-act="addsec">+ Add Section</button></div>
+      ${pc ? `<div class="moveto"><span>Section ${pc.n} to</span>${BOXES.filter(x => x.name!==b.name).map(x => `<button class="btn" data-act="away">${esc(x.name)}</button>`).join('')}<em><kbd>←</kbd><kbd>→</kbd><kbd>Enter</kbd>Put Down</em></div>` : ''}</div>
+    ${risk}
+    <div class="more-ops">${['Section Starts','Section Names','Claims','Move Cards'].map(w => `<button class="btn ghost" data-act="away">${w}</button>`).join('')}${st.released?'<button class="btn ghost danger" data-act="away">Delete Box</button>':''}</div>`;
 }
-function boxView(){
-  const g = groups(card());
-  const here = g.filter(x => x.box===st.box), rest = g.filter(x => x.box!==st.box);
-  return `<div class="copies box-view">${manage()}${here.map(x => section(x, x.idx.length===1)).join('')}
-    ${rest.length?`<div class="strips">${rest.map(x => `<div class="strip1">${boxBtn(x.box)}<span class="sn">Section ${x.section}</span><span class="cards"><span>${x.idx.length===1?'Card':'Cards'}</span>${x.idx.map(i => `<b>${placeNow(i).card}</b>`).join('')}</span></div>`).join('')}</div>`:''}</div>`;
+const nums = s => `<span class="nums"><span>Card</span>${s.idx.map(i => `<b>${placeNow(i).card}</b>`).join('')}</span>`;
+/* The pressed header stays where it is and becomes the tab; the form opens under it, in the room of that row's lanes. Every
+   copy of the row stays in sight as its number, in its own header. */
+function manage(row){
+  let segs = row.segs, at = segs.findIndex(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt));
+  if(at<0) at = segs.findIndex(s => s.g.box===st.box);
+  const tab = k => `<button class="boxname" data-act="closebox" aria-label="Close Manage ${esc(st.box)}">${esc(st.box)} ${ic('x')}</button><kbd>Esc</kbd>${k<0?'':`<span class="sn">Section ${segs[k].g.section}</span>${nums(segs[k])}`}`;
+  /* a box that holds no copy of this card gets a tab of its own before the row's headers */
+  const off = at<0 ? 1 : 0;
+  const heads = segs.map((s,k) => k===at ? `<div class="mhead tab" style="grid-column:${k+1}">${tab(k)}</div>`
+    : `<div class="mhead" style="grid-column:${k+1+off}">${boxBtn(s.g.box)}<span class="sn">Section ${s.g.section}</span>${nums(s)}</div>`);
+  if(off) heads.unshift(`<div class="mhead tab" style="grid-column:1">${tab(-1)}</div>`);
+  const cols = (off?['minmax(0,1fr)']:[]).concat(segs.map((s,k) => k===at ? 'minmax(0,1fr)' : 'max-content')).join(' ');
+  return `<section class="managebox" style="grid-template-columns:${cols}" aria-label="Manage ${esc(st.box)}">${heads.join('')}<div class="mbody${row.segs.length===1?' full':at<=0?' from-left':''}">${manageBody()}</div></section>`;
+}
+/* The row that holds the pressed name; a box pressed in the tree that holds no copy of this card opens at the top. */
+function boxRow(rows){
+  let k = rows.findIndex(r => r.segs.some(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt)));
+  if(k<0) k = rows.findIndex(r => r.segs.some(s => s.g.box===st.box));
+  return Math.max(0,k);
+}
+function copiesHtml(){
+  if(mode()==='lanes'){
+    const rows = pack(), k = st.box ? boxRow(rows) : -1;
+    return `<div class="copies">${rows.map((r,n) => n===k ? manage(r) : lrow(r)).join('')}</div>`;
+  }
+  if(st.box){
+    const segs = groups(card()).map(g => ({g, idx:g.idx}));
+    const first = segs.find(s => s.g.box===st.box && (st.boxAt===null || s.g.section===st.boxAt)) || segs[0];
+    return `<div class="copies rows-view scroll">${manage({segs:[first]})}${segs.filter(s => s!==first).map(s => `<section class="block"><div class="bhead">${boxBtn(s.g.box)}<span class="sn">Section ${s.g.section}</span>${nums(s)}</div></section>`).join('')}</div>`;
+  }
+  return '<div class="copies rows-view"><div class="scroll"></div></div>';
 }
 
 /* ---------- search ---------- */
 function gallery(fam){
   const prints = fam.prints.map((p,pi) => CARDS['p'+fam.i+'-'+pi]);
-  const pc = isNarrow() ? 150 : prints.length>2 ? 176 : 264;
-  return `<div class="gallery" style="--p:${prints.length};--pc:${pc}px">${prints.map((c,n) => {
+  const pc = isNarrow() ? 150 : prints.length>2 ? 160 : 240;
+  return `<header class="found"><h2>${esc(bare(prints[0].name))}</h2></header><div class="gallery" style="--p:${prints.length};--pc:${pc}px">${prints.map((c,n) => {
     const gs = groups(c);
     return `<article class="print${n===st.pick?' hand':''}">
       <div class="ptop"><span class="pic" data-act="zoomnb" data-p="${c.print}" data-nm="${esc(c.name)}"><img src="${PH(c.print)}" alt="${esc(c.name)}, ${c.set} ${c.number}"></span>
-        <div class="facts"><h3>${esc(c.set)}</h3><span class="no">${esc(c.number)}</span>
+        <div class="facts"><h3>${esc(c.number)}</h3><span class="set">${esc(c.set)}</span>
           <span class="tags">${c.foil?'<span class="pill">Foil</span>':''}<span class="pill">${esc(c.rarity)}</span>${/Alternate Art/.test(c.name)?'<span class="pill">Alt Art</span>':''}<span class="pill">${esc(c.condition)}</span></span>
           <span class="mk"><b class="mono money">${usd(c.market)}</b><span>Market</span></span>
           <div class="counts"><div><span>On Hand</span><b>${c.onHand}</b></div></div>
           <button class="btn open-btn ${n===st.pick?'primary':''}" data-act="print" data-n="${n}">Open${n===st.pick?' <kbd>Enter</kbd>':''}</button></div></div>
-      <div class="places"><div class="place hd"><span>Box</span><span>Section</span><span>Cards</span></div>${gs.map(g => `<div class="place"><span class="bx">${esc(g.box)}</span><span class="sn">Section ${g.section}</span><span class="cs">${g.idx.map(i => `<b>${c.copies[i].card}</b>`).join('')}</span></div>`).join('')}</div>
+      <div class="places"><div class="place hd"><span>Box</span><span>Section</span><span>Card</span></div>${gs.map(g => `<div class="place"><span class="bx">${esc(g.box)}</span><span class="sn">Section ${g.section}</span><span class="cs">${g.idx.map(i => `<b>${c.copies[i].card}</b>`).join('')}</span></div>`).join('')}</div>
     </article>`;
   }).join('')}</div>`;
 }
 
 /* ---------- draw ---------- */
 let zoomed = false;
+/* A print with more places than its panel holds ends on a whole row. */
+function wholePlaces(){
+  $$('.places').forEach(p => {
+    p.style.maxHeight = '';
+    if(p.scrollHeight <= p.clientHeight+1) return;
+    const top = p.getBoundingClientRect().top, ends = [...p.children].map(r => r.getBoundingClientRect().bottom - top).filter(b => b <= p.clientHeight+.5);
+    p.style.maxHeight = ends[ends.length-1]+'px';
+  });
+}
+/* One photo size for every lane: the largest that the tightest lane can hold. */
+let photoW = 0;
+function fitPhotos(){
+  const lanes = $$('.lane'); if(!lanes.length) return;
+  /* Manage Box hides some lanes; the ones left keep the size they had. */
+  if(st.box && photoW){ $('.copies').style.setProperty('--pw', photoW+'px'); return; }
+  let w = 300;
+  lanes.forEach(l => {
+    const body = l.querySelector('.body'), names = l.querySelector('.names');
+    w = Math.min(w, Math.floor((l.clientWidth - 8 - 12)/2 - 1), Math.floor((body.clientHeight - names.offsetHeight - 6)*330/461));
+  });
+  photoW = w;
+  $('.copies').style.setProperty('--pw', w+'px');
+}
+/* At 820 the first view ends under the next section's header: the rows take the height that puts it at the fold. */
+function fold(){
+  const blocks = $$('.rows-view .block'), box = $('.rows-view'); if(!isNarrow() || !blocks.length) return;
+  const room = innerHeight - 8 - (box.getBoundingClientRect().top + scrollY);
+  let rows = 0, best = null;
+  for(let k=0; k<blocks.length; k++){
+    rows += blocks[k].querySelectorAll('.crow').length;
+    const peek = k<blocks.length-1 ? 8+37 : 0;
+    const rh = (room - (k+1)*37 - k*8 - peek - rows)/rows;
+    if(rh>=103 && rh<=150) best = Math.floor(rh);
+  }
+  if(best) box.style.setProperty('--rh', best+'px');
+  /* What the rounding leaves stands under the last whole block, so the next one starts below the fold. */
+  const whole = blocks.filter(b => b.getBoundingClientRect().bottom+scrollY <= innerHeight), last = whole.pop(), next = blocks[blocks.indexOf(last)+1];
+  const left = last && next ? innerHeight - (next.getBoundingClientRect().top + 38 + scrollY) : 0;
+  if(best && left>0 && left<24) last.style.marginBottom = left+'px';
+}
 function stage(){
   const fam = family(), main = $('#stage');
-  const kept = $('.rows-view'), top = kept && kept.dataset.card===st.card ? kept.scrollTop : 0;
-  if(fam){ main.classList.remove('priced'); main.innerHTML = gallery(fam); }
+  const kept = $('.rows-view .scroll'), top = kept && kept.dataset.card===st.card ? kept.scrollTop : 0;
+  if(fam) main.innerHTML = gallery(fam);
   else {
-    const rows = mode()==='rows' && !st.box;
-    main.classList.toggle('priced', st.price && !!series());
-    main.innerHTML = head() + (st.price && series() ? history() : '') + `<div class="open">${side()}${st.box ? boxView() : rows ? '<div class="copies rows-view"></div>' : lanes()}</div>`;
-    if(rows){
-      const box = $('.rows-view'); box.dataset.card = st.card;
-      box.innerHTML = pages(box.clientHeight); box.scrollTop = top; box.onscroll = more; more();
+    if(mode()==='lanes') fitRows();
+    main.innerHTML = head() + `<div class="open">${side()}${copiesHtml()}</div>`;
+    const sc = $('.rows-view .scroll');
+    if(sc && !st.box){
+      sc.dataset.card = st.card;
+      const room = sc.clientHeight - (card().copies.length>7 && !isNarrow() ? 40 : 0);
+      const p = pages(room);
+      if(!isNarrow() && sc.querySelectorAll) { sc.style.flex = 'none'; sc.style.height = room+'px'; }
+      sc.innerHTML = p.html; sc.parentElement.style.setProperty('--rh', p.rh+'px'); sc.parentElement.style.setProperty('--pw', p.pw+'px');
+      sc.scrollTop = top; sc.onscroll = more; more(); fold();
     }
   }
-  draw();
+  draw(); fitPhotos(); wholePlaces();
   $$('.lane,.crow').forEach(e => { e.onmouseenter = () => setHover(+e.dataset.c); e.onmouseleave = () => setHover(null); });
   document.querySelector('.zoom')?.remove();
   if(st.zoom) document.body.insertAdjacentHTML('beforeend', `<div class="zoom" data-act="unzoom" tabindex="-1" role="dialog" aria-modal="true" aria-label="${esc(st.zoom.title)}"><div class="z"><img src="${PH(st.zoom.photo)}" alt=""><p>${esc(st.zoom.title)}<small><kbd>Esc</kbd>Close</small></p></div></div>`);
@@ -917,27 +991,17 @@ function stage(){
   else if(zoomed) $('.big')?.focus();
   zoomed = !!st.zoom;
 }
-/* How many copies stand below the view, said once, under the card. */
+/* How many copies stand below the view, said once, under the rows. */
 function more(){
-  const box = $('.rows-view'); if(!box || isNarrow()) return;
-  const ps = [...box.querySelectorAll('.page')];
+  const sc = $('.rows-view .scroll'); if(!sc || isNarrow()) return;
+  const ps = [...sc.querySelectorAll('.page')];
   $('#more')?.remove();
   if(ps.length<2) return;
-  const at = Math.round(box.scrollTop / box.clientHeight);
-  const count = l => l.reduce((t,p) => t+p.querySelectorAll('.crow').length, 0);
-  const under = count(ps.slice(at+1)), n = under || count(ps.slice(0,at));
-  $('.sidelinks').insertAdjacentHTML('beforebegin', `<button class="btn tint more" id="more" data-act="${under?'down':'up'}">${n} ${under?'Below':'Above'} ${ic('down')}</button>`);
+  const at = Math.round(sc.scrollTop / sc.clientHeight);
+  const n = l => l.reduce((t,p) => t+p.querySelectorAll('.crow').length, 0);
+  const under = n(ps.slice(at+1)), k = under || n(ps.slice(0,at));
+  sc.insertAdjacentHTML('afterend', `<div class="foot-more" id="more"><button class="btn tint" data-act="${under?'down':'up'}">${k} ${under?'Below':'Above'} ${ic('down')}</button></div>`);
   if(!under) $('#more .ic').style.transform = 'rotate(180deg)';
-}
-function draw(){
-  const p = $('#plot'); if(!p) return;
-  p.innerHTML = chart(p.clientWidth|0, p.clientHeight|0);
-  p.onmousemove = e => {
-    const sv = p.querySelector('svg'), r = sv.getBoundingClientRect(), L = +sv.dataset.l, R = +sv.dataset.r, W = +sv.dataset.w;
-    const n = series().length, i = Math.max(0, Math.min(n-1, Math.round((e.clientX-r.left-L)/(W-L-R)*(n-1))));
-    const x = L+i*(W-L-R)/(n-1), cr = sv.querySelector('.cross'); cr.setAttribute('x1',x); cr.setAttribute('x2',x);
-    $('#read').innerHTML = readout(i);
-  };
 }
 function render(){ list(); stage(); }
 
@@ -958,38 +1022,41 @@ function toast(t){
   const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; d.setAttribute('role','status'); document.body.appendChild(d);
   clearTimeout(tt); tt = setTimeout(() => d.remove(), 2200);
 }
-function sell(i){
-  if(st.sold.includes(i)) return;
-  const held = document.activeElement?.matches('.sell');
-  st.sold.push(i); st.fresh = i; st.choose = null; render(); st.fresh = null;
+function leave(i, k, to){
+  if(gone(i)) return;
+  const held = document.activeElement?.matches('.sell') || document.activeElement?.closest('.choose');
+  st.gone.push({i, k, to}); st.fresh = i; st.choose = null; render(); st.fresh = null;
   if(held) document.querySelector(`[data-c="${i}"] .undo`)?.focus();
-  burst(document.querySelector(`[data-c="${i}"] .undo`), false);
+  if(k==='sold') burst(document.querySelector(`[data-c="${i}"] .undo`), false);
   const c = card().copies[i], nm = x => x ? x.name : 'the end of the section';
-  say(`Sold. It goes back between ${nm(c.back)} and ${nm(c.front)}.`);
+  say(k==='sold' ? `Sold. It goes back between ${nm(c.back)} and ${nm(c.front)}.` : k==='retired' ? `Retired, ${to}.` : `Moved to ${to}.`);
 }
 function undo(i){
-  if(!st.sold.length) return;
-  const k = i===undefined ? st.sold[st.sold.length-1] : i;
+  if(!st.gone.length) return;
+  const k = i===undefined ? st.gone[st.gone.length-1].i : i, was = goneOf(k);
   const held = document.activeElement?.matches('.undo');
-  st.sold = st.sold.filter(x => x!==k); render(); if(held) document.querySelector(`[data-c="${k}"] .sell`)?.focus(); burst(document.querySelector(`[data-c="${k}"] .sell`), true); say('Undone');
+  st.gone = st.gone.filter(x => x.i!==k); render();
+  if(held) document.querySelector(`[data-c="${k}"] .sell`)?.focus();
+  if(was?.k==='sold') burst(document.querySelector(`[data-c="${k}"] .sell`), true);
+  say('Undone');
 }
 function openKey(k){
   if(!k || !CARDS[k]){ toast('The sample holds no copies of this card'); return; }
-  if(k!==st.card){ st.card = k; st.sold = []; }
+  if(k!==st.card){ st.card = k; st.gone = []; }
   Object.assign(st, {q:'', cur:null, pick:0, price:false, held:null, hover:null, box:null, choose:null});
-  $('#q').blur(); render(); $('#rows').scrollTop = 0;
+  $('#q').blur(); render(); seeRow();
 }
-function openBox(name){ Object.assign(st, {box:name, pickSec:null, cost:null, choose:null, price:false, q:''}); render(); }
+function openBox(name, at){ Object.assign(st, {box:name, boxAt:at, pickSec:null, cost:null, choose:null, q:''}); render(); }
 /* A key sells only a copy that is in view; out of view, the first press brings it there. */
 function inView(i){
-  const box = $('.rows-view'), row = document.querySelector(`[data-c="${i}"]`); if(!row) return false;
-  if(isNarrow() || !box){ const r = row.getBoundingClientRect(); if(r.top>=0 && r.bottom<=innerHeight) return true; row.scrollIntoView({block:'nearest'}); return false; }
-  const ps = [...box.querySelectorAll('.page')], k = ps.indexOf(row.closest('.page'));
-  if(k===Math.round(box.scrollTop/box.clientHeight)) return true;
-  box.scrollTop = k*box.clientHeight; more(); return false;
+  const sc = $('.rows-view .scroll'), row = document.querySelector(`[data-c="${i}"]`); if(!row) return false;
+  if(isNarrow() || !sc){ const r = row.getBoundingClientRect(); if(r.top>=0 && r.bottom<=innerHeight) return true; row.scrollIntoView({block:'nearest'}); return false; }
+  const ps = [...sc.querySelectorAll('.page')], k = ps.indexOf(row.closest('.page'));
+  if(k===Math.round(sc.scrollTop/sc.clientHeight)) return true;
+  sc.scrollTop = k*sc.clientHeight; more(); return false;
 }
 function step(d){
-  const order = groups(card()).flatMap(g => g.idx).filter(i => !st.sold.includes(i)); if(!order.length) return;
+  const order = groups(card()).flatMap(g => g.idx).filter(i => !gone(i)); if(!order.length) return;
   const at = order.indexOf(st.held);
   st.held = order[at<0 ? (d>0?0:order.length-1) : (at+d+order.length)%order.length]; st.hover = null; stage(); inView(st.held);
 }
@@ -1006,21 +1073,23 @@ function setTheme(dark){
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if(!el) return;
   const a = el.dataset.act, i = +el.dataset.i, n = +el.dataset.n;
-  if(a==='sell') sell(i);
+  if(a==='sell') leave(i,'sold');
+  else if(a==='retire') leave(i,'retired',el.dataset.to);
+  else if(a==='move') leave(i,'moved',el.dataset.to);
   else if(a==='undo') undo(i);
-  else if(a==='row'){ const r = shown()[n]; if(r) openKey(r.key); }
+  else if(a==='row'){ const r = n<0 ? {key:st.card} : shown()[n]; if(r) openKey(r.key); }
   else if(a==='print') openKey('p'+family().i+'-'+n);
-  else if(a==='sort'){ st.sort = el.dataset.k||null; list(); }
+  else if(a==='sort'){ st.sort = el.dataset.k||null; list(); seeRow(); }
   else if(a==='clear'){ st.q = ''; st.cur = null; render(); }
-  else if(a==='price'){ st.price = !st.price; st.box = null; stage(); }
+  else if(a==='price'){ st.price = !st.price; stage(); }
   else if(a==='tree'){ st.tree = !st.tree; list(); }
-  else if(a==='box') openBox(el.dataset.b);
-  else if(a==='closebox'){ st.box = null; stage(); }
+  else if(a==='box'){ const sn = el.closest('.bhead,.mhead')?.querySelector('.sn'); openBox(el.dataset.b, sn ? +sn.textContent.replace(/\D/g,'') : null); }
+  else if(a==='closebox'){ st.box = null; st.pickSec = null; st.cost = null; stage(); }
   else if(a==='picksec'){ st.pickSec = st.pickSec===n ? null : n; stage(); }
   else if(a==='put') putSection(+el.dataset.at);
   else if(a==='addsec'){ const b = BOXES.find(x => x.name===st.box); b.sections.push({n:Math.max(...b.sections.map(s=>s.n))+1, cards:0}); stage(); }
   else if(a==='rename'){ const v = $('#bname').value.trim(); if(v && v!==st.box) toast('The sample keeps its box names'); }
-  else if(a==='cost'){ st.cost = st.cost===el.dataset.k ? null : el.dataset.k; stage(); }
+  else if(a==='cost'){ st.cost = el.dataset.k; stage(); }
   else if(a==='nocost'){ st.cost = null; stage(); }
   else if(a==='do-photos'){ st.photosGone = true; st.cost = null; stage(); say('Photos deleted'); }
   else if(a==='do-release'){ st.released = true; st.cost = null; stage(); say('Box released'); }
@@ -1029,12 +1098,12 @@ document.addEventListener('click', e => {
   else if(a==='zoom'){ const j = st.hover ?? st.held; st.zoom = {photo: j===null?card().print:copyPhoto(j), title: card().name}; stage(); }
   else if(a==='zoomnb'){ st.zoom = {photo:el.dataset.p, title:el.dataset.nm}; stage(); }
   else if(a==='unzoom'){ st.zoom = null; stage(); }
-  else if(a==='down' || a==='up'){ const b = $('.rows-view'); b.scrollBy({top:b.clientHeight*(a==='down'?1:-1), behavior:'smooth'}); }
+  else if(a==='down' || a==='up'){ const b = $('.rows-view .scroll'); b.scrollBy({top:b.clientHeight*(a==='down'?1:-1), behavior:'smooth'}); }
   else if(a==='details'){ st.details = !st.details; stage(); }
-  else if(a==='theme') setTheme(document.documentElement.dataset.theme!=='dark');
+  else if(a==='theme'){ setTheme(document.documentElement.dataset.theme!=='dark'); }
   else if(a==='away') toast('Not drawn in this mockup');
 });
-$('#q').addEventListener('input', e => { st.q = e.target.value; st.cur = null; st.pick = 0; st.price = false; st.box = null; list(); stage(); });
+$('#q').addEventListener('input', e => { st.q = e.target.value; st.cur = null; st.pick = 0; st.price = false; st.box = null; list(); $('#rows').scrollTop = 0; stage(); });
 document.addEventListener('keydown', e => {
   if(e.metaKey || e.ctrlKey || e.altKey) return;
   const inq = document.activeElement===$('#q'), k = e.key, fam = family();
@@ -1045,7 +1114,7 @@ document.addEventListener('keydown', e => {
     else if(st.pickSec!==null){ st.pickSec = null; stage(); }
     else if(st.box){ st.box = null; stage(); }
     else if(st.price){ st.price = false; stage(); }
-    else if(st.q || inq){ st.q = ''; st.cur = null; st.pick = 0; $('#q').blur(); render(); }
+    else if(st.q || inq){ st.q = ''; st.cur = null; st.pick = 0; $('#q').blur(); render(); seeRow(); }
     else if(st.held!==null){ st.held = null; stage(); }
     return;
   }
@@ -1055,8 +1124,7 @@ document.addEventListener('keydown', e => {
     const d = (k==='ArrowDown'||k==='ArrowRight') ? 1 : -1, l = shown(); if(!l.length) return;
     if(fam){ st.pick = Math.max(0, Math.min(fam.prints.length-1, st.pick+d)); render(); return; }
     const from = st.cur ?? l.findIndex(c => c.key===st.card);
-    st.cur = Math.max(0, Math.min(l.length-1, from+d)); list();
-    document.querySelector(`.rows .row[data-n="${st.cur}"]`)?.scrollIntoView({block:'nearest'}); return;
+    st.cur = Math.max(0, Math.min(l.length-1, from+d)); list(); seeRow(); return;
   }
   if((k==='Enter' || k===' ') && document.activeElement?.matches('.big')){ e.preventDefault(); document.activeElement.click(); return; }
   if(k==='Tab' && st.zoom){ e.preventDefault(); return; }
@@ -1071,7 +1139,7 @@ document.addEventListener('keydown', e => {
   }
   if(inq || st.q) return;
   if((k==='ArrowLeft' || k==='ArrowRight') && !st.zoom){
-    e.preventDefault(); const l = shown().filter(c => c.key && CARDS[c.key]), at = l.findIndex(c => c.key===st.card), to = l[at+(k==='ArrowRight'?1:-1)];
+    e.preventDefault(); const l = shown().filter(c => c.key), at = l.findIndex(c => c.key===st.card), to = l[at+(k==='ArrowRight'?1:-1)];
     if(to) openKey(to.key); return;
   }
   if(k==='/'){ e.preventDefault(); $('#q').focus(); return; }
@@ -1083,9 +1151,9 @@ document.addEventListener('keydown', e => {
   else if(low==='u') undo();
   else if(low==='j') step(1);
   else if(low==='k') step(-1);
-  else if(/^[1-9]$/.test(k) && +k <= card().copies.length){ if(inView(+k-1)) sell(+k-1); else { st.held = +k-1; stage(); inView(st.held); } }
-  else if(low==='s'){ if(st.held!==null && inView(st.held)) sell(st.held); }
-  else if((low==='m'||low==='r') && st.held!==null){ st.choose = {k: low==='m'?'move':'retire', i:st.held}; stage(); }
+  else if(/^[1-9]$/.test(k) && +k <= card().copies.length){ if(inView(+k-1)) leave(+k-1,'sold'); else { st.held = +k-1; stage(); inView(st.held); } }
+  else if(low==='s'){ if(st.held!==null && inView(st.held)) leave(st.held,'sold'); }
+  else if((low==='m'||low==='r') && st.held!==null && !gone(st.held)){ st.choose = {k: low==='m'?'move':'retire', i:st.held}; stage(); }
 });
 
 /* ---------- the address ---------- */
@@ -1094,7 +1162,7 @@ function boot(){
   setTheme(t ? t!=='light' : matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.classList.toggle('narrow', s==='narrow' || innerWidth<=1100);
   st = fresh();
-  if(s==='sold') st.sold = [1];
+  if(s==='sold') st.gone = [{i:1, k:'sold'}];
   if(s==='price') st.price = true;
   if(s==='many') st.card = 'vi';
   if(s==='search') st.q = p.get('q') || 'rengar';
@@ -1102,10 +1170,9 @@ function boot(){
   if(p.has('held')) st.held = +p.get('held');
   if(p.has('choose')) st.choose = {k:p.get('choose'), i:st.held ?? 0};
   if(p.has('zoom')) st.zoom = {photo:card().print, title:card().name};
-  render();
+  render(); seeRow();
   if(s==='search') $('#q').focus();
 }
-let wasNarrow;
 addEventListener('resize', () => {
   const s = new URLSearchParams(location.hash.slice(1)).get('s');
   document.documentElement.classList.toggle('narrow', s==='narrow' || innerWidth<=1100);
@@ -1114,7 +1181,7 @@ addEventListener('resize', () => {
 addEventListener('hashchange', boot);
 rail();
 boot();
-document.fonts.ready.then(() => render());
+document.fonts.ready.then(() => { render(); seeRow(); });
 })();
 </script>
 </body>
