@@ -398,6 +398,8 @@ async function open(
     /** The held cards' take-offs that the next send makes, beside the owed list on the same read (`held_take_offs`), or a function
      *  of the wire so far, so a case can answer as the server would after a press or a hold. Default: none. */
     heldTakeOffs?: HeldRow[] | ((wire: Wire[]) => HeldRow[])
+    /** The same read answers a 503 while this says true. */
+    owedDown?: (wire: Wire[]) => boolean
     /** The held cards no send can take off, on the same read (`held_unfiled`). Default: none. */
     heldUnfiled?: HeldRow[]
     /** The owed list the read answers once a take-off is in the wire, so a case can drop the entry a press took. Default: `takeOffsOwed`. */
@@ -501,6 +503,10 @@ async function open(
     const readsSincePress = wire.slice(at).filter((call) => call.method === 'GET' && call.path === '/pipeline/sends/owed').length
     const afterPress = pressed && options.takeOffsOwedAfterPress !== undefined ? options.takeOffsOwedAfterPress : (options.takeOffsOwed ?? [])
     const owed = pressed && readsSincePress > 1 && options.takeOffsOwedLater !== undefined ? options.takeOffsOwedLater : afterPress
+    if (options.owedDown?.(wire) === true) {
+      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The server said no.' } }) })
+      return
+    }
     const held = typeof options.heldTakeOffs === 'function' ? options.heldTakeOffs(wire) : (options.heldTakeOffs ?? [])
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ owed, held_take_offs: held, held_unfiled: options.heldUnfiled ?? [] }) })
     if (pressed) options.onOwedAfterPress?.()
@@ -17787,6 +17793,129 @@ for (const face of ['figures', 'tiles'] as const) {
     })
   }
 }
+
+/* A RECEIPT'S TAKE-OFF THAT A LIVE CHECK HAS LAPSED IS OWED AGAIN, and one it has settled is done: neither is a second lot of copies
+   that may still be for sale (`taken_off_outstanding`). */
+for (const face of ['figures', 'tiles'] as const) {
+  for (const [what, stillOpen] of [
+    ['closed', 0],
+    ['still open', 2],
+  ] as const) {
+    test(`press says: with a take-off ${what} and its card owed again, the ${face} count its copies once`, async ({ page }) => {
+      const written = sendSummary({ kind: 'download', state: 'written', copies: 0, rows: 1, taken_off: 2, taken_off_outstanding: stillOpen, published_at: null, check_after: '2026-09-24T12:15:05+00:00' })
+      const sleeper = liveSku('8608659', 'Sleeper')
+      await open(page, {
+        skus: [sku(), sleeper],
+        ...(face === 'figures' ? { live: QUIET_LIVE() } : {}),
+        decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { [sleeper.sku]: { withheld: 'bullish' } } },
+        heldTakeOffs: [{ sku: sleeper.sku, name: 'Sleeper', copies: 2 }],
+        sends: () => ({ ...SENDS_NONE, sends: [written] }),
+      })
+      const figure = face === 'figures'
+        ? page.locator('.pricing-figures-parts > span').filter({ hasText: 'kept off TCGplayer' })
+        : page.locator('[data-tile="held"]')
+      await expect(page.locator('.send-unconfirmed, .send-receipt').first(), 'control: the receipt is read').toBeVisible()
+      await expect(figure, 'control: the send takes the two copies off').toContainText(takesOff(2), { useInnerText: true })
+      if (stillOpen === 0) await expect(figure, 'no second lot of copies is said to be for sale').not.toContainText(/may still be for sale/i, { useInnerText: true })
+      else await expect(figure, 'an open take-off may still be for sale').toContainText(face === 'figures' ? '2 copies may still be for sale' : '2 more copies may still be for sale.', { useInnerText: true })
+    })
+  }
+}
+
+/* AN OWED LIST THAT COULD NOT BE READ SAYS NOTHING OF WHAT COMES OFF, and a send takes held copies off all the same. */
+for (const face of ['figures', 'tiles'] as const) {
+  test(`press says: with the owed take-offs not read, the ${face} say so and Send is off`, async ({ page }) => {
+    let down = true
+    const sleeper = liveSku('8608659', 'Sleeper')
+    await open(page, {
+      skus: [sku(), sleeper],
+      ...(face === 'figures' ? { live: QUIET_LIVE() } : {}),
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { [sleeper.sku]: { withheld: 'bullish' } } },
+      owedDown: () => down,
+    })
+    const figure = face === 'figures'
+      ? page.locator('.pricing-figures-parts > span').filter({ hasText: 'kept off TCGplayer' })
+      : page.locator('[data-tile="held"]')
+    await expect.soft(figure, 'the figure says the list was not read').toContainText(face === 'figures' ? 'what comes off was not read' : 'Could not read what comes off.', { useInnerText: true })
+    await expect.soft(figure, 'never that the card is only not in this send').not.toContainText(/not in this send/i, { useInnerText: true })
+    await expect.soft(page.getByText('Could not read what comes off, so Send is off.'), 'one line says why').toBeVisible()
+    await expect.soft(page.locator('.send-press'), 'Send is off').toBeDisabled()
+    await expect.soft(page.getByRole('button', { name: 'Download' }), 'the file press stays on, as it sends nothing').toBeEnabled()
+    down = false
+    await page.getByRole('button', { name: /^try again$/i }).click()
+    await expect(page.locator('.send-press'), 'once the list is read, Send is on').toBeEnabled()
+  })
+}
+
+/* EVERY PRESS THAT SENDS IS HELD, not the main one alone: the list can fail on the read that follows a press. */
+for (const [what, press, reply] of [
+  [
+    'the offer a refusal draws',
+    'Send $30.00',
+    { status: 409, code: 'price_refused', data: { refused: [{ sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 2 }] } },
+  ],
+  [
+    'the offer a receipt draws for a price left out',
+    'Send $30.00',
+    {
+      status: 200,
+      body: { send: sendSummary({ copies: 1, prices: 0, prices_left: [{ sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 0 }] }), console: '' },
+    },
+  ],
+  ['the retry of a refused send', 'Try again', { status: 409, code: 'prices_stale' }],
+] as const) {
+  test(`press says: once the owed take-offs cannot be read, ${what} is off`, async ({ page }) => {
+    const wire = await open(page, {
+      skus: leftOutSkus(),
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+      send: () => reply,
+      owedDown: (seen) => sendPosts(seen).length > 0,
+    })
+    await typeAt(page.getByLabel('Price for Dunsparce'), '30.00')
+    await page.locator('.send-press').click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    await expect(page.getByText('Banchi could not read the take-offs owed.'), 'control: the read after the press failed').toBeVisible()
+    await expect(page.locator('.send-resend, .send-failure').getByRole('button', { name: press, exact: true }), 'the press that sends again is off').toBeDisabled()
+  })
+}
+
+/* WHETHER A CARD HAS A FILE DEPENDS ON THE BATCHES A PRESS NAMES, so a price left out of one set goes with another. */
+test('press says: a price left out for no file is named on the card, and another set of batches posts it again', async ({ page }) => {
+  const runs = [{ run: RUN, box: 7, box_name: 'Riftbound epics', skus: 2 }]
+  const other = '2026-09-01-box8-01'
+  let presses = 0
+  const wire = await open(page, {
+    runs,
+    skus: [liveSku('8608459', 'Dunsparce'), liveSku('8608659', 'Wattrel')],
+    live: QUIET_LIVE(),
+    send: () => {
+      presses += 1
+      return presses === 1
+        ? { status: 409, code: 'not_sendable', message: UNFILED_SAID, data: { detail: 'Dunsparce', no_file: ['8608459'] } }
+        : { status: 200, body: { send: sendSummary({ copies: 0, prices: 1 }), console: '' } }
+    },
+  })
+  await typeAt(page.getByLabel('Price for Dunsparce'), '13.00')
+  await typeAt(page.getByLabel('Price for Wattrel'), '14.00')
+  await page.locator('.send-press').click()
+  await expect(page.locator('.send-failure'), 'control: the press was refused').toBeVisible()
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(2)
+  await expect(page.locator('.send-failure'), 'control: the refusal no longer names the card').toHaveCount(0)
+  const leftOut = page.locator('.send-prices-left').filter({ hasText: 'will not go' })
+  await expect.soft(leftOut, 'the card names the price that stays out').toContainText('1 price change left out.')
+  await expect.soft(leftOut, 'by card').toContainText('Dunsparce')
+  await expect.soft(leftOut, 'with the price he typed').toContainText('$13.00')
+
+  runs.push({ run: other, box: 8, box_name: 'Box Eight', skus: 2 })
+  await page.evaluate((hash) => (window.location.hash = hash), `#/pricing?run=${RUN}&run=${other}`)
+  await expect.soft(leftOut, 'another set of batches leaves nothing out').toHaveCount(0)
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(3)
+  const body = sendPosts(wire)[2]?.body as { runs: string[]; prices: { sku: string }[] }
+  expect([...body.runs].sort(), 'control: the press names both batches').toEqual([RUN, other].sort())
+  expect(body.prices.map((row) => row.sku), 'and posts the price again').toContain('8608459')
+})
 
 test('press says: two conditions of one card read as two lines in the list of prices', async ({ page }) => {
   const one = (id: string, condition: string) => ({ ...liveSku(id, 'Dunsparce'), condition })
