@@ -4632,6 +4632,8 @@ interface Wanting {
   readonly buyer: string
   readonly number: string
   readonly shipped?: boolean
+  /** A shipped order that is still open, as the server sends it until it is stood down or completed. */
+  readonly stillOpen?: boolean
   /** The copies the order asks for, 1 when left out, and how many of them are recorded as sold. */
   readonly wanted?: number
   readonly recorded?: number
@@ -4643,7 +4645,7 @@ interface Wanting {
 function wanting(wants: readonly Wanting[], onHand: number): { orders: OrdersPayload; plan: WalkPlan; cards: Record<string, object> } {
   const indices = Array.from({ length: onHand }, (_, at) => 22 + at)
   const owedOf = ({ wanted = 1, recorded = 0 }: Wanting) => wanted - recorded
-  const rows = wants.map(({ buyer, number, shipped, wanted = 1, recorded = 0, placedAt }) =>
+  const rows = wants.map(({ buyer, number, shipped, stillOpen, wanted = 1, recorded = 0, placedAt }) =>
     order({
       ...(placedAt === undefined ? {} : { placed_at: placedAt }),
       key: `TCGplayer:${number}`,
@@ -4652,7 +4654,7 @@ function wanting(wants: readonly Wanting[], onHand: number): { orders: OrdersPay
       wanted,
       recorded,
       progress: progressOf({ wanted, recorded }),
-      ...(shipped === true ? { status: SHIPPED_STATUS, open: false, terminal: true } : {}),
+      ...(shipped === true ? { status: SHIPPED_STATUS, open: stillOpen === true, terminal: stillOpen !== true } : {}),
     }),
   )
   const resolved = wants.map((one) => {
@@ -4678,6 +4680,8 @@ const BEN: Wanting = { buyer: 'Ben Franklin', number: 'ORD-B1' }
 
 /** Shipped long ago and still owing, so it wins the press rule's tie on age against every open order here. */
 const OLD_SHIPPED: Wanting = { ...ADA_SHIPPED, placedAt: '2026-07-01T10:00:00+00:00' }
+/** The same order, still open. */
+const OLD_OPEN_SHIPPED: Wanting = { ...OLD_SHIPPED, stillOpen: true }
 /** An open order of the shipped order's buyer with its copy already sold, so she is listed beside Ben. */
 const ADA_PULLED: Wanting = { ...ADA_AGAIN, recorded: 1 }
 
@@ -4688,7 +4692,7 @@ for (const { who, openOne, beside } of [
   for (const onHand of [1, 2]) {
     const said = onHand === 1 ? 'the one copy goes to the open order' : 'the open order takes the first copy, and the shipped one the second'
     test(`an old shipped order and an open order of ${who} owe one card: ${said}`, async ({ page }) => {
-      const wire = await open(page, wanting([OLD_SHIPPED, ...beside, openOne], onHand))
+      const wire = await open(page, wanting([OLD_OPEN_SHIPPED, ...beside, openOne], onHand))
       if (beside.length > 0) {
         await startWalking(page)
         await expect(page.locator('.orders-walk-title'), 'control: the walk holds both buyers').toHaveText('2 buyers')
@@ -4701,7 +4705,7 @@ for (const { who, openOne, beside } of [
       expect(
         pullsOf(wire).map((one) => (one.body as { number: string }).number),
         'the orders the sales are recorded on, in press order',
-      ).toEqual([openOne.number, OLD_SHIPPED.number].slice(0, onHand))
+      ).toEqual([openOne.number, OLD_OPEN_SHIPPED.number].slice(0, onHand))
     })
   }
 }

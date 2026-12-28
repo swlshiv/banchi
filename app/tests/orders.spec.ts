@@ -7227,8 +7227,29 @@ test('a shipped order that is open says Shipped on its row and is owed, and a co
   await expect(rows.filter({ hasText: done }), 'a completed order is not called owed').not.toContainText('owed')
   await expect(rows.filter({ hasText: OTHER_ORDER }), 'the open shipped order is called owed').toContainText('1 card owed')
   await expect(sheet.locator('.bn-set-census-cell', { hasText: 'Cards owed' }), 'the buyer owes the ready and shipped cards').toContainText('2')
-  await expect(ready, 'an order that has not shipped does not say it has').not.toContainText(/\bShipped\b/)
-  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the open shipped order says so on its row').toContainText(/\bShipped\b/)
+  /* The row joins the order number to its word with no space, so the word takes no leading boundary. */
+  await expect(ready, 'an order that has not shipped does not say it has').not.toContainText(/Shipped\b/)
+  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the open shipped order says so on its row').toContainText(/Shipped\b/)
+})
+
+test('a buyer whose open orders have all shipped reads Shipped in the buyer pane, and a buyer with a live order reads Ready', async ({ page }) => {
+  const key = `TCGplayer:${OTHER_ORDER}`
+  const shipped = order({ key, number: OTHER_ORDER, buyer: 'Grace Hopper', status: 'Shipped - In Transit', open: true, terminal: false, wanted: 1, recorded: 0 })
+  await open(page, {
+    orders: payloadOf(
+      [order(), shipped],
+      [
+        { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
+        { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+      ],
+    ),
+  })
+  const pill = page.locator('.orders-panel-facts .bn-pill')
+
+  await page.locator('.orders-index-row', { hasText: order().buyer! }).click()
+  await expect(pill, 'control: a buyer with an order still to send reads Ready').toHaveText('Ready')
+  await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
+  await expect(pill, 'a buyer whose every open order has shipped reads Shipped in the pane').toHaveText('Shipped')
 })
 
 test('a buyer whose one order shipped in transit and owes nothing reads "Shipped", never "Not Shipping"', async ({ page }) => {
