@@ -589,13 +589,14 @@ test('a match that left listings as they were says so and counts them, not that 
 })
 
 /* A CHECK THAT FINDS NOTHING ASKS FOR NO CHANGE. The press may stay, to record that a check ran.
- * A listing whose counted sales the export already holds moves no quantity, and the match still changes it. */
+ * A sale the export already shows is still taken off in the store, so a match with no copy to correct can still
+ * raise what is for sale. */
 for (const found of [
   { copies: 0, caughtUp: 0, says: /nothing would change in the live quantities/i },
-  { copies: 0, caughtUp: 1, says: /would stop subtracting sales this export already holds on 1 listing/i },
+  { copies: 0, caughtUp: 1, says: /no live copy would be corrected.*already shows 1 sale that the store still takes off, so the copies for sale may go up/i },
   { copies: 4, caughtUp: 0, says: /would correct 4 live copies/ },
 ]) {
-  const also = found.caughtUp ? ` and ${found.caughtUp} listing to catch up` : ''
+  const also = found.caughtUp ? ` and ${found.caughtUp} sale the export already shows` : ''
   test(`a preview that would correct ${found.copies} copies${also} says what would change`, async ({ page }) => {
     await open(page)
     await page.route(/\/pipeline\/reconcile-live$/, (route) =>
