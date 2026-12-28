@@ -71,6 +71,8 @@ type Candidate = {
   /* Half of what `rarity_claim_mismatch` means, on the wire since 2026-09-11 and absent on
      every entry queued before it — which is why the fixtures here carry both shapes. */
   rarity?: string
+  /* Which reading found the row, where the two readings of a card disagree. */
+  found_by?: 'name' | 'number'
 }
 
 const CONDITIONS = ['Near Mint', 'Near Mint Reverse Holofoil', 'Near Mint Holofoil'] as const
@@ -5620,6 +5622,9 @@ test('Clarify offers each fact with what it settles and narrows, and none that w
   const sent = await open(page, WITH_UNLISTED)
   await openClarify(page)
 
+  await expect.soft(clarifyList(page), 'the list claims a fact reaches every waiting card').toContainText(
+    'Each choice rules out listings on cards that wait for review and whose readings agree.',
+  )
   await expect(choice(page, 'Promo')).toContainText(/4 ready/)
   await expect(choice(page, 'Rare')).toContainText(/1 ready/)
   await expect(choice(page, 'Epic')).toContainText(/2 ready/)
@@ -5675,31 +5680,50 @@ test('a ruled-out listing stays on the card with no key, and neither a press nor
 })
 
 test('the check before a clarified answer shows each card once, the dearest ruled-out listing first', async ({ page }) => {
-  await open(page, WITH_UNLISTED)
+  /* One ruled-out listing has no market price and another name, beside a cheap priced one. */
+  const kaisa = tie(7, [
+    tieRow('9300051', "Kai'Sa, Survivor", '039/298', 'Origins', 'Rare', '0.50'),
+    { ...tieRow('9300052', 'Kai\'Sa, Daughter of the Void', '039/298', ORGANIZED, 'Promo', '0'), market: null },
+    tieRow('9300053', "Kai'Sa, Survivor", '039/298', JUDGE, 'Promo', '1.27'),
+  ])
+  await open(page, [...WITH_UNLISTED, kaisa])
   await clarify(page, 'Promo')
-  await groupPress(page, 4).click()
+  await groupPress(page, 5).click()
 
   const check = page.locator('.review-group')
   await expect(check, 'the check does not name the fact').toContainText('Not Promo')
-  const lines = check.getByRole('row').filter({ hasText: /Ahri|Blue Sentinel|Lillia/ })
-  await expect(lines, 'one line for each distinct card').toHaveCount(3)
-  await expect(lines.nth(0)).toContainText('Ahri')
-  await expect(lines.nth(0)).toContainText('Origins')
-  await expect(lines.nth(0)).toContainText(/\$10,?000\.00/)
-  await expect(lines.nth(1)).toContainText('Blue Sentinel')
-  await expect(lines.nth(1)).toContainText(/2 (cards|copies)/)
-  await expect(lines.nth(1)).toContainText('Unleashed')
-  await expect(lines.nth(1)).toContainText('$314.30')
-  await expect(lines.nth(2)).toContainText('Lillia')
-  await expect(lines.nth(2)).toContainText('$90.36')
-  await expect(check).toContainText('$4.98')
+  const lines = check.getByRole('row').filter({ hasText: /Ahri|Blue Sentinel|Lillia|Kai'Sa/ })
+  await expect(lines, 'one line for each distinct card').toHaveCount(4)
+  await expect.soft(lines.nth(0), 'an unpriced ruled-out listing is not the riskiest line').toContainText("Kai'Sa")
+  const unpriced = lines.filter({ hasText: "Kai'Sa" })
+  await expect.soft(unpriced, 'the line does not say the listing is unpriced').toContainText('no market price')
+  await expect.soft(unpriced, 'the dearest priced listing given up is not said').toContainText(/and 1 more, up to \$1\.27/)
+  await expect.soft(unpriced, 'a ruled-out listing of another name is not named').toContainText('Daughter of the Void')
+  const ahriLine = lines.filter({ hasText: 'Ahri' })
+  await expect(ahriLine).toContainText('Origins')
+  await expect(ahriLine).toContainText(/\$10,?000\.00/)
+  await expect.soft(lines.nth(1), 'the dearest priced line does not follow the unpriced one').toContainText('Ahri')
+  const blueLine = lines.filter({ hasText: 'Blue Sentinel' })
+  await expect(blueLine).toContainText(/2 (cards|copies)/)
+  await expect(blueLine).toContainText('Unleashed')
+  await expect(blueLine).toContainText('$314.30')
+  await expect.soft(lines.nth(2)).toContainText('Blue Sentinel')
+  await expect(lines.filter({ hasText: 'Lillia' })).toContainText('$90.36')
+  await expect.soft(lines.nth(3)).toContainText('Lillia')
+  await expect(check).toContainText('$5.48')
+  await expect.soft(check, 'the summary does not count the unpriced listing').toContainText(
+    /, 1 with no market price, the dearest of the rest \$10,?000\.00/,
+  )
 
   const cells = page.locator('.review-group-cell')
-  await expect(cells).toHaveCount(4)
-  await expect(cells.nth(0), 'the riskiest photograph is not first').toContainText('Ahri')
-  await expect(cells.nth(1)).toContainText('Blue Sentinel')
-  await expect(cells.nth(2)).toContainText('Blue Sentinel')
-  await expect(cells.nth(3)).toContainText('Lillia')
+  await expect(cells).toHaveCount(5)
+  await expect.soft(cells.nth(0), 'the unpriced copy is not first').toContainText("Kai'Sa")
+  await expect.soft(cells.nth(0), 'the unpriced copy takes no warning').toHaveAttribute('data-flag', 'warn')
+  await expect.soft(cells.nth(0)).toContainText('Ruled out, no price')
+  await expect.soft(cells.nth(1)).toContainText('Ahri')
+  await expect.soft(cells.nth(2)).toContainText('Blue Sentinel')
+  await expect.soft(cells.nth(3)).toContainText('Blue Sentinel')
+  await expect.soft(cells.nth(4)).toContainText('Lillia')
 })
 
 test('no double press and no doubled key writes a clarified group past its check', async ({ page }) => {
@@ -5720,6 +5744,38 @@ test('no double press and no doubled key writes a clarified group past its check
   await expect(page.locator('.review-group')).toBeVisible()
   await afterPaint(page)
   expect(writes(sent), 'a doubled key wrote past the check').toEqual([])
+
+  /* Enter on a button of the check that is not the answer does that button's own act. */
+  const leaveOut = page.locator('.review-group-cell').first().getByRole('button', { name: /Leave out/i })
+  await leaveOut.focus()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  expect(writes(sent), 'Enter on Leave Out answered the group').toEqual([])
+  await expect(page.locator('.review-group-cell').first().getByRole('button', { name: /Left out/i })).toBeVisible()
+
+  await page.getByRole('button', { name: /One at a time/ }).focus()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  expect(writes(sent), 'Enter on One at a time answered the group').toEqual([])
+  await expect(page.locator('.review-group')).toHaveCount(0)
+})
+
+test('an Enter held from the press that opened the check does not answer the group, and a fresh Enter does', async ({ page }) => {
+  const sent = await open(page, TIES)
+  await stubGroupAnswer(page, sent)
+  await clarify(page, 'Promo')
+
+  await groupPress(page, 4).focus()
+  await page.keyboard.down('Enter')
+  await expect(page.locator('.review-group')).toBeVisible()
+  /* A second keydown with no keyup between is the repeat of a held key. */
+  await page.keyboard.down('Enter')
+  await afterPaint(page)
+  expect(writes(sent), 'a held Enter wrote past the check').toEqual([])
+  await page.keyboard.up('Enter')
+
+  await page.keyboard.press('Enter')
+  await expect.poll(() => writes(sent).length, 'a fresh Enter on the check answers it').toBe(1)
 })
 
 test('Leave out takes a copy out of the answer, and the write carries the kept listings and the facts', async ({ page }) => {
@@ -5788,7 +5844,8 @@ test('a clarification lasts for this sitting only, and a card that comes later i
   await page.route(/\/queues$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ review: queue, parked: [] }) }),
   )
-  const stored = () => page.evaluate(() => JSON.stringify([Object.entries(localStorage).sort(), Object.entries(sessionStorage).sort()]))
+  const stored = async () =>
+    JSON.stringify([(await page.context().storageState()).origins, await page.evaluate(() => Object.entries(sessionStorage).sort())])
   await expect(clarifyTrigger(page), 'Review has no Clarify control').toBeVisible()
   const before = await stored()
 
@@ -5809,16 +5866,32 @@ test('a clarification lasts for this sitting only, and a card that comes later i
   await expect(page.getByRole('button', { name: /Remove.*Not Promo/i })).toHaveCount(0)
 })
 
-test('a parked card with a tie is never counted by a fact and never answered with the group', async ({ page }) => {
-  const sent = await open(page, TIES, [ahri(8)])
+test('a parked card, or a card whose two readings disagree, is never counted by a fact and never answered with the group', async ({ page }) => {
+  const pick = { name: 'Ahri, Alluring', number: '066/298', set: 'Origins', reason: 'the name differs' }
+  /* Each held card has the same two rows as `ahri`, so only its hold keeps the fact off it. */
+  const found = ahri(14)
+  const held: Entry[] = [
+    { ...ahri(10), reason: 'name_disputed' },
+    { ...ahri(11), reason: 'free_reader_disagrees' },
+    { ...ahri(12), reason: 'readers_disagree' },
+    { ...ahri(13), reason: 'low_confidence', read: { ...ahri(13).read, matcher_pick: pick } },
+    { ...found, candidates: found.candidates.map((row, at) => ({ ...row, found_by: at === 0 ? ('number' as const) : ('name' as const) })) },
+  ]
+  /* `low_confidence` with no second reader's pick is an ordinary tie, and a fact does answer it. */
+  const unsure: Entry = { ...ahri(9), reason: 'low_confidence' }
+  /* A held card heads the queue, so it is the card on the screen. */
+  const sent = await open(page, [...held, ...TIES, unsure], [ahri(8)])
   await stubGroupAnswer(page, sent)
   await openClarify(page)
-  await expect(choice(page, 'Promo'), 'the parked card is counted').toContainText(/4 ready/)
+  await expect.soft(choice(page, 'Promo'), 'a parked card or a card with two readings is counted').toContainText(/5 ready/)
   await choice(page, 'Promo').click()
   await page.keyboard.press('Escape')
+  await expect(page.locator('.review-candidate')).toHaveCount(2)
+  await expect.soft(page.locator('.review-candidate').filter({ hasText: 'Ruled out' }), 'a card with two readings has a listing ruled out').toHaveCount(0)
 
-  await groupPress(page, 4).click()
+  await page.getByRole('button', { name: /Answer all \d+ together/i }).click()
   await page.locator('.review-group-confirm').click()
   await expect.poll(() => writes(sent).length).toBe(1)
-  expect((writes(sent)[0]!.body as { answers: { index: number }[] }).answers.map((one) => one.index).sort()).toEqual([1, 2, 3, 6])
+  const answered = (writes(sent)[0]!.body as { answers: { index: number }[] }).answers.map((one) => one.index)
+  expect(answered.sort((a, b) => a - b), 'the group holds a card that a fact must not answer').toEqual([1, 2, 3, 6, 9])
 })

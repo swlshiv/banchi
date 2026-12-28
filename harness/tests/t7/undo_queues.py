@@ -4840,6 +4840,23 @@ def _group_answer_by_facts(checks: Checks) -> None:
         4: [row("9331"), row("9332", condition="Near Mint Holofoil")],
         5: [row("9341"), row("9342", "SVP", "Promo"), row("9343", "SVJ", "Secret")],
         6: [row("9351"), row("9352", "SVP", "Promo")],
+        # 7 to 11: two readings disagree. 12 has one row. 13 is an ordinary `low_confidence` tie.
+        7: [row("9361"), row("9362", "SVP", "Promo")],
+        8: [row("9371"), row("9372", "SVP", "Promo")],
+        9: [row("9381"), row("9382", "SVP", "Promo")],
+        10: [dict(row("9391"), found_by="number"), dict(row("9392", "SVP", "Promo"), found_by="name")],
+        11: [row("9401"), row("9402", "SVP", "Promo")],
+        12: [row("9411")],
+        13: [row("9421"), row("9422", "SVP", "Promo")],
+    }
+    pick = {"name": "Other", "number": "001/001", "set": "SV09", "reason": "the name differs"}
+    extra = {
+        7: {"reason": "name_disputed"},
+        8: {"reason": "free_reader_disagrees"},
+        9: {"reason": "readers_disagree"},
+        10: {"reason": "set_ambiguous"},
+        11: {"reason": "low_confidence", "confidence": "high", "read": {"matcher_pick": pick}},
+        13: {"reason": "low_confidence", "confidence": "high"},
     }
     facts = [
         {"field": "rarity", "value": "Promo"},
@@ -4863,7 +4880,8 @@ def _group_answer_by_facts(checks: Checks) -> None:
             for index, rows in offered.items():
                 snapshot.inventory.set_state(f"6/{index}", master.IDENTIFIED)
                 # 6/6 is parked, so no fact may answer it.
-                (snapshot.parked if index == 6 else snapshot.review).upsert(entry(6, index, candidates=rows))
+                queue = snapshot.parked if index == 6 else snapshot.review
+                queue.upsert(entry(6, index, candidates=rows, **extra.get(index, {})))
             _seed_sku_table(snapshot, [r for rows in offered.values() for r in rows])
 
         def refused(members: list, place: int, label: str) -> None:
@@ -4888,6 +4906,22 @@ def _group_answer_by_facts(checks: Checks) -> None:
             "setup: one card is answered from another window",
         )
         refused([member(1), member(5)], 5, "a card answered meanwhile")
+
+        # Each alone, so that one wrong acceptance does not decide the next case.
+        for index, label in (
+            (7, "a name_disputed card"),
+            (8, "a free_reader_disagrees card"),
+            (9, "a readers_disagree card"),
+            (10, "a card whose rows say which reading found each"),
+            (11, "an older low_confidence card with a second reader's pick"),
+            (12, "a card that the facts rule nothing out of"),
+        ):
+            refused([member(index)], index, label)
+        answers(
+            checks,
+            lambda: capture_server.do_review_group_answer({"answers": [member(13)], "facts": facts}),
+            "a low_confidence card with no second reader's pick is still answered by the facts",
+        )
 
         group = [member(i) for i in (1, 2, 3, 4)]
         body = answers(
