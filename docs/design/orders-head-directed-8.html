@@ -1416,8 +1416,8 @@ function routeHtml() {
   if (!stops.length) return '<div class="route"></div>';
   const curStop = S.walk && !walkDone() ? stopOf(current()) : null;
   const label = S.walk ? (curStop ? `Section <b>${stops.indexOf(curStop) + 1}</b> of ${stops.length}` : `<b>${stops.length}</b> sections`) : `<b>${stops.length}</b> ${stops.length === 1 ? 'section' : 'sections'}`;
-  /* a walk over ticked buyers says whose it is */
-  const whose = !S.walk || !S.ticked.size ? '' : S.ticked.size === 1 ? [...S.ticked][0] : `${S.ticked.size} Buyers`;
+  /* a walk over one ticked buyer says whose it is; the head counts more than one */
+  const whose = S.walk && S.ticked.size === 1 ? [...S.ticked][0] : '';
   return `<div class="route">${whose ? `<span class="route-l whose">${esc(whose)}</span>` : ''}<span class="route-l">${label}</span><div class="segs">${stops.map((s) => {
     const left = s.entries.filter((e) => !offShelf(e.key)).length;
     const state = curStop === s ? 'is-here' : S.walk && !left ? 'is-done' : '';
@@ -1674,10 +1674,12 @@ function turnWords(e) {
   for (let k = Math.min(hand, e.card) + 1; k <= Math.max(hand, e.card); k++) if (!out.has(k)) n++;
   const back = e.card < hand;
   if (back) n += 1;
+  /* after a Not Here he is looking at the card that took the missing one's number: ahead of it, count from that card */
+  else if (stays && S.gone.includes(newest)) n -= 1;
   let fresh = '';
   const left = newest ? sectOf(newest.key) : i > 0 ? S.walk.stops[i - 1].key : '';
   if (!stays && left && left !== e.sect) fresh = sectParts(left)[0] === e.box ? 'New Section' : 'New Box';
-  const words = back ? `Back ${n} ${n === 1 ? 'Card' : 'Cards'}` : n === 1 ? (hand ? 'Next Card' : 'First Card') : `Turn ${n} Cards`;
+  const words = back ? `Back ${n} ${n === 1 ? 'Card' : 'Cards'}` : !n ? 'This Card' : n === 1 ? (hand ? 'Next Card' : 'First Card') : `Turn ${n} Cards`;
   return `${fresh ? `<span class="pill pill-warn">${fresh}</span>` : ''}<span>${words}</span>`;
 }
 function stageHtml() {
