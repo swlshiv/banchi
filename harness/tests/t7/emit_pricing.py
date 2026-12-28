@@ -2608,16 +2608,24 @@ def check_worklist_counts_a_moved_copy_once(checks: Checks) -> None:
 
     # A DELETED BOX TAKES ITS MARKERS WITH IT, so the table's old place has no record at all.
     for shape, extra, scoped in (
-        ("a run with no scope box", [], False),
+        ("a run with no scope box", [(4, 1, "Dunsparce", "120", "normal")], False),
         ("a run scoped to the deleted box", [], True),
-        ("a run over several boxes", [(5, 1, "Dunsparce", "120", "normal")], False),
+        (
+            "a run over several boxes",
+            [(4, 1, "Dunsparce", "120", "normal"), (5, 1, "Dunsparce", "120", "normal")],
+            False,
+        ),
     ):
         with isolated_home():
-            run_dir, _ = seam_run(
-                checks, [(3, 1, "Articuno", "161", None), (4, 1, "Dunsparce", "120", "normal"), *extra]
-            )
+            run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None), *extra])
             _as_read(run_dir)
+            # A read names each photograph, which is how a run over a deleted box is followed to its cards.
+            payload = run_dir.read_identifications()
+            for key, record in payload["cards"].items():
+                record["photo_sha256"] = Store().read().inventory.cards[key].cid
+            run_dir.write_identifications(payload)
             if scoped:
+                capture_server.do_capture(capture_payload(4))  # box 4, the move's destination
                 bid = Store().read().inventory.box(3).bid
                 run_dir.set(scope={"box": 3, "whole_box": True, "cards": None, "bid": bid})
             capture_server.do_move_card(3, 1, {"cid": cid_at(3, 1), "to_box": 4, **back_of(4)})
@@ -2632,7 +2640,7 @@ def check_worklist_counts_a_moved_copy_once(checks: Checks) -> None:
                 _drawn_row(work, ARTICUNO_SKU), (["4/2"], 1, 1),
                 f"{shape}: a card moved out of a box that was then deleted is drawn and counted once",
             )
-            others = sorted(f"{box}/{index}" for box, index, *_ in [(4, 1), *extra])
+            others = sorted(f"{box}/{index}" for box, index, *_ in extra)
             checks.equal(
                 _drawn_row(work, DUNSPARCE_SKU), (others, len(others), len(others)),
                 f"control, {shape}: the cards in the boxes that stay are all drawn and counted",
