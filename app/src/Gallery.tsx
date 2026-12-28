@@ -1479,6 +1479,13 @@ export function Gallery() {
                   </span>
                 </div>
               </Spec>
+              <Spec name="truncate-narrow-two" label="truncate, two lines below the wide desk">
+                <div className="kit-row" style={{ width: 160 }}>
+                  <span className="bn-truncate bn-truncate-narrow-two">
+                    A sentence much longer than the row, cut after its second line on a narrow page and after its first on a wide one
+                  </span>
+                </div>
+              </Spec>
               <Spec name="table" label="table" wide>
                 <div className="bn-panel kit-table-scroll" role="region" aria-label="Table specimen" tabIndex={0}>
                   <table className="bn-table">

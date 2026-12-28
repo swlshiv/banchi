@@ -175,14 +175,14 @@ export function PriceMovers({
       <div className="pricemovers-head">
         <p className="pricemovers-says">{summary(read)}</p>
         {moved.length === 0 ? null : (
-          <Button size="sm" variant="quiet" onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
+          <Button size="sm" variant="quiet" className="pricemovers-show" onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
             {open ? 'Hide' : 'Show'}
           </Button>
         )}
       </div>
       <div className="pricemovers-read" data-failed={line.failed ? 'true' : undefined} title={line.text.trim() === '' ? undefined : line.text}>
         {line.failed ? <Icon name="alert" size={14} /> : null}
-        <span className="pricemovers-read-text">{line.text}</span>
+        <span className="pricemovers-read-text bn-truncate bn-truncate-narrow-two">{line.text}</span>
         <ServerSaid className="bn-said-alone" detail={line.said} />
       </div>
       <div className="pricemovers-read" data-failed={trends.failed ? 'true' : undefined} title={trends.text.trim() === '' ? undefined : trends.text}>
