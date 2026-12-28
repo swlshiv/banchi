@@ -415,7 +415,7 @@ function floats(panel: HTMLElement): boolean {
 }
 
 function fieldOf(panel: HTMLElement): HTMLElement | null {
-  return panel === floatingCard ? cardField() : null
+  return null
 }
 
 function crosses(a: DOMRect, b: DOMRect): boolean {
@@ -739,7 +739,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     })
     for (const message of el.children) sizes.observe(message)
     const closed = (event: Event) => {
-      if (!(event.target as HTMLDetailsElement).open) standAgain(el, panel)
+      void event
     }
     el.addEventListener('toggle', closed, true)
     return () => {
