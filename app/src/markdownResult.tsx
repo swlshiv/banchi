@@ -150,12 +150,15 @@ export function PressResultLine({
   floor,
   next,
   busy,
+  offBy,
   onReadAgain,
 }: {
   readonly result: PressResult
   readonly floor: string
   readonly next: readonly { readonly sku: string; readonly price: string }[]
   readonly busy: boolean
+  /** Read Again is off, and this element says why. */
+  readonly offBy?: string
   readonly onReadAgain: () => void
 }) {
   const { rows, took, of, wrote, press } = result
@@ -238,7 +241,7 @@ export function PressResultLine({
           <>
             {folded ? cards.press : null}
             {moved ? (
-              <Button size="sm" icon="refresh" busy={busy} disabled={busy} onClick={onReadAgain}>
+              <Button size="sm" icon="refresh" busy={busy} disabled={busy || offBy !== undefined} aria-describedby={offBy} onClick={onReadAgain}>
                 Read Again
               </Button>
             ) : null}

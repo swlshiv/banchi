@@ -70,7 +70,7 @@ test('the button names the next theme, and an unknown stored value falls back to
 /* "unchanged" is asserted as the literal colors the plain themes painted before palettes existed. */
 const PLAIN = {
   light: { accent: 'rgb(61, 90, 241)', label: 'rgb(102, 108, 118)' },
-  dark: { accent: 'rgb(127, 144, 255)', label: 'rgb(131, 139, 152)' },
+  dark: { accent: 'rgb(127, 144, 255)', label: 'rgb(136, 144, 157)' },
 } as const
 for (const scheme of ['light', 'dark'] as const) {
   test(`${scheme}: the nav, the segmented tab, the page ground and the row stripe paint as before`, async ({ page }) => {

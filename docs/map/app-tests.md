@@ -7,7 +7,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/absent-photo.spec.ts` — A photograph that `404s` says so the same way on Review and Pricing (`D196`, `D313`): one plain sentence, a Re-shoot link, no address and no machine noun, in both themes at `1440` and `820`.
   - Decisions: `D313`, `D196`, `D172`
 - `app/tests/boxmap.spec.ts` — The Shelf (`D264`), stubbed: the map draws counts and no money, a gap press sends the section, the gap and the aim, U sends the undo, the keyboard and a pointer drag each move a section, a split names a new box, and every press is `40px` or more.
-  - Decisions: `D264`, `D313`, `D117`
+  - Decisions: `D264`, `D313`, `D117`, `D132`
 - `app/tests/brand.spec.ts` — The mark, in the browser that draws it: the sidebar brand names itself without the mark and does not become a second `bn-nav-link` outside `<nav>` (which `cursor.spec.ts` counts), the SMALL cut ships below `64px` carrying no filter and no cap discs, the DISPLAY cut is what `#/gallery` shows at `64` and above, all six locked palettes are drawn and differ, and the mark does not invert with the theme.
   - Decisions: `D102`, `D134`, `D136`, `D266`, `D5`, `D94`, `D152`, `D214`
 - `app/tests/button-stack.spec.ts` — Same-role buttons stacked in one sector share a width (`D195`), asserted the way `cursor.spec.ts` asserts a pointer: DISCOVERED, never read off a declared class.
@@ -203,7 +203,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/axe.ts` — The one axe run: loads `axe-core` into the page, runs it over the elements a spec names and says how many it judged.
 - `app/tests/routeTable.ts` — `ROUTES` of `App.tsx` as data, read through `scripts/kit-adoption.mjs --routes`, so no sweep types its own screen list.
 - `app/tests/themeAttrs.ts` — The attributes each `THEMES` entry puts on `<html>`, for a spec that draws a theme without pressing the button.
-- `app/tests/theme-contrast.spec.ts` — Every screen of `ROUTES` drawn in every theme of `THEMES` at `1440`: axe's color-contrast rule finds nothing outside its short known list, and `.claude/shoot.json` names every screen.
+- `app/tests/theme-contrast.spec.ts` — Every screen of `ROUTES` drawn in every theme of `THEMES` at `1440`: axe's color-contrast rule finds nothing. A selected row, a tag, a notice, a state word and the Capture stage keep their words readable on their grounds, and `.claude/shoot.json` names every screen.
   - Decisions: `D50`, `D313`
 - `app/tests/themes.spec.ts` — The theme button over four themes: it cycles light, dark, Abyssal Bloom and Carnival Midway in that order, names the next one in its title, keeps the choice over a reload and ignores an unknown stored value.
   - Decisions: `D50`, `D313`

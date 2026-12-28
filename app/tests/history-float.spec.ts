@@ -1,7 +1,7 @@
 // Protects: The floating price-history card opens by focus or by its door, sits above its row by default, covers neither the row nor the next price field, keeps focus where its mode says, holds its size while history loads, and draws the product chart with the owner's asking step line and the suggestion dot. Its name carries the full card name as a title. On `#/pricing` it opens above the focused row, follows that row when the list above changes, and stays open while focus is in the list. It reads a row's history and prices once, only for the row where focus rests, and tries a failed sales read again on the next open. A send ends its kept reads, so the next open reads again, and a read begun before the send is not served after it. With no room above a row it opens below, inside the list, ending 8px left of the price column and clear of the sidebar or rail, and opened above it never overlaps the Send bar. Its title names the row whose price field has focus. Esc closes it and leaves focus in the price field. Each `#/pricing` row, a kept-off one too, has a history door that opens the card for that row, takes focus and gives it back on Esc.
 // Governs: D313, D278, D227
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { raiseReceipt, raiseRefusal, sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
 import { marketVertices, priceScale, productHistory } from './routeFixtures'
 import { markNow, readShifts, sumOf, watchShifts } from './layoutShift'
@@ -538,7 +538,7 @@ for (const size of SIZES) {
       await expectCardFollowsRow(page, listRow(page, 1), listPrice(page, 1), () => foldRow(listRow(page, 0)), 'up')
     })
 
-    test('Tab to other controls in the list keeps the card open on its row, and focus leaving the list closes it', async ({ page }) => {
+    test('Tab to other controls in the list keeps the card open on its row, a press on a message’s Dismiss keeps it and one on its words closes it, and focus leaving the list closes it', async ({ page }) => {
       await listPrice(page, 0).click()
       await expect(card(page)).toHaveAttribute('data-mode', 'focus')
       const home = await gapAbove(page, listRow(page, 0))
@@ -566,6 +566,38 @@ for (const size of SIZES) {
       await expect(listPrice(page, 1)).toBeFocused()
       await expect.poll(() => gapAbove(page, listRow(page, 1)), 'the card is above row 1').toBeGreaterThanOrEqual(0)
       await expect(card(page)).toHaveAttribute('data-mode', 'focus')
+
+      /* A press on a message’s Dismiss leaves the focus where it was. */
+      const toasts = page.locator('.bn-toasts .bn-toast')
+      await raiseRefusal(page)
+      await toasts.getByRole('button', { name: 'Dismiss' }).click()
+      await expect(toasts, 'the press on Dismiss did not take the message down').toHaveCount(0)
+      await afterPaint(page)
+      await expect.soft(card(page), 'a press on a message’s Dismiss closed the card').toHaveCount(1)
+      await expect.soft(listPrice(page, 1), 'a press on a message’s Dismiss took the focus').toBeFocused()
+
+      /* A press on a message’s words is the browser’s own: a drag selects them, and the focus leaves the list. */
+      await listPrice(page, 1).focus()
+      await raiseReceipt(page)
+      await settleMotion(page)
+      const title = page.locator('.bn-toasts .bn-toast-title')
+      const said = (await title.textContent())!.trim()
+      const words = await boxOf(title)
+      await page.mouse.move(words.x + 1, words.y + words.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(words.x + words.width - 1, words.y + words.height / 2, { steps: 5 })
+      await page.mouse.up()
+      expect.soft(await page.evaluate(() => window.getSelection()?.toString() ?? ''), 'a drag over a message’s words does not select them').toContain(said.slice(2, -2))
+      await expect.soft(card(page), 'the card stayed open after a press on a message’s words').toHaveCount(0)
+
+      /* The keyboard still reaches the message. */
+      const dismiss = toasts.getByRole('button', { name: 'Dismiss' })
+      await expect(dismiss).not.toHaveAttribute('tabindex', '-1')
+      await dismiss.focus()
+      await expect(dismiss).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(toasts, 'Enter on the focused Dismiss left the message').toHaveCount(0)
+      await listPrice(page, 1).focus()
 
       /* Focus leaves the list for something that is not the card: the search box above it. */
       await page.getByRole('searchbox', { name: 'Search This List' }).focus()

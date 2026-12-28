@@ -23,12 +23,14 @@ const DAY = 24 * HOUR
 
 const ABSOLUTE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+const CLOCK_SECONDS = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' })
 
 /** `4:12 PM`, or `—` where there is no date. THE one time-of-day format, for a moment inside
- *  today that a person will watch for (a send that went live, the check that follows it). */
-export function clockTime(at: Date | string | number | null | undefined): string {
+ *  today that a person will watch for (a send that went live, the check that follows it).
+ *  `seconds` gives `4:12:41 PM`, for two moments that would otherwise read alike. */
+export function clockTime(at: Date | string | number | null | undefined, { seconds = false }: { readonly seconds?: boolean } = {}): string {
   const when = toDate(at)
-  return when === null ? '—' : CLOCK.format(when)
+  return when === null ? '—' : (seconds ? CLOCK_SECONDS : CLOCK).format(when)
 }
 
 /** A stamp in any shape the wire sends it, as a `Date`, or null where it will not read. */
@@ -125,6 +127,16 @@ const CENTRAL_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicag
 export function centralDay(at: Date): string {
   const part = Object.fromEntries(CENTRAL_DAY.formatToParts(at).map(({ type, value }) => [type, value]))
   return `${part.year}-${part.month}-${part.day}`
+}
+
+const CENTRAL_CLOCK = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })
+const CENTRAL_CLOCK_SECONDS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', second: '2-digit' })
+
+/** `4:12 PM` on the US Central clock, the time beside a `centralDay`, with the seconds where two moments share a
+ *  minute. '' where no stamp reads. */
+export function centralClockTime(at: Date | string | number | null | undefined, seconds = false): string {
+  const when = toDate(at)
+  return when === null ? '' : (seconds ? CENTRAL_CLOCK_SECONDS : CENTRAL_CLOCK).format(when)
 }
 
 /** `localDay` of a stamp in any shape the wire sends it, or '' where no stamp reads. THE day a list sorts

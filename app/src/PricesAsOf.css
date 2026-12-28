@@ -33,7 +33,7 @@
   font-size: var(--bn-fs-sm);
   color: var(--bn-ink-3);
 }
-.pricesasof-read[data-failed='true'] { color: var(--bn-warn); }
+.pricesasof-read[data-failed='true'] { color: var(--bn-word-warn); }
 /* The server's own text is closed at the line's end, and takes no more than half the line when open. */
 .pricesasof-read .bn-said,
 .pricemovers-read .bn-said { max-width: 50%; margin-left: auto; overflow-wrap: anywhere; }

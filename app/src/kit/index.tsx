@@ -374,7 +374,9 @@ export function IconButton({
      the press already changed the card under it. Cleared on the next mouseleave or blur, so
      hovering away and back — or tabbing off and back — reads it again. */
   const [dismissed, setDismissed] = useState(false)
-  const visible = !dismissed && (hovering || focusVisible || longPress)
+  /* No tip while the panel that this control opened is open, since the tip would lie over it. */
+  const [panelOpen, setPanelOpen] = useState(false)
+  const visible = !panelOpen && !dismissed && (hovering || focusVisible || longPress)
   const longPressFired = useRef(false)
   const timer = useRef<number | null>(null)
   const btnRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
@@ -401,6 +403,11 @@ export function IconButton({
   useLayoutEffect(() => {
     const button = btnRef.current
     if (!held || button === null) return
+    /* `Popover` marks its anchor while it is open. */
+    const readPanel = () => setPanelOpen(button.dataset.panelOpen !== undefined)
+    readPanel()
+    const marked = new MutationObserver(readPanel)
+    marked.observe(button, { attributes: true, attributeFilter: ['data-panel-open'] })
     const observer = new ResizeObserver(() => {
       if (button.getClientRects().length > 0) return
       setHovering(false)
@@ -409,7 +416,10 @@ export function IconButton({
       setDismissed(false)
     })
     observer.observe(button)
-    return () => observer.disconnect()
+    return () => {
+      marked.disconnect()
+      observer.disconnect()
+    }
   }, [held])
   const classes = ['bn-btn', 'bn-icon-btn', className ?? ''].filter(Boolean).join(' ')
   /* Shared with both the `<button>` and `<a>` forms — the face and the badge never differ by
@@ -1761,14 +1771,14 @@ export function applyTheme(theme: Theme): void {
    is how a new screen inherits every other screen's frame (D272). */
 export { Page, PageRouteContext, usePageRoute, Verdict, Toolbar, StatusSlot, Loading, Skeleton, SkeletonText, Section } from './Page'
 export type { PageProps, PageRoute } from './Page'
-export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, layersFull, useInOverlay, listenScreenKeys, useScreenKeys, type OwnLayer, type ScreenKeyRules } from './overlay'
+export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, layersFull, useInOverlay, listenScreenKeys, useScreenKeys, PHONE_WIDTH, type OwnLayer, type ScreenKeyRules } from './overlay'
 export type { OverlayLayerOptions } from './overlay'
 
 /* ---- the data primitives and the sheet registry (kit-data) ---------------------------------
    Screens import these from here, never from `./data` or `./sheets` directly. */
 export {
   Money, MONEY_CLASS, Count, FilterCount, PickPanel, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
-  ProductLink, OrderLink, Location, boxesMostRecentFirst, countText, PHONE_WIDTH,
+  ProductLink, OrderLink, Location, boxesMostRecentFirst, countText,
 } from './data'
 export type {
   BoxRecency, StatusKind, StatusTone, CardThumbSize, PickOption, FilterFacet, FilterValue, SortOption, SortValue,

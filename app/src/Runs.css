@@ -32,7 +32,7 @@
    THE KIT GAP THIS PARAGRAPH USED TO NAME IS CLOSED. `.bn-btn-sm` and `.bn-seg-item` have
    phone sizes in `kit.css` now, at the foot of that sheet where they beat their own base
    rules, so these descendant lifts are belt-and-braces rather than the only cover. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .runs .bn-head-actions .bn-btn { --btn-h: var(--bn-control-h-sm); }
   .run-readings .bn-seg-item { min-height: var(--bn-control-h-sm); }
   /* `.runslog-toggle` and the log well's Copy are lifted BESIDE THEIR BASE
@@ -49,7 +49,7 @@
 
 /* ---- stage bar (six segments) --------------------------------------------- */
 .runs-stagebar {
-  --runs-track: var(--bn-surface-2);
+  --runs-track: var(--bn-track);
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: var(--bn-0-75);
@@ -73,6 +73,10 @@
 /* The words shown and the wider words share one cell, so a change of label keeps the pill's width. */
 .runs-pill-words { display: inline-grid; justify-items: center; }
 .runs-pill-words::after { content: attr(data-holds); visibility: hidden; height: 0; grid-column: 1; grid-row: 2; }
+
+/* ---- a run's place (`RunPlaceName`) ---------------------------------------- */
+.run-place-lead { display: inline-block; }
+.run-place-tail { white-space: nowrap; }
 
 /* ---- log well ------------------------------------------------------------- */
 .runslog {
@@ -121,7 +125,7 @@
    only one that ever took effect. That copy is deleted; this is unscoped, so it reaches the
    reconcile sheet, the composer, the run panel — and the markdown sheet, which took its own
    stylesheet to `#/pricing` (D105) but still renders a `LogWell` styled from here. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .runslog-toggle { height: var(--bn-control-h-sm); }
   .runslog-head .bn-btn-sm { --btn-h: var(--bn-control-h-sm); }
 }
@@ -387,7 +391,7 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
 /* opts out of the press floor as well as of its own lift — see Fulfillment.css. */
 .runs-box:active { transform: none; translate: none; }
 .runs-box[aria-pressed='true'] {
-  background: var(--bn-accent-tint);
+  background: var(--bn-row-here);
   box-shadow: inset 0 0 0 1.5px var(--bn-accent);
 }
 .runs-box-num {
@@ -745,7 +749,7 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
 
 /* THE THUMB FLOOR (D117). Two controls in this sheet were never lifted at any width: the box
    picker's tick at 18px, and the run preview's fold at 28px. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .runs-box-check { width: 22px; height: 22px; }
   /* the tick's own hit area reaches past its drawn box, the way BoxBrowse's does */
   .runs-box-check { position: relative; }

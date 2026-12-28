@@ -13,13 +13,24 @@ import { FilterChips, SortControl, type FilterFacet, type FilterValue, type Sort
  * rows below, through `kit/facets.ts` — the same call a screen makes — so a pick in one facet
  * visibly changes the counts in the others, and "N of M" is what the rows say. */
 
-function Specimen({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+/** The line under each specimen: what is drawn. A new specimen does not compile without one. */
+const SAYS = {
+  FilterBar: 'Search, filters, sort and a hide toggle in one bar.',
+  Rail: 'The same bar in a narrow column, still searching.',
+  FilterRows: 'Filters, sort and a hide toggle as full rows.',
+  HideToggle: 'A hide toggle on and one off.',
+  SortHeader: 'A table whose column heads sort it.',
+  Highlight: 'Matched letters marked, and one row not matched.',
+}
+
+function Specimen({ name, children }: { readonly name: keyof typeof SAYS; readonly children: ReactNode }) {
   return (
     <div className="bn-stack" style={{ gap: 'var(--bn-2)' }} data-specimen={name}>
       <p className="bn-label">{name}</p>
       <div className="bn-row" style={{ gap: 'var(--bn-3)', flexWrap: 'wrap', alignItems: 'center' }}>
         {children}
       </div>
+      <p className="kit-spec-note" data-specimen-says>{SAYS[name]}</p>
     </div>
   )
 }
@@ -205,14 +216,21 @@ export function FilterSpecimens() {
       </Specimen>
 
       {/* THE STANDARD, OPEN (filters-are-one-kit-control): every row one width, the sort's
-          direction a segment inside its field, Game set and the rest at rest. */}
+          direction a segment inside its field, Game set and the rest at rest, and two hide rows
+          whose counts differ in length. */}
       <Specimen name="FilterRows">
-        <div className="bn-filterbar-sheet-body" style={{ width: '320px', maxWidth: '100%' }} data-specimen-rows>
-          <FilterChips facets={facets} value={filters} onChange={setFilters} />
-          <SortControl options={SORTS} value={sort} onChange={setSort} />
-          <HideToggle checked={hideSold} onChange={setHideSold} count={soldHere}>
-            Hide sold
-          </HideToggle>
+        <div className="bn-stack" style={{ gap: 'var(--bn-2)', width: '320px', maxWidth: '100%' }}>
+          <div className="bn-filterbar-sheet-body" data-specimen-rows>
+            <FilterChips facets={facets} value={filters} onChange={setFilters} />
+            <SortControl options={SORTS} value={sort} onChange={setSort} />
+            <HideToggle checked={hideSold} onChange={setHideSold} count={soldHere}>
+              Hide sold
+            </HideToggle>
+            <HideToggle checked={false} onChange={() => undefined} count={12345}>
+              Hide unknown
+            </HideToggle>
+          </div>
+          <p className="bn-field-hint">Every row ends on one line, and the hide rows stand apart as their own group.</p>
         </div>
       </Specimen>
 

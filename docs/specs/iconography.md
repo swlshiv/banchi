@@ -138,7 +138,8 @@ just to pass the check would be.
 - An anchor form: `href` (plus `target`/`rel`) renders an `<a>` instead of a `<button>`, same
   face, hit area, tooltip and accessible name (section 6).
 - A visual face of 28px in dense rows, at a hit area of 40px or more, every width.
-- The tooltip on hover, on keyboard focus, and on a touch long-press.
+- The tooltip on hover, on keyboard focus, and on a touch long-press, and none while a popover that the control
+  opened is open.
 - Seven kit controls moved onto it: overlay Close, the Toaster dismiss, the FacetChip clear,
   and the SearchField clear. Also ReloadButton, the compact FilterBar trigger, and the
   SortControl direction. The sort KEY stays in words. Only the direction became

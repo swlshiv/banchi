@@ -281,7 +281,7 @@
 }
 .capture-val.is-default { color: var(--bn-ink-3); font-weight: 400; }
 .capture-val.is-armed { color: var(--bn-accent); font-weight: 600; }
-.capture-val-alert { color: var(--bn-warn); font-weight: 600; }
+.capture-val-alert { color: var(--bn-word-warn); font-weight: 600; }
 .capture-val-alert .bn-icon { color: var(--bn-warn); }
 /* `.capture-val` yields to its own ellipsis — a figure like 1280×720 cut to 1280×72 reads as a
    different camera mode, and `.capture-val-name` is the one element inside it allowed to clip.
@@ -296,7 +296,7 @@
   color: var(--bn-ink-3);
   white-space: nowrap;
 }
-.capture-sub-alert { color: var(--bn-warn); }
+.capture-sub-alert { color: var(--bn-word-warn); }
 
 /* The box row is the run's own row: twice the height, the value as the payload. */
 .capture-row-lg {
@@ -365,10 +365,10 @@
 .capture-section-val.is-empty strong,
 .capture-section-val.is-default strong { color: var(--bn-ink-3); font-weight: 400; }
 /* A stale pick's sentence takes the second line, so it covers nothing and moves nothing (D313). */
-.capture-section-val > span.capture-refused { color: var(--bn-danger); }
+.capture-section-val > span.capture-refused { color: var(--bn-word-danger); }
 /* A held pick whose box could not be read. The press stands beside the row, never over it, so the whole row still
    opens the list and keeps its height. */
-.capture-section-val .capture-section-unread { color: var(--bn-danger); }
+.capture-section-val .capture-section-unread { color: var(--bn-word-danger); }
 .capture-section-slot > .capture-row { flex: 1 1 0; min-width: 0; }
 .capture-section-slot > .capture-section-again { flex: none; }
 .capture-row-lg:has(.capture-box-val.is-empty) { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1.5px var(--bn-accent); }
@@ -458,7 +458,7 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.capture-meta-alert { color: var(--bn-warn); }
+.capture-meta-alert { color: var(--bn-word-warn); }
 
 /* ---- option rows -------------------------------------------------------------------------------- */
 .capture-opts { display: flex; flex-direction: column; gap: 1px; }
@@ -506,7 +506,7 @@
 .capture-open-lg .capture-opts .capture-k-blank { display: none; }
 .capture-opennote { font-size: var(--bn-fs-sm); line-height: 1.45; color: var(--bn-ink-3); padding: 0 var(--bn-1); }
 .capture-opennote code { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); }
-.capture-note-alert { color: var(--bn-warn); }
+.capture-note-alert { color: var(--bn-word-warn); }
 
 /* ---- text entry inside a field ---------------------------------------------------------------------- */
 .capture-entry { display: flex; }
@@ -527,7 +527,7 @@
   text-overflow: ellipsis;
   pointer-events: none;
 }
-.capture-entrymeta-alert { color: var(--bn-warn); }
+.capture-entrymeta-alert { color: var(--bn-word-warn); }
 
 /* ---- the segmented track -------------------------------------------------------------------------------- */
 .capture-trackline { padding: var(--bn-0-5) 0; }
@@ -651,12 +651,12 @@
   --vf-live: var(--bn-stage-live);
 
   --vf-ink-2: color-mix(in srgb, var(--vf-ink) 72%, transparent);
-  --vf-ink-3: color-mix(in srgb, var(--vf-ink) 48%, transparent);
+  --vf-ink-3: color-mix(in srgb, var(--vf-ink) 58%, transparent);
   --vf-line: color-mix(in srgb, var(--vf-ink) 10%, transparent);
   --bn-ink: var(--vf-ink);
   --bn-ink-2: var(--vf-ink-2);
   --bn-ink-3: var(--vf-ink-3);
-  --bn-ink-4: color-mix(in srgb, var(--vf-ink) 30%, transparent);
+  --bn-ink-4: color-mix(in srgb, var(--vf-ink) 42%, transparent);
   --bn-bg: var(--vf-bg);
   --bn-surface: var(--vf-surface);
   --bn-surface-2: color-mix(in srgb, var(--vf-ink) 8%, transparent);
@@ -697,6 +697,14 @@
   --bn-pill-ink-warn: var(--vf-warn);
   --bn-pill-ink-danger: var(--vf-danger);
   --bn-pill-ink-live: var(--vf-live);
+  /* The names built on the tokens above are resolved at the root as well. */
+  --bn-word-ok: var(--vf-ok);
+  --bn-word-warn: var(--vf-warn);
+  --bn-word-danger: var(--vf-danger);
+  --bn-word-live: var(--vf-live);
+  --bn-link: var(--vf-accent);
+  --bn-track: var(--bn-surface-2);
+  --bn-row-here: color-mix(in srgb, var(--vf-accent) 18%, var(--vf-surface));
 
   position: relative;
   display: grid;
@@ -1012,8 +1020,8 @@
 }
 .capture-foot-run { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .capture-foot-run .bn-tnum { color: var(--vf-ink); font-weight: 700; }
-.capture-foot-ok { color: var(--bn-ok); font-weight: 600; }
-.capture-foot-bad { color: var(--bn-danger); font-weight: 700; }
+.capture-foot-ok { color: var(--bn-word-ok); font-weight: 600; }
+.capture-foot-bad { color: var(--bn-word-danger); font-weight: 700; }
 .capture-foot-muted { color: var(--vf-ink-3); }
 
 /* ---- the last capture ---------------------------------------------------------------------------------------- */
@@ -1299,7 +1307,7 @@
    below sets it with no `!important`. Flush at the corner (`top: 0; right: 0`) instead of
    hanging over it, so the real 40px box stays inside its own cell rather than reaching into
    the next one: the corner overhang worked at 24px beside a 12px gap, and not at 40px. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .capture-undo-drop {
     --undo-drop-size: var(--bn-control-h-sm);
     top: 0;
@@ -1339,7 +1347,7 @@
 .capture-halt-title { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; letter-spacing: -0.01em; line-height: 1.25; color: var(--bn-ink); }
 .capture-halt-message { font-size: var(--bn-fs-md); line-height: 1.4; color: var(--bn-ink-2); }
 .capture-halt-count { color: var(--bn-ink); }
-.capture-inline-count { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; color: var(--bn-danger); }
+.capture-inline-count { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; color: var(--bn-word-danger); }
 .capture-halt-details summary {
   display: inline-flex;
   align-items: center;
@@ -1439,11 +1447,11 @@
   display: block;
   font-size: var(--bn-fs-sm);
   line-height: 1.45;
-  color: var(--bn-danger);
+  color: var(--bn-word-danger);
 }
 .capture-refused > .bn-icon,
 .capture-note-ok > .bn-icon { display: inline-block; vertical-align: -2px; margin-right: var(--bn-1-5); }
-.capture-note-ok { display: block; color: var(--bn-ok); }
+.capture-note-ok { display: block; color: var(--bn-word-ok); text-wrap: pretty; }
 .capture-stage-warn { align-items: center; }
 .capture-stage-warn .capture-refused { display: block; }
 /* The missed-card warning: its press stands under the sentence, so the sentence has the full width. */
@@ -1456,8 +1464,12 @@
 .capture-unsaved { display: flex; flex-direction: column; gap: var(--bn-2); }
 .capture-unsaved > .bn-btn { align-self: flex-start; }
 .capture-unsaved:not(:last-child) { margin-block-end: var(--bn-2); }
-/* The section stop's "Keep" place once the read found nothing to keep: it holds the other button still (D313). */
-.capture-resume[data-none] { visibility: hidden; }
+/* The section stop's "Keep" place once the read found nothing to keep, and Undo Move's once it is answered: each
+ * holds the other button still (D313). */
+.capture-resume[data-none],
+.capture-undo-move[data-none] { visibility: hidden; }
+/* In a refusal the card's place takes a line of its own, so it is not read as the end of the last sentence. */
+.capture-undo-note > .capture-refused > .capture-inline-label { display: block; }
 /* `flex: none` — the count marks are a fixed-width sibling of `.capture-val-name` and never
    the thing an overflowing row shrinks or clips; the name box gives way first. */
 .capture-bits { display: inline-flex; flex: none; gap: var(--bn-0-5); margin-left: var(--bn-0-5); }
@@ -1708,7 +1720,7 @@
 /* ---- a thumb's floor: 40px under anything it presses, on a phone AND on any touch screen —
    an iPad at 820 lands in the tablet layout and presses the same rows. Lamps are read-only
    and stay small. ---------------------------------------------------------------------------- */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .capture-row { min-height: 44px; }
   .capture-open-lg > .capture-row { min-height: 44px; }
   /* THE FLOOR VIA THE TOKEN, NOT A HAND-ROLLED NUMBER — `--bn-control-h-lg` is 46px under this
@@ -1734,7 +1746,7 @@
 
 /* THE THUMB FLOOR (D117). This sheet has a real coarse block and these two sat under it on
    their own literals — both are fields the operator types a claim into, at the rig, standing up. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .capture-entrybox .capture-filter { min-height: var(--bn-control-h-sm); }
   .capture-note-wrap .bn-input { min-height: var(--bn-control-h-sm); }
 }
@@ -1777,10 +1789,6 @@
   body:has(.capture-shell) .bn-toast:not([data-apart]) { grid-area: 1 / 1; }
   body:has(.capture-shell) .bn-toast-line { margin-top: var(--bn-1); }
   body:has(.capture-shell) .bn-toast-line-state { flex-direction: row; align-items: center; }
-  /* A press that every state shares stands beside the line, as a state's own press does: on a row of its own it
-     does not fit the slot's height. */
-  body:has(.capture-shell) .bn-toast-line:has(> .bn-toast-action) { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--bn-2); align-items: center; }
-  body:has(.capture-shell) .bn-toast-line > .bn-toast-action { grid-area: 1 / 2; }
   /* The halt's buttons stay pressable while a toast stands: it is fixed under the toast's slot, so no scroll
      carries it beneath the toast. Left and right stay `auto`, which keeps the page's own column (`100cqi`), and a
      halt taller than the window scrolls inside. */

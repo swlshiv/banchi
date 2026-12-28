@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { isEditableTarget } from './keys'
 
 /* One sentence per live guard, newest last. */
 const guarded: string[] = []
@@ -34,9 +35,19 @@ export function holdUnload(reloadKeeps = false): () => void {
   }
 }
 
-/** A reload from a press on screen. While anything holds the page that the reload would lose, the press asks by
- *  itself: Safari on iPhone and iPad fires no `beforeunload`, so the browser's own question never comes there. */
+/** A reload from a press on screen. A press on a message's button leaves the focus in a typed field, and a field
+ *  stores or holds what it has only when it is left, so the field is left first and the rest waits one task for that. */
 export function reloadAfterAsking(): void {
+  const field = document.activeElement
+  if (field instanceof HTMLElement && isEditableTarget(field)) {
+    field.blur()
+    window.setTimeout(askThenReload)
+  } else askThenReload()
+}
+
+/** While anything holds the page that the reload would lose, the press asks by itself: Safari on iPhone and iPad
+ *  fires no `beforeunload`, so the browser's own question never comes there. */
+function askThenReload(): void {
   if (holds > reloadKept && !window.confirm('Reload now? What is not saved yet will be lost.')) return
   /* The press is the answer, so the browser does not ask again. */
   if (holds > 0) answered = true
