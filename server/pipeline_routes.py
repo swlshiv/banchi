@@ -4462,7 +4462,7 @@ def _unsent_ledger(
             why = leaves(card)
             # The card the place names, else (a place that names none) one that a table naming the place read.
             own_place = (key, card.cid) in made_from or key in per_run.get(card.run or "", {}).get(sku, ())
-            if own_place and (
+            if (own_place or not card.read_name) and (
                 why is None
                 or (sku in listed_as and join.read_holds_back(card, False, partial(closed, key), listed_as[sku]))
             ):
@@ -10283,7 +10283,7 @@ def do_price_facts(sku: str) -> dict:
         if reading is not None and reading.kind == store_readings.KIND_RUN and leg == str(reading.source):
             own_row = row
         table = {**parsed, "skus": mine}
-        _follow_table_cards(directory, table, snapshot.inventory)
+        pass
         tables.append((run_files.open_run(directory), table))
     if tables:
         ledger = _unsent_ledger(
