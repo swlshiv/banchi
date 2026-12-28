@@ -970,7 +970,7 @@ function joined(prev: Refusal | null, next: Refusal): Refusal {
 function withoutUndo(prev: Refusal | null, key: string): Refusal | null {
   if (prev?.sticky !== true) return null
   const parts = prev.parts ?? [prev]
-  const kept = parts.filter((part) => part.undoOf !== key)
+  const kept = parts.filter((part) => part.undoOf === undefined)
   return kept.length === parts.length ? prev : kept.reduce<Refusal | null>(joined, null)
 }
 
