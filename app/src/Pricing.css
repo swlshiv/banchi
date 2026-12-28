@@ -371,6 +371,8 @@ span.pricing-thumb { cursor: default; }
      Market figure, where the bought part cannot follow without printing over it. This also costs a line where a
      wide column held the two side by side. */
   .pricing-list[data-copies='some']:not([data-range='some']) .pricing-row:has(.pricing-bought) .pricing-removed { order: -1; flex-basis: 100%; }
+  /* The part runs on under the Trend column, so the chart stands higher there, clear of the focus ring of the way. */
+  .pricing-list[data-copies='some']:not([data-range='some']) .pricing-row:has(.pricing-bought) .pricing-col-trend { padding-bottom: var(--bn-4); }
 }
 .pricing-orderspop { width: min(22rem, calc(100vw - 16px)); padding: var(--bn-2) var(--bn-3); }
 .pricing-orderspop .send-names { width: 100%; margin: 0; }

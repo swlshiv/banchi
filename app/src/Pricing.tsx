@@ -850,8 +850,8 @@ function byValue(a: PricingSku, b: PricingSku): number {
   return vb - va || a.name.localeCompare(b.name)
 }
 
-/** A row's figures at a load that filed it at its limit with copies bought (`BoughtPart`). */
-type BoughtAtLoad = { readonly copies: number; readonly onHand: number }
+/** A row's figures at a load that drew it with copies bought, and whether that load filed it at its limit (`BoughtPart`). */
+type BoughtAtLoad = { readonly copies: number; readonly onHand: number; readonly capped: boolean }
 
 /** A ROW'S PLACE IS TAKEN ONCE, ON ARRIVAL (D313, D181): every row's group, live listings included, the reason
  *  heading it stands under (`groupOf`), and the order of the new copies. A price typed on a row may give it a flag, a
@@ -863,6 +863,8 @@ type Arrival = {
   why: ReadonlyMap<string, string | null>
   order: ReadonlyMap<string, number>
   bought: ReadonlyMap<string, BoughtAtLoad>
+  /** Rows whose copies had all left the box: the default order draws them below the rest of their group. */
+  sunk: ReadonlySet<string>
 }
 
 /** The group a row files in, on the server's word. A row that takes its listing's suggestion (`offer`) sits in the
@@ -925,8 +927,9 @@ function takeArrival(
   closed.sort(byValue)
   const order = new Map<string, number>()
   for (const row of [...flagged, ...rest, ...closed]) order.set(row.sku, order.size)
-  const bought = new Map(all.flatMap((row) => (row.at_cap && (row.bought ?? 0) > 0 ? [[row.sku, { copies: row.bought ?? 0, onHand: row.on_hand ?? 0 }] as const] : [])))
-  return { key, group, why, order, bought }
+  const bought = new Map(all.flatMap((row) => ((row.bought ?? 0) > 0 ? [[row.sku, { copies: row.bought ?? 0, onHand: row.on_hand ?? 0, capped: row.at_cap }] as const] : [])))
+  const sunk = new Set(all.filter((row) => row.on_hand === 0).map((row) => row.sku))
+  return { key, group, why, order, bought, sunk }
 }
 
 /* ------------------------------------------------------------------------ small parts */
@@ -1027,8 +1030,10 @@ function LiveCount({ live, soldHere, age }: { live: number; soldHere: number | u
  *  A ROW LOADED AT ITS LIMIT KEEPS ITS HEADING AND ITS FIGURE UNTIL THE NEXT LOAD (D313), and the
  *  server may add its copies at once. So where orders hold fewer copies than at the load (`atLoad`,
  *  0 for any other row), the part says so and what to do, in the room the load drew. A pull lowers the
- *  count too: where as many cards have left the box (`gone`), the part says only that none is left to pull. */
-function BoughtPart({ name, bought, atLoad, gone, orders }: { name: string; bought: number; atLoad: number; gone: number; orders: readonly OwingOrder[] }) {
+ *  count too: where as many cards have left the box (`gone`), the part says only that none is left to pull.
+ *  Any other row's figures are read again in place, so once orders hold none of its copies the part says
+ *  nothing and keeps the room of the words it drew (`drawn`). */
+function BoughtPart({ name, bought, drawn, atLoad, gone, orders }: { name: string; bought: number; drawn: number; atLoad: number; gone: number; orders: readonly OwingOrder[] }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => setOpen(false), [])
@@ -1065,7 +1070,7 @@ function BoughtPart({ name, bought, atLoad, gone, orders }: { name: string; boug
         </Popover>
       </>
     )
-  if (bought >= atLoad) {
+  if (bought > 0 && bought >= atLoad) {
     return (
       <WayFact className="pricing-bought">
         <span>{bought} bought, not pulled yet</span>
@@ -1076,21 +1081,23 @@ function BoughtPart({ name, bought, atLoad, gone, orders }: { name: string; boug
   return (
     <WayFact className="pricing-bought">
       {/* Unseen, and drawn by CSS: the load's words hold the room. */}
-      <span className="pricing-bought-was" aria-hidden="true" data-words={`${atLoad} bought, not pulled yet`} />
+      <span className="pricing-bought-was" aria-hidden="true" data-words={`${atLoad || drawn} bought, not pulled yet`} />
       <span className="pricing-bought-was bn-way" aria-hidden="true" data-words="Open the Order" />
-      <span className="pricing-bought-said">
-        {bought === 0 ? (
-          <>
-            <span>{gone >= atLoad ? 'None left to pull.' : 'No longer bought.'}</span>
-            <span>Press Reload.</span>
-          </>
-        ) : (
-          <>
-            <span>{bought} bought. Press Reload.</span>
-            {way}
-          </>
-        )}
-      </span>
+      {atLoad === 0 ? null : (
+        <span className="pricing-bought-said">
+          {bought === 0 ? (
+            <>
+              <span>{gone >= atLoad ? 'None left to pull.' : 'No longer bought.'}</span>
+              <span>Press Reload.</span>
+            </>
+          ) : (
+            <>
+              <span>{bought} bought. Press Reload.</span>
+              {way}
+            </>
+          )}
+        </span>
+      )}
     </WayFact>
   )
 }
@@ -1727,7 +1734,7 @@ export function Pricing() {
   const groupAtLoad = arrival?.key === loadKey ? arrival.group : undefined
   /** Each row's reason heading as this load filed it. */
   const whyAtLoad = arrival?.key === loadKey ? arrival.why : undefined
-  /** The copies orders had bought at this load, for each row it filed at its limit. */
+  /** The copies orders had bought at this load, for each row that had any. */
   const boughtAtLoad = arrival?.key === loadKey ? arrival.bought : undefined
   /** `groupAtLoad` again, for the re-read below, which looks after its answer is in: by then a newer load may have filed the rows. */
   const groupAtLoadNow = useRef(groupAtLoad)
@@ -3372,8 +3379,10 @@ export function Pricing() {
       return (ca - cb) * (sort.dir === 'asc' ? 1 : -1)
     }
     /* IN THE DEFAULT ORDER A ROW WHOSE COPIES HAVE ALL LEFT THE BOX SITS BELOW THE REST of its group
-       (spec 7b-29). A header sort ignores it; no `on_hand` figure means nothing sinks. */
-    const gone = (row: MergedSku) => (sort.key === 'arranged' && row.on_hand === 0 ? 1 : 0)
+       (spec 7b-29), AS THE LOAD FOUND IT: a re-read that finds the last copy pulled moves no row (D313, D181).
+       A header sort ignores it; no `on_hand` figure means nothing sinks. */
+    const sunk = (row: MergedSku) => (arrival?.key === loadKey ? arrival.sunk.has(row.sku) : row.on_hand === 0)
+    const gone = (row: MergedSku) => (sort.key === 'arranged' && sunk(row) ? 1 : 0)
     const sorted = [...shown].sort(
       (a, b) => gone(a) - gone(b) || (sort.key === 'arranged' ? 0 : by(a, b)) || place(a) - place(b),
     )
@@ -3417,7 +3426,7 @@ export function Pricing() {
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
     return groups
-  }, [arrival, rows, facetShape, facetPicks, facetOf, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad, sentAtLoad, whyAtLoad])
+  }, [arrival, loadKey, rows, facetShape, facetPicks, facetOf, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad, sentAtLoad, whyAtLoad])
 
   const order = useMemo(() => drawn.flatMap((group) => group.rows.map((row) => row.sku)), [drawn])
 
@@ -5893,7 +5902,7 @@ function PricingRow({
   heldUnderHead: number
   /** The load the row is drawn from: its reason line takes its size once per load. */
   load: string
-  /** Undefined unless the load filed this row at its limit with copies bought. */
+  /** Undefined unless orders had bought copies of this row at its load. */
   boughtAtLoad: BoughtAtLoad | undefined
   /** What a rule pressed this visit left the row without, said under the field, or null. */
   unpriced: string | null
@@ -5976,6 +5985,8 @@ function PricingRow({
      contradiction when the two are really different questions (what is on hand, and what a
      cap still lets go out). */
   const suggestedAtLoad = useAtLoad(load, listed?.suggested === true)
+  /* A LINE THE LOAD DREW STAYS (D313): a re-read that finds every copy gone says 0 in it, so the row keeps its height. */
+  const countedAtLoad = useAtLoad(load, (sku.on_hand ?? 0) > 0)
   const copiesLine =
     listed !== undefined && sku.in.length === 0
       ? null
@@ -5983,8 +5994,8 @@ function PricingRow({
       ? [sku.copies > 1 ? `${sku.copies} copies` : null, sku.over_cap ? `${sku.add_to_quantity} can be sent` : null]
           .filter((part): part is string => part !== null)
           .join(', ') || null
-      : sku.on_hand > 0
-        ? heldUnderHead > 0
+      : sku.on_hand > 0 || countedAtLoad
+        ? heldUnderHead > 0 && sku.on_hand > 0
           ? `${sku.on_hand} on hand, ${heldUnderHead} held back`
           : /* "0 can be sent" beside a Send tick would read as false, so a row drawn suggested that adds none leaves it
              out. It stays out after a re-read, so the line never grows longer under the rows below. */
@@ -6085,7 +6096,7 @@ function PricingRow({
             <LiveCount live={sku.listing.live} soldHere={sku.listing.sold_here} age={readAge} />
           )}
           {!source.copies || Math.max(sku.bought ?? 0, boughtAtLoad?.copies ?? 0) <= 0 ? null : (
-            <BoughtPart name={sku.name} bought={sku.bought ?? 0} atLoad={boughtAtLoad?.copies ?? 0} gone={(boughtAtLoad?.onHand ?? 0) - (sku.on_hand ?? 0)} orders={sku.bought_orders ?? []} />
+            <BoughtPart name={sku.name} bought={sku.bought ?? 0} drawn={boughtAtLoad?.copies ?? 0} atLoad={boughtAtLoad?.capped ? boughtAtLoad.copies : 0} gone={(boughtAtLoad?.onHand ?? 0) - (sku.on_hand ?? 0)} orders={sku.bought_orders ?? []} />
           )}
           {(sku.listing?.held_copies ?? 0) <= 0 ? null : (
             /* D273 R-S4: the copies the owner took down by hand are held, never missing. The caption is
