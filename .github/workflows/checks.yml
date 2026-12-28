@@ -871,8 +871,8 @@ jobs:
       # THE PACKAGE FILES ARE CACHED, so a slow package server cannot fail a shard on a hit. The key
       # is the image reference and `APT_PACKAGES`. A branch reads its own caches and main's, never
       # another branch's: the nightly run on main is what fills main's. Only a miss asks the server,
-      # in two tries of 130 seconds each, so a slow server gets a second try. The cache is saved after
-      # the install and the font check passed, so it never holds half a download.
+      # in two tries, so a failed try gets a second one; the hang stop ends a hung step. The cache is
+      # saved after the install and the font check passed, so it never holds half a download.
       - name: Restore the packages
         id: debs
         if: steps.gate.outputs.run == 'true'
@@ -890,7 +890,7 @@ jobs:
             export FETCH=/tmp/design-check-fetch
             mkdir -p "$FETCH/partial" /tmp/design-check-debs
             fetch() {
-              timeout -k 5 130 sh -c '
+              sh -c '
                 apt="apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Dir::Cache::archives=$FETCH"
                 $apt update && $apt install -y --no-install-recommends --download-only $APT_PACKAGES'
             }
