@@ -2652,7 +2652,7 @@ export function ReviewQueue() {
             showCatalog={showCatalog}
             looking={looking}
             onLookup={() => setLookingAt(looking ? null : current.key)}
-            onClose={() => setClosing((up) => !up && !undoHolds())}
+            onClose={() => setClosing((up) => !up)}
             closing={closing}
             onCloseChoice={(choice) => closeCard(current, choice)}
             tray={tray}
