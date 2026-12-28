@@ -7201,15 +7201,19 @@ test('a buyer whose one order shipped in transit and still owes copies draws the
   await expect(page.locator('.orders-walk'), 'and its copies are not called to pick').not.toContainText(/\d+ to pick|owed/i)
 })
 
-test('a shipped order beside an open one is listed under its buyer, and its copies are not called owed', async ({ page }) => {
+test('a shipped order that is open says Shipped on its row and is owed, and a completed one is not', async ({ page }) => {
   const key = `TCGplayer:${OTHER_ORDER}`
-  const shipped = order({ key, number: OTHER_ORDER, status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
+  const shipped = order({ key, number: OTHER_ORDER, status: 'Shipped - In Transit', open: true, terminal: false, wanted: 1, recorded: 0 })
+  const done = 'C52B1D8E-0002B3-00422'
+  const doneKey = `TCGplayer:${done}`
+  const completed = order({ key: doneKey, number: done, status: 'Completed - Paid', open: false, terminal: true, wanted: 1, recorded: 0 })
   await open(page, {
     orders: payloadOf(
-      [order(), shipped],
+      [order(), shipped, completed],
       [
         { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
-        { key, number: OTHER_ORDER, complete: false, outstanding: 0, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+        { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+        { key: doneKey, number: done, complete: false, outstanding: 1, lines: [line({ order: done, order_key: doneKey })] },
       ],
     ),
   })
@@ -7217,10 +7221,14 @@ test('a shipped order beside an open one is listed under its buyer, and its copi
 
   const sheet = page.locator('.orders-manage-sheet')
   const rows = sheet.locator('.bn-set-group', { hasText: 'Open one to see its lines' }).locator('.bn-set-op')
-  await expect(rows.filter({ hasText: ORDER_NUMBER }), 'control: the open order says what it owes').toContainText('1 card owed')
-  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the shipped order stays listed').toHaveCount(1)
-  await expect(rows.filter({ hasText: OTHER_ORDER }), 'and is not called owed').not.toContainText('owed')
-  await expect(sheet.locator('.bn-set-census-cell', { hasText: 'Cards owed' }), 'the buyer owes the open card only').toContainText('1')
+  const ready = rows.filter({ hasText: ORDER_NUMBER })
+  await expect(ready, 'control: the open order says what it owes').toContainText('1 card owed')
+  await expect(rows.filter({ hasText: done }), 'control: the completed order stays listed').toHaveCount(1)
+  await expect(rows.filter({ hasText: done }), 'a completed order is not called owed').not.toContainText('owed')
+  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the open shipped order is called owed').toContainText('1 card owed')
+  await expect(sheet.locator('.bn-set-census-cell', { hasText: 'Cards owed' }), 'the buyer owes the ready and shipped cards').toContainText('2')
+  await expect(ready, 'an order that has not shipped does not say it has').not.toContainText(/\bShipped\b/)
+  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the open shipped order says so on its row').toContainText(/\bShipped\b/)
 })
 
 test('a buyer whose one order shipped in transit and owes nothing reads "Shipped", never "Not Shipping"', async ({ page }) => {
