@@ -209,6 +209,11 @@ listing off is matched unseen (`cli/resolve.py` `claim_waiting`). A card that no
 sent as any card is, save one whose saved read is for another game, or whose declined newer read still waits in
 Review (`cli/resolve.py` `send_leaves`).
 
+A place in a run's table counts only the card the table was made from. The join writes that card's `cid` on the
+place, and an older table takes it from the run's saved answers. The worklist puts the place where that card stands
+now, so a card that Remove Card or a move puts there is no copy of the row (D156,
+`server/pipeline_routes.py` `_follow_table_cards`).
+
 A SKU a person chose stays. The SKU of a copy that may be out at TCGplayer stays too: Correct Answer moves it.
 A run collected after the game was corrected records the game each card was sent as, so the card goes to Review.
 A run with no card record takes an answer only onto a photograph whose digest it saved.
