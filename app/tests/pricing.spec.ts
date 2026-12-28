@@ -1646,7 +1646,7 @@ async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[]
   })
   if (press === 'file') {
     await page.getByRole('button', { name: 'Download' }).click()
-    await page.getByRole('button', { name: /^Write the (two )?files?$/ }).click()
+    await page.getByRole('button', { name: /^Write the (Two )?Files?$/ }).click()
   } else await sendPress(page).click()
   return { wire, posted, named }
 }
@@ -1715,7 +1715,7 @@ for (const [label, owed, next, offered, said] of [
     { keys: ['7/2', '7/5', '7/8', '7/9', '7/11'], rematch: true },
     { matched: ['7/2'], held: ['7/5'] },
     `Nothing was written. Join the batch from Aug 30, 2026 again for ${OWED_CARDS}.`,
-    'Box 7, section 1, card 2 has a listing now and goes in the next file. Box 7, section 1, card 5 has a listing, but the name read from its photo does not match it, so a file leaves it out and puts it in Review. 3 other cards wait in Review, and a file leaves them out. Write the file.',
+    'Box 7, section 1, card 2 has a listing now and goes in the next file. Box 7, section 1, card 5 has a listing, but the name read from its photo does not match it, so a file leaves it out and puts it in Review. 3 other cards wait in Review, and a file leaves them out. Write the File.',
   ],
 ] as const) {
   test(`a file write that needs a join never says Send, where ${label}`, async ({ page }) => {
@@ -1725,7 +1725,7 @@ for (const [label, owed, next, offered, said] of [
     await expect(refusal.getByText(offered, { exact: true }), 'the offer').toBeVisible()
     await refusal.getByRole('button', { name: 'Join Again', exact: true }).click()
     const joined = said === null
-      ? `Joined the batch from Aug 30, 2026 again for ${OWED_CARDS}. Write the file. A card that has no listing yet waits in Review.`
+      ? `Joined the batch from Aug 30, 2026 again for ${OWED_CARDS}. Write the File. A card that has no listing yet waits in Review.`
       : `Joined the batch from Aug 30, 2026 again. ${said}`
     await expect(refusal.getByText(joined, { exact: true }), 'the joined line').toBeVisible()
   })
@@ -3063,7 +3063,7 @@ test('a send the pricing step refused shows its cause and what to do in the open
 
   /* A REFUSED FILE PRESS MADE NO SEND, so its title names the file. */
   await page.getByRole('button', { name: 'Download' }).click()
-  await page.getByRole('button', { name: 'Write the file' }).click()
+  await page.getByRole('button', { name: 'Write the File' }).click()
   await expect(refusal.getByText('Banchi could not write this file.'), 'a refused file press says so').toBeVisible()
   await expect(refusal.getByText('Banchi could not make this send.')).toHaveCount(0)
 })
@@ -3078,19 +3078,21 @@ test('a send with nothing left to add is a refusal, and offers no retry', async 
 
 /* THE TITLE STATES EVERY REASON (R6-2): a send emptied by a card with no price AND by cards the
  * guard found already live says both in the title, worded from the refusal's figures. The
- * server's own sentence stays behind "What the server said" (D269). */
+ * server's own sentence stays behind "What the server said" (D269). A name may hold a comma, so
+ * semicolons set the names apart, and the names past the fifth are a count. */
 test('an empty send titles every reason it had, never only the price', async ({ page }) => {
+  const live_names = ['Malzahar, Fanatic', 'Yasuo, Unforgiven', 'Machine Evangel', 'Risky Ruins', 'Dunsparce', 'Dunsparce']
   await open(page, {
     send: () => ({
       status: 409,
       code: 'needs_price',
-      data: { empty: { needs_price: 1, under_cut_off: 0, live: 2, live_names: ['Dunsparce', 'Dunsparce'] } },
+      data: { empty: { needs_price: 1, under_cut_off: 0, live: 6, live_names } },
     }),
   })
   await sendPress(page).click()
   const title = page.locator('.send-failure .bn-notice-title')
   await expect(title).toHaveText(
-    'Nothing was sent. 1 card needs a price first. TCGplayer already had every copy of 2 cards (Dunsparce, Dunsparce).',
+    'Nothing was sent. 1 card needs a price first. TCGplayer already had every copy of 6 cards (Malzahar, Fanatic; Yasuo, Unforgiven; Machine Evangel; Risky Ruins; Dunsparce; and 1 more).',
   )
 })
 
@@ -3101,7 +3103,7 @@ for (const failed of [
   test(`a file write that ${failed.what} is titled as a file, never as a send`, async ({ page }) => {
     const wire = await open(page, { send: () => failed.answer })
     await page.getByRole('button', { name: 'Download' }).click()
-    await page.getByRole('button', { name: 'Write the file' }).click()
+    await page.getByRole('button', { name: 'Write the File' }).click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
     await expect(page.locator('.send-failure .bn-notice-title')).toHaveText(failed.says)
   })
@@ -3142,7 +3144,7 @@ test('Download writes the file, and its copies are named until they are found', 
   await expect(page.getByLabel('Split in two files at the floor')).toHaveCount(0)
   await page.getByRole('button', { name: 'Download' }).click()
   await expect(page.getByLabel('Split in two files at the floor')).toBeVisible()
-  await page.getByRole('button', { name: 'Write the file' }).click()
+  await page.getByRole('button', { name: 'Write the File' }).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect(sendPosts(wire)[0]?.body).toMatchObject({ runs: [RUN], download: true, revision: 'rev-1' })
   expect(sendPosts(wire)[0]?.body).not.toHaveProperty('confirm')
@@ -4576,7 +4578,7 @@ test('a downloaded file that takes held cards off says it takes them off, never 
     sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [written] } : SENDS_NONE),
   })
   await page.getByRole('button', { name: 'Download' }).click()
-  await page.getByRole('button', { name: 'Write the file' }).click()
+  await page.getByRole('button', { name: 'Write the File' }).click()
   await expect(page.locator('.send-files a')).toBeVisible()
   await expect(page.getByText(/takes 2 copies off TCGplayer/), 'said once, by the receipt').toHaveCount(1)
   await expect(page.locator('.send-card')).not.toContainText('came off')
@@ -5165,7 +5167,7 @@ for (const [then, after] of [
     await expect(page.getByLabel(ARTICUNO_QTY), 'the typed number stays while nobody knows').toHaveValue('2')
     await expect(page.locator('.send-press'), 'Send is off').toBeDisabled()
     await page.getByRole('button', { name: 'Download', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Write the file' }), 'and so is Write the File').toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Write the File' }), 'and so is Write the File').toBeDisabled()
     down = false
     const reads = () => wire.filter((r) => r.path === '/pipeline/sends').length
     const before = reads()
@@ -9196,7 +9198,7 @@ test('on a phone the bar is one line pinned above the tab bar, and More opens th
   expect(over).toBeLessThanOrEqual(0)
 })
 
-test('Write the file keeps its words and its place while it writes', async ({ page }) => {
+test('Write the File keeps its words and its place while it writes', async ({ page }) => {
   const wire = await open(page, { sendDelayMs: 1500 })
   /* F5 verbiage cut deleted the UX-007 long/short split ("Download the file instead" /
      "Download file"): one word, "Download", now fits both the phone and the desk. */
@@ -9210,7 +9212,7 @@ test('Write the file keeps its words and its place while it writes', async ({ pa
   })
   await page.getByLabel('Price for Articuno').fill('13.00')
   await page.getByLabel('Price for Articuno').press('Tab')
-  const press = page.getByRole('button', { name: 'Write the file' })
+  const press = page.getByRole('button', { name: 'Write the File' })
   const before = await press.boundingBox()
   await press.click()
   await expect(page.locator('.send-card').getByRole('status').filter({ hasText: 'Saving your prices' })).toBeVisible()
@@ -12228,7 +12230,7 @@ for (const how of ['the send is refused', 'the file is downloaded'] as const) {
     if (how === 'the send is refused') await page.getByRole('button', { name: /^Send .*Live Cop/i }).click()
     else {
       await page.getByRole('button', { name: 'Download' }).click()
-      await page.getByRole('button', { name: 'Write the file' }).click()
+      await page.getByRole('button', { name: 'Write the File' }).click()
     }
     await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(1)
     await expect(row.getByText('Suggested', { exact: true }), 'the price still reads as a suggestion').toBeVisible()
@@ -15770,7 +15772,7 @@ for (const [how, saved, press] of [
     })
     const mew = listGroup(page, 'Suggested Changes').getByRole('textbox', { name: 'Price for Mew', exact: true })
     const fresh = page.getByRole('textbox', { name: /^Price for Articuno/ })
-    const file = page.getByRole('button', { name: 'Write the file' })
+    const file = page.getByRole('button', { name: 'Write the File' })
     const offLine = page.getByText('Could not read your new prices, so Send is off.')
     await expect(mew, 'before the save, the suggestion at the old rule').toHaveValue('4.00')
     await expect(fresh).toHaveValue('22.03')
@@ -16619,7 +16621,7 @@ test('a send refused because the prices moved offers to read them again', async 
   await expect.poll(() => sent.some((r) => r.method === 'GET' && r.path === '/pricing'), { message: 'the saved prices are read again' }).toBe(true)
   await expect(title, 'reading again drops the refusal').toHaveCount(0)
   await page.getByRole('button', { name: 'Download' }).click()
-  await page.getByRole('button', { name: 'Write the file' }).click()
+  await page.getByRole('button', { name: 'Write the File' }).click()
   await expect.soft(title, 'a refused download says nothing was written').toContainText('The file with your typed prices changed since this screen read it, so nothing was written.')
 
   /* THE TOOLBAR'S RELOAD IS THE SAME READ, so it answers each refusal that asks for one. */
@@ -16659,7 +16661,7 @@ test('every press of the Send card is off while the list is read', async ({ page
     Send: send,
     'Try again': card.getByRole('button', { name: 'Try again' }),
     'the left-out resend': card.locator('.send-resend').getByRole('button'),
-    'Write the file': card.getByRole('button', { name: 'Write the file' }),
+    'Write the File': card.getByRole('button', { name: 'Write the File' }),
   }
   await card.getByRole('button', { name: 'Download', exact: true }).click()
   for (const [name, press] of Object.entries(presseds)) await expect(press, `precondition: ${name} is on`).toBeEnabled()
@@ -16994,7 +16996,7 @@ test('after a download, a listing price box shows the price the next send would 
   await typed.press('Tab')
   await page.getByRole('button', { name: 'Download' }).click()
   const read = page.waitForResponse(/\/pipeline\/pricing/)
-  await page.getByRole('button', { name: 'Write the file' }).click()
+  await page.getByRole('button', { name: 'Write the File' }).click()
   await (await read).finished()
   await twoFrames(page)
   expect((sentBody(wire, 0).prices ?? []).find((one) => one.sku === '9000003')?.price, 'precondition: the file holds the typed price').toBe('3.10')
@@ -18286,7 +18288,7 @@ for (const mode of ['send', 'price', 'file'] as const) {
         await page.locator('.send-press').click()
       } else if (mode === 'file') {
         await page.getByRole('button', { name: 'Download' }).click()
-        await page.getByRole('button', { name: /^Write the (two )?files?$/ }).click()
+        await page.getByRole('button', { name: /^Write the (Two )?Files?$/ }).click()
       } else await sendPress(page).click()
       presses += 1
       await expect.poll(() => sendPosts(wire).length, { message: `${row.code}: the press reached the server` }).toBe(presses)
@@ -18309,7 +18311,7 @@ test('a refused file write that had a moved live price offers no press that says
     send: () => ({ status: 409, code: 'price_refused', data: { refused: [{ sku: '8608859', name: 'Articuno', why: 'live_moved', price: '19.99', live: '22.03', shown: '21.00', copies: 2 }] } }),
   })
   await page.getByRole('button', { name: 'Download' }).click()
-  await page.getByRole('button', { name: /^Write the (two )?files?$/ }).click()
+  await page.getByRole('button', { name: /^Write the (Two )?Files?$/ }).click()
   const offer = page.locator('.send-resend')
   await expect(offer, 'control: the moved price is offered back').toContainText('Articuno')
   await expect(offer.getByRole('button', { name: /^Send/ }), 'a file write offers no press that says Send').toHaveCount(0)
@@ -18321,7 +18323,7 @@ for (const file of [false, true]) {
     await open(page, { send: () => ({ status: 503, code: 'store_busy', data: { not_sent: true } }) })
     if (file) {
       await page.getByRole('button', { name: 'Download' }).click()
-      await page.getByRole('button', { name: /^Write the (two )?files?$/ }).click()
+      await page.getByRole('button', { name: /^Write the (Two )?Files?$/ }).click()
     } else await sendPress(page).click()
     const notice = page.locator('.send-failure')
     await expect(notice, 'the title says nothing went').toContainText(file ? /nothing was written/i : /nothing was sent/i)
