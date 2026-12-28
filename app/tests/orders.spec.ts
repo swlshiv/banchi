@@ -1,7 +1,7 @@
 // Protects: Orders groups by buyer, walks each order, sends a pull with the pressed row's capture id, and shows all six unfillable reasons.
 // Governs: D91, D97, D113, D313, D132, D193, D203
 import { test, expect, type Locator, type Page, type Request, type Route } from '@playwright/test'
-import { sealEveryTest, covered, raiseRefusal, settleAnimations, stubStore, unloadPrevented } from './shell'
+import { sealEveryTest, covered, raiseRefusal, settleAnimations, stubStore, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS, unloadPrevented } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
 import { afterPaint, settleMotion } from './motionSettled'
 import { closeFilters, expectFilterRowsLineUp, openFilters, pickFacet, showDoneOnly } from './ordersFilterSheet'
@@ -3620,9 +3620,9 @@ const EXPIRED = [
   },
   {
     how: 'refused as not authorised',
-    remedy: 'Sign in again and replace the saved session',
+    remedy: "press Use Chrome's Sign-in.",
     message:
-      "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in the Mac's settings file (the .env file in the app's folder). The price export will have stopped working too. Nothing was read. Or sign in with Chrome and run ./banchi session in the app's folder. (traceId 00-4f1c)",
+      "TCGplayer refused the saved session as not authorised. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. The price export will have stopped working too. Nothing was read. (traceId 00-4f1c)",
   },
 ]
 
@@ -7641,6 +7641,22 @@ test('a profile that signed out before its press is said to be signed out, and t
   await expect.poll(() => sent[4], 'and it offers the copied header').toEqual({ source: 'clipboard' })
 })
 
+test('a profile that signed out with one other left says when to press that one', async ({ page }) => {
+  const other = { label: 'Personal (Default)', folder: 'Default' }
+  const { notice } = await pressSignIn(page, [
+    choiceReply([other, { label: 'Shop (Profile 2)', folder: 'Profile 2' }]),
+    {
+      status: 409,
+      body: { error: { code: 'no_chrome_login', message: "Chrome profile 'Shop' holds no TCGplayer sign-in.", data: { state: 'profiles', profiles: [other] } } },
+    },
+  ])
+  await notice.getByRole('button', { name: 'Shop (Profile 2)', exact: true }).click()
+  await expect(notice.locator('.bn-notice-code'), 'control: the second answer is drawn').toHaveText('no_chrome_login')
+  await expect(notice.getByRole('button', { name: other.label, exact: true }), 'the one left is offered').toBeVisible()
+  await expect.soft(notice, 'the one profile left is pressed only if it is the store’s').toContainText('Press the other profile only if it is the store’s')
+  await expect.soft(notice, 'and the notice does not speak of several').not.toContainText('Press a profile only')
+})
+
 /* Answers whose presses take a row of their own, each with the buttons it draws. */
 const UNDER_ANSWERS = [
   {
@@ -7670,9 +7686,27 @@ const UNDER_ANSWERS = [
     },
     presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
   },
+  {
+    what: 'a Chrome folder the Mac would not open',
+    title: /could not read Chrome.s folder/i,
+    reply: {
+      status: 409,
+      body: { error: { code: 'chrome_unreadable', message: 'Banchi may not read Chrome’s folder.', data: { state: 'unreadable' } } },
+    },
+    presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
+  {
+    what: 'a sign-in that could not be used',
+    title: /could not use Chrome.s sign-in/i,
+    reply: {
+      status: 409,
+      body: { error: { code: 'decrypt_failed', message: 'A Chrome cookie value did not decrypt with the Keychain key.', data: { state: 'unreadable' } } },
+    },
+    presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
 ]
 
-for (const { what, reply, presses } of UNDER_ANSWERS) test(`on the page, ${what} wraps its presses under the text`, async ({ page }) => {
+for (const { what, title, reply, presses } of UNDER_ANSWERS) test(`on the page, ${what} wraps its presses under the text`, async ({ page }) => {
   const wire = await open(page, {})
   await answerWhen(page, wire, /\/orders\/fetch$/, () => true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
   await page.route(/\/session\/save$/, (route) =>
@@ -7685,6 +7719,7 @@ for (const { what, reply, presses } of UNDER_ANSWERS) test(`on the page, ${what}
   await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
   await page.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
   const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: reply.body.error.code }) })
+  if (title !== undefined) await expect(notice, 'the refusal says what could not be done').toContainText(title)
 
   for (const size of [
     { width: 1440, height: 900 },
@@ -10352,6 +10387,96 @@ for (const { nameless, lines, others, also } of [
     const said = page.locator('.bn-toast-refusal')
     await expect(said.locator('.bn-toast-title')).toHaveText('1 line could not be reopened')
     await expect(said.locator('.bn-toast-body'), 'the toast names the card and its order').toHaveText(`No longer on the order: Volcanion, order ${SECOND_ORDER}.${others}`)
+  })
+}
+
+/* AN EMPTY LEDGER HAS NO ADD ORDERS SHEET, so the status picker's own refusal is where the press belongs. */
+test('a count by status an expired sign-in stopped on an empty store offers the sign-in press, and counts again after the save', async ({ page }) => {
+  const wire = await open(page, { orders: payloadOf([], []) })
+  await answerWhen(page, wire, /\/orders\/fetch$/, (body) => body?.preview === true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  const saves = await stubSignIn(page)
+  await page.locator('main.orders').getByRole('button', { name: 'All statuses' }).click()
+  const counts = () => wire.filter((one) => one.path.endsWith('/orders/fetch')).length
+  await expect.poll(counts, { message: 'control: the count reached the server' }).toBe(1)
+  await expect(page.locator('.orders-statuses'), 'control: the picker is drawn').toBeVisible()
+  await expect(page.locator('main.orders').getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the refusal offers the sign-in press').toBeVisible()
+  await signInThenTriedAgain(page.locator('main.orders'), saves, counts, /count them again|try again/i)
+})
+
+/* THE STATUS PICKER PUTS THE PRESS BACK FOR A NEW COUNT, and the fetch that a save answered stays answered. */
+test('a fetch an expired sign-in stopped is not said again when All Statuses is opened after the save', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  let asked = 0
+  await answerWhen(page, wire, /\/orders\/fetch$/, (body) => body?.preview !== true && ++asked === 1, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  const saves = await stubSignIn(page)
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+  const sheet = page.locator('.orders-store-sheet')
+  const refused = page.locator('.bn-notice-code', { hasText: 'order_session_expired' })
+  await expect(page.locator('.orders-signin').locator(refused), 'control: the fetch stopped on the sign-in').toHaveCount(1)
+  await sheet.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(sheet, 'control: the sheet says the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  await expect(sheet.locator('.orders-statuses'), 'control: the statuses are counted').toContainText('Ready to Ship')
+  await expect(refused, 'the fetch that the save answered is said again').toHaveCount(0)
+})
+
+/* THE SHEET HOLDS ONE SIGN-IN NOTICE, so the picker says only that nothing was counted and the save leaves no old refusal. */
+test('a count by status an expired sign-in stopped in the Add Orders sheet is not said as signed out after the save', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  let signedIn = false
+  await page.route(/\/orders\/fetch$/, (route) => {
+    const body = route.request().postDataJSON() as { preview?: boolean }
+    if (signedIn || body.preview !== true) return route.fallback()
+    wire.push({ method: 'POST', path: '/orders/fetch', body })
+    const error = { code: 'order_session_expired', message: 'TCGplayer is not signed in on this Mac.' }
+    return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error }) })
+  })
+  const saves = await stubSignIn(page)
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  const counts = () => wire.filter((one) => one.path.endsWith('/orders/fetch')).length
+  await expect.poll(counts, { message: 'control: the count reached the server' }).toBe(1)
+  const sheet = page.locator('.orders-store-sheet')
+  await expect(sheet.locator('.orders-statuses'), 'control: the picker offers to count again').toContainText(/count them again/i)
+  await sheet.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(sheet, 'control: the sheet says the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await expect(sheet, 'the sheet still says the saved sign-in is missing').not.toContainText(/not signed in/i)
+  signedIn = true
+  await sheet.getByRole('button', { name: 'Count them again' }).click()
+  await expect(sheet.locator('.orders-statuses'), 'Count them again did not count').toContainText('Ready to Ship')
+})
+
+/* ON ANOTHER DEVICE THE PRESS IS NOT HERE, so the sheet says what stopped the count, and where to press. */
+test('a count by status an expired sign-in stopped says so in the Add Orders sheet on a device that is not the Mac', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  await answerWhen(page, wire, /\/orders\/fetch$/, (body) => body?.preview === true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  await page.route(/\/session$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on_mac: false, saved_at: null, saved_days_ago: null }) }),
+  )
+  await openStore(page)
+  const sheet = page.locator('.orders-store-sheet')
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  await expect(sheet.locator('.orders-statuses'), 'control: the count was refused').toContainText('The orders were not counted.')
+  await expect(sheet.locator('.orders-signin'), 'the sheet does not say why').toContainText(
+    'The TCGplayer sign-in has expired, so the orders were not counted.',
+  )
+  await expect(sheet.locator('.orders-signin'), 'nor where to press').toContainText('Open Banchi on the Mac')
+})
+
+/* NO SAVED SIGN-IN AT ALL is fixed by the same press. `server/order_transport.py` `_session`. */
+for (const code of ['order_cookie_missing', 'order_cookie_malformed']) {
+  test(`a fetch stopped by ${code} on an empty store offers the sign-in press, and fetches again after the save`, async ({ page }) => {
+    const wire = await open(page, { orders: payloadOf([], []) })
+    await answerWhen(page, wire, /\/orders\/fetch$/, () => true, { status: 400, code, message: 'TCGplayer is not signed in on this Mac.' })
+    const saves = await stubSignIn(page)
+    await page.locator('.orders-stage').getByRole('button', { name: 'Fetch from TCGplayer', exact: true }).click()
+    const fetches = () => wire.filter((one) => one.path.endsWith('/orders/fetch')).length
+    await expect.poll(fetches, { message: 'control: the fetch reached the server' }).toBe(1)
+    await expect(page.locator('main.orders').getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the refusal offers the sign-in press').toBeVisible()
+    await signInThenTriedAgain(page.locator('main.orders'), saves, fetches, /fetch from tcgplayer|try again/i)
   })
 }
 

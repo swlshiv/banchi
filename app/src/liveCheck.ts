@@ -15,6 +15,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import { describeFailure, failureGotNoAnswer, liveCheck, sendsStatus, type Failure } from './server'
+import { refusedNow } from './SignIn'
 import type { LiveCheckAnswer, SendSummary, SendsStatus } from './types'
 
 export type LiveCheckState = {
@@ -167,7 +168,11 @@ export async function run(force: boolean): Promise<LiveCheckAnswer | null> {
     publish({ last: answer, checks: state.checks + 1, checkedAfter: asked })
   } catch (err) {
     if (!force) autoFailed = true
-    publish({ failure: describeFailure(err) })
+    const failed = describeFailure(err)
+    /* A check by the timer can fail while no screen asks about it. The saves are counted from now, so one made
+       before a screen asks still answers it. */
+    refusedNow(failed)
+    publish({ failure: failed })
   } finally {
     publish({ checking: false })
   }
