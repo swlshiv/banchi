@@ -88,7 +88,7 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   it. It stops being typed once a published send carried it, the owner took it back, its listing left the list, or
   TCGplayer shows that price. A download and a send without it keep it. For a card a run holds, a price that another
   tab or device saved over it is drawn as a saved one, not as typed. Where TCGplayer's price changed since it was
-  typed, the row says "Not sent: TCGplayer changed its price" and does not send it by itself. It goes once it is
+  typed, the row says "Not sent: new TCGplayer price" and does not send it by itself. It goes once it is
   typed again, or on a Send press of the refusal or left-out note that names both prices. A price typed while no loaded
   batch held the card is saved once a batch holds it, unless a price or a hold was saved for the card since. A later
   visit (a new tab) draws a saved one in the field,
