@@ -2260,7 +2260,7 @@ export function ReviewQueue() {
     if (candidate === undefined) return
     event.preventDefault()
     /* A held key is one press, or it would answer card after card unseen. */
-    if (!event.repeat) answer(current, candidate, showCatalog)
+    answer(current, candidate, showCatalog)
   }
 
 
