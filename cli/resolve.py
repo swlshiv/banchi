@@ -1003,7 +1003,7 @@ def _claim_out(
 
     `newest` is the newest reading's figure and `read_at` when it was taken. WITH NOTHING LIVE, a
     sale counts only if it came before that reading (D150): a later one cannot have been a listed
-    copy."""
+    copy. It can still be the card of an order's line, which then takes that copy off."""
     nothing_live = newest <= 0
     if entry.first_reading is None:
         return None
@@ -1065,10 +1065,13 @@ def _claim_out(
         card = str(capture_id) if capture_id else None
         if when is None or card in before or card in since:
             continue
-        inside = when <= start  # the first reading already shows it, so it only spends a line's copy
-        if not inside and nothing_live and master.newer_stamp(read_at, at) is not True:
+        read_since = master.newer_stamp(read_at, at) is True
+        # A SALE THAT ONLY SPENDS A LINE'S COPY: the first reading already shows it, or it came after a
+        # reading of nothing. It takes nothing off, but a hand mark can still be an order's card.
+        spends = when <= start or (nothing_live and not read_since)
+        if spends and when > start and card in apart:
             continue
-        events.append((when, _SOLD, (card not in apart, master.newer_stamp(read_at, at) is True, inside)))
+        events.append((when, _SOLD, (card not in apart, read_since, spends)))
     seen = clock.parse(read_at)
     if seen is not None and seen > start and not nothing_live:
         events.append((seen, _READ, (newest,)))
@@ -1112,9 +1115,9 @@ def _claim_out(
                 line, took, _cardless = figures
                 out, shown = max(0, out - line.leaves(len(took))), shown - line.quantity
             else:
-                by_hand, read_since, inside = figures
+                by_hand, read_since, spends = figures
                 unseen -= 0 if by_hand else 1
-                if n not in cards and not inside and (not by_hand or read_since or shown > unseen):
+                if n not in cards and not spends and (not by_hand or read_since or shown > unseen):
                     # A HAND SALE TAKES A COPY OFF ONLY WHERE ONE CAN HAVE BEEN LIVE (D59, D150): the
                     # latest reading left one that no order it cannot show holds, or a reading since
                     # holds the sale.
