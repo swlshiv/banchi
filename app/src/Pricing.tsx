@@ -106,6 +106,7 @@ import {
   type SectionSpec,
 } from './pricingSource'
 import { forSale, soldSince } from './cardState'
+import { displayName } from './cardNumber'
 import { useCardCropWhenSeen } from './cardCrop'
 import { readUpload } from './csvUpload'
 import { absoluteDate, calendarDays, clockTime, relativeDate, stampDay } from './dates'
@@ -738,19 +739,6 @@ function ageOf(readAt: number | null | undefined, asOf: number | null): string |
   return readAt < asOf - STALE_AFTER_S ? absoluteDate(readAt * 1000) : null
 }
 
-function numberSuffix(number: string): RegExp | null {
-  const trimmed = number.trim()
-  if (trimmed === '') return null
-  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`\\s*(\\(${escaped}\\)|-\\s*${escaped})\\s*$`)
-}
-
-/** THE NUMBER LIVES IN ONE PLACE ON A ROW, THE META LINE, NEVER BOTH THERE AND IN THE NAME (the
- *  owner's review, 2026-09-26: "Garganacl - 084/132" carried it in the name while every other
- *  row carried it in the meta line — the same fact stated two ways, in two different spots,
- *  depending on which name happened to already hold it). The meta line always draws the
- *  number when the row has one; this strips a trailing repeat off the DISPLAYED name only —
- *  the stored name is never touched. */
 /* F3 (the owner's word, 2026-09-29): THE FILTERS ARE VIEW-ONLY. the ux-2026-09-23 review's F3
    is the design. Price bands read the MARKET cell and nothing else. A row with no market price is
    its own band (D86: a missing price is unknown, never low). */
@@ -780,11 +768,6 @@ const SORT_AT_REST: SortValue<PricingSortKey> = { key: 'arranged', dir: 'desc' }
 
 function facetValueOf(row: PricingSku, key: string): string {
   return key === 'game' ? row.game : key === 'set' ? row.set_name : bandOf(row)
-}
-
-function displayName(name: string, number: string): string {
-  const pattern = numberSuffix(number)
-  return pattern === null ? name : name.replace(pattern, '')
 }
 
 /* ------------------------------------------------------------------- the needs-you flags */
