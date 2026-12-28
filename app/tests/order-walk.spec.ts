@@ -4810,9 +4810,27 @@ test('one copy that two orders of one buyer want is one to pick on the headline 
   await page.locator(`${VIEW} .orders-manage`).first().click()
   const rows = page.locator('.orders-manage-sheet .bn-set-op')
   await expect(rows, 'control: the sheet lists both orders').toHaveCount(2)
-  await expect.soft(rows.filter({ hasText: /Ready/ }), 'under a buyer one copy short, not every order reads Ready').not.toHaveCount(2, { timeout: 2000 })
+  await expect.soft(rows, 'a shortage belongs to every order still to send that wants the card').toContainText(['Short, 1 card owed', 'Short, 1 card owed'], { timeout: 2000 })
   const pill = page.locator('.orders-panel-facts .bn-pill')
   await expect.soft(pill, 'nothing is picked, so the head does not say a part is picked').not.toHaveText(/Ready|Done|Partly picked/i, { timeout: 2000 })
+})
+
+/* The live order takes the one copy first, so the shipped order that wants it too makes nothing short for the live one. */
+test('a live order reads Ready in Manage beside a shipped order that wants the same one copy', async ({ page }) => {
+  await open(page, wanting([OLD_OPEN_SHIPPED, ADA], 1))
+  await page.locator(`${VIEW} .orders-manage`).first().click()
+  const sheet = page.locator('.orders-manage-sheet')
+  const rows = sheet.locator('.bn-set-op')
+  await expect(rows, 'control: the sheet lists both orders').toHaveCount(2)
+
+  const live = rows.filter({ hasText: ADA.number })
+  await expect.soft(live, 'the live order\u2019s row').toContainText('Ready, 1 card owed', { timeout: 2000 })
+  await expect.soft(rows.filter({ hasText: OLD_OPEN_SHIPPED.number }), 'the shipped order\u2019s row').toContainText('Shipped, 1 card owed', { timeout: 2000 })
+  await expect.soft(sheet.locator('.orders-manage-status .bn-pill'), 'the buyer\u2019s pill').toHaveText('Ready', { timeout: 2000 })
+
+  await live.click()
+  const opened = sheet.locator('.orders-order-side .bn-pill').first()
+  await expect.soft(opened, 'the opened live order\u2019s pill').toHaveText('Ready', { timeout: 2000 })
 })
 
 /* One shortage, one wording: the head's pill and the card pane's chip write "short" the same way. */
