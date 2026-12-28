@@ -17646,7 +17646,8 @@ test('a failed price read is not called the daily one, and keeps the server\'s o
 for (const width of [1440, 820]) {
   test(`a failed listings read draws What the server said once, at the line that says what failed, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
-    const now = new Date('2026-09-25T14:00:00-05:00')
+    /* The stub's save is timed `2026-09-24T12:00:00+00:00`: the clock stands there, so the save comes after the read. */
+    const now = new Date('2026-09-24T07:00:00-05:00')
     await page.clock.setFixedTime(now)
     /* The longest words of a time that has passed, and counts of three figures. */
     const raw = 'TCG_COOKIE is not set in the settings file, so the listings were not read.'
@@ -17674,6 +17675,17 @@ for (const width of [1440, 820]) {
     await fold.click()
     await expect(page.getByText(raw), 'precondition: the server\'s words are open').toBeVisible()
     expect(await cut(), 'pixels cut off while the server\'s words are open').toEqual([0, 0])
+
+    /* A SAVE ANSWERS THE STOP, so the notice draws no fold. The price moves line's read still failed: it keeps its own. */
+    const saves = await stubSignIn(page)
+    await notice.getByRole('button', { name: SIGN_IN_PRESS }).click()
+    await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+    await expect(panel.getByText('Saved. TCGplayer accepted the new sign-in.'), 'control: the save is answered').toBeVisible()
+    await expect(says, 'control: the block no longer says what stopped').toHaveCount(0)
+    await expect(fold, 'after the save one failure still has one fold').toHaveCount(1)
+    await expect(page.locator('.pricemovers-read').getByText('What the server said', { exact: true }), 'and it stands on the price moves line').toHaveCount(1)
+    await fold.click()
+    await expect(page.getByText(raw), 'with the server\'s words behind it').toBeVisible()
   })
 }
 
