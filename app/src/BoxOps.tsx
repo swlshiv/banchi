@@ -539,7 +539,7 @@ export function BoxOps({ open, ...props }: BoxOpsProps) {
     return () => {
       /* A Move's receipt that the sheet closed on before the read landed was never shown, so it goes on waiting. */
       const { moved, unread } = writtenFor(held)
-      noteWritten(held, { claimed: null, moved: unread === null ? null : moved, unread: null, released: null, reclaimed: null })
+      noteWritten(held, { claimed: null, moved: null, unread: null, released: null, reclaimed: null })
     }
   }, [open, held])
   useLayoutEffect(() => {
