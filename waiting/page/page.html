@@ -1749,11 +1749,11 @@ body.sheet-open { overflow: hidden; }
 <script>
 const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, replying: {}, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, q: "", cleared: false };
 // The device's own stored items. Every other one is one repo's, stored under hereKey.
-const KEY_NAME = "waiting.key", REPO_NAME = "waiting.repo";
+const KEY_NAME = "waiting.key", REPO_NAME = "waiting.repo", DEFAULT_NAME = "waiting.default";
 // Items stored with no repo in the key were typed on the repo a bare link opens, so they move to it. An address holds a "/", which tells them apart.
 function moveUnkeyed(to) {
   for (const k of Object.keys(localStorage)) {
-    if (!k.startsWith("waiting.") || k === KEY_NAME || k === REPO_NAME || k.includes("/")) continue;
+    if (!k.startsWith("waiting.") || k === KEY_NAME || k === REPO_NAME || k === DEFAULT_NAME || k.includes("/")) continue;
     // Where the repo already holds a newer item, the old one is kept under a name nothing reads: it holds a "/", so it never moves again.
     const at = k + "." + to;
     localStorage.setItem(localStorage.getItem(at) === null ? at : k + ".old." + to, localStorage.getItem(k));
@@ -1761,7 +1761,8 @@ function moveUnkeyed(to) {
   }
 }
 /* The hosted page's address, null on the claude.ai page. A link that names no repo opens the last one, settled here so that nothing is read for
-   another repo. The Worker writes the default repo's address into such a link's #hostConfig, so only that visit can move the unkeyed items. */
+   another repo. The Worker writes the default repo's address into such a link's #hostConfig, so only that visit can move the unkeyed items
+   and keep that address for the repo list. */
 const HOST = (() => {
   let c = null;
   try { c = JSON.parse(document.getElementById("hostConfig").textContent); } catch (e) {}
@@ -1770,6 +1771,7 @@ const HOST = (() => {
   try {
     if (new URLSearchParams(location.search).get("addr") === null) {
       addr = localStorage.getItem(REPO_NAME) || addr;
+      localStorage.setItem(DEFAULT_NAME, c.addr);
       moveUnkeyed(c.addr);
     }
   } catch (e) {} // a failed move leaves the rest for the next such visit
@@ -1942,6 +1944,8 @@ function applyIdentity() {
   }
   setTitle();
 }
+// A repo address's short name: the address less `repo/` and its owner.
+const shortName = (addr) => addr.replace(/^repo\/(swlshiv-)?/, "");
 // The title is "CNS: <repo>" on both tabs; with no repo name it is "CNS". `part` names the tab in the header only.
 function setTitle() {
   const name = state.meta && state.meta.identity && typeof state.meta.identity.name === "string" ? state.meta.identity.name.trim().slice(0, 40) : "";
@@ -1949,7 +1953,7 @@ function setTitle() {
   document.title = "CNS" + (name ? ": " + name : "");
   // With no name the tab row already shows the part's name, so the header shows the mark only; the h1 stays for a screen reader.
   // The hosted header's name is the repo list's button, so it needs words before the page mark is read: the address gives them.
-  const shown = name || (hostConfig() && heldKey() ? hostConfig().addr.replace(/^repo\/(swlshiv-)?/, "") : "");
+  const shown = name || (hostConfig() && heldKey() ? shortName(hostConfig().addr) : "");
   $("repoName").textContent = shown || part;
   $("repoName").classList.toggle("sr", !shown);
 }
@@ -6824,6 +6828,13 @@ function repoList() {
     });
     return h("li", {}, a);
   }
+  // GET /repos lists switched repos only, so until the default repo switches the list adds its row, to leave a way back to it.
+  // With none listed the list still says that no repo has a page, so no row is added.
+  function withDefault(repos) {
+    const addr = localStorage.getItem(DEFAULT_NAME);
+    if (!addr || !repos.length || repos.some((r) => r.addr === addr)) return repos;
+    return [...repos, { addr, name: shortName(addr) + ", look only" }];
+  }
   function paint() {
     const failed = list.st === "failed", ok = list.st === "ok";
     panel.classList.toggle("alone", ok && list.all.length === 1 && list.all[0].addr === here);
@@ -6846,7 +6857,7 @@ function repoList() {
       if (res.status === 200) got = JSON.parse(text);
     } catch (e) {}
     if (n !== list.n || !list.open) return; // closed, or opened again, since this read began
-    if (got && Array.isArray(got.repos)) { st = "ok"; list.all = got.repos.slice().sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base", numeric: true })); }
+    if (got && Array.isArray(got.repos)) { st = "ok"; list.all = withDefault(got.repos).slice().sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base", numeric: true })); }
     list.st = st; paint();
     const on = document.activeElement;
     rows.scrollTop = 0;
