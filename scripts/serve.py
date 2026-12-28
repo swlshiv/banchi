@@ -815,9 +815,18 @@ def _run_build_step(argv: list[str], root: Path, label: str,
 
 
 def name_page(page: Path, stamp: int) -> None:
-    """Write the build's name into the built page. A page with no `</head>` is left as it is."""
+    """Write the build's name into the built page. A page with no `</head>` is left as it is.
+
+    The new bytes are written beside the page and renamed over it, so a write that fails part way, as
+    on a full disk, leaves the old page whole.
+    """
     tag = f'<meta name="{BUILD_META}" content="{stamp}">'.encode()
-    page.write_bytes(page.read_bytes().replace(b"</head>", tag + b"</head>", 1))
+    beside = page.with_name(f"{page.name}.new")
+    try:
+        beside.write_bytes(page.read_bytes().replace(b"</head>", tag + b"</head>", 1))
+        os.replace(beside, page)
+    finally:
+        beside.unlink(missing_ok=True)
 
 
 def build_app(root: Path = REPO_ROOT) -> bool:
