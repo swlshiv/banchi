@@ -110,8 +110,9 @@ def _code_pattern(codes) -> "re.Pattern":
 
 
 def _outline(photo, aspect: float):
-    """`(on_card, box)`: a test for whether a line of the lower `roi` of the frame lies on the top
-    card. None where there is no outline to trust, or the card lies sideways."""
+    """`(on_card, runs_up)`: whether a line of the lower `roi` of the frame lies on the top card, and
+    whether it runs up the frame and not across it. None where there is no outline to trust, or the
+    outline lies sideways."""
     try:
         if images._exif_tagged(photo):
             return None  # the reader and the outline would not see one frame
@@ -143,7 +144,10 @@ def _outline(photo, aspect: float):
             and box.left - BESIDE_CARD <= turned_x / canvas_w <= box.right + BESIDE_CARD
         )
 
-    return on_card
+    def runs_up(line: dict, roi: float) -> bool:
+        return line["h"] * roi * height > line["w"] * width
+
+    return on_card, runs_up
 
 
 def _parse(photo, row: dict, game: str) -> Optional[dict]:
@@ -155,24 +159,30 @@ def _parse(photo, row: dict, game: str) -> Optional[dict]:
     lines = [dict(line, t=str(line["t"]).translate(_LATIN)) for line in row.get("texts") or ()]
     if not any(codes.search(line["t"]) for line in lines):
         return None  # no code anywhere: the card outline is not worth finding
-    on_card = _outline(photo, entry.get("card_aspect") or geometry.CARD_ASPECT)
-    if on_card is None:
+    outline = _outline(photo, entry.get("card_aspect") or geometry.CARD_ASPECT)
+    if outline is None:
         return None
-    seen_codes, numbers, names = set(), set(), []
+    on_card, runs_up = outline
+    seen_codes, numbers, others, bottom = set(), set(), [], 0.0
     for line in lines:
         if not on_card(line, row["roi"]):
             continue
         found = codes.search(line["t"])
         if found is None:
             if len(line["t"]) <= NAME_CHARS:
-                names.append(line["t"])
+                others.append(line)
             continue
+        if runs_up(line, row["roi"]):
+            return None  # a sideways card, which the outline does not always show
         seen_codes.add(found[1])
+        bottom = max(bottom, line["y"])
         number = _NUMBER.search(line["t"], found.end())
         if number:
             numbers.add(f"{number[1]}/{number[2]}" if number[1] else "R" + number[3].translate(_DIGITS))
     if len(seen_codes) != 1 or len(numbers) != 1:
         return None
+    # The number is the lowest print on a card: a line below it is a card underneath, and no name.
+    names = [line["t"] for line in others if line["y"] > bottom]
     return {"code": seen_codes.pop(), "number": numbers.pop(), "names": names[:NAME_LINES]}
 
 

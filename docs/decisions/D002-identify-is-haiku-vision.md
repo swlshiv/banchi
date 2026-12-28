@@ -16,7 +16,7 @@ Haiku's answer is never saved on its own. It goes to the review queue with the p
 
 - It may settle a card that would be asked about its two readers, an unsure paid read or a set tie. The printed set and number are one catalog card, and a name agrees: one of the free reader's top three, or the name printed on the card. The join then takes that card as if both readers had named it.
 - It never settles a number that a promo or bundle set also sells, a number with a signature twin, a card whose claim or listing the owner set, or a game other than Riftbound.
-- A card about to be stored as another card than it prints goes to Review, with both cards offered and the printed one first.
+- A card about to be stored as another card than it prints goes to Review, with both cards offered and the printed one first. Where the printed name fits the stored card and not the printed number's card, the number was misread, and nothing is asked. A name printed below the number is another card's, and counts for nothing. A sideways card is not read.
 - The paid read is bought as before. The print never takes its place.
 - The print is kept on the card as `read_print`, so a later join, send and queue refresh say the same. It is never the set hint or `read_set_code` (D333).
 

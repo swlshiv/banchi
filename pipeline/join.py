@@ -3142,6 +3142,13 @@ def _check_print(
     _, stored = today(card)
     if stored is None or any(catalog.same_print(card, row, stored) for row in printed):
         return card, None
+    # A PRINT THAT NAMES THE STORED CARD IN WORDS AND NOT ITS OWN NUMBER'S is a number misread: faint
+    # small print loses a digit. The number is then not sure, and it asks nothing.
+    lines = {_name_compare_key(line) for line in card.printed.names}
+    if lines & _name_halves(stored[tcgcsv.NAME_COLUMN]) and not any(
+        lines & _name_halves(row[tcgcsv.NAME_COLUMN]) for row in printed
+    ):
+        return card, None
     # BOTH CARDS ARE OFFERED: the printed one first, in the finish the ladder would give it, then the
     # one about to be stored, then the free reader's other picks.
     _, first = today(as_printed)
