@@ -1184,7 +1184,8 @@ export function ReloadButton({
   className,
 }: {
   readonly onReload: () => void
-  readonly busy?: boolean
+  /** `'queued'` is a reload taken that waits for the writes before it (D329). */
+  readonly busy?: boolean | 'queued'
   readonly label?: string
   readonly hotkey?: boolean
   readonly className?: string
@@ -1208,7 +1209,7 @@ export function ReloadButton({
       label={label}
       kbd={hotkey ? 'R' : undefined}
       busy={busy}
-      disabled={busy}
+      disabled={busy === true}
       aria-busy={busy ? 'true' : undefined}
       onClick={onReload}
       className={['bn-reload', className].filter(Boolean).join(' ')}

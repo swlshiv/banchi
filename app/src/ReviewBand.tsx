@@ -4,7 +4,8 @@ import { sendOfKeys } from './RunsComposer'
 import type { MatchSweep, MatchSweepDetail } from './types'
 import { usePoll } from './usePoll'
 import { useRereadOnWrite } from './afterWrite'
-import { Button, Money, Sheet, Stat, UnreadLine } from './kit'
+import { Button, Money, QueuedNote, Sheet, Stat, UnreadLine } from './kit'
+import { sayQueued } from './writeLine'
 import { BandSheet, sheetHeading, type BandSheetData } from './ReviewBandSheet'
 import { useRead } from './useRead'
 import { roundsToNothing } from './money'
@@ -40,6 +41,7 @@ export function ReviewBand({
   rate,
   unread: missed,
   busy,
+  waits,
   onRead,
   onSetup,
   onOpenRuns,
@@ -57,6 +59,8 @@ export function ReviewBand({
    *  `onRetry` asks the failed ones again. */
   readonly unread: { readonly count: boolean; readonly cost: boolean; readonly busy: boolean; readonly onRetry: () => void }
   readonly busy: boolean
+  /** What a paid read taken here waits for, while it waits (`sayQueued`'s word). */
+  readonly waits: string | null
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
   /** Opens the place that holds Prepare, for the health line's "Needs setup". */
@@ -367,17 +371,24 @@ export function ReviewBand({
         })}
       </div>
       <div className="review-band-foot">
+        {/* A press that waits says so in the health line's own room, so nothing moves (D313). */}
         <span className="review-band-health" aria-live="polite">
-          {line.map(([name, part], at) => (
-            <Fragment key={name}>
-              {at === 0 ? null : ', '}
-              {part}
-            </Fragment>
-          ))}
-          {unreadWords === null ? null : (
+          {waits !== null ? (
+            <QueuedNote>{sayQueued(waits)}</QueuedNote>
+          ) : (
             <>
-              {line.length === 0 ? null : ' '}
-              <UnreadLine words={unreadWords} onRetry={retryUnread} busy={sittingRead.busy || missed.busy} />
+              {line.map(([name, part], at) => (
+                <Fragment key={name}>
+                  {at === 0 ? null : ', '}
+                  {part}
+                </Fragment>
+              ))}
+              {unreadWords === null ? null : (
+                <>
+                  {line.length === 0 ? null : ' '}
+                  <UnreadLine words={unreadWords} onRetry={retryUnread} busy={sittingRead.busy || missed.busy} />
+                </>
+              )}
             </>
           )}
         </span>
@@ -394,7 +405,7 @@ export function ReviewBand({
                 Reading the cost of the {left} left
               </span>
             ) : (
-              <Button variant="primary" icon="zap" busy={busy ? 'labeled' : false} disabled={busy} onClick={() => void read()} className="review-band-read">
+              <Button variant="primary" icon="zap" busy={waits !== null ? 'queued' : busy ? 'labeled' : false} disabled={busy} onClick={() => void read()} className="review-band-read">
                 Read the {left} Left
                 {roundsToNothing(about) ? (
                   ', under a cent'
