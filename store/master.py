@@ -1046,6 +1046,22 @@ def layout_before_s(made: Optional[dict], layout, div) -> Optional[List]:
     return None
 
 
+def made_before_deletes(events) -> Optional[dict]:
+    """The `resectioned` line that `layout_before_s` reads, out of one box's lines, newest first.
+    A delete of the box's newest card writes such a line too (`freed`, `Inventory.release_slot`).
+    It is no press of `S` and no edit, so it is not the answer: its moves are made on the layouts
+    of the line before it, which then names the dividers as they stand."""
+    moves = []
+    for event in events:
+        if not event.get("freed"):
+            for move in reversed(moves):
+                for end in ("sections_from", "sections_to"):
+                    event = {**event, end: [move.get(d, d) for d in event.get(end) or []]}
+            return event
+        moves.append(dict(zip(event.get("sections_from") or [], event.get("sections_to") or [])))
+    return None
+
+
 def happened_in(event: dict, box: int) -> bool:
     """Whether a history event names box `box`: by its number, or by one of its positions."""
     if box in (event.get("box"), event.get("to_box"), *(event.get("touched") or ())):
@@ -2223,7 +2239,11 @@ class Inventory:
         """A delete took the record at order key `key`. Where that was the box's highest key, a
         divider right behind it now counts the freed place as one still to fill, so an empty last
         section would start one number past the next card. Each such divider comes down behind the
-        new highest key. A planned divider farther out keeps its number.
+        new highest key.
+
+        A divider farther out keeps its number, and so does one the deleted card stood at or
+        behind: that card went in behind a planned divider (`_behind_empty_section`), and its
+        delete gives the plan back as it was.
 
         Answers the dividers that moved, as `{"from": key, "to": key}`."""
         top = self.box_order(box).top
@@ -2234,7 +2254,7 @@ class Inventory:
         except BadSections:
             return []  # a layout that will not read moves nothing
         back = float(int(top) + 1)
-        out = [back if top + 1 < d <= float(key) + 1 else d for d in stored]
+        out = [back if max(top + 1, float(key)) < d <= float(key) + 1 else d for d in stored]
         # Two dividers never share a key: the one in front goes halfway down to the highest card.
         for at in range(len(out) - 2, -1, -1):
             if out[at] >= out[at + 1]:
@@ -2245,7 +2265,7 @@ class Inventory:
             if was != to
         ]
         if moved:
-            self.set_sections(box, out)
+            self.set_sections(box, out, freed=True)
         return moved
 
     # ---------------------------------------------- a section as a sub-box (subbox-capture)
@@ -3870,7 +3890,7 @@ class Inventory:
             number += 1
         return number
 
-    def set_sections(self, number, sections) -> Tuple[int, ...]:
+    def set_sections(self, number, sections, freed: bool = False) -> Tuple[int, ...]:
         """Declare a box's divider layout. Refuses a bad one; never repairs it.
 
         D10 (amended): the INDEX never moves, and this does not touch one. What moves is the
@@ -3919,8 +3939,10 @@ class Inventory:
                             names[now_at] = held[was]
         entry.section_names = names
         entry.sections = list(layout)
+        # `freed` marks the move a delete makes (`release_slot`), which `made_before_deletes` reads past.
         self._log(
-            "resectioned", None, box=entry.box, sections_from=before, sections_to=list(layout)
+            "resectioned", None, box=entry.box, sections_from=before, sections_to=list(layout),
+            freed=True if freed else None,
         )
         return layout
 

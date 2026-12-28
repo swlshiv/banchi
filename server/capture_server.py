@@ -14811,8 +14811,8 @@ def do_close_section(box: int, div: Optional[str], leaving: bool = False) -> dic
             if leaving:
                 made = Store().newest_event(lambda event: master.happened_in(event, box))
             else:
-                made = next(
-                    (e for e in Store().named_events(RESECTIONED) if e.get("box") == box), None
+                made = master.made_before_deletes(
+                    e for e in Store().named_events(RESECTIONED) if e.get("box") == box
                 )
         except (files.StoreError, OSError, ValueError, sqlite3.Error):
             raise BadRequest(

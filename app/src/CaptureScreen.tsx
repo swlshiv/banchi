@@ -881,6 +881,15 @@ const oldestLanded = (landed: Landed): Landed => (landed.earlier === null ? land
 /** A section a note names: its box, and the box's sections when the note was written. Its number and count are read
  *  at render, so a remove or another window's divider shows. */
 type Named = { box: number; span: SectionDetail; spans: readonly SectionDetail[] }
+/** A box row with the start of an empty last section as the next capture numbers it: that card goes right behind the
+ *  divider. The store's `start` also counts the places in front of the divider that hold no card, such as those a
+ *  typed plan leaves. */
+const startingAtNextCard = <T extends BoxRecord>(row: T): T => {
+  const spans = row.sections_detail ?? []
+  const last = spans[spans.length - 1]
+  if (last === undefined || last.count !== 0 || row.on_hand == null) return row
+  return { ...row, sections_detail: [...spans.slice(0, -1), { ...last, start: row.on_hand + 1 }] }
+}
 /** A divider that was taken out leaves no step: `landed` without any S, newest or older, that put it in. */
 const withoutDivider = (landed: Landed | null, div: string): Landed | null => {
   if (landed === null) return null
@@ -1803,7 +1812,7 @@ export function CaptureScreen() {
       const held = new Map(prev.map((entry) => [entry.box, entry]))
       const taken = rows.map((row) => {
         const now = held.get(row.box)
-        return now !== undefined && (now.asked ?? 0) > asked ? now : { ...row, asked }
+        return now !== undefined && (now.asked ?? 0) > asked ? now : { ...startingAtNextCard(row), asked }
       })
       const named = new Set(rows.map((row) => row.box))
       // A full list keeps an unnamed box only where its row was taken after the list was asked for.
@@ -2175,15 +2184,67 @@ export function CaptureScreen() {
     pendingDividerRef.current = value
     writeSession(SESSION_KEYS.pendingDivider, value === null ? null : JSON.stringify(value))
   }, [])
-  /* A delete of the box's newest card can move a divider down: `U` follows its key, and the box is read again. */
+  /* A delete of the box's newest card can move a divider down. What is held under its old key follows it: `U`'s aim,
+   * the counted cards, the landed and kept steps, the note's sections and the strip. Then the box is read again. */
   const followDividers = useCallback(
     (of: number, moved: readonly DividerMove[] | undefined) => {
       if (moved === undefined) return
-      const pending = pendingDividerRef.current
-      if (pending !== null && pending.box === of) {
-        const now = (div: string) => moved.find((move) => move.from === div)?.to ?? div
-        setPendingDivider({ ...pending, div: now(pending.div), priorDiv: pending.priorDiv && now(pending.priorDiv) })
+      const now = (div: string) => moved.find((move) => move.from === div)?.to ?? div
+      // One new entry for one old, whoever holds it, and the marks on a card go with it.
+      const made = new Map<Spot, Spot>()
+      const spot = (was: Spot): Spot => {
+        let next = made.get(was)
+        if (next === undefined) {
+          const div = was.box === of && was.div !== null ? now(was.div) : was.div
+          next = div === was.div ? was : { ...was, div }
+          for (const marked of [maybeSavedRef, byNumberRef, strandedRef]) if (marked.current.has(was)) marked.current.add(next)
+          made.set(was, next).set(next, next)
+        }
+        return next
       }
+      const landedNow = (was: Landed): Landed => ({
+        ...was,
+        from: spot(was.from),
+        to: spot(was.to),
+        earlier: was.earlier && landedNow(was.earlier),
+      })
+      const keptNow = (was: Kept): Kept => ({
+        ...was,
+        olds: was.olds.map(spot),
+        after: was.after.map((entry) => entry && spot(entry)),
+        from: spot(was.from),
+        to: was.to && spot(was.to),
+        next: was.next && spot(was.next),
+      })
+      const span = (was: SectionDetail): SectionDetail => (was.div == null ? was : { ...was, div: now(was.div) })
+      const named = (was: Named): Named => {
+        if (was.box !== of) return was
+        const spans = was.spans.map(span)
+        return { ...was, spans, span: spans[was.spans.indexOf(was.span)] ?? span(was.span) }
+      }
+      const pending = pendingDividerRef.current
+      if (pending !== null && pending.box === of)
+        setPendingDivider({ ...pending, div: now(pending.div), priorDiv: pending.priorDiv && now(pending.priorDiv) })
+      countedInRef.current = countedInRef.current.map(spot)
+      setLandedIn((held) => Object.fromEntries(Object.entries(held).map(([at, was]) => [at, landedNow(was)])))
+      setKeptIn((held) => Object.fromEntries(Object.entries(held).map(([at, was]) => [at, keptNow(was)])))
+      setAtS((prev) => ({ ...prev, from: spot(prev.from) }))
+      setSectionNote(
+        (note) =>
+          note && {
+            ...note,
+            from: note.from && spot(note.from),
+            place: note.place && named(note.place),
+            closed: note.closed && named(note.closed),
+          },
+      )
+      setShots((prev) =>
+        prev.map((shot) =>
+          shot.card.box !== of || shot.card.section_div == null
+            ? shot
+            : { ...shot, card: { ...shot.card, section_div: now(shot.card.section_div) } },
+        ),
+      )
       void readBoxes()
     },
     [readBoxes, setPendingDivider],
@@ -5189,10 +5250,13 @@ export function CaptureScreen() {
       const stop = passedOpen.current
       let all = declinedRef.current + stalls + stop
       /* A card stranded behind a divider the box does not hold is behind this S too: it is the same divider in
-       * the box. So are those counted after it, and those the kept step holds behind it. */
+       * the box. So are this box's cards counted after it, and those the kept step holds behind it. */
       const first = countedInRef.current.findIndex((spot) => spot.box === box && strandedRef.current.has(spot))
-      const late = first === -1 ? 0 : Math.max(0, all - first)
-      all -= late
+      let late = 0
+      if (first !== -1 && first < all) {
+        late = passedIn(countedInRef.current.slice(first, all), box).length
+        all = first
+      }
       const behind = late + (keptIn[box]?.after.filter((spot) => spot === null).length ?? 0)
       if (behind > 0) setBehindS(behind)
       const refused = halt?.where === 'section' && halt.retake === true && !retakesOpen.current
@@ -5831,7 +5895,7 @@ export function CaptureScreen() {
   useLeaveWarning(
     saving || cardOwed,
     !saving
-      ? 'A card that passed is not saved, and leaving this screen drops the line that asks for it.'
+      ? 'One or more cards that passed may not be saved, and leaving drops the lines that ask for them.'
       : heldView.length === 0
         ? photoOut
           ? 'A photo is still saving. Stay a moment until it is saved.'
@@ -6326,12 +6390,17 @@ export function CaptureScreen() {
     refusal !== null && refused !== null && refused.press === refusal.press ? countedInRef.current.indexOf(refused.spot) : -1
   if (retakes && refusedAt !== -1) countedInRef.current.splice(refusedAt, 1)
   countedInRef.current.length = Math.min(countedInRef.current.length, countedNow)
+  /* A card counted after one stranded behind a divider passed behind that divider too: the divider is in the box. */
+  const countCard = (spot: Spot) => {
+    if (countedInRef.current.some((held) => held.box === spot.box && strandedRef.current.has(held))) strandedRef.current.add(spot)
+    countedInRef.current.push(spot)
+  }
   if (refusal !== null && !retakes && refusedAt === -1 && countedInRef.current.length < countedNow) {
     const spot = { box: refusal.box, div: null, section: null }
-    countedInRef.current.push(spot)
+    countCard(spot)
     refusedSpotRef.current = { press: refusal.press, spot }
   }
-  while (countedInRef.current.length < countedNow) countedInRef.current.push(spotRef.current)
+  while (countedInRef.current.length < countedNow) countCard(spotRef.current)
   const oldIn = (cards: number) => countedInRef.current.slice(0, cards)
   /* Those of them that passed in the box on screen: the only cards that an S pressed here is about. */
   const hereIn = (cards: number) => passedIn(oldIn(cards), box)
