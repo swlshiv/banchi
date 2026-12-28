@@ -8036,6 +8036,9 @@ for (const size of [
   await settleAnimations(page)
   const cancel: Control[] = [['Cancel', dialog.getByRole('button', { name: 'Cancel', exact: true })]]
   expect(await covered(page, cancel), 'control: the closed message leaves Cancel clear').toEqual([])
+  const reasons: Control[] = (await dialog.getByRole('group', { name: 'Reason' }).getByRole('button').all()).map((at, n) => [`reason ${n + 1}`, at])
+  expect(reasons.length, 'scope: the dialog offers its five reasons').toBe(5)
+  expect(await covered(page, reasons), 'control: the closed message leaves every reason clear').toEqual([])
   const short = (await told.boundingBox())!.height
 
   await told.getByText('What the server said').click()
@@ -8044,6 +8047,10 @@ for (const size of [
 
   expect((await told.boundingBox())!.height, 'control: the message grew').toBeGreaterThan(short + 50)
   expect(await covered(page, cancel), 'the grown message covers Cancel of the dialog').toEqual([])
+
+  await told.getByText('What the server said').click()
+  await expect.poll(async () => (await told.boundingBox())!.height, { message: 'control: the message shrank' }).toBeLessThan(short + 1)
+  await expect.poll(() => covered(page, reasons), { message: 'the message stays on the reasons after its words close' }).toEqual([])
 })
 
 /* A BOX DELETED UNDER ITS OWN REOPENED SHEET takes the sheet with it: the next box is not drawn in its place. */
