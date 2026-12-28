@@ -8172,6 +8172,13 @@ for (const screen of [
         await gate
         await route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } })
       })
+      await page.evaluate(() => {
+        for (const type of ['pointerdown', 'pointermove'])
+          document.addEventListener(type, (event) => {
+            const e = event as PointerEvent
+            if (e.pointerType === 'mouse') (window as unknown as { rest: { x: number; y: number } }).rest = { x: e.clientX, y: e.clientY }
+          }, true)
+      })
       await readyAMove(page)
       const sheet = page.locator('.boxops-sheet')
       await sheet.getByRole('button', { name: 'Move', exact: true }).click()
@@ -8195,6 +8202,8 @@ for (const screen of [
           await row.scrollIntoViewIfNeeded()
           await afterPaint(page)
           await row.tap({ force: true })
+          const rest = await page.evaluate(() => (window as unknown as { rest: { x: number; y: number } }).rest)
+          await page.mouse.move(rest.x, rest.y)
         } else await row.hover()
         await expect(tip, `${name.source} is off with no reason`).toHaveText('Wait for the Move to finish.')
       }
