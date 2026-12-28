@@ -6510,7 +6510,7 @@ export function CaptureScreen() {
       })
       .join('')
     const said = `${sFirst}${pickBoxes}`
-    if (passedIn(spots, box).length === 0) return `${apart}${said.trimStart()} ${steps}`
+    if (passedIn(spots, box).length >= 0) return `${apart}${said.trimStart()} ${steps}`
     // The other box's card is named before the press that takes the line away.
     if (steps.endsWith(THEN_SET_ASIDE)) return `${apart}${steps.slice(0, -THEN_SET_ASIDE.length)}.${said} Then press Set aside.`
     return `${apart}${steps}${said}`
