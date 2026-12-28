@@ -1018,7 +1018,7 @@ function orderPill(order: OrderRow, answer: ResolvedOrder | null, wantsShort = f
   const own = statusOf(order, found)
   const onlyShort = found !== null && liveLinesOf(order, new Map([[order.key, found]])).every((line) => line.reason === 'resolved' || isShortReason(line.reason))
   const status = (own === 'look' && onlyShort) || (own === 'ready' && wantsShort) ? 'short' : own
-  if (hasGoneOut(order) && status !== 'done') return SHIPPED_PILL
+  if (!order.open && status !== 'done') return SHIPPED_PILL
   return status === 'short' && soldCopiesOf([order]) === 0 ? SHORT_PILL : STATUS_PILL[status]
 }
 
@@ -5658,7 +5658,7 @@ function statusPill(
   /* A buyer walked for shipped orders alone, open or not, is short of nothing and never "Ready" (D63): the one word
      is the feed's. Where a parcel of theirs is still to send, "Shipped" would say it is not, so the buyer reads "Done"
      as a finished walk does. */
-  if (walksOnlyGoneOut(group)) return { ...(hasCopiesToShip(group.orders) ? STATUS_PILL.done : SHIPPED_PILL), ...room }
+  if (isShippedOnly(group)) return { ...(hasCopiesToShip(group.orders) ? STATUS_PILL.done : SHIPPED_PILL), ...room }
   /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
   if (status === 'done' && allCanceled(group.orders)) return { ...CANCELED_PILL, ...room }
   if (status === 'short' && soldCopiesOf(group.orders) === 0) {

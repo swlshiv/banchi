@@ -237,7 +237,7 @@ export function hasGoneOut(order: OrderRow): boolean {
  *  live order wants the card. The walk and Cards to Pull both pick by it. */
 export function pickRank(order: OrderRow): number {
   if (!order.open) return 2
-  return hasGoneOut(order) ? 1 : 0
+  return 0
 }
 
 /** A line whose on-hand copies were all pulled FOR THIS ORDER is short, not "none left"

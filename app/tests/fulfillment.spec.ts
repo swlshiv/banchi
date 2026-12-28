@@ -6468,6 +6468,37 @@ async function expectSoldThroughOrder(place: Locator, wire: Wire[]): Promise<voi
   expect(wire[0]!.number, 'the sale did not name the order that asked').toBe(ORDER_NUMBER)
 }
 
+/* An older order of the same card that has shipped and is still open: the store lists it first, oldest first. */
+const SHIPPED_NUMBER = 'ORD-SHIPPED-OPEN'
+function beside(liveOwes: number): Mood {
+  const live = ONE_OPEN_ORDER.orders[0]!
+  const shipped = { ...live, key: `TCGplayer:${SHIPPED_NUMBER}`, number: SHIPPED_NUMBER, placed_at: '2026-07-01T10:00:00+00:00', status: 'Shipped - In Transit', terminal: false }
+  const refs = [
+    { key: shipped.key, number: SHIPPED_NUMBER, buyer: ORDER_BUYER, owed: 1 },
+    { key: ORDER_KEY, number: ORDER_NUMBER, buyer: ORDER_BUYER, owed: liveOwes },
+  ]
+  const stop = ONE_OPEN_ORDER_PLAN.stops[0]!
+  return {
+    orders: { ...ONE_OPEN_ORDER, orders: [shipped, live] },
+    plan: { ...ONE_OPEN_ORDER_PLAN, stops: [{ ...stop, takes: [{ ...ORDER_TAKE, for: refs }] }] },
+  }
+}
+
+for (const { liveOwes, number, said } of [
+  { liveOwes: 1, number: ORDER_NUMBER, said: 'the live order, not the older open shipped one' },
+  { liveOwes: 0, number: SHIPPED_NUMBER, said: 'the open shipped order when no live order owes the card' },
+]) {
+  test(`Cards to Pull records the sale on ${said}`, async ({ page }) => {
+    const wire: Wire[] = []
+    await openList(page, wire, beside(liveOwes))
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
+    expect(wire[0]!.url, 'the sale did not go through an order').toContain('/orders/pull')
+    expect(wire[0]!.number, 'the sale named the wrong order').toBe(number)
+  })
+}
+
 test('while the orders are unread, an open card offers no sale, and once they answer it sells for the order', async ({ page }) => {
   const wire: Wire[] = []
   const held = gate()
