@@ -7,8 +7,9 @@ import ts from 'typescript'
 import { THEMES } from '../src/deviceMemory'
 import { addAxe, runAxe } from './axe'
 import { wear } from './themeAttrs'
-import { sealEveryTest, settleAnimations, dismissToasts, everyStackHidesNothingItNeedNot, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, covered, settleAnimations, dismissToasts, everyStackHidesNothingItNeedNot, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
+import { focusUnderDialog } from './focusHeld'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
 
 /* THE ROW SHAPES `#/gallery` DRAWS THAT NOTHING ELSE IN THIS APP EVER DRAWS.
@@ -1560,6 +1561,93 @@ for (const [kind, name, verbs] of [
     })
   }
 }
+
+/* A MESSAGE REPLACED, OR A PRESS TAKEN AWAY, HANDS ITS FOCUS BACK to the dialog under it. */
+for (const [how, act] of [
+  ['a newer word about one thing replaces the message', 'replace'],
+  ['its press is cleared', 'clear'],
+] as const) {
+  test(`the focus stays in the open dialog when ${how}`, async ({ page }) => {
+    const opener = page.locator('[data-kit-open="confirm"]')
+    await opener.scrollIntoViewIfNeeded()
+    await opener.click()
+    await expect(page.locator('[data-bn-overlay="modal"]')).toBeVisible()
+    const id = await page.evaluate(async () => {
+      const kit = (await import('/src/kit/toast.tsx' as string)) as {
+        toastOnce: (input: { kind: 'receipt'; title: string; about: string; ttlMs: number; action: { label: string; onPress: () => void } }) => number
+      }
+      return kit.toastOnce({ kind: 'receipt', title: 'Marked sold', about: 'one-card', ttlMs: 0, action: { label: 'Undo', onPress: () => undefined } })
+    })
+    const press = page.locator('.bn-toasts').getByRole('button', { name: how.startsWith('its') ? 'Undo' : 'Dismiss', exact: true })
+    await press.focus()
+    await expect(press, 'control: the message holds the focus').toBeFocused()
+
+    await page.evaluate(
+      async ([what, at]) => {
+        const kit = (await import('/src/kit/toast.tsx' as string)) as {
+          toastOnce: (input: { kind: 'receipt'; title: string; about: string; ttlMs: number }) => number
+          clearToastAction: (id: number) => void
+        }
+        if (what === 'clear') kit.clearToastAction(at as number)
+        else kit.toastOnce({ kind: 'receipt', title: 'Marked sold again', about: 'one-card', ttlMs: 0 })
+      },
+      [act, id] as const,
+    )
+
+    expect(await focusUnderDialog(page), 'the focus of the message that changed dropped').toBe('the dialog or a message')
+  })
+}
+
+/* A STACK IN ITS CORNER MOVES when only the dialog's content changes under it, so no choice stays covered. */
+test('a choice that a dialog gains under a standing refusal in the corner is not covered', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  const opener = page.locator('[data-kit-open="dialog"]')
+  await opener.scrollIntoViewIfNeeded()
+  await opener.click()
+  const dialog = page.locator('[data-bn-overlay="dialog"]')
+  await expect(dialog).toBeVisible()
+  await settleAnimations(page)
+  /* Blank room at the body's end, so this dialog with no foot reaches the corner and hides nothing there. */
+  await dialog.locator('.inv-dialog-body').evaluate((body) => {
+    const room = document.createElement('div')
+    room.dataset.lateRoom = ''
+    const under = window.innerHeight - 60
+    const last = body.getBoundingClientRect().bottom
+    room.style.cssText = `flex:none;grid-column:1 / -1;height:${2 * (under - last)}px`
+    body.append(room)
+  })
+  await settleAnimations(page)
+  await raiseRefusal(page)
+  const stack = page.locator('.bn-toasts')
+  expect(
+    await stack.evaluate((el) => [el.hasAttribute('data-over'), el.hasAttribute('data-beside')]),
+    'control: the stack stands in its corner',
+  ).toEqual([false, false])
+  const room: Control[] = [['the blank room', dialog.locator('[data-late-room]')]]
+  expect(await covered(page, room), 'control: the stack stands over the blank room').toEqual(['the blank room'])
+  const size = await dialog.boundingBox()
+
+  /* What a late read does: a choice comes in the blank room, and no one has pressed anything. */
+  await dialog.locator('[data-late-room]').evaluate((el) => {
+    const room = el as HTMLElement
+    const choice = document.createElement('button')
+    choice.textContent = 'A choice read late'
+    choice.style.cssText = `display:block;width:100%;height:${room.style.height}`
+    room.style.height = 'auto'
+    room.append(choice)
+  })
+  await afterPaint(page)
+  await settleAnimations(page)
+  expect(await dialog.boundingBox(), 'control: only what the dialog holds changed').toEqual(size)
+
+  const choice: Control[] = [['the late choice', dialog.getByRole('button', { name: 'A choice read late' })]]
+  const stayed = await covered(page, choice)
+  /* A window resize places the stack anew: this proves that a clear place exists. */
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')))
+  await settleAnimations(page)
+  expect(await covered(page, choice), 'control: placed anew, the stack leaves the choice clear').toEqual([])
+  expect(stayed, 'the stack stayed on the choice that the dialog gained').toEqual([])
+})
 
 /* A STANDING TOAST IS NEVER REBUILT OR MOVED IN THE TREE when a dialog opens or closes: either restarts its drain bar, drops
  * what was pressed inside it and reads the alert out again. */
