@@ -41,7 +41,7 @@ again.
 | what comes for one push | the card | the photo | the next push |
 |---|---|---|---|
 | COMPLETE and a landing | counted | one | after the photo is taken and `DEAL_GAP_MS` |
-| CLEARED, once or more | none yet: the push stays unanswered and the 5 s clock starts again | none before COMPLETE | waits for the last word |
+| CLEARED, once or more | none yet: the push stays unanswered and the 5 s clock starts again | none before the last word | waits for the last word |
 | a shake (the trigger refuses it) | none | none | unchanged |
 | END, after CLEARED or not, and no landing | none | none | an empty push (below) |
 | COMPLETE, and no landing or movement that may be a card within `LANDING_WAIT_MS` | none | none | an empty push (below) |
@@ -73,14 +73,15 @@ before a grab read it. The landing and the shake are the trigger's (`docs/specs/
 ## The loop
 
 One START ejects one card, then `MOTOR:COMPLETE` arrives after about 0.42 s. A burst of STARTs drops
-cards. So the loop is: START, wait for COMPLETE and for the card's photo to be taken, pause `DEAL_GAP_MS`,
-repeat. The next card is dealt when the photo is taken (frame grabbed), not when the save returns. Saving
+cards. So the loop is: START, wait for the push's `MOTOR:COMPLETE` or `MOTOR:END` and for the photo of any
+card it brought, pause `DEAL_GAP_MS`, repeat. The next card is dealt when the photo is taken (frame grabbed), not when the save returns. Saving
 finishes in the background. The dealer never deals on a timer alone, and never before the last dealt
 card's photo is taken.
 
 - `DEAL_GAP_MS = 50`. It is one exported constant.
-- A card counts once the push is answered COMPLETE and the camera saw it. The next START needs COMPLETE and
-  the card's photo taken, then `DEAL_GAP_MS`. Capture's own fire is gated (next bullets); `photoTaken` counts a photo in either order. `dealer.photoTaken(save)` is the photo: Capture calls it where the frame is grabbed,
+- A card counts once the push is answered `MOTOR:COMPLETE` or `MOTOR:END` and the camera saw the card land or
+  photographed it. So a card can count after an END (table above). The next START needs that answer and, where
+  the push may have brought a card, its photo, then `DEAL_GAP_MS`. An empty push needs no photo. Capture's own fire is gated (next bullets); `photoTaken` counts a photo in either order. `dealer.photoTaken(save)` is the photo: Capture calls it where the frame is grabbed,
   with a closure that posts the already-encoded frame. It calls `save` at once. A second photo for one card,
   if one ever reaches `photoTaken`, lets one card through. A photo while not dealing runs `save` once and counts for nothing.
 - Two photos may be unsaved for a moment: card 1 saving while card 2 is photographed. Both are held in
@@ -110,9 +111,8 @@ card's photo is taken.
   after N cards".
 - A press that would undo while a save is out says so and does nothing.
 - While any photo is unsaved, every control that adds, moves or re-claims cards (Capture, Start, Resume, Section, undo, box and section pick) waits until Retry saving succeeds. A failed save shows one notice that names the card.
-- A landing, or movement that may be a card, and no photo within `SAVE_WAIT_MS` (3000, exported) after it and
-  COMPLETE: stop, send STOP, and say "Stopped: no
-  photo came after the last card. Check the tray." A photo saved after that line, or after the not-saved
+- A push that is held for a photo (table above) and gets none within `SAVE_WAIT_MS` (3000, exported): stop,
+  send STOP, and say "Stopped: no photo came after the last card. Check the tray." A photo saved after that line, or after the not-saved
   one, clears it. Stop cancels the wait. If the settle after the last
   START read as an empty stand, the stage also says the baseline is likely wrong and offers Re-baseline.
   Dealing stops after one such card, so the three-in-a-row sentence (motion-trigger spec §3) never shows.
@@ -142,7 +142,7 @@ card's photo is taken.
   button's own blockers (a box picked, a game loaded and verified, the camera ready, no halt). Otherwise
   the reason shows, e.g. "Pick a box first", "Turn on motion first". With no `navigator.bluetooth`:
   "Needs Chrome on the Mac".
-- A Start pressed while the last START awaits its COMPLETE waits for it, or 1 s after Stop. Every stop
+- A Start pressed while the last START awaits its `MOTOR:COMPLETE` or `MOTOR:END` waits for it, or 1 s after Stop. Every stop
   cancels a waiting Start.
 - Stop sends `MOTOR:STOP` after any write in flight. A card already moving still lands.
 - Dealing stops when: Capture unmounts; the tab is hidden; capture halts (`halt !== null`); the

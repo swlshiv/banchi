@@ -4212,7 +4212,7 @@ export function CaptureScreen() {
   const photosSavedRef = useRef<() => void>(() => {})
   /* Hands on the cards of a server stop that `retrySaving` takes down. */
   const serverStopClearedRef = useRef<() => void>(() => {})
-  /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
+  /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its push is answered. Asked
    * before the frame is grabbed, so a refused fire costs no capture id and no save. */
   const mayPhotographRef = useRef<Dealer['mayPhotograph']>(() => true)
   /* The dispenser's `sighted`: the trigger saw what may be a card, so no card is pushed on top of it. */

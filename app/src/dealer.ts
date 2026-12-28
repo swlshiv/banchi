@@ -43,7 +43,7 @@ type Command = (typeof ALLOWED)[number]
 /** The newest tiles the Recent rail draws while the dispenser deals: three rows of its five columns. */
 export const DEALING_RAIL_TILES = 15
 
-/** After the photo is taken (and COMPLETE came), how long before the next START. */
+/** The pause before the next START, once the push is answered and any card it brought is photographed. */
 export const DEAL_GAP_MS = 50
 /** Once the camera has seen a card arrive, how long its photo may take before the dealer stops. */
 export const SAVE_WAIT_MS = 3_000
@@ -436,7 +436,7 @@ export function createDealer({
     publish()
   }
 
-  /** A Start while a START is still awaiting its COMPLETE waits for it, or for the settle timer. */
+  /** A Start while a START is still awaiting its COMPLETE or END waits for it, or for the settle timer. */
   async function start(): Promise<void> {
     if (command === null || (state !== 'connected' && state !== 'stopped')) return
     if (awaiting) pending = true
