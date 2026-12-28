@@ -549,9 +549,10 @@ export function useOwedTakeOffs(): OwedTakeOffs {
     }
   }, [reads])
   const reload = useCallback(() => setReads((n) => n + 1), [])
-  /* A WRITE'S RE-READ (`afterWrite`, D73): a send, whatever it came to, may have settled a take-off, so the list is read again. */
+  /* A WRITE'S RE-READ (`afterWrite`, D73): a send, whatever it came to, may have settled a take-off, so the list is read again.
+     So does Refresh Now: a sign-in renewed outside this page is no save it knows of, and this read brings a stopped press back. */
   useRereadOnWrite(async (kind) => {
-    if (kind !== 'send' && kind !== 'other') return
+    if (kind !== 'send' && kind !== 'refresh' && kind !== 'other') return
     /* THE PRESS'S OWN RE-READ KEEPS ITS ANSWER (D313): the first read after a press's write is the one that press started; any other clears the answers of the entries it lists. */
     const own = pressMarked.current
     pressMarked.current = false
@@ -2761,6 +2762,11 @@ export function SendCard({
   const causeStands = failure !== null && CAUSE_STANDS.has(failure.code)
   /* A PRESS IS OFF while one runs, and while the list is being read again (`held`). */
   const off = busy || held
+  const sendAgain = (
+    <Button size="sm" icon="refresh" busy={busy} disabled={off || retryHeld} onClick={() => press(intent, only)}>
+      Try again
+    </Button>
+  )
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy, no price change and no held card for
      sale the press could only be refused, so it is disabled until one of them is there. A card held
      for a disputed read and not yet in Review is the exception: the refused send is what puts it there. */
@@ -3116,26 +3122,21 @@ export function SendCard({
             </Button>
           }
         />
-      ) : sendStopped !== null && expired === null ? null : expired !== null ? (
+      ) : sendStopped !== null && expired === null ? (
+        /* A SAVE MADE IN ANOTHER PLACE SENDS NOTHING: the stopped press stays said, with its own rows to send again. */
+        <Notice tone="warn" compact className="send-failure" title={`Nothing was ${intent === 'download' ? 'written' : 'sent'}.`} action={sendAgain}>
+          A new TCGplayer sign-in is saved, so press Try again.
+        </Notice>
+      ) : expired !== null ? (
         <SignInNotice
           signIn={signIn}
           className="send-failure"
           stopped={`nothing was ${intent === 'download' ? 'written' : 'sent'}`}
           code={expired.code}
           detail={expired.message}
-          beside={
-            /* With no saved sign-in a second press stops the same way, so it is offered once one is saved. */
-            isSignInExpired(expired.code) ? (
-              <Button size="sm" icon="refresh" busy={busy} disabled={off || retryHeld} onClick={() => press(intent, only)}>
-                Try again
-              </Button>
-            ) : undefined
-          }
-          again={
-            <Button size="sm" icon="refresh" busy={busy} disabled={off || retryHeld} onClick={() => press(intent, only)}>
-              Try again
-            </Button>
-          }
+          /* With no saved sign-in a second press stops the same way, so it is offered once one is saved. */
+          beside={isSignInExpired(expired.code) ? sendAgain : undefined}
+          again={sendAgain}
         />
       ) : joinOwed !== undefined ? (
         <JoinFirst join={joinOwed} code={failure.code} detail={failure.message} busy={busy} onJoined={onReread} />

@@ -159,9 +159,11 @@ function shownFailure(state: PricesRefreshState | null, refused: string | null) 
   return state?.state === 'failed' && refused === null ? failureOf(state) : null
 }
 
-/** The server's text of the failure this block reports, so no second line folds it again. */
-export function refreshSaid(state: PricesRefreshState | null, refused: string | null): string | undefined {
-  return shownFailure(state, refused)?.said
+/** The server's text of the failure this block reports, so no second line folds it again. A step stopped at the
+ *  sign-in draws no fold here once a save answered it (`savedSince`), so the line below keeps its own. */
+export function refreshSaid(state: PricesRefreshState | null, refused: string | null, savedSince: (refusal: object) => boolean): string | undefined {
+  const step = signInStep(state)
+  return step !== null && savedSince(step) ? undefined : shownFailure(state, refused)?.said
 }
 
 export function PricesAsOf({
