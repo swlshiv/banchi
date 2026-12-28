@@ -151,9 +151,11 @@ from pipeline import routing  # noqa: E402
 # run's parsed `pricing.json`; importing the module under it would make which one you
 # got a matter of where in the function you were standing.
 from pipeline import pricing as pricing_mod  # noqa: E402
+from server import portal_http  # noqa: E402
 from server import ports  # noqa: E402
 from server import tcg_export  # noqa: E402
 from server import tcg_import  # noqa: E402
+from server import tcg_session  # noqa: E402
 # STDLIB-ONLY AT MODULE SCOPE, LIKE EVERY OTHER IMPORT HERE. `pipeline/pricehistory.py`
 # reaches `json`, `time`, `urllib`, `dataclasses`, `datetime`, `decimal` and `pathlib`
 # and nothing else — verified under bare `/usr/bin/python3`, which is what the Makefile
@@ -457,8 +459,8 @@ EXPORTS_DIR = files.EXPORTS_DIRNAME
 # and the owner's "Refresh now" press (`refresh: true`) take a new reading; the receipt says
 # `reused` with the file's age either way, so nothing here is silent.
 
-#: How soon after a finished "Refresh now" a second press is refused (`refresh_too_soon`). A
-#: double-press guard, not a freshness test.
+#: How soon after a finished "Refresh now" a second press is refused (`refresh_too_soon`), where it did
+#: not fail. A double-press guard, not a freshness test.
 REFRESH_DEBOUNCE_S = 900
 
 # WHEN A WIDENED FETCH IS REPORTED WITH BOTH FIGURES ON IT (D65/D76). `tcg_export.MAX_BYTES`
@@ -3385,9 +3387,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # and what is saved of it could not be matched. Null when nothing did, and null once the run has
         # moved on: a problem is the run's next step only for as long as it is the thing in the way.
         "match_problem": (
-            (_read_match(directory) or {}).get("problem")
-            if phase == "join" or (manifest.get("read_open") and pid is None)
-            else None
+            _match_problem(directory) if phase == "join" or (manifest.get("read_open") and pid is None) else None
         ),
     }
 
@@ -9640,7 +9640,8 @@ def _run_doors(work: dict) -> Dict[str, str]:
 # ------------------------------------------------------------------ the price refresh (spec 7b)
 
 #: `GET /pipeline/prices/refresh`'s own state, one per process. A press starts one worker; a second
-#: press while it runs starts nothing. `finished_at` holds the next press off for `REFRESH_DEBOUNCE_S`.
+#: press while it runs starts nothing. `finished_at` holds the next press off for `REFRESH_DEBOUNCE_S`,
+#: unless the last run failed.
 _REFRESH_LOCK = threading.Lock()
 _REFRESH: Dict[str, Any] = {"state": "idle", "step": None, "done": 0, "total": 0, "finished_at": None}
 
@@ -9907,15 +9908,17 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
     """`POST /pipeline/prices/refresh` — "Refresh now". It starts the work in a worker thread and
     answers 202 at once; steps 2 and 3 can outlast a request slot (DEBT11). One run goes at a
     time: a press while one runs answers `running` and starts nothing. A press inside
-    `REFRESH_DEBOUNCE_S` of a finished run is refused unless the body says `force`, which the screen
-    sends only from "Try again". A saved Trends note that marks the live listings unread is not held off
-    either: the screen then says "Press Refresh Now". FREE, and only a press calls it."""
+    `REFRESH_DEBOUNCE_S` of a finished run that did not fail is refused unless the body says `force`, which the
+    screen sends only from "Try Again", and from "Refresh Now" once a save has answered a stop at the sign-in.
+    A saved Trends note that marks the live listings unread is not held off either: the screen then says
+    "Press Refresh Now". FREE, and only a press calls it."""
     force = bool(payload.get("force"))
     with _REFRESH_LOCK:
         if _REFRESH["state"] == "running":
             return HTTPStatus.ACCEPTED, {"state": "running", "started": False}
         finished = _REFRESH["finished_at"]
-        recent = finished is not None and time.time() - finished <= REFRESH_DEBOUNCE_S
+        # A failed run refreshed nothing, so it holds nothing off and the refusal's sentence is never said of it.
+        recent = finished is not None and _REFRESH["state"] != "failed" and time.time() - finished <= REFRESH_DEBOUNCE_S
         if not force and recent and not ((pricerefresh.read_status() or {}).get("trends") or {}).get("live_unread"):
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
@@ -9931,14 +9934,18 @@ def do_prices_refresh_state() -> dict:
     """`GET /pipeline/prices/refresh` — `{state, step, done, total, note, skipped?}`. A local read.
     `skipped` is there where this server's last press was turned away. The note carries a skip too, but
     the lock holder drops that copy as its run ends, which may be before the press has read it. So the
-    press's skip is answered once whatever the holder did, and after that only while a refresh still runs."""
+    press's skip is answered once whatever the holder did, and after that only while a refresh still runs.
+    A step that the sign-in stopped names a later save (`_later_save`)."""
     with _REFRESH_LOCK:
         if _REFRESH.get("skip") and _REFRESH.get("skip_read") and not pricerefresh.refresh_running():
             _REFRESH.update(state="idle", skip=None)
         state = {key: _REFRESH[key] for key in ("state", "step", "done", "total")}
         skip = _REFRESH.get("skip")
         _REFRESH["skip_read"] = bool(skip)
-    return {**state, "note": pricerefresh.read_status(), **({"skipped": skip} if skip else {})}
+    note = pricerefresh.read_status()
+    if note and note.get("steps"):
+        note = {**note, "steps": {name: _later_save(step, step.get("at")) for name, step in note["steps"].items()}}
+    return {**state, "note": note, **({"skipped": skip} if skip else {})}
 
 
 def _export_words(moment) -> str:
@@ -10006,15 +10013,20 @@ def refresh_before_send(
             "ran": True, "ok": True, "was": _day_iso(min(stale.values())),
             "export_day": _day_iso(min(run_files.export_moments(reopened).values())),
         }
+    signed_out = None
     if answer.get("running"):
         cause = "another refresh is running. Try again when it ends."
     else:
         steps = answer.get("steps") or {}
-        said = next(
-            (str(steps[k]["message"]) for k in ("listings", "catalog", "join") if steps.get(k, {}).get("message") and not steps[k].get("ok")), ""
-        )
+        failed = [steps[k] for k in ("listings", "catalog", "join") if k in steps and not steps[k].get("ok")]
+        said = next((str(step["message"]) for step in failed if step.get("message")), "")
         cause = (said.rstrip(".") + ".") if said else "it brought in no new prices for these runs."
-    raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_stale", f"{start} Refreshing them failed: {cause}")
+        signed_out = next((str(step["code"]) for step in failed if step.get("code") in tcg_session.SIGN_IN_CODES), None)
+    sentence = f"{start} Refreshing them failed: {cause}"
+    # A SIGN-IN THAT STOPPED THE REFRESH KEEPS ITS OWN CODE, so the screen draws the press that fixes it.
+    if signed_out is not None:
+        raise PipelineRefusal(HTTPStatus.CONFLICT, signed_out, sentence)
+    raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_stale", sentence)
 
 
 def _newest_live_export() -> Optional[Path]:
@@ -11694,6 +11706,28 @@ def _read_match(directory: Path) -> Optional[dict]:
         return json.loads(target.read_text(encoding="utf-8"))
     except ValueError:
         return None
+
+
+def _later_save(problem: dict, stopped_at: Optional[float]) -> dict:
+    """`problem`, with `signed_in_at` where it is a sign-in refusal and the sign-in was saved after `stopped_at`, so a
+    screen knows of that save after a reload, on another device or where `./banchi session` made it. A save that a
+    sign-in set outside the app shadows is not in use, so it is not named."""
+    if problem.get("code") not in tcg_session.SIGN_IN_CODES or stopped_at is None:
+        return problem
+    saved_at = tcg_session.saved_at()
+    if saved_at is None or saved_at <= stopped_at or envfile.is_shadowed(portal_http.COOKIE_ENV):
+        return problem
+    return {**problem, "signed_in_at": saved_at}
+
+
+def _match_problem(directory: Path) -> Optional[dict]:
+    """What stopped the run's last match, with a later save named (`_later_save`): a screen then asks the match again."""
+    record = _read_match(directory) or {}
+    problem = record.get("problem")
+    if not problem:
+        return problem
+    stopped_at = clock.parse(record.get("at"))
+    return _later_save(problem, None if stopped_at is None else stopped_at.timestamp())
 
 
 def _write_match(directory: Path, record: dict) -> None:

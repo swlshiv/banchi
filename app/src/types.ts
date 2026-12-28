@@ -3163,8 +3163,9 @@ export type RunSummary = {
 }
 
 /** One reason the automatic match could not run. `step` says whether the catalogue fetch or the
- *  match itself refused. `message` is the server's own sentence, drawn behind a disclosure. */
-export type RunMatchProblem = { code: string; message: string; step: 'fetch' | 'join' }
+ *  match itself refused. `message` is the server's own sentence, drawn behind a disclosure. `signed_in_at` is
+ *  sent on a sign-in refusal that a later save answers: the time of that save. */
+export type RunMatchProblem = { code: string; message: string; step: 'fetch' | 'join'; signed_in_at?: number }
 
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
@@ -5332,8 +5333,9 @@ export type SalesFacts = {
 }
 
 /** One step of the price refresh, as `inventory/price-refresh.json` records it. `last_ok_at` is the
- *  time "Prices as of" keeps drawing while a later try fails. */
-export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string }
+ *  time "Prices as of" keeps drawing while a later try fails. A step the sign-in stopped carries `signed_in_at`,
+ *  the time of a later save, where there is one (`server/pipeline_routes.py` `_later_save`). */
+export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string; signed_in_at?: number }
 
 /** `GET /pipeline/prices/refresh`: where "Refresh now" is, and the note of how the last one ended. */
 export type PricesRefreshState = {
