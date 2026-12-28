@@ -5623,6 +5623,9 @@ const CHECK_LIVE = /Check What Is Live/i
 const A_MOVE = /\bmov(e|ing)\b/i
 const READ_DAY = /\bAug(ust)? 20\b|\b20 Aug|\d+ (days?|months?)\b/i
 const NAMES_THE_HELD = /marked Held below/
+/** Match the store exists only once the live listings were fetched, so the fetch is named first. */
+const FETCH_THEN_MATCH = /press Fetch your live listings.*press Match the store/
+const RELEASE_PRESS = 'TCGplayer holds none of the copies given up — release'
 
 /** Each listing line says its state, and the held one stands first and the one that needs nothing last. */
 async function expectRowStates(within: Locator, where: string, gives: 'To Release' | 'Released') {
@@ -5696,16 +5699,19 @@ for (const width of [1440, 820]) {
     await expect(panel, 'control: the plan is drawn').toContainText('8937371')
     await expect.soft(panel, 'the plan does not say to check what is live').toContainText(CHECK_LIVE)
     await expect.soft(panel, 'the plan does not offer the move').toContainText(A_MOVE)
+    await expect.soft(panel, 'the plan does not name the fetch before the match').toContainText(FETCH_THEN_MATCH)
     await expect.soft(panel, 'the plan does not say when TCGplayer was read').toContainText(READ_DAY)
     await expect.soft(panel, 'the plan’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
     await expectRowStates(panel, 'the plan', 'To Release')
     await expectRowLayout(panel, 'the plan')
 
-    await panel.getByRole('button', { name: 'TCGplayer holds none of these — release' }).click()
+    await panel.getByRole('button', { name: RELEASE_PRESS }).click()
     const receipt = page.locator('.boxops-receipt')
     await expect(receipt, 'control: the receipt counts the listings that gave a copy up').toContainText('Released 2 SKUs')
     await expect.soft(receipt, 'the receipt does not say to check what is live').toContainText(CHECK_LIVE)
     await expect.soft(receipt, 'the receipt does not offer the move').toContainText(A_MOVE)
+    await expect.soft(receipt, 'the receipt does not name the fetch before the match').toContainText(FETCH_THEN_MATCH)
+    await expect.soft(receipt, 'the receipt does not say what brings the counts back').toContainText(/sending the copies again/i)
     await expect.soft(receipt, 'the receipt’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
     await expectRowStates(receipt, 'the receipt', 'Released')
     await expectRowLayout(receipt, 'the receipt')
@@ -5734,8 +5740,8 @@ test('a listing freed past the copies of its box is not put down to a card close
 })
 
 for (const hold of [
-  { what: 'a live listing', plan: ALL_HELD_PLAN, says: A_MOVE, never: /release the hold first/i },
-  { what: 'sent counts alone (control)', plan: ALL_FREED_PLAN, says: /release/i, never: /take .*off|Check What Is Live/i },
+  { what: 'a live listing', plan: ALL_HELD_PLAN, says: A_MOVE, never: /release the hold first/i, steps: FETCH_THEN_MATCH },
+  { what: 'sent counts alone (control)', plan: ALL_FREED_PLAN, says: /release/i, never: /take .*off|Check What Is Live/i, steps: null },
 ]) {
   test(`the Delete notice of a box held by ${hold.what} names only a way that works`, async ({ page }) => {
     await open(page, HELD_BOXES)
@@ -5745,6 +5751,7 @@ for (const hold of [
     const panel = page.locator('.boxops-confirm')
     await expect(panel, 'the notice does not name the way').toContainText(hold.says)
     await expect(panel, 'the notice names a way that does not work').not.toContainText(hold.never)
+    if (hold.steps) await expect(panel, 'the notice does not name the fetch before the match').toContainText(hold.steps)
   })
 }
 
@@ -5759,7 +5766,7 @@ test('a Release that was written and never answered still says so on the sheet t
   await openBoxOps(page)
   const sheet = page.locator('.boxops-sheet')
   await sheet.getByRole('button', { name: /Release the listing hold/ }).click()
-  await sheet.getByRole('button', { name: 'TCGplayer holds none of these — release' }).click()
+  await sheet.getByRole('button', { name: RELEASE_PRESS }).click()
   await expect(sheet.getByRole('button', { name: /Release the listing hold/ }), 'control: the box was read again').toHaveCount(0)
   await expect(sheet, 'the sheet lost the failure with its Release row').toContainText(/did not confirm/i)
 })
@@ -6400,7 +6407,7 @@ test('the control that releases does not exist until the free plan has answered'
      same reason: a disabled button is one attribute away from pressable, and that attribute
      is what a later refactor drops without noticing. */
   await expect(
-    page.getByRole('button', { name: 'TCGplayer holds none of these — release' }),
+    page.getByRole('button', { name: RELEASE_PRESS }),
   ).toHaveCount(0)
   expect(wire.filter((sent) => sent.path.endsWith('/listings/release'))).toHaveLength(0)
 })
@@ -6430,7 +6437,7 @@ test('the release sends confirm, and only after the plan is on screen', async ({
   await openBoxOps(page)
   await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
 
-  const fire = page.getByRole('button', { name: 'TCGplayer holds none of these — release' })
+  const fire = page.getByRole('button', { name: RELEASE_PRESS })
   await expect(fire).toBeVisible()
   /* The free read landed first, and it is a GET: the plan and the write are two routes. */
   const read = wire.find((sent) => sent.path === '/boxes/2/listings')
@@ -6453,7 +6460,7 @@ test('the receipt repeats that the box is still held rather than implying succes
   await open(page, HELD_BOXES)
   await openBoxOps(page)
   await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
-  await page.getByRole('button', { name: 'TCGplayer holds none of these — release' }).click()
+  await page.getByRole('button', { name: RELEASE_PRESS }).click()
 
   const receipt = page.locator('.boxops-receipt')
   /* BY NAME, NEVER BY NUMBER (D259), and the stage in words (D196). */
@@ -7861,7 +7868,7 @@ const STOCKED = { boxes: AIMED.boxes.map((record) => (record.box === 2 ? { ...re
 const DANGER = {
   Release: {
     row: /^Release the listing hold/,
-    fire: 'TCGplayer holds none of these — release',
+    fire: RELEASE_PRESS,
     url: /\/boxes\/2\/listings\/release$/,
     running: 'Releasing…',
     receipt: /Released 2 SKUs in ME01 commons/,
