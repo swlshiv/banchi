@@ -173,7 +173,7 @@ card's photo is taken.
 
 - `app/src/dealer.ts`: local Web Bluetooth types (no `@types` package), `createDealer()` (link and
   loop, no React) and `useDealer({halted, dropped, ready, armed})` returning
-  `{state, cards, said, connect, start, stop, sighted, mayPhotograph, photoTaken, photosSaved, log}`. `state` is `idle | connecting | connected | dealing |
+  `{state, cards, said, waiting, connect, start, stop, sighted, mayPhotograph, photoTaken, photosSaved, log}`. `state` is `idle | connecting | connected | dealing |
   stopped | error`.
 - `app/src/motion.ts`: the landing and the shake.
 - `app/src/CaptureScreen.tsx`: one hook call and the control. No `server.ts` function, no server change.

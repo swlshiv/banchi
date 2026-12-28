@@ -51,6 +51,7 @@ tuning instrument that cannot run on a plain checkout is a tuning instrument nob
 from __future__ import annotations
 
 import base64
+import bisect
 import json
 import math
 import statistics
@@ -283,7 +284,8 @@ def _presentations(rows, t_hi: float, merge_ms: float = 300.0) -> list[float]:
 def _shake_rule(trace: dict, rows) -> tuple[int, list[float]]:
     """(recorded fires, the ones `suppressed:shake` would refuse), judged as MotionMachine
     judges them: whether a frame since the last verdict moved as a landing does, and the scaled
-    novelty against the last fire that stands."""
+    novelty against the last fire that stands. The machine also refuses a landing that is one gain over the
+    frame before it; a trace keeps no pixels for that frame, so this mirror judges a landing by `d` alone."""
     bars: list[tuple[float, float]] = []
     _replay(rows, track=bars)
     verdicts = {e["t"]: e for e in trace["events"] if e["event"] != "stalled"}
@@ -322,23 +324,29 @@ def _dispenser_line(trace: dict) -> str | None:
         return None
     pushed_at, pushes, took = None, 0, []
     replies: dict[str, int] = {}
-    no_card = 0
+    starts: list[float] = []
+    cardless: list[float] = []  # an END, or the dealer's own `empty-push`
     for entry in entries:
         event, detail = entry["event"], entry.get("detail")
         if event == "sent" and detail == "MOTOR:START":
             pushed_at, pushes = entry["t"], pushes + 1
+            starts.append(entry["t"])
         elif event == "reply":
             replies[detail] = replies.get(detail, 0) + 1
             if detail == "MOTOR:COMPLETE" and pushed_at is not None:
                 took.append(entry["t"] - pushed_at)
+            elif detail == "MOTOR:END":
+                cardless.append(entry["t"])
         elif event == "empty-push":
-            no_card += 1
+            cardless.append(entry["t"])
     slow = sum(1 for ms in took if ms > SLOW_PUSH_K * statistics.median(took))
     shakes = sum(1 for e in trace["events"] if e["event"] == "suppressed:shake")
-    photos = sum(1 for m in trace.get("marks", []) if m["name"] == "photo-taken")
+    photos = [m["t"] for m in trace.get("marks", []) if m["name"] == "photo-taken"]
+    # a push moved nothing when it has no card by its word and no photo before the next START
+    empty = len({bisect.bisect(starts, t) for t in cardless} - {bisect.bisect(starts, t) for t in photos})
     return (
-        f"  dispenser     pushes {pushes}, slow {slow}, empty {replies.get('MOTOR:END', 0) + no_card}, "
-        f"CLEARED {replies.get('MOTOR:CLEARED', 0)}, shakes refused {shakes}, photos {photos}"
+        f"  dispenser     pushes {pushes}, slow {slow}, empty {empty}, "
+        f"CLEARED {replies.get('MOTOR:CLEARED', 0)}, shakes refused {shakes}, photos {len(photos)}"
     )
 
 

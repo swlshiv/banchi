@@ -371,9 +371,10 @@ export type MotionParams = {
   uniformShoulder: number
   /** A SHAKE IS NOT A CARD. A dispenser push that moves no card shakes the one on the stand, and the settle that
    *  follows would photograph it again. A LANDING is movement with one frame whose `d` reaches `landK` x the
-   *  presence floor. In the two traces with a dispenser log every real card moved 26 or more in one frame and no
-   *  shake moved more than 18, against a bar of 22. The largest frame and not the sum: two shakes close together
-   *  add up to most of a landing's sum and never to its largest frame. */
+   *  presence floor and which is not the frame before it times one number (an exposure step). In the two traces
+   *  with a dispenser log every real card moved 26 or more in one frame and no shake moved more than 18, against
+   *  a bar of 22. The largest frame and not the sum: two shakes close together add up to most of a landing's sum
+   *  and never to its largest frame. */
   landK: number
   /** A settle with no landing since the last verdict whose picture is still the last fired one is refused as
    *  `suppressed:shake`: still the last picture means a scaled novelty under `shakeSame` x the frame's own mean
@@ -782,12 +783,13 @@ export class MotionMachine {
     }
     const d = sum / cells.length
     this.diag.d = d
-    this.prev.set(cells)
     this.trackNoise(nowMs, d, this.baseline !== null && this.diag.dBase >= this.presenceFloor)
-    if (!this.landed && this.baseline !== null && d >= this.p.landK * this.presenceFloor) {
+    // a frame that is the one before it at a new gain is the camera's exposure, however far `d` moved
+    if (!this.landed && this.baseline !== null && d >= this.p.landK * this.presenceFloor && !this.isOneGain(cells, this.prev)) {
       this.landed = true
       this.diag.landings += 1
     }
+    this.prev.set(cells)
 
     if (d > this.tHi) {
       // MOVING. A new episode: whatever verdict the last settle got, the next one is new.
@@ -919,8 +921,7 @@ export class MotionMachine {
      * scaled plate — zero of 353 did (`uniformMinShare`). Taking the baseline here is what
      * keeps the hand D84 measured at 8-11 UNDER the floor after a step: judged against the
      * old baseline it would carry the step on top of itself. */
-    const uniform = this.uniformResidual(cells, this.baseline)
-    if (uniform !== null && uniform < this.p.presenceK * this.dTypical) {
+    if (this.isOneGain(cells, this.baseline)) {
       this.baseline.set(cells)
       this.baselineAt = nowMs
       this.diag.baselineAgeMs = 0
@@ -960,6 +961,13 @@ export class MotionMachine {
     if (!rescued) return 'fire'
     this.diag.rescued += 1
     return 'fire:rescued'
+  }
+
+  /** Whether `cells` is `ref` times one number: what is left after the gain is at the still-frame noise. No
+   *  when too little of the region is comparable to judge. */
+  private isOneGain(cells: Uint8ClampedArray | Float32Array, ref: Float32Array): boolean {
+    const residual = this.uniformResidual(cells, ref)
+    return residual !== null && residual < this.p.presenceK * this.dTypical
   }
 
   /** What is left of `cells` against `ref` once one scaling `k` is fitted — the mean-abs

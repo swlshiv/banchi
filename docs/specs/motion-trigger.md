@@ -90,7 +90,8 @@ and without it, and it needs both halves:
 - **Less movement than a landing.** No frame since the last verdict has a `d` of `landK` x the presence
   floor, 22 on that rig. In the two traces with a dispenser log every real card moved 26 or more in one
   frame, and no shake moved more than 18. The largest frame and not the sum: two shakes close together
-  add up to most of a landing's sum.
+  add up to most of a landing's sum. A frame that is the one before it times one number (the
+  uniformity test of §4, "the gain step") is no landing, however far its `d` moved.
 - **The picture is still the last one.** The scaled novelty against the last fired frame is under
   `shakeSame` x the frame's mean level. The three traced shakes read 0.030 to 0.054 of it. It is a share
   and not a level: on a dim rig two different dark cards differ by only 9 to 11 levels.
