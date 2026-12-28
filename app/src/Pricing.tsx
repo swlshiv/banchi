@@ -3164,7 +3164,7 @@ export function Pricing() {
 
   /* EVERY PRICE CHANGE THE PRESS NAMES: the run rows' and the live listings'. One named as having no file at these batches is
      left out of the press, and is said to be. */
-  const noFileHere = noFile.batches === batchesKey(loaded) ? noFile.skus : NO_FILE.skus
+  const noFileHere = noFile.skus
   const changes = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => !noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
   const leftOut = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => noFileHere.has(change.sku)), [priceChanges, listedChanges, noFileHere])
 
