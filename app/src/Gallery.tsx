@@ -9,7 +9,7 @@ import { CardLocations } from './CardLocations'
 import { HistoryFloatSpecimen } from './HistoryFloat'
 import { TrendCell } from './PriceTrend'
 import {
-  Button, Chip, ConfirmSheet, EmptyState, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
+  Button, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
   DidYouMean, EmptyFrame, FailureNotice, PageHeader, QueuedMark, QueuedNote, ServerSaid, ShipTo, Skeleton, SkeletonText, UnreadLine,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
@@ -1537,6 +1537,61 @@ export function Gallery() {
                   </Pill>
                 </div>
               </Spec>
+              <Spec label="removable, fact filter" says="A pill with a cross, a fact filter and one that is off.">
+                <div className="kit-row kit-row-wrap">
+                  <Pill onRemove={() => undefined} removeLabel="Remove Not Promo">
+                    Not Promo
+                  </Pill>
+                  <FactFilter
+                    label="Clarify"
+                    ask="What do you know about these cards?"
+                    hint="Each choice rules out listings."
+                    none="No choice would settle another card."
+                    groups={[{ label: 'Rarity', choices: [{ key: 'promo', label: 'Not Promo', note: '4 ready', onPick: () => undefined }] }]}
+                    facts={[{ key: 'epic', lead: 'Rarity', text: 'Not Epic', onRemove: () => undefined }]}
+                  />
+                  <FactFilter
+                    label="Clarify"
+                    ask="What do you know about these cards?"
+                    hint="Each choice rules out listings."
+                    none="No choice would settle another card."
+                    groups={[]}
+                    facts={[]}
+                    disabled
+                  />
+                </div>
+              </Spec>
+              <Spec label="check table, flagged cells, a ruled-out row" says="A check table, flagged cells on the dark panel and a ruled-out row." wide>
+                <CheckTable
+                  label="What each card is answered as"
+                  summary={['3 cards answered', '4 listings ruled out']}
+                  heads={['Card', 'Copies', 'Answered as', 'Dearest ruled out']}
+                  lines={[
+                    { key: 'warn', flag: 'warn', cells: ['Ahri', '1 card', <Money value={0.68} />, <Money value={10000} />] },
+                    { key: 'plain', cells: ['Blue Sentinel', '2 cards', <Money value={1.89} />, <Money value={314.3} />] },
+                    { key: 'out', flag: 'out', cells: ['Lillia', 'Left out', <Money value={1.27} />, <Money value={90.36} />], instead: ['Stays in the queue', null] },
+                  ]}
+                />
+                <div className="bn-well bn-well-dark">
+                  <div className="kit-row kit-row-wrap">
+                    <span className="bn-flagged" data-flag="warn">
+                      <CardThumb src={SPECIMEN_PHOTO} alt="A card to be looked at" />
+                      <Pill tone="warn" size="sm" icon="alert">
+                        Ruled out <Money value={10000} />
+                      </Pill>
+                    </span>
+                    <span className="bn-flagged" data-flag="out">
+                      <CardThumb src={SPECIMEN_PHOTO} alt="A card left out" />
+                    </span>
+                  </div>
+                </div>
+                <div className="kit-row kit-row-wrap">
+                  <button type="button" className="bn-btn" data-bn-ruled-out="" disabled>
+                    <span>Ruled-out listing</span>
+                    <Money value={10000} />
+                  </button>
+                </div>
+              </Spec>
               <Spec label="slot and live count: room kept for what arrives" says="A slot that keeps its room for a pill.">
                 <SlotSpecimen />
               </Spec>
@@ -2092,6 +2147,13 @@ export function Gallery() {
 
           <Section id="kit-filtering" data-kit-section="filtering" className="kit-section" title="Filter bar" lede="One filter bar, one hide toggle, one sortable table header, and the match highlight — composed from the pieces above.">
             <FilterSpecimens />
+            <Spec name="hide-toggle-row" label="hide toggle, as a row" says="A hide toggle as one full row with a note.">
+              <div style={{ width: '320px', maxWidth: '100%' }}>
+                <HideToggle checked={false} onChange={noop} note="4 ready" block>
+                  Not Promo
+                </HideToggle>
+              </div>
+            </Spec>
             <Spec name="filterbar-off" label="filter bar, off" says="A filter bar whose filter press is off.">
               <FilterBar
                 disabled
