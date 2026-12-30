@@ -3407,7 +3407,8 @@ for (const width of [768, 820]) {
     const states = await stubServer(page, [])
     await page.route(/\/inventory$/, async (route) => {
       const body = inventoryBody(states) as { version: number; cards: Record<string, Record<string, unknown>> }
-      body.cards['3/7'] = { ...body.cards['3/7'], place: { ...ORDER_COPY_PLACE, label: 'WB1 R3, Section 1, Card 1', box_name: 'WB1 R3', card: 1 } }
+      const label = 'WB1 R3, Section 1, Card 1'
+      body.cards['3/7'] = { ...body.cards['3/7'], label, place: { ...ORDER_COPY_PLACE, label, box_name: 'WB1 R3', card: 1 } }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     })
     await page.goto(VIEW_ROUTE)
@@ -7885,7 +7886,8 @@ for (const size of [...SEARCH_SIZES, { width: 768, height: 1300 }]) {
     const card = painted.height * (painted.natural === 90 ? 0.75 : 1)
     expect(card, `the card stands ${Math.round(card)}px tall in a ${size.height}px window`).toBeGreaterThanOrEqual(size.height * 0.75)
     expect(painted.width, 'the big card is wider than the window').toBeLessThanOrEqual(size.width)
-    const widest = Math.min(size.width, ((size.height - 120) * 63) / 88)
+    /* The overlay's own width: the page keeps a gutter for its scroll bar. */
+    const widest = Math.min((await boxOf(page.locator('.ff-zoom'))).width, ((size.height - 120) * 63) / 88)
     expect(painted.width, 'the big card stops short of the room the window has').toBeGreaterThanOrEqual(widest - 2)
   })
 }
