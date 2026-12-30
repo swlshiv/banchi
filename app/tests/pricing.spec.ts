@@ -1426,7 +1426,24 @@ for (const { name, unjoined, says, reason } of [
       },
     ],
     says: /\b1 card\b/,
-    reason: true,
+    reason: 'because the TCGplayer sign-in has expired',
+  },
+  {
+    /* A sign-in is saved and is not a whole one, so the words may not say that none was saved. */
+    name: 'two cards left unmatched by a sign-in that is not a whole one',
+    unjoined: [
+      {
+        run: '2026-12-16-match-sweep-01',
+        cards: 2,
+        match_problem: {
+          code: 'tcg_cookie_malformed',
+          message: 'The saved TCGplayer sign-in on this Mac is not a whole one.',
+          step: 'fetch',
+        },
+      },
+    ],
+    says: /\b2 cards\b/,
+    reason: 'because no usable TCGplayer sign-in is saved',
   },
   {
     name: 'cards in two runs that no match ran on',
@@ -1435,7 +1452,7 @@ for (const { name, unjoined, says, reason } of [
       { run: '2026-09-11-box4-02', cards: 1 },
     ],
     says: /\b3 cards\b/,
-    reason: false,
+    reason: null,
   },
 ]) {
   test(`the excluded line counts ${name}, by the card, and opens its first run`, async ({ page }) => {
@@ -1445,10 +1462,8 @@ for (const { name, unjoined, says, reason } of [
     await expect(line).toContainText(says)
     await expect(line).not.toContainText(/\breadings?\b/i)
     await expect(line).not.toContainText(/\bruns?\b/i)
-    if (reason) {
-      await expect(line).toContainText(/sign[- ]?in/i)
-      await expect(line).toContainText(/expired/i)
-    } else await expect(line).not.toContainText(/sign[- ]?in|expired/i)
+    if (reason) await expect(line).toContainText(reason)
+    else await expect(line).not.toContainText(/sign[- ]?in|expired/i)
     await expect(line.getByRole('link')).toHaveAttribute(
       'href',
       new RegExp(`^#/(runs|review)\\?run=${unjoined[0]?.run}(&step=join)?$`),

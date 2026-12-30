@@ -2436,6 +2436,26 @@ def check_unjoined_count_is_only_missing_cards(checks: Checks) -> None:
         )
 
     with isolated_home():
+        old = unmatched([one])
+        later, _ = seam_run(checks, [two])
+        later.set(sent_cards={"3/1": {"cid": cid_at(3, 1)}}, not_sent=["3/1"])
+        checks.equal(
+            listed(), {old.name: 1},
+            "UNJOINED: a card a matched run was to send, and holds no row for, is still counted",
+        )
+        payload = later.read_identifications()
+        payload["cards"]["3/1"] = {
+            **old.read_identifications()["cards"]["3/1"],
+            "status": "failed", "identification": None, "error": "no answer",
+        }
+        later.write_identifications(payload)
+        later.set(not_sent=[])
+        checks.equal(
+            listed(), {old.name: 1},
+            "UNJOINED: a card a matched run sent and holds only an error row for is still counted",
+        )
+
+    with isolated_home():
         stopped = unmatched([one])
         plain = unmatched([two])
         pipeline_routes._write_match(
