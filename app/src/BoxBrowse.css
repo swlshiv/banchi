@@ -494,6 +494,7 @@
    first paint and nothing lands later, so the line moves nothing. Inventory's pane only. */
 .browse-side .browse-hero-sub.is-moved { flex-wrap: wrap; }
 .browse-hero-parts > span + span::before { content: '·'; margin: 0 var(--bn-2); color: var(--bn-ink-4); }
+.browse-side .browse-hero-sub { flex-wrap: wrap; } .browse-side .browse-hero-sub > .browse-hero-parts { display: flex; flex-wrap: wrap; flex: 0 1 auto; min-width: 0; } .browse-side .browse-hero-parts > span, .browse-variant-text * { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }
 .browse-hero-number { font-family: var(--bn-font-mono); font-weight: 600; color: var(--bn-ink-2); }
 /* Side facts: history, quieter than the lead figures, equal to each other. */
 .browse-hero-side {
