@@ -441,10 +441,10 @@ button and never has to redraw one.**
 | `PageHeader` | a screen not yet on `Page`. It stays for backward compatibility | a new screen, which uses `Page` |
 | `EmptyState` | a list with nothing in it, saying what would put something there | an error |
 | `Notice` | a warning or a standing condition. The code and any server text go behind "What the server said" (D269) | a receipt of something that worked — that is a toast |
-| `Refusal` / `Retry` | a press that cannot be done here, with no retry / a failure that may pass, with a busy "Try again" | a warning that asks for nothing |
+| `Refusal` / `Retry` | a press that cannot be done here, with no retry / a failure that may pass, with a busy "Try Again" | a warning that asks for nothing |
 | `ReloadButton` | the one reload: in the page's actions, labelled, on `R`, busy while it reads | a second reload with a key on the same page |
 | `Loading` | the one loading style, in the shape of what replaces it: `rows`, `cards` or `summary` | a spinner and a sentence |
-| `Sheet` / `Modal` / `Popover` | work beside the page / one decision that stops it / a small menu under its control. One header, one "Close". Focus goes back. In a sheet or a modal, Tab reaches its controls and the standing messages, never the page behind | a screen's own `role="dialog"` |
+| `Sheet` / `Modal` / `Popover` | work beside the page / one decision that stops it / a small menu under its control. One header, one "Close". Focus goes back, except while a check on the page waits for Enter. In a sheet or a modal, Tab reaches its controls and the standing messages, never the page behind | a screen's own `role="dialog"` |
 | `useOverlayLayer` | any other layer over the page (the shell's palette, keys sheet and drawer): it joins the one stack, and only the top layer traps focus and takes Escape | a layer with its own Escape listener |
 | `ConfirmSheet` | a press that cannot be undone. An `alertdialog`, first focus on Cancel. While it is busy nothing closes it, and a held Enter presses nothing | a press that can be undone, which acts and puts Undo on its toast |
 | `KeyHint` | a phrase that names keys. On a touch screen the whole phrase hides | a bare `Kbd` in a sentence, which stays |
@@ -452,7 +452,7 @@ button and never has to redraw one.**
 | `Stat` | one figure with its label, on a dashboard row | a value in a key/value list (`.bn-kv`) |
 | `Logo` | the mark: it heads the Fulfiller's screen and marks this card's spot in Inventory | other decoration inside a screen. The shell draws `Lockup` |
 | `.bn-code` | a machine string under its human label — a reason code, a SKU, a key | a number a person reads, which is `.bn-mono` |
-| `.bn-panel` / `.bn-well` | a raised group / a sunken one (a log, a paste box) | nesting one in itself |
+| `.bn-panel` / `.bn-well` | a raised group / a sunken one (a log, a paste box); `.bn-well-dark` is the dark ground photographs stand on | nesting one in itself |
 | `.bn-scrim` + `.bn-dialog` / `.bn-sheet` | something over the page | anything that could be a section of the page |
 | `.bn-photo` / `.bn-crop` | a photograph of a card. `.bn-crop` is the other half of `cropStyle` | a decorative image |
 | `useLeave` | keeping an overlay mounted one beat so it can animate out | delaying a write |
@@ -817,12 +817,13 @@ stops short of what this section asks: keys are drawn on the first nine candidat
 
 The hardest screen in the product is also the one the owner spends hours in. So its shape is part of the design and not left to step 7.
 
-**One card at a time, photo first — with one narrow exception since D29.** A
-group needs one shared reason, one candidate per card and one grade. SKUs may differ, and
+**One card at a time, photo first — with one narrow exception since D29.** An ordinary
+group needs one shared reason, one candidate per card and one grade. A clarified group needs
+facts that leave each card one of its rows, and one grade. SKUs may differ, and
 `name_disputed` never groups (D29). Gate B is the evidence D4 did not have: 16 of 53 entries, every one the same reason. Detection agreed with itself across every duplicate pair. This was one systematic fact about the rig's lighting: sixteen identical taps. Anything looser stays one card at a time, because a bulk write over cards a human has not compared is what D4 exists to prevent.
 
 **The group confirm (D29, built 2026-08-23) is this screen's one solid fill, and the fill
-rule survives it**: the fill means "exactly one thing to do". D29's eligibility (one shared reason, one candidate per card, one condition) is precisely what reduces the state to one action. So there is no second answer for the fill to be biased against. Reason chips in the rail filter the worklist. `G` opens the group offer. Enter confirms over the grid of photographs: the grid IS the confirmation. And `U` reverses the whole group.
+rule survives it**: the fill means "exactly one thing to do". D29's eligibility (one row left per card) is precisely what reduces the state to one action. So there is no second answer for the fill to be biased against. Reason chips in the rail filter the worklist. `G` opens the group offer. Enter confirms over the grid of photographs: the grid IS the confirmation. A clarified group adds a table above or beside the grid, with what each card becomes and the dearest row it gives up. And `U` reverses the whole group.
 
 Photo as large as the viewport allows, then one sentence naming what the system found, then
 the candidate rows with their prices. Answering advances immediately.

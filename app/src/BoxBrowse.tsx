@@ -373,6 +373,12 @@ function copyDeparted(copy: SearchCopy): boolean {
   return isDeparted(copy.place)
 }
 
+/* What a count of matches takes in, one rule for a box's row and the open box's line. A move's record of the old place
+ * is no copy, so it is never a match. With In stock only on, a card that left is not counted either. */
+function countedMatch(state: string, departed: boolean, hideSold: boolean): boolean {
+  return state !== 'moved' && !(hideSold && departed)
+}
+
 /* RANK BEFORE PILE SIZE (the owner, 2026-09-27, over "hand hammer" surfacing Jayce, Hammer in
  * Hand first while Hand Hammer sat in stock unseen): `activeGroups` already arrives sorted by
  * `SearchGroup.rank` (`do_search`'s own sort, F8) — several printings of one card share a
@@ -1285,11 +1291,12 @@ export function BoxBrowse({
     }
   }, [chooserActive])
 
+  /* The answer's copies by store key. */
   const matched = useMemo(() => {
     if (results === null) return null
-    const keys = new Set<string>()
-    for (const group of activeGroups) for (const copy of group.copies) keys.add(copy.key)
-    return keys
+    const copies = new Map<string, SearchCopy>()
+    for (const group of activeGroups) for (const copy of group.copies) copies.set(copy.key, copy)
+    return copies
   }, [results, activeGroups])
 
   /* Filtered only when there is an answer to filter by. D213's facet filter is a SEPARATE
@@ -1312,7 +1319,9 @@ export function BoxBrowse({
   const topTierCards = topTier.filter((group) => group.copies.some((copy) => copy.state !== 'moved'))
   const topTierSoldOut = filtered && topTierCards.length > 0 && !tierHasLive(topTier, frozen)
   const topTierLabel = topTierCards.map((group) => group.names[0] ?? 'This card').join(', ')
-  const topTierCopyCount = topTierCards.reduce((sum, group) => sum + group.copies.filter((copy) => copy.state !== 'moved').length, 0)
+  const topTierCopies = topTierCards.flatMap((group) => group.copies.filter((copy) => copy.state !== 'moved'))
+  /* A retired copy left without a sale, so the warning says sold only where every copy was. */
+  const topTierGone = topTierCopies.every((copy) => copy.state === 'sold') ? 'all sold' : 'none in stock'
 
   /* THE RAIL'S ORDER IS THE HAND'S (D132): the box opened most recently on this browser first,
      then its own true index (`bid`, newest box first), then the number — `kit/dataRules.ts:
@@ -1404,7 +1413,7 @@ export function BoxBrowse({
     const boxes = new Set<number>()
     for (const group of activeGroups) {
       for (const copy of group.copies) {
-        if (hideSold && copyDeparted(copy)) continue
+        if (!countedMatch(copy.state, copyDeparted(copy), hideSold)) continue
         const shelf = copyShelf(copy)
         if (typeof shelf === 'number') boxes.add(shelf)
       }
@@ -1544,9 +1553,12 @@ export function BoxBrowse({
      is filtered yet. Measured on the owner's screenshot: `departedHere` (the old count) read 6,
      one just-sold row stayed drawn under the selection exception, and only 5 left the shelf. */
   const hiddenBySold = useMemo(() => onShelf.length - visible.length, [onShelf, visible])
-  /* A move's record of the old place is no match, and the card is not here. The box list's counts leave it out
-   * through Hide sold, so the open box's two figures do too. */
-  const counted = (row: Row) => !(hideSold && row.card.state === 'moved')
+  /* The open box's two figures count each card by the search answer's copy, as the box list does, so its line and its
+     row agree. The box's own cards can be newer than the answer: a sale reads them again and not the answer. */
+  const counted = (row: Row) => {
+    const copy = matched?.get(row.key)
+    return copy !== undefined && countedMatch(copy.state, copyDeparted(copy), hideSold)
+  }
   const matchCount = inQuery.filter(counted).length
   const hereCount = visible.filter(counted).length
 
@@ -1564,7 +1576,7 @@ export function BoxBrowse({
     if (!filtered || results === null) return out
     for (const group of activeGroups) {
       for (const copy of group.copies) {
-        if (hideSold && copyDeparted(copy)) continue
+        if (!countedMatch(copy.state, copyDeparted(copy), hideSold)) continue
         const s = copyShelf(copy)
         out.set(s, (out.get(s) ?? 0) + 1)
       }
@@ -1589,7 +1601,7 @@ export function BoxBrowse({
     if (!chooserActive || searchGroups === null) return out
     for (const group of searchGroups) {
       for (const copy of group.copies) {
-        if (hideSold && copyDeparted(copy)) continue
+        if (!countedMatch(copy.state, copyDeparted(copy), hideSold)) continue
         const s = copyShelf(copy)
         out.set(s, (out.get(s) ?? 0) + 1)
       }
@@ -1605,7 +1617,7 @@ export function BoxBrowse({
     if (filtered) {
       for (const group of (chooserActive ? searchGroups : activeGroups) ?? []) {
         if (!groupPasses(group, facetValue)) continue
-        for (const copy of group.copies) if (copyDeparted(copy)) out.add(copyShelf(copy))
+        for (const copy of group.copies) if (copy.state !== 'moved' && copyDeparted(copy)) out.add(copyShelf(copy))
       }
     } else if (facetActive) {
       for (const cell of filterRows(facetCells, facetDefs, facetValue, cellValue)) {
@@ -1722,6 +1734,7 @@ export function BoxBrowse({
       .catch((err: unknown) => {
         if (!live) return
         setRows(null)
+        setListings(NO_LISTINGS)
         setFailure(describeFailure(err))
       })
       .finally(() => {
@@ -1938,6 +1951,12 @@ export function BoxBrowse({
    * yet" — an operator could act on the wrong box's card. Defaults to `'manual'`, so an
    * unmarked transition (a filter change, a reload) never holds either. */
   const shelfSource = useRef<'search' | 'manual'>('manual')
+  /* THE BOX THE PERSON PRESSED KEEPS THE WALK, a live copy there or not, until a new answer: its row counts a match,
+     so a press must open it. A card or a printing picked out of the answer is a new answer too. */
+  const pressed = useRef<Shelf | null>(null)
+  useEffect(() => {
+    pressed.current = null
+  }, [resolvedCard, resolvedVariant])
   useEffect(() => {
     if (shelves.length === 0) return
     const askedFor = wanted.current
@@ -1975,6 +1994,7 @@ export function BoxBrowse({
     const query = filtered ? (results?.query ?? null) : null
     const fresh = query !== null && query !== shelfAnswered.current
     shelfAnswered.current = query
+    if (fresh) pressed.current = null
     setShelf((prev) => {
       /* THE HASH'S BOX IS A DIRECTED NAVIGATION, NOT A RE-RANK — same reasoning as a press:
        * the operator (or a deep link) named a specific drawer, so a stale row from the one
@@ -1984,6 +2004,8 @@ export function BoxBrowse({
       shelfSource.current = 'manual'
       if (honorable) return askedFor
       if (!fresh && prev !== null && pool.includes(prev)) return prev
+      /* The pressed box, while it still holds a match. */
+      if (!fresh && typeof prev === 'number' && prev === pressed.current && reachableBoxes.includes(prev)) return prev
       /* THE ONE BRANCH THAT IS A SEARCH RE-RANK: a fresh answer moves the walk to the
        * fullest box on its own, with no press behind it (D132). This is the case D313's
        * row-hold below exists for. */
@@ -1992,7 +2014,7 @@ export function BoxBrowse({
          and a walk that opened on it would never fetch a box. Only a press lands there. */
       return pool.find((candidate) => candidate !== 'deleted') ?? (boxesAnswered ? (pool[0] ?? null) : null)
     })
-  }, [shelves, boxesAnswered, filtered, results, rankedGroups, frozen])
+  }, [shelves, reachableBoxes, boxesAnswered, filtered, results, rankedGroups, frozen])
 
   /* The selection follows the filter. When nothing matches it is left alone.
      A NEW ANSWER LANDS IN THE FULLEST SECTION (D132 amended): the query's answer is drawn by
@@ -2140,6 +2162,7 @@ export function BoxBrowse({
        it), so the rail's own scroll-into-view effect skips this one run. */
     skipRailScroll.current = true
     direct()
+    pressed.current = next
     setShelf(next)
     if (typeof next === 'number') touchBox(next)
     let landingKey: string | undefined
@@ -2149,7 +2172,7 @@ export function BoxBrowse({
       const candidates: SearchCopy[] = []
       for (const group of searchGroups ?? results.groups) {
         for (const copy of group.copies) {
-          if (copyShelf(copy) !== next) continue
+          if (copyShelf(copy) !== next || copy.state === 'moved') continue
           candidates.push(copy)
           if (!copyDeparted(copy)) counts.set(keyOf(copy), (counts.get(keyOf(copy)) ?? 0) + 1)
         }
@@ -2795,7 +2818,7 @@ export function BoxBrowse({
           tone="warn"
           compact
           className="browse-topsold"
-          title={`${topTierLabel}: ${count(topTierCopyCount, 'copy', 'copies')}, all sold`}
+          title={`${topTierLabel}: ${count(topTierCopies.length, 'copy', 'copies')}, ${topTierGone}`}
           action={
             !hideSold || onHideSold === undefined || paneOffersSold ? undefined : (
               <Button size="sm" onClick={onHideSold}>
@@ -2826,7 +2849,9 @@ export function BoxBrowse({
             const record = typeof cell === 'number' ? boxMap.get(cell) : undefined
             const onHand = record ? (record.on_hand ?? record.cards - record.sold - record.retired - record.moved) : null
             const pct = record && record.cards > 0 && onHand !== null ? Math.round((onHand / record.cards) * 100) : 0
-            const matches = matchesByShelf.get(cell) ?? (typeof cell === 'number' ? facetMatchesByBox.get(cell) : undefined)
+            /* Under a search the facet cells count cards the search left out, so only its own tally answers. */
+            const matches = filtered ? matchesByShelf.get(cell) : typeof cell === 'number' ? facetMatchesByBox.get(cell) : undefined
+            const noMatch = goneShelves.has(cell) ? 'None in stock' : 'No match'
             /* The chooser's own unresolved count for this shelf — see `chooserMatchesByShelf`'s
              * own header. `undefined` off the chooser too, so the ordinary "No match" still
              * runs when this genuinely holds none. */
@@ -2876,15 +2901,18 @@ export function BoxBrowse({
                   <span className="browse-boxcell-meta">
                     {/* ONE LABEL FOR "NO MATCH HERE" (UX-261), whether a search or a filter
                         left the box out. A box whose matches Hide sold folded away says so instead
-                        (`goneShelves`). Sorted by value and not searching, the meta is the
+                        (`goneShelves`), the open box too: it stays drawn with nothing in it counted.
+                        Sorted by value and not searching, the meta is the
                         one figure that sort is actually about (D221: `Money`, never a plain
                         string, or this dollar sign sits in the wrong face). */}
                     {!reachable
                       ? pending !== undefined
                         ? `${count(pending, 'match', 'matches')}, ${multiGroup ? 'pick a printing' : 'pick one'}`
-                        : goneShelves.has(cell) ? 'None in stock' : 'No match'
+                        : noMatch
                       : matches !== undefined
                       ? `${count(matches, 'match', 'matches')}`
+                      : (filtered || facetActive) && typeof cell === 'number'
+                      ? noMatch
                       : record && sort.key === 'value' && typeof cell === 'number'
                         ? valueByBox === null
                           ? valueFailure === null ? 'Reading value' : 'Value not read'
@@ -3369,17 +3397,12 @@ export function BoxBrowse({
                       focusOnMount={pickerAsked === query}
                       onPick={(index) => setChosenVariant({ query, index })}
                     />
-                  ) : awaitingRows ? null /* THE SAME FALSE CLAIM, A SECOND PLACE (the review
-                      that caught PR #404's regression): a press or a walk-to can land
-                      `selectedRow` on null while the shelf it moved to is still fetching, and
-                      "Nothing in box N yet" is exactly as false here as it was in the list
-                      above — the box the header already names can hold cards this panel has
-                      not seen yet. Nothing is drawn until the shelf answers UNLESS `held`
-                      already has a previous row to stand on, in which case `panelRow` is
-                      already non-null and this branch does not run at all (owner's ruling,
-                      2026-09-19: dimmed, not blank — see `dimPanel` above). This branch is
-                      left for the one case `held` cannot cover: the very first box a session
-                      opens, where there is no previous row to dim. */ : hidesGone ? (
+                  ) : awaitingRows ? (
+                    /* NOTHING IS SAID OF A BOX THAT HAS NOT ANSWERED: it can hold cards this panel has not seen. A
+                       previous row stands dimmed instead (`dimPanel`), so this is left for the case with none: a first
+                       box, or one opened from an answer with no match. A failed read is said above. */
+                    failure === null ? <Loading shape="cards" rows={1} label="Reading the card" /> : null
+                  ) : hidesGone ? (
                     /* ONE RULE FOR A SEARCH AND A FILTER: Hide sold folded every match away, which is not "no match". */
                     <EmptyState
                       icon={filtered ? 'search' : 'filter'}
@@ -3632,7 +3655,8 @@ export function BoxBrowse({
           record={managedBox}
           cards={heldManage?.cards ?? manageCards}
           boxes={boxRecords}
-          listings={listings}
+          /* The box before's listings say nothing of this one while its read is on its way. */
+          listings={rowsShelf === managedBox.box ? listings : NO_LISTINGS}
           open={manage}
           onClose={shutManage}
           onMoved={onCardsMoved}
@@ -3641,6 +3665,7 @@ export function BoxBrowse({
             setHeldManage(null)
             void readBoxes()
           }}
+          boxesFailure={boxesFailure}
           onCardLeft={
             onCardLeft === undefined
               ? undefined

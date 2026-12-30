@@ -72,7 +72,7 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
   - Decisions: `D3`, `D35`, `D29`, `D23`, `D4`, `D9`
   - Tested by: `harness/tests/t4_variant_ladder.py`
 - `pipeline/selection.py` — WHICH CARDS A PRESS IS OVER — one object, read by thewire and the CLI alike, and the drawer is a TERM in it rather than the unit of work.
-  - Decisions: `D145`, `D180`, `D10`, `D58`, `D294`, `D21`, `D22`, `D33`, `D36`, `D39`, `D43`, `D56`, `D65`, `D76`, `D172`, `D174`
+  - Decisions: `D145`, `D180`, `D10`, `D58`, `D294`, `D21`, `D22`, `D33`, `D36`, `D39`, `D43`, `D56`, `D65`, `D76`, `D172`, `D174`, `D259`
   - Tested by: `harness/tests/t7/cli_identify.py`, `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/read_budget.py`
 - `pipeline/sendguard.py` — THE DOUBLE-SEND GUARD. After a send, live at TCGplayer plus Add to Quantity may never pass the copies on hand, per SKU. It also says which of a SKU's copies are on hand (D147).
   - Decisions: `D7`, `D59`, `D87`, `D100`, `D273`
