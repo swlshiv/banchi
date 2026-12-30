@@ -5189,10 +5189,11 @@ def _master_take_off(box: int, index: int, card, leaving: Optional[int] = None) 
     inventory = snapshot.inventory
     as_of = str(runs.describe_source(path)["mtime"])
     down = snapshot.stood_down()
-    stay = len(inventory.copies_backing(sku, down))
+    on_hand = len(inventory.copies_backing(sku, down))
     if leaving is not None:
-        stay -= leaving - (card.key in down) + snapshot.ledger.open_quantity(sku)
-    size = min(held, held - stay - cmd_emit._sold_since(inventory, sku, as_of))
+        # What stays for sale once the cards have left, less what open orders hold.
+        on_hand -= leaving - (card.key in down) + snapshot.ledger.open_quantity(sku)
+    size = min(held, held - on_hand - cmd_emit._sold_since(inventory, sku, as_of))
     if size <= 0:
         if leaving is not None:
             return {"take_off": _room_take(TAKE_MATCHES, sku)}
