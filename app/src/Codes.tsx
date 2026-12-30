@@ -953,7 +953,7 @@ export function Codes() {
                 <ul className="codes-dups bn-anim-in">
                   {ledger.duplicates.map((e) => {
                     const shown = revealAll || revealed.has(e.code)
-                    const positions = [{ box: e.box, index: e.index }, ...e.duplicate_positions]
+                    const positions = [{ box: e.box, index: e.index, place: e.place }, ...e.duplicate_positions]
                     return (
                       <li key={e.code} className="codes-dup">
                         <button
@@ -986,7 +986,7 @@ export function Codes() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="codes-dup-link"
-                                aria-label={`Open the Photograph at ${boxName(p.box, boxes)}, Slot ${p.index}`}
+                                aria-label={`Open the Photograph at ${p.place ?? boxName(p.box, boxes)}`}
                               >
                                 <Icon name="image" size={13} />
                                 <span>{boxName(p.box, boxes)}</span>
@@ -1371,7 +1371,7 @@ export function Codes() {
                                       target="_blank"
                                       rel="noreferrer"
                                       className="codes-photo-link"
-                                      aria-label={`Open the Photograph at ${boxName(e.box, boxes)}, Slot ${e.index}`}
+                                      aria-label={`Open the Photograph at ${e.place ?? boxName(e.box, boxes)}`}
                                     >
                                       <Icon name="image" size={15} />
                                       <span className="codes-photo-word">Photograph</span>
