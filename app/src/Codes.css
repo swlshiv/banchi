@@ -383,7 +383,7 @@
 @media (max-width: 767px) { .codes-filterbar { padding-inline: calc(var(--bn-4) + var(--bn-3)); } }
 /* one width for Reveal Codes and Hide Codes, so the press moves nothing beside it. The selector
    has to outrank the kit's thumb floor, which sets every button's min-width on a touch screen. */
-.codes-filterbar button.codes-reveal { min-width: 10rem; }
+.codes-reveal { min-width: 10rem; }
 
 .codes-table-wrap { overflow-x: auto; }
 .codes-table { min-width: 0; }
