@@ -1383,6 +1383,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 
 /* "Go to Shipping" under the rows takes the width of the column, on a phone too. */
 .orders-walk-ship { display: flex; flex-direction: column; }
+.orders-walk-ship.is-held { visibility: hidden; }
 
 /* The spares fold under the pane's copy rows: a quiet press; opened, they are more rows in the same list. */
 .orders-walk-spares { margin-top: var(--bn-2); }

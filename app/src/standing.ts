@@ -230,7 +230,8 @@ export function emptySendTitle(empty: EmptySend): string {
     said.push(`${cut} priced ${cut === 1 ? 'card is' : 'cards are'} under the floor, and this send lists only the cards above it.`)
   }
   if (live > 0) {
-    const names = empty.live_names.slice(0, 5).join(', ') + (empty.live_names.length > 5 ? ` and ${empty.live_names.length - 5} more` : '')
+    /* A card's name may hold a comma, so semicolons set the names apart, as the server's `_named_cards` does. */
+    const names = empty.live_names.slice(0, 5).join('; ') + (empty.live_names.length > 5 ? `; and ${empty.live_names.length - 5} more` : '')
     said.push(`TCGplayer already had every copy of ${live} ${live === 1 ? 'card' : 'cards'}${names ? ` (${names})` : ''}.`)
   }
   if (capped > 0) {
@@ -343,7 +344,7 @@ function rankOf(input: StandingInput): Standing | null {
   const open = orders === null ? null : orders.orders.filter((o) => o.open)
   const toPull = open === null ? null : openCopiesOwed(open)
   /* `resolution.orders` is a SUBSET of `orders` keyed on the ledger's own `open_keys`
-     (`server/capture_server.py:do_orders`, D63 amended) — a Canceled or already-shipped
+     (`server/capture_server.py:do_orders`, D63 amended) — a Canceled or completed
      order is excluded from it before this ever runs. This still joins by KEY against `open`
      rather than trusting that shape blind: `open` is the one field this module is allowed to
      read (D91 — no status vocabulary in `app/`), so a resolution row is counted only where

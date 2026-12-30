@@ -348,15 +348,14 @@ const BOXES = {
   ],
 }
 
-/** `GET /boxes/<box>/listings` (D34). Deliberately a SHARED case: `8937370` gives up 2 of its
- *  5 staged copies — the budget is this box's copies — and keeps 3 that box 7 holds, so the
- *  plan's `frees_box` is false. That is the state the panel has to say out loud BEFORE the
- *  press, and the fixture is built to exercise it rather than the easy case. */
+/** `GET /boxes/<box>/listings` (D34). `8937370` gives up 2 of its 5 staged copies and keeps the 3
+ *  that box 7 backs. `8937371` has more live at TCGplayer than other boxes hold, so it gives up
+ *  nothing and stays held: `frees_box` is false, and the panel says so before the press. */
 const PLAN = {
   box: 2,
-  skus: 2,
+  skus: 3,
   releases: { staged: 3 },
-  still_held: ['8937370'],
+  still_held: ['8937371'],
   also_in_boxes: [7],
   frees_box: false,
   listings: [
@@ -377,10 +376,35 @@ const PLAN = {
       before: { staged: 5 },
       releases: { staged: 2 },
       after: { staged: 3 },
-      still_held: true,
+      still_held: false,
       also_in_boxes: [{ box: 7, copies: 3 }],
     },
+    {
+      sku: '8937371',
+      condition: 'Near Mint',
+      copies_here: 1,
+      before: { live: 4 },
+      releases: {},
+      after: { live: 4 },
+      still_held: true,
+      also_in_boxes: [],
+      live_observed_at: '2026-08-20T12:00:00+00:00',
+    },
   ],
+}
+
+/** The same box with that live listing alone: no listing gives anything. */
+const ALL_HELD_PLAN = { ...PLAN, skus: 1, releases: {}, also_in_boxes: [], listings: [PLAN.listings[2]!] }
+
+/** A box that only counts not yet live hold: one release frees it, past the copies it holds itself. */
+const ALL_FREED_PLAN = {
+  ...PLAN,
+  skus: 1,
+  releases: { staged: 10 },
+  still_held: [],
+  also_in_boxes: [],
+  frees_box: true,
+  listings: [{ ...PLAN.listings[0]!, copies_here: 3, before: { staged: 10 }, releases: { staged: 10 } }],
 }
 
 /* THE RUN THAT HAS A PRICING TABLE, and the table it has. Named constants because the stub in
@@ -1066,9 +1090,9 @@ async function open(
         box: 2,
         released: 2,
         listings: PLAN.listings,
-        skus: ['8937200', '8937370'],
+        skus: ['8937200', '8937370', '8937371'],
         given_up: { staged: 3 },
-        still_held: ['8937370'],
+        still_held: ['8937371'],
         frees_box: false,
         also_in_boxes: [7],
         listings_after: { staged: 3 },
@@ -1663,6 +1687,16 @@ test('the Wanted pill links to the order that named this copy, not the hub\'s de
   await expect(pill.locator('.wanted-more'), 'the mark does not count the second buyer').toHaveText('+1')
   await expect(pill, 'the title does not name every buyer').toHaveAttribute('title', `${TWO_BUYERS_SAID} You can still sell it here.`)
   await expect(page.locator('.bn-notice', { hasText: /order/i }), 'a good orders read says it failed').toHaveCount(0)
+})
+
+test('the Wanted pill names a live order before an older one that shipped and is still open', async ({ page }) => {
+  const [newer, older] = owedByTwo('8937370')
+  await open(page, BOXES, STORE, () => PRICING, SALE, { owed: [newer!, { ...older!, status: 'Shipped - In Transit' }] })
+
+  const pill = page.locator('.card-locations-owner .card-locations-claim').first()
+  await expect(pill.locator('.wanted-more'), 'control: both orders want the card').toHaveText('+1')
+  await expect.soft(pill, 'the mark does not link to the live order').toHaveAttribute('href', '#/orders?order=tcgplayer%3A90202')
+  await expect.soft(pill, 'the mark does not name the buyer of the live order').toContainText('Newer Buyer')
 })
 
 test('a walk row for an owed card names who waits', async ({ page }) => {
@@ -5678,7 +5712,331 @@ test('a box with no listing hold is offered no release at all', async ({ page })
   await expect(page.getByRole('button', { name: /Release the listing hold/ })).toHaveCount(0)
 })
 
+/** Words for what frees a live listing, and for the day TCGplayer was read (`PLAN`'s 8937371). */
+const CHECK_LIVE = /Check What Is Live/i
+const A_MOVE = /\bmov(e|ing)\b/i
+const READ_DAY = /\bAug(ust)? 20\b|\b20 Aug|\d+ (days?|months?)\b/i
+const NAMES_THE_HELD = /marked Held below/
+/** Match the store exists only once the live listings were fetched, so the fetch is named first. */
+const FETCH_THEN_MATCH = /press Fetch your live listings.*press Match the store/
+/** The press names how many copies it gives up, so its number follows each plan. */
+const RELEASE_PRESS = /^Release \d+ cop(y|ies) TCGplayer does not hold$/
+
+/** Each listing line says its state, and the held one stands first and the one that needs nothing last. */
+async function expectRowStates(within: Locator, where: string, gives: 'To Release' | 'Released') {
+  const lines = within.locator('.boxops-line')
+  await expect.soft(lines, `${where} does not list the held listing first`).toContainText([/8937371/, /8937200/, /8937370/, /8937999/])
+  for (const [sku, state] of [['8937371', 'Held'], ['8937200', gives], ['8937370', gives], ['8937999', 'Needs Nothing']] as const)
+    await expect.soft(lines.filter({ hasText: sku }).locator('.bn-pill'), `${where} does not mark ${sku} ${state}`).toHaveText(state)
+}
+
+/** A line that wraps still reads as one line: its parts sit closer than two lines do, its pill holds no more room than
+ *  the longest words it can say, and no wrapped fact starts with a dot. */
+async function expectRowLayout(within: Locator, where: string) {
+  const seen = await within.locator('.boxops-line').evaluateAll((rows) => {
+    const box = (el: Element) => el.getBoundingClientRect()
+    const dot = (el: Element, at: '::before' | '::after') => getComputedStyle(el, at).content.includes('·')
+    const longest = rows.map((row) => row.querySelector('.bn-pill')!).find((pill) => pill.textContent === 'Needs Nothing')!
+    const out = { wrappedAges: 0, wrappedFacts: 0, dots: 0, loose: [] as string[], wide: [] as string[], dotFirst: [] as string[] }
+    rows.forEach((row, i) => {
+      const [text, age] = Array.from(row.children)
+      const next = rows[i + 1]
+      if (age !== undefined && next !== undefined && box(age).top >= box(text!).bottom - 1) {
+        out.wrappedAges += 1
+        const inside = box(age).top - box(text!).bottom
+        const between = box(next).top - box(row).bottom
+        if (inside >= between) out.loose.push(`${inside}px inside its line, ${between}px to the next`)
+      }
+      const room = box(row.querySelector('.bn-pill-room')!).width
+      if (room > box(longest).width + 1) out.wide.push(`${room}px held, ${box(longest).width}px needed`)
+      const facts = Array.from(text!.lastElementChild!.children)
+      out.dots += facts.filter((fact) => dot(fact, '::before') || dot(fact, '::after')).length
+      /* Where a line breaks depends on its width, so every narrower width is tried: one of them breaks before each fact. */
+      const line = text as HTMLElement
+      for (let max = Math.ceil(box(line).width); max >= 160; max -= 4) {
+        line.style.maxWidth = `${max}px`
+        facts.forEach((fact, n) => {
+          if (n === 0 || fact.getClientRects()[0]!.top < Array.from(facts[n - 1]!.getClientRects()).at(-1)!.bottom - 1) return
+          out.wrappedFacts += 1
+          if (dot(fact, '::before')) out.dotFirst.push(`${fact.textContent} at ${max}px`)
+        })
+      }
+      line.style.maxWidth = ''
+    })
+    return out
+  })
+  expect(seen.wrappedAges, `control: no reading date of ${where} wraps`).toBeGreaterThan(0)
+  expect(seen.wrappedFacts, `control: no fact of ${where} wraps`).toBeGreaterThan(0)
+  expect(seen.dots, `control: the facts of ${where} draw no dot`).toBeGreaterThan(0)
+  expect.soft(seen.loose, `a wrapped date of ${where} stands no nearer its own line than the next`).toEqual([])
+  expect.soft(seen.wide, `a state pill of ${where} holds more room than its longest words`).toEqual([])
+  expect.soft(seen.dotFirst, `a line of ${where} starts with a dot`).toEqual([])
+}
+
+/** Narrows `frame` a few px at a time. A phrase stands on one line at every width where `room` (inside `frame`, or
+ *  `frame` itself) is wide enough to hold it. */
+async function expectPhrasesWhole(frame: Locator, room: string | null, phrases: readonly string[], where: string) {
+  const seen = await frame.evaluate(
+    (node, { room, phrases }) => {
+      const host = node as HTMLElement
+      const space = room === null ? host : host.querySelector<HTMLElement>(room)!
+      const texts: Text[] = []
+      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) texts.push(walker.currentNode as Text)
+      /* A no-break space reads as a space, one character for one, so the offsets hold. */
+      const all = texts.map((text) => text.data).join('').replace(/\u00a0/g, ' ')
+      const point = (at: number, end: boolean): [Text, number] => {
+        let left = at
+        for (const text of texts) {
+          if (left < text.length || (end && left === text.length)) return [text, left]
+          left -= text.length
+        }
+        throw new Error(`no text at ${at}`)
+      }
+      const lines = (from: number, to: number) => {
+        const range = document.createRange()
+        range.setStart(...point(from, false))
+        range.setEnd(...point(to, true))
+        const found: DOMRect[] = []
+        for (const rect of Array.from(range.getClientRects()))
+          if (rect.width > 0.5 && !found.some((line) => rect.top < line.bottom - 1 && rect.bottom > line.top + 1)) found.push(rect)
+        return found.length
+      }
+      const wanted = phrases.map((phrase) => {
+        const probe = document.createElement('span')
+        probe.style.cssText = 'position:absolute;white-space:nowrap'
+        probe.textContent = phrase
+        space.append(probe)
+        const width = probe.getBoundingClientRect().width
+        probe.remove()
+        const from = all.indexOf(phrase)
+        return { phrase, width, from, to: from + phrase.length }
+      })
+      const out = { missing: wanted.filter((w) => w.from < 0).map((w) => w.phrase), judged: 0, wrapped: 0, broken: [] as string[] }
+      if (out.missing.length > 0) return out
+      for (let max = Math.ceil(host.getBoundingClientRect().width); max >= 120; max -= 2) {
+        host.style.maxWidth = `${max}px`
+        if (lines(0, all.length) > 1) out.wrapped += 1
+        for (const { phrase, width, from, to } of wanted) {
+          if (space.clientWidth < width + 2) continue
+          out.judged += 1
+          if (lines(from, to) > 1) out.broken.push(`${phrase} at ${max}px`)
+        }
+      }
+      host.style.maxWidth = ''
+      return out
+    },
+    { room, phrases },
+  )
+  expect(seen.missing, `control: ${where} does not hold these words`).toEqual([])
+  expect(seen.judged, `control: ${where} was never wide enough to judge`).toBeGreaterThan(0)
+  expect(seen.wrapped, `control: ${where} never wrapped`).toBeGreaterThan(0)
+  expect.soft(seen.broken.slice(0, 3).join('; '), `a box name of ${where} breaks across two lines`).toBe('')
+}
+
+/** Two more boxes with spaced names, short enough to fit a line whole. */
+const NAMED_BOXES = [
+  { ...HELD_BOXES.boxes[1]!, box: 9, name: 'BOX 2 ROW 4' },
+  { ...HELD_BOXES.boxes[1]!, box: 11, name: 'RED BIN 7' },
+]
+const SHARED_WITH = [{ box: 7, copies: 1 }, { box: 9, copies: 9 }, { box: 11, copies: 2 }]
+/* A name that another follows carries its comma, so the line has to hold that too. */
+const NAMES_AND_COUNTS = ['BOX 2 ROW 4 (9),', 'RED BIN 7 (2)']
+
+/** The names beside the held listing's other boxes, each whole with its count. */
+async function expectNamesWhole(within: Locator, where: string) {
+  const line = within.locator('.boxops-line').filter({ hasText: '8937371' }).locator('.boxops-line-text')
+  await expectPhrasesWhole(line, '.boxops-line-facts', NAMES_AND_COUNTS, where)
+}
+
+for (const width of [1440, 820]) {
+  test(`a listing held for its live copies says what works, before the Release and on its receipt, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    /* A long box name and a held listing shared with it: its facts and its reading date wrap. */
+    const far = { ...HELD_BOXES.boxes[1]!, name: 'ME01 spares on the top shelf by the window' }
+    await open(page, { boxes: [HELD_BOXES.boxes[0]!, far, ...NAMED_BOXES] })
+    /* A listing that neither gives up a copy nor is held, sent first, so the held one has to be moved up. */
+    const idle = { sku: '8937999', condition: 'Near Mint', copies_here: 1, before: { staged: 1 }, releases: {}, after: { staged: 1 }, still_held: false, also_in_boxes: [] }
+    const listings = [idle, ...PLAN.listings.map((row) => (row.still_held ? { ...row, also_in_boxes: SHARED_WITH } : row))]
+    await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: { ...PLAN, skus: 4, listings } }))
+    await page.route(/\/boxes\/\d+\/listings\/release$/, (route) =>
+      route.fulfill({
+        json: { box: 2, released: 2, listings, skus: listings.map((row) => row.sku), given_up: { staged: 3 }, still_held: ['8937371'], frees_box: false, also_in_boxes: [7], listings_after: { staged: 4 } },
+      }),
+    )
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
+    const panel = page.locator('.boxops-confirm')
+    await expect(panel, 'control: the plan is drawn').toContainText('8937371')
+    await expect.soft(panel, 'the plan does not say to check what is live').toContainText(CHECK_LIVE)
+    await expect.soft(panel, 'the plan does not offer the move').toContainText(A_MOVE)
+    await expect.soft(panel, 'the plan does not name the fetch before the match').toContainText(FETCH_THEN_MATCH)
+    await expect.soft(panel, 'the plan does not say when TCGplayer was read').toContainText(READ_DAY)
+    await expect.soft(panel, 'the plan’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
+    await expectRowStates(panel, 'the plan', 'To Release')
+    await expectRowLayout(panel, 'the plan')
+    await expectNamesWhole(panel, 'the plan')
+
+    await panel.getByRole('button', { name: RELEASE_PRESS }).click()
+    const receipt = page.locator('.boxops-receipt')
+    await expect(receipt, 'control: the receipt counts the listings that gave a copy up').toContainText('Released 2 SKUs')
+    await expect.soft(receipt, 'the receipt does not say to check what is live').toContainText(CHECK_LIVE)
+    await expect.soft(receipt, 'the receipt does not offer the move').toContainText(A_MOVE)
+    await expect.soft(receipt, 'the receipt does not name the fetch before the match').toContainText(FETCH_THEN_MATCH)
+    await expect.soft(receipt, 'the receipt does not say what brings the counts back').toContainText(/sending the copies again/i)
+    await expect.soft(receipt, 'the receipt’s notice does not say which listings are held').toContainText(NAMES_THE_HELD)
+    await expectRowStates(receipt, 'the receipt', 'Released')
+    await expectRowLayout(receipt, 'the receipt')
+    await expectNamesWhole(receipt, 'the receipt')
+    await expect.soft(receipt.locator('.bn-notice'), 'a receipt that says the box is still held is not drawn as a warning').toHaveClass(/\bbn-notice-warn\b/)
+  })
+}
+
+test('a Release plan in which no listing gives anything offers no press and says why', async ({ page }) => {
+  await open(page, HELD_BOXES)
+  await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: ALL_HELD_PLAN }))
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
+  const panel = page.locator('.boxops-confirm')
+  await expect(panel, 'control: the plan is drawn').toContainText('8937371')
+  await expect.soft(panel.locator('.bn-btn-danger-solid'), 'a Release that frees nothing can be pressed').toHaveCount(0)
+  await expect(panel, 'nothing says why there is no press').toContainText(CHECK_LIVE)
+})
+
+test('a listing freed past the copies of its box is not put down to a card closed on Review', async ({ page }) => {
+  await open(page, HELD_BOXES)
+  await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: ALL_FREED_PLAN }))
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
+  const panel = page.locator('.boxops-confirm')
+  await expect(panel, 'control: the plan is drawn').toContainText('8937200')
+  await expect(panel).not.toContainText('closed on Review')
+
+  /* The press counts the copies that the plan gives up, not the 3 cards the box lists. The receipt of a Release that
+     freed the box is drawn as done. */
+  const fire = panel.getByRole('button', { name: RELEASE_PRESS })
+  await expect.soft(fire, 'the press does not say how many copies the plan gives up').toHaveText('Release 10 copies TCGplayer does not hold')
+  await page.route(/\/boxes\/\d+\/listings\/release$/, (route) =>
+    route.fulfill({
+      json: { box: 2, released: 1, listings: ALL_FREED_PLAN.listings, skus: ['8937200'], given_up: { staged: 10 }, still_held: [], frees_box: true, also_in_boxes: [], listings_after: {} },
+    }),
+  )
+  await fire.click()
+  await expect(page.locator('.boxops-receipt .bn-notice'), 'control: a Release that freed the box is drawn as done').toHaveClass(/\bbn-notice-ok\b/)
+})
+
+for (const hold of [
+  { what: 'a live listing', plan: ALL_HELD_PLAN, says: A_MOVE, never: /release the hold first/i, steps: FETCH_THEN_MATCH },
+  { what: 'sent counts alone (control)', plan: ALL_FREED_PLAN, says: /release/i, never: /take .*off|Check What Is Live/i, steps: null },
+]) {
+  test(`the Delete notice of a box held by ${hold.what} names only a way that works`, async ({ page }) => {
+    await open(page, HELD_BOXES)
+    await page.route(/\/boxes\/\d+\/listings$/, (route) => route.fulfill({ json: hold.plan }))
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /^Delete$/ }).click()
+    const panel = page.locator('.boxops-confirm')
+    await expect(panel, 'the notice does not name the way').toContainText(hold.says)
+    await expect(panel, 'the notice names a way that does not work').not.toContainText(hold.never)
+    if (hold.steps) await expect(panel, 'the notice does not name the fetch before the match').toContainText(hold.steps)
+  })
+}
+
+test('a Release that was written and never answered still says so on the sheet that stayed open', async ({ page }) => {
+  let written = false
+  const spent = { boxes: HELD_BOXES.boxes.map((record) => ({ ...record, listed: 0 })) }
+  await open(page, () => (written ? spent : HELD_BOXES))
+  await page.route(/\/boxes\/\d+\/listings\/release$/, (route) => {
+    written = true
+    return route.abort('failed')
+  })
+  await openBoxOps(page)
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.getByRole('button', { name: /Release the listing hold/ }).click()
+  await sheet.getByRole('button', { name: RELEASE_PRESS }).click()
+  await expect(sheet.getByRole('button', { name: /Release the listing hold/ }), 'control: the box was read again').toHaveCount(0)
+  await expect(sheet, 'the sheet lost the failure with its Release row').toContainText(/did not confirm/i)
+})
+
+/* The store wrote the Release, the reply was lost, and the live listing keeps the box held. */
+for (const reread of ['answers', 'is held open', 'fails'] as const) {
+  test(`a lost Release that leaves the box held draws no row of the old plan when the read after it ${reread}`, async ({ page }) => {
+    let written = false
+    const left = { boxes: HELD_BOXES.boxes.map((record) => (record.listed === 0 ? record : { ...record, listed: 1 })) }
+    await open(page, () => (written ? left : HELD_BOXES))
+    await page.route(/\/boxes\/\d+\/listings$/, async (route) => {
+      if (!written) return route.fulfill({ json: PLAN })
+      if (reread === 'answers') return route.fulfill({ json: ALL_HELD_PLAN })
+      if (reread === 'fails') return route.fulfill({ status: 500, json: { error: { code: 'store_unavailable', message: 'The store did not answer.' } } })
+      /* held open: never answered */
+    })
+    await page.route(/\/boxes\/\d+\/listings\/release$/, (route) => {
+      written = true
+      return route.abort('failed')
+    })
+    await openBoxOps(page)
+    const sheet = page.locator('.boxops-sheet')
+    const panel = sheet.locator('.boxops-confirm')
+    await sheet.getByRole('button', { name: /Release the listing hold/ }).click()
+    await expect(panel.locator('.boxops-line').filter({ hasText: 'To Release' }), 'control: the plan has rows to release').toHaveCount(2)
+    await panel.getByRole('button', { name: RELEASE_PRESS }).click()
+
+    await expect(panel, 'control: the sheet says the store did not confirm it').toContainText(/did not confirm/i)
+    await expect(sheet.getByRole('button', { name: /Release the listing hold on 1 card/ }), 'control: the box is still held').toBeVisible()
+    await expect.soft(panel.locator('.boxops-line').filter({ hasText: 'To Release' }), 'a row of the old plan still says To Release').toHaveCount(0)
+    await expect.soft(panel.getByRole('button', { name: RELEASE_PRESS }), 'the press is still offered for copies already given up').toHaveCount(0)
+    if (reread === 'fails') await expect.soft(panel, 'nothing says the way on').toContainText('Reload the page')
+    if (reread === 'answers') {
+      await expect.soft(panel.locator('.boxops-line'), 'the sheet does not draw what the store holds now').toHaveText([/Held.*8937371/])
+      await expect.soft(panel, 'nothing says the way on').toContainText('Check Listing-held above')
+      await expectPhrasesWhole(panel.locator('.bn-notice-title').filter({ hasText: /did not confirm/i }), null, ['ME01 commons'], 'the lost-release title')
+    }
+  })
+}
+
 // ----------------------------------------------------------- photo reclamation (D89)
+
+test('a reclaim that another device made first counts again and offers no press', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  let gone = false
+  await page.route(/\/boxes\/\d+\/photos$/, (route) =>
+    gone
+      ? route.fulfill({ json: { box: 2, reclaimable: { cards: 0, bytes: 0, indices: [], cids: [] }, reclaimed: { cards: 2, indices: [3, 7] }, on_hand_photos: 3 } })
+      : route.fallback(),
+  )
+  const said = 'ME01 commons holds no sold card with a photograph still on disk, and 2 were reclaimed already. Only sold cards give up their photographs. Retired cards keep theirs, and cards on hand need theirs for the pull preview.'
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) => {
+    gone = true
+    return route.fulfill({ status: 409, json: { error: { code: 'nothing_to_reclaim', message: said } } })
+  })
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: 'Delete 2 photographs from ME01 commons permanently' }).click()
+
+  const panel = page.locator('.boxops-confirm')
+  await expect(panel, 'the count was not read again').toContainText('Nothing to reclaim')
+  await expect(panel.getByRole('button', { name: /permanently$/ }), 'the press stays under the refusal').toHaveCount(0)
+  await expect(panel.locator('.boxops-confirm-text'), 'nothing is counted below').not.toContainText('counted below')
+  await expect.soft(panel.locator('.bn-notice'), 'the refusal and the count read again are not one notice').toHaveCount(1)
+  await expect.soft(panel.getByText(said).filter({ visible: true }), 'the server’s sentence stands as plain text').toHaveCount(0)
+  const disclosure = panel.getByText('What the server said')
+  await expect(disclosure, 'the server’s sentence has no disclosure').toHaveCount(1)
+  await disclosure.click()
+  await expect(panel.getByText(said), 'the disclosure does not hold the server’s sentence').toBeVisible()
+})
+
+test('a reclaim that deleted no photograph says so, and keeps no digest claim', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) =>
+    route.fulfill({ json: { box: 2, reclaimed: 0, bytes: 0, keys: [], already_reclaimed: 0, unreadable: ['2/3', '2/7'], left_sold_since: 0 } }),
+  )
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: /^Delete 2 photographs/ }).click()
+  const receipt = page.locator('.boxops-receipt')
+  await expect(receipt, 'control: the receipt says why they were kept').toContainText('could not be read')
+  await expect(receipt).toContainText(/nothing was deleted|no photographs? (was|were) deleted/i)
+  await expect(receipt).not.toContainText(/digest|Reclaimed 0/)
+})
 
 test('a box that has sold nothing is offered no photo reclaim at all', async ({ page }) => {
   await open(page, { boxes: [{ ...BOXES.boxes[0], sold: 0 }] })
@@ -5775,6 +6133,7 @@ test('a reclaim that stops partway says photographs may be gone, and counts agai
   )
   await expect(panel, 'the count from before the reclaim still stands').not.toContainText('2 photographs, 3.4 MB, would go')
   await expect(panel).toContainText('1 photograph,')
+  await expect(panel.locator('.boxops-confirm-text'), 'one photograph is counted').not.toContainText(/\bphotographs\b/)
 })
 
 test('a reclaim that had to keep a photograph it could not read says so', async ({ page }) => {
@@ -5807,6 +6166,7 @@ test('a reclaim says how many photographs it kept because their cards sold after
   await expect(receipt, 'the receipt does not say that three photographs were kept').toContainText(
     /\b(3|three) (more )?(photographs?|photos?|cards?)\b[^.]*sold (after|since)/i,
   )
+  await expect(receipt, 'there is no Close that is not the sheet’s').toContainText(/close this sheet/i)
 })
 
 test('a reclaimed photograph is drawn as reclaimed, not as a photo the store lost', async ({
@@ -6275,7 +6635,7 @@ test('the control that releases does not exist until the free plan has answered'
      same reason: a disabled button is one attribute away from pressable, and that attribute
      is what a later refactor drops without noticing. */
   await expect(
-    page.getByRole('button', { name: 'TCGplayer holds none of these — release' }),
+    page.getByRole('button', { name: RELEASE_PRESS }),
   ).toHaveCount(0)
   expect(wire.filter((sent) => sent.path.endsWith('/listings/release'))).toHaveLength(0)
 })
@@ -6288,12 +6648,11 @@ test('the plan names what each SKU gives up, what it keeps, and which box holds 
   await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
 
   const panel = page.locator('.boxops-confirm')
-  await expect(panel).toContainText("you've checked TCGplayer and it holds none of them")
+  await expect(panel).toContainText(/check(ed)? TCGplayer/i)
 
-  /* THE BUDGET, VISIBLE. The owner's ruling of 2026-08-24: each SKU gives up at most the
-     copies this box holds, so a release reached from box 2 can never give up what only box
-     7's copies could account for. The line says both halves. */
-  await expect(panel).toContainText('8937370 2 staged keeps 3 staged also ME01 spares (3)')
+  /* A release from box 2 never gives up what box 7's copies back. The line says both halves, with each stage in the
+     words of the screen. */
+  await expect(panel).toContainText('8937370 2 waiting to go live keeps 3 waiting to go live also ME01 spares (3)')
 
   /* AND THE OUTCOME A PERSON WOULD OTHERWISE READ AS A BUG. A shared SKU leaves a remainder,
      a remainder keeps the card listing-held, so the box stays refused after a release that
@@ -6306,7 +6665,7 @@ test('the release sends confirm, and only after the plan is on screen', async ({
   await openBoxOps(page)
   await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
 
-  const fire = page.getByRole('button', { name: 'TCGplayer holds none of these — release' })
+  const fire = page.getByRole('button', { name: RELEASE_PRESS })
   await expect(fire).toBeVisible()
   /* The free read landed first, and it is a GET: the plan and the write are two routes. */
   const read = wire.find((sent) => sent.path === '/boxes/2/listings')
@@ -6329,7 +6688,7 @@ test('the receipt repeats that the box is still held rather than implying succes
   await open(page, HELD_BOXES)
   await openBoxOps(page)
   await page.getByRole('button', { name: /Release the listing hold on 3 cards/ }).click()
-  await page.getByRole('button', { name: 'TCGplayer holds none of these — release' }).click()
+  await page.getByRole('button', { name: RELEASE_PRESS }).click()
 
   const receipt = page.locator('.boxops-receipt')
   /* BY NAME, NEVER BY NUMBER (D259), and the stage in words (D196). */
@@ -7998,7 +8357,7 @@ const STOCKED = { boxes: AIMED.boxes.map((record) => (record.box === 2 ? { ...re
 const DANGER = {
   Release: {
     row: /^Release the listing hold/,
-    fire: 'TCGplayer holds none of these — release',
+    fire: RELEASE_PRESS,
     url: /\/boxes\/2\/listings\/release$/,
     running: 'Releasing…',
     receipt: /Released 2 SKUs in ME01 commons/,
@@ -8067,7 +8426,7 @@ for (const late of [
     press: (page: Page) => pressDanger(page, 'Release'),
     url: DANGER.Release.url,
     answer: 'lost',
-    said: ['The store did not confirm the Release of ME01 commons', 'Open Manage on that box and check its Listing-held count.'],
+    said: ['The store did not confirm the Release of ME01 commons', /Open Manage on that box/],
     /* The server wrote it before the answer was lost, so the box now reads listed 0 and draws no Release row. */
     wrote: true,
   },
@@ -8078,7 +8437,7 @@ for (const late of [
     url: DANGER.Delete.url,
     answer: 'lost',
     /* The Delete may have taken the box, so the person is not sent to open it. */
-    said: ['The store did not confirm the Delete of ME01 commons', 'If that box is still there, press Delete on it again.'],
+    said: ['The store did not confirm the Delete of ME01 commons', 'Look in the list of boxes.', 'If that box is still there, press Delete on it again.'],
   },
   {
     what: 'a Delete',
@@ -8086,8 +8445,8 @@ for (const late of [
     press: (page: Page) => pressDanger(page, 'Delete'),
     url: DANGER.Delete.url,
     answer: 'refused',
-    /* The wait comes first, and Release keeps its condition. */
-    said: ['ME01 commons was not changed', /once the listings clear.*If you have checked that TCGplayer holds none of them, open Release/],
+    /* A Delete was not made, and a move frees the box whatever holds it. */
+    said: ['ME01 commons was not deleted', /\bmov(e|ing)\b/i],
     refusal: { code: 'box_not_empty_of_commitments', message: 'Box 2 holds listed cards: SKU 8937373, SKU 8937370.' },
   },
 ] as const) {
@@ -8116,6 +8475,22 @@ for (const late of [
 
     for (const words of late.said) await expect(toastSaying(page, words), 'no toast says what became of the write').toBeVisible()
     if ('wrote' in late) {
+      /* At 1440 a name of a figure on the sheet stands on one line. */
+      await setViewport(page, { width: 1440, height: 900 })
+      const lines = await toastSaying(page, late.said[0]).evaluate((node) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+        const found: number[] = []
+        for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+          const at = text.textContent?.indexOf('Listing-held') ?? -1
+          if (at < 0) continue
+          const range = document.createRange()
+          range.setStart(text, at)
+          range.setEnd(text, at + 'Listing-held'.length)
+          found.push(new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size)
+        }
+        return found
+      })
+      expect.soft(lines.filter((count) => count > 1), '"Listing-held" is split over two lines').toEqual([])
       /* What the toast sends the person to is there on a box that reads listed 0. */
       await openBoxOps(page)
       const figure = sheet.locator('.bn-set-census-cell', { hasText: 'Listing-held' }).locator('dd')
@@ -8126,6 +8501,9 @@ for (const late of [
     if (listed === undefined) return
     /* The server's sentence lists cards and SKUs, so it waits behind its own press. */
     const told = toastSaying(page, late.said[0])
+    /* Release keeps its condition: it is never named with no check of TCGplayer. */
+    const shown = await told.innerText()
+    expect(!/\bRelease\b/.test(shown) || /check/i.test(shown), 'Release is named with no condition').toBe(true)
     await expect(told.getByText(listed.message), 'the toast reads out the server’s list').toBeHidden()
     /* The press opens the words and takes no focus from the control of the sheet that holds it. */
     await openBoxOps(page)
@@ -8240,7 +8618,10 @@ const RECEIPT_WRITES = [
 /* A WRITE THAT LANDS AFTER ITS SHEET CLOSED leaves its receipt for the next opening of that box, and of no other. */
 for (const landed of RECEIPT_WRITES) {
   test(`${landed.what} answered after its sheet closed shows its receipt when that box is opened again`, async ({ page }) => {
-    await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    /* A Move the server wrote counts one more card moved out of box 2 in every later read. */
+    let moved = 0
+    const boxes = () => ({ boxes: STOCKED.boxes.map((record) => (record.box === 2 ? { ...record, moved: record.moved + moved } : record)) })
+    await open(page, boxes, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
     let held = false
     let release = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
@@ -8248,6 +8629,7 @@ for (const landed of RECEIPT_WRITES) {
       if (route.request().method() !== landed.method) return route.fallback()
       held = true
       await gate
+      if (landed.what === 'a Move') moved = 1
       await landed.answer(route)
     })
     await landed.press(page)
@@ -8266,9 +8648,29 @@ for (const landed of RECEIPT_WRITES) {
     await expect(sheet).toHaveCount(0)
 
     await goToBox(page, 'ME01 commons')
+    /* A Move's receipt is not to be seen before the box is read again, so that read is held on the first opening. */
+    let readBoxes = () => {}
+    if (landed.what === 'a Move') {
+      const read = new Promise<void>((resolve) => (readBoxes = resolve))
+      let asked = false
+      await page.route(/\/boxes(\?.*)?$/, async (route) => {
+        asked = true
+        await read
+        await route.fallback()
+      })
+      await page.getByRole('button', { name: 'Manage' }).click()
+      await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
+      await expect.soft.poll(() => asked, { message: 'opening Manage did not read the boxes again' }).toBe(true)
+      await expect.soft(sheet.getByText(landed.receipt), 'the receipt is seen before the box was read again').toBeHidden()
+      /* Closed before the read lands, the receipt was never seen, so it goes on waiting. */
+      await sheet.getByRole('button', { name: 'Close' }).click()
+      await expect(sheet).toHaveCount(0)
+      readBoxes()
+    }
     await page.getByRole('button', { name: 'Manage' }).click()
     await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
     await expect(sheet, 'the receipt of the write is lost with the sheet that sent it').toContainText(landed.receipt)
+    if (landed.what === 'a Move') await expect(sheet.getByText(landed.receipt), 'the receipt stays unseen after the read landed').toBeVisible()
 
     await sheet.getByRole('button', { name: 'Close' }).click()
     await goToBox(page, 'ME01 spares')
@@ -8276,6 +8678,83 @@ for (const landed of RECEIPT_WRITES) {
     await expect(sheet, 'this box is shown the receipt of another').not.toContainText(landed.receipt)
   })
 }
+
+const READ_FAILS = 'on another device and the read fails'
+
+for (const undo of ['in this window', 'on another device', 'on another device with no other read', READ_FAILS] as const) {
+  /* A read that fails shows nothing new, so the receipt is shown as it stands. */
+  test(`a Move undone ${undo} before its box is opened again ${undo === READ_FAILS ? 'keeps its receipt' : 'leaves no receipt there'}`, async ({ page }) => {
+    let moved = 0
+    const boxes = () => ({ boxes: STOCKED.boxes.map((record) => (record.box === 2 ? { ...record, moved } : record)) })
+    await open(page, boxes, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    /* The answer first: `holdWrite` is registered after it, holds the request and then falls back to it. */
+    await page.route(/\/inventory\/2\/move$/, (route) =>
+      route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } }),
+    )
+    const write = await holdWrite(page, /\/inventory\/2\/move$/, () => true)
+    await readyAMove(page)
+    const sheet = page.locator('.boxops-sheet')
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click()
+    await expect.poll(() => write.sent.length, { message: 'the move never went out' }).toBe(1)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+    const answered = page.waitForResponse((response) => /\/inventory\/2\/move$/.test(response.url()))
+    /* The screen reads the boxes once the Move lands, and holds that read: one card moved. */
+    const landedRead = page.waitForResponse((response) => /\/boxes(\?|$)/.test(response.url()))
+    moved = 1
+    write.release()
+    await answered
+    await landedRead
+    await afterPaint(page)
+
+    /* The Undo takes the card back, so the next read counts none moved. */
+    moved = 0
+    if (undo === 'in this window') {
+      await undoAMoveFromARefusedDelete(page, { box: 2, index: 1, cid: 'moved:one' })
+      await page.getByRole('button', { name: 'Cancel' }).click()
+    } else if (undo === 'on another device') {
+      /* No write of this window's says it: leaving and coming back reads the boxes again. */
+      await leaveWalk(page, 'another screen')
+      const reread = page.waitForResponse((response) => /\/boxes(\?|$)/.test(response.url()))
+      await page.evaluate(() => (window.location.hash = '#/inventory?box=2'))
+      await reread
+    }
+    let failed = 0
+    if (undo === READ_FAILS) {
+      await page.route(/\/boxes(\?.*)?$/, (route) => {
+        failed += 1
+        return route.fulfill({ status: 500, json: { error: { code: 'store_error', message: 'The boxes could not be read.' } } })
+      })
+    }
+    await manageAtTheFront(page, 'ME01 commons')
+    if (undo === READ_FAILS) {
+      await expect.poll(() => failed, { message: 'control: opening Manage did not read the boxes again' }).toBeGreaterThan(0)
+      await expect(sheet.getByText(/Moved 1 card from ME01 commons/), 'the Move receipt is lost with the read that failed').toBeVisible()
+      return
+    }
+    /* With no other read, opening Manage is what has to read the undone count. */
+    await expect.soft(censusValue(page, 'Moved'), 'the Moved figure is not the one the store holds now').toHaveText('0')
+    await expect(sheet, 'the sheet says cards were moved after the Move was undone').not.toContainText(/Moved \d/)
+  })
+}
+
+test('the age of the listing figures is not the box before’s while the next read is on its way', async ({ page }) => {
+  const listed = { boxes: STOCKED.boxes.map((record) => ({ ...record, listed: 3 })) }
+  const old = { sku: '8937370', condition: 'Near Mint', pushed: 0, staged: 0, live: 3, at: '2026-08-01T12:00:00+00:00', staged_at: null, live_as_of: '2026-08-01T12:00:00+00:00', sold_here: 0, sold_here_at: null }
+  await open(page, listed, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2', listings: { [old.sku]: old } })
+  /* On its way: box 7's read is never answered. */
+  await page.route(/\/inventory\/7$/, () => {})
+  await openBoxOps(page)
+  const sheet = page.locator('.boxops-sheet')
+  await expect(sheet.locator('.boxops-readbound'), 'control: box 2 says the age of its own figures').toBeVisible()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toHaveCount(0)
+
+  await goToBox(page, 'ME01 spares')
+  await openBoxOps(page)
+  await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 spares')
+  await expect(sheet.locator('.boxops-readbound'), 'the age of box 2’s figures stands on box 7').toHaveCount(0)
+})
 
 /* A RECEIPT DRAWN ON AN OPEN SHEET GOES WITH THAT OPENING: an Undo or a later move can make it false after it. */
 for (const landed of RECEIPT_WRITES.filter((write) => write.what === 'a Move' || write.what === 'a Claims write')) {

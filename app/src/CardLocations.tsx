@@ -69,7 +69,7 @@ export function ReadingAge({ at, className }: { readonly at?: string | null; rea
 /** The open orders could not be read: why, the press that reads them again, and whether it is out. */
 export type OrdersUnread = { readonly failure: Failure; readonly busy: boolean; readonly onRetry: () => void }
 
-/** Who waits for a card: the oldest order's buyer, or its number in mono where it names none, and how many
+/** Who waits for a card: the buyer of the claim's first order (`claimsBySku`), or its number in mono where it names none, and how many
  *  other buyers wait. The "+1" is its own part, so a cut name never hides it. */
 export function WantedWho({ claim, className }: { readonly claim: CopyClaim; readonly className?: string }) {
   return (
