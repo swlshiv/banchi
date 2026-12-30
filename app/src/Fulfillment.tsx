@@ -1011,13 +1011,21 @@ function clearToRead(box: { top: number; bottom: number; left: number; right: nu
 /** The gap this screen keeps between two things a finger presses. */
 const TARGET_GAP = 12
 
-/** A Pull can leave the button it brings below the window or behind the receipt sheet, and a failed sale's receipt can
- *  cover the button its words tell him to press. The page scrolls until that button is in the window and clear of what
- *  floats over it, and never so that it takes the spot of the Pull just pressed (`pull`): a second tap there would sell
- *  the card. Where the only clear spot is under the pinned bar, the page stays. With no Pull, a button that starts below
- *  the window is one he has scrolled away from, and the page stays too. */
+/** The press a copy's sale cell draws now: Mark it sold, Try Again or Pull. */
+function pressOf(cell: Element | null): Element | null {
+  return cell?.querySelector('.ff-step2 button, .ff-sale-wait button, .ff-step') ?? null
+}
+
+/** Where the Pull of each sale cell was pressed. A later scroll keeps its button off that spot. */
+const pulledFrom = new WeakMap<Element, DOMRect>()
+
+/** A Pull can leave the button it brings below the window or behind the receipt sheet, and the sheet or the stale notice
+ *  can cover the button a failed sale's words tell him to press. The page scrolls until that button is in the window and
+ *  clear of what floats over it, and never so that it takes the spot of the Pull pressed (`pull`): a second tap there
+ *  would sell the card. Where the only clear spot is under the pinned bar, the page stays. With no Pull, a button that
+ *  starts below the window is one he has scrolled away from, and the page stays too. */
 function scrollClear(cell: Element | null, pull?: DOMRect): void {
-  const button = cell?.querySelector('.ff-step2 button, .ff-sale-wait button, .ff-step')
+  const button = pressOf(cell)
   if (!button) return
   const slot = button.closest('.ff-step2, .ff-sale-wait') ?? button
   const box = button.getBoundingClientRect()
@@ -1261,6 +1269,7 @@ function SaleCell({
               onClick={(event) => {
                 const cell = event.currentTarget.closest('[data-cell]')
                 const pull = event.currentTarget.getBoundingClientRect()
+                if (cell !== null) pulledFrom.set(cell, pull)
                 /* Flushed, so the button the Pull brings is drawn before it is measured. */
                 flushSync(onPull)
                 scrollClear(cell, pull)
@@ -2301,15 +2310,22 @@ export function Fulfillment() {
     { title: 'Pulled earlier', rows: done.filter((sale) => sale.day < thisDay) },
   ].filter((group) => group.rows.length > 0)
   const hasSheet = newest !== null
+  /** Brings the press a failed sale's words name out from under the sheet and the notice. */
+  const clearPress = useRef(() => {})
   useEffect(() => {
     const el = sheetNode.current
     const root = el?.closest<HTMLElement>('main')
     if (el == null || root == null) return
+    let height = 0
     /* A sheet hidden under the big photo collapses to nothing (`content-visibility: hidden`); that is not its size, so
        it is not measured. The observer fires again when the photo closes and the sheet is back. */
     const measure = () => {
       if (root.dataset.zoom === 'true') return
       root.style.setProperty('--ff-sheet-h', `${el.offsetHeight}px`)
+      /* A sheet of a new height stands elsewhere, and so does the notice above it. */
+      if (el.offsetHeight === height) return
+      height = el.offsetHeight
+      clearPress.current()
     }
     measure()
     const watch = new ResizeObserver(measure)
@@ -2340,12 +2356,32 @@ export function Fulfillment() {
       ? sheetWords('changed', called(sale.card), sale.missed.searching, offerOf(sale.card))
       : sale.note
 
-  /* A failed sale's receipt tells him to press a button it can land on top of. */
+  /* An orders read that never answered well has read nothing that could have changed: the list's own room says so. */
+  const isStale = (loadFailed || (ordersFailed && orders !== null)) && cards !== null && !staleDismissed
+
+  /* A failed sale's words name a press, and the receipt sheet and the stale notice can land on it, at once or later.
+     The press that comes next is the pulled copy's. Where that one is off screen, the copy whose words stand on its
+     cell is next, then the receipt's own. */
   const missed = newest?.missed
   const missedKey = newest?.card.key
+  const failed = trouble !== null || sales.some((sale) => sale.closed !== true && sale.missed !== undefined)
   useLayoutEffect(() => {
-    if (missed !== undefined) scrollClear(document.querySelector(`[data-cell="${missedKey}"]`))
-  }, [missed, missedKey])
+    clearPress.current = () => {
+      if (!failed || floating().length === 0) return
+      for (const key of [pulledKey, trouble?.card.key, missed === undefined ? null : missedKey]) {
+        const cell = document.querySelector(`[data-cell="${key}"]`)
+        const box = pressOf(cell)?.getBoundingClientRect()
+        if (cell === null || box === undefined || box.bottom <= 0 || box.top >= window.innerHeight) continue
+        /* Once this copy's own sale has failed, he is past its Pull. */
+        const own = key === trouble?.card.key || (key === missedKey && missed !== undefined)
+        scrollClear(cell, own ? undefined : pulledFrom.get(cell))
+        return
+      }
+    }
+  })
+  useEffect(() => {
+    clearPress.current()
+  }, [trouble, missed, missedKey, isStale])
 
   /* ---- the receipt sheet ------------------------------------------------------------- */
   /* ONE RECEIPT AT A TIME (the Opus review round's finding #1): the prior draft drew every
@@ -2445,23 +2481,21 @@ export function Fulfillment() {
     )
 
   /* ---- the list may have moved under him -------------------------------------------- */
-  /* An orders read that never answered well has read nothing that could have changed: the list's own room says so. */
-  const stale =
-    (loadFailed || (ordersFailed && orders !== null)) && cards !== null && !staleDismissed ? (
-      <div className="ff-notice" role="status">
-        <Icon name="alert" size={26} className="ff-notice-icon" />
-        <p className="fulfillment-say">
-          These cards may have changed since they were last checked.
-        </p>
-        <button className="ff-quiet" type="button" onClick={tryAgain}>
-          <Icon name="refresh" size={22} />
-          Try Again
-        </button>
-        <button className="ff-notice-x" type="button" aria-label="Dismiss" onClick={() => setDismissedAt(failures)}>
-          <Icon name="x" size={22} />
-        </button>
-      </div>
-    ) : null
+  const stale = isStale ? (
+    <div className="ff-notice" role="status">
+      <Icon name="alert" size={26} className="ff-notice-icon" />
+      <p className="fulfillment-say">
+        These cards may have changed since they were last checked.
+      </p>
+      <button className="ff-quiet" type="button" onClick={tryAgain}>
+        <Icon name="refresh" size={22} />
+        Try Again
+      </button>
+      <button className="ff-notice-x" type="button" aria-label="Dismiss" onClick={() => setDismissedAt(failures)}>
+        <Icon name="x" size={22} />
+      </button>
+    </div>
+  ) : null
 
   const header = (
     <header className="ff-head">

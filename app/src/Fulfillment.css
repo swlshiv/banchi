@@ -631,6 +631,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--bn-3);
+  /* The page's top inset: the kit's page gives this screen none of its own. */
+  padding-top: var(--ff-pad);
 }
 .ff-next { margin-left: auto; }
 .ff-card {
@@ -933,11 +935,15 @@
   }
   .ff-card-head, .ff-where, .ff-action { order: 0; }
 }
-/* Below 900 the text column is narrow: a smaller gap and inset keep the box and section of the place
-   label on one line. */
+/* Below 900 the text column cannot hold the place on one line. The box takes its own line and the section and card
+   share the next, apart by a gap and no dot, so no line starts or ends with one. Smaller insets make the room. */
 @media (min-width: 768px) and (max-width: 899px) {
-  .ff-card { column-gap: var(--bn-3); }
-  .ff-where { padding: var(--bn-4) var(--bn-3); }
+  .fulfillment[data-view='card'] { --ff-pad: var(--bn-3); }
+  .ff-card { column-gap: var(--bn-2); }
+  .ff-where { padding: var(--bn-4) var(--bn-2); }
+  .ff-where .ff-place { display: flex; flex-wrap: wrap; column-gap: var(--bn-2); }
+  .ff-place > .ff-place-elem:first-child { flex-basis: 100%; }
+  .ff-place > .ff-place-elem::before { content: none; }
 }
 @media (min-width: 1100px) {
   .ff-card { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); column-gap: var(--bn-8); }
@@ -1267,6 +1273,9 @@
 /* THE ORDER NUMBER IS ONE PIECE, on a line of its own: he matches it to the packing slip character by character. */
 .ff-receipt .ff-receipt-order { display: block; white-space: nowrap; }
 .ff-receipt .ff-receipt-order::before { content: none; }
+/* Beside Undo the words are narrow, so the place takes a line of its own and breaks inside no part of it. */
+.ff-receipt:has(.ff-undo) .ff-receipt-place { display: block; }
+.ff-receipt:has(.ff-undo) .ff-receipt-place::before { content: none; }
 .ff-receipt-said {
   font-family: var(--bn-font-display);
   font-size: var(--ff-fs-md);
@@ -1386,7 +1395,8 @@
   align-items: center;
   justify-content: center;
   gap: var(--bn-4);
-  padding: var(--bn-5);
+  /* No inset at the sides: on a phone the big card is as wide as the window, wider than on the card view. */
+  padding: var(--bn-5) 0;
   background: var(--bn-ink);
   color: var(--bn-bg);
   cursor: zoom-out;
@@ -1397,8 +1407,8 @@
   /* THE HEIGHT IS SET FROM FIRST PAINT, what fits under the hint, so the hint does not move when
    * the bytes land. The width follows the photograph's own shape, a card's until it lands. A window
    * narrower than that card caps the height instead. */
-  height: min(calc(100vh - 120px), calc((100vw - 2 * var(--bn-5)) * 88 / 63));
-  height: min(calc(100dvh - 120px), calc((100vw - 2 * var(--bn-5)) * 88 / 63));
+  height: min(calc(100vh - 120px), calc(100vw * 88 / 63));
+  height: min(calc(100dvh - 120px), calc(100vw * 88 / 63));
   width: auto;
   max-width: 100%;
   aspect-ratio: auto 63 / 88;
