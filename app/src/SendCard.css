@@ -377,7 +377,7 @@
      height, under 768 too, where the phone's taller padding reaches. A phone hides the tiles that say the count
      (`Pricing.css`), so there the press says it. */
   @media (min-width: 640px) {
-    .send-act .send-press .send-press-takes { display: none; }
+    
     .send-act .send-press.send-press-wide { padding-block: var(--bn-0-5); }
   }
 }

@@ -2824,7 +2824,7 @@ export function SendCard({
       const unfiled = said.data as { no_file?: readonly string[]; no_game?: readonly string[] } | undefined
       if (unfiled?.no_file !== undefined) {
         const gameless = new Set(unfiled.no_game)
-        out.onNoFile(unfiled.no_file.map((sku) => ({ sku, why: gameless.has(sku) ? 'no_game' : 'no_file' })))
+        out.onNoFile(unfiled.no_file.map((sku) => ({ sku, why: 'no_game' })))
       }
     },
     [refuse],
