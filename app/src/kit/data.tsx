@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 
 import { Icon, type IconName } from './Icon'
 import { cropStyle, IconButton, type Crop } from './index'
-import { STATUS_TONES, UNNAMED_BOX, listWords, type StatusKind } from './dataRules'
+import { STATUS_TONES, UNNAMED_BOX, count, listWords, type StatusKind } from './dataRules'
 import { matchQuery } from './match'
 import { hasSheet, openSheet, sheetHref } from './sheets'
 import { useOverlayLayer } from './overlay'
@@ -686,6 +686,11 @@ export type PickOption<T extends string = string> = {
   readonly text?: string
   /** How many rows this choice would show, under the other active filters. */
   readonly count?: number
+  /** What `count` counts, where the list's own name does not say: the row then reads `3 copies`. */
+  readonly noun?: { readonly one: string; readonly many: string }
+  /** What a `Select`'s closed trigger reads once this row is picked, where the row's own words would say again what
+   *  stands beside the trigger. Defaults to `label`. */
+  readonly face?: ReactNode
   /** A way out of the list rather than one of its choices (a "Show All"): drawn after a
    *  hairline, in a quieter ink. */
   readonly wayOut?: boolean
@@ -949,7 +954,11 @@ export function PickPanel<T extends string>({
                 <Icon name="check" size={11} strokeWidth={3} />
               </span>
               <span className="bn-pick-name">{option.label}</span>
-              {option.count === undefined ? null : <span className="bn-pick-count">{countText(option.count)}</span>}
+              {option.count === undefined ? null : (
+                <span className="bn-pick-count">
+                  {option.noun === undefined ? countText(option.count) : count(option.count, option.noun.one, option.noun.many)}
+                </span>
+              )}
             </div>
           )
         })}
@@ -1079,7 +1088,7 @@ export function Select<T extends string>({
   const pick = usePick()
   const current = options.find((option) => option.value === value)
   const selected = useMemo(() => new Set(value === null ? [] : [value]), [value])
-  const sizer = useMemo(() => [placeholder, ...options.map((option) => option.label)], [placeholder, options])
+  const sizer = useMemo(() => [placeholder, ...options.map((option) => option.face ?? option.label)], [placeholder, options])
   return (
     <>
       <PickTrigger
@@ -1087,7 +1096,7 @@ export function Select<T extends string>({
         triggerRef={pick.trigger}
         open={pick.open}
         label={label}
-        value={current === undefined ? <span className="bn-pick-placeholder">{placeholder}</span> : current.label}
+        value={current === undefined ? <span className="bn-pick-placeholder">{placeholder}</span> : (current.face ?? current.label)}
         sizer={sizer}
         icon={icon}
         active={false}

@@ -1813,5 +1813,5 @@ export { useViewQuery, patchViewQuery, useViewParam, useViewFlag, useFacetParams
 
 /* ---- the settings sheet's parts (kit-settings) ----------------------------------------------
    Screens import these from here, never from `./settings` directly. */
-export { SettingsOp, SettingsGroup, SettingsFigures, SettingsCensus, SettingsEditor, SettingsTrouble, CardPicker, useSheetWrite, count } from './settings'
+export { SettingsOp, SettingsGroup, SettingsFigures, SettingsCensus, SettingsEditor, SettingsTrouble, CardPicker, Switch, WrapInput, useSheetWrite, count } from './settings'
 export type { PickGroup } from './settings'

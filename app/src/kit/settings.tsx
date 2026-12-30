@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 
 import { Icon, type IconName } from './Icon'
 import { Button, Notice, Segmented, useTip } from './index'
@@ -360,6 +360,57 @@ export function CardPicker({
           </ul>
         </>
       )}
+    </div>
+  )
+}
+
+/** An on/off switch: a checkbox with the switch role, painted by `.bn-switch` (kit.css). */
+export function Switch({
+  checked,
+  onChange,
+  className,
+  ...rest
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'checked' | 'onChange' | 'type' | 'role'> & {
+  readonly checked: boolean
+  readonly onChange: (next: boolean) => void
+}) {
+  return (
+    <input
+      {...rest}
+      className={['bn-switch', className].filter(Boolean).join(' ')}
+      type="checkbox"
+      role="switch"
+      aria-checked={checked}
+      checked={checked}
+      onChange={(event) => onChange(event.target.checked)}
+    />
+  )
+}
+
+/** A one-value field that grows to show the whole value, for a list that runs past the field's width: what is about to
+ *  be saved is read whole. Enter adds no line, as in a one-line field. The mirror behind the box holds the same words,
+ *  and it sets the height. */
+export function WrapInput({
+  value,
+  onChange,
+  className,
+  ...rest
+}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'rows' | 'onKeyDown'> & {
+  readonly value: string
+  readonly onChange: (next: string) => void
+}) {
+  return (
+    <div className={['bn-wrapfield', className].filter(Boolean).join(' ')} data-value={value}>
+      <textarea
+        {...rest}
+        className={['bn-input', className].filter(Boolean).join(' ')}
+        rows={1}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.preventDefault()
+        }}
+      />
     </div>
   )
 }

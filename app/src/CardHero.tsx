@@ -644,6 +644,13 @@ export function CardHeroHead({
 }) {
   const name = nameOf(card)
   const number = numberCell(card)
+  /* Whether the card had already left when this pane first drew it. A sale under the person's press is not that. */
+  const place = `${card.box}/${card.index}`
+  const [arrived, setArrived] = useState({ place, gone: card.state !== IDENTIFIED })
+  if (arrived.place !== place) setArrived({ place, gone: card.state !== IDENTIFIED })
+  /* The line wraps in place of cutting its set and game where nothing lands on it later (D313): beside the printings chip,
+     and on a card that had left when the pane drew it. A moved card says so from its first paint. */
+  const whole = preChips != null || arrived.gone || card.state === 'moved'
   /* The catalog's set first: a correction moves it and never the set hint typed at the shutter. */
   const heroParts = [number === 'none' ? null : number, card.set_name || card.set_hint, game].filter(
     (part): part is string => typeof part === 'string' && part !== '',
@@ -667,8 +674,8 @@ export function CardHeroHead({
         </div>
         {/* THE META LINE: number, set, game, then rarity and finish as outline pills on the SAME
             line. No row holds rarity alone. The seam between the three facts is CSS (D218). */}
-        <p className={card.state === 'moved' ? 'browse-hero-sub is-moved' : 'browse-hero-sub'}>
-          <span className="browse-hero-parts" title={heroParts.join(', ')}>
+        <p className={whole ? 'browse-hero-sub is-whole' : 'browse-hero-sub'}>
+          <span className={whole ? 'browse-hero-parts bn-dotline' : 'browse-hero-parts'} title={heroParts.join(', ')}>
             {heroParts.map((part, i) => (
                 <span key={`${part}-${i}`} className={i === 0 && number !== 'none' ? 'browse-hero-number' : undefined}>
                   {part}
