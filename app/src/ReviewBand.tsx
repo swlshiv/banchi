@@ -197,8 +197,7 @@ export function ReviewBand({
       setQuote({ sig: paidSig, usd })
     }
     void preflightRun({ ...sendOfKeys(keys), engine: 'haiku' })
-      .then((answer) => answered(answer.total.estimate_usd))
-      .catch(() => answered(null))
+      .then((answer) => answered(answer.total.estimate_usd), () => answered(null))
   }, [rate, paidSig, quote])
   /* THE LAST FIGURE STANDS UNTIL THE NEXT ONE IS IN, FOR ITS OWN CARDS: the press counts and sends the cards
      that figure was read for, less any a run has since taken. It never sends a card that no figure was read for. */
@@ -365,7 +364,7 @@ export function ReviewBand({
     pressed.current = true
     runLive.current = false
     last.current = { left: (sweep?.paid ?? 0) + (sweep?.unread ?? 0), alike: 0 }
-    await onRead(priced)
+    await onRead(free)
     refresh()
   }
 
@@ -418,7 +417,7 @@ export function ReviewBand({
               </span>
             ) : (
               <Button variant="primary" icon="zap" busy={busy ? 'labeled' : false} disabled={busy} onClick={() => void read()} className="review-band-read">
-                Read the {priced.length} Left
+                Read the {left} Left
                 {paysUnderACent(about, priced.length) ? (
                   ', under a cent'
                 ) : (
