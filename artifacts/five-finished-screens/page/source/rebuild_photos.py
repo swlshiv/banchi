@@ -1,11 +1,11 @@
 """rebuild_photos.py PHOTOS OUT: make the photo packs of the page "Banchi, five finished screens" again (live/photos-*.js).
 
-The packs are left out of git, because they only repeat photos that the repository holds: `demo-assets/mirror/photos` on main.
-PHOTOS is that folder in any checkout. OUT is the `files/live` folder of the page. packs.json, beside this file, names each pack, its photos
+The packs are left out of git, because they only repeat photos that the repository holds, cut to the card by square_photos.py.
+PHOTOS is the folder that script writes (README.md, beside this file). OUT is the `files/live` folder of the page. packs.json, beside this file, names each pack, its photos
 in order, and the SHA-256 of the pack as the page served it. Prints how many packs come out byte for byte the same.
 A newer Pillow may write other bytes for the same picture: then the count is lower and the page still works.
 
-    python3 rebuild_photos.py <checkout>/demo-assets/mirror/photos ../files/live
+    python3 rebuild_photos.py <folder>/out/square ../files/live
 """
 import base64
 import hashlib
