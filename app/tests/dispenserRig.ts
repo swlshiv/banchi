@@ -273,27 +273,27 @@ export async function injectScene(page: Page): Promise<void> {
     // `patch`: a sixth of the watch region a shade darker, which is a card shifted a little on the stand
     // `jolt`: that many draws carry the patch, and the picture then comes back
     const scene = { base: first, path: [] as number[], arrived: null as (() => void) | null, patch: false, jolt: 0, gain: 1 }
-    const grey = (level: number) => {
+    const gray = (level: number) => {
       const v = Math.min(255, Math.round(level * scene.gain))
       return `rgb(${v},${v},${v})`
     }
     const draw = () => {
       const next = scene.path.shift()
       if (next !== undefined) scene.base = next
-      context.fillStyle = grey(scene.base)
+      context.fillStyle = gray(scene.base)
       context.fillRect(0, 0, 640, 360)
       if (scene.base !== first) {
         for (let y = 0; y < 360; y += 40) {
           const up = Math.min(255, scene.base + 40)
           const down = Math.max(0, scene.base - 40)
-          context.fillStyle = grey(up)
+          context.fillStyle = gray(up)
           context.fillRect(0, y, 640, 20)
-          context.fillStyle = grey(down)
+          context.fillStyle = gray(down)
           context.fillRect(0, y + 20, 640, 20)
         }
         if (scene.patch || scene.jolt > 0) {
           const shade = Math.max(0, scene.base - 60)
-          context.fillStyle = grey(shade)
+          context.fillStyle = gray(shade)
           context.fillRect(192, 108, 128, 144)
         }
       }
