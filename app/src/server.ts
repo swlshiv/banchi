@@ -34,6 +34,7 @@ import type {
   CatalogLookup,
   ReviewAnswer,
   CardAim,
+  ClarifyFact,
   LeftCard,
   SaleResult,
   SearchResult,
@@ -1963,6 +1964,9 @@ async function confirmCall(at: CardAim, body: Record<string, unknown>): Promise<
  * So a resolved promise means every position landed, and a rejected one means none did;
  * there is no partial state for a screen to reconcile.
  *
+ * `facts` are the clarifications in force, and each card sent with them offers several rows that the facts rule down to
+ * the one sent. A clarified group may span more than one reason code.
+ *
  * THE REVERSAL IS NOT ON THIS ROUTE. Every member gets its own `answered` history line, so
  * `undoAnswer` above reverses any of them exactly as if it had been answered alone — the
  * screen holding the group receipt loops it per position, which is what lets a partial
@@ -1972,6 +1976,7 @@ async function confirmCall(at: CardAim, body: Record<string, unknown>): Promise<
  */
 export async function answerReviewGroup(
   answers: readonly ReviewAnswer[],
+  facts: readonly ClarifyFact[] = [],
 ): Promise<GroupAnswerResult> {
   return (await request('/review/group-answer', {
     method: 'POST',
@@ -1981,6 +1986,8 @@ export async function answerReviewGroup(
        * a row with its label, say — cannot leak extra keys onto the wire, where the route
        * refuses them as `answer_invalid` and the whole group with them. */
       answers: answers.map(({ box, index, cid, sku, condition }) => ({ box, index, cid, sku, condition })),
+      /* The clarifications the rows were chosen under. The route checks that they leave each card the one row sent. */
+      ...(facts.length === 0 ? {} : { facts: facts.map(({ field, value }) => ({ field, value })) }),
     }),
   })) as GroupAnswerResult
 }
@@ -2733,9 +2740,8 @@ export async function getGraveyard(options: { buriedOnly?: boolean } = {}): Prom
  * and reported after the write. An operator releasing from box 1's header learned box 3 was
  * involved once it was already done.
  *
- * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies and
- * what a stood-down copy elsewhere cannot back, so more can stay out than the other boxes hold,
- * and the box stays refused afterwards. That is
+ * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. A release never lowers a live count, so a SKU
+ * with more live than the other boxes hold keeps the box refused afterwards. That is
  * the intended behaviour and it is the one thing a person would otherwise assume had gone wrong.
  *
  * Zero rows is ordinary — most boxes have never been listed — and is not an error.
@@ -2799,7 +2805,7 @@ export async function reclaimBoxPhotos(box: number, cids: string[]): Promise<Pho
  * not by care. Call `getBoxListings` first and draw its plan; both come from one function
  * server-side, so the preview and the write are the same arithmetic.
  *
- * It refuses `nothing_to_release` when no SKU in the box holds a stage — reachable only from a
+ * It refuses `nothing_to_release` when no SKU in the box gives a copy up — reachable only from a
  * stale screen or a replayed request, and a refusal rather than a cheerful no-op precisely so
  * those two stay distinguishable from a release that worked.
  */

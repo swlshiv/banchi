@@ -142,9 +142,9 @@ def _seed_readings() -> None:
 
 
 def _market_reading(sku: str, market: str, low_with_shipping: Optional[str] = None,
-                    at: Optional[int] = None) -> None:
+                    at: Optional[int] = None, name: Optional[str] = None) -> None:
     """One market reading for `sku`, written as a `readings` row. Overrides any collected one.
-    `at` is its unix second; now when not given."""
+    `at` is its unix second; now when not given. `name` is the card's name, where a case reads it."""
     with Store().write() as snapshot:
         snapshot.readings.entries[sku] = Reading(
             market=market,
@@ -152,6 +152,7 @@ def _market_reading(sku: str, market: str, low_with_shipping: Optional[str] = No
             source="t7-one-list-wire",
             kind="run",
             low_with_shipping=low_with_shipping,
+            name=name,
         )
 
 
@@ -633,11 +634,56 @@ def check_send_refuses_suggestion_past_cap(checks: Checks) -> None:
         _seed_sync()
         with _case(checks, "send: suggestion past cap"):
             _past_cap_world(checks, portal)
-            outcome = _outcome(lambda: send_routes.do_send({"runs": [], "confirm": True, "prices": [_past_cap_row()]}))
+            refused = {}
+
+            def past_cap():
+                try:
+                    return send_routes.do_send({"runs": [], "confirm": True, "prices": [_past_cap_row()]})
+                except pipeline_routes.PipelineRefusal as caught:
+                    refused.update(caught.data or {})
+                    raise
+
+            outcome = _outcome(past_cap)
             checks.equal(outcome, ("refused", "suggestion_past_cap"),
                          "a suggestion past the cap is refused as suggestion_past_cap")
+            open_words = str(refused.get("sentence") or "")
+            checks.ok("Dunsparce" in open_words, "the line in the open names the card past the limit", open_words)
+            checks.ok(re.search(r"(?i)\btick|read the prices|price it|type a", open_words) is not None,
+                      "and it says what to do next", open_words)
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
             checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
+
+    # A TICK EXEMPTS ONLY A KEPT SUGGESTION, and a new read keeps a typed price: a typed one has to change.
+    typed = {"sku": ARTICUNO_SKU, "price": "40.00", "was": "22.03", "ticked": True}
+    for label, rows, step in (
+        ("typed price", [typed], "Type a price within 25% of what TCGplayer shows, then press again."),
+        ("a typed and a suggested price", [typed, _past_cap_row()],
+         "Tick each suggested row to send its price, and type each other price within 25% of what TCGplayer shows."),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send: past the cap, {label}"):
+                _past_cap_world(checks, portal)
+                _market_reading(ARTICUNO_SKU, "22.03", "22.98")
+                _typed(ARTICUNO_SKU, "40.00")
+                named = []
+                try:
+                    send_routes.do_send({"runs": [], "confirm": True, "prices": rows})
+                    said = "<answered>"
+                except pipeline_routes.PipelineRefusal as caught:
+                    said = str((caught.data or {}).get("sentence") or caught)
+                    named = [str(note.get("name")) for note in (caught.data or {}).get("refused") or []]
+                checks.ok(said.endswith(step), f"{label}: the line in the open gives the step that works", said)
+                if len(rows) == 2:
+                    checks.ok(len(named) == 2 and said.startswith(f"{named[0]}; {named[1]} move "),
+                              f"{label}: a semicolon sets the two card names apart", said)
+
+    # SOME NAMES HOLD A COMMA, so a comma-joined list of them reads as more cards than it names.
+    cards = ["Lecturing Yordle", "Malzahar, Fanatic", "Machine Evangel", "Yasuo, Unforgiven", "Risky Ruins",
+             "Spinning Axe", "Neeko"]
+    checks.equal(send_routes._named_cards([{"name": name} for name in cards]),
+                 "Lecturing Yordle; Malzahar, Fanatic; Machine Evangel; Yasuo, Unforgiven; Risky Ruins; and 2 more",
+                 "a name that holds a comma stays one card, and the count of the rest stands apart")
 
 
 def check_send_past_cap_needs_a_tick(checks: Checks) -> None:
@@ -1203,7 +1249,31 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
             checks.equal([part for part in (
                 "1 new price cannot go", "Dunsparce", "Change it at TCGplayer.") if part not in said], [],
                          f"the card and the next step are in the open. Said: {said}")
+            checks.ok("does not match" not in said,
+                      "a game Banchi does not file is not worded as a file that does not match", said)
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send, refused price: a price with no file beside a held suggestion"):
+            run_dir = _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            _typed(ARTICUNO_SKU, {"withheld": "keeping"})
+            held = {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}
+            written = _outcome(lambda: send_routes.do_send({"runs": [run_dir.name], "prices": [held], "download": True}), any_error=True)
+            checks.equal(written[0], "answered", f"precondition: the take-off is written to a file (got {written[1]})")
+            _seed_send_suggestions()
+            _live_product_line(run, portal, DUNSPARCE_SKU, "Card Sleeves")
+            sleeves = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
+            try:
+                send_routes.do_send({"runs": [run_dir.name], "confirm": True, "prices": [sleeves, held]})
+                code, said, data = "answered", "", {}
+            except pipeline_routes.PipelineRefusal as caught:
+                code, said, data = caught.code, str(caught), caught.data or {}
+            checks.equal(code, "not_sendable", f"control: the price with no file is the refusal. Said: {said}")
+            checks.ok("Dunsparce" in said, "control: the price with no file is named", said)
+            checks.equal(data.get("held"), [ARTICUNO_SKU], "the refusal carries the held card")
+            checks.ok(re.search(r"Articuno[^.]*held", said) is not None, "and it names the held card as held in the open", said)
 
     with run_folder() as run, isolated_home(run), send_portal() as portal:
         _seed_sync()
@@ -1219,10 +1289,10 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
                 sent = {}
                 checks.ok(False, "the press with a price that has a file is answered", f"refused: {caught.code}: {caught}")
             checks.equal(_rows(portal), {ARTICUNO_SKU: ("0", "24.00")}, "the price with a file goes alone")
-            checks.equal(
-                [(note["sku"], note["why"]) for note in sent.get("prices_left") or []], [(DUNSPARCE_SKU, "no_file")],
-                "and the receipt names the other as having no file",
-            )
+            left = sent.get("prices_left") or []
+            checks.equal([note["sku"] for note in left], [DUNSPARCE_SKU], "and the receipt names the other as left out")
+            checks.ok(left and left[0]["why"] != "no_file",
+                      "with a reason of its own, not the reason of a file that does not match", repr(left))
 
 
 def check_send_empty_runs_without_prices_refused(checks: Checks) -> None:
@@ -1470,24 +1540,47 @@ def check_send_refuses_stale_readings(checks: Checks) -> None:
         with _case(checks, "send: suggestion from an earlier day's reading"):
             _one_copy_live(checks, portal)
             _seed_send_suggestions()
-            _market_reading(DUNSPARCE_SKU, "2.06", "2.40", at=_yesterday_at())
+            _market_reading(DUNSPARCE_SKU, "2.06", "2.40", at=_yesterday_at(), name="Dunsparce")
             stored = Store().read().readings.entries[DUNSPARCE_SKU].at
             checks.ok(
                 clock.central_day(datetime.fromtimestamp(stored, tz=timezone.utc)) < clock.central_day(clock.now()),
                 "precondition: Dunsparce's reading was written on an earlier Central day",
             )
-            outcome = _outcome(lambda: send_routes.do_send({
-                "runs": [],
-                "confirm": True,
-                "prices": [
-                    {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"},
-                    {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"},
-                ],
-            }))
+            told = {}
+
+            def press():
+                try:
+                    return send_routes.do_send({
+                        "runs": [],
+                        "confirm": True,
+                        "prices": [
+                            {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"},
+                            {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"},
+                        ],
+                    })
+                except pipeline_routes.PipelineRefusal as caught:
+                    told.update(caught.data or {})
+                    raise
+
+            outcome = _outcome(press)
             checks.equal(outcome, ("refused", "readings_stale"),
                          "a zero-run send over a reading from an earlier day is refused readings_stale")
+            checks.equal(told.get("sentence"), "Dunsparce needs a price from today.",
+                         "the refusal carries a line for the screen that names the card with the old reading")
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
             checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
+
+        with _case(checks, "send: a card with no name and an old reading"):
+            drawn = SimpleNamespace(readings=SimpleNamespace(entries={
+                DUNSPARCE_SKU: Reading("2.00", _yesterday_at(), "live-x.csv", KIND_LIVE, None)}))
+            payload = {"runs": [], "prices": [{"sku": DUNSPARCE_SKU, "price": "2.00", "was": "2.00"}]}
+            try:
+                send_routes._refuse_stale_readings(payload, drawn, "sent")
+                line = "not refused"
+            except pipeline_routes.PipelineRefusal as caught:
+                line = (caught.data or {}).get("sentence")
+            checks.equal(line, "1 card needs a price from today.",
+                         "a card with no name is counted in the open line, never said by its number")
 
 
 def check_send_with_run_refuses_stale_readings(checks: Checks) -> None:
