@@ -196,10 +196,9 @@ export function ReviewBand({
       checking.current = false
       setQuote({ sig: paidSig, usd })
     }
-    void preflightRun({ ...sendOfKeys(keys), engine: 'haiku' }).then(
-      (answer) => answered(answer.total.estimate_usd),
-      () => answered(null),
-    )
+    void preflightRun({ ...sendOfKeys(keys), engine: 'haiku' })
+      .then((answer) => answered(answer.total.estimate_usd))
+      .catch(() => answered(null))
   }, [rate, paidSig, quote])
   /* THE LAST FIGURE STANDS UNTIL THE NEXT ONE IS IN, FOR ITS OWN CARDS: the press counts and sends the cards
      that figure was read for, less any a run has since taken. It never sends a card that no figure was read for. */
