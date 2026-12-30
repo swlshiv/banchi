@@ -170,7 +170,7 @@ export function matchProblemLabel(code: string): string {
 
 /** A match problem as the words that follow "because", or null where only the run itself can say it. */
 export function matchStopReason(code: string): string | null {
-  if (needsSignIn(code)) return signInTrouble(code)
+  if (needsSignIn(code)) return signInTrouble(code).startsWith('no usable') ? 'no TCGplayer sign-in was saved' : signInTrouble(code)
   switch (code) {
     case 'export_needs_set_hint':
       return 'some cards need a set'

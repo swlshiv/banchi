@@ -6931,10 +6931,10 @@ function UnreachableLine({ at }: { at: Unreachable | null }) {
     )
     const [reason] = reasons
     parts.push(
-      <LineLink key="unjoined" tone="link" href={`#/runs?run=${encodeURIComponent(first.run)}&step=join`}>
+      <a key="unjoined" href={`#/runs?run=${encodeURIComponent(first.run)}&step=join`}>
         {count(unmatched.reduce((n, one) => n + one.cards, 0), 'card')} not matched
         {reasons.size === 1 && reason ? ` because ${reason}` : ''}
-      </LineLink>,
+      </a>,
     )
   }
   /* "OVER A DELETED BOX" NAMED NO ACTION AND SOUNDED LIKE A LOSS (the owner's review,

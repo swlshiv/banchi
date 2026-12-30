@@ -4809,7 +4809,7 @@ def _unreachable(
             break
         # The names a run holds are cheap and kept, so its rows are read only where it holds a missing card.
         if manifest.get("joined") and missing & _run_card_ids(entry, manifest):
-            missing -= _read_card_ids(entry, manifest)
+            missing -= _run_card_ids(entry, manifest)
     unjoined: List[dict] = []
     for entry, cids in held:
         here = cids & missing
