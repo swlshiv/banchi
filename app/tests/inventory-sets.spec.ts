@@ -587,6 +587,15 @@ test.describe('the set view', () => {
     await expect(page.locator('.search-field-input')).toHaveValue('Unplaced Card')
   })
 
+  test('box panels: Hide your master set with nothing to hide is off, says why and draws no zero', async ({ page }) => {
+    await openSetsAt(page, SETS_PAYLOAD, 1440, 'light')
+    const toggle = page.locator('.sets-controls .bn-hidetoggle')
+    await expect(toggle).toContainText('Hide your master set')
+    await expect.soft(toggle.locator('.bn-hidetoggle-count'), 'a lone zero is drawn').toHaveCount(0)
+    await expect.soft(toggle, 'a press that hides nothing is offered').toBeDisabled()
+    await expect(toggle, 'nothing says why it is off').toHaveAccessibleDescription(/\w/)
+  })
+
   // ------------------------------------------ the master set (docs/specs/master-set.md, section 4)
 
   for (const theme of ['light', 'dark'] as const) {
