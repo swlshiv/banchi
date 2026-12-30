@@ -1,0 +1,10 @@
+{
+  "title": "What the third motion trace shows about the rig",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 16:33 CST, 2026-12-30: a third motion trace, to see if there are further improvements.",
+  "note": "The trace of December 29 (747 pushes, 51 stops) is studied against main and against the branch camera-and-dispenser-one-loop. What that branch does not handle becomes its own lane after it lands.",
+  "ask": null,
+  "order": 28,
+  "updatedAt": "2026-12-30T16:36:35-06:00"
+}

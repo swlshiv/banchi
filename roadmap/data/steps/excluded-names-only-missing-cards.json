@@ -1,0 +1,10 @@
+{
+  "title": "Pricing says Excluded only for cards that are missing",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 16:34 CST, 2026-12-30: he cannot see what the line about 208 cards in 5 readings flags.",
+  "note": "A false alarm: 194 cards were matched later and 14 rows are 7 empty slots counted twice. At work: count only cards on hand that no matched run holds, and open the run that holds them.",
+  "ask": null,
+  "order": 29,
+  "updatedAt": "2026-12-30T16:36:35-06:00"
+}

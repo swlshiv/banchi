@@ -1,0 +1,10 @@
+{
+  "title": "One design page beside the questions page",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 16:30 CST, 2026-12-30: get the design pages into one or two pages at most.",
+  "note": "Built: the page Banchi Design holds the five screens, and as tabs the small parts, the colors and the open work (artifacts/five-finished-screens on this branch, source/tabs.py). Questions stand on the questions page only. Left: the four old pages go on his word, and the Open Work tab takes new figures.",
+  "ask": null,
+  "order": 27,
+  "updatedAt": "2026-12-30T16:36:35-06:00"
+}
