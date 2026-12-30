@@ -43,7 +43,7 @@ window.PICK = {
    ],
    "screen": "Orders",
    "title": "Pull every sold card in one flip",
-   "fresh": "Orders stays one screen. Start Walk goes through each section once: the card in your hand stands between its two real neighbors, with who gets it. Space sells it and moves on, and U takes it back.",
+   "fresh": "Orders stays one screen. Start Walk goes through each section once: the card in your hand stands between its two real neighbors, with who gets it. Space sells it and moves on, and U takes it back. After a buyer's last card your number keys rest for one second.",
    "against": "The walk shows only the copy it takes. Not Here skips a card but writes nothing to your stock.",
    "states": [
     [
@@ -199,7 +199,7 @@ window.PICK = {
    ],
    "screen": "One Card",
    "title": "See each copy where it stands in the box",
-   "fresh": "Each copy is a gap in its section, with the two real cards beside it under a large card number. You sell it, move it or retire it right there.",
+   "fresh": "Each copy is a gap in its section, with the two real cards beside it under its card number and the count of the section. You sell it, move it or retire it right there.",
    "against": "Up to 7 copies stand side by side. From 8 on they become rows, and that reads as a second layout.",
    "states": [
     [
@@ -271,7 +271,7 @@ window.PICK = {
    ],
    "screen": "Capture",
    "title": "Next card, camera, saved, in one line",
-   "fresh": "The next card number and the last saved one stand in very large type on each side of the camera. A stop colors the frame and says in one bar what to do, and it covers nothing.",
+   "fresh": "The next card and the last saved one stand on each side of the camera, box, section and card in one size. A stop colors the frame and says in one bar what to do, and it covers nothing.",
    "against": "In a window under 1280 wide the motion meter is hidden. Recent mixes this run with older cards of the box, told apart by gray numbers.",
    "states": [
     [
@@ -381,42 +381,5 @@ window.PICK = {
    ]
   }
  ],
- "questions": [
-  {
-   "id": "q-next-buyer",
-   "ask": "After a buyer's last card, how should your number keys wait?",
-   "why": "Orders moves on to the next buyer by itself. A key pressed too soon would sell a card of the wrong buyer.",
-   "guess": "wait",
-   "options": [
-    {
-     "key": "wait",
-     "label": "Wait 1.2 seconds",
-     "how": "The keys do nothing for a moment, then work as always."
-    },
-    {
-     "key": "arm",
-     "label": "First press only wakes them",
-     "how": "No waiting, but the first number after each buyer sells nothing."
-    }
-   ]
-  },
-  {
-   "id": "q-neighbors",
-   "ask": "With only one or two copies, how large should the neighbors be?",
-   "why": "On Orders the card you sell already shows large. Its neighbors can use the free room, or stay a small row.",
-   "guess": "large",
-   "options": [
-    {
-     "key": "large",
-     "label": "Large",
-     "how": "You see the cards beside it at a glance."
-    },
-    {
-     "key": "small",
-     "label": "Small row",
-     "how": "The same row as for a card with many copies."
-    }
-   ]
-  }
- ]
+ "questions": []
 };

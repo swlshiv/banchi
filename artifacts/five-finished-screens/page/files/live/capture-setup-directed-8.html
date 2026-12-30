@@ -124,8 +124,8 @@ svg.i{flex:none;display:block}
   --left-w:clamp(312px,23.3vw,336px);--right-w:clamp(456px,32vw,480px);
   /* one set of heights for the next card and the saved one, so their rows and their numbers stand on one line */
   --row:clamp(36px,calc(36px + (100vh - 800px) * .08),44px);
-  --num:clamp(96px,calc(96px + (100vh - 800px) * .4),144px);
-  --cardh:calc(var(--num) + 16px);
+  --num:32px;
+  --cardh:calc(var(--row) + 16px);
   --place:calc(var(--row) * 2 + var(--cardh) + var(--in) * 2);
   --crow:clamp(28px,calc(28px + (100vh - 800px) * .04),34px)}
 .top{flex:none;display:grid;grid-template-columns:var(--left-w) minmax(0,1fr);column-gap:var(--out);align-items:center;min-height:44px}
@@ -177,8 +177,8 @@ button.arow:hover:not([aria-disabled='true']):not(:disabled){box-shadow:inset 0 
 .arow:disabled .v,.arow[aria-disabled='true'] .v{color:var(--bn-ink-3)}
 .arow[aria-disabled='true']{cursor:not-allowed}
 .arow.card{height:var(--cardh);align-items:center;background:none;box-shadow:none;overflow:visible}
-.arow.card .v{font-size:var(--num);line-height:.86;letter-spacing:-.04em;margin-left:-5px;padding-right:5px;text-overflow:clip}
-.arow.card .v.long{font-size:calc(var(--num) * .7)}
+.arow.card .v{font-size:var(--num);line-height:1;letter-spacing:-.02em;margin-left:0;padding-right:5px;text-overflow:clip}
+.arow.card .v.long{font-size:var(--num)}
 /* the card that is not saved takes the color of its stop */
 .arow.card.held .v{color:var(--bn-ink-3)}
 .arow.card.held.danger .v:not(.none){color:var(--bn-danger)}
@@ -425,7 +425,7 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .dialog .foot{grid-column:1 / -1;display:flex;justify-content:flex-end;gap:var(--bn-2)}
 
 /* ---- 820: the column beside the camera, then the saved card and the sitting ---- */
-.page.narrow{height:auto;min-height:100vh;padding:var(--bn-3) var(--out) var(--out);--left-w:300px;--row:40px;--num:112px;--crow:32px}
+.page.narrow{height:auto;min-height:100vh;padding:var(--bn-3) var(--out) var(--out);--left-w:300px;--row:40px;--num:32px;--crow:32px}
 .narrow .top{grid-template-columns:auto minmax(0,1fr);column-gap:var(--bn-3)}
 .narrow .title svg{display:none}
 .narrow .title{font-size:var(--bn-fs-2xl)}
@@ -445,9 +445,9 @@ button.lamp:hover{background:color-mix(in srgb,var(--bn-stage-ink) 18%,transpare
 .deck .lastbody{--picw:118px}
 .deck .lplace{gap:0}
 .deck .lplace .arow{grid-template-columns:60px minmax(0,1fr);height:28px}
-.deck .lplace .arow.card{height:80px}
-.deck .lplace .arow.card .v{font-size:80px}
-.deck .lplace .arow.card .v.long{font-size:60px}
+.deck .lplace .arow.card{height:40px}
+.deck .lplace .arow.card .v{font-size:32px}
+.deck .lplace .arow.card .v.long{font-size:32px}
 .deck .front .acts-row{display:none}
 .below{display:flex;flex-direction:column;gap:var(--out)}
 .below .sitting{flex:none}

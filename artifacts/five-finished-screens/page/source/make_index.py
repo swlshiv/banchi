@@ -12,7 +12,7 @@ def sub(a, b, n=1):
 sub('<title>Pick a direction for Banchi</title>', '<title>Banchi, five finished screens</title>')
 i = t.index('<meta name="claude:search"')
 j = t.index('\n', i)
-t = t[:i] + '<meta name="claude:search" content="Five finished screen designs of a card-selling app, one for each job: orders, pricing, one card, capture and the side jobs. Each has pictures and a live copy to press, three marks (like it, some of it, not for me) and a note, then a few short questions and a press that sends the marks to Claude. Similar to a design review or a clickable prototype.">' + t[j:]
+t = t[:i] + '<meta name="claude:search" content="Five finished screen designs of a card-selling app, one for each job: orders, pricing, one card, capture and the side jobs. Each has pictures and a live copy to press, three marks (like it, some of it, not for me) and a note, and a press that sends the marks to Claude. Similar to a design review or a clickable prototype.">' + t[j:]
 sub('<b class="name">Pick a direction</b>', '<b class="name">Five finished screens</b>')
 sub("  { kind: 'taste', group: 'Your taste', id: 'taste', items: P.taste },\n", '')
 sub("'banchi-pick-3', SAVED_BEFORE = 'banchi-pick-2'", "'banchi-five-1', SAVED_BEFORE = 'banchi-five-0'")

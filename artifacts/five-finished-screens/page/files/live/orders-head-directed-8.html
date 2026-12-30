@@ -665,7 +665,7 @@ button.lrow:hover { background: var(--bn-hover); }
 .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'place act' 'nb nb' 'where where'; align-items: center; column-gap: var(--bn-3); row-gap: var(--g); padding: var(--bn-3) var(--bn-4) var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
 .place { grid-area: place; display: flex; flex-wrap: nowrap; overflow: hidden; padding-top: 2px; align-items: baseline; column-gap: var(--bn-4); min-width: 0; font-size: var(--bn-fs-xl); font-weight: 600; line-height: 1; }
 .place > span { white-space: nowrap; }
-.place b { font-family: var(--bn-font-display); font-size: 2.67em; font-weight: var(--bn-w-display); line-height: 0.92; letter-spacing: var(--bn-tracking-tight); font-variant-numeric: lining-nums; }
+.place b { font-family: var(--bn-font-display); font-size: 1.2em; font-weight: var(--bn-w-display); line-height: 1; letter-spacing: var(--bn-tracking-tight); font-variant-numeric: lining-nums; }
 .place small { font-size: 1em; color: var(--bn-ink-3); }
 .nbs { grid-area: nb; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: var(--bn-3); font-size: var(--bn-fs-xl); font-weight: 700; line-height: var(--bn-lh-snug); }
 .side { display: flex; align-items: center; gap: var(--g); min-width: 0; }
@@ -694,7 +694,7 @@ button.lrow:hover { background: var(--bn-hover); }
 #copies.roomy .where { row-gap: var(--bn-1); }
 #copies.roomy.one .boxstrip { height: 28px; }
 #copies.roomy.one .ruler { height: 48px; }
-#copies.roomy.one .place b { font-size: 3.4em; }
+#copies.roomy.one .place b { font-size: 1.2em; }
 /* a single copy takes the walk's large press under its ruler */
 #copies.roomy.one .copy { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'place' 'nb' 'where' 'act'; }
 #copies.roomy.one .copy.is-refused { grid-template-areas: 'place' 'no' 'nb' 'where' 'act'; }
@@ -708,7 +708,7 @@ button.lrow:hover { background: var(--bn-hover); }
 #copies.tight .boxstrip { height: 18px; }
 #copies.tight .ruler { height: 26px; }
 #copies.tight .pin { height: 24px; }
-#copies.tight .place b { font-size: 2.2em; }
+#copies.tight .place b { font-size: 1.2em; }
 #copies.tight .sell, #copies.tight .undo { height: var(--bn-control-h); }
 
 /* ---- a sale the server refuses: said where the press was ---- */
@@ -784,7 +784,7 @@ button.wr:hover { background: var(--bn-hover); }
 .stage { display: flex; flex-direction: column; gap: var(--bn-4); min-width: 0; container: stage / inline-size; }
 .s-head { display: grid; grid-template-columns: minmax(0, 1fr) 240px; column-gap: var(--gg); align-items: end; min-height: 72px; }
 .s-place { display: flex; align-items: baseline; flex-wrap: nowrap; min-width: 0; overflow: hidden; padding-top: 3px; column-gap: var(--bn-5); font-size: var(--bn-fs-3xl); font-family: var(--bn-font-display); font-weight: 700; line-height: 1; white-space: nowrap; }
-.s-place b { font-size: 2.29em; font-weight: var(--bn-w-display); letter-spacing: var(--bn-tracking-tight); line-height: 0.9; }
+.s-place b { font-size: 1em; font-weight: var(--bn-w-display); line-height: 1; }
 .s-place small { font-size: 0.79em; color: var(--bn-ink-3); }
 .s-turn { display: flex; flex-wrap: wrap; padding: 0 var(--bn-4); row-gap: var(--bn-1-5); align-items: center; gap: var(--bn-3); font-family: var(--bn-font-display); font-size: var(--bn-fs-3xl); font-weight: var(--bn-w-display); line-height: 1; white-space: nowrap; }
 .s-turn .pill { order: -1; font-family: var(--bn-font-ui); font-size: var(--bn-fs-base); height: var(--bn-control-h-sm); }
@@ -803,7 +803,7 @@ button.wr:hover { background: var(--bn-hover); }
 .pane .note { font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink-3); white-space: nowrap; }
 .pane .dir { display: block; font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink-3); white-space: nowrap; }
 .pane .slot.gone { border: 3px dashed var(--bn-danger); box-shadow: none; background: var(--bn-danger-tint); color: var(--bn-danger); }
-.slot.gone strong { font-family: var(--bn-font-display); font-weight: var(--bn-w-display); font-size: var(--bn-fs-4xl); line-height: var(--bn-lh-tight); }
+.slot.gone strong { font-family: var(--bn-font-display); font-weight: var(--bn-w-display); font-size: var(--bn-fs-3xl); white-space: nowrap; line-height: var(--bn-lh-tight); }
 .slot.gone em { text-wrap: balance; font-style: normal; font-size: var(--bn-fs-xl); font-weight: 700; color: var(--bn-ink); }
 /* the three cards alone set the row's height: the press column takes it and its envelope folds to fit */
 .act-col { contain: size; display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-4); border-radius: var(--bn-r-lg); background: var(--bn-surface); box-shadow: var(--bn-shadow-1); }
@@ -891,7 +891,7 @@ button.wr:hover { background: var(--bn-hover); }
 .copies { container: copies / inline-size; }
 @container copies (max-width: 600px) {
   .place { column-gap: var(--bn-2); font-size: var(--bn-fs-lg); }
-  .place b { font-size: 2.5em; }
+  .place b { font-size: 1.2em; }
   .sell, .undo { width: 88px; gap: var(--g); }
   .undo svg { display: none; }
   .foot .nav .kbd { display: none; }
@@ -955,7 +955,7 @@ button.wr:hover { background: var(--bn-hover); }
   .taken { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--g); }
   .taken img { display: none; }
   .taken .undo .kbd { display: none; }
-  .place b { font-size: 2.25em; }
+  .place b { font-size: 1.2em; }
   .sell, .undo { width: 72px; }
   .sell .kbd, .undo .kbd { display: none; }
   .act-col .sell { width: 100%; }
@@ -1822,6 +1822,7 @@ function fillElsewhere(area, copies, room) {
 }
 /* one or two copies and none hidden: their cards grow until the column is used */
 function takeRoom(area, copies, room) {
+  return; /* one or two copies keep the small row of every other card */
   if (copies.querySelectorAll('.copy').length > 2 || area.querySelector('[data-a="spares"]')) return;
   copies.classList.remove('tight');
   copies.classList.add('roomy');
@@ -1922,8 +1923,8 @@ function fit() {
       const gap2 = parseFloat(getComputedStyle($('stage')).rowGap);
       const below = $('stage').querySelector('.s-where').offsetHeight + gap2 + words + (narrow ? act.offsetHeight + 8 : 0);
       const tall = Math.floor(floor - (flip.getBoundingClientRect().top + window.scrollY) - below);
-      const main = Math.floor(Math.max(narrow ? 130 : 180, Math.min(370, tall * 330 / 461, (w - 2 * gap) / (narrow ? 2.1 : 2.05))));
-      const side = Math.floor(Math.max(narrow ? 104 : 90, Math.min(main * 0.66, (w - 2 * gap - main) / 2)));
+      const main = Math.floor(Math.max(narrow ? 130 : 180, Math.min(264, tall * 330 / 461, (w - 2 * gap) / (narrow ? 2.1 : 2.05))));
+      const side = Math.floor(Math.max(narrow ? 104 : 90, Math.min(main * 0.8, (w - 2 * gap - main) / 2)));
       flip.style.setProperty('--main', `${main}px`);
       flip.style.setProperty('--side', `${side}px`);
       flip.style.setProperty('--drop', `${Math.round((main - side) * 461 / 330 / 2)}px`);
@@ -1940,8 +1941,8 @@ function fit() {
     const photo = area.querySelector('.photo');
     const rest = area.querySelector('.cardcol').offsetHeight - photo.offsetHeight;
     const tall = floor - (area.getBoundingClientRect().top + window.scrollY) - rest;
-    const wide = Math.max(300, area.clientWidth - 20 - 600); /* the copies keep 600 */
-    area.style.setProperty('--photo', `${Math.floor(Math.max(250, Math.min(360, wide, tall * 330 / 461)))}px`);
+    const wide = Math.max(240, area.clientWidth - 20 - 600); /* the copies keep 600 */
+    area.style.setProperty('--photo', `${Math.floor(Math.max(200, Math.min(240, wide, tall * 330 / 461)))}px`);
     fitLines(); /* the copy column has its width now */
   }
   if (area) {
@@ -2046,7 +2047,7 @@ function moveOn(order, from) {
 }
 /* After a move-on the numbers name another buyer's cards. They wait, long enough that a second press
    cannot sell one. */
-const HOLD = 1200;
+const HOLD = 1000;
 const held = () => performance.now() - S.hopped < HOLD;
 function sell(key) {
   const line = currentCard(); if (!line || line.left <= 0 || isSold(key)) return;

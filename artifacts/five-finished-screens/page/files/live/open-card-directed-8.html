@@ -239,10 +239,10 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .lane+.lane{border-left:1px solid var(--bn-line)}
 .lane.hand{background:var(--bn-accent-tint)}
 .lane.hand::after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 2px var(--bn-accent);border-radius:var(--bn-r);pointer-events:none}
-.num{display:flex;align-items:baseline;gap:8px;height:52px;min-width:0;white-space:nowrap}
+.num{display:flex;align-items:baseline;gap:6px;height:36px;min-width:0;white-space:nowrap}
 .num .lab{font-size:18px;color:var(--bn-ink-2)}
-.num b{font:800 56px/52px var(--bn-font-display);letter-spacing:-.045em}
-.num .sold{font:800 32px/52px var(--bn-font-display);letter-spacing:-.03em}
+.num b{font:800 24px/36px var(--bn-font-display);letter-spacing:-.02em}
+.num .sold{font:800 24px/36px var(--bn-font-display);letter-spacing:-.03em}
 .num .wascard{font-size:18px;color:var(--bn-ink-2)}
 .dest{display:flex;flex-direction:column;align-self:center;min-width:0;font-size:13px;line-height:16px;color:var(--bn-ink-2)}
 .dest b{font:700 14px/16px var(--bn-font-ui);letter-spacing:0;color:var(--bn-ink);overflow:hidden;text-overflow:ellipsis}
@@ -320,7 +320,7 @@ svg.ch .cross{stroke:var(--bn-ink-3);opacity:0}
 .crow .l{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-width:0;padding-left:4px}
 .crow .tag{display:flex;gap:6px;align-items:center;font-size:13px;line-height:16px;height:16px;color:var(--bn-ink-2);white-space:nowrap}
 .crow .tag em{font-style:normal;font-weight:700;color:var(--bn-warn);background:var(--bn-warn-tint);border-radius:var(--bn-r-sm);padding:0 4px}
-.crow .big-n{font:800 36px/36px var(--bn-font-display);letter-spacing:-.045em;white-space:nowrap}
+.crow .big-n{font:800 24px/28px var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap}
 .crow .big-n.sold{font-size:23px;letter-spacing:-.03em}
 .crow .l .sell,.crow .l .undo{height:28px;margin-top:2px}
 .crow .l .sell,.crow .l .sell:has(kbd){width:60px;padding:0;gap:6px}
@@ -834,7 +834,7 @@ function lane(i, slim){
   const c = card().copies[i], g = goneOf(i), p = placeNow(i), back = beside(i,'back',!g), front = beside(i,'front',!g);
   const num = g ? (g.k==='moved' ? `<span class="sold moved">${LEFT[g.k]}</span><span class="dest"><b>to ${esc(g.to)}</b>was ${c.card}</span>`
       : `<span class="sold">${LEFT[g.k]}</span><span class="wascard">was ${c.card}</span>`)
-    : `<span class="lab">Card</span><b>${p.card}</b>${slim?`<span class="lab of">of ${p.of}</span>`:''}${p.was?`<span class="was">was ${p.was}</span>`:ruler(p.of,p.card)}`;
+    : `<span class="lab">Card</span><b>${p.card}</b><span class="lab of">of ${p.of}</span>${p.was?`<span class="was">was ${p.was}</span>`:ruler(p.of,p.card)}`;
   return `<article class="lane${cls(i)}" data-c="${i}"><div class="num">${num}</div>
     <div class="body"><div class="pair">${photo(back,'Back','b')}<div class="mid">${g?'':MARK}</div>${photo(front,'Front','f')}</div>
     <div class="names${back.n||back.away>1?'':' no-b'}${front.n||front.away>1?'':' no-f'}">${nbName(back,'b')}${nbName(front,'f')}</div></div>

@@ -173,10 +173,11 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 /* ===== the one place form: Box, Section, Card, the card number the largest ===== */
 .pl{display:inline-flex;align-items:baseline;gap:var(--bn-3);white-space:nowrap;font-family:var(--bn-font-display);font-weight:700}
 .pl .bx,.pl .se,.pl .cd{font-size:var(--bn-fs-xl);line-height:1.2}
-.pl .cd b{font-size:var(--bn-fs-3xl);font-weight:800;line-height:1}
+.pl .cd b{font-size:1em;font-weight:800;line-height:1}
+.pl .cd small{font-size:1em;font-weight:500;color:var(--bn-ink-3)}
 .pl.row{display:grid;grid-template-columns:var(--bxw,104px) 100px 96px;gap:var(--bn-2)}
 .pl.row .bx,.pl.row .se,.pl.row .cd{font-size:var(--bn-fs-xl);color:var(--bn-ink-2)}
-.pl.row .cd b{font-size:var(--bn-fs-2xl);color:var(--bn-ink);margin-left:2px}
+.pl.row .cd b{font-size:1em;color:var(--bn-ink);margin-left:2px}
 .nb{display:flex;flex-direction:column;color:var(--bn-ink-2);font-size:var(--bn-fs-xl);line-height:22px;min-width:0}
 /* a name is never cut: each neighbor has a line of its own */
 .nb span{white-space:nowrap}
@@ -280,11 +281,11 @@ main{margin-left:var(--bn-rail-w);padding:var(--bn-4) var(--bn-6) var(--bn-4);mi
 .walk button.done img{opacity:.4}
 
 .pick{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--bn-5);padding:var(--bn-4)}
-.pick .shot img{width:320px}
+.pick .shot img{width:240px}
 .pick h2{font:800 var(--bn-fs-3xl)/1.25 var(--bn-font-display);letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pick .top{display:flex;justify-content:space-between;gap:var(--bn-4);align-items:flex-start;padding-bottom:var(--bn-2)}
 .pick .meta{display:flex;gap:var(--bn-4);color:var(--bn-ink-3);white-space:nowrap;overflow:hidden}
-.take{font:800 48px/1 var(--bn-font-display);white-space:nowrap}
+.take{font:800 28px/1 var(--bn-font-display);white-space:nowrap}
 .take small{font:600 var(--bn-fs-md)/1 var(--bn-font-ui);color:var(--bn-ink-3);margin-right:var(--bn-2)}
 /* a place: where it is, its two neighbors, and the box drawn as the line under it */
 .copy{display:grid;grid-template-columns:minmax(0,1fr) 88px;grid-template-rows:38px 44px 4px;align-content:center;column-gap:var(--bn-3);row-gap:4px;height:96px;scroll-snap-align:start}
@@ -675,7 +676,8 @@ var inner=function(){ return S.inner[S.screen]; };
 function boxName(n){ return n===WB&&S.rename ? S.rename : n; }
 /* a card of a moved section stands where the section went */
 function spot(box,sec){ return S.moved&&box===WB&&sec===S.moved.sec ? {box:S.moved.to,sec:S.moved.as} : {box:box,sec:sec}; }
-function place(box,sec,card,cls){ var s=spot(box,sec); return '<span class="pl '+(cls||'')+'"><span class="bx">'+esc(boxName(s.box))+'</span><span class="se">Section '+s.sec+'</span><span class="cd">Card <b>'+card+'</b></span></span>'; }
+function place(box,sec,card,cls){ var s=spot(box,sec); return '<span class="pl '+(cls||'')+'"><span class="bx">'+esc(boxName(s.box))+'</span><span class="se">Section '+s.sec+'</span><span class="cd">Card <b>'+card+'</b>'+(cls==='row'?'':ofN(box,sec))+'</span></span>'; }
+function ofN(box,sec){ var b=boxOf(box), s=b&&b.sections.find(function(x){ return x.n===sec; }); return s?' <small>of '+s.cards+'</small>':''; }
 var near=function(p){ return '<div class="nb"><span>← '+esc(p.back?short(p.back.name):'Back of Box')+'</span><span>→ '+esc(p.front?short(p.front.name):'Front of Box')+'</span></div>'; };
 function ruler(box,sec,card){
   var b=boxOf(box);
