@@ -939,7 +939,7 @@
    share the next, apart by a gap and no dot, so no line starts or ends with one. Smaller insets make the room. */
 @media (min-width: 768px) and (max-width: 899px) {
   .fulfillment[data-view='card'] { --ff-pad: var(--bn-3); }
-  .ff-card { column-gap: var(--bn-2); }
+  .ff-card { column-gap: var(--bn-3); }
   .ff-where { padding: var(--bn-4) var(--bn-2); }
   .ff-where .ff-place { display: flex; flex-wrap: wrap; column-gap: var(--bn-2); }
   .ff-place > .ff-place-elem:first-child { flex-basis: 100%; }
