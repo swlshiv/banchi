@@ -7855,7 +7855,9 @@ const NAMED_PLACE = { ...ORDER_COPY_PLACE, label: 'WB1 R3, Section 7, Card 24', 
 /** Charizard's card under a name as long as the store's longer ones, which is what fills a row or a receipt. */
 const LONG_NAME = 'Azir, Emperor of the Sands'
 
-async function openLongName(page: Page, place = ORDER_COPY_PLACE): Promise<void> {
+type CopyPlace = Omit<typeof ORDER_COPY_PLACE, 'box_name'> & { box_name: string | null }
+
+async function openLongName(page: Page, place: CopyPlace = ORDER_COPY_PLACE): Promise<void> {
   /* The order's pick names the card too, and the receipt and the row take the pick's name. */
   const takes = [{ ...ORDER_TAKE, name: LONG_NAME, copies: [{ ...ORDER_WALK_COPY, place }] }]
   const plan = { ...ONE_OPEN_ORDER_PLAN, stops: [{ ...ONE_OPEN_ORDER_PLAN.stops[0]!, takes }] }
