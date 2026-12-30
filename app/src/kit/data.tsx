@@ -413,10 +413,22 @@ export function OrderLink({
 }
 
 /** A line of text that leads to a screen. It is underlined at rest and stays part of its line, so a line that is cut
- *  cuts it too. */
-export function LineLink({ href, children, className }: { readonly href: string; readonly children: ReactNode; readonly className?: string }) {
+ *  cuts it too. `tone="link"` is a link among a sentence's words: `base.css` draws it in the link color, underlined
+ *  under the pointer. */
+export function LineLink({
+  href,
+  children,
+  className,
+  tone,
+}: {
+  readonly href: string
+  readonly children: ReactNode
+  readonly className?: string
+  readonly tone?: 'link'
+}) {
+  const line = tone === 'link' ? [] : ['bn-datalink', 'bn-datalink-line']
   return (
-    <a className={['bn-datalink', 'bn-datalink-line', className].filter(Boolean).join(' ')} href={href}>
+    <a className={[...line, className].filter(Boolean).join(' ') || undefined} href={href}>
       {children}
     </a>
   )

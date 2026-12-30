@@ -44,7 +44,7 @@ A run waiting at phase join is on no worklist until it joins. The price refresh 
 
 **It prices exactly as the screen always has, and it invents nothing.** The corpus answers (D86), and the standing rule prices every row. A hold sinks. A card with no market data and no answer is what `owes` already refuses the press for. A copy from a run joined three weeks ago carries that export's market price, and the row says so. "read 3 weeks ago" is the existing age. "Join Again" on `#/runs` is the existing refresh.
 
-**What cannot go is named on the deck, with a door for each.** The wire field `unreachable` lists four kinds. Cards captured and never identified: 214 on the operator's store. Cards waiting in review: 1. Cards on hand that a run identified and no joined run holds: each counted once, under its run. Runs over a reallocated drawer: 2. Each is a link to the screen that moves it. A worklist that left them out would be the silent drop that `CLAUDE.md` forbids, one level up. The operator would count a shelf against a screen and find fewer cards than exist.
+**What cannot go is named on the deck, with a door for each.** The wire field `unreachable` lists four kinds. Cards captured and never identified: 214 on the operator's store. Cards waiting in review: 1. Cards on hand that a run identified and no joined run read: each counted once, under its run. Runs over a reallocated drawer: 2. Each is a link to the screen that moves it. A worklist that left them out would be the silent drop that `CLAUDE.md` forbids, one level up. The operator would count a shelf against a screen and find fewer cards than exist.
 
 ### How the figure is live, and why it is not a third implementation
 

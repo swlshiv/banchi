@@ -196,6 +196,9 @@ export function DataSpecimens() {
         <ProductLink sku="8607411">Charizard ex</ProductLink>
         <OrderLink orderKey="tcgplayer:09-03-26_00012">09-03-26_00012</OrderLink>
         <LineLink href="#/pricing">No usable TCGplayer sign-in is saved</LineLink>
+        <LineLink href="#/runs" tone="link">
+          3 cards not matched
+        </LineLink>
       </Specimen>
 
       <Specimen name="Pick one">

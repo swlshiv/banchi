@@ -4719,6 +4719,34 @@ def _row_card(inventory: master.Inventory, key: str, record: dict) -> Optional[m
     return card if card.photo == record.get("photo") or photos.digest_of(card.cid) in named else None
 
 
+def _answered(record: dict) -> bool:
+    """Whether a run's row holds an answer. An error row and an empty slot hold none. `no_reading` is a card that
+    was identified and keeps no reading (`cli/resolve.py` `store_payload`)."""
+    return bool(record.get("identification")) or record.get("status") == "no_reading"
+
+
+def _read_card_ids(directory: Path, manifest: dict) -> Set[str]:
+    """The names of the cards a joined run read: those of its answered rows. A card that it sent and holds no
+    answer for is not one. A store-backed run has no answers file and read what its manifest records
+    (`_run_card_ids`). Empty where the file cannot be read, so its cards stay counted."""
+    answers = directory / run_files.IDENTIFICATIONS
+    if not answers.is_file():
+        return set(_run_card_ids(directory, manifest))
+    ids: Set[str] = set()
+    try:
+        for record in (files.read_json(answers).get("cards") or {}).values():
+            if not _answered(record):
+                continue
+            if record.get("cid"):
+                ids.add(str(record["cid"]))
+            else:
+                photo = photos.digest_of(Path(str(record.get("photo") or "")).stem)
+                ids |= {record.get("photo_sha256"), photo} - {None, ""}
+    except Exception as exc:  # noqa: BLE001 — a damaged run file never stops the pricing screen
+        files.log_cause("run cards", exc)
+    return ids
+
+
 def _unreachable(
     inventory: master.Inventory, review_count: int, root: Path, manifests: Optional[Dict[Path, dict]] = None
 ) -> dict:
@@ -4749,7 +4777,7 @@ def _unreachable(
     operator could not tell the false alarm from the real stranded stock.
 
     AN UNJOINED RUN COUNTS A CARD ONLY WHEN IT IS MISSING: the run read it, it is on hand now and no
-    joined run holds it (`_run_card_ids`). A card that two unjoined runs hold counts once, in the first.
+    joined run read it (`_read_card_ids`). A card that two unjoined runs hold counts once, in the first.
     A run with none is not listed, and a listed one carries `match_problem`, why its last match stopped.
     `manifests` is every run's manifest in name order, from a caller that has read them.
     """
@@ -4766,9 +4794,7 @@ def _unreachable(
         cids: Set[str] = set()
         try:
             for key, record in (run_files.open_run(entry).read_identifications().get("cards") or {}).items():
-                # An error row and an empty slot hold no answer. `no_reading` is a card that was identified
-                # and keeps no reading (`cli/resolve.py` `store_payload`).
-                if not record.get("identification") and record.get("status") != "no_reading":
+                if not _answered(record):
                     continue
                 card = _row_card(inventory, key, record)
                 if card is not None and master.is_on_hand(card):
@@ -4781,8 +4807,9 @@ def _unreachable(
     for entry, manifest in reversed(list(manifests.items())):
         if not missing:
             break
-        if manifest.get("joined"):
-            missing -= _run_card_ids(entry, manifest)
+        # The names a run holds are cheap and kept, so its rows are read only where it holds a missing card.
+        if manifest.get("joined") and missing & _run_card_ids(entry, manifest):
+            missing -= _read_card_ids(entry, manifest)
     unjoined: List[dict] = []
     for entry, cids in held:
         here = cids & missing

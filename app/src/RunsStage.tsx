@@ -3,7 +3,8 @@ import { absoluteDate, calendarDays, centralClockTime, centralDay, dayDate, days
 import { matchFailure, standingProblem } from './autoMatch'
 import { count } from './kit/dataRules'
 import { FREE_READ, isFreeReaderRun, NO_BOX, runCards, runCardsSaid, runPlace, runPlaceLabel } from './runScope'
-import { isSignInExpired, needsSignIn } from './server'
+import { needsSignIn } from './server'
+import { signInTrouble } from './SignIn'
 import type { RunSummary } from './types'
 import './Runs.css'
 
@@ -169,8 +170,7 @@ export function matchProblemLabel(code: string): string {
 
 /** A match problem as the words that follow "because", or null where only the run itself can say it. */
 export function matchStopReason(code: string): string | null {
-  if (isSignInExpired(code)) return 'the TCGplayer sign-in expired'
-  if (needsSignIn(code)) return 'no TCGplayer sign-in was saved'
+  if (needsSignIn(code)) return signInTrouble(code)
   switch (code) {
     case 'export_needs_set_hint':
       return 'some cards need a set'
