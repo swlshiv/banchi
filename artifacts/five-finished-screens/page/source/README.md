@@ -3,7 +3,7 @@
 `page/page.html` is the page (its name on the web is `index.html`). Publish it, with everything under `page/files/` at the same paths, as a new artifact.
 Then add the new link to this page's entry in `.claude/layout-extras.json`, one link for each account.
 
-- Title: `Banchi, five finished screens`. Icon: `layout`. It declares two capabilities: `{"db": {}, "comments": {}}`. His marks stand in the collection `marks`. The press Send to Claude writes one comment.
+- Title: `Banchi Design`, the one design page: the five screens, and as tabs the small parts, the colors and the open work (`page/files/ref/`, put in by `tabs.py` after `make_index.py`). Icon: `layout`. It declares two capabilities: `{"db": {}, "comments": {}}`. His marks stand in the collection `marks`. The press Send to Claude writes one comment.
 - The page's texts and pictures: `page/files/data.js`, `page/files/img/`, `page/files/live/`. Buyers and sales in the drawings are made up.
 - The drawings come from the branches `mock-orders-head-directed-8`, `mock-pricing-directed-8`, `mock-open-card-directed-8`, `mock-capture-setup-directed-8` and `mock-side-job-directed-8`.
 - The photo packs `live/photos-*.js` (39 files, 104 MB) are not in git, because the photos stand in git already. They are the cut photos, not the ones on main:

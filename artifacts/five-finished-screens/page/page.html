@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Banchi, five finished screens</title>
+<title>Banchi Design</title>
 <meta name="claude:search" content="Five finished screen designs of a card-selling app, one for each job: orders, pricing, one card, capture and the side jobs. Each has pictures and a live copy to press, three marks (like it, some of it, not for me) and a note, and a press that sends the marks to Claude. Similar to a design review or a clickable prototype.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -24,6 +24,14 @@ button{cursor:pointer;border:0;background:none;touch-action:manipulation}
 .top .name{font-size:16px}
 .top .where{color:var(--soft);font-variant-numeric:tabular-nums}
 .top>*{white-space:nowrap}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.tabs button{height:36px;padding:0 14px;border-radius:18px;font-weight:600;font-size:15px;color:var(--soft);white-space:nowrap;flex:none}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media(max-width:1000px){.top .where,.top .state{display:none}.tabs{flex:1}.top .name{flex:none}}
+#ref{display:none;border:0;width:100%;height:100%;background:var(--bg)}
+body[data-ref]{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh}
+body[data-ref] #ref{display:block}
+body[data-ref]>main,body[data-ref]>.strip,body[data-ref] .where,body[data-ref] .state{display:none}
 .top .state{margin-inline-start:auto;color:var(--soft);font-size:14px;overflow:hidden;text-overflow:ellipsis}
 main{display:grid;grid-template-columns:minmax(0,1fr) 372px;min-height:0}
 .view{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:12px;padding:18px 20px 14px;min-height:0}
@@ -110,8 +118,9 @@ dialog{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-
 </style>
 </head>
 <body>
-<header class="top"><b>番地</b><b class="name">Five finished screens</b><span class="where" id="where"></span><span class="state" id="state" role="status"></span></header>
+<header class="top"><b>番地</b><b class="name">Design</b><span class="tabs" role="group" aria-label="Pages"><button type="button" data-ref="">Five Screens</button><button type="button" data-ref="parts">Small Parts</button><button type="button" data-ref="colors">Colors</button><button type="button" data-ref="work">Open Work</button></span><span class="where" id="where"></span><span class="state" id="state" role="status"></span></header>
 <main id="main"></main>
+<iframe id="ref" title=""></iframe>
 <nav class="strip" id="strip" aria-label="All steps"></nav>
 <dialog id="big" aria-label="Picture at full size"><button type="button" id="shut">Close</button><img id="bigimg" alt=""></dialog>
 <dialog id="live" aria-label="The drawing, live"><div class="bar" id="livebar"></div><div id="stage"></div></dialog>
@@ -301,13 +310,23 @@ function draw() {
 function go(i, view = 0) { if (i < 0 || i >= steps.length) return; at = i; shotAt = view; keepHere(); draw(); }
 
 addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $('big').open || $('live').open || e.target.matches?.('textarea')) return;
+  if (document.body.dataset.ref || e.metaKey || e.ctrlKey || e.altKey || $('big').open || $('live').open || e.target.matches?.('textarea')) return;
   if (e.key === 'ArrowRight') go(at + 1);
   else if (e.key === 'ArrowLeft') go(at - 1);
   else if ('123'.includes(e.key)) $('main').querySelectorAll('.marks button, .opts button')[+e.key - 1]?.click();
   else return;
   e.preventDefault();
 });
+/* The other pages stand in one frame. Only the five screens take marks. */
+const tabs = [...document.querySelectorAll('.tabs button')];
+function tab(name) {
+  const b = tabs.find((x) => x.dataset.ref === name) ?? tabs[0], f = $('ref');
+  tabs.forEach((x) => press(x, x === b));
+  if (b.dataset.ref) { document.body.dataset.ref = b.dataset.ref; f.title = b.textContent; if (f.dataset.at !== b.dataset.ref) { f.dataset.at = b.dataset.ref; f.src = 'ref/' + b.dataset.ref + '.html'; } }
+  else delete document.body.dataset.ref;
+}
+tabs.forEach((b) => { b.onclick = () => tab(b.dataset.ref); });
+tab('');
 $('shut').onclick = () => $('big').close();
 $('bigimg').onclick = () => $('big').close();
 
