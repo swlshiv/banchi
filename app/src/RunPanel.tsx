@@ -1844,8 +1844,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             /* One sentence, so one press dismisses every copy of it. */
             setListDown(null)
             setRunDown((held) => (held?.message === listDown.message ? null : held))
-            setTrouble((held) => (held?.failure.message === listDown.message ? null : held))
-            setFetchRefusal((held) => (held?.message === listDown.message ? null : held))
+            
+            
           })
         )}
         <div className="run-list">
