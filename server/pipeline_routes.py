@@ -179,7 +179,7 @@ from identify import match as matcher  # noqa: E402
 from identify import sidecar  # noqa: E402
 from identify import sweep  # noqa: E402
 from identify import matchconst  # noqa: E402
-from store import Store, files, master  # noqa: E402
+from store import Store, files, master, photos  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
@@ -4703,7 +4703,25 @@ def _follow_positions(directory: Path, pricing: dict, snapshot: Optional[Snapsho
             entry["copies"] = len(kept)
 
 
-def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> dict:
+def _row_card(inventory: master.Inventory, key: str, record: dict) -> Optional[master.Card]:
+    """The card a run's row was read from, wherever it stands now, or None. A row that holds a `cid` names the
+    card by it. A row with none is read at its place, or where that card moved to, and the card there must still
+    hold the row's photograph."""
+    if record.get("cid"):
+        found = inventory.cards.where(cid=record["cid"])
+        return found[0] if found else None
+    digest = record.get("photo_sha256")
+    moved_to, broken = run_resolve.follow_moved(inventory, key, digest)
+    card = None if broken else inventory.cards.get(moved_to or key)
+    if card is None:
+        return None
+    named = {digest, photos.digest_of(Path(str(record.get("photo") or "")).stem)} - {None}
+    return card if card.photo == record.get("photo") or photos.digest_of(card.cid) in named else None
+
+
+def _unreachable(
+    inventory: master.Inventory, review_count: int, root: Path, manifests: Optional[Dict[Path, dict]] = None
+) -> dict:
     """The copies NO worklist can offer, named rather than left out (`CLAUDE.md`: never
     silently drop a card). Each figure is a door to the screen that can move it.
 
@@ -4729,19 +4747,50 @@ def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> 
     owner's machine it was saying both at once: `2026-08-22-box1-03` has 0 cards left on
     hand and `2026-08-29-box1-01` has 99, all identified and all carrying a SKU. The
     operator could not tell the false alarm from the real stranded stock.
+
+    AN UNJOINED RUN COUNTS A CARD ONLY WHEN IT IS MISSING: the run read it, it is on hand now and no
+    joined run holds it (`_run_card_ids`). A card that two unjoined runs hold counts once, in the first.
+    A run with none is not listed, and a listed one carries `match_problem`, why its last match stopped.
+    `manifests` is every run's manifest in name order, from a caller that has read them.
     """
-    unjoined: List[dict] = []
-    for entry in sorted(root.iterdir()):
-        if not entry.is_dir() or not (entry / run_files.MANIFEST).is_file():
-            continue
-        manifest = _manifest(entry)
+    if manifests is None:
+        manifests = {
+            entry: _manifest(entry)
+            for entry in sorted(root.iterdir())
+            if entry.is_dir() and (entry / run_files.MANIFEST).is_file()
+        }
+    held: List[Tuple[Path, Set[str]]] = []  # each unjoined run, and the cards it read that are on hand
+    for entry, manifest in manifests.items():
         if manifest.get("joined") or _live_pid(entry) is not None:
             continue
+        cids: Set[str] = set()
         try:
-            cards = len(run_files.open_run(entry).read_identifications().get("cards") or {})
+            for key, record in (run_files.open_run(entry).read_identifications().get("cards") or {}).items():
+                # An error row and an empty slot hold no answer. `no_reading` is a card that was identified
+                # and keeps no reading (`cli/resolve.py` `store_payload`).
+                if not record.get("identification") and record.get("status") != "no_reading":
+                    continue
+                card = _row_card(inventory, key, record)
+                if card is not None and master.is_on_hand(card):
+                    cids.add(card.cid or key)
         except (run_files.RunError, OSError, ValueError, AttributeError):
-            cards = 0
-        unjoined.append({"run": entry.name, "cards": cards})
+            pass
+        held.append((entry, cids))
+    missing: Set[str] = set().union(*(cids for _entry, cids in held))
+    # Newest first, so the walk ends as soon as every card is found in a joined run.
+    for entry, manifest in reversed(list(manifests.items())):
+        if not missing:
+            break
+        if manifest.get("joined"):
+            missing -= _run_card_ids(entry, manifest)
+    unjoined: List[dict] = []
+    for entry, cids in held:
+        here = cids & missing
+        if not here:
+            continue
+        missing -= here
+        problem = _match_problem(entry)
+        unjoined.append({"run": entry.name, "cards": len(here), **({"match_problem": problem} if problem else {})})
     return {
         "captured": inventory.counts().get(master.CAPTURED, 0),
         "in_review": review_count,
@@ -5439,7 +5488,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     owed = [] if snapshot is None else snapshot.review.owed_entries(snapshot.inventory.cards)
     unreachable = (
-        _unreachable(snapshot.inventory, len(owed), root)
+        _unreachable(snapshot.inventory, len(owed), root, manifests_by_entry)
         if snapshot is not None
         else {"captured": 0, "in_review": 0, "unjoined": []}
     )

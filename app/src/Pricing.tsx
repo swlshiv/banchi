@@ -95,7 +95,8 @@ import { PricesAsOf, asOfOf, refreshSaid, signInStep, usePricesRefresh } from '.
 import { afterWrite, corpusKind, rereadNow, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
 import { ClearPrices } from './ClearPrices'
 import { FREE_READ, isFreeReaderRun, NO_BOX, runCardsSaid, runPlaceLabel } from './runScope'
-import { runMade, RunPlaceName } from './RunsStage'
+import { matchStopReason, runMade, RunPlaceName } from './RunsStage'
+import { standingProblem } from './autoMatch'
 import {
   markdownInHash,
   markdownSource,
@@ -6916,15 +6917,25 @@ function UnreachableLine({ at }: { at: Unreachable | null }) {
       </a>,
     )
   const heldBack = (list: { cards: number | null }[]) => list.filter((row) => row.cards === null || row.cards > 0)
-  const unjoinedRuns = heldBack(at.unjoined)
-  const unjoined = unjoinedRuns.reduce((n, one) => n + (one.cards ?? 0), 0)
-  if (unjoinedRuns.length > 0)
+  /* SAID BY THE CARD, and the press opens the first run at its match step. A reason is said only where every
+     listed run stopped for it, so it is true of every card counted. */
+  const unmatched = at.unjoined.filter((row) => row.cards > 0)
+  const first = unmatched[0]
+  if (first !== undefined) {
+    const reasons = new Set(
+      unmatched.map((one) => {
+        const problem = standingProblem(one)
+        return problem === null ? null : matchStopReason(problem.code)
+      }),
+    )
+    const [reason] = reasons
     parts.push(
-      <a key="unjoined" href="#/runs">
-        {unjoined > 0 ? `${unjoined} in ` : ''}
-        {unjoinedRuns.length} {unjoinedRuns.length === 1 ? 'reading' : 'readings'} not matched
+      <a key="unjoined" href={`#/runs?run=${encodeURIComponent(first.run)}&step=join`}>
+        {count(unmatched.reduce((n, one) => n + one.cards, 0), 'card')} not matched
+        {reasons.size === 1 && reason ? ` because ${reason}` : ''}
       </a>,
     )
+  }
   /* "OVER A DELETED BOX" NAMED NO ACTION AND SOUNDED LIKE A LOSS (the owner's review,
      2026-09-26: "gives me anxiety unnecessarily"). It is neither: D36's `bid` means the box
      was only renumbered, and every one of these runs already has its fix — `#/runs` offers a

@@ -2745,7 +2745,9 @@ export type OwedReason = { code: OweCode; count: number | null }
 export type Unreachable = {
   captured: number
   in_review: number
-  unjoined: { run: string; cards: number }[]
+  /** `cards` counts the cards a run read that are on hand and in no joined run, each card once. A run with
+   *  none is not listed. `match_problem` is why its last match stopped, sent only where one did. */
+  unjoined: { run: string; cards: number; match_problem?: RunMatchProblem }[]
   /** `cards` is how many of the run's cards this store still HOLDS — not how many it read.
    *  A run over a reallocated drawer withholding nothing and one withholding 99 sellable
    *  cards were the same sentence until this field existed. `null` means the server could
