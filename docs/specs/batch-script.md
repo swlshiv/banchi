@@ -613,7 +613,7 @@ holds a card the store no longer has, `emit` and the send do not stop. They send
 - A manifest with keys and no card map refuses and writes nothing.
 
 Proven by `check_send_skips_gone_card` and `check_send_store_backed_follows_cards`
-(`harness/tests/t7/send_markdown.py`) and the "skipped cards" case in `app/tests/pricing.spec.ts`.
+(`harness/tests/t7/send_press.py`) and the "skipped cards" case in `app/tests/pricing.spec.ts`.
 
 ---
 
