@@ -134,6 +134,10 @@ whole repo:
   `scripts/githooks/reference-transaction` and `scripts/githooks/pre-push` refuse, armed by `make hooks`.
   `BANCHI_MAIN=off` is the hatch. The primary checkout syncs itself (D176, the primary checkout syncs):
   `scripts/primary_sync.py`, `BANCHI_SYNC=off`, `make sync-selftest`.
+- **Standing grant: correct a wrongly stored card with no ask** (owner, page item 325). It covers a card on hand whose photo clearly shows another
+  card, set or number than Banchi stores. Look at the photo yourself first, and keep the stored condition and finish unless the photo shows another.
+  Use the app's own Correct press, never the store file. Where the old listing is live with no spare copy, take that one copy off TCGplayer first, through the app.
+  Read each card back, and tell the owner afterwards which cards changed. An unclear photo, a sold card and a paid read are not covered: ask.
 
 ## Working agreement
 
