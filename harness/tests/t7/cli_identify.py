@@ -2109,17 +2109,17 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
         # THE WAY OUT, in words a person can act on. The live check is opened by "Refresh" on
         # the Runs screen (`Runs.tsx`) and its sheet is titled "Check what is live"
         # (`LiveReconcile.tsx`), so either names that first press. "Match the store" is the
-        # sheet's second press, and it exists only once the check has answered, so it must come
-        # after. Correcting again comes last.
+        # sheet's last press, and it exists only once "Fetch your live listings" has answered, so the
+        # fetch comes before it. Correcting again comes last.
         checks.ok(
             re.search(r"\bRuns\b", said, re.IGNORECASE) is not None,
             "and it names the place the live check is run: the Runs screen",
             f"said: {said!r}",
         )
         checks.ok(
-            re.search(r"(Refresh|Check what is live).*Match the store.*correct", said, re.DOTALL)
+            re.search(r"(Refresh|Check what is live).*Fetch your live listings.*Match the store.*correct", said, re.DOTALL)
             is not None,
-            "and it names both presses in order, the live check then Match the store, and "
+            "and it names the presses in order, the live check, the fetch, then Match the store, and "
             "then says to correct the card again",
             f"said: {said!r}",
         )
@@ -5780,12 +5780,13 @@ def check_emit_buried_box(checks: Checks) -> None:
         run_dir, _ = seam_run(checks, cards)
         with Store().write() as snapshot:
             bury(snapshot.inventory, log=False)
-            snapshot.inventory.ensure_box(3)
+            snapshot.inventory.ensure_box(3, name="Holo Binder")
         said = command(checks, "emit", str(run_dir.directory), exits=1)
         sentence = owner_sentence(said)
         checks.ok(
-            "Box 3, card 1" in sentence and "3/1" not in sentence and "nothing was sent" in sentence,
-            "a position with no card refuses, named as a place ('Box 3, card 1'), never a key",
+            "(Holo Binder)" in sentence and "card 1" not in sentence.lower() and "3/1" not in sentence
+            and "nothing was sent" in sentence,
+            "a position with no card refuses, named by its box's name alone, never a key or a store index",
             sentence,
         )
         checks.ok(run_dir.name not in sentence and run_dir.name in server_said(said),

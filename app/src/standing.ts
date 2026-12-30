@@ -230,7 +230,8 @@ export function emptySendTitle(empty: EmptySend): string {
     said.push(`${cut} priced ${cut === 1 ? 'card is' : 'cards are'} under the floor, and this send lists only the cards above it.`)
   }
   if (live > 0) {
-    const names = empty.live_names.slice(0, 5).join(', ') + (empty.live_names.length > 5 ? ` and ${empty.live_names.length - 5} more` : '')
+    /* A card's name may hold a comma, so semicolons set the names apart, as the server's `_named_cards` does. */
+    const names = empty.live_names.slice(0, 5).join('; ') + (empty.live_names.length > 5 ? `; and ${empty.live_names.length - 5} more` : '')
     said.push(`TCGplayer already had every copy of ${live} ${live === 1 ? 'card' : 'cards'}${names ? ` (${names})` : ''}.`)
   }
   if (capped > 0) {

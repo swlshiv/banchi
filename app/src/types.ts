@@ -989,8 +989,8 @@ export type MoveCardsResult = {
  *  evidence it happened correctly is what it says it removed.
  *
  *  `directory_removed` false is not a failure. The server removes the photo directory only
- *  when the files it enumerated were all it held; a stray left behind keeps the directory
- *  and says so, rather than deleting something nobody accounted for.
+ *  when the files it enumerated were all it held, and is false only where a photograph it did
+ *  not expect is still in it, rather than deleting something nobody accounted for.
  *
  *  `buried` is D134's amendment to ruling 3 (2026-09-11): a sold, retired or moved record no
  *  longer blocks this delete — it is buried, and `cards` counts it same as before while
@@ -1098,25 +1098,28 @@ export type ListingStages = Partial<Record<'pushed' | 'staged' | 'live', number>
 
 /** One SKU on `GET /boxes/<box>/listings`, and the same row echoed back by the release.
  *
- *  THE BUDGET IS THE SHORTFALL (D34, D147). Each SKU gives up only what the copies in other
- *  boxes cannot cover, and at most `copies_here` plus what a stood-down copy elsewhere cannot
- *  back. Where more stays out than those boxes hold,
- *  the box stays refused. That is the intended outcome, not a failure, and `still_held` is
- *  what says so BEFORE the press. */
+ *  A RELEASE NEVER LOWERS `live` (D34, D147). A SKU gives up the sent and staged counts that
+ *  the copies in other boxes cannot cover. One whose live count they cannot cover gives up
+ *  nothing and keeps the box refused. That is the intended outcome, not a failure, and
+ *  `still_held` is what says so BEFORE the press. */
 export type BoxListingRow = {
   sku: string
   condition: string | null
 
-  /** Unsold, unretired copies of this SKU in this box. The release budget, and the number an
-   *  operator counts when they look in the box. */
+  /** Unsold, unretired copies of this SKU in this box, the number an operator counts when they
+   *  look in the box. */
   copies_here: number
 
   before: ListingStages
   releases: ListingStages
   after: ListingStages
 
-  /** True when something remains after the release — so this SKU still holds the box. */
+  /** True when its live count is above what the other boxes can cover, so this SKU gives up
+   *  nothing and still holds the box. */
   still_held: boolean
+
+  /** When that live figure was set, on a `still_held` row alone. Null where nothing dated it. */
+  live_observed_at?: string | null
 
   /** Other boxes holding an unsold copy of this SKU, and how many each holds. Empty in the
    *  ordinary case. Rendered, never dropped: it is the whole reason the preflight exists. */
@@ -1160,13 +1163,13 @@ export type BoxListingPlan = {
 export type ListingReleaseResult = {
   box: number
 
-  /** How many SKUs were touched. Never 0: the route refuses `nothing_to_release` instead. */
+  /** How many SKUs gave a copy up. Never 0: the route refuses `nothing_to_release` instead. */
   released: number
 
-  /** Every SKU touched, with what it gave up and what it kept. */
+  /** Every SKU that holds something, with what it gave up and what it kept, the held ones too. */
   listings: BoxListingRow[]
 
-  /** Those SKUs by name, in full — the list that makes the claim checkable against TCGplayer. */
+  /** The SKUs that gave a copy up, by name, in full. */
   skus: string[]
 
   given_up: ListingStages
@@ -3817,6 +3820,8 @@ export type CodeEntry = {
    *  surviving evidence of what was printed — which is C8's whole dispute flow. */
   box: number | null
   index: number | null
+  /** The box name, section and card a screen says for that position (`pipeline/join.py` `said_place`). */
+  place?: string | null
   photo: string | null
   source: string | null
   scanned_at: string | null
@@ -3831,7 +3836,7 @@ export type CodeEntry = {
   well_formed: boolean
   /** Non-empty means this code was read at a SECOND position. Either one card photographed
    *  twice, or two cards bearing one code — and if the second, one of them is worth nothing. */
-  duplicate_positions: { box: number | null; index: number | null; photo: string | null }[]
+  duplicate_positions: { box: number | null; index: number | null; photo: string | null; place?: string | null }[]
 }
 
 export type CodeLedger = {
@@ -4708,7 +4713,7 @@ export type MarkdownPush = {
     pushed_at?: string
     published_at?: string | null
     /** Set while TCGplayer has not said whether these went live. */
-    unknown?: { resolved?: string; staged?: boolean } | null
+    unknown?: { resolved?: string; staged?: boolean; silent?: 'banchi' } | null
     /** What the check after the wait found, once it has read this mark-down. */
     outcome?: { unchanged?: MarkdownOutcome['unchanged'] } | null
   }
@@ -5115,7 +5120,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file' }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file' | 'no_game' }
     | {
         sku: string
         name: string
@@ -5172,8 +5177,9 @@ export type SendSummary = {
   turned_away: number
   failure: { code: string; message: string } | null
   /** Why the outcome is not known. `staged` is true when the upload may still wait in
-   *  TCGplayer's Staged list, where a person could publish it by hand. */
-  unknown: { stage: string; upload_id: string | null; staged: boolean; file: string | null; at: string } | null
+   *  TCGplayer's Staged list, where a person could publish it by hand. `silent` is set where Banchi's own
+   *  record, not TCGplayer, could not say. */
+  unknown: { stage: string; upload_id: string | null; staged: boolean; file: string | null; at: string; silent?: 'banchi' } | null
   /** The send's cards are held out of every other send (a press running, or an unknown one). */
   held: boolean
   /** Copies "Take them back" would return now. 0 until a live check has run past the wait. */

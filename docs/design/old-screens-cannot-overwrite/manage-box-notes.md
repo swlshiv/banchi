@@ -70,7 +70,7 @@ The brief asks for one version per state, so no item has an option to hide.
 - `app/src/BoxBrowse.tsx` reads the boxes for this sheet with `with_digest=1`. Each press sends
   the `content_digest` of the record the sheet draws, not of the newest read.
 - `content_digest` is `server/capture_server.py` `_layout_digest`: dividers, section names, and
-  each card's `cid`, `order`, `state` and section. It does not cover claims or notes. Two windows
+  each card's `cid`, `order`, section and whether it is on hand. It does not cover claims or notes. Two windows
   that each change claims still end with the later write. The brief names this digest, so this
   lane does not widen it.
 
