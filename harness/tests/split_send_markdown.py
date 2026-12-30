@@ -4,7 +4,8 @@
 A branch that edited `send_markdown.py` before the split landed on main carries its edits into the
 new files with this script. A plain git merge drops or doubles them.
 
-THE OWNER'S STEPS, in a checkout of the branch, with a clean tree:
+THE OWNER'S STEPS, in a checkout of the branch, with a clean tree. Run them one at a time. When the script
+refuses or prints PROOF FAILED, stop there: run `git merge --abort`, and commit nothing.
 
     git fetch origin split-send-markdown-tool
     git show FETCH_HEAD:harness/tests/split_send_markdown.py > /tmp/split_send_markdown.py
