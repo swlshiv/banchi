@@ -2190,6 +2190,14 @@ test('ux-wave1: rarity bar tracks keep at least 40% of their row with long rarit
 const isCut = (el: Locator) =>
   el.evaluate((node) => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)
 
+/** True when the cell, or any box inside it, clips what it holds. */
+const clipsInside = (cell: Locator) =>
+  cell.evaluate((td) =>
+    [td, ...td.querySelectorAll('*')].some(
+      (n) => getComputedStyle(n).overflow !== 'visible' && (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1),
+    ),
+  )
+
 /** The right edge of the words themselves, which is what the eye lines up. */
 const inkRight = (cell: Locator) =>
   cell.evaluate((node) => {
@@ -2201,6 +2209,7 @@ const inkRight = (cell: Locator) =>
 const boxOf = async (el: Locator) => (await el.boundingBox())!
 
 const LONG_NAME = 'Ahri, Nine-Tailed Fox (Alternate Art, Overnumbered Signature) - 303/298'
+const LONG_PRINTING = 'LeBlanc, Deceiver (Alternate Art, Overnumbered Signature, Launch Exclusive Promo Printing) - 303a/298'
 
 for (const width of [1440, 820]) {
   test(`the headline is whole, and a large percentage has its comma, at ${width}`, async ({ page }) => {
@@ -2226,15 +2235,17 @@ for (const width of [1440, 820]) {
     const cell = page.locator('.revenue-detail-table tbody td', { hasText: number })
     await expect(cell).toHaveCount(1)
     await settleMotion(page)
-    const cut = await cell.evaluate((td) =>
-      [td, ...td.querySelectorAll('*')].some((n) => getComputedStyle(n).overflow !== 'visible' && n.scrollWidth > n.clientWidth + 1),
-    )
-    expect(cut, 'the order number is cut').toBe(false)
+    expect(await clipsInside(cell), 'the order number is cut').toBe(false)
   })
 
   test(`the orders behind a sale stand under the table's own columns, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 1000 })
-    await stub(page, generalOrders())
+    /* Order numbers in the shape the store's own have, which is what leaves the orders short of room. */
+    await stub(
+      page,
+      generalOrders().map((o, n) => ({ ...o, number: `A2FFC195-5EC4A7-8D2B${n}`, key: `TCGplayer:A2FFC195-5EC4A7-8D2B${n}` })),
+    )
+    stubPrices(page, Object.fromEntries(['9100001', '9200002', '9199999'].map((sku) => [sku, { market: '12345.00', at: NOW.getTime() / 1000 }])))
     await open(page, '?period=all')
     const row = page.locator('.revenue-table > tbody > tr', { hasText: 'Charizard ex' }).first()
     await row.getByRole('button', { name: /Orders Behind Charizard ex/ }).click()
@@ -2242,10 +2253,17 @@ for (const width of [1440, 820]) {
     await expect(inner).toHaveCount(4)
     await settleMotion(page)
     const outer = row.locator(':scope > td')
-    expect.soft(Math.abs((await inkRight(inner.nth(2))) - (await inkRight(outer.nth(2)))), 'the copies miss the Copies column').toBeLessThanOrEqual(2)
-    expect.soft(Math.abs((await inkRight(inner.nth(3))) - (await inkRight(outer.nth(3)))), 'the price misses the Gross column').toBeLessThanOrEqual(2)
+    const onTheColumns = async (compare: 'off' | 'on') => {
+      expect.soft(Math.abs((await inkRight(inner.nth(2))) - (await inkRight(outer.nth(2)))), `the copies miss the Copies column, Compare ${compare}`).toBeLessThanOrEqual(2)
+      expect.soft(Math.abs((await inkRight(inner.nth(3))) - (await inkRight(outer.nth(3)))), `the price misses the Gross column, Compare ${compare}`).toBeLessThanOrEqual(2)
+    }
+    await onTheColumns('off')
     const drawing = (name: string | RegExp) => page.getByRole('button', { name }).locator('svg').first().evaluate((svg) => svg.innerHTML)
     expect.soft(await drawing(/Compare to Today/), 'the compare press wears the reload icon').not.toBe(await drawing(/Refresh What.s on the Shelf/))
+    await page.getByRole('button', { name: "Compare to Today's Market", exact: true }).click()
+    await expect(row.locator('.revenue-market')).toContainText('12,345.00')
+    await settleMotion(page)
+    await onTheColumns('on')
   })
 
   test(`under Show all a name is whole and Show Fewer stays in view, at ${width}`, async ({ page }) => {
@@ -2254,8 +2272,17 @@ for (const width of [1440, 820]) {
       page,
       Array.from({ length: 60 }, (_, at) =>
         /* Ranks 1 to 3 stand in the tiles above the board, and rank 5 is a row of it. */
-        soldOn('2026-08-05', { sku: `92${String(at).padStart(5, '0')}`, name: at < 3 || at === 4 ? LONG_NAME : `Card ${at}`, unit_price: `${100 - at}.00` }),
+        soldOn('2026-08-05', {
+          sku: `92${String(at).padStart(5, '0')}`,
+          name: at < 3 || at === 4 ? LONG_NAME : at === 6 ? LONG_PRINTING : `Card ${at}`,
+          condition: at === 6 ? 'Near Mint Foil' : 'Near Mint',
+          unit_price: `${100 - at}.00`,
+        }),
       ),
+    )
+    stubPrices(
+      page,
+      Object.fromEntries(Array.from({ length: 60 }, (_, at) => [`92${String(at).padStart(5, '0')}`, { market: '12345.00', at: NOW.getTime() / 1000 }])),
     )
     await open(page, '?period=all')
     await page.getByRole('button', { name: /show all 60/i }).click()
@@ -2271,6 +2298,17 @@ for (const width of [1440, 820]) {
     }
     await rows.nth(25).evaluate((li) => li.scrollIntoView({ block: 'center' }))
     await expect.soft(page.getByRole('button', { name: /show fewer/i }), 'Show Fewer is out of view in the middle of the list').toBeInViewport()
+
+    /* The product table under the board: the card number and the Foil tag tell two printings apart. */
+    const row = page.locator('.revenue-table > tbody > tr', { hasText: 'LeBlanc' })
+    const cell = row.locator(':scope > td').nth(1)
+    await expect(cell).toContainText('303a/298')
+    await expect(cell).toContainText('Foil')
+    expect.soft(await clipsInside(cell), 'the product table cuts a name or its Foil tag, Compare off').toBe(false)
+    await page.getByRole('button', { name: "Compare to Today's Market", exact: true }).click()
+    await expect(row.locator('.revenue-market')).toContainText('12,345.00')
+    await settleMotion(page)
+    expect.soft(await clipsInside(cell), 'the product table cuts a name or its Foil tag, Compare on').toBe(false)
   })
 
   test(`From and To end flush with the period control, at ${width}`, async ({ page }) => {
