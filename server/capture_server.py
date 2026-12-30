@@ -1269,7 +1269,7 @@ ORDER_CLOSE_LINE_UNDO_FIELDS = ("lines", "undo")
 # one that admits a whole exported history would take the store lock for the length of it.
 ORDER_CLOSE_LIMIT = 200
 
-# `POST /orders/reconcile-backlog` — the two-year backlog `is_terminal_status` cannot see
+# `POST /orders/reconcile-backlog` — the old orders `is_terminal_status` leaves open
 # (D203). `preview` is the only field a preview body carries beside this
 # one; a press body carries only `cutoff`, which is optional on both.
 ORDER_RECONCILE_FIELDS = ("cutoff", "preview")
@@ -12156,12 +12156,13 @@ def _order_built_on(snapshot, held_key: str, position_key: Optional[str] = None)
     """The sentence refusing a sale's undo because its order shipped after it, or None.
 
     UN-7 (`docs/specs/undo.md` section 11.1): a sale on an order is built on once the
-    order ships or closes AFTER the sale. The feed's own word decides it, through
-    `order_store.is_terminal_status`, and nothing here guesses a status it does not know.
+    order ships or closes AFTER the sale. The feed's own word decides it: a cancel, or
+    `order_store.has_gone_out`, which a shipped order meets while it is still open. Nothing here
+    guesses a status it does not know.
 
     AN ORDER THAT WAS ALREADY SHIPPED when Banchi first fetched it did not move after the
     sale, so its sale is still undoable. `record.changed_at` is the time the feed's content
-    last moved, stamped by `Ledger.ingest`, so a terminal order whose `changed_at` is
+    last moved, stamped by `Ledger.ingest`, so such an order whose `changed_at` is
     earlier than the sale's `sold` event shipped before it. A tie cannot be ordered, so it
     refuses. Any other content change also restamps `changed_at`, which can only make this
     refuse more, never less.
@@ -12180,7 +12181,9 @@ def _order_built_on(snapshot, held_key: str, position_key: Optional[str] = None)
     "shipped first".
     """
     record = snapshot.ledger.get(held_key)
-    if record is None or not order_store.is_terminal_status(record.status):
+    if record is None or not (
+        order_store.is_canceled_status(record.status) or order_store.has_gone_out(record.status)
+    ):
         return None
     if order_store.is_canceled_status(record.status) and snapshot.ledger.never_shipped(held_key):
         return None
@@ -15351,13 +15354,11 @@ def _order_row(
     """One order as the feed said it, with our own progress beside it.
 
     `open` IS THE LEDGER'S ANSWER, `unfulfilled`, WITH A TERMINAL OVERRIDE ON TOP OF IT
-    (D63 amended 2026-09-13, on the owner's two rulings — a Canceled order is never open, and
-    a Shipped-or-Delivered order closes on the feed's own word). Whether an order still owes
-    copies is still a question this store owns and never the feed's, exactly as this
-    docstring said until this amendment: `Ledger.unfulfilled` computes it from its own two
-    maps and is UNCHANGED by any of this. What is new is that a status this store RECOGNISES
-    as terminal — `store/orders.py:is_terminal_status`, the one place that vocabulary is
-    spelled — closes the order regardless of what `unfulfilled` would otherwise answer,
+    (D63): a canceled or a completed order is never open, and a shipped one stays open until it
+    is stood down. Whether an order still owes copies is a question this store owns and never
+    the feed's: `Ledger.unfulfilled` computes it from its own two maps. A status this store
+    RECOGNISES as terminal — `store/orders.py:is_terminal_status`, the one place that vocabulary
+    is spelled — closes the order regardless of what `unfulfilled` would otherwise answer,
     because the caller already excluded it from `open_keys` before this function ever runs
     (see `do_orders`). `is_terminal_status` itself is the fail-safe: an unrecognised status
     answers `False` and changes nothing, so a marketplace word this store has never seen
@@ -17662,8 +17663,8 @@ def _reconcile_candidates(
     THREE TESTS, ALL THREE LOAD-BEARING:
 
       OPEN            `Ledger.unfulfilled()` with the same terminal override `do_orders` and
-                      `do_order_close` apply — a Canceled or already-Shipped order is never a
-                      candidate, because it is not open to begin with.
+                      `do_order_close` apply — a canceled or completed order is never a
+                      candidate, because it is not open to begin with. A shipped one is.
       NOTHING RECORDED  Summed across every line of the ORDER, not read line by line. One line
                       carrying so much as one recorded copy — pulled or hand-filled — takes the
                       whole order out of the candidate set: a part-pulled order is live work,
@@ -17694,9 +17695,9 @@ def _reconcile_candidates(
 def _reconcile_breakdown(candidates: Sequence[order_store.OrderRecord]) -> List[dict]:
     """Candidates grouped by the FEED'S OWN status string, largest first.
 
-    THE WHOLE SAFETY THIS ROUTE OFFERS. The predicate above cannot tell a two-year-old
-    `Completed - Paid` order from a live `Ready to Ship` one — both carry zero recorded copies
-    and both are open — so the one thing standing between a bulk press and the operator's own
+    THE WHOLE SAFETY THIS ROUTE OFFERS. The predicate above cannot tell an old shipped order
+    from a live `Ready to Ship` one — both can carry zero recorded copies and both are open —
+    so the one thing standing between a bulk press and the operator's own
     open work is this breakdown, drawn BEFORE the press rather than discovered after it. No
     status is special-cased here: a status this store has never seen gets its own row exactly
     like every other one, because the operator reading the breakdown is the guard and not a
@@ -17712,17 +17713,12 @@ def _reconcile_breakdown(candidates: Sequence[order_store.OrderRecord]) -> List[
 
 
 def do_order_reconcile(payload: dict) -> dict:
-    """`POST /orders/reconcile-backlog` — the two-year backlog, stood down in one press.
-    D203.
+    """`POST /orders/reconcile-backlog` — old orders with nothing recorded, stood down in one
+    press. D203.
 
-    THE GAP `is_terminal_status` LEAVES ON PURPOSE. That function's own docstring says
-    `Completed - Paid` is deliberately not terminal — a marketplace's payment clearing is not
-    proof a card shipped — so treating it as terminal on an ongoing basis would close a live
-    order the moment TCGplayer marks it paid, before anything has gone out. Measured after
-    D63's amendment: 527 orders remain open, 513 of them `Completed - Paid` and two years old
-    — fulfilled through the box screen before this one existed — and 14 `Ready to Ship`, live
-    work. This is a ONE-TIME reconcile the operator presses explicitly, never a rule this
-    route or any other runs on every fetch.
+    THE ORDERS `is_terminal_status` LEAVES OPEN. A shipped order, and one at a word this store
+    does not know, stays open until a person decides. This is a reconcile the operator presses
+    explicitly, never a rule this route or any other runs on every fetch.
 
     TWO BODIES, `do_order_fetch`'s OWN SHAPE:
 
@@ -19576,8 +19572,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, do_order_line_kind(self._body()))
             if path == "/orders/close":
                 return self._json(HTTPStatus.OK, do_order_close(self._body()))
-            # The one-time backlog reconcile (D203): a two-bodied route,
-            # `do_order_fetch`'s own shape, over the orders `is_terminal_status` cannot see.
+            # The old-orders reconcile (D203): a two-bodied route,
+            # `do_order_fetch`'s own shape, over the orders `is_terminal_status` leaves open.
             if path == "/orders/reconcile-backlog":
                 return self._json(HTTPStatus.OK, do_order_reconcile(self._body()))
             # D61's Export Shipping read. Free, re-runnable, and it spends nothing — what

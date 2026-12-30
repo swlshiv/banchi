@@ -4056,8 +4056,8 @@ export type OrderRow = {
    *  _order_row` emits `order_store.is_terminal_status(record.status)` unconditionally, never
    *  the `status` string itself (D91). Distinct from `open`, which is the LEDGER's answer to
    *  "does this still owe copies": a `terminal` order can still owe copies when TCGplayer
-   *  reports it shipped before every line was pulled here, which is exactly the case `open`
-   *  alone cannot tell a screen about. */
+   *  reports it completed before every line was pulled here, which is exactly the case `open`
+   *  alone cannot tell a screen about. A shipped order is not `terminal` (`isShipped`). */
   terminal: boolean
   lines: OrderLineWire[]
   progress: OrderLineProgress[]
