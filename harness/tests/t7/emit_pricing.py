@@ -2113,6 +2113,21 @@ def check_live_reconcile(checks: Checks) -> None:
             "TCGplayer holds, which is exactly what the export is evidence of",
         )
 
+        # A SALE THE NEXT EXPORT ALREADY HOLDS moves no quantity, and the write still drops it from the
+        # count of sales. The preview's counts name it, or the screen says nothing would change.
+        with Store().write() as snapshot:
+            listing = snapshot.inventory.listing(ARTICUNO_SKU)
+            listing.sale(at=datetime.fromtimestamp(settled_at + 7200, timezone.utc).isoformat())
+        checks.equal(Store().read().inventory.listings[ARTICUNO_SKU].sold_here, 1, "one sale is counted (control)")
+        os.utime(older_path, (settled_at + 10800, settled_at + 10800))
+        caught = command(checks, "reconcile", "--live", str(older_path), "--json")
+        _, counts = pipeline_routes._split_counts(caught)
+        checks.equal((counts or {}).get("copies"), 0, "an export with the same figures corrects no copy (control)")
+        checks.equal(
+            (counts or {}).get("caught_up"), 1,
+            "and the preview's counts name the one sale that would stop being taken off",
+        )
+
     # Two sales after the reading, then a later export with the same figures: no copy to correct, and
     # a match still stops taking both off. A fresh store, since a sale that the reading already holds
     # is never counted and the store above was last read in the future.
@@ -5302,7 +5317,7 @@ def _m_cases() -> Dict[str, dict]:
                             '"live_names": ["Dunsparce", "Dunsparce"]'],
             never=[_M_ASKED0, f"{_M_A} — {_M_LIVE}"],
             route=("needs_price", ["Nothing was sent. 1 card needs a price first. TCGplayer already had every "
-                                   "copy of 2 cards (Dunsparce, Dunsparce)."]),
+                                   "copy of 2 cards (Dunsparce; Dunsparce)."]),
             home=send2)
 
         # A STORE WITH A PRICED CARD UNDER THE CUT-OFF.
