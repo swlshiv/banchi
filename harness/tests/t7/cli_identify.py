@@ -1898,7 +1898,8 @@ def _correction_brings_back_a_stood_down_card(checks: Checks) -> None:
 
 
 def _sent_wrong_card(
-    home, box: int, old_sku: str, *, twin: bool = False, bound_by: str = "answer", **counts: int
+    home, box: int, old_sku: str, *, twin: bool = False, copies: int = 1, bound_by: str = "answer",
+    **counts: int
 ) -> str:
     """One identified Riftbound card bound to `old_sku`, in the run dir `do_correct_answer`
     reads its catalog from, with `old_sku`'s listing record holding `counts` (stage name ->
@@ -1909,6 +1910,8 @@ def _sent_wrong_card(
     fungible), but it infers the sent ones as the oldest captures (`cli/resolve.py`'s
     `_oldest_first`), so `<box>/1` is the sent copy and `<box>/2` the unsent one. The newer
     copy sits at the higher index too, so a tie on time could not reverse the two.
+
+    `copies=N` puts N identified copies of the SKU at `<box>/1` to `<box>/N`.
     """
     run_dir = home / "runs" / f"2026-09-23-box{box}-01"
     run_dir.mkdir(parents=True)
@@ -1922,15 +1925,15 @@ def _sent_wrong_card(
             }
         )
     )
-    keys = [f"{box}/{n}" for n in ((1, 2) if twin else (1,))]
+    keys = [f"{box}/{n}" for n in range(1, (2 if twin else copies) + 1)]
     for _ in keys:
         capture_server.do_capture(capture_payload(box, game="riftbound"))
     with Store().write() as snapshot:
-        for key, captured_at in zip(keys, ("2026-09-20T00:00:00+00:00", "2026-09-22T00:00:00+00:00")):
+        for n, key in enumerate(keys):
             snapshot.inventory.cards[key].game = "riftbound"
             snapshot.inventory.cards[key].run = run_dir.name
             if twin:
-                snapshot.inventory.cards[key].captured_at = captured_at
+                snapshot.inventory.cards[key].captured_at = f"2026-09-2{2 * n}T00:00:00+00:00"
             snapshot.inventory.set_state(key, master.IDENTIFIED)
             _bind(snapshot, key, old_sku, game="riftbound", bound_by=bound_by)
         listing = snapshot.inventory.listing(old_sku, condition="Near Mint")
@@ -2054,6 +2057,133 @@ def check_correct_answer_live_release(checks: Checks) -> None:
         )
 
 
+def _names_copies(said: str, count: int) -> bool:
+    """Does the refusal say this many copies are to come down?"""
+    number = {1: "(1|one)", 2: "(2|two)"}[count]
+    noun = "copy" if count == 1 else "copies"
+    return re.search(
+        rf"\b{number}(\s+(live|more))?\s+{noun}\b|\btake (down |off )?{number}\b", said, re.IGNORECASE
+    ) is not None
+
+
+def _counts(sku: str) -> tuple:
+    listing = Store().read().inventory.listings[sku]
+    return (listing.pushed, listing.staged, listing.live)
+
+
+def _spare_copies_cover_live(checks: Checks) -> None:
+    """The correction goes through where the copies left on hand under the old SKU, less those that
+    open orders hold, are at least `live`: no live copy then needs the card that leaves. The Undo
+    gives the released copy back once. Where fewer stay, the refusal says how many copies to take
+    down. A live figure with an old stamp, or none, counts at its face value.
+    """
+    from harness.tests.t7.send_markdown import _open_order
+
+    old_sku, new_sku = "8926937", "8925897"
+    old_reading = "2020-01-01T00:00:00+00:00"
+
+    def shelf(home, box: int, copies: int, stamp=old_reading, **counts: int) -> str:
+        key = _sent_wrong_card(home, box, old_sku, copies=copies, **counts)
+        with Store().write() as snapshot:
+            snapshot.inventory.listings[old_sku].live_as_of = stamp
+        return key
+
+    def act(box: int, **payload):
+        return capture_server.do_correct_answer(box, 1, {**payload, "cid": cid_at(box, 1)})
+
+    # (copies on hand, the old SKU's counts, its live stamp, the counts the correction leaves)
+    for box, copies, counts, stamp, left in (
+        (20, 38, {"pushed": 38, "live": 35}, old_reading, (37, 0, 35)),
+        (21, 3, {"staged": 3, "live": 2}, None, (0, 2, 2)),
+    ):
+        tag = f"[{copies} on hand, {counts['live']} live]"
+        with isolated_home() as home:
+            key = shelf(home, box, copies, stamp, **counts)
+            before = _listing_and_card(key, old_sku)
+            if answers(
+                checks,
+                lambda box=box: act(box, sku=new_sku),
+                f"{tag} the other copies cover every live copy, so the correction goes through",
+            ) is None:
+                continue
+            inventory = Store().read().inventory
+            checks.equal(inventory.cards[key].sku, new_sku, f"{tag} the card carries the corrected sku")
+            checks.equal(
+                _listing_and_card(key, old_sku)[1],
+                (*left, stamp),
+                f"{tag} one sent copy is given up, never a live one, and the reading keeps its stamp",
+            )
+            checks.equal(
+                resolve.unsent_counts(inventory, {}, skus=[old_sku])[old_sku].unsent,
+                0,
+                f"{tag} the next send offers no copy of the old sku",
+            )
+            checks.ok(
+                inventory.listings[old_sku].live <= len(inventory.copies_on_hand(old_sku)),
+                f"{tag} and it has no live copy of the old sku to take off",
+            )
+            answers(checks, lambda box=box: act(box, undo=True), f"{tag} the Undo goes through")
+            checks.equal(
+                _listing_and_card(key, old_sku), before, f"{tag} and it gives the released copy back"
+            )
+            with suppress(capture_server.BadRequest):
+                act(box, undo=True)
+            checks.equal(_listing_and_card(key, old_sku), before, f"{tag} once: a second Undo adds nothing")
+
+    def refuses(box: int, key: str, take_down: int, why: str) -> None:
+        before = _listing_and_card(key, old_sku)
+        outcome = _refusal_text(lambda: act(box, sku=new_sku))
+        code, said = outcome or ("", "")
+        checks.equal(code, "old_sku_still_live", f"{why}: the correction waits")
+        checks.ok(
+            _names_copies(said, take_down),
+            f"{why}: the refusal says how many copies to take down, which is {take_down}",
+            f"said: {said!r}",
+        )
+        checks.equal(_listing_and_card(key, old_sku), before, f"{why}: and it writes nothing")
+
+    for box, copies, live, stamp, take_down, why in (
+        (22, 3, 3, old_reading, 1, "3 on hand, 3 live under an old reading"),
+        (23, 3, 3, None, 1, "3 on hand, 3 live with no time on the reading"),
+        (24, 3, 4, old_reading, 2, "3 on hand, 4 live"),
+    ):
+        with isolated_home() as home:
+            refuses(box, shelf(home, box, copies, stamp, pushed=copies, live=live), take_down, why)
+
+    # What open orders still owe is not left on the shelf to cover a live copy.
+    with isolated_home() as home:
+        key = shelf(home, 25, 4, live=3)
+        _open_order(old_sku, 1, "O-SPARE")
+        refuses(25, key, 1, "an open order holds the one spare copy, and no copy was sent")
+
+    with isolated_home() as home:
+        shelf(home, 26, 4, live=3)
+        _open_order(old_sku, 1, "O-GONE", status="Canceled")
+        answers(checks, lambda: act(26, sku=new_sku), "control: a canceled order holds no copy")
+
+    with isolated_home() as home:
+        shelf(home, 27, 5, pushed=5, live=3)
+        _open_order(old_sku, 1, "O-ONE")
+        answers(
+            checks,
+            lambda: act(27, sku=new_sku),
+            "5 on hand, 3 live, 1 owed: the 3 copies left for sale cover the live ones",
+        )
+
+    with isolated_home() as home:
+        key = shelf(home, 28, 5, pushed=5, live=3)
+        _open_order(old_sku, 2, "O-TWO")
+        refuses(28, key, 1, "5 on hand, 3 live, 2 owed")
+
+    # A stood-down copy is on the shelf but backs no listing (D37).
+    with isolated_home() as home:
+        key = shelf(home, 29, 3, pushed=3, live=2)
+        with Store().write() as snapshot:
+            snapshot.review.upsert(entry(29, 3))
+        capture_server.do_review_stand_down(29, 3, {"reason": "not_listing", "cid": cid_at(29, 3)})
+        refuses(29, key, 1, "3 on hand, one of the spares stood down, 2 live")
+
+
 def check_correct_answer_waits_for_live(checks: Checks) -> None:
     """POST /inventory/<box>/<index>/correct — the owner's word: a sent card's SKU is not
     corrected while the old SKU still has that copy live on TCGplayer.
@@ -2077,7 +2207,7 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
 
     old_sku, new_sku = "8926937", "8925897"
 
-    with isolated_home() as home:
+    with isolated_home() as home, mock.patch.object(send_routes, "_has_session", return_value=False):
         key = _sent_wrong_card(home, 6, old_sku, pushed=1, live=1)
         before = _listing_and_card(key, old_sku)
         outcome = _refusal_text(
@@ -2106,7 +2236,10 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
             "store index, a route, a spec section or a decision id",
             f"place: {place!r}, said: {said!r}",
         )
-        # THE WAY OUT, in words a person can act on. The live check is opened by "Refresh" on
+        checks.ok(
+            _names_copies(said, 1), "and it says one copy is to come down", f"said: {said!r}"
+        )
+        # THE WAY OUT with no seller sign-in, so no press of the app can take a copy down. The live check is opened by "Refresh" on
         # the Runs screen (`Runs.tsx`) and its sheet is titled "Check what is live"
         # (`LiveReconcile.tsx`), so either names that first press. "Match the store" is the
         # sheet's last press, and it exists only once "Fetch your live listings" has answered, so the
@@ -2133,6 +2266,21 @@ def check_correct_answer_waits_for_live(checks: Checks) -> None:
             and last_event(key).get("event") != "sku_corrected",
             "no listing record for the new sku and no correction line in the history",
         )
+
+    # Signed in, the app can take the copy down itself, so it sends nobody on the walk.
+    with isolated_home() as home, mock.patch.object(send_routes, "_has_session", return_value=True):
+        _sent_wrong_card(home, 6, old_sku, pushed=1, live=1)
+        _code, said = _refusal_text(
+            lambda: capture_server.do_correct_answer(6, 1, {"sku": new_sku, "cid": cid_at(6, 1)})
+        ) or ("", "")
+        checks.ok(
+            said != ""
+            and re.search(r"Match the store|Fetch your live listings", said, re.IGNORECASE) is None,
+            "signed in, the refusal does not send him to the live check on the Runs screen",
+            f"said: {said!r}",
+        )
+
+    _spare_copies_cover_live(checks)
 
     # The wait ends. A newer reading says TCGplayer holds none, the way `reconcile --live`
     # records it: through `observe_live`, never a hand-set count. A reading dated far ahead
@@ -2469,6 +2617,50 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
                 f"{tag} and the old sku's counts do not move: an unsent copy backs no listing",
             )
 
+        # Three copies on hand, two live: the two that stay cover them.
+        with isolated_home():
+            key = _disputed_card(95, disputed_sku, other_sku, reason=reason, pushed=3, live=2)
+            _disputed_card(96, disputed_sku, other_sku, reason=reason)
+            _disputed_card(97, disputed_sku, other_sku, reason=reason)
+            if answers(
+                checks,
+                lambda: capture_server.do_review_answer(95, 1, dict(answer, cid=cid_at(95, 1))),
+                f"{tag} the other copies cover every live copy, so the answer goes through",
+            ) is not None:
+                checks.equal(
+                    (Store().read().inventory.cards[key].sku, _counts(disputed_sku)),
+                    (other_sku, (2, 0, 2)),
+                    f"{tag} the card moves and one sent copy of the old sku is given up, never a live one",
+                )
+                undo = (
+                    capture_server.do_correct_answer
+                    if reason == routing.LISTING_DISPUTED
+                    else capture_server.do_review_answer
+                )
+                answers(
+                    checks,
+                    lambda: undo(95, 1, {"undo": True, "cid": cid_at(95, 1)}),
+                    f"{tag} the Undo goes through",
+                )
+                checks.equal(
+                    (Store().read().inventory.cards[key].sku, _counts(disputed_sku)),
+                    (disputed_sku, (3, 0, 2)),
+                    f"{tag} and it gives the released copy back",
+                )
+
+        with isolated_home():
+            key = _disputed_card(98, disputed_sku, other_sku, reason=reason, pushed=3, live=3)
+            _disputed_card(99, disputed_sku, other_sku, reason=reason)
+            _disputed_card(100, disputed_sku, other_sku, reason=reason)
+            _code, said = _refusal_text(
+                lambda: capture_server.do_review_answer(98, 1, dict(answer, cid=cid_at(98, 1)))
+            ) or ("", "")
+            checks.ok(
+                _names_copies(said, 1),
+                f"{tag} 3 on hand, 3 live: the refusal says one copy is to come down",
+                f"said: {said!r}",
+            )
+
         if reason != routing.LISTING_DISPUTED:
             with isolated_home():
                 key = _disputed_card(69, disputed_sku, other_sku, reason=reason, pushed=1, live=0)
@@ -2737,6 +2929,47 @@ def _group_answer_sent_copies(checks: Checks) -> None:
         checks.ok(
             last_event("75/1").get("event") != "answered",
             "and the passing member has no answer line",
+        )
+
+    # Five copies on hand, three live, so two are spare: a group of two goes, a group of three waits.
+    def five_of_one_sku() -> None:
+        for box in range(83, 88):
+            _disputed_card(
+                box, "7700001", "7700011", reason=routing.FREE_READER_DISAGREES,
+                offers_disputed=False, **({"pushed": 5, "live": 3} if box == 83 else {}),
+            )
+
+    def group(*boxes: int):
+        return capture_server.do_review_group_answer(
+            {"answers": [member(box, "7700011") for box in boxes]}
+        )
+
+    with isolated_home():
+        five_of_one_sku()
+        if answers(
+            checks, lambda: group(83, 84), "a group of two that needs both spare copies goes through"
+        ) is not None:
+            checks.equal(_counts("7700001"), (3, 0, 3), "and it gives up one sent copy for each member")
+            for box in (83, 84):
+                answers(
+                    checks,
+                    lambda box=box: capture_server.do_review_answer(box, 1, {"undo": True, "cid": cid_at(box, 1)}),
+                    f"the Undo of the member in box {box} goes through",
+                )
+            checks.equal(_counts("7700001"), (5, 0, 3), "and the two Undos give both copies back")
+
+    with isolated_home():
+        five_of_one_sku()
+        before = [_listing_and_card(f"{box}/1", "7700001") for box in (83, 84, 85)]
+        code, said = _refusal_text(lambda: group(83, 84, 85)) or ("", "")
+        checks.equal(code, "group_entry_refused", "a group of three, one more than the spares, refuses")
+        checks.ok(
+            _names_copies(said, 1), "and the refusal says one copy is to come down", f"said: {said!r}"
+        )
+        checks.equal(
+            [_listing_and_card(f"{box}/1", "7700001") for box in (83, 84, 85)],
+            before,
+            "and it refuses whole: no member is written",
         )
 
     # Two members whose old copies are one SKU share its pool, so what each one releases
