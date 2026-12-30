@@ -3625,9 +3625,13 @@ function RunLinks({ rows, onOpen }: { readonly rows: readonly MovedRun[]; readon
   return (
     <ul>
       {rows.map((row) => (
-        <li key={row.run}>
+        <li key={`${row.run}/${row.game_display ?? ''}`}>
           <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
-            <span>{runTitle(row, rows)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
+            <span>{runTitle(row, rows)}</span>{' '}
+            <span className="review-recheck-runs-count">
+              {row.game_display === undefined ? '' : `${row.game_display}, `}
+              {nounCount(row.left, 'card')}
+            </span>
           </a>
         </li>
       ))}
@@ -3747,8 +3751,10 @@ function QueueRefresh({
   /* Cards of a count that no run holds, so no link reaches them. */
   const unlinked = (total: number, runs: readonly MovedRun[]) => {
     const rest = total - runs.reduce((sum, row) => sum + row.left, 0)
-    return rest > 0 ? ` ${rest} of them ${rest === 1 ? 'is' : 'are'} in no run.` : ''
+    if (rest <= 0) return ''
+    return total === 1 ? ' It is in no run.' : ` ${rest} of them ${rest === 1 ? 'is' : 'are'} in no run.`
   }
+  const openLinks = (runs: readonly MovedRun[]) => (runs.length === 1 ? 'open the run below' : 'open each run below')
   /* The cards with no export are said once the price file is back: fetching one is refused while it is lost. */
   const { lost } = held
   const unread = lost === undefined ? held.no_export : undefined
@@ -3888,9 +3894,10 @@ function QueueRefresh({
                 ) : undefined
               }
             >
-              Banchi holds no TCGplayer card list for their game, so it could not check them. To get one,{' '}
-              {unread.runs.length === 0 ? 'open Runs, open a run of their game' : 'open each run below'}, open its Match step and press
-              Fetch from TCGplayer.{unlinked(unread.total, unread.runs)}
+              Banchi holds no TCGplayer card list for {unread.total === 1 ? 'its game' : unread.runs.length > 1 ? 'their games' : 'their game'}, so it
+              could not check {unread.total === 1 ? 'it' : 'them'}. To get {unread.runs.length > 1 ? 'them' : 'one'},{' '}
+              {unread.runs.length === 0 ? `open Runs, open a run of ${unread.total === 1 ? 'its' : 'their'} game` : openLinks(unread.runs)}, open its
+              Match step and press Fetch from TCGplayer.{unlinked(unread.total, unread.runs)}
             </Notice>
             <RunLinks rows={unread.runs} onOpen={onOpenRun} />
           </div>
@@ -3901,7 +3908,9 @@ function QueueRefresh({
           <div className="review-recheck-runs">
             <p>
               The last re-check moved {nounCount(moved.total, 'card')} out of Review.
-              {moved.runs.length === 0 ? '' : ' To price them, open each run below, open its Match step and press Fetch from TCGplayer.'}
+              {moved.runs.length === 0
+                ? ''
+                : ` To price ${moved.total === 1 ? 'it' : 'them'}, ${openLinks(moved.runs)}, open its Match step and press Fetch from TCGplayer.`}
               {unlinked(moved.total, moved.runs)}
             </p>
             <RunLinks rows={moved.runs} onOpen={onOpenRun} />

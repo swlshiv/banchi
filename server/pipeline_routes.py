@@ -6535,7 +6535,7 @@ def do_queue_refresh(payload: dict) -> dict:
 
     WHAT THE PASS COULD NOT DO COMES AS FIGURES TOO, off the command's `--json` line, because the screen
     says it in its own words: `lost`, the cards a lost price file holds, and `no_export`, the cards with
-    no export for their game and the runs to fetch one from.
+    no export for their game, with one run for each such game to fetch one from.
     """
     argv = [str(BANCHI), "queue", "refresh", "--json"]
     write = bool(payload.get("write"))
@@ -6565,16 +6565,30 @@ def do_queue_refresh(payload: dict) -> dict:
     cards = after.inventory.cards
     names = _box_names()
 
+    def listed(run: str) -> bool:
+        return (files.runs_dir() / run / run_files.MANIFEST).is_file()
+
     def holding(keys) -> List[dict]:
         counts = Counter(cards[key].run for key in keys if key in cards and cards[key].run)
-        return [
-            {**_summary(files.runs_dir() / run, names), "left": counts[run]}
-            for run in sorted(counts)
-            if (files.runs_dir() / run / run_files.MANIFEST).is_file()
-        ]
+        return [{**_summary(files.runs_dir() / run, names), "left": counts[run]} for run in sorted(counts) if listed(run)]
+
+    def one_run_per_game(keys) -> List[dict]:
+        """The run to fetch from for each game. Re-Check reads the newest file of a game (`cli/requeue.py`
+        `catalogs_from`), so one fetch per game is all it uses. It is the run that holds most of the game's cards,
+        and `left` counts that game's cards in any run."""
+        by_game: Dict[str, Counter] = {}
+        for key in keys:
+            if key in cards and cards[key].run and listed(cards[key].run):
+                by_game.setdefault(cards[key].game or game_registry.DEFAULT_GAME, Counter())[cards[key].run] += 1
+        rows = []
+        for game, held in sorted(by_game.items()):
+            run = max(held, key=lambda name: (held[name], name))
+            shown = str(game_registry.get(game)["display"])
+            rows.append({**_summary(files.runs_dir() / run, names), "game_display": shown, "left": sum(held.values())})
+        return rows
 
     if no_export:
-        answer["no_export"] = {"total": len(no_export), "runs": holding(no_export), "stopped": said["no_file"]}
+        answer["no_export"] = {"total": len(no_export), "runs": one_run_per_game(no_export), "stopped": said["no_file"]}
     if answer["wrote"]:
         left = before - set(after.review.entries) - set(after.parked.entries)
         answer["left"] = len(left)

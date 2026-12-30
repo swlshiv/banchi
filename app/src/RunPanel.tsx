@@ -832,15 +832,8 @@ function TcgSaid({
   )
 }
 
-/** The paid batch ids: machine text (D210), closed until pressed, and still copied from there for a check in the
- *  Anthropic console. */
-function BatchIds({ ids }: { readonly ids: readonly string[] }) {
-  return ids.length === 0 ? null : (
-    <ServerSaid className="bn-said-alone">
-      <p className="bn-mono runs-batch">{ids.join(', ')}</p>
-    </ServerSaid>
-  )
-}
+/** The paid batch ids, or nothing for a run that sent none. */
+const batchIdsSaid = (ids: readonly string[]) => (ids.length === 0 ? null : <p className="bn-mono runs-batch">{ids.join(', ')}</p>)
 
 /* THE IDENTIFY STEP'S ONE HELD PLACE FOR WHAT BECAME OF THE RUN. Every state a run can move to under the
  * person shares one grid cell, so the block is as tall as its tallest state from the first paint and
@@ -991,7 +984,6 @@ function RunBecame({
             </p>
           ))}
         </div>
-        <BatchIds ids={detail.batch_ids} />
       </div>
     )
   }
@@ -1733,6 +1725,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     }
   }
 
+  /* One failure in the list's column: the page's, or failing that the list's own poll. While it stands
+     the list is not "empty" — it is unknown. */
+  const failure = pageFailure ?? listDown
+
+  /* The classes of a failure drawn with the run. Where the list's column is beside it and says the same sentence,
+     this one is hidden (`runs-trouble-said`). Where the run covers the list, it is the only one. */
+  const besideList = (said: Failure, className: string) => (said.message === failure?.message ? `${className} runs-trouble-said` : className)
+
   const banner = (said: Failure, dismiss: () => void, className = 'runs-trouble') => (
     <div className={className}>
       <Notice tone={failureTone(said)} code={said.code}>
@@ -1743,18 +1743,19 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   )
 
   const troubleFor = (keys: readonly BusyKey[]) =>
-    trouble !== null && keys.includes(trouble.key) ? banner(trouble.failure, () => setTrouble(null)) : null
+    trouble !== null && keys.includes(trouble.key)
+      ? banner(trouble.failure, () => setTrouble(null), besideList(trouble.failure, 'runs-trouble'))
+      : null
 
   const result = (cmd: Command) => {
     if (stepOut === null || stepOut.step !== cmd) return null
     const unrecorded = recordedNothing(stepOut.preview, stepOut)
+    /* One tone for the pill and its ground, so an answer that recorded nothing never reads as success. */
+    const tone = stepOut.differences || unrecorded ? 'warn' : stepOut.ok ? 'ok' : 'danger'
     return (
-      <div className={`run-result${stepOut.ok || stepOut.differences ? '' : ' run-result-refused'}`}>
+      <div className={`run-result bn-result bn-result-${tone}${tone === 'danger' ? ' run-result-refused' : ''}`}>
         <div className="run-result-head">
-          <Pill
-            tone={stepOut.differences || unrecorded ? 'warn' : stepOut.ok ? 'ok' : 'danger'}
-            icon={stepOut.ok && !unrecorded ? 'check' : 'alert'}
-          >
+          <Pill tone={tone} icon={tone === 'ok' ? 'check' : 'alert'}>
             {answerTitle(cmd, stepOut.preview, stepOut)}
           </Pill>
           <IconButton size="sm" icon="x" label="Dismiss" onClick={() => setStepOut(null)} />
@@ -1804,16 +1805,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const toggleStep = (cmd: Command) => setOpenStep((held) => (held === cmd ? null : cmd))
   const pricingHref = openRun === null ? '#/pricing' : `#/pricing?run=${encodeURIComponent(openRun)}`
 
-  /* One failure in the list's column: the page's, or failing that the list's own poll. While it stands
-     the list is not "empty" — it is unknown. */
-  const failure = pageFailure ?? listDown
-
-  /* The open run's own outage, drawn with the run. Where the list's column is beside it and says the same
-     sentence, this one is hidden (`runs-trouble-said`). Where the run covers the list, it is the only one. */
-  const runOutage =
-    runDown === null
-      ? null
-      : banner(runDown, () => setRunDown(null), runDown.message === failure?.message ? 'runs-trouble runs-trouble-said' : 'runs-trouble')
+  /* The open run's own outage, drawn with the run. */
+  const runOutage = runDown === null ? null : banner(runDown, () => setRunDown(null), besideList(runDown, 'runs-trouble'))
 
   const loadingPanel = (
     <div className="bn-panel runs-detail-panel runs-detail-loading" aria-busy="true">
@@ -1848,8 +1841,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           </div>
         ) : listDown === null ? null : (
           banner(listDown, () => {
+            /* One sentence, so one press dismisses every copy of it. */
             setListDown(null)
             setRunDown((held) => (held?.message === listDown.message ? null : held))
+            setTrouble((held) => (held?.failure.message === listDown.message ? null : held))
+            setFetchRefusal((held) => (held?.message === listDown.message ? null : held))
           })
         )}
         <div className="run-list">
@@ -2030,9 +2026,6 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   {detail.usage.cost_usd == null && detail.usage.input_tokens != null ? (
                     <span className="bn-muted">Cost not known</span>
                   ) : null}
-                  {!cutOff(detail) && detail.collecting_since == null && !collectedHere.has(detail.run) ? (
-                    <BatchIds ids={detail.batch_ids} />
-                  ) : null}
                   {freeRun(detail) && (detail.collected || detail.joined) ? (
                     /* THE FREE READER'S RECEIPT: what it matched, and how many went to the second
                        look. A second-look card is not a failure; where it sits is said only from the run's join record.
@@ -2042,10 +2035,17 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     </span>
                   ) : null}
                 </div>
+                {/* The step's one disclosure: the paid batch ids are machine text too (D210), and are copied from
+                    here for a check in the Anthropic console. */}
                 {loading ? null : detail.console.trim() === '' ? (
-                  <p className="runs-step-lede">No log for this run.</p>
+                  <>
+                    <p className="runs-step-lede">No log for this run.</p>
+                    <ServerSaid className="bn-said-alone">{batchIdsSaid(detail.batch_ids)}</ServerSaid>
+                  </>
                 ) : (
-                  <LogWell text={detail.console} label="What Identify printed" />
+                  <LogWell text={detail.console} label="What Identify printed">
+                    {batchIdsSaid(detail.batch_ids)}
+                  </LogWell>
                 )}
               </StepCard>
 
@@ -2375,7 +2375,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 )}
 
                 {fetchRefusal === null ? null : (
-                  <div className="run-note run-result-refused">
+                  <div className={besideList(fetchRefusal, 'run-note run-result-refused')}>
                     {fetchExpired !== null ? (
                       <SignInNotice
                         signIn={signIn}
