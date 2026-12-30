@@ -256,6 +256,9 @@
   white-space: nowrap;
 }
 
+/* The picked count stands where the card count does, as wide as its own words. */
+.shelf-block-picked { align-self: center; }
+
 /* A gap a section can drop into. 40px, the thumb floor. Narrow: it sits BETWEEN sections in
    the row, not the full row width the vertical layout had room for. */
 .shelf-gap.bn-btn {
@@ -307,7 +310,7 @@
 .shelf-card-number { flex: none; min-width: var(--bn-6); }
 /* On a picked card the number takes the press's own ink, never a faint one on the accent. */
 .shelf-card[aria-pressed='true'] .shelf-card-number { color: inherit; }
-.shelf-card-name { min-width: 0; }
+.shelf-card-name { min-width: 0; text-align: start; }
 .shelf-cards-empty { margin: 0 0 var(--bn-4); }
 
 .shelf-lift {

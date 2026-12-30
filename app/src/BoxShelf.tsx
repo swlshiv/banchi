@@ -1200,7 +1200,7 @@ function CardPicker({
             onClick={() => onPick(at)}
           >
             <span className="shelf-card-number bn-tnum bn-muted">{card.place?.card ?? at + 1}</span>
-            <span className="shelf-card-name bn-truncate">{cardName(card)}</span>
+            <span className="shelf-card-name bn-clamp-2" title={cardName(card)}>{cardName(card)}</span>
           </Button>
         </li>
       ))}
@@ -1329,7 +1329,7 @@ function BoxRow({
         {/* A narrow row cuts a name the person typed, so the whole name shows on hover. */}
         <span className="shelf-block-name bn-truncate" title={sectionName(d)} data-typed={d.name === null ? undefined : ''}>{sectionName(d)}</span>
         {some(d.section) && picked > 0 ? (
-          <Pill tone="accent" size="sm">
+          <Pill tone="accent" size="sm" className="shelf-block-picked">
             {picked} of {d.count}
           </Pill>
         ) : (

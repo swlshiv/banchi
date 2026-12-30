@@ -103,8 +103,10 @@ function SetCardTile({ card, market, claim, onOpenCard }: { readonly card: SetGr
   return (
     <button type="button" className="sets-tile" onClick={() => openInWalk(card, onOpenCard)}>
       <SetCardImage url={card.image_url} />
-      {/* ONE MARK LINE ON EVERY TILE: a tile with no mark keeps the empty room (D313). A wanted tile says Wanted beside
-          Last Copy or In Master Set, or under it where the two do not fit. */}
+      {/* TWO MARK LINES, EACH THE HEIGHT OF A PILL, ON EVERY TILE: a tile with fewer marks keeps the empty room, so a
+          tile's height never depends on its marks (D313). Last Copy or In Master Set takes the first line, and Wanted
+          the next free one, so a wanted tile says both. The orders are read apart from the sets, so Wanted can arrive
+          after the tiles, into room that is already there. */}
       <span className="sets-tile-mark">
         {mark === null ? null : <Pill tone={mark.tone}>{mark.word}</Pill>}
         {claim === null ? null : (
