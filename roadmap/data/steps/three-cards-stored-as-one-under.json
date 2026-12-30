@@ -1,0 +1,10 @@
+{
+  "title": "Three cards are stored as the card under them",
+  "status": "todo",
+  "phase": "Audit: to do",
+  "why": "The print reader compared the whole stock with its photos on 2026-12-30: three cards on hand name the card that lies under them.",
+  "note": "1/305 is Arena Bar, Origins 124/298 (stored Noxian Drummer 222/298). 6/251 is Xerath, Freed, Unleashed 026/219 (stored Yuumi, Magical Cat 056/219). 6/479 is Shadow Order Disciple, Vendetta 095/166 (stored Shadow Assassin 013/166). Each photo was read by eye. Waits on his yes, page item 325. Correct them through the app, as the five of item 322 were.",
+  "ask": null,
+  "order": 30,
+  "updatedAt": "2026-12-30T16:46:20-06:00"
+}
