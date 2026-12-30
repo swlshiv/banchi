@@ -136,8 +136,10 @@ whole repo:
   `scripts/primary_sync.py`, `BANCHI_SYNC=off`, `make sync-selftest`.
 - **Standing grant: correct a wrongly stored card with no ask** (owner, page item 325). It covers a card on hand whose photo clearly shows another
   card, set or number than Banchi stores. Look at the photo yourself first, and keep the stored condition and finish unless the photo shows another.
-  Use the app's own Correct press, never the store file. Where the old listing is live with no spare copy, take that one copy off TCGplayer first, through the app.
-  Read each card back, and tell the owner afterwards which cards changed. An unclear photo, a sold card and a paid read are not covered: ask.
+  Use the app's own Correct press, never the store file. Where that press refuses because the old listing is live, first take that one copy off TCGplayer by the
+  session route in D100 (never delete to lower a price); this grant is the yes that D100 asks for. Never retire the card to get a press. Read each card back, and tell
+  the owner afterwards which cards changed. An unclear photo, a sold card and a paid read are not covered: ask. **NOT MECHANIZED:** a machine would have to
+  see which card the photo shows.
 
 ## Working agreement
 
