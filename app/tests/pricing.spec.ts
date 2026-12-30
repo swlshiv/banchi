@@ -1409,6 +1409,53 @@ test('an unknown card count is still warned about, and a known zero is not', asy
   await expect(line).not.toContainText('2 readings')
 })
 
+/* THE COUNT IS CARDS NO MATCHED RUN HOLDS, so the line speaks of cards and its press lands on the run that
+   holds them, where Match stands. `match_problem` is the stop `match.json` records, as a run's summary sends it. */
+for (const { name, unjoined, says, reason } of [
+  {
+    name: 'one card left unmatched by an expired sign-in',
+    unjoined: [
+      {
+        run: '2026-12-16-match-sweep-01',
+        cards: 1,
+        match_problem: {
+          code: 'tcg_session_expired',
+          message: 'TCGplayer redirected to a sign-in page. The session has expired.',
+          step: 'fetch',
+        },
+      },
+    ],
+    says: /\b1 card\b/,
+    reason: true,
+  },
+  {
+    name: 'cards in two runs that no match ran on',
+    unjoined: [
+      { run: '2026-09-11-box4-01', cards: 2 },
+      { run: '2026-09-11-box4-02', cards: 1 },
+    ],
+    says: /\b3 cards\b/,
+    reason: false,
+  },
+]) {
+  test(`the excluded line counts ${name}, by the card, and opens its first run`, async ({ page }) => {
+    await open(page, { noRun: true, emitted: true, unreachable: { captured: 0, in_review: 0, unjoined, reallocated: [] } })
+
+    const line = page.getByTestId('pricing-unreachable')
+    await expect(line).toContainText(says)
+    await expect(line).not.toContainText(/\breadings?\b/i)
+    await expect(line).not.toContainText(/\bruns?\b/i)
+    if (reason) {
+      await expect(line).toContainText(/sign[- ]?in/i)
+      await expect(line).toContainText(/expired/i)
+    } else await expect(line).not.toContainText(/sign[- ]?in|expired/i)
+    await expect(line.getByRole('link')).toHaveAttribute(
+      'href',
+      new RegExp(`^#/(runs|review)\\?run=${unjoined[0]?.run}(&step=join)?$`),
+    )
+  })
+}
+
 // -------------------------------------------------- the suggestion writes nothing
 
 // -------------------------------------------------- the stock image (`D301`)
