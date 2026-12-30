@@ -686,19 +686,23 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   background: var(--bn-surface-2);
 }
 .bn-pill .bn-icon { flex: none; width: 12px; height: 12px; }
-/* `Pill`'s `roomFor`: an unseen line in the pill's own cell, as wide as a `md` icon pill that says that word. */
+/* `Pill`'s `roomFor`: an unseen line in the pill's own cell, as wide as this pill saying that word, at its size and
+ * with its icon when it has one. */
 .bn-pill-room { display: inline-grid; justify-items: start; }
 .bn-pill-room > .bn-pill, .bn-pill-room::after { grid-area: 1 / 1; }
 .bn-pill-room::after {
   content: attr(data-room);
   visibility: hidden;
   height: 0;
-  padding: 0 var(--bn-2) 0 calc(var(--bn-2) + 12px + var(--bn-1-5));
+  padding: 0 var(--bn-2);
   font-size: var(--bn-fs-xs);
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
+.bn-pill-room:has(> .bn-pill > .bn-icon)::after { padding-left: calc(var(--bn-2) + 12px + var(--bn-1-5)); }
+.bn-pill-room:has(> .bn-pill-sm)::after { padding: 0 var(--bn-1-5); font-size: var(--bn-fs-2xs); }
+.bn-pill-room:has(> .bn-pill-sm > .bn-icon)::after { padding-left: calc(var(--bn-1-5) + 10px + var(--bn-1-5)); }
 /* ---- ShipTo: the parcel line (`ShipTo`, kit/index.tsx; D193) ------------------------------------
    "Ship To" and the name on the first line, "Bought By" and the buyer on a second line only when
    the buyer is someone else. Two lines, never one joined line: a wrapped joined line led with a

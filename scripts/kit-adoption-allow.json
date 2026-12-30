@@ -1914,8 +1914,8 @@
     },
     "app/src/Codes.tsx": {
       "R3-a": [
-        "Codes a {`Open the Photograph at ${boxName(e.box, boxes)}, Slot ${e.",
-        "Codes a {`Open the Photograph at ${boxName(p.box, boxes)}, Slot ${p."
+        "Codes a {`Open the Photograph at ${e.place ?? boxName(e.box, boxes)}",
+        "Codes a {`Open the Photograph at ${p.place ?? boxName(p.box, boxes)}"
       ],
       "R3-button": [
         "Codes button .bn-tab",
@@ -5601,7 +5601,6 @@
         ".claims-title { font-size }",
         ".claims-title { font-weight }",
         ".claims-who { color }",
-        ".claims-who { font-family }",
         ".claims-who { font-size }",
         "@media (max-width: 639px) .claims-act .bn-btn { .bn-btn }"
       ]
