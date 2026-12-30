@@ -1420,7 +1420,7 @@ def _with_beside(refusal: "PipelineRefusal", console: str) -> "PipelineRefusal":
     unfiled = _unfiled_notes(console)
     if unfiled:
         refusal.data = dict(refusal.data or {}, no_file=[str(note.get("sku")) for note in unfiled])
-    gameless = [str(note.get("sku")) for note in unfiled if note.get("why") == sendguard.LEFT_NO_GAME]
+    gameless = [str(note.get("sku")) for note in unfiled]
     if gameless:
         refusal.data = dict(refusal.data or {}, no_game=gameless)
     gone = _gone_names(console) if folded else []

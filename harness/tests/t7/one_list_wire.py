@@ -1118,8 +1118,11 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
       One     one run named and nothing else to send. The row is in Riftbound, a game no run of the send files, so it is
               written with the sent game's header. Refused `not_sendable`, naming the card and the next step.
       Several no run named, so the file takes the canonical header. Both prices are counted and named in the refusal.
+      Both    one run named, Dunsparce's row in a Product Line Banchi files no game for and Articuno's row in the run's
+              game. Each cause is said.
 
-    Both refusals carry the SKUs with no file as data (`no_file`), which is all the screen takes off its counts.
+    Every refusal carries the SKUs with no file as data (`no_file`), which is all the screen takes off its counts, and
+    in `no_game` the ones among them with no game, so each list that names a card says its own cause.
       Rest    a run with a new copy beside two kept suggestions. The copy goes, both prices are left out on the receipt.
 
     The same columns in another order files the row.
@@ -1129,17 +1132,21 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
     odd = [column for column in tcgcsv.CANONICAL_HEADER if column != "Photo URL"] + ["Extra Note"]
     dunsparce = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
     articuno = {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}
-    for label, runs_named, prices, count, names in (
-        ("one price, one run", True, [dunsparce], "1 new price cannot go", ("Dunsparce",)),
-        ("several prices, no run", False, [dunsparce, articuno], "2 new prices cannot go", ("Dunsparce", "Articuno")),
+    for label, runs_named, prices, line, gameless, parts in (
+        ("one price, one run", True, [dunsparce], RIFTBOUND_PRODUCT_LINE, [], ("1 new price cannot go", "Dunsparce")),
+        ("several prices, no run", False, [dunsparce, articuno], None, [],
+         ("2 new prices cannot go", "Dunsparce", "Articuno")),
+        ("one price of each cause, one run", True, [dunsparce, articuno], "Magic", [DUNSPARCE_SKU],
+         ("TCGplayer's file for that card does not match the file Banchi writes (Articuno",
+          "Banchi files no game for that card (Dunsparce")),
     ):
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             with _case(checks, f"emit: live columns differ, {label}"):
                 run_dir = _one_copy_live(checks, portal)
                 _seed_send_suggestions()
-                if runs_named:
-                    _live_product_line(run, portal, DUNSPARCE_SKU, RIFTBOUND_PRODUCT_LINE)
+                if line:
+                    _live_product_line(run, portal, DUNSPARCE_SKU, line)
                 _live_columns(run, portal, odd)
                 before = (_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU))
                 try:
@@ -1150,8 +1157,10 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
                 checks.equal(code, "not_sendable", f"{label}: with nothing else to send, the press is refused. Said: {said}")
                 checks.equal(sorted(data.get("no_file") or []), sorted(price["sku"] for price in prices),
                              f"{label}: and it names by SKU exactly the prices with no file")
-                checks.equal([part for part in (count, *names, "at TCGplayer") if part not in said], [],
-                             f"{label}: the count, each card and the next step are said. Said: {said}")
+                checks.equal(sorted(data.get("no_game") or []), gameless,
+                             f"{label}: and by SKU exactly the ones with no game")
+                checks.equal([part for part in (*parts, "at TCGplayer") if part not in said], [],
+                             f"{label}: the count, each card, its cause and the next step are said. Said: {said}")
                 checks.equal(_rows(portal), {}, f"{label}: TCGplayer receives no row")
                 checks.equal((_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU)), before,
                              f"{label}: and no posting is written")
