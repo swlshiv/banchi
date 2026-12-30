@@ -17,7 +17,8 @@ own column. So it can scroll on its own again.
 
 **Q2b, the buyer rows.** The list is one kit card, `#/inventory`'s own `bn-panel`. A buyer
 row carries the name and the owed count and no status chip. The reason is that the Show facet is where a
-state is picked, and a chip on every row is noise. The list is one flat list with no Ready or Not
+state is picked, and a chip on every row is noise. An order that shipped says so on its buyer's row in one word
+of plain text, because a person decides whether to stand it down (D63). The list is one flat list with no Ready or Not
 ready groups, and the Walk press sits on its own row above it (the owner's rulings). The Show facet says each word one way.
 Flagged is a product the store has never seen or a sealed product (the store does not hold sealed).
 Short is a known product with no copy left.

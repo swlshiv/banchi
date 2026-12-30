@@ -197,7 +197,7 @@
 }
 
 /* The reason lens is the kit's `FilterChips`; this only spaces it from the page. */
-.review-filters { margin: calc(-1 * var(--bn-2)) 0 var(--bn-3); }
+.review-filters { display: flex; flex-direction: column; gap: var(--bn-2); margin: calc(-1 * var(--bn-2)) 0 var(--bn-3); }
 .review-queue-toggle .bn-pill { height: var(--bn-pill-h-sm); padding: 0 var(--bn-1-5); }
 
 /* ---- body ------------------------------------------------------------------ */
@@ -534,11 +534,10 @@
   font-weight: 700;
   letter-spacing: var(--bn-tracking-caps);
   text-transform: uppercase;
-  opacity: 0.75;
 }
-.review-chip-sorted { background: var(--bn-accent-tint); color: var(--bn-accent); }
+.review-chip-sorted { background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface); color: var(--bn-accent); }
 .review-chip-photo { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2); color: var(--bn-accent); }
-.review-chip-warn { background: var(--bn-warn-tint); color: var(--bn-warn); font-family: var(--bn-font-ui); }
+.review-chip-warn { background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); color: var(--bn-pill-ink-warn); font-family: var(--bn-font-ui); }
 
 .review-sentence { font-size: var(--bn-fs-base); line-height: 1.55; color: var(--bn-ink-2); max-width: 64ch; }
 /* A card queued under a question the product has since dropped. Drawn as an aside rather
@@ -570,7 +569,7 @@
   font-family: var(--bn-font-ui);
   font-weight: 600;
   color: var(--bn-accent);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
   padding: 1px var(--bn-1-5);
   border-radius: var(--bn-r-xs);
 }
@@ -638,7 +637,7 @@
   border-radius: var(--bn-r-full);
   line-height: 1;
 }
-.review-tag-sorted { background: var(--bn-accent-tint); color: var(--bn-accent); }
+.review-tag-sorted { background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface); color: var(--bn-accent); }
 .review-tag-photo { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-accent-tint-2); color: var(--bn-accent); }
 /* WHICH READING FOUND THE ROW, on a `name_disputed` card offering both.
    See D162.
@@ -858,7 +857,7 @@
   gap: var(--bn-3);
   padding: var(--bn-3) var(--bn-4);
   border-radius: var(--bn-r-lg);
-  background: var(--bn-accent-tint);
+  background: linear-gradient(var(--bn-accent-tint), var(--bn-accent-tint)), var(--bn-surface);
 }
 .review-catalog-mode { display: flex; align-items: flex-start; gap: var(--bn-2); font-size: var(--bn-fs-md); color: var(--bn-ink-2); line-height: 1.45; }
 .review-catalog-mode > .bn-icon { color: var(--bn-accent); flex: none; margin-top: var(--bn-0-75); }
@@ -920,7 +919,7 @@
   border-radius: var(--bn-r);
   transition: background-color var(--bn-t) var(--bn-ease), opacity var(--bn-t) var(--bn-ease);
 }
-.review-row[aria-current='true'] { background: var(--bn-accent-tint); }
+.review-row[aria-current='true'] { background: var(--bn-row-here); }
 .review-row[aria-current='true']::before {
   content: '';
   position: absolute;
@@ -1058,7 +1057,6 @@
   overflow: auto;
   padding: var(--bn-4);
   border-radius: var(--bn-r-xl);
-  background: var(--rv-well);
   box-shadow: var(--bn-shadow-2);
 }
 .review-group-cell { display: flex; flex-direction: column; gap: var(--bn-1-5); animation: bn-page-in var(--bn-t-slow) var(--bn-ease-out) both; }
@@ -1100,6 +1098,22 @@
   box-shadow: var(--bn-shadow-2);
 }
 .review-group-confirm { gap: var(--bn-2); }
+
+/* The check a clarified group adds: the table beside the photographs, above them where the window is narrow. */
+.review-check-plain { display: contents; }
+.review-check-pair { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--bn-4); align-items: start; min-width: 0; }
+.review-check-pair .review-group-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+.review-check-facts { display: flex; flex-wrap: wrap; gap: var(--bn-1-5); }
+.review-group-dear { display: flex; justify-content: center; min-height: var(--bn-pill-h-sm); }
+/* The bar's line about the copies left out takes what the presses leave, so its words move none of them. */
+.review-group-bar .review-group-said { flex: 1 1 0; min-width: 14rem; }
+.review-check-out { display: flex; flex: 1 1 10rem; flex-direction: column; min-width: 0; }
+.review-check-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: var(--bn-2); }
+@media (max-width: 1199px) {
+  .review-check-pair { grid-template-columns: minmax(0, 1fr); }
+  /* Stacked, the grid has the whole width: a cell is wide enough for its pill on one line. */
+  .review-check-pair .review-group-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+}
 
 /* ---- the reward at zero, and the lone panels --------------------------------------- */
 .review-lone { margin-bottom: var(--bn-6); }
@@ -1199,7 +1213,7 @@
 /* THE THUMB FLOOR, THE ROWS THIS SHEET'S OWN COARSE BLOCK MISSED (D117). That block lifts the
    filters and the actions; these three were left on their literals — the caption under the
    photograph is a LINK to the card's place in the box, and it measured 30px. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .review-caption { min-height: var(--bn-control-h-sm); }
   .review-details-summary { min-height: var(--bn-control-h-sm); }
   .review-chip { height: var(--bn-control-h-sm); }
@@ -1355,7 +1369,7 @@
 
 /* THE THUMB FLOOR, ON THE POINTER TOO (D117), and read from the token rather than typed: the
    sheet's Close is icon-only and its two presses are the whole point of the screen. */
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .review-recheck-top .bn-btn-icon,
   .review-recheck-foot .bn-btn { --btn-h: var(--bn-control-h-sm); }
 }

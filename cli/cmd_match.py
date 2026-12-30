@@ -33,7 +33,7 @@ from typing import Callable, Dict, Optional, Sequence
 
 from pathlib import Path
 
-from identify import match, sweep
+from identify import match, printread, sweep
 from pipeline import join
 from pipeline.games import DEFAULT_GAME
 from store import db
@@ -285,11 +285,11 @@ def _still_here(inventory, card) -> bool:
     )
 
 
-def _adopt(target, accepted, meta, paths, session, *, rehearsal=False):
+def _adopt(target, accepted, meta, paths, session, prints, *, rehearsal=False):
     """THE ADOPTION, ONE FUNCTION FOR BOTH ITS CALLERS: the prep runs it on a read snapshot
     (nothing flushes it) and the lock runs it on the writable one. Bank each accepted answer, then
     take it onto the card as a press does (`cmd_identify._adopt_cached`, `record_adopted`).
-    Returns the keys adopted. A card is not adopted when no reusable export exists for its game,
+    `prints` is `{key: print}`, read before the lock. Returns the keys adopted. A card is not adopted when no reusable export exists for its game,
     or its set hint names no set the export holds: a press names those, never a guess."""
     from cli import cmd_identify
     from identify import sidecar
@@ -315,6 +315,7 @@ def _adopt(target, accepted, meta, paths, session, *, rehearsal=False):
                 metadata_finish=tuple(now.metadata_finish) if now.metadata_finish else None,
             ),
             photo_sha256=digest, game=game, strategy=str(games.get(game)["prompt"]),
+            printed=prints.get(result.key), print_tried=True,
         )
         if rehearsal:
             item.identification = dict(result.payload)
@@ -374,7 +375,9 @@ def _set_run_cards_aside(session: "_Session", stops: dict, inventory, say) -> No
     session.run.set(selection={"keys": list(session.keys)}, cards={k: v for k, v in cards.items() if k not in stops})
 
 
-def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session", banked: set, say) -> int:
+def _write_chunk(
+    store, results, meta, noted, *, adopt: bool, session: "_Session", banked: set, say, prints: dict
+) -> int:
     """ONE `Store.write` for one chunk's cards of ONE GAME (`session.game`), holding the lock only for
     writes. Every card the reader ACCEPTS gets the press's own adoption (`_adopt`, against an export
     of any age) and then, only when the export is from today (`priced`), the join's own write
@@ -437,7 +440,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
                     raise _PriceListFault(f"the {games.get(game)['display']} price list on this Mac could not be read") from exc
             snap = store.read()
             ready = [r for r in live if _still_here(snap.inventory, meta[r.key][0])]
-            adopted = _adopt(snap, ready, meta, paths, session, rehearsal=True)
+            adopted = _adopt(snap, ready, meta, paths, session, prints, rehearsal=True)
             if priced and (adopted or session.recover):
                 run = session.open_run()
                 join_over = partial(
@@ -496,7 +499,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
                     _drop_banked(writable, result.key)
             accepted = len(ok)
             if resolved is not None:
-                keys = _adopt(writable, ok, meta, paths, session)
+                keys = _adopt(writable, ok, meta, paths, session, prints)
                 source = {Path(str(g.source["path"])): g.source for g in resolved.joins.values()}
                 *_, disputed = cmd_join.apply_join(writable, resolved, fold, source)
                 # DATED TO THE EXPORT, NEVER TO NOW: the oldest file joined (from today, `priced`), so the pricing screens see its true age.
@@ -506,7 +509,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
                 cmd_join.record_readings(writable, run, table, at)
                 session.keys = session.keys + [k for k in keys if k not in session.keys]
             else:
-                named = _adopt(writable, ok, meta, paths if paths and not priced else {}, session)
+                named = _adopt(writable, ok, meta, paths if paths and not priced else {}, session, prints)
                 session.keys = session.keys + [k for k in named if k not in session.keys]
             banked.update(r.key for r in ok if writable.inventory.cards[r.key].state == master.CAPTURED)
         break
@@ -639,6 +642,13 @@ def sweep_worker(say) -> int:
                 # The photographs are read: a kill from here on blames nobody.
                 reading = False
                 sweep.clear_inflight()
+                # THE PRINT OF EACH ACCEPTED CARD, IN ONE CALL, before any store lock (D2).
+                accepts = [r for r in results if r.accepted]
+                prints = {
+                    r.key: said for r, said in zip(accepts, printread.read(
+                        [(meta[r.key][3], _game_of(meta[r.key][0])) for r in accepts]
+                    ))
+                }
                 # Each export folder as it stood BEFORE the export is looked for: one that lands mid-chunk is seen.
                 exports = {
                     r.key: str(store_files.inventory_dir() / store_files.EXPORTS_DIRNAME / str(meta[r.key][0].game or games.DEFAULT_GAME))
@@ -654,13 +664,13 @@ def sweep_worker(say) -> int:
                     session = sessions.setdefault(game, _Session(game))
                     before = dict(noted)
                     try:
-                        accepted += _write_chunk(store, group, meta, noted, adopt=True, session=session, banked=banked, say=say)
+                        accepted += _write_chunk(store, group, meta, noted, adopt=True, session=session, banked=banked, say=say, prints=prints)
                     except join.EmptyCatalog:
                         # THE EXPORT CANNOT ANSWER THESE CARDS: nothing was written (the write rolled
                         # back). Bank the answers only; a press adopts them.
                         noted.clear()
                         noted.update(before)
-                        accepted += _write_chunk(store, group, meta, noted, adopt=False, session=session, banked=banked, say=say)
+                        accepted += _write_chunk(store, group, meta, noted, adopt=False, session=session, banked=banked, say=say, prints=prints)
                     except _PriceListFault as exc:
                         say(f"sweep           {exc}: {exc.__cause__}")
                         broken[game] = str(exc)

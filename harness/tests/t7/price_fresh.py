@@ -65,7 +65,7 @@ from harness.tests.t7.common import (
 from harness.tests.t7.one_list_wire import _write_live
 from harness.tests.t7.send_markdown import _live_export_priced, _markdown_dir, send_portal, synced_home
 from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, routing, tcgcsv
-from server import capture_server, pipeline_routes, send_routes
+from server import capture_server, pipeline_routes, send_routes, tcg_session
 from store import clock, files, master
 from store.pricearchive import Bucket as ArchiveBucket
 from store.readings import KIND_RUN, Reading, Source, _source_key
@@ -554,6 +554,27 @@ def check_refresh_order_and_failure(checks: Checks) -> None:
         state = pipeline_routes.do_prices_refresh_state()
         checks.ok("skipped" not in state, "7. a press that ran answers no skip", json.dumps(state.get("skipped")))
 
+    with world(checks):
+        # a step the sign-in stopped names a later save, so Pricing knows of it after a reload
+        stopped_at = int(time.time())
+        pricerefresh.note_step("listings", False, at=stopped_at, code="tcg_session_expired", message="The sign-in ran out.")
+        pricerefresh.note_step("catalog", False, at=stopped_at, code="tcg_unreachable", message="No answer.")
+
+        def named(seconds):
+            tcg_session.record_saved(at=stopped_at + seconds)
+            steps = pipeline_routes.do_prices_refresh_state()["note"]["steps"]
+            return steps["listings"].get("signed_in_at"), steps["catalog"].get("signed_in_at")
+
+        # `world` sets the cookie as a real variable, which shadows the saved sign-in
+        checks.equal(named(60), (None, None), "8. a save that a sign-in set outside the app shadows is not named")
+        os.environ[envfile.FROM_FILE_ENV] = "TCGPLAYER_STORE_COOKIE"  # from here on, the cookie was read from `.env`
+        checks.equal(named(-3600), (None, None), "8. a sign-in saved before the step failed answers nothing")
+        later = named(60)
+        checks.equal(
+            later, (stopped_at + 60, None),
+            "8. a later save is named on the step the sign-in stopped, and on no other step",
+        )
+
 
 # ------------------------------------------------------------- the reading, and the daily job
 
@@ -672,6 +693,21 @@ def check_refresh_route(checks: Checks) -> None:
                         "11. a press inside the hold is taken where the trends note marks the live listings unread" if unread
                         else "11. and is refused where the note does not",
                     )
+
+                # A failed run holds nothing off. The note marks the listings read, so only the failure can let it in.
+                idle()
+                real_steps = pipeline_routes._prices_refresh_steps
+                pipeline_routes._prices_refresh_steps = lambda *_args: {"ok": False}
+                try:
+                    request(w.port, "POST", "/pipeline/prices/refresh", payload={"force": True})
+                    idle()
+                finally:
+                    pipeline_routes._prices_refresh_steps = real_steps
+                pricerefresh.preload(lambda: {"asked": 1, "skus": {}, "live_unread": False})
+                _state, body, _ = request(w.port, "GET", "/pipeline/prices/refresh")
+                checks.equal(json.loads(body or b"{}").get("state"), "failed", "11. control: the run before this press failed")
+                pressed, body, _ = request(w.port, "POST", "/pipeline/prices/refresh", payload={})
+                checks.equal(pressed, 202, "11. a press with no `force` after a failed run is taken, not held off")
         finally:
             w.stub["gate"].set()
             try:
@@ -1684,11 +1720,20 @@ def check_refused_refresh_sends_nothing(checks: Checks) -> None:
             if saved is not None:
                 os.environ["TCGPLAYER_STORE_COOKIE"] = saved
         code, text = _refused(outcome)
-        checks.equal(code, "prices_stale", "2a. with no cookie the refresh cannot run: the send refuses with `prices_stale`")
+        checks.equal(code, "tcg_cookie_missing", "2a. with no cookie the refresh cannot run: the send keeps the sign-in's own code")
         checks.ok(text.startswith("Nothing was sent"), "2a. the refusal opens `Nothing was sent`", text[:300])
         checks.equal(len(calls), 1, "2a. the refresh was asked once")
         checks.equal(_pushed(portal), [], "2a. and no pricing upload reached TCGplayer")
         checks.equal(_receipt_dirs(), [], "2a. and no receipt was written")
+
+        portal["signed_out"] = True
+        outcome = _send_now(run)
+        portal["signed_out"] = False
+        code, text = _refused(outcome)
+        checks.equal(code, "tcg_session_expired", "2c. an expired sign-in stops the refresh: the send keeps the sign-in's own code")
+        checks.ok(text.startswith("Nothing was sent"), "2c. the refusal opens `Nothing was sent`", text[:300])
+        checks.equal(_pushed(portal), [], "2c. and no pricing upload reached TCGplayer")
+        checks.equal(_receipt_dirs(), [], "2c. and no receipt was written")
 
         with pricerefresh.refresh_lock() as held:
             checks.ok(held, "2b. the probe holds the refresh lock, as another process would")
@@ -1717,6 +1762,30 @@ def check_refused_refresh_sends_nothing(checks: Checks) -> None:
         checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2c. so the card is not matched unseen")
         checks.equal(_pushed(portal), [], "2c. and no pricing upload reached TCGplayer")
 
+    # A CHANGED CLAIM TAKES THE LISTING OFF TOO, and the refresh's join would give the card another unseen.
+    with send_portal() as portal, synced_home() as home:
+        run = _stale_run(checks, portal, home, [(3, 1, "Dunsparce", "120/159", "normal")])
+        _claim({"variant": "reverse_holo"})
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2h. the changed finish took the listing off (control)")
+        with _refresh_spy() as calls:
+            outcome = _send_now(run)
+        checks.equal(_refused(outcome)[0], "join_first", "2h. a stale export and a changed claim: the send is refused for the join")
+        checks.equal(len(calls), 0, "2h. before the refresh, which would join the run")
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2h. so the card is not matched unseen")
+        checks.equal(_pushed(portal), [], "2h. and no pricing upload reached TCGplayer")
+
+    # NO JOIN GIVES A CARD OF ANOTHER GAME A LISTING FROM THIS READ, so the refusal is not for it.
+    with send_portal() as portal, synced_home() as home:
+        cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno", "161", None)]
+        run = _stale_run(checks, portal, home, cards)
+        with Store().write() as snapshot:  # the saved read names the game the card was read under
+            snapshot.cache.put("3/1", {"name": "Dunsparce"}, "digest-3/1", "t7", game="pokemon")
+        _claim({"game": "misc"})
+        with _refresh_spy() as calls:
+            outcome = _send_now(run)
+        checks.ok(outcome[0] == "answer", "2i. a card changed to another game holds no send back", repr(outcome[1:])[:400])
+        checks.equal(set(_uploaded(portal)), {ARTICUNO_SKU}, "2i. and the other card goes alone")
+
     _join_answers_a_cleared_claim(checks)
 
 
@@ -1725,7 +1794,7 @@ def _claim(body: dict) -> None:
 
 
 def _waits() -> bool:
-    return "3/1" in resolve.emptied_waiting(Store().read())
+    return "3/1" in resolve.claim_waiting(Store().read())
 
 
 def _two_sets(path: Path) -> None:

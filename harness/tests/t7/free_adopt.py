@@ -20,6 +20,9 @@ THE CARDS (fixtures/sv09_export_untouched.csv, SV09):
 from __future__ import annotations
 
 import base64
+import hashlib
+import importlib
+import importlib.util
 import io
 import json
 import os
@@ -44,8 +47,9 @@ from harness.tests.t7.common import (
     isolated_home,
     quiet,
 )
-from pipeline import tcgcsv
-from identify import batch, match, prompt, sweep
+from pipeline import routing, tcgcsv
+from geometry import detect
+from identify import batch, images, match, prompt, sweep
 from server import capture_server
 from store import cache as cache_mod
 from store import clock, files, master
@@ -60,19 +64,19 @@ AMBIGUOUS = "ambiguous_no_signal"
 _N = iter(range(1, 10_000))
 
 
-def _jpeg() -> bytes:
+def _jpeg(**size) -> bytes:
     """A real, distinct JPEG: the press prepares a card it sends to the paid batch."""
     n = next(_N)
     out = io.BytesIO()
-    card_photo((n * 7 % 256, n * 13 % 256, n * 29 % 256)).save(out, "JPEG")
+    card_photo((n * 7 % 256, n * 13 % 256, n * 29 % 256), **size).save(out, "JPEG")
     return out.getvalue()
 
 
-def _shoot(said: dict, hint: str = "SV09", game: str = "pokemon", **claims) -> str:
+def _shoot(said: dict, hint: str = "SV09", game: str = "pokemon", box: int = 3, size: tuple | None = None, **claims) -> str:
     """One captured Pokemon card hinted to `hint`, through the real route. Returns its key."""
     before = set(Store().read().inventory.cards)
-    body = capture_payload(3, capture_id=f"adopt-{next(_N)}", game=game, set_hint=hint, **claims)
-    body["image"] = base64.b64encode(_jpeg()).decode("ascii")
+    body = capture_payload(box, capture_id=f"adopt-{next(_N)}", game=game, set_hint=hint, **claims)
+    body["image"] = base64.b64encode(_jpeg(**({"size": size} if size else {}))).decode("ascii")
     capture_server.do_capture(body)
     return next(iter(set(Store().read().inventory.cards) - before))
 
@@ -121,13 +125,15 @@ def _reused() -> bool:
     return pipeline_routes._reusable("pokemon", tcg_export.Scope(category_id=3, set_ids=())) is not None
 
 
-def _results(keys, accepted: dict):
-    """The fake matcher: `accepted` maps a key to its answer; every other key is passed on."""
+def _results(keys, accepted: dict, picks: dict | None = None):
+    """The fake matcher: `accepted` maps a key to its answer; every other key is passed on, with the
+    top picks that `picks` names for it."""
     def read(requests, _index=None, *_a, **_k):
         return [
             match.Result(r.key, True, dict(accepted[r.key], engine=MATCHER), margin=0.2, floor=0.95)
             if r.key in accepted
-            else match.Result(r.key, False, None, match.UNREAD_MARGIN, margin=0.03, floor=0.9)
+            else match.Result(r.key, False, None, match.UNREAD_MARGIN, margin=0.03, floor=0.9,
+                              candidates=(picks or {}).get(r.key, []))
             for r in requests
         ]
     return read
@@ -165,8 +171,10 @@ def _sweep(read, expect_code: int = 0, lines: list | None = None) -> int:
     return len(reads)
 
 
-def _press(keys, accepted: dict, paid: dict):
+def _press(keys, accepted: dict, paid: dict, *, picks: dict | None = None, paid_by: dict | None = None):
     """The press: `identify --keys <keys> --engine marqo-b`, free first, a fake paid batch.
+
+    `paid_by` gives a key its own paid answer in place of `paid`.
 
     Returns (keys sent to the paid batch, keys `record_identification` was called for,
     keys `_adopt_cached` was called for)."""
@@ -177,13 +185,14 @@ def _press(keys, accepted: dict, paid: dict):
     real_record, real_adopt = master.Inventory.record_identification, cmd_identify._adopt_cached
     (Path(os.environ[files.HOME_ENV]) / "captures" / "cards").mkdir(parents=True, exist_ok=True)
 
+    own = {cmd_identify._custom_id(k): said for k, said in (paid_by or {}).items()}
+
     def fake_batch(requests, log=None, on_submit=None):
         outcomes = {}
         for r in requests:
             sent.append(r.custom_id)
-            outcomes[r.custom_id] = batch.Outcome(
-                r.custom_id, batch.SUCCEEDED, identification=prompt.parse(dict(paid), r.strategy)
-            )
+            said = prompt.parse(dict(own.get(r.custom_id, paid)), r.strategy)
+            outcomes[r.custom_id] = batch.Outcome(r.custom_id, batch.SUCCEEDED, identification=said)
         return batch.BatchRun(outcomes=outcomes)
 
     def record(self, key, **kw):
@@ -198,7 +207,7 @@ def _press(keys, accepted: dict, paid: dict):
     preflight = lambda requests, *_a, **_k: {  # noqa: E731
         "cards": len(requests), "can_read": len(requests), "unread": {}, "state": {"ready": True},
     }
-    with _fake_matcher(_results(keys, accepted)), mock.patch.object(match, "preflight", preflight), \
+    with _fake_matcher(_results(keys, accepted, picks)), mock.patch.object(match, "preflight", preflight), \
             mock.patch.object(cmd_identify.batch, "run_batch", fake_batch), \
             mock.patch.object(master.Inventory, "record_identification", record), \
             mock.patch.object(cmd_identify, "_adopt_cached", adopt), quiet():
@@ -497,10 +506,15 @@ def check_lock_hold_cold_session(checks: Checks) -> None:
 
         with mock.patch.object(store_session.Store, "write", timed), \
                 mock.patch.object(tcgcsv, "read_export", watch(real_parse, "read_export")), \
-                mock.patch.object(resolve, "load_from_store", watch(real_load, "load_from_store")):
+                mock.patch.object(resolve, "load_from_store", watch(real_load, "load_from_store")), \
+                _printed({}, held=held) as prints:
             _sweep(_results(keys, {k: ADAPTATRON for k in keys}))
         checks.equal({_card(k)[0] for k in keys}, {master.IDENTIFIED}, "the eight accepted Riftbound cards are identified")
         checks.equal(under, [], f"1. no export parse or catalog walk runs inside the lock (longest hold {max(holds) * 1000:.0f} ms)")
+        checks.equal(sum(len(cids) for cids, _locked in prints), 8, "2. the print of each accepted card is read, once")
+        checks.ok(0 < len(prints) < 8, "3. several photographs are read in one call, not one call for each card",
+                  f"calls: {len(prints)}")
+        checks.equal([locked for _cids, locked in prints if locked], [], "4. and no print is read inside the lock")
 
 
 def _edited_mid_read(checks: Checks, label: str, claims: dict, *, accepted: bool) -> None:
@@ -1658,6 +1672,650 @@ def check_removed_run_stays_gone(checks: Checks) -> None:
             checks.ok(not run.directory.exists(), f"1. {label} does not recreate the run directory")
 
 
+# ---------------------------------------------------------- the accepted free pick and a set tie
+#
+# Calm Rune (R02a) prints in Spiritforged, Unleashed and Vendetta, and R02b in Spiritforged,
+# Unleashed and the Organized Play promos. The reader's pick carries its set, so an ACCEPTED pick
+# breaks such a tie, under the printed set code's limits (D333).
+
+RUNE_SKUS = {"Spiritforged": "9139842", "Unleashed": "9277737", "Vendetta": "9436656"}  # Near Mint Foil
+RUNE_SETS = sorted(RUNE_SKUS)
+PROMO_SET = "Riftbound Organized Play Promotional Cards"
+SET_AMBIGUOUS = "set_ambiguous"
+
+
+def _rune(pick_set: str, number: str = "R02a") -> dict:
+    """The answer the free reader accepts a rune with, built by the reader's own payload builder."""
+    extra = {"engine": match.ENGINE, "set": pick_set, "product_id": "1"}
+    return match._payload("riftbound_card_v1", ("riftbound", pick_set, "1", number), "Calm Rune", "", extra)
+
+
+def _stored(answer: dict, *, engine: str = MATCHER, hint: str = "", game: str = "riftbound", second_look: dict | None = None) -> str:
+    """A card whose answer is already in the store, written with no field that names the pick's set."""
+    key = _shoot(answer, hint=hint, game=game)
+    with Store().write() as snap:
+        card = snap.inventory.cards[key]
+        snap.cache.put(key, dict(answer), card.cid, match.MODEL_SHA256, engine=engine, cid=card.cid, game=game,
+                       second_look=second_look)
+        snap.inventory.record_identification(
+            key, name=answer["name"], number=answer["number"], printed_total=answer.get("printed_total"),
+            confidence="high", run=None, detected_finish=answer.get("finish"),
+        )
+    return key
+
+
+def _listed(keys, export: Path, game: str = "riftbound") -> dict:
+    """The set each card lists in, off a store-backed join. A card that waits in a queue is not here."""
+    from cli import resolve, runs
+
+    run = runs.Run(directory=files.runs_dir() / "pick-probe", manifest={})
+    resolved = resolve.load_from_store(run, list(keys), {game: export})
+    return {f"{p.box}/{p.index}": m.row[tcgcsv.SET_COLUMN] for m in resolved.matches.values() for p in m.positions}
+
+
+def _asked(key: str):
+    """What Review asks of the card: the reason and the sets on offer. None when it asks nothing."""
+    entry = Store().read().review.entries.get(key)
+    if entry is None or entry.cleared_by_human:
+        return None
+    return entry.reason, sorted({c["set"] for c in entry.candidates})
+
+
+def _not_printed(checks: Checks, key: str, label: str) -> None:
+    """The pick's set is neither what the card prints nor the set the person named."""
+    card = Store().read().inventory.cards[key]
+    checks.equal((card.read_set_code or None, card.set_hint or None), (None, None),
+                 f"{label}: the pick's set is not stored as a printed set code or as a set hint")
+    entry = Store().read().review.entries.get(key)
+    if entry is not None:
+        checks.ok(not entry.read.get("set_code") and not entry.read.get("set_hint"),
+                  f"{label}: and Review shows no printed code and no set hint for it", repr(entry.read))
+
+
+def check_accepted_pick_settles_a_set_tie(checks: Checks) -> None:
+    """The background reader, a press's own join and a send's read give one answer."""
+    from cli import __main__ as cli_entry
+    from cli import cmd_join, resolve, runs
+
+    checks.note("")
+    checks.note("AN ACCEPTED FREE PICK BREAKS A SET TIE with its own set, in every join")
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        a, b = (_shoot(_rune("Vendetta"), hint="", game="riftbound") for _ in range(2))
+        _sweep(_results((a, b), {a: _rune("Vendetta"), b: _rune("Unleashed")}))
+        checks.equal({_card(k)[0] for k in (a, b)}, {master.IDENTIFIED}, "(precondition) the reader accepted both runes")
+        checks.equal((_asked(a), _asked(b)), (None, None), "the background reader asks no set question for either card")
+        checks.equal(_listed((a, b), export), {a: "Vendetta", b: "Unleashed"}, "each card lists in its own pick's set")
+        _not_printed(checks, a, "after the background reader")
+
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        key = _shoot(_rune("Vendetta"), hint="", game="riftbound")
+        _press([key], {key: _rune("Vendetta")}, DUNSPARCE)
+        run_dir = runs.latest().directory
+        with quiet():
+            code = cmd_join.run(cli_entry.build_parser().parse_args(["join", str(run_dir), "--export", str(export)]),
+                                lambda _l: None)
+        checks.equal(code, 0, "(precondition) the run's own join ran")
+        checks.equal(_asked(key), None, "the run's own join asks no set question")
+        sent = resolve.load(runs.open_run(run_dir), {"riftbound": export}, for_send=True)
+        checks.equal(sorted(sent.matches), [RUNE_SKUS["Vendetta"]], "a send's read of the run lists it in the pick's set")
+        _not_printed(checks, key, "after the run's join")
+
+
+def check_stored_pick_leaves_review_by_a_refresh(checks: Checks) -> None:
+    """A card stored before the pick's set reached the join, and already waiting in Review."""
+    checks.note("")
+    checks.note("A STORED ACCEPTED PICK: the queue's own refresh takes the set question out of Review")
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        key = _shoot(_rune("Vendetta"), hint="", game="riftbound")
+        with Store().write() as snap:  # the reading alone, so the join files the question itself
+            snap.inventory.record_identification(key, name="Calm Rune", number="R02a", printed_total=None,
+                                                 confidence="high", run=None, detected_finish="unknown")
+        _join([key], export)
+        checks.equal(_asked(key), (SET_AMBIGUOUS, RUNE_SETS), "(precondition) the card waits on its set")
+        with Store().write() as snap:
+            card = snap.inventory.cards[key]
+            snap.cache.put(key, _rune("Vendetta"), card.cid, match.MODEL_SHA256, engine=MATCHER, cid=card.cid,
+                           game="riftbound")
+        priced = _corpus()
+
+        preview = _refresh(export)
+        checks.equal(_counted_as(preview, "resolves now"), 1, "the preview counts the card as leaving Review")
+        checks.equal(_asked(key), (SET_AMBIGUOUS, RUNE_SETS), "and the preview writes nothing")
+        _refresh(export, write=True)
+        checks.equal(_asked(key), None, "the refresh with --write takes the question out of Review")
+        card = Store().read().inventory.cards[key]
+        checks.equal((card.state, _corpus()), (master.IDENTIFIED, priced), "and it lists and prices nothing by itself")
+        checks.equal(_listed((key,), export), {key: "Vendetta"}, "a send's join then lists it in the pick's set")
+        _not_printed(checks, key, "after the refresh")
+
+
+def _correct(key: str, **claims) -> None:
+    """The card route's own correction of one card's claims."""
+    box, index = map(int, key.split("/"))
+    capture_server.do_put_card(box, index, {**claims, "cid": engine_sweep.cid_at(box, index)})
+
+
+def _replaced_hint_takes_the_pick_away(checks: Checks) -> None:
+    """A read made under a set hint only repeats it, so a hint that was emptied or changed takes it away."""
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        removed, early, changed, bulk, moved = (
+            _stored(_rune("Spiritforged"), hint="Spiritforged") for _ in range(5)
+        )
+        noted = _stored(_rune("Spiritforged"))
+        _shoot(_rune("Spiritforged"), hint="", game="riftbound", box=4)  # the box the moved card goes to
+        _join([removed], export)
+        checks.equal(Store().read().inventory.cards[removed].sku, RUNE_SKUS["Spiritforged"],
+                     "(precondition) the hinted card is listed in its hint's set before the hint goes")
+
+        _correct(removed, set_hint="")
+        _refresh(export, write=True)
+        checks.equal((Store().read().inventory.cards[removed].sku, _asked(removed) is not None), (None, True),
+                     "a hint removed after the join: the queue refresh keeps the card's question and binds nothing")
+        _correct(early, set_hint="")
+        _correct(changed, set_hint="Unleashed")
+        box, index = map(int, bulk.split("/"))
+        capture_server.do_put_box_claims(box, {"indices": [index], "set_hint": "", "cid": [engine_sweep.cid_at(box, index)]})
+        box, index = map(int, moved.split("/"))
+        capture_server.do_put_card(box, index, {"set_hint": "", "cid": engine_sweep.cid_at(box, index)})
+        moved = capture_server.do_move_card(
+            box, index, {"cid": engine_sweep.cid_at(box, index), "to_box": 4, **back_of(4)})["to"]
+        _correct(noted, note="bent corner")
+
+        keys = (removed, early, changed, bulk, moved, noted)
+        _join(keys, export)
+        listed = _listed(keys, export)
+        waits = ((SET_AMBIGUOUS, RUNE_SETS), None)
+        checks.equal((_asked(removed), listed.get(removed)), waits,
+                     "a hint removed after the join: the next join asks across every set")
+        checks.equal((_asked(early), listed.get(early)), waits, "a hint removed before any join asks")
+        checks.equal((_asked(changed), listed.get(changed)), (None, "Unleashed"),
+                     "a wrong hint changed to the right set lists there, with no question")
+        checks.equal((_asked(bulk), listed.get(bulk)), waits, "a hint removed by the box route asks")
+        checks.equal((_asked(moved), listed.get(moved)), waits,
+                     "a hint removed before a move to another box still asks there")
+        checks.equal((_asked(noted), listed.get(noted)), (None, "Spiritforged"),
+                     "control: another claim's correction on an unhinted card keeps its pick")
+
+
+def check_accepted_pick_keeps_the_limits(checks: Checks) -> None:
+    """D333's limits hold for the pick: the person's hint, a promo twin, a refused pick, an answer."""
+    from cli import __main__ as cli_entry
+    from cli import cmd_join, runs
+
+    checks.note("")
+    checks.note("THE PICK'S LIMITS: hint, promo twin, refused pick, a newer paid read, an answer, Pokemon")
+    _replaced_hint_takes_the_pick_away(checks)
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        against = _stored(_rune("Vendetta"), hint="Unleashed")
+        agrees = _stored(_rune("Unleashed"), hint="Unleashed")
+        twin = _stored(_rune("Unleashed", "R02b"))
+        promo = _stored(_rune(PROMO_SET, "R02b"))
+        paid = _stored(_rune("Vendetta"))
+        with Store().write() as snap:  # accepted once, then read again by the paid reader
+            card = snap.inventory.cards[paid]
+            said = {"name": "Calm Rune", "number": "R02a", "finish": "unknown", "confidence": "high"}
+            snap.cache.put(paid, said, card.cid, "fp", engine=HAIKU, cid=card.cid, game="riftbound")
+        # the person answered the set question himself, with another set than the pick's
+        answered = _shoot(_rune("Vendetta"), hint="", game="riftbound")
+        with Store().write() as snap:
+            snap.inventory.record_identification(answered, name="Calm Rune", number="R02a", printed_total=None,
+                                                 confidence="high", run=None, detected_finish="unknown")
+        _join([answered], export)
+        box, index = map(int, answered.split("/"))
+        capture_server.do_review_answer(box, index, {"sku": RUNE_SKUS["Spiritforged"], "condition": "Near Mint Foil",
+                                                     "cid": engine_sweep.cid_at(box, index)})
+        with Store().write() as snap:
+            card = snap.inventory.cards[answered]
+            snap.cache.put(answered, _rune("Vendetta"), card.cid, match.MODEL_SHA256, engine=MATCHER, cid=card.cid,
+                           game="riftbound")
+        keys = (against, agrees, twin, promo, paid, answered)
+        _join(keys, export)
+        listed = _listed(keys, export)
+
+        checks.equal((_asked(against), listed.get(against)), ((SET_AMBIGUOUS, RUNE_SETS), None),
+                     "a set hint and a pick that name different sets ask the person, across every set")
+        checks.equal(listed.get(agrees), "Unleashed", "control: a hint that names the pick's own set lists there")
+        checks.equal((_asked(twin), listed.get(twin)), ((SET_AMBIGUOUS, sorted(["Unleashed", PROMO_SET])), None),
+                     "beside a promo twin the pick settles nothing, and only narrows the offer")
+        asked = _asked(promo)
+        checks.ok(listed.get(promo) is None and asked is not None and PROMO_SET in asked[1],
+                  "a pick that names the promo set itself settles nothing", repr((asked, listed.get(promo))))
+        checks.equal((_asked(paid), listed.get(paid)), ((SET_AMBIGUOUS, RUNE_SETS), None),
+                     "control: a paid read that replaced the accepted answer is still asked")
+        checks.equal(listed.get(answered), "Spiritforged", "control: a card the person answered keeps his answer")
+
+    with isolated_home():
+        export = _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        said = {"name": "Calm Rune", "number": "R02a", "finish": "unknown", "confidence": "high"}
+        refused = _stored(said, engine=HAIKU, second_look={
+            "code": match.UNREAD_MARGIN, "name": "Calm Rune", "number": "R02a", "set": "Vendetta",
+            "floor": 0.9, "margin": 0.01,
+            "picks": [{"name": "Calm Rune", "number": "R02a", "set": "Vendetta", "score": 0.9}],
+        })
+        _press([refused], {}, said)  # adopts the saved second look into a run, as a press does
+        with quiet():
+            cmd_join.run(cli_entry.build_parser().parse_args(
+                ["join", str(runs.latest().directory), "--export", str(export)]), lambda _l: None)
+        asked = _asked(refused)
+        checks.ok(asked is not None and asked[1] == RUNE_SETS,
+                  "control: a pick the reader refused says nothing about the set", repr(asked))
+
+    with isolated_home():
+        table = tcgcsv.read_export(FIXTURE_EXPORT)
+        other = [dict(r, **{tcgcsv.SET_COLUMN: "SV05: Temporal Forces", tcgcsv.SKU_COLUMN: "1" + r[tcgcsv.SKU_COLUMN]})
+                 for r in table.rows if r[tcgcsv.NUMBER_COLUMN] == "161/159"]
+        twin_sets = Path(os.environ[files.HOME_ENV]) / "two-sets.csv"
+        tcgcsv.write_csv(twin_sets, table.header, [*table.rows, *other])
+        said = dict(ARTICUNO, engine=MATCHER, set="SV09: Journey Together")
+        pokemon = _stored(said, game="pokemon")
+        _join([pokemon], twin_sets)
+        checks.equal((_asked(pokemon), _listed((pokemon,), twin_sets, "pokemon").get(pokemon)),
+                     ((SET_AMBIGUOUS, ["SV05: Temporal Forces", "SV09: Journey Together"]), None),
+                     "control: a Pokemon set tie is asked as before")
+
+
+# ------------------------------------------------------------------------- the printed set and number
+#
+# The reader's one seam is `identify/printread.py` `recognize(photos)`: one answer per photograph, in
+# order, each the Swift helper's own row (`{"failed", "roi", "texts": [{"t", "x", "y", "w", "h"}]}`,
+# `y` from the bottom of the lower `roi` of the frame). The macOS gate lives inside it, so these cases
+# run on any system. The top card's outline is `identify/images.py` `card_box_for`. Both are faked
+# here; the parser, the join and the queue are real. The names are the fixture's, not a real photo's.
+
+PRINT_SIZE = (216, 384)  # the rig's 2160 x 3840 frame, so a line and a box mean what they mean there
+BOX = (0.0556, 0.265, 0.885, 0.9763)  # the box found on one photo where the card underneath shows
+BOX_B = (0.0451, 0.2746, 0.8406, 0.9719)  # and on the other
+SIDEWAYS = (0.07, 0.35, 0.93, 0.65)  # wider than tall in the photograph's own pixels
+ON_CARD = 0.206  # the bottom line of the top card
+UNDER_A, UNDER_B = 0.073, 0.077  # a line of the card underneath: inside the box, below the top card's own shape
+
+# Unleashed cards with one stocked finish, no promo twin and a price that asks in Review: (name, number, SKU).
+STRIKE = ("Alpha Strike", "192/219", "9191265")
+MIRROR = ("Mirror Image", "200/219", "9189757")
+MOONFALL = ("Moonfall", "198/219", "9191486")
+SACRIFICE = ("Sacrifice", "173/219", "9191225")
+HORROR = ("Arachnoid Horror", "117/219", "9201549")
+NASHOR = ("Baron Nashor", "147/219", "9187594")
+RUINATION = ("The Ruination", "180/219", "9197079")
+RUNE = ("Calm Rune", "R02a", RUNE_SKUS["Unleashed"])
+
+
+def _line(text: str, y: float = ON_CARD) -> dict:
+    return {"t": text, "x": 0.163, "y": y, "w": 0.3, "h": 0.02}
+
+
+def _code_line(card: tuple, code: str = "UNL", y: float = ON_CARD) -> dict:
+    return _line(f"{code} • {card[1]} • EN", y)
+
+
+def _paid(card: tuple, confidence: str = "high") -> dict:
+    return {"name": card[0], "number": card[1], "finish": "unknown", "confidence": confidence}
+
+
+def _picks(*cards: tuple, of: str = "Unleashed") -> list:
+    return [{"name": c[0], "number": c[1], "set": of, "cosine": 0.9 - i / 100} for i, c in enumerate(cards)]
+
+
+def _accepted(card: tuple, of: str = "Unleashed") -> dict:
+    extra = {"engine": match.ENGINE, "set": of, "product_id": "1"}
+    return match._payload("riftbound_card_v1", ("riftbound", of, "1", card[1]), card[0], "", extra)
+
+
+@contextmanager
+def _printed(reads: dict, *, held: list | None = None):
+    """The fake print reader and card finder. `reads` maps a key to `(texts, box)`, or to None for a
+    photograph the helper could not read; a key it does not name has no text. Yields one
+    `(photo digests, inside the lock)` pair per call. Code with no print reader reads nothing."""
+    cards = Store().read().inventory.cards
+    by_cid = {cards[key].cid: read for key, read in reads.items()}
+    calls: list = []
+
+    def digest(path) -> str:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    def answer(path) -> dict:
+        read = by_cid.get(digest(path), ([], BOX))
+        texts = [] if read is None else list(read[0])
+        return {"path": str(path), "failed": read is None, "roi": 0.55, "texts": texts}
+
+    def recognize(photos, *_a, **_k):
+        calls.append(([digest(p) for p in photos], bool(held)))
+        return [answer(p) for p in photos]
+
+    real_box = images.card_box_for
+
+    def card_box(path, *a, **k):
+        read = by_cid.get(digest(path))
+        if read is None:
+            return real_box(path, *a, **k)
+        left, top, right, bottom = read[1]
+        return detect.CardBox(angle=0.0, left=left, top=top, right=right, bottom=bottom, fill=0.9, aspect=0.716)
+
+    with mock.patch.object(images, "card_box_for", card_box):
+        if importlib.util.find_spec("identify.printread") is None:
+            yield calls
+        else:
+            with mock.patch.object(importlib.import_module("identify.printread"), "recognize", recognize):
+                yield calls
+
+
+def _printable() -> str:
+    return _shoot({}, hint="", game="riftbound", size=PRINT_SIZE)
+
+
+def _riftbound_export() -> Path:
+    return _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+
+
+def _join_latest_run(export: Path) -> Path:
+    """The newest run's own join. Returns the run's directory."""
+    from cli import __main__ as cli_entry
+    from cli import cmd_join, runs
+
+    directory = runs.latest().directory
+    with quiet():
+        code = cmd_join.run(cli_entry.build_parser().parse_args(["join", str(directory), "--export", str(export)]),
+                            lambda _l: None)
+    assert code == 0, f"the run's join exited {code}"
+    return directory
+
+
+def _would_send(directory: Path, export: Path) -> dict:
+    """Position to SKU, as a send of the run reads it. A card that waits in a queue is not here."""
+    from cli import resolve, runs
+
+    resolved = resolve.load(runs.open_run(directory), {"riftbound": export}, for_send=True)
+    return {f"{p.box}/{p.index}": sku for sku, m in resolved.matches.items() for p in m.positions}
+
+
+def _send(directory: Path, *argv: str) -> dict:
+    """A real send of the run, `emit`: SKU -> `Add to Quantity` off the import file it wrote, empty where
+    it wrote none. A run no join has read names its export in `argv`."""
+    from cli import __main__ as cli_entry
+    from cli import runs
+
+    with quiet():
+        cli_entry.main(["emit", str(directory), *argv])
+    written = runs.open_run(directory).path(runs.IMPORT_MERGED)
+    if not written.is_file():
+        return {}
+    return {r[tcgcsv.SKU_COLUMN]: int(r[tcgcsv.QUANTITY_COLUMN]) for r in tcgcsv.read_export(written).rows}
+
+
+def _bound(keys) -> list:
+    """The act that bound each card."""
+    cards = Store().read().inventory.cards
+    return [cards[k].bound_by for k in keys]
+
+
+def _open(key: str):
+    """The card's unanswered question, in Review or parked. A cheap card's question is parked."""
+    snap = Store().read()
+    entry = snap.review.entries.get(key) or snap.parked.entries.get(key)
+    return None if entry is None or entry.cleared_by_human else entry
+
+
+def _reason(key: str):
+    entry = _open(key)
+    return None if entry is None else entry.reason
+
+
+def _offered(key: str) -> list:
+    entry = _open(key)
+    return [] if entry is None else [str(c.get("sku")) for c in entry.candidates]
+
+
+def check_print_settles_an_asked_card(checks: Checks) -> None:
+    """The print and a name settle a card the paid read would leave in Review, and it stays settled."""
+    checks.note("")
+    checks.note("THE PRINT SETTLES: the printed set and number with a name that agrees, after the paid read")
+    with isolated_home():
+        export = _riftbound_export()
+        tie, free, named, unsure, alone = (_printable() for _ in range(5))
+        keys = [tie, free, named, unsure, alone]
+        reads = {
+            tie: ([_code_line(RUNE)], BOX),
+            free: ([_code_line(MIRROR)], BOX),
+            named: ([_code_line(MOONFALL), _line(MOONFALL[0], 0.5)], BOX),
+            unsure: ([_code_line(HORROR)], BOX),
+            alone: ([_code_line(NASHOR)], BOX),
+        }
+        press = {
+            "picks": {tie: _picks(RUNE, of="Vendetta"), free: _picks(SACRIFICE, RUINATION, MIRROR), named: _picks(SACRIFICE),
+                      unsure: _picks(HORROR), alone: _picks(RUINATION)},
+            "paid_by": {free: _paid(STRIKE), named: _paid(MOONFALL), unsure: _paid(HORROR, "medium"), alone: _paid(NASHOR)},
+        }
+        with _printed(reads):
+            sent, _recorded, _adopted = _press(keys, {}, _paid(RUNE), **press)
+            directory = _join_latest_run(export)
+
+        checks.equal(len(sent), 5, "(control) the paid read is still bought for every card the free reader refused")
+        checks.equal(_reason(tie), None, "a set tie: the print names the set and a pick names the card, so nobody is asked")
+        checks.equal(_reason(free), None, "two readers disagree and the print is the free reader's third pick: nobody is asked")
+        checks.equal(_reason(named), None, "two readers disagree and the card prints the paid read's name: nobody is asked")
+        checks.equal(_reason(unsure), None, "a paid read that is not sure: the print and the free pick settle it")
+        checks.equal(_reason(alone), routing.READERS_DISAGREE,
+                     "control: only the paid read names the printed card, and that name never agrees: still asked")
+        want = {tie: RUNE[2], free: MIRROR[2], named: MOONFALL[2], unsure: HORROR[2]}
+        checks.equal(_would_send(directory, export), want, "a send lists each settled card as the printed card")
+        for key in keys:
+            card = Store().read().inventory.cards[key]
+            checks.equal((card.set_hint or None, card.read_set_code or None), (None, None),
+                         f"{key}: the print is not stored as a set hint or as the paid read's set code")
+
+        with _printed({}):  # the reader now reads nothing: only what the store kept can answer
+            settled = [tie, free, named, unsure]
+            _join(settled, export)
+            _refresh(export, write=True)
+            checks.equal([_reason(k) for k in settled], [None] * 4,
+                         "a later join and a queue refresh ask nothing about a settled card")
+            later = _would_send(directory, export)
+            checks.equal({k: later.get(k) for k in settled}, want, "and a later send still lists the printed cards")
+
+            checks.equal(_bound(settled), ["print"] * 4, "each settled card is bound as `print`")
+            ready = {r["sku"]: r["add_to_quantity"] for r in _worklist()}
+            checks.equal({sku: ready.get(sku) for sku in want.values()}, dict.fromkeys(want.values(), 1),
+                         "the worklist counts each settled card as ready")
+            filed = _send(directory)
+            checks.equal({sku: filed.get(sku) for sku in want.values()}, dict.fromkeys(want.values(), 1),
+                         "the send's file holds each settled card, the one the paid read named otherwise too")
+            checks.equal([_reason(k) for k in settled], [None] * 4, "and the send asks no disputed-name question")
+
+    with isolated_home():  # a run that no join has read: the send's own resolve settles it
+        free = _printable()
+        with _printed({free: ([_code_line(MIRROR)], BOX)}):
+            _press([free], {}, _paid(STRIKE), picks={free: _picks(MIRROR)})
+            export = _riftbound_export()  # after the press, so no join has bound the card
+            from cli import runs
+
+            directory = runs.latest().directory
+            checks.equal(Store().read().inventory.cards[free].sku, None, "(precondition) the card is not bound before the send")
+            filed = _send(directory, "--export", str(export))
+        checks.equal((filed.get(MIRROR[2]), _reason(free)), (1, None),
+                     "a send of a run never joined lists the printed card and asks nothing")
+        checks.equal(_bound([free]), ["print"], "and binds it as `print`")
+
+
+def check_print_never_settles_past_its_limits(checks: Checks) -> None:
+    """Every card is a rune that waits on its set; only the control's print may settle it."""
+    checks.note("")
+    checks.note("THE PRINT'S LIMITS: not read, no name, a promo twin, a corrected claim")
+    with isolated_home():
+        export = _riftbound_export()
+        control, code, number, two_codes, two_numbers, sideways, blur, nameless, twin = (_printable() for _ in range(9))
+        # Hinted to another set than it prints, so it still waits, with no listing, when he clears the hint.
+        unhinted = _shoot({}, hint="Vendetta", game="riftbound", size=PRINT_SIZE)
+        under_name = _printable()
+        keys = [control, code, number, two_codes, two_numbers, sideways, blur, nameless, twin, under_name, unhinted]
+        good = _code_line(RUNE)
+        promo = ("Calm Rune", "R02b")  # also sold as a promo, under the same number
+        reads = {
+            control: ([good], BOX),
+            code: ([_code_line(RUNE, "UNI")], BOX),
+            number: ([_line("UNL \u2022 R09a \u2022 EN")], BOX),
+            two_codes: ([good, _code_line(RUNE, "VEN", 0.25)], BOX),
+            two_numbers: ([good, _line("UNL \u2022 R03a \u2022 EN", 0.25)], BOX),
+            sideways: ([good], SIDEWAYS),
+            blur: None,
+            nameless: ([good], BOX),
+            twin: ([_code_line(promo)], BOX),
+            # The one name that agrees stands below the number, where the card underneath lies.
+            under_name: ([good, _line(RUNE[0], 0.15)], BOX),
+            unhinted: ([good], BOX),
+        }
+        picks = {k: _picks(RUNE, of="Vendetta") for k in keys}
+        picks[nameless] = picks[under_name] = _picks(STRIKE)
+        picks[twin] = _picks(promo)
+        with _printed(reads):
+            _press(keys, {}, _paid(RUNE), picks=picks, paid_by={twin: _paid(promo)})
+            _join_latest_run(export)  # asks him about the hinted card
+            waiting = (_reason(unhinted), Store().read().inventory.cards[unhinted].sku)
+            _correct(unhinted, set_hint="")  # corrected on the screen, after the print was read
+            _join_latest_run(export)
+            _refresh(export, write=True)
+
+        checks.equal(waiting, (routing.PRINT_DISAGREES, None),
+                     "(precondition) the hinted card waits with no listing when the hint is cleared")
+        checks.equal(Store().read().inventory.cards[unhinted].set_hint or None, None, "(precondition) the set hint was cleared")
+        checks.equal(_reason(unhinted), SET_AMBIGUOUS, "a card whose set hint he cleared is still asked")
+        checks.equal(_reason(control), None, "(control) the same card with a clear print is settled")
+        for key, label in (
+            (code, "a code that is no set's"),
+            (number, "a number that is in no set of that code"),
+            (two_codes, "two lines that name different sets"),
+            (two_numbers, "two lines that name different numbers"),
+            (sideways, "a sideways card"),
+            (blur, "a photograph the reader could not read"),
+            (nameless, "a print that no name agrees with"),
+            (twin, "a number that is also sold as a promo"),
+            (under_name, "a name line below the number"),
+        ):
+            checks.equal(_reason(key), SET_AMBIGUOUS, f"{label}: still asked, as today")
+
+        checks.ok(bool(Store().read().inventory.cards[twin].read_print), "(precondition) the card keeps its print")
+        box, index = map(int, twin.split("/"))
+        capture_server.do_reshoot(box, index, {"image": base64.b64encode(_jpeg(size=PRINT_SIZE)).decode("ascii"),
+                                              "capture_id": f"adopt-{next(_N)}", "cid": cid_at(box, index)})
+        checks.equal(Store().read().inventory.cards[twin].read_print, None,
+                     "a reshoot drops the old photograph's print")
+
+    with isolated_home():  # corrected before any join: there is no listing to take off, only the history
+        reclaimed, noted = _printable(), _printable()
+        corrections = {reclaimed: {"rarity_claim": ["Epic"]}, noted: {"note": "a bent corner"}}
+        with _printed({k: ([good], BOX) for k in corrections}):
+            _press(list(corrections), {}, _paid(RUNE), picks={k: _picks(RUNE, of="Vendetta") for k in corrections})
+            export = _riftbound_export()  # the export arrives after the press
+            unbound = [Store().read().inventory.cards[k].sku for k in corrections]
+            for key, claim in corrections.items():
+                _correct(key, **claim)
+            _join_latest_run(export)
+            _refresh(export, write=True)
+
+        checks.equal(unbound, [None, None], "(precondition) neither card has a listing when he corrects it")
+        checks.equal(_reason(reclaimed), SET_AMBIGUOUS, "a card whose rarity claim he corrected is still asked")
+        checks.equal(_reason(noted), None, "(control) a note is no claim: the print still settles the card")
+
+
+def check_print_outside_the_top_card_is_not_read(checks: Checks) -> None:
+    """The line of the card underneath, on the two box and line shapes measured on the rig, with a free
+    pick that names that card. Read, it would settle or flag the top card as the other one."""
+    checks.note("")
+    checks.note("THE TOP CARD'S OUTLINE: a line below the card's own shape is the card underneath")
+    with isolated_home():
+        export = _riftbound_export()
+        inside, under_a, under_b, accepted = (_printable() for _ in range(4))
+        keys = [inside, under_a, under_b, accepted]
+        reads = {
+            inside: ([_code_line(MIRROR)], BOX),
+            under_a: ([_code_line(MIRROR, y=UNDER_A)], BOX),
+            under_b: ([_code_line(MIRROR, y=UNDER_B)], BOX_B),
+            accepted: ([_code_line(MIRROR, y=UNDER_A)], BOX),
+        }
+        with _printed(reads):
+            _press(keys, {accepted: _accepted(MOONFALL)}, _paid(STRIKE), picks={k: _picks(MIRROR) for k in keys})
+            directory = _join_latest_run(export)
+
+        listed = _would_send(directory, export)
+        checks.equal((_reason(inside), listed.get(inside)), (None, MIRROR[2]),
+                     "(control) the same line on the top card settles it")
+        for key, shape in ((under_a, "the first"), (under_b, "the second")):
+            checks.equal((_reason(key), listed.get(key)), (routing.READERS_DISAGREE, None),
+                         f"{shape} shape: a line outside the top card settles nothing")
+        checks.equal((_reason(accepted), listed.get(accepted)), (None, MOONFALL[2]),
+                     "and it raises no question on an accepted card")
+
+
+def check_print_disagreement_goes_to_review(checks: Checks) -> None:
+    """An accepted free read is checked against the print before it is stored."""
+    checks.note("")
+    checks.note("THE PRINT DISAGREES: an accepted card that prints another card goes to Review")
+    with isolated_home():
+        export = _riftbound_export()
+        other, rune, agrees, unread = (_printable() for _ in range(4))
+        _seed_export()
+        pokemon = _shoot(ARTICUNO, size=PRINT_SIZE)
+        misread, upright = (_printable() for _ in range(2))
+        answers = {other: _accepted(MIRROR), rune: _accepted(RUNE, of="Vendetta"), agrees: _accepted(STRIKE),
+                   unread: _accepted(HORROR), pokemon: ARTICUNO,
+                   **{k: _accepted(STRIKE) for k in (misread, upright)}}
+        reads = {
+            misread: ([_code_line(MOONFALL), _line(STRIKE[0], 0.5)], BOX),  # the stored card's own name is printed
+            upright: ([dict(_code_line(MOONFALL), w=0.02, h=0.3)], BOX),  # a code line that runs up the frame
+            other: ([_code_line(MOONFALL)], BOX),
+            rune: ([_code_line(RUNE)], BOX),
+            agrees: ([_code_line(STRIKE)], BOX),
+            unread: ([_code_line(MOONFALL, "UNI")], BOX),
+            pokemon: ([_code_line(MOONFALL)], BOX),
+        }
+        keys = list(answers)
+        with _printed(reads) as calls:
+            _sweep(_results(keys, answers))
+
+        def stored(key: str):
+            return Store().read().inventory.cards[key].sku
+
+        older = (routing.SET_AMBIGUOUS, routing.READERS_DISAGREE, routing.SECOND_LOOK_UNSURE, routing.LOW_CONFIDENCE,
+                 routing.NAME_DISPUTED, routing.LISTING_DISPUTED, routing.FREE_READER_DISAGREES)
+        said = _reason(other)
+        checks.ok(said in routing.ROUTING_REASONS and said not in older,
+                  "another card is printed: it waits in Review, with a reason of its own", repr(said))
+        checks.equal(_offered(other)[:1], [MOONFALL[2]], "the printed card is offered first")
+        checks.ok(MIRROR[2] in _offered(other), "and the card the free reader named is offered too", repr(_offered(other)))
+        checks.equal(stored(other), None, "and it is not stored as either")
+        checks.equal((_reason(rune), _offered(rune)[:1], stored(rune)), (said, [RUNE[2]], None),
+                     "another set is printed on an accepted rune: the same question, the printed set first")
+        checks.ok(RUNE_SKUS["Vendetta"] in _offered(rune), "with the free reader's set offered too", repr(_offered(rune)))
+        checks.equal((_reason(agrees), stored(agrees)), (None, STRIKE[2]), "(control) a print that agrees asks nothing")
+        checks.equal((_reason(unread), stored(unread)), (None, HORROR[2]), "control: a print not read asks nothing")
+        checks.equal((_reason(misread), stored(misread)), (None, STRIKE[2]),
+                     "a printed name that fits the stored card and not the number's card is a misread number")
+        checks.equal((_reason(upright), stored(upright)), (None, STRIKE[2]), "a code line that runs up the frame is not read")
+        checks.equal(_reason(pokemon), None, "control: a Pokemon card asks nothing of the print")
+        pokemon_cid = Store().read().inventory.cards[pokemon].cid
+        checks.ok(not any(pokemon_cid in cids for cids, _locked in calls), "control: and its photograph is not read")
+
+        with _printed({}):  # the reader now reads nothing: only what the store kept can answer
+            _join(keys[:4], export)
+            _refresh(export, write=True)
+        checks.equal((_reason(other), _offered(other)[:1], stored(other)), (said, [MOONFALL[2]], None),
+                     "a later join and a queue refresh keep the question, printed card first")
+
+        if said is not None:  # there is a question to answer
+            box, index = map(int, other.split("/"))
+            capture_server.do_review_answer(box, index, {"sku": MIRROR[2], "condition": "Near Mint Foil",
+                                                         "cid": engine_sweep.cid_at(box, index)})
+        with _printed(reads):
+            _join(keys[:4], export)
+            _refresh(export, write=True)
+        checks.equal((_reason(other), stored(other)), (None, MIRROR[2]),
+                     "his answer stands: the same print does not ask him again or change the card")
+
+
 CHECKS = (
     check_game_price_list_with_no_run,
     check_free_match_identifies,
@@ -1680,4 +2338,11 @@ CHECKS = (
     check_queue_refresh_keeps_free_hold,
     check_one_run_across_restarts,
     check_join_record_recovery,
+    check_accepted_pick_settles_a_set_tie,
+    check_stored_pick_leaves_review_by_a_refresh,
+    check_accepted_pick_keeps_the_limits,
+    check_print_settles_an_asked_card,
+    check_print_never_settles_past_its_limits,
+    check_print_outside_the_top_card_is_not_read,
+    check_print_disagreement_goes_to_review,
 )

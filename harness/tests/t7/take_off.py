@@ -1,0 +1,1035 @@
+"""T7 group: taking sent copies off again: outstanding takes, what is owed, sales after a send.
+
+Part of `harness/tests/t7_store_and_seams.py` (one verdict). `CHECKS` is this group's checks in
+the order `CHECK_ORDER` runs them.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from functools import partial
+from http import HTTPStatus
+from unittest import mock
+from harness.tests import Checks
+from pipeline import corpus
+from server import capture_server, pipeline_routes, send_routes, tcg_import
+from store import master
+from store.session import Store
+from harness.tests.t7.common import (
+    cid_at,
+    ARTICUNO_SKU,
+    DUNSPARCE_SKU,
+    _live_export_bytes,
+    attempt,
+    capture_payload,
+    entry,
+    isolated_home,
+    seam_run,
+)
+from harness.tests.t7.send_markdown import (
+    _after_call,
+    _age_receipt,
+    _articuno_cards,
+    _banner_send,
+    _case,
+    _from_press,
+    _listing_counts,
+    _live_export_priced,
+    _open_order,
+    _portal_rows,
+    _posts,
+    _press_and_age,
+    _press_thread,
+    _pushed,
+    _receipt_write_fails,
+    _refusal_text_route,
+    _route_refusal,
+    _settle_commit_fails,
+    _settle_stops_before_commit,
+    _settled_live,
+    _take_off_postings,
+    send_portal,
+    synced_home,
+)
+
+
+def check_master_take_off(checks: Checks) -> None:
+    """A master_set pull's live copy comes off TCGplayer on one press (D100's exception).
+
+    `docs/specs/master-set.md` section 5. The press is `POST /inventory/<box>/<index>/take-off`
+    (`send_routes.do_master_take_off`); its readable state is the GET on the same path
+    (`send_routes.master_take_off_state`), and the retire answer carries that state too. Every
+    case goes through the real route against the loopback portal, and no case opens a socket.
+    """
+    checks.note("")
+    checks.note("MASTER-SET TAKE-OFF — a master_set pull's live copy comes off TCGplayer, on one press")
+
+    def retire(index, reason="master_set"):
+        return capture_server.do_retire(3, index, {"cid": cid_at(3, index), "reason": reason})
+
+    def press(index, **extra):
+        """The press's answer, or `{"refused": code}` on the refusal."""
+        try:
+            return send_routes.do_master_take_off(3, index, {"confirm": True, "cid": cid_at(3, index), **extra})
+        except pipeline_routes.PipelineRefusal as caught:
+            return {"refused": caught.code}
+
+    def state(index):
+        return send_routes.master_take_off_state(3, index)
+
+    # ------------------------------------------------ offered, sent, outstanding, undone
+    with _case(checks, "offered, sent, undone"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        start = _listing_counts()
+        checks.equal(
+            (retire(3).get("take_off") or {}).get("state"),
+            "offered",
+            "THE RETIRE ANSWER CARRIES THE STATE: a master_set pull of a live SKU is offered",
+        )
+        checks.equal(state(3).get("excess"), 1, "one copy is live beyond what is on hand")
+        checks.equal(state(3).get("closed_on_hand"), 0, "and the answer counts no closed copy where none is stood down")
+        portal["rows"].clear()
+        answer = press(3)
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-1"},
+            f"THE PORTAL RECEIVED ONE ROW, live 3 less on hand 2. Press: {answer.get('refused', 'sent')}",
+        )
+        taken = answer.get("take_off") or {}
+        checks.equal(
+            (taken.get("state"), taken.get("taken_off")),
+            ("on_its_way", 1),
+            "and the press answers that the take-off is on its way, with its size",
+        )
+        checks.equal(_listing_counts(), start, "THE STORE CHANGED NOTHING AT WRITE TIME")
+        sent_price = next((row.get("MyPrice") for row in portal["rows"]), None)
+        checks.equal(
+            [(entry["price"], entry["replaced"], entry["run"]) for entry in _take_off_postings()],
+            [(sent_price, sent_price, taken.get("stamp"))],
+            "THE TAKE-OFF IS A POSTING: one row, the live price its file kept, run named by its receipt (D243)",
+        )
+        portal["rows"].clear()
+        again = press(3)
+        checks.ok(
+            again.get("refused") == "take_off_outstanding" and not portal["rows"],
+            f"A SECOND PRESS WHILE ONE IS OUTSTANDING is refused, nothing sent. Got: {again}",
+        )
+        checks.equal(state(3).get("state"), "on_its_way", "and the card reads on its way")
+        _age_receipt(taken.get("stamp"))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        send_routes.do_live_check({})
+        checks.equal(_listing_counts(), (2, 2), "THE LIVE CHECK THAT FINDS IT GONE lowers `pushed` and `live`")
+        checks.equal(state(3).get("state"), "sent", "and the card reads sent")
+
+        portal["rows"].clear()
+        calls = len(portal["calls"])
+        capture_server.do_retire(3, 3, {"undo": True, "cid": cid_at(3, 3)})
+        checks.ok(
+            len(portal["calls"]) == calls and not portal["rows"],
+            "UNDOING THE RETIREMENT REACHES TCGPLAYER NOT AT ALL: it does not re-list by itself",
+        )
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "1"},
+            "THE NEXT ORDINARY SEND LISTS THE RESTORED COPY: one row, add one",
+        )
+
+    # ------------------------------------------------ a stood-down copy is not on hand to back a listing (D37)
+    with _case(checks, "stood-down copy"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(entry(3, 2, market="0.05"))
+        capture_server.do_review_stand_down(3, 2, {"reason": "not_listing", "cid": cid_at(3, 2)})
+        retire(3)
+        checks.equal(
+            state(3).get("excess"),
+            2,
+            "THE CARD'S STATE DOES NOT COUNT THE STOOD-DOWN COPY ON HAND: one sellable, three live",
+        )
+        checks.equal(state(3).get("closed_on_hand"), 1, "and it counts that copy as closed and still on hand")
+        portal["rows"].clear()
+        press(3)
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-2"},
+            "THE TAKE-OFF DOES NOT COUNT IT EITHER: live 3 less the one sellable copy",
+        )
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+        checks.equal(state(3).get("closed_on_hand"), 0, "a closed copy that has sold is no longer counted on hand")
+
+    # ------------------------------------------------ live equal to on hand: nothing is sent
+    with _case(checks, "already matches"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        portal["rows"].clear()
+        posts = list(_posts(portal))
+        receipts = len(send_routes._receipts())
+        answer = press(3)
+        checks.equal(
+            (answer.get("take_off") or {}).get("state"),
+            "matches",
+            f"LIVE EQUAL TO ON HAND says the listing already matches. Got: {answer.get('refused', answer)}",
+        )
+        checks.ok(
+            not portal["rows"] and _posts(portal) == posts and len(send_routes._receipts()) == receipts,
+            "and nothing is pushed, published or recorded",
+        )
+        checks.equal(_take_off_postings(), [], "and no take-off posting: no file was written")
+
+    # ------------------------------------------------ only a master_set pull has the press
+    with _case(checks, "refusals"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(1, "pulled")
+        portal["rows"].clear()
+        posts = list(_posts(portal))
+        refused = {"on hand": press(2).get("refused"), "pulled": press(1).get("refused")}
+        checks.equal(
+            refused,
+            {"on hand": "not_master_set", "pulled": "not_master_set"},
+            "ONLY A master_set RETIREMENT HAS THE PRESS: an on-hand card and a pulled one are refused",
+        )
+        retire(3)
+        checks.equal(
+            press(3, confirm=False).get("refused"),
+            "confirm_required",
+            "and the press needs the owner's yes",
+        )
+        checks.ok(
+            not portal["rows"] and _posts(portal) == posts,
+            "nothing reaches TCGplayer",
+        )
+        checks.equal(_take_off_postings(), [], "and a refused press posts nothing")
+
+    # ------------------------------------------------ a failed push leaves the retirement standing
+    with _case(checks, "failed push"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        start = _listing_counts()
+        retire(3)
+        portal["refuse"] = {"uploadexportcsv"}
+        failed = press(3)
+        checks.ok("refused" in failed, "TCGplayer turns the take-off away, and the press fails")
+        checks.equal(
+            len(_take_off_postings()), 1,
+            "A FAILED PUSH KEEPS ITS POSTING: the file was written, so the gate is behind it (D243)",
+        )
+        card = Store().read().inventory.cards[master.position_key(3, 3)]
+        checks.equal(
+            (card.state, card.retire_reason, _listing_counts()),
+            (master.RETIRED, master.MASTER_SET, start),
+            "THE RETIREMENT STANDS and the store is as it was",
+        )
+        read = state(3)
+        checks.ok(
+            read.get("state") == "failed" and read.get("failure"),
+            f"the card reads failed, with the reason: {read}",
+        )
+        portal["refuse"] = set()
+        portal["rows"].clear()
+        press(3)
+        checks.equal(_portal_rows(portal), {ARTICUNO_SKU: "-1"}, "and the next press tries again")
+
+    # ------------------------------------------------ no seller session: no press, no call
+    with _case(checks, "no seller session"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        cookie = os.environ.pop("TCGPLAYER_STORE_COOKIE", None)
+        try:
+            calls = len(portal["calls"])
+            checks.equal(state(3).get("state"), "no_session", "WITH NO SELLER SESSION the card reads so")
+            checks.equal(press(3).get("refused"), "take_off_no_session", "and the press is refused by name")
+            checks.equal(len(portal["calls"]), calls, "without a call to TCGplayer")
+            checks.equal(_take_off_postings(), [], "and without a posting")
+        finally:
+            if cookie is not None:
+                os.environ["TCGPLAYER_STORE_COOKIE"] = cookie
+
+    # ------------------------------------------------ a copy sold after the live read is not taken off again
+    with _case(checks, "sold after the read"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        retire(3)
+        portal["rows"].clear()
+        # The sale lands between the live read and the size: on hand 2 falls to 1, and one is sold since the read.
+        with _after_call(send_routes, "_fetch_live", lambda: capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})):
+            press(3)
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-1"},
+            "A COPY SOLD AFTER THE LIVE READ IS NOT TAKEN OFF AGAIN: live 3, on hand 1, one sold since: one copy",
+        )
+
+    # ------------------------------------------------ a card replaced between the live read and the posting is refused
+    with _case(checks, "card replaced after the read"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        portal["rows"].clear()
+        aimed = cid_at(3, 3)
+
+        def replace_card():
+            # The position's card is swapped for another, as a move-in leaves it: the cid the press
+            # aimed by no longer names the card that stands there. The same plant `undo_built_on`
+            # makes on a moved card's cid (`snapshot.inventory.cards[...].cid = ...`).
+            with Store().write() as snapshot:
+                snapshot.inventory.cards[master.position_key(3, 3)].cid = "replaced-after-the-read"
+
+        refused = None
+        with _after_call(send_routes, "_fetch_live", replace_card):
+            try:
+                send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": aimed})
+            except master.AimRefused as caught:
+                refused = caught
+        checks.equal(
+            type(refused).__name__, "CardChanged",
+            "THE TAKE-OFF AIMS AGAIN WHERE IT POSTS: a card replaced after the live read is refused",
+        )
+        checks.ok(not portal["rows"], "and nothing reaches TCGplayer")
+        checks.equal(_take_off_postings(), [], "and no take-off posting is written")
+
+    # ------------------------------------------------ a push that ends unknown leaves the card and the take-off standing
+    with _case(checks, "send unknown"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        start = _listing_counts()
+        portal["published_then_5xx"] = True
+        code, said = _refusal_text_route(
+            lambda: send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+        ) or (None, "")
+        checks.equal(
+            code,
+            "send_unknown",
+            "TCGPLAYER ANSWERED 500 AFTER IT PUBLISHED: the press ends unknown",
+        )
+        checks.ok(
+            "the copy came off" in said and "held" not in said.lower(),
+            f"A MASTER-SET TAKE-OFF SPEAKS OF ITS OWN COPY, never of a held card. Said: {said}",
+        )
+        checks.equal(
+            [sent.get("master_set_pull") for sent in send_routes.do_sends()["sends"] if sent.get("taken_off")],
+            [True],
+            "and its receipt says it is a master-set pull's",
+        )
+        card = Store().read().inventory.cards[master.position_key(3, 3)]
+        checks.equal(
+            (card.state, card.retire_reason),
+            (master.RETIRED, master.MASTER_SET),
+            "THE CARD AND ITS RETIREMENT ARE UNTOUCHED by an unknown push",
+        )
+        checks.equal(_listing_counts(), start, "and the store's counts wait for the live check")
+        checks.equal(state(3).get("state"), "on_its_way", "THE TAKE-OFF STAYS OUTSTANDING: the card reads on its way")
+        portal["rows"].clear()
+        again = press(3)
+        checks.ok(
+            again.get("refused") == "take_off_outstanding" and not portal["rows"],
+            f"and a second press is refused while the unknown take-off is outstanding. Got: {again}",
+        )
+
+    # ------------------------------------------------ an undo while the take-off is outstanding
+    with _case(checks, "undo while outstanding"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        retire(3)
+        pressed = press(3)
+        stamp = (pressed.get("take_off") or {}).get("stamp")
+        capture_server.do_retire(3, 3, {"undo": True, "cid": cid_at(3, 3)})
+        # A send between the undo and the live check adds nothing: the copy still counts as sent,
+        # so the store's pushed 3 and on hand 3 leave nothing to add, and no row reaches TCGplayer.
+        portal["rows"].clear()
+        try:
+            between = send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        except pipeline_routes.PipelineRefusal as caught:
+            between = {"refused": caught.code}
+        checks.ok(
+            between.get("refused") == "nothing_to_send" and not portal["rows"],
+            "A SEND BETWEEN THE UNDO AND THE LIVE CHECK ADDS NOTHING: refused as nothing to send, no row",
+            f"Got: {between}, rows: {_portal_rows(portal)}",
+        )
+        checks.equal(
+            _listing_counts(), (3, 3),
+            "AN UNDO LOWERS NOTHING: THE COUNTS STAY (3, 3) UNTIL THE LIVE CHECK SETTLES",
+        )
+        _age_receipt(stamp)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        send_routes.do_live_check({})
+        checks.equal(_listing_counts(), (2, 2), "the live check settles the take-off, undo or no undo")
+        portal["rows"].clear()
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "1"},
+            "NO OVER-LIST: after the settle the ordinary send adds the one copy the undo put back, not two",
+        )
+
+    with _case(checks, "undo, then a send past the wait"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        retire(3)
+        stamp = (press(3).get("take_off") or {}).get("stamp")
+        capture_server.do_retire(3, 3, {"undo": True, "cid": cid_at(3, 3)})
+        _age_receipt(stamp)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        portal["rows"].clear()
+        refused = _route_refusal(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+        checks.equal(
+            (refused, _portal_rows(portal)),
+            (None, {ARTICUNO_SKU: "1"}),
+            "A SEND PAST THE WAIT SETTLES THE TAKE-OFF BY ITS OWN READ, with no live check, and adds the one copy the undo put back",
+        )
+
+    # ------------------------------------------------ a re-press of rows already sent says the retirement stands
+    with _case(checks, "already sent"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        first = press(3)
+        # TCGplayer still shows the copies after the wait: the take-off lapses, so nothing is outstanding.
+        _age_receipt((first.get("take_off") or {}).get("stamp"))
+        send_routes.do_live_check({})
+        portal["rows"].clear()
+        try:
+            send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+            again = ("no refusal", "")
+        except pipeline_routes.PipelineRefusal as caught:
+            again = (caught.code, str(caught))
+        checks.equal(
+            again[0], "already_sent",
+            "A RE-PRESS OF ROWS ALREADY SENT is refused as already sent, and nothing new is sent",
+        )
+        checks.ok(
+            "retirement stands" in again[1] and "back on the list" not in again[1] and not portal["rows"],
+            "THE ALREADY-SENT TAKE-OFF SAYS THE RETIREMENT STANDS, never that the copies are back on the list",
+            f"Got: {again[1]}",
+        )
+
+    # ------------------------------------------------ two single presses on one SKU: the second is refused
+    with _case(checks, "TWO SINGLE PRESSES RACE ON ONE SKU"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        retire(2)  # two master_set pulls of one SKU, each with its own press
+        portal["rows"].clear()
+        release = threading.Event()
+        portal["hold"]["GET"] = release  # the first press stops at its live read, holding the press
+        before = len(portal["calls"])
+        answers: dict = {}
+        first = _press_thread(lambda: send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)}), answers, "first")
+        deadline = time.monotonic() + 20
+        while not any(kind == "GET" for kind, _ in portal["calls"][before:]) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        during = _press_thread(lambda: send_routes.do_master_take_off(3, 2, {"confirm": True, "cid": cid_at(3, 2)}), answers, "during")
+        during.join(20)
+        checks.equal(
+            answers.get("during"), ("refused", "send_in_progress"),
+            "TWO SINGLE PRESSES RACE ON ONE SKU: a press that comes while one holds the press is refused by the lock",
+        )
+        release.set()
+        first.join(20)
+        checks.equal(answers.get("first", ("",))[0], "sent", "and the first press lands")
+        after = press(2)
+        checks.equal(
+            after.get("refused"), "take_off_outstanding",
+            "TWO SINGLE PRESSES RACE ON ONE SKU: the second press, once the first has landed, is refused by the one-outstanding check",
+        )
+        checks.equal(
+            len(portal["rows"]), 1,
+            "TWO SINGLE PRESSES RACE ON ONE SKU: only the first press's one row reached TCGplayer",
+        )
+
+    # ------------------------------------------------ the route
+    with _case(checks, "route"):
+        checks.ok(
+            bool(capture_server._TAKE_OFF_RE.match("/inventory/3/3/take-off"))
+            and not capture_server._TAKE_OFF_RE.match("/inventory/3/3/take-off/extra")
+            and not capture_server._RETIRE_RE.match("/inventory/3/3/take-off"),
+            "THE ROUTE is /inventory/<box>/<index>/take-off and nothing shorter or longer",
+        )
+
+
+def check_master_owed(checks: Checks) -> None:
+    """The owed list on the send card (`docs/specs/master-set.md` section 5).
+
+    `GET /pipeline/sends/owed` is `send_routes.do_owed_take_offs`. Each entry is pressed on its own,
+    through `send_routes.do_master_take_off`: there is no press for all. An entry is owed while its
+    take-off is offered, failed or waiting on a sign-in. It leaves when the take-off is on its way
+    or sent, the listing already matches, or the retirement is undone.
+    """
+    checks.note("")
+    checks.note("MASTER-SET OWED LIST — the send card lists every owed take-off, each with its own press")
+
+    def owed():
+        return send_routes.do_owed_take_offs()["owed"]
+
+    def press_entry():
+        """The entry's own press, or `{"refused": code}` on the refusal."""
+        try:
+            return send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+        except pipeline_routes.PipelineRefusal as caught:
+            return {"refused": caught.code}
+
+    def retire(index, reason="master_set"):
+        return capture_server.do_retire(3, index, {"cid": cid_at(3, index), "reason": reason})
+
+    # ------------------------------------------------ listed, pressed, settled
+    with _case(checks, "listed, pressed, settled"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        checks.equal(owed(), [], "NOTHING PULLED, NOTHING OWED")
+        retire(1, "pulled")
+        checks.equal(owed(), [], "A pulled RETIREMENT IS NOT A MASTER-SET PULL: nothing owed")
+        capture_server.do_retire(3, 1, {"undo": True, "cid": cid_at(3, 1)})
+        calls = len(portal["calls"])
+        retire(3)
+        listed = owed()
+        checks.equal(
+            [(e["sku"], e["box"], e["index"], e["state"], e["excess"], e["failure"]) for e in listed],
+            [(ARTICUNO_SKU, 3, 3, "offered", 1, None)],
+            "A master_set PULL IS OWED, A pulled ONE IS NOT: sku, place, state, excess and failure text",
+        )
+        checks.ok(bool(listed and listed[0]["name"]), "and the entry carries the card's name")
+        checks.equal(len(portal["calls"]), calls, "THE READ OPENS NO SOCKET")
+        portal["rows"].clear()
+        answer = press_entry()
+        checks.equal(
+            (answer.get("take_off") or {}).get("state"), "on_its_way",
+            f"THE PRESS TAKES THE ENTRY OFF, and answers on its way. Got: {answer}",
+        )
+        checks.equal(_portal_rows(portal), {ARTICUNO_SKU: "-1"}, "one row reached TCGplayer, sized by the press")
+        checks.equal(owed(), [], "AN ENTRY ON ITS WAY IS NOT OWED")
+        portal["rows"].clear()
+        checks.equal(press_entry().get("refused"), "take_off_outstanding", "and a second press on its way is refused")
+        checks.ok(not portal["rows"], "so nothing is sent twice")
+        _age_receipt(answer["take_off"]["stamp"])
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        send_routes.do_live_check({})
+        checks.equal(owed(), [], "AN ENTRY SENT AND SETTLED STAYS OFF THE LIST")
+
+    # ------------------------------------------------ undone, and a listing that already matches
+    with _case(checks, "undone and matching"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        capture_server.do_retire(3, 3, {"undo": True, "cid": cid_at(3, 3)})
+        checks.equal(owed(), [], "AN UNDONE RETIREMENT LEAVES THE LIST")
+        retire(3)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        portal["rows"].clear()
+        answer = press_entry()
+        checks.equal(
+            (answer.get("take_off") or {}).get("state"), "matches",
+            "A LISTING THAT ALREADY MATCHES is answered so, and nothing is sent",
+        )
+        checks.ok(not portal["rows"], "no row reached TCGplayer")
+        checks.equal(owed(), [], "and it leaves the list, because the read settled the store's figure")
+
+    # ------------------------------------------------ a failed try stays owed
+    with _case(checks, "failed try"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        portal["refuse"] = {"uploadexportcsv"}
+        failed = press_entry()
+        checks.ok(failed.get("refused"), f"TCGplayer turns the take-off away, and the press says so: {failed}")
+        listed = owed()
+        checks.ok(
+            [e["state"] for e in listed] == ["failed"] and listed[0]["failure"],
+            f"A FAILED TRY STAYS OWED, with its failure text: {listed}",
+        )
+        portal["refuse"] = set()
+        portal["rows"].clear()
+        press_entry()
+        checks.equal(_portal_rows(portal), {ARTICUNO_SKU: "-1"}, "and the next press tries it again")
+        checks.equal(owed(), [], "and then it is on its way")
+
+    # ------------------------------------------------ no seller session: listed, not pressable
+    with _case(checks, "no seller session"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        retire(3)
+        cookie = os.environ.pop("TCGPLAYER_STORE_COOKIE", None)
+        try:
+            calls = len(portal["calls"])
+            listed = owed()
+            checks.equal(
+                [(e["state"], e["press"]) for e in listed],
+                [("no_session", False)],
+                "WITH NO SELLER SESSION the entry is listed with no press, so it shows once a sign-in exists",
+            )
+            checks.equal(press_entry().get("refused"), "take_off_no_session", "and the press refuses it by name")
+            checks.equal(len(portal["calls"]), calls, "without a call to TCGplayer")
+        finally:
+            if cookie is not None:
+                os.environ["TCGPLAYER_STORE_COOKIE"] = cookie
+
+    # ------------------------------------------------ two master_set pulls, one read of the outstanding set
+    with _case(checks, "outstanding read once"), send_portal() as portal, synced_home():
+        # A card carries its SKU only once its run is sent, so both runs are sent and confirmed first.
+        run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")])
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        sent = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]
+        _age_receipt(sent["stamp"])
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1})
+        send_routes.do_live_check({})
+        retire(1)
+        retire(2)
+        with mock.patch.object(send_routes, "_outstanding_takes", wraps=send_routes._outstanding_takes) as counted:
+            listed = owed()
+        checks.equal(
+            sorted(entry["sku"] for entry in listed), sorted([ARTICUNO_SKU, DUNSPARCE_SKU]),
+            "two master_set pulls are two owed entries, so the count below reads a list of two",
+        )
+        checks.equal(
+            counted.call_count, 1,
+            "THE OUTSTANDING SET IS READ ONCE PER LIST: two master_set pulls, one read, not one per card",
+        )
+
+
+def check_take_off_failure_words(checks: Checks) -> None:
+    """Every take-off failure says the retirement stands, never that copies are back on a list.
+
+    Each way a press can end known and failed is one case. The message is read at its source,
+    from `send_routes.do_master_take_off`'s refusal."""
+    checks.note("")
+    checks.note("MASTER-SET TAKE-OFF — a failed take-off's message says the retirement stands")
+
+    def failure_message(portal, refuse=None, patch_check=False):
+        capture_server.do_retire(3, 3, {"reason": "master_set", "cid": cid_at(3, 3)})
+        if refuse:
+            portal["refuse"] = set(refuse)
+        try:
+            if patch_check:
+                # `tcg_import._check` turning the file away, before any transaction.
+                turned_away = tcg_import.FetchRefusal(
+                    "tcg_import_bad_price", "SKU 1 is priced at 0.0, outside the range. Nothing was sent."
+                )
+                with mock.patch.object(tcg_import, "push_to_staged", side_effect=turned_away):
+                    send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+            else:
+                send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+        except pipeline_routes.PipelineRefusal as caught:
+            return str(caught)
+        return "no refusal"
+
+    cases = {
+        "a check refusal": {"patch_check": True},
+        "TCGplayer refusing to open the upload": {"refuse": {"initializeexportcsv"}},
+        "TCGplayer refusing the rows, rolled back": {"refuse": {"uploadexportcsv"}},
+    }
+    for label, kwargs in cases.items():
+        with _case(checks, label), send_portal() as portal, synced_home():
+            _settled_live(checks, portal)
+            message = failure_message(portal, **kwargs)
+            checks.ok(
+                "retirement stands" in message
+                and "back on the list" not in message
+                and "Nothing came off TCGplayer" in message,
+                f"{label.upper()}: the message says nothing came off and the retirement stands. Got: {message}",
+            )
+
+    with _case(checks, "TCGplayer showing no price"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: ""})
+        capture_server.do_retire(3, 3, {"reason": "master_set", "cid": cid_at(3, 3)})
+        got = None
+        try:
+            send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+        except pipeline_routes.PipelineRefusal as caught:
+            got = (caught.status, caught.code)
+        checks.equal(
+            got,
+            (HTTPStatus.CONFLICT, "take_off_no_price"),
+            "NO PRICE TO KEEP IS A REFUSAL, NEVER A 5xx: the screen reads a 5xx as maybe gone",
+        )
+
+
+def check_send_take_outstanding(checks: Checks) -> None:
+    """At most ONE outstanding take-off per SKU (the re-review of PR #768).
+
+    A take-off is outstanding from the moment its file is written (a press or a download) until
+    a live read newer than it settles it: the copies are gone (settled once, from that take), or
+    they are still live after the check window (never landed, and only then may a new take be
+    sized). While one is outstanding a press writes no take-off row for that SKU and says so in
+    a sentence that names the card and says "outstanding". The press also works on the
+    store-wide worklist, so a held SKU in none of the selected runs is still taken off.
+    """
+    checks.note("")
+    checks.note("SEND PRESS — one outstanding take-off per SKU")
+
+    def hold(sku, reason="keeping"):
+        book = corpus.Corpus.read()
+        if reason is None:
+            book.answers.pop(sku, None)
+        else:
+            book.answers[sku] = corpus.Answer(value={"withheld": reason})
+        book.write()
+
+    def press(runs_, **extra):
+        """`(answer, text)`: the press's answer and every sentence it said, or its refusal."""
+        names = [run.name for run in runs_]
+        try:
+            answer = send_routes.do_send({"runs": names, "confirm": True, **extra})
+            return answer, str(answer.get("console") or "")
+        except pipeline_routes.PipelineRefusal as caught:
+            return {"refused": caught.code}, f"{caught.code} {caught}"
+
+    def long_ago(stamp):
+        """Age a receipt past the check wait AND the upload window, so the digest guard that
+        stops the same bytes twice in a row is not what these cases measure."""
+        if not stamp:
+            return
+        _age_receipt(stamp)
+        directory = send_routes.sends_dir() / stamp
+        record = send_routes._read(directory)
+        old = "2000-01-01T00:00:00+00:00"
+        record["at"] = old
+        if record.get("pushed"):
+            record["pushed"]["pushed_at"] = old
+        send_routes._write(directory, record)
+
+    def stamp_of(answer):
+        return (answer.get("send") or {}).get("stamp")
+
+    def says_outstanding(text):
+        return "outstanding" in text and "Articuno" in text
+
+    # ------------------------------------------------ A: never landed, then landed: settle once
+    with send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal, count=5, live=3)
+        start, _ = _listing_counts()
+        hold(ARTICUNO_SKU)
+        first, _ = press([run_dir])
+        long_ago(stamp_of(first))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
+        send_routes.do_live_check({})  # still live past the window: it never landed
+        portal["rows"].clear()
+        second, _ = press([run_dir])
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-3"},
+            "A TAKE THAT NEVER LANDED (still live past the window) MAY BE SIZED AGAIN",
+        )
+        long_ago(stamp_of(second))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        send_routes.do_live_check({})
+        send_routes.do_live_check({})
+        checks.equal(
+            _listing_counts()[0],
+            start - 3,
+            "THE COPIES THAT WENT ARE SETTLED EXACTLY ONCE: `pushed` falls by three, not six",
+        )
+        settled_by = [
+            stamp
+            for stamp, record in send_routes._receipts()
+            if ARTICUNO_SKU in (record.get("take_settled") or [])
+        ]
+        checks.equal(len(settled_by), 1, "and exactly one receipt carries the settlement")
+
+    # ------------------------------------------------ B: a download not uploaded blocks a second
+    with send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        hold(ARTICUNO_SKU)
+        send_routes.do_send({"runs": [run_dir.name], "download": True})
+        portal["rows"].clear()
+        answer, text = press([run_dir])
+        checks.ok(
+            ARTICUNO_SKU not in _portal_rows(portal),
+            "A DOWNLOADED TAKE-OFF IS OUTSTANDING until a newer read settles it: the next "
+            "press writes no second take-off file for that SKU",
+        )
+        checks.ok(says_outstanding(text), f"and says so, naming the card. Got: {text[-300:]!r}")
+        checks.equal(answer.get("refused"), "copies_in_file", "and the refusal is the take-off's own")
+
+    # ------------------------------------------------ C: a sale between two presses
+    with send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        hold(ARTICUNO_SKU)
+        press([run_dir])
+        capture_server.do_mark_sold(3, 3, {"cid": cid_at(3, 3)})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        portal["rows"].clear()
+        answer, text = press([run_dir])
+        checks.ok(
+            ARTICUNO_SKU not in _portal_rows(portal),
+            "A COPY SOLD BETWEEN TWO PRESSES INSIDE THE WINDOW does not size a second take-off "
+            "while the first is outstanding",
+        )
+        checks.ok(says_outstanding(text), f"and the press says why. Got: {text[-300:]!r}")
+        checks.equal(answer.get("refused"), "already_sent", "and the refusal is the sent take-off's own")
+
+    # ------------------------------------------------ a failed store write leaves the take outstanding
+    with send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal, count=5, live=3)
+        start, _ = _listing_counts()
+        hold(ARTICUNO_SKU)
+        sent, _ = press([run_dir])
+        long_ago(stamp_of(sent))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        real = send_routes._lower_takes
+
+        def broken(*args, **kwargs):
+            raise OSError("the store would not write")
+
+        send_routes._lower_takes = broken
+        try:
+            send_routes.do_live_check({})
+        except OSError:
+            pass
+        finally:
+            send_routes._lower_takes = real
+        checks.ok(
+            not any(
+                ARTICUNO_SKU in (record.get("take_settled") or [])
+                for _, record in send_routes._receipts()
+            ),
+            "A STORE WRITE THAT FAILED LEAVES THE TAKE OUTSTANDING: no receipt says it settled, "
+            "so the next check settles it",
+        )
+        send_routes.do_live_check({})
+        checks.equal(
+            _listing_counts()[0],
+            start - 3,
+            "and the next check lowers `pushed` once, by three",
+        )
+
+    # ------------------------------------------------ the receipt, or the commit, fails at the settle
+    # A press settles an old take-off off its own live read, so both ways in must land store and receipt together.
+    for label, failing, by_press in (
+        ("the receipt cannot be written", _receipt_write_fails, False),
+        ("the store's commit fails", _settle_commit_fails, False),
+        ("the receipt cannot be written at a press", _receipt_write_fails, True),
+        ("the store's commit fails at a press", _settle_commit_fails, True),
+        ("the server stops before the store commits", _settle_stops_before_commit, False),
+        ("the server stops before the store commits at a press", _settle_stops_before_commit, True),
+    ):
+        with _case(checks, f"a settled take, {label}"), send_portal() as portal, synced_home():
+            run_dir = _settled_live(checks, portal, count=5, live=5)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+            hold(ARTICUNO_SKU)
+            sent, _ = press([run_dir])
+            long_ago(stamp_of(sent))
+            before_settle, _ = _listing_counts()
+            checks.ok(before_settle > 2, f"PRECONDITION ({label}): more copies are counted sent than were taken off: {before_settle}")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+            with failing() as refused:
+                settle = partial(press, [run_dir]) if by_press else partial(send_routes.do_live_check, {})
+                attempt(settle)
+            checks.ok(bool(refused), f"PRECONDITION ({label}): the write was really made to fail")
+            send_routes.do_live_check({})
+            send_routes.do_live_check({"force": True})
+            checks.equal(
+                _listing_counts()[0],
+                before_settle - 2,
+                f"WHEN {label.upper()}, THE TWO COPIES TAKEN OFF LEAVE THE SENT COUNT ONCE, never twice "
+                "and never not at all",
+            )
+
+    # ------------------------------------------------ two take-offs settle in one check, the second receipt fails
+    with _case(checks, "two settled takes, the second receipt cannot be written"), send_portal() as portal, synced_home():
+        cards = [(3, i, "Articuno", "161", None) for i in range(1, 6)]
+        cards += [(4, i, "Dunsparce", "120", "normal") for i in range(1, 6)]
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        first = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]
+        _age_receipt(first["stamp"])
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 5, DUNSPARCE_SKU: 5})
+        send_routes.do_live_check({})
+        stamps = []
+        for sku, live in (
+            (ARTICUNO_SKU, {ARTICUNO_SKU: 2, DUNSPARCE_SKU: 5}),
+            (DUNSPARCE_SKU, {ARTICUNO_SKU: 2, DUNSPARCE_SKU: 2}),
+        ):
+            hold(sku)
+            portal["live"] = _live_export_bytes(live)
+            sent, _ = press([run_dir])
+            stamps.append(stamp_of(sent))
+        checks.ok(all(stamps), f"PRECONDITION: two presses took copies off: {stamps}")
+        for stamp in stamps:
+            long_ago(stamp)
+        before_settle = (_pushed(ARTICUNO_SKU), _pushed(DUNSPARCE_SKU))
+        checks.ok(min(before_settle) > 2, f"PRECONDITION: more copies are counted sent than were taken off: {before_settle}")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        with _receipt_write_fails(nth=2) as refused:
+            attempt(lambda: send_routes.do_live_check({}))
+        checks.ok(bool(refused), "PRECONDITION: the second receipt's write was really made to fail")
+        send_routes.do_live_check({})
+        send_routes.do_live_check({"force": True})
+        checks.equal(
+            (_pushed(ARTICUNO_SKU), _pushed(DUNSPARCE_SKU)),
+            (before_settle[0] - 2, before_settle[1] - 2),
+            "WHEN THE SECOND OF TWO RECEIPTS CANNOT BE WRITTEN, EACH CARD'S SENT COUNT FALLS BY ITS TAKE ONCE",
+        )
+
+    # ------------------------------------------------ G: a held SKU in none of the selected runs
+    with send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "normal")])
+        hold(ARTICUNO_SKU)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 0})
+        portal["rows"].clear()
+        press([other])
+        checks.equal(
+            _portal_rows(portal).get(ARTICUNO_SKU),
+            "-3",
+            "THE PRESS WORKS ON THE STORE-WIDE WORKLIST: a held SKU in none of the selected "
+            "runs is still taken off",
+        )
+
+
+def check_send_sold_since(checks: Checks) -> None:
+    """A copy marked sold after a send still counts toward confirming it.
+
+    A MUTATION-TESTED GUARD. Make `send_routes._sold_since` return 0 and the sold copy reads
+    as missing: the send is judged `short`, though TCGplayer sold the copy it was shown.
+    Each sale is counted by its own time, so the receipt carries no count of the sales before it.
+    """
+    checks.note("")
+    checks.note("SEND CHECK — a copy sold since the send still confirms it")
+
+    cards = [(3, 1, "Articuno", "161", None)]
+    with send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        sent = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]
+        directory = send_routes.sends_dir() / sent["stamp"]
+        record = send_routes._read(directory)
+        checks.ok("sold_before" not in record, "THE RECEIPT CARRIES NO `sold_before`: no check reads it")
+        record["check_after"] = "2000-01-01T00:00:00+00:00"
+        send_routes._write(directory, record)
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        # The one copy sold here, so TCGplayer no longer shows it live.
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        summary = send_routes.do_live_check({})["checked"][0]
+        checks.equal(
+            (summary["state"], summary["check"]["found"], summary["check"]["expected"]),
+            ("checked", 1, 1),
+            "A COPY SOLD AFTER THE SEND CONFIRMS IT: the sale is the reason it is not live, and "
+            "counting it as missing would hold a good send for a re-send",
+        )
+
+    def judged(label: str, stamp: str, copies: int) -> None:
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["state"], summary["check"]["found"], summary["check"]["expected"], summary["takeable"]),
+            ("checked", copies, copies, 0),
+            f"{label}: every copy sent sold, so none reads as never arrived and none is offered back",
+        )
+
+    with _case(checks, "an earlier wrong sale is undone after the send"), send_portal() as portal, synced_home():
+        seam_run(checks, [(3, 2, "Articuno", "161", None)])
+        with Store().write() as snapshot:
+            snapshot.inventory.cards[master.position_key(3, 2)].sku = ARTICUNO_SKU
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+        stamp = _press_and_age(checks, portal, [(3, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0})
+        capture_server.do_mark_sold(3, 2, {"undo": True, "cid": cid_at(3, 2)})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        judged("A SALE AFTER THE SEND COUNTS, WHATEVER EARLIER SALE WAS UNDONE", stamp, 1)
+
+    with _case(checks, "a box of sold cards is deleted before the check"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
+        for index in (1, 2):
+            capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
+        seam_run(checks, [(4, 1, "Articuno", "161", None), (4, 2, "Articuno", "161", None)])
+        with Store().write() as snapshot:
+            for index in (1, 2):
+                snapshot.inventory.cards[master.position_key(4, index)].sku = ARTICUNO_SKU
+        capture_server.do_delete_box(3)
+        checks.equal(
+            len(Store().read().inventory.positions_for_sku(ARTICUNO_SKU)), 2,
+            "PRECONDITION: the sold cards went with their box, and two other copies are on hand",
+        )
+        judged("A SALE COUNTS AFTER ITS BOX IS DELETED", stamp, 2)
+
+    with _case(checks, "a sold card with no listing, then its box deleted"), isolated_home():
+        capture_server.do_capture(capture_payload(3))
+        with Store().write() as snapshot:
+            snapshot.inventory.cards[master.position_key(3, 1)].sku = ARTICUNO_SKU
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        checks.ok(ARTICUNO_SKU not in Store().read().inventory.listings, "PRECONDITION: the product has no listing")
+        capture_server.do_delete_box(3)
+        inventory = Store().read().inventory
+        checks.equal(inventory.positions_for_sku(ARTICUNO_SKU), [], "PRECONDITION: the sold card went with its box")
+        checks.equal(
+            len(inventory.sales(ARTICUNO_SKU)), 1,
+            "A SALE WITH NO LISTING STILL COUNTS AFTER ITS BOX IS DELETED",
+        )
+
+    # A SHIPPED ORDER'S COPY MARKED SOLD BY HAND, THEN ITS BOX DELETED: one sale, taken off once. Two
+    # copies sent, one sold this way, and the other never landed.
+    with _case(checks, "a hand-marked shipped copy, then its box deleted"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
+        # Placed at the press second itself: the hand sale below can fall inside that second, and a sale
+        # dated before its order does not stand for it.
+        _open_order(ARTICUNO_SKU, 1, "O-BY-HAND", _from_press(stamp, 0), "Shipped - In Transit")
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        seam_run(checks, [(4, index, "Articuno", "161", None) for index in range(1, 6)])
+        with Store().write() as snapshot:
+            for index in range(1, 6):
+                snapshot.inventory.cards[master.position_key(4, index)].sku = ARTICUNO_SKU
+        capture_server.do_delete_box(3)
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["check"]["found"], summary["check"]["expected"], summary["takeable"], summary.get("sold_unpulled", 0)),
+            (1, 2, 1, 0),
+            "THE DELETED SALE IS TAKEN OFF ONCE: the copy that never landed is still missing and offered again",
+        )
+
+
+def check_send_sold_after_check(checks: Checks) -> None:
+    """A copy sold after a check that missed it still confirms the send, never offered back.
+
+    THE FROZEN RESULT. The first check past the wait can run while TCGplayer still shows the
+    pre-send figure, and then it judges the send `short`. `send_routes._due` admits only
+    waiting, unknown and written receipts, so a `short` one is never checked again. A sale
+    that follows is never credited (`_sold_since` runs only inside `_credits`, for due
+    receipts), and the banner and "Take them back" keep the stored figure.
+
+    A SALE PROVES A COPY LANDED. The live figure is not the only witness. `live_before` is set
+    one above every later live read, as it is for a SKU that already had a copy listed. The
+    rise measured from the live figure alone comes to one less than the sale, so a fix that
+    only re-checks `short` receipts and trusts that rise fails here. The copy that did not
+    sell stays offered back, as it is today.
+
+    Both orders are driven the way the screen drives them: the first check past the wait,
+    then the owner's manual "Check what is live" (`force`) after a sale.
+    """
+    checks.note("")
+    checks.note("SEND CHECK — a copy sold after a check that missed it still confirms the send")
+
+    cards = [(3, 1, "Articuno", "161", None), (3, 2, "Articuno", "161", None)]
+    for label, sold_first in (("sold after the check", False), ("sold before the check", True)):
+        with send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, cards)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+            stamp = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]["stamp"]
+            directory = send_routes.sends_dir() / stamp
+            record = send_routes._read(directory)
+            record["live_before"] = {ARTICUNO_SKU: 1}
+            send_routes._write(directory, record)
+            _age_receipt(stamp)
+            if sold_first:
+                capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+            send_routes.do_live_check({})
+            if not sold_first:
+                before_sale = _banner_send(stamp)
+                checks.equal(
+                    (before_sale["check"]["found"], before_sale["takeable"]),
+                    (0, 2),
+                    f"PRECONDITION ({label}): the first check misses both copies, so both "
+                    "are offered back",
+                )
+                capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+                send_routes.do_live_check({"force": True})
+            summary = _banner_send(stamp)
+            checks.equal(
+                (summary["check"]["found"], summary["check"]["expected"], summary["takeable"]),
+                (1, 2, 1),
+                f"A SALE PROVES A COPY LANDED ({label}): the copy sold is found although the "
+                "live figure still shows it gone, and only the copy that did not sell is "
+                "offered back, so a good copy is never sent twice",
+            )
+
+
+CHECKS = (
+    check_send_take_outstanding,
+    check_master_take_off,
+    check_master_owed,
+    check_take_off_failure_words,
+    check_send_sold_since,
+    check_send_sold_after_check,
+)

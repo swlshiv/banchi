@@ -10,6 +10,10 @@ import { keepToastsOff, onMessageFocusLost } from './toast'
 import { isEditableTarget } from '../keys'
 import './dialog.css'
 
+/** The media query of a phone, for a screen that draws another shape there. It lives in this file because
+ *  `dialog.css` declares the same width, which D123's breakpoint row asks of a file holding one. */
+export const PHONE_WIDTH = '(max-width: 767px)'
+
 /* ONE SHEET, ONE MODAL, ONE POPOVER, AND ONE STACK OF LAYERS (UX-057, UX-090, UX-091).
  *
  * Seeded from `Codes.tsx`'s own local sheet, the one overlay in the product that already
@@ -30,7 +34,8 @@ import './dialog.css'
  *     sitting under it — which every scrim sharing one class-wide number cannot do.
  *   - FOCUS GOES BACK to the control that opened the layer. If that control has left the page,
  *     focus goes to the page's h1, never to body. If the person has moved focus somewhere else
- *     on purpose, it stays there.
+ *     on purpose, it stays there. While a page check owns the keys (`data-bn-owns-keys`), focus
+ *     goes to no control, so Enter answers the check.
  *   - PORTALLED TO <body>: `main.bn-page` animates a transform, and a transformed ancestor is
  *     the containing block for a fixed box, so a sheet drawn inline hangs off the page column.
  *
@@ -396,6 +401,12 @@ function restore(opener: HTMLElement | null): void {
     // inside the layer (now gone, or leaving) is the focus this gives back.
     const now = document.activeElement
     const stranded = now === null || now === document.body || (now instanceof HTMLElement && now.closest('[data-bn-overlay]') !== null)
+    /* A surface that draws a key for its press marks itself `data-bn-owns-keys`. A layer closed over it leaves no
+       focus on the control that opened it, where that key would press the control instead. */
+    if (opener !== null && opener.closest('[data-bn-overlay]') === null && document.querySelector('[data-bn-owns-keys]') !== null) {
+      if ((stranded || now === opener) && now instanceof HTMLElement) now.blur()
+      return
+    }
     if (!stranded) return
     if (opener !== null && document.contains(opener) && opener.closest('[inert]') === null) {
       opener.focus({ preventScroll: true })

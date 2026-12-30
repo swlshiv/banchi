@@ -26,7 +26,7 @@ import contextlib
 import functools
 import hashlib
 from collections import Counter, OrderedDict
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import (
@@ -35,9 +35,9 @@ from typing import (
 
 from cli import runs
 from identify.matchconst import UNREAD_EMPTY_SLOT
-from pipeline import corpus, games, join, orders, pricing, routing, sendguard, setnames, tcgcsv, variant
+from pipeline import games, join, orders, pricing, routing, sendguard, setnames, tcgcsv, variant
 from pipeline import skus as skus_walk
-from pipeline.identity_binding import claims_disagree
+from pipeline.identity_binding import claim_corrected, claims_disagree, set_hint_replaced
 from store import files, master, photos, queues
 from store.cache import ENGINE_MATCHER
 from store.session import Store
@@ -468,6 +468,60 @@ def one_signal(engine: Optional[str], card: Optional[master.Card]) -> bool:
     release no claim. A card already bound to a product is not asked about again. The one home of
     that rule, for every builder of `join.IdentifiedCard` that routes."""
     return engine == ENGINE_MATCHER and not (card is not None and card.sku)
+
+
+def box_lines(snapshot) -> Callable[[str], Sequence[dict]]:
+    """`(position) -> the history lines of that position's box`, each box read once."""
+    read = functools.cache(lambda box: snapshot.events_at(f"{box}/1"))
+    return lambda place: read(str(place).split("/", 1)[0])
+
+
+def accepted_set(
+    saved, card: Optional[master.Card], number: Optional[str], lines_of: Optional[Callable[[str], Sequence[dict]]],
+) -> Optional[str]:
+    """The set of the free reader's ACCEPTED read, which breaks a set tie (D333), or None. `saved` is
+    the cache's answer at the card's place, `number` the number being joined and `lines_of` the history
+    (`box_lines`). A read the free reader did not accept is not one: its answer is the paid read's, or
+    carries a `second_look`. None too where the answer is for another card, game or number, the card
+    holds a product, its set hint was replaced, or no history is given to ask that. The one home of
+    that rule, for every builder of `join.IdentifiedCard` that routes."""
+    if saved is None or saved.engine != ENGINE_MATCHER or saved.second_look is not None:
+        return None
+    if card is None or card.sku or saved.cid not in (None, card.cid):
+        return None
+    game = card.game or games.DEFAULT_GAME
+    if saved.game not in (None, game) or not games.get(game).get("accepted_read_breaks_set_tie"):
+        return None
+    said = saved.identification
+    if join.number_index_key(said.get("number") or "") != join.number_index_key(number or ""):
+        return None
+    if lines_of is None or set_hint_replaced(lines_of(card.key), card.key, card.captured_at, events_at=lines_of):
+        return None
+    return said.get("set") or None
+
+
+def print_evidence(saved, card: Optional[master.Card]) -> Dict[str, object]:
+    """The `printed`, `accepted_name` and `held_look` of a `join.IdentifiedCard` (D2): the print the
+    card's record keeps, and the free reader's names that may agree with it. `saved` is the cache's
+    answer at the card's place, taken only where it is this card's and this reading's. Empty where no
+    print was read, or the card holds a product. The one home, for every builder that routes."""
+    said = None if card is None or card.sku else card.read_print
+    if not said or not said.get("code") or not said.get("number"):
+        return {}
+    printed = join.PrintRead(str(said["code"]), str(said["number"]), tuple(said.get("names") or ()))
+    out: Dict[str, object] = {"printed": printed}
+
+    def head(number) -> str:
+        return join.number_index_key(str(number or "").partition("/")[0])
+
+    if (saved is None or saved.cid not in (None, card.cid)
+            or saved.game not in (None, card.game or games.DEFAULT_GAME)
+            or head(saved.identification.get("number")) != head(card_reading(card).number)):
+        return out
+    out["held_look"] = _second_look(saved.second_look)
+    if saved.engine == ENGINE_MATCHER and saved.second_look is None:
+        out["accepted_name"] = saved.identification.get("name")
+    return out
 
 
 class CardReading(NamedTuple):
@@ -2687,6 +2741,7 @@ def _resolve(
     views = box_views(snapshot.inventory, boxes=run_boxes)
 
     refusals = claim_refusals(snapshot, for_send=for_send)
+    lines_of = box_lines(snapshot)
 
     # Grouped by game as they are built: each game's cards walk their own catalog and
     # nobody else's, which is the partition D25 asks for. Within a game the payload's
@@ -2817,9 +2872,9 @@ def _resolve(
         committed = held is not None and held.state in master.TERMINAL_STATES
         # WHO READ IT: a run's own record carries the engine; a store-backed payload does not, so the
         # saved answer says.
+        saved = snapshot.cache.get(key)
         engine = identification.get("engine")
         if engine is None:
-            saved = snapshot.cache.get(key)
             engine = saved.engine if saved is not None else None
         join_reads[f"{int(box)}/{int(index)}"] = JoinRead(
             cid=held.cid if held is not None else None,
@@ -2855,6 +2910,8 @@ def _resolve(
                 photo=record.get("photo"),
                 set_hint=record.get("set_hint"),
                 set_code=identification.get("set_code"),
+                accepted_set=accepted_set(saved, held, number, lines_of),
+                **print_evidence(saved, held),
                 # Backfilled above, where the catalog partition needed it first. A GAME
                 # STRING NOBODY REGISTERED IS CARRIED THROUGH UNCHANGED, not coerced:
                 # `join.lookup_for` refuses it by name.
@@ -3205,15 +3262,16 @@ def _claim_emptied(card: master.Card, mark: Mapping[str, object]) -> bool:
     return any(not getattr(card, name) for name in mark.get("fields") or () if name != "game")
 
 
-def emptied_waiting(snapshot) -> Set[str]:
-    """The positions of the cards that lost their listing to an emptied claim and wait for a join: a send
-    must not list one, since the owner has not seen what it would be listed as."""
+def claim_waiting(snapshot) -> Set[str]:
+    """The positions of the cards that lost their listing to a claim and wait for a join that can give them one:
+    a send must not join one by itself, since the owner has not seen what it would be listed as. A card whose
+    saved read is for another game is not one: a join puts it in Review."""
     held = set()
     for position, mark in _claim_marks(snapshot).items():
         card = snapshot.inventory.cards.get(position)
         if card is None or card.sku or card.state in master.TERMINAL_STATES or mark.get("cid") != card.cid:
             continue
-        if not mark.get("joined") and _claim_emptied(card, mark):
+        if not mark.get("joined") and not _read_for_another_game(card, snapshot.cache.get(position)):
             held.add(position)
     return held
 
@@ -3229,17 +3287,25 @@ def positions_of(run: runs.Run, inventory: master.Inventory) -> Set[str]:
 def claim_refusals(
     snapshot, *, for_send: bool = False
 ) -> Callable[[Optional[master.Card]], Optional[Callable[[tcgcsv.Row], bool]]]:
-    """`card` -> the test a join puts on a row, for a card whose listing a corrected claim took off: True
+    """`card` -> the test a join puts on a row, for a card with no product whose claim was corrected: True
     where those claims disagree with the row (`pipeline/identity_binding.py` `claims_disagree`). None for
-    every other card. A join, a send and a queue refresh all ask it, so none gives that listing back.
+    every other card. A join, a send and a queue refresh all ask it, so none gives a listing back that a
+    correction took off. A correction that took none off refuses no row; its test stands all the same,
+    because the print never decides such a card (`pipeline/join.py` `Catalog.print_settles`, D2).
     A send (`for_send`) takes no row at all for a card whose claim was emptied, also after a join read it:
     the card has no product while its question is open, so no join and no person has named one."""
     marks = _claim_marks(snapshot)
     set_names = join_set_names(snapshot)
+    lines_of = box_lines(snapshot)
 
     def of(card):
-        mark = None if card is None or card.sku else marks.get(card.key)
+        if card is None or card.sku:
+            return None
+        mark = marks.get(card.key)
         if mark is None or mark.get("cid") != card.cid:
+            # The history is read only for a card with a print, the one thing this changes.
+            if card.read_print and claim_corrected(lines_of(card.key), card.key, card.captured_at, events_at=lines_of):
+                return lambda _row: False
             return None
         if for_send and _claim_emptied(card, mark):
             return lambda _row: True
@@ -3261,81 +3327,34 @@ def claim_refusals(
 DECLINED = "declined"
 
 
-def _row_probe(snapshot) -> Callable[[master.Card], bool]:
-    """`card` -> whether a send would queue a card whose listing a corrected claim took off: the ladder, over
-    the price list its batch was last matched against, gives it no row that the claim agrees with. A card it
-    gives such a row goes. False where that cannot be asked (no batch, no readable list, no saved read): the
-    send then says so itself. Nothing is read until a card is asked about, and each list once."""
-    refusals = functools.cache(lambda: claim_refusals(snapshot, for_send=True))
-    views = functools.cache(lambda box: box_views(snapshot.inventory, boxes={box}))
-
-    @functools.cache
-    def policy() -> Tuple[Decimal, pricing.Rule, str]:
-        from cli import requeue  # that module imports this one
-
-        return requeue.policy_of(corpus.Corpus.read())
-
-    @functools.cache
-    def catalog(name: str, game: str) -> Optional[join.Catalog]:
-        try:
-            export = runs.open_run(files.runs_dir() / name).export_files.get(game)
-            return None if export is None else join.Catalog.from_export(tcgcsv.read_export(export), game)
-        except (runs.RunError, join.EmptyCatalog, OSError, ValueError, LookupError) as exc:
-            files.log_cause("batch price list", exc)
-            return None
-
-    def queues_it(card: master.Card) -> bool:
-        from cli import requeue  # that module imports this one
-
-        game = card.game or games.DEFAULT_GAME
-        if not card.run or not games.is_catalogued(game):
-            return False
-        rows = catalog(card.run, game)
-        if rows is None:
-            return False
-        try:
-            built = requeue.identified(card, views(card.box))
-            if built is None:
-                return False
-            # The cut-off the send routes by (`cli/requeue.py` `policy_of`).
-            threshold, rule, basis = policy()
-            report = join.join_batch(
-                [replace(built, refuses=refusals()(card))], rows,
-                router=join.default_router(threshold=threshold, review_below=routing.CONFIDENCE_LOW),
-                rule=rule, basis=basis, threshold=threshold,
-            )
-        except (requeue.NoEvidenceRecorded, ValueError, LookupError) as exc:
-            files.log_cause("next send", exc)
-            return False
-        return not report.matches
-
-    return queues_it
-
-
-def send_leaves(snapshot) -> Callable[[Optional[master.Card]], bool]:
-    """`card` -> whether a send takes no copy of it because Review holds it, or will once it queues it. Only a
-    card with no product is left this way: its claim was emptied, so no join and no person has named one; its
-    saved read is for another game; a corrected claim agrees with no row the ladder gives it (`_row_probe`); or
-    a join would not bind it over a newer read and that question stands. The send and the worklist's rows and
-    counts ask it. A card the send would match to a new listing is not left. A product kept off or with no price
-    is a fact of the product, not of the card, and is judged where it is priced."""
+def send_leaves(snapshot) -> Callable[[Optional[master.Card]], Optional[str]]:
+    """`card` -> why a send takes no copy of it, or None where the send judges it by its match. Only a card with
+    no product is left this way: no screen has shown what it would be listed as, and a card the match would give
+    another listing waits too. The answer says what takes it up, as `pipeline_routes.cards_with_no_listing` has
+    it: Join Again, an answer in Review, or nothing for a game with no card list. A claim's open question, a saved
+    read for another game and a declined newer read leave a card that records no read of its own. The send and the
+    worklist's rows and counts ask it. A product kept off or with no price is a fact of the product, not of the
+    card, and is judged where it is priced."""
     marks = functools.cache(lambda: _claim_marks(snapshot))
-    queues_it = _row_probe(snapshot)
 
-    def of(card) -> bool:
-        if card is None or card.sku:
-            return False
+    def of(card) -> Optional[str]:
+        if card is None or card.sku or not master.is_on_hand(card):
+            return None  # a card that has left its box is in no pool, and waits for nothing
+        from server import pipeline_routes  # that module imports this one
+
+        values = tuple(getattr(card, column) for column in pipeline_routes.JOIN_AGAIN_COLUMNS)
+        found = pipeline_routes.cards_with_no_listing(snapshot, [(card.key, values)])
+        if card.key in found:
+            return found[card.key][0]
         mark = marks().get(card.key)
-        if mark is not None and mark.get("cid") != card.cid:
-            mark = None
-        if mark is not None and _claim_emptied(card, mark):
-            return True
-        if _read_for_another_game(card, snapshot.cache.get(card.key)):
-            return True
-        if mark is not None and queues_it(card):
-            return True
         entry = snapshot.review.entries.get(card.key)
-        return entry is not None and not entry.cleared_by_human and bool(entry.read.get(DECLINED))
+        if (
+            (mark is not None and mark.get("cid") == card.cid)
+            or _read_for_another_game(card, snapshot.cache.get(card.key))
+            or (entry is not None and not entry.cleared_by_human and bool(entry.read.get(DECLINED)))
+        ):
+            return pipeline_routes.WAITS_FOR_ANSWER
+        return None
 
     return of
 

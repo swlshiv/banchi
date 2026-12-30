@@ -9,6 +9,7 @@ import {
   getRun,
   getRuns,
   getTcgSets,
+  needsSignIn,
   gotNoAnswer,
   noAnswerToast,
   refusalToast,
@@ -33,7 +34,6 @@ import {
   StageBar,
   StagePill,
   durationWords,
-  matchProblemSignedOut,
   matchProblemTitle,
   minutesSince,
   openCounts,
@@ -45,11 +45,11 @@ import {
   stageOf,
   type Command,
 } from './RunsStage'
-import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
+import { SignInNotice, useSavedSince, useSignIn } from './SignIn'
 import { boxOf, cardsRead, FREE_READ, isFreeReaderRun, runBoxList, runCards, runCardsSaid, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
-import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
+import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches, standingProblem } from './autoMatch'
 import { useRead } from './useRead'
 import { relativeDate } from './dates'
 import './RunPanel.css'
@@ -1097,6 +1097,9 @@ type RunPanelProps = {
   readonly matchRun?: string | null
 }
 
+/** What a line says beside the match step's one sign-in press. */
+const SIGN_IN_THEN = 'Use the sign-in press on this step, then press Try Again.'
+
 export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, pageFailure, onQueue, matchRun = null }: RunPanelProps) {
   const [runs, setRuns] = useState<readonly RunSummary[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -1137,6 +1140,18 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const [scopeGame, setScopeGame] = useState<string | null>(null)
   const [scopeChoice, setScopeChoice] = useState<ScopeChoice>('rule')
   const [scopeTicked, setScopeTicked] = useState<number[]>([])
+  const setsGame = scopeGame ?? scopeInfo?.asked?.game ?? scopeInfo?.games[0]?.game ?? null
+  const setsRead = useRead(() => getTcgSets(setsGame ?? ''), `${openRun ?? ''}/${setsGame ?? ''}`, setsGame !== null && scopeChoice === 'sets')
+  const setList = useMemo(() => setsRead.data?.sets ?? [], [setsRead.data])
+  /* A list that was not read is never a game with no sets. The route answers 200 with a reason when TCGplayer cannot be
+     read; `no_category` is the one reason that is a true empty answer. */
+  const setsReason = setsRead.data?.reason ?? null
+  /* One object for one answer, so the saves made since it can be counted. */
+  const setsRefused = useMemo(
+    () => (setsReason === null || setsReason === 'no_category' ? null : { code: setsReason, message: setsRead.data?.message ?? '' }),
+    [setsReason, setsRead.data],
+  )
+  const setsUnread = setList.length > 0 ? null : (setsRead.failure ?? setsRefused)
 
   const [fetched, setFetched] = useState<ExportFetched | null>(null)
   const [fetchRefusal, setFetchRefusal] = useState<Failure | null>(null)
@@ -1153,17 +1168,41 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const collectedHereRef = useRef(collectedHere)
   collectedHereRef.current = collectedHere
 
-  /* An expired TCGplayer sign-in stops the export fetch and the automatic match. One press answers each (`SignIn.tsx`). */
-  const fetchExpired = fetchRefusal !== null && isSignInExpired(fetchRefusal.code) ? fetchRefusal : null
+  /* A missing TCGplayer sign-in stops the export fetch, the automatic match and the set list. One press answers each (`SignIn.tsx`). */
+  const fetchStop = fetchRefusal !== null && needsSignIn(fetchRefusal.code) ? fetchRefusal : null
   /* The server sends it for a run at the match step, and for one whose read is still open. */
   const stopped = detail?.match_problem ?? null
-  const matchSignedOut = stopped !== null && matchProblemSignedOut(stopped.code)
+  const matchSignedOut = stopped !== null && needsSignIn(stopped.code)
   const matchKey = matchSignedOut ? `${openRun}/${stopped.code}` : null
+  const scopeReason = scopeInfo?.reason ?? null
+  const scopeKey = scopeReason !== null && needsSignIn(scopeReason) ? `${openRun}/scope/${scopeReason}` : null
+  const setsStopped = scopeChoice === 'sets' && setsUnread !== null && needsSignIn(setsUnread.code) ? setsUnread : null
+  const setsKey = setsStopped === null ? null : `${setsGame}/${setsStopped.code}`
   /* ONE SIGN-IN PRESS FOR THE SHEET: a save pressed at the fetch answers the match too, so only one expiry notice stands. */
-  const signIn = useSignIn(fetchExpired ?? matchKey, fetchExpired !== null || matchSignedOut)
-  const [answeredMatch, setAnsweredMatch] = useState<string | null>(null)
-  if (signIn.phase.kind === 'done' && matchKey !== null && answeredMatch !== matchKey) setAnsweredMatch(matchKey)
-  const matchNotice = fetchExpired === null && (signIn.phase.kind === 'done' || answeredMatch !== matchKey)
+  const signIn = useSignIn(fetchStop ?? matchKey ?? setsKey ?? scopeKey, fetchStop !== null || matchSignedOut || setsKey !== null || scopeKey !== null)
+  /* A refusal from before a save made elsewhere is not said again (`answeredElsewhere`). */
+  const fetchAnswered = fetchStop !== null && signIn.answeredElsewhere(fetchStop)
+  const fetchExpired = fetchAnswered ? null : fetchStop
+  const matchAnswered = stopped !== null && matchSignedOut && signIn.answeredElsewhere(stopped)
+  const matchNotice = fetchExpired === null && !matchAnswered
+  /* A problem that a later save answers is said only by the press that saved. */
+  const problemSaid = detail === null ? null : ((signIn.phase.kind === 'done' ? detail.match_problem : standingProblem(detail)) ?? null)
+  /* The fetch's or the match's notice holds the match step's sign-in press, until a save. What else that sign-in
+     stopped there says so, with a press to read it again, and offers no second one. */
+  const pressStands =
+    signIn.phase.kind !== 'done' &&
+    (fetchExpired !== null || (detail?.phase === 'join' && matchNotice && problemSaid !== null && needsSignIn(problemSaid.code)))
+  /* A save settles what stopped the set list and the set check, so each is asked again by itself. */
+  const savedSince = useSavedSince()
+  const setsSaved = setsStopped !== null && savedSince(setsStopped)
+  const scopeSaved = scopeInfo !== null && scopeKey !== null && savedSince(scopeInfo)
+  const { retry: askSetsAgain } = setsRead
+  useEffect(() => {
+    if (setsSaved) askSetsAgain()
+  }, [setsSaved, askSetsAgain])
+  useEffect(() => {
+    if (scopeSaved) setScopeTry((n) => n + 1)
+  }, [scopeSaved])
 
   const [openStep, setOpenStep] = useState<Command | null>(null)
   /* While the row stands in, the step open is the row's own, never the one the old run had open. */
@@ -1217,7 +1256,6 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
      problem comes back recorded on the run and is its next step. */
   useEffect(() => {
     const reread = async () => {
-      setAnsweredMatch(null)
       await loadRuns()
       if (openRun !== null) setDetail(await getRun(openRun))
     }
@@ -1232,7 +1270,6 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     guard('match', async () => {
       if (openRun === null) return
       signIn.reset()
-      setAnsweredMatch(null)
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
       const answer = await afterWrite(() => matchAgain(openRun))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
@@ -1394,16 +1431,56 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     }
   }, [openRun, scopeGame, scopeTry])
 
-  const setsGame = scopeGame ?? scopeInfo?.asked?.game ?? scopeInfo?.games[0]?.game ?? null
-  const setsRead = useRead(() => getTcgSets(setsGame ?? ''), `${openRun ?? ''}/${setsGame ?? ''}`, setsGame !== null && scopeChoice === 'sets')
-  const setList = useMemo(() => setsRead.data?.sets ?? [], [setsRead.data])
-  /* A list that was not read is never a game with no sets. The route answers 200 with a reason when TCGplayer cannot be
-     read; `no_category` is the one reason that is a true empty answer. */
-  const setsReason = setsRead.data?.reason ?? null
-  const setsUnread =
-    setList.length > 0
-      ? null
-      : (setsRead.failure ?? (setsReason === null || setsReason === 'no_category' ? null : { code: setsReason, message: setsRead.data?.message ?? '' }))
+  const readSetsAgain = () => {
+    signIn.reset()
+    setsRead.retry()
+  }
+
+  /* What the scope read refused, said verbatim. One that a sign-in fixes is `SignInNotice`'s. */
+  const scopeRefused = (info: ExportScope): ReactNode => {
+    if (info.reason === null || !needsSignIn(info.reason)) {
+      return info.message === null ? null : (
+        <TcgSaid tone="warn" code={info.reason ?? undefined} message={info.message} stopped="the sets could not be checked" />
+      )
+    }
+    /* Answered by a save: it is being asked again. */
+    if (scopeSaved) return null
+    if (pressStands) {
+      return (
+        <Retry
+          compact
+          title="The sets for this run could not be checked."
+          code={info.reason}
+          detail={info.message ?? undefined}
+          retryLabel="Try Again"
+          onRetry={() => setScopeTry((n) => n + 1)}
+        >
+          {SIGN_IN_THEN}
+        </Retry>
+      )
+    }
+    return (
+      <SignInNotice
+        signIn={signIn}
+        compact={false}
+        stopped="the sets for this run could not be checked"
+        code={info.reason}
+        detail={info.message ?? undefined}
+        again={
+          <Button
+            size="sm"
+            icon="refresh"
+            onClick={() => {
+              signIn.reset()
+              setScopeTry((n) => n + 1)
+            }}
+          >
+            Try Again
+          </Button>
+        }
+      />
+    )
+  }
 
   const scopeOptions = useMemo(() => {
     const game = scopeGame ?? undefined
@@ -1769,20 +1846,20 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   /* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the server's own words behind the
      disclosure, and one door. */
   const matchProblem = () => {
-    const problem = detail?.match_problem
-    if (problem == null) return null
+    const problem = problemSaid
+    if (problem === null) return null
     const retry = (
       <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
         Try again
       </Button>
     )
-    if (matchProblemSignedOut(problem.code)) {
+    if (needsSignIn(problem.code)) {
       return !matchNotice ? null : (
         <SignInNotice
           signIn={signIn}
           compact={false}
           className="run-match-problem"
-          title="The TCGplayer sign-in has expired, so the cards were not matched."
+          stopped="the cards were not matched"
           code={problem.code}
           detail={problem.message}
           beside={retry}
@@ -1798,6 +1875,27 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         code={problem.code}
         detail={problem.message}
         action={retry}
+      />
+    )
+  }
+
+  /* THE AUTOMATIC MATCH THAT ENDED WITH NOTHING RECORDED ON THE RUN (`autoMatch.ts`). An open read says it only over a
+     stop that still stands on the store: any other failure there may be about a match that has been made since. */
+  const matchLost = () => {
+    if (detail === null || standingProblem(detail) !== null) return null
+    const lost = detail.phase === 'join' || detail.match_problem != null ? matchFailure(detail.run) : null
+    return lost === null ? null : (
+      <Notice
+        tone="warn"
+        className="run-match-problem"
+        title="The cards were not matched yet."
+        code={lost.code}
+        detail={lost.message}
+        action={
+          <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
+            Try Again
+          </Button>
+        }
       />
     )
   }
@@ -2010,6 +2108,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 {detail.phase !== 'join' ? matchProblem() : null}
                 {/* A refused Try again is said where its button stands. */}
                 {detail.phase !== 'join' ? troubleFor(['match']) : null}
+                {detail.phase !== 'join' ? matchLost() : null}
                 <div className="runs-kv-row">
                   {detail.usage.input_tokens != null ? (
                     <span className="bn-muted">
@@ -2130,9 +2229,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     message is rendered verbatim rather than re-worded here: it is the one
                     that names the counts, the width and the screen that fixes it, and a
                     second wording on this side is a second thing to keep true. */}
-                {scopeInfo !== null && scopeInfo.asked === null && scopeInfo.message !== null ? (
-                  <TcgSaid tone="warn" code={scopeInfo.reason ?? undefined} message={scopeInfo.message} stopped="the sets could not be checked" />
-                ) : null}
+                {scopeInfo !== null && scopeInfo.asked === null && scopeInfo.message !== null ? scopeRefused(scopeInfo) : null}
 
                 {scopeFailed === null ? null : (
                   <Retry
@@ -2146,21 +2243,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
                 {detail.phase === 'join' ? matchProblem() : null}
 
-                {/* THE AUTOMATIC MATCH THAT ENDED WITH NOTHING RECORDED ON THE RUN (`autoMatch.ts`). */}
-                {detail.phase !== 'join' || detail.match_problem != null || matchFailure(detail.run) === null ? null : (
-                  <Notice
-                    tone="warn"
-                    className="run-match-problem"
-                    title="The cards were not matched yet."
-                    code={matchFailure(detail.run)?.code}
-                    detail={matchFailure(detail.run)?.message}
-                    action={
-                      <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
-                        Try again
-                      </Button>
-                    }
-                  />
-                )}
+                {detail.phase === 'join' ? matchLost() : null}
 
                 <div className="run-actions" ref={matchActions}>
                   <Button
@@ -2263,7 +2346,34 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                         />
                         {scopeChoice !== 'sets' ? null : (
                           <div className="run-scope-sets">
-                            {setsUnread !== null ? (
+                            {setsSaved ? (
+                              <p className="run-step-fine">Reading the set list.</p>
+                            ) : setsStopped !== null && pressStands ? (
+                              <Retry
+                                compact
+                                title="The set list was not read."
+                                code={setsStopped.code}
+                                detail={setsStopped.message}
+                                busy={setsRead.busy}
+                                retryLabel="Try Again"
+                                onRetry={setsRead.retry}
+                              >
+                                {SIGN_IN_THEN}
+                              </Retry>
+                            ) : setsStopped !== null ? (
+                              <SignInNotice
+                                signIn={signIn}
+                                compact={false}
+                                stopped="the set list was not read"
+                                code={setsStopped.code}
+                                detail={setsStopped.message}
+                                again={
+                                  <Button size="sm" icon="refresh" busy={setsRead.busy} onClick={readSetsAgain}>
+                                    Try Again
+                                  </Button>
+                                }
+                              />
+                            ) : setsUnread !== null ? (
                               <Retry
                                 compact
                                 title="Banchi could not read the set list."
@@ -2273,7 +2383,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                                 retryLabel="Try Again"
                                 onRetry={setsRead.retry}
                               >
-                                {matchProblemSignedOut(setsUnread.code) ? 'Sign in to TCGplayer again, then press Try Again.' : 'Pick another option, or press Try Again.'}
+                                Pick another option, or press Try Again.
                               </Retry>
                             ) : setsGame !== null && setsRead.loading ? (
                               <p className="run-step-fine">Reading the set list.</p>
@@ -2306,9 +2416,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                             a broken button. What stays here is the kind of complaint this
                             well is the context for: a tick the portal does not know, a
                             vocabulary that would not load. */}
-                        {scopeInfo.message === null || scopeInfo.asked === null ? null : (
-                          <TcgSaid tone="warn" code={scopeInfo.reason ?? undefined} message={scopeInfo.message} stopped="the sets could not be checked" />
-                        )}
+                        {scopeInfo.message === null || scopeInfo.asked === null ? null : scopeRefused(scopeInfo)}
                       </div>
                     )}
                   </div>
@@ -2374,13 +2482,13 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </div>
                 )}
 
-                {fetchRefusal === null ? null : (
+                {fetchRefusal === null || fetchAnswered ? null : (
                   <div className={besideList(fetchRefusal, 'run-note run-result-refused')}>
                     {fetchExpired !== null ? (
                       <SignInNotice
                         signIn={signIn}
                         compact={false}
-                        title="The TCGplayer sign-in has expired, so the export was not fetched."
+                        stopped="the export was not fetched"
                         code={fetchExpired.code}
                         detail={fetchExpired.message}
                       />

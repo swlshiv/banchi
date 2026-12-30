@@ -209,7 +209,7 @@ Every part shows every state on `#/gallery`, in all four looks, with one true li
 
 | Family | Today | Then |
 |---|---|---|
-| Color | names and values as today | new names: `--bn-link` (accent), `--bn-track`, `--bn-row-here`, and `--bn-word-ok`, `-warn`, `-danger`, `-live` (today's pill inks). Plain tones are for fills and marks |
+| Color | names and values as today | new names: `--bn-link` (accent), `--bn-track`, `--bn-row-here`, and `--bn-word-ok`, `-warn`, `-danger`, `-live` (the plain tone where it reads on every ground of the look, else today's pill ink). Plain tones are for fills and marks |
 | Type size | 10, 11, 12, 13, 14, 16, 18, 22, 28, 36, 48, all in px | the same steps until question 1. A word that he must read is 13 or more, a short label 11 or more, and 10 leaves |
 | Weight | about 480 numbers by hand | `--bn-w-text` 400, `-medium` 500, `-strong` 600, `-heavy` 700, `-display` 800 |
 | Line height | four tokens; about 150 numbers by hand | the four tokens |

@@ -612,8 +612,8 @@ def check_listing_commands(checks: Checks) -> None:
         )
         said = command(checks, "emit", str(run_dir.directory), exits=1)
         checks.ok(
-            "Box 7, card 1" in said,
-            "emit REFUSES and names the position the store holds no card at",
+            "(Box 7)" in said and "card 1" not in said.lower(),
+            "emit REFUSES and names the box the store holds no card at, never a store index",
             said,
         )
         checks.ok(
@@ -2493,54 +2493,30 @@ def check_order_ledger(checks: Checks) -> None:
         "malformed order must not take every other order's fulfilment off the screen",
     )
 
-    # ------------------------------------- 12b. the terminal-status vocabulary (D63 amended)
+    # ------------------------------------- 12b. the words that close an order by themselves
     #
     # `is_terminal_status` is the ONE place the vocabulary is spelled, and it is asserted at
     # the function itself before anything downstream (`do_orders`, `_order_row`) is trusted
-    # to call it correctly. The fail-safe case — an unrecognised word answers False — is the
-    # one this section exists for: the owner's two rulings are useless if getting them wrong
-    # for a THIRD word silently drops an order off the screen.
-    checks.ok(
-        order_store.is_terminal_status("Canceled"),
-        "a Canceled order is recognised as terminal",
-    )
-    checks.ok(
-        order_store.is_terminal_status(" canceled "),
-        "and the comparison folds case and strips, exactly as order_key does",
-    )
-    checks.ok(
-        order_store.is_terminal_status("Shipped - In Transit"),
-        "Shipped - In Transit is recognised as terminal",
-    )
-    checks.ok(
-        order_store.is_terminal_status("Shipped - Delivered"),
-        "and so is Shipped - Delivered",
-    )
-    checks.ok(
-        not order_store.is_terminal_status("Ready to Ship"),
-        "Ready to Ship is NOT terminal — it is the operator's real queue",
-    )
-    checks.ok(
-        not order_store.is_terminal_status("Completed - Paid"),
-        "Completed - Paid is deliberately NOT terminal — ruling 3's one-time reconcile "
-        "handles those 513 orders, not this function; payment clearing says nothing about "
-        "whether a card shipped",
-    )
-    checks.ok(
-        not order_store.is_terminal_status("Quantum Superposition"),
-        "AND AN UNRECOGNISED STATUS ANSWERS FALSE — THE FAIL-SAFE CASE. A closed vocabulary "
-        "compared against an open-ended feed string must never treat 'never seen it' as "
-        "'must be finished', or a marketplace that learns a new word silently vanishes every "
-        "order carrying it",
-    )
-    checks.ok(
-        not order_store.is_terminal_status(None),
-        "and None answers False too — an order with no status yet is never terminal",
-    )
-    checks.ok(
-        not order_store.is_terminal_status(""),
-        "and an empty string answers False rather than matching the empty-key edge case",
-    )
+    # to call it correctly. Only a cancel and a completion close an order. A shipped order
+    # stays open until it is stood down or completed, and an unknown word closes nothing.
+    for word, closes in (
+        ("Canceled", True),
+        (" canceled ", True),
+        ("Completed - Paid", True),
+        (" COMPLETED - PAID ", True),
+        ("Shipped - In Transit", False),
+        ("Shipped - Delivered", False),
+        ("Ready to Ship", False),
+        ("Processing", False),
+        ("Open", False),
+        ("Quantum Superposition", False),
+        (None, False),
+        ("", False),
+    ):
+        checks.equal(
+            order_store.is_terminal_status(word), closes,
+            f"the feed's word {word!r} {'closes' if closes else 'does not close'} an order by itself",
+        )
 
     # ------------------------------------ 13. the lock is never held across I/O, checked
     #
@@ -2721,14 +2697,14 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
             "source": "TCGplayer",
             "number": number,
             "placed_at": extra.pop("placed_at", "2024-01-01T10:00:00.000+00:00"),
-            "status": extra.pop("status", "Completed - Paid"),
+            "status": extra.pop("status", "Shipped - In Transit"),
             "lines": list(lines),
         }
         order.update(extra)
         return {"orders": [order]}
 
     with isolated_home():
-        # A-1: the ordinary candidate — old, Completed - Paid, nothing recorded.
+        # A-1: the ordinary candidate — old, shipped, nothing recorded.
         capture_server.do_order_ingest(paste("A-1", line("sku-a", 1)))
         # B-2: LIVE WORK, RECENT — Ready to Ship, placed AFTER the cutoff below, zero
         # recorded. This is the realistic protective case: live work is recent, so an
@@ -2737,7 +2713,7 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
             paste("B-2", line("sku-b", 1), status="Ready to Ship",
                   placed_at="2026-09-05T10:00:00.000+00:00")
         )
-        # C-3: PART-PULLED — old, Completed - Paid, but one copy is already recorded
+        # C-3: PART-PULLED — old, shipped, but one copy is already recorded
         # against it. Live work by the "zero recorded" test alone.
         capture_server.do_order_ingest(paste("C-3", line("sku-c", 2)))
         c_key = order_store.order_key("TCGplayer", "C-3")
@@ -2746,7 +2722,7 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
         # D-4: TERMINAL — the feed itself says this order is done. Excluded by `open`
         # before the reconcile predicate ever runs.
         capture_server.do_order_ingest(
-            paste("D-4", line("sku-d", 1), status="Shipped - Delivered")
+            paste("D-4", line("sku-d", 1), status="Completed - Paid")
         )
         # E-5: TOO RECENT — placed after the cutoff, so `placed_at[:10] >= cutoff` excludes
         # it regardless of status.
@@ -2757,7 +2733,7 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
         # Never a candidate: there is no date to test against a cutoff.
         capture_server.do_order_ingest(paste("F-6", line("sku-f", 1), placed_at=None))
         # G-7: THE CASE THE BREAKDOWN EXISTS FOR. Old, zero recorded, exactly like A-1 —
-        # but "Ready to Ship" rather than "Completed - Paid". Nothing about the predicate
+        # but "Ready to Ship" rather than "Shipped - In Transit". Nothing about the predicate
         # tells these two apart, on purpose: CLAUDE.md's own instruction refuses a
         # hard-coded status exclusion here, because that reintroduces the exact guess
         # `is_terminal_status`'s docstring already argues against. The safety this route
@@ -2788,7 +2764,7 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
         )
         checks.equal(
             preview["breakdown"],
-            [{"status": "Completed - Paid", "count": 1}, {"status": "Ready to Ship", "count": 1}],
+            [{"status": "Ready to Ship", "count": 1}, {"status": "Shipped - In Transit", "count": 1}],
             "THE WHOLE SAFETY THIS ROUTE OFFERS: the breakdown is BY FEED STATUS, so G-7 — "
             "same age, same zero-recorded shape as A-1, but 'Ready to Ship' — shows up as "
             "its OWN row rather than being folded into one count an operator could misread "
@@ -3009,21 +2985,21 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
 
     with isolated_home():
         # The status tells the two apart in the preview's breakdown: evening orders are
-        # "Completed - Paid", orders placed just after midnight are "Ready to Ship".
+        # "Shipped - In Transit", orders placed just after midnight are "Ready to Ship".
         for number, placed, status in (
-            ("W-EVE", "2025-12-23T02:00:00.000+00:00", "Completed - Paid"),  # Dec 22, 8 PM
+            ("W-EVE", "2025-12-23T02:00:00.000+00:00", "Shipped - In Transit"),  # Dec 22, 8 PM
             ("W-NEXT", "2025-12-23T06:01:00.000+00:00", "Ready to Ship"),  # Dec 23, 12:01 AM
-            ("S-EVE", "2026-06-24T01:00:00.000+00:00", "Completed - Paid"),  # Jun 23, 8 PM
+            ("S-EVE", "2026-06-24T01:00:00.000+00:00", "Shipped - In Transit"),  # Jun 23, 8 PM
             ("S-NEXT", "2026-06-24T05:01:00.000+00:00", "Ready to Ship"),  # Jun 24, 12:01 AM
         ):
             capture_server.do_order_ingest(paste(number, line(f"sku-{number}"), placed_at=placed, status=status))
         checks.equal(
-            preview(cutoff="2025-12-23")["breakdown"], [{"status": "Completed - Paid", "count": 1}],
+            preview(cutoff="2025-12-23")["breakdown"], [{"status": "Shipped - In Transit", "count": 1}],
             "before Dec 23: the order placed Dec 22 at 8 PM Central, not the one placed Dec 23 at 12:01 AM",
         )
         checks.equal(
             sorted((row["status"], row["count"]) for row in preview(cutoff="2026-06-24")["breakdown"]),
-            [("Completed - Paid", 2), ("Ready to Ship", 1)],
+            [("Ready to Ship", 1), ("Shipped - In Transit", 2)],
             "before Jun 24: the order placed Jun 23 at 8 PM Central, not the one placed Jun 24 at 12:01 AM",
         )
 
@@ -3709,6 +3685,61 @@ def check_order_screen(checks: Checks) -> None:
             "takes the WHOLE order screen down for one bad paste",
         )
 
+    # A refusal says what was written, and no words about what the person did not send.
+    with isolated_home():
+        nothing = _refusal_text(lambda: capture_server.do_order_ingest(paste("Q-0", line("9191486", 0))))
+        checks.ok(
+            nothing is not None and nothing[0] == "line_invalid",
+            "control: a quantity of 0 is refused",
+            f"got {nothing!r}",
+        )
+        said = "" if nothing is None else nothing[1]
+        checks.ok(
+            "nothing was written" in said.lower(),
+            "a refused quantity says that nothing was written",
+            f"got {said!r}",
+        )
+        checks.ok(
+            "fraction" not in said.lower(),
+            "a quantity of 0 is not told about fractions",
+            f"got {said!r}",
+        )
+        half = _refusal_text(lambda: capture_server.do_order_ingest(paste("Q-H", line("9191486", 1.5))))
+        checks.ok(half is not None and half[0] == "line_invalid", "control: a fraction is still refused", f"got {half!r}")
+
+        # A fetched order reaches this route too, and nobody can edit it.
+        beside = answers(
+            checks,
+            lambda: capture_server.do_order_ingest(
+                {"orders": paste("Q-GOOD", line("9191486", 1))["orders"] + paste("Q-ZERO", line("9191486", 0))["orders"]}
+            ),
+            "control: a quantity of 0 does not stop the other order",
+        )
+        if beside is not None:
+            reasons = [row["reason"] for row in beside["unread"] if row["number"] == "Q-ZERO"]
+            checks.ok(len(reasons) == 1, "control: the order is named as unread", f"got {beside!r}")
+            checks.ok(
+                all("send a whole number" not in reason.lower() for reason in reasons),
+                "an unread order is not told to send a number it cannot edit",
+                f"got {reasons!r}",
+            )
+
+    with isolated_home():
+        twice = answers(
+            checks,
+            lambda: capture_server.do_order_ingest(paste("D-1", line("9191486", 1), line("9191486", 1))),
+            "control: one order that lists a card on two lines answers",
+        )
+        if twice is not None:
+            checks.equal(
+                [row["number"] for row in twice["unread"]], ["D-1"], "control: the order is named as unread"
+            )
+            checks.ok(
+                "0 order" not in twice["summary"],
+                "a paste that stored nothing says no count of 0 orders",
+                f"got {twice['summary']!r}",
+            )
+
     # ------------------------- 6-7. both orders share one copy, and the one label formula
     with isolated_home():
         stock(3, 1, "9191486")
@@ -3882,9 +3913,11 @@ def check_order_screen(checks: Checks) -> None:
     with isolated_home():
         first_reading()
         order("BEFORE-THE-RELEASE", 2)
+        # A stored row that an earlier release lowered: no release lowers `live` now.
         with at(3), Store().write() as snapshot:
-            gave = snapshot.inventory.listings[sku].release(1)
-        checks.equal((gave, for_sale()), ({"live": 1}, 2), "control: the release reached `live`")
+            listing = snapshot.inventory.listings[sku]
+            listing.live, listing.released_at = 2, stamp_of(3)
+        checks.equal(for_sale(), 2, "control: the stored release took one off `live`")
         pull("BEFORE-THE-RELEASE", 1, 4)
         checks.equal(
             for_sale(), 1,
@@ -3916,9 +3949,8 @@ def check_order_screen(checks: Checks) -> None:
 
     # ---------------------- 7b. `open` vs RESOLVED (D63 amended 2026-09-13, then 2026-09-16)
     #
-    # The owner's `open` rulings are UNCHANGED: a Canceled order is never open, and a
-    # Shipped-or-Delivered order closes on the feed's own word — but ONLY those recognised
-    # words, and never a guess. WHAT CHANGED is which orders get RESOLVED: until
+    # A Canceled and a Completed order close on the feed's own word. A shipped order stays
+    # open, and so does any word this store does not know. WHAT CHANGED is which orders get RESOLVED: until
     # 2026-09-16 a terminal order was excluded from the resolution pool outright (D113's
     # priority bug, a shipped order taking a copy ahead of a live one because it was
     # older). That hazard cannot occur any more — no order's draw withholds anything from
@@ -3971,7 +4003,7 @@ def check_order_screen(checks: Checks) -> None:
                     ]
                 }
             ),
-            "six orders for one SKU, one copy on hand, oldest carrying the terminal statuses",
+            "six orders for one SKU, one copy on hand",
         )
         drawn = answers(
             checks, capture_server.do_orders,
@@ -3987,13 +4019,13 @@ def check_order_screen(checks: Checks) -> None:
             )
             checks.equal(
                 (by_number["TRANSIT-1"]["open"], by_number["TRANSIT-1"]["terminal"]),
-                (False, True),
-                "Shipped - In Transit closes on the feed's own word — ruling 2",
+                (True, False),
+                "a shipped order in transit stays open",
             )
             checks.equal(
                 (by_number["DELIVERED-1"]["open"], by_number["DELIVERED-1"]["terminal"]),
-                (False, True),
-                "and so does Shipped - Delivered",
+                (True, False),
+                "a delivered order stays open",
             )
             checks.equal(
                 (by_number["READY-1"]["open"], by_number["READY-1"]["terminal"]),
@@ -4003,9 +4035,8 @@ def check_order_screen(checks: Checks) -> None:
             )
             checks.equal(
                 (by_number["PAID-1"]["open"], by_number["PAID-1"]["terminal"]),
-                (True, False),
-                "Completed - Paid is UNCHANGED BY THIS PR — ruling 3's one-time reconcile "
-                "handles those 513 orders on the owner's real store, not this predicate",
+                (False, True),
+                "a Completed - Paid order closes on the feed's own word",
             )
             checks.equal(
                 (by_number["MYSTERY-1"]["open"], by_number["MYSTERY-1"]["terminal"]),
@@ -4022,7 +4053,7 @@ def check_order_screen(checks: Checks) -> None:
             checks.equal(
                 resolved_numbers,
                 {"CANCELED-1", "TRANSIT-1", "DELIVERED-1", "READY-1", "PAID-1", "MYSTERY-1"},
-                "AND ALL SIX ORDERS RESOLVE — EVEN THE THREE TERMINAL ONES — because the "
+                "AND ALL SIX ORDERS RESOLVE — EVEN THE TWO TERMINAL ONES — because the "
                 "one copy is fungible and every order wanting one is offered it. This is "
                 "the change from 2026-09-16: the old exclusive draw gave the copy to "
                 "'the oldest non-terminal order' alone; there is no 'the one order that "
@@ -4035,7 +4066,7 @@ def check_order_screen(checks: Checks) -> None:
                 "and the resolution answers for EVERY order that still owes a copy, "
                 "terminal or not — the old exclusion from the resolution pool (never only "
                 "from the summary list) is gone along with the priority hazard it existed "
-                "to prevent. `open` is still false for the three terminal ones (asserted "
+                "to prevent. `open` is still false for the two terminal ones (asserted "
                 "above): a terminal order resolving with a real pick does not make it draw "
                 "open on screen, because the screen branches on `open`/`terminal` and not "
                 "on whether a resolution answers for the order",
@@ -4092,6 +4123,62 @@ def check_order_screen(checks: Checks) -> None:
                 False,
                 "and `open` still reads false, unchanged by any of this",
             )
+
+    # ------------------------------- 7d. a shipped order stays until stood down or completed
+    #
+    # S-PART has one copy of two marked sold here. S-NONE has none.
+    def fed(status: str) -> None:
+        for number, quantity in (("S-PART", 2), ("S-NONE", 1)):
+            capture_server.do_order_ingest(paste(number, line("9191486", quantity), status=status))
+
+    def shown() -> dict:
+        return {row["number"]: (row["open"], row["terminal"]) for row in capture_server.do_orders()["orders"]}
+
+    def sold_part() -> tuple:
+        snapshot = Store().read()
+        key = order_store.order_key("TCGplayer", "S-PART")
+        return (snapshot.ledger.fulfilled(key, "9191486"), snapshot.inventory.cards["3/1"].state)
+
+    def shipped_with_one_sold() -> None:
+        stock(3, 3, "9191486", prefix="shipped")
+        fed("Ready to Ship")
+        capture_server.do_order_pull(
+            {"source": "TCGplayer", "number": "S-PART", "sku": "9191486", "targets": [target(3, 1)]}
+        )
+        fed("Shipped - In Transit")
+
+    both_open = {"S-PART": (True, False), "S-NONE": (True, False)}
+    both_closed = {"S-PART": (False, True), "S-NONE": (False, True)}
+    aim = [{"source": "TCGplayer", "number": number} for number in ("S-PART", "S-NONE")]
+    stand_down = {"orders": aim, "reason": order_store.CLOSE_SHIPPED_ELSEWHERE}
+
+    with isolated_home():
+        shipped_with_one_sold()
+        checks.equal(shown(), both_open, "shipped orders are open, with a copy sold and with none")
+        pressed = capture_server.do_order_close(stand_down)
+        checks.equal(
+            (pressed["moved"], pressed["still_open"]), (2, 0),
+            "one stand-down moves the two orders that were open and leaves none open",
+        )
+        checks.equal(
+            [open_ for open_, _ in shown().values()], [False, False], "both stood-down orders left the open list",
+        )
+        checks.equal(sold_part(), (1, master.SOLD), "the sale recorded before the stand-down stays")
+        capture_server.do_order_close({"lines": pressed["closed"], "undo": True})
+        checks.equal(shown(), both_open, "the Undo opens both shipped orders again")
+        checks.equal(sold_part(), (1, master.SOLD), "the Undo leaves the recorded sale alone")
+        capture_server.do_order_close(stand_down)
+        fed("Completed - Paid")
+        checks.equal(shown(), both_closed, "an order completed after its stand-down stays closed")
+
+    with isolated_home():
+        shipped_with_one_sold()
+        fed("Completed - Paid")
+        checks.equal(
+            shown(), both_closed,
+            "a shipped order that completes closes by itself, with a copy sold and with none",
+        )
+        checks.equal(sold_part(), (1, master.SOLD), "completing an order keeps the sale recorded on it")
 
     # ------------------------------------------- 8-21. the pull, in both directions
     with isolated_home():

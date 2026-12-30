@@ -268,7 +268,11 @@ IDENTITY_READ = "read"
 # `RETIRE_REASONS` is one — a typo here would silently misname who bound a card, and
 # `check_bound_by` below refuses one the way `check_retire_reason` already refuses a bad
 # `retire_reason`.
-BOUND_BY_ACTS = ("join", "answer", "group_answer", "correction", "confirm", "migration")
+PRINT_BOUND = "print"
+BOUND_BY_ACTS = ("join", PRINT_BOUND, "answer", "group_answer", "correction", "confirm", "migration")
+# The acts of a join or a send, with no person. `print` is a join that the card's printed set and
+# number decided, with a name that agrees (D2), so the paid read's name no longer disputes the row.
+JOIN_BOUND_BY = ("join", PRINT_BOUND)
 # The acts where a person chose the card's row.
 PERSON_BOUND_BY = ("answer", "group_answer", "correction", "confirm")
 
@@ -725,6 +729,10 @@ class Card:
     # The set code printed on the card, as the paid read saw it (D333). Riftbound
     # only. Replaced whole by the next identification, as `detected_finish` is.
     read_set_code: Optional[str] = None
+    # THE SET CODE AND NUMBER PRINTED ON THE CARD, as this Mac read them off the photograph (D2,
+    # `identify/printread.py`): `{"code", "number", "names"}`. Its own field, never the set hint or
+    # `read_set_code`. Replaced whole by the next identification, and dropped with its photograph.
+    read_print: Optional[dict] = None
     sku: Optional[str] = None
     condition: Optional[str] = None
     # THE SET, AS THE CATALOGUE NAMES IT (D213).
@@ -1261,9 +1269,9 @@ class Listing:
     # whose `at` IS the settlement time. The two are told apart at the parse and nowhere
     # else: absent is legacy, null is unread.
     live_as_of: Optional[str] = None
-    # WHEN A D34 RELEASE LAST LOWERED `live`, kept apart from the reading's time. An export older
-    # than the release must not put those copies back (`live_observed_at`), and the release holds
-    # no sale, so `sale` never reads it.
+    # WHEN A RELEASE LAST LOWERED `live`, kept apart from the reading's time. No release lowers it
+    # now (D34), and a stored row that one did lower keeps the stamp. An export older than it must
+    # not put those copies back (`live_observed_at`), and it holds no sale, so `sale` never reads it.
     released_at: Optional[str] = None
     # COPIES SOLD HERE SINCE THAT READING — A DELTA THIS PROCESS MADE, NEVER A READING.
     # `live` above is what TCGplayer's export said and `live_as_of` is when it said it; this
@@ -1279,10 +1287,10 @@ class Listing:
     # MATTERING — mark sold whenever, reconcile whenever.
     #
     # NOT A STAGE, and the distinction is load-bearing. `pushed`/`staged`/`live` are members
-    # of `LISTING_STAGES`; this deliberately is not. `set`, `bump`, `release`,
+    # of `LISTING_STAGES`; this deliberately is not. `set`, `bump`,
     # `listing_counts` and `server/capture_server.py:_stages_held` all walk that tuple, so a
-    # fourth member would be surrendered by D34's release, summed into the store's stage
-    # totals, and drawn as a listing stage on three screens. It is a correction TO a stage.
+    # fourth member would be summed into the store's stage totals, hold a box against its delete,
+    # and be drawn as a listing stage on three screens. It is a correction TO a stage.
     #
     # NEVER FLOORED ON THE WAY UP, which is what makes an undo exact. `bump` floored the
     # STORED figure, so a decrement lost to the floor was lost for good while a later undo
@@ -1374,7 +1382,7 @@ class Listing:
 
     @property
     def live_observed_at(self) -> Optional[str]:
-        """When the stored `live` was last set: the reading, or a D34 release after it. It is
+        """When the stored `live` was last set: the reading, or a stored release stamp after it. It is
         what an export must be newer than. None is a record nothing has read `live` for and
         nothing has released — see the field, and `from_record` for why a legacy row's `at` is
         not read here."""
@@ -1664,47 +1672,20 @@ class Listing:
         return value
 
     def release(self, budget: int) -> Dict[str, int]:
-        """Give up at most `budget` copies TCGplayer is believed to hold. Returns what went.
+        """Give up at most `budget` copies that are sent or staged. Returns what went.
 
-        THE OPERATION THAT WAS MISSING, and the shape of the gap is worth stating because it
-        took a box that could never be deleted to find it. `staged` is written by `reconcile`
-        and drawn down in exactly one place — `cli/cmd_join.py`, by the RISE in live quantity
-        a fresh Filtered Export reports. That is correct for an import that LANDS: the copies
-        move to live and the staged count follows them down. It has no answer at all for one
-        that does not. A staged row deleted on TCGplayer, or left sitting and then cleared by
-        hand, never becomes live, so live never rises, so the drawdown never runs and the
-        count stands forever. `staged_stale` names those SKUs — its own docstring calls them
-        "the import nobody finished" — and until this method nothing could act on the warning.
+        `staged` is drawn down only by a rise in live quantity (`cli/cmd_join.py`), so a staged
+        row cleared by hand on TCGplayer would otherwise hold its box for ever (D34).
 
-        What that cost, measured on 2026-08-24: box 1's 53 Gate B cards were held by 45
-        listing records carrying 53 staged copies, every one a claim about rows the owner had
-        long since cleared off TCGplayer. `_listing_hold` reads those counts, so all 53 cards
-        blocked `box_not_empty_of_commitments` and the box was PERMANENTLY undeletable.
+        NEVER `live`, WHATEVER THE BUDGET. It is the figure TCGplayer was read to show for sale,
+        and a figure that is too low offers copies that are already listed. Only a sale, a
+        take-off or a newer reading lowers it.
 
-        IT TAKES A BUDGET RATHER THAN ZEROING, AND THAT IS THE OWNER'S RULING OF 2026-08-24.
-        The first build zeroed the record outright, on the argument that "TCGplayer holds
-        nothing for this SKU" is a claim about TCGplayer and therefore cannot be scoped to one
-        box. The owner overruled it, and the reason is better than the argument it replaced:
-        **a release reached from box 1 must never be able to give up commitments that only
-        box 3's copies could account for.** So the caller's budget is the shortfall the calling
-        box leaves (`server/capture_server.py` `_release_plan`): at most that box's copies, plus
-        what a stood-down copy elsewhere cannot back (D37).
-
-        The cost is real and is not hidden: where a SKU is shared, the remainder stays and the
-        box stays held. That is the honest state — TCGplayer really is still holding copies of
-        a SKU this box has copies of, and D7 makes every copy equally a candidate for being
-        one of them — and `do_box_listings` puts it on screen before the press rather than
-        leaving it to be discovered after.
-
-        LEAST-COMMITTED FIRST: `pushed`, then `staged`, then `live`. The budget is a total
-        across the three, never `budget` from each — two cards cannot account for two staged
-        AND two live copies, and decrementing per stage would give up four commitments for two
-        departing cards. Which stage a given copy actually backs is unknowable by construction
-        (D7: copies are fungible and the backing is deliberately unrecorded), so the order is
-        a rule rather than a lookup, and it is the conservative one: `pushed` is a row written
-        into a file that may never have been imported, `staged` is a row TCGplayer confirmed,
-        and `live` is a card actually for sale. Being wrong about `live` is the most expensive
-        of the three, so it is surrendered last.
+        LEAST-COMMITTED FIRST: `pushed`, then `staged`. The budget is a total across the two.
+        Which stage a given copy backs is unrecorded (D7), so the order is a rule: `pushed` is a
+        row written into a file that may never have been imported, `staged` is a row TCGplayer
+        confirmed. How big the budget is, is the caller's to say
+        (`server/capture_server.py` `_release_plan`).
 
         `staged_at` IS CLEARED ONLY WHEN `staged` REACHES ZERO. `Listing.set` stamps it as
         `staged_at or at`, so a record released to zero and later re-staged would otherwise
@@ -1720,7 +1701,7 @@ class Listing:
         """
         remaining = max(0, int(budget))
         gave: Dict[str, int] = {}
-        for stage in LISTING_STAGES:
+        for stage in (PUSHED, STAGED):
             if remaining <= 0:
                 break
             try:
@@ -1742,10 +1723,6 @@ class Listing:
             self.staged_at = None
         if gave:
             self.at = now()
-            if gave.get(LIVE):
-                # A release that reached `live` outranks an older export. It is no reading from
-                # TCGplayer, so `live_as_of` stays.
-                self.released_at = self.at
         return gave
 
 
@@ -2728,9 +2705,10 @@ class Inventory:
         detected_finish: Optional[str] = None,
         read_disputes: Optional[bool] = None,
         set_code: Optional[str] = None,
+        printed: Optional[dict] = None,
     ) -> None:
         """One identification. Writes the EVIDENCE (`read_name`, `read_number`,
-        `read_printed_total`, `confidence`, `detected_finish`, `read_set_code`) unconditionally — an
+        `read_printed_total`, `confidence`, `detected_finish`, `read_set_code`, `read_print`) unconditionally — an
         identification REPLACES the reading, it does not merge into it — and writes the
         IDENTITY (`name`, `number`, `printed_total`) only where nothing else is answering
         for it (docs/specs/identity-follows-sku.md §4.2: "On a card with no SKU the
@@ -2765,6 +2743,7 @@ class Inventory:
         # saying nothing.
         card.detected_finish = detected_finish
         card.read_set_code = set_code
+        card.read_print = printed
         if card.identity_source != IDENTITY_SKU:
             card.name = name
             card.number = number
@@ -2931,6 +2910,7 @@ class Inventory:
             confidence=card.confidence,
             detected_finish=card.detected_finish,
             set_code=card.read_set_code,
+            printed=card.read_print,
         )
 
     def unbind_sku(

@@ -182,6 +182,7 @@ def _merged_match(sku: str, legs: Sequence[Leg]) -> join.SkuMatch:
         # answering with the module constant instead of the operator's figure.
         threshold=newest.match.threshold,
         committed_positions=_union(legs, lambda m: m.committed_positions),
+        print_keys=set().union(*(leg.match.print_keys for leg in legs)),
         # ONE POOL FOR THE SKU, unioned: each leg saw the same store, plus its own unstamped
         # matches (D147). `None` only where no leg was resolved against a store.
         pool_keys=(

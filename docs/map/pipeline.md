@@ -21,7 +21,7 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
 - `pipeline/holdings.py` — `on_hand_quantities`/`on_hand_names` walk the `cards` table once for every SKU not in `TERMINAL_STATES`.
   - Decisions: `D236`, `D278`, `D277`, `D189`, `D212`, `D219`, `D225`, `D247`, `D224`
 - `pipeline/identity_binding.py` — §`7.2`'s ladder — settled (a person or an earlier press bound it), T3 (a human act chose this SKU), T5 (the read disputes the row, or is blank, no human act), T4s (number disagrees, name names more than one product), T4u (the same, but exactly one — D162), T1 (name equal after the fold), T2 (a near miss, not disputed), T6 (no SKU), `sku_unknown`, `game_mismatch` (the card's game and its row's product line disagree).
-  - Decisions: `D162`, `D242`, `D37`, `D55`, `D63`, `D67`, `D81`, `D23`, `D167`, `D172`, `D253`
+  - Decisions: `D162`, `D242`, `D37`, `D55`, `D63`, `D67`, `D81`, `D23`, `D167`, `D172`, `D253`, `D333`
 - `pipeline/identity_checks.py` — Four review-signal checks over already-stored card fields, no catalog, no network: a name too long to be a name, a denominator or digit count that disagrees with its set's own dominant reading, and a name one edit from a different name this store holds in the same set, scored without case or accents; names that differ only in punctuation, or where one starts the other, are not counted.
   - Decisions: `D239`, `D23`, `D173`, `D234`, `D247`
 - `pipeline/join.py` — Catalog join by SKU, aggregation, bidirectional unmatched reporting.
@@ -32,7 +32,7 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
   - Tested by: `harness/tests/t7/cli_identify.py`
 - `pipeline/merge.py` — One import file over several runs: the copies union, deduped on (box, index), and any cap the send asked for spent ONCE over that union.
   - Decisions: `D7`, `D277`, `D180`, `D86`, `D54`, `D59`, `D87`, `D99`, `D147`
-  - Tested by: `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/send_markdown.py`
+  - Tested by: `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/send_press.py`
 - `pipeline/movers.py` — Which listed SKUs moved more than ten percent in the market since they were listed.
   - Decisions: `D189`, `D219`
 - `pipeline/namefold.py` — The one name fold: apostrophe and dash look-alikes to ASCII, then accents off.

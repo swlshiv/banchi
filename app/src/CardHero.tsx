@@ -37,7 +37,7 @@
  * the same manual-wins-until-toggled behaviour, just kept inside the component that draws it.
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { usePhotoWidth } from './cardCrop'
 
 import { ReadingAge } from './CardLocations'
@@ -78,8 +78,20 @@ import type { BoxRecord, CandidateRow, CatalogLookup, InventoryCard, Listing, Pr
 import './CardHero.css'
 
 /** One inventory row: the store key plus the card it names. `BoxBrowse.tsx` re-exports this
- *  (`export type { Row } from './CardHero'`) so `Inventory.tsx`'s own import keeps working. */
-export type Row = { key: string; card: InventoryCard }
+ *  (`export type { Row } from './CardHero'`) so `Inventory.tsx`'s own import keeps working.
+ *  `stand_in` marks a card built from a walk plan while no record of it is held, so nothing is known of its
+ *  photograph: `unread` has a place to be read from, `unplaced` has none and is never read. */
+export type Row = { key: string; card: InventoryCard & { readonly stand_in?: 'unread' | 'unplaced' } }
+
+/** How the read that would replace a stand-in card stands: none has answered yet, one has, or it failed. */
+export const CardRead = createContext<'reading' | 'answered' | 'failed'>('reading')
+
+/* An answer that left the card out is not a read still running. */
+const STAND_IN_SENTENCE = {
+  reading: 'This card is being read.',
+  answered: 'This card was not in the last read of your cards, so no photo is shown.',
+  failed: 'This card could not be read.',
+} as const
 
 /* ------------------------------------------------------------------------------ pure facts */
 
@@ -655,7 +667,7 @@ export function CardHeroHead({
         </div>
         {/* THE META LINE: number, set, game, then rarity and finish as outline pills on the SAME
             line. No row holds rarity alone. The seam between the three facts is CSS (D218). */}
-        <p className="browse-hero-sub">
+        <p className={card.state === 'moved' ? 'browse-hero-sub is-moved' : 'browse-hero-sub'}>
           <span className="browse-hero-parts" title={heroParts.join(', ')}>
             {heroParts.map((part, i) => (
                 <span key={`${part}-${i}`} className={i === 0 && number !== 'none' ? 'browse-hero-number' : undefined}>
@@ -1009,6 +1021,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
   /* The card column is 180 px in one layout and past 240 in another, so the frame is read. */
   const [frame, setFrame] = useState<HTMLButtonElement | null>(null)
   const width = usePhotoWidth(frame)
+  const cardRead = useContext(CardRead)
 
   if (gone !== undefined) {
     return (
@@ -1034,6 +1047,16 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
           icon={trail?.at === 'unread' || trail?.at === 'lost' ? 'alert' : 'arrowRight'}
           reshoot={trail === undefined ? null : <MovedPress where={trail} />}
         />
+      </div>
+    )
+  }
+
+  /* A stand-in's empty `photo` says nothing of the card's own, so it offers no re-shoot either. */
+  if (row.card.stand_in !== undefined) {
+    const sentence = row.card.stand_in === 'unplaced' ? 'This card has no place in a box, so no photo is shown.' : STAND_IN_SENTENCE[cardRead]
+    return (
+      <div className="bn-photo browse-absent">
+        <AbsentPhotoNote sentence={sentence} />
       </div>
     )
   }

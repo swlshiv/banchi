@@ -47,8 +47,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 import geometry
-from cli import runs
-from identify import batch, cost, images, match, prompt, sidecar
+from cli import cmd_session, runs
+from identify import batch, cost, images, match, printread, prompt, sidecar
 from identify.matchconst import UNREAD_EMPTY_SLOT
 from pipeline import games
 from pipeline import join
@@ -392,6 +392,9 @@ class Item:
     # The second-look marker of a CACHED answer, read off the entry. A card adopted from the cache
     # has no `unread`, and this keeps its review hold (the engine-pick spec, section 2).
     held_second_look: Optional[dict] = None
+    # The print read off this card's photograph (`identify/printread.py`), None where it is not read.
+    printed: Optional[dict] = None
+    print_tried: bool = False
 
     @property
     def key(self) -> str:
@@ -989,6 +992,14 @@ def _queue_held(store, held, say) -> None:
         )
 
 
+def read_prints(items: Sequence[Item]) -> None:
+    """Read the print of each answered card, once, before the store write that records it (D2).
+    Several photographs go in one call. Run it outside the store lock."""
+    due = [i for i in items if not i.print_tried and i.identification is not None and i.capture.has_position]
+    for item, printed in zip(due, printread.read([(i.capture.photo, i.game) for i in due])):
+        item.printed, item.print_tried = printed, True
+
+
 def record_adopted(writable, item: Item, run_name: Optional[str] = None) -> bool:
     """Record one item's answer on its card. THE ONE HOME of the write a paid press, a press over
     cached answers and the background reader's adoption all make. Parses a cached item (its
@@ -1034,6 +1045,7 @@ def record_adopted(writable, item: Item, run_name: Optional[str] = None) -> bool
         # use and this line stores the raw answer unchanged.
         detected_finish=(item.identification or {}).get("finish"),
         set_code=set_code,
+        printed=item.printed,
         read_disputes=_read_disputes_for(
             writable, item.key, item.parsed.name
         ),
@@ -1461,7 +1473,7 @@ def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
                 run_dir.directory.name, again, **({"open_read": True} if open_read else {})
             )
         except pipeline_routes.PipelineRefusal as refusal:
-            return f"the join was refused ({refusal.code}): {refusal}"
+            return cmd_session.with_session_hint(f"the join was refused ({refusal.code}): {refusal}", refusal.code)
     except Exception as exc:  # noqa: BLE001 - the answers are banked already; say why the join did not run
         store_files.log_cause("identify auto-join", exc)
         return f"the join could not start because {store_files.plain_cause(exc)}"
@@ -1469,7 +1481,7 @@ def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
         return None
     problem = outcome.get("problem")
     if isinstance(problem, dict) and problem.get("message"):
-        return str(problem["message"])
+        return cmd_session.with_session_hint(str(problem["message"]), problem.get("code"))
     reason = outcome.get("reason")
     if reason == "cut_off":
         return "the join was stopped before it finished"
@@ -1479,7 +1491,7 @@ def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
         return NOT_WAITING
     if reason == "problem_stands":
         standing = (outcome.get("summary") or {}).get("match_problem") or {}
-        return f"an earlier join problem stands: {standing.get('message') or 'see the run'}"
+        return cmd_session.with_session_hint(f"an earlier join problem stands: {standing.get('message') or 'see the run'}", standing.get("code"))
     return f"the join did not run ({reason or 'no reason given'})"
 
 
@@ -2679,6 +2691,7 @@ def _run(args, say) -> int:
             run_dir.set(second_read_due={**(run_dir.manifest.get("second_read_due") or {}), **due})
         rows: List[tuple] = []
         done: set = set()
+        read_prints([i for i in items if i.stage == STAGE_PENDING])
         with store.write() as writable:
             for item in items:
                 if item.stage != STAGE_PENDING or item.identification is None:
@@ -3075,6 +3088,14 @@ def _run(args, say) -> int:
     }
     if due:
         run_dir.set(second_read_due={**(run_dir.manifest.get("second_read_due") or {}), **due})
+    # THE PRINTS, BEFORE THE LOCK: of each answer this press records. A cached answer is recorded only
+    # onto a card still `captured`.
+    now_held = store.read().inventory.cards
+    read_prints([
+        i for i in items
+        if i.stage != STAGE_OTHER
+        and (not i.cached or getattr(now_held.get(i.key), "state", master.CAPTURED) == master.CAPTURED)
+    ])
     with store.write() as writable:
         # ------------------------------------------- which card each answer is for, on the store as it is
         games_sent = {id(i): sent_games.get(i.key, i.game) for i in items}
