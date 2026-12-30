@@ -4747,7 +4747,7 @@ def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
         }
         went = [(at, stands.get(cid)) for at, cid in away]
     if unnamed:
-        written = table.stat().st_ctime
+        written = table.stat().st_mtime
         since = [
             line for line in snapshot.removal_lines()
             if (stamp := clock.parse(line.get("at"))) is not None and stamp.timestamp() > written
