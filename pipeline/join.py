@@ -494,7 +494,7 @@ def box_view(inventory, box) -> Tuple[str, "BoxView"]:
     return title, view
 
 
-def said_place(inventory, box, index=None) -> str:
+def said_place(inventory, box, index=None, scanned: Optional[Tuple[str, "BoxView"]] = None) -> str:
     """Where a refusal says a box or a card is: the box's NAME, and for a card its section
     and its card number within the section. THE ONE HELPER every server refusal speaks
     through (the orchestrator's call on the locating review, 2026-09-24).
@@ -511,8 +511,10 @@ def said_place(inventory, box, index=None) -> str:
     IT NEVER RAISES. A refusal is already the error path; a store too broken to place the
     card (an unreadable index, a layout that will not validate) degrades to the box's name,
     never to a second exception that hides the first.
+
+    `scanned` is this box's `box_view`, for a caller that says many of its cards.
     """
-    title, view = box_view(inventory, box)
+    title, view = scanned if scanned is not None else box_view(inventory, box)
     if index is None:
         return title
     try:
@@ -862,6 +864,9 @@ class IdentifiedCard:
     # THE SET CODE THE PAID READ SAW PRINTED ON THE CARD (D333). A reading, never
     # the operator's claim, so it is not `set_hint`. Read only by `Catalog.candidates`.
     set_code: Optional[str] = None
+    # THE SET OF THE FREE READER'S ACCEPTED READ (D333). What that reader matched, not what the
+    # card prints and not the operator's claim. Read only by `Catalog.candidates`.
+    accepted_set: Optional[str] = None
     confidence: Optional[str] = None
     # SET ONLY ON A SECOND-LOOK CARD. `default_router` sends such a card to review whatever the
     # paid read's confidence and whatever `review_below` says: the owner's flow never lists a
@@ -2177,11 +2182,12 @@ class Catalog:
             for code, name in (games.get(card.game).get("set_aliases") or {}).items()
         }
         printed = coded.get((card.set_code or "").strip().upper())
+        accepted = setnames.fold(card.accepted_set) if card.accepted_set else None
 
         if card.set_hint:
             chosen = setnames.resolve(card.set_hint, sets)
-            # A label and a printed code that name different sets face a human.
-            if chosen is not None and printed not in (None, setnames.fold(chosen)):
+            # A label that names another set than the printed code or the accepted read faces a human.
+            if chosen is not None and {printed, accepted} - {None, setnames.fold(chosen)}:
                 chosen = None
             narrowed = (
                 [row for row in rows if row.get(tcgcsv.SET_COLUMN, "") == chosen]
@@ -2194,21 +2200,23 @@ class Catalog:
                     lookup=f"{lookup} set:{card.set_hint}",
                     name_inferred=name_inferred,
                 )
-        elif printed in {setnames.fold(name) for name in sets}:
-            # A set the table does not name is a promo or bundle set, which can carry the
-            # same printed code. It stays on offer, and the code settles nothing beside it.
-            kept = [
-                name for name in sets
-                if setnames.fold(name) == printed or setnames.fold(name) not in coded.values()
-            ]
-            rows = [row for row in rows if row.get(tcgcsv.SET_COLUMN, "") in kept]
-            if len(kept) == 1 and all(setnames.fold(name) in coded.values() for name in sets):
-                return Candidates(
-                    rows=tuple(rows),
-                    lookup=f"{lookup} code:{card.set_code}",
-                    name_inferred=name_inferred,
-                )
-            sets = kept
+        else:
+            # The printed code and the accepted read say which set. Two that differ say nothing,
+            # and so does an accepted read of a set the table does not name.
+            said = {printed, accepted if accepted in coded.values() else None} - {None}
+            if len(said) == 1 and said <= {setnames.fold(name) for name in sets}:
+                # A set the table does not name is a promo or bundle set, which can carry the
+                # same printed code and whose stamp the free reader cannot see. It stays on
+                # offer, and neither settles anything beside it.
+                kept = [
+                    name for name in sets
+                    if setnames.fold(name) in said or setnames.fold(name) not in coded.values()
+                ]
+                rows = [row for row in rows if row.get(tcgcsv.SET_COLUMN, "") in kept]
+                if len(kept) == 1 and all(setnames.fold(name) in coded.values() for name in sets):
+                    by = f"code:{card.set_code}" if printed else f"accepted:{card.accepted_set}"
+                    return Candidates(rows=tuple(rows), lookup=f"{lookup} {by}", name_inferred=name_inferred)
+                sets = kept
 
         # Rung 4 — nothing settled the set.
         return Candidates(
@@ -2946,7 +2954,7 @@ def _pick_rows(catalog: "Catalog", card: "IdentifiedCard", have) -> Tuple[tcgcsv
         return ()
     rows = catalog.candidates(
         replace(card, name=pick.name or card.name, number=pick.number, set_hint=pick.set or card.set_hint,
-                set_code=None)  # the paid read's code says nothing about the free reader's pick
+                set_code=None, accepted_set=None)  # neither says anything about this pick
     ).rows
     seen = {row[tcgcsv.SKU_COLUMN] for row in have}
     wanted = setnames.fold(pick.set) if pick.set else None

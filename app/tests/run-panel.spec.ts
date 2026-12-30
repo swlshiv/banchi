@@ -1,8 +1,8 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { readFileSync } from 'node:fs'
-import { test, expect, type Page, type Route } from '@playwright/test'
-import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerReload, offered, openScreen, PLAIN_SCREEN, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
+import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, stubSignIn, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS, offerReload, offered, openScreen, PLAIN_SCREEN, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
 import { NAMED_RUNS, NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -4395,9 +4395,9 @@ const REFUSED_SCOPE = {
   message:
     'Every Pokémon card in a run has to name its set, and 47 of its 200 do not. Without one '
     + 'the export asks for the whole Pokémon category — about 32.6 MB, 97% of the 32 MB this '
-    + 'download is refused past. Set the hint on the cards that lack one from #/inventory — '
-    + 'open the box, Manage box, Set claims — or tick the sets on #/runs to ask for them '
-    + 'anyway.',
+    + 'download is refused past. Set the hint on the cards that lack one on Inventory — '
+    + 'open the box, press Manage, then Set Claims — or tick the sets in Past Runs on Review '
+    + 'to ask for them anyway.',
   width: null,
   reusable: null,
 }
@@ -4440,7 +4440,7 @@ test('a scope that could not be decided is drawn beside the press, not inside th
 
   /* AND THE WAY FORWARD. The retroactive claim editor is where a hint is set after the fact,
      and a refusal that named no screen would strand the cards it protects. */
-  await expect(notice).toContainText('Manage box')
+  await expect(notice).toContainText('press Manage, then Set Claims')
 
   /* THE SCOPE SENTENCE IS ABSENT RATHER THAN GUESSING. `asked` is null, so there is no width
      to describe, and a "Will ask TCGplayer for…" line here would be describing a request
@@ -4451,6 +4451,26 @@ test('a scope that could not be decided is drawn beside the press, not inside th
      places partition on `asked`, they do not both render it. */
   await openJoinOptions(page)
   await expect(page.locator('.bn-notice').filter({ hasText: 'has to name its set' })).toHaveCount(1)
+})
+
+test('a scope an expired sign-in stopped offers the sign-in press, and is asked again after a save', async ({ page }) => {
+  let saves = () => 0
+  let asked = 0
+  await open(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/scope/, async (route) => {
+    asked += 1
+    const body = { ...REFUSED_SCOPE, reason: 'tcg_session_expired', message: 'The saved session has expired.' }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  saves = await stubSignIn(page)
+  await openRun(page)
+  const panel = page.locator('.bn-notice').filter({ hasText: 'the sets for this run could not be checked' })
+  await expect(panel, 'the refusal says the sign-in expired').toContainText('The TCGplayer sign-in has expired')
+  await expect(panel.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers the sign-in press').toBeVisible()
+  const before = asked
+  await panel.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect.poll(() => asked, { message: 'after the save the set check is not asked again by itself' }).toBeGreaterThan(before)
 })
 
 test('a scope that WAS decided keeps its complaint inside the well', async ({ page }) => {
@@ -6618,7 +6638,9 @@ test('a run that wrote its answers to no card says so, and names no empty slot',
   const step = panel.locator('.runs-step').first()
   await expect(step).toHaveClass(/\bruns-step-done\b/)
   const mark = step.locator('.runs-step-mark')
-  const tint = await pill.evaluate((el) => getComputedStyle(el).backgroundColor)
+  /* The pill lays its tint as a flat gradient over the surface, so the tint is in the image layer. */
+  const tint = await pill.evaluate((el) => /linear-gradient\((rgba?\([^)]*\))/.exec(getComputedStyle(el).backgroundImage)?.[1] ?? '')
+  expect.soft(tint, 'the pill lays a tint over its ground').not.toBe('')
   await expect.soft(mark, 'the step mark sits on the tint of the pill').toHaveCSS('background-color', tint)
   const ink = await mark.evaluate((el) => getComputedStyle(el).color)
   await expect.soft(bar.locator(':scope > [data-state="done"]').first(), 'the bar and the mark share one color').toHaveCSS('background-color', ink)
@@ -7429,6 +7451,204 @@ test('a good read of the run list leaves a refused press on screen', async ({ pa
   await expect.poll(() => reads).toBeGreaterThan(before)
   await afterPaint(page)
   await expect(refusal).toBeVisible()
+})
+
+/* THE ROW'S "SIGN IN AGAIN" ENDS WITH THE SAVE. The server keeps a stopped match's problem until the match is asked again,
+   so the runs here drop it only on a match, as the store does. */
+test('a run row stops saying Sign in again once a sign-in is saved', async ({ page }) => {
+  const stopped: { match_problem: unknown } = { match_problem: { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' } }
+  const row = runRow(stopped)
+  const detail: Record<string, unknown> = { ...stopped }
+  await open(page, {
+    runs: [row],
+    detail,
+    match: () => {
+      Object.assign(row, { match_problem: null })
+      detail.match_problem = null
+      return { ran: true, ok: true, summary: runRow({ phase: 'emit' }) }
+    },
+  })
+  const saves = await stubSignIn(page)
+  const pill = page.locator('.run-row').first()
+  await expect(pill, 'control: before the save the row says to sign in again').toContainText('Sign in again')
+  await openRun(page)
+  await page.locator('.run-match-problem').getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(pill, 'the row no longer asks for the sign-in that was saved').not.toContainText(/sign in again/i)
+})
+
+/* UNDO TAKES THE SAVE BACK, so the stop that it answered is said again. The match is held open, so the run keeps its problem. */
+test('Undo of a saved sign-in says the stopped match again, with its press', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  await open(page, { runs: [runRow({ match_problem: problem })], detail: { match_problem: problem }, match: () => new Promise(() => {}) })
+  const saves = await stubSignIn(page)
+  await openRun(page)
+  const notice = page.locator('.run-match-problem')
+  await notice.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await undoSignIn(page)
+  await expect(notice, 'after Undo the panel does not say the stop again').toContainText('The TCGplayer sign-in has expired')
+  await expect(notice.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers no press').toBeVisible()
+})
+
+/* A STOP THAT THE SERVER NAMES NO LATER SAVE FOR IS NEWER THAN THE SAVE, so a switch of runs and back says it. */
+test('a match refusal with no later save is said again after a switch to another run and back', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  const first = runRow({ match_problem: problem })
+  const other = runRow({ run: '2026-08-24-box8-01', box: 8, phase: 'emit' })
+  await open(page, { runs: [first, other], detail: { match_problem: problem }, match: () => new Promise(() => {}) })
+  await page.route(/\/pipeline\/runs\/2026-08-24-box8-01$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...other, console: '', files: [], manifest: {} }) }),
+  )
+  const saves = await stubSignIn(page)
+  await openRun(page)
+  const notice = page.locator('.run-match-problem')
+  await notice.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await page.locator(`.run-row[title="${other.run}"]`).click()
+  await expect(notice, 'control: the other run holds no stop').toHaveCount(0)
+  await page.locator(`.run-row[title="${first.run}"]`).click()
+  await expect(notice, 'the stop is not said after the switch').toContainText('The TCGplayer sign-in has expired')
+})
+
+const OPEN_READ = { phase: 'identify', collected: false, batch_ids: ['msgbatch_a'], counts: { cards_read: 1, cards_out: 1 }, usage: {} }
+
+/* A SAVE MADE BEFORE A RELOAD, OR OUTSIDE THE PAGE. The server names it on the stopped match (`signed_in_at`), so the run
+   is asked again and its old refusal is not said. The match is held open, so the run still carries the problem. A run whose
+   read is still open can carry such a stop too, about the cards that it has saved. */
+for (const [saved, over] of [[true, {}], [false, {}], [true, OPEN_READ], [false, OPEN_READ]] as const) {
+  const what = saved ? 'a later save answers is asked again and not said as expired' : 'no save answers stays said and is not asked'
+  const openRead = 'phase' in over
+  test(`a match problem that ${what}, on a fresh page${openRead ? ', its read still open' : ''}`, async ({ page }) => {
+    const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch', ...(saved ? { signed_in_at: 1790000000 } : {}) }
+    const wire = await open(page, {
+      runs: [runRow({ ...over, match_problem: problem })],
+      detail: { ...over, match_problem: problem },
+      match: () => new Promise(() => {}),
+    })
+    const asked = () => wire.filter((one) => one.path.endsWith('/match') && one.method === 'POST')
+    const pill = page.locator('.run-row').first()
+    await openRun(page)
+    if (openRead) await identifyStep(page)
+    if (!saved) {
+      /* An open read's pill counts its cards instead. */
+      if (!openRead) await expect(pill, 'the row does not say the sign-in that stopped it').toContainText('Sign in again')
+      await expect(page.locator('.run-match-problem'), 'the panel does not say the problem').toBeVisible()
+      expect(asked(), 'a problem that stands was asked again').toHaveLength(0)
+      return
+    }
+    await expect.poll(() => asked().length, { message: 'the match is not asked again after the later save' }).toBe(1)
+    expect(asked()[0]?.body, 'the ask does not say it is asked over the recorded problem').toMatchObject({ retry: true })
+    await expect(pill, 'the row still says to sign in again').not.toContainText(/sign in again/i)
+    await expect(page.locator('.run-match-problem'), 'the panel still says the old refusal').toHaveCount(0)
+  })
+}
+
+/* THAT ASK CAN GET NO ANSWER. The stop is hidden then, since a save answers it, so what went wrong is said in its place. */
+test('an open read whose saved cards are asked for again with no answer says they were not matched, with a press', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch', signed_in_at: 1790000000 }
+  const wire = await open(page, {
+    runs: [runRow({ ...OPEN_READ, match_problem: problem })],
+    detail: { ...OPEN_READ, match_problem: problem },
+    matchFailure: { status: 503, code: 'store_unavailable' },
+  })
+  await expect.poll(() => matchPosts(wire).length, 'control: the match is asked again').toBeGreaterThan(0)
+  await openRun(page)
+  await identifyStep(page)
+  const notice = page.locator('.run-match-problem')
+  await expect(notice, 'nothing says that the saved cards are not matched').toContainText('The cards were not matched yet.')
+  const before = matchPosts(wire).length
+  await notice.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length, 'the press reached the server').toBeGreaterThan(before)
+})
+
+/* THE SET LIST. `GET /tcg/sets` (`do_tcg_sets`) answers 200 with an empty list and the fetch's own code as `reason`. */
+async function openSetList(page: Page, answer: () => Promise<unknown>): Promise<Locator> {
+  await open(page)
+  await page.route(/\/tcg\/sets\?/, async (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await answer()) }),
+  )
+  await openRun(page)
+  await openJoinOptions(page)
+  await page.locator('.run-scope-choices').getByText('Only the sets you tick').click()
+  const box = page.locator('.run-scope-sets')
+  await expect(box, 'control: the set list is drawn').toBeVisible()
+  return box
+}
+
+const noSets = (reason: string, message: string) => ({ game: 'riftbound', sets: [], reason, message })
+
+test('a set list that is still being read says nothing about signing in', async ({ page }) => {
+  let asked = 0
+  const box = await openSetList(page, () => {
+    asked += 1
+    return new Promise(() => {})
+  })
+  await expect.poll(() => asked, { message: 'control: the list was asked for' }).toBe(1)
+  await expect(box).not.toContainText(/sign[- ]?in/i)
+})
+
+test('a set list TCGplayer did not answer for does not blame the sign-in', async ({ page }) => {
+  let asked = 0
+  const box = await openSetList(page, async () => {
+    asked += 1
+    return noSets('tcg_unreachable', 'Could not reach store.tcgplayer.com. Nothing was read.')
+  })
+  await expect.poll(() => asked, { message: 'control: the list was asked for' }).toBe(1)
+  await expect(box, 'the box says why there is no list').toContainText(/\w/)
+  await expect(box).not.toContainText(/sign[- ]?in/i)
+})
+
+/* THE MATCH STEP HOLDS ONE SIGN-IN PRESS. A stopped match's notice has it, so a set list that the same sign-in stopped sends
+   him there, and keeps a press to read the list again. A save settles it, so the list is then read by itself. */
+test('a set list that the sign-in of a stopped match stopped too offers no second sign-in press', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  let saves = () => 0
+  let asked = 0
+  await open(page, { runs: [runRow({ match_problem: problem })], detail: { match_problem: problem }, match: () => new Promise(() => {}) })
+  await page.route(/\/tcg\/sets\?/, async (route) => {
+    asked += 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        saves() > 0 ? { game: 'riftbound', sets: [{ name: 'Origins', id: '24344' }], reason: null, message: null } : noSets('tcg_session_expired', 'The saved session has expired.'),
+      ),
+    })
+  })
+  saves = await stubSignIn(page)
+  await openRun(page)
+  await openJoinOptions(page)
+  await page.locator('.run-scope-choices').getByText('Only the sets you tick').click()
+  const box = page.locator('.run-scope-sets')
+  await expect(box, 'control: the box says that there is no list').toContainText('The set list was not read')
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel.getByRole('button', { name: SIGN_IN_PRESS }), 'the step offers one sign-in twice').toHaveCount(1)
+  const press = page.locator('.run-match-problem').getByRole('button', { name: SIGN_IN_PRESS })
+  await expect(press, 'the match keeps its press').toBeVisible()
+  const before = asked
+  await box.getByRole('button', { name: 'Try Again' }).click()
+  await expect.poll(() => asked, { message: 'the press does not read the list again' }).toBeGreaterThan(before)
+  await press.click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(box, 'after the save the set list is not read again by itself').toContainText('Origins')
+  await expect(box, 'and still says the list was not read').not.toContainText('The set list was not read')
+})
+
+test('a set list an expired sign-in stopped offers the sign-in press, and is read again after the save', async ({ page }) => {
+  let asked = 0
+  let saves = () => 0
+  const box = await openSetList(page, async () => {
+    asked += 1
+    return saves() === 0
+      ? noSets('tcg_session_expired', "TCGplayer sent the download to its sign-in page, so the saved session has expired.")
+      : { game: 'riftbound', sets: [{ name: 'Origins', id: '24344' }], reason: null, message: null }
+  })
+  saves = await stubSignIn(page)
+  const scope = page.locator('.run-scope')
+  await expect(scope.getByRole('button', { name: SIGN_IN_PRESS }), 'the set list offers the sign-in press').toBeVisible()
+  await signInThenTriedAgain(scope, saves, () => asked, /try again|read/i)
+  await expect(box, 'and the sets are listed').toContainText('Origins')
 })
 
 /* `#/runs` opens Review with the Runs sheet over it, and nothing is offered under an open layer. */

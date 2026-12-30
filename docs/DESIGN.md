@@ -37,7 +37,7 @@ NEUTRALS                        light        dark
 INK
 --bn-ink                        #0f1217      #eef0f4     body text, headings, money
 --bn-ink-2                      #3b414b      #b9bfc9     secondary text, a value in a key/value row
---bn-ink-3                      #666c76      #838b98     metadata, captions, placeholders. Light
+--bn-ink-3                      #666c76      #88909d     metadata, captions, placeholders. Light
                                                          value darkened 2026-09-20: the old
                                                          #6b7280 measured 4.43:1 on --bn-bg and
                                                          4.16:1 on --bn-surface-2, failing this
@@ -61,28 +61,35 @@ BRAND
 --bn-accent                     #3d5af1      #7f90ff     action: buttons, links, selection, focus
 --bn-accent-hover               #2f4bd9      #93a2ff
 --bn-accent-press               #2540c2      #6b7dfa
---bn-accent-tint                accent 10%   accent 14%  a lit row, a ghost button's hover
+--bn-accent-tint                accent 10%   accent 14%  a lit block, a ghost button's hover
+--bn-row-here                   accent 10% on --bn-surface, 14% in dark, 10% in both palettes: the
+                                opaque ground of the row that is here, under the pointer too
+--bn-link                       = --bn-accent            a link's words
+--bn-track                      = --bn-surface-2         the empty part of a bar
 --bn-accent-tint-2              accent 18%   accent 24%  selection, a focused field's halo
 --bn-on-accent                  #ffffff      #0c0e12     label on an accent fill. Never a ground.
 --bn-live                       #d63d2b      #ff6a58     vermilion: the logo dot, a live camera,
                                                          a capture. 4.6:1 as text on the light page
 --bn-live-tint                  live 12%     live 16%
 
-SEMANTIC                        (the kit paints these as TEXT — pills, buttons — over their tint)
+SEMANTIC                        (for fills and marks; a word takes a word color or a pill ink)
 --bn-ok / --bn-ok-tint          #15803d 5.0:1             #3ddc84
 --bn-warn / --bn-warn-tint      #b45309 5.0:1             #f5a524
 --bn-danger / --bn-danger-tint  #b91c1c 6.5:1             #ff5c5c
 --bn-money                      = ink in light and dark: there money is a weight, not a color.
                                 A palette sets its own (see Palettes)
-PILL INKS                       a tone's word on that tone's tint, at 4.5:1 over --bn-bg,
-                                --bn-surface, --bn-surface-2 AND a selected (accent-tinted) row's
-                                own ground (UX-047, kit-frame-2). Dark reads the tone ink itself
-                                for ok and warn, which clear 5:1 on their tints.
+PILL INKS                       a tone's word, at 4.5:1 on that tone's tint over --bn-surface,
+                                where a tag and a notice stand (UX-047, kit-frame-2). Dark reads
+                                the tone ink itself for ok and warn. The palettes set their own.
 --bn-pill-ink-ok                #11733a
 --bn-pill-ink-warn              #a14b09
 --bn-pill-ink-live              #a53f12      #ffab70     vermilion toward orange; light in dark
 --bn-pill-ink-danger            #b3123e      #f6799c     crimson, so live and danger read apart
 --bn-pill-ink-accent            = --bn-accent-hover in both themes: darker in light, lighter in dark
+--bn-word-ok                    = --bn-pill-ink-ok       a state word that stands alone, in any look:
+--bn-word-warn                  = --bn-pill-ink-warn     the plain tone where it reads on every ground
+--bn-word-danger                = --bn-danger            of the look, else the pill ink. The palettes
+--bn-word-live                  = --bn-pill-ink-live, --bn-live in dark. The palettes read both pill inks
 
 ELEVATION                       (three steps, each a hairline ring plus a shadow, so a panel
                                  is separated in dark where a 1px line alone disappears)
@@ -221,8 +228,9 @@ file under `app/src` reads a legacy name, against 255 uses of `var(--bn-ink)` al
 They are dead code kept for one commit, deliberately not deleted in the change that emptied them. A token file and thirty stylesheets moving together is a revert nobody can take apart. A new rule may not read one.
 
 **`--bn-control-h*` is raised by the POINTER, not by the width.** The media query is
-`(max-width: 767px), (hover: none) and (pointer: coarse)`, because an iPad in portrait is
-820px wide and all thumb, and a thumb needs 40px whatever the viewport says.
+`(max-width: 639px), (hover: none) and (pointer: coarse)`, because an iPad in portrait is
+820px wide and all thumb, and a thumb needs 40px whatever the viewport says. A window of 640 or
+more with a mouse is a desk (D289).
 
 **`scripts/docs-audit.py`'s `design tokens` row reads the block above, and what it locks is
 stated here rather than left to be inferred.** It was a stale READER for a day. It parsed hex-and-name rows, three typeface rows, one spacing row and one radius row, a format that stopped existing when this system landed. It read zero tokens and failed. Worse than empty, it merged every `:root` in `tokens.css` into one dictionary, so a dark value silently overwrote its light one. Under a system where every colour has both, that is a check that could not have been right even with a working parser.
@@ -259,6 +267,7 @@ abyssal-bloom
 --bn-accent-tint other
 --bn-accent-tint-2 other
 --bn-on-accent #031017
+--bn-row-here other
 --bn-live #ff5a36
 --bn-live-tint other
 --bn-ok #4dffb8
@@ -271,8 +280,10 @@ abyssal-bloom
 --bn-pill-ink-accent #68ecff
 --bn-pill-ink-ok #4dffb8
 --bn-pill-ink-warn #ffb020
---bn-pill-ink-danger #ff2e6d
---bn-pill-ink-live #ff5a36
+--bn-pill-ink-danger #ff5f81
+--bn-pill-ink-live #fe6644
+--bn-word-danger other
+--bn-word-live other
 --bn-shadow-1 other
 --bn-shadow-2 other
 --bn-shadow-3 other
@@ -324,6 +335,7 @@ carnival-midway
 --bn-accent-tint other
 --bn-accent-tint-2 other
 --bn-on-accent #180f02
+--bn-row-here other
 --bn-live #ff3b3b
 --bn-live-tint other
 --bn-ok #4dff9e
@@ -336,8 +348,10 @@ carnival-midway
 --bn-pill-ink-accent #ffdb66
 --bn-pill-ink-ok #4dff9e
 --bn-pill-ink-warn #ffab2e
---bn-pill-ink-danger #ff1a63
---bn-pill-ink-live #ff3b3b
+--bn-pill-ink-danger #ff4a72
+--bn-pill-ink-live #fe514b
+--bn-word-danger other
+--bn-word-live other
 --bn-shadow-1 other
 --bn-shadow-2 other
 --bn-shadow-3 other
@@ -395,11 +409,13 @@ shadow separates nothing on a black page.
 
 **The contrast rule is stated per role now, and it is weaker than the one it replaces.** The
 2026-08-12 palette's rule was "every token that carries text clears 7:1 on every ground it
-sits on", and this palette does not. A *word* is `--bn-ink-3` at the faintest. `--bn-ok`/`--bn-warn` are 5.0:1 as text on their own tint. What the rule became:
+sits on", and this palette does not. A *word* is `--bn-ink-3` at the faintest. What the rule became:
 
 - **Data-bearing text is `--bn-ink-3` or darker.** A price, a count, a position, a name, a
   reason code. `--bn-ink-4` is for icons, separators, rules, a field's edge and disabled
   controls, never a word.
+- **A selected row, a tag and a notice stand on an opaque ground, and a state word takes
+  `--bn-word-*`.** `app/tests/theme-contrast.spec.ts` measures them in all four looks.
 - **The Fulfiller's 7:1 floor is unchanged and is the one that is asserted.**
   `app/tests/fulfillment.spec.ts` computes every ratio from the *rendered* colors, and measures
   the Fulfiller's screen in light only. A light token edit that breaks the floor fails a test.
@@ -425,10 +441,10 @@ button and never has to redraw one.**
 | `PageHeader` | a screen not yet on `Page`. It stays for backward compatibility | a new screen, which uses `Page` |
 | `EmptyState` | a list with nothing in it, saying what would put something there | an error |
 | `Notice` | a warning or a standing condition. The code and any server text go behind "What the server said" (D269) | a receipt of something that worked — that is a toast |
-| `Refusal` / `Retry` | a press that cannot be done here, with no retry / a failure that may pass, with a busy "Try again" | a warning that asks for nothing |
+| `Refusal` / `Retry` | a press that cannot be done here, with no retry / a failure that may pass, with a busy "Try Again" | a warning that asks for nothing |
 | `ReloadButton` | the one reload: in the page's actions, labelled, on `R`, busy while it reads | a second reload with a key on the same page |
 | `Loading` | the one loading style, in the shape of what replaces it: `rows`, `cards` or `summary` | a spinner and a sentence |
-| `Sheet` / `Modal` / `Popover` | work beside the page / one decision that stops it / a small menu under its control. One header, one "Close". Focus goes back. In a sheet or a modal, Tab reaches its controls and the standing messages, never the page behind | a screen's own `role="dialog"` |
+| `Sheet` / `Modal` / `Popover` | work beside the page / one decision that stops it / a small menu under its control. One header, one "Close". Focus goes back, except while a check on the page waits for Enter. In a sheet or a modal, Tab reaches its controls and the standing messages, never the page behind | a screen's own `role="dialog"` |
 | `useOverlayLayer` | any other layer over the page (the shell's palette, keys sheet and drawer): it joins the one stack, and only the top layer traps focus and takes Escape | a layer with its own Escape listener |
 | `ConfirmSheet` | a press that cannot be undone. An `alertdialog`, first focus on Cancel. While it is busy nothing closes it, and a held Enter presses nothing | a press that can be undone, which acts and puts Undo on its toast |
 | `KeyHint` | a phrase that names keys. On a touch screen the whole phrase hides | a bare `Kbd` in a sentence, which stays |
@@ -436,7 +452,7 @@ button and never has to redraw one.**
 | `Stat` | one figure with its label, on a dashboard row | a value in a key/value list (`.bn-kv`) |
 | `Logo` | the mark: it heads the Fulfiller's screen and marks this card's spot in Inventory | other decoration inside a screen. The shell draws `Lockup` |
 | `.bn-code` | a machine string under its human label — a reason code, a SKU, a key | a number a person reads, which is `.bn-mono` |
-| `.bn-panel` / `.bn-well` | a raised group / a sunken one (a log, a paste box) | nesting one in itself |
+| `.bn-panel` / `.bn-well` | a raised group / a sunken one (a log, a paste box); `.bn-well-dark` is the dark ground photographs stand on | nesting one in itself |
 | `.bn-scrim` + `.bn-dialog` / `.bn-sheet` | something over the page | anything that could be a section of the page |
 | `.bn-photo` / `.bn-crop` | a photograph of a card. `.bn-crop` is the other half of `cropStyle` | a decorative image |
 | `useLeave` | keeping an overlay mounted one beat so it can animate out | delaying a write |
@@ -801,12 +817,13 @@ stops short of what this section asks: keys are drawn on the first nine candidat
 
 The hardest screen in the product is also the one the owner spends hours in. So its shape is part of the design and not left to step 7.
 
-**One card at a time, photo first — with one narrow exception since D29.** A
-group needs one shared reason, one candidate per card and one grade. SKUs may differ, and
+**One card at a time, photo first — with one narrow exception since D29.** An ordinary
+group needs one shared reason, one candidate per card and one grade. A clarified group needs
+facts that leave each card one of its rows, and one grade. SKUs may differ, and
 `name_disputed` never groups (D29). Gate B is the evidence D4 did not have: 16 of 53 entries, every one the same reason. Detection agreed with itself across every duplicate pair. This was one systematic fact about the rig's lighting: sixteen identical taps. Anything looser stays one card at a time, because a bulk write over cards a human has not compared is what D4 exists to prevent.
 
 **The group confirm (D29, built 2026-08-23) is this screen's one solid fill, and the fill
-rule survives it**: the fill means "exactly one thing to do". D29's eligibility (one shared reason, one candidate per card, one condition) is precisely what reduces the state to one action. So there is no second answer for the fill to be biased against. Reason chips in the rail filter the worklist. `G` opens the group offer. Enter confirms over the grid of photographs: the grid IS the confirmation. And `U` reverses the whole group.
+rule survives it**: the fill means "exactly one thing to do". D29's eligibility (one row left per card) is precisely what reduces the state to one action. So there is no second answer for the fill to be biased against. Reason chips in the rail filter the worklist. `G` opens the group offer. Enter confirms over the grid of photographs: the grid IS the confirmation. A clarified group adds a table above or beside the grid, with what each card becomes and the dearest row it gives up. And `U` reverses the whole group.
 
 Photo as large as the viewport allows, then one sentence naming what the system found, then
 the candidate rows with their prices. Answering advances immediately.
