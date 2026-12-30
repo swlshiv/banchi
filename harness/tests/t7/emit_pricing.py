@@ -2347,6 +2347,111 @@ def check_worklist_reads_each_box_once_and_sends_run_names(checks: Checks) -> No
         )
 
 
+def check_unjoined_count_is_only_missing_cards(checks: Checks) -> None:
+    """`unreachable.unjoined` counts a card only when it is on hand, was identified, and stands in no matched run.
+
+    The card is told by its `cid`, never by its place. A run with no such card is not listed. A card in two
+    unmatched runs counts once. A listed run whose last match stopped carries that stop as `match_problem`.
+    """
+    one, two, three = [(3, index, "Articuno", "161", None) for index in (1, 2, 3)]
+
+    def unmatched(cards, *, legacy=False):
+        """A run that read `cards` and was never joined. Its rows name their card as `cli/cmd_identify.py`
+        `_saved_identity` writes it, or carry no `cid` where `legacy`."""
+        run, _ = seam_run(checks, cards, join=False)
+        payload = run.read_identifications()
+        if not legacy:
+            for row in payload["cards"].values():
+                card = Store().read().inventory.cards.get(master.position_key(row["box"], row["index"]))
+                row["cid"], row["capture_id"] = card.cid, card.capture_id
+            run.write_identifications(payload)
+        return run
+
+    def edit(run, key, **fields):
+        payload = run.read_identifications()
+        payload["cards"][key].update(fields)
+        run.write_identifications(payload)
+
+    def rows():
+        return pipeline_routes.do_pipeline_worklist([])["unreachable"]["unjoined"]
+
+    def listed():
+        return {row["run"]: row["cards"] for row in rows()}
+
+    with isolated_home():
+        unmatched([one, two])
+        seam_run(checks, [one, two])
+        checks.equal(listed(), {}, "UNJOINED: a run whose every card a later run matched is not listed")
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        checks.equal(listed(), {}, "UNJOINED: nor is it listed once one of those cards is sold")
+
+    with isolated_home():
+        old = unmatched([one, two, three])
+        checks.equal(listed(), {old.name: 3}, "UNJOINED, control: three cards no run matched are counted")
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        checks.equal(listed(), {old.name: 2}, "UNJOINED: a sold card is not counted")
+        capture_server.do_retire(3, 2, {"cid": cid_at(3, 2), "reason": "damaged"})
+        checks.equal(listed(), {old.name: 1}, "UNJOINED: a retired card is not counted")
+
+    with isolated_home():
+        old = unmatched([one, two, three])
+        edit(old, "3/2", status="failed", identification=None, error="no answer")
+        edit(old, "3/3", status="empty_slot", identification=None, error="the slot holds no card")
+        checks.equal(listed(), {old.name: 1}, "UNJOINED: an error row and an empty-slot row are not counted")
+        edit(old, "3/1", status="failed", identification=None, error="no answer")
+        checks.equal(listed(), {}, "UNJOINED: a run of error rows alone is not listed")
+
+    with isolated_home():
+        unmatched([one])
+        unmatched([one])
+        checks.equal(
+            sorted(listed().values()), [1],
+            "UNJOINED: a card two unmatched runs hold is counted once, and one run is listed for it",
+        )
+
+    with isolated_home():
+        old = unmatched([one, two], legacy=True)
+        checks.equal(listed(), {old.name: 2}, "UNJOINED, control: a row with no `cid` counts its own photograph")
+        other = "0" * 64
+        edit(old, "3/2", photo=f"captures/cards/{other}.jpg", photo_sha256=other)
+        checks.equal(
+            listed(), {old.name: 1},
+            "UNJOINED: a row with no `cid` whose place now holds another photograph is not counted",
+        )
+
+    with isolated_home():
+        old = unmatched([one])
+        capture_server.do_move_cards(3, {"cid": [cid_at(3, 1)], "to_box": 7, **back_of(7), "indices": [1]})
+        checks.equal(listed(), {old.name: 1}, "UNJOINED, control: a card moved and never matched is still counted")
+        seam_run(checks, [(7, 1, "Articuno", "161", None)])
+        checks.equal(listed(), {}, "UNJOINED: a card matched where it was moved to is not counted")
+
+    with isolated_home():
+        unmatched([one])
+        capture_server.do_delete_card(3, 1, cid_at(3, 1))
+        capture_server.do_capture(capture_payload(3))
+        checks.equal(
+            (Store().read().inventory.cards.get("3/1") is not None, listed()), (True, {}),
+            "UNJOINED: another card at a deleted card's place is not counted under the old row",
+        )
+
+    with isolated_home():
+        stopped = unmatched([one])
+        plain = unmatched([two])
+        pipeline_routes._write_match(
+            stopped.directory,
+            {
+                "at": "2026-08-24T18:00:00+00:00",
+                "problem": {"code": "tcg_session_expired", "message": "sign in again", "step": "fetch"},
+            },
+        )
+        checks.equal(
+            {row["run"]: (row.get("match_problem") or {}).get("code") for row in rows()},
+            {stopped.name: "tcg_session_expired", plain.name: None},
+            "UNJOINED: a listed run carries why its last match stopped, and only a run that has a stop",
+        )
+
+
 def check_unsent_copies_worklist(checks: Checks) -> None:
     """`GET /pipeline/pricing` counts every copy TCGplayer does not hold, against the live
     store, and keeps a run open for as long as it holds one (D156).
@@ -7451,6 +7556,7 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
 
 
 CHECKS = (
+    check_unjoined_count_is_only_missing_cards,
     check_a_lost_prices_file_releases_no_held_card,
     check_a_send_stopped_by_a_changed_game_names_the_card,
     check_prices_from_today_names_another_refresh,
