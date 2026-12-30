@@ -1649,6 +1649,69 @@ body.sheet-open { overflow: hidden; }
 .bar .brow:has(.keybad) .send { margin-inline-start: auto; }
 .bar .st .keybad { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
 .rs-lead.whole { white-space: pre-line; overflow-wrap: anywhere; }
+/* ---------- Files on an ask (docs/design/page-ask-files-notes.md) ---------- */
+/* The attach press starts the button row, which never gives way, so it is in reach at every size. The hint takes the line above at every width.
+   Where uploads are unavailable the press is absent and the row keeps today's shape. */
+.asksheet .askrow:has(> .attach) { grid-template-columns: 44px minmax(0, 1fr) auto auto; gap: 4px 12px; }
+/* A block, so the hint reads as one run of words, not as two columns. */
+.asksheet .askrow:has(> .attach) > .askhint { grid-column: 1 / -1; grid-row: 1; display: block; align-content: center; }
+.asksheet .askrow:has(> .attach) > .attach { grid-column: 1; grid-row: 2; }
+.asksheet .askrow:has(> .attach) > .btn.askadd { grid-column: 3; grid-row: 2; }
+.asksheet .askrow:has(> .attach) > .btn.askgo { grid-column: 4; grid-row: 2; }
+.asksheet .askrow:has(> .attach) > .slot { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
+.asksheet .askrow:has(> .attach) > .btn { min-height: 48px; }
+.btn.attach { width: 44px; min-height: 44px; padding: 0; justify-content: center; flex: none; }
+/* A phone: the three presses keep one line. In a wide font Add to list wraps inside its own box, so nothing runs off. */
+@media (max-width: 520px) {
+  .asksheet .askrow:has(> .attach) { grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 8px; }
+  .asksheet .askrow:has(> .attach) > .btn.askadd { grid-column: 2; justify-self: end; max-width: 100%; white-space: normal; padding: 0 8px; line-height: 1.3; }
+  .asksheet .askrow:has(> .attach) > .btn.askgo { grid-column: 3; padding-inline: 8px; }
+}
+@media (max-height: 500px), (max-height: 600px) and (max-width: 520px) { .asksheet .askrow:has(> .attach) > .askhint { min-height: 0; } }
+/* The files of an ask. One in good order is a compact item, 46px high. One that is not in takes the whole line, with its reason. */
+.files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.fi { position: relative; display: flex; align-items: center; min-width: 0; max-width: 100%; min-height: 46px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.fi > img { flex: none; width: 44px; height: 44px; object-fit: cover; object-position: top; display: block; background: var(--chip); }
+.fi > .fw { flex: 1 1 auto; min-width: 0; padding: 2px 12px; display: grid; font-size: 14px; line-height: 20px; }
+.fi > .fw:not(:last-child) { padding-inline-end: 0; }
+.fi .fn { min-width: 0; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.fi .fs { color: var(--muted); font-size: 13px; }
+.fi > .btn { flex: none; min-height: 44px; }
+.fi > .fx { width: 44px; padding: 0; justify-content: center; }
+/* On its way: the page's dashed edge for "not yet", and a bar along the foot. The hint says the words once for all of them. */
+.fi.up { border-style: dashed; border-color: var(--faint); }
+.fi.up > img { opacity: .5; }
+.fi > .upbar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--chip); }
+.fi > .upbar > i { display: block; height: 100%; background: var(--acc); }
+.fi.bad { flex: 1 1 100%; border-color: var(--due); }
+.fi.bad > .fw { padding-block: 4px; }
+.fi.bad .fn { max-width: none; }
+.fi.bad > .btn.alt { margin-inline-start: 8px; padding-inline: 12px; }
+/* A narrow phone gives the picture's room to the reason. The name still says which file. */
+@media (max-width: 380px) { .fi.bad > img { display: none; } }
+.fi.bad .fs { color: var(--due); font-weight: 600; font-size: 14px; }
+@media (forced-colors: active) { .fi > .upbar > i { background: Highlight; } }
+/* A drag over the sheet: the box takes the edge, and the hint says what a drop does. */
+.asksheet.dropping .askfields textarea { border-style: dashed; border-color: var(--acc); background: var(--acc-soft); }
+/* An ask in the list: its files sit under its words, above its presses on a phone. */
+.stack > li > .files { grid-column: 2 / -1; padding-block-end: 4px; }
+.stack > li > .sacts { grid-column: 3; grid-row: 1; }
+.stack > li.nowords > .files { grid-column: 2; grid-row: 1; padding-block: 0; }
+/* A file that is not in takes a row of its own, so its reason has the list's width and stays clear of Edit and Remove. */
+.stack > li.nowords > .files:has(> .fi.bad) { grid-column: 2 / -1; grid-row: auto; }
+@media (max-width: 520px) { .stack > li > .sacts { grid-column: 2; grid-row: auto; } }
+/* A sent ask: the whole picture at one height, or the file's name as a link. */
+.afiles { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.afiles > li { min-width: 0; max-width: 100%; }
+.afiles .apic { display: block; min-width: 44px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--chip); }
+.afiles .apic img { display: block; height: 96px; width: auto; max-width: 100%; min-width: 44px; object-fit: contain; }
+.afiles .afile { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 44px; max-width: 100%; overflow-wrap: anywhere; font-weight: 600; text-decoration: none; }
+.afiles .afile > .an { text-decoration: underline; }
+.afiles .afile .fs { color: var(--muted); font-size: 14px; font-weight: 400; }
+/* A folded line is one press, so its files are shown, not linked. The open card links them. */
+.frow .ffiles { grid-column: 2; grid-row: 3; display: flex; align-items: center; gap: 4px 8px; min-width: 0; overflow: hidden; font-size: 14px; color: var(--muted); }
+.frow .ffiles img { flex: none; width: 32px; height: 32px; border-radius: 6px; object-fit: cover; object-position: top; border: 1px solid var(--line); }
+.frow .ffiles span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 
 <header class="hdr"><div class="in">
@@ -1695,6 +1758,7 @@ body.sheet-open { overflow: hidden; }
         <label><input type="radio" name="askabout" id="askAboutNone">Nothing in particular</label></fieldset>
       <label for="askText">Your ask</label>
       <textarea id="askText" rows="3" aria-describedby="askHint"></textarea>
+      <ul class="files" id="askFiles" aria-label="Files" hidden></ul>
       </div>
       <div class="askrow"><p class="askhint" id="askHint" aria-live="polite"></p><span class="slot" id="askSlot"></span>
         <button class="btn alt askadd" type="button" id="askAdd" disabled>Add to list</button>
@@ -4163,12 +4227,19 @@ function unsentWords(r) {
 }
 // The item number a thread is about: a later ask in the thread may carry no `about`.
 const threadAbout = (t) => (askMembers(t).find((a) => Number.isFinite(a.about)) || {}).about;
+// The cards a session posted to answer a thread: each names one of its ask ids in `ref`.
+const cardsOf = (t) => {
+  const ids = new Set(askMembers(t).map((a) => a.id));
+  return feed.all.filter((i) => (String(i.ref || "").match(/ask-[\w-]+/g) || []).some((id) => ids.has(id)));
+};
 // The last time he replied or answered on a row's question. An item's question holds its saved or filed answer with the messages, and each thread
-// about it. An ask's holds its thread, and the question of the item it is about, open or closed.
+// about it. An ask's holds its thread, and the question of each item it is about or became a card for, open or closed.
 function actedAt(r) {
-  const n = r.it ? r.it.n : threadAbout(r.t), it = r.it || (n == null ? null : feed.all.find((i) => i.n === n));
-  const said = it ? [state.answers[it.id], lastOf(it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]) : [];
-  const asked = n != null && askKnown() ? askThreads().filter((t) => threadAbout(t) === n).flatMap(askMembers) : [];
+  const about = r.it ? r.it.n : threadAbout(r.t);
+  const its = r.it ? [r.it] : [feed.all.find((i) => i.n === about), ...cardsOf(r.t)].filter(Boolean);
+  const ns = new Set([about, ...its.map((i) => i.n)].filter((n) => n != null));
+  const said = its.flatMap((it) => [state.answers[it.id], lastOf(it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]));
+  const asked = ns.size && askKnown() ? askThreads().filter((t) => ns.has(threadAbout(t))).flatMap(askMembers) : [];
   return Math.max(0, ...[...(r.it ? [] : askMembers(r.t)), ...said, ...asked].map((a) => Date.parse(a.at)).filter(Number.isFinite));
 }
 // True while the row's own ask is being saved or can be undone: its receipt and Undo are drawn in the row.
@@ -4315,14 +4386,14 @@ function replyRow(r, named) {
   return h("li", { class: "rs-row" + (r.unread ? "" : " read") },
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
       h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
-      h("span", { class: "rs-what" }, h("span", { class: "rs-t" }, h("span", { class: "rs-no" }, it ? "No. " + it.n : "Your ask"), it ? it.title : t.text),
+      h("span", { class: "rs-what" }, h("span", { class: "rs-t" }, h("span", { class: "rs-no" }, it ? "No. " + it.n : "Your ask"), it ? it.title : askName(t)),
         h("span", { class: "rs-lead" + (noSends() && unsent ? " whole" : "") }, unsent ? h("span", { class: "uns" }, h("b", {}, "Not sent:"), " " + unsent)
           : [named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply)])),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
       pick ? h("p", { class: "rs-you" }, pick) : null,
       it ? (words.last ? h("p", { class: "rs-you" }, wroteWho(words.last.at, words.who), words.last.text) : null)
-        : h("p", { class: "rs-you" }, h("span", { class: "rs-who" }, "You asked" + (fmt(l.at) ? ", " + fmt(l.at) : "")), l.text),
+        : h("p", { class: "rs-you" }, h("span", { class: "rs-who" }, "You asked" + (fmt(l.at) ? ", " + fmt(l.at) : "")), askName(l)),
       h("p", { class: "rs-reply" }, h("span", { class: "rs-who" }, by + (r.at ? ", " + fmt(it ? it.replied : l.answered) : "")), reply),
       ...pending.map((m) => wroteEl(m.text, m.at, moved() ? "" : !it || m.about != null ? "read it" : words.waiting ? "reply" : "")),
       h("div", { class: "rs-line", "data-end": "@" + key, "data-uid": "rsundo-" + key }),
@@ -5073,11 +5144,11 @@ $("send").addEventListener("click", () => (keyState.refused ? openKeyForm() : se
 const ASK_MAX = 4000, ASK_NOTICE = 500, ASK_NEW_MS = 864e5;
 // sent: the batch the Undo covers. line: what the line under the buttons says in place of it (undone, allfail, undofail).
 // Each has `where`: "box" for the Ask box, or the id of the thread's root ask when a reply was sent from there. busyAt is the same for a send under way.
-// stack: the asks not sent yet, each { k, text, edit?, editErr?, gone?, state?, err? }. copyBox: words a refused clipboard leaves to select.
+// stack: the asks not sent yet, each { k, text, files?, edit?, editErr?, gone?, state?, err? }. copyBox: words a refused clipboard leaves to select.
 // rep: the reply box of each thread by its root ask id, { open, text, err, note }.
 // gone: this visit's read mark or Mark unread by root ask id, { kind: "dismiss"|"restore", state: "busy"|"done"|"fail", code, back }.
 // hid: the root ids read at load, read once. They are off the page. about: the item number the sheet offers, or null.
-const askState = { map: null, bad: false, sent: null, line: null, note: "", copyBox: "", keepFail: false, busy: false, busyN: 0, busyAt: "box", stack: [], focus: null, open: {}, rep: {}, gone: {}, hid: null, pressed: new Map(), back: {}, about: null };
+const askState = { map: null, bad: false, sent: null, line: null, note: "", copyBox: "", keepFail: false, busy: false, busyN: 0, busyAt: "box", files: [], drop: false, stack: [], focus: null, open: {}, rep: {}, gone: {}, hid: null, pressed: new Map(), back: {}, about: null };
 let askTimer, askStamp = 0, askRowN = 0;
 // Ids made in one batch rise in the order made: askAll breaks the tie of a shared `at` by id, so the last-typed ask sorts on top.
 const askId = () => { askStamp = Math.max(Date.now(), askStamp + 1); return "ask-" + askStamp.toString(36) + Math.random().toString(36).slice(2, 4).padEnd(2, "0"); };
@@ -5166,13 +5237,48 @@ document.addEventListener("visibilitychange", () => { const hiding = document.hi
 window.addEventListener("pagehide", (e) => { if (!document.hidden) markAsksSeen(); if (e.persisted) tabWasHidden = false; });
 // A restore from the back-forward cache may send no visibilitychange, so the page reads its visibility again.
 window.addEventListener("pageshow", () => { tabWasHidden = document.hidden; });
-const saveAskDraft = () => { try { const v = $("askText").value; if (v) localStorage.setItem(hereKey("waiting.askDraft"), v); else localStorage.removeItem(hereKey("waiting.askDraft")); } catch (e) {} };
+/* ---------- Files on an ask ---------- */
+// A file not sent is { k, id?, name, type, size, st, why?, url?, blob? }: k is its key on this page, id its stored asset.
+// st: "up", "ok", "fail" (holds Send), or "type" and "big" (refused: a note that joins no ask and holds no Send).
+const FILE_MAX = 32 * 1024 * 1024;
+const FILE_KINDS = [["image", /^image\//, /\.(png|jpe?g|gif|webp|heic|avif)$/i], ["PDF", /^application\/pdf$/, /\.pdf$/i], ["video", /^video\//, /\.(mp4|mov|webm|m4v)$/i],
+  ["file", /^(text\/(csv|markdown|plain)|application\/json)$/, /\.(csv|md|markdown|json|txt)$/i]];
+const FILE_ACCEPT = "image/*,video/*,application/pdf,.csv,.md,.markdown,.json,.txt";
+// A browser can give these no type, or one with parameters, so the upload takes the bare type by the name.
+const TYPE_BY_EXT = { csv: "text/csv", md: "text/markdown", markdown: "text/markdown", json: "application/json", txt: "text/plain" };
+let fileN = 0, assets = null;
+const fileKey = () => "f" + ++fileN;
+const fileExt = (f) => (/\.([a-z0-9]+)$/i.exec(f.name) || ["", "file"])[1];
+const fileType = (f) => TYPE_BY_EXT[fileExt(f).toLowerCase()] || String(f.type || "").split(";")[0];
+const fileKind = (f) => (FILE_KINDS.find(([, t, n]) => t.test(f.type || "") || n.test(f.name || "")) || [""])[0];
+const fileSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+const fileUrl = (id) => "/_blob/" + encodeURIComponent(id);
+const taken = (fs) => (fs || []).filter((f) => f.st !== "type" && f.st !== "big");
+const unready = (f) => f.st === "up" || f.st === "fail";
+// The name of an ask with no words, for the record: its files' names.
+const attached = (fs) => (taken(fs).length ? ("Attached: " + taken(fs).map((f) => f.name).join(", ")).slice(0, ASK_MAX) : "");
+// The same, short, for a line that only has to say which ask: "2 images, 1 PDF".
+function filesWords(fs) {
+  const n = new Map(); taken(fs).forEach((f) => { const k = fileKind(f) || "file"; n.set(k, (n.get(k) || 0) + 1); });
+  return [...n].map(([k, c]) => c + " " + k + (c > 1 ? "s" : "")).join(", ");
+}
+const fileRecord = ({ id, name, type, size }) => ({ id, name, type, size });
+// What a reload keeps. A file not uploaded has no id, and after a load nothing to upload, so it reads as failed.
+const keptFiles = (fs) => taken(fs).map((f) => (f.st === "ok" ? fileRecord(f) : { name: f.name, type: f.type, size: f.size }));
+const loadFiles = (x) => (Array.isArray(x) ? x : []).filter((f) => f && typeof f.name === "string").map((f) => (typeof f.id === "string"
+  ? { ...fileRecord(f), k: fileKey(), st: "ok", url: fileUrl(f.id) }
+  : { name: f.name, type: f.type, size: f.size, k: fileKey(), st: "fail", why: "the page was reloaded" }));
+const saveAskDraft = () => {
+  try { const v = $("askText").value; if (v) localStorage.setItem(hereKey("waiting.askDraft"), v); else localStorage.removeItem(hereKey("waiting.askDraft")); } catch (e) {}
+  try { const fs = keptFiles(askState.files); if (fs.length) localStorage.setItem(hereKey("waiting.askFiles"), JSON.stringify(fs)); else localStorage.removeItem(hereKey("waiting.askFiles")); } catch (e) {}
+};
 try { $("askText").value = localStorage.getItem(hereKey("waiting.askDraft")) || ""; } catch (e) {}
+try { askState.files = loadFiles(JSON.parse(localStorage.getItem(hereKey("waiting.askFiles")) || "[]")); } catch (e) {}
 // The stack is kept beside the draft, so a reload shows it again. An ask already written to the store is not kept. An edit left open keeps its words.
 // A browser that refuses the write sets keepFail while the list has rows, and the hint says so: the list would not come back after a reload.
 // An empty list has nothing to lose, so keepFail clears with it.
 const saveAskStack = () => {
-  const t = askState.stack.filter((r) => !r.gone && r.state !== "saved").map((r) => (r.edit != null || r.about ? { text: r.text, ...(r.edit != null ? { edit: r.edit } : {}), ...(r.about ? { about: r.about } : {}) } : r.text));
+  const t = askState.stack.filter((r) => !r.gone && r.state !== "saved").map((r) => { const fs = keptFiles(r.files); return r.edit != null || r.about || fs.length ? { text: r.text, ...(r.edit != null ? { edit: r.edit } : {}), ...(r.about ? { about: r.about } : {}), ...(fs.length ? { files: fs } : {}) } : r.text; });
   try {
     if (t.length) localStorage.setItem(hereKey("waiting.askStack"), JSON.stringify(t)); else localStorage.removeItem(hereKey("waiting.askStack"));
     askState.keepFail = false;
@@ -5180,8 +5286,8 @@ const saveAskStack = () => {
 };
 try {
   const t = JSON.parse(localStorage.getItem(hereKey("waiting.askStack")) || "[]");
-  if (Array.isArray(t)) askState.stack = t.map((x) => (typeof x === "string" ? { text: x } : x && typeof x.text === "string" ? { text: x.text, edit: typeof x.edit === "string" ? x.edit : null, about: Number.isFinite(x.about) ? x.about : null } : null))
-    .filter((x) => x && x.text.trim()).map((x) => { const r = { k: ++askRowN, text: x.text }; if (x.edit != null) r.edit = x.edit; if (x.about) r.about = x.about; return r; });
+  if (Array.isArray(t)) askState.stack = t.map((x) => (typeof x === "string" ? { text: x } : x && typeof x.text === "string" ? { text: x.text, edit: typeof x.edit === "string" ? x.edit : null, about: Number.isFinite(x.about) ? x.about : null, files: loadFiles(x.files) } : null))
+    .filter((x) => x && (x.text.trim() || (x.files || []).length)).map((x) => { const r = { k: ++askRowN, text: x.text, files: x.files || [] }; if (x.edit != null) r.edit = x.edit; if (x.about) r.about = x.about; return r; });
 } catch (e) {}
 
 function askRailRow() {
@@ -5275,8 +5381,10 @@ async function copyReply(form) {
 function renderAskForm() {
   const s = askState, typed = $("askText").value.trim(), hint = $("askHint"), slot = $("askSlot");
   let cls = "askhint", kids, live = "polite", slotKids = [];
-  const { counting, holding } = askHold(), rows = stackLive().filter((r) => !r.state), failed = rows.filter((r) => r.err).length;
-  const n = rows.length + (typed ? 1 : 0), over = typed.length > ASK_MAX;
+  const { counting, holding } = askHold(), rows = stackLive().filter((r) => !r.state && hasAsk(r)), failed = rows.filter((r) => r.err).length;
+  const inBox = !!typed || taken(s.files).length > 0, waitsOn = [...s.files, ...stackLive().flatMap((r) => r.files || [])];
+  const ups = waitsOn.filter((f) => f.st === "up").length, lost = waitsOn.filter((f) => f.st === "fail").length;
+  const n = rows.length + (inBox ? 1 : 0), over = typed.length > ASK_MAX;
   const words = (t) => [h("span", {}, t, h("span", { class: "kbd" }, " Ctrl+Enter sends."))];
   if (keyState.refused) kids = ["Paste a new key to send. Your words stay here."];
   else if (state.markHeld && markUnread()) kids = [MARK_UNREAD];
@@ -5284,24 +5392,31 @@ function renderAskForm() {
   else if (state.db === false) { cls += " bad"; kids = ["This view cannot reach the page's store, so an ask cannot be saved here. Copy it and paste it in chat."]; }
   else if (over) { cls += " bad"; kids = ["Your ask is " + typed.length + " characters. The limit is " + ASK_MAX + ". Shorten it, then send. Nothing was cut."]; }
   else if (s.keepFail) { cls += " bad"; kids = ["This browser would not keep your list, so a reload would lose it. Send it, or copy it and paste it in chat."]; }
-  // Add to list is on only with words in the box, so its clause is said only then.
+  else if (s.drop) kids = ["Drop the files to attach them."];
+  // A file lost to a reload has no bytes left, so its only press is the cross.
+  else if (lost) { cls += " bad"; kids = [waitsOn.some((f) => f.st === "fail" && f.blob) ? (lost === 1 ? "Try the upload again or remove it, then send." : "Try the uploads again or remove them, then send.")
+    : (lost === 1 ? "Remove the file that was not uploaded, then send." : "Remove the files that were not uploaded, then send.")]; }
+  else if (ups) kids = ["Send waits for " + (ups === 1 ? "1 file" : ups + " files") + " to upload."];
+  // Add to list is on only with something in the box, so its clause is said only then.
   // Past the window, Send waits for Undo's deletes, not for a count.
-  else if (holding) { const when = counting ? "when the Undo count ends." : "when Undo is done."; kids = words((failed ? "Send ask tries " + (failed === 1 ? "the one" : "the " + failed) + " not saved again " + when : "Send turns on " + when) + (typed ? " Add to list stays on." : "")); }
+  else if (holding) { const when = counting ? "when the Undo count ends." : "when Undo is done."; kids = words((failed ? "Send ask tries " + (failed === 1 ? "the one" : "the " + failed) + " not saved again " + when : "Send turns on " + when) + (inBox ? " Add to list stays on." : "")); }
   else if (failed) kids = words("Send ask tries " + (failed === 1 ? "the one" : "the " + failed) + " not saved again.");
-  else if (rows.length && typed) kids = words("Send takes the " + rows.length + " in the list and the one in the box.");
+  else if (rows.length && inBox) kids = words("Send takes the " + rows.length + " in the list and the one in the box.");
   else if (rows.length) kids = words(rows.length === 1 ? "Add more, or send it." : "Add more, or send them together.");
-  else kids = [...(typed ? [] : [h("span", {}, "Type your ask first."), " "]), ...words("Asks go to " + askWriter() + ", which answers here or passes them on.")];
+  else if (inBox && !typed) kids = words("Words are optional with a file.");
+  else kids = [...(typed ? [] : [h("span", {}, $("askAttach") ? "Type or attach first." : "Type your ask first."), " "]), ...words("Asks go to " + askWriter() + ", which answers here or passes them on.")];
   // The hint is rewritten only when its words change, so the live region announces once and not at each tick of the Undo count.
   const sig = cls + "|" + live + "|" + kids.map((k) => (k && k.nodeType ? k.textContent : k)).join("");
   if (hint.dataset.sig !== sig) { hint.dataset.sig = sig; hint.className = cls; hint.setAttribute("aria-live", live); hint.replaceChildren(...kids); }
   if (state.db === false || (s.line && s.line.kind === "allfail") || (s.keepFail && stackLive().length)) slotKids = [$("askCopy") || h("button", { class: "btn alt", type: "button", id: "askCopy", onclick: () => copyAsk() }, "Copy ask")];
   // A button already there stays, so a press that is under way is not lost to a repaint each second.
   if (slotKids.length !== slot.children.length || slotKids[0] !== slot.firstElementChild) slot.replaceChildren(...slotKids);
-  $("askAdd").disabled = state.db === false || !typed || over;
+  $("askAdd").disabled = state.db === false || !inBox || over;
   // The two ways into the sheet, its Send and the words that invite an ask. A sheet open when sends stop is shut, and its words show in the Ask area.
   for (const el of document.querySelectorAll(SENDS_STATIC)) el.hidden = noSends();
   if (noSends() && !$("askSheet").hidden) closeSheet();
-  $("askSend").disabled = !state.db || !!keyState.refused || s.busy || holding || !n || over;
+  $("askSend").disabled = !state.db || !!keyState.refused || s.busy || holding || !n || over || ups > 0 || lost > 0;
+  renderFiles();
   const lbl = $("askSendLbl"), want = n > 1 ? "Send " + n + " asks" : "Send ask";
   if (lbl.textContent !== want) lbl.textContent = want;
   syncReplyForms();
@@ -5377,22 +5492,163 @@ const showTray = () => {
   // once the frame has settled its size. The list's own scroll event, which sets sentPinned in that same frame, comes before this callback.
   if (was && !$("askRcpt").hidden) requestAnimationFrame(() => { const sc = $("sentIn"), newest = sc.lastElementChild; if (newest && !$("sent").hidden && !$("askRcpt").hidden) { landSent(newest); sentPinned = atBottom(sc); updateEarlier(true); } });
 };
+const repaintFiles = () => { saveAskDraft(); saveAskStack(); renderAskForm(); renderStack(); };
+// A file taken off before it is sent leaves no asset behind. One still uploading is deleted when its upload ends.
+// A sent ask's file is never deleted: a reloaded row or a stale draft can still hold its id. Before the asks are read, nothing is deleted.
+const sentNames = (id) => Object.values(askState.map).some((a) => Array.isArray(a.files) && a.files.some((f) => f && f.id === id));
+const deleteAsset = (id) => { if (assets && askState.map && !sentNames(id)) Promise.resolve(assets.delete(id)).catch(() => {}); };
+const discardFile = (f) => { f.off = true; if (f.id) deleteAsset(f.id); };
+// Whether a row has anything to send: a refused file is only a note.
+const hasAsk = (r) => !!r.text || taken(r.files).length > 0;
+// A removed ask leaves the list for good at the next Add or Send, and its files with it. So does a row whose only files were refused.
+function purgeGone() {
+  askState.stack.filter((r) => r.gone).forEach((r) => (r.files || []).forEach(discardFile));
+  askState.stack = askState.stack.filter((r) => !r.gone && (r.edit != null || hasAsk(r)));
+}
+async function startUpload(f) {
+  f.st = "up"; delete f.why; repaintFiles();
+  try {
+    const a = await assets.upload(f.blob, { type: f.type });
+    if (f.off) return deleteAsset(a.id);
+    f.id = a.id; f.st = "ok";
+  } catch (e) {
+    const code = (e && e.code) || "error";
+    if (code === "too_large") f.st = "big";
+    else if (code === "unsupported_type") f.st = "type";
+    else { f.st = "fail"; f.why = code === "quota_or_state" ? "the page cannot take more files now" : "the upload failed (" + code + ")"; }
+  }
+  if (f.off) return;
+  repaintFiles();
+  // An end changes a file's height, so the view is set again while a file of this ask is not in.
+  const own = [askState, ...askState.stack].find((o) => (o.files || []).includes(f));
+  if (!own) return;
+  const bad = f.st !== "ok" ? f : own.files.find((x) => x.st === "fail");
+  if (bad) showFile(own.files[own.files.length - 1], bad);
+}
+// own: the ask the files join, askState for the box or a list row.
+function addFiles(list, own) {
+  const nu = [...list].map((x) => {
+    const name = x.name || "Pasted image.png", f = { k: fileKey(), name, type: fileType({ name, type: x.type }), size: x.size, blob: x };
+    f.st = !fileKind(f) ? "type" : f.size > FILE_MAX ? "big" : "up";
+    if (fileKind(f) === "image" && f.st === "up") f.url = URL.createObjectURL(x);
+    return f;
+  });
+  if (!nu.length) return;
+  (own.files = own.files || []).push(...nu);
+  nu.filter((f) => f.st === "up").forEach(startUpload); repaintFiles(); showFile(nu[nu.length - 1]);
+}
+const fileWhy = (f) => f.st === "type" ? "Not added. Use an image, PDF, video, CSV, Markdown, JSON or text file."
+  : f.st === "big" ? "Not added: " + fileSize(f.size) + ". The limit is " + fileSize(FILE_MAX) + "." : f.st === "fail" ? "Not uploaded: " + f.why + "." : "";
+// One file of an ask not sent. rm: whether it can be taken off here; a file that is not in always can.
+function fileItem(f, own, rm) {
+  const why = fileWhy(f), pic = f.url && fileKind(f) === "image" && f.st !== "type" && f.st !== "big";
+  return h("li", { class: "fi" + (f.st === "up" ? " up" : "") + (why ? " bad" : ""), "data-f": f.k },
+    pic ? h("img", { src: f.url, alt: why ? "" : f.name, title: f.name }) : null,
+    pic && !why ? null : h("span", { class: "fw" }, h("span", { class: "fn", title: f.name }, f.name), h("span", { class: "fs", role: why ? "alert" : null }, why || fileExt(f).toUpperCase() + ", " + fileSize(f.size))),
+    f.st === "fail" && f.blob && assets ? h("button", { class: "btn alt", type: "button", "aria-label": "Try " + f.name + " again", onclick: () => startUpload(f) }, "Try again") : null,
+    rm || why ? h("button", { class: "btn quiet fx", type: "button", "data-sk": own.k || null, "data-act": own.k ? "fx-" + f.k : null, "aria-label": (f.st === "type" || f.st === "big" ? "Clear the note about " : "Remove ") + f.name, onclick: () => dropFile(f, own) }, h("span", { "aria-hidden": "true" }, "\u2715")) : null,
+    // The upload call reports no progress, so the bar is full width and still.
+    f.st === "up" ? h("span", { class: "upbar", role: "progressbar", "aria-label": "Uploading " + f.name }, h("i", {})) : null);
+}
+// The box's files, under the box. A change repaints only this list.
+function renderFiles() {
+  const ul = $("askFiles"), fs = askState.files, sig = JSON.stringify(fs.map((f) => [f.k, f.st]));
+  if (ul.dataset.sig === sig) return;
+  ul.dataset.sig = sig; ul.hidden = !fs.length;
+  const held = ul.contains(document.activeElement) && document.activeElement.closest("li").dataset.f;
+  ul.replaceChildren(...fs.map((f) => fileItem(f, askState, true)));
+  const back = held && ul.querySelector('[data-f="' + held + '"] .fx'); if (back) back.focus({ preventScroll: true });
+  if (!$("askSheet").hidden) fitSheet();
+}
+// The files of a row in the list, and in edit its own attach press after them.
+const rowFiles = (r, edit) => { const fs = r.files || [], add = edit && assets; return fs.length || add ? [h("ul", { class: "files", "aria-label": "Files" }, fs.map((f) => fileItem(f, r, edit)), add ? h("li", {}, attachBtn(null, "Attach files to this ask", r)) : null)] : []; };
+// A row's words, then its files. A row with no words shows its files in their place.
+const rowBody = (r) => [...(r.text ? [h("p", { class: "stext" }, r.text)] : []), ...rowFiles(r, false)];
+// Focus goes to the next file's press, else to the one before, else to the attach press.
+function dropFile(f, own) {
+  const i = own.files.indexOf(f); own.files = own.files.filter((x) => x !== f); discardFile(f);
+  // A listed ask with no words and no file left is no ask. One open for edit stays, for its words.
+  if (own !== askState && own.edit == null && !own.text && !own.files.length) askState.stack = askState.stack.filter((r) => r !== own);
+  repaintFiles();
+  const next = own.files[i] || own.files[i - 1], at = next && document.querySelector('[data-f="' + next.k + '"] .fx');
+  (at || (own === askState ? $("askAttach") : document.querySelector('[data-at="' + own.k + '"]')) || $("askText")).focus({ preventScroll: true });
+}
+// The newest file comes into view, by the least move, in whichever part scrolls. A file that is not in, given as bad, stays in view with it where
+// both fit, else it alone. One taller than the room is centred, so its presses show whole.
+function showFile(f, bad) {
+  const find = (x) => x && document.querySelector('[data-f="' + x.k + '"]');
+  const el = find(f); if (!el || $("askSheet").hidden) return;
+  const tight = $("askSheet").classList.contains("tight"), sc = tight ? $("askForm") : el.closest(".stack") || $("askFields");
+  const top = sc.getBoundingClientRect().top, foot = sheetFoot(sc, tight), e = el.getBoundingClientRect(), b = find(bad)?.getBoundingClientRect();
+  let lo = e.top, hi = e.bottom;
+  if (b) [lo, hi] = Math.max(hi, b.bottom) - Math.min(lo, b.top) <= foot - top ? [Math.min(lo, b.top), Math.max(hi, b.bottom)] : [b.top, b.bottom];
+  sc.scrollTop += hi - lo > foot - top ? Math.round((lo + hi - top - foot) / 2) : hi > foot ? Math.ceil(hi - foot) : Math.min(0, Math.floor(lo - top));
+}
+const clipIcon = () => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", "20"); s.setAttribute("height", "20"); s.setAttribute("viewBox", "0 0 20 20"); s.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  for (const [k, v] of Object.entries({ d: "M15.8 9.3l-6 6a3.6 3.6 0 0 1-5.1-5.1l6.4-6.4a2.4 2.4 0 0 1 3.4 3.4l-6.3 6.3a1.2 1.2 0 0 1-1.7-1.7l5.7-5.7", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" })) p.setAttribute(k, v);
+  s.append(p); return s;
+};
+let attachTo = askState;
+const attachBtn = (id, label, own) => h("button", { class: "btn alt attach", type: "button", id, "data-at": own.k || null, "data-sk": own.k || null, "data-act": own.k ? "attach" : null, "aria-label": label, title: "Attach files", onclick: () => { attachTo = own; $("askPick").click(); } }, clipIcon());
+// The attach press, the paste and the drop exist only where the page can upload.
+function mountAttach(a) {
+  assets = a;
+  const pick = h("input", { type: "file", id: "askPick", multiple: true, accept: FILE_ACCEPT, hidden: true, tabindex: "-1" });
+  pick.addEventListener("change", () => { addFiles(pick.files, attachTo); pick.value = ""; });
+  $("askForm").querySelector(".askrow").prepend(attachBtn("askAttach", "Attach files", askState), pick);
+  // A paste or a drop goes to the ask it lands on: a list ask open for edit, else the box. The whole sheet takes a drop, so a near miss does not open the file in the tab.
+  const ownOf = (t) => { const e = t && t.closest && t.closest("li"), ta = e && e.querySelector("textarea[data-sk]"); return (ta && askState.stack.find((r) => String(r.k) === ta.dataset.sk)) || askState; };
+  const sheet = $("askSheet"), over = (on) => { if (askState.drop === on) return; askState.drop = on; sheet.classList.toggle("dropping", on); renderAskForm(); };
+  sheet.addEventListener("paste", (e) => {
+    const fs = e.clipboardData && [...e.clipboardData.files]; if (!fs || !fs.length) return;
+    const own = ownOf(e.target);
+    // Text in the same paste is the browser's to put in the box. The files join after it, since their repaint can replace a list ask's box.
+    if (e.clipboardData.getData("text/plain")) setTimeout(() => addFiles(fs, own)); else { e.preventDefault(); addFiles(fs, own); }
+  });
+  sheet.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); over(true); } });
+  sheet.addEventListener("dragleave", (e) => { if (!sheet.contains(e.relatedTarget)) over(false); });
+  sheet.addEventListener("drop", (e) => { over(false); if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files, ownOf(e.target)); } });
+  renderAskForm(); renderStack();
+}
+// A sent ask's files, from its record. A picture that will not load falls back to its named link.
+const sentFiles = (a) => (Array.isArray(a.files) ? a.files : []).filter((f) => f && typeof f.id === "string" && typeof f.name === "string");
+// A sent ask's words. A record with no typed words holds its files' names, which the page does not draw: askName says it by kind.
+const askWords = (a) => { const fs = sentFiles(a); return fs.length && a.text === attached(fs) ? "" : a.text; };
+const askName = (a) => askWords(a) || filesWords(sentFiles(a));
+function askFiles(a) {
+  const files = sentFiles(a); if (!files.length) return null;
+  const link = (f) => h("a", { class: "afile", href: fileUrl(f.id), target: "_blank", rel: "noopener" }, h("span", { class: "an" }, f.name), h("span", { class: "fs" }, fileSize(f.size)), h("span", { class: "sr" }, ", opens in a new tab"));
+  return h("ul", { class: "afiles", "aria-label": "Files" }, files.map((f) => {
+    if (fileKind(f) !== "image") return h("li", {}, link(f));
+    const img = h("img", { src: fileUrl(f.id), alt: f.name }), li = h("li", {}, h("a", { class: "apic", href: fileUrl(f.id), target: "_blank", rel: "noopener", title: f.name }, img, h("span", { class: "sr" }, ", opens in a new tab")));
+    img.addEventListener("error", () => li.replaceChildren(link(f))); return li;
+  }));
+}
+// A folded line is one press, so its files are shown there, not linked. The open card links them.
+function foldFiles(a) {
+  const fs = sentFiles(a); if (!fs.length) return null;
+  const pics = fs.filter((f) => fileKind(f) === "image"), rest = fs.filter((f) => fileKind(f) !== "image");
+  return h("span", { class: "ffiles" }, pics.slice(0, 3).map((f) => h("img", { src: fileUrl(f.id), alt: f.name })), rest.length || pics.length > 3 ? h("span", {}, [pics.length > 3 ? "+" + (pics.length - 3) : "", ...rest.map((f) => f.name)].filter(Boolean).join(", ")) : null);
+}
 // One ask not sent yet: idle, in edit, removed, in flight, saved, or not saved.
 function stackRow(r, i) {
   const n = i + 1, k = String(r.k), s = askState;
   const btn = (act, label, cls, aria) => h("button", { class: "btn " + cls, type: "button", "data-sk": k, "data-act": act, "aria-label": aria, onclick: () => stackAct(r, act) }, label);
   const num = h("span", { class: "sn", "aria-hidden": "true" }, String(n));
   const edit = btn("edit", "Edit", "quiet", "Edit ask " + n), rm = btn("rm", "Remove", "quiet", "Remove ask " + n);
-  if (r.state === "saving") return h("li", {}, num, h("p", { class: "stext" }, r.text), h("span", { class: "sacts" }, h("span", { class: "sstate" }, "Saving…")));
-  if (r.state === "undoing") return h("li", {}, num, h("p", { class: "stext" }, r.text), h("span", { class: "sacts" }, h("span", { class: "sstate" }, "Taking back…")));
-  if (r.state === "saved") return h("li", {}, num, h("p", { class: "stext" }, r.text), h("span", { class: "sacts" }, h("span", { class: "sstate ok" }, glyph("done"), "Saved")));
-  if (r.gone) return h("li", { class: "gone" }, num, h("p", { class: "stext" }, "Removed: “" + r.text + "”"), h("span", { class: "sacts" }, btn("undo", "Undo remove", "alt")));
+  const bare = r.text ? "" : "nowords";
+  if (r.state === "saving") return h("li", { class: bare }, num, ...rowBody(r), h("span", { class: "sacts" }, h("span", { class: "sstate" }, "Saving…")));
+  if (r.state === "undoing") return h("li", { class: bare }, num, ...rowBody(r), h("span", { class: "sacts" }, h("span", { class: "sstate" }, "Taking back…")));
+  if (r.state === "saved") return h("li", { class: bare }, num, ...rowBody(r), h("span", { class: "sacts" }, h("span", { class: "sstate ok" }, glyph("done"), "Saved")));
+  if (r.gone) return h("li", { class: "gone" }, num, h("p", { class: "stext" }, "Removed: " + (r.text ? "“" + r.text + "”" : filesWords(r.files))), h("span", { class: "sacts" }, btn("undo", "Undo remove", "alt")));
   if (r.edit != null) {
     const ta = h("textarea", { rows: 2, "aria-label": "Ask " + n, "data-sk": k, "data-act": "text", oninput: (e) => { r.edit = e.target.value; saveAskStack(); } });
     ta.value = r.edit;
-    return h("li", {}, num, h("div", { class: "stext sedit" }, ta), h("span", { class: "sacts" }, btn("done", "Done", "alt"), rm), r.editErr ? h("p", { class: "serr", role: "alert" }, r.editErr) : null);
+    return h("li", {}, num, h("div", { class: "stext sedit" }, ta), ...rowFiles(r, true), h("span", { class: "sacts" }, btn("done", "Done", "alt"), rm), r.editErr ? h("p", { class: "serr", role: "alert" }, r.editErr) : null);
   }
-  return h("li", { class: r.err ? "failed" : "" }, num, h("p", { class: "stext" }, r.text),
+  return h("li", { class: [r.err ? "failed" : "", bare].filter(Boolean).join(" ") }, num, ...rowBody(r),
     h("span", { class: "sacts" }, r.err ? btn("copy", "Copy ask", "alt") : null, edit, rm),
     r.err ? h("p", { class: "serr", role: "alert" }, "Not saved (" + r.err + "). Your words are kept here.") : null);
 }
@@ -5443,7 +5699,7 @@ function revealAnswer(el) {
 }
 function renderStack() {
   const s = askState, box = $("askStack"), want = s.focus;
-  const sig = s.busy + "|" + s.copyBox + "|" + JSON.stringify(s.stack.map((r) => [r.k, r.text, r.edit != null, r.editErr, r.gone, r.state, r.err]));
+  const sig = s.busy + "|" + s.copyBox + "|" + JSON.stringify(s.stack.map((r) => [r.k, r.text, r.edit != null, r.editErr, r.gone, r.state, r.err, (r.files || []).map((f) => [f.k, f.st])])) + !!assets;
   if (box.dataset.sig === sig && !want) { showTray(); return; }
   box.dataset.sig = sig;
   const fa = document.activeElement, keep = fa && box.contains(fa) && fa.dataset.sk ? [fa.dataset.sk, fa.dataset.act] : null;
@@ -5483,7 +5739,7 @@ function commitEdits() {
   askState.stack.forEach((r) => {
     if (r.edit == null) return;
     const v = r.edit.trim();
-    if (!v) r.editErr = "An ask cannot be empty. Remove it instead.";
+    if (!v && !taken(r.files).length) r.editErr = "An ask cannot be empty. Remove it instead.";
     else if (v.length > ASK_MAX) r.editErr = "Your ask is " + v.length + " characters. The limit is " + ASK_MAX + ". Shorten it. Nothing was cut.";
     else { r.text = v; delete r.edit; delete r.editErr; delete r.err; }
   });
@@ -5494,7 +5750,7 @@ function stackAct(r, act) {
   else if (act === "done") { commitEdits(); s.focus = { k: String(r.k), act: r.edit == null ? "edit" : "text" }; }
   else if (act === "rm") { r.gone = true; delete r.edit; delete r.editErr; s.focus = { k: String(r.k), act: "undo" }; }
   else if (act === "undo") { delete r.gone; s.focus = { k: String(r.k), act: "edit" }; }
-  else if (act === "copy") { copyAsk(r.text); return; }
+  else if (act === "copy") { copyAsk(r.text || attached(r.files)); return; }
   saveAskStack(); renderAskForm(); renderStack(); paintFab();
 }
 // The Ask area's groups, each status word once, in this order. A group is set by the data, not by a press, so a row stays put when opened.
@@ -5525,7 +5781,7 @@ function renderAskList() {
     root.replaceChildren(...(groups.length ? groups : [h("p", { class: "empty" }, noSends() ? ASK_NONE : ASK_EMPTY)]));
   }
   // The sheet is out of reach where no send is taken, so a new ask typed in it, and the list not sent, show here.
-  if (noSends()) root.prepend(...[$("askText").value, ...stackLive().map((r) => r.edit ?? r.text)].map((w) => w.trim()).filter(Boolean).map(heldWords));
+  if (noSends()) root.prepend(...[$("askText").value.trim() || attached(askState.files), ...stackLive().map((r) => (r.edit ?? r.text) || attached(r.files))].map((w) => w.trim()).filter(Boolean).map(heldWords));
   const n = askWaiting(), ct = $("askCount");
   ct.hidden = !n; ct.textContent = n ? String(n) : ""; ct.setAttribute("aria-label", n + (n === 1 ? " ask waiting" : " asks waiting") + " for an answer");
   // The cards were rebuilt, so each thread's forms and result line are set again before focus returns.
@@ -5546,7 +5802,7 @@ function paintAskLines() {
     if ((old ? old.dataset.sig : "") === sig) return;
     const nu = rows.length ? h("div", { class: "asklines", "data-sig": sig }, rows.map((t) => h("p", { class: "askline" },
       askWaitsIn(t) ? glyph("wait") : h("span", { class: "newmark dot", role: "img", "aria-label": "New reply" }),
-      h("span", { class: "what" }, "Your ask: ", h("q", {}, t.text)),
+      h("span", { class: "what" }, "Your ask: ", askWords(t) ? h("q", {}, askName(t)) : askName(t)),
       askWaitsIn(t) ? (moved() ? null : h("span", {}, "Waiting for " + askWriter())) : h("button", { class: "morebtn", type: "button", onclick: () => openAsk(t.id) }, "Read it")))) : null;
     if (old) old.remove();
     if (nu) card.append(nu);
@@ -5597,7 +5853,7 @@ function askFoldedMine(r) {
 const markPress = (cls, id, label, verb, busy, busyWord, onclick, extra, widest = busyWord) => h("button", { class: "btn " + cls + " fixw", type: "button", id, "aria-label": verb + ": " + label, onclick, ...extra },
   h("span", {}, busy ? busyWord : verb), h("span", { class: "sz", "aria-hidden": "true" }, widest));
 const gonePress = (k, kind) => { const g = askState.gone[k]; return !!g && g.kind === kind && g.state === "busy"; };
-const restoreBtn = (t, cls = "quiet") => markPress(cls + " restore", "res-" + t.id, askShort(t.text), "Mark unread", gonePress(t.id, "restore"), "Unmarking…", () => restoreAsk(t.id), { "data-ask": t.id });
+const restoreBtn = (t, cls = "quiet") => markPress(cls + " restore", "res-" + t.id, askShort(askName(t)), "Mark unread", gonePress(t.id, "restore"), "Unmarking…", () => restoreAsk(t.id), { "data-ask": t.id });
 // The answer to a press on a row of an ask or an item: where it failed, or that a Mark unread is done. It sits in the row, outside the row button.
 function markRowLine(g, back = "It joins the list at the next load.") {
   if (!g || (g.state !== "fail" && !(g.kind === "restore" && g.state === "done"))) return null;
@@ -5659,25 +5915,26 @@ const replyHeld = (k) => receiptAt(k) || rowReceipt("a-" + k);
 const closeOff = (k) => !state.db || replyHeld(k);
 // The press, and the words that say why it is off while a reply holds it.
 const closePress = (t, cls) => {
-  if (noSends()) return null;
+  if (noSends() || !askLatest(t)) return null;
   const k = t.id, g = askState.gone[k], why = "close-why-" + k;
-  return [markPress(cls + " closeask", "close-" + k, askShort(t.text), "That answers it", gonePress(k, "dismiss") && !g.opened, "Marking…", () => closeAsk(k), { "data-close": k, "aria-describedby": replyHeld(k) ? why : null, disabled: closeOff(k) }, "That answers it"),
+  return [markPress(cls + " closeask", "close-" + k, askShort(askName(t)), "That answers it", gonePress(k, "dismiss") && !g.opened, "Marking…", () => closeAsk(k), { "data-close": k, "aria-describedby": replyHeld(k) ? why : null, disabled: closeOff(k) }, "That answers it"),
     h("p", { class: "closewhy", id: why, hidden: !replyHeld(k) }, "Off until Undo ends.")];
 };
 const restoreAsk = (k) => writeDismissed(k, null);
 // The thread's end: Reply on an answered thread, "That answers it", and Mark unread on a read ask, or the reply box. It shows where the line of Send reply and Undo goes.
 function askReplyEnd(t) {
   const k = t.id, answered = !!askLatest(t);
-  if (!answered && noSends()) return null;
+  // A thread with no reply ends at its state line, with no empty row, unless a mark on it can be taken back or has failed.
+  if (!answered && (noSends() || (!askRead(t) && !askState.gone[k]))) return null;
   return h("div", { class: "replyend", "data-end": k }, askRowLine(t), answered && repOf(k).open ? replyForm(askTarget(k))
     : h("div", { class: "endrow" }, answered ? h("button", { class: "btn alt replybtn", type: "button", id: "reply-" + k, "aria-expanded": "false", "aria-controls": "rf-" + k, "data-ask": k, onclick: () => openReply(k) }, "Reply") : null,
-      closePress(t, answered ? "" : "alt"), askRead(t) ? restoreBtn(t) : null));
+      closePress(t, ""), askRead(t) ? restoreBtn(t) : null));
 }
 // The dashed line a closed ask leaves in its place, with the way back and any reply typed and not sent.
 function askLineEl(t) {
   const typed = repOf(t.id).text.trim();
   return h("li", { class: "askc dropped", id: "row-" + t.id, tabindex: "-1" },
-    h("p", { class: "sline", role: "status" }, glyph("done"), h("span", {}, h("b", {}, "Marked read."), " ", h("span", { class: "dt" }, t.text)), restoreBtn(t, "alt"),
+    h("p", { class: "sline", role: "status" }, glyph("done"), h("span", {}, h("b", {}, "Marked read."), " ", h("span", { class: "dt" }, askName(t))), restoreBtn(t, "alt"),
       askWaitsIn(t) ? h("span", { class: "dnote" }, "It comes back if a reply lands.") : null),
     typed ? heldWords(typed) : null, askRowLine(t));
 }
@@ -5704,10 +5961,10 @@ function askItem(t) {
     // A routed ask is one line: its text, its home, and the short reply. The row is the press.
     const row = routed
       ? h("button", { class: "frow", type: "button", "aria-expanded": "false", "data-ask": k, onclick: press }, askShape(t),
-        h("span", { class: "fhead" }, h("span", { class: "ftext" }, t.text), homeTag(t.home)),
+        h("span", { class: "fhead" }, h("span", { class: "ftext" }, askName(t)), homeTag(t.home)), foldFiles(t),
         h("span", { class: "freply" }, shortReply(answered)), h("span", { class: "fgo" }, "Show answer"))
       : h("button", { class: "frow", type: "button", "aria-expanded": "false", "data-ask": k, onclick: press },
-        askShape(t), h("span", { class: "ftext" }, t.text), h("span", { class: "fwhen" }, "Answered" + (when ? " " + when : "")), h("span", { class: "fgo" }, "Show answer"));
+        askShape(t), h("span", { class: "ftext" }, askName(t)), foldFiles(t), h("span", { class: "fwhen" }, "Answered" + (when ? " " + when : "")), h("span", { class: "fgo" }, "Show answer"));
     const close = closePress(t, "quiet");
     return h("li", { class: "askc folded" + (close ? " askd" : "") + (routed ? " rline" : ""), id: "row-" + k }, row, close, ...t.reps.map(askFoldedMine), held, askRowLine(t));
   }
@@ -5716,7 +5973,7 @@ function askItem(t) {
     answered && !read ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
   const body = [...(answered ? askAnswer(t) : []), ...t.reps.flatMap(askMine)];
   const fresh = latest && askFresh(latest);
-  return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, s.back[k] ? h("p", { class: "reline" }, s.back[k].words) : null, h("p", { class: "atext" }, t.text),
+  return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, s.back[k] ? h("p", { class: "reline" }, s.back[k].words) : null, askWords(t) ? h("p", { class: "atext" }, t.text) : null, askFiles(t),
     answered ? null : h("p", { class: "astate" }, ...askWaitWords(t)), body.length ? h("div", { class: "thread" }, body) : null, held, askReplyEnd(t));
 }
 function renderAsks() { renderAskForm(); renderStack(); renderAskList(); renderStrip(); renderRail(); renderBar(); }
@@ -5774,6 +6031,9 @@ function openSheet() {
   $("askAboutItem").checked = !!it; $("askAboutNone").checked = !it;
   clearAskNotes(); showSheet(); renderAskForm(); renderStack(); renderLine(); fitSheet(); landStack();
   $("askText").focus({ preventScroll: true });
+  // A file a reload lost holds Send, so the sheet opens with it in view.
+  const lost = [askState, ...stackLive()].flatMap((o) => o.files || []).find((f) => f.st === "fail" && !f.blob);
+  if (lost) showFile(lost);
 }
 function closeSheet() {
   const s = askState, held = $("askSheet").contains(document.activeElement);
@@ -5799,11 +6059,12 @@ function clearAskNotes() {
 // Add to list moves the typed words into the stack. Nothing is written to the store.
 function addAsk() {
   const s = askState, box = $("askText"), text = box.value.trim();
-  if (!text || text.length > ASK_MAX) return;
+  const files = taken(s.files);
+  if ((!text && !files.length) || text.length > ASK_MAX) return;
   clearAskNotes();
-  s.stack = s.stack.filter((r) => !r.gone);
-  s.stack.push({ k: ++askRowN, text, about: askAbout() });
-  box.value = ""; saveAskDraft(); saveAskStack(); renderAsks(); box.focus({ preventScroll: true });
+  purgeGone();
+  s.stack.push({ k: ++askRowN, text, files, about: askAbout() });
+  box.value = ""; s.files = []; saveAskDraft(); saveAskStack(); renderAsks(); box.focus({ preventScroll: true });
 }
 // Send writes every ask in the list, and the typed box as the last one, with one `at`, in order. Each is tried: one that fails stays in the list.
 // Given a thread's root id, it sends that thread's reply box instead: one record that also carries `re`, through the same lock, Undo and wake comment.
@@ -5825,8 +6086,11 @@ async function sendAsk(rk, row) {
     commitEdits();
     const text = box.value.trim();
     if (text.length > ASK_MAX) { renderAskForm(); return; } // the hint says why; the words stay in the box
-    s.stack = s.stack.filter((r) => !r.gone);
-    if (text) { s.stack.push({ k: ++askRowN, text, about: askAbout() }); box.value = ""; saveAskDraft(); }
+    if ([...s.files, ...stackLive().flatMap((r) => r.files || [])].some(unready)) { renderAsks(); return; } // Ctrl+Enter too waits for every file
+    purgeGone();
+    const files = taken(s.files);
+    if (text || files.length) { s.stack.push({ k: ++askRowN, text, files, about: askAbout() }); box.value = ""; }
+    s.files = []; saveAskDraft();
     batch = s.stack.filter((r) => !r.state && r.edit == null);
     if (!batch.length) { renderAsks(); return; }
     clearAskNotes();
@@ -5838,18 +6102,19 @@ async function sendAsk(rk, row) {
   const can = await canTell();
   const at = new Date().toISOString(), wrote = [];
   for (const r of batch) {
-    const id = askId(), body = { id, text: r.text, at };
+    const id = askId(), files = taken(r.files), body = { id, text: r.text || attached(files), at };
+    if (files.length) body.files = files.map(fileRecord);
     if (r.re) body.re = r.re;
     if (r.about) body.about = r.about;
     try { await state.db.collection("asks").doc(id).set(body); }
     catch (e) { delete r.state; if (!stopped(e)) r.err = (e && e.code) || "error"; renderStack(); continue; }
     (s.map = s.map || {})[id] = body;
-    r.state = "saved"; wrote.push({ id, text: r.text, re: r.re, by: r.by, about: r.about || null }); saveAskStack(); renderStack(); // kept at once, so a reload now does not write this ask again
+    r.state = "saved"; wrote.push({ id, text: r.text, said: body.text, files, re: r.re, by: r.by, about: r.about || null }); saveAskStack(); renderStack(); // kept at once, so a reload now does not write this ask again
   }
   if (keyState.refused && wrote.length < batch.length) keyState.refused = "Key refused, " + (wrote.length ? "the rest not sent" : "nothing sent");
   s.stack = s.stack.filter((r) => r.state !== "saved");
   s.busy = false; s.busyN = 0; saveAskStack(); clearInterval(askTimer);
-  const sent = wrote.length ? { ids: wrote.map((w) => w.id), texts: wrote.map((w) => w.text), abouts: wrote.map((w) => w.about), at, total: batch.length, told: "Telling Claude…", where } : null;
+  const sent = wrote.length ? { ids: wrote.map((w) => w.id), texts: wrote.map((w) => w.text), abouts: wrote.map((w) => w.about), files: wrote.map((w) => w.files), at, total: batch.length, told: "Telling Claude…", where } : null;
   if (sent) {
     // The strip row he typed these words in, if any, so Undo marks it again.
     const marked = row ? row.key : rp ? "a-" + rk : "";
@@ -5864,14 +6129,14 @@ async function sendAsk(rk, row) {
   carryWords(); // a route that changed during the write moves its words now
   renderAsks();
   // A send that saved every ask closes the sheet, so the receipt in the bar covers no card. Words typed during the write keep it open.
-  if (!rp && sent && wrote.length === batch.length && !box.value.trim() && !s.stack.length) closeSheet();
+  if (!rp && sent && wrote.length === batch.length && !box.value.trim() && !s.files.length && !s.stack.length) closeSheet();
   // The form was rebuilt under the focus (closed on success, its Send off while it saved on failure): focus goes to Reply or the box, unless the owner has moved on.
   if (rp && (!document.activeElement || document.activeElement === document.body)) { const b = $(row ? (sent ? "rsreply-" : "srt-") + row.key : (sent ? "reply-" : "rt-") + rk); if (b) b.focus({ preventScroll: true }); }
   if (!sent) return;
   const cut = (t) => { const c = plain(t); return c.slice(0, ASK_NOTICE) + (c.length > ASK_NOTICE ? "…" : ""); };
-  const w0 = wrote[0];
-  const note = w0.re ? "Replied on the waiting page. Writer: " + writerId().slice(0, MAX_OWNER) + ". Ask " + w0.id + " re " + w0.re + ", answered by " + plain(w0.by) + ": " + cut(w0.text) + "."
-    : "Asked on the waiting page. Writer: " + writerId().slice(0, MAX_OWNER) + ". " + (wrote.length === 1 ? "Ask " + w0.id + ": " + cut(w0.text) + "." : wrote.length + " asks: " + wrote.map((w) => w.id + ": " + cut(w.text)).join("; ") + ".");
+  const w0 = wrote[0], named = (w) => (w.files.length ? " Files: " + w.files.map((f) => f.id).join(", ") : "");
+  const note = w0.re ? "Replied on the waiting page. Writer: " + writerId().slice(0, MAX_OWNER) + ". Ask " + w0.id + " re " + w0.re + ", answered by " + plain(w0.by) + ": " + cut(w0.said) + "."
+    : "Asked on the waiting page. Writer: " + writerId().slice(0, MAX_OWNER) + ". " + (wrote.length === 1 ? "Ask " + w0.id + ": " + cut(w0.said) + "." + named(w0) : wrote.length + " asks: " + wrote.map((w) => w.id + ": " + cut(w.said) + named(w)).join("; ") + ".");
   const told = await notifyClaude(fitBytes(note), can);
   if (s.sent === sent) { sent.told = told === true ? TOLD : NOT_TOLD(told); renderLine(); }
 }
@@ -5886,11 +6151,11 @@ async function undoAsk() {
   const rk = a.where === "box" ? null : !row ? a.where : row.startsWith("a-") ? row.slice(2) : row;
   if (!rk) showSheet();
   a.busy = true; renderAskForm(); renderLine();
-  const ids = a.ids.slice(), texts = a.texts.slice(), abouts = rk ? [] : a.abouts.slice(), gone = [], mine = [];
+  const ids = a.ids.slice(), texts = a.texts.slice(), abouts = rk ? [] : a.abouts.slice(), files = rk ? [] : a.files.slice(), gone = [], mine = [];
   let code = "", late = false;
   for (let i = 0; i < ids.length; i++) {
     if (undoLeft(a) <= 0) { late = true; break; }
-    const row = rk ? null : { k: ++askRowN, text: texts[i], about: abouts[i], state: "undoing" };
+    const row = rk ? null : { k: ++askRowN, text: texts[i], about: abouts[i], files: files[i], state: "undoing" };
     if (row) { s.stack.splice(mine.length ? s.stack.indexOf(mine[mine.length - 1]) + 1 : 0, 0, row); mine.push(row); saveAskStack(); renderStack(); }
     try { await state.db.collection("asks").doc(ids[i]).delete(); }
     catch (e) { code = (e && e.code) || "error"; if (row) { s.stack = s.stack.filter((r) => r !== row); saveAskStack(); } break; }
@@ -5901,7 +6166,7 @@ async function undoAsk() {
   }
   a.busy = false;
   if (code && keyState.refused) keyState.refused = "Key refused, still sent";
-  a.ids = a.ids.slice(gone.length); a.texts = a.texts.slice(gone.length); if (!rk) a.abouts = a.abouts.slice(gone.length);
+  a.ids = a.ids.slice(gone.length); a.texts = a.texts.slice(gone.length); if (!rk) { a.abouts = a.abouts.slice(gone.length); a.files = a.files.slice(gone.length); }
   if (!rk) { s.note = ""; s.copyBox = ""; }
   if (a.ids.length) { s.line = late ? { kind: "late", n: a.ids.length, where: a.where } : { kind: "undofail", code: code || "error", where: a.where }; if (late && !rk) $("askText").focus({ preventScroll: true }); }
   else if (s.sent === a) {
@@ -5917,7 +6182,7 @@ async function undoAsk() {
 // Copy ask copies the words of one row, or every ask in the list and the box. A refused clipboard leaves them in a box to select.
 async function copyAsk(only) {
   // With no store, a stacked ask is not this view's to copy: only the box is.
-  const s = askState, rowsText = state.db === false ? [] : stackLive().map((r) => r.text), words = typeof only === "string" ? only : [...rowsText, $("askText").value.trim()].filter(Boolean).join("\n\n");
+  const s = askState, rowsText = state.db === false ? [] : stackLive().map((r) => r.text || attached(r.files)), words = typeof only === "string" ? only : [...rowsText, $("askText").value.trim()].filter(Boolean).join("\n\n");
   if (await copyText(words)) { s.note = "Copied. Paste it in chat."; s.copyBox = ""; } else { s.copyBox = words; s.note = ""; } // the words to select are told above the box, not in the hint
   renderAskForm(); renderStack();
   const cb = $("askCopyBox"); if (cb) { cb.focus(); cb.select(); }
@@ -6916,6 +7181,7 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
   try { db = host ? hostDb(host.addr) : await window.claude?.use?.("db"); } catch (e) { db = null; }
   if (!db) { state.db = false; state.loaded = true; render(); renderAsks(); return; }
   state.db = host ? db : gated(db); renderAskForm();
+  if (!host) Promise.resolve(window.claude?.use?.("assets")).then((a) => { if (a) mountAttach(a); }).catch(() => {});
   try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
   // The age words move with time and with a failed read, which change no snapshot. Each read's end sets their text, and draws again only when

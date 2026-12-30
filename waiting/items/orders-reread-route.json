@@ -1,0 +1,48 @@
+{
+  "added": "2026-11-23T01:58:00Z",
+  "closed": "2026-11-23T15:25:00-06:00",
+  "context": "Goal: what the screen shows matches the store after every press.\nProblem (rule): an audit found that D73's rule (\"re-read when the operator returns, never re-render while they are on the screen\") is not the main cause. But it led the walk to keep a local sale counter (tallyRef), and the return re-read double-counts it (bug 2). Bugs 3, 5 and 8 are paths that skip a re-read.\nBased on (read): audit of 22 write paths: 4 re-read after success and error, 12 after success only, 5 patch locally, 1 (the walk) double-counts.\nDeparts from: D73 and the walk's tallyRef \u2014 the sale's reply carries each order's new owed count, the counter goes, and one shared after-write re-read covers the error paths too.\nWaiting on: the Orders undo and walk-pane builders; the Orders lane acts on your answer.",
+  "group": "orders-reread",
+  "home": "docs/decisions/D073-screens-reread-on-return.md (PR 1137, 03b608cc4)",
+  "kind": "decision",
+  "lane": "orders-undo-plumbing",
+  "n": 122,
+  "options": [
+    {
+      "gain": "The root is fixed, and each sale costs 1 read instead of 3.",
+      "how": "A shared after-write helper now (fixes 3, 5, 8), then the sale reply carries new owed counts so tallyRef goes (fixes 2 at the root). D73 is reworded: re-read after every write, including a refusal.",
+      "id": "shared-helper",
+      "key": "a",
+      "label": "Shared after-write helper, then drop the counter",
+      "lose": "A bigger change and a D73 rewrite."
+    },
+    {
+      "gain": "Smallest change, lands soonest.",
+      "how": "Fix each bug in place; reset tallyRef when the return read swaps the plan.",
+      "id": "patch-each",
+      "key": "b",
+      "label": "Patch each bug where it sits",
+      "lose": "The counter design stays, and so does the hole where the next path drifts."
+    }
+  ],
+  "owner": "local_4b9a5874-466e-45fe-9f26-825f678b757c",
+  "recommended": "a",
+  "ref": "roadmap step orders-plumbing-fixes (bugs 2, 3, 5, 8); D73 (re-read when the operator returns)",
+  "repo": "shivinate7/banchi",
+  "short": "Orders re-read route",
+  "shown": [
+    {
+      "id": "shared-helper",
+      "key": "a",
+      "label": "Shared after-write helper, then drop the counter"
+    },
+    {
+      "id": "patch-each",
+      "key": "b",
+      "label": "Patch each bug where it sits"
+    }
+  ],
+  "status": "closed",
+  "title": "How should Orders get back in step with the store after a press?",
+  "why": "Answered a on the page (2026-11-23 10:21 CST); landed: D73 reworded on main, \"Screens re-read after every write, whatever its outcome, and when the operator returns\"."
+}

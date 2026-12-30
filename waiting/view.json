@@ -63,7 +63,7 @@
     "investment-count-arrivals": {
       "added": "2026-12-27T21:04:07Z",
       "alone": true,
-      "context": "Goal: You see what your investment buys are worth today, and what they gained.\nProblem (rule): The report counts each unit that you bought as still yours, and your Mail Day backup shows what arrived, but your rule keeps that ledger out of Banchi.\nBased on (measured): the backup of December 25 in your Downloads marks 1,787 of 2,018 bought units as received.\nBased on (read): docs/decisions/D324-holdings-watch.md:10 holds your rule: none of that ledger enters Banchi.\nBased on (read): pipeline/rosterholdings.py:190 prints units received and units sold as unknown.\nDeparts from: the report prints units received as unknown \u2014 it reads that one count from your backup\nWaiting on: only this report; a session finishes it after your answer.",
+      "context": "Goal: You see what your investment buys are worth today, and what they gained.\nProblem (rule): The report counts each unit that you bought as still yours, and your Mail Day backup shows what arrived, but your rule keeps that ledger out of Banchi.\nBased on (measured): the backup of December 25 in your Downloads marks 1,787 of 2,018 bought units as received.\nBased on (ruling): decisions/D324-holdings-watch (time unknown), may be stale: it keeps that ledger out of Banchi, and it was made before the report was found to need one count from it.\nBased on (read): pipeline/rosterholdings.py:190 prints units received and units sold as unknown.\nDeparts from: the report prints units received as unknown \u2014 it reads that one count from your backup\nWaiting on: only this report; a session finishes it after your answer.",
       "home": "step investment-buys-report",
       "kind": "decision",
       "n": 319,
@@ -165,9 +165,9 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-28T06:22:22.131Z",
+    "lastSend": "2026-12-27T22:28:00Z",
     "page": {
-      "checked": "All questions older than 36 hours were reviewed on 2026-12-27 against main at 206caa7b7: 120 closed, eight asked fresh (312 to 319), four newer ones kept.",
+      "checked": "Moved to this account on 2026-12-30 from the page 9NTVzgN42SBMwH4peeW53A. All questions older than 36 hours were reviewed on 2026-12-27 against main at 206caa7b7: 120 closed, eight asked fresh (312 to 319), four newer ones kept.",
       "identity": {
         "brand": "#3d5af1",
         "face": "sans",

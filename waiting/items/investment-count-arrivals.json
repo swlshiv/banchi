@@ -1,7 +1,7 @@
 {
   "added": "2026-12-27T21:04:07Z",
   "alone": true,
-  "context": "Goal: You see what your investment buys are worth today, and what they gained.\nProblem (rule): The report counts each unit that you bought as still yours, and your Mail Day backup shows what arrived, but your rule keeps that ledger out of Banchi.\nBased on (measured): the backup of December 25 in your Downloads marks 1,787 of 2,018 bought units as received.\nBased on (read): docs/decisions/D324-holdings-watch.md:10 holds your rule: none of that ledger enters Banchi.\nBased on (read): pipeline/rosterholdings.py:190 prints units received and units sold as unknown.\nDeparts from: the report prints units received as unknown \u2014 it reads that one count from your backup\nWaiting on: only this report; a session finishes it after your answer.",
+  "context": "Goal: You see what your investment buys are worth today, and what they gained.\nProblem (rule): The report counts each unit that you bought as still yours, and your Mail Day backup shows what arrived, but your rule keeps that ledger out of Banchi.\nBased on (measured): the backup of December 25 in your Downloads marks 1,787 of 2,018 bought units as received.\nBased on (ruling): decisions/D324-holdings-watch (time unknown), may be stale: it keeps that ledger out of Banchi, and it was made before the report was found to need one count from it.\nBased on (read): pipeline/rosterholdings.py:190 prints units received and units sold as unknown.\nDeparts from: the report prints units received as unknown \u2014 it reads that one count from your backup\nWaiting on: only this report; a session finishes it after your answer.",
   "home": "step investment-buys-report",
   "kind": "decision",
   "n": 319,

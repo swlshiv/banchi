@@ -1,0 +1,9 @@
+{
+  "at": "2026-11-23T16:21:14.475Z",
+  "choice": "a",
+  "item": "orders-reread-route",
+  "label": "A: Shared after-write helper, then drop the counter",
+  "n": 122,
+  "note": "",
+  "optionId": "shared-helper"
+}

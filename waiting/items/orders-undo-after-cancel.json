@@ -1,0 +1,47 @@
+{
+  "added": "2026-11-23T01:59:00Z",
+  "closed": "2026-11-23T14:01:00-06:00",
+  "context": "Goal: a mistaken sale can always be taken back.\nProblem (rule): today the server refuses to undo a sale once its order has been canceled (undo spec section 11.1, rule UN-7, _order_built_on). If a copy was marked sold against an order that the buyer then canceled, it stays sold, with no way back from the screen.\nBased on (read): the store-level undo works. Only the route refuses.\nDeparts from: undo spec section 11.1, where the route refuses undo on a canceled order \u2014 undo works on a canceled order whenever nothing shipped.\nWaiting on: nothing stopped; the Orders lane works on meanwhile and acts on your answer.",
+  "group": "orders-reread",
+  "home": "docs/specs/undo.md UN-7 and section 11.1 (PR 1135, 5f2e399d6)",
+  "kind": "decision",
+  "n": 124,
+  "options": [
+    {
+      "gain": "The copy goes back to stock, and a way back never depends on the state it recovers.",
+      "how": "The route allows undo on a canceled order when nothing shipped; section 11.1 is rewritten for this case.",
+      "id": "allow-unshipped",
+      "key": "a",
+      "label": "Allow the undo when nothing shipped",
+      "lose": "Section 11.1 is rewritten for this case."
+    },
+    {
+      "gain": "The spec stays.",
+      "how": "The route keeps refusing, and a test pins that.",
+      "id": "keep-refusal",
+      "key": "b",
+      "label": "Keep the refusal and pin it with a test",
+      "lose": "The copy has to be fixed by hand from Inventory."
+    }
+  ],
+  "owner": "local_4b9a5874-466e-45fe-9f26-825f678b757c",
+  "recommended": "a",
+  "ref": "undo spec section 11.1 (rule UN-7); roadmap step orders-plumbing-fixes",
+  "repo": "shivinate7/banchi",
+  "short": "Undo after cancel",
+  "shown": [
+    {
+      "id": "allow-unshipped",
+      "key": "a",
+      "label": "Allow the undo when nothing shipped"
+    },
+    {
+      "id": "keep-refusal",
+      "key": "b",
+      "label": "Keep the refusal and pin it with a test"
+    }
+  ],
+  "status": "closed",
+  "title": "Can a sale be undone after its order is canceled?",
+  "why": "Answered a on the page (2026-11-23 10:21 CST); landed: UN-7 on main says a canceled order's sale undoes when the store knows the order never shipped."
+}
