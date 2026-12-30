@@ -8546,7 +8546,7 @@ async function refusedDeleteMessage(page: Page, older = 0): Promise<Locator> {
   await expect(sheet).toHaveCount(0)
   for (let n = 0; n < older; n += 1) await raiseRefusal(page)
   release()
-  const told = toastSaying(page, 'ME01 commons was not changed')
+  const told = toastSaying(page, 'ME01 commons was not deleted')
   await expect(told).toBeVisible()
   return told
 }
@@ -8595,7 +8595,7 @@ for (const older of [1, 2]) test(`a message dismissed with its words open under 
   const { reasons } = await retireReasons(page)
   expect(await covered(page, reasons), 'control: the closed messages leave every reason clear').toEqual([])
   const standing = page.locator('.bn-toasts .bn-toast:not([data-leaving])')
-  const others = standing.filter({ hasNotText: 'ME01 commons was not changed' })
+  const others = standing.filter({ hasNotText: 'ME01 commons was not deleted' })
   await expect(others, 'scope: the older refusals stand').toHaveCount(older)
   const heights = () => others.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))
   const own = Math.max(...(await heights()))
