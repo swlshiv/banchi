@@ -17,7 +17,9 @@ import json
 import hashlib
 import itertools
 import os
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -453,6 +455,25 @@ class QuietHandler(capture_server.CaptureHandler):
 
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003 - BaseHTTPRequestHandler's name
         pass
+
+
+def tracked_copy(root: Path, copy: Path, specs: Sequence[str], write=None) -> list:
+    """The files git tracks under `specs`, copied from `root` into `copy` as they stand in the worktree.
+    `write(source, target, name)` replaces the plain copy. Returns the names."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    listed = subprocess.run(["git", "ls-files", "-z", *specs], cwd=root, env=env, capture_output=True,
+                            text=True, check=True, timeout=120)
+    names = [name for name in listed.stdout.split("\0") if name]
+    for name in names:
+        source, target = root / name, copy / name
+        if not source.is_file():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if write is None:
+            shutil.copy(source, target)
+        else:
+            write(source, target, name)
+    return names
 
 
 def _spawn_server(httpd) -> threading.Thread:
