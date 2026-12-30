@@ -2639,7 +2639,7 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
                 )
                 answers(
                     checks,
-                    lambda: undo(95, 1, {"undo": True, "cid": cid_at(95, 1)}),
+                    lambda undo=undo: undo(95, 1, {"undo": True, "cid": cid_at(95, 1)}),
                     f"{tag} the Undo goes through",
                 )
                 checks.equal(
