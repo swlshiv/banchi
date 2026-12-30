@@ -48,6 +48,7 @@ import { useRead, useReadAgainWhenServerBack } from './useRead'
 import { afterWrite } from './afterWrite'
 import { toast } from './kit/toast'
 import { money } from './money'
+import { offerTakeOff } from './TakeOffLine'
 import { relativeDate, relativeDateShort, toDate } from './dates'
 import { sayPlace } from './position'
 // D77's own picker, reused rather than forked — this file's own header rule: "added to
@@ -1413,7 +1414,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
         })
       })
       .catch((err: unknown) => {
-        toast({ ...refusalToast(err, 'The card was not corrected') })
+        if (!offerTakeOff(err, 'The card was not corrected')) toast({ ...refusalToast(err, 'The card was not corrected') })
       })
       .finally(() => setBusy(false))
   }

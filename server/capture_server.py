@@ -21,7 +21,9 @@
                                            offered, on its way, sent, failed, matching or
                                            no seller session (D100's master-set exception)
     POST   /inventory/<box>/<index>/take-off  take that pull's excess live copies off TCGplayer,
-                                           on the owner's confirm
+                                           on the owner's confirm. With `leaving`, take off the
+                                           copies a correction of this card leaves with no card
+                                           behind them (D252)
     POST   /inventory/<box>/<index>/photo  re-shoot: replace the photo and sidecar in place,
                                            record untouched, allocator never involved (D26)
     POST   /inventory/<box>/<index>/remove delete one capture mid-box and slide every higher
@@ -9684,12 +9686,13 @@ def _sent_copy_listing(
     """The old SKU's listing where it must give up a copy before `card` takes `sku`, or None.
     Writes nothing. Refuses `old_sku_still_live`, whose sentence ends on `then`.
 
-    THE OWNER'S WORD: a SENT card takes no other SKU while the old SKU still has a copy live on
-    TCGplayer, or one physical card would stand under two SKUs. Read off `live` alone, so a
-    pushed or staged copy is released instead. A copy counts as sent only where its SKU has
-    fewer copies unsent than are `leaving` it (D147): nothing says which copy went, so while
-    enough are unsent the act takes those. `leaving` is more than one only for an act that moves
-    several copies off one SKU. An unreadable count raises.
+    ONE PHYSICAL COPY IS NEVER LISTED UNDER TWO SKUS. So the act waits only where the copies left
+    for sale under the old SKU are fewer than `live`: the copies on hand that can back it, less
+    those `leaving`, less those open orders hold. `live` counts at its face value, whatever its
+    age. Where enough stay, a copy counts as sent only where its SKU has fewer copies unsent than
+    are `leaving` (D147): nothing says which copy went, so while enough are unsent the act takes
+    those. `leaving` is more than one only for an act that moves several copies off one SKU. An
+    unreadable count raises.
 
     A STOOD-DOWN CARD CAN BACK NO LISTING (D37). It is in no pool, so it keeps no other copy's
     listing alive, and moving it takes nothing out of the pool.
@@ -9702,20 +9705,52 @@ def _sent_copy_listing(
         return None
     down = snapshot.stood_down()
     pool = run_resolve.unsent_counts(inventory, {}, skus=[card.sku], down=down)[card.sku]
-    if len(pool.keys) - pool.out >= leaving - (key in down):
+    moving = leaving - (key in down)
+    unsent = len(pool.keys) - pool.out >= moving
+    if unsent and moving <= 0:
         return None
-    if entry.live >= 1:
-        box, index = (int(part) for part in key.split("/"))
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "old_sku_still_live",
-            f"{join.said_place(inventory, box, index)} still has a copy live on TCGplayer "
-            f"under its current listing. Take that listing down on TCGplayer. Then on the Runs "
-            f"screen press Refresh, and in the sheet that opens press Fetch your live listings, then "
-            f"Match the store. "
-            f"Then {then}.",
+    stay = len(pool.keys) - moving - snapshot.ledger.open_quantity(card.sku)
+    take_down = min(entry.live, entry.live - stay)
+    if take_down > 0:
+        raise _still_live(snapshot, key, card, take_down, leaving, then=then)
+    return None if unsent else entry
+
+
+def _still_live(
+    snapshot, key: str, card: master.Card, take_down: int, leaving: int, *, then: str
+) -> BadRequest:
+    """The `old_sku_still_live` refusal: how many live copies must come down, and the way to do it.
+    With a seller sign-in that way is the app's own take-off, and `data.take_off` carries what the
+    screen needs to offer the press (`server/send_routes.do_master_take_off`)."""
+    box, index = (int(part) for part in key.split("/"))
+    copies = "1 copy" if take_down == 1 else f"{take_down} copies"
+    said = (
+        f"{join.said_place(snapshot.inventory, box, index)} still has a copy live on TCGplayer under its "
+        f"current listing, and too few copies would stay here to cover every live one."
+    )
+    data = None
+    if card.sku in send_routes._outstanding_takes():
+        said += (
+            f" A take-off of that listing is already on its way to TCGplayer. Once Banchi has checked "
+            f"TCGplayer, {then}."
         )
-    return entry
+    elif send_routes._has_session():
+        press = "1 Copy" if take_down == 1 else f"{take_down} Copies"
+        said += (
+            f" Press Take {press} Off TCGplayer. Once Banchi has checked TCGplayer, {then}."
+        )
+        data = {
+            "take_off": {
+                "box": box, "index": index, "cid": card.cid, "name": card.name or "",
+                "leaving": leaving, "copies": take_down,
+            }
+        }
+    else:
+        said += (
+            f" Take {copies} down on TCGplayer. Then on the Runs screen press Refresh, and in the sheet "
+            f"that opens press Fetch your live listings, then Match the store. Then {then}."
+        )
+    return BadRequest(HTTPStatus.CONFLICT, "old_sku_still_live", said, data=data)
 
 
 def _release_sent_copy(
@@ -9973,7 +10008,8 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
     indistinguishable from one the pipeline proposed. See the code for which entry governs.
 
     A SENT CARD ANSWERED WITH ANOTHER SKU releases one copy from the old SKU's listing, or
-    refuses `old_sku_still_live` while TCGplayer still shows it live (`_sent_copy_listing`).
+    refuses `old_sku_still_live` while too few copies would stay to cover the live ones
+    (`_sent_copy_listing`).
 
     IT APPENDS AN `answered` EVENT, and the reason is that the card record is the only place
     the human's choice lands — and it is not this route's to keep. `Inventory.set_state`
@@ -10814,7 +10850,7 @@ def _give_back_listing(
     old SKU's copy; this is that spend running backwards, through the SAME record's own
     public writers rather than a second direct-`setattr` path — `bump` for `pushed`/`staged`,
     `set` for `live`, since `bump` REFUSES `live` on purpose (D115). Only an older line holds a
-    released live copy: `_sent_copy_listing` refuses one now.
+    released live copy: `Listing.release` never takes one now.
 
     `stamps` PUTS `staged_at` BACK TOO, AFTER THE COUNTS, so the round trip is exact and not
     merely equal in number: `release()` clears it when `staged` reaches zero and `bump` stamps it
@@ -10850,9 +10886,14 @@ def _give_back_unsold(
     """`_give_back_listing`, never past the copies not sold: a retired copy still counts as
     sent (D59). Both undos use it. Returns what went back."""
     entry = inventory.listings.get(sku)
-    out = 0 if entry is None else entry.held + entry.live
-    room = len(inventory.copies_not_sold(sku)) - out
-    back = {stage: min(count, room) for stage, count in released.items() if room > 0}
+    held, live = (0, 0) if entry is None else (entry.held, entry.live)
+    sent = len(inventory.copies_not_sold(sku))
+    back: Dict[str, int] = {}
+    for stage, count in released.items():
+        # A pushed or staged copy may be one of the live ones, so `live` takes no room from it.
+        room = sent - held - (live if stage == master.LIVE else 0)
+        if room > 0:
+            back[stage] = min(count, room)
     _give_back_listing(inventory, sku, condition, back, stamps=stamps if isinstance(stamps, dict) else None)
     return back
 
@@ -10886,11 +10927,10 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
     `staged`, as a box losing a card gives one up. While a copy is unsent the correction takes
     that one and releases nothing.
 
-    IT WAITS WHILE THE OLD SKU IS LIVE (`old_sku_still_live`, 409), on the owner's word: one
-    physical copy is never listed under two SKUs. A sent copy cannot be released from here
-    while its SKU's `live` is 1 or more, because TCGplayer still shows it. The refusal reads
-    `live` alone, never `pushed`, and it ends by itself once a newer reading puts `live` at
-    zero. A live twin never blocks a correction while a copy is unsent. The refusal lives in
+    IT WAITS ONLY WHILE A LIVE COPY NEEDS THIS CARD (`old_sku_still_live`, 409): one physical
+    copy is never listed under two SKUs. Where the copies that stay under the old SKU, less
+    those open orders hold, are at least `live`, the correction goes through. Where they are
+    fewer, it waits, and the refusal says how many copies to take down. The refusal lives in
     `_sent_copy_listing`, so the review answers wait too.
 
     THE NEW SKU GETS NO LISTING WRITE. Choosing a catalog row is not pushing one — that stays
@@ -11650,7 +11690,7 @@ def do_review_group_answer(payload: dict) -> dict:
     on his screen can answer.
 
     A SENT MEMBER releases its old copy as the single route does. The copies that leave one
-    SKU are summed over the group (D147), so a group that needs a release from a SKU still
+    SKU are summed over the group (D147), so a group that would leave fewer copies than are
     live refuses in `group_entry_refused` before anything is written.
 
     THREE GROUP REFUSALS ON TOP OF THE SHAPE ERRORS, and they send the operator three
@@ -11777,6 +11817,9 @@ def do_review_group_answer(payload: dict) -> dict:
             # A listing in no export is said once for all its cards: a reload does not bring it.
             unlisted: List[str] = []
             unlisted_runs: List[Optional[str]] = []
+            # One live listing is said once: each later member of its SKU asks for one copy more,
+            # so the last refusal is the group's whole count and its take-off.
+            live: Dict[str, BadRequest] = {}
             for key, exc in refused:
                 box, index = positions[key]
                 if box not in views:
@@ -11790,9 +11833,13 @@ def do_review_group_answer(payload: dict) -> dict:
                     unlisted.append(join.said_place(snapshot.inventory, box, index))
                     unlisted_runs.append(snapshot.inventory.cards[key].run)
                     continue
+                if exc.code == "old_sku_still_live":
+                    live[snapshot.inventory.cards[key].sku] = exc
+                    continue
                 # A refusal that already names the card's place is said once, as it stands.
                 placed = join.said_place(snapshot.inventory, box, index) in str(exc)
                 named_parts.append(str(exc) if placed else f"{join.place_within_box(view, box, index)}: {exc}")
+            named_parts.extend(str(exc) for exc in live.values())
             for box, count in sorted(absent.items()):
                 named_parts.append(
                     f"{count} of the cards you named {'is' if count == 1 else 'are'} not in "
@@ -11810,7 +11857,11 @@ def do_review_group_answer(payload: dict) -> dict:
                 said.append(
                     f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted), unlisted_runs)}"
                 )
-            raise BadRequest(HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said), data={"stale": bool(named_parts)})
+            offered = next((exc.data for exc in live.values() if exc.data), {})
+            raise BadRequest(
+                HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said),
+                data={"stale": bool(named_parts), **offered},
+            )
 
         # §8.1, review round: A `listing_disputed` ENTRY IS NEVER A GROUP MEMBER. The
         # SAME sku answered on two such entries can mean "confirm" on one and "correct"

@@ -68,7 +68,8 @@ Inside the Sets view, under the set picker:
 was sent. When a `master_set` retirement leaves the SKU live above what is on hand, the retire
 receipt offers "Take it off TCGplayer". The press is the owner's yes for that SKU. This bends
 D100 (never delete to lower a price), whose phantom ruling takes a live card off only on the
-owner's yes and builds no screen control for it. The bend covers the `master_set` reason only.
+owner's yes and builds no screen control for it. This section's bend covers the `master_set` reason only.
+D100 names the one other: D252's press before a correction.
 D54 (re-emit adds, never subtracts) is not touched: it governs what `emit` writes for copies not
 yet sent.
 

@@ -51,10 +51,11 @@ export function refused(failure: Failure): TakeOffOutcome {
   return { view: 'failed', taken: 0, checkAfter: null, failure }
 }
 
-/** One card's press: `POST /inventory/<box>/<index>/take-off`, whatever it answers or refuses. */
-export async function pressTakeOff(at: CardAim): Promise<TakeOffOutcome> {
+/** One card's press: `POST /inventory/<box>/<index>/take-off`, whatever it answers or refuses.
+ *  `leaving` is the press before a correction (`masterTakeOff`). */
+export async function pressTakeOff(at: CardAim, leaving?: number): Promise<TakeOffOutcome> {
   try {
-    const answer = await masterTakeOff(at)
+    const answer = await masterTakeOff(at, leaving)
     return afterPress(answer.take_off, answer.send?.check_after ?? null)
   } catch (err) {
     return refused(describeFailure(err))

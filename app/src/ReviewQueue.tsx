@@ -85,6 +85,7 @@ import {
   PHONE_WIDTH,
 } from './kit'
 import { toast } from './kit/toast'
+import { offerTakeOff } from './TakeOffLine'
 import { isQueued, queueWrite, sayQueued, writeOut, type LineJob } from './writeLine'
 import { LogWell } from './RunsLog'
 import { useRereadOnWrite } from './afterWrite'
@@ -1525,6 +1526,7 @@ export function ReviewQueue() {
         .catch((err: unknown) => {
           if (!isStale(err)) restore(dropped)
           setRefusal({ failure: saidHere(describeFailure(err), row.entry.label), at: row.entry.label })
+          offerTakeOff(err, 'A copy must come down first')
         })
         .finally(() => {
           busyRef.current = false
@@ -1787,6 +1789,7 @@ export function ReviewQueue() {
       .catch((err: unknown) => {
         const failure = describeFailure(err)
         setRefusal({ failure: saidHere(failure, null), at: `${positions.size} cards`, ...saidStale(failure) })
+        offerTakeOff(err, 'A copy must come down first')
       })
       .finally(() => {
         busyRef.current = false

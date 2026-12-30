@@ -427,12 +427,13 @@ CARRIES_PRICES = "prices"  # price changes alone: no copy, no take-off
 CARRIES_TAKES = "takes"  # take-offs alone: no copy to send, no price
 CARRIES_TAKES_PRICES = "takes_prices"  # both, and no copy to send
 CARRIES_MASTER = "master"  # a master-set pull's take-off: the card is retired, never held
+CARRIES_ROOM = "room"  # the take-off before a correction (D252): the card is on hand, never held
 
 
 def _carries(record: dict) -> str:
-    """One of the five words above, off the receipt. A receipt that names nothing reads as copies."""
+    """One of the six words above, off the receipt. A receipt that names nothing reads as copies."""
     if record.get("take_off_for"):
-        return CARRIES_MASTER
+        return CARRIES_ROOM if record["take_off_for"].get("leaving") else CARRIES_MASTER
     if record.get("copies"):
         return CARRIES_COPIES
     if record.get("taken_off"):
@@ -993,7 +994,7 @@ def _summary(
         "taken_off_names": [
             name for sku in (record.get("taken_off") or {}) if (name := (record.get("names") or {}).get(sku))
         ],
-        # THE TAKE-OFF OF A MASTER-SET PULL: the card was retired, so no sentence calls it held.
+        # ONE CARD'S OWN TAKE-OFF (a master-set pull, or room for a correction): no sentence calls it held.
         "master_set_pull": bool(record.get("take_off_for")),
         # A TAKE-OFF A CHECK FOUND STILL LIVE: the card draws no "they are off" over it.
         "take_lapsed": bool(record.get("take_lapsed")),
@@ -2866,7 +2867,7 @@ def _push_and_publish(directory: Path, record: dict, console: str) -> dict:
             f"show them yet. Sending them again would "
             + (
                 "take the copies off twice"
-                if _carries(record) in (CARRIES_TAKES, CARRIES_TAKES_PRICES, CARRIES_MASTER)
+                if _carries(record) in (CARRIES_TAKES, CARRIES_TAKES_PRICES, CARRIES_MASTER, CARRIES_ROOM)
                 else "double every copy"
             )
             + f", so nothing was sent; {_back(record)}.",
@@ -2933,6 +2934,7 @@ def _back(record: dict) -> str:
     still = "the held card is still for sale" if _one_taken(record) else "the held cards are still for sale"
     return {
         CARRIES_MASTER: "the retirement stands",
+        CARRIES_ROOM: "the listing is as it was",
         CARRIES_PRICES: f"TCGplayer still shows {_old_price(record)}",
         CARRIES_TAKES: still,
         CARRIES_TAKES_PRICES: f"{still}, and TCGplayer still shows {_old_price(record)}",
@@ -2943,6 +2945,7 @@ def _back(record: dict) -> str:
 def _nothing_left(record: dict) -> str:
     return {
         CARRIES_MASTER: f"Nothing came off TCGplayer; {_back(record)}.",
+        CARRIES_ROOM: f"Nothing came off TCGplayer; {_back(record)}.",
         CARRIES_PRICES: f"No price changed; {_back(record)}.",
         CARRIES_TAKES: f"Nothing came off TCGplayer; {_back(record)}.",
         CARRIES_TAKES_PRICES: f"Nothing came off TCGplayer and no price changed; {_back(record)}.",
@@ -3055,6 +3058,7 @@ def _unknown(
     held_cards = "the held card" if one_taken else "the held cards"
     went, counted = {
         CARRIES_MASTER: (f"the {'copy' if one_taken else 'copies'} came off", "wrote the take-off"),
+        CARRIES_ROOM: (f"the {'copy' if one_taken else 'copies'} came off", "wrote the take-off"),
         CARRIES_PRICES: (f"{change} went live", f"wrote {change}"),
         CARRIES_TAKES: (f"{held_cards} came off", "wrote the take-off"),
         CARRIES_TAKES_PRICES: (f"{change} went live or {held_cards} came off", "wrote the file"),
@@ -3067,7 +3071,9 @@ def _unknown(
         if getattr(_ASKED, "answered", False)
         else _held_first(stage, went if named else "", counted if named else "")
     )
-    single = not named or (one and carries == CARRIES_PRICES) or (one_taken and carries in (CARRIES_MASTER, CARRIES_TAKES))
+    single = not named or (one and carries == CARRIES_PRICES) or (
+        one_taken and carries in (CARRIES_MASTER, CARRIES_ROOM, CARRIES_TAKES)
+    )
     again = "it" if single else "them"
     message = (
         f"{first}{staged} Do not send {again} again: Banchi checks what is live after {wait} and "
@@ -4992,6 +4998,9 @@ def _resolve_markdown(stamp: str, live_path: Path, now: datetime) -> None:
 # D100's phantom take-off for that SKU. The receipt is an ordinary send's (`KIND_SEND`, `copies`
 # empty, `taken_off` the size), so the digest guard, the one outstanding take-off per SKU and the
 # live check that settles it (`_settle_takes`) are the hold take-off's own. `take_off_for` marks it.
+#
+# THE SAME PRESS MAKES ROOM FOR A CORRECTION (D252): an on-hand card whose SKU would keep fewer
+# copies than are live once it is corrected away. Its `take_off_for` carries `leaving`.
 
 TAKE_OFF_FILE = cmd_reprice.IMPORT
 
@@ -5116,9 +5125,21 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
     `take_off={sku: size}` (`tcg_import._check` passes a negative only at exactly that size) and
     made live. The store waits for the live check, as the hold take-off's does. A failed push leaves
     the retirement standing, and the card is never touched.
+
+    `leaving` is the other press (D252): the card is on hand, and `leaving` cards of its SKU are to
+    be corrected away. The size is then live less what stays: the copies on hand, less `leaving`,
+    less those open orders hold.
     """
     card = Store().read().inventory.aimed_card(box, index, payload.get("cid"))
-    _require_master_set(card)
+    leaving = payload.get("leaving")
+    if leaving is None:
+        _require_master_set(card)
+    elif type(leaving) is not int or leaving < 1 or not master.is_on_hand(card):
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "take_off_not_needed",
+            "This card is not waiting on a take-off before a correction. Reload the page. Nothing was sent.",
+        )
     if not card.sku:
         raise PipelineRefusal(
             HTTPStatus.CONFLICT, "sku_unknown",
@@ -5137,10 +5158,18 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
             "TCGplayer is not signed in on this Mac, so the copy cannot be taken off from here. Nothing was sent.",
         )
     with _press("listing"):
-        return _master_take_off(box, index, card)
+        return _master_take_off(box, index, card, leaving)
 
 
-def _master_take_off(box: int, index: int, card) -> dict:
+def _room_take(state: str, sku: str, taken: int = 0) -> dict:
+    """A `leaving` press's answer, in the shape `_master_state` gives a master-set one."""
+    return {
+        "state": state, "sku": sku, "excess": taken, "closed_on_hand": 0, "taken_off": taken,
+        "stamp": None, "failure": None, "press": False,
+    }
+
+
+def _master_take_off(box: int, index: int, card, leaving: Optional[int] = None) -> dict:
     """The press, once it holds the server's one press."""
     sku, card_name, retired_at = card.sku, card.name or "", card.state_at
     # ONE OUTSTANDING PER SKU, whichever press wrote it (a hold's or another master pull's).
@@ -5159,9 +5188,14 @@ def _master_take_off(box: int, index: int, card) -> dict:
     snapshot = Store().read()
     inventory = snapshot.inventory
     as_of = str(runs.describe_source(path)["mtime"])
-    on_hand = len(inventory.copies_backing(sku, snapshot.stood_down()))
-    size = min(held, held - on_hand - cmd_emit._sold_since(inventory, sku, as_of))
+    down = snapshot.stood_down()
+    stay = len(inventory.copies_backing(sku, down))
+    if leaving is not None:
+        stay -= leaving - (card.key in down) + snapshot.ledger.open_quantity(sku)
+    size = min(held, held - stay - cmd_emit._sold_since(inventory, sku, as_of))
     if size <= 0:
+        if leaving is not None:
+            return {"take_off": _room_take(TAKE_MATCHES, sku)}
         _, card = _master_card(box, index)
         return {"take_off": dict(_master_state(snapshot, card), state=TAKE_MATCHES, press=False, excess=0)}
 
@@ -5195,7 +5229,11 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "holder": _holder(),
             "live_export": name,
             "live_seen": {sku: held},
-            "take_off_for": {"box": int(box), "index": int(index), "sku": sku, "retired_at": retired_at},
+            "take_off_for": (
+                {"box": int(box), "index": int(index), "sku": sku, "retired_at": retired_at}
+                if leaving is None
+                else {"box": int(box), "index": int(index), "sku": sku, "leaving": leaving}
+            ),
             "files": [TAKE_OFF_FILE],
             "copies": {},
             "copies_total": 0,
@@ -5234,7 +5272,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
         answer = _push_and_publish(directory, record, "")
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
         _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
-    return {"take_off": master_take_off_state(box, index), "send": answer["send"]}
+    took = master_take_off_state(box, index) if leaving is None else _room_take(TAKE_ON_ITS_WAY, sku, size)
+    return {"take_off": took, "send": answer["send"]}
 
 
 # ------------------------------------------------------- the owed list, on the Pricing send card
