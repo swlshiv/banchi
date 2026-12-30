@@ -186,24 +186,22 @@ at a temporary directory, so nothing here touches the real inventory.
   same shared-fixture failure the mass-select bullet below already records. It was found again
   the same way, and fixed the same way.
 
-- **D34's listing release and its free preflight are covered as of 2026-08-24, in their own
-  isolated home.** `GET /boxes/<box>/listings` answers what a release would give up;
+- **D34's listing release and its free preflight are covered, in their own isolated homes.**
+  `GET /boxes/<box>/listings` answers what a release would give up;
   `POST /boxes/<box>/listings/release` gives it up, on the operator's word that TCGplayer is
-  holding none of those copies. The block asserts every refusal (`confirm_required` including
-  the stringified-flag case, `field_not_settable`, `box_not_found` on both routes, and
-  `nothing_to_release` on a replay), that neither the preflight nor any refusal moves a count,
-  and the two boundaries that keep the operation honest: **a sold card still holds its box open
-  after every listing in it is clear**, and **a SKU shared with another box keeps that box's
-  copies untouched**.
+  holding none of those copies. `check_listing_release` asserts every refusal (`confirm_required`
+  including the stringified-flag case, `field_not_settable`, `box_not_found` on both routes, and
+  `nothing_to_release` on a second press) and that neither the preflight nor any refusal moves a
+  count. A sold card backs no listing, and its record is buried when the box is deleted (D134).
 
-  **The budget is what most of the block is about.** Each SKU gives up at most the unsold copies
-  the calling box holds. This is the owner's ruling in D34 (release against the box's copies).
-  The fixture is built to exercise the hard case rather than the easy one. Box 4 holds 2 of a
-  SKU's 5 staged copies, and box 6 holds the other 3. So the release gives up 2, and **box 6's
-  three survive**. The first build, zeroing outright, could not promise that. A remainder
-  therefore stays, the box is STILL refused
-  afterwards, and both the plan and the receipt say so before and after. That remainder is
-  intended, not a defect.
+  **What a release may give up is what most of the two checks are about** (D34, a release frees
+  what is not live). A release never lowers `live`. A listing whose live count is above what the
+  other boxes back gives up nothing, stays held, and is named with the time of that figure. Every
+  other listing is freed in one press: `pushed` and `staged` come down to what the other boxes
+  back, whatever that takes. Box 4 holds 2 of a SKU's 5 staged copies, and box 6 holds the other
+  3. So the release gives up 2, **box 6's three survive**, and box 4 is no longer held.
+  `check_release_frees_what_it_can` asserts the live cases, the one press, a receipt that counts
+  only the listings that gave a copy up, and that the way the Delete refusal names works.
 
   **The gap it closes was found by a box that could not be deleted, and the mechanism is the
   finding.** `staged` is drawn down in exactly one place: `cli/cmd_join.py`, by the *rise* in

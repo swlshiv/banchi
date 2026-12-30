@@ -441,7 +441,7 @@ button and never has to redraw one.**
 | `PageHeader` | a screen not yet on `Page`. It stays for backward compatibility | a new screen, which uses `Page` |
 | `EmptyState` | a list with nothing in it, saying what would put something there | an error |
 | `Notice` | a warning or a standing condition. The code and any server text go behind "What the server said" (D269) | a receipt of something that worked — that is a toast |
-| `Refusal` / `Retry` | a press that cannot be done here, with no retry / a failure that may pass, with a busy "Try again" | a warning that asks for nothing |
+| `Refusal` / `Retry` | a press that cannot be done here, with no retry / a failure that may pass, with a busy "Try Again" | a warning that asks for nothing |
 | `ReloadButton` | the one reload: in the page's actions, labelled, on `R`, busy while it reads | a second reload with a key on the same page |
 | `Loading` | the one loading style, in the shape of what replaces it: `rows`, `cards` or `summary` | a spinner and a sentence |
 | `Sheet` / `Modal` / `Popover` | work beside the page / one decision that stops it / a small menu under its control. One header, one "Close". Focus goes back, except while a check on the page waits for Enter. In a sheet or a modal, Tab reaches its controls and the standing messages, never the page behind | a screen's own `role="dialog"` |
@@ -936,7 +936,8 @@ The spend button is still absent rather than disabled until its preflight has an
 `rarity_claim_mismatch`). D23's reason is the stack claim contradicting every candidate row.
 The rest come from routing in `pipeline/routing.py` (`low_confidence`, `no_position`,
 `identification_failed`, `set_ambiguous`, `card_not_detected`, `no_market_data`,
-`name_disputed`, D35's `number_unread_name_matched`, `listing_disputed`, `free_reader_disagrees`, `readers_disagree`, `second_look_unsure`, `cleared_answer_unreadable`, `claim_changed` and `game_changed`).
+`name_disputed`, D35's `number_unread_name_matched`, `listing_disputed`, `free_reader_disagrees`, `readers_disagree`, `second_look_unsure`, `print_disagrees`, `cleared_answer_unreadable`, `claim_changed` and `game_changed`).
+`print_disagrees` is the printed set and number naming another card than the one about to be stored (D2).
 `name_disputed` is the name read off the photograph matching none of the rows its number
 found. It is D23's cross-check run backwards. It is the only signal that catches a
 confidently misread number. `number_unread_name_matched` is the only reason the JOIN writes

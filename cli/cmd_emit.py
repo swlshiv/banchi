@@ -72,7 +72,7 @@ from collections import Counter, OrderedDict
 from datetime import datetime
 from functools import partial
 from types import SimpleNamespace
-from typing import Dict, List, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from cli import cmd_prices, cmd_session, resolve, runs
 from pipeline import corpus, decisions, games, join, merge, pricing, routing, sendguard, tcgcsv
@@ -191,7 +191,8 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     continue
                 card = snapshot.inventory.cards.get(key)
                 if card is not None and join.read_holds_back(
-                    card, card.sku == sku, partial(snapshot.review.closed, key), match.row
+                    card, card.sku == sku, partial(snapshot.review.closed, key), match.row,
+                    print_settled=key in match.print_keys,
                 ):
                     disputed_positions.append(
                         {
@@ -257,7 +258,10 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     if (card := snapshot.inventory.cards.get(key)) is not None
                     and (
                         leaves(card)
-                        or join.read_holds_back(card, card.sku == sku, partial(snapshot.review.closed, key), match.row)
+                        or join.read_holds_back(
+                            card, card.sku == sku, partial(snapshot.review.closed, key), match.row,
+                            print_settled=key in match.print_keys,
+                        )
                     )
                 }
             if keep:
@@ -448,17 +452,15 @@ _NO_CARD_LIST_SENTENCE = (
 )
 _ONE_HEADER_SENTENCE = (
     "The games on this list come in files with different columns, so they cannot go in one send. "
-    "Nothing was sent. Try one game at a time."
+    "Nothing was sent. Pick the batches of one game, then try again."
 )
 
 
-def _refuse_unheld(run_name, unheld, say) -> None:
-    places = []
-    for key in unheld[:5]:
-        box, index = key.split("/")
-        places.append(f"Box {box}, card {index}")
-    more = f" and {len(unheld) - 5} more" if len(unheld) > 5 else ""
-    named = f"({'; '.join(places)}{more})"
+def _refuse_unheld(run_name, unheld, inventory, say) -> None:
+    # A card the store does not hold has no section or card number to say, so its box's name stands once.
+    places = list(dict.fromkeys(join.said_place(inventory, *key.split("/")) for key in unheld))
+    more = f" and {len(places) - 5} more" if len(places) > 5 else ""
+    named = f"({'; '.join(places[:5])}{more})"
     say(f"REFUSING to write: Run {run_name} lists cards the store does not hold {named}, so nothing was sent. Nothing was written.")
     _screen_says(say, f"A batch on this list names cards the store does not hold {named}, so nothing was sent.", detail=f"Run {run_name}")
 
@@ -1094,8 +1096,9 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
     for it is still left as `adds_copies`, as it was when the row went.
 
     `headers` is game -> the columns of each file the send's runs write. A price filed from the
-    live export's own row that has no file to ride in is LEFT OUT (`no_file`) and the rest goes:
-    one header serves every such card, so a column change at TCGplayer reaches all of them at once.
+    live export's own row that has no file to ride in is LEFT OUT and the rest goes: `no_file` where its
+    columns differ (one header serves every such card, so a column change at TCGplayer reaches all of
+    them at once), `no_game` where Banchi files no game for its Product Line.
     """
     if not getattr(args, "reprice_live", None):
         return [], [], []
@@ -1131,10 +1134,12 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
         going, told, guarded["live"], prices, floor, leave_live_moved=True
     )
     unfiled = {
-        change.sku for change in changes if change.row is not None and _no_file(change.row, headers or {}, no_run)
+        change.sku: why
+        for change in changes
+        if change.row is not None and (why := _no_file(change.row, headers or {}, no_run))
     }
     left = list(left) + [
-        sendguard.PriceNote(change.sku, change.name, sendguard.LEFT_NO_FILE, price=change.price, live=change.was)
+        sendguard.PriceNote(change.sku, change.name, unfiled[change.sku], price=change.price, live=change.was)
         for change in changes
         if change.sku in unfiled
     ]
@@ -1519,11 +1524,14 @@ def _odd_columns(row, game, headers) -> List[str]:
     return sorted(set(row) ^ set(target))
 
 
-def _no_file(row, headers, no_run) -> bool:
-    """Whether a price filed from the live export's own row has no file to ride in. A send of runs
-    files each row under its game, so a Product Line Banchi does not file has none."""
+def _no_file(row, headers, no_run) -> Optional[str]:
+    """Why a price filed from the live export's own row has no file to ride in, as its `sendguard` reason, or
+    None where it has one. A send of runs files each row under its game, so a Product Line Banchi does not
+    file has none."""
     game = games.game_for_product_line(row.get("Product Line"))
-    return (game is None and not no_run) or bool(_odd_columns(row, game, headers))
+    if game is None and not no_run:
+        return sendguard.LEFT_NO_GAME
+    return sendguard.LEFT_NO_FILE if _odd_columns(row, game, headers) else None
 
 
 def _would(match, typed) -> int:
@@ -2089,7 +2097,7 @@ def run(args, say) -> int:
     _say_disputed(disputed_positions, book, say)
     unheld = _unheld_positions(resolved, snapshot)
     if unheld:
-        _refuse_unheld(run_dir.name, unheld, say)
+        _refuse_unheld(run_dir.name, unheld, snapshot.inventory, say)
         return 1
 
     # THE WITHHELD POSITIONS' QUEUE ENTRY IS WRITTEN HERE, IN ITS OWN TRANSACTION, BEFORE
@@ -2666,7 +2674,7 @@ def _stamp_single(
                 writable.inventory.bind_sku(
                     key,
                     match.sku,
-                    bound_by="join",
+                    bound_by=match.bind_act(key),
                     skus=writable.skus,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
@@ -3004,7 +3012,7 @@ def _run_merged(args, say) -> int:
         disputed_positions.extend(_withhold_disputed(resolved, snapshot))
         unheld = _unheld_positions(resolved, snapshot)
         if unheld:
-            _refuse_unheld(run_dir.name, unheld, say)
+            _refuse_unheld(run_dir.name, unheld, snapshot.inventory, say)
             return 1
         read_places.update(resolved.claims_read)
         resolved_by_run[run_dir.name] = resolved
@@ -3429,7 +3437,7 @@ def _stamp_merged(
                 writable.inventory.bind_sku(
                     key,
                     row.sku,
-                    bound_by="join",
+                    bound_by=row.match.bind_act(key),
                     skus=writable.skus,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,

@@ -122,6 +122,7 @@ trusted. `--dry-run` claims nothing.
 The same commit that banks the answers (§4.6) releases the claim, or neither happens. A run that
 dies before that commit keeps its claim on purpose. The batch is paid for, and its results keep for
 29 days. So the cards stay held until someone looks. The way out is the Unlock button on `#/runs`.
+A claim of a run that is being collected is offered no Unlock, and the release route refuses it.
 `--run-dir` re-entering a run releases that run's own claim as it resumes. It is refused while another
 live process holds a claim of that run.
 
@@ -390,7 +391,8 @@ A key is unique only within a set. Multi-set runs are required, so:
    deterministic and known before any card joins.
 2. Keys that do not collide join as usual.
 3. A colliding key uses the sidecar set hint to pick among the candidate sets.
-4. With no hint, a Riftbound card's printed set code or accepted free read may settle the set (D333).
+4. With no hint, a Riftbound card's printed set code or accepted free read may settle the set (D333). The print
+   that this Mac reads may settle it too (D2).
 5. Otherwise the card goes to the main review queue as `set_ambiguous`. It is never guessed.
 
 The collision count is reported at catalog build. The set hint is not authoritative everywhere (D2 and
@@ -612,7 +614,7 @@ holds a card the store no longer has, `emit` and the send do not stop. They send
 - A manifest with keys and no card map refuses and writes nothing.
 
 Proven by `check_send_skips_gone_card` and `check_send_store_backed_follows_cards`
-(`harness/tests/t7/send_markdown.py`) and the "skipped cards" case in `app/tests/pricing.spec.ts`.
+(`harness/tests/t7/send_press.py`) and the "skipped cards" case in `app/tests/pricing.spec.ts`.
 
 ---
 
@@ -715,7 +717,7 @@ fills the gap with a one-member claim. Every record from before the set claim re
 | Photo has no sidecar and no recoverable position | Identified, main queue, `no_position`. |
 | Card boundary not detectable | No crop retry, main queue, named in the report. |
 | Card located, box is not the card | Crop refused with its reason. The whole frame is sent. No crop retry. Named in the report as `unfit crop` (D75). |
-| Two sets collide on one join key | The set hint disambiguates, else the printed set code or the accepted free read (D333). Otherwise main queue, `set_ambiguous`. |
+| Two sets collide on one join key | The set hint disambiguates, else the printed set code or the accepted free read (D333), or the print read on this Mac (D2). Otherwise main queue, `set_ambiguous`. |
 | Matched row has no market price | `no_market_data`. Never auto-priced. |
 | Sub-threshold decision missing | `emit` refuses to write anything. |
 | Concurrent write by the capture server | Exclusive lock, one transaction. |

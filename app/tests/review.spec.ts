@@ -1927,6 +1927,40 @@ test('a disagree card shows both readers as numbered choices, and 2 answers with
   expect((sent.find((s) => s.method === 'POST')!.body as { sku: string }).sku).toBe('8608469')
 })
 
+test('a print disagreement asks which card it is, naming the printed card first and then the read one', async ({ page }) => {
+  const printed: Entry = {
+    ...entry(64, 'print_disagrees', '1.20', [
+      { ...candidate(0, '1.20'), name: 'Moonfall', set: 'Unleashed', number: '198/219', sku: '9191486' },
+      { ...candidate(1, '0.65'), name: 'Mirror Image', set: 'Unleashed', number: '200/219', sku: '9189757' },
+    ]),
+    read: { name: 'Mirror Image', number: '200/219', set: '' },
+  }
+  await open(page, [printed])
+  await expect(page.locator('.review-question-title')).toHaveText('Which card is this?')
+  await expect(page.locator('.review-question-sub')).toContainText('The card prints another card')
+  await expect(page.locator('.review-sentence')).toContainText(
+    'The card is printed as Moonfall 198/219, Unleashed. It was read as Mirror Image 200/219. Pick the card that is right.',
+  )
+
+  /* A reprint differs from the stored card by its set alone, so both sets are said. The stored row is the first one
+     offered of another set, past a second condition of the printed one. A rune's catalog name ends in its own number,
+     which each half says once. */
+  const rune = { name: 'Body Rune (R04a)', number: 'R04a' }
+  const reprint: Entry = {
+    ...entry(65, 'print_disagrees', '1.20', [
+      { ...candidate(0, '1.20'), ...rune, set: 'Spiritforged', sku: '9139850' },
+      { ...candidate(1, '1.10'), ...rune, set: 'Spiritforged', sku: '9139851' },
+      { ...candidate(0, '0.65'), ...rune, set: 'Unleashed', sku: '9277750' },
+    ]),
+    read: { ...rune, set: '' },
+  }
+  await open(page, [reprint])
+  await page.reload()
+  await expect(page.locator('.review-sentence')).toContainText(
+    'The card is printed as Body Rune R04a, Spiritforged. It was read as Body Rune R04a, Unleashed. Pick the card that is right.',
+  )
+})
+
 test('an old low_confidence entry whose pick AGREES is never shown as the readers disagreeing', async ({ page }) => {
   const agreeing: Entry = {
     ...entry(63, 'low_confidence', '1.20', [
@@ -3139,7 +3173,7 @@ test('the band says why when the server refuses to count', async ({ page }) => {
       body: JSON.stringify({
         error: {
           code: 'claim_unreadable',
-          message: 'Sending stopped because one saved record cannot be read. Nothing was sent.',
+          message: 'The waiting cards were not counted because one saved record cannot be read.',
         },
       }),
     })
@@ -3156,7 +3190,7 @@ test('the band says why when the server refuses to count', async ({ page }) => {
     await expect(reload).toBeEnabled()
   }
   const notice = page.locator('.review-identify-refusal')
-  await expect(notice).toContainText('Sending stopped because one saved record cannot be read. Nothing was sent.')
+  await expect(notice).toContainText('The waiting cards were not counted because one saved record cannot be read.')
   await expect(press(page)).toHaveCount(0)
   const band = page.locator('.review-band')
   await expect(band, 'the band does not say its counts were not read').toContainText('The waiting cards were not counted.')
@@ -3283,6 +3317,26 @@ test('a stopped run’s held cards lead to the release, and the press comes back
 
   await expect(press(page), 'the released card is offered without waiting for the idle poll').toContainText(/Read the 3 left/i, { timeout: 5000 })
   await expect(health).not.toContainText('locked by a stopped run')
+})
+
+/* A READ STARTED ELSEWHERE takes every waiting card. The list of waiting cards the screen reads again holds them, and
+ * the band reads again with it, inside its 20 s idle poll: no press stays that the server can only refuse. */
+test('when the waiting list moves every card into a read, the band drops its press', async ({ page }) => {
+  await waiting(page, 3)
+  const held: string[] = []
+  await runsReads(page, PAST, keysOf(3), held)
+  const sweep = await paidWait(page, keysOf(3))
+  await open(page, [], [], CATALOG_ROWS, () => null, () => false, '.review-band-read')
+  await expect(press(page), 'the three cards are offered before the read (control)').toContainText(/Read the 3 left/i)
+
+  held.push(...keysOf(3))
+  sweep.heldKeys = keysOf(3)
+  const recounted = page.waitForResponse(/\/pipeline\/waiting$/)
+  await page.getByRole('button', { name: 'Reload the Queue' }).click()
+  await recounted
+
+  await expect(press(page), 'the band still offers cards that are in a read').toHaveCount(0, { timeout: 5000 })
+  await expect(page.locator('.review-band-health')).toContainText('3 being read now')
 })
 
 /* THE HEALTH LINE IS ONE LIST IN READING ORDER, joined by one comma. A press stands right behind its own words, so
@@ -3843,6 +3897,28 @@ test.describe('the Review summary band', () => {
     await expect(band(page), 'cards that were counted are called not counted').not.toContainText('not counted')
     await expect(band(page), 'a cost that was read is called unread').not.toContainText('was not read')
   })
+
+  /* THE CARD UNDER THE BAND COUNTS THE WHOLE STORE, so a band that counts one sitting says so in words on screen. */
+  for (const sittingOpen of [true, false]) {
+    test(`the band ${sittingOpen ? 'names the sitting it counts' : 'names no sitting when none is open'}, with cards waiting outside it`, async ({ page }) => {
+      await seed(page, { sittingOpen, fates: Object.fromEntries(SITTING.map((key) => [key, 'done' as const])) })
+      const outside = keysOf(58)
+      await page.route(/\/pipeline\/waiting$/, (route) => route.fulfill(json({ keys: outside, claimed: 0 })))
+      await page.route(/\/status$/, (route) =>
+        route.fulfill(json({ captures_root: 'captures', store: 'inventory/store.sqlite', store_exists: true, cards: 72, states: { captured: 58 }, queues: { review: 0, parked: 0 }, next_index: { '3': 15 } })),
+      )
+      await page.route(/\/queues$/, (route) => route.fulfill(json({ review: [], parked: [] })))
+      await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(storeDown))
+      await openReview(page)
+      await expect(page.locator('.review-done'), 'the card under the band counts the store (control)').toContainText('58 cards are still to be read')
+      await expect(count(page, 'Waiting for a Paid Look')).toContainText('0')
+      await expect(band(page), 'the unread past cost is not said (control)').toContainText('The past cost was not read.', { useInnerText: true })
+      if (sittingOpen) {
+        await expect(band(page), 'the band’s zeros name no scope').toContainText(/this sitting/i, { useInnerText: true })
+        await expect(band(page), 'the scope runs into the next sentence with no punctuation').not.toContainText(/this sitting\s+the /i, { useInnerText: true })
+      } else await expect(band(page), 'no sitting is open (control)').not.toContainText(/sitting/i, { useInnerText: true })
+    })
+  }
 
   for (const size of SIZES) {
     test.describe(`${size.width}`, () => {

@@ -222,8 +222,8 @@ export function emptySendTitle(empty: EmptySend): string {
   const capped = empty.capped ?? 0
   const bought = empty.bought ?? 0
   const shown = (names: string[]) => {
-    // A card name can hold a comma, so a semicolon parts the names.
-    const list = names.slice(0, 5).join('; ') + (names.length > 5 ? ` and ${names.length - 5} more` : '')
+    /* A card's name may hold a comma, so semicolons set the names apart, as the server's `_named_cards` does. */
+    const list = names.slice(0, 5).join('; ') + (names.length > 5 ? `; and ${names.length - 5} more` : '')
     return list ? ` (${list})` : ''
   }
   if (price > 0 && cut === 0 && live === 0 && capped === 0 && bought === 0) return 'Every card on this list needs a price first, so nothing was sent.'

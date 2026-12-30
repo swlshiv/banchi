@@ -21,6 +21,10 @@ Prompt, Batch API transport, sidecars, image prep.
 - `identify/prompt.py` — The identification prompt and its fingerprint.
   - Decisions: `D23`, `D3`, `D22`, `D2`, `D333`
   - Tested by: `harness/tests/t1_id_eval.py`
+- `identify/printread.py` — The set code and collector number printed on a card, read on this Mac: the reader's text lines on the top card only, and None wherever it is not sure. The join decides what a print may do.
+  - Decisions: `D2`, `D333`
+- `identify/printread.swift` — The reader `identify/printread.py` compiles into `.serve/`: macOS Vision's text recognition over the lower part of several photographs at once.
+  - Decisions: `D2`
 - `identify/sidecar.py` — Reading a capture directory: photos, JSON sidecars, position.
   - Decisions: `D3`, `D21`, `D23`, `D22`, `D2`, `D10`, `D183`
 - `identify/pidalive.py` — Whether the process with a given pid is running, for the reader's watcher and for a holder `store` records. Standard library only.
