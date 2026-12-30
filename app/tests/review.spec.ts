@@ -3130,6 +3130,7 @@ test('with no recorded spend, a change of the cards keeps the last figure and st
       }),
     )
   })
+  const spends = await spendRoute(page, { cards: 14 })
   const sweep = await paidWait(page, keysOf(12))
   await open(page)
   await expect(press(page)).toHaveText(/^Read the 12 left, about \$0\.07$/i)
@@ -3144,7 +3145,9 @@ test('with no recorded spend, a change of the cards keeps the last figure and st
   }
   await nextSweep(13)
   await expect.poll(() => checks.length, { message: 'the changed cards were not checked (control)' }).toBe(2)
-  await expect.soft(page.locator('.review-band-read'), 'the press went away while the next figure is out').toContainText('$0.07', { timeout: 2000 })
+  await expect
+    .soft(press(page), 'while the next figure is out, the press does not keep the last figure and its own count')
+    .toHaveText(/^Read the 12 left, about \$0\.07$/i, { timeout: 2000 })
   await nextSweep(14)
   expect.soft(checks.length, 'a second check started while one was still out').toBe(2)
 
@@ -3152,9 +3155,19 @@ test('with no recorded spend, a change of the cards keeps the last figure and st
   await expect.poll(() => checks.at(-1)?.keys, { message: 'the newest cards are never checked' }).toBe(14)
   checks.at(-1)!.answer(0.09)
   await expect(press(page), 'the press does not end on the newest cards’ figure').toHaveText(/^Read the 14 left, about \$0\.09$/i)
+
+  /* A press while a figure is out spends on the cards that the figure on it was read for, and no other. */
+  await nextSweep(15)
+  await expect.poll(() => checks.at(-1)?.keys, { message: 'the fifteenth card is not being checked (control)' }).toBe(15)
+  await expect(press(page), 'the press counts a card that no figure was read for').toHaveText(/^Read the 14 left, about \$0\.09$/i)
+  expect(spends, 'nothing is spent before the press (control)').toHaveLength(0)
+  await press(page).click()
+  await expect.poll(() => spends.length, { message: 'the press sent nothing (control)' }).toBe(1)
+  expect(spends[0]!.body.keys, 'the press sends a card that no figure was read for').toEqual(keysOf(14))
 })
 
-/* NEITHER FIGURE CAN BE READ: the run list fails, then the free check. No press spends with no named cost. */
+/* NEITHER FIGURE CAN BE READ: the run list fails, then the free check, by a refusal and then by an answer with no
+ * total. No press spends with no named cost, and each failed check can be asked again. */
 test('a run list and a cost check that fail leave a press that checks again and spends nothing', async ({ page }) => {
   await waiting(page, 12)
   await runsReads(page, [], keysOf(12))
@@ -3163,6 +3176,7 @@ test('a run list and a cost check that fail leave a press that checks again and 
   await page.route(/\/pipeline\/preflight$/, (route) => {
     checks += 1
     if (checks === 1) return route.fulfill({ status: 500, body: 'no check' })
+    if (checks === 2) return route.fulfill(routeJson({ ok: true, exit_code: 0 }))
     return route.fulfill(
       routeJson({
         ok: true,
@@ -3183,7 +3197,10 @@ test('a run list and a cost check that fail leave a press that checks again and 
   await expect(press(page), 'with no cost, the press offers the check again').toHaveText(/^Check the Cost Again$/i)
   await expect(page.locator('.review-band-health'), 'and the health line says that the read failed').toContainText('The cost could not be read')
   await press(page).click()
-  await expect(press(page), 'a second check prices the press').toHaveText(/^Read the 12 left, about \$0\.07$/i)
+  await expect.poll(() => checks, { message: 'the press did not check again (control)' }).toBe(2)
+  await expect(press(page), 'an answer that cannot be read leaves the check out for good').toHaveText(/^Check the Cost Again$/i)
+  await press(page).click()
+  await expect(press(page), 'a later check prices the press').toHaveText(/^Read the 12 left, about \$0\.07$/i)
   expect(spends, 'checking the cost spends nothing').toHaveLength(0)
 })
 

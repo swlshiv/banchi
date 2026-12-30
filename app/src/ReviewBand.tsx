@@ -365,7 +365,7 @@ export function ReviewBand({
     pressed.current = true
     runLive.current = false
     last.current = { left: (sweep?.paid ?? 0) + (sweep?.unread ?? 0), alike: 0 }
-    await onRead(priced)
+    await onRead(free)
     refresh()
   }
 
