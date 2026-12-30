@@ -629,10 +629,15 @@ export function Pill({
   className,
   title,
   roomFor,
+  onRemove,
+  removeLabel,
   children,
 }: {
   /** The full text, for a row that clips the pill. */
   readonly title?: string
+  /** A pill the person may take off: it draws a cross, named `removeLabel`, and cuts a long word. */
+  readonly onRemove?: () => void
+  readonly removeLabel?: string
   /** A longer word this icon pill may come to say: the pill holds that width now, so the change moves nothing (D313). */
   readonly roomFor?: string
   readonly tone?: PillTone
@@ -650,6 +655,7 @@ export function Pill({
     size === 'sm' ? 'bn-pill-sm' : '',
     mono ? 'bn-pill-mono' : '',
     outline ? 'bn-pill-outline' : '',
+    onRemove === undefined ? '' : 'bn-pill-removable',
     className ?? '',
   ]
     .filter(Boolean)
@@ -657,7 +663,14 @@ export function Pill({
   const pill = (
     <span className={classes} title={title}>
       {icon ? <Icon name={icon} size={size === 'sm' ? 10 : 12} /> : null}
-      {children}
+      {onRemove === undefined ? (
+        children
+      ) : (
+        <>
+          <span className="bn-pill-text">{children}</span>
+          <IconButton icon="x" size="sm" label={removeLabel ?? 'Remove'} onClick={onRemove} />
+        </>
+      )}
     </span>
   )
   if (roomFor === undefined) return pill
@@ -1036,7 +1049,7 @@ export function NoticePress({
 /* ---- Refusal and Retry ------------------------------------------------------------------- */
 /* TWO SHAPES FOR "THAT DID NOT WORK", AND THEY ARE NOT THE SAME THING (UX-041). A REFUSAL is a
    permanent "no" from this place: it says it cannot be done here and offers no retry, because
-   pressing again gets the same answer. A RETRY is a failure that may pass: it offers "Try again",
+   pressing again gets the same answer. A RETRY is a failure that may pass: it offers "Try Again",
    and the button shows that it is trying. Both draw next to the control that caused them. */
 
 /** It cannot be done here. One sentence, and a way forward if there is one. Never a retry. */
@@ -1074,7 +1087,7 @@ export function Retry({
   onRetry,
   busy,
   disabled,
-  retryLabel = 'Try again',
+  retryLabel = 'Try Again',
   retryTabIndex,
   compact,
   className,
@@ -1777,7 +1790,7 @@ export type { OverlayLayerOptions } from './overlay'
 /* ---- the data primitives and the sheet registry (kit-data) ---------------------------------
    Screens import these from here, never from `./data` or `./sheets` directly. */
 export {
-  Money, MONEY_CLASS, Count, FilterCount, PickPanel, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
+  Money, MONEY_CLASS, Count, CheckTable, FilterCount, PickPanel, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
   ProductLink, OrderLink, Location, boxesMostRecentFirst, countText,
 } from './data'
 export type {
@@ -1789,7 +1802,8 @@ export { matchQuery, didYouMean } from './match'
 
 /* ---- the filter bar, and the URL view state it is built to sit in (kit-filtering) -----------
    Screens import these from here too, never from `./filters` or `./viewState` directly. */
-export { FilterBar, HideToggle, SortHeader } from './filters'
+export { FactFilter, FilterBar, HideToggle, SortHeader, type FactChoice } from './filters'
+export type { CheckLine } from './data'
 export type { FilterBarProps, FilterBarSearch, FilterBarSort, FilterBarHide, FilterBarCount } from './filters'
 export { countFacets, filterRows, withCounts } from './facets'
 export type { FacetValueOf } from './facets'

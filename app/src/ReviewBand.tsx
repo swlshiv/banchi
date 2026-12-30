@@ -7,7 +7,7 @@ import { useRereadOnWrite } from './afterWrite'
 import { Button, Money, Sheet, Stat, UnreadLine } from './kit'
 import { BandSheet, sheetHeading, type BandSheetData } from './ReviewBandSheet'
 import { useRead } from './useRead'
-import { roundsToNothing } from './money'
+import { paysUnderACent } from './money'
 
 /* THE REVIEW SUMMARY BAND (`docs/specs/identify-engine-pick.md`, section 8). It sits where the Identify strip sat.
  *
@@ -35,6 +35,7 @@ const COUNTS = [
 
 export function ReviewBand({
   waiting,
+  held: waitingHeld,
   carried,
   reviewKeys,
   rate,
@@ -47,6 +48,8 @@ export function ReviewBand({
   /** Every card that waits to be read: captured, photographed, no identification. The ones a run
    *  holds are in it; the press leaves them out. */
   readonly waiting: readonly string[]
+  /** The waiting cards a run holds. When they move, the band reads again at once: the press leaves them out. */
+  readonly held: readonly string[]
   /** The keys a selection handed to Review names, or null. */
   readonly carried: readonly string[] | null
   /** Position keys of the open review rows, or null while the queues load. */
@@ -117,7 +120,7 @@ export function ReviewBand({
       return pressed.current
     },
     enabled: keys !== null,
-    restartKey: keys === null ? null : keys.join(','),
+    restartKey: keys === null ? null : `${keys.join(',')}|${waitingHeld.join(',')}`,
   })
   /* A Start or a release in the runs sheet moves what is held: the band reads again at once (D73). */
   useRereadOnWrite(async () => refresh())
@@ -287,8 +290,11 @@ export function ReviewBand({
     disabled: !loaded,
   })
 
-  /* THE HEALTH LINE, in reading order, joined by one comma. A press stands right behind the words it belongs to. */
+  /* THE HEALTH LINE, in reading order, joined by one comma, with a full stop before the unread sentence that may
+     follow. A press stands right behind the words it belongs to. */
   const line: (readonly [string, ReactNode])[] = []
+  /* A SITTING IS SAID: the counts are over its cards, and the screen under the band counts the whole store. */
+  if (carried === null && sitting !== undefined && sitting !== null) line.push(['scope', 'This sitting'])
   if (reader.length > 0) line.push(['reader', reader.join(', ')])
   if (setup) {
     line.push([
@@ -376,7 +382,7 @@ export function ReviewBand({
           ))}
           {unreadWords === null ? null : (
             <>
-              {line.length === 0 ? null : ' '}
+              {line.length === 0 ? null : '. '}
               <UnreadLine words={unreadWords} onRetry={retryUnread} busy={sittingRead.busy || missed.busy} />
             </>
           )}
@@ -396,7 +402,7 @@ export function ReviewBand({
             ) : (
               <Button variant="primary" icon="zap" busy={busy ? 'labeled' : false} disabled={busy} onClick={() => void read()} className="review-band-read">
                 Read the {left} Left
-                {roundsToNothing(about) ? (
+                {paysUnderACent(about, left) ? (
                   ', under a cent'
                 ) : (
                   <>
