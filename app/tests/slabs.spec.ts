@@ -603,7 +603,7 @@ test('the slab sheet says a figure and a grade once', async ({ page }) => {
 
 test('the sales speed in the slab sheet has a unit', async ({ page }) => {
   /* Card Ladder's `velocity` is a rate with no known unit, so the column holds whole counts of the stored sales,
-   * back from the newest read (2026-10-14). The dates stand on both sides of each window's first day, and the
+   * back from the newest read. The dates stand on both sides of each window's first day, and the
    * newest sale is older than the newest read. More sales are counted than the five the sheet lists. */
   const dates = [
     '2026-10-10', '2026-10-01', // two weeks
