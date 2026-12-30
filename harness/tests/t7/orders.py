@@ -612,8 +612,8 @@ def check_listing_commands(checks: Checks) -> None:
         )
         said = command(checks, "emit", str(run_dir.directory), exits=1)
         checks.ok(
-            "Box 7, card 1" in said,
-            "emit REFUSES and names the position the store holds no card at",
+            "(Box 7)" in said and "card 1" not in said.lower(),
+            "emit REFUSES and names the box the store holds no card at, never a store index",
             said,
         )
         checks.ok(
@@ -3937,9 +3937,11 @@ def check_order_screen(checks: Checks) -> None:
     with isolated_home():
         first_reading()
         order("BEFORE-THE-RELEASE", 2)
+        # A stored row that an earlier release lowered: no release lowers `live` now.
         with at(3), Store().write() as snapshot:
-            gave = snapshot.inventory.listings[sku].release(1)
-        checks.equal((gave, for_sale()), ({"live": 1}, 2), "control: the release reached `live`")
+            listing = snapshot.inventory.listings[sku]
+            listing.live, listing.released_at = 2, stamp_of(3)
+        checks.equal(for_sale(), 2, "control: the stored release took one off `live`")
         pull("BEFORE-THE-RELEASE", 1, 4)
         checks.equal(
             for_sale(), 1,
