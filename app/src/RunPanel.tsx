@@ -1731,7 +1731,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   /* The classes of a failure drawn with the run. Where the list's column is beside it and says the same sentence,
      this one is hidden (`runs-trouble-said`). Where the run covers the list, it is the only one. */
-  const besideList = (said: Failure, className: string) => (said.message === failure?.message ? `${className} runs-trouble-said` : className)
+  const besideList = (said: Failure, className: string) => (failure !== null && said ? `${className} runs-trouble-said` : className)
 
   const banner = (said: Failure, dismiss: () => void, className = 'runs-trouble') => (
     <div className={className}>
@@ -2040,7 +2040,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 {loading ? null : detail.console.trim() === '' ? (
                   <>
                     <p className="runs-step-lede">No log for this run.</p>
-                    <ServerSaid className="bn-said-alone">{batchIdsSaid(detail.batch_ids)}</ServerSaid>
+                    
                   </>
                 ) : (
                   <LogWell text={detail.console} label="What Identify printed">
