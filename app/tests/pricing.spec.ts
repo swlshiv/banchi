@@ -18673,14 +18673,17 @@ test('press says: a price left out for no file is named on the card, and another
 
 /* A REFUSAL'S WORDS NAME FIVE CARDS AND COUNT THE REST (`server/send_routes.py` `_named_cards`), so the card on screen
    lists every one with its new price. A list of more than five is closed behind its press. A phone pins the bar to the
-   bottom of the screen, so there the open list has to stand on the screen too; `phoneSwitch.ts` says when that row runs. */
-for (const [width, cards] of [[1440, 8], [820, 8], [1440, 5], [390, 8]] as const) {
-  test(`press says: at ${width}, a refusal for ${cards} cards with no file lists every one with its new price`, async ({ page }) => {
+   bottom of the screen, so there the open list has to stand on the screen too; `phoneSwitch.ts` says when that row runs.
+   The last `gameless` cards are in a game Banchi files none for: the reply names them in `no_game` too, and the card says
+   each cause with its own count. */
+for (const [width, cards, gameless] of [[1440, 8, 0], [820, 8, 0], [1440, 5, 2], [390, 8, 0]] as const) {
+  test(`press says: at ${width}, a refusal for ${cards} cards with no file${gameless > 0 ? `, ${gameless} of them with no game,` : ''} lists every one with its new price`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     const unfiled = Array.from({ length: cards }, (_, i) => ({ sku: `940000${i}`, name: `Card ${i + 1}`, price: `${13 + i}.00` }))
     const named = unfiled.slice(0, 5).map((card) => card.name).join(', ') + (cards > 5 ? ` and ${cards - 5} more` : '')
     const message = `Nothing was sent. ${cards} new prices cannot go, because TCGplayer's file for those cards does not match the file Banchi writes (${named}). Change them at TCGplayer.`
-    const data = { detail: unfiled.map((card) => card.name).join('; '), no_file: unfiled.map((card) => card.sku) }
+    const skus = unfiled.map((card) => card.sku)
+    const data = { detail: unfiled.map((card) => card.name).join('; '), no_file: skus, ...(gameless > 0 ? { no_game: skus.slice(cards - gameless) } : {}) }
     await open(page, {
       live: unfiled.map((card) => listing(card.sku, card.name, 'suggested', '9.99', card.price)),
       send: () => ({ status: 409, code: 'not_sendable', message, data }),
@@ -18691,6 +18694,11 @@ for (const [width, cards] of [[1440, 8], [820, 8], [1440, 5], [390, 8]] as const
     const notice = page.locator('.send-prices-left')
     await expect(notice.locator('.bn-notice-title'), 'the card counts every price left out').toHaveText(`${cards} price changes left out.`)
     await expect(notice, 'and says what to do').toContainText('Change the price at TCGplayer.')
+    await expect(notice, 'the cards with no file are counted under that cause').toContainText(
+      `TCGplayer's file does not match the file Banchi writes for ${cards - gameless} cards, so their new prices will not go.`,
+    )
+    if (gameless > 0) await expect(notice, 'and the cards with no game under theirs').toContainText(`Banchi files no game for ${gameless} cards, so their new prices will not go.`)
+    else await expect(notice, 'no card is said to have no game').not.toContainText('Banchi files no game')
     const rows = notice.locator('ul.send-names > li')
     if (cards > 5) {
       const show = notice.getByRole('button', { name: `Show ${cards} Cards`, exact: true })
@@ -18726,6 +18734,8 @@ for (const [why, what] of [['no_file', 'file'], ['no_game', 'game']] as const) {
       { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
       { run: '2026-09-01-box8-01', box: 8, box_name: 'Box Eight', skus: 1 },
     ]
+    const cause = why === 'no_file' ? "TCGplayer's file does not match the file Banchi writes for 1 card" : 'Banchi files no game for 1 card'
+    let presses = 0
     /* Two listings with a suggestion, which the list still offers on the read after the send. */
     const wire = await open(page, {
       noRun: true,
@@ -18736,7 +18746,9 @@ for (const [why, what] of [['no_file', 'file'], ['no_game', 'game']] as const) {
       send: () => {
         /* The send empties the second batch, so the next read loads the first alone. */
         runs.splice(1)
-        const left = [{ sku: '9000201', name: 'Dunsparce', why, price: '13.00', live: '9.99' }]
+        /* Only the first receipt names the price left out: after the second the screen says it from what it kept. */
+        presses += 1
+        const left = presses === 1 ? [{ sku: '9000201', name: 'Dunsparce', why, price: '13.00', live: '9.99' }] : []
         return { status: 200, body: { send: sendSummary({ copies: 3, prices: 1, prices_left: left }), console: '' } }
       },
     })
@@ -18749,6 +18761,7 @@ for (const [why, what] of [['no_file', 'file'], ['no_game', 'game']] as const) {
     await expect.poll(() => sendPosts(wire).length).toBe(2)
     const again = sendPosts(wire)[1]?.body as { prices?: { sku: string }[] }
     expect((again.prices ?? []).map((row) => row.sku), 'the next press posts the other price change alone').toEqual(['9000202'])
+    await expect(page.locator('.send-prices-left'), 'and the price that stays out keeps its cause').toContainText(`${cause}, so its new price will not go.`)
   })
 }
 
@@ -18773,6 +18786,26 @@ const moving = (id: string, copies: number, live: number) =>
 
 /** 105 listings with a suggestion, so the press counts 105 price changes. */
 const manyPriced = () => Array.from({ length: 105 }, (_, i) => listing(`93${String(i).padStart(5, '0')}`, `Card ${i + 1}`, 'suggested', '3.40', '3.05'))
+
+/* A PHONE HIDES THE TILES THAT SAY HOW MANY COPIES COME OFF, so below 640 the press names them. From 640 the tile says it
+   and a narrow press leaves it out. Both widths are phone widths, so `phoneSwitch.ts` says when these rows run. */
+for (const width of [639, 640] as const) {
+  test(`press says: at ${width} the copies that come off are said ${width < 640 ? 'on the press' : 'by the tile and not on the press'}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    /* No live listing, so the bar draws its tiles and not its figures line. */
+    await open(page, { skus: [sku()], heldTakeOffs: [{ sku: '9100001', name: 'Black Lotus', copies: 5 }] })
+    const press = page.locator('.send-press')
+    await expect(press, 'control: the press counts the new copies').toHaveText(pressSays({ copies: 3 }), { useInnerText: true })
+    const tile = page.locator('[data-tile="held"]')
+    if (width < 640) {
+      await expect(tile, 'control: a phone hides the tile').toBeHidden()
+      await expect(press, 'so the press says how many come off').toHaveText(/,\s*Take\s+5\s+Copies\s+Off$/i, { useInnerText: true })
+      return
+    }
+    await expect(press, 'above a phone the press leaves them out').not.toContainText(/Copies\s+Off/i, { useInnerText: true })
+    await expect(tile, 'and the tile says them').toContainText('This send takes off 5 copies.', { useInnerText: true })
+  })
+}
 
 /* THE LONGEST WORDS OF THE PRESS STAY IN ITS BOX. Where the doors sit behind More (820) the press draws no copies that
    come off: the line beside it says how many. One control height is 40px by mouse and 46px by touch. The press stands at
