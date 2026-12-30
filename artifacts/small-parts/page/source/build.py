@@ -12,10 +12,13 @@ def swap(a, b, n=1):
 
 
 swap('<title>Small Parts</title>', '<title>Banchi small parts</title>\n<meta name="claude:search" content="A sheet of the small parts of the Banchi app, each drawn as it is today and as it will be: buttons, links, fields, notices, numbers, status words, formats and page heads. A person flips between groups of parts and four looks. It looks like a design system gallery.">')
-swap('<h1>Small Parts</h1>', '<h1>Small Parts</h1>\n  <p class="say">Left is Banchi today. Right is what each part becomes, on every screen at once. Nothing waits for you here. If you do not like one, tell me its number.</p>')
+swap('<h1>Small Parts</h1>', '<h1>Small Parts</h1>\n  <p class="say">Left, Today, is how Banchi looks now. Right, New, is where it is headed, on every screen at once. Nothing waits for you here. If you do not like one, tell me its number.</p>')
 for a, b in (('Button and IconButton', 'Buttons'), ('TextLink', 'Links'), ('Tick, Field and FilePick', 'Ticks, Fields and Files'), ('Notice and Loaded', 'Notices'), ('Stat', 'Numbers'), ('Status', 'Status Words'), ('Formats', 'Dates and Amounts'), ('Page and Group', 'Page Heads')):
     t, n = re.subn(r'(data-nav="[a-z]+">|<h2 id="h-[a-z]+">)' + re.escape(a) + r'(</a>|</h2>)', lambda m: m.group(1) + b + m.group(2), t)
     assert n == 2, (a, n)
+# he read Today and Then as a riddle (16:54 CST, December 27): the right side is called New
+swap('<span class="side-name">Then</span>', '<span class="side-name">New</span>', 160)
+swap('<span>Today</span><span>Then</span>', '<span>Today</span><span>New</span>', 8)
 count = 0
 
 
