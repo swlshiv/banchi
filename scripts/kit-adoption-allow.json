@@ -4076,8 +4076,6 @@
         ".revenue-summary-figure { font-size }",
         ".revenue-summary-figure { font-weight }",
         ".revenue-summary-figure { letter-spacing }",
-        ".revenue-table-name { -webkit-line-clamp }",
-        ".revenue-table-name { text-overflow }",
         ".revenue-thumb-stock .bn-thumb-img { .bn-thumb-img }",
         ".revenue-tile { background }",
         ".revenue-tile { border-radius }",

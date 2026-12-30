@@ -1586,13 +1586,11 @@ function SalesView() {
                             />
                           </td>
                           <td title={row.nameIsSku ? undefined : short(row).full}>
-                            {/* The two-line cut is on this box: on the cell it stops being a table cell. */}
-                            <div className="revenue-table-name">
-                              <ProductLink sku={row.sku} name={row.name}>
-                                {row.nameIsSku ? <span className="bn-mono">{row.name}</span> : short(row).short}
-                              </ProductLink>
-                              {isFoil(row.condition) ? <Pill size="sm">Foil</Pill> : null}
-                            </div>
+                            {/* Never cut: the card number and the Foil tag tell two printings apart. */}
+                            <ProductLink sku={row.sku} name={row.name}>
+                              {row.nameIsSku ? <span className="bn-mono">{row.name}</span> : short(row).short}
+                            </ProductLink>
+                            {isFoil(row.condition) ? <Pill size="sm">Foil</Pill> : null}
                           </td>
                           <td className="num">{row.copies.toLocaleString()}</td>
                           <td className="num">
