@@ -1439,7 +1439,7 @@ for (const { name, unjoined, says, reason } of [
   },
 ]) {
   test(`the excluded line counts ${name}, by the card, and opens its first run`, async ({ page }) => {
-    await open(page, { noRun: true, emitted: true, unreachable: { captured: 0, in_review: 0, unjoined, reallocated: [] } })
+    await open(page, { noRun: true, emitted: true, unreachable: { captured: 0, in_review: 0, unjoined: unjoined as Unreachable['unjoined'], reallocated: [] } })
 
     const line = page.getByTestId('pricing-unreachable')
     await expect(line).toContainText(says)
