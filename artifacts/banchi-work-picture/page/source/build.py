@@ -15,7 +15,7 @@ M = {p['n']: p for p in json.load(open(S + 'merged-since.json', encoding='utf-8'
 NOW = subprocess.run([os.path.expanduser('~/.claude/bin/now-central')], capture_output=True, text=True).stdout.strip()
 e = lambda t: html.escape(t, quote=True)
 url = lambda n: f'https://github.com/swlshiv/banchi/pull/{n}'
-ASK = 'https://claude.ai/artifact/DCs2UMoFfYKWR4rxKLqv9N'
+ASK = 'https://claude.ai/artifact/9NTVzgN42SBMwH4peeW53A'
 
 placed = [n for ns in W['merged'].values() for n in ns]
 assert len(placed) == len(set(placed)), 'a pull request stands in two groups'
@@ -125,7 +125,7 @@ footer{{padding-block:26px 40px;color:var(--soft)}}
 <body>
 <header><div class="wrap">
 <h1>{len(now)} fixes are being finished, {len(W['next'])} stand in line</h1>
-<p class="when">Banchi, read at {e(NOW)}, December 26. Since December 22, 23:00 CST, {total} pull requests went to main, {mine} of them from this review.</p>
+<p class="when">Banchi, read at {e(NOW)}, December 27. Since December 22, 23:00 CST, {total} pull requests went to main, {mine} of them from this review.</p>
 {''.join(rows)}
 <p class="key"><span><i></i>On main</span><span><i class="n"></i>Being finished</span><span><i class="q"></i>In line</span></p>
 </div></header>
@@ -144,7 +144,7 @@ footer{{padding-block:26px 40px;color:var(--soft)}}
 '''
 open(HERE + '/index.html', 'w', encoding='utf-8').write(PAGE)
 
-md = [f'# One picture of banchi\'s open work, read at {NOW}, December 26, 2026', '',
+md = [f'# One picture of banchi\'s open work, read at {NOW}, December 27, 2026', '',
       f'Since December 22, 23:00 CST, {total} pull requests went to main, {mine} of them from this session. Made by `pages/open-work/build.py` from `work.json` and GitHub\'s own list; change the words there, not here.', '',
       f'## Being finished ({len(now)})', ''] + [f'- **{i["t"]}**{" (#" + str(i["pr"]) + ")" if i.get("pr") else ""}. {i["s"]}' for i in now]
 md += ['', f'## In line ({len(W["next"])})', ''] + [f'- {i["t"]}: {"after " + i["w"] if i["w"] else "can start now"}.' for i in W['next']]

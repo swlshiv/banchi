@@ -53,7 +53,8 @@
    1384,
    1391,
    1399,
-   1408
+   1408,
+   1423
   ],
   "orders": [
    1256,
@@ -72,7 +73,9 @@
    1365,
    1376,
    1381,
-   1383
+   1383,
+   1417,
+   1422
   ],
   "stock": [
    1258,
@@ -90,7 +93,8 @@
    1405,
    1407,
    1409,
-   1416
+   1416,
+   1421
   ],
   "capture": [
    1240,
@@ -162,85 +166,68 @@
    1317,
    1319,
    1338,
-   1362
+   1362,
+   1420
+  ],
+  "tests": [
+   1418
   ]
  },
  "now": [
   {
    "g": "price",
    "t": "A mark-down keeps the percent that you chose",
-   "s": "Found tonight by a proof, and it costs money: a mark-down read at 15% says 10%, and Read Again reads at 10%. Started at 23:38 CST, ahead of the rest."
+   "s": "Finished and proven: every read keeps its own percent. It is in the merge queue."
   },
   {
    "g": "price",
    "t": "Copies that an open order has bought are not offered again",
-   "s": "The model that plays every order of events finds nothing more. Joined with main; two tests are being pointed at the joined code, then review round 3 of 3."
+   "s": "Its look found four points, one of them a copy offered too many. Mended; its tests and pictures run, then the last review."
   },
   {
    "g": "price",
    "t": "A send whose answer got lost never sends the same numbers twice",
-   "s": "Its check passed and all its tests are green. The proof on a copy of your store runs."
-  },
-  {
-   "g": "price",
-   "t": "One press of Send judges its prices by one day, also at midnight",
-   "s": "Built. Review round 1 passed. All its tests run now."
+   "s": "Reviewed and proven. Four words of its last look are being mended, then it lands."
   },
   {
    "g": "price",
    "t": "A price that you type lasts for the visit",
-   "s": "Built. Review round 1 found five points, and they are mended next."
+   "s": "Its third check passed. The proof on a copy of your store runs."
   },
   {
    "g": "price",
    "t": "The lines above Send say what this press sends",
-   "s": "Drawn, its tests are written, and it is being built."
+   "s": "Review round 2 found two points. That mend is next."
   },
   {
    "g": "price",
    "t": "A send that is refused says what to do next",
-   "s": "Built. Its tests are read once more."
+   "s": "Its first check runs on GitHub."
   },
   {
    "g": "stock",
    "t": "Inventory opens also when the search in its address matches nothing",
-   "s": "Mended after round 1, and the check passed. All its tests run now."
+   "s": "Proven on a copy of your store. One shaky test and three sentences are being mended, then review round 2."
   },
   {
    "g": "stock",
    "t": "A card that was moved or corrected is counted once, under the listing it has now",
-   "s": "Review round 2 found one point: it must take the same rule as the count that landed at 23:17 CST. That join comes next."
-  },
-  {
-   "g": "stock",
-   "t": "One count of the copies that can back a listing",
-   "s": "Mended after round 1, the check passed and all its tests are green. The proof on a copy of your store runs."
+   "s": "Review round 3 left one point. It gets its last mend and check."
   },
   {
    "g": "stock",
    "t": "The Box Map shows every section, and Confirm stays in reach",
-   "s": "Its look found two section names that were cut. Mended; the tests are being written."
+   "s": "Finished. Its colors moved into the shared parts; the check of that runs, then it lands."
   },
   {
    "g": "safe",
    "t": "One press wherever the TCGplayer sign-in has expired",
-   "s": "Round 2 passed. Its look and its proof found three points of words and place, now mended. Pictures and the last check follow."
-  },
-  {
-   "g": "orders",
-   "t": "The number of copies to take always shows on the walk",
-   "s": "Finished and proven on a copy of your store. It stands in the merge queue.",
-   "pr": 1417
-  },
-  {
-   "g": "orders",
-   "t": "The pull walk sells for the open order first, and each message follows its sale",
-   "s": "Finished and proven. It lands right after the one above."
+   "s": "Review round 3 left one typed number, and its look one sentence that a phone cut. Both are being mended, then one check."
   },
   {
    "g": "orders",
    "t": "The sheets on Orders: last small points",
-   "s": "Its check passed, and then its test run found one screen that waits for ever. Mended; the tests run again."
+   "s": "Its look found one point. That mend runs."
   },
   {
    "g": "orders",
@@ -250,46 +237,75 @@
   {
    "g": "capture",
    "t": "A card you feed goes into the section the screen names, also after another device changed the box",
-   "s": "Its look found one false word in a rare case. Mended; pictures and the last check follow."
+   "s": "Finished, checked and proven. It lands as soon as its last run is green."
   },
   {
    "g": "capture",
    "t": "Capture asks for the right card",
-   "s": "Its tests are written, and it is being built."
+   "s": "The first check found four points. Mended; its tests are being written."
   },
   {
    "g": "review",
    "t": "A run in Past Runs is named by its box, its cards, its day and its time",
-   "s": "Review round 2 found one point. It is mended next."
+   "s": "Review round 3 passed. The proof runs, and its colors move into the shared parts."
   },
   {
    "g": "review",
    "t": "Before a paid read, Banchi says which cards it means and what it costs",
-   "s": "Its last check found one more point. It is mended next."
+   "s": "Review round 3 left one point. Mended; its tests run."
   },
   {
    "g": "sales",
    "t": "The market panel says true words and numbers",
-   "s": "Built. Review round 1 runs."
+   "s": "Its first check passed. Its tests run, then the proof."
   },
   {
    "g": "whole",
    "t": "Eight small faults of messages and of the reload question",
-   "s": "Mended after round 1, and the check passed. All its tests run now."
+   "s": "One point is left after its proof. That mend is next."
   },
   {
    "g": "whole",
    "t": "Small answers of the server that were not true",
-   "s": "Built. Review round 1 found one point, and it is mended next."
+   "s": "Checked, and all its tests are green. The proof on a copy of your store runs."
+  },
+  {
+   "g": "stock",
+   "t": "Release frees every copy that no other box needs",
+   "s": "Built after a count in your boxes: today a Release keeps 257 listings held that nothing holds. Review round 1 runs."
+  },
+  {
+   "g": "review",
+   "t": "Clarify: one fact at the top of Review answers every card that it decides",
+   "s": "Your yes of today. Its tests are being written."
+  },
+  {
+   "g": "whole",
+   "t": "Every word can be read in all four looks",
+   "s": "Your option A is in it, and its last review passed. Its colors move into the shared parts, then it lands."
   },
   {
    "g": "tests",
-   "t": "A screen takes the shared part instead of drawing its own button",
-   "s": "Finished. Its pull request runs its checks.",
-   "pr": 1418
+   "t": "One page shows every shared part in every state",
+   "s": "Review round 2 found one point. Mended; its tests are being written."
   }
  ],
  "next": [
+  {
+   "g": "orders",
+   "t": "Orders show buyers who miss a card, by default",
+   "w": "the sheets on Orders (your yes of today)"
+  },
+  {
+   "g": "price",
+   "t": "A sent suggestion ends with its last copy, and your own prices start without the tick",
+   "w": "the open Pricing fixes (your two yeses of today)"
+  },
+  {
+   "g": "orders",
+   "t": "The orders are pulled each day with the prices",
+   "w": "the sign-in that renews itself (your yes of today)"
+  },
   {
    "g": "price",
    "t": "The live check: its last small points, with those of Take Back",
@@ -373,11 +389,11 @@
   },
   {
    "t": "Step 1: hold",
-   "s": "The check that refuses a new typed number is on main. The one that refuses a raw button has its pull request. The kit page that shows every part is being built. The colors that you can read in all four looks go into review round 2 of 3; question 311 shows them."
+   "s": "Both checks are on main: a screen can add no typed number and no paint of its own. The page that shows every part is in review, and the colors that you can read in all four looks land next."
   },
   {
    "t": "Step 2: the small parts",
-   "s": "One sheet shows each small part, today beside then. Its second look found four points, and they are being mended. You see the sheet first. Then each part lands by itself."
+   "s": "One private page shows each small part, today beside then, in your four looks. It is next: each part lands by itself."
   },
   {
    "t": "Steps 3 and 4: cards and lists",
@@ -395,52 +411,62 @@
    "p": "question 305"
   },
   {
-   "t": "Which red words and chosen row do you want in your two dark looks with color?",
-   "r": "My advice: a quieter chosen row, and the red a little lighter. It lands so, and changes the day you pick another.",
-   "p": "question 311"
-  },
-  {
    "t": "Which of the 29 drawings do you want?",
-   "r": "Mark them on the picture page. Nothing waits for it.",
+   "r": "Mark them on the picture page.",
    "p": "question 310"
   },
   {
-   "t": "Your private card-sort pages stand on the public record branch, and four other places hold the same",
-   "r": "My advice: take them off the public branch.",
-   "p": "question 274"
+   "t": "You asked for 'run' and 'box' to go: what replaces them?",
+   "r": "My advice: batch, and keep box.",
+   "p": "question 314"
   },
   {
-   "t": "20 orders since December 6 are shipped at TCGplayer, but 138 of their cards still count as on hand here",
-   "r": "Mark them as sold on Orders. Only you know which copies left.",
+   "t": "Which of five new words do you want on your screens?",
+   "r": "My advice: the first four.",
+   "p": "question 315"
+  },
+  {
+   "t": "What should the Sales chart do with a week that had no sale?",
+   "r": "Three drawings stand on the card. My advice: an empty bar.",
+   "p": "question 312"
+  },
+  {
+   "t": "Stand down the orders that already shipped",
+   "r": "Two presses, each with its Undo.",
    "p": "question 309"
   },
   {
-   "t": "A suggested price that you sent stays that card's price for good",
-   "r": "My advice: back to your rule once its last copy has sold.",
-   "p": "question 306"
+   "t": "Take your two private card sorts off GitHub?",
+   "r": "My advice: take them off, leave the old history.",
+   "p": "question 313"
   },
   {
-   "t": "A card that you priced yourself starts with the tick when a new price is suggested",
-   "r": "My advice: start it without the tick.",
-   "p": "question 307"
+   "t": "A button on Inventory that sells a card to the order that waits for it?",
+   "r": "My advice: add it.",
+   "p": "question 316"
   },
   {
-   "t": "A price fall past your 25% limit is offered whole and waits for your tick",
-   "r": "My advice: keep it so.",
-   "p": "question 116"
+   "t": "Should Home's sold number be the one that Sales shows?",
+   "r": "My advice: yes.",
+   "p": "question 317"
   },
   {
-   "t": "My Slabs: nothing reads slab prices each day, and there is no list for a buyer",
-   "r": "My advice: the daily read now, the list when you want to sell a stack.",
+   "t": "Drop the line on Pricing that counts prices that moved more than 10%?",
+   "r": "My advice: drop it.",
+   "p": "question 318"
+  },
+  {
+   "t": "What should My Slabs do by itself?",
+   "r": "My advice: the daily read now.",
    "p": "question 308"
   },
   {
-   "t": "The Sales chart leaves out weeks with no sale",
-   "r": "My advice: draw them at $0.",
-   "p": "question 304"
+   "t": "May the report on your investment buys count arrivals from your Mail Day backup?",
+   "r": "My advice: yes, that one count.",
+   "p": "question 319"
   }
  ],
- "word_rest": "The questions page holds these and the older ones. About 60 smaller questions wait on my own list: words on screen, rules for one press, repairs of old counts. You get them at the end, in one go.",
+ "word_rest": "These twelve are all that the questions page holds. 120 older ones were reviewed and closed today. Small things about your data and rules still stand on my own list; you get them at the end, in one go.",
  "apart": [
   {
    "t": "How a card does in play, beside its price",
@@ -466,14 +492,6 @@
   {
    "t": "An iPhone app",
    "s": "Eight drawings, no code. Waits for which one."
-  },
-  {
-   "t": "Orders fetched on a schedule",
-   "s": "Not built. The sign-in that renews itself comes first."
-  },
-  {
-   "t": "One answer that clears many cards on Review",
-   "s": "A drawing with 16 open choices."
   },
   {
    "t": "My Slabs: value of sealed stock, bulk entry, what each card cost",
