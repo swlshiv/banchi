@@ -497,6 +497,9 @@ export type MotionDiagnostics = {
   uniform: number
   /** Movements that reached a landing's. The dispenser asks: a card that arrived is never pushed on. */
   landings: number
+  /** Whether the movement behind the last verdict was more than a change of light: one of its moving frames
+   *  still moves once its gain over the frame before it is taken out. An exposure step alone leaves it false. */
+  moved: boolean
 }
 
 /** What the screen can ask the machine to do. Deliberately NOT on the `Trigger` seam:
@@ -603,6 +606,7 @@ export class MotionMachine {
     escapes: 0,
     uniform: 0,
     landings: 0,
+    moved: false,
   }
 
   constructor(params: MotionParams = DEFAULT_PARAMS) {
@@ -788,6 +792,13 @@ export class MotionMachine {
     if (!this.landed && this.baseline !== null && d >= this.p.landK * this.presenceFloor && !this.isOneGain(cells, this.prev)) {
       this.landed = true
       this.diag.landings += 1
+    }
+    if (d > this.tHi) {
+      if (this.episodeJudged) this.diag.moved = false // the first movement since a verdict
+      if (!this.diag.moved) {
+        const left = this.uniformResidual(cells, this.prev)
+        this.diag.moved = left === null || left > this.tHi
+      }
     }
     this.prev.set(cells)
 
@@ -1210,7 +1221,8 @@ export function motionTrigger(
   controls?: RefObject<MotionControls | null>,
   /** A card may be there. `true`: the movement reached a landing's (`MotionParams.landK`), whatever the settle
    *  then says. `false`: a verdict that takes no photo and does not prove there is no card. A fire is the other
-   *  such verdict and goes through `onFire`; `suppressed:shake` and `suppressed:uniform` prove there is none. */
+   *  such verdict and goes through `onFire`; `suppressed:shake` and `suppressed:uniform` prove there is none,
+   *  and so does movement that was only a change of light (`MotionDiagnostics.moved`). */
   onSighting?: (landed: boolean) => void,
 ): Trigger {
   return {
@@ -1238,7 +1250,8 @@ export function motionTrigger(
           landings = machine.diag.landings
           onSighting?.(true)
         }
-        if (event === 'suppressed:unchanged' || event === 'suppressed:no-card' || event === 'stalled') onSighting?.(false)
+        const unproven = event === 'suppressed:unchanged' || event === 'suppressed:no-card' || event === 'stalled'
+        if (unproven && machine.diag.moved) onSighting?.(false)
         /* BOTH FIRING VERDICTS REACH THE SCREEN. `fire:rescued` differs from `fire` in what
          * it says about the frame, never in what the screen must do with it — a card that is
          * about to be replaced needs its photograph now. The distinction is for the trace and

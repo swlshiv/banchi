@@ -30,9 +30,10 @@ card that landed is photographed once, or dealing stops and names it. No photo i
 landed. Two pushes are never unanswered at once. Nothing starts by itself after a stop (D19).
 
 **Movement that may be a card** is a fire that brought no landing, or a settle the trigger reads as
-unchanged, no card or stalled. It counts no card. After a COMPLETE, nothing is pushed on top of it. A
-fire that comes after an END, before the next START, holds the push the same way: the picture is still
-and is not the last photo's. A shake and an exposure step are no card.
+unchanged, no card or stalled after movement that was more than a change of light. It counts no card.
+After a COMPLETE, nothing is pushed on top of it. A fire that comes after an END, before the next
+START, holds the push the same way: the picture is still and is not the last photo's. A shake and an
+exposure step are no card.
 
 **What the camera cannot see.** A card that never moves the picture enough to be judged, or that moves
 less than a landing and looks like the last photo (a shake), reads as no card, and the dealer pushes
