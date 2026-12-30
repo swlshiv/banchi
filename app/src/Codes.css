@@ -381,8 +381,9 @@
 /* The search and the count line start where the tab words start: the ledger head's inset and the tab's own. */
 .codes-filterbar { padding: var(--bn-3) calc(var(--bn-5) + var(--bn-3)); }
 @media (max-width: 767px) { .codes-filterbar { padding-inline: calc(var(--bn-4) + var(--bn-3)); } }
-/* one width for Reveal Codes and Hide Codes, so the press moves nothing beside it */
-.codes-reveal { min-width: 10rem; }
+/* one width for Reveal Codes and Hide Codes, so the press moves nothing beside it. The selector
+   has to outrank the kit's thumb floor, which sets every button's min-width on a touch screen. */
+.codes-filterbar button.codes-reveal { min-width: 10rem; }
 
 .codes-table-wrap { overflow-x: auto; }
 .codes-table { min-width: 0; }
