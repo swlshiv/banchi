@@ -564,7 +564,7 @@ export type InventoryCard = {
    *  `"sku"` with no new SKU; `CardHero.tsx:ListingCorrection` is where it lives, beside the
    *  D252 correction and inside the same reserved slot (D313).
    *
-   *  `bound_by` is one of `join`, `answer`, `group_answer`, `correction`, `confirm`,
+   *  `bound_by` is one of `join`, `print`, `answer`, `group_answer`, `correction`, `confirm`,
    *  `migration` — the act that last wrote the binding. `bound_at` is when.
    *
    *  Null on every card written before this change (a pre-migration record on a server that

@@ -4234,7 +4234,7 @@ def _unbind_join_match(
     if not card.sku:
         _mark_again(snapshot, card, claimed)
         return False
-    if card.bound_by != "join":
+    if card.bound_by not in master.JOIN_BOUND_BY:
         return False
     row = snapshot.skus.entries.get(card.sku)
     emptied = any(changed[field]["from"] and not changed[field]["to"] for field in claimed - {"game"})
@@ -12807,6 +12807,7 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
         # (`cmd_join.standing_audit`), so it goes with the bytes. So does a claim's question, and the
         # claim's mark on any other one. An answered question stays.
         if capture_id != previous_capture_id:
+            card.read_print = None  # the print of the old photograph says nothing about the new one
             for queue in (snapshot.review, snapshot.parked):
                 warned = queue.entries.get(key)
                 if warned is None or warned.cleared_by_human:
