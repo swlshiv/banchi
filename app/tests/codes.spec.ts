@@ -219,26 +219,36 @@ for (const width of WIDTHS) {
     await expect(plan, 'a digital count is taken for a chosen box').toBeDisabled()
   })
 
-  test(`the filter row stands inside the card and Reveal Codes has its words, at ${width}`, async ({ page }) => {
-    await open(page, width)
-    const card = page.locator('section').filter({ has: page.getByRole('tablist', { name: 'Ledger' }) })
-    const edge = await rect(card)
-    const tabs = await rect(card.getByRole('tab', { name: /^Codes/ }))
-    const search = await rect(card.locator('.bn-filterbar-search'))
-    const counted = await rect(card.locator('[data-bn-filterbar]').getByText(/\bcodes?$/).first())
-    const inset = tabs.left - edge.left
-    expect(inset, 'the tabs have no inset to compare with').toBeGreaterThan(0)
-    expect(search.left - edge.left, 'the search touches the card edge').toBeGreaterThanOrEqual(inset - 1)
-    expect(counted.left - edge.left, 'the code count touches the card edge').toBeGreaterThanOrEqual(inset - 1)
+  test.describe(() => {
+    /* 820 is a tablet: a finger's pointer brings the kit's thumb floor, which sets a button's min-width. */
+    test.use({ hasTouch: width === 820 })
 
-    const reveal = card.getByRole('button', { name: 'Reveal Codes' })
-    await expect(reveal).toBeVisible()
-    expect(await visibleWords(reveal, /reveal codes/), 'Reveal Codes is a bare eye').toBe(true)
-    await reveal.click()
-    const hide = card.getByRole('button', { name: 'Hide Codes' })
-    await expect(hide).toBeVisible()
-    expect(await visibleWords(hide, /hide codes/), 'Hide Codes is a bare eye').toBe(true)
-    await expect(card.getByText('ME01-AB12-CD34-EF56')).toBeVisible()
+    test(`the filter row stands inside the card and Reveal Codes has its words, at ${width}`, async ({ page }) => {
+      await open(page, width)
+      const touch = await page.evaluate(() => window.matchMedia('(hover: none) and (pointer: coarse)').matches)
+      expect(touch, 'the pointer is not the one this width is measured with').toBe(width === 820)
+      const card = page.locator('section').filter({ has: page.getByRole('tablist', { name: 'Ledger' }) })
+      const edge = await rect(card)
+      const tabs = await rect(card.getByRole('tab', { name: /^Codes/ }))
+      const search = await rect(card.locator('.bn-filterbar-search'))
+      const counted = await rect(card.locator('[data-bn-filterbar]').getByText(/\bcodes?$/).first())
+      const inset = tabs.left - edge.left
+      expect(inset, 'the tabs have no inset to compare with').toBeGreaterThan(0)
+      expect(search.left - edge.left, 'the search touches the card edge').toBeGreaterThanOrEqual(inset - 1)
+      expect(counted.left - edge.left, 'the code count touches the card edge').toBeGreaterThanOrEqual(inset - 1)
+
+      const reveal = card.getByRole('button', { name: 'Reveal Codes' })
+      await expect(reveal).toBeVisible()
+      expect(await visibleWords(reveal, /reveal codes/), 'Reveal Codes is a bare eye').toBe(true)
+      const offered = await reveal.evaluate((element) => element.getBoundingClientRect().width)
+      await reveal.click()
+      const hide = card.getByRole('button', { name: 'Hide Codes' })
+      await expect(hide).toBeVisible()
+      expect(await visibleWords(hide, /hide codes/), 'Hide Codes is a bare eye').toBe(true)
+      const taken = await hide.evaluate((element) => element.getBoundingClientRect().width)
+      expect(Math.abs(taken - offered), 'the press changes width between Reveal Codes and Hide Codes').toBeLessThan(1)
+      await expect(card.getByText('ME01-AB12-CD34-EF56')).toBeVisible()
+    })
   })
 
   test(`codes with no product set go by one name, at ${width}`, async ({ page }) => {
