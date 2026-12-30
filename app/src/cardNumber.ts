@@ -29,6 +29,15 @@ function text(field: string | null | undefined): string | null {
   return value === '' ? null : value
 }
 
+/** A card's name for a line that also draws `number`: some catalog names end in their own number,
+ *  as "(R04a)" or "- 084/132", and it is said once. Only what is drawn changes. */
+export function displayName(name: string, number: string): string {
+  const trimmed = number.trim()
+  if (trimmed === '') return name
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return name.replace(new RegExp(`\\s*(\\(${escaped}\\)|-\\s*${escaped})\\s*$`), '')
+}
+
 /** What a screen draws where a collector number goes, or null when the card has none.
  *
  *  NULL RATHER THAN A PLACEHOLDER, matching `pipeline/join.py:display_number`, which is the
