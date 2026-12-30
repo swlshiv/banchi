@@ -1,0 +1,10 @@
+{
+  "title": "A light trace of use, so a fault he names can be traced",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 17:01 CST, 2026-12-30: add more debug logging across the app, and tell him if it cannot be light.",
+  "note": "At work: the design with its cost, then the build. No buyer, code or token ever stands in it.",
+  "ask": null,
+  "order": 32,
+  "updatedAt": "2026-12-30T17:26:11-06:00"
+}

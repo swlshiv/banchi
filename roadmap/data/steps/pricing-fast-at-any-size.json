@@ -1,0 +1,10 @@
+{
+  "title": "Pricing stays quick with thousands of cards to price",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 16:59 CST, 2026-12-30: with some 3,000 cards to price, right after he cleared all typed prices, the page was very laggy.",
+  "note": "At work: measured on a sealed copy at that size, then the server and the screen are mended.",
+  "ask": null,
+  "order": 30,
+  "updatedAt": "2026-12-30T17:26:11-06:00"
+}

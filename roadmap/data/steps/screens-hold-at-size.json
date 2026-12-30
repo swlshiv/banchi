@@ -1,0 +1,10 @@
+{
+  "title": "A check that each big list holds at a very large store",
+  "status": "doing",
+  "phase": "Audit: to do",
+  "why": "Owner, 16:59 CST, 2026-12-30: something repo wide or in claude-settings has to keep good scaling habits.",
+  "note": "At work: one check with a large made-up store that counts work, never seconds. The rule for every repo goes to claude-settings from its brief.",
+  "ask": null,
+  "order": 31,
+  "updatedAt": "2026-12-30T17:26:11-06:00"
+}
