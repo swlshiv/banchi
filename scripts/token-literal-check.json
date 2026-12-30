@@ -95,17 +95,14 @@
       "lh": [
         ".bn-set-census-note .inv-readage { line-height: 1.3 }",
         ".boxops-confirm-text { line-height: 1.5 }",
-        ".boxops-editor-lead { line-height: 1.5 }",
         ".boxops-identity-name { line-height: 1.15 }",
         ".boxops-stat .bn-stat-value { line-height: 1.05 }"
       ],
       "radius": [
-        ".boxops-check { border-radius: 999px }",
         ".boxops-mark { border-radius: 2px }",
         ".boxops-span { border-radius: 3px }"
       ],
       "spacing-off-scale": [
-        ".boxops-check::after { inset: -9px -4px }",
         ".boxops-claim-words { gap: 1px }",
         ".boxops-identity-text { gap: 1px }"
       ],
@@ -115,8 +112,6 @@
       "weight": [
         ".boxops-chip { font-weight: 600 }",
         ".boxops-claim-label { font-weight: 600 }",
-        ".boxops-claim-scope { font-weight: 600 }",
-        ".boxops-editor-lead b { font-weight: 600 }",
         ".boxops-identity-name { font-weight: 800 }",
         ".boxops-identity-note { font-weight: 600 }",
         ".boxops-identity-num { font-weight: 700 }",

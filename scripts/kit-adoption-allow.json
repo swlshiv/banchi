@@ -765,7 +765,7 @@
         "CardOps button .bn-menu-item",
         "CardOps button .bn-menu-item",
         "CardOps button .bn-menu-item.bn-menu-item-danger",
-        "VariantChooser button .browse-variant-tile"
+        "VariantChooser button .browse-variant-tile.bn-here"
       ],
       "R3-h2": [
         "CardOps h2 .inv-dialog-title",

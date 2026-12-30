@@ -867,7 +867,7 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 /* A FIELD THAT WRAPS (`WrapInput`): the mirror and the box share one cell, so the box is as tall as its words. */
 .bn-wrapfield { display: grid; min-width: 0; }
 .bn-wrapfield::after,
-.bn-wrapfield > .bn-input { grid-area: 1 / 1; min-width: 0; padding: var(--bn-2) var(--bn-3); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bn-wrapfield > .bn-input { grid-area: 1 / 1; min-width: 0; padding: var(--bn-2) var(--bn-3); line-height: var(--bn-lh-base); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bn-wrapfield::after { content: attr(data-value) ' '; visibility: hidden; border: 1px solid transparent; }
 .bn-wrapfield > .bn-input { resize: none; overflow: hidden; }
 .bn-input-lg { min-height: var(--bn-control-h-lg); font-size: var(--bn-fs-lg); border-radius: var(--bn-r-lg); }
@@ -946,7 +946,7 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 .bn-switch:checked { background: var(--bn-accent); border-color: var(--bn-accent); }
 .bn-switch:checked::before { background: var(--bn-surface); box-shadow: var(--bn-shadow-1); transform: translateX(16px); }
 /* The switch keeps its proportions and the thumb target grows around it, past 40px. */
-.bn-switch::after { content: ''; position: absolute; inset: -10px -5px; }
+.bn-switch::after { content: ''; position: absolute; inset: calc(var(--bn-3) * -1) calc(var(--bn-1) * -1); }
 @media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .bn-switch { width: 44px; height: 26px; }
   .bn-switch::before { width: 22px; height: 22px; }
