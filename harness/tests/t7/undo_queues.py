@@ -6758,6 +6758,34 @@ def check_queue_refresh_command(checks: Checks) -> None:
                 (3, [(run, 1)], True),
                 "with no export at all it counts every open card, those in no run too, and says the pass stopped",
             )
+
+            # One row per game: the run with most of that game's cards, counting that game's cards in any run.
+            second = runs.create("t7-recheck-route")
+            second.save("collected")
+            newer = second.directory.name
+            held_before = {
+                key: (card.game, card.run) for key, card in Store().read().inventory.cards.items() if key in ("1/1", "1/2", "1/3")
+            }
+
+            def holders(spread: dict) -> list:
+                with Store().write() as snapshot:
+                    for key, (game, holder) in spread.items():
+                        snapshot.inventory.cards[key].game = game
+                        snapshot.inventory.cards[key].run = holder
+                said = route(False, ()).get("no_export") or {}
+                return [(row["run"], row["left"], row.get("game_display")) for row in said.get("runs") or []]
+
+            checks.equal(
+                holders({"1/1": ("pokemon", newer), "1/2": ("pokemon", run), "1/3": ("pokemon", run)}),
+                [(run, 3, "Pokémon")],
+                "two runs that hold cards of one game give one row: the run with most of them, counting both",
+            )
+            checks.equal(
+                holders({"1/1": ("pokemon", run), "1/2": ("pokemon", run), "1/3": ("riftbound", newer)}),
+                [(run, 2, "Pokémon"), (newer, 1, "Riftbound")],
+                "and cards of two games give one named row for each game",
+            )
+            holders(held_before)
             never = "no run in this checkout has been joined"
             said = route(False, ())["console"]
             checks.ok(never in said, "control: with no joined run it says that none has been joined", said[-400:])

@@ -5547,17 +5547,63 @@ const BATCH_ID = 'msgbatch_01PlainView'
 for (const at of [
   { run: 'collected', fields: { batch_ids: [BATCH_ID] } },
   { run: 'still waiting for its answers', fields: { ...CUT_OFF, batch_ids: [BATCH_ID], answers_pending: true, collectable: true } },
+  { run: 'that printed no log', fields: { batch_ids: [BATCH_ID], console: '' } },
 ]) {
   test(`the batch id of a run ${at.run} is out of plain view and still reachable`, async ({ page }) => {
-    await open(page, { runs: [runRow(at.fields)], detail: at.fields })
+    const fields = { console: 'THE PRINTED LOG', ...at.fields }
+    await open(page, { runs: [runRow(at.fields)], detail: fields })
     await openRun(page)
     const step = await identifyStep(page)
     const id = step.getByText(BATCH_ID).filter({ visible: true })
     await expect(step.locator('.runs-step-body'), 'the step is open').toBeVisible()
     await expect(id, 'the batch id is in plain view').toHaveCount(0)
-    /* Whatever the fold is called, it is a closed disclosure in the step. */
-    for (const fold of await step.locator('.runs-step-body').locator('summary, button[aria-expanded="false"]').all()) await fold.click()
-    await expect(id.first(), 'the id can no longer be read and copied').toBeVisible()
+    /* One disclosure holds all the machine text, so the person knows which one to open for the id. */
+    const said = step.locator('summary').filter({ hasText: 'What the server said' })
+    await expect(said, 'the step offers more than one "What the server said"').toHaveCount(1)
+    await said.click()
+    await expect(id, 'the id can no longer be read and copied').toBeVisible()
+    if (fields.console !== '') await expect(step.getByText(fields.console), 'the printed log is in the same disclosure').toBeVisible()
+  })
+}
+
+/* One outage is one sentence: a step press it refuses is not said again beside the list's banner. */
+for (const press of [
+  { name: 'Preview', what: 'that gets no answer', route: /\/pipeline\/runs\/[^/]+\/join$/, drawn: '.runs-step .runs-trouble', said: 'once' },
+  { name: 'Fetch from TCGplayer', what: 'that gets no answer', route: /\/pipeline\/runs\/[^/]+\/export$/, drawn: '.runs-step .run-result-refused', said: 'once' },
+  { name: 'Preview', what: 'refused for another reason', route: /\/pipeline\/runs\/[^/]+\/join$/, drawn: '.runs-step .runs-trouble', said: 'itself' },
+]) {
+  test(`with the server down, a ${press.name} ${press.what} is said ${press.said === 'once' ? 'once beside the list banner' : 'beside the list banner'}`, async ({ page }) => {
+    await page.clock.install()
+    await open(page)
+    await openRun(page)
+    const server = await restartable(page)
+    server.meanwhile('down')
+    await page.route(press.route, (route) =>
+      press.said === 'once'
+        ? route.abort('connectionrefused')
+        : route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'run_busy', message: 'This run is busy with another step.' } }) }),
+    )
+    const listBanner = page.locator('.runs-master .runs-trouble')
+    await page.clock.fastForward(21_000)
+    await expect(listBanner, 'the list says the outage').toBeVisible()
+
+    await page.getByRole('button', { name: press.name }).click()
+    const inStep = page.locator(press.drawn)
+    await expect(inStep, 'the step holds its refusal').toHaveCount(1)
+    if (press.said === 'itself') {
+      await expect(inStep, 'a sentence the list does not say is hidden').toBeVisible()
+      return
+    }
+    await expect(inStep, 'one sentence is on screen twice').toBeHidden()
+
+    /* Under 700px of sheet the open run covers the list, so the step's copy is the only one there. */
+    const narrow = await page.addStyleTag({ content: '.review-runs-sheet { width: 640px !important; }' })
+    await expect(listBanner).toBeHidden()
+    await expect(inStep, 'a run that covers the list does not say what became of the press').toBeVisible()
+    await narrow.evaluate((style) => (style as unknown as Element).remove())
+
+    await listBanner.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(inStep, 'dismissing the sentence left its copy in the step').toHaveCount(0)
   })
 }
 
@@ -6904,6 +6950,7 @@ test('Join again does not spin the Preview button, and its answer does not claim
   }
   /* A match that sent cards to Review or parked them still ends ok. */
   await expect(page.locator('.run-result .runs-step-lede'), 'the sentence after a match').toHaveText('The match finished. Any card it sent to Review or parked is counted above.')
+  await expectGround(page, 'ok')
 })
 
 test('a run with no files draws no Files disclosure', async ({ page }) => {
@@ -7141,6 +7188,7 @@ test('a compare that ran and found differences is not said to have failed', asyn
   await expect.soft(result, 'a compare that ran reads as one that did not').not.toContainText(/did not finish|refused/)
   await expect.soft(page.getByText('Compare found differences').last(), 'the toast').toBeVisible()
   await expect.soft(page.getByText('Compare refused'), 'the toast calls it refused').toHaveCount(0)
+  await expectGround(page, 'warn')
 })
 
 /* A join that ran but recorded nothing answers `ok` with its own `sentence`, the field the route already sends. */
@@ -7158,7 +7206,21 @@ test('a match that was not recorded says its own sentence, and counts nothing ab
   await expect.soft(page.locator('.run-result .bn-pill-warn'), 'the pill of an unrecorded match').toHaveText('Match not recorded')
   await expect.soft(page.locator('.bn-toast', { hasText: 'Match not recorded' }), 'the toast of an unrecorded match').toBeVisible()
   await expect.soft(page.getByText('Match finished'), 'a match that was not recorded is called finished').toHaveCount(0)
+  await expectGround(page, 'warn')
 })
+
+/** The ground the result card draws is the tint of one tone, read through the token so it holds in every theme. */
+async function expectGround(page: Page, tone: 'ok' | 'warn' | 'danger') {
+  const card = page.locator('.run-result')
+  const tint = await card.evaluate((el, name) => {
+    const probe = el.appendChild(document.createElement('i'))
+    probe.style.background = `var(--bn-${name}-tint)`
+    const colour = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return colour
+  }, tone)
+  await expect.soft(card, `the result card does not stand on the ${tone} tint`).toHaveCSS('background-color', tint)
+}
 
 const PRICES_SENTENCE = 'Typed prices are missing. See Pricing.'
 
@@ -7178,6 +7240,7 @@ for (const press of [
     await expect(said).toContainText(press.said)
     await expect.soft(said, 'the sentence that names Pricing is hidden').toContainText(PRICES_SENTENCE)
     await expect.soft(said, 'a press that refuses the same way again is asked for').not.toContainText(/press it again/i)
+    await expectGround(page, 'danger')
     if (press.name !== 'Preview') return
     const toast = page.locator('.bn-toast', { hasText: /refused/ })
     await expect.soft(toast, 'the toast of a refused preview names a match').toContainText('Preview refused')
