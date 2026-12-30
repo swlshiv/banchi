@@ -156,6 +156,34 @@ MARKDOWN_CLAIM = sendclaims.MARKDOWN_CLAIM
 
 _PRESS = threading.Lock()
 _RUNNING: Dict[str, Optional[str]] = {}
+#: How far this thread's press got: `upload` once TCGplayer is asked to take something, `answered` once it says
+#: an upload is live, and `written` while a download's file may stand with its copies counted.
+_ASKED = threading.local()
+
+
+@contextlib.contextmanager
+def _marks_not_sent() -> Iterator[None]:
+    """A send or a price change that fails before TCGplayer is asked to take anything says so on its answer
+    (`data.not_sent`), so no screen says the prices may have gone. A download never asks, and a screen reads
+    the word as "nothing was written", so it is left off once a file may stand. Only a 5xx needs the word: a
+    4xx is already a "no". An error that is no `PipelineRefusal` carries it as `not_sent`, which the
+    server's handler puts on its answer."""
+    _ASKED.upload = _ASKED.answered = _ASKED.written = False
+    try:
+        yield
+    except Exception as caught:
+        if not (_ASKED.upload or _ASKED.written):
+            if not isinstance(caught, PipelineRefusal):
+                caught.not_sent = True
+            elif caught.status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+                caught.data = dict(caught.data or {}, not_sent=True)
+        raise
+
+
+def _said_time(stamp: Optional[str]) -> str:
+    """A stored stamp as the time of day a sentence names, or "earlier" where it cannot be read."""
+    moment = store_clock.parse(stamp)
+    return clock(moment) if moment is not None else "earlier"
 
 
 @contextlib.contextmanager
@@ -169,7 +197,7 @@ def _press(kind: str, press_id: Optional[str] = None) -> Iterator[None]:
     only stops the second press from getting that far.
     """
     if not _PRESS.acquire(blocking=False):
-        since = _RUNNING.get("at", "")
+        since = _said_time(_RUNNING.get("at"))
         what = "a price change" if _RUNNING.get("kind") == "markdown" else "a send"
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
@@ -180,6 +208,7 @@ def _press(kind: str, press_id: Optional[str] = None) -> Iterator[None]:
     try:
         _RUNNING.clear()
         _RUNNING.update({"kind": kind, "at": store_clock.iso(store_clock.now()), "press_id": press_id})
+        _ASKED.upload = _ASKED.answered = _ASKED.written = False
         yield
     finally:
         _RUNNING.clear()
@@ -566,14 +595,14 @@ def _live_reading(sku: str, listing, parts) -> Tuple[int, Optional[datetime]]:
     check's, dated after it, is a newer reading. A figure below it is a real drop after the
     check, and `_sku_snapshot` tells a copy the owner removed (held) from a copy that never
     showed (missing) by the credit ledger, so a drop no longer reads as found. A figure the
-    store holds that no export gave (`Listing.release` writes one, an undo puts one back) is
-    taken as a reading too, at the date of the last reading: the missing count is capped by the
-    copies never seen live, so such a figure can hold copies out and never offers one it saw.
+    store holds that no export gave (a stored row that a release lowered, or an undo that puts a
+    copy back) is taken as a reading too, at the date of the last reading: the missing count is
+    capped by the copies never seen live, so such a figure can hold copies out and never offers
+    one it saw.
 
     While the store has taken no reading since the newest check that recorded the SKU
     (`check.reading`), the figure is dated by that check (F2): an unchanged reading still counts as
-    read after the wait, and a release that lowers it later is no reading. A SKU no check recorded
-    keeps the store's own date.
+    read after the wait. A SKU no check recorded keeps the store's own date.
 
     A CHECK DATES ITS READING AT THE END OF ITS FETCH (`check.read_at`), not at the press
     (`checked_at`): the export can hold an order placed while it was being fetched. A receipt with
@@ -1247,7 +1276,7 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
             HTTPStatus.CONFLICT,
             "send_held",
             f"{len(first.get('skus') or [])} of these cards are in a send whose result "
-            f"TCGplayer has not confirmed (started {first.get('started_at')}). They stay out of "
+            f"TCGplayer has not confirmed (started {_said_time(first.get('started_at'))}). They stay out of "
             f"every send until Banchi checks what is live after the wait. Nothing was {step}.",
         )
     if conflicts:
@@ -1255,7 +1284,7 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
         return PipelineRefusal(
             HTTPStatus.CONFLICT,
             "send_in_progress",
-            f"Another send (started {first.get('started_at')}) is already sending "
+            f"Another send (started {_said_time(first.get('started_at'))}) is already sending "
             f"{len(first.get('skus') or [])} of these cards. Nothing was {step}.",
         )
     return PipelineRefusal(
@@ -1292,9 +1321,10 @@ def _markdown_blocks(conflict: dict, step: str) -> PipelineRefusal:
 
 
 def _named_cards(notes: Sequence[dict]) -> str:
-    """The first five cards of `notes` by name, then how many more."""
+    """The first five cards of `notes` by name, then how many more. Semicolons set the names apart, since a
+    card's name may hold a comma."""
     names = [str(note.get("name") or note.get("sku")) for note in notes]
-    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    return "; ".join(names[:5]) + (f"; and {len(names) - 5} more" if len(names) > 5 else "")
 
 
 def _trimmed_words(trimmed: list) -> str:
@@ -1307,20 +1337,27 @@ def _trimmed_words(trimmed: list) -> str:
 def _unfiled_notes(console: str) -> List[dict]:
     """The new prices `emit` left out because TCGplayer's row for the card has no file to ride in."""
     left = (_json_line(console, "send_prices") or {}).get("left") or []
-    return [note for note in left if note.get("why") == sendguard.LEFT_NO_FILE]
+    return [note for note in left if note.get("why") in (sendguard.LEFT_NO_FILE, sendguard.LEFT_NO_GAME)]
 
 
 def _unfiled_words(console: str) -> str:
-    """Those prices, counted and named, with the next step, as one or two sentences."""
+    """Those prices, counted and named by their cause, with the next step, as sentences."""
     notes = _unfiled_notes(console)
-    if not notes:
-        return ""
-    one = len(notes) == 1
-    return (
-        f" {len(notes)} new price{'' if one else 's'} cannot go, because TCGplayer's file for "
-        f"{'that card' if one else 'those cards'} does not match the file Banchi writes ({_named_cards(notes)}). "
-        f"Change {'it' if one else 'them'} at TCGplayer."
-    )
+    said = ""
+    for why, cause in (
+        (sendguard.LEFT_NO_FILE, "TCGplayer's file for {} does not match the file Banchi writes"),
+        (sendguard.LEFT_NO_GAME, "Banchi files no game for {}"),
+    ):
+        group = [note for note in notes if note.get("why") == why]
+        if not group:
+            continue
+        one = len(group) == 1
+        said += (
+            f" {len(group)} new price{'' if one else 's'} cannot go, because "
+            f"{cause.format('that card' if one else 'those cards')} ({_named_cards(group)}). "
+            f"Change {'it' if one else 'them'} at TCGplayer."
+        )
+    return said
 
 
 def _unfiled_refusal(console: str, trimmed: list, step: str) -> Optional["PipelineRefusal"]:
@@ -1335,6 +1372,8 @@ def _unfiled_refusal(console: str, trimmed: list, step: str) -> Optional["Pipeli
         f"Nothing was {step}.{_trimmed_words(trimmed)}",
         {"detail": "; ".join(str(note.get("name") or note.get("sku")) for note in notes)},
     )
+    #: A press that had nothing else to send: a held suggestion is named on it (`_send`).
+    refusal.names_held = True
     return _with_beside(refusal, console)
 
 
@@ -1425,7 +1464,7 @@ def _empty_reasons(empty: dict, trimmed: list, step: str) -> "PipelineRefusal":
             f"cut-off, and this send lists only the cards above it."
         )
     if live:
-        names = f" ({', '.join(gone[:5])}{f' and {len(gone) - 5} more' if len(gone) > 5 else ''})" if gone else ""
+        names = f" ({_named_cards([{'name': name} for name in gone])})" if gone else ""
         said.append(f"TCGplayer already had every copy of {live} card{'s' if live != 1 else ''}{names}.")
     if capped:
         # THE CAPPED-CARD CLAUSE (D7): a card `--cap` closed had no clause here at all, silently
@@ -1475,6 +1514,11 @@ def _disputed_copies(console: str) -> int:
     return int((_json_line(console, "send_disputed") or {}).get("copies") or 0)
 
 
+def _said_for(step: str, words: str) -> str:
+    """A pricing step's sentence, in the word of what was pressed: a refused file write wrote nothing."""
+    return words.replace("nothing was sent", f"nothing was {step}").replace("Nothing was sent", f"Nothing was {step}")
+
+
 def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "PipelineRefusal":
     """Why a press that counted nothing sent nothing, in the owner's words.
 
@@ -1487,6 +1531,7 @@ def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "Pi
     refused = _json_line(console, "send_refused") or {}
     said, detail = refused.get("sentence"), refused.get("detail")
     if said:
+        said = _said_for(step, said)
         # A RUN THAT HAS TO BE JOINED AGAIN is named as data, so the screen offers that press.
         if join := refused.get("join"):
             return PipelineRefusal(HTTPStatus.CONFLICT, "join_first", said, {"join": join})
@@ -1561,7 +1606,10 @@ def _prices_left_refusal(console: str, prices: Sequence[dict], left: Sequence[di
 def _file_written(record: dict) -> str:
     """An earlier file, named by its day and time: it may be days old."""
     at = store_clock.parse(record.get("at"))
-    return f"the file written {at:%b} {at.day} at {clock(at)}" if at is not None else "a file written earlier"
+    if at is None:
+        return "a file written earlier"
+    day = store_clock.central_day(at)
+    return f"the file written {day:%b} {day.day} at {clock(at)}"
 
 
 def _held_skus() -> Optional[Set[str]]:
@@ -1711,6 +1759,11 @@ def do_send(payload: dict) -> dict:
     `press_id` is the screen's own name for this press. The receipt gives it back, and `GET /pipeline/sends` names it
     while the press runs, so a screen whose answer was lost can find what became of it.
     """
+    with _marks_not_sent():
+        return _do_send(payload)
+
+
+def _do_send(payload: dict) -> dict:
     wanted = payload.get("runs")
     if not isinstance(wanted, list):
         raise PipelineRefusal(
@@ -1907,7 +1960,7 @@ def _price_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
     pricing step's own words, for a screen with no press that can send these again."""
     said = _json_line(console, "send_prices") or {}
     words = (_json_line(console, "send_refused") or {}).get("sentence")
-    return _price_refused(said.get("refused") or [], step, words)
+    return _price_refused(said.get("refused") or [], step, _said_for(step, words) if words else None)
 
 
 def _price_refused(refused: Sequence[dict], step: str, words: Optional[str] = None) -> Optional[PipelineRefusal]:
@@ -1976,13 +2029,16 @@ def _refuse_stale_readings(payload: dict, drawn: Any, step: str, judged_at: Opti
         stale = sorted(row["sku"] for row in stale_rows)
         names = [drawn.readings.entries[sku].name or sku for sku in stale]
         behind = names[0] if len(names) == 1 else f"{len(names)} cards ({resolve.a_few(names)})"
+        # A CARD WITH NO NAME IS COUNTED, never said by its number, in the line drawn in the open.
+        known = [name for sku, name in zip(stale, names) if name != sku]
+        named = behind if len(known) == len(names) else f"{len(names)} card{'' if len(names) == 1 else 's'}"
         kept = any(row.get("source") == postings.SUGGESTED for row in stale_rows)
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "readings_stale",
             f"The market prices behind {behind} are from an earlier day, and a send needs today's. "
             f"Nothing was {step}. Refresh the prices, then {'keep the suggestions again' if kept else 'press again'}.",
-            data={"stale": stale},
+            data={"stale": stale, "sentence": f"{named} {'needs' if len(names) == 1 else 'need'} a price from today."},
         )
 
 
@@ -2228,11 +2284,29 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
                 f"{resolve.a_few([note.name or note.sku for note in over])}"
             )
         left = left_out + gone
+        refused = [note.as_dict() for note in over]
+        one = len(over) == 1
+        # A TICK EXEMPTS ONLY A KEPT SUGGESTION, and a new read keeps a typed price: a typed one has to change.
+        within = f"within {int(limit * 100)}% of what TCGplayer shows"
+        typed = sum(note.sku not in suggested for note in over)
+        if not typed:
+            next_step = f"Tick {'its row' if one else 'each row'} to send that price, or read the prices again."
+        elif typed == len(over):
+            next_step = f"Type {'a price' if one else 'each price'} {within}, then press again."
+        else:
+            next_step = f"Tick each suggested row to send its price, and type each other price {within}."
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "suggestion_past_cap",
             f"{said}. Nothing was {step}.",
-            data={"refused": [note.as_dict() for note in over], **({"left_out": left} if left else {})},
+            data={
+                "refused": refused,
+                "sentence": (
+                    f"{_named_cards(refused)} {'moves' if one else 'move'} {far} the price TCGplayer shows. "
+                    f"{next_step}"
+                ),
+                **({"left_out": left} if left else {}),
+            },
         )
     if unticked:
         rest = _leave_out(payload, unticked)
@@ -2338,9 +2412,12 @@ def _send(
         if isinstance(caught, PipelineRefusal):
             if (held or left_out) and caught.code in EMPTY_SEND_CODES:
                 _name_held(caught, held, _names(live_path), left_out)
-            elif left_out:
-                # ANY OTHER REFUSAL NAMES THEM TOO: the next read unticks their boxes, and nothing else would say so.
-                caught.data = dict(caught.data or {}, left_out=left_out)
+            else:
+                if held and getattr(caught, "names_held", False):
+                    _name_held(caught, held, _names(live_path))
+                if left_out:
+                    # ANY OTHER REFUSAL NAMES THEM TOO: the next read unticks their boxes, and nothing else would say so.
+                    caught.data = dict(caught.data or {}, left_out=left_out)
         _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
 
 
@@ -2485,6 +2562,8 @@ def _write_and_send(
     if download and payload.get("split_threshold"):
         argv.append("--split-threshold")
     argv += pipeline_routes._quantity_flags(payload)
+    # FROM HERE A DOWNLOAD'S FILE MAY STAND, until the store says no copy was counted.
+    _ASKED.written = download
     code, console = pipeline_routes._run_sync(argv, pipeline_routes.STEP_TIMEOUT_S)
     guard = _guard_line(console) or {}
     claim = Store().read().send_claims.get(stamp)
@@ -2505,6 +2584,7 @@ def _write_and_send(
         # directory is its scratch and goes with it; no receipt is left for a press that sent
         # nothing.
         shutil.rmtree(directory, ignore_errors=True)
+        _ASKED.written = False
         pipeline_routes._refuse_lost_prices()  # by its own name, never "the file was not written"
         if _json_line(console, "send_moved") is not None:
             raise _prices_moved(step)
@@ -2656,6 +2736,7 @@ def _settle(directory: Path, caught: BaseException) -> None:
         if claim is not None:
             _release(stamp, "stopped")
         shutil.rmtree(directory, ignore_errors=True)
+        _ASKED.written = False
         return
     if claim is not None and not on_disk.get("copies"):
         on_disk["copies"] = {sku: int(n) for sku, n in claim.skus.items() if int(n) > 0}
@@ -2717,6 +2798,7 @@ def _end_press(settle: Callable[[Exception], None], may_be_live: Callable[[], bo
         "send_unknown",
         f"Banchi could not finish recording this send, so it may be live. Do not send it again: "
         f"Banchi checks what is live after {clock(store_clock.now() + _lag())} and says what happened.",
+        data={"silent": "banchi"},
     ) from caught
 
 
@@ -2749,6 +2831,7 @@ def _publish(
     """Make one upload live, and read what TCGplayer answered: THE ONE READING for a listing send
     and a mark-down. `refused(code, message)` is a clear refusal. `unknown(rolled_back, cause)` is
     no clear answer."""
+    _ASKED.upload = True
     try:
         answer = tcg_import.move_to_live(upload_id)
     except tcg_import.FetchRefusal as refusal:
@@ -2760,6 +2843,7 @@ def _publish(
         unknown(_try_rollback(upload_id), refusal.message)
     if isinstance(answer, dict) and answer.get("Success") is False:
         refused("tcg_publish_refused", SAID_NO)
+    _ASKED.answered = True
     return answer
 
 
@@ -2789,6 +2873,7 @@ def _push_and_publish(directory: Path, record: dict, console: str) -> dict:
             HTTPStatus.CONFLICT,
         )
     rows = tcg_import.rows_from_csv(pushed_file.read_text(encoding="utf-8"))
+    _ASKED.upload = True
     try:
         upload = tcg_import.push_to_staged(
             rows,
@@ -2940,6 +3025,9 @@ def _unknown(
     # THE UPLOAD MAY STILL WAIT IN STAGED whenever one was opened and its rollback was not
     # answered — after an unclear publish too, if the publish did not in fact happen.
     waits = (bool(upload_id) and not rolled_back) if staged is None else bool(staged)
+    # BANCHI IS THE SILENT ONE where TCGplayer was never asked, or had already said the upload is live. The receipt
+    # keeps the word, so no later read of it blames TCGplayer.
+    ours = stage == "deciding" or getattr(_ASKED, "answered", False)
     record["unknown"] = {
         "stage": stage,
         "upload_id": upload_id,
@@ -2948,6 +3036,7 @@ def _unknown(
         "file": (record.get("files") or [None])[0],
         "cause": cause,
         "at": store_clock.iso(now),
+        **({"silent": "banchi"} if ours else {}),
     }
     record["check_after"] = store_clock.iso(now + _lag())
     record["phase"] = PHASE_DONE
@@ -2973,19 +3062,24 @@ def _unknown(
     }[carries]
     # A PRESS WHOSE FILE COULD NOT BE READ NAMES NOTHING, so no sentence says what it held.
     named = any(record.get(key) for key in ("copies", "taken_off", "prices"))
-    first = _held_first(stage, went if named else "", counted if named else "")
+    first = (
+        "Banchi could not finish recording this send, so it may be live."
+        if getattr(_ASKED, "answered", False)
+        else _held_first(stage, went if named else "", counted if named else "")
+    )
     single = not named or (one and carries == CARRIES_PRICES) or (one_taken and carries in (CARRIES_MASTER, CARRIES_TAKES))
     again = "it" if single else "them"
     message = (
         f"{first}{staged} Do not send {again} again: Banchi checks what is live after {wait} and "
         f"says what happened."
     )
-    raise PipelineRefusal(HTTPStatus.CONFLICT, "send_unknown", message)
+    raise PipelineRefusal(HTTPStatus.CONFLICT, "send_unknown", message, {"silent": "banchi"} if ours else None)
 
 
 def clock(moment: datetime) -> str:
-    """UTC, to the minute, for a refusal's sentence. The screen draws its own local time."""
-    return moment.strftime("%H:%M UTC")
+    """The owner's local time of day (`store/clock.py` `CENTRAL`), to the minute, for a refusal's sentence."""
+    local = moment.astimezone(store_clock.CENTRAL)
+    return f"{local.hour % 12 or 12}:{local:%M %p}"
 
 
 # ------------------------------------------------------------------ the status and the undo
@@ -4277,6 +4371,11 @@ def do_markdown_send(stamp: str, payload: dict) -> dict:
     mark-down, so the check past the wait resolves it by comparing prices. The owner never
     has to send a price again to free the cards.
     """
+    with _marks_not_sent():
+        return _do_markdown_send(stamp, payload)
+
+
+def _do_markdown_send(stamp: str, payload: dict) -> dict:
     directory = pipeline_routes._open_markdown(stamp)
     _refuse_unreadable_claim()
     if not (directory / cmd_reprice.IMPORT).is_file():
@@ -4309,7 +4408,7 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "already_published",
-            f"These prices went live at {record['published_at']}. Nothing was sent.",
+            f"These prices went live at {_said_time(record['published_at'])}. Nothing was sent.",
         )
     claim = f"{MARKDOWN_CLAIM}{stamp}"
     if markdown_unconfirmed(stamp):
@@ -4352,13 +4451,13 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
                 HTTPStatus.CONFLICT,
                 "send_held",
                 f"{len(shared)} of these cards are in a send whose result TCGplayer has not "
-                f"confirmed (started {other.started_at}). They stay out of every price change "
+                f"confirmed (started {_said_time(other.started_at)}). They stay out of every price change "
                 f"until Banchi checks what is live after the wait. Nothing was sent.",
             )
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "send_in_progress",
-            f"Another send (started {other.started_at}) holds {len(shared)} of these cards. "
+            f"Another send (started {_said_time(other.started_at)}) holds {len(shared)} of these cards. "
             f"Nothing was sent.",
         )
     _RUNNING["stamp"] = claim
@@ -4388,6 +4487,7 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
         rows = tcg_import.rows_from_csv(sent.read_text(encoding="utf-8"))
         # FROM HERE AN UPLOAD MAY EXIST AT TCGPLAYER, whether or not its id comes back.
         progress["pushing"] = True
+        _ASKED.upload = True
         try:
             upload = tcg_import.push_to_staged(rows, filename=cmd_reprice.IMPORT)
         except tcg_import.PushFailed as failed:
@@ -4565,6 +4665,9 @@ def _markdown_hold(
     record = dict(record)
     record.setdefault("published_at", None)
     staged = pipeline_routes.upload_may_wait(record.get("upload_id"), rolled_back)
+    # TCGPLAYER HAD SAID THE UPLOAD IS LIVE: Banchi's own record is what failed, and the receipt keeps that word.
+    ours = getattr(_ASKED, "answered", False)
+    silent = {"silent": "banchi"} if ours else {}
     record["unknown"] = {
         "stage": stage,
         "upload_id": record.get("upload_id"),
@@ -4572,6 +4675,7 @@ def _markdown_hold(
         "staged": staged,
         "cause": cause,
         "at": store_clock.iso(now),
+        **silent,
     }
     record.pop("outcome", None)
     record["check_after"] = store_clock.iso(now + _lag())
@@ -4581,12 +4685,17 @@ def _markdown_hold(
         if staged
         else ""
     )
+    first = (
+        "Banchi could not finish recording this send, so it may be live."
+        if ours
+        else _held_first(stage, "these prices went live", "")
+    )
     raise PipelineRefusal(
         HTTPStatus.CONFLICT,
         "send_unknown",
-        f"{_held_first(stage, 'these prices went live', '')}{warning} Do not send them again: "
+        f"{first}{warning} Do not send them again: "
         f"Banchi checks what is live after {clock(now + _lag())} and says what happened.",
-        data={"left": list(record.get("left") or [])},
+        data={"left": list(record.get("left") or []), **silent},
     )
 
 

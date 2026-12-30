@@ -1,5 +1,5 @@
 import { byteSize, count as nounCount } from './kit/dataRules'
-import { localDay } from './dates'
+import { atClockTime, localDay } from './dates'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 
 import {
@@ -18,6 +18,7 @@ import {
 } from './server'
 import type {
   BoxRecord,
+  ClaimConflict,
   CropPreview,
   GameEntry,
   MatchState,
@@ -34,7 +35,7 @@ import { Dialog } from './kit/overlay'
 import { LogWell } from './RunsLog'
 import { runMade, runTitle } from './RunsStage'
 import { boxesLabel, boxLabel, FREE_READ, isFreeReaderRun, runPlaceLabel } from './runScope'
-import { money } from './money'
+import { money, paysUnderACent } from './money'
 import { usePoll } from './usePoll'
 import { afterWrite } from './afterWrite'
 import { DEFAULT_ENGINE, HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP, type Engine } from './engines'
@@ -368,6 +369,59 @@ function unreadLine(code: string, n: number): string {
   }
 }
 
+/** The cards of a quote that go to be paid for: the free press's second looks, else every card it sends. */
+function payingFor(total: RunPreflight['total']): number {
+  return total.second_look ?? total.to_send ?? 0
+}
+
+/** A quoted cost as the screen says it. A press that pays for cards is never `$0.00`. */
+function costSaid(usd: number | null, cards: number): string {
+  return paysUnderACent(usd, cards) ? 'under a cent' : money(usd)
+}
+
+/** The locked cards of a quote, in words: the box, the clock time and what to do. The run's folder, the
+ *  receipt and the raw time are the server's own sentence, behind "What the server said". */
+function lockedSaid(
+  claimed: ClaimConflict,
+  scope: RunPreflight['scope'],
+  boxes: readonly BoxRecord[] | null,
+): string {
+  const one = claimed.cards === 1
+  /* A quote over one box says that box. */
+  const numbers = scope === null ? (claimed.boxes ?? []) : [scope.box]
+  const names = numbers.map((box) => boxLabel(box, boxes?.find((row) => row.box === box)?.name))
+  const where = names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  const place = where === '' ? '' : `${one ? 'It is' : 'They are'} in ${where}. `
+  if (!claimed.started_at) return `${place}Watch that run, or unlock its cards if it has stopped.`
+  const began = atClockTime(claimed.started_at)
+  const send =
+    claimed.receipts.length === 1
+      ? `The send that locked ${one ? 'it' : 'them'} started ${began}`
+      : `The first of the ${claimed.receipts.length} sends that locked them started ${began}`
+  const stopped = stoppedCards(claimed)
+  const way = claimed.stopped
+    ? `${claimed.receipts.length === 1 ? ' and has stopped' : ', and none is still running'}. Close this, press Unlock on the locked cards, then check the cost again.`
+    : stopped > 0
+      ? `. Watch the run that is still going. To free the ${stopped === 1 ? 'stopped card' : `${count(stopped)} stopped cards`}, close this, press Unlock on the locked cards, then check the cost again.`
+      : '. Watch that run, or unlock its cards if it has stopped.'
+  return `${place}${send}${way}`
+}
+
+/** How many of the locked cards wait for an unlock, because the run that holds them has stopped. */
+function stoppedCards(claimed: ClaimConflict): number {
+  return claimed.stopped_cards ?? (claimed.stopped ? claimed.cards : 0)
+}
+
+/** The title over a quote's locked cards: how many, and whether any run still goes on with them. */
+function lockedTitle(claimed: ClaimConflict): string {
+  /* A read that is only starting holds no claim yet: nothing is bought, and none can be released. */
+  if (claimed.receipts.length === 0) return `${nounCount(claimed.cards, 'card')} in a read that is starting`
+  const stopped = stoppedCards(claimed)
+  if (stopped === 0) return `${nounCount(claimed.cards, 'card')} already being paid for`
+  if (stopped === claimed.cards) return `${nounCount(claimed.cards, 'card')} locked by a stopped run`
+  return `${nounCount(claimed.cards - stopped, 'card')} already being paid for, ${count(stopped)} locked by a stopped run`
+}
+
 /** What reading the matched cards again costs, on the ask's own line. The quote is the server's, so
  *  the per-card figure is its own estimate divided by the cards it is for, never a second cost model.
  *  With nothing quoted to divide, the line says the cost shows once the ask is on. */
@@ -375,11 +429,13 @@ function askCostLine(total: RunPreflight['total'], on: boolean): string {
   const again = total.matcher_read ?? 0
   const sent = total.to_send ?? 0
   const estimate = total.estimate_usd
-  if (estimate === null || sent === 0) {
+  /* An estimate of 0 was rounded to nothing: there is no per-card figure in it to multiply. */
+  if (estimate === null || estimate === 0 || sent === 0) {
     return on ? 'These are in the figure above.' : 'Its cost shows when you turn this on.'
   }
-  const about = money((estimate / sent) * again)
-  return on ? `These are in the figure above: about ${about}.` : `Reading them again would add about ${about}.`
+  const usd = (estimate / sent) * again
+  const about = paysUnderACent(usd, again) ? 'under a cent' : `about ${money(usd)}`
+  return on ? `These are in the figure above: ${about}.` : `Reading them again would add ${about}.`
 }
 
 /** What the confirm says under its button, for each reader. */
@@ -529,6 +585,14 @@ function MatchPrepare({
       <Loading rows={1} label="Checking whether matching is ready" />
     )
   }
+  /* A RUNTIME THAT CANNOT LOAD MATCHES NOTHING AND PREPARES NOTHING, whatever was set up before it broke. */
+  if (state.runtime_missing) {
+    return (
+      <Notice tone="warn" title="Matching cannot run on this Mac">
+        The reader&rsquo;s setup on this Mac is out of date, so matching cannot run. Update the app&rsquo;s setup, then open this sheet again.
+      </Notice>
+    )
+  }
   const running = state.running || preparing
   const progress = state.progress
   const download = byteSize(state.model_bytes)
@@ -647,7 +711,7 @@ export function RunsComposer({
   const free = engine === 'marqo-b'
   /* The free reader is sent no reading, so its Max edge cannot be wrong. */
   const edgeWrong = !free && reading.custom && !edgeInRange(reading.maxEdge)
-  const matchReady = matchState?.ready === true
+  const matchReady = matchState?.ready === true && !matchState.runtime_missing
   /* A FRESH OPENING IS THE FREE READ, AND ASKS AGAIN. The pick is a fact about one press, never a
      preference the device keeps. */
   useEffect(() => {
@@ -679,6 +743,8 @@ export function RunsComposer({
     readonly runs: RunStartedRun[]
     readonly estimate: number | null
     readonly paid: ReturnType<typeof paidCards>
+    /** The cards the quote said go to be paid for (`payingFor`). */
+    readonly paying: number
   } | null>(null)
 
   /* The crop preview. */
@@ -1025,7 +1091,7 @@ export function RunsComposer({
   }
 
   /* OPEN, THEN SPEND (the owner's Q5 ruling, D33 kept). The cost check is free, so it runs the
-     moment the sheet opens over cards it can already name: the press that carried the scope
+     moment the sheet opens on Cards over cards it can already name: the press that carried the scope
      (Capture's box, Home's waiting cards) is the first press, and Spend is the second. The
      spend press still does not exist until the figure is on screen. Once per opening: going
      back to change the cards does not re-run it behind the operator's back. */
@@ -1035,6 +1101,8 @@ export function RunsComposer({
       autoQuoted.current = false
       return
     }
+    /* A sheet that opens past Cards has had its opening, so a later press of Cards starts no check. */
+    if (stage !== 'select') autoQuoted.current = true
     if (autoQuoted.current || !scoped || stage !== 'select' || quote !== null || starting || quoting) return
     /* The free reader quotes only once it is known to be prepared. Until then the second stage
        says what is missing and offers Prepare, and Check cost waits. */
@@ -1075,6 +1143,7 @@ export function RunsComposer({
         runs: answer.started,
         estimate: quote.total.estimate_usd ?? quote.total.ceiling_usd ?? null,
         paid,
+        paying: payingFor(quote.total),
       })
       /* The quote is spent: identifying more needs a fresh preflight. */
       setQuote(null)
@@ -1089,7 +1158,7 @@ export function RunsComposer({
           toast({
             kind: 'ok',
             title: `${runLabel(first, boxes) ?? line} started`,
-            body: `${money(quote.total.estimate_usd ?? quote.total.ceiling_usd)} (${paid.atMost ? 'at most ' : ''}${nounCount(paid.count, 'card')})`,
+            body: `${costSaid(quote.total.estimate_usd ?? quote.total.ceiling_usd ?? null, payingFor(quote.total))} (${paid.atMost ? 'at most ' : ''}${nounCount(paid.count, 'card')})`,
           })
         }
       }
@@ -1201,6 +1270,8 @@ export function RunsComposer({
             <Notice
               tone={failureTone(trouble)}
               code={trouble.code}
+              /* The refusal of a press over locked cards names run folders, receipts and raw times. */
+              detail={trouble.code === 'cards_already_claimed' ? trouble.message : undefined}
               action={
                 refusedRun === undefined ? undefined : (
                   <Button size="sm" variant="quiet" onClick={() => openRefusedRun(refusedRun)}>
@@ -1209,7 +1280,9 @@ export function RunsComposer({
                 )
               }
             >
-              {trouble.message}
+              {trouble.code === 'cards_already_claimed'
+                ? 'Some of these cards are already in a read, so nothing in this send was started. Press Photos, then check the cost again to see which.'
+                : trouble.message}
             </Notice>
           )}
 
@@ -1725,7 +1798,7 @@ export function RunsComposer({
                 <span className="bn-label">
                   {free ? (quote.total.estimate_usd === null && ceiling !== null ? 'Second look, at most' : 'Second look, estimated cost') : 'Estimated cost'}
                 </span>
-                <span className="runs-quote-money">{money(quote.total.estimate_usd ?? ceiling)}</span>
+                <span className="runs-quote-money">{costSaid(quote.total.estimate_usd ?? ceiling, payingFor(quote.total))}</span>
                 <span className="runs-quote-line">
                   <span>
                     <strong>{nounCount(quote.total.to_send ?? 0, 'card')}</strong> {free ? 'to match' : 'to send'}
@@ -1837,25 +1910,18 @@ export function RunsComposer({
                 /* THE COURTESY HALF OF THE MONEY GUARD, AND THE WHOLE OF IT SINCE THE BOX-LEVEL
                    `busy_run` WENT (D174). That check compared BOX numbers and this route no
                    longer takes one; a claim is per CARD, which is the one vocabulary that has an
-                   answer for every press. The sentence is the server's — `store/submissions.py`
-                   composes it for both refusal sites — and a third spelling here would be a third
-                   message to learn. */
+                   answer for every press. `lockedSaid` says it in words. */
                 <Notice
                   tone="warn"
                   /* The count is on the line (D174): two cards is a double-click, four hundred is a
                      different mistake. */
-                  /* A read that is only starting holds no claim yet: nothing is bought, and none can be released. */
-                  title={`${nounCount(quote.claimed.cards, 'card')} ${
-                    quote.claimed.receipts.length > 0 ? 'already being paid for' : 'in a read that is starting'
-                  }`}
+                  title={lockedTitle(quote.claimed)}
                   /* Which runs or receipts hold them are machine names (D196), so they sit
-                     behind "What the server said" (D269). */
-                  detail={quote.claimed.runs.length > 0 ? quote.claimed.runs.join(', ') : quote.claimed.receipts.join(', ')}
+                     behind "What the server said" (D269). A starting read's own sentence names no run. */
+                  detail={quote.claimed.receipts.length > 0 ? quote.claimed.sentence : quote.claimed.runs.join(', ')}
                 >
                   {/* The title already counts a starting read's cards. */}
-                  {quote.claimed.receipts.length > 0
-                    ? `${quote.claimed.sentence}. Watch that run, or unlock its cards if it has stopped.`
-                    : 'Watch that run.'}
+                  {quote.claimed.receipts.length > 0 ? lockedSaid(quote.claimed, quote.scope, boxes) : 'Watch that run.'}
                 </Notice>
               ) : quote.total.to_send === 0 ? (
                 <Notice tone="ok" title="Nothing to send">
@@ -1885,8 +1951,8 @@ export function RunsComposer({
                           ? ceiling === null
                             ? `Match ${count(quote.total.to_send)} cards, then pay for the second look`
                             : `Match ${count(quote.total.to_send)} cards, then spend up to ${money(ceiling)} on the second look`
-                          : `Match ${count(quote.total.to_send)} cards, then spend ${money(quote.total.estimate_usd)} on the second look`
-                        : `Spend ${money(quote.total.estimate_usd)} and identify ${count(quote.total.to_send)} cards`}
+                          : `Match ${count(quote.total.to_send)} cards, then spend ${costSaid(quote.total.estimate_usd, payingFor(quote.total))} on the second look`
+                        : `Spend ${costSaid(quote.total.estimate_usd, payingFor(quote.total))} and identify ${count(quote.total.to_send)} cards`}
                     </Button>
                     </div>
                     <div ref={checkAgain} {...(lost === null ? { 'data-off': '', inert: true } : {})}>
@@ -1941,7 +2007,7 @@ export function RunsComposer({
               </h3>
               <p className="runs-receipt-line">
                 {started.paid.atMost ? 'At most ' : ''}
-                {nounCount(started.paid.count, 'card')} sent to be read (<strong>{money(started.estimate)}</strong>)
+                {nounCount(started.paid.count, 'card')} sent to be read (<strong>{costSaid(started.estimate, started.paying)}</strong>)
               </p>
               <ul className="runs-receipt-runs">
                 {started.runs.map((row) => (

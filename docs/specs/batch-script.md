@@ -122,6 +122,7 @@ trusted. `--dry-run` claims nothing.
 The same commit that banks the answers (§4.6) releases the claim, or neither happens. A run that
 dies before that commit keeps its claim on purpose. The batch is paid for, and its results keep for
 29 days. So the cards stay held until someone looks. The way out is the Unlock button on `#/runs`.
+A claim of a run that is being collected is offered no Unlock, and the release route refuses it.
 `--run-dir` re-entering a run releases that run's own claim as it resumes. It is refused while another
 live process holds a claim of that run.
 
@@ -612,7 +613,7 @@ holds a card the store no longer has, `emit` and the send do not stop. They send
 - A manifest with keys and no card map refuses and writes nothing.
 
 Proven by `check_send_skips_gone_card` and `check_send_store_backed_follows_cards`
-(`harness/tests/t7/send_markdown.py`) and the "skipped cards" case in `app/tests/pricing.spec.ts`.
+(`harness/tests/t7/send_press.py`) and the "skipped cards" case in `app/tests/pricing.spec.ts`.
 
 ---
 

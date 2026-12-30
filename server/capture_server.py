@@ -180,9 +180,9 @@ The release's answer is unlike everything else in this file: it deletes nothing,
 record, touches no file, and its entire content is a claim by the operator about a system
 this process cannot see. So it takes D33's `confirm` field and always writes a history line.
 
-AND IT IS BUDGETED BY THE SHORTFALL (D34, D147), never zeroing a SKU. A listing is per SKU and
-copies are fungible (D7 amended), so each SKU gives up only what the copies in other boxes
-cannot cover, and never more than THIS box holds, plus what a stood-down copy elsewhere cannot back. The GET names a box that stays refused
+AND IT NEVER LOWERS `live` (D34, D147). A listing is per SKU and copies are fungible (D7
+amended), so each SKU gives up only the sent and staged counts the copies in other boxes cannot
+cover, and a SKU whose live count they cannot cover gives up nothing. The GET names a box that stays refused
 (`frees_box`, `still_held`) BEFORE the press, which is D33's preflight shape one register down and the half the first build got wrong by putting
 the blast radius in the receipt. `_release_plan` is the single source for both routes.
 
@@ -366,6 +366,7 @@ from pipeline import walkplan  # noqa: E402
 from cli import cmd_prices  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as run_files  # noqa: E402
+from identify.sidecar import PHOTO_SUFFIXES  # noqa: E402
 from server import match  # noqa: E402
 from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
@@ -5950,8 +5951,8 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
     held = snapshot.submissions.overlap(keys)
     if not held:
         return
-    # Runs draws no Unlock control while a claim's process is alive, so the way out names it only after.
-    live = [sub for sub, _ in held if submission_store.holder_alive(sub)]
+    # Runs draws no Unlock control while a send runs, one being collected included, so the way out names it only after.
+    live = [sub for sub, _ in held if pipeline_routes._claim_running(sub)]
     runs_named = ", ".join(sub.run or sub.receipt for sub in live or [sub for sub, _ in held])
     if live:
         why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."
@@ -7439,13 +7440,16 @@ def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
     second implementation one layer down — this way the preview cannot drift from the write
     even if that method's ordering rule changes.
 
-    THE BUDGET IS THE SHORTFALL (D34, D147): the fewest copies that bring the copies out down
-    to the copies on hand in other boxes, and never more than this box's own unsold copies.
+    THE RULE (D34, D147). A release never lowers `live`. A listing whose live count is above
+    what the copies on hand in other boxes can back gives up nothing and is `still_held`, with
+    the time of that figure (`live_observed_at`): giving up its sent counts would free nothing
+    and lose the record of them. Every other listing is freed in one press: as many sent and
+    staged copies as it takes to bring what is out down to what those copies back.
+
     Copies of one SKU are one pool, so a copy elsewhere backs a listing as well as this one.
     `TERMINAL_STATES` are excluded because a sold or retired copy has already left. A stood-down
     copy elsewhere backs nothing where this box takes a copy that does (D37, the delete's own
-    rule, `_goes_short`), so the budget also covers what that copy cannot back: one release
-    frees what the delete would refuse over.
+    rule, `_goes_short`), so what a release leaves out is what the delete accepts.
 
     TWO INDEXED PASSES, NEVER A FULL-TABLE WALK: the first reads only
     this box's own SKUs (`select(("sku", "state"), box=box)`), and the second reads, per
@@ -7491,33 +7495,41 @@ def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
         spare = sum(elsewhere.get(sku, {}).values()) - unbacked
         cards = run_resolve._rows_for(inventory, [sku])[sku]
         buried = inventory.buried_sales().get(sku, ())
+
+
+        def fits(listing, spare=spare, cards=cards, buried=buried) -> bool:
+            return (run_resolve._out_for(listing, None, cards, buried)[0] or 0) <= spare
+
+        # With every sent and staged copy given up, what is still out is the live count.
+        bare = replace(entry)
+        bare.release(entry.held)
+        still_held = not fits(bare)
         trial = replace(entry)
         gave: Dict[str, int] = {}
-        # One copy at a time off a detached copy, until what is out fits on the other shelves.
-        for budget in range(copies_here[sku] + unbacked + 1):
-            trial = replace(entry)
-            gave = trial.release(budget)
-            if (run_resolve._out_for(trial, None, cards, buried)[0] or 0) <= spare:
-                break
+        if not still_held:
+            # One copy at a time off a detached copy, until what is out fits on the other shelves.
+            for budget in range(entry.held + 1):
+                trial = replace(entry)
+                gave = trial.release(budget)
+                if fits(trial):
+                    break
         after = {stage: before[stage] - gave.get(stage, 0) for stage in master.LISTING_STAGES}
-        rows.append(
-            {
-                "sku": sku,
-                "condition": entry.condition,
-                "copies_here": copies_here[sku],
-                "before": {k: v for k, v in before.items() if v},
-                "releases": gave,
-                "after": {k: v for k, v in after.items() if v},
-                # THE FIELD THE WHOLE PREFLIGHT EXISTS FOR. A release bounded by this box's
-                # copies can leave more out than the other boxes hold, and the box stays
-                # refused, and the screen says so before the press.
-                "still_held": (run_resolve._out_for(trial, None, cards, buried)[0] or 0) > spare,
-                "also_in_boxes": [
-                    {"box": at, "copies": n}
-                    for at, n in sorted(elsewhere.get(sku, {}).items())
-                ],
-            }
-        )
+        row = {
+            "sku": sku,
+            "condition": entry.condition,
+            "copies_here": copies_here[sku],
+            "before": {k: v for k, v in before.items() if v},
+            "releases": gave,
+            "after": {k: v for k, v in after.items() if v},
+            "still_held": still_held,
+            "also_in_boxes": [
+                {"box": at, "copies": n}
+                for at, n in sorted(elsewhere.get(sku, {}).items())
+            ],
+        }
+        if still_held:
+            row["live_observed_at"] = entry.live_observed_at
+        rows.append(row)
 
     totals = {stage: 0 for stage in master.LISTING_STAGES}
     for row in rows:
@@ -7531,8 +7543,8 @@ def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
         "still_held": [row["sku"] for row in rows if row["still_held"]],
         "also_in_boxes": reached,
         # Whether the box would actually become deletable. NOT the same as "something was
-        # released": a box every one of whose SKUs is shared can release real copies and stay
-        # refused, which is precisely the case this flag is here to state up front.
+        # released": one listing held for its live copies keeps the box refused while every
+        # other one is freed.
         "frees_box": bool(rows) and not any(row["still_held"] for row in rows),
     }
     return rows, summary
@@ -7600,10 +7612,9 @@ def do_release_box_listings(box: int, payload: dict) -> dict:
                                          first. Both come from `_release_plan`, so the
                                          preview and the write are one arithmetic.
 
-    THE BUDGET IS THE SHORTFALL (`_release_plan`, D147): each SKU gives up only what the copies
-    in other boxes cannot cover, and never more than this box's own unsold copies plus what a
-    stood-down copy elsewhere cannot back. Where that leaves more out than the other boxes hold, the box stays refused, `still_held` says so
-    before and after, and that is the honest outcome rather than a failure of the route.
+    IT NEVER LOWERS `live` (`_release_plan`, D34). A listing whose live count is above what the
+    other boxes can back gives up nothing and keeps the box refused: `still_held` says so before
+    and after. Every other listing is freed in one press.
 
     THIS IS NOT SCOPED TO DELETABLE CARDS in one direction and is scoped in another, which is
     worth stating because the two look inconsistent and are not. Terminal copies do not COUNT
@@ -7611,11 +7622,11 @@ def do_release_box_listings(box: int, payload: dict) -> dict:
     not care whether the box is otherwise deletable, because releasing a stale listing is
     worth doing on a box nobody is deleting at all.
 
-    `nothing_to_release` RATHER THAN A 200 OF ZEROS. A no-op that answers 200 invites a screen
-    that offers the control when there is nothing to release, and then an operator who presses
-    it and cannot tell whether it worked. The control is drawn from the same plan this refusal
-    is computed from, so in ordinary use it is unreachable — it is here for the replayed
-    request and the stale screen, which is exactly when a cheerful 200 would be a lie.
+    `nothing_to_release` RATHER THAN A 200 OF ZEROS, where no listing gives a copy up. A no-op
+    that answers 200 leaves the operator unable to tell whether it worked. The control is drawn
+    from the same plan this refusal is computed from, so in ordinary use it is unreachable — it
+    is here for the replayed request and the stale screen, which is exactly when a cheerful 200
+    would be a lie.
 
     NO FILES ARE TOUCHED AND NO RECORD MOVES. Unlike its neighbours in this file this route
     deletes nothing: it edits counts and appends one line. It is the one destructive-adjacent
@@ -7651,9 +7662,25 @@ def do_release_box_listings(box: int, payload: dict) -> dict:
                 f"the box is still refusing to delete, what is holding it is a sold or "
                 f"retired card, and those reverse on their own routes.",
             )
+        giving = [row for row in rows if row["releases"]]
+        if not giving:
+            held = summary["still_held"]
+            why = (
+                f"{_plural(len(held), 'SKU')} {'has' if len(held) == 1 else 'have'} more copies live at "
+                f"TCGplayer than other boxes hold. Take them off at TCGplayer. Then on the Runs screen "
+                f"press Refresh to Check What Is Live, press Fetch your live listings, press Match the store, "
+                f"and release again. Or move the cards to another box."
+                if held
+                else "The copies in other boxes already cover every listing."
+            )
+            raise BadRequest(
+                HTTPStatus.CONFLICT,
+                "nothing_to_release",
+                f"{join.said_place(inventory, box)}: nothing was released. {why}",
+            )
 
         gave: Dict[str, int] = {stage: 0 for stage in master.LISTING_STAGES}
-        for row in rows:
+        for row in giving:
             # The SAME budget the plan was computed from, applied to the real record. The
             # plan ran `Listing.release` on a copy, so this cannot diverge from what the
             # screen showed unless the store changed under the lock — which it cannot,
@@ -7667,22 +7694,22 @@ def do_release_box_listings(box: int, payload: dict) -> dict:
             LISTINGS_RELEASED,
             None,
             box=int(box),
-            skus=len(rows),
+            skus=len(giving),
             copies={stage: count for stage, count in gave.items() if count},
-            # Named on the line because it is the half a later reader cannot re-derive: the
-            # counts that remain belong to SKUs this box shares, and without it the log would
-            # say a release happened and not that it was partial.
+            # Named on the line because it is the half a later reader cannot re-derive: without
+            # it the log would say a release happened and not that it was partial.
             still_held=summary["still_held"] or None,
         )
         stages = inventory.listing_counts()
 
     return {
         "box": int(box),
-        "released": len(rows),
-        # Every SKU touched, with what each gave up and what it kept. The whole list rather
-        # than a sample: it is what makes the claim checkable against TCGplayer afterwards.
+        "released": len(giving),
+        # Every SKU that holds something, with what it gave up and what it kept, the held ones
+        # too. The whole list rather than a sample: it is what makes the claim checkable against
+        # TCGplayer afterwards.
         "listings": rows,
-        "skus": [row["sku"] for row in rows],
+        "skus": [row["sku"] for row in giving],
         "given_up": {stage: count for stage, count in gave.items() if count},
         "still_held": summary["still_held"],
         "frees_box": summary["frees_box"],
@@ -7829,7 +7856,7 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
                 HTTPStatus.CONFLICT,
                 "nothing_to_reclaim",
                 f"{join.said_place(inventory, box)} holds no sold card with a photograph still on disk"
-                + (f", and {len(already)} were reclaimed already" if already else "")
+                + (f", and {len(already)} {'was' if len(already) == 1 else 'were'} reclaimed already" if already else "")
                 + ". Only sold cards give up their photographs. Retired cards keep theirs, "
                 "and cards on hand need theirs for the pull preview.",
             )
@@ -7868,6 +7895,24 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
     }
 
 
+def _what_frees(snapshot, box: int, short: Iterable[str]) -> str:
+    """What lets a box go when the listings of `short` hold it, for the delete refusal: Release
+    where its plan frees each one, what brings a live count down where one holds, and the move,
+    which frees the box whatever holds it."""
+    try:
+        held_live = set(_release_plan(snapshot, box)[1]["still_held"])
+    except (TypeError, ValueError):
+        # A count that will not read: no release can be worked out.
+        return "Move the cards to another box."
+    if held_live.isdisjoint(short):
+        return "Press Release under Manage on that box, or move the cards to another box."
+    return (
+        "Some of these are live at TCGplayer, so take those off there first. Then on the Runs screen press "
+        "Refresh to Check What Is Live, press Fetch your live listings, press Match the store, and press "
+        "Release under Manage on that box. Or move the cards to another box."
+    )
+
+
 def _runs_that_lost_their_cards(names) -> List[str]:
     """Of these runs, the ones that no longer find any card after their drawer was deleted."""
     snapshot = Store().read()
@@ -7902,7 +7947,7 @@ def do_delete_box(box: int, content_digest: Optional[str] = None, *, wire: bool 
     the box standing forever with nothing left to do in it. What still blocks is a held
     SKU: copies in an import file, or on TCGplayer itself, where deleting the copy here
     would leave the listing counts claiming a card that is no longer anywhere. The refusal
-    names up to eight of them, oldest position first.
+    names up to eight of them, oldest position first, and says what frees the box (`_what_frees`).
 
     AN UNREADABLE RECORD REFUSES THE WHOLE OPERATION, the same rule the remove route and
     `next_index` follow: a record whose box will not coerce cannot be proven to be
@@ -7929,10 +7974,10 @@ def do_delete_box(box: int, content_digest: Optional[str] = None, *, wire: bool 
     escapes and nothing commits; a crash after some unlinks leaves records whose photos are
     gone, and retrying the delete finishes the job, since `_unlink` treats absence as no
     failure. The box DIRECTORY is removed only if the record-named files were all it held:
-    a stray file this route never enumerated is not silently destroyed, the `rmdir` quietly
-    fails, and the response says so in `directory_removed` — a leftover directory under
-    `captures/cards/` is visible, and a photo-suffixed stray in it is a paid Batch request
-    waiting to happen, which is worth a person looking at.
+    a stray file this route never enumerated is not silently destroyed, and the `rmdir` quietly
+    fails. `directory_removed` is false only where that folder still holds a photograph, which
+    is a paid Batch request waiting to happen and worth a person looking at. A box whose folder
+    never existed, or is gone, has nothing to say.
 
     THE REGISTRY ENTRY GOES TOO, sections, capacity and name with it. A deleted box is
     not a sealed box and not an empty box; it is a box the store has never heard of, and
@@ -7970,7 +8015,8 @@ def do_delete_box(box: int, content_digest: Optional[str] = None, *, wire: bool 
         for at, _card_key, card in holds:
             held = short.get(card.sku) if master.is_on_hand(card) else None
             if held:
-                summary = ", ".join(f"{count} {stage}" for stage, count in held)
+                # The screen says "sent" for the pipeline's `pushed`.
+                summary = ", ".join(f"{count} {'sent' if stage == master.PUSHED else stage}" for stage, count in held)
                 where = join.place_within_box(_view, box, at)
                 blockers.append((at, f"{where} is one copy of SKU {card.sku} ({summary})"))
 
@@ -7988,8 +8034,8 @@ def do_delete_box(box: int, content_digest: Optional[str] = None, *, wire: bool 
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "box_not_empty_of_commitments",
-                f"{join.said_place(inventory, box)} cannot be deleted: {named}{more}. Listed copies are commitments, so wait "
-                "for them to clear, release them, or leave the box standing.",
+                f"{join.said_place(inventory, box)} cannot be deleted: {named}{more}. Listed copies are commitments. "
+                f"{_what_frees(snapshot, box, short)}",
             )
 
         holds.sort()
@@ -8082,16 +8128,12 @@ def do_delete_box(box: int, content_digest: Optional[str] = None, *, wire: bool 
         deleted_bid = None if registry_entry is None else registry_entry.bid
         deleted_name = None if registry_entry is None else registry_entry.name
 
-        directory_removed = False
         folder = captures_root() / f"box{int(box)}"
-        try:
+        # Not empty (a stray this route never enumerated) or never there: a stray is left
+        # VISIBLE rather than swept, and only a photograph among them is said.
+        with contextlib.suppress(OSError):
             folder.rmdir()
-            directory_removed = True
-        except OSError:
-            # Not empty (a stray this route never enumerated), or never existed. Either
-            # way the honest answer is False, and a stray is left VISIBLE rather than
-            # swept — the docstring has why.
-            directory_removed = False
+        directory_removed = not any(path.suffix.lower() in PHOTO_SUFFIXES for path in folder.rglob("*"))
 
         _history(
             inventory, BOX_DELETED, None, box=int(box), bid=deleted_bid,
@@ -9679,7 +9721,8 @@ def _sent_copy_listing(
             "old_sku_still_live",
             f"{join.said_place(inventory, box, index)} still has a copy live on TCGplayer "
             f"under its current listing. Take that listing down on TCGplayer. Then on the Runs "
-            f"screen press Refresh, and in the sheet that opens press Match the store. "
+            f"screen press Refresh, and in the sheet that opens press Fetch your live listings, then "
+            f"Match the store. "
             f"Then {then}.",
         )
     return entry
@@ -17874,6 +17917,11 @@ def _aim_refusal(exc: "master.AimRefused") -> Tuple[HTTPStatus, str, str]:
     )
 
 
+def _not_sent(exc: BaseException) -> Optional[dict]:
+    """The `data` of a send or a price change that failed before TCGplayer was asked (`send_routes._marks_not_sent`)."""
+    return {"not_sent": True} if getattr(exc, "not_sent", False) else None
+
+
 class CaptureHandler(BaseHTTPRequestHandler):
     server_version = "banchi-capture/1"
     protocol_version = "HTTP/1.1"
@@ -18384,12 +18432,13 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # the reverse import would be a cycle. One `except` clause is the whole seam,
             # and every refusal already carries the status and the code it wants.
             self._fail(exc.status, exc.code, str(exc), getattr(exc, "data", None))
-        except files.LockTimeout:
+        except files.LockTimeout as exc:
             self._fail(
                 HTTPStatus.SERVICE_UNAVAILABLE,
                 "store_busy",
                 "The inventory is being used by another job, most likely an identify or a send that is "
                 "still running. Wait for it to finish, then try again.",
+                _not_sent(exc),
             )
         except (master.BadPosition, master.PositionOccupied, master.DuplicateCaptureId) as exc:
             self._fail(HTTPStatus.CONFLICT, "inventory_conflict", str(exc))
@@ -18434,7 +18483,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         except master.BoxNameTaken as exc:
             self._fail(HTTPStatus.CONFLICT, "name_taken", str(exc))
         except files.StoreError as exc:
-            self._fail(HTTPStatus.SERVICE_UNAVAILABLE, "store_unavailable", str(exc))
+            self._fail(HTTPStatus.SERVICE_UNAVAILABLE, "store_unavailable", str(exc), _not_sent(exc))
         except Exception as exc:  # noqa: BLE001 — 500 is reserved for bugs, and this is one
             self.log_error("unhandled %s: %s", type(exc).__name__, exc)
             # A FULL DISK AND A DAMAGED STORE ARE NOT BUGS AND A RESTART CURES NEITHER, so each is
@@ -18445,6 +18494,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.INSUFFICIENT_STORAGE,
                     "disk_full",
                     "The Mac's disk is full. Free some space, then check what was saved and try again.",
+                    _not_sent(exc),
                 )
                 return
             if _store_is_damaged(exc):
@@ -18452,12 +18502,14 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.INTERNAL_SERVER_ERROR,
                     "store_damaged",
                     "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup.",
+                    _not_sent(exc),
                 )
                 return
             self._fail(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 "server_error",
                 "Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.",
+                _not_sent(exc),
             )
         finally:
             if taken:

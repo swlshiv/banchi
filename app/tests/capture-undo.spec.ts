@@ -536,6 +536,7 @@ sealEveryTest()
 test('the stack is the whole sitting, newest first, and reaches the 13th row', async ({
   page,
 }) => {
+  test.slow() // 36 real captures, each grabbed, saved and drawn before the next: no one wait to cut, and a cold runner passes 30s
   const wire = await open(page)
   await shoot(page, 36)
 
