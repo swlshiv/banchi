@@ -8,18 +8,29 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 import io
+import json
+import os
 import re
 import select
 import socket
+import subprocess
+import sys
 import threading
 import time
+import uuid
 
 from contextlib import redirect_stderr
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from http import HTTPStatus
+from pathlib import Path
+from unittest import mock
 from harness.tests import Checks
+from harness.tests.home import run_folder
 from server import capture_server
-from store import files
+from store import db, files
 from store.session import Store
 from scripts import serve
 from harness.tests.t7.common import (
@@ -31,6 +42,7 @@ from harness.tests.t7.common import (
     error_message,
     isolated_home,
     request,
+    tracked_copy,
 )
 
 
@@ -1498,6 +1510,38 @@ def check_the_request_logger_never_crashes(checks: Checks) -> None:
         capture_server.CaptureHandler, lambda port: answered.append(_raw(port, b"GARBAGE\r\n\r\n")))
     checks.ok("Traceback" not in said, "a garbage request line prints no traceback", said[-600:])
     checks.ok(b"400" in (answered[0] if answered else b""), "and it is answered 400", repr(answered))
+    _check_request_line_ms(checks)
+
+
+def _check_request_line_ms(checks: Checks) -> None:
+    """Each request line says how long the request took. The clock moves 1.5 s inside one read and not the other."""
+    real = capture_server.do_status
+    with _clock_that_can_jump() as offset:
+        def slow_status():
+            offset[0] += 1.5
+            return real()
+
+        def talk(port):
+            _ask(port, "GET", "/status?q=quick-one", 10.0)
+            capture_server.do_status = slow_status
+            _ask(port, "GET", "/status?q=slow-one", 10.0)
+
+        try:
+            said = _against_the_server(capture_server.CaptureHandler, talk)
+        finally:
+            capture_server.do_status = real
+    took = {}
+    for name in ("quick-one", "slow-one"):
+        line = next((ln for ln in said.splitlines() if name in ln), "")
+        found = re.search(r"\bms=(\d+)", line)
+        checks.ok(bool(line), f"(scope) a request line names {name}", said[-600:])
+        took[name] = int(found.group(1)) if found else None
+    checks.ok(
+        took["slow-one"] is not None and took["slow-one"] >= 1500,
+        "the request line of a read that took 1.5 s says so, as ms=", said[-600:])
+    checks.ok(
+        took["quick-one"] is not None and took["quick-one"] < 1500,
+        "and a quick read's line says a small ms=", said[-600:])
 
 
 def _check_only_first_wait_is_shorter(checks: Checks) -> None:
@@ -1846,6 +1890,721 @@ def check_photo_lane_threads_and_faults(checks: Checks) -> None:
         capture_server.SORT_SECONDS = real_sort
 
 
+# ------------------------------------------------------------------- every line has a time
+#
+# These cases run the product in a checkout of their own: a copy of the tracked sources, made a git
+# repository, with a HOME of its own. So the server's log, the store, `~/.banchi` and the command's
+# "main checkout" are all the case's, and nothing of this tree is read or written.
+
+_REPO = Path(__file__).resolve().parents[3]
+_MB = 1024 * 1024
+
+
+@contextlib.contextmanager
+def _checkout():
+    """`(copy, env)`: the copy of the tracked sources and the environment its processes run in."""
+    with run_folder() as folder:
+        copy, home = folder / "checkout", folder / "home"
+        copy.mkdir()
+        home.mkdir()
+        env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith(("GIT_", "BANCHI_", "ANTHROPIC", "TCG", "CARDLADDER", "POKEMONTCG"))
+            and k != "PYTHONUNBUFFERED"
+        }
+        env.update(
+            HOME=str(home), TZ="America/Chicago", PYTHONDONTWRITEBYTECODE="1",
+            GIT_AUTHOR_NAME="t7", GIT_AUTHOR_EMAIL="t7@example.invalid",
+            GIT_COMMITTER_NAME="t7", GIT_COMMITTER_EMAIL="t7@example.invalid",
+        )
+        tracked_copy(_REPO, copy, (".", ":!app", ":!docs", ":!.github"))
+        for argv in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "copy"]):
+            subprocess.run(["git", *argv], cwd=copy, env=env, check=True, capture_output=True, timeout=120)
+        yield copy, env
+
+
+# The real `serve()`, with the three things that reach the network or start a process stubbed out.
+# The case's own script runs where the sweep watcher would be started, so inside the served process.
+_BOOT = r"""
+import builtins, os, sys, time
+JUMP = [0.0]
+for name, scale in (("time", 0), ("monotonic", 0), ("perf_counter", 0), ("time_ns", 10**9), ("monotonic_ns", 10**9)):
+    real = getattr(time, name)
+    setattr(time, name, lambda real=real, scale=scale: real() + (int(JUMP[0] * scale) if scale else JUMP[0]))
+builtins.t7_jump = JUMP
+root, port = sys.argv[1], int(sys.argv[2])
+sys.path.insert(0, root)
+os.chdir(root)
+from server import capture_server, pipeline_routes
+
+def chatter(*args, **kwargs):
+    script = os.environ.get("T7_CHATTER")
+    if script:
+        exec(compile(open(script).read(), "chatter", "exec"), {"__name__": "chatter"})
+
+for name in ("warm_stock_images", "ensure_stock_setup", "stock_setup_loop"):
+    setattr(pipeline_routes, name, lambda *args, **kwargs: None)
+pipeline_routes.ensure_sweep = chatter
+capture_server.serve("127.0.0.1", port)
+"""
+
+
+@contextlib.contextmanager
+def _served(copy: Path, env: dict, chatter: str = "", log: Path = None):
+    """`(port, up)` for the real server of `copy`, its output appended to `log` as the supervisor does it.
+    Stopped with SIGTERM on the way out, so everything it buffered is in the file."""
+    log = log or copy / ".serve" / "capture.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    if chatter:
+        script = copy.parent / "chatter.py"
+        script.write_text(chatter, "utf-8")
+        env = {**env, "T7_CHATTER": str(script)}
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    with open(log, "a") as out:
+        child = subprocess.Popen(
+            [sys.executable, "-c", _BOOT, str(copy), str(port)], cwd=copy, env=env,
+            stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+        )
+    try:
+        answered: list = []
+
+        def up_or_dead() -> bool:
+            if _ask(port, "GET", "/status", 5.0)[0] == 200:
+                answered.append(True)
+            return bool(answered) or child.poll() is not None
+
+        _until(up_or_dead, 90.0)
+        yield port, bool(answered)
+    finally:
+        child.terminate()
+        try:
+            child.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+def _logs(copy: Path) -> str:
+    """Every turned capture log and the live one, oldest first."""
+    serve_dir = copy / ".serve"
+    names = [f"capture.log.{n}" for n in range(9, 0, -1)] + ["capture.log"]
+    return "".join(
+        (serve_dir / name).read_text("utf-8", "replace") for name in names if (serve_dir / name).is_file()
+    )
+
+
+_ISO = re.compile(r"^(\d{4}-\d\d-\d\d)([T ])(\d\d:\d\d:\d\d)\.(\d{3})(Z|\+00:00)?(?=\s)")
+_EPOCH_MS = re.compile(r"^(\d{13})(?=\s)")
+
+
+def _stamp_of(line: str):
+    """The UTC time in ms that opens a log line, as ISO or as epoch milliseconds, or None."""
+    found = _ISO.match(line)
+    if found:
+        day, _, clock_time, ms, _ = found.groups()
+        return datetime.fromisoformat(f"{day}T{clock_time}.{ms}+00:00")
+    found = _EPOCH_MS.match(line)
+    return datetime.fromtimestamp(int(found.group(1)) / 1000, timezone.utc) if found else None
+
+
+def _utc(day: int, hour: int, minute: int, second: int = 0) -> datetime:
+    """A moment of December 2026 in UTC. Central is six hours behind it."""
+    return datetime(2026, 12, day, hour, minute, second, tzinfo=timezone.utc)
+
+
+@lru_cache(maxsize=1)
+def _product_line_shape():
+    """`(stamp, between)`: how the server itself writes the time and what it puts before a slow line, read
+    from one line of a real served process, so a planted log is in the writer's own form. A server that
+    stamps nothing gives ISO with a `Z`, and the cases that need the form are then red for that."""
+    marker = "slow request: GET /t7-sample total=9.00s"
+    with _checkout() as (copy, env):
+        with _served(copy, env, f"from store import files\nfiles.log_note({marker!r})\n"):
+            pass
+        line = next((ln for ln in _logs(copy).splitlines() if ln.endswith(marker)), "")
+
+    def iso(at: datetime, sep: str = "T", suffix: str = "Z") -> str:
+        return f"{at:%Y-%m-%d}{sep}{at:%H:%M:%S}.{at.microsecond // 1000:03d}{suffix}"
+
+    found = _ISO.match(line)
+    if found:
+        sep, suffix = found.group(2), found.group(5) or ""
+        return (lambda at: iso(at, sep, suffix)), line[found.end(): line.index(marker)]
+    found = _EPOCH_MS.match(line)
+    if found:
+        return (lambda at: str(int(at.timestamp() * 1000))), line[found.end(): line.index(marker)]
+    return iso, " "
+
+
+def check_every_server_line_has_a_time(checks: Checks) -> None:
+    checks.note("")
+    checks.note("EVERY LINE HAS A TIME — prints, notes, tracebacks, threads and request lines of the real server")
+    chatter = """
+import sys, threading, traceback
+from store import files
+print("plain words from a print")
+files.log_note("a log note on stderr")
+
+def talk(name):
+    for _ in range(50):
+        print("thread", name, "line", "x" * 40)
+
+talkers = [threading.Thread(target=talk, args=(name,)) for name in ("aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh")]
+for one in talkers:
+    one.start()
+for one in talkers:
+    one.join()
+
+def boom():
+    raise ValueError("boom in a thread")
+
+worker = threading.Thread(target=boom)
+worker.start()
+worker.join()
+try:
+    raise KeyError("caught-and-printed")
+except KeyError:
+    traceback.print_exc()
+"""
+    with _checkout() as (copy, env):
+        before = datetime.now(timezone.utc)
+        with _served(copy, env, chatter) as (port, up):
+            _ask(port, "GET", "/status?q=Charizard", 10.0)
+        after = datetime.now(timezone.utc)
+        said = _logs(copy)
+    lines = [ln for ln in said.splitlines() if ln.strip()]
+    checks.ok(
+        up and "plain words from a print" in said and "boom in a thread" in said and "stopped" in said,
+        "(scope) the real server came up, said the planted words and stopped", said[-900:])
+    bare = [ln for ln in lines if _stamp_of(ln) is None]
+    checks.ok(
+        not bare, "every line of the log opens with a UTC time in ms, a traceback's lines too",
+        f"{len(bare)} of {len(lines)} do not, such as {bare[:4]}")
+    slack = timedelta(seconds=120)
+    stamps = [_stamp_of(ln) for ln in lines]
+    checks.ok(
+        all(at is not None and before - slack <= at <= after + slack for at in stamps),
+        "and the time is the time it was written, in UTC and not the Mac's zone",
+        f"ran {before} to {after}; first lines {lines[:3]}")
+    threaded = [ln for ln in lines if re.search(r"thread (\w\w) line x{40}$", ln)]
+    checks.ok(
+        len(threaded) == 400 and all(ln.count("thread ") == 1 and _stamp_of(ln) is not None for ln in threaded),
+        "eight threads printing at once give 400 whole lines, each with its own time",
+        f"{len(threaded)} whole lines")
+    checks.ok("q=Charizard" in said, "a request line keeps its query string", said[-900:])
+
+
+def check_a_secret_never_reaches_the_log(checks: Checks) -> None:
+    checks.note("")
+    checks.note("SECRETS — keys, cookies, tokens and code-card codes are cut from every line; the rest stays")
+    token = lambda: "t7" + uuid.uuid4().hex  # noqa: E731
+    secrets = {
+        "an Anthropic key from the settings": "sk-ant-" + token(),
+        "the TCGplayer cookie from the settings": "TCGAuthTicket_Production=" + token(),
+        "a sign-in token from the settings": token(),
+        "a Cookie header's value": token(),
+        "an Authorization header's value": token(),
+        "a live code-card code": "-".join(("Q7K", "M2PX", "9RD", "T4W")),
+    }
+    key, cookie, refresh, header, bearer, code = secrets.values()
+    chatter = f"""
+import sys, threading
+from store import files
+print("kept-print Charizard Send Prices /tmp/photos/box 3/card.jpg note: bent corner")
+print("kept-key " + {key!r})
+files.log_note("kept-cookie " + {cookie!r})
+print("kept-refresh " + {refresh!r}, file=sys.stderr)
+print("kept-header Cookie: TCGAuthTicket_Production=" + {header!r})
+print("kept-auth Authorization: Bearer " + {bearer!r})
+print("kept-code " + {code!r})
+
+def boom():
+    raise ValueError("kept-traceback " + {key!r} + " " + {code!r})
+
+worker = threading.Thread(target=boom)
+worker.start()
+worker.join()
+"""
+    with _checkout() as (copy, env):
+        (copy / ".env").write_text(
+            f"ANTHROPIC_API_KEY={key}\nTCGPLAYER_STORE_COOKIE={cookie}\nCARDLADDER_REFRESH_TOKEN={refresh}\n"
+            "BANCHI_LAN_NAME=banchi.lan\n", "utf-8")
+        with _served(copy, env, chatter) as (port, up):
+            _ask(port, "GET", f"/status?q=Charizard&c={code}&host=banchi.lan", 10.0)
+        said = _logs(copy)
+    words = ("kept-print", "kept-key", "kept-cookie", "kept-refresh", "kept-header", "kept-auth", "kept-code",
+             "kept-traceback")
+    checks.ok(up and all(word in said for word in words), "(scope) every planted line was written", said[-900:])
+    for what, value in secrets.items():
+        checks.ok(value not in said, f"{what} is not in the log")
+    kept = ("Charizard Send Prices /tmp/photos/box 3/card.jpg note: bent corner", "q=Charizard", "banchi.lan")
+    checks.ok(
+        all(word in said for word in kept),
+        "and names, labels, paths, notes, query strings and a setting that is no secret are kept", said[-900:])
+
+
+def check_long_and_repeated_lines(checks: Checks) -> None:
+    checks.note("")
+    checks.note("LONG AND REPEATED LINES — a line is cut at 2 KB; one repeated line writes 100 a minute")
+    chatter = """
+import builtins, sys
+from store import files
+from server import capture_server
+print("long " + "y" * 10000)
+for number in range(5640):
+    print(f"price history 404 for product {number}", file=sys.stderr)
+for number in range(150):
+    files.log_note(f"{capture_server.SLOW_LINE_PREFIX} GET /slow total={number}.00s")
+for first in "abcde":
+    for second in "abcdefghij":
+        print("distinct", first + second)
+builtins.t7_jump[0] += 61.0
+print("price history 404 for product 9999")
+"""
+    pad = "p" * 200
+    with _checkout() as (copy, env):
+        with _served(copy, env, chatter) as (port, up):
+            def ask(numbers):
+                for number in numbers:
+                    _ask(port, "GET", f"/status?n=hour-{number}-&pad={pad}", 30.0)
+
+            askers = [threading.Thread(target=ask, args=(range(start, 5200, 4),), daemon=True) for start in range(4)]
+            if up:
+                for asker in askers:
+                    asker.start()
+                for asker in askers:
+                    asker.join(timeout=600)
+        said = _logs(copy)
+    lines = said.splitlines()
+    long = [ln for ln in lines if "long yyyy" in ln]
+    checks.ok(up and len(long) == 1, "(scope) the server came up and wrote the long line", said[-600:])
+    checks.ok(
+        bool(long) and len(long[0].encode()) <= 2048, "a line of 10,000 characters is cut at 2 KB",
+        f"{len(long[0].encode()) if long else 0} bytes")
+    repeated = [ln for ln in lines if "price history 404 for product" in ln]
+    checks.equal(
+        len(repeated), 101,
+        "5,640 lines of one shape in a minute keep 100, and the next minute writes again (100 + 1)")
+    checks.ok(
+        any("dropped=5540" in ln for ln in lines), "and one line says how many were dropped: dropped=5540",
+        str([ln for ln in lines if "dropped" in ln][:3]))
+    checks.equal(sum("GET /slow total=" in ln for ln in lines), 150, "slow lines are never dropped")
+    checks.equal(
+        sum(bool(re.search(r"distinct [a-e][a-j]$", ln)) for ln in lines), 50,
+        "(control) lines of different words are not dropped")
+    hour = [ln for ln in lines if "n=hour-" in ln]
+    checks.equal(len(hour), 5200, "the request lines of the heaviest capture hour are all kept, one per request")
+    checks.ok(
+        sum(len(ln.encode()) + 1 for ln in hour) <= 2 * _MB, "and they fit in 2 MB",
+        f"{sum(len(ln.encode()) + 1 for ln in hour)} bytes")
+
+
+def _filler(path: Path, size: int, word: str) -> None:
+    line = f"{word} {'f' * 90}\n"
+    text = line * (size // len(line))
+    path.write_text(text + "." * (size - len(text) - 1) + "\n", "utf-8")
+
+
+def _age(path: Path, days: float) -> None:
+    then = time.time() - days * 86400
+    os.utime(path, (then, then))
+
+
+def check_the_server_turns_its_log_over(checks: Checks) -> None:
+    checks.note("")
+    checks.note("TURNOVER — at 10 MB the server turns capture.log itself, five kept, and loses no line")
+    chatter = """
+import os, sys
+for first in "abcdefghij":
+    for second in "abcdefghij":
+        print("turnline", first + second, "z" * 60)
+sys.stdout.flush()
+os.write(1, b"raw-on-fd-one\\n")
+os.write(2, b"raw-on-fd-two\\n")
+"""
+    with _checkout() as (copy, env):
+        serve_dir = copy / ".serve"
+        serve_dir.mkdir()
+        _filler(serve_dir / "capture.log", 10 * _MB - 4000, "old-filler")
+        for number in range(1, 6):
+            turned = serve_dir / f"capture.log.{number}"
+            turned.write_text(f"marker-{number}\n", "utf-8")
+            _age(turned, 1)
+        with _served(copy, env, chatter) as (port, up):
+            for number in range(100):
+                _ask(port, "GET", f"/status?n=req-{number}-", 10.0)
+        live = (serve_dir / "capture.log").read_text("utf-8", "replace")
+        first = serve_dir / "capture.log.1"
+        turned_text = first.read_text("utf-8", "replace") if first.is_file() else ""
+        rest = {
+            n: (serve_dir / f"capture.log.{n}").read_text("utf-8", "replace")
+            for n in range(2, 7) if (serve_dir / f"capture.log.{n}").is_file()
+        }
+    said = turned_text + live
+    checks.ok(up, "(scope) the server came up", live[-600:])
+    checks.ok(
+        "old-filler" in turned_text and len(live) < _MB,
+        "at 10 MB the full log is renamed to capture.log.1 and a new capture.log goes on",
+        f"live is {len(live)} bytes, capture.log.1 starts {turned_text[:60]!r}")
+    lost = [n for n in range(100) if said.count(f"n=req-{n}-") != 1]
+    lost += [a + b for a in "abcdefghij" for b in "abcdefghij" if said.count(f"turnline {a + b} ") != 1]
+    checks.ok(not lost, "every line written around the turnover is there once", f"{lost[:8]}")
+    checks.ok(
+        "raw-on-fd-one" in live and "raw-on-fd-two" in live,
+        "what a child or a library writes to the two descriptors lands in the new log", live[-600:])
+    checks.ok(
+        sorted(rest) == [2, 3, 4, 5] and all(f"marker-{n - 1}" in rest.get(n, "") for n in (2, 3, 4, 5)),
+        "the turned logs move up one and five are kept", str({n: text[:20] for n, text in rest.items()}))
+
+    with _checkout() as (copy, env):
+        serve_dir = copy / ".serve"
+        serve_dir.mkdir()
+        _filler(serve_dir / "capture.log", 6 * _MB, "six-megabytes")
+        for number, days, word in ((2, 20, "twenty-days-old"), (3, 2, "two-days-old")):
+            turned = serve_dir / f"capture.log.{number}"
+            turned.write_text(f"{word}\n", "utf-8")
+            _age(turned, days)
+        with _served(copy, env) as (port, up):
+            _ask(port, "GET", "/status?n=after-six", 10.0)
+        live = (serve_dir / "capture.log").read_text("utf-8", "replace")
+        everything = _logs(copy)
+        first_there = (serve_dir / "capture.log.1").exists()
+    checks.ok(up and "n=after-six" in live, "(scope) the server came up on a 6 MB log", live[-300:])
+    checks.ok(
+        "six-megabytes" in live and not first_there, "(control) a 6 MB log is not turned over")
+    checks.ok("twenty-days-old" not in everything, "a turned log over 14 days old is deleted at start")
+    checks.ok("two-days-old" in everything, "(control) and a two-day-old one stays")
+
+    with _checkout() as (copy, env):
+        serve_dir = copy / ".serve"
+        serve_dir.mkdir()
+        _filler(serve_dir / "capture.log", 11 * _MB, "not-my-output")
+        with _served(copy, env, log=copy.parent / "elsewhere.log") as (port, up):
+            _ask(port, "GET", "/status", 10.0)
+        kept = (serve_dir / "capture.log").stat().st_size
+        first_there = (serve_dir / "capture.log.1").exists()
+    checks.ok(
+        up and kept == 11 * _MB and not first_there,
+        "(control) a server whose output is not capture.log leaves that file alone")
+
+
+def check_the_supervisor_leaves_the_capture_log(checks: Checks) -> None:
+    checks.note("")
+    checks.note("TURNOVER — the supervisor no longer rotates capture.log: the server does")
+
+    class Started:
+        pid = os.getpid()
+
+    real = subprocess.Popen
+    started: list = []
+
+    def popen(argv, *args, **kwargs):
+        """Only the capture server is faked: whatever else the supervisor asks runs as it is."""
+        if not str(argv[-1]).endswith("capture_server.py"):
+            return real(argv, *args, **kwargs)
+        started.append(kwargs)
+        return Started()
+
+    with run_folder() as folder:
+        log = folder / ".serve" / "capture.log"
+        log.parent.mkdir()
+        _filler(log, 6 * _MB, "six-megabytes")
+        with mock.patch.object(serve.subprocess, "Popen", popen):
+            serve.spawn_capture(folder)
+        checks.ok(len(started) == 1, "(scope) the supervisor started the capture server once")
+        checks.ok(
+            log.is_file() and log.stat().st_size == 6 * _MB and not (log.parent / "capture.log.1").exists(),
+            "the supervisor leaves a 6 MB capture.log where it is", str(sorted(p.name for p in log.parent.iterdir())))
+        if started:
+            started[0]["stdout"].close()
+
+
+def check_status_shows_stamped_slow_lines(checks: Checks) -> None:
+    checks.note("")
+    checks.note("MAKE STATUS — slow lines that open with a time, and the turned log when the live one is short")
+    stamp, between = _product_line_shape()
+
+    def slow(minute: int, route: str) -> str:
+        return f"{stamp(_utc(30, 5, minute))}{between}slow request: GET {route} total=3.00s\n"
+
+    ask = "import sys; sys.path.insert(0, '.'); from scripts import status; print(*status.slow_requests(), sep=chr(10))"
+
+    with _checkout() as (copy, env):
+        (copy / ".serve").mkdir()
+        log = copy / ".serve" / "capture.log"
+        (copy / ".serve" / "capture.log.1").write_text(
+            "".join(slow(n, f"/turned-{n}") for n in range(1, 7)), "utf-8")
+
+        def shown() -> str:
+            ran = subprocess.run([sys.executable, "-c", ask], cwd=copy, env=env, capture_output=True, text=True,
+                                 timeout=120)
+            return ran.stdout + ran.stderr
+
+        log.write_text(slow(20, "/live-1") + "slow request: GET /before-times total=4.00s\n", "utf-8")
+        short = shown()
+        log.write_text("".join(slow(30 + n, f"/live-{n}") for n in range(1, 7)), "utf-8")
+        full = shown()
+    checks.ok(
+        "/live-1 " in short and "/before-times " in short,
+        "a slow line that opens with a time is shown, and so is an older one with none", short)
+    checks.ok(
+        all(f"/turned-{n} " in short for n in (4, 5, 6)) and "/turned-1 " not in short,
+        "a live log short of slow lines is filled up to five from capture.log.1, newest first kept", short)
+    checks.ok(
+        "/live-6 " in full and "/turned-" not in full,
+        "(control) five live slow lines need none from the turned log", full)
+
+
+def check_the_supervisor_line_has_a_date(checks: Checks) -> None:
+    checks.note("")
+    checks.note("SUPERVISOR LINE — the date and the clock")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        serve.log("t7 planted words")
+    said = out.getvalue()
+    checks.ok("t7 planted words" in said, "(scope) the line was written", said)
+    checks.ok(
+        bool(re.search(r"\d{4}-\d\d-\d\d.?\d\d:\d\d:\d\d", said)), "a supervisor line carries the date and the time",
+        said)
+
+
+# The two detached children, with the model and its download faked: no network, no model, an empty store.
+_MATCH_BOOT = r"""
+import runpy, sys
+root = sys.argv[1]
+sys.path.insert(0, root)
+from identify import match
+
+def fail(*args, **kwargs):
+    raise match.ModelDownloadError("planted download fault")
+
+match.status = lambda *args, **kwargs: {"ready": False}
+match.model_ready = lambda *args, **kwargs: False
+match.download_model = fail
+sys.argv = ["banchi", "match", *sys.argv[2:]]
+runpy.run_path(root + "/cli/__main__.py", run_name="__main__")
+"""
+
+
+def check_the_detached_readers_stamp_their_lines(checks: Checks) -> None:
+    checks.note("")
+    checks.note("EVERY LINE HAS A TIME — the sweep worker and match prepare, which outlive the server")
+    with _checkout() as (copy, env):
+        for what, argv, words, code in (
+            ("the sweep worker", ["--sweep-worker"], "nothing read", 3),
+            ("match prepare", ["prepare"], "planted download fault", 1),
+        ):
+            log = copy.parent / "child.log"
+            with open(log, "w") as out:
+                ran = subprocess.run(
+                    [sys.executable, "-c", _MATCH_BOOT, str(copy), *argv], cwd=copy, env=env,
+                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, timeout=180,
+                )
+            said = log.read_text("utf-8", "replace")
+            lines = [ln for ln in said.splitlines() if ln.strip()]
+            checks.ok(
+                ran.returncode == code and words in said, f"(scope) {what} ran and said why it stopped",
+                f"exit {ran.returncode}: {said[-600:]}")
+            checks.ok(
+                bool(lines) and all(_stamp_of(ln) is not None for ln in lines),
+                f"every line of {what} opens with a UTC time in ms", said[-600:])
+
+
+# ------------------------------------------------------------------------- what happened
+
+
+def _what_happened(script_root: Path, env: dict, *args: str):
+    """`(exit, output)` of `what-happened.py` as the checkout at `script_root` holds it."""
+    ran = subprocess.run(
+        [sys.executable, str(script_root / "scripts" / "what-happened.py"), *args], cwd=script_root, env=env,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=180,
+    )
+    return ran.returncode, ran.stdout + ran.stderr
+
+
+def _plant_events(copy: Path, events: list) -> None:
+    conn = db.connect(copy / "inventory")
+    try:
+        db.append_events(conn, events)
+    finally:
+        conn.close()
+
+
+def _event(at: datetime, event: str, position: str, name: str, **extra) -> dict:
+    return {"at": at.isoformat(timespec="milliseconds"), "event": event, "position": position, "name": name, **extra}
+
+
+def _plant_night(copy: Path, cookie: str) -> None:
+    """The night of Dec 29: around 23:10 Central, which is 05:10 UTC on Dec 30."""
+    stamp, between = _product_line_shape()
+    serve_dir = copy / ".serve"
+    serve_dir.mkdir(exist_ok=True)
+
+    def slow(at, route):
+        return f"{stamp(at)}{between}slow request: GET {route} total=8.50s\n"
+
+    def press(at, kind, rest):
+        return f"{stamp(at)} {kind} {rest}\n"
+
+    (serve_dir / "capture.log.1").write_text(
+        slow(_utc(20, 18, 0), "/first-ever") + slow(_utc(30, 5, 9), "/from-turned"), "utf-8")
+    (serve_dir / "capture.log").write_text("".join((
+        slow(_utc(30, 3, 0), "/too-early"),
+        slow(_utc(30, 5, 10), "/in-span"),
+        press(_utc(30, 5, 12), "press", 'screen=pricing control="Send Prices" paint=40 done=9000'),
+        press(_utc(30, 5, 12, 30), "press", 'screen=orders control="Mark Shipped" paint=30 done=50'),
+        press(_utc(30, 5, 13), "load", "screen=pricing rows=55614 net=3100 draw=900"),
+        press(_utc(30, 5, 13, 1), "slow-input", 'screen=pricing field="search-box" ms=412'),
+        press(_utc(30, 5, 13, 2), "freeze", "screen=pricing ms=733 rows=55614"),
+        press(_utc(30, 5, 13, 3), "error", 'screen=pricing message="planted crash at send"'),
+        press(_utc(30, 5, 13, 4), "dropped", "screen=pricing dropped=912"),
+        press(_utc(30, 5, 14), "error", f'screen=pricing message="kept-words" header="Cookie: {cookie}"'),
+        slow(_utc(30, 7, 0), "/too-late"),
+    )), "utf-8")
+    _plant_events(copy, [
+        _event(_utc(30, 5, 11), "captured", "3:117", "Charizard ex"),
+        _event(_utc(28, 5, 11), "captured", "9:001", "Another Night"),
+    ])
+
+
+def check_what_happened_answers_for_a_time(checks: Checks) -> None:
+    checks.note("")
+    checks.note("WHAT HAPPENED — one time line for a screen and a local time, from the log and the store")
+    cookie = "TCGAuthTicket_Production=t7" + uuid.uuid4().hex
+    with _checkout() as (copy, env):
+        _plant_night(copy, cookie)
+        store = copy / "inventory" / "store.sqlite"
+        before = hashlib.sha256(store.read_bytes()).hexdigest()
+        code, said = _what_happened(copy, env, "2026-12-29", "23:10")
+        _, pricing = _what_happened(copy, env, "pricing", "2026-12-29", "23:10")
+        _, wide = _what_happened(copy, env, "2026-12-29", "23:10", "--span", "300")
+        after = hashlib.sha256(store.read_bytes()).hexdigest()
+        worktree = copy.parent / "worktree"
+        subprocess.run(["git", "worktree", "add", "-q", "--detach", str(worktree)], cwd=copy, env=env, check=True,
+                       capture_output=True, timeout=120)
+        _, from_worktree = _what_happened(worktree, env, "2026-12-29", "23:10")
+    checks.equal(code, 0, "the command answers for a date and a local time")
+    shown = {
+        "the slow line": "/in-span", "the slow line in the turned log": "/from-turned", "a press": "Send Prices",
+        "another screen's press": "Mark Shipped", "a load": "net=3100", "a slow input": "search-box",
+        "a freeze": "ms=733", "an error": "planted crash at send", "a dropped count": "dropped=912",
+        "the event": "captured", "the event's position": "3:117", "the event's card": "Charizard ex",
+    }
+    missing = [what for what, text in shown.items() if text not in said]
+    checks.ok(not missing, "it shows the log and the store for that quarter hour", f"missing {missing}: {said[-900:]}")
+    checks.ok(
+        bool(said) and all(text not in said for text in ("/too-early", "/too-late", "Another Night")),
+        "and nothing from hours or days away", said[-900:])
+    order = [said.find(text) for text in ("/from-turned", "/in-span", "Charizard ex", "Send Prices", "planted crash")]
+    checks.ok(
+        -1 not in order and order == sorted(order), "in one line of time, the log and the events together",
+        f"{order}")
+    line = next((ln for ln in said.splitlines() if "/in-span" in ln), "")
+    checks.ok("capture" in line, "each line names the record it came from", line)
+    checks.ok(
+        "kept-words" in said and cookie.split("=")[1] not in said, "a secret in an old line is cut from the output",
+        said[-900:])
+    checks.ok(
+        "Send Prices" in pricing and "Mark Shipped" not in pricing,
+        "with a screen it leaves out the other screens' presses", pricing[-900:])
+    checks.ok("/too-early" in wide and "/too-late" in wide, "--span widens the time it reads", wide[-900:])
+    checks.equal(after, before, "the store is read and not changed")
+    checks.ok("/in-span" in from_worktree, "from a worktree it still reads the main checkout", from_worktree[-900:])
+    section = re.search(r"^## Commands\n(.*?)(?=^## |\Z)", (_REPO / "CLAUDE.md").read_text("utf-8"), re.M | re.S)
+    checks.ok(
+        bool(section) and "scripts/what-happened.py" in section.group(1),
+        "CLAUDE.md, under Commands, sends a session that is told of a fault to the command")
+
+
+def check_what_happened_over_days_and_in_bulk(checks: Checks) -> None:
+    checks.note("")
+    checks.note("WHAT HAPPENED — a bare date or a range lists the worst; 200 lines at most, and it says what it cut")
+    stamp, between = _product_line_shape()
+
+    def slow(at, route):
+        return f"{stamp(at)}{between}slow request: GET {route} total=8.50s\n"
+
+    with _checkout() as (copy, env):
+        code, empty = _what_happened(copy, env, "2026-12-29")
+        made_a_store = (copy / "inventory" / "store.sqlite").exists()
+        (copy / ".serve").mkdir(exist_ok=True)
+        quiet = "".join(
+            f'{stamp(_utc(30, 4, n // 60, n % 60))}{between}  GET    "GET /quiet-{n} HTTP/1.1" 200 - ms=3\n'
+            for n in range(300))
+        (copy / ".serve" / "capture.log").write_text("".join((
+            slow(_utc(20, 18, 0), "/first-ever"),
+            quiet,
+            f'{stamp(_utc(30, 5, 10))} press screen=pricing control="Send Prices" paint=40 done=9000\n',
+            f"{stamp(_utc(30, 5, 11))} freeze screen=pricing ms=733 rows=10\n",
+            f'{stamp(_utc(30, 5, 12))} error screen=pricing message="planted crash at send"\n',
+            slow(_utc(30, 5, 13), "/that-night"),
+            slow(_utc(30, 7, 0), "/next-day"),
+        )), "utf-8")
+        _, day = _what_happened(copy, env, "2026-12-29")
+        _, both = _what_happened(copy, env, "2026-12-29..2026-12-30")
+        _, early = _what_happened(copy, env, "2026-12-01")
+        (copy / ".serve" / "capture.log").write_text(
+            "".join(slow(_utc(30, 5, 10, n % 60), f"/bulk-{n}-") for n in range(450)), "utf-8")
+        _, bulk = _what_happened(copy, env, "2026-12-29", "23:10")
+    checks.ok(code == 0 and not made_a_store, "with no records it answers, and makes no store", f"{code}: {empty[-600:]}")
+    worst = ("Send Prices", "ms=733", "planted crash at send", "/that-night")
+    checks.ok(all(text in day for text in worst), "a bare date lists the day's slow press, freeze, error and slow line",
+              day[-900:])
+    checks.ok(bool(day) and "/quiet-" not in day, "and not the ordinary requests", day[-900:])
+    checks.ok(bool(day) and "/next-day" not in day, "a date is the local day", day[-900:])
+    checks.ok("/next-day" in both and "/that-night" in both, "a range lists both days", both[-900:])
+    started = next((ln for ln in early.splitlines() if "capture" in ln and re.search(r"12-20|Dec 20", ln)), "")
+    checks.ok(bool(started), "asked for a day before the log begins, it says when the log starts", early[-900:])
+    lines = bulk.splitlines()
+    held = sum(1 for n in range(450) if f"/bulk-{n}-" in bulk)
+    checks.ok(0 < held <= 200 and len(lines) <= 205, "450 matching lines are capped at 200",
+              f"{held} of them in {len(lines)} lines")
+    checks.ok(bool(re.search(rf"\b{450 - held}\b", bulk)), "and it says how many it cut", bulk[-600:])
+
+
+def check_what_happened_names_every_record(checks: Checks) -> None:
+    checks.note("")
+    checks.note("WHAT HAPPENED — a record with no line times is one entry; the dev guards' log is never read")
+    with _checkout() as (copy, env):
+        machine = Path(env["HOME"]) / ".banchi"
+        planted = {
+            copy / ".serve" / "match-sweep.log": 11,
+            copy / ".serve" / "supervisor.log": 13,
+            copy / "inventory" / "match-prepare.log": 17,
+            copy / "runs" / "night-run" / "console.log": 19,
+            copy / "runs" / "night-run" / "logs" / "rescue-20261230-051000.log": 23,
+            machine / "price-refresh-daily.out": 37,
+            machine / "backup-last-run": 1,
+            copy / ".serve" / "app-build.json": 1,
+        }
+        for path, count in planted.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("unprinted-body\n" * count, "utf-8")
+            os.utime(path, (_utc(30, 5, 10).timestamp(),) * 2)
+        for name in ("price-refresh-daily", "demo-mirror-daily"):
+            (machine / f"{name}.log").write_text(f"2026-12-29T23:10:00 verdict of {name}\n", "utf-8")
+        (copy / ".git" / "banchi-refusals.log").write_text("guard-command-text\n", "utf-8")
+        _, said = _what_happened(copy, env, "2026-12-29", "23:10")
+    wrong = []
+    for path, count in planted.items():
+        # By its stem, so the entry may name the record or the file.
+        stem = "rescue" if path.name.startswith("rescue-") else path.name.split(".")[0].removesuffix("-last-run")
+        found = [ln for ln in said.splitlines() if stem in ln and "verdict of" not in ln]
+        if len(found) != 1 or (count > 1 and not re.search(rf"\b{count}\b", found[0])):
+            wrong.append(f"{path.name} ({count} lines): {found[:2]}")
+    checks.ok(not wrong, "each record with no line times is one entry, with its name and line count",
+              f"{wrong}\n{said[-900:]}")
+    checks.ok(
+        "verdict of price-refresh-daily" in said and "verdict of demo-mirror-daily" in said,
+        "a daily job's verdict shows at its local time", said[-900:])
+    checks.ok("trace" in said.lower(), "it says that it cannot read a motion trace", said[-900:])
+    checks.ok(
+        bool(said) and "guard-command-text" not in said and "unprinted-body" not in said,
+        "and it prints no line of the dev guards' log or of a file it gave one entry", said[-900:])
+
+
 CHECKS = (
     check_request_slots,
     check_photo_lane,
@@ -1857,4 +2616,15 @@ CHECKS = (
     check_photo_lane_threads_and_faults,
     check_connection_close,
     check_sitting_read_walks_each_box_once,
+    check_every_server_line_has_a_time,
+    check_a_secret_never_reaches_the_log,
+    check_long_and_repeated_lines,
+    check_the_server_turns_its_log_over,
+    check_the_supervisor_leaves_the_capture_log,
+    check_status_shows_stamped_slow_lines,
+    check_the_supervisor_line_has_a_date,
+    check_the_detached_readers_stamp_their_lines,
+    check_what_happened_answers_for_a_time,
+    check_what_happened_over_days_and_in_bulk,
+    check_what_happened_names_every_record,
 )
