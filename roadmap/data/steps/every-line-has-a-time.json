@@ -3,8 +3,8 @@
   "status": "doing",
   "phase": "Audit: to do",
   "why": "Owner, 17:01 CST, 2026-12-30: add more debug logging across the app, and tell him if it cannot be light.",
-  "note": "At work: the design with its cost, then the build. No buyer, code or token ever stands in it.",
+  "note": "At work: the brief, then the build. One shared place to look: one command, one writer and a check on stray logs (owner, 17:33 CST, 2026-12-30). No privacy work: search words and names stay, only secrets stay out (owner, 17:37 CST).",
   "ask": null,
   "order": 32,
-  "updatedAt": "2026-12-30T17:26:11-06:00"
+  "updatedAt": "2026-12-30T17:38:11-06:00"
 }
