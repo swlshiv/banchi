@@ -383,7 +383,7 @@
 /* The names wrap, and the orders behind a sale, a table inside this one, do not. */
 .revenue-table > tbody > tr > td:nth-child(2),
 .revenue-table > thead > tr > th:nth-child(2) {
-  white-space: normal;
+  white-space: nowrap;
 }
 .revenue-table > tbody > tr { animation: bn-page-in var(--bn-t) var(--bn-ease-out) backwards; }
 
