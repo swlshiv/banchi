@@ -1522,6 +1522,15 @@ def check_send_refuses_repeated_sku_price(checks: Checks) -> None:
             checks.equal(_outcome(lambda: send_routes._named_prices({"prices": probe})),
                          ("refused", "prices_invalid"),
                          "the route's own reader refuses the same list before any row is built")
+        # A LIST OF 3,000 IS NOT TOO LONG TO SEND. One press carries every row the screen draws and no filter narrows
+        # it, so a refusal for the count leaves no way on. Unconfirmed, the press stops at the confirmation, after the
+        # named lists are read and before anything is written.
+        many = [{"sku": str(700000 + number), "price": "11.00", "was": "10.00"} for number in range(3000)]
+        for name, payload in (("price changes", {"prices": many}),
+                              ("moved live copies", {"prices": many[:1], "moves": [{**row, "copies": 1} for row in many]})):
+            with _case(checks, f"send: 3,000 {name}"):
+                checks.equal(_outcome(lambda: send_routes.do_send({"runs": [], **payload})), ("refused", "confirm_required"),
+                             f"3,000 {name} are read whole: the press is asked only for its confirmation")
 
 
 def check_emit_repeated_sku_price_file(checks: Checks) -> None:

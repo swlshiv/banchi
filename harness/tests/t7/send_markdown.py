@@ -55,6 +55,7 @@ from harness.tests.t7.common import (
     _live_export_bytes,
     _seed_sku_table,
     _spawn_server,
+    answers,
     attempt,
     capture_payload,
     command,
@@ -6180,8 +6181,42 @@ def check_pricing_clear(checks: Checks) -> None:
             "user, exactly as the PUT allows",
         )
 
+    _check_clear_names_any_list(checks)
     _check_clear_on_a_full_disk(checks)
     _check_clear_cut_short(checks)
+
+
+def _check_clear_names_any_list(checks: Checks) -> None:
+    """One press names every card of a list of 6,000, to clear it and to put it back, with no price or date lost.
+    The screen draws every card it has, so no list it can draw is too long for one Clear or one Undo."""
+    skus = [str(700000 + number) for number in range(6000)]
+    typed_at = "2026-01-02T03:04:05.000+00:00"
+    typed = {sku: ("4.50", typed_at) for sku in skus}
+
+    def held():
+        return {sku: (answer.value, answer.at) for sku, answer in corpus.Corpus.read().answers.items()}
+
+    for label, scope, way_back in (
+        ("On this list, undone from the toast", {"skus": skus},
+         lambda done: {"answers": done["cleared"], "clear": done["clear_id"]}),
+        ("Everywhere, restored from the notice", {}, lambda done: {"clear": done["clear_id"]}),
+    ):
+        with synced_home():
+            book = corpus.Corpus()
+            book.answers = {sku: corpus.Answer(value="4.50", at=typed_at) for sku in skus}
+            book.write()
+            done = answers(checks, lambda: pipeline_routes.do_pricing_clear(scope),
+                           f"one Clear of 6,000 typed prices is answered ({label})")
+            if done is None:
+                continue
+            checks.equal((done["count"], len(held())), (6000, 0), f"and it takes every one of them ({label})")
+            back = answers(checks, lambda: pipeline_routes.do_pricing_restore(way_back(done)),
+                           f"one Undo of 6,000 cleared prices is answered ({label})")
+            if back is None:
+                continue
+            after = held()
+            checks.ok(after == typed, f"and every price is back with the date it was typed on ({label})",
+                      f"{sum(after.get(sku) == typed[sku] for sku in skus)} of 6000 are back as typed")
 
 
 def _check_clear_cut_short(checks: Checks) -> None:
