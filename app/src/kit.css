@@ -1966,10 +1966,14 @@ img.bn-crop[data-cropped='true'] {
   animation: bn-receipt-in var(--bn-t-slow) var(--bn-ease-spring) backwards;
 }
 :root[data-theme='dark'] .bn-toast { background: var(--bn-surface); color: var(--bn-ink); box-shadow: var(--bn-shadow-3); }
-/* A tall toast, and a stack of them, stays inside the window: each scrolls its words, so its title and its X stay on
-   screen. The 64px is the phone tab bar the stack stands above. Only a refusal gives up height to the others. */
+/* A tall toast, and a stack of them, stays inside the window. No toast gives up height to the others: a tall one
+   scrolls its own words, and a full stack scrolls (`data-full`, kit/toast.tsx). Where more than one stands, each takes
+   half the window at most, so two tall ones show both titles and both X. The 64px is the phone tab bar the stack
+   stands above. */
 .bn-toasts, .bn-toast { max-height: calc(100dvh - 64px - env(safe-area-inset-bottom) - 2 * var(--bn-4)); }
-.bn-toasts > .bn-toast:not(.bn-toast-refusal) { flex-shrink: 0; }
+.bn-toasts > .bn-toast { flex-shrink: 0; }
+.bn-toasts > .bn-toast:where(:not(:only-child)) { max-height: calc(50dvh - 32px - env(safe-area-inset-bottom) / 2 - var(--bn-4) - var(--bn-2) / 2); }
+.bn-toasts[data-full] { overflow: hidden auto; overscroll-behavior: contain; pointer-events: auto; }
 /* A dismissed toast fades and keeps its box (opacity and transform only), so the toasts beside it hold
    their places. The stack drops the boxes together once every toast has faded, and over a dialog also when it
    is placed anew. */

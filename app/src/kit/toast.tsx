@@ -772,6 +772,25 @@ function usePressGuards(stack: RefObject<HTMLDivElement | null>, list: readonly 
   return guards
 }
 
+/** Marks a stack whose toasts are taller than the window allows (`data-full`), so it scrolls (kit.css). Only then: a
+ *  box that scrolls clips each toast's shadow. */
+function useFullStack(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
+  useLayoutEffect(() => {
+    const el = stack.current
+    if (el === null) return
+    const boxes = [...el.children] as HTMLElement[]
+    /* Laid-out places, which neither a scroll nor an arriving toast's movement changes. */
+    const measure = () => {
+      const tall = Math.max(...boxes.map((box) => box.offsetTop + box.offsetHeight)) - Math.min(...boxes.map((box) => box.offsetTop))
+      el.toggleAttribute('data-full', tall > el.clientHeight)
+    }
+    measure()
+    const sizes = new ResizeObserver(measure)
+    for (const box of [el, ...boxes]) sizes.observe(box)
+    return () => sizes.disconnect()
+  }, [stack, list])
+}
+
 const ICONS: Record<ToastKind, IconName> = { receipt: 'undo', status: 'info', ok: 'check', refusal: 'alert' }
 
 export function Toaster() {
@@ -780,6 +799,7 @@ export function Toaster() {
   /* Before the stack is placed anew, so each guard is drawn where its toast stood. */
   const guards = usePressGuards(stack, list)
   useStandClear(stack, list)
+  useFullStack(stack, list)
   /* The guards are drawn before the stack, so a standing toast is above them and takes its own presses. A press on a
      message's button or link, on its "What the server said", or on the box that a pressed message left, moves no focus,
      so what the person was in stays: a typed field, a list's open card. The keyboard still reaches each press. A press

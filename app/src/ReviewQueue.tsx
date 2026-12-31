@@ -963,11 +963,20 @@ type Press = {
 }
 
 /* A REFUSAL THAT CARRIES TAKE-OFFS is drawn by Review's notice with their presses, and no toast stands over it
-   (D252). While Review is not up, one toast says why and holds the presses in the notice's place. `saveToasts` is the
-   toast of a save that no screen heard. `leftUp` is each notice that a visit left, with its toast. */
+   (D252). While Review cannot draw it (it is not up, or its queues are not read), one toast says why and holds the
+   presses in the notice's place. `saveToasts` is the toast of a save that no screen heard. `leftUp` is each notice
+   that a toast stands in for, with that toast. */
 const TAKE_OFF_TITLE = 'The answer was not saved'
 const saveToasts = new WeakMap<Press, number>()
 const leftUp: { readonly notice: Refusal; readonly toast: number }[] = []
+
+/** Hands each take-off notice to a toast, until the queues are read and it is drawn again. */
+function standIn(notices: readonly Refusal[]): void {
+  for (const notice of notices) {
+    const stoodIn = offerTakeOff(notice.failure, TAKE_OFF_TITLE)
+    if (stoodIn !== null) leftUp.push({ notice: { ...notice, sticky: true, answers: undefined }, toast: stoodIn })
+  }
+}
 
 /* A screen that is not up is told in a toast that names the card, and the next visit says it again over the screen. */
 const saves = saveHolder<Press>(LINE, (press, outcome) => {
@@ -1095,6 +1104,8 @@ export function ReviewQueue() {
   const phone = usePhone()
   const [rows, setRows] = useState<Row[] | null>(null)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
+  /* The take-off notices on screen now, for a toast to take over (`standIn`). */
+  const takeOffNotices = useRef<readonly Refusal[]>([])
   const [reloads, setReloads] = useState(0)
   const [deferred, setDeferred] = useState<readonly string[]>([])
   const [reasonFilter, setReasonFilter] = useState<string | null>(null)
@@ -1385,6 +1396,12 @@ export function ReviewQueue() {
         setRows(rowsOf(snapshot).filter((row) => !since.has(row.entry.position)))
         ahead.current.clear()
         setRefusal((prev) => (prev?.load === true ? null : prev))
+        /* The notice can draw its presses again, so each toast that stood in for one goes. */
+        for (const left of leftUp.splice(0)) {
+          if (!toastStands(left.toast)) continue
+          dismissToast(left.toast)
+          setRefusal((prev) => joined(prev, left.notice))
+        }
         setPhotoAbsent(null)
         setDeferred([])
         setFacts(NO_FACTS)
@@ -1393,6 +1410,8 @@ export function ReviewQueue() {
       })
       .catch((err: unknown) => {
         if (!live) return
+        /* The notice of a failed read takes no take-off press with it. */
+        standIn(takeOffNotices.current)
         setRows(null)
         setRefusal({ failure: describeFailure(err), at: null, load: true })
       })
@@ -1654,9 +1673,10 @@ export function ReviewQueue() {
       }
     } else {
       const { refusal, back } = kept.refused(event, false)
-      /* This notice now draws the presses, so the toast that stood in for it goes. */
+      /* This notice now draws the presses, so the toast that stood in for it goes. Until the queues are read, that toast
+         stays and `standIn` below takes it over. */
       const stoodIn = saveToasts.get(kept)
-      if (stoodIn !== undefined) dismissToast(stoodIn)
+      if (stoodIn !== undefined && rows !== null) dismissToast(stoodIn)
       standing(null)
       if (counted) count(counts, -save.positions.length)
       /* A card the store has moved past is never put back. A group whose check still draws its cards shows them already. */
@@ -1682,7 +1702,9 @@ export function ReviewQueue() {
            nothing else records it. A group whose check he has left is one he has pressed past. */
         /* Its take-off presses stand nowhere else. */
         const sticky = takeOffsOf(refusal.failure).length > 0 || !counted || !back || !mine || writesInLine(LINE) > 1
-        setRefusal((prev) => joined(prev, { ...refusal, failure, sticky, answers }))
+        const notice = { ...refusal, failure, sticky, answers }
+        if (rows === null && takeOffsOf(failure).length > 0) standIn([notice])
+        else setRefusal((prev) => joined(prev, notice))
       }
     }
     setHolding(saves.held())
@@ -1694,26 +1716,13 @@ export function ReviewQueue() {
   /* A layout effect, so no answer can land between the first draw and the first listen. */
   useLayoutEffect(() => saves.listen((save, event) => settleRef.current(save, event)), [])
 
-  /* A visit that is left hands each take-off notice to a toast, and the next visit takes back the ones still up. */
-  const takeOffNotices = useRef<readonly Refusal[]>([])
+  /* A visit that is left hands each take-off notice to a toast, and the next queue read takes back the ones still up. */
   useLayoutEffect(() => {
     takeOffNotices.current = [refusal, ...reasons.values()]
       .flatMap((notice) => (notice === null ? [] : (notice.parts ?? [notice])))
       .filter((part) => takeOffsOf(part.failure).length > 0)
   }, [refusal, reasons])
-  useEffect(() => {
-    for (const left of leftUp.splice(0)) {
-      if (!toastStands(left.toast)) continue
-      dismissToast(left.toast)
-      setRefusal((prev) => joined(prev, left.notice))
-    }
-    return () => {
-      for (const { failure, at } of takeOffNotices.current) {
-        const stoodIn = offerTakeOff(failure, TAKE_OFF_TITLE)
-        if (stoodIn !== null) leftUp.push({ notice: { failure, at, sticky: true }, toast: stoodIn })
-      }
-    }
-  }, [])
+  useEffect(() => () => standIn(takeOffNotices.current), [])
 
   /* Close a card without answering it (D37 stand-down, D26 retirement). */
   const closeCard = useCallback(
