@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 9c7057139a904bde9ffa7029e1a99133932b9d2e
+Built from commit e235eda32a0b50e32d3bad7c2f7c56c4ffd060da
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -266,7 +266,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D291-runs-fold-into-review` | **The owner ruled to fold Runs into Review (RULINGS.md, Q6).** When cards wait, Review shows an "Identify N cards, ~$X" strip. | [`docs/decisions/D291-runs-fold-into-review.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D291-runs-fold-into-review.md) |
 | `D293-inventory-has-a-by-set-view` | **The request:** a view of on-hand cards in set order, showing the quantity of each card. | [`docs/decisions/D293-inventory-has-a-by-set-view.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D293-inventory-has-a-by-set-view.md) |
 | `D294-card-carries-fraction-key` | **A card's place is an order key apart from its stored index.** `Card.order` is a number beside `Card.index`. | [`docs/decisions/D294-card-carries-fraction-key.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D294-card-carries-fraction-key.md) |
-| `D295-public-demo-is-scrubbed-store` | **Owner ruling: the published demo (`swlshiv.github.io/banchi`) is a full mirror of the real store, with people scrubbed. | [`docs/decisions/D295-public-demo-is-scrubbed-store.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D295-public-demo-is-scrubbed-store.md) |
 | `D296-buyer-list-sorts-five-ways` | **The owner asked for more sort keys on the orders filters.** The screen offered only "placed by newest" and "placed by oldest". | [`docs/decisions/D296-buyer-list-sorts-five-ways.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D296-buyer-list-sorts-five-ways.md) |
 | `D298-sales-rows-are-per-printing` | **Amends D214** (the gross-revenue retrospective) and **D217** (Sales becomes a tool: sort, filter, cross-filter, drill down and deep-link). | [`docs/decisions/D298-sales-rows-are-per-printing.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D298-sales-rows-are-per-printing.md) |
 | `D300-capture-fills-the-picked-section` | **The owner's ruling.** Capture fills the section the operator picks. | [`docs/decisions/D300-capture-fills-the-picked-section.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D300-capture-fills-the-picked-section.md) |
