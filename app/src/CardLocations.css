@@ -438,6 +438,7 @@
 }
 .card-locations-owner .card-locations-goto:hover { background: var(--bn-accent-tint); }
 .card-locations-owner .card-locations-goto-icon {
+  align-self: center;
   color: var(--bn-ink-4);
   transition: color var(--bn-t-fast) var(--bn-ease), transform var(--bn-t) var(--bn-ease-spring);
 }

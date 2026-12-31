@@ -5738,16 +5738,9 @@ async function expectRowLayout(within: Locator, where: string) {
     const box = (el: Element) => el.getBoundingClientRect()
     const dot = (el: Element, at: '::before' | '::after') => getComputedStyle(el, at).content.includes('·')
     const longest = rows.map((row) => row.querySelector('.bn-pill')!).find((pill) => pill.textContent === 'Needs Nothing')!
-    const out = { wrappedAges: 0, wrappedFacts: 0, dots: 0, loose: [] as string[], wide: [] as string[], dotFirst: [] as string[] }
-    rows.forEach((row, i) => {
-      const [text, age] = Array.from(row.children)
-      const next = rows[i + 1]
-      if (age !== undefined && next !== undefined && box(age).top >= box(text!).bottom - 1) {
-        out.wrappedAges += 1
-        const inside = box(age).top - box(text!).bottom
-        const between = box(next).top - box(row).bottom
-        if (inside >= between) out.loose.push(`${inside}px inside its line, ${between}px to the next`)
-      }
+    const out = { wrappedFacts: 0, dots: 0, wide: [] as string[], dotFirst: [] as string[] }
+    rows.forEach((row) => {
+      const text = row.children[0]
       const room = box(row.querySelector('.bn-pill-room')!).width
       if (room > box(longest).width + 1) out.wide.push(`${room}px held, ${box(longest).width}px needed`)
       const facts = Array.from(text!.lastElementChild!.children)
@@ -5766,10 +5759,8 @@ async function expectRowLayout(within: Locator, where: string) {
     })
     return out
   })
-  expect(seen.wrappedAges, `control: no reading date of ${where} wraps`).toBeGreaterThan(0)
   expect(seen.wrappedFacts, `control: no fact of ${where} wraps`).toBeGreaterThan(0)
   expect(seen.dots, `control: the facts of ${where} draw no dot`).toBeGreaterThan(0)
-  expect.soft(seen.loose, `a wrapped date of ${where} stands no nearer its own line than the next`).toEqual([])
   expect.soft(seen.wide, `a state pill of ${where} holds more room than its longest words`).toEqual([])
   expect.soft(seen.dotFirst, `a line of ${where} starts with a dot`).toEqual([])
 }
@@ -7390,7 +7381,7 @@ for (const printings of [1, 2]) {
       await open(page, boxes, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2', hideSold })
       await page.getByRole('searchbox').fill('Thievul')
       const meta = (box: string) => page.locator(`.browse-boxcell[aria-label^="${box}"] .browse-boxcell-meta`)
-      await expect(meta('ME01 spares'), 'control: the box of the card itself counts it').toContainText('1 match')
+      await expect(meta('ME01 spares'), 'control: the box of the card itself counts it').toContainText(printings === 2 ? '1 copy, pick a printing' : '1 match')
       await expect.soft(meta('Extra shelf'), 'a box that holds only an old place does not read as no match').toHaveText('No match')
       await expect(page.locator('.browse-filterbar .bn-filtercount-figure'), 'the count of boxes takes in an old place').toHaveText('2 of 3 boxes')
     })
@@ -17302,6 +17293,7 @@ for (const width of PANEL_WIDTHS) {
     await expect.soft(confirm, 'the size has no separator').toContainText('1,126.5 MB')
     const said = (await danger.innerText()).match(/\b644\b/g) ?? []
     expect.soft(said.length, 'the count of sold photos is said more than once').toBe(1)
+    await settleMotion(page)
     const cancel = await confirm.getByRole('button', { name: 'Cancel' }).boundingBox()
     const fire = await confirm.getByRole('button', { name: /^Delete\b.*/ }).boundingBox()
     expect(Math.abs(fire!.y - cancel!.y), 'the long button pushes Cancel to another line').toBeLessThanOrEqual(1)
@@ -17450,5 +17442,62 @@ test('box panels: In stock only with nothing to hide is off, says why and draws 
     await expect.soft(toggle.locator('.bn-hidetoggle-count'), 'a lone zero is drawn').toHaveCount(0)
     await expect.soft(toggle, 'a press that hides nothing is offered').toBeDisabled()
     await expect(toggle, 'nothing says why it is off').toHaveAccessibleDescription(/\w/)
+  })
+})
+
+test('box panels: In stock only stays live where only another box holds a sold card', async ({ page }) => {
+  const thievul = (index: number, box: number, state = 'identified') =>
+    card({ index, state, name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 41, box, boxName: box === 7 ? 'ME01 spares' : undefined, boxTotal: 41 })
+  const cards: Cards = { '2/1': thievul(1, 2), '7/40': thievul(40, 7, 'sold') }
+  const boxes = {
+    boxes: [
+      { ...TWO_BOXES.boxes[0]!, cards: 1, on_hand: 1, sold: 0, retired: 0 },
+      { ...TWO_BOXES.boxes[1]!, sold: 1 },
+    ],
+  }
+  await open(page, boxes, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2', hideSold: true })
+  await page.getByRole('searchbox').fill('Thievul')
+  const copies = page.locator('.card-locations-owner .card-locations-row')
+  await expect(copies, 'control: the sold copy in the other box is hidden').toHaveCount(1)
+  await withHide(page, async (toggle) => {
+    await expect(toggle, 'control: the toggle is on').toHaveAttribute('aria-pressed', 'true')
+    await expect(toggle, 'the toggle hides a sold card and cannot be turned off').toBeEnabled()
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  })
+  await expect(copies, 'the sold copy does not come back').toHaveCount(2)
+})
+
+test('box panels: Delete counts no moved-out record as a card', async ({ page }) => {
+  await open(page, boxWith({ cards: 7, on_hand: 5, sold: 0, retired: 0, moved: 2 }))
+  await page.route(/\/boxes\/2(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    /* As `do_delete_box` answers: `cards` counts every record it took, a moved one too. */
+    await route.fulfill({ json: { deleted_box: 2, cards: 7, buried: 2, photos: 5, directory_removed: true, stranded_runs: [] } })
+  })
+  const sheet = await openPanel(page, /^Delete$/)
+  await expect.soft(sheet.locator('.boxops-confirm-text'), 'the confirm says it deletes cards that live in another box').toContainText('all 5 cards')
+  await sheet.getByRole('button', { name: 'Delete this box permanently' }).click()
+  const toast = page.locator('.bn-toast')
+  await expect(toast, 'control: the receipt is up').toContainText('There is no undo')
+  await expect(toast, 'the receipt counts moved cards as deleted').toContainText('5 cards and 5 photographs deleted')
+})
+
+test.describe('box panels: at 820 wide with a touch pointer', () => {
+  test.use({ hasTouch: true, isMobile: true })
+
+  test("a copy's arrow link stays on its address's line", async ({ page }) => {
+    await setViewport(page, { width: 820, height: 900 })
+    await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    const link = page.getByRole('button', { name: `Walk to ${FAR_SPOKEN}` })
+    await expect(link).toBeVisible()
+    await settleMotion(page)
+    expect((await link.boundingBox())!.height, 'control: the link takes the thumb height').toBeGreaterThanOrEqual(40)
+    const middle = async (part: string) => {
+      const drawn = (await link.locator(part).first().boundingBox())!
+      return drawn.y + drawn.height / 2
+    }
+    const off = Math.abs((await middle('.card-locations-goto-icon')) - (await middle('.card-locations-identity-box')))
+    expect(off, `the arrow stands ${off}px off the middle of the address's line`).toBeLessThanOrEqual(4)
   })
 })

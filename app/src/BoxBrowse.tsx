@@ -1585,7 +1585,7 @@ export function BoxBrowse({
   /* The toggle folds departed cards in every box (the search, the box list, the copies list), not only in the open one.
      It has nothing to hide only when no box counts one and no row of the open box is one. */
   const nothingToHide =
-    !boxRecords.some((record) => record.sold + record.retired + record.moved > 0) &&
+    
     !onShelf.some((row) => hasDeparted(row.card))
   /* The open box's figure counts each card by the search answer's copy, as the box list does, so its line and its row
      agree. The box's own cards can be newer than the answer: a sale reads them again and not the answer. */

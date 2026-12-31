@@ -2423,7 +2423,7 @@ function DeleteBox({
   const [trouble, setTrouble] = useState<Failure | null>(null)
   const { out } = written
   /* A moved card's record is no card of this box: the card and its photo stay in the box it went to. */
-  const held = record.cards - record.moved
+  const held = record.cards
 
   /* What frees a held box is the release plan's to say, the arithmetic the delete's own refusal reads. It is read with
    * the sheet, so the words stand before the press and nothing moves under it. */
@@ -2460,7 +2460,7 @@ function DeleteBox({
         kind: 'ok',
         icon: 'trash',
         title: `${record.name ?? UNNAMED_BOX} is gone. There is no undo.`,
-        body: `${count(result.cards - record.moved, 'card', 'cards')} and ${count(result.photos, 'photograph', 'photographs')} deleted.${
+        body: `${count(result.cards, 'card', 'cards')} and ${count(result.photos, 'photograph', 'photographs')} deleted.${
           record.sold + record.retired > 0
             ? ` ${count(record.sold + record.retired, 'sold or retired record', 'sold or retired records')} stay on the Deleted boxes shelf.`
             : ''
