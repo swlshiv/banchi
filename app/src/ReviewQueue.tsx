@@ -4360,7 +4360,7 @@ function QueueRefresh({
                 ) : undefined
               }
             >
-              Banchi holds no TCGplayer card list for {unread.total === 1 ? 'its game' : new Set(unread.runs.map((row) => row.game_display)).size > 1 ? 'their games' : 'their game'}, so it
+              Banchi holds no TCGplayer card list for {unread.total === 1 ? 'its game' : unread.runs.length > 1 ? 'their games' : 'their game'}, so it
               could not check {unread.total === 1 ? 'it' : 'them'}. To get {unread.runs.length > 1 ? 'them' : 'one'},{' '}
               {unread.runs.length === 0 ? `open Runs, open a run of ${unread.total === 1 ? 'its' : 'their'} game` : openLinks(unread.runs)}, open its
               Match step and press Fetch from TCGplayer.{unlinked(unread.total, unread.runs)}

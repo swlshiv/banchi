@@ -1897,7 +1897,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         detail={problem.message}
         action={retry}
       >
-        {problem.code === 'tcg_unreachable' ? 'Check the connection, then press Try again.' : null}
+        
       </Notice>
     )
   }
