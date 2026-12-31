@@ -1459,6 +1459,12 @@ def check_shipping_stamps(checks: Checks) -> None:
             "`pirateship.Parcel` refuses to enforce a stamp LENGTH over, said one register "
             "up — all three corners or none",
         )
+        checks.equal(
+            answer.get("over_limit"),
+            [wide],
+            "and the answer NAMES that order in `over_limit`, so the card can say why its "
+            "corners are empty. The pulled order and the unknown one are not over any limit",
+        )
         # ------------------------------------ the other lane: on the screen, in no file
         envelope_label = views.get(6, join.BoxView()).at(6, 1).label
         checks.equal(
@@ -1535,6 +1541,24 @@ def check_shipping_stamps(checks: Checks) -> None:
             "empty rather than absent, which is what makes a column Pirate Ship's wizard can "
             "show the operator as blank",
         )
+
+        called_off = answers(
+            checks,
+            lambda: shipping_routes.do_shipping_stamps(
+                batch["batch"],
+                {},
+                capture_server._order_stamps,
+                lambda: frozenset({order_store.fold_number(wide)}),
+            ),
+            "a press after that order is canceled answers",
+        )
+        if called_off is not None:
+            checks.equal(
+                called_off.get("over_limit"),
+                [],
+                "A CANCELED ORDER IS NOT OVER THE LIMIT: nobody is sent to pull it, so it "
+                "is not why any corner is empty",
+            )
 
         shipping_refusal(
             checks,
