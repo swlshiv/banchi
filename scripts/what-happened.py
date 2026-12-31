@@ -28,7 +28,7 @@ TREE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TREE))
 
 from server import ports  # noqa: E402
-from store import clock, db, files, records  # noqa: E402
+from store import clock, db, files, numbers, records  # noqa: E402
 
 CAP = 200
 #: How many files one entry names, for a record that is many files.
@@ -44,9 +44,11 @@ _ERROR = re.compile(
     r'^[^:"]+: _?[A-Z]\w*:(?: |$)|HTTP/1\.\d" 5\d\d '
 )
 #: The words the jobs, the supervisor and the server use for a thing that did not happen. Not read in a
-#: request line, which its status judges: its path and query hold the person's own words.
+#: request line, which its status judges: its path and query hold the person's own words. A job that
+#: succeeded uses some of them too ("0 group(s) failed", "a reason it could not", "did not mention").
 _FAILED = re.compile(
-    r"\bfailed\b|\bcould not\b|\bdid not\b|\bnot (?:starting|restarting|building|finished|executable)\b|"
+    r"(?<!\b0 group\(s\) )\bfailed\b|\bcould not \w|\bdid not\b(?! mention\b)|"
+    r"\bnot (?:starting|restarting|building|finished|executable)\b|"
     r": not found\b|\bnothing published\b|\btimed out\b|\bexited \(",
     re.IGNORECASE,
 )
@@ -200,7 +202,65 @@ def from_epoch(seconds: Optional[int]) -> Optional[datetime]:
     return None if seconds is None else datetime.fromtimestamp(seconds, timezone.utc)
 
 
-def read_table(record: records.Record, conn: sqlite3.Connection, window: Window) -> Tuple[List[Entry], Optional[datetime]]:
+def select(conn: sqlite3.Connection, sql: str, params: tuple = ()) -> list:
+    """The rows, or none where an older store holds no such table or column. A damaged store raises."""
+    try:
+        return conn.execute(sql, params).fetchall()
+    except sqlite3.OperationalError as exc:
+        if str(exc).startswith("no such "):
+            return []
+        raise
+
+
+class Cards(NamedTuple):
+    """What the store holds that names the card of an event."""
+
+    by_position: Dict[str, Tuple[str, Optional[datetime]]]  # its name, and when it was captured
+    by_cid: Dict[str, str]
+    by_sku: Dict[str, str]
+    renumbers: List[Tuple[datetime, str, int]]  # when, the box, the first place that took another card
+
+    def name(self, at: datetime, position: str, held: dict) -> str:
+        """The event's own name, else its SKU's, else its card's by id. Only an event with none of
+        those is named by position, and not where another card has taken that place since."""
+        if held.get("name"):
+            return str(held["name"])
+        if str(held.get("sku")) in self.by_sku:
+            return self.by_sku[str(held["sku"])]
+        if held.get("cid"):
+            return self.by_cid.get(str(held["cid"]), "")
+        name, captured = self.by_position.get(position, ("", None))
+        if not name or (captured is not None and captured > at):
+            return ""
+        box, _, index = position.partition("/")
+        for moved_at, moved_box, first in self.renumbers:
+            # The line a shifted card gets at its new place is written after the shift.
+            after = moved_at > at if held.get("renumbered_from") else moved_at >= at
+            if after and moved_box == box and int(index) >= first:
+                return ""
+        return name
+
+
+def read_cards(conn: sqlite3.Connection) -> Cards:
+    by_position, by_cid, renumbers = {}, {}, []
+    for key, name, cid, captured in select(conn, "SELECT key, name, cid, captured_at FROM cards WHERE name != ''"):
+        by_position[key] = (name, clock.parse(captured))
+        if cid:
+            by_cid[cid] = name
+    by_sku = {
+        sku: numbers.strip_name_suffix(name)
+        for sku, name in select(conn, "SELECT key, product_name FROM skus WHERE product_name != ''")
+    }
+    for at, payload in select(conn, "SELECT at, payload FROM events WHERE event = 'renumbered'"):
+        held, moment = json.loads(payload), clock.parse(at)
+        if moment is not None and "box" in held and "from" in held:
+            renumbers.append((moment, str(held["box"]), int(held["from"])))
+    return Cards(by_position, by_cid, by_sku, renumbers)
+
+
+def read_table(
+    record: records.Record, conn: sqlite3.Connection, window: Window, cards: Cards
+) -> Tuple[List[Entry], Optional[datetime]]:
     moment, *shown = record.columns
     table = record.path
     # SQLite matches no number against a text bound, so the bounds take the column's own form. Both are a
@@ -211,14 +271,13 @@ def read_table(record: records.Record, conn: sqlite3.Connection, window: Window)
     else:
         read, (low, high) = clock.parse, (bound.astimezone(timezone.utc).isoformat() for bound in wide)
     card = ", payload" if table == "events" else ""
-    try:
-        first = read(conn.execute(f"SELECT MIN({moment}) FROM {table}").fetchone()[0])  # noqa: S608
-        rows = conn.execute(
-            f"SELECT {moment}, {', '.join(shown)}{card} FROM {table} WHERE {moment} >= ? AND {moment} < ?",  # noqa: S608
-            (low, high),
-        ).fetchall()
-    except sqlite3.Error:
-        return [], None  # an older store that has no such table
+    oldest = select(conn, f"SELECT MIN({moment}) FROM {table}")  # noqa: S608
+    first = read(oldest[0][0]) if oldest else None
+    rows = select(
+        conn,
+        f"SELECT {moment}, {', '.join(shown)}{card} FROM {table} WHERE {moment} >= ? AND {moment} < ?",  # noqa: S608
+        (low, high),
+    )
     entries = []
     for row in rows:
         at = read(row[0])
@@ -229,7 +288,7 @@ def read_table(record: records.Record, conn: sqlite3.Connection, window: Window)
                 held = json.loads(row[-1])
             except ValueError:
                 held = {}
-            words = [str(value) for value in row[1:-1] if value] + [str(held.get("name") or "")]
+            words = [str(value) for value in row[1:-1] if value] + [cards.name(at, str(row[2] or ""), held)]
         else:
             words = [f"{column}={value}" for column, value in zip(shown, row[1:]) if value is not None]
         entries.append(Entry(at, record.name, " ".join(word for word in words if word), "event"))
@@ -259,19 +318,34 @@ def gather(main: Path, window: Window) -> Tuple[List[Entry], List[str]]:
     entries: List[Entry] = []
     notes: List[str] = []
     store = where["home"] / files.INVENTORY_DIRNAME / db.DB_NAME
-    conn = db.open_read_only(store) if store.is_file() else None
+    conn, cards = None, Cards({}, {}, {}, [])
+    if store.is_file():
+        try:
+            conn = db.open_read_only(store)
+        except (sqlite3.Error, OSError, db.TooManyRaces) as exc:
+            tables = ", ".join(r.name for r in records.RECORDS if r.kind in (records.TABLE, records.EPOCH_TABLE))
+            notes.append(f"{tables}: unknown, the store could not be read ({type(exc).__name__}: {exc}).")
     try:
+        if conn is not None:
+            try:
+                cards = read_cards(conn)
+            except (sqlite3.Error, ValueError) as exc:
+                notes.append(f"cards: unknown, so an event may name no card ({type(exc).__name__}: {exc}).")
         for record in records.RECORDS:
             first = None
             if record.kind == records.UNREAD:
-                notes.append(f"{record.name}: this command cannot read one. It is {record.apart}; "
+                notes.append(f"{record.name}: this command cannot read one, because {record.apart}; "
                              f"use Save Trace and hand the file over.")
             elif record.kind == records.NEVER:
                 continue
             elif record.kind in (records.TABLE, records.EPOCH_TABLE):
                 if conn is not None:
-                    found, first = read_table(record, conn, window)
-                    entries += found
+                    try:
+                        found, first = read_table(record, conn, window, cards)
+                        entries += found
+                    except sqlite3.Error as exc:
+                        notes.append(f"{record.name}: unknown, the store could not be read "
+                                     f"({type(exc).__name__}: {exc}).")
             else:
                 paths = paths_of(record, where)
                 if record.kind == records.LINES:
