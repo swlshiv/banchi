@@ -41,6 +41,7 @@ case and it is unchanged. The lock is why the flock survives D88 at all.
 from __future__ import annotations
 
 import contextlib
+import functools
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -112,6 +113,9 @@ class Snapshot:
     # THE TWO HISTORY READS `stood_down` BELOW NEEDS, on this snapshot's own connection.
     stand_down_lines: Callable[[], List[dict]]
     events_at: Callable[[str], List[dict]]
+    # THE `removed` AND `renumbered` LINES, OLDEST FIRST, on this snapshot's own connection (`store/queues.py`
+    # `place_now`). Read once, at the first ask.
+    removal_lines: Callable[[], List[dict]]
     # TCGCSV's current Riftbound prices, one row per source update (`store/dailyprices.py`). Bound like
     # `archive`, so a pass commits a group's rows and its mark in one `Store.write()` transaction.
     daily_prices: DailyPrices
@@ -249,6 +253,11 @@ class Store:
             buried=lambda: db.events_named(conn, BURIED),
             stand_down_lines=lambda: db.events_named(conn, queues.STOOD_DOWN),
             events_at=lambda key: db.events_at(conn, key),
+            # A removal writes its `removed` line before its `renumbered` one, and the two can carry one stamp.
+            removal_lines=functools.cache(lambda: sorted(
+                db.events_named(conn, queues.REMOVED) + db.events_named(conn, queues.RENUMBERED),
+                key=lambda line: (str(line.get("at") or ""), line.get("event") != queues.REMOVED),
+            )),
             box_cards=lambda box: db.box_cards(conn, box, MAIN),
         )
 
