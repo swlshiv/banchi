@@ -840,6 +840,7 @@ LOG_WRITES_ALLOWED: Dict[Tuple[str, str], str] = {
     ("scripts/browser-scope.py", "write_output"): "GitHub's own file for a step's outputs",
     ("scripts/browser-scope.py", "write_spec_output"): "GitHub's own files for a step's outputs and summary",
     ("scripts/browser-scope.py", "main"): "GitHub's own file for a step's outputs",
+    ("scripts/browser-scope.py", "shard_drift"): "GitHub's own file for a step's summary",
     ("scripts/demo-hold.py", "main"): "GitHub's own file for a step's outputs",
     ("scripts/decision-context.py", "already_shown"): "what a session was already shown, read by its next call",
     ("scripts/port-slots.py", "locked"): "a lock file, which holds no text",
