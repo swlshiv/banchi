@@ -6897,6 +6897,50 @@ def check_queue_refresh_command(checks: Checks) -> None:
             "an Apply that had nothing to write answers that nothing was written",
         )
 
+    # ------------------------------------------------- one list per run, each for its own cards
+    # A file fetched for one run holds that run's sets alone. The older run's list holds one row here and the
+    # newer run's the other, and each file is dated by hand, so no verdict reads the clock.
+    OLDER, NEWER = 1_767_225_600, 1_769_904_000
+    with isolated_home() as home:
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(1))
+        corpus.Corpus().write()
+        recorded = []
+        for name, sku, stamp in (("older.csv", DUNSPARCE_SKU, OLDER), ("newer.csv", ARTICUNO_SKU, NEWER)):
+            made = runs.create("t7-recheck-lists")
+            made.save("collected")
+            export = write_export(made.path(name), only=(sku,))
+            os.utime(export, (stamp, stamp))
+            made.set(joined=True, export=runs.describe_source(export))
+            recorded.append(made.directory.name)
+        third = runs.create("t7-recheck-lists")  # never joined, so it records no list and no link names it
+        third.save("collected")
+        with Store().write() as snapshot:
+            for index, (name, number, holder) in enumerate(
+                (("Dunsparce", "120", recorded[0]), ("Articuno", "161", recorded[1]), ("Dunsparce", "120", third.directory.name)), 1
+            ):
+                key = master.position_key(1, index)
+                snapshot.inventory.record_identification(
+                    key, name=name, number=number, printed_total="159", confidence="high",
+                )
+                snapshot.inventory.cards[key].run = holder
+                snapshot.review.upsert(entry(1, index))
+        code = cmd_queue.run(SimpleNamespace(queue_command="refresh", export=None, write=True, json=False), lambda _line: None)
+        snap = Store().read()
+        checks.equal(
+            (code, [snap.inventory.cards[key].sku for key in ("1/1", "1/2", "1/3")], [e.position for e in snap.review.open_entries]),
+            (0, [DUNSPARCE_SKU, ARTICUNO_SKU, DUNSPARCE_SKU], []),
+            "a re-check reads each recorded list: the cards of both lists leave Review with their product, the "
+            "card of a third run that recorded none too",
+        )
+        rows = {sku: snap.skus.entries.get(sku) for sku in (DUNSPARCE_SKU, ARTICUNO_SKU)}
+        checks.equal(
+            {sku: None if row is None else (row.last_seen, row.source) for sku, row in rows.items()},
+            {DUNSPARCE_SKU: (OLDER, "older.csv"), ARTICUNO_SKU: (NEWER, "newer.csv")},
+            "each settled card's row in the SKU table carries the time and name of its own file, so a row "
+            "from the older file is not dated by the newest one",
+        )
+
     # ------------------------------------------------- the typed prices go with the bind
     for lost in (False, True):
         with isolated_home() as home:
@@ -7033,13 +7077,19 @@ def check_queue_refresh_command(checks: Checks) -> None:
                     {"cards": {f"9/{i}": {"game": game, "set_hint": hint} for i, (game, hint) in enumerate(claims, 1)}}
                 )
 
-            def holders(spread: dict) -> list:
+            def unpriced(spread: dict) -> dict:
                 with Store().write() as snapshot:
                     for key, (game, holder, hint) in spread.items():
                         card = snapshot.inventory.cards[key]
                         card.game, card.run, card.set_hint = game, holder, hint
-                said = route(False, ()).get("no_export") or {}
-                return [(row["run"], row["left"], row.get("game_display")) for row in said.get("runs") or []]
+                return route(False, ()).get("no_export") or {}
+
+            def holders(spread: dict) -> list:
+                return [(row["run"], row["left"], row.get("game_display")) for row in unpriced(spread).get("runs") or []]
+
+            def also_said(spread: dict) -> tuple:
+                said = unpriced(spread)
+                return [row.get("game_display") for row in said.get("runs") or []], said.get("again"), said.get("games")
 
             first_set, second_set = ("pokemon", "AAA"), ("pokemon", "BBB")
 
@@ -7081,6 +7131,31 @@ def check_queue_refresh_command(checks: Checks) -> None:
                 holders({"1/1": ("pokemon", run, "AAA"), "1/2": ("pokemon", run, "AAA"), "1/3": ("riftbound", newer, None)}),
                 [(run, 2, "Pokémon"), (newer, 1, "Riftbound")],
                 "and cards of two games give one named row for each game",
+            )
+            # `again`: a card is counted on a linked run that is not its own. `games`: the games of every card.
+            reads(run_dir, first_set)
+            reads(second, second_set)
+            checks.equal(
+                also_said({"1/1": ("pokemon", newer, "BBB"), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", run, "AAA")}),
+                (["Pokémon", "Pokémon"], False, ["Pokémon"]),
+                "with each card counted on its own run, no second re-check is asked for",
+            )
+            reads(second, first_set)
+            checks.equal(
+                also_said({"1/1": ("pokemon", newer, "AAA"), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", run, "AAA")}),
+                (["Pokémon"], True, ["Pokémon"]),
+                "a card counted on another run than its own asks for a second re-check",
+            )
+            reads(run_dir, first_set, ("riftbound", None))
+            checks.equal(
+                also_said({"1/1": ("riftbound", run, None), "1/2": ("pokemon", run, "AAA"), "1/3": ("pokemon", run, "AAA")}),
+                (["Pokémon and Riftbound"], False, ["Pokémon", "Riftbound"]),
+                "one run that holds cards of two games gives one row and two games",
+            )
+            checks.equal(
+                also_said({"1/1": ("riftbound", None, None), "1/2": ("pokemon", None, "AAA"), "1/3": ("pokemon", None, "AAA")}),
+                ([], False, ["Pokémon", "Riftbound"]),
+                "cards in no run give no row, and their games are still both named",
             )
             holders(held_before)
             for made in (run_dir, second):
