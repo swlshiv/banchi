@@ -37,21 +37,26 @@ NAMED_FILES = 3
 WORST = ("file", "error", "slow", "press", "load", "slow-input", "freeze", "dropped")
 
 _FIELD = re.compile(r'([\w-]+)=("(?:[^"\\]|\\.)*"|\S+)')
-#: A line that says something broke: a traceback, an exception's name (Python's own `Name: message`, or
-#: `files.log_cause`'s `what: Name: message`), or a 5xx answer.
+#: A line that says something broke: a traceback, an exception's name, or a 5xx answer. The name is Python's own
+#: `Name: message`, or stands after what was being done, as `files.log_cause` and the price service print it. A
+#: colon with no space after it, as in a URL, is part of what was being done. Behind any other colon the name has
+#: to end as an exception's does.
 _ERROR = re.compile(
     r'Traceback \(most recent|^Exception in thread|\bunhandled \w+|^[\w.]*(?:Error|Exception): |'
-    r'^[^:"]+: _?[A-Z]\w*:(?: |$)|HTTP/1\.\d" 5\d\d '
+    r'^(?:[^:"]|:(?! ))+: _?[A-Z]\w*:(?: |$)|^[^"]*: _?[A-Z]\w*(?:Error|Exception): |HTTP/1\.\d" 5\d\d '
 )
 #: The words the jobs, the supervisor and the server use for a thing that did not happen. Not read in a
 #: request line, which its status judges: its path and query hold the person's own words. A job that
-#: succeeded uses some of them too ("0 group(s) failed", "a reason it could not", "did not mention").
+#: succeeded uses some of them too ("a reason it could not", "did not mention").
 _FAILED = re.compile(
-    r"(?<!\b0 group\(s\) )\bfailed\b|\bcould not \w|\bdid not\b(?! mention\b)|"
+    r"\bfailed\b|\bcould not \w|\bdid not\b(?! mention\b)|"
     r"\bnot (?:starting|restarting|building|finished|executable)\b|"
     r": not found\b|\bnothing published\b|\btimed out\b|\bexited \(",
     re.IGNORECASE,
 )
+#: What stands before a failure phrase that a count of 0 is in front of, so nothing failed: `0 could not be
+#: read`, `0 group(s) failed`. A count opens the line or a clause, so the 0 of `step 0 failed` is not one.
+_NO_COUNT = re.compile(r"(?:^|[,:;(]| {2}|\band ) *0 (?:(?:[\w-]+ )?[\w-]+(?:\(\w+\)|s) )?$")
 _NAMED_TIME = re.compile(r"(\d{8}-\d{6})")
 
 
@@ -108,6 +113,10 @@ def number(value: str) -> float:
     return float(found.group(0)) if found else 0.0
 
 
+def says_failed(rest: str) -> bool:
+    return any(not _NO_COUNT.search(rest, 0, found.start()) for found in _FAILED.finditer(rest))
+
+
 def line_entry(record: records.Record, at: datetime, rest: str) -> Entry:
     """What kind of line this is, its screen, and how bad it is beside others of its kind."""
     kind, screen, weight = "line", "", 0.0
@@ -123,7 +132,7 @@ def line_entry(record: records.Record, at: datetime, rest: str) -> Entry:
             weight = number(fields.get("net", "0")) + number(fields.get("draw", "0"))
         else:
             weight = number(fields.get({"press": "done", "dropped": "dropped"}.get(kind, "ms"), "0"))
-    elif _ERROR.search(rest) or (" HTTP/1." not in rest and _FAILED.search(rest)):
+    elif _ERROR.search(rest) or (" HTTP/1." not in rest and says_failed(rest)):
         kind = "error"
     return Entry(at, record.name, rest, kind, screen, weight)
 
