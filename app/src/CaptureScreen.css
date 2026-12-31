@@ -277,7 +277,7 @@
 }
 .capture-sub-alert { color: var(--bn-word-warn); }
 /* A warning sub-line stands under its value, so the value keeps the row's width. Two lines fit the row's height. */
-.capture-right:has(> .capture-sub-alert) { flex-direction: column; align-items: stretch; gap: 0; line-height: var(--bn-lh-tight); text-align: right; }
+.capture-right:has(> .capture-sub-alert) { flex-direction: column; align-items: stretch; gap: 0; line-height: 2; text-align: right; }
 
 /* The box row is the run's own row: twice the height, the value as the payload. */
 .capture-row-lg {
