@@ -1842,7 +1842,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   const troubleFor = (keys: readonly BusyKey[]) =>
     trouble !== null && keys.includes(trouble.key)
-      ? banner(trouble.failure, () => dismissSaid(trouble.failure.message), atPress(trouble.failure, 'runs-trouble'))
+      ? banner(trouble.failure, () => setTrouble(null), atPress(trouble.failure, 'runs-trouble'))
       : null
 
   const result = (cmd: Command) => {
