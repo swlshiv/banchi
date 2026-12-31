@@ -494,7 +494,7 @@ def box_view(inventory, box) -> Tuple[str, "BoxView"]:
     return title, view
 
 
-def said_place(inventory, box, index=None) -> str:
+def said_place(inventory, box, index=None, scanned: Optional[Tuple[str, "BoxView"]] = None) -> str:
     """Where a refusal says a box or a card is: the box's NAME, and for a card its section
     and its card number within the section. THE ONE HELPER every server refusal speaks
     through (the orchestrator's call on the locating review, 2026-09-24).
@@ -511,8 +511,10 @@ def said_place(inventory, box, index=None) -> str:
     IT NEVER RAISES. A refusal is already the error path; a store too broken to place the
     card (an unreadable index, a layout that will not validate) degrades to the box's name,
     never to a second exception that hides the first.
+
+    `scanned` is this box's `box_view`, for a caller that says many of its cards.
     """
-    title, view = box_view(inventory, box)
+    title, view = scanned if scanned is not None else box_view(inventory, box)
     if index is None:
         return title
     try:
@@ -820,6 +822,15 @@ class MatcherPick:
     score: Optional[float] = None
 
 
+class PrintRead(NamedTuple):
+    """What `identify/printread.py` read off the top card: the set code, the collector number and the
+    short lines that may be its printed name."""
+
+    code: str
+    number: str
+    names: Tuple[str, ...] = ()
+
+
 @dataclass(frozen=True)
 class IdentifiedCard:
     """One physical card after identification. `photo` is what the review queue shows.
@@ -870,6 +881,18 @@ class IdentifiedCard:
     # paid read's confidence and whatever `review_below` says: the owner's flow never lists a
     # card on the paid read's word after the free reader could not accept it.
     second_look: Optional[MatcherPick] = None
+
+    # THE SET AND NUMBER PRINTED ON THE CARD, or None where they were not read. Never the operator's
+    # claim and never the paid read's code. Read only by `join_batch`'s print check.
+    printed: Optional[PrintRead] = None
+    # The name of the free reader's ACCEPTED read, one witness for the print. A second-look card's
+    # witnesses are its picks.
+    accepted_name: Optional[str] = None
+    # The free reader's block off the saved answer, where the record no longer carries `second_look`
+    # (a join off the store). Read only beside `printed`.
+    held_look: Optional[MatcherPick] = None
+    # The print decided this card: `_check_print` put the printed card's name and number on it.
+    print_settled: bool = False
 
     # The name and number are the free reader's, copied off the one catalog row it picked, on a card
     # that has no product yet. One signal: its name agreeing with its number releases no claim (D23).
@@ -1123,14 +1146,18 @@ def name_corroborates(read_name, rows: Sequence[tcgcsv.Row]) -> bool:
     return False
 
 
-def read_holds_back(card, carries: bool, closed: Callable[[], bool], row: tcgcsv.Row) -> bool:
+def read_holds_back(
+    card, carries: bool, closed: Callable[[], bool], row: tcgcsv.Row, *, print_settled: bool = False
+) -> bool:
     """Whether a card stays out of a send because its read disputes `row`. A person's act settles the dispute for a
     card that `carries` the row's SKU: they chose the row (`master.PERSON_BOUND_BY`), or `closed` its question in
-    Review. Nothing would ask about such a card again. The send and the worklist's ready count both ask here.
+    Review. Nothing would ask about such a card again. The card's print settles it too (D2): for a card bound
+    as `print`, and for one this resolve decided by its print and has not bound yet (`print_settled`).
+    The send and the worklist's ready count both ask here.
     `closed` reads the queues, so it is asked only for a disputed card that carries the SKU."""
-    if not name_disputes(card.read_name, [row]):
+    if print_settled or not name_disputes(card.read_name, [row]):
         return False
-    return not (carries and (card.bound_by in master.PERSON_BOUND_BY or closed()))
+    return not (carries and (card.bound_by in (*master.PERSON_BOUND_BY, master.PRINT_BOUND) or closed()))
 
 
 def claim_splits_one_name(
@@ -2142,6 +2169,64 @@ class Catalog:
         """
         return list(self._by_name.get(_name_compare_key(name), ()))
 
+    def printed_rows(self, card: IdentifiedCard) -> Tuple[tcgcsv.Row, ...]:
+        """The rows of the one card that the print names, or () where it names none: the code is a
+        `set_aliases` row of the game, and the set it names holds exactly one card at that number."""
+        if card.printed is None:
+            return ()
+        name = (games.get(card.game).get("set_aliases") or {}).get(card.printed.code)
+        if not name:
+            return ()
+        rows = tuple(
+            row for row in self.rows_for_key(card.printed.number)
+            if setnames.fold(row.get(tcgcsv.SET_COLUMN, "")) == setnames.fold(name)
+        )
+        return rows if rows and distinct_cards(rows) == 1 else ()
+
+    def print_settles(self, card: IdentifiedCard, rows: Sequence[tcgcsv.Row]) -> bool:
+        """May the print decide this card, which is about to be asked? `rows` are `printed_rows`.
+        Never a card whose claim he corrected, and never against his set hint. Never a number that a
+        set outside `set_aliases` also sells (a promo or a bundle set, D333), nor one with a signature
+        twin, whose asterisk small print loses. And a name must agree with the print."""
+        if card.refuses is not None:
+            return False
+        printed_set = rows[0].get(tcgcsv.SET_COLUMN, "")
+        if card.set_hint and setnames.resolve(card.set_hint, self.set_names) != printed_set:
+            return False
+        coded = {setnames.fold(name) for name in (games.get(card.game).get("set_aliases") or {}).values()}
+        number = card.printed.number
+        if any(setnames.fold(row.get(tcgcsv.SET_COLUMN, "")) not in coded for row in self.rows_for_key(number)):
+            return False
+        twin = _signature_twin(number)
+        if twin and any(
+            setnames.fold(row.get(tcgcsv.SET_COLUMN, "")) == setnames.fold(printed_set)
+            for row in self.rows_for_key(twin)
+        ):
+            return False
+        # A NAME AGREES: one of the free reader's, or one printed on the card.
+        named: Set[str] = set()
+        for row in rows:
+            named |= _name_halves(row[tcgcsv.NAME_COLUMN])
+        look = card.second_look or card.held_look
+        picks = (look, *look.others) if look else ()
+        free = [card.accepted_name, *(pick.name for pick in picks)]
+        return bool(
+            named & {_name_compare_key(line) for line in card.printed.names}
+            or any(named & _name_halves(one) for one in free)
+        )
+
+    def same_print(self, card: IdentifiedCard, printed: tcgcsv.Row, row: tcgcsv.Row) -> bool:
+        """Is `row`, about to be stored, the card that `printed` (one of `printed_rows`) names? A promo
+        of the same number prints the same line, and a signature prints an asterisk that is easy to
+        miss, so neither is a disagreement."""
+        number = number_index_key(row[tcgcsv.NUMBER_COLUMN])
+        wanted = number_index_key(printed[tcgcsv.NUMBER_COLUMN])
+        set_name = setnames.fold(row.get(tcgcsv.SET_COLUMN, ""))
+        if set_name == setnames.fold(printed.get(tcgcsv.SET_COLUMN, "")):
+            return number in (wanted, _signature_twin(wanted))
+        coded = {setnames.fold(name) for name in (games.get(card.game).get("set_aliases") or {}).values()}
+        return number == wanted and set_name not in coded
+
     def candidates(self, card: IdentifiedCard) -> Candidates:
         """Rows this card could be, and how they were found.
 
@@ -2300,6 +2385,12 @@ class SkuMatch:
     # showed it (`cli/cmd_emit._leave_out_moved`). It lowers `asked` to 0, so `nothing_to_add` needs this
     # to say why; the owner typed no zero.
     live_moved: bool = False
+    # The positions in `positions` that the print decided (`_check_print`), as position keys.
+    print_keys: set = field(default_factory=set)
+
+    def bind_act(self, key: str) -> str:
+        """The act a join or a send binds the card at `key` with (`master.JOIN_BOUND_BY`)."""
+        return master.PRINT_BOUND if key in self.print_keys else "join"
 
     @property
     def condition(self) -> str:
@@ -3023,6 +3114,74 @@ def default_router(
     return route
 
 
+def _signature_twin(number: str) -> Optional[str]:
+    """`299/298` -> `299*/298`, the signature printing's number; None where there is no such form."""
+    head, slash, total = str(number).partition("/")
+    return f"{head}*/{total}" if slash and not head.endswith("*") else None
+
+
+def _name_halves(name) -> Set[str]:
+    """A name and each half of "Champion, Title", folded, without a trailing qualifier."""
+    whole = _NAME_QUALIFIER_SUFFIX.sub("", str(name or "").strip())
+    parts = [whole, *re.split(r",| - ", whole)]
+    return {_name_compare_key(part) for part in parts} - {""}
+
+
+# The questions the print may answer: the two readers, and the set.
+_PRINT_ANSWERS = (routing.READERS_DISAGREE, routing.SECOND_LOOK_UNSURE, routing.SET_AMBIGUOUS)
+
+
+def _check_print(
+    card: IdentifiedCard, catalog: "Catalog", router: Router, today: Callable
+) -> "Tuple[Optional[IdentifiedCard], Optional[QueuedCard]]":
+    """The print's say over one card (D2): `(the card to join, None)`, or `(None, its question)`.
+
+    `today(card)` is what the join does with a card when no print is read: `(queued, stored row)`.
+    A card that would be asked about its readers or its set is joined as the printed card, as if both
+    readers had named it (`Catalog.print_settles`). A card about to be stored as another card than it
+    prints is asked instead, the printed card first. Any other card is joined as it is, and so is a
+    card he answered or one that has left."""
+    printed = catalog.printed_rows(card)
+    if not printed or card.answered_sku is not None or card.committed:
+        return card, None
+    name = _NAME_QUALIFIER_SUFFIX.sub("", printed[0][tcgcsv.NAME_COLUMN].strip())
+    as_printed = replace(
+        card, name=name, number=printed[0][tcgcsv.NUMBER_COLUMN], printed_total=None, set_hint=None,
+        set_code=card.printed.code, accepted_set=None, second_look=None, held_look=None, one_signal=False,
+        confidence=routing.CONFIDENCE_HIGH, print_settled=True,
+    )
+    asked, _ = today(replace(card, second_look=card.second_look or card.held_look))
+    if asked is not None and asked.destination.reason in _PRINT_ANSWERS and catalog.print_settles(card, printed):
+        return as_printed, None
+    _, stored = today(card)
+    if stored is None or any(catalog.same_print(card, row, stored) for row in printed):
+        return card, None
+    # A PRINT THAT NAMES THE STORED CARD IN WORDS AND NOT ITS OWN NUMBER'S is a number misread: faint
+    # small print loses a digit. The number is then not sure, and it asks nothing.
+    lines = {_name_compare_key(line) for line in card.printed.names}
+    if lines & _name_halves(stored[tcgcsv.NAME_COLUMN]) and not any(
+        lines & _name_halves(row[tcgcsv.NAME_COLUMN]) for row in printed
+    ):
+        return card, None
+    # BOTH CARDS ARE OFFERED: the printed one first, in the finish the ladder would give it, then the
+    # one about to be stored, then the free reader's other picks.
+    _, first = today(as_printed)
+    offered = sorted(printed, key=lambda row: first is None or row[tcgcsv.SKU_COLUMN] != first[tcgcsv.SKU_COLUMN])
+    offered.append(stored)
+    have = {row[tcgcsv.SKU_COLUMN] for row in offered}
+    offered += [
+        row for row in catalog.rows_for_key(stored[tcgcsv.NUMBER_COLUMN])
+        if row[tcgcsv.SKU_COLUMN] not in have and row.get(tcgcsv.SET_COLUMN) == stored.get(tcgcsv.SET_COLUMN)
+    ]
+    offered += _pick_rows(catalog, card, offered)
+    found = Candidates(rows=tuple(offered), lookup=f"print:{card.printed.code} {card.printed.number}")
+    resolution = variant.Resolution(stage=variant.REVIEW, reason=routing.PRINT_DISAGREES)
+    return None, QueuedCard(
+        card=card, destination=router(card, found, resolution), lookup=found.lookup,
+        resolution_reason=resolution.reason, candidates=found.rows,
+    )
+
+
 def join_batch(
     cards: Sequence[IdentifiedCard],
     catalog: Catalog,
@@ -3049,6 +3208,26 @@ def join_batch(
     # here carries the same `Decimal`.
     threshold = pricing.check_threshold(threshold)
     report = JoinReport(cards_in=len(cards), collisions=len(catalog.colliding_keys))
+
+    # THE PRINT, BEFORE THE LADDER. With no router there is no queue to ask in, so it has no say.
+    if router is not None and any(card.printed is not None for card in cards):
+        def today(card: IdentifiedCard):
+            alone = join_batch(
+                [replace(card, printed=None)], catalog, router=router, rule=rule, basis=basis, threshold=threshold,
+            )
+            return (
+                alone.queued[0] if alone.queued else None,
+                next((match.row for match in alone.matches.values()), None),
+            )
+
+        joining = []
+        for card in cards:
+            card, question = _check_print(card, catalog, router, today)
+            if question is None:
+                joining.append(card)
+            else:
+                report.queued.append(question)
+        cards = joining
 
     for card in cards:
         found = catalog.candidates(card)
@@ -3491,6 +3670,8 @@ def join_batch(
             report.matches[sku] = match
         match.positions.append(card.position)
         match.stages.append(resolution.stage)
+        if card.print_settled:
+            match.print_keys.add(master.position_key(card.position.box, card.position.index))
         if card.committed:
             match.committed_positions.append(card.position)
 

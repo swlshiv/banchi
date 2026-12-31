@@ -191,9 +191,9 @@ async function open(
   /** The next capture re-spaces the box, as the store does when a section is full: every divider key and
    *  the token move, and the answer names the card's section under them. */
   respaceOnCapture: () => void
-  /** From here every `GET /boxes` waits. Each one carries the box as it was when it was ASKED, so a read
+  /** From here every `GET /boxes` waits, or the next `only` of them. Each one carries the box as it was when it was ASKED, so a read
    *  released late is an old list. The returned releases are in the order asked: `true` answers a 500. */
-  holdReads: () => ((fail?: boolean) => Promise<void>)[]
+  holdReads: (only?: number) => ((fail?: boolean) => Promise<void>)[]
   /** Another device takes the divider keyed `div` out: every later `GET /boxes` is without that section. */
   removeSection: (div: string) => void
   /** Another window changes the dividers: the store holds `next` from here, under a new layout token. */
@@ -213,7 +213,7 @@ async function open(
     grabHeld: () => Promise<boolean>
     releaseGrab: () => Promise<void>
     respaceOnCapture: () => void
-    holdReads: () => ((fail?: boolean) => Promise<void>)[]
+    holdReads: (only?: number) => ((fail?: boolean) => Promise<void>)[]
     removeSection: (div: string) => void
     otherWindow: (next: Span[]) => void
     otherDeviceCard: (div: string) => void
@@ -231,7 +231,10 @@ async function open(
     respaceOnCapture: () => {
       respace = true
     },
-    holdReads: () => (heldReads = []),
+    holdReads: (only = Infinity) => {
+      holdLimit = only
+      return (heldReads = [])
+    },
     opens: [],
     closes: [],
     sweepPuts: [],
@@ -252,6 +255,7 @@ async function open(
   let respace = false
   let respaced = false
   let heldReads: ((fail?: boolean) => Promise<void>)[] | null = null
+  let holdLimit = Infinity
   let six: 'undeclared' | 'empty-last' | null = options.six ?? null
 
   await page.addInitScript(() => {
@@ -321,7 +325,7 @@ async function open(
   await page.route(/\/boxes$/, async (route) => {
     const body = JSON.stringify({ boxes: options.boxes ?? [boxRow(), ...(six === null ? [] : [sixRow(six)])] })
     let fail = false
-    if (heldReads !== null && route.request().method() === 'GET') {
+    if (heldReads !== null && heldReads.length < holdLimit && route.request().method() === 'GET') {
       let go!: (failed: boolean) => void
       const gate = new Promise<boolean>((resolve) => (go = resolve))
       heldReads.push(async (failed = false) => {
@@ -1001,12 +1005,19 @@ test('a later read that moves the divider Keep offered does not call the section
   const keep = halted(page).getByRole('button', { name: /^Keep / })
   await expect(keep, 'control: the stop offers the picked section under its number now').toHaveText('Keep section 3')
   const said = halted(page).locator('.capture-halt-text')
-  const readAgain = async (spans: Span[]) => {
+  // A read still out from before the change is joined and carries the old box, so ask until a request sent
+  // after the change is answered. `landsLate` lets such a read land once both presses have joined it.
+  const readAgain = async (spans: Span[], landsLate?: () => Promise<void>) => {
     wire.otherWindow(spans)
-    const read = page.waitForResponse(/\/boxes$/)
-    await page.keyboard.press('b')
-    await read
-    await page.keyboard.press('Escape')
+    let late = landsLate
+    await expect(async () => {
+      const asked = page.waitForRequest(/\/boxes$/, { timeout: 1000 })
+      await page.keyboard.press('b')
+      await page.keyboard.press('Escape')
+      await late?.()
+      late = undefined
+      await (await asked).response()
+    }, 'no read was asked after the other window changed the box').toPass({ timeout: 15_000 })
   }
 
   // Four sections still, and no divider is keyed "6": it moved one card toward the front.
@@ -1026,8 +1037,12 @@ test('a later read that moves the divider Keep offered does not call the section
   await expect.soft(said, 'a section that only moved is called gone').not.toContainText(/\bis gone\b/)
   await expect.soft(said, 'the stop does not say that the section changed').toContainText('section 3 changed after a re-space')
 
-  // Only his divider is taken out.
-  await readAgain(namedAt(sectionsHolding([2, 8, 0])))
+  // Only his divider is taken out. The read that closing the Section field starts is still out when the box changes.
+  await sectionRow(page).click()
+  const reads = wire.holdReads(1)
+  await page.keyboard.press('Escape')
+  await expect.poll(() => reads.length, { message: 'control: closing the Section field reads the boxes' }).toBe(1)
+  await readAgain(namedAt(sectionsHolding([2, 8, 0])), () => reads[0]!())
   await expect(said, 'the stop does not say that the section is gone').toContainText(/\bis gone\b/)
 })
 
@@ -2499,7 +2514,13 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   const posts = capturePosts(page)
   await page.keyboard.press('c')
   await expect.poll(() => posts.length).toBe(1)
-  await pickBox(page, 6)
+  /* `b` asks for the boxes again, and Enter before that answer picks off the old row. */
+  const boxesRead = page.waitForResponse((r) => r.request().method() === 'GET' && /\/boxes$/.test(r.url()))
+  await page.keyboard.press('b')
+  await boxesRead
+  await afterPaint(page)
+  await page.keyboard.type('6')
+  await page.keyboard.press('Enter')
   const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
   await expect(warning).toBeVisible()
   const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
@@ -5908,4 +5929,112 @@ test('a card still owed holds the page, or its step is there after the reload', 
   await page.reload()
   await expect(sectionRow(page)).toBeVisible()
   await expect.poll(() => owedSays(page), { message: 'the reload dropped the card that is owed, with no question' }).toMatch(/\bSection 2\b/)
+})
+
+/** Box 5 with Rares picked and the camera up, then box 6 picked by keys. `key` follows the Enter at once: in
+ *  the same task as the screen's first draw of box 6, or (`settled`) after the screen has come to rest. */
+async function pickSixThenPress(page: Page, key: string, when: 'at once' | 'settled'): Promise<void> {
+  await page.keyboard.press('b')
+  await page.keyboard.type('6')
+  if (when === 'at once')
+    await page.evaluate((pressed) => {
+      const seen = new MutationObserver(() => {
+        if (!document.querySelector('.capture-foot-box')?.textContent?.includes('Second drawer')) return
+        seen.disconnect()
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: pressed, bubbles: true }))
+      })
+      seen.observe(document.body, { childList: true, subtree: true, characterData: true })
+    }, key)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  if (when === 'at once') return
+  await afterPaint(page)
+  await page.keyboard.press(key)
+}
+
+for (const when of ['at once', 'settled'] as const) {
+  test(`S pressed ${when} after a box pick starts a section in the box picked`, async ({ page }) => {
+    const wire = await open(page, { six: 'undeclared' })
+    await pickRares(page)
+    await pickSixThenPress(page, 's', when)
+    await expect.poll(() => wire.opens.map((o) => o.box), { message: 'S started no section in the box on screen' }).toEqual(['6'])
+    await expect(page.locator('body'), 'S was answered as if the box had no section').not.toContainText('No section was started')
+  })
+
+  test(`a capture pressed ${when} after a box pick sends the card to the box picked`, async ({ page }) => {
+    await open(page, { six: 'undeclared' })
+    // Box 6's own answer: the shared mock places every card in box 5.
+    await page.route(/\/capture$/, (route) => {
+      if ((route.request().postDataJSON() as { box: number }).box !== 6) return route.fallback()
+      const label = 'Box 6, Section 1, Card 4'
+      return route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ box: 6, index: 4, key: '6/4', label, section: 1, card: 4, section_div: '1', new_box: false, created: true, photo: '/tmp/6-4.jpg', capture_id: null, place: { box_total: 4, located: true, label } }),
+      })
+    })
+    await pickRares(page)
+    const posts = capturePosts(page) as { box: number }[]
+    await pickSixThenPress(page, 'c', when)
+    await expect.poll(() => posts.map((p) => p.box), { message: 'the press sent no photo to the box on screen' }).toEqual([6])
+    await expect(page.locator('body'), 'the press was answered as if the box had lost its section').not.toContainText('pick is gone')
+  })
+}
+
+const boxEntry = (page: Page) => page.getByLabel(/^Type a box/)
+
+/** A section stop on box 5, up and still waiting on its read of the box; `reads[0]` lets that read land. */
+async function stopStillReading(page: Page) {
+  const wire = await open(page, { six: 'undeclared' })
+  await pickRares(page)
+  const reads = wire.holdReads()
+  wire.bumpToken()
+  await page.keyboard.press('c')
+  await expect(halted(page)).toContainText('Nothing was written')
+  await expect.poll(() => reads.length).toBe(1)
+  return reads
+}
+
+/** Enter in the Box field picks the box typed. */
+async function enterPicksBoxSix(page: Page): Promise<void> {
+  await expect.soft(boxEntry(page), 'the stop took the keyboard out of the Box field').toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.capture-foot-box'), 'Enter did not pick the box typed').toContainText('Second drawer')
+}
+
+for (const lands of ['before the Box field opens', 'between the number and Enter'] as const) {
+  test(`a box is picked by keys under a stop whose box read lands ${lands}`, async ({ page }) => {
+    const reads = await stopStillReading(page)
+    if (lands === 'before the Box field opens') await reads[0]!()
+    await page.keyboard.press('b')
+    await page.keyboard.type('6')
+    if (lands === 'between the number and Enter') await reads[0]!()
+    await enterPicksBoxSix(page)
+  })
+}
+
+test('a stop that comes while a box number is being typed leaves the keyboard in the Box field', async ({ page }) => {
+  const wire = await open(page, { six: 'undeclared' })
+  await pickRares(page)
+  const release = await holdRoute(page, /\/capture$/)
+  wire.bumpToken()
+  await page.keyboard.press('c')
+  await page.keyboard.press('b')
+  await page.keyboard.type('6')
+  await expect(boxEntry(page)).toBeFocused()
+  await expect(halted(page)).toHaveCount(0)
+  release()
+  await expect(page.getByRole('button', { name: 'Keep Rares' })).toBeVisible()
+  await afterPaint(page)
+  await enterPicksBoxSix(page)
+})
+
+test('a button reached by hand under a stop keeps the keyboard when the box read lands', async ({ page }) => {
+  const reads = await stopStillReading(page)
+  await useLast(page).focus()
+  await expect(useLast(page)).toBeFocused()
+  await reads[0]!()
+  await expect(page.getByRole('button', { name: 'Keep Rares' })).toBeVisible()
+  await afterPaint(page)
+  await expect(useLast(page), 'the read moved the keyboard to another button, so Enter answers the stop another way').toBeFocused()
 })

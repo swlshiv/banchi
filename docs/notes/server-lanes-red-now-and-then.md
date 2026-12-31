@@ -1,0 +1,1 @@
+- server-lanes-red-now-and-then: `harness/tests/t7/server_lanes.py` goes red now and then in claude-settings' mutation replay, on a fault that this file cannot see. Likely timing, unconfirmed: nobody has made it go red on purpose. On a red there, run it again before you look for a break. Seen: 2026-12-30 x1

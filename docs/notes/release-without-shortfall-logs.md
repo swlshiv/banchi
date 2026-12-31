@@ -1,1 +1,0 @@
-- release-without-shortfall-logs: a box release with no shortfall (`server/capture_server.py` `do_release_box_listings`) answers 200 and writes a release history line, though nothing was released.

@@ -7,7 +7,7 @@ import { toast } from './kit/toast'
 import { SHIP_LANES, hubState, loseBatch, noteSavedFile, setHub, useHub, type HubState } from './OrdersHubStore'
 import { describeFailure, fetchShippingFile, fillShippingStamps, forgetShippingExport, isServerFault, readShippingExport, shippingFileUrl, failureTone } from './server'
 import type { Failure } from './server'
-import { pulledOf, shipToOf } from './orderBuyers'
+import { hasGoneOut, pulledOf, shipToOf } from './orderBuyers'
 import { isCanceled } from './revenueMath'
 import type { OrderRow, OrdersPayload, ShippingLane, ShippingReason, ShippingRow } from './types'
 import './Shipping.css'
@@ -921,7 +921,7 @@ export function ShipStage({
                       ? 'canceled'
                       : known === null
                         ? null
-                        : known.terminal
+                        : hasGoneOut(known)
                           ? 'shipped'
                           : !known.open && pulled?.done === false
                             ? 'closed'

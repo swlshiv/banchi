@@ -85,7 +85,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/home-history.spec.ts` — `#/`'s history ribbon over ten captures in three sittings, `1440` and `820`, both themes: the sentence's sitting count and the blocks drawn both read `3`, though the hero deck holds three cards.
   - Decisions: `D121`, `D192`, `D172`
 - `app/tests/home.spec.ts` — `#/`'s 'cannot be filled' figure against a mixed ledger: one order still open and short `2` copies, one order the feed already reports Shipped and whose own `open` field reads `false` but whose `resolution.orders` entry still carries an `outstanding` of `5` — the shape a stale or partially-narrowed response would have.
-  - Decisions: `D63`, `D91`, `D121`, `D218`
+  - Decisions: `D63`, `D91`, `D121`, `D218`, `D273`
 - `app/tests/icon-button.spec.ts` — `IconButton`, the round-`2` findings kept as browser assertions, each case observed red on the review's own measurements first: the `40px` hit area reaching past the visual face (a real click, not just the pseudo's geometry); the tooltip on hover and keyboard focus, and dismissed by a click; showing it moving nothing else (D313).
   - Decisions: `D313`, `D288`
 - `app/tests/iconTooltip.ts` — One helper, `iconTip`, the one way a test finds an `IconButton`'s tooltip since round `3` portals it to `<body>` (D288, kit/index.tsx's own block comment above `IconButton`) — `button.querySelector('.bn-icon-tip')` can no longer reach a body-level sibling.

@@ -260,7 +260,7 @@ def _bind_matched(writable, resolved) -> list:
                 writable.inventory.bind_sku(
                     key,
                     match.sku,
-                    bound_by="join",
+                    bound_by=match.bind_act(key),
                     skus=writable.skus,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
@@ -282,7 +282,7 @@ def standing_audit(held) -> frozenset:
         card = cards[key]
         if entry.reason == routing.LISTING_DISPUTED:
             # With no listing, or only the one a join gave after the claim, no person has answered.
-            return not card.sku or (bool(entry.claim_off) and card.bound_by == "join")
+            return not card.sku or (bool(entry.claim_off) and card.bound_by in master.JOIN_BOUND_BY)
         return (bool(entry.claim_off) and not card.sku) or cmd_match._disagrees(card, entry.read, rows)
 
     return frozenset(
@@ -294,7 +294,7 @@ def standing_audit(held) -> frozenset:
 def _answer_claims(writable, resolved) -> None:
     """A join that has read a card has answered the claim that took its listing off, whatever it found:
     the card's open question says so (`joined` on its mark), so a send no longer waits for a join of it
-    (`cli/cmd_emit.py` `_recorded`, `cli/resolve.py` `emptied_waiting`). A card whose claims changed after
+    (`cli/cmd_emit.py` `_recorded`, `cli/resolve.py` `claim_waiting`). A card whose claims changed after
     this join read them still waits."""
     processed = resolved.processed_positions
     for queue in (writable.review, writable.parked):

@@ -238,6 +238,7 @@ GAME_OPTIONAL_KEYS = frozenset(
         "export_category_bytes",
         "rarity_display",
         "accepted_read_breaks_set_tie",
+        "print_read",
     }
 )
 

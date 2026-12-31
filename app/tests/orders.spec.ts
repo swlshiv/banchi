@@ -1,7 +1,7 @@
 // Protects: Orders groups by buyer, walks each order, sends a pull with the pressed row's capture id, and shows all six unfillable reasons.
 // Governs: D91, D97, D113, D313, D132, D193, D203
 import { test, expect, type Locator, type Page, type Request, type Route } from '@playwright/test'
-import { sealEveryTest, covered, raiseRefusal, settleAnimations, stubStore, unloadPrevented } from './shell'
+import { sealEveryTest, covered, raiseRefusal, settleAnimations, stubStore, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS, unloadPrevented } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
 import { afterPaint, settleMotion } from './motionSettled'
 import { closeFilters, expectFilterRowsLineUp, openFilters, pickFacet, showDoneOnly } from './ordersFilterSheet'
@@ -1074,8 +1074,10 @@ test('an order the marketplace already shipped is proposed for stand-down, and t
      never published, so a screen that said "shipped orders" while matching something else would
      be the guess `order_transport.py` refuses to make, one layer up. */
   await expect(prompt).toContainText('Shipped - In Transit')
+  /* What sets this press apart from the by-date one below it: it also takes orders of which part is sold, at any date. */
+  await expect.soft(prompt, 'the panel says what its press takes').toContainText('takes part-sold orders too, whatever their date')
 
-  await prompt.getByRole('button', { name: /Stand down/ }).click()
+  await prompt.getByRole('button', { name: /Stand Down/ }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
     orders: [{ source: 'TCGplayer', number: ORDER_NUMBER }],
@@ -1910,11 +1912,11 @@ const STAND_DOWN_ORDER_NOT_CONFIRMED: Said = {
 }
 const STAND_DOWN_NOT_CONFIRMED: Said = {
   title: 'The store did not confirm that 1 shipped order stood down',
-  body: 'If the button still says Stand down 1 shipped order, press it again.',
+  body: 'If the button still says Stand Down 1 Shipped Order, press it again.',
 }
 const RECONCILE_NOT_CONFIRMED: Said = {
   title: 'The store did not confirm that 2 old orders stood down',
-  body: 'If the button still says Stand down 2 orders, press it again.',
+  body: 'If the button still says Stand Down 2 Orders, press it again.',
 }
 const LIST_UNDO_TITLE = 'The store did not confirm the undo'
 
@@ -2308,7 +2310,7 @@ for (const readFails of [false, true]) {
     await expect(prompt).toBeVisible()
     const heal = readFails ? await failListReads(page, wire) : null
     const read = nextListRead(page)
-    await prompt.getByRole('button', { name: /Stand down/ }).click()
+    await prompt.getByRole('button', { name: /Stand Down/ }).click()
     await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length, { message: 'the stand-down reached the server' }).toBe(1)
     await read
     await afterPaint(page)
@@ -2332,7 +2334,7 @@ test('the backlog stand-down the server refuses with a 4xx keeps the server sent
   const prompt = page.locator('.orders-backlog')
   await expect(prompt).toBeVisible()
   await expect(page.locator('.orders-reconcile'), 'scope: a second panel sits below the pressed one').toBeVisible()
-  await prompt.getByRole('button', { name: /Stand down/ }).click()
+  await prompt.getByRole('button', { name: /Stand Down/ }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length, { message: 'the stand-down reached the server' }).toBe(1)
 
   await expect(page.getByText(REFUSED_ANSWER.message, { exact: true }).first(), 'a refusal is the server\'s "no": its own sentence stays on screen').toBeVisible()
@@ -2376,7 +2378,7 @@ for (const { form, message, leaves, title, body } of [
     const wire = await open(page, { orders: () => (refused && leaves ? without : held) })
     await answerWhen(page, wire, /\/orders\/close$/, () => (refused = true), { status: 409, code: 'order_not_ingested', message })
     await openStore(page)
-    await page.locator('.orders-backlog').getByRole('button', { name: /Stand down 2/ }).click()
+    await page.locator('.orders-backlog').getByRole('button', { name: /Stand Down 2/ }).click()
 
     await expectSaidInNotice(page, { title, body }, 'the sheet says which order is gone')
     await closeSheetToAddOrders(page, { title, body }, 'fetching and pasting are in the closed sheet')
@@ -2519,10 +2521,10 @@ test('a backlog stand-down whose receipt\'s Undo the server answers with a 5xx a
   await openStore(page)
   const prompt = page.locator('.orders-backlog')
   await expect(prompt).toBeVisible()
-  await prompt.getByRole('button', { name: /Stand down/ }).click()
+  await prompt.getByRole('button', { name: /Stand Down/ }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close' && (one.body as { undo?: boolean }).undo !== true).length, { message: 'the stand-down reached the server' }).toBe(1)
   const receipt = await pressReceiptUndo(page, wire)
-  await expectListUndoToast(page, receipt, 'Stand down 1 shipped order')
+  await expectListUndoToast(page, receipt, 'Stand Down 1 Shipped Order')
 })
 
 test('a backlog stand-down whose receipt\'s Undo the server refuses with a 4xx keeps the server sentence', async ({ page }) => {
@@ -2537,7 +2539,7 @@ test('a backlog stand-down whose receipt\'s Undo the server refuses with a 4xx k
   await openStore(page)
   const prompt = page.locator('.orders-backlog')
   await expect(prompt).toBeVisible()
-  await prompt.getByRole('button', { name: /Stand down/ }).click()
+  await prompt.getByRole('button', { name: /Stand Down/ }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close' && (one.body as { undo?: boolean }).undo !== true).length, { message: 'the stand-down reached the server' }).toBe(1)
   await pressReceiptUndo(page, wire)
 
@@ -2591,7 +2593,7 @@ test('a backlog reconcile whose receipt\'s Undo the server answers with a 5xx af
   await panel.getByRole('button', { name: 'Stand down 2 orders' }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/reconcile-backlog' && (one.body as { preview?: boolean }).preview !== true).length, { message: 'the reconcile press reached the server' }).toBe(1)
   const receipt = await pressReceiptUndo(page, wire)
-  await expectListUndoToast(page, receipt, 'Stand down 2 orders')
+  await expectListUndoToast(page, receipt, 'Stand Down 2 Orders')
 })
 
 test('a backlog reconcile whose receipt\'s Undo the server refuses with a 4xx keeps the server sentence', async ({ page }) => {
@@ -2669,7 +2671,7 @@ test('the shipped backlog stand-down\'s Undo leaves a line closed earlier alone'
     })
   })
   await openStore(page)
-  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand Down/ }).click()
   await page.locator('.bn-toast-receipt button.bn-toast-action').click()
 
   await expect.poll(() => undoneLines(wire), { message: 'the Undo names only what this press closed or noted' }).toEqual(namesOf([...closed, ...said]))
@@ -2694,7 +2696,7 @@ test('a shipped backlog stand-down that only noted a pulled line offers its Undo
   await answerWhen(page, wire, /\/orders\/close$/, (body) => body?.undo === true && ++undos === 1, SERVER_500_ANSWER)
   const undone = () => wire.filter((one) => one.path === '/orders/close' && (one.body as { undo?: boolean }).undo === true).map((one) => one.body)
   await openStore(page)
-  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand Down/ }).click()
 
   const receipt = page.locator('.bn-toast', { hasText: 'Nothing to stand down' })
   await expect(receipt, 'the press says what it noted').toContainText('The order is noted as already shipped.')
@@ -3191,7 +3193,7 @@ test('after Stand Down and its Undo the list counts the buyers it counted before
   await expect(count).toContainText('1 of 2 buyers')
 
   await openStore(page)
-  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand Down/ }).click()
   await expect(buyers, 'the stood-down ledger is drawn before the Undo').toHaveText('1')
   await expect.soft(rows.filter({ hasText: 'Gone Buyer' }), 'a stood-down buyer is not under Open').toHaveCount(0)
   await expect.soft(count, 'the Open list counts the buyers the headline counts').toContainText('1 of 2 buyers')
@@ -3620,9 +3622,9 @@ const EXPIRED = [
   },
   {
     how: 'refused as not authorised',
-    remedy: 'Sign in again and replace the saved session',
+    remedy: "press Use Chrome's Sign-in.",
     message:
-      "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in the Mac's settings file (the .env file in the app's folder). The price export will have stopped working too. Nothing was read. Or sign in with Chrome and run ./banchi session in the app's folder. (traceId 00-4f1c)",
+      "TCGplayer refused the saved session as not authorised. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. The price export will have stopped working too. Nothing was read. (traceId 00-4f1c)",
   },
 ]
 
@@ -4971,7 +4973,7 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
   await openStore(page)
 
   const panel = page.locator('.orders-reconcile')
-  await panel.getByRole('button', { name: /Stand down 2 orders/ }).click()
+  await panel.getByRole('button', { name: /Stand Down 2 Orders/ }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/reconcile-backlog').length).toBe(1)
   const press = wire.find((one) => one.path === '/orders/reconcile-backlog')
@@ -5678,7 +5680,7 @@ test('a backlog stand-down of a part-pulled order marked as sent elsewhere says 
   await open(page, { orders: payloadOf([shipped], []) })
   await page.route(/\/orders\/close$/, (route) => route.fulfill(SENT_REST))
   await openStore(page)
-  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand Down/ }).click()
 
   await expect(page.locator('.bn-toast', { hasText: 'already pulled' }), 'one order reads as one, and names what the other screen did').toContainText(
     'That order is already pulled, sent or closed.',
@@ -7328,15 +7330,19 @@ test('a buyer whose one order shipped in transit and still owes copies draws the
   await expect(page.locator('.orders-walk'), 'and its copies are not called to pick').not.toContainText(/\d+ to pick|owed/i)
 })
 
-test('a shipped order beside an open one is listed under its buyer, and its copies are not called owed', async ({ page }) => {
+test('a shipped order that is open says Shipped on its row and is owed, and a completed one is not', async ({ page }) => {
   const key = `TCGplayer:${OTHER_ORDER}`
-  const shipped = order({ key, number: OTHER_ORDER, status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
+  const shipped = order({ key, number: OTHER_ORDER, status: 'Shipped - In Transit', open: true, terminal: false, wanted: 1, recorded: 0 })
+  const done = 'C52B1D8E-0002B3-00422'
+  const doneKey = `TCGplayer:${done}`
+  const completed = order({ key: doneKey, number: done, status: 'Completed - Paid', open: false, terminal: true, wanted: 1, recorded: 0 })
   await open(page, {
     orders: payloadOf(
-      [order(), shipped],
+      [order(), shipped, completed],
       [
         { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
-        { key, number: OTHER_ORDER, complete: false, outstanding: 0, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+        { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+        { key: doneKey, number: done, complete: false, outstanding: 1, lines: [line({ order: done, order_key: doneKey })] },
       ],
     ),
   })
@@ -7344,11 +7350,142 @@ test('a shipped order beside an open one is listed under its buyer, and its copi
 
   const sheet = page.locator('.orders-manage-sheet')
   const rows = sheet.locator('.bn-set-group', { hasText: 'Open one to see its lines' }).locator('.bn-set-op')
-  await expect(rows.filter({ hasText: ORDER_NUMBER }), 'control: the open order says what it owes').toContainText('1 card owed')
-  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the shipped order stays listed').toHaveCount(1)
-  await expect(rows.filter({ hasText: OTHER_ORDER }), 'and is not called owed').not.toContainText('owed')
-  await expect(sheet.locator('.bn-set-census-cell', { hasText: 'Cards owed' }), 'the buyer owes the open card only').toContainText('1')
+  const ready = rows.filter({ hasText: ORDER_NUMBER })
+  await expect(ready, 'control: the open order says what it owes').toContainText('1 card owed')
+  await expect(rows.filter({ hasText: done }), 'control: the completed order stays listed').toHaveCount(1)
+  await expect(rows.filter({ hasText: done }), 'a completed order is not called owed').not.toContainText('owed')
+  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the open shipped order is called owed').toContainText('1 card owed')
+  await expect(sheet.locator('.bn-set-census-cell', { hasText: 'Cards owed' }), 'the buyer owes the ready and shipped cards').toContainText('2')
+  /* The row joins the order number to its word with no space, so the word takes no leading boundary. */
+  await expect(ready, 'an order that has not shipped does not say it has').not.toContainText(/Shipped\b/)
+  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the open shipped order says so on its row').toContainText(/Shipped\b/)
+  await expect(page.locator('.orders-index-row .orders-index-count'), 'the buyer row counts the one shipped order among three').toHaveText(['3 orders', '1 shipped'])
 })
+
+test('a buyer whose open orders have all shipped reads Shipped in the buyer pane, and a buyer with a live order reads Ready', async ({ page }) => {
+  const key = `TCGplayer:${OTHER_ORDER}`
+  /* Placed first, so the list's own order (longest waited) would put her above the live buyer. */
+  const shipped = order({ key, number: OTHER_ORDER, buyer: 'Grace Hopper', placed_at: '2026-07-01T10:00:00+00:00', status: 'Shipped - In Transit', open: true, terminal: false, wanted: 1, recorded: 0 })
+  /* Two shipped orders that are not open: one with its copy sold, one stood down with it unsold. */
+  const closed = (number: string, buyer: string, recorded: number) =>
+    order({ key: `TCGplayer:${number}`, number, buyer, status: 'Shipped - In Transit', open: false, terminal: false, wanted: 1, recorded, progress: progressOf({ wanted: 1, recorded }) })
+  await open(page, {
+    orders: payloadOf(
+      [order(), shipped, closed('ORD-SOLD', 'Sam Sold', 1), closed('ORD-STOOD', 'Tess Stood', 0)],
+      [
+        { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
+        { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+      ],
+    ),
+  })
+  const pill = page.locator('.orders-panel-facts .bn-pill')
+  const buyerRows = page.locator('.orders-index-row')
+  const word = (buyer: string) => buyerRows.filter({ hasText: buyer }).locator('.orders-index-count')
+  await expect(buyerRows, 'control: the open buyers are listed').toHaveCount(2)
+  await expect.soft(buyerRows, 'the ready buyer leads, and a shipped one is not ready').toContainText([order().buyer!, 'Grace Hopper'])
+  await expect.soft(word('Grace Hopper'), 'the row of an open shipped buyer says Shipped').toHaveText(['Shipped'])
+  await expect.soft(word(order().buyer!), 'the row of a buyer with a live order says nothing of shipping').toHaveCount(0)
+
+  await page.locator('.orders-index-row', { hasText: order().buyer! }).click()
+  await expect(pill, 'control: a buyer with an order still to send reads Ready').toHaveText('Ready')
+  await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
+  await expect(pill, 'a buyer whose every open order has shipped reads Shipped in the pane').toHaveText('Shipped')
+
+  await expect.soft(await showOption(page, /^Ready/), 'the Ready count leaves out the shipped buyer').toContainText('1')
+  await page.getByRole('listbox', { name: 'Show' }).getByRole('option', { name: /^Done/ }).click()
+  await closeFilters(page)
+  await expect(buyerRows, 'control: the done buyers are listed beside the open ones').toHaveCount(4)
+  await expect.soft(word('Sam Sold'), 'a shipped order keeps the word once its copy is sold').toHaveText(['Shipped'])
+  await expect.soft(word('Tess Stood'), 'a stood-down order drops the word').toHaveCount(0)
+
+  await toggleShow(page, /^Done/)
+  await toggleShow(page, /^Open/)
+  await toggleShow(page, /^Ready/)
+  await expect(buyerRows, 'Show: Ready lists the live buyer alone').toHaveText([new RegExp(order().buyer!)])
+})
+
+/* A parcel that can go out is not hidden by an order that already went: while a buyer has an open order still to send,
+   the pill, Show: Ready with its count and the ready lead read those orders alone. */
+for (const { liveShort, said, title } of [
+  { liveShort: 0, said: 'Ready', title: 'a buyer with a live order that can be filled reads Ready beside an older shipped order that is short' },
+  { liveShort: 2, said: '2 short', title: 'a buyer whose live order is short beside a short shipped order is called short of the live copies alone' },
+]) {
+  test(title, async ({ page }) => {
+    const shippedKey = `TCGplayer:${OTHER_ORDER}`
+    const goneSku = 'SKU-GONE'
+    const gone = line({ order: OTHER_ORDER, order_key: shippedKey, sku: goneSku, reason: 'short', fulfilled: 0, outstanding: 1, on_hand: 0, picks: [], line: { ...line().line, sku: goneSku } })
+    const [progress] = progressOf({ wanted: 1, recorded: 0 })
+    const shipped = order({ key: shippedKey, number: OTHER_ORDER, placed_at: '2026-07-01T10:00:00+00:00', status: 'Shipped - In Transit', lines: [gone.line], progress: [{ ...progress!, sku: goneSku }] })
+    /* A short live order still has one copy in a box, so the list keeps the buyer at rest. */
+    const wanted = liveShort + 1
+    const held = liveShort === 0 ? line() : line({ reason: 'short', wanted, owed: wanted, fulfilled: 1, outstanding: liveShort, on_hand: 1, line: { ...line().line, quantity: wanted } })
+    const live = order({ wanted, progress: progressOf({ wanted, recorded: 0 }), lines: [held.line] })
+    /* Placed after both of hers, with a card of its own: the ready lead alone could put it above her. */
+    const beaNumber = 'ORD-BEA'
+    const beaKey = `TCGplayer:${beaNumber}`
+    const beaSku = 'SKU-BEA'
+    const beaLine = line({ order: beaNumber, order_key: beaKey, sku: beaSku, line: { ...line().line, sku: beaSku } })
+    const bea = order({ key: beaKey, number: beaNumber, buyer: 'Bea Ready', placed_at: '2026-09-15T10:00:00+00:00', lines: [beaLine.line], progress: [{ ...progress!, sku: beaSku }] })
+    await open(page, {
+      orders: payloadOf(
+        [live, shipped, bea],
+        [
+          { key: live.key, number: live.number, complete: false, outstanding: liveShort, lines: [held] },
+          { key: shippedKey, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [gone] },
+          { key: beaKey, number: beaNumber, complete: false, outstanding: 0, lines: [beaLine] },
+        ],
+      ),
+    })
+    const buyerRows = page.locator('.orders-index-row')
+    const ready = liveShort === 0 ? [/Ada Lovelace/, /Bea Ready/] : [/Bea Ready/]
+    await expect(buyerRows, 'control: both buyers are listed at rest').toHaveCount(2)
+    await expect.soft(buyerRows, 'a ready buyer leads, and of two the oldest').toHaveText(liveShort === 0 ? ready : [/Bea Ready/, /Ada Lovelace/])
+
+    await buyerRows.filter({ hasText: 'Ada Lovelace' }).click()
+    await expect.soft(page.locator('.orders-panel-facts .bn-pill'), 'her pill speaks of the order still to send').toHaveText(said)
+
+    await expect.soft(await showOption(page, /^Ready/), 'the Ready count').toContainText(String(ready.length))
+    await closeFilters(page)
+    await toggleShow(page, /^Ready/)
+    await toggleShow(page, /^Open/)
+    await expect.soft(buyerRows, 'Show: Ready lists the buyers whose parcel can go').toHaveText(ready)
+
+    await toggleShow(page, /^Partly picked/)
+    await toggleShow(page, /^Ready/)
+    await expect.soft(buyerRows, 'Show: Partly picked still lists her, for a copy the store cannot give').toHaveText([/Ada Lovelace/])
+  })
+}
+
+/* A buyer all of whose orders went out has no state of their own, so Show lists them by their copies, and the row says
+   the word: "short" with nothing sold, and "still owed" once a part is. */
+for (const { sold, figure, title } of [
+  { sold: 0, figure: '1 short in 1 order', title: '"Partly picked" still lists a buyer whose only order shipped and has a copy the store cannot give' },
+  { sold: 1, figure: '1 still owed in 1 order', title: 'under "Partly picked" a shipped buyer with a copy sold reads what is still owed' },
+]) {
+  test(title, async ({ page }) => {
+    const key = `TCGplayer:${OTHER_ORDER}`
+    /* A card of her own, so the shortage is hers alone and no other buyer shares it. */
+    const sku = 'SKU-GONE'
+    const gone = line({ order: OTHER_ORDER, order_key: key, sku, reason: 'short', wanted: 2, owed: 2 - sold, fulfilled: 1 - sold, outstanding: 1, on_hand: 1 - sold, picks: sold === 0 ? [pick({ index: 22 })] : [], line: { ...line().line, sku, quantity: 2 } })
+    const [progress] = progressOf({ wanted: 2, recorded: sold })
+    const shipped = order({ key, number: OTHER_ORDER, buyer: 'Grace Hopper', status: 'Shipped - In Transit', open: true, terminal: false, wanted: 2, recorded: sold, lines: [gone.line], progress: [{ ...progress!, sku }] })
+    await open(page, {
+      orders: payloadOf(
+        [order(), shipped],
+        [
+          { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
+          { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [gone] },
+        ],
+      ),
+    })
+    await expect(page.locator('.orders-index-row'), 'control: both buyers are listed at rest').toHaveCount(2)
+
+    await toggleShow(page, /^Partly picked/)
+    await toggleShow(page, /^Open/)
+    await expect(page.locator('.orders-index-row'), 'the shipped buyer with a copy not in boxes is listed').toHaveText([/Grace Hopper/])
+    await expect(page.locator('.orders-index-row .orders-index-figure'), 'the row says the copy in its word').toHaveText(figure)
+  })
+}
 
 test('a buyer whose one order shipped in transit and owes nothing reads "Shipped", never "Not Shipping"', async ({ page }) => {
   /* The feed's own word for a shipped order is terminal (`TERMINAL_STATUSES`), so the order is done
@@ -7421,7 +7558,7 @@ test('a cutoff after today refuses the press, so an order placed today is never 
 
   /* The preview counts from the cutoff alone, so the order placed today is named. */
   await expect(panel.locator('.orders-reconcile-live')).toContainText('Today Buyer')
-  const press = panel.getByRole('button', { name: /^Stand down/ })
+  const press = panel.getByRole('button', { name: /^Stand Down/ })
   await expect(press).toBeDisabled()
   await expect(panel).toContainText('Pick a day on or before today.')
   await press.click({ force: true })
@@ -7641,6 +7778,22 @@ test('a profile that signed out before its press is said to be signed out, and t
   await expect.poll(() => sent[4], 'and it offers the copied header').toEqual({ source: 'clipboard' })
 })
 
+test('a profile that signed out with one other left says when to press that one', async ({ page }) => {
+  const other = { label: 'Personal (Default)', folder: 'Default' }
+  const { notice } = await pressSignIn(page, [
+    choiceReply([other, { label: 'Shop (Profile 2)', folder: 'Profile 2' }]),
+    {
+      status: 409,
+      body: { error: { code: 'no_chrome_login', message: "Chrome profile 'Shop' holds no TCGplayer sign-in.", data: { state: 'profiles', profiles: [other] } } },
+    },
+  ])
+  await notice.getByRole('button', { name: 'Shop (Profile 2)', exact: true }).click()
+  await expect(notice.locator('.bn-notice-code'), 'control: the second answer is drawn').toHaveText('no_chrome_login')
+  await expect(notice.getByRole('button', { name: other.label, exact: true }), 'the one left is offered').toBeVisible()
+  await expect.soft(notice, 'the one profile left is pressed only if it is the store’s').toContainText('Press the other profile only if it is the store’s')
+  await expect.soft(notice, 'and the notice does not speak of several').not.toContainText('Press a profile only')
+})
+
 /* Answers whose presses take a row of their own, each with the buttons it draws. */
 const UNDER_ANSWERS = [
   {
@@ -7670,9 +7823,27 @@ const UNDER_ANSWERS = [
     },
     presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
   },
+  {
+    what: 'a Chrome folder the Mac would not open',
+    title: /could not read Chrome.s folder/i,
+    reply: {
+      status: 409,
+      body: { error: { code: 'chrome_unreadable', message: 'Banchi may not read Chrome’s folder.', data: { state: 'unreadable' } } },
+    },
+    presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
+  {
+    what: 'a sign-in that could not be used',
+    title: /could not use Chrome.s sign-in/i,
+    reply: {
+      status: 409,
+      body: { error: { code: 'decrypt_failed', message: 'A Chrome cookie value did not decrypt with the Keychain key.', data: { state: 'unreadable' } } },
+    },
+    presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
 ]
 
-for (const { what, reply, presses } of UNDER_ANSWERS) test(`on the page, ${what} wraps its presses under the text`, async ({ page }) => {
+for (const { what, title, reply, presses } of UNDER_ANSWERS) test(`on the page, ${what} wraps its presses under the text`, async ({ page }) => {
   const wire = await open(page, {})
   await answerWhen(page, wire, /\/orders\/fetch$/, () => true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
   await page.route(/\/session\/save$/, (route) =>
@@ -7685,6 +7856,7 @@ for (const { what, reply, presses } of UNDER_ANSWERS) test(`on the page, ${what}
   await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
   await page.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
   const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: reply.body.error.code }) })
+  if (title !== undefined) await expect(notice, 'the refusal says what could not be done').toContainText(title)
 
   for (const size of [
     { width: 1440, height: 900 },
@@ -7722,7 +7894,7 @@ test('an empty cutoff refuses the press', async ({ page }) => {
   await openStore(page)
   const panel = page.locator('.orders-reconcile')
   await panel.getByLabel('Placed before').fill('')
-  const press = panel.getByRole('button', { name: /^Stand down/ })
+  const press = panel.getByRole('button', { name: /^Stand Down/ })
   await expect(press).toBeDisabled()
   await press.click({ force: true })
   expect(wire.filter((one) => one.path === '/orders/reconcile-backlog')).toEqual([])
@@ -9817,7 +9989,7 @@ test('a bulk stand-down that moved nothing says there was nothing to stand down'
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, moved: 0, lines: 0, closed: [], reason: 'shipped_elsewhere', still_open: 0 }) }),
   )
   await openStore(page)
-  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand Down/ }).click()
   await expectNothingToStandDown(page)
 })
 
@@ -9976,7 +10148,7 @@ const OFF_WALK_WRITES: readonly {
     options: () => ({ orders: backlogOrders('Shipped - In Transit') }),
     ready: async (page) => {
       await openStore(page)
-      return page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ })
+      return page.locator('.orders-backlog').getByRole('button', { name: /Stand Down/ })
     },
   },
   {
@@ -10352,6 +10524,96 @@ for (const { nameless, lines, others, also } of [
     const said = page.locator('.bn-toast-refusal')
     await expect(said.locator('.bn-toast-title')).toHaveText('1 line could not be reopened')
     await expect(said.locator('.bn-toast-body'), 'the toast names the card and its order').toHaveText(`No longer on the order: Volcanion, order ${SECOND_ORDER}.${others}`)
+  })
+}
+
+/* AN EMPTY LEDGER HAS NO ADD ORDERS SHEET, so the status picker's own refusal is where the press belongs. */
+test('a count by status an expired sign-in stopped on an empty store offers the sign-in press, and counts again after the save', async ({ page }) => {
+  const wire = await open(page, { orders: payloadOf([], []) })
+  await answerWhen(page, wire, /\/orders\/fetch$/, (body) => body?.preview === true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  const saves = await stubSignIn(page)
+  await page.locator('main.orders').getByRole('button', { name: 'All statuses' }).click()
+  const counts = () => wire.filter((one) => one.path.endsWith('/orders/fetch')).length
+  await expect.poll(counts, { message: 'control: the count reached the server' }).toBe(1)
+  await expect(page.locator('.orders-statuses'), 'control: the picker is drawn').toBeVisible()
+  await expect(page.locator('main.orders').getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the refusal offers the sign-in press').toBeVisible()
+  await signInThenTriedAgain(page.locator('main.orders'), saves, counts, /count them again|try again/i)
+})
+
+/* THE STATUS PICKER PUTS THE PRESS BACK FOR A NEW COUNT, and the fetch that a save answered stays answered. */
+test('a fetch an expired sign-in stopped is not said again when All Statuses is opened after the save', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  let asked = 0
+  await answerWhen(page, wire, /\/orders\/fetch$/, (body) => body?.preview !== true && ++asked === 1, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  const saves = await stubSignIn(page)
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+  const sheet = page.locator('.orders-store-sheet')
+  const refused = page.locator('.bn-notice-code', { hasText: 'order_session_expired' })
+  await expect(page.locator('.orders-signin').locator(refused), 'control: the fetch stopped on the sign-in').toHaveCount(1)
+  await sheet.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(sheet, 'control: the sheet says the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  await expect(sheet.locator('.orders-statuses'), 'control: the statuses are counted').toContainText('Ready to Ship')
+  await expect(refused, 'the fetch that the save answered is said again').toHaveCount(0)
+})
+
+/* THE SHEET HOLDS ONE SIGN-IN NOTICE, so the picker says only that nothing was counted and the save leaves no old refusal. */
+test('a count by status an expired sign-in stopped in the Add Orders sheet is not said as signed out after the save', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  let signedIn = false
+  await page.route(/\/orders\/fetch$/, (route) => {
+    const body = route.request().postDataJSON() as { preview?: boolean }
+    if (signedIn || body.preview !== true) return route.fallback()
+    wire.push({ method: 'POST', path: '/orders/fetch', body })
+    const error = { code: 'order_session_expired', message: 'TCGplayer is not signed in on this Mac.' }
+    return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error }) })
+  })
+  const saves = await stubSignIn(page)
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  const counts = () => wire.filter((one) => one.path.endsWith('/orders/fetch')).length
+  await expect.poll(counts, { message: 'control: the count reached the server' }).toBe(1)
+  const sheet = page.locator('.orders-store-sheet')
+  await expect(sheet.locator('.orders-statuses'), 'control: the picker offers to count again').toContainText(/count them again/i)
+  await sheet.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(sheet, 'control: the sheet says the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await expect(sheet, 'the sheet still says the saved sign-in is missing').not.toContainText(/not signed in/i)
+  signedIn = true
+  await sheet.getByRole('button', { name: 'Count them again' }).click()
+  await expect(sheet.locator('.orders-statuses'), 'Count them again did not count').toContainText('Ready to Ship')
+})
+
+/* ON ANOTHER DEVICE THE PRESS IS NOT HERE, so the sheet says what stopped the count, and where to press. */
+test('a count by status an expired sign-in stopped says so in the Add Orders sheet on a device that is not the Mac', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  await answerWhen(page, wire, /\/orders\/fetch$/, (body) => body?.preview === true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  await page.route(/\/session$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on_mac: false, saved_at: null, saved_days_ago: null }) }),
+  )
+  await openStore(page)
+  const sheet = page.locator('.orders-store-sheet')
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  await expect(sheet.locator('.orders-statuses'), 'control: the count was refused').toContainText('The orders were not counted.')
+  await expect(sheet.locator('.orders-signin'), 'the sheet does not say why').toContainText(
+    'The TCGplayer sign-in has expired, so the orders were not counted.',
+  )
+  await expect(sheet.locator('.orders-signin'), 'nor where to press').toContainText('Open Banchi on the Mac')
+})
+
+/* NO SAVED SIGN-IN AT ALL is fixed by the same press. `server/order_transport.py` `_session`. */
+for (const code of ['order_cookie_missing', 'order_cookie_malformed']) {
+  test(`a fetch stopped by ${code} on an empty store offers the sign-in press, and fetches again after the save`, async ({ page }) => {
+    const wire = await open(page, { orders: payloadOf([], []) })
+    await answerWhen(page, wire, /\/orders\/fetch$/, () => true, { status: 400, code, message: 'TCGplayer is not signed in on this Mac.' })
+    const saves = await stubSignIn(page)
+    await page.locator('.orders-stage').getByRole('button', { name: 'Fetch from TCGplayer', exact: true }).click()
+    const fetches = () => wire.filter((one) => one.path.endsWith('/orders/fetch')).length
+    await expect.poll(fetches, { message: 'control: the fetch reached the server' }).toBe(1)
+    await expect(page.locator('main.orders').getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the refusal offers the sign-in press').toBeVisible()
+    await signInThenTriedAgain(page.locator('main.orders'), saves, fetches, /fetch from tcgplayer|try again/i)
   })
 }
 

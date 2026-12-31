@@ -134,6 +134,53 @@ const PHOTO_SVG =
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
+/** The one press that saves a fresh TCGplayer sign-in (`app/src/SignIn.tsx`), by its name. */
+export const SIGN_IN_PRESS = /Use Chrome.s Sign-in/i
+
+/** `GET /session` and `POST /session/save` as `server/session_routes.py` answers a confirmed save from the Mac.
+ *  Answers the count of saves sent. */
+export async function stubSignIn(page: Page): Promise<() => number> {
+  let saves = 0
+  const at = { saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0 }
+  await page.route(/\/session$/, (route) => json(route, { on_mac: true, ...at }))
+  await page.route(/\/session\/save$/, (route) => {
+    saves += 1
+    return json(route, { state: 'saved', source: 'chrome', profile: 'Shop', checks: [], shadowed: false, ...at })
+  })
+  return () => saves
+}
+
+/** Presses Undo on the saved sign-in's toast. The sign-in it puts back was saved at `savedAt`; with null the
+ *  undo gets no answer. */
+export async function undoSignIn(page: Page, savedAt: string | null = '2026-09-23T12:00:00+00:00'): Promise<void> {
+  let asked = 0
+  await page.route(/\/session\/undo$/, (route) => {
+    asked += 1
+    return savedAt === null ? route.abort() : json(route, { state: 'undone', saved_at: savedAt, saved_days_ago: 1 })
+  })
+  await page.locator('.bn-toast-receipt').filter({ hasText: 'Saved the TCGplayer sign-in' }).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => asked, { message: 'the undo reached the server' }).toBe(1)
+  if (savedAt !== null) await expect(page.getByText('Put the earlier sign-in back'), 'the undo is answered').toBeVisible()
+}
+
+/** Presses the sign-in in `scope`, then holds that what failed is asked again (`sent` counts those requests):
+ *  by itself, or by the press named `retry` that the notice then offers. */
+export async function signInThenTriedAgain(scope: Locator, saves: () => number, sent: () => number, retry: RegExp): Promise<void> {
+  const before = sent()
+  await scope.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
+  await expect.poll(saves, { message: 'the sign-in was saved' }).toBe(1)
+  await expect
+    .poll(
+      async () => {
+        const again = scope.getByRole('button', { name: retry }).first()
+        if (sent() === before && (await again.isVisible())) await again.click({ timeout: 1_000 }).catch(() => {})
+        return sent()
+      },
+      { message: 'after the save, what failed is asked again' },
+    )
+    .toBeGreaterThan(before)
+}
+
 /** One card, in the shape `GET /inventory` answers with, and the four the small store holds.
  *
  *  EVERY DECORATION `server/capture_server.py:do_inventory` ADDS IS PRESENT. The screens render
