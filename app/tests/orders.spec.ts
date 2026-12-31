@@ -9383,9 +9383,10 @@ test('a Mark Sold press in the card sheet during a re-plan sells nothing', async
  * "Shipped - In Transit". `second` adds Cora, a second buyer with a card on hand. `gone` adds Erin (shipped, card on
  * hand), Finn (delivered, none), Gail (a completed word the server leaves open), Hana (one shipped order and one Ready
  * to Ship), Ivy (a word no rule knows) and Jules (Completed - Paid, which the server sends closed, still owing).
+ * `allGone` leaves no open buyer but two the rest view holds back, Erin and Finn, beside Durran Wright.
  */
 const DURRAN_NUMBER = 'D0004'
-function restWorld(add: { second?: boolean; gone?: boolean } = {}): OrdersPayload {
+function restWorld(add: { second?: boolean; gone?: boolean; allGone?: boolean } = {}): OrdersPayload {
   const alice = seededOrder({ number: 'A0001', buyer: 'Alice', status: 'Ready to Ship', placedAt: '2026-08-01T00:00:00+00:00', reason: 'resolved' })
   const bob = seededOrder({ number: 'B0002', buyer: 'Bob', status: 'Ready to Ship', placedAt: '2026-08-15T00:00:00+00:00', reason: 'short' })
   const durran = order({
@@ -9413,11 +9414,23 @@ function restWorld(add: { second?: boolean; gone?: boolean } = {}): OrdersPayloa
     const jules = extra.at(-1)!
     jules.row = { ...jules.row, open: false, terminal: true }
   }
+  if (add.allGone) {
+    seed('E0005', 'Erin', 'Shipped - In Transit')
+    seed('F0006', 'Finn', 'Shipped - Delivered', 'no_copies_on_hand')
+  }
+  const owing = add.allGone ? [] : [alice, { row: bob.row, resolved: { ...bob.resolved, outstanding: 2 } }]
   return payloadOf(
-    [alice.row, bob.row, durran, ...extra.map((one) => one.row)],
-    [alice.resolved, { ...bob.resolved, outstanding: 2 }, ...extra.map((one) => one.resolved)],
+    [...owing.map((one) => one.row), durran, ...extra.map((one) => one.row)],
+    [...owing.map((one) => one.resolved), ...extra.map((one) => one.resolved)],
   )
 }
+/* The space a row's figure draws between its number and its word. A text assert cannot see a dropped space. */
+const figureGap = (row: Locator) =>
+  row.locator('.orders-index-figure b').evaluate((number) => {
+    const word = document.createRange()
+    word.selectNodeContents(number.parentElement!.lastChild!)
+    return word.getBoundingClientRect().left - number.getBoundingClientRect().right
+  })
 const restRows = (page: Page) => page.locator('.orders-index-row')
 const searchBox = (page: Page) => page.locator('.bn-filterbar-search .search-field-input')
 async function showOption(page: Page, name: RegExp): Promise<Locator> {
@@ -9440,6 +9453,7 @@ for (const width of [1440, 820]) {
       await expect(restRows(page)).toHaveCount(2)
       await expect(restRows(page).filter({ hasText: 'Bob' }), 'a buyer with nothing on hand does not say Short on the row').toContainText('Short')
       await expect(restRows(page).filter({ hasText: 'Alice' })).not.toContainText(/short/i)
+      expect(await figureGap(restRows(page).filter({ hasText: 'Bob' })), 'the number runs into the word Short').toBeGreaterThan(1)
       await expect(page.locator(`${VIEW} .bn-filterbar-trigger .bn-icon-count`)).toHaveCount(0)
       await expect(await showOption(page, /^Open/)).toHaveAttribute('aria-selected', 'true')
       await expect(page.getByRole('listbox', { name: 'Show' }).getByRole('option', { name: /^Done/ })).toHaveAttribute('aria-selected', 'false')
@@ -9833,6 +9847,50 @@ test('in a column under 560px the held-back buyers are still said, with the pres
   await toggleShow(page, /^Done/)
   await toggleShow(page, /^Open/)
   await expect(line, 'a narrow column draws the line while nothing is held back').toBeHidden()
+})
+
+test('when every open buyer is held back, the empty list names them, and Show Shipped lists them', async ({ page }) => {
+  await open(page, { orders: restWorld({ allGone: true }), landing: true })
+  await expect(page.locator(`${VIEW} .bn-filtercount`), 'control: both open buyers are held back').toContainText('2 already shipped')
+  await expect(restRows(page)).toHaveCount(0)
+  const empty = page.locator('.orders-stage > .bn-panel')
+  await expect(empty, 'the empty list does not name the buyers it holds back').toContainText('2 buyers already shipped')
+  await expect(empty, 'the empty list sends the person to a filter nobody set').not.toContainText('Clear the filters')
+  await empty.getByRole('button', { name: 'Show Shipped' }).click()
+  await expect(restRows(page)).toHaveCount(2)
+  await expect(restRows(page).filter({ hasText: 'Erin' })).toHaveCount(1)
+  await expect(restRows(page).filter({ hasText: 'Finn' })).toHaveCount(1)
+})
+
+/* A count line that holds buyers back is too long to stand beside Start Walk at 820. */
+test('at 820 with a held-back buyer the count line has its own row, and no press changes the height of the bar', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1000 })
+  await open(page, { orders: restWorld({ gone: true }), landing: true })
+  const bar = page.locator(`${VIEW} .orders-filterbar`)
+  const line = bar.locator('.bn-filtercount')
+  const walk = bar.getByRole('button', { name: /^start walk/i })
+  const stop = bar.getByRole('button', { name: /^stop\b/i })
+  const show = line.getByRole('button', { name: 'Show Shipped' })
+  const clear = line.getByRole('button', { name: 'Clear' })
+  await expect(line).toContainText('3 already shipped')
+  await expect(walk).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await settleMotion(page)
+  const [press, count] = await Promise.all([walk.boundingBox(), line.boundingBox()])
+  expect.soft(count!.y, 'the count line shares a row with Start Walk').toBeGreaterThanOrEqual(press!.y + press!.height - 1)
+
+  const rest = (await bar.boundingBox())!.height
+  for (const [name, button, after] of [
+    ['Show Shipped', show, clear],
+    ['Clear', clear, show],
+    ['Start Walk', walk, stop],
+    ['Stop', stop, walk],
+  ] as const) {
+    await button.click()
+    await expect(after).toBeVisible()
+    await settleMotion(page)
+    expect.soft(Math.abs((await bar.boundingBox())!.height - rest), `${name} changes the height of the filter bar`).toBeLessThan(1)
+  }
 })
 
 /* A KEY PRESSED UNDER AN OPEN SHEET NEVER ACTS ON THE SCREEN BEHIND IT. The person cannot see what
