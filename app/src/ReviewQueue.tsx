@@ -245,10 +245,23 @@ function sentence(entry: QueueEntryWire): Segment[] {
   const only = soleCondition(entry.candidates)
 
   switch (shownReason(entry)) {
-    case 'no_catalog_row':
-      return number === null
-        ? [say('TCGplayer has no listing for this card.')]
-        : [say('TCGplayer has no listing for '), value(number), say('.')]
+    /* A card offered rows says what they are, and never that there is no listing above them. The rows are found by
+     * the name, and on a card with a free reader's pick by the picture too (`pipeline/join.py` `_guessed_rows`). */
+    case 'no_catalog_row': {
+      if (entry.candidates.length === 0) {
+        return number === null
+          ? [say('TCGplayer has no listing for this card.')]
+          : [say('TCGplayer has no listing for '), value(number), say('.')]
+      }
+      const head: Segment[] =
+        number === null
+          ? [say('No collector number was read. ')]
+          : [say('TCGplayer has no listing for '), value(number), say('. ')]
+      if (name === null) return [...head, say('Check each card against the photograph.')]
+      return entry.read.matcher_pick
+        ? [...head, say('Each of these cards carries the name '), cardName(name), say(' or looks like the photograph.')]
+        : [...head, say('These cards carry the name '), cardName(name), say(', or one spelled almost like it.')]
+    }
 
     case 'number_unread_name_matched': {
       const head: Segment[] =
@@ -410,7 +423,9 @@ function sentence(entry: QueueEntryWire): Segment[] {
      * and each candidate's `rarity` — and when it does not, the old wording stands: an
      * entry queued before the fields existed is not an entry to guess about. */
     case 'rarity_claim_mismatch': {
-      const rowWords = candidateRarities(entry.candidates)
+      /* The words about the number's rows count those rows alone, not the ones the name added. */
+      const numbered = entry.candidates.filter((row) => row.found_by !== 'name')
+      const rowWords = candidateRarities(number === null || numbered.length === 0 ? entry.candidates : numbered)
       const head: Segment[] =
         claimed !== null && rowWords !== null
           ? [
@@ -1491,6 +1506,8 @@ export function ReviewQueue() {
     if (anchor === undefined) return null
     /* Each of these questions a filed or matched card one photograph at a time, so it never groups. */
     if (anchor.entry.reason === 'name_disputed' || anchor.entry.reason === 'free_reader_disagrees') return null
+    /* A card with no listing is offered guesses, and a guessed row never makes a group (D29). */
+    if (anchor.entry.reason === 'no_catalog_row') return null
     const only = anchor.entry.candidates[0]
     if (only === undefined || anchor.entry.candidates.length !== 1) return null
     const reason = anchor.entry.reason
@@ -3540,6 +3557,8 @@ function Card({
    * the sentence was hidden under them. That reason is retired, so every card draws its
    * sentence and nothing is conditional on which one it is. */
   const retired = isRetiredReason(entry.reason)
+  /* The label under the headline is not drawn where the sentence says it, or would be false above offered rows. */
+  const unlabeled = entry.reason === 'name_disputed' || (entry.reason === 'no_catalog_row' && entry.candidates.length > 0)
 
   return (
     <section className="review-card">
@@ -3575,9 +3594,9 @@ function Card({
               owner's F5 ruling, the "middle option" for this cut: keep the two names as data,
               "Mismatch: <read> / <listing>") is the one place that says WHICH two reads
               disagree. Every other reason keeps its label here. */}
-          {entry.reason === 'name_disputed' && row.shadow === undefined ? null : (
+          {unlabeled && row.shadow === undefined ? null : (
             <p className="review-question-sub">
-              {entry.reason === 'name_disputed' ? null : reasonLabel(shownReason(entry))}
+              {unlabeled ? null : reasonLabel(shownReason(entry))}
               {row.shadow === undefined ? null : <Pill tone="warn">also {row.shadow}</Pill>}
             </p>
           )}

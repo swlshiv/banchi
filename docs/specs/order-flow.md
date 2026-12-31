@@ -490,7 +490,8 @@ groups and filters always. **An ordinary group write needs two conditions.** Eve
 reason code. Every entry offers exactly one candidate row, and every row carries the same
 condition grade. Anything looser is a bulk write over cards that a human has not compared,
 which D4 forbids. The shared SKU is not required, because different cards are different
-catalog rows. A group write still shows the photographs it answers for.
+catalog rows. A group write still shows the photographs it answers for. A card with no listing is
+never a member, because its rows are guesses.
 
 **A clarified group write follows a fact that the owner states.** Review's filter bar holds
 Clarify. Its list offers "Not <value>" for each rarity, set and condition on which the rows of
