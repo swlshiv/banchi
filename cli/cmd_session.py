@@ -78,6 +78,7 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str, str]:
             cookies, notes = tcg_session.read_chrome(profile, tcg_session.keychain_password)
             for note in notes:
                 say(f"  note: {note}")
+            say(tcg_session.keychain_password().decode())
             name = tcg_session.shown_name(profile, tcg_session.profiles(chrome_dir))
             return cookies, f"Chrome profile {name!r}", profile.folder
         except tcg_session.SessionProblem as problem:
