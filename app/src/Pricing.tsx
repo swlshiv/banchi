@@ -893,6 +893,8 @@ type Arrival = {
   bought: ReadonlyMap<string, BoughtAtLoad>
   /** Rows whose copies had all left the box: the default order draws them below the rest of their group. */
   sunk: ReadonlySet<string>
+  /** Rows with a held card that a send had yet to put in Review. */
+  toQueue: ReadonlySet<string>
 }
 
 /** The group a row files in, on the server's word. A row that takes its listing's suggestion (`offer`) sits in the
@@ -957,7 +959,8 @@ function takeArrival(
   for (const row of [...flagged, ...rest, ...closed]) order.set(row.sku, order.size)
   const bought = new Map(all.flatMap((row) => ((row.bought ?? 0) > 0 ? [[row.sku, { copies: row.bought ?? 0, onHand: row.on_hand ?? 0, capped: row.at_cap }] as const] : [])))
   const sunk = new Set(all.filter((row) => row.on_hand === 0).map((row) => row.sku))
-  return { key, group, why, order, bought, sunk }
+  const toQueue = new Set(all.filter((row) => row.held_to_queue === true).map((row) => row.sku))
+  return { key, group, why, order, bought, sunk, toQueue }
 }
 
 /* ------------------------------------------------------------------------ small parts */
@@ -1791,6 +1794,8 @@ export function Pricing() {
   const groupAtLoad = arrival?.key === loadKey ? arrival.group : undefined
   /** Each row's reason heading as this load filed it. */
   const whyAtLoad = arrival?.key === loadKey ? arrival.why : undefined
+  /** The rows this load drew with a held card yet to go to Review. */
+  const toQueueAtLoad = arrival?.key === loadKey ? arrival.toQueue : undefined
   /** The copies orders had bought at this load, for each row that had any. */
   const boughtAtLoad = arrival?.key === loadKey ? arrival.bought : undefined
   /** `groupAtLoad` again, for the re-read below, which looks after its answer is in: by then a newer load may have filed the rows. */
@@ -3507,11 +3512,13 @@ export function Pricing() {
     const closed = new Map<string, MergedSku[]>()
     for (const row of sorted) {
       /* A KEPT-OFF ROW IS UNDER NO "ANSWER IT IN REVIEW" HEADING: no answer there sends it. A row held for a disputed read takes its
-         heading as it stands, since a send changes its next step. Any other keeps the heading of its load. */
+         heading as it stands, since a send changes its next step. So does a row under a heading whose held card a send has put in
+         Review, which may count no held copy: its line also says another thing. Any other keeps the heading of its load. */
       const heldRead = (row.held_for_read_copies ?? 0) > 0
+      const queued = toQueueAtLoad?.has(row.sku) === true && row.held_to_queue === false && (whyAtLoad?.get(row.sku) ?? null) !== null
       const why =
         heldRead && keptAtLoad.has(row.sku) ? null
-        : !heldRead && whyAtLoad?.has(row.sku) ? (whyAtLoad.get(row.sku) ?? null)
+        : !heldRead && !queued && whyAtLoad?.has(row.sku) ? (whyAtLoad.get(row.sku) ?? null)
         : groupOf(row, listed.get(row.sku))
       if (why !== null) {
         const group = closed.get(why)
@@ -3540,7 +3547,7 @@ export function Pricing() {
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
     return groups
-  }, [arrival, loadKey, rows, facetShape, facetPicks, facetOf, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad, sentAtLoad, whyAtLoad])
+  }, [arrival, loadKey, rows, facetShape, facetPicks, facetOf, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad, sentAtLoad, whyAtLoad, toQueueAtLoad])
 
   const order = useMemo(() => drawn.flatMap((group) => group.rows.map((row) => row.sku)), [drawn])
 
