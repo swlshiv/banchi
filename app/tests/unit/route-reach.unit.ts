@@ -23,10 +23,6 @@ const ALLOWED: Record<string, string> = {
   'POST /shipping/batches/<*>/labels': 'label screen not built (docs/specs/order-pipeline.md T4)',
   'POST /shipping/batches/<*>/labels/stop': 'label screen not built (docs/specs/order-pipeline.md T4)',
   'POST /shipping/labels/scans': 'label screen not built (docs/specs/order-pipeline.md T4)',
-  'POST /boxes/<n>/cards/move': 'left over: 176f34df9 deleted its client function (docs/notes/routes-with-no-client.md)',
-  'POST /boxes/<n>/sections/move': 'left over: 176f34df9 deleted its client function (docs/notes/routes-with-no-client.md)',
-  'POST /pipeline/emit': 'left over: 176f34df9 deleted its client function (docs/notes/routes-with-no-client.md)',
-  'GET /inventory/<n>/<n>/take-off': 'left over: 176f34df9 deleted its client function (docs/notes/routes-with-no-client.md)',
 }
 
 /* ------------------------------------------------------------------ the server side */
