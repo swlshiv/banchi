@@ -2396,7 +2396,9 @@ test('a read turned away by another refresh is said plainly, on the page and in 
   const line = page.locator('.pricing-line-trouble')
   await expect(line).toContainText(says)
   await expect(line.getByText('What the server said'), 'on the page').toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Read Again' }), 'the line\u2019s own press tries again').toBeEnabled()
+  await page.getByRole('button', { name: 'Read Again' }).click()
+  await expect.poll(() => reads, { message: 'Read Again reads what is live again' }).toBe(2)
+  await expect(line, 'the read that failed again says why again').toContainText(says)
 
   await page.getByRole('button', { name: /^(Read settings|Change)$/ }).click()
   const sheet = page.getByRole('dialog', { name: 'What to mark down' })
