@@ -57,17 +57,25 @@ strays=""                 # temp trees made after `tmp`, so cleanup reaches them
 cleanup() {
   for k in $kids; do kill "$k" 2>/dev/null; done
   rm -rf "$tmp" $strays
-  alive=""
+  left=""
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-    alive=""
-    for k in $kids; do kill -0 "$k" 2>/dev/null && alive="$alive $k"; done
-    [ -z "$alive" ] && break
+    left=""
+    for k in $kids; do alive "$k" && left="$left $k"; done
+    [ -z "$left" ] && break
     sleep 0.2
   done
-  for k in $alive; do kill -9 "$k" 2>/dev/null; done
+  for k in $left; do kill -9 "$k" 2>/dev/null; done
   return 0
 }
 trap cleanup EXIT
+
+# A ZOMBIE IS DEAD. In a cloud container the first process does not collect an orphan, so a
+# stopped process keeps its pid in state Z and `kill -0` still succeeds on it.
+alive() {   # alive <pid> -> 0 while the process runs
+  local state
+  state="$(ps -o stat= -p "$1" 2>/dev/null)"
+  case "$state" in ""|Z*) return 1 ;; esac
+}
 
 say()  { printf '  %-6s %s\n' "$1" "$2"; }
 ok()   { pass=$((pass + 1)); say "ok" "$1"; }
@@ -220,7 +228,7 @@ case "$out" in
   *) bad "--confirm did not refuse a stranger's process, or did not say why"
      printf '%s\n' "$out" | sed 's/^/         /' ;;
 esac
-kill -0 "$stranger" 2>/dev/null \
+alive "$stranger" \
   && ok "the stranger is still running" || bad "--confirm stopped a process outside this checkout"
 
 # ------------------------------------------------- the flake: a second copy of this fixture
@@ -350,7 +358,7 @@ case "$out" in
   *) bad "--confirm did not refuse the pidfile'd process by its D138 reason"
      printf '%s\n' "$out" | sed 's/^/         /' ;;
 esac
-kill -0 "$mine" 2>/dev/null \
+alive "$mine" \
   && ok "the pidfile'd process is still running after --confirm" || bad "--confirm stopped the main checkout's own server"
 rm -f "$tmp/checkout/.serve/capture.pid"
 
@@ -423,7 +431,7 @@ case "$out" in
   *) bad "the refusal did not say the directory is not a workspace"
      printf '%s\n' "$out" | sed 's/^/         /' ;;
 esac
-kill -0 "$inner" 2>/dev/null \
+alive "$inner" \
   && ok "and the process a home directory holds is still running" || bad "a confirm run from a home directory stopped a process"
 
 # The fallback still has to WORK where the directory is an ordinary one, or a session outside a
@@ -446,7 +454,7 @@ case "$out" in
   *) bad "the preview did not offer to stop the listener"
      printf '%s\n' "$out" | sed 's/^/         /' ;;
 esac
-kill -0 "$listener" 2>/dev/null && ok "and a preview really did press nothing" || bad "the preview killed something"
+alive "$listener" && ok "and a preview really did press nothing" || bad "the preview killed something"
 
 out="$(cd "$tmp/checkout" && python3 "$REAP" "port:$port" --confirm 2>&1)"
 case "$out" in
@@ -455,8 +463,8 @@ case "$out" in
      printf '%s\n' "$out" | sed 's/^/         /' ;;
 esac
 sleep 1
-kill -0 "$listener" 2>/dev/null && bad "our own listener survived --confirm; cleanup is now impossible" || ok "OURS WAS STOPPED — a session can still clean up after itself"
-kill -0 "$client" 2>/dev/null && ok "THE STRANGER SURVIVED --confirm" || bad "the reaper killed a process outside the checkout"
+alive "$listener" && bad "our own listener survived --confirm; cleanup is now impossible" || ok "OURS WAS STOPPED — a session can still clean up after itself"
+alive "$client" && ok "THE STRANGER SURVIVED --confirm" || bad "the reaper killed a process outside the checkout"
 fi
 
 out="$(cd "$tmp/checkout" && python3 "$REAP" 2>&1)"
@@ -469,6 +477,50 @@ case "$out" in
   *pid\ $stranger*) bad "a bare run reached outside the checkout" ;;
   *) ok "and reaches nothing outside it" ;;
 esac
+
+# ------------------------------------------------- a process the reaper cannot place: UNKNOWN
+echo
+echo "  -- UNKNOWN: no absolute path in argv and no readable cwd --"
+
+# The stub `lsof` answers nothing, so the working directory is unreadable. `sleep` is found on
+# PATH and takes no path argument, so its argv carries no absolute path either.
+mkdir -p "$tmp/nolsof"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/nolsof/lsof"
+chmod +x "$tmp/nolsof/lsof"
+unplaced="$(cd "$tmp/checkout" && python3 -c "
+import subprocess
+with open('/dev/null', 'wb') as null:
+    p = subprocess.Popen(['sleep', '120'], stdin=null, stdout=null, stderr=null,
+                         start_new_session=True)
+print(p.pid)
+")"
+kids="$kids $unplaced"
+sleep 1
+case "$(ps -o command= -p "$unplaced" 2>/dev/null)" in
+  "") bad "the unplaceable subject is not running — this arm proves nothing" ;;
+  */*) bad "the unplaceable subject carries a path in argv — this arm proves nothing" ;;
+  *) ok "the subject's argv carries no absolute path" ;;
+esac
+out="$(cd "$tmp/checkout" && python3 "$REAP" --explain "pid:$unplaced" 2>&1)"
+case "$out" in
+  *"pid $unplaced  OURS"*) ok "control: with a readable cwd the same process is OURS" ;;
+  *) bad "control: the subject is not OURS even with a readable cwd"
+     printf '%s\n' "$out" | sed 's/^/         /' ;;
+esac
+out="$(cd "$tmp/checkout" && PATH="$tmp/nolsof:$PATH" python3 "$REAP" --explain "pid:$unplaced" 2>&1)"
+case "$out" in
+  *"pid $unplaced  UNKNOWN"*) ok "A PROCESS IT CANNOT PLACE IS JUDGED UNKNOWN" ;;
+  *) bad "a process with no absolute path and no readable cwd was not judged UNKNOWN"
+     printf '%s\n' "$out" | sed 's/^/         /' ;;
+esac
+out="$(cd "$tmp/checkout" && PATH="$tmp/nolsof:$PATH" python3 "$REAP" "pid:$unplaced" --confirm 2>&1)"
+case "$out" in
+  *REFUSED*"not placeable"*) ok "and --confirm refuses it, saying it is not placeable" ;;
+  *) bad "--confirm did not refuse an unplaceable process, or did not say why"
+     printf '%s\n' "$out" | sed 's/^/         /' ;;
+esac
+sleep 1
+alive "$unplaced" && ok "and it is still running" || bad "--confirm stopped a process it could not place"
 
 # ------------------------------------------ the bare run: a process started by a relative path
 echo
@@ -644,7 +696,7 @@ refused_from_main() {   # refused_from_main <what> <target> <pid>
   local out
   out="$(cd "$tmp/checkout" && python3 "$REAP" "$2" --confirm 2>&1)"
   sleep 1
-  kill -0 "$3" 2>/dev/null && ok "$1: a nested worktree's process survives a named stop from the main tree" \
+  alive "$3" && ok "$1: a nested worktree's process survives a named stop from the main tree" \
     || bad "$1: a named stop from the main tree STOPPED a nested worktree's process"
   case "$out" in
     *REFUSED*pid\ $3\ *) ok "$1: and it is refused out loud" ;;
@@ -658,7 +710,7 @@ refused_from_main "a main-tree script run inside the worktree" "pid:$borrowed_pi
 
 out="$(cd "$tmp/checkout/.wt" && python3 "$REAP" "pid:$nested_pid" --confirm 2>&1)"
 sleep 1
-kill -0 "$nested_pid" 2>/dev/null \
+alive "$nested_pid" \
   && bad "control: the worktree could not stop its own process by name" \
   || ok "control: the worktree stops its own process by name"
 # The later sections run with none of these alive.
@@ -708,11 +760,11 @@ mark_owner "$a_other" "SESSION-OTHER"
 # (a) A SUBAGENT'S BLANKET SWEEP STOPS ITS OWN TAG.
 out="$(cd "$tmp/checkout" && CLAUDE_CODE_CHILD_SESSION=1 CLAUDE_CODE_SESSION_ID=SESSION-MINE \
        python3 "$REAP" --confirm 2>&1)"
-kill -0 "$a_mine" 2>/dev/null && bad "(a) a subagent's own-tagged process survived --confirm" \
+alive "$a_mine" && bad "(a) a subagent's own-tagged process survived --confirm" \
                               || ok "(a) --confirm stopped the process tagged with the caller's own id"
 
 # (b) THE SAME SWEEP LISTS, BUT NEVER STOPS, ANOTHER SESSION'S TAG.
-kill -0 "$a_other" 2>/dev/null && ok "(b) another session's tagged process survived the sweep" \
+alive "$a_other" && ok "(b) another session's tagged process survived the sweep" \
                                || bad "(b) a SUBAGENT'S SWEEP KILLED ANOTHER SESSION'S PROCESS"
 case "$out" in
   *owned\ by\ another\ session*) ok "(b) and the refusal names it as owned by another session" ;;
@@ -720,7 +772,7 @@ case "$out" in
 esac
 
 # (c) THE SAME SWEEP LISTS, BUT NEVER STOPS, AN UNTAGGED PROCESS.
-kill -0 "$a_none" 2>/dev/null && ok "(c) an untagged process survived a subagent's blanket sweep" \
+alive "$a_none" && ok "(c) an untagged process survived a subagent's blanket sweep" \
                               || bad "(c) A SUBAGENT'S BLANKET SWEEP KILLED AN UNTAGGED PROCESS"
 case "$out" in
   *untagged*) ok "(c) and the refusal says untagged, not merely REFUSED" ;;
@@ -734,10 +786,10 @@ esac
 # ever read a tag.
 out="$(cd "$tmp/checkout" && env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_HOST_SESSION_ID \
        CLAUDE_CODE_SESSION_ID=SESSION-MINE python3 "$REAP" --confirm 2>&1)"
-kill -0 "$a_none" 2>/dev/null \
+alive "$a_none" \
   && bad "THE ORCHESTRATOR'S BLANKET SWEEP LEFT AN UNTAGGED PROCESS RUNNING" \
   || ok "the orchestrator's blanket sweep stops an untagged process — D127's sweep, unnarrowed"
-kill -0 "$a_other" 2>/dev/null \
+alive "$a_other" \
   && bad "the orchestrator's blanket sweep left another session's process running" \
   || ok "and stops one tagged to another session too — no ownership check at all in this case"
 
@@ -773,7 +825,7 @@ kids="$kids $c_other"
 mark_owner "$c_other" "SESSION-OTHER"
 out="$(cd "$tmp/checkout" && CLAUDE_CODE_CHILD_SESSION=1 CLAUDE_CODE_SESSION_ID=SESSION-MINE \
        python3 "$REAP" "pid:$c_other" --confirm 2>&1)"
-kill -0 "$c_other" 2>/dev/null \
+alive "$c_other" \
   && ok "an EXPLICIT pid: naming another session's tagged process still refuses it" \
   || bad "EXPLICIT TARGETING KILLED ANOTHER SESSION'S PROCESS"
 
@@ -785,7 +837,7 @@ d_none="$(spawn "$tmp/checkout/$d_none_script" "$tmp/checkout")"
 kids="$kids $d_none"
 out="$(cd "$tmp/checkout" && CLAUDE_CODE_CHILD_SESSION=1 CLAUDE_CODE_SESSION_ID=SESSION-MINE \
        python3 "$REAP" "pid:$d_none" --confirm 2>&1)"
-kill -0 "$d_none" 2>/dev/null \
+alive "$d_none" \
   && bad "a subagent could not explicitly stop its own untagged, explicitly named process" \
   || ok "explicit pid: still takes an untagged process, even for a subagent"
 
@@ -840,7 +892,7 @@ case "$explain" in
 esac
 out="$(cd "$tmp/checkout" && CLAUDE_CODE_CHILD_SESSION=1 CLAUDE_CODE_SESSION_ID=SESSION-MARKLINE \
        python3 "$REAP" "pid:$mark_line" --confirm 2>&1)"
-kill -0 "$mark_line" 2>/dev/null \
+alive "$mark_line" \
   && bad "the marking session could not stop the process its own mark named" \
   || ok "and the marking session can stop the process its own mark named"
 
@@ -903,7 +955,7 @@ case "$out" in
 esac
 out="$(cd "$tmp/checkout" && CLAUDE_CODE_CHILD_SESSION=1 CLAUDE_CODE_SESSION_ID=SESSION-DETACH \
        python3 "$REAP" --confirm 2>&1)"
-kill -0 "$detach_child2" 2>/dev/null \
+alive "$detach_child2" \
   && bad "a subagent's bare --confirm still could not stop the server it had just started" \
   || ok "and a subagent's bare --confirm can now stop the server make up just started"
 
@@ -938,7 +990,7 @@ esac
 # of the tag that was just refused.
 out="$(cd "$tmp/checkout" && CLAUDE_CODE_CHILD_SESSION=1 CLAUDE_CODE_SESSION_ID=SESSION-STALE \
        python3 "$REAP" "pid:$stale_pid" --confirm 2>&1)"
-kill -0 "$stale_pid" 2>/dev/null \
+alive "$stale_pid" \
   && bad "an untagged process (its stale mark already gone) survived an explicit pid:" \
   || ok "and it is still reachable by naming it explicitly, as any untagged process is"
 

@@ -12,8 +12,8 @@ never reused. The numbers with no entry are:
 1, 4, 5, 7, 10, 12, 13, 15, 16, 17, 18, 21, 24, 25, 28, 29,
 35, 36, 37, 38, 40, 42, 43, 45, 46, 47, 49, 51, 52, 53, 54, 55,
 56, 57, 58, 66, 71, 72, 73, 74, 75, 76, 78, 79, 80, 81, 87, 88,
-92, 93, 94, 95, 97, 98, 105, 106, 107, 108, 111, 112, 113, 115, 116, 117, 119, 120, 124, 126,
-127, 128, 131, 132, 133
+92, 93, 94, 95, 97, 98, 100, 105, 106, 107, 108, 111, 112, 113, 115, 116, 117, 119, 120, 124, 126,
+127, 128, 129, 131, 132, 133
 ```
 
 ## How to find one
@@ -57,7 +57,6 @@ DEBT34 Categories and products never expire, on a membership claim this store ca
 DEBT39 the public demo refuses every box map move
 DEBT41 Pricing never offers "Make this the rule"
 DEBT44 pokemontcg.io is deprecated (ends 2027-03-01), and `pipeline/stockimages.py` does not call it today
-DEBT48 `scripts/reap-selftest.sh` has no arm for an UNKNOWN verdict
 DEBT50 git traps hit from this checkout
 DEBT59 the refusal for an unreadable claim does not say where to release it
 DEBT60 the demo holds nobody back and Start Walk ticks every open buyer
@@ -81,7 +80,6 @@ DEBT90 a send notice joins the bar after the worklist lands
 DEBT91 the send press widens when the worklist lands
 DEBT96 Fulfillment still shows the owner's photo first
 DEBT99 the empty-slot check still takes about 7 ms an uncached photograph
-DEBT100 the free number reader for same-art printings is shelved
 DEBT101 a sent copy whose SKU left the live export is refused every time
 DEBT102 a send writes its import file outside the store lock
 DEBT103 A nightly sweep that stops still ends the job with exit 0
@@ -90,10 +88,9 @@ DEBT109 the assertion after Escape goes red on the CI runner, and the cause is u
 DEBT110 the merge-speed guard's 10 s wall-clock backstop can fail on a loaded machine
 DEBT114 the waiting-page scan misses some address and credential shapes
 DEBT121 a hold take-off writes a price with no posting
-DEBT122 the owner's 2 to 4 second saves and slow reads are not fully reproduced
+DEBT122 slow saves after the set-hint fix and slow reads are not attributed
 DEBT123 a card retired as lost has no screen that takes it off TCGplayer
 DEBT125 each export fetch keeps a new copy of the whole catalog
-DEBT129 the compliance scorecard rewrite drops its STALE003 marks, so tree-cites reds every PR
 DEBT130 an ste-disable-line STALE003 mark silences its whole line, and nothing limits marks to gitignored cites
 DEBT134 No TCGplayer login-page sample tells a login page from a maintenance page
 DEBT135 The sign-in press has had no live run

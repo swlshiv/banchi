@@ -212,20 +212,21 @@ export function runDay(run: string, iso: string | null | undefined): string {
   return at === null ? (/^(\d{4}-\d{2}-\d{2})-/.exec(run)?.[1] ?? '') : centralDay(at)
 }
 
-/** A run's age beside its day (`runDay`). Past a week the age is a date already, so the day stands alone. A
- *  browser in another zone can count another local day than the Central one. The age is then counted from
- *  the day said, so the two agree. */
-export function runWhen(run: string, iso: string | null | undefined): string {
+/** A run's day (`runDay`), its clock `time` where given, then its age. Past a week the age is a date already, so
+ *  no age follows. A browser in another zone can count another local day than the Central one. The age is then
+ *  counted from the day said, so the two agree. */
+export function runWhen(run: string, iso: string | null | undefined, time: string | null = null): string {
+  const line = (...parts: (string | null)[]) => parts.filter(Boolean).join(', ')
   const age = whenLabel(iso)
   const day = runDay(run, iso)
-  if (day === '') return age
+  if (day === '') return line(time, age)
   const noon = `${day}T12:00:00`
   const said = monthDay(noon)
-  if (age === '') return said
-  if (stampDay(iso) === day) return age === absoluteDate(iso) ? dayDate(day) : `${said}, ${age}`
+  if (age === '') return line(said, time)
+  if (stampDay(iso) === day) return age === absoluteDate(iso) ? line(dayDate(day), time) : line(said, time, age)
   const days = calendarDays(new Date(noon), new Date())
-  if (days >= 7) return dayDate(day)
-  return days > 0 ? `${said}, ${daysAgo(days)}` : said
+  if (days >= 7) return line(dayDate(day), time)
+  return line(said, time, days > 0 ? daysAgo(days) : null)
 }
 
 /** The day and clock time a run was made, as its name says them, both on the US Central clock: `day` is '' and

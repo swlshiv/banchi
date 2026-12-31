@@ -17,8 +17,8 @@ that wants a foreground server with its own terminal should still use them.
 STDLIB ONLY, and the reason is the Makefile's, not a preference: its header states that the
 capture server must never NEED `make venv`, because every route it serves is stdlib. A
 supervisor that imported `watchdog` to watch files would make that false by the back door. It
-may import `store.files` and `server.ports` — both are stdlib at module scope — and may never
-import `capture_server`, which pulls in the whole server.
+may import `store.files`, `store.records` and `server.ports` — all stdlib at module scope — and
+may never import `capture_server`, which pulls in the whole server.
 
 FSEvents was the other option and buys nothing here: it coalesces and delivers directory-level
 events with its own latency, so the debounce below would still be needed, and an `os.walk` plus
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ctypes
 import hashlib
 import json
 import shutil
@@ -55,6 +56,7 @@ import primary_sync  # noqa: E402
 import reap_mark  # noqa: E402 — `do_up` marks its detached child directly, see that file's header
 from server import ports  # noqa: E402
 from store import files as store_files  # noqa: E402
+from store import records  # noqa: E402
 
 # The name the owner's own DNS answers with — `banchi.lan` on their UniFi. Documented in
 # docs/specs/capture-server.md beside the allowlist variable it feeds.
@@ -68,9 +70,9 @@ LAN_NAME_ENV = "BANCHI_LAN_NAME"
 STATE_DIRNAME = ".serve"
 
 SUPERVISOR_PID = "supervisor.pid"
-SUPERVISOR_LOG = "supervisor.log"
+SUPERVISOR_LOG = records.SUPERVISOR_LOG
 CAPTURE_PID = "capture.pid"
-CAPTURE_LOG = "capture.log"
+CAPTURE_LOG = records.CAPTURE_LOG
 
 # THE APP'S BUILD STATE, WRITTEN HERE AND READ BY `make status` (D138). One file, the shape
 # `.serve/design-check.json` already uses: a verdict, a stamp, and the first line of what went
@@ -79,8 +81,9 @@ CAPTURE_LOG = "capture.log"
 APP_BUILD_VERDICT = store_files.APP_BUILD_PATH[-1]
 
 # launchd appends to StandardOutPath forever, so a Mac left on for a month grows a few hundred
-# megabytes in a directory nobody looks at. Rotated at startup rather than on every write: the
-# check is one `stat` and the failure it prevents is slow.
+# megabytes in a directory nobody looks at. The supervisor's own log is rotated at startup rather
+# than on every write: the check is one `stat` and the failure it prevents is slow. The capture
+# server turns its own log over while it runs (`store/records.py`).
 LOG_MAX_BYTES = 5 * 1024 * 1024
 
 # ---------------------------------------------------------------------------- timing
@@ -183,12 +186,19 @@ APP_SOURCE_FILES = (
     "app/package-lock.json",
 )
 
-# Where the build lands, and the two names the swap needs. NEVER BUILT IN PLACE: `vite build`
+# Where the build lands, and the two names beside it. NEVER BUILT IN PLACE: `vite build`
 # empties its output directory before it writes, so building into `dist/` would 404 every
-# asset for the second it takes and race any tab mid-load. Build beside it, then rename.
+# asset for the second it takes and race any tab mid-load. Build into `dist.next/`, then
+# exchange the two names in one step (`exchange_folders`), so `dist/` is never missing. No build
+# writes `dist.prev/`: it is a last bundle left set aside (`restore_previous_app`).
 DIST = "app/dist"
 DIST_NEXT = "app/dist.next"
 DIST_PREV = "app/dist.prev"
+
+# What `exchange_folders` passes: macOS `RENAME_SWAP` and Linux `RENAME_EXCHANGE` are both 2,
+# and Linux wants `AT_FDCWD` before each path.
+RENAME_EXCHANGE = 2
+AT_FDCWD = -100
 
 # The stamp a successful build leaves inside `dist/`, holding the newest source mtime it built
 # from. Inside rather than beside, so the atomic swap carries it: a stamp outside `dist/` would
@@ -249,6 +259,7 @@ SELF_FILES = (
     "envfile.py",
     "server/ports.py",
     "store/files.py",
+    "store/records.py",
 )
 SKIP_DIRS = {"__pycache__", ".git", "node_modules", ".venv"}
 
@@ -446,8 +457,8 @@ def _rotate(path: Path) -> None:
 
 
 def log(message: str) -> None:
-    stamp = time.strftime("%H:%M:%S")
-    print(f"[{stamp}] {message}", flush=True)
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    records.write_line(records.stream_writer(sys.stdout), records.clean(f"[{stamp}] {message}"))
 
 
 # ---------------------------------------------------------------------------- spawning
@@ -567,8 +578,8 @@ def spawn_capture(root: Path = REPO_ROOT) -> Optional[subprocess.Popen]:
     argv = [python_executable(root), str(root / "server" / "capture_server.py")]
     logfile = state_dir(root) / CAPTURE_LOG
     logfile.parent.mkdir(parents=True, exist_ok=True)
-    _rotate(logfile)
-    handle = open(logfile, "a", buffering=1)  # noqa: SIM115 — outlives this function as the detached child's stdout
+    # NOT ROTATED HERE: the server turns this log over itself, five kept, while it runs.
+    handle = records.open_append(logfile, text=True)  # outlives this function as the detached child's stdout
     try:
         # start_new_session so the child leads its own process group. Not a detail: `killpg` is
         # the only way to take down a tree, and without it a `kill` reaches the parent alone.
@@ -711,6 +722,9 @@ def install_python_packages(root: Path = REPO_ROOT) -> None:
         return
     log(f"{BUILD_PREFIX} requirements.txt moved — pip install")
     mark_install_owed(PIP_OWED, root)
+    # The session-start step's digest of the last install is now stale; it records a new one with no install.
+    with contextlib.suppress(OSError):
+        (root / ".venv" / ".requirements-digest").unlink()
     started = time.time()
     code, first = _run_build_step(
         [str(root / ".venv" / "bin" / "python"), "-m", "pip", "install", "--quiet",
@@ -829,21 +843,56 @@ def name_page(page: Path, stamp: int) -> None:
         beside.unlink(missing_ok=True)
 
 
+def exchange_folders(one: Path, other: Path) -> None:
+    """Give each of two folders the other's name in one step, so neither name is ever missing.
+
+    macOS `renamex_np`, Linux `renameat2`. Raises OSError, and moves nothing, where the file
+    system cannot do it.
+    """
+    libc = ctypes.CDLL(None, use_errno=True)
+    first, second = os.fsencode(one), os.fsencode(other)
+    if sys.platform == "darwin":
+        failed = libc.renamex_np(first, second, RENAME_EXCHANGE)
+    else:
+        failed = libc.renameat2(AT_FDCWD, first, AT_FDCWD, second, RENAME_EXCHANGE)
+    if failed:
+        number = ctypes.get_errno()
+        raise OSError(number, os.strerror(number), str(one), None, str(other))
+
+
+def restore_previous_app(root: Path = REPO_ROOT) -> None:
+    """Put `app/dist.prev/` back as `app/dist/` where there is no `app/dist/`.
+
+    A supervisor killed between moving the old bundle aside and moving the new one in leaves
+    that tree, and `dist.prev/` is then the only bundle that worked.
+    """
+    dist, prev = root / DIST, root / DIST_PREV
+    if dist.exists() or not (prev / "index.html").is_file():
+        return
+    try:
+        os.replace(prev, dist)
+    except OSError as exc:
+        log(f"{BUILD_PREFIX} could not put the last bundle back: {exc}")
+
+
 def build_app(root: Path = REPO_ROOT) -> bool:
     """Compile the app into `dist/`, atomically. True if `dist/` now holds a current build.
 
-    THE SWAP IS TWO RENAMES AND THAT IS THE WHOLE DESIGN. `vite build` empties its output
+    THE SWAP IS ONE STEP AND THAT IS THE WHOLE DESIGN. `vite build` empties its output
     directory before writing, so building into `dist/` directly would 404 every asset for the
     second the build takes — against a live rig, mid-capture. Building into `dist.next/` and
-    renaming means the old bundle answers every request until the instant the new one is
-    complete, and a request in flight holds an open descriptor through the rename and
-    finishes.
+    then exchanging the two names (`exchange_folders`) means every request finds a whole bundle
+    at `dist/`, the old one or the new one, and a swap that fails leaves the old one there. Not
+    a `dist` that is a link: `server/capture_server.py` `do_app_file` resolves the file and
+    the folder separately, and a link moved between the two would read as outside the app.
 
     A FAILED BUILD CHANGES NOTHING. `dist.next/` is removed and `dist/` is not touched, so the
     last bundle that compiled goes on serving — which is `_restart_for`'s parse pre-check
     applied to the other language, for its reason: auto-build guarantees this sees half-written
     code, and taking the app down for it would be worse than serving yesterday's.
     """
+    # Before anything that can return early: a failed install must still leave an app.
+    restore_previous_app(root)
     if npm_install_owed(root):
         log(f"{BUILD_PREFIX} package-lock.json moved — npm ci")
         mark_install_owed(NPM_OWED, root)
@@ -865,11 +914,12 @@ def build_app(root: Path = REPO_ROOT) -> bool:
 
     stamp = newest_source(root)
     nxt, prev = root / DIST_NEXT, root / DIST_PREV
-    for leftover in (nxt, prev):
-        # A previous build that was killed mid-swap. Removed before rather than after, so a
-        # supervisor that was SIGKILLed does not leave a directory that poisons every later
-        # build with `--outDir` refusing a non-empty target.
-        shutil.rmtree(leftover, ignore_errors=True)
+    # A previous build that was killed. Removed before rather than after, so a supervisor that
+    # was SIGKILLed does not leave a directory that poisons every later build with `--outDir`
+    # refusing a non-empty target. `dist.prev/` goes only while there is an app without it.
+    shutil.rmtree(nxt, ignore_errors=True)
+    if app_built(root):
+        shutil.rmtree(prev, ignore_errors=True)
 
     started = time.monotonic()
     code, first = _run_build_step(
@@ -887,14 +937,16 @@ def build_app(root: Path = REPO_ROOT) -> bool:
         (nxt / BUILD_STAMP).write_text(f"{stamp}\n", "utf-8")
     try:
         if (root / DIST).exists():
-            os.replace(root / DIST, prev)
-        os.replace(nxt, root / DIST)
+            exchange_folders(nxt, root / DIST)
+        else:
+            os.replace(nxt, root / DIST)
     except OSError as exc:
         log(f"{BUILD_PREFIX} could not swap the build in: {exc}")
         write_build_verdict("fail", f"swap failed: {exc}", root)
         return app_built(root)
     finally:
-        shutil.rmtree(prev, ignore_errors=True)
+        # The old bundle after an exchange, the refused new one after a failure.
+        shutil.rmtree(nxt, ignore_errors=True)
     # THE RECEIPT IS WRITTEN ON A SUCCESSFUL BUILD AND NOT AFTER THE INSTALL, because a build
     # that compiled is the only proof the installed tree actually works. It also adopts an
     # existing `node_modules` that predates this file, which is what keeps the first run after
@@ -1160,10 +1212,10 @@ def print_where(root: Path = REPO_ROOT) -> None:
     for name in lan_hostnames():
         print(f"            http://{name}:{ports.capture_port(root)}")
     if not app_built(root):
-        print("  app       NOT BUILT — the API is up; see .serve/supervisor.log")
+        print(f"  app       NOT BUILT — the API is up; see {STATE_DIRNAME}/{SUPERVISOR_LOG}")
     elif app_stale(root):
         print("  app       rebuilding; the previous bundle is being served meanwhile")
-    print(f"  logs      {STATE_DIRNAME}/supervisor.log · {STATE_DIRNAME}/capture.log")
+    print(f"  logs      {STATE_DIRNAME}/{SUPERVISOR_LOG} · {STATE_DIRNAME}/{CAPTURE_LOG}")
     print("  stop      make down")
     if not ports.is_primary_checkout(root):
         # The same sentence `serve()` prints, for the same reason: a worktree's server over a
@@ -1368,6 +1420,8 @@ class Supervisor:
         # After the refusal above, never before it: a refused start leaves a server that answers.
         clear_orphan(self.root)
         install_python_packages(self.root)
+        # With or without the watch: a bundle left set aside is served from the first request.
+        restore_previous_app(self.root)
         if self.watch and not app_built(self.root):
             log("no build to serve — building the app before opening the port")
             build_app(self.root)
@@ -1993,7 +2047,7 @@ def do_up(args: argparse.Namespace) -> int:
     state_dir(REPO_ROOT).mkdir(parents=True, exist_ok=True)
     logfile = state_dir(REPO_ROOT) / SUPERVISOR_LOG
     _rotate(logfile)
-    handle = open(logfile, "a", buffering=1)  # noqa: SIM115 — outlives this function as the detached child's stdout
+    handle = records.open_append(logfile, text=True)  # outlives this function as the detached child's stdout
     argv = [python_executable(), str(Path(__file__).resolve()), "run"]
     if args.no_watch:
         argv.append("--no-watch")

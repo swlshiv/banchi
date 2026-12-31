@@ -71,6 +71,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from difflib import SequenceMatcher
+from pathlib import Path
 from typing import (
     Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
 )
@@ -1966,6 +1967,9 @@ class Catalog:
         self.dropped_rows = dropped_rows
         self.dropped_off_condition = dropped_off_condition
         self.export = export
+        # For a catalog cut from several files (`cli/requeue.py` `catalogs_from`): TCGplayer Id to the file its
+        # row was read from, for each row that did not come from `export.source`.
+        self.read_in: Dict[str, Path] = {}
         self._by_number: Dict[str, List[tcgcsv.Row]] = {}
         self._blank_number_by_name: Dict[str, List[tcgcsv.Row]] = {}
         # D35's last-resort index: every row that HAS a number, keyed by its folded name.

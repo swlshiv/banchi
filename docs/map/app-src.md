@@ -156,7 +156,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D65`, `D76`, `D33`, `D313`, `D145`, `D207`, `D128`, `D180`, `D196`, `D1`, `D3`, `D9`, `D13`, `D16`, `D28`, `D31`, `D32`, `D39`, `D54`, `D56`, `D86`, `D73`, `D210`
 - `app/src/RunRescue.css` — The rescue sheet's own layout, `LiveReconcile.css`'s shape — width, padding, the thumb floor on a coarse pointer (D117).
   - Decisions: `D145`, `D210`, `D275`, `D117`
-- `app/src/RunRescue.tsx` — D145's repair, offered from `RunPanel.tsx`'s own header ONLY where `detail.box_former` is true — a run over a drawer D20 has since handed to another box.
+- `app/src/RunRescue.tsx` — D145's repair, offered from `RunPanel.tsx`'s own header ONLY where `detail.box_former` is true and `detail.followed` is not: its drawer is gone, and its cards are not found by photograph.
   - Decisions: `D145`, `D210`, `D313`, `D275`, `D20`, `D33`, `D36`
 - `app/src/Runs.css` — Its page chrome, to docs/DESIGN.md's numbers literally: `16px` on all four sides, a `20px` display title sharing its line with the scope and the controls, a one-line lede, and the box strip as the first real content inside `150px` of the top.
   - Decisions: `D291`, `D117`, `D105`, `D218`, `D313`, `D5`, `D33`, `D38`, `D39`, `D100`, `D103`, `D104`, `D180`
@@ -250,7 +250,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D5`, `D13`
 - `app/src/kit.css` — Every primitive's look, one `bn-` prefix, loaded after base.css and before any screen sheet — so a screen may refine a button and never has to redraw one.
   - Decisions: `D197`, `D195`, `D218`, `D221`, `D272`, `D5`, `D117`, `D288`, `D313`, `D300`, `D50`, `D41`, `D269`, `D125`, `D309`, `D13`, `D26`, `D32`, `D94`, `D193`, `D29`
-- `app/src/kit/Icon.tsx` — One icon set, `74` paths on a `24`-unit grid at `1.75` stroke with round joins, drawn in the Lucide idiom so the whole product speaks one line weight.
+- `app/src/kit/Icon.tsx` — One icon set, `89` paths on a `24`-unit grid at `1.75` stroke with round joins, drawn in the Lucide idiom so the whole product speaks one line weight.
   - Decisions: `D5`, `D13`, `D94`
 - `app/src/kit/Lockup.tsx` — The lockup — 番地 over BANCHI inside the mark's own brackets, drawn entirely from lockupGeometry.ts.
   - Decisions: `D102`

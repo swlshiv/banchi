@@ -81,7 +81,8 @@ import tempfile
 import time
 from pathlib import Path
 
-import launchagent  # scripts/launchagent.py, the shared installer
+import launchagent  # scripts/launchagent.py, the shared installer; it puts the repo root on the path
+from store import records
 
 HERE = Path(__file__).resolve()
 ROOT = HERE.parent.parent
@@ -109,7 +110,7 @@ SQLITE_LOCK_LEN = 512
 
 
 def last_run_file():
-    return launchagent.machine_dir() / "backup-last-run"
+    return launchagent.machine_dir() / records.BACKUP_LAST_RUN
 
 
 def sidecar_file():
@@ -415,9 +416,12 @@ def run():
         verdict, ok = "failed %s: %s" % (type(exc).__name__, " ".join(str(exc).split())), 1
         if problems:
             verdict += "; " + "; ".join(problems)
-    line = "%s %s" % (time.strftime("%Y-%m-%dT%H:%M:%S"), verdict)
+    line = records.clean("%s %s" % (time.strftime("%Y-%m-%dT%H:%M:%S"), verdict))
     if not linked():
-        last_run_file().write_text(line + "\n")
+        try:
+            last_run_file().write_text(line + "\n")
+        except OSError as exc:  # a log line never changes the run's own result
+            records.say_unwritten(last_run_file(), exc)
         if not ok:
             sidecar_file().write_text(json.dumps(counts) + "\n")  # a good run only: the next night compares to it
     print(line)

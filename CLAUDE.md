@@ -32,6 +32,7 @@ name. Fixtures are never modified.
 `make help` lists every target. `make help ARGS=<target>` prints that target's whole Makefile comment: its flags, what it
 writes, what it costs. `make explain` lists what `make check` runs, and `ARGS=<target>` says what one row is worth.
 `./banchi <command> --help` does the same for the CLI. `make map ARGS=<file|area|folder/|--stale>` reads `docs/map/`.
+What happened, and when (lag, error, a press): `python3 scripts/what-happened.py <date>`. Read no log by hand.
 `make map-check` holds `docs/map/`, the plain-English map of the code, in step with the code (config in `map.config.json`).
 `gh workflow run try.yml --ref tmp-run-<name> -f specs='tests/orders.spec.ts' -f grep='...'` runs one suite on GitHub.
 The top of `.github/workflows/try.yml` gives the commands and the other inputs. The branch is a throwaway with a commit of its own, so a red
@@ -168,6 +169,7 @@ whole repo:
   changes inside `WalkView` are in scope." **NOT MECHANIZED:** a machine cannot tell a fence around
   behavior from one around files.
 - **Show the screen before you say it looks right** (shared rule `verification-screens-verdict`). Banchi's sizes: 1440 and 820, all four themes.
+  `make shoot` runs the shared `shoot` on this checkout's own port.
 
 ## Map
 

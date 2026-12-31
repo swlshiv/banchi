@@ -20,6 +20,7 @@ WHAT THIS PROVES, on the plan the browser matrix reads (`plan_shards`, `shard`, 
   declares. Every other spec runs once, whole. With no `checks.yml` there is no shard count, so nothing is cut.
 - `draft-shards` picks the specs a diff adds or changes, writes them to GITHUB_OUTPUT, and exits 1 with no
   `shards=` line when git cannot make the diff.
+- `file_imports` reads an import that follows a `/*` held by a `//` comment, a string or a template literal.
 
 WHY THIS IS A FILE OF ITS OWN. The in-file `selftest` of `browser-scope.py` (a 70 s run) holds the older plan
 cases, and a test-author cannot edit that product file. This file loads the script beside it, so a checkout
@@ -475,6 +476,40 @@ def draft_command() -> None:
             os.environ.update(saved_env)
 
 
+#: `(what holds the opener, file name, source)`. Every source imports `./kept` and ends in a `*/` that
+#: a wrongly opened block would run to.
+_OPENERS = (
+    ("a `//` comment holding `/*`", "line.ts",
+     "// covers scripts/*.mjs\nimport './kept'\n/* end */\n"),
+    ("a string holding `/*`", "string.ts",
+     "const glob = 'app/*'\nimport './kept'\n/* end */\n"),
+    ("a multi-line template literal holding `/*`", "template.ts",
+     "const help = `\n  // run scripts/*\n`\nimport './kept'\n/* end */\n"),
+    ("a `//` comment holding `/*` after a lone quote in JSX text", "quote.tsx",
+     "export const A = () => <p>Don't</p>\n// covers scripts/*.mjs\nimport './kept'\n/* end */\n"),
+)
+
+
+def import_scan() -> None:
+    print("\nan import is read past a comment opener, and never out of a comment")
+    with run_folder() as folder:
+        root = Path(folder).resolve()
+        for name in ("kept.ts", "dead.ts"):
+            (root / name).write_text("", encoding="utf-8")
+        real_root, bs.ROOT = bs.ROOT, root
+        try:
+            for what, name, source in _OPENERS:
+                (root / name).write_text(source, encoding="utf-8")
+                got = bs.file_imports(name)
+                ok(got == ["kept.ts"], f"{what}: the import after it is read (got {got})")
+            (root / "commented.ts").write_text(
+                "// import './dead'\n/*\nimport './dead'\n*/\nimport './kept'\n", encoding="utf-8")
+            got = bs.file_imports("commented.ts")
+            ok(got == ["kept.ts"], f"control: an import inside either comment kind is not read (got {got})")
+        finally:
+            bs.ROOT = real_root
+
+
 def main() -> int:
     times, specs = bs.load_spec_times(), bs.all_specs()
     print("browser-scope shard plan self-test\n" + "=" * 72)
@@ -487,6 +522,7 @@ def main() -> int:
     draft_parts(times, specs)
     draft_shard_count()
     draft_command()
+    import_scan()
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failed")

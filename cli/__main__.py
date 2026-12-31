@@ -45,6 +45,7 @@ from cli import (  # noqa: E402
 from identify import images  # noqa: E402
 from pipeline import pricing, reprice as reprice_rules, routing, variant  # noqa: E402
 from store import files as store_files  # noqa: E402
+from store import records  # noqa: E402
 
 
 def _say(message: str = "") -> None:
@@ -516,6 +517,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="report what WOULD queue and write nothing. Free and side-effect-free: no "
         "queues, no inventory/prices.json change, no report, no manifest.",
     )
+    joined.add_argument("--json", action="store_true", help="with --dry-run, also print the counts as one line of JSON")
 
     # ----------------------------------------------------------------------------- emit
     emit = sub.add_parser("emit", help="write the import CSVs. Free, re-runnable.")
@@ -652,7 +654,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="FILE.CSV",
         help="an export to resolve against; repeat for several. Defaults to the ones the "
-        "joined runs recorded, newest per game.",
+        "joined runs recorded, each card read from the newest that holds it.",
     )
     refreshing.add_argument(
         "--write",
@@ -945,4 +947,8 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    # THE TWO READERS THAT OUTLIVE THE SERVER write their own logs, so each gives its own lines a time.
+    # Typed at a terminal, `match prepare` prints as before.
+    if sys.argv[1:3] in (["match", "--sweep-worker"], ["match", "prepare"]) and not sys.stdout.isatty():
+        records.stamp_output()
     sys.exit(main())

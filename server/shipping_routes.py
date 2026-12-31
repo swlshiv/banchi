@@ -224,6 +224,9 @@ class _Batch:
     `stamps` IS THE TALLY AND NOT THE STRINGS. What each parcel carries is on the parcel and
     what each row carries is in `rows`; this is the four counts the screen draws, and `None`
     until the stamps route has run against this batch.
+
+    `over_limit` IS THE ORDERS THE LAST PRESS LEFT EMPTY FOR NEEDING MORE LOCATIONS THAN A
+    LABEL HOLDS, in any lane, by number. Without it an empty corner reads as a card nobody found.
     """
 
     name: str
@@ -239,6 +242,7 @@ class _Batch:
     stamps: Optional[Dict[str, int]] = None
     envelope: Tuple[shipping.Shipment, ...] = field(default=())
     ship_to_saved: Optional[Dict[str, int]] = None
+    over_limit: Tuple[str, ...] = field(default=())
 
 
 # A `ThreadingHTTPServer` serves each request on its own thread, so every read and write of
@@ -457,6 +461,8 @@ def _payload(key: str, batch: _Batch) -> Dict[str, Any]:
         # second says it was asked and had nothing to say. The screen draws two different
         # sentences off exactly this distinction.
         "stamps": dict(batch.stamps) if batch.stamps is not None else None,
+        # Order numbers left without a location for needing more than a label holds.
+        "over_limit": list(batch.over_limit),
         # `{named, unchanged, unknown}`: what the read wrote onto the ledger's orders, or `None`
         # where nothing was asked to write. Kept through the stamps press so it does not blink out.
         "ship_to_saved": dict(batch.ship_to_saved) if batch.ship_to_saved is not None else None,
@@ -650,15 +656,19 @@ def do_shipping_stamps(
     canceled = canceled_numbers() if canceled_numbers is not None else frozenset()
 
     stamps_for: Dict[str, Tuple[str, ...]] = {}
+    over_limit: List[str] = []
     for number, labels in found.items():
         kept = tuple(str(label).strip() for label in labels if str(label).strip())
+        # Nobody is sent to pull a card nobody bought, in any lane.
+        if order_store.fold_number(number) in canceled:
+            kept = ()
         # OVER THE LIMIT IS EMPTY AND IS NEVER A SLICE — see the docstring. Under it, a
         # `Parcel` built with these cannot raise `MalformedParcel`, which is the format's
         # own guard and stays where it is.
-        stamps_for[str(number)] = () if len(kept) > pirateship.STAMP_LIMIT else kept
-        # Nobody is sent to pull a card nobody bought, in any lane.
-        if order_store.fold_number(number) in canceled:
-            stamps_for[str(number)] = ()
+        if len(kept) > pirateship.STAMP_LIMIT:
+            over_limit.append(str(number))
+            kept = ()
+        stamps_for[str(number)] = kept
 
     parcels = tuple(
         replace(parcel, stamps=stamps_for.get(str(parcel.order_id), ()))
@@ -690,7 +700,15 @@ def do_shipping_stamps(
         "unstamped": sum(1 for parcel in parcels if not parcel.stamps),
     }
 
-    updated = replace(held, rows=rows, parcel_count=len(parcels), blob=blob, filed=parcels, stamps=tally)
+    updated = replace(
+        held,
+        rows=rows,
+        parcel_count=len(parcels),
+        blob=blob,
+        filed=parcels,
+        stamps=tally,
+        over_limit=tuple(sorted(over_limit)),
+    )
     # IDEMPOTENT BECAUSE EVERY PARCEL'S `stamps` IS SET AND NEVER ADDED TO — `()` above where
     # the order earned none, so a second press re-asks the ledger rather than compounding
     # what the first wrote. The held set is left unstamped besides, so what a later press
