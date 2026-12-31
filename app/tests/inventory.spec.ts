@@ -3110,9 +3110,14 @@ test('the toast Undo waits behind a held sale the same way: the receipt reads qu
   await expect(receipt, 'a queued press is taken, so the disabled attribute stays off (the kit marks it aria-disabled)').not.toHaveAttribute('disabled')
   expect(undos(), 'no reversal goes out while the sale ahead of it is still out').toEqual([])
 
+  await page.keyboard.press('u')
+  await expect(page.getByText(/already waiting/i).first(), 'U while an Undo waits is refused with no words').toBeVisible()
+
   held.release()
   await expect.poll(() => undos().length, 'the queued toast Undo sends its reversal once the sale ahead has saved').toBe(1)
   expect(undos()[0]?.path, 'the reversal is of Card 1, the receipt the toast carries').toBe('/inventory/2/1/sold')
+  await expect(page.locator('[data-busy="queued"]')).toHaveCount(0)
+  expect(undos().length, 'the refused U sends nothing').toBe(1)
 })
 
 test('control: a U pressed while the reversal is out sends nothing, and the next write goes out alone', async ({ page }) => {
@@ -4620,6 +4625,22 @@ test('the list draws no tick, and Claims states the whole box on its own button'
   await expect(claims.locator('.bn-set-op-label')).toHaveText('Claims')
   await expect(claims.locator('.bn-set-op-detail')).toHaveText('7 cards')
   await expect(claims).toHaveAttribute('aria-label', 'Claims, 7 cards')
+})
+
+/* `data-typed` marks a value the owner typed, so the casing sweep skips it. The fallback for a box with no name is the
+ * screen's own words. */
+test('the Claims sheet of a box with no name does not mark its own words as typed', async ({ page }) => {
+  const unnamed = { boxes: BOXES.boxes.map((box) => (box.box === 2 ? { ...box, name: null } : box)) }
+  await open(page, unnamed as unknown as typeof BOXES)
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  const sheet = page.locator('.boxops-sheet')
+  await expect(sheet.getByText(/All \d+ Cards?/).first(), 'scope: the claim editor names the whole box').toBeVisible()
+  await expect(sheet.getByText(/Untitled/).first(), 'scope: the box has no name').toBeVisible()
+  await expect(
+    sheet.locator('[data-typed]').filter({ hasText: /^Untitled$/ }),
+    'the screen’s own word is marked as a typed value',
+  ).toHaveCount(0)
 })
 
 test('the card picker in the Claims sheet starts whole, narrows by card and by section, and refuses none', async ({
@@ -14338,6 +14359,26 @@ test('a box claim the server fails with a 5xx is followed by a store re-read', a
   await expectReadAfter(wire, (entry) => entry.method === 'PUT', 'the 5xx box claim')
 })
 
+/* A 5xx may come after the store wrote, so the toast says the undo is not confirmed and never just to try again. */
+test('an Undo of a sale that gets no answer says the store did not confirm it, not the server’s "Try again"', async ({ page }) => {
+  const { store, sell } = sellableStore()
+  const lost = { status: 500, body: { error: { code: 'server_error', message: 'The server hit a problem. Try again.' } } }
+  await open(page, BOXES, store, () => PRICING, movesOnSale((undo, key) => (undo ? undefined : sell(key)), (box, index, undo) =>
+    undo ? lost : SALE(box, index, undo),
+  ))
+
+  const saleReread = page.waitForResponse(/\/inventory\/\d+(\?|$)/)
+  await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
+  await saleReread
+  await copyRow(page, CARD_1).locator('.card-locations-undo').click()
+
+  const told = page.locator('.bn-toast').filter({ hasText: /The server hit a problem|did not confirm the undo/ })
+  await expect(told, 'scope: the failed Undo is told').toHaveCount(1)
+  await expect(told, 'the toast does not say that the undo is unconfirmed').toContainText('The store did not confirm the undo')
+  /* `innerText` leaves out what a closed fold holds, where the server's own words may stand. */
+  expect(await told.innerText(), 'he is told to retry an undo that may be done').not.toMatch(/try again/i)
+})
+
 test('an undo the server fails with a 5xx from the card\'s own menu is followed by a store re-read', async ({ page }) => {
   /* THE CARD'S OWN MENU, the undo the walk offers on a sold copy. `CardOps` reads again only after an undo that landed, so a
      5xx leaves the walk drawing a sold copy as sold. */
@@ -15111,6 +15152,32 @@ test('a box whose last live match departs keeps the walk, rather than handing it
      of the pool, and the walk is handed to box 7 — a whole screen changing under the press. */
   await expect(page.locator('.browse-boxcell[aria-current="true"]')).toHaveAttribute('aria-label', /^ME01 commons/)
 })
+
+/* A sale with no answer may or may not have committed. The staleness sentence counts copies that left, so it follows
+ * what the next read says, never the hold on the row alone. */
+for (const left of [false, true] as const) {
+  test(`a sale with no answer ${left ? 'whose copy left counts' : 'whose copy stayed does not count'} as a stale copy`, async ({ page }) => {
+    const { store, depart } = stackedStore()
+    const lost = () => ({ status: 500, body: { error: { code: 'server_error', message: 'The server hit a problem.' } } })
+    await open(
+      page,
+      STACKED_BOXES,
+      store,
+      () => PRICING,
+      movesOnSale(() => (left ? depart('7/38') : undefined), lost),
+      { route: '/#/inventory?box=2', hideSold: true },
+    )
+    await searchStacked(page)
+
+    const reread = page.waitForResponse(/\/inventory\/\d+(\?|$)/)
+    await copyRow(page, 'Box 7, Section 1, Card 38').getByRole('button', { name: /^Mark Sold/ }).click()
+    await expect(page.locator('.bn-toast', { hasText: 'did not confirm the sale' }), 'scope: the sale got no answer').toBeVisible()
+    await reread
+    const stale = page.locator('.browse-hero-rerank[aria-label*="stale"]')
+    if (left) await expect(stale, 'control: a copy that left is counted').toHaveAttribute('aria-label', /Order is 1 copy stale/)
+    else await expect(stale, 'a copy that never left is counted as stale').toHaveCount(0)
+  })
+}
 
 test('undoing the sale takes the staleness back with it', async ({ page }) => {
   const { store, depart } = stackedStore()
