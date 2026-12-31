@@ -511,6 +511,22 @@ def check_correction_take_off(checks: Checks) -> None:
             "TCGplayer already lists few enough: the answer says so and nothing is sent",
         )
 
+    # Open orders hold more copies than stay, so what stays is below zero while nothing is live.
+    with listed("open orders hold more than stay, none live", live=0) as portal:
+        _open_order(ARTICUNO_SKU, 3, "O-SHORT")
+        answer = press()
+        checks.equal(
+            (answer.get("refused"), (answer.get("take_off") or {}).get("state"), _portal_rows(portal)),
+            (None, "matches", {}),
+            "0 live with more open orders than copies left: the listing matches and nothing is sent",
+        )
+        refused = _refusal_text(correct)
+        checks.equal(
+            (refused, Store().read().inventory.cards[master.position_key(3, 1)].sku),
+            (None, DUNSPARCE_SKU),
+            "and the correction then goes through",
+        )
+
     # The store's `live` still asks for a take-off and the live read cannot count the listing:
     # `matches` here would send the person back to the same refusal and the same button.
     with listed("no row in the live read") as portal:
