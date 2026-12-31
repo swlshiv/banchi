@@ -569,7 +569,7 @@ def _calendar_day(ok) -> None:
     ok(not real, "calendar day: the real tree makes no day from a UTC or zone-less clock", str(real))
 
 
-# Source that writes a log of its own, one shape per folder the row reads, and what its file does.
+# Source that writes a log of its own, one shape a file, and what its file does.
 _LOG_OPENED_WRONG = {
     "server/append.py": ("an append-mode open", 'def f(d):\n    return open(d / "new.log", "a")\n'),
     "store/printed.py": ("a print into a `.out` file", 'def f(x):\n    print(x, file=open("y.out", "w"))\n'),
@@ -580,6 +580,8 @@ _LOG_OPENED_WRONG = {
         "an append after a lone quote and comment openers inside a string",
         '# don\'t\ndef f(path):\n    note = "# not a comment /* //"; return note, open(path, "a")\n'),
     "scripts/price-refresh-daily.py": ("a job's own `.log` name", 'def f(d):\n    return d / "price.log"\n'),
+    "scripts/new-job.py": ("an append-mode open in a script nothing names", 'def f(path):\n    return open(path, "a")\n'),
+    "codes/tally.py": ("an append-mode open beside the product's folders", 'def f(path):\n    return open(path, "a")\n'),
 }
 _LOG_OPENED_RIGHT = {
     "server/comment.py": (
@@ -589,44 +591,64 @@ _LOG_OPENED_RIGHT = {
     "pipeline/other.py": (
         "an open that does not append",
         'def f(p, d):\n    open(p, "w")\n    open(p, "rb")\n    return open(p), d / "a.json", d / "a.logs"\n'),
+    "harness/own.py": ("a test's own log under `harness/`", 'def f(d):\n    return open(d / "t.log", "a")\n'),
+    "scripts/own-selftest.py": ("a selftest's own log", 'def f(d):\n    return open(d / "t.log", "a")\n'),
 }
 
 
 def _one_log_list(ok) -> None:
     """A log is named in `store/records.py` or nowhere. The row is found by what it says, not by its name."""
+    from . import code_invariants
     from .rows import ROWS
 
     print("\none log list: a Python file that writes a log of its own fails, and names store/records.py")
     rows = [each for each in ROWS if each.check.__module__.endswith("code_invariants")]
-    files = {**_LOG_OPENED_WRONG, **_LOG_OPENED_RIGHT}
-    found = []  # (row, finding)
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp).resolve()
-        for name, (_what, body) in files.items():
-            (root / name).parent.mkdir(parents=True, exist_ok=True)
-            (root / name).write_text(body, encoding="utf-8")
-        saved = module_globals()["ROOT"]
-        records = saved / "store" / "records.py"
-        if records.is_file():
-            (root / "store" / "records.py").write_text(records.read_text("utf-8"), encoding="utf-8")
-        try:
-            module_globals()["ROOT"] = root
-            for row in rows:
-                report = Report()
-                try:
-                    row.check(report)
-                except Exception:  # noqa: BLE001, S112 -- another row, reading files this tree does not hold
-                    continue
-                found += [(row, finding) for each in report.checks for finding in each.findings
-                          if "records" in finding.message]
-        finally:
-            module_globals()["ROOT"] = saved
+
+    def judged(files: dict) -> list:
+        """`(row, finding)` over a throwaway tree of `files` and the real list of records."""
+        found = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name, body in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(body, encoding="utf-8")
+            saved = module_globals()["ROOT"]
+            records = saved / "store" / "records.py"
+            if records.is_file():
+                (root / "store").mkdir(exist_ok=True)
+                (root / "store" / "records.py").write_text(records.read_text("utf-8"), encoding="utf-8")
+            try:
+                module_globals()["ROOT"] = root
+                for row in rows:
+                    report = Report()
+                    try:
+                        row.check(report)
+                    except Exception:  # noqa: BLE001, S112 -- another row, reading files this tree does not hold
+                        continue
+                    found += [(row, finding) for each in report.checks for finding in each.findings
+                              if "records" in finding.message]
+            finally:
+                module_globals()["ROOT"] = saved
+        return found
+
+    found = judged({name: body for name, (_what, body) in {**_LOG_OPENED_WRONG, **_LOG_OPENED_RIGHT}.items()})
     for name, (what, _body) in _LOG_OPENED_WRONG.items():
         ok(any(finding.where.startswith(name + ":") for _row, finding in found),
            f"one log list: {what} fails in {name}, and the finding names records")
     for name, (what, _body) in _LOG_OPENED_RIGHT.items():
         ok(not any(finding.where.startswith(name + ":") for _row, finding in found),
            f"one log list: {what} passes", str([finding for _row, finding in found]))
+
+    listed = judged({"scripts/demo-hold.py": 'def main(p):\n    return open(p, "a")\n\n\ndef other(p):\n    return open(p, "a")\n'})
+    lines = sorted(finding.where for _row, finding in listed if finding.where.startswith("scripts/demo-hold.py:"))
+    ok(lines == ["scripts/demo-hold.py:6"],
+       "one log list: a write the list names passes, and another function of the same file fails", str(lines))
+
+    allowed = getattr(code_invariants, "LOG_WRITES_ALLOWED", {})
+    bare = judged({name: "X = 1\n" for name, _func in allowed})
+    kept = [(name, func) for name, func in allowed
+            if not any(finding.where == name and f"`{func}`" in finding.message for _row, finding in bare)]
+    ok(bool(allowed) and not kept, "one log list: an entry of the write list that matches nothing fails", str(kept))
 
     flagged = {row for row, finding in found if finding.where.split(":")[0] in _LOG_OPENED_WRONG}
     ok(bool(flagged) and all(row.tier == 1 for row in flagged),
