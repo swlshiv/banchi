@@ -459,6 +459,52 @@ def _live_hang_line_cases(ok) -> None:
        f"another line in: {wrong}")
 
 
+def _proven_run_cases(ok) -> None:
+    """A full run by hand is not paid twice. `scope` asks the shared action `full-run-once`, whose rules and cases live
+    in claude-settings, so banchi keeps no script of its own for the answer. The action judges the jobs whose job-level
+    `if:` ends in the `pr_full` clause, and the `all jobs passed` row holds each heavy job to that form."""
+    live = registry_scopes.CHECK_WORKFLOW.read_text(encoding="utf-8")
+
+    def keys(text: str, indent: int) -> Dict[str, str]:
+        found = re.findall(rf"(?m)^ {{{indent}}}([\w-]+):(.*)$", text)
+        return {key: registry_scopes._yaml_value(value) for key, value in found}
+
+    declared = re.search(r"(?m)^      again:\n((?:        .*\n)+)", live)
+    again = keys(declared.group(1) if declared else "", 8)
+    ok((again.get("type"), again.get("default")) == ("boolean", "false") and bool(again.get("description")),
+       "a run by hand has a boolean input `again`, off by default, with a description", str(again or "no input `again`"))
+
+    scope = "\n".join(line for line in _job_block(live, "scope").split("\n") if not line.lstrip().startswith("#"))
+    steps = ["        " + chunk for chunk in re.split(r"(?m)^      - ", scope)[1:]]
+    asking = next((step for step in steps if keys(step, 8).get("id") == "proven"), "")
+    step, given = keys(asking, 8), keys(asking, 10)
+    step.pop("name", None)
+    ok(step == {"id": "proven", "uses": "swlshiv/claude-settings/actions/full-run-once@stable", "with": ""}
+       and given == {"again": "${{ inputs.again || inputs.long_sitting }}"},
+       "the step `proven` of `scope` asks the shared action `full-run-once` at `stable`, and gives it `again`",
+       asking or "no step with `id: proven`")
+    checkouts = [value for value in (keys(one, 8).get("uses", "") for one in steps) if "actions/checkout@" in value]
+    ok(bool(steps) and not checkouts, "`scope` has no checkout step of its own: the action checks out the history",
+       str(checkouts or "no step in `scope`"))
+    job = keys(scope, 6)
+    ok((job.get("contents"), job.get("actions")) == ("read", "read"),
+       "`scope` may read the code and the runs, or the action's answer is always to run in full",
+       f"contents: {job.get('contents')}, actions: {job.get('actions')}")
+    # The whole value: another operator or word turns an unasked or unproven run into a skip of the heavy jobs.
+    wanted = "${{ steps.proven.outputs.skip == 'true' && 'false' || steps.stage.outputs.pr_full }}"
+    ok(job.get("pr_full") == wanted,
+       "scope's `pr_full` is false only when the answer is `skip=true`, and the stage's own answer otherwise",
+       job.get("pr_full", "no `pr_full` output"))
+
+    own = "full-run-proof"
+    left = [f"{name} exists" for name in (f"scripts/{own}.py", f"scripts/{own}-selftest.py") if (ROOT / name).exists()]
+    left += [f"{name} names it" for name in (
+        "Makefile", ".github/workflows/checks.yml", "scripts/checks.py", "docs/TESTS.md", "docs/map/scripts.md",
+        "docs/decisions/D136-suite-sharded-never-widened.md") if own in (ROOT / name).read_text(encoding="utf-8")]
+    ok(not left, "banchi keeps no proof script of its own beside the shared action, and no line that names one",
+       ", ".join(left))
+
+
 def _audit_recipe_cases(ok) -> None:
     """The `make docs-audit` recipe, which a required CI step runs, run for real. A stand-in
     `scripts/docs-audit.py` ends the way the case names, or is absent (127). Only 0 (clean) and 2
@@ -738,6 +784,7 @@ def run(ok) -> None:
     _try_stays_off_the_lane_head_cases(ok)
     _try_shard_cases(ok)
     _live_hang_line_cases(ok)
+    _proven_run_cases(ok)
     _audit_recipe_cases(ok)
     _draft_workflow_cases(ok)
     try:
