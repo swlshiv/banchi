@@ -550,7 +550,7 @@ export function createDealer({
           onMark?.('save-answered', ticket.card)
           return v
         } catch (e) {
-          if (neverSaves(e)) void stop(SAID_DROPPED, 'dropped')
+          if (neverSaves(e)) void stop(SAID_DROPPED, 'not-saved')
           else void stop(SAID_NOT_SAVED, 'not-saved')
           throw e
         } finally {
