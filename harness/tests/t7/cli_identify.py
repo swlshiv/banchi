@@ -47,6 +47,7 @@ from store.skus import SkuRow
 from server import capture_server, pipeline_routes, ports, send_routes
 from store import cache as cache_mod
 from store import db, files, master, photos, queues, submissions
+from store import orders as order_store
 from store import rows as store_rows
 from store.session import Store
 from harness.tests.home import central_clock
@@ -2151,7 +2152,7 @@ def _spare_copies_cover_live(checks: Checks) -> None:
         with isolated_home() as home:
             refuses(box, shelf(home, box, copies, stamp, pushed=copies, live=live), take_down, why)
 
-    # A HAND MARK LOWERS NOTHING that may be live (D100, D115): the copy marked sold may have sold away
+    # A HAND MARK LOWERS NOTHING that may be live (D100): the copy marked sold may have sold away
     # from TCGplayer. A fresh read of 3 then lets the correction through.
     def sold_one(home, box: int) -> str:
         shelf(home, box, 5, pushed=4, live=4)
@@ -2169,6 +2170,15 @@ def _spare_copies_cover_live(checks: Checks) -> None:
                 (new_sku, (4, 0, live)),
                 f"{label}: the unsent card moves and no sent copy is given up",
             )
+
+    def pull_second(box: int, number: str) -> None:
+        with Store().write() as snapshot:
+            # A pull refuses a copy with no stored identity, and the fixture's cards carry none.
+            snapshot.inventory.cards[master.position_key(box, 2)].capture_id = f"cap-pulled-{box}"
+        capture_server.do_order_pull({
+            "source": "TCGplayer", "number": number, "sku": old_sku,
+            "targets": [{"box": box, "index": 2, "cid": cid_at(box, 2)}],
+        })
 
     with isolated_home() as home:
         key = sold_one(home, 30)
@@ -2191,13 +2201,7 @@ def _spare_copies_cover_live(checks: Checks) -> None:
     with isolated_home() as home:
         shelf(home, 37, 5, pushed=4, live=4)
         _open_order(old_sku, 1, "O-PULLED")
-        with Store().write() as snapshot:
-            # A pull refuses a copy with no stored identity, and the fixture's cards carry none.
-            snapshot.inventory.cards[master.position_key(37, 2)].capture_id = "cap-pulled"
-        capture_server.do_order_pull({
-            "source": "TCGplayer", "number": "O-PULLED", "sku": old_sku,
-            "targets": [{"box": 37, "index": 2, "cid": cid_at(37, 2)}],
-        })
+        pull_second(37, "O-PULLED")
         moved(37, 4, "4 live, 1 ordered and pulled since the reading: the sale counts once")
 
     # A read that leaves the figure as it was moves no `live_as_of`, and is still the latest reading.
@@ -2233,6 +2237,55 @@ def _spare_copies_cover_live(checks: Checks) -> None:
             "1 sold and 1 newly ordered since the reading: the correction waits on one copy, not two",
             f"code: {code}, said: {said!r}",
         )
+
+    # THE SALE COUNTS ONCE where the order's line was then answered by hand and a marked card stands for it.
+    def filled(number: str) -> None:
+        capture_server.do_order_fill(
+            {"source": "TCGplayer", "number": number, "sku": old_sku, "count": 1, "reason": "sold_separately"}
+        )
+
+    def stood_down(number: str) -> None:
+        capture_server.do_order_close(
+            {"orders": [{"source": "TCGplayer", "number": number}], "reason": order_store.CLOSE_SHIPPED_ELSEWHERE}
+        )
+
+    for box, answer, how in ((38, filled, "filled by hand as sold separately"), (39, stood_down, "stood down as shipped elsewhere")):
+        with isolated_home() as home:
+            sold_one(home, box)
+            _open_order(old_sku, 1, "O-HAND")
+            answer("O-HAND")
+            checks.equal(
+                Store().read().ledger.open_quantity(old_sku), 0, f"scope: the line {how} owes nothing"
+            )
+            moved(box, 4, f"card marked sold, order line {how}: the sale counts once, 3 stay for 3 live")
+
+    # With no marked card the hand fill takes nothing off: the card still reads as on the shelf.
+    with isolated_home() as home:
+        key = shelf(home, 40, 4, pushed=4, live=4)
+        _open_order(old_sku, 1, "O-HAND")
+        filled("O-HAND")
+        refuses(40, key, 1, "4 live, a line filled by hand with no card marked: the fill lowers nothing")
+        _code, said = _refusal_text(lambda: act(40, sku=new_sku)) or ("", "")
+        checks.ok(
+            "Bring this card back" not in said,
+            "with no order still open, the refusal does not send the person to a marked card",
+            f"said: {said!r}",
+        )
+
+    # A marked card beside an order still open: nothing says whose card it was, so the refusal names the way out.
+    with isolated_home() as home:
+        sold_one(home, 41)
+        _open_order(old_sku, 1, "O-STILL-OPEN")
+        code, said = _refusal_text(lambda: correct_new(41)) or ("", "")
+        checks.equal(code, "old_sku_still_live", "card marked sold, order line left open: the correction waits")
+        checks.ok(
+            "Bring this card back" in said,
+            "and the refusal says to bring the marked card back and pull it for the order",
+            f"said: {said!r}",
+        )
+        capture_server.do_mark_sold(41, 2, {"undo": True, "cid": cid_at(41, 2)})
+        pull_second(41, "O-STILL-OPEN")
+        moved(41, 4, "that way out lets the correction through: the pulled card counts once")
 
     with isolated_home() as home:
         shelf(home, 32, 5, pushed=4, live=4)
