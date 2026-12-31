@@ -1511,7 +1511,11 @@ function fillLabel(reason: OrderFillReason, owed: number): string {
 }
 
 /** The label of a stand-down press that names a count of orders ("Stand Down 2 Orders"). */
-const standDownLabel = (n: number, noun: 'Order' | 'Shipped Order'): string => `Stand Down ${countOf(n, noun)}`
+const standDownLabel = (n: number, noun: 'Order' | 'Shipped Order' | 'Shipped or Completed Order'): string => `Stand Down ${countOf(n, noun)}`
+
+/** The noun for a set of orders that TCGplayer calls gone (`isGoneAtFeed`): "completed" is said where one is counted. */
+const goneNoun = (rows: readonly OrderRow[]): 'Shipped Order' | 'Shipped or Completed Order' =>
+  rows.every((row) => isShipped(row.status)) ? 'Shipped Order' : 'Shipped or Completed Order'
 
 /** A pull is recorded: it becomes the newest standing pull, taking the rank from the one before it. */
 function notePull(note: PullNote): void {
@@ -2829,7 +2833,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     void (async () => {
       setBusy('close')
       setFailure(null)
-      const label = standDownLabel(rows.length, 'Shipped Order')
+      const noun = goneNoun(rows)
+      const label = standDownLabel(rows.length, noun)
       const names = lineNames(rows, rawCards)
       try {
         const aim = rows.map((row) => ({ source: row.source, number: row.number }))
@@ -2869,7 +2874,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const refusal = describeFailure(err)
         if (refusal.code === ORDER_GONE && goneOrder(rows, refusal.message) === undefined) await reread()
         if (!live.current) return
-        const trouble = listFailure(err, () => unconfirmedStandDown(countOf(rows.length, 'shipped order'), label), rows)
+        const trouble = listFailure(err, () => unconfirmedStandDown(countOf(rows.length, noun.toLowerCase()), label), rows)
         setFailure({ ...trouble, from: 'add', panel: 'backlog', press: trouble.code === ORDER_GONE ? 'Fetch or paste' : label })
       } finally {
         if (live.current) setBusy(null)
@@ -3396,7 +3401,7 @@ export function Orders() {
  *
  *  A SHIPPED ORDER STAYS OPEN until it is stood down or completed (D63), and this is the one
  *  press that takes every open shipped order, one with a copy marked sold too, and an order under
- *  a completed word the store does not close by itself. The old-orders panel below skips a
+ *  a completed word the store does not close by itself, none refunded or canceled. The old-orders panel below skips a
  *  part-sold order and goes by date (D203), and Pricing's press names only orders whose cards are
  *  on a send. An order with no open line is not counted.
  *
@@ -3423,11 +3428,12 @@ function BacklogPrompt({
   )
   if (candidates.length === 0) return answer
   const busyHere = busy === 'close'
+  const noun = goneNoun(candidates)
 
   return (
     <section className="orders-backlog">
       <h3 className="bn-section-title">
-        {countOf(candidates.length, 'open order is', 'open orders are')} already shipped
+        {countOf(candidates.length, 'open order is', 'open orders are')} already {noun === 'Shipped Order' ? 'shipped' : 'shipped or completed'}
       </h3>
       <p>
         TCGplayer says {joinPhrases(statuses.map((status) => `“${status}”`))}, and here they still owe copies. Standing down
@@ -3436,7 +3442,7 @@ function BacklogPrompt({
       {answer}
       <div className="orders-standdown-row">
         <Button busy={busyHere} disabled={busy !== null} onClick={() => onStandDown(candidates, 'shipped_elsewhere')}>
-          {standDownLabel(candidates.length, 'Shipped Order')}
+          {standDownLabel(candidates.length, noun)}
         </Button>
       </div>
     </section>
@@ -4096,7 +4102,7 @@ function PullStage({
   const [hideUnknown, setHideUnknown] = useViewFlag('unknown', false)
   /* EVERY OPEN BUYER WHO STILL WAITS FOR A CARD SHOWS AT REST, one with nothing on hand too (D270), so "Hide
      unpullable" is off at rest. A buyer whose open orders are all shipped or completed at TCGplayer is held back,
-     counted on the count line, and shown by its press. Start Walk ticks only buyers with something to pick, and the
+     counted on the count line (on the empty state where that leaves no row), and shown by its press. Start Walk ticks only buyers with something to pick, and the
      buyer opened first is one of them. A link that names its own view (a state, a status, a buyer, an order, a
      search) holds no buyer back. Read once, at mount, so a pick made later never flips the rest state under the
      hand. */
@@ -4918,6 +4924,11 @@ function PullStage({
       </span>
     )
 
+  const searched = query.trim() !== ''
+  const nothingOwed = shows.every((value) => value === 'open') && statuses.length === 0 && !hideUnknown && !allGroups.some(inOpenBase)
+  /* The empty state below the bar is the one place that says the held buyers and draws their press. */
+  const heldEmpty = shownGroups.length === 0 && !searched && !nothingOwed && shippedCount > 0
+
   const filterBar = (
     <FilterBar<OrderSortKey>
       className="orders-filterbar"
@@ -4931,7 +4942,14 @@ function PullStage({
         wideOnly: true,
         /* Read from the buyers, not the view: no pick, search or walk press changes the bar's rows. */
         ownRow: !IS_DEMO && restAtMount && allGroups.some((group) => !waits(group)),
-        aside: { count: shippedCount, words: 'already shipped', press: 'Show Shipped', shown: showShipped, onChange: setShowShipped },
+        aside: {
+          count: heldEmpty ? 0 : shippedCount,
+          words: 'with orders shipped or completed',
+          press: 'Show Shipped',
+          undo: 'Hide Shipped',
+          shown: showShipped,
+          onChange: setShowShipped,
+        },
       }}
       search={{ query, onChange: setQuery, placeholder: 'Buyer or order…', label: 'Search Buyers' }}
       sort={{ options: SORT_OPTIONS, value: sort, onChange: setSort, defaultValue: SORT_AT_REST }}
@@ -5032,10 +5050,8 @@ function PullStage({
 
   /* ONE EMPTY STATE, AND NOTHING UNDER IT (UX-234): no buyer panel, no walk, until a row shows. */
   if (shownGroups.length === 0) {
-    const searched = query.trim() !== ''
     /* A buyer the search finds and a filter or a hide toggle keeps off the list: say so, never "no match". */
     const hiddenMatches = searched ? allGroups.filter(passesSearch).length : 0
-    const nothingOwed = shows.every((value) => value === 'open') && statuses.length === 0 && !hideUnknown && !allGroups.some(inOpenBase)
     return (
       <div className="orders-stage">
         {/* Same child position as the full stage, so the search box never remounts (focus survives a key). */}
@@ -5090,7 +5106,7 @@ function PullStage({
             /* Buyers the hold keeps off an empty list: no filter was set, so the words name the hold and its press. */
             <EmptyState
               icon="list"
-              title={`${countOf(shippedCount, 'buyer')} already shipped`}
+              title={`Orders for ${countOf(shippedCount, 'buyer')} have shipped or completed`}
               body="TCGplayer calls their open orders shipped or completed, so the list holds them back."
               actions={
                 <Button icon="list" onClick={() => setShowShipped(true)}>

@@ -91,19 +91,22 @@ export type FilterBarCount = {
   /** A screen whose narrow column (under 560px) has no room for the line leaves it out there. A line that holds rows
    *  back (`aside`), or has shown them, is drawn at every width: it holds the only press for them. */
   readonly wideOnly?: boolean
-  /** A screen whose line can be long passes this: in a column under 860px the line takes a row of its own. Decide it
+  /** A screen whose line can be long passes this: in a column under 1100px the line takes a row of its own. Decide it
    *  from the list's data, not from the view's picks, so a press never moves the row. */
   readonly ownRow?: boolean
   /** The one card a multi-card search is narrowed to (`FilterCount`'s `card`). While set, the
    *  line leads with the card, the typed search text drops out of its "filtered by" words
    *  (the card stands for it), and Show All (`onShowAll`) takes Clear's place. */
   readonly card?: { readonly name: string; readonly onShowAll: () => void }
-  /** Rows the resting view leaves out that no facet names. While they are left out, the line says `count` and `words`
-   *  after "N of M" and draws `press`, which shows them. Once `shown`, Clear leaves them out again. */
+  /** Rows the resting view leaves out that no facet names; `count` is how many, shown or not, and 0 draws nothing
+   *  (a screen whose empty state says them passes it). While they are left out, the line says `count` and `words`
+   *  after "N of M" and draws `press`, which shows them. Once `shown`, `undo` stands in that place and leaves them out
+   *  again, as Clear does. */
   readonly aside?: {
     readonly count: number
     readonly words: string
     readonly press: string
+    readonly undo: string
     readonly shown: boolean
     readonly onChange: (shown: boolean) => void
   }
@@ -237,8 +240,12 @@ export function FilterBar<K extends string = string>({
   ]
   const aside = count.aside
   const leftOut = aside !== undefined && !aside.shown && aside.count > 0 ? aside : null
+  const offer =
+    aside === undefined || aside.count === 0
+      ? undefined
+      : { label: aside.shown ? aside.undo : aside.press, onPress: () => aside.onChange(!aside.shown) }
   const omitNarrow = count.wideOnly === true && leftOut === null && aside?.shown !== true
-  const clearable = active > 0 || typed !== '' || hideMoved || aside?.shown === true
+  const clearable = active > 0 || typed !== '' || hideMoved
   const clearAll = () => {
     onChange(Object.fromEntries(facets.map((facet) => [facet.key, restPicks(facet)])))
     if (typed !== '') search?.onChange('')
@@ -317,7 +324,7 @@ export function FilterBar<K extends string = string>({
         <FailureNotice failure={search.failure} title="The search did not answer." onRetry={search.onRetry} retryLabel="Try Again" compact />
       )}
 
-      {count.quietAtRest === true && words.length === 0 && leftOut === null && count.shown === count.total ? null : (
+      {count.quietAtRest === true && words.length === 0 && offer === undefined && count.shown === count.total ? null : (
         <FilterCount
           shown={count.shown}
           total={count.total}
@@ -328,7 +335,7 @@ export function FilterBar<K extends string = string>({
           onShowAll={count.card?.onShowAll}
           onAsk={count.onAsk}
           also={leftOut === null ? undefined : `${countText(leftOut.count)} ${leftOut.words}`}
-          offer={leftOut === null ? undefined : { label: leftOut.press, onPress: () => leftOut.onChange(true) }}
+          offer={offer}
           lineRef={count.lineRef}
           className={omitNarrow ? 'bn-filtercount-wideonly' : undefined}
         />

@@ -57,7 +57,7 @@
 
 /* A count line too long to stand beside the controls takes a row of its own (`FilterBar`'s `count.ownRow`). The two
    classes beat a screen's own one-row bar. */
-@container bn-page (max-width: 859px) {
+@container bn-page (max-width: 1099px) {
   .bn-filterbar.bn-filterbar-countrow { flex-wrap: wrap; row-gap: var(--bn-1); }
   .bn-filterbar.bn-filterbar-countrow > .bn-filtercount { flex-basis: 100%; }
 }

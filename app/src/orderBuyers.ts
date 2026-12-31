@@ -228,10 +228,13 @@ export function isShipped(status: string | null): boolean {
 
 /** TCGplayer's own word says nothing of this order is left to send: shipped, or completed. The Add Orders sheet's
  *  stand-down and the list's hold at rest both ask it. A positive match: a word it does not know stays on screen
- *  (D113). */
+ *  (D113). A refunded or canceled order did not ship, so its cards may still be in the box: a stand-down as Already
+ *  Shipped would hold them as gone (`store/orders.py` `gives_back`). */
 export function isGoneAtFeed(status: string | null): boolean {
-  // eslint-disable-next-line no-restricted-syntax -- fixed wire-status word, not a typed query.
-  return isShipped(status) || (status ?? '').trim().toLowerCase().startsWith('completed')
+  /* Fixed wire-status words, not a typed query. */
+  const word = (status ?? '').trim().toLowerCase()
+  if (word.includes('refund') || word.includes('cancel')) return false
+  return isShipped(status) || word.startsWith('completed')
 }
 
 /** The feed says these cards went out: a shipped order, open or not, or a completed one, which is `terminal` and not

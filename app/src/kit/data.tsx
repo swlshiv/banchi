@@ -150,7 +150,7 @@ export function FilterCount({
   readonly noun?: { readonly one: string; readonly many: string }
   /** A second figure of the same list, said after the first: `1 narrowed`. */
   readonly also?: string
-  /** The press for the rows `also` counts (`Show Shipped`). Drawn before Clear. */
+  /** The press for rows the list leaves out (`Show Shipped`), or for leaving them out again. Drawn before Clear. */
   readonly offer?: { readonly label: string; readonly onPress: () => void }
   /** The active filters, in words: `['Pokémon', 'Rare']`. */
   readonly filters?: readonly string[]
