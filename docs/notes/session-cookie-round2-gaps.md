@@ -1,0 +1,1 @@
+- session-cookie-round2-gaps: A gap from the second review of the session cookie change. The leak asserts in `scripts/session-cookie-selftest.py` cannot see a print that `cli/cmd_session.py` `_Quiet` masks.

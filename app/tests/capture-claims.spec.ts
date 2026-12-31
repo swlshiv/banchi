@@ -2354,6 +2354,24 @@ for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }] 
   })
 }
 
+/* THE ROW'S OWN SWITCH IS A TRACK ON AN EMPTY SPAN, not the kit's checkbox switch: no edge, and one knob. */
+test('the Background Match row draws its switch track at 14 by 8, with no edge and no second knob', async ({ page }) => {
+  await open(page)
+  const rig = page.locator('.capture-rig-summary')
+  if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
+  const track = page.getByRole('switch', { name: /Background Match/ }).locator('span.bn-switch')
+  await expect(track, 'scope: the switch state is read and its track is drawn').toBeVisible()
+  await settleAnimations(page)
+  const drawn = await track.evaluate((el: HTMLElement) => ({
+    size: [el.offsetWidth, el.offsetHeight],
+    border: getComputedStyle(el).borderTopWidth,
+    before: getComputedStyle(el, '::before').content,
+  }))
+  expect.soft(drawn.size, 'the track is not 14 by 8').toEqual([14, 8])
+  expect.soft(drawn.border, 'the track wears an edge').toBe('0px')
+  expect(drawn.before, 'the track draws a second knob').toBe('none')
+})
+
 /* BELOW 1280px CAPTURE'S TOASTS SHARE ONE CELL, AND A RECEIPT'S UNDO CAN RUN OUT OF TIME. Over a dialog it must
  * not stand behind a newer toast, so the press at its own center has to reach it. */
 test('below 1280px, over a Capture dialog, a receipt’s Undo is not behind a newer toast', async ({ page }) => {

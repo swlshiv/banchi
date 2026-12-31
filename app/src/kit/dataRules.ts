@@ -96,6 +96,7 @@ export function listWords(items: readonly string[]): string {
  *  own "32 MB" (`tcg_export.MAX_BYTES // (1024 * 1024)`). THE one byte size. */
 export function byteSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} kB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  const tenths = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  if (bytes < 1024 * 1024) return `${tenths(bytes / 1024)} kB`
+  return `${tenths(bytes / (1024 * 1024))} MB`
 }

@@ -565,7 +565,7 @@ const OLD_PRESSES: readonly {
     pattern: /\/boxes\/1$/,
     method: 'PUT',
     press: async (page) => {
-      await page.getByRole('button', { name: /^Naming/ }).click()
+      await page.getByRole('button', { name: /^Section Names/ }).click()
       await sheetOf(page).getByRole('textbox').first().fill('Rares')
       return page.getByRole('button', { name: 'Save names' })
     },
@@ -631,7 +631,7 @@ for (const typed of [false, true]) {
     await guardedBox(page, store, /\/boxes\/1$/, 'PUT', writes, hold)
     await page.getByRole('button', { name: 'Box 1, 3 captured', exact: true }).click()
     await manageOf(page).click()
-    await page.getByRole('button', { name: /^Naming/ }).click()
+    await page.getByRole('button', { name: /^Section Names/ }).click()
     const names = sheetOf(page).getByRole('textbox')
     await expect(names, 'control: each section has its field').toHaveCount(2)
     if (typed) await names.nth(1).fill('Bulk')
@@ -744,7 +744,7 @@ for (const late of LATE) {
         saves.push(route.request().url())
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(store.boxes) })
       })
-      await page.getByRole('button', { name: /^Naming/ }).click()
+      await page.getByRole('button', { name: /^Section Names/ }).click()
       await sheetOf(page).getByRole('textbox').first().fill('Rares')
       await page.getByRole('button', { name: 'Save names' }).click()
       await expect.poll(() => saves.length, 'control: the later write went out').toBe(1)

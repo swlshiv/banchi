@@ -99,7 +99,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D16`, `D24`
 - `scripts/githooks/post-checkout` — Sets up a worktree that `git worktree add` just made, by calling `scripts/worktree-guard.sh`; it runs only when the previous HEAD is all zeros, and fails open.
   - Decisions: `D18`
-- `scripts/githooks/pre-commit` — The commit gate: fixtures read-only, every staged image decoded for a QR, no printed code-card layout, no symlink that leaves the repository, then the docs audit, whose exit code it maps.
+- `scripts/githooks/pre-commit` — The commit gate: fixtures read-only, every staged image decoded for a QR, no printed code-card layout, no symlink that leaves the repository, then the docs audit, whose exit code it maps. It also compares its armed copy against main and refuses when the copy is behind main and this tree matches main. Its bypass is `BANCHI_HOOKS=off`.
   - Debts: `002-the-maps-reach`, `008-recorded-and-correctly-unfixed`
   - Decisions: `D11`, `D14`, `D16`, `D18`, `D24`, `D47`, `D58`, `D70`, `D92`, `D303`, `D312`, `D141`, `D171`, `D178`, `D182`, `D304`
 - `scripts/githooks/pre-push` — Refuses any push whose remote ref is main, and runs `scripts/revert-audit.py branch` on a branch push so a stale copy of a file main has moved on is refused.
@@ -333,6 +333,9 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D5`, `D13`, `D24`, `D31`, `D39`, `D43`, `D86`, `D63`, `D69`, `D227`
 - `scripts/cloud-setup-selftest.sh` — `make cloud-setup-selftest`: runs worktree-guard.sh in throwaway clones with stubbed downloads, and proves that it sets up a cloud session's clone and leaves the owner's main checkout alone.
   - Decisions: `D18`, `D257`
+- `scripts/what-happened.py` — One line of time from every record `store/records.py` lists, for a date, a range or a time and a screen: the logs, the store's events (read-only) and the app's receipts, of the main checkout, with secrets cut.
+  - At most 200 lines of the records — `CAP = 200`
+  - Tested by: `harness/tests/t7/server_lanes.py`
 - `scripts/worktree-create-selftest.sh` — `make worktree-create-selftest`: runs worktree-create.sh for four names at once, five rounds, in a throwaway repo with an origin.
   - Decisions: `D18`
 - `scripts/worktree-create.sh` — The WorktreeCreate hook. Hands creation to claude-settings' `session-setup create`. Without that command, makes `.claude/worktrees/<name>` on `worktree-<name>` from a fresh origin/main with --no-track, one add at a time under a file lock, and sets nothing up itself. In a cloud session the post-checkout hook then runs worktree-guard.sh, which does.
