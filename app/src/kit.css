@@ -2003,7 +2003,7 @@ img.bn-crop[data-cropped='true'] {
 :root[data-theme='dark'] .bn-toast-receipt .bn-toast-icon { color: var(--bn-accent); }
 .bn-toast-text { flex: 1 1 auto; min-width: 0; font-size: var(--bn-fs-md); line-height: 1.4; }
 .bn-toast-title { font-weight: 600; }
-.bn-toast-body { opacity: 0.75; font-size: var(--bn-fs-sm); margin-top: var(--bn-0-5); }
+.bn-toast-body { letter-spacing: -0.02em; opacity: 0.75; font-size: var(--bn-fs-sm); margin-top: var(--bn-0-5); }
 .bn-toast-action {
   display: inline-flex;
   align-items: center;
@@ -2021,7 +2021,7 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast-action:hover { background: rgba(255, 255, 255, 0.24); }
 .bn-toast-action[data-spent] { visibility: hidden; }
 :root[data-theme='dark'] .bn-toast-action { background: var(--bn-accent-tint); }
-.bn-toast-action .bn-kbd { background: transparent; color: inherit; border-color: rgba(255, 255, 255, 0.3); }
+.bn-toast-action .bn-kbd { display: none; background: transparent; color: inherit; border-color: rgba(255, 255, 255, 0.3); }
 /* It is an IconButton now (D288), `size="sm"`: its own box is `.bn-icon-btn` in
    this file. `color: inherit` is why it MUST come after `.bn-icon-btn` in this stylesheet —
    the toast's own ink (white on a coloured toast, `--bn-ink` on the default surface one)
