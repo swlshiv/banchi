@@ -2483,6 +2483,11 @@ def check_review_answer_sent_copy(checks: Checks) -> None:
                     lambda: capture_server.do_review_answer(69, 1, {"undo": True, "cid": cid_at(69, 1)}),
                     f"{tag} the answer's own undo goes through",
                 )
+                checks.equal(
+                    last_event(key).get("reclaimed"),
+                    {"pushed": 1},
+                    f"{tag} and the `unanswered` line says which count the copy went back to",
+                )
                 pushed_undone = Store().read().inventory.listings[disputed_sku].pushed
                 checks.equal(
                     pushed_undone - pushed_answered,
