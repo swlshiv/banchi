@@ -2626,12 +2626,31 @@ def check_what_happened_over_days_and_in_bulk(checks: Checks) -> None:
                        "2026-12-29T21:00:05 every sku asked for came back with an answer or a known reason it could "
                        "not\n"
                        "2026-12-29T21:00:06 daily prices: 900 rows saved for 2026-12-29, 10 group(s) failed\n"
-                       "2026-12-29T21:00:07 t7-host did not answer within 30s\n", "utf-8")
+                       "2026-12-29T21:00:07 t7-host did not answer within 30s\n"
+                       # A count of 0 before a failure phrase, and above it. Behind a URL and another colon, a
+                       # word that is no exception's name.
+                       "2026-12-29T21:00:08 t7 sync: 12 sent, 0 failed\n"
+                       "2026-12-29T21:00:09 t7 sync: 12 sent, 10 failed\n"
+                       "2026-12-29T21:00:10 t7 sweep: read https://t7.invalid/last-updated.txt: Updated: today\n",
+                       "utf-8")
         _plant_postings(copy, [(_utc(20, 18, 0), "T7-SKU-FIRST", "1.00")])
+        # The fingerprint summary that every Prepare prints, with 0, 3 and 10 unreadable, and the line it prints
+        # before it downloads the model.
+        (copy / "inventory" / "match-prepare.log").write_text("".join(
+            f"{stamp(_utc(30, 5, 8, n))} fingerprints    0 read, 188 already held, 0 with no stock photo, "
+            f"{n} could not be read\n" for n in (0, 3, 10)
+        ) + f"{stamp(_utc(30, 5, 8))} downloading the model file (372 MB) from https://t7.invalid/model.onnx\n",
+            "utf-8")
+        service = "price service https://tcgcsv.com/tcgplayer/3/groups:"
         (copy / ".serve" / "capture.log").write_text("".join((
             slow(_utc(20, 18, 0), "/first-ever"),
             quiet, asked,
             f"{stamp(_utc(30, 5, 9))} rows after a committed move: OperationalError: locked\n",
+            f"{stamp(_utc(30, 5, 9))} {service} URLError: <urlopen error [Errno 8] nodename nor servname "
+            "provided, or not known>\n",
+            f"{stamp(_utc(30, 5, 9))} {service} RemoteDisconnected: Remote end closed connection without "
+            "response\n",
+            f"{stamp(_utc(30, 5, 9))} price setting t7: sku: ValueError: not a number\n",
             f'{stamp(_utc(30, 5, 10))} press screen=pricing control="Send Prices" paint=40 done=9000\n',
             f"{stamp(_utc(30, 5, 11))} freeze screen=pricing ms=733 rows=10\n",
             f'{stamp(_utc(30, 5, 12))} error screen=pricing message="planted crash at send"\n',
@@ -2658,12 +2677,22 @@ def check_what_happened_over_days_and_in_bulk(checks: Checks) -> None:
         ("stopped, nothing published: t7-halt", "a job that stopped itself"),
         ("10 group(s) failed", "a price job with ten groups that failed"),
         ("t7-host did not answer", "a host that did not answer"),
+        (", 3 could not be read", "a fingerprint summary with three photos that could not be read"),
+        (", 10 could not be read", "a fingerprint summary with ten photos that could not be read"),
+        (", 10 failed", "a job with ten things that failed"),
+        ("/3/groups: URLError: ", "an error whose line holds a URL before the exception name"),
+        ("/3/groups: RemoteDisconnected: ", "an exception behind a URL whose name does not end in Error"),
+        ("price setting t7: sku: ValueError: ", "an exception behind another colon"),
     ):
         checks.ok(text in day, f"a bare date lists {what}", day[-900:])
     for text, what in (
         ("did not mention", "a sweep that was written"),
         (", 0 group(s) failed", "a price job with no group that failed"),
         ("a known reason it could not", "a sweep that has an answer for every SKU"),
+        (", 0 could not be read", "a fingerprint summary with no photo that could not be read"),
+        (", 0 failed", "a job with nothing that failed"),
+        ("model.onnx", "a download, which only quotes its URL"),
+        ("Updated: today", "a sweep that names a URL and then a word that is no exception's name"),
     ):
         checks.ok(bool(day) and text not in day, f"a bare date does not list the success line of {what}", day[-900:])
     checks.ok(
