@@ -4635,6 +4635,9 @@ export type ShippingBatch = {
   parcel_count: number
   file: ShippingFile
   stamps: ShippingStamps | null
+  /** The orders the last fill left without a location for needing more than a label's 3, in any
+   *  lane. The demo's recorded answer has no such key. */
+  over_limit?: string[]
   /** What reading the file wrote onto the orders Banchi holds: how many took the ship-to name,
    *  how many already had it, and how many rows named an order Banchi does not hold. */
   ship_to_saved?: { named: number; unchanged: number; unknown: number } | null

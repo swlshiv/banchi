@@ -232,7 +232,8 @@ of the file. The download asks the ledger again, so a cancel that reaches it aft
 left out too.
 
 **All three corners or none.** An order that needs more positions than the label has corners
-gets none, and it is counted unstamped. There is no fourth corner to say "and two more", and a
+gets none, and it is counted unstamped. The answer names it in `over_limit`, and the card says how
+many parcel orders need more than three. There is no fourth corner to say "and two more", and a
 pick list sliced to fit reads as a complete one. That is the wrong-shelf failure that
 `pipeline/pirateship.py` refuses to enforce a stamp LENGTH over, one register up. So this rule
 leaves some real orders unstamped, and that is the reopening condition and not a defect to

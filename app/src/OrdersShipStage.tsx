@@ -9,7 +9,7 @@ import { describeFailure, fetchShippingFile, fillShippingStamps, forgetShippingE
 import type { Failure } from './server'
 import { hasGoneOut, pulledOf, shipToOf } from './orderBuyers'
 import { isCanceled } from './revenueMath'
-import type { OrderRow, OrdersPayload, ShippingLane, ShippingReason, ShippingRow } from './types'
+import type { OrderRow, OrdersPayload, ShippingBatch, ShippingLane, ShippingReason, ShippingRow } from './types'
 import './Shipping.css'
 
 /* MUST BE MODULE-LOCAL, AND THAT IS THE WHOLE REASON IT IS DECLARED HERE RATHER THAN
@@ -126,6 +126,11 @@ function keptWhole(text: string, parts: readonly (string | RegExp)[]): ReactNode
     ),
   )
 }
+
+/* Whether a fill put a pick location anywhere. `stamped` counts the file's parcels alone, and a row
+   of any lane may carry one. */
+const foundAny = (batch: ShippingBatch) =>
+  (batch.stamps?.stamped ?? 0) > 0 || batch.rows.some((row) => row.stamp !== null)
 
 /* An export the server no longer holds. The card names which end it met. */
 const LOST_SAYS: Record<'expired' | 'gone', { readonly label: string; readonly why: string }> = {
@@ -371,8 +376,8 @@ export function ShipStage({
         const filled = await fillShippingStamps(batch.batch)
         setHub({ batch: filled, gone: null })
         const counts = filled.stamps
-        /* A fill that found none is said by the card alone. */
-        if (counts?.stamped === 0) {
+        /* A fill that found none in any lane is said by the card alone. */
+        if (!foundAny(filled)) {
           dropFillToast()
           return
         }
@@ -388,7 +393,7 @@ export function ShipStage({
           body:
             counts === null
               ? batch.name
-              : `${counts.stamped} of ${filled.parcel_count} rows carry one; ${counts.unstamped} do not.`,
+              : `${counts.stamped} of ${filled.parcel_count} parcel orders carry one; ${counts.unstamped} do not.`,
         })
       } catch (err) {
         const said = describeFailure(err)
@@ -708,17 +713,21 @@ export function ShipStage({
      here duplicated it in the same breath as the lede above and the tab beside it.
      This line keeps only what the button cannot say — the stamp state. Before a fill it has
      nothing to say, and its line is held so the presses stay put when it does. */
-  const noneFound = stamps !== null && stamps.stamped === 0
+  const filledNone = stamps !== null && !foundAny(batch)
+  /* An order that needs more locations than a label holds gets none, and they were still found. */
+  const overLimit = batch.over_limit ?? []
+  const tooMany = batch.rows.filter((row) => row.lane === 'parcel' && !isOut(row) && overLimit.includes(row.order)).length
+  const tooManySays = tooMany === 0 ? '' : ` ${tooMany} ${tooMany === 1 ? 'needs' : 'need'} more than a label’s 3.`
   const stampNote =
-    stamps === null ? null : noneFound ? (
+    stamps === null ? null : (
       <>
-        <Icon name="alert" size={13} />
-        No pick locations found
+        {filledNone ? <Icon name="alert" size={13} /> : null}
+        {filledNone && overLimit.length === 0
+          ? 'No pick locations found'
+          : `${stamps.stamped} of ${going} carry a pick location, ${stamps.unstamped} do not.${tooManySays}`}
       </>
-    ) : (
-      `${stamps.stamped} of ${going} carry a pick location, ${stamps.unstamped} do not.`
     )
-  const stampsLabel = stamps === null || noneFound ? 'Locations' : 'Refill'
+  const stampsLabel = stamps === null || filledNone ? 'Locations' : 'Refill'
   const downloadFace = (
     <>
       <span>Download</span>
@@ -823,7 +832,7 @@ export function ShipStage({
               <Slot
                 as="p"
                 role="status"
-                className={`shipping-ship-note shipping-stamp-note${noneFound ? ' shipping-note-warn' : ''}`}
+                className={`shipping-ship-note shipping-stamp-note${filledNone ? ' shipping-note-warn' : ''}`}
                 show={lost === null}
                 ghost={stampNote}
               >
