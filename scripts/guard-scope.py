@@ -500,6 +500,7 @@ EXTRA_SUBJECTS = {
     "tests-for-selftest": (
         ("scripts/browser-scope.py", "tests-for.py loads it for import_closure."),
         ("harness/tests/t7_store_and_seams.py", "a case holds the printed groups to every check it runs."),
+        ("app/playwright.unit.config.ts", "the planted-break case runs a unit test under it."),
     ),
     "screen-freshness-selftest": (
         ("app/src/server.ts", "`classifyServer` parses it; the deriver finds it only in a header comment."),

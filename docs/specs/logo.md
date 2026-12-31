@@ -304,7 +304,7 @@ gets bare brackets.
   varies by theme is ordinary. A per-theme opacity would make one drawing two. `lockup bracket`
   checks that the component reads `MARKS.bluesteel.bracket`.
 - **The rail draws the empty slot**, the brackets with the card taken out. The sidebar mounts both
-  drawings and CSS chooses, because a media query rails the shell at 768 to 1023px. The rail's values are its own: stroke 0.11 and radius 0.146 of the
+  drawings and CSS chooses, because a media query rails the shell at 640 to 1023px. The rail's values are its own: stroke 0.11 and radius 0.146 of the
   frame. `rrMul` 4.0 on a rail bracket leaves an arc with no arm.
 - **The collapse is one morph on one drawing.** Both ends are one L, and `taperParts` in
   `sheets/lockup-core.js` emits both at 301 centerline samples (the small cut is `tip = 1`), so a
@@ -313,7 +313,7 @@ gets bare brackets.
   `markGeometry.ts` and refuses to write above 2% of inked pixels differing (measured 0.30%).
 - **The clock is the box.** The morph reads the slot's animating width, holds no copy of
   `--bn-ease`, and needs no reduced-motion branch.
-- **The brand is the collapse control.** At 768 to 1023px it stays a link, because a toggle there
+- **The brand is the collapse control.** At 640 to 1023px it stays a link, because a toggle there
   would set state the layout ignores.
 - **The sidebar has a spine at x near 32**, and nothing travels across it in a collapse. Centering
   against an animating width threw the mark 79px right and back, and no end-state check saw it.

@@ -510,8 +510,8 @@ class StockImages:
 
         `allow_pokemon=True` IS THE ONE NAMED EXCEPTION, and only `_tcgcsv_name_lookup` below
         passes it: a Pokemon SEALED PRODUCT (no number) has no vendored source at all and
-        answers only through `url_for_product`'s tcgcsv walk (F2, `docs/decisions/
-        D301-stock-images.md`'s amendment). `warm_stock_images`'s startup pairs come from
+        answers only through `url_for_product`'s tcgcsv walk (F2, the amendment
+        of decision D301). `warm_stock_images`'s startup pairs come from
         `inventory.cards` alone (D299: sealed product is never captured, so it is never in
         that table) and never pass this flag, so a Pokemon sealed lookup is warmed only
         reactively, on the request that actually asks for one — never at startup.

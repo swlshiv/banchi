@@ -109,7 +109,7 @@ import statistics
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -799,15 +799,142 @@ class SpecVerdict(NamedTuple):
 APP_SRC = "app/src"
 APP_TESTS = "app/tests"
 
-_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-_LINE_COMMENT_RE = re.compile(r"//[^\n]*")
+# One pass over a TypeScript, JavaScript or CSS source reads comments, strings, templates (a `${...}` is read through,
+# nested) and regex literals, so a quote inside a regex or a comment opens no string, and a `//` or `/*` inside a
+# string or a line comment opens no comment. A `/` opens a regex when the token before it cannot end a value, and
+# never as the slash of a JSX `</` or `}/>`; a regex that does not close on its line is a division. This is the one
+# scanner of that text in this repo: `strip_comments` and `scripts/tests-for.py` both read through it.
+_WORD = re.compile(r"[A-Za-z_$][\w$]*|\d[\w.]*")
+_BEFORE_REGEX = frozenset(["return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do", "instanceof", "yield", "await"])
+_VALUE = ("v", "")  # the token before a `/` ended a value, so the `/` divides
+_Token = Tuple[int, int, str, str]
+
+
+def _regex_allowed(prev: Optional[Tuple[str, str]]) -> bool:
+    if prev is None:
+        return True
+    kind, word = prev
+    if kind == "v":
+        return False
+    if kind == "w":
+        return word in _BEFORE_REGEX
+    return word not in (")", "]")
+
+
+def _template_end(text: str, i: int, comments: Optional[Set[Tuple[int, int]]]) -> int:
+    """Index after the backtick that closes the template opened at `i`, or -1 when it never closes."""
+    j, n = i + 1, len(text)
+    while j < n:
+        ch = text[j]
+        if ch == "\\":
+            j += 2
+        elif ch == "`":
+            return j + 1
+        elif text.startswith("${", j):
+            j = scan_source(text, j + 2, True, None, comments)
+        else:
+            j += 1
+    return -1
+
+
+def scan_source(text: str, i: int, in_expr: bool, out: Optional[List[_Token]],
+                comments: Optional[Set[Tuple[int, int]]] = None) -> int:
+    """Scan code from `i`. In a template expression, stop after its closing `}` and return that index; else read to
+    the end. Strings found go to `out` (None while reading a template's expression), and the span of each comment
+    that closes goes to `comments`."""
+    n = len(text)
+    depth = 0
+    prev: Optional[Tuple[str, str]] = None
+    while i < n:
+        c = text[i]
+        if c in " \t\r\n":
+            i += 1
+            continue
+        pair = text[i:i + 2]
+        if pair == "//":
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            if comments is not None:
+                comments.add((i, j))
+            i = j
+            continue
+        if pair == "/*":
+            j = text.find("*/", i + 2)
+            if j >= 0 and comments is not None:  # an unclosed block comment is left in the text
+                comments.add((i, j + 2))
+            i = n if j < 0 else j + 2
+            continue
+        if c in "'\"":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            if j < n and text[j] == c:  # a quote that never closes on its line is text, not a string
+                if out is not None:
+                    out.append((i, j + 1, text[i + 1:j], c))
+                i, prev = j + 1, _VALUE
+            else:
+                i += 1
+            continue
+        if c == "`":
+            end = _template_end(text, i, comments)
+            if end < 0:
+                i += 1
+                continue
+            if out is not None:
+                out.append((i, end, text[i + 1:end - 1], "`"))
+            i, prev = end, _VALUE
+            continue
+        if c == "/":
+            jsx_tag = text[i - 1:i] == "<" or (pair == "/>" and prev == ("p", "}"))
+            if not jsx_tag and _regex_allowed(prev):
+                j, in_class = i + 1, False
+                while j < n and text[j] != "\n":
+                    ch = text[j]
+                    if ch == "\\":
+                        j += 2
+                        continue
+                    if ch == "[":
+                        in_class = True
+                    elif ch == "]":
+                        in_class = False
+                    elif ch == "/" and not in_class:
+                        break
+                    j += 1
+                if j < n and text[j] == "/":
+                    j += 1
+                    while j < n and text[j].isalpha():
+                        j += 1
+                    i, prev = j, _VALUE
+                    continue
+            i, prev = i + 1, ("p", "/")
+            continue
+        word = _WORD.match(text, i)
+        if word:
+            i, prev = word.end(), ("w", word.group(0))
+            continue
+        if in_expr and c == "{":
+            depth += 1
+        elif in_expr and c == "}":
+            if depth == 0:
+                return i + 1
+            depth -= 1
+        i, prev = i + 1, (_VALUE if c in ")]" else ("p", c))
+    return n
 
 
 def strip_comments(text: str) -> str:
-    """`/* */` first, then `//` to end of line. A `//` inside a string or URL is stripped
-    along with it, but that only ever REMOVES a hash mention this reads — it cannot manufacture
-    one — so this direction never opens a gap; a literal `'/#/review'` in real code survives."""
-    return _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", text))
+    """`text` with each `/* */` and `//` comment removed, by `scan_source`. Strings stay, so a literal
+    `'/#/review'` in real code survives, and a `/*` inside a line comment or a string hides nothing."""
+    spans: Set[Tuple[int, int]] = set()
+    scan_source(text, 0, False, None, spans)
+    kept: List[str] = []
+    end = 0
+    for start, stop in sorted(spans):
+        if start >= end:
+            kept.append(text[end:start])
+            end = stop
+    kept.append(text[end:])
+    return "".join(kept)
 
 
 _IMPORT_RE = re.compile(

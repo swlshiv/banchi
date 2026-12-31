@@ -722,6 +722,9 @@ def install_python_packages(root: Path = REPO_ROOT) -> None:
         return
     log(f"{BUILD_PREFIX} requirements.txt moved — pip install")
     mark_install_owed(PIP_OWED, root)
+    # The session-start step's digest of the last install is now stale; it records a new one with no install.
+    with contextlib.suppress(OSError):
+        (root / ".venv" / ".requirements-digest").unlink()
     started = time.time()
     code, first = _run_build_step(
         [str(root / ".venv" / "bin" / "python"), "-m", "pip", "install", "--quiet",
