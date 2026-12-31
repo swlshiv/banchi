@@ -146,6 +146,9 @@ const CAMERA_GAVE_NOTHING = 'The camera gave no photo. Resume captures and captu
  *  drop it. */
 const CAMERA_GAVE_NOTHING_HELD = 'The camera gave no photo. Press Retry saving, resume captures, then capture again.'
 
+/** The stand line's sentence, and the room its shorter words stand in. */
+const SAID_CLEAR_STAND = 'Clear the stand, then press Re-baseline.'
+
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
 // quoted back by a review reason. Friendly labels would create a second vocabulary nothing
@@ -7919,13 +7922,17 @@ export function CaptureScreen() {
 
             {/* Asked, never enforced: after a stop in mid-stack the dealt cards lie there too. The words claim no
                 card: where one lay at arm time, the stand that differs is the empty one. The press waits for the
-                run to end: while pushes go on, a dealt card on the stand would become the empty picture. */}
+                run to end: while pushes go on, a dealt card on the stand would become the empty picture. The
+                sentence keeps its room under the shorter words, so the line never grows over the camera view. */}
             {!emptyStand && !haltShown && missedNow === 0 && triggerMode !== 'manual' && standChanged ? (
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
-                  Clear the stand, then press Re-baseline.
-                  {dealer.state === 'dealing' || dealer.waiting ? ' The button waits for the dispenser to stop.' : null}
+                  <span className="bn-room" data-room={SAID_CLEAR_STAND}>
+                    <span>
+                      {dealer.state === 'dealing' || dealer.waiting ? 'Stop the dispenser first.' : SAID_CLEAR_STAND}
+                    </span>
+                  </span>
                 </p>
                 <Button
                   size="sm"

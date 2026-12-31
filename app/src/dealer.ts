@@ -197,7 +197,12 @@ export function createDealer({
       case 'connecting': return 'Connecting'
       case 'connected': return 'Connected'
       case 'dealing': return `Dealing, ${count(cards, 'card')}`
-      case 'stopped': return ended ? `Out of cards after ${cards}` : `Stopped after ${count(cards, 'card')}`
+      case 'stopped': {
+        if (!ended) return `Stopped after ${count(cards, 'card')}`
+        // A card that lay there when motion was armed hides every push, so a run of none says what to do about it.
+        const remedy = cards === 0 ? '. If a card is on the stand, take it off, then press Re-baseline.' : ''
+        return `Out of cards after ${cards}${remedy}`
+      }
       default: return SAID_FAULT
     }
   }

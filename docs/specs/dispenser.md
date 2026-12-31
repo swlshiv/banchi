@@ -170,11 +170,13 @@ card's photo is taken.
   words claim no card: the stand differs once that card is taken off. The line does not hold the Start: after a
   stop in mid-stack the dealt cards lie there too. It goes when the stand reads as it did at arm time, or a
   landing changes what is there. Another stage warning takes its place.
-- That line's button is off while the dispenser deals, or a Start waits, and the line says "The button waits
-  for the dispenser to stop." A press there could make a dealt card the empty picture.
+- That line's button is off while the dispenser deals, or a Start waits, and the line says "Stop the
+  dispenser first." in place of its sentence, in the same room. A press there could make a dealt card the empty
+  picture.
 - No line covers a card that lay there at arm time and still lies there at Start: it reads as the empty stand,
-  and the machine has no other picture to compare with. A run that brings no card then ends "Out of cards
-  after 0" with no photo of it.
+  and the machine has no other picture to compare with. A run that brings no card then ends with no photo of it,
+  and the status line says "Out of cards after 0. If a card is on the stand, take it off, then press
+  Re-baseline."
 - One full-width kit `Button` `size="lg"` under the shutter in `.capture-controls`. Labels:
   "Connect dispenser", "Connecting", "Start dispenser", "Stop dispenser".
 - One reserved status line in a kit `Slot`, always present (D313, nothing moves). Lines:
