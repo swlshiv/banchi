@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`scripts/browser-scope.py`'s shard plan, on a narrowed run, on the CLI line and on the refreshed table.
 
-Protects: A narrowed browser run is never slower or wider than whole-file packing, a spec that runs no test is never scheduled, and a comment opener never hides an import.
+Protects: A narrowed browser run is never slower or wider than whole-file packing, and a spec that runs no test is never scheduled.
 Governs: D136
 
 WHAT THIS PROVES, on the plan the browser matrix reads (`plan_shards`, `shard`, `shard-refresh`):
