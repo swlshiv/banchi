@@ -85,7 +85,8 @@
 # in it — `app/tests/shell.ts` seals the capture port, so the suite cannot see a server change
 # by construction. Acted on for `pull_request` only: on a push to main the classifier prints
 # its answer and the matrix runs unless D136's record says the tree passed, and a dispatch
-# always runs. The two gates never act on the same event, and a docs-only merge still pays
+# runs it, unless a run by hand already proved the work and the whole job skips (D136). The two
+# gates never act on the same event, and a docs-only merge still pays
 # the matrix ONCE: in the queue's run with a merge queue on the base. With none it pays on
 # main, because its tree was never tested, which is the price of leaving `already-passed`
 # exactly as D136 built it.
