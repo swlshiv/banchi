@@ -1470,3 +1470,11 @@ export async function expectWidePhoto(img: Locator, what: string) {
   await expect.poll(() => drawnWidth(img), { message: `${what}: drawn past 480 px` }).toBeGreaterThan(480)
   await expectWholePhoto(img, what)
 }
+
+/** Opens the Details fold under a card on Inventory, whose rows and listing presses stand inside it. */
+export async function openDetails(page: Page): Promise<void> {
+  const details = page.locator('details.browse-details')
+  await expect(details).toBeVisible()
+  if ((await details.getAttribute('open')) === null) await details.locator('> summary').click()
+  await expect(details).toHaveAttribute('open', '')
+}
