@@ -5832,6 +5832,25 @@ test('the card pane is the photograph, the pick and every copy with its place an
   await expect(pane.getByRole('button', { name: 'Retire' })).toHaveCount(0)
 })
 
+test("a departed card's head draws one separator between its facts", async ({ page }) => {
+  await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 404, body: '' }))
+  await open(page, {
+    orders: oneOpenOrder(),
+    walkPlan: volcanionPlan(),
+    inventoryCards: { '3/21': inventoryCard({ photo: null, state: 'sold', set_name: 'Origins' }) },
+  })
+
+  const head = page.locator(`${CURRENT_PICK} .browse-hero-sub`)
+  await expect(head, 'control: the card has left').toContainText('Sold')
+  const facts = head.locator('.browse-hero-parts > span')
+  await expect(facts, 'control: number, set and game').toHaveCount(3)
+  const dots = await facts.evaluateAll((spans) => {
+    const dot = (el: Element, at: '::before' | '::after') => (getComputedStyle(el, at).content.includes('·') ? 1 : 0)
+    return spans.slice(1).map((span, i) => dot(spans[i]!, '::after') + dot(span, '::before'))
+  })
+  expect(dots, 'the separators drawn at each seam between two facts').toEqual([1, 1])
+})
+
 /** The walk card's On Hand figure: the lead figure beside Live and Market. The band draws no On Hand chip. */
 function onHandFigureOf(card: Locator): Locator {
   return card.locator('.browse-hero-lead .browse-hero-fig').filter({ hasText: 'On Hand' })
