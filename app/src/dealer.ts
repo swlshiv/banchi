@@ -51,7 +51,7 @@ export const SAVE_WAIT_MS = 3_000
  *  followed its COMPLETE by at most 591 ms. */
 export const LANDING_WAIT_MS = 1_500
 /** Pushes in a row that brought no card before the hopper counts as empty. */
-export const EMPTY_PUSHES = 3
+export const EMPTY_PUSHES = 6
 const SILENCE_MS = 5_000
 /** After Stop, how long a START still in the air may take to answer before its card is written off. */
 const SETTLE_MS = 1_000
