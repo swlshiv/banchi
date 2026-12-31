@@ -82,9 +82,11 @@ help:
 
 # `.venv` + requirements.txt. Idempotent — safe to re-run whenever
 # requirements.txt changes (VENV_GUARD is what notices and asks for the re-run).
+# It drops `.venv/.requirements-digest`, so the next session start records it (`scripts/venv-files.py`) with no install.
 # VENV_PYTHON is the interpreter a fresh .venv is built from (3.12, owner's ruling 2026-09-28).
 VENV_PYTHON ?= python3.12
 venv: launch-config
+	@rm -f .venv/.requirements-digest
 	@$(VENV_PYTHON) -m venv .venv
 	@.venv/bin/python -m pip install --quiet --upgrade pip
 	@.venv/bin/python -m pip install --quiet -r requirements.txt
