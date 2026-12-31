@@ -57,7 +57,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace, placeSaid, placeWithoutCardOf, saysNoSpot, PLACE_UNKNOWN } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, hasCopiesToShip, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, isStoodDown, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, hasCopiesToShip, unshippingLines, statusOrdersOf, isShippedOnly, walksOnlyGoneOut, isShipped, hasGoneOut, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, isStoodDown, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -1037,7 +1037,8 @@ const STATUS_PILL: Record<Status, { label: string; tone: PillTone; icon: IconNam
 /** A shortage with nothing picked yet: "Partly picked" would be untrue (D304). */
 const SHORT_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Short', tone: 'warn', icon: 'box' }
 
-/** A shipped order that still owes copies is short of nothing (D63): its one word is the feed's. */
+/** An order that shipped and still owes copies says so in this one word, the feed's (D63): an open one waits to be
+ *  stood down, and a completed one is short of nothing. */
 const SHIPPED_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Shipped', tone: 'default', icon: 'truck' }
 
 const CANCELED_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Canceled', tone: 'default', icon: 'x' }
@@ -1068,7 +1069,7 @@ function orderPill(order: OrderRow, answer: ResolvedOrder | null, wantsShort = f
   const own = statusOf(order, found)
   const onlyShort = found !== null && liveLinesOf(order, new Map([[order.key, found]])).every((line) => line.reason === 'resolved' || isShortReason(line.reason))
   const status = (own === 'look' && onlyShort) || (own === 'ready' && wantsShort) ? 'short' : own
-  if (!order.open && status !== 'done') return SHIPPED_PILL
+  if (hasGoneOut(order) && status !== 'done') return SHIPPED_PILL
   const unfilled = status === 'done' ? unfilledPill([order]) : null
   if (unfilled !== null) return unfilled
   return status === 'short' && soldCopiesOf([order]) === 0 ? SHORT_PILL : STATUS_PILL[status]
@@ -1500,8 +1501,8 @@ function fillLabel(reason: OrderFillReason, owed: number): string {
   return owed === 1 ? 'Shipped This by Hand' : `Shipped These ${owed} by Hand`
 }
 
-/** The label of a stand-down press that names a count of orders ("Stand down 2 orders"). */
-const standDownLabel = (n: number, noun: string): string => `Stand down ${countOf(n, noun)}`
+/** The label of a stand-down press that names a count of orders ("Stand Down 2 Orders"). */
+const standDownLabel = (n: number, noun: 'Order' | 'Shipped Order'): string => `Stand Down ${countOf(n, noun)}`
 
 /** A pull is recorded: it becomes the newest standing pull, taking the rank from the one before it. */
 function notePull(note: PullNote): void {
@@ -2819,7 +2820,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     void (async () => {
       setBusy('close')
       setFailure(null)
-      const label = standDownLabel(rows.length, 'shipped order')
+      const label = standDownLabel(rows.length, 'Shipped Order')
       const names = lineNames(rows, rawCards)
       try {
         const aim = rows.map((row) => ({ source: row.source, number: row.number }))
@@ -2964,17 +2965,15 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
   /* -------------------------------------------------------- the one-time backlog reconcile */
 
-  /* D203. A SECOND backlog `is_terminal_status` cannot see: orders
-     TCGplayer settled to `Completed - Paid` two years before this screen existed, carrying
-     zero recorded copies. `ReconcileBacklogPanel` computes WHICH ones from what this screen
-     already read; the press sends only the cutoff, and the store recomputes the candidate set
-     itself at that moment, closes every line of every match with `shipped_elsewhere`, and
-     claims no copy. */
+  /* D203. A SECOND backlog the feed's word leaves open: old orders carrying zero recorded
+     copies. `ReconcileBacklogPanel` computes WHICH ones from what this screen already read; the
+     press sends only the cutoff, and the store recomputes the candidate set itself at that
+     moment, closes every line of every match with `shipped_elsewhere`, and claims no copy. */
   const onReconcileBacklog = (cutoff: string, candidates: number) => {
     void (async () => {
       setBusy('reconcile')
       setFailure(null)
-      const label = standDownLabel(candidates, 'order')
+      const label = standDownLabel(candidates, 'Order')
       const names = lineNames(payload?.orders ?? [], rawCards)
       try {
         const done = await afterWrite(() => reconcileBacklog(cutoff)).finally(rereadWalk)
@@ -3386,16 +3385,12 @@ export function Orders() {
  *  handled. The status PROPOSES the set here and the operator presses. That is `make merge`'s
  *  bargain: automate the lookup, never the decision.
  *
- *  IT IS NOT COSMETIC, WHICH IS WHY IT LEADS RATHER THAN HIDING IN A MENU. `resolve_all` walks
- *  open orders oldest first and `_Draw._taken` stops two orders claiming one copy, so a shipped
- *  order that is still open takes copies away from one that still needs picking. Measured on the
- *  owner's store on 2026-09-06: 69 of 83 open orders were already shipped, holding 31 physical
- *  copies, and three live lines read `short` while their copies sat on the shelf.
+ *  A SHIPPED ORDER STAYS OPEN until it is stood down or completed (D63), and this is the one
+ *  press that takes every open shipped order, one with a copy marked sold too. The old-orders
+ *  panel below skips a part-sold order and goes by date (D203), and Pricing's press names only
+ *  orders whose cards are on a send. A shipped order with no open line is not counted.
  *
- *  THE STATUS STRINGS ARE READ, NEVER MATCHED AGAINST A LIST THIS FILE HOLDS. A hard-coded
- *  roster here would be the same guess the server refuses to make, one layer up. What this knows
- *  is the negative — an order whose status this operator has NOT got queued for picking — and it
- *  shows the strings it found so the sentence names them. */
+ *  The sentence names the status strings it found. */
 function BacklogPrompt({
   open,
   busy,
@@ -3408,27 +3403,10 @@ function BacklogPrompt({
   /** A failed press of this panel, said above its button, and in the panel's place once the panel is gone. */
   readonly answer: ReactNode
 }) {
-  /* IT MATCHES THE POSITIVE AND FAILS CLOSED, AND THE FIRST BUILD DID THE OPPOSITE.
-     `status !== 'Ready to Ship'` is the open-ended negative D113 argues against for the SERVER,
-     and writing it here was that same guess one layer up: `app/tests/orders.spec.ts` fixes an
-     order at `Ready to ship` — a lower-case `s` — and the negative proposed it for stand-down
-     immediately. A live order swept into a bulk close is the one outcome this control must never
-     produce, and the vocabulary was never published, so a case a future status invents must land
-     on the SAFE side by construction rather than by someone remembering to add it.
-
-     So: an order is a candidate only where TCGplayer's own word SAYS it has gone. A status this
-     rule does not recognise is left open — the status quo, and visible — where the negative would
-     have swept it in. `Cancelled`, whenever that word first appears, is not proposed here at all,
-     which is right: a cancellation is `not_shipping` and a decision, not a backlog. */
-  const candidates = useMemo(
-    /* A NULL STATUS IS NOT A CANDIDATE EITHER, which falls out of the positive match rather than
-       needing its own guard: the feed said nothing, so nothing here says it has gone.
-       D271: 'shipped' is a fixed wire-status word, not a typed query, so this is not a
-       hand-rolled search. */
-    // eslint-disable-next-line no-restricted-syntax -- fixed wire-status word, not a typed query.
-    () => open.filter((row) => (row.status ?? '').trim().toLowerCase().startsWith('shipped')),
-    [open],
-  )
+  /* IT MATCHES THE POSITIVE AND FAILS CLOSED (`isShipped`, D113). A live order swept into a bulk close is
+     the one outcome this control must never produce, so a status it does not recognize, and none at all,
+     are left open and visible. */
+  const candidates = useMemo(() => open.filter((row) => isShipped(row.status)), [open])
   const statuses = useMemo(
     () => [...new Set(candidates.map((row) => row.status))].sort(),
     [candidates],
@@ -3443,12 +3421,12 @@ function BacklogPrompt({
       </h3>
       <p>
         TCGplayer says {joinPhrases(statuses.map((status) => `“${status}”`))}, and here they still owe copies. Standing down
-        marks nothing sold.
+        marks nothing sold, and takes part-sold orders too, whatever their date.
       </p>
       {answer}
       <div className="orders-standdown-row">
         <Button busy={busyHere} disabled={busy !== null} onClick={() => onStandDown(candidates, 'shipped_elsewhere')}>
-          {standDownLabel(candidates.length, 'shipped order')}
+          {standDownLabel(candidates.length, 'Shipped Order')}
         </Button>
       </div>
     </section>
@@ -3576,7 +3554,7 @@ function ReconcileBacklogPanel({
             if (valid) onPress(cutoff, candidates.length)
           }}
         >
-          {standDownLabel(candidates.length, 'order')}
+          {standDownLabel(candidates.length, 'Order')}
         </Button>
       </div>
     </section>
@@ -4305,11 +4283,13 @@ function PullStage({
       })
     }
   }
+  /* The state the Show facet and the ready sort may take a buyer by. A buyer whose walked orders all went out has
+     none: their pill says the feed's one word (`statusPill`), and the list must not contradict it. */
+  const stateOf = (group: BuyerGroup) => (walksOnlyGoneOut(group) ? null : statusByGroup.get(group.key))
   /* READY FIRST (D296): every owed copy is in the boxes. A buyer who BECOMES ready mid-view does
      not jump: `take` below holds every row where it stood until the next sort, filter or search
      press retakes the order. */
-  const readyOf = (group: BuyerGroup) =>
-    finished.has(group.key) || (group.open.length > 0 && statusByGroup.get(group.key) === 'ready')
+  const readyOf = (group: BuyerGroup) => finished.has(group.key) || (group.open.length > 0 && stateOf(group) === 'ready')
 
   const feedStatuses = useMemo(() => statusVocabulary(payload?.orders ?? []), [payload])
   const facetShape: readonly FilterFacet[] = useMemo(
@@ -4355,6 +4335,12 @@ function PullStage({
     const open = allGroups.flatMap((group) => group.open)
     return new Set(openOrdersWanting(open, answers, copiesBySku(open, answers), 'shared'))
   }, [allGroups, answers])
+  /* "Partly picked" also lists by copies: a shortage two buyers share, and one on an order that went out, which does not
+     decide the buyer's state (`statusOrdersOf`). Every count of open orders takes a shipped one in (D63), so
+     `missingCopies` counts both, and Home's press opens this list. */
+  const listedShort = (group: BuyerGroup) =>
+    group.open.some((order) => sharedShort.has(order.key)) ||
+    groupFacetCopies({ ...group, open: group.open.filter(hasGoneOut) }, answers, 'short').copies > 0
   /* SEVERAL PICKS, ONE FACET (owner's ruling 2026-09-28, D270): a group passes when it matches ANY
      picked value. "Done" is read against the closed groups, every other value against the open
      ones, so Done plus another pick is the union of both sets. */
@@ -4366,7 +4352,7 @@ function PullStage({
         : inOpenBase(group) &&
         (value === FLAGGED_FACET || value === NONE_LEFT_FACET
           ? groupFacetCopies(group, answers, value).copies > 0
-          : statusByGroup.get(group.key) === value || (value === 'short' && group.open.some((order) => sharedShort.has(order.key))))
+          : stateOf(group) === value || (value === 'short' && listedShort(group)))
   const passesShow = (group: BuyerGroup) => shows.length === 0 || shows.some((value) => matchesShow(group, value))
 
   /* THE DRAWERS SORT REUSES THE WALK PLANNER'S OWN SOLVE (`D296`), never a second
@@ -4921,9 +4907,9 @@ function PullStage({
 
   /* A BUYER'S OWN COUNTS AS THE WALK KNOWS THEM, for the panel and the Manage sheet, which are read off the orders: the
      copies the plan knows are missing join "not in boxes", and a copy the newer plan finds back leaves it. */
-  const buyerCounts = (group: BuyerGroup, seen = answers): ReadonlyMap<string, CopyCounts> =>
+  const buyerCounts = (orders: readonly OrderRow[], seen = answers): ReadonlyMap<string, CopyCounts> =>
     new Map(
-      [...copiesBySku(group.open, seen)].map(([sku, own]) => {
+      [...copiesBySku(orders, seen)].map(([sku, own]) => {
         const said = saidCounts.get(sku)?.notInBoxes
         const read = walkedCounts.get(sku)?.notInBoxes
         if (said === undefined || read === undefined) return [sku, own] as const
@@ -4932,10 +4918,14 @@ function PullStage({
         return [sku, { ...own, toPick: owed - notInBoxes, notInBoxes }] as const
       }),
     )
-  const unboxed = shownGroup === null ? 0 : totalCopies(buyerCounts(shownGroup, walkAnswers)).notInBoxes - totalCopies(copiesBySku(shownGroup.open, walkAnswers)).notInBoxes
+  const unboxedIn = (orders: readonly OrderRow[]) =>
+    totalCopies(buyerCounts(orders, walkAnswers)).notInBoxes - totalCopies(copiesBySku(orders, walkAnswers)).notInBoxes
+  /* The figures count every open order. The pill counts the orders that decide it (`statusOrdersOf`). */
+  const unboxed = shownGroup === null ? 0 : unboxedIn(shownGroup.open)
+  const statusUnboxed = shownGroup === null ? 0 : unboxedIn(statusOrdersOf(shownGroup))
   /* The buyer's cards the orders read calls missing and the walk plan finds every copy of. */
   const backSkus = (group: BuyerGroup): ReadonlySet<string> => {
-    const said = buyerCounts(group)
+    const said = buyerCounts(group.open)
     return new Set(
       [...copiesBySku(group.open, answers)].filter(([sku, own]) => own.notInBoxes > 0 && said.get(sku)?.notInBoxes === 0).map(([sku]) => sku),
     )
@@ -4944,7 +4934,7 @@ function PullStage({
   const headStatus =
     shownGroup === null
       ? 'done'
-      : statusWithUnboxed(worstStatus(shownGroup, walkAnswers), shownGroup, walkAnswers, unboxed, onHandNow, walk.receipts)
+      : statusWithUnboxed(worstStatus(shownGroup, walkAnswers), shownGroup, walkAnswers, statusUnboxed, onHandNow, walk.receipts)
 
   /* THE SELECTED BUYER'S OWN ORDERS: stand-down, close-line, declare-kind and hand-fill, per order. The store's own
      controls (fetch, paste, the backlog stand-downs) are not here: they act on every buyer, so they open from the page
@@ -4968,7 +4958,8 @@ function PullStage({
           answers={answers}
           status={manageGroup.key === shownGroup?.key ? headStatus : (statusByGroup.get(manageGroup.key) ?? 'done')}
           unboxed={manageGroup.key === shownGroup?.key ? unboxed : 0}
-          shortOrders={openOrdersWanting(manageGroup.open, answers, buyerCounts(manageGroup), 'notInBoxes')}
+          statusUnboxed={manageGroup.key === shownGroup?.key ? statusUnboxed : 0}
+          shortOrders={openOrdersWanting(statusOrdersOf(manageGroup), answers, buyerCounts(statusOrdersOf(manageGroup)), 'notInBoxes')}
           backSkus={backSkus(manageGroup)}
           lanesByOrder={lanesByOrder}
           store={store}
@@ -5084,7 +5075,9 @@ function PullStage({
     const parts = picks.map((value) => groupFacetCopies(group, answers, value))
     const copies = parts.reduce((sum, part) => sum + part.copies, 0)
     if (copies === 0) return shows.includes('short') && group.open.some((order) => sharedShort.has(order.key)) ? 'shares' : null
-    const word = picks.length > 1 ? 'unfilled' : { flagged: 'flagged', noneleft: 'short', short: 'still owed' }[picks[0]!]
+    /* A buyer whose orders went out with nothing sold has no part picked: the word is "short" (D304). */
+    const unpicked = walksOnlyGoneOut(group) && soldCopiesOf(group.orders) === 0
+    const word = picks.length > 1 ? 'unfilled' : { flagged: 'flagged', noneleft: 'short', short: unpicked ? 'short' : 'still owed' }[picks[0]!]
     return { copies, orders: new Set(parts.flatMap((part) => part.keys)).size, word }
   }
 
@@ -5154,11 +5147,20 @@ function PullStage({
      nothing shipped, the end of the walk is no success: a plain ground and no tick. */
   const doneToShip = soldCopiesOf(doneOrders) > 0
   const donePlain = !doneToShip && !anyShipped(doneOrders)
-  /* Shipped orders can keep the walk going after every open order is filled. The parcel is then still to send, so the
-     press to Shipping stands under the rows, where drawing it moves none. In a held column it stays at the foot while the rows
-     scroll behind it (`.orders-walk-ship`). */
+  /* Shipped and completed orders can keep the walk going after every order still to send is filled. The parcel is then
+     still to send, so the press to Shipping stands under the rows, where drawing it moves none. In a held column it stays
+     at the foot while the rows scroll behind it (`.orders-walk-ship`). */
   const shipUnderWalk =
-    !walkDone && walkedGroups.every((group) => group.open.length === 0) && hasCopiesToShip(walkedGroups.flatMap((group) => group.orders))
+    !walkDone &&
+    walkedGroups.every((group) => group.open.every(hasGoneOut)) &&
+    hasCopiesToShip(walkedGroups.flatMap((group) => group.orders))
+  /* THE FOOT TAKES ITS ROOM BEFORE IT IS DRAWN (D313): a sale can bring it, and the column that sale holds would stand
+     it over the rows. So a walk that can end this way draws it unseen: an order that went out keeps the walk going, and
+     another has a parcel to fill. */
+  const shipRoom =
+    !walkDone &&
+    walkedGroups.some((group) => walkableOf(group).some(hasGoneOut)) &&
+    walkedGroups.some((group) => group.orders.some((order) => !order.terminal && !hasGoneOut(order) && (order.open || order.recorded > 0)))
   const toShipping = (
     <a className="bn-btn bn-btn-primary" href="#/shipping">
       <Icon name="truck" size={16} />
@@ -5186,7 +5188,7 @@ function PullStage({
         </div>
       )
     ) : shownGroup === null ? null : (
-      <OrderPanel group={shownGroup} answers={walkAnswers} status={headStatus} behind={behind} soldBehind={soldBehind} unboxed={unboxed} onManage={() => setManageKey(shownGroup.key)} />
+      <OrderPanel group={shownGroup} answers={walkAnswers} status={headStatus} behind={behind} soldBehind={soldBehind} unboxed={unboxed} statusUnboxed={statusUnboxed} onManage={() => setManageKey(shownGroup.key)} />
     )
 
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
@@ -5253,7 +5255,7 @@ function PullStage({
             emptySays={saysToPick ? undefined : `No unmarked card on ${shownKeys.size === 1 ? 'this shipped order' : 'these shipped orders'} is in a box.`}
           />
           {missingPlaced ? <MissingCards cards={missing} late={latePictures} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
-          {shipUnderWalk ? <div className="orders-walk-ship">{toShipping}</div> : null}
+          {shipUnderWalk || shipRoom ? <div className={shipUnderWalk ? 'orders-walk-ship' : 'orders-walk-ship is-held'}>{toShipping}</div> : null}
         </>
       )}
     </section>
@@ -5429,6 +5431,7 @@ function ManagePanel({
   onReopen,
   onBack,
   unboxed,
+  statusUnboxed,
   shortOrders,
   backSkus,
 }: {
@@ -5437,7 +5440,9 @@ function ManagePanel({
   readonly status: Status
   /** As the walk head's: the copies only the walk plan knows are missing, so the two say one figure. */
   readonly unboxed: number
-  /** The open orders that want a card this buyer is short of (`orderPill`). */
+  /** `unboxed` over the orders that decide the pill (`statusOrdersOf`). */
+  readonly statusUnboxed: number
+  /** Of the orders that decide the pill, those that want a card they are short of (`orderPill`). */
   readonly shortOrders: readonly string[]
   /** The cards the walk plan finds every copy of again (`orderPill`). */
   readonly backSkus: ReadonlySet<string>
@@ -5584,7 +5589,7 @@ function ManagePanel({
   }
 
   const figures = figuresOf(group, answers, unboxed)
-  const pill = statusPill(status, group, answers, unboxed)
+  const pill = statusPill(status, group, answers, statusUnboxed)
   return (
     <div className="orders-manage-orders">
       <SettingsFigures title="Overview">
@@ -5638,10 +5643,10 @@ function stoodDownSince(before: OrderRow, after: OrderRow | undefined): boolean 
   )
 }
 
-/** One of these orders shipped, whatever was recorded here: the feed says so (`terminal` is `is_terminal_status`), or a
- *  stand-down says it already had. */
+/** One of these orders went out, whatever was recorded here: the feed says so (`hasGoneOut`), or a stand-down says it
+ *  already had. A canceled order never did. */
 function anyShipped(orders: readonly OrderRow[]): boolean {
-  return orders.some((one) => !isCanceled(one.status) && (one.terminal || one.progress.some((line) => line.closed_reason === 'shipped_elsewhere')))
+  return orders.some((one) => hasGoneOut(one) || (!isCanceled(one.status) && one.progress.some((line) => line.closed_reason === 'shipped_elsewhere')))
 }
 
 /** The held-back copies of these orders (`heldBackCopiesOf`) in words, or null where there are none. A copy with a card
@@ -5674,6 +5679,10 @@ function buyerDoneSay(orders: BuyerGroup['orders']): string {
   return `${said}, ${held} on ${several ? 'Orders' : 'an Order'} Not Shipping`
 }
 
+/** An order that shipped says so, and keeps the word once its copies are sold, so a sale changes no row's height
+ *  (D313). A stood-down order drops it. */
+const saysShipped = (order: OrderRow): boolean => isShipped(order.status) && (order.open || order.recorded >= order.wanted)
+
 /** A buyer's three figures, each over ONE set (UX-168, UX-235). `owed` is what the open orders
  *  still want (`openCopiesOwed`). `short` is the copies that cannot be pulled (`copiesBySku`), so owed
  *  less short is the cards in the walk. `sold` is `soldCopiesOf` over every order the buyer has, open or done.
@@ -5688,8 +5697,9 @@ function figuresOf(
   const sold = soldCopiesOf(group.orders)
   const walkable = walkableOf(group)
   const counts = totalCopies(copiesBySku([...group.open, ...walkable.filter((order) => !order.open)], answers))
-  /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. */
-  const mixed = group.open.length > 0 && walkable.some((order) => !order.open)
+  /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. A filled shipped order
+     keeps the figure, at 0, so the sale that fills it takes no figure away (D313). */
+  const mixed = group.open.length > 0 && (walkable.some(hasGoneOut) || group.orders.some(saysShipped))
   return { owed, sold, short: Math.max(0, Math.min(counts.notInBoxes + unboxed, owed)), shipped: mixed ? counts.shipped : null }
 }
 
@@ -5721,7 +5731,7 @@ function lookWords(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder
     not_a_single: 'flagged',
   }
   /* What the buyer's orders are short of only together is `short`, as the line reason of that name. */
-  const tally = new Map<string, number>([['short', totalCopies(copiesBySku(group.open, answers)).shared + unboxed]])
+  const tally = new Map<string, number>([['short', totalCopies(copiesBySku(statusOrdersOf(group), answers)).shared + unboxed]])
   for (const order of statusOrdersOf(group)) {
     for (const line of liveLinesOf(order, answers)) {
       const said = words[lineReason(order, line)]
@@ -5770,10 +5780,10 @@ function statusWithUnboxed(
     const other = statusOrdersOf(group).some((order) =>
       liveLinesOf(order, answers).some((line) => lineReason(order, line) !== 'resolved' && !isShortReason(lineReason(order, line))),
     )
-    const back = totalCopies(copiesBySku(group.open, answers)).notInBoxes + unboxed <= 0
+    const back = totalCopies(copiesBySku(statusOrdersOf(group), answers)).notInBoxes + unboxed <= 0
     return back && !other && (status === 'short' || status === 'look') ? 'ready' : status
   }
-  const noneLeft = group.open.some((order) =>
+  const noneLeft = statusOrdersOf(group).some((order) =>
     liveLinesOf(order, answers).some(
       (line) =>
         line.owed > 0 &&
@@ -5801,15 +5811,17 @@ function statusPill(
   /* The pill holds the width of "Partly picked" whatever it says, so no return, sale or Undo changes its box and
      wraps the figures beside it (D313). Only the walk's head draws `roomFor`. */
   const room = { roomFor: STATUS_PILL.short.label }
-  /* A buyer walked for shipped orders alone is short of nothing (D63): the one word is the feed's. Where a parcel of
-     theirs is still to send, "Shipped" would say it is not, so the buyer reads "Done" as a finished walk does. */
-  if (isShippedOnly(group)) return { ...(hasCopiesToShip(group.orders) ? STATUS_PILL.done : SHIPPED_PILL), ...room }
+  /* A buyer walked for shipped orders alone, open or not, is short of nothing and never "Ready" (D63): the one word
+     is the feed's. With no order open and a parcel of theirs still to send, "Shipped" would say it is not, so the buyer
+     reads "Done" as a finished walk does. An open shipped order still has a copy to pick, so it is never "Done". */
+  if (walksOnlyGoneOut(group)) return { ...(isShippedOnly(group) && hasCopiesToShip(group.orders) ? STATUS_PILL.done : SHIPPED_PILL), ...room }
   /* A finished buyer whose orders were all canceled or stood down, with nothing picked, is not "Done" with a tick. */
   const unfilled = status === 'done' ? unfilledPill(group.orders) : null
   if (unfilled !== null) return { ...unfilled, ...room }
-  if (status === 'short' && soldCopiesOf(group.orders) === 0) {
-    /* Nothing is picked, so the pill says the shortage itself: the "not in boxes" figure beside it. */
-    const { short } = figuresOf(group, answers, unboxed)
+  const deciding = statusOrdersOf(group)
+  if (status === 'short' && soldCopiesOf(group.orders.filter((order) => !order.open || deciding.includes(order))) === 0) {
+    /* Nothing is picked, so the pill says the shortage itself, over the orders that decide it. */
+    const short = totalCopies(copiesBySku(deciding, answers)).notInBoxes + unboxed
     return { ...SHORT_PILL, label: short > 0 ? `${short} short` : SHORT_PILL.label, ...room }
   }
   const label = statusWords(status, group, answers, unboxed)
@@ -5839,6 +5851,8 @@ function BuyerRow({
   readonly onSelect: () => void
 }) {
   const figures = figuresOf(group, answers)
+  /* An order that shipped says so here in one word of plain text, never a chip (`saysShipped`). */
+  const shipped = group.orders.filter(saysShipped).length
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest' })
@@ -5848,9 +5862,12 @@ function BuyerRow({
     <button ref={ref} type="button" className="orders-index-row" aria-current={selected ? 'true' : undefined} onClick={onSelect}>
       <span className="orders-index-main">
         <span className="orders-index-number"><LabelText text={buyerLabel(group)} /></span>
-        {group.orders.length > 1 ? (
+        {group.orders.length > 1 || shipped > 0 ? (
           <span className="orders-index-meta">
-            <span className="orders-index-count">{group.orders.length} orders</span>
+            {group.orders.length > 1 ? <span className="orders-index-count">{group.orders.length} orders</span> : null}
+            {shipped === 0 ? null : (
+              <span className="orders-index-count">{group.orders.length > 1 ? `${shipped} shipped` : 'Shipped'}</span>
+            )}
           </span>
         ) : null}
       </span>
@@ -5886,6 +5903,7 @@ function OrderPanel({
   behind,
   soldBehind,
   unboxed,
+  statusUnboxed,
   onManage,
 }: {
   readonly group: BuyerGroup
@@ -5897,10 +5915,12 @@ function OrderPanel({
   readonly soldBehind: number
   /** The copies the walk plan knows are missing and the orders read still counts to pick. */
   readonly unboxed: number
+  /** `unboxed` over the orders that decide the pill (`statusOrdersOf`). */
+  readonly statusUnboxed: number
   readonly onManage: () => void
 }) {
   const figures = figuresOf(group, answers, unboxed)
-  const pill = statusPill(status, group, answers, unboxed)
+  const pill = statusPill(status, group, answers, statusUnboxed)
   const toPick = Math.max(0, figures.owed - figures.short - behind)
   /* The walk's own sales never take the three figures past what these orders want. */
   const wanted = group.orders.reduce((sum, order) => sum + order.wanted, 0)
