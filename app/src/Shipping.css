@@ -11,6 +11,8 @@
 .shipping-note { max-width: 720px; }
 /* In the empty branch the notice shares the hero's column rather than sitting beside it. */
 .shipping-empty > .shipping-note { max-width: none; }
+/* A file name or a menu path inside a sentence: a line ends before it, and inside it only where it is wider than the line. */
+.shipping-whole { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 
 /* ---- the file picker, wherever it is drawn ----------------------------------- */
 .shipping-pick { position: relative; }
@@ -91,7 +93,6 @@
 }
 .shipping-guide:nth-child(2) { animation-delay: calc(var(--bn-stagger) * 1); }
 .shipping-guide:nth-child(3) { animation-delay: calc(var(--bn-stagger) * 2); }
-.shipping-guide-unjudged { box-shadow: var(--bn-shadow-1); outline: 1.5px solid var(--bn-warn); outline-offset: -1.5px; }
 .shipping-guide-icon {
   width: 32px;
   height: 32px;
@@ -111,10 +112,13 @@
 .shipping-guide-says { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); line-height: 1.4; }
 
 /* ---- the two file cards ------------------------------------------------------- */
-.shipping-files { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--bn-4); align-items: start; }
+/* Side by side they stand at one height. Each keeps its rows at the top, so a sentence that lengthens
+   one card moves nothing in the other. */
+.shipping-files { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--bn-4); }
 .shipping-file-card,
 .shipping-ship {
   display: grid;
+  align-content: start;
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto auto;
   column-gap: var(--bn-4);
@@ -136,14 +140,12 @@
 /* Truncated like the stage bar's pill for the same name; the full name is in `title`. */
 .shipping-file-title { font-family: var(--bn-font-mono); font-size: var(--bn-fs-base); font-weight: 600; color: var(--bn-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shipping-file-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); line-height: 1.45; }
-/* A refused file says nothing about the export that is held, so its sentence is marked and toned.
-   The mark sits beside the sentence's first line, as on the kit's notices. */
-.shipping-file-meta.shipping-note-warn,
-.shipping-file-meta.shipping-note-danger { display: flex; align-items: flex-start; gap: var(--bn-1-5); color: var(--bn-ink); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.shipping-note-warn > .bn-icon,
-.shipping-note-danger > .bn-icon { flex: none; margin-top: var(--bn-0-5); }
-.shipping-note-warn > .bn-icon { color: var(--bn-warn); }
-.shipping-note-danger > .bn-icon { color: var(--bn-danger); }
+/* A warning inside a card is marked and toned. The mark sits beside the sentence's first line, as on
+   the kit's notices. */
+.shipping-file-meta.shipping-note-warn { display: flex; align-items: flex-start; gap: var(--bn-1-5); color: var(--bn-ink); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.shipping-note-warn > .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
+/* The pick locations' line. The element is named so this outranks the display of the kit's slot. */
+p.shipping-stamp-note { display: flex; align-items: flex-start; gap: var(--bn-1-5); }
 /* D218: the count, the memory note and the disk note are sibling spans; the seam is CSS. */
 .shipping-file-meta > span:not(:first-child)::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
 .shipping-file-actions { grid-column: 2; display: flex; gap: var(--bn-2); flex-wrap: wrap; }
@@ -158,38 +160,14 @@
    The count's room is a `.shipping-swap`, with even digits, so the dot stands outside it. */
 .shipping-download-tail { display: flex; font-variant-numeric: tabular-nums; }
 .shipping-download-tail::before { content: '·'; margin-right: var(--bn-2); opacity: 0.7; }
-/* UX-059: the summary read 18px tall, under the 40px thumb floor (D117). The face keeps its
-   own size — inflating it would fight the caveats panel's own scale — so the hit area is a
-   `::before` inset instead, the same technique the kit uses for an icon-only button. */
-.shipping-caveats summary {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--bn-1-5);
-  font-size: var(--bn-fs-sm);
-  font-weight: 600;
-  color: var(--bn-ink-2);
-  cursor: pointer;
-  transition: color var(--bn-t-fast) var(--bn-ease);
-}
-.shipping-caveats summary::before {
-  content: '';
-  position: absolute;
-  inset: 50% 0 auto 0;
-  transform: translateY(-50%);
-  height: 40px;
-}
-.shipping-caveats summary:hover { color: var(--bn-accent); }
-.shipping-caveats summary .bn-icon { color: var(--bn-ink-4); }
-.shipping-caveats p { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); margin-top: var(--bn-2); line-height: 1.5; max-width: 60ch; animation: bn-pop var(--bn-t) var(--bn-ease-spring) backwards; }
 
 /* ---- the three lanes ---------------------------------------------------------- */
 .shipping-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--bn-4); align-items: start; }
 .shipping-lane-col { display: flex; flex-direction: column; gap: var(--bn-2); min-width: 0; }
 
-/* The column head is the lane's stat tile and its collapse control. The unjudged lane is drawn
-   solid and in the warning tone (the dash is the upload area's alone): it is a third ANSWER (D61), never a failed one, and the pile
-   that most needs reading must not be the quiet one. */
+/* The column head is the lane's stat tile and its collapse control. While it holds an order, the
+   unjudged lane is drawn solid and in the warning tone (the dash is the upload area's alone): it is a
+   third ANSWER (D61), never a failed one, and the pile that most needs reading must not be the quiet one. */
 .shipping-chip {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -220,7 +198,7 @@
 }
 .shipping-chip-envelope .shipping-chip-icon { background: var(--bn-ok-tint); color: var(--bn-ok); }
 .shipping-chip-unjudged .shipping-chip-icon { background: var(--bn-warn-tint); color: var(--bn-warn); }
-.shipping-chip-unjudged { outline: 1.5px solid var(--bn-warn); outline-offset: -1.5px; }
+.shipping-chip-unjudged[data-holds] { outline: 1.5px solid var(--bn-warn); outline-offset: -1.5px; }
 .shipping-chip-text { display: flex; flex-direction: column; min-width: 0; }
 .shipping-chip-label { font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 700; letter-spacing: var(--bn-tracking-tight); }
 /* Two lines at most, never a mid-word ellipsis: the head's strings are short by design
@@ -336,6 +314,8 @@
 @media (min-width: 768px) and (max-width: 1279px) {
   .shipping-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bn-4); }
   .shipping-lane-col-unjudged { grid-column: 1 / -1; }
+  /* With every lane folded there is nothing to set abreast, so the three heads stack with one gap. */
+  .shipping-lanes:not(:has([data-on='true'])) { grid-template-columns: minmax(0, 1fr); }
   .shipping-chip { padding: var(--bn-3) var(--bn-4); }
   .shipping-chip-count { font-size: var(--bn-fs-xl); }
   .shipping-order { white-space: nowrap; }
@@ -391,20 +371,6 @@
 
 /* A row across the whole card, under its presses, so its sentence moves none of them. */
 .shipping-card-foot { grid-column: 1 / -1; margin: 0; }
-/* A foot's room is held before its sentence arrives, in lines of the sentence's own type: four
-   for a refused replacement. An order canceled after a download holds what the longest form of its
-   sentence takes in the card's own width, asked of the foot because a phone and two cards abreast
-   are both narrow: two lines, three or four. */
-.shipping-card-foot { font-size: var(--bn-fs-sm); line-height: 1.45; }
-.shipping-refusal { min-block-size: 4lh; }
-.shipping-since { container-type: inline-size; container-name: shipping-since; }
-.shipping-since-room { min-block-size: 2lh; }
-@container shipping-since (max-width: 539px) {
-  .shipping-since-room { min-block-size: 3lh; }
-}
-@container shipping-since (max-width: 379px) {
-  .shipping-since-room { min-block-size: 4lh; }
-}
 
 /* Download is off on a device that is not the Mac: the reason is the line directly under the button. */
 .shipping-off-why { flex: 1 0 100%; margin: 0; }

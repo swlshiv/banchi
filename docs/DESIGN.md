@@ -644,8 +644,6 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
   pane    560   BoxBrowse — the photo/copies band splits in two
   pane    620   Orders — the walk's take line names two buyers, beside the number to take
   pane    760   BoxBrowse — the fact grid goes to two columns
-  shipping-since 379  Shipping — the import card's warning holds a fourth line
-  shipping-since 539  Shipping — the import card's warning holds a third line
   shipping-file 439   Shipping — the left-out count takes a line of its own under the file name
   orders  560   Orders — the buyer list moves beside the card and the walk
   orders  1000  Orders — the card pane moves beside the walk, sticky, and its photograph grows

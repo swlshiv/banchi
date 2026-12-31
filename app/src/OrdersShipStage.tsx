@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 
 import { readUpload } from './csvUpload'
 import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, PHONE_WIDTH, Pill, ShipTo, Slot, type IconName, type PillTone } from './kit'
-import { toast } from './kit/toast'
+import { dismissToast, toast } from './kit/toast'
 import { SHIP_LANES, hubState, loseBatch, noteSavedFile, setHub, useHub, type HubState } from './OrdersHubStore'
 import { describeFailure, fetchShippingFile, fillShippingStamps, forgetShippingExport, isServerFault, readShippingExport, shippingFileUrl, failureTone } from './server'
 import type { Failure } from './server'
@@ -107,6 +107,24 @@ const STATUS_PILL: Record<RowStatus, { readonly tone: PillTone; readonly icon: I
   canceled: { tone: 'warn', icon: 'x', says: 'Canceled' },
   shipped: { tone: 'warn', icon: 'truck', says: 'Already Shipped' },
   closed: { tone: 'default', icon: 'minus', says: 'Closed' },
+}
+
+/* TCGplayer's menu path to the export, however a sentence joins it. */
+const MENU_PATH = /Orders(?:, then| →| ->) Export Shipping/
+
+/** `text` with each of `parts` in a box of its own, so a line ends before a part and not inside it.
+ *  A part wider than the line still wraps. A stop or a comma after a part stays with it. */
+function keptWhole(text: string, parts: readonly (string | RegExp)[]): ReactNode {
+  const either = parts.map((part) => (typeof part === 'string' ? part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : part.source))
+  return text.split(new RegExp(`((?:${either.join('|')})[.,]?)`)).map((piece, at) =>
+    at % 2 === 1 ? (
+      <span key={at} className="shipping-whole">
+        {piece}
+      </span>
+    ) : (
+      piece
+    ),
+  )
 }
 
 /* An export the server no longer holds. The card names which end it met. */
@@ -220,8 +238,8 @@ export function ShipStage({
   const gone = hub.gone
   const lost = hub.lost
   const [failure, setFailure] = useState<Failure | null>(null)
-  /* A replacement file the server refused. The held export stays, and this is said on its card,
-     until the export's own end changes what the card has to say. */
+  /* A replacement file the server refused. The held export stays, and this is said under the two
+     cards until the export's own end changes what there is to say. */
   const [refused, setRefused] = useState<{ readonly failure: Failure; readonly lost: HubState['lost']; readonly name: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [over, setOver] = useState(false)
@@ -229,12 +247,18 @@ export function ShipStage({
   const phone = usePhone()
   const macOnlyId = useId()
   const minutesLeft = useMinutesLeft(hub.heldUntil, batch?.expires_in ?? 0)
+  /* The toast of a fill speaks of the file as it was then. */
+  const fillToast = useRef<number | null>(null)
+  const dropFillToast = () => {
+    if (fillToast.current !== null) dismissToast(fillToast.current)
+  }
 
   const readFile = async (chosen: File) => {
     setBusy('read')
     setHub({ gone: null })
     setFailure(null)
     setRefused(null)
+    dropFillToast()
     try {
       const answer = await readShippingExport(await readUpload(chosen))
       /* EVERY READ STARTS WITH EVERY LANE SHOWING ITS OWN CONTENT — except on a phone, where D61
@@ -244,14 +268,6 @@ export function ShipStage({
          seen, so a fresh read still resets to the width's own default rather than to whatever
          was open before. */
       setHub({ batch: answer, lanes: phone ? new Set() : new Set(SHIP_LANES) })
-      toast({
-        kind: 'ok',
-        icon: 'truck',
-        title: 'Export Read',
-        // D218: `toast.body` is a plain string, so this is a sentence rather than two elements
-        // joined by a typed dot.
-        body: `Read ${count(answer.shipments, 'order')} from ${answer.name}.`,
-      })
     } catch (err) {
       const said = describeFailure(err)
       if (hubState().batch === null) setFailure(said)
@@ -355,7 +371,12 @@ export function ShipStage({
         const filled = await fillShippingStamps(batch.batch)
         setHub({ batch: filled, gone: null })
         const counts = filled.stamps
-        toast({
+        /* A fill that found none is said by the card alone. */
+        if (counts?.stamped === 0) {
+          dropFillToast()
+          return
+        }
+        fillToast.current = toast({
           kind: 'status',
           icon: 'check',
           title: 'Pick locations filled',
@@ -489,9 +510,21 @@ export function ShipStage({
     <>
       {trouble}
       {gone === null ? null : <Notice tone="warn" className="shipping-note" title={gone} />}
-      {failure === null ? null : <Notice tone={failureTone(failure)} className="shipping-note" title={failure.message} code={failure.code} />}
+      {failure === null ? null : (
+        <Notice tone={failureTone(failure)} className="shipping-note" title={keptWhole(failure.message, [MENU_PATH])} code={failure.code} />
+      )}
     </>
   )
+
+  const refusalNotice =
+    refusal === null || refusedSays === null ? null : (
+      <Notice
+        tone={failureTone(refusal.failure)}
+        className="shipping-note"
+        title={keptWhole(refusedSays, [refusal.name, ...(batch === null ? [] : [batch.name]), MENU_PATH])}
+        code={refusal.failure.code}
+      />
+    )
 
   /* ------------------------------------------------------------------------- before a file */
 
@@ -531,8 +564,11 @@ export function ShipStage({
               {busy === 'read' ? 'Reading the export…' : 'Drop the Export Shipping file here'}
             </span>
             <span className="shipping-drop-body">
-              or <span className="shipping-drop-link">choose it</span>. It comes from TCGplayer&apos;s Orders → Export
-              Shipping.
+              or <span className="shipping-drop-link">choose it</span>.
+              {/* The path is written once: a refusal that names it takes this sentence's place. */}
+              {failure !== null && MENU_PATH.test(failure.message) ? null : (
+                <> It comes from TCGplayer&apos;s {keptWhole('Orders → Export Shipping.', [MENU_PATH])}</>
+              )}
             </span>
             {busy === 'read' ? (
               <span className="bn-progress shipping-drop-progress" aria-hidden="true">
@@ -595,9 +631,7 @@ export function ShipStage({
           />
         </div>
         {/* Under the panel, so a refused replacement moves none of its presses. */}
-        {refusal === null || refusedSays === null ? null : (
-          <Notice tone={failureTone(refusal.failure)} className="shipping-note" title={refusedSays} code={refusal.failure.code} />
-        )}
+        {refusalNotice}
       </div>
     )
   }
@@ -631,20 +665,16 @@ export function ShipStage({
      is a press for it. */
   const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && hub.savedOrders.has(row.order) && isOut(row)
   const canceledSince = batch.rows.filter(inSavedFile).length
-  /* The card holds this room from the first read, so neither a download nor a later cancel
-     resizes anything. */
-  const sinceWarning = (
-    <div className="shipping-card-foot shipping-since">
-      <div className="shipping-since-room">
-        {canceledSince === 0 ? null : (
-          <span className="shipping-file-meta shipping-note-warn" role="status">
-            <Icon name="alert" size={13} />
-            {`${count(canceledSince, 'canceled order')} ${canceledSince === 1 ? 'is in a file' : 'are in files'} you saved. Do not import any file saved before the cancel. If you did, remove ${canceledSince === 1 ? 'the order' : 'the orders'} in Pirate Ship.${lost === null && going > 0 ? ` A new download leaves ${canceledSince === 1 ? 'it' : 'them'} out.` : ''}`}
-          </span>
-        )}
+  /* It stands under the presses, so it moves none of them. */
+  const sinceWarning =
+    canceledSince === 0 ? null : (
+      <div className="shipping-card-foot">
+        <span className="shipping-file-meta shipping-note-warn" role="status">
+          <Icon name="alert" size={13} />
+          {`${count(canceledSince, 'canceled order')} ${canceledSince === 1 ? 'is in a file' : 'are in files'} you saved. Do not import any file saved before the cancel. If you did, remove ${canceledSince === 1 ? 'the order' : 'the orders'} in Pirate Ship.${lost === null && going > 0 ? ` A new download leaves ${canceledSince === 1 ? 'it' : 'them'} out.` : ''}`}
+        </span>
       </div>
-    </div>
-  )
+    )
 
   const meta = (
     <>
@@ -676,12 +706,19 @@ export function ShipStage({
   )
   /* THE COUNT IS SAID ONCE, ON THE DOWNLOAD BUTTON BELOW (TXT-05): a second count
      here duplicated it in the same breath as the lede above and the tab beside it.
-     This line keeps only what the button cannot say — the stamp state. */
+     This line keeps only what the button cannot say — the stamp state. Before a fill it has
+     nothing to say, and its line is held so the presses stay put when it does. */
+  const noneFound = stamps !== null && stamps.stamped === 0
   const stampNote =
-    stamps === null
-      ? 'Blank'
-      : `${stamps.stamped} of ${going} carry a pick location, ${stamps.unstamped} do not — all three corners or none.`
-  const stampsLabel = stamps === null ? 'Locations' : 'Refill'
+    stamps === null ? null : noneFound ? (
+      <>
+        <Icon name="alert" size={13} />
+        No pick locations found
+      </>
+    ) : (
+      `${stamps.stamped} of ${going} carry a pick location, ${stamps.unstamped} do not.`
+    )
+  const stampsLabel = stamps === null || noneFound ? 'Locations' : 'Refill'
   const downloadFace = (
     <>
       <span>Download</span>
@@ -743,15 +780,6 @@ export function ShipStage({
               disabled={busy !== null}
             />
           </div>
-          {/* A refused replacement is said under the presses, in room held for it, so it hides and moves nothing. */}
-          <div className="shipping-card-foot shipping-refusal">
-            {refusal === null ? null : (
-              <span className={`shipping-file-meta shipping-note shipping-note-${failureTone(refusal.failure)}`} role="status">
-                <Icon name="alert" size={13} />
-                {refusedSays}
-              </span>
-            )}
-          </div>
         </section>
 
         {going === 0 ? (
@@ -792,15 +820,15 @@ export function ShipStage({
                   <span className="shipping-file-title">Nothing to download</span>
                 </span>
               )}
-              <Slot as="p" className="shipping-ship-note" show={lost === null} ghost={stampNote}>
+              <Slot
+                as="p"
+                role="status"
+                className={`shipping-ship-note shipping-stamp-note${noneFound ? ' shipping-note-warn' : ''}`}
+                show={lost === null}
+                ghost={stampNote}
+              >
                 {stampNote}
               </Slot>
-              <details className="shipping-caveats">
-                <summary>
-                  <Icon name="info" size={14} /> Limitations
-                </summary>
-                <p>Manual</p>
-              </details>
             </div>
             {/* A file the server let go keeps the room of its presses and holds none of them. */}
             <Slot
@@ -855,6 +883,9 @@ export function ShipStage({
         )}
       </div>
 
+      {/* Under both cards, so it moves no press on either. */}
+      {refusalNotice}
+
       {/* THE WORD, SAID ONCE (TXT-03), rather than on up to 292 cards. The icon on each row
           still carries it, in its tooltip and its accessible name. */}
       <p className="shipping-quality-legend">
@@ -888,6 +919,7 @@ export function ShipStage({
                 className={`shipping-chip shipping-chip-${lane}${on ? ' shipping-chip-on' : ''}`}
                 aria-pressed={on}
                 aria-controls={`shipping-lane-${lane}`}
+                data-holds={batch.lane_counts[lane] > 0 ? 'true' : undefined}
                 onClick={() => toggleLane(lane)}
               >
                 <span className="shipping-chip-icon" aria-hidden="true">
