@@ -3789,18 +3789,38 @@ def _price_check(
     }
 
 
+def _takes_waiting(record: dict) -> List[str]:
+    """This receipt's SKUs with a take-off outstanding: written (a press or a download) and neither
+    settled by a live read nor lapsed as never landed. A failed press wrote nothing that can land."""
+    if record.get("failure") or record.get("taken_back_at"):
+        return []
+    done = set(record.get("take_settled") or []) | set(record.get("take_lapsed") or [])
+    return [sku for sku in record.get("taken_off") or {} if sku not in done]
+
+
 def _outstanding_takes(receipts: Optional[Sequence[Tuple[str, dict]]] = None) -> set:
-    """The SKUs with a take-off outstanding: written (a press or a download) and neither settled
-    by a live read nor lapsed as never landed. A failed press wrote nothing that can land.
-    A caller listing many cards passes the `receipts` it already read."""
-    out: set = set()
-    for _stamp, record in _receipts() if receipts is None else receipts:
-        if record.get("failure") or record.get("taken_back_at"):
-            continue
-        for sku in record.get("taken_off") or {}:
-            if sku not in (record.get("take_settled") or []) and sku not in (record.get("take_lapsed") or []):
-                out.add(sku)
-    return out
+    """The SKUs with a take-off outstanding (`_takes_waiting`). A caller listing many cards passes
+    the `receipts` it already read."""
+    receipts = _receipts() if receipts is None else receipts
+    return {sku for _stamp, record in receipts for sku in _takes_waiting(record)}
+
+
+def waiting_take_off_says(sku: str, then: str) -> Optional[str]:
+    """What a correction held by an outstanding take-off says: where that take-off is, and when and
+    where Banchi checks it. None where none is outstanding. No server job checks by itself
+    (`app/src/liveCheck.ts`), so the sentence names the visit that does."""
+    waiting = [record for _stamp, record in _receipts() if sku in _takes_waiting(record)]
+    if not waiting:
+        return None
+    until = max(filter(None, map(_wait_until, waiting)), default=None)
+    after = f" after {clock(until)}" if until is not None and until > store_clock.now() else ""
+    where = (
+        "A take-off of that listing is in a file you downloaded, and TCGplayer has not shown it yet. "
+        "Upload the file on TCGplayer if you have not."
+        if any(record.get("kind") == KIND_DOWNLOAD for record in waiting)
+        else "A take-off of that listing is already waiting for a TCGplayer check."
+    )
+    return f"{where} Open Pricing{after}, so Banchi can check TCGplayer. Once it has, {then}."
 
 
 def _settle_takes(record: dict, live_now: Dict[str, int]) -> Dict[str, int]:
@@ -5128,18 +5148,21 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
 
     `leaving` is the other press (D252): the card is on hand, and `leaving` cards of its SKU are to
     be corrected away. The size is then live less what stays: the copies on hand, less `leaving`,
-    less those open orders hold.
+    less those open orders hold. The button that pressed it named a listing (`sku`) and a number
+    (`copies`): the press takes nothing off another listing, and never more copies than named.
     """
     card = Store().read().inventory.aimed_card(box, index, payload.get("cid"))
-    leaving = payload.get("leaving")
+    leaving, copies = payload.get("leaving"), payload.get("copies")
     if leaving is None:
         _require_master_set(card)
-    elif type(leaving) is not int or leaving < 1 or not master.is_on_hand(card):
+    elif type(leaving) is not int or leaving < 1 or type(copies) is not int or copies < 1 or not master.is_on_hand(card):
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "take_off_not_needed",
             "This card is not waiting on a take-off before a correction. Reload the page. Nothing was sent.",
         )
+    elif card.sku != payload.get("sku"):
+        raise _offer_changed()
     if not card.sku:
         raise PipelineRefusal(
             HTTPStatus.CONFLICT, "sku_unknown",
@@ -5158,7 +5181,17 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
             "TCGplayer is not signed in on this Mac, so the copy cannot be taken off from here. Nothing was sent.",
         )
     with _press("listing"):
-        return _master_take_off(box, index, card, leaving)
+        return _master_take_off(box, index, card, leaving, copies)
+
+
+def _offer_changed() -> PipelineRefusal:
+    """A correction's take-off button that no longer matches what it was shown for."""
+    return PipelineRefusal(
+        HTTPStatus.CONFLICT,
+        "take_off_changed",
+        "This listing has changed since the button was shown, so nothing was sent. Make the change again "
+        "to see what it needs now.",
+    )
 
 
 def _room_take(state: str, sku: str, taken: int = 0) -> dict:
@@ -5169,7 +5202,9 @@ def _room_take(state: str, sku: str, taken: int = 0) -> dict:
     }
 
 
-def _master_take_off(box: int, index: int, card, leaving: Optional[int] = None) -> dict:
+def _master_take_off(
+    box: int, index: int, card, leaving: Optional[int] = None, copies: Optional[int] = None
+) -> dict:
     """The press, once it holds the server's one press."""
     sku, card_name, retired_at = card.sku, card.name or "", card.state_at
     # ONE OUTSTANDING PER SKU, whichever press wrote it (a hold's or another master pull's).
@@ -5199,6 +5234,10 @@ def _master_take_off(box: int, index: int, card, leaving: Optional[int] = None) 
             return {"take_off": _room_take(TAKE_MATCHES, sku)}
         _, card = _master_card(box, index)
         return {"take_off": dict(_master_state(snapshot, card), state=TAKE_MATCHES, press=False, excess=0)}
+    # THE YES WAS FOR THE NUMBER ON THE BUTTON. The fresh read above is now the store's, so the
+    # next refusal of the change offers the new number.
+    if copies is not None and size > copies:
+        raise _offer_changed()
 
     export = tcgcsv.read_export(path)
     row = next((r for r in export.rows if tcgcsv.sku_cell(r) == sku), None)

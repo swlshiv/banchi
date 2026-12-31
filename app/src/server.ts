@@ -27,6 +27,7 @@ import type {
   PlaceNeighbor,
   QueueSnapshot,
   MasterTakeOffAnswer,
+  TakeOffOffer,
   HeldTakeOff,
   OwedTakeOff,
   RetireReason,
@@ -2145,9 +2146,11 @@ export function undoRetire(at: CardAim): Promise<RetireResult> {
 /** Take a `master_set` pull's excess live copies off TCGplayer (`POST /inventory/<box>/<index>/take-off`).
  *  The press is the owner's yes. It reads what is live first and sends nothing when the listing
  *  already matches (`take_off.state` is then `matches`). A failed push leaves the retirement standing.
- *  With `leaving`, the card is on hand and the press makes room to correct that many cards off its listing. */
-export async function masterTakeOff(at: CardAim, leaving?: number): Promise<MasterTakeOffAnswer> {
-  return (await cardWrite('inventory', at, '/take-off', { confirm: true, leaving })) as MasterTakeOffAnswer
+ *  With `room`, the card is on hand and the press makes room to correct `room.leaving` cards off the
+ *  listing `room.sku`. The server takes at most `room.copies` down, and refuses once that is not enough. */
+export async function masterTakeOff(at: CardAim, room?: TakeOffOffer): Promise<MasterTakeOffAnswer> {
+  const body = { confirm: true, sku: room?.sku, leaving: room?.leaving, copies: room?.copies }
+  return (await cardWrite('inventory', at, '/take-off', body)) as MasterTakeOffAnswer
 }
 
 /** Every take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`). Opens no

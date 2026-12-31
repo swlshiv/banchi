@@ -1297,9 +1297,16 @@ export type OwedTakeOff = MasterTakeOff & {
  *  `copies` is the store's last reading of what is live; the send sizes the take-off off its own. */
 export type HeldTakeOff = { sku: string; name: string; copies: number }
 
-/** `data.take_off` of an `old_sku_still_live` refusal on a signed-in Mac (D252): the card to press
- *  for, how many cards are to move off its listing (`leaving`), and the live copies to take down. */
-export type TakeOffOffer = CardAim & { name: string; leaving: number; copies: number }
+/** One press in `data.take_offs` of an `old_sku_still_live` refusal on a signed-in Mac (D252): the
+ *  card to press for, the listing it was refused on (`sku`), how many cards are to move off it
+ *  (`leaving`), the most live copies the press takes down (`copies`), and the act that was refused. */
+export type TakeOffOffer = CardAim & {
+  sku: string
+  name: string
+  leaving: number
+  copies: number
+  then: 'correct again' | 'answer again'
+}
 
 /** What `POST /inventory/<box>/<index>/take-off` answers: the card's state, and the receipt when a row went. */
 export type MasterTakeOffAnswer = { take_off: MasterTakeOff; send?: SendSummary }

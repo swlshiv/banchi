@@ -9720,8 +9720,9 @@ def _still_live(
     snapshot, key: str, card: master.Card, take_down: int, leaving: int, *, then: str
 ) -> BadRequest:
     """The `old_sku_still_live` refusal: how many live copies must come down, and the way to do it.
-    With a seller sign-in that way is the app's own take-off, and `data.take_off` carries what the
-    screen needs to offer the press (`server/send_routes.do_master_take_off`)."""
+    With a seller sign-in that way is the app's own take-off, and `data.take_offs` carries what the
+    screen needs to offer the press (`server/send_routes.do_master_take_off`). A take-off already
+    outstanding says where it is instead (`server/send_routes.waiting_take_off_says`)."""
     box, index = (int(part) for part in key.split("/"))
     copies = "1 copy" if take_down == 1 else f"{take_down} copies"
     said = (
@@ -9729,21 +9730,23 @@ def _still_live(
         f"current listing, and too few copies would stay here to cover every live one."
     )
     data = None
-    if card.sku in send_routes._outstanding_takes():
-        said += (
-            f" A take-off of that listing is already on its way to TCGplayer. Once Banchi has checked "
-            f"TCGplayer, {then}."
-        )
+    waiting = send_routes.waiting_take_off_says(card.sku, then)
+    if waiting is not None:
+        said += f" {waiting}"
     elif send_routes._has_session():
         press = "1 Copy" if take_down == 1 else f"{take_down} Copies"
+        minutes = int(send_routes._lag().total_seconds() // 60)
         said += (
-            f" Press Take {press} Off TCGplayer. Once Banchi has checked TCGplayer, {then}."
+            f" Press Take {press} Off TCGplayer. Banchi checks TCGplayer {minutes} minutes after that, while "
+            f"the app is open or at your next visit to Pricing. Once it has, {then}."
         )
         data = {
-            "take_off": {
-                "box": box, "index": index, "cid": card.cid, "name": card.name or "",
-                "leaving": leaving, "copies": take_down,
-            }
+            "take_offs": [
+                {
+                    "box": box, "index": index, "cid": card.cid, "sku": card.sku, "name": card.name or "",
+                    "leaving": leaving, "copies": take_down, "then": then,
+                }
+            ]
         }
     else:
         said += (
@@ -9776,6 +9779,7 @@ def _apply_correction(
     number_strategy: str,
     expected_product_line: Optional[str],
     read_disputes: bool,
+    then: str,
 ) -> Dict[str, object]:
     """The D252 write, shared by `do_correct_answer` (`#/inventory`) and
     `do_review_answer`'s own `listing_disputed` branch (`#/review`,
@@ -9812,7 +9816,7 @@ def _apply_correction(
     }
     old_sku = card.sku
     released, stamps_before = _release_sent_copy(
-        snapshot, key, card, sku, then="correct again",
+        snapshot, key, card, sku, then=then,
     )
 
     _bind_identity(
@@ -9926,10 +9930,11 @@ def _answer_listing_disputed(
             "card": _card_row(snapshot.inventory, box, index, card, snapshot.skus),
         }
 
+    # THE ACT ON REVIEW IS AN ANSWER, so a refusal here says to answer again.
     result = _apply_correction(
         snapshot, key, card, sku, offered_condition,
         number_strategy=number_strategy, expected_product_line=expected_product_line,
-        read_disputes=read_disputes,
+        read_disputes=read_disputes, then="answer again",
     )
     _history(
         snapshot.inventory,
@@ -11055,7 +11060,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
         result = _apply_correction(
             snapshot, key, card, sku, new_condition,
             number_strategy=number_strategy, expected_product_line=expected_product_line,
-            read_disputes=disputes,
+            read_disputes=disputes, then="correct again",
         )
         # A `match audit` warning asks whether the card is the one it is filed as. A correction that files it as
         # the free reader's pick answers that. One that files it as anything else leaves the warning open.
@@ -11857,10 +11862,11 @@ def do_review_group_answer(payload: dict) -> dict:
                 said.append(
                     f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted), unlisted_runs)}"
                 )
-            offered = next((exc.data for exc in live.values() if exc.data), {})
+            # One take-off for each listing that has one, so no sentence names a button that is not there.
+            offers = [offer for exc in live.values() if exc.data for offer in exc.data["take_offs"]]
             raise BadRequest(
                 HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said),
-                data={"stale": bool(named_parts), **offered},
+                data={"stale": bool(named_parts), **({"take_offs": offers} if offers else {})},
             )
 
         # §8.1, review round: A `listing_disputed` ENTRY IS NEVER A GROUP MEMBER. The

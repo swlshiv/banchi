@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 
+import { clockTime } from './dates'
 import { count } from './kit/dataRules'
-import { holdToast, toast, ToastLine, ToastPress } from './kit/toast'
+import { holdToast, toastOnce, ToastLine, ToastPress } from './kit/toast'
+import { refresh as refreshLive } from './liveCheck'
 import { describeFailure, refusalToast } from './server'
 import { pressRefusedSays, SignInPress, useSavedSince, useSignIn } from './SignIn'
 import { pressTakeOff, viewOf, type TakeOffView } from './takeOff'
@@ -13,44 +15,50 @@ import type { CardAim, MasterTakeOff, TakeOffOffer } from './types'
  * the press runs it waits (`holdToast`), and the answer then stands for a full receipt's time.
  *
  * THE SAME LINE MAKES ROOM FOR A CORRECTION (D252), on the refusal that says how many live copies
- * must come down (`offerTakeOff`). `leaving` chooses that press and its words. */
+ * must come down (`offerTakeOff`). `room` chooses that press and its words. */
 
-/** A refusal that carries a take-off, as a toast with its press. False, and no toast, for any
- *  other failure. The refusal stays until it is closed, so the press does too. */
+/** A refusal that carries take-offs, as a toast with one press for each listing. False, and no
+ *  toast, for any other failure. The refusal stays until it is closed, so its presses do too. */
 export function offerTakeOff(err: unknown, title: string): boolean {
-  const offer = (describeFailure(err).data as { take_off?: TakeOffOffer } | undefined)?.take_off
-  if (offer === undefined) return false
+  const offers = (describeFailure(err).data as { take_offs?: TakeOffOffer[] } | undefined)?.take_offs
+  if (offers === undefined) return false
   const toastId = { current: 0 }
-  const start: MasterTakeOff = {
-    state: 'offered',
-    sku: null,
-    excess: offer.copies,
-    closed_on_hand: 0,
-    taken_off: 0,
-    stamp: null,
-    failure: null,
-    press: true,
-  }
-  toastId.current = toast({
+  toastId.current = toastOnce({
     ...refusalToast(err, title),
-    extra: <TakeOffLine at={offer} name={offer.name} start={start} leaving={offer.leaving} toastId={toastId} />,
+    /* One toast for these listings: the same refusal again takes its place, so no second press piles up. */
+    about: `take-off ${offers.map((offer) => offer.sku).join(' ')}`,
+    extra: offers.map((offer) => (
+      <TakeOffLine key={offer.sku} at={offer} name={offer.name} start={offered(offer)} room={offer} toastId={toastId} />
+    )),
   })
   return true
 }
+
+/** A correction's take-off as it stands before its press. */
+const offered = (offer: TakeOffOffer): MasterTakeOff => ({
+  state: 'offered',
+  sku: offer.sku,
+  excess: offer.copies,
+  closed_on_hand: 0,
+  taken_off: 0,
+  stamp: null,
+  failure: null,
+  press: true,
+})
 
 /** The card the receipt is for, and where its take-off stood when the card was retired. */
 export function TakeOffLine({
   at,
   name,
   start,
-  leaving,
+  room,
   toastId,
 }: {
   readonly at: CardAim
   readonly name: string
   readonly start: MasterTakeOff
-  /** Set for the press before a correction: how many cards are to move off the listing. */
-  readonly leaving?: number
+  /** Set for the press before a correction: what the refusal offered. */
+  readonly room?: TakeOffOffer
   /** The receipt's toast id, set once the toast exists: a press happens later than the toast. */
   readonly toastId: { current: number }
 }) {
@@ -59,6 +67,9 @@ export function TakeOffLine({
   const [answer, setAnswer] = useState<object>(start)
   const [busy, setBusy] = useState(false)
   const [taken, setTaken] = useState(start.taken_off)
+  const [checkAfter, setCheckAfter] = useState<string | null>(null)
+  /* A correction's button that the server says no longer fits: it takes no second press. */
+  const [changed, setChanged] = useState(false)
   /* The copies TCGplayer lists above what is on hand: what the store reckoned at the pull. */
   const listed = Math.max(1, start.excess)
   const off = taken > 0 ? taken : listed
@@ -84,12 +95,16 @@ export function TakeOffLine({
     signIn.reset()
     setBusy(true)
     holdToast(toastId.current, true)
-    const outcome = await pressTakeOff(at, leaving)
+    const outcome = await pressTakeOff(at, room)
     setAnswer(outcome)
     setView(outcome.view)
     setTaken(outcome.taken)
+    setCheckAfter(outcome.checkAfter)
+    setChanged(outcome.failure?.code === 'take_off_changed' || outcome.failure?.code === 'take_off_not_needed')
     setBusy(false)
     holdToast(toastId.current, false)
+    /* A correction waits on the live check. This read schedules it from any screen (`liveCheck.ts`). */
+    if (room !== undefined) void refreshLive()
   }
   const pressWith = (label: string) => (
     <ToastPress busy={busy} onPress={() => void press()}>
@@ -97,32 +112,36 @@ export function TakeOffLine({
     </ToastPress>
   )
 
-  /* A correction's take-off keeps no list on Pricing and has no Undo: the next move is to correct the card. */
-  const room = leaving !== undefined
+  /* A correction's take-off keeps no list on Pricing and has no Undo: the next move is the refused act
+     again, a correction or a Review answer. */
+  const correcting = room !== undefined
+  const again = room?.then === 'answer again' ? 'Answer again' : 'Correct the card again'
   const onMac = signIn.off ? ' on the Mac' : ''
 
   return (
     <ToastLine
-      current={shown}
+      current={changed ? 'changed' : shown}
       states={{
         offer: {
-          text: room
-            ? `Banchi can take ${count(listed, 'copy', 'copies')} off TCGplayer for you.`
+          text: correcting
+            ? `Banchi can take ${count(listed, 'copy', 'copies')}${name && ` of ${name}`} off TCGplayer for you.`
             : `TCGplayer still lists ${count(listed, 'copy', 'copies')} you no longer hold. Leave it, and Pricing keeps it on a list.`,
-          press: pressWith(room ? `Take ${listed} ${listed === 1 ? 'Copy' : 'Copies'} Off TCGplayer` : 'Take It Off TCGplayer'),
+          press: pressWith(correcting ? `Take ${listed} ${listed === 1 ? 'Copy' : 'Copies'} Off TCGplayer` : 'Take It Off TCGplayer'),
         },
         sent: {
           tone: 'ok',
           icon: 'check',
           text: `TCGplayer accepted: ${count(off, 'copy', 'copies')} of ${name} ${off === 1 ? 'is' : 'are'} off. ${
-            room ? 'Correct the card again once Banchi has checked TCGplayer.' : `Undo lists ${off === 1 ? 'it' : 'them'} again at your next send.`
+            correcting
+              ? `Banchi checks TCGplayer${checkAfter === null ? '' : ` after ${clockTime(checkAfter)}`}, while the app is open or when you next open Pricing. ${again} after that.`
+              : `Undo lists ${off === 1 ? 'it' : 'them'} again at your next send.`
           }`,
         },
         failed: {
           tone: 'danger',
           icon: 'alert',
-          text: room
-            ? 'TCGplayer did not take it, so nothing came off.'
+          text: correcting
+            ? 'Nothing came off TCGplayer.'
             : 'TCGplayer did not take it, so nothing went live. It waits on Pricing, and the card stays in your master set.',
           press: pressWith('Try again'),
         },
@@ -130,17 +149,24 @@ export function TakeOffLine({
           tone: 'warn',
           icon: 'alert',
           text: `TCGplayer did not confirm the take-off, so it may have gone. ${
-            room ? 'Banchi checks TCGplayer before it settles.' : 'It waits on Pricing until a check settles it.'
+            correcting ? 'Open Pricing later, so Banchi can check TCGplayer.' : 'It waits on Pricing until a check settles it.'
           }`,
           press: pressWith('Try again'),
         },
         matches: {
           tone: 'ok',
           icon: 'check',
-          text: room
-            ? 'TCGplayer already lists few enough. Nothing was sent. Correct the card again.'
+          text: correcting
+            ? `TCGplayer already lists few enough. Nothing was sent. ${again}.`
             : 'TCGplayer already lists only what you hold. Nothing was sent.',
         },
+        ...(correcting && {
+          changed: {
+            tone: 'warn' as const,
+            icon: 'alert' as const,
+            text: `This listing has changed since this button was shown, so nothing was sent. ${again} to see what it needs now.`,
+          },
+        }),
         onway: { tone: 'info', icon: 'info', text: 'The take-off is on its way to TCGplayer. Pricing shows it until it is done.' },
         nosession: {
           tone: 'warn',
@@ -148,10 +174,10 @@ export function TakeOffLine({
           /* Another device draws no press here, so the sentence says where the sign-in works. */
           text:
             unsaved === null || signIn.off
-              ? room
+              ? correcting
                 ? `TCGplayer is not signed in, so nothing came off. Sign in${onMac}, then take it off.`
                 : `TCGplayer is not signed in, so ${count(listed, 'copy', 'copies')} ${listed === 1 ? 'stays' : 'stay'} listed. It waits on Pricing until you sign in${onMac}.`
-              : room
+              : correcting
                 ? unsaved
                 : `${unsaved} The card waits on Pricing.`,
           press: <SignInPress signIn={signIn} inToast />,

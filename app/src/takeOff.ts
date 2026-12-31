@@ -1,6 +1,6 @@
 import { sendGotNoAnswer } from './liveCheck'
 import { describeFailure, masterTakeOff, needsSignIn, type Failure } from './server'
-import type { CardAim, MasterTakeOff } from './types'
+import type { CardAim, MasterTakeOff, TakeOffOffer } from './types'
 
 /* THE MASTER-SET TAKE-OFF'S ONE VOCABULARY (`docs/specs/master-set.md`, section 5), read by the
  * retire receipt (`TakeOffLine.tsx`) and the owed list on the send card (`SendCard.tsx`). A
@@ -52,10 +52,10 @@ export function refused(failure: Failure): TakeOffOutcome {
 }
 
 /** One card's press: `POST /inventory/<box>/<index>/take-off`, whatever it answers or refuses.
- *  `leaving` is the press before a correction (`masterTakeOff`). */
-export async function pressTakeOff(at: CardAim, leaving?: number): Promise<TakeOffOutcome> {
+ *  `room` is the press before a correction (`masterTakeOff`). */
+export async function pressTakeOff(at: CardAim, room?: TakeOffOffer): Promise<TakeOffOutcome> {
   try {
-    const answer = await masterTakeOff(at, leaving)
+    const answer = await masterTakeOff(at, room)
     return afterPress(answer.take_off, answer.send?.check_after ?? null)
   } catch (err) {
     return refused(describeFailure(err))
