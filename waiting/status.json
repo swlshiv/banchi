@@ -1,0 +1,2361 @@
+{
+  "build": {
+    "builtAt": "2026-12-31T03:55:25+00:00",
+    "landed": {},
+    "live": {
+      "read": "unknown (no --live file: the publisher writes it from the project threads and GitHub)",
+      "threads": null,
+      "threadsWhy": "unknown (the status file carries no thread list)"
+    },
+    "panels": [
+      {
+        "home": "roadmap, roadmap/data",
+        "name": "Steps",
+        "read": "c4445abb2"
+      },
+      {
+        "home": "origin/main",
+        "name": "Merges",
+        "read": "edf03c116"
+      },
+      {
+        "home": null,
+        "name": "Decisions",
+        "read": "unknown (no decisions or docs/decisions in this checkout)"
+      },
+      {
+        "home": null,
+        "name": "Debts",
+        "read": "unknown (no debts or docs/debts in this checkout)"
+      },
+      {
+        "home": null,
+        "name": "Debt notes",
+        "read": "empty (this checkout has no folder for it)"
+      },
+      {
+        "home": null,
+        "name": "Notes",
+        "read": "empty (this checkout has no folder for it)"
+      },
+      {
+        "home": null,
+        "name": "To-do",
+        "read": "unknown (no docs/todo.md in this checkout)"
+      },
+      {
+        "home": null,
+        "name": "Plans",
+        "read": "unknown (no plans or docs/plans in this checkout)"
+      },
+      {
+        "home": null,
+        "name": "Specs",
+        "read": "unknown (no docs/specs in this checkout)"
+      },
+      {
+        "home": null,
+        "name": "Live work",
+        "read": "unknown (no --live file: the publisher writes it from the project threads and GitHub)"
+      }
+    ],
+    "stalled": {
+      "badPause": [],
+      "items": null,
+      "itemsWhy": "unknown (no --live file: the publisher writes it from the project threads and GitHub)",
+      "paused": [],
+      "steps": null,
+      "why": "unknown (no --live file: the publisher writes it from the project threads and GitHub)"
+    },
+    "stepsTree": "8bc6a48b62746b9c9e168341ee2a7ce0405f3d91"
+  },
+  "meta": {
+    "page-built": {
+      "at": "2026-12-30T15:07:47-06:00",
+      "blob": "ef3f01c3dfe74322de923dce4609c91c7ae7af96"
+    }
+  },
+  "steps": {
+    "adopt-shared-cite-checks": {
+      "ask": null,
+      "note": "Lane adopt-shared-cite-checks, taken by the Banchi Coordinator 2026-12-05. Merged as PR 1193 (659a71427): CI runs the shared cite and record-slug checks; two debts filed; shared-side gaps sit with claude-settings.",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "done",
+      "title": "Banchi runs the shared cite and record-name checks in CI",
+      "updatedAt": "2026-12-05T19:58:07-06:00",
+      "why": "Sim Manager's verdict on page item 175: keep the docs audit in banchi, adopt claude-settings lint/stale_cites.py and check_record_slugs, then re-measure what the five kept docs-audit rows still catch."
+    },
+    "audit-1-1": {
+      "ask": null,
+      "note": "d076: mark fixed. Fix two comments that now lie: the CardHero.CardPane \"NO detail\" note and the OrdersWalkPane onSell note. d011: the lane roster is old. PHOTO_LANE_EXACT now has the pipeline match route and a match sweep prefix.",
+      "order": 15,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: d076 phone walk sheet is fixed (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 1 of that section, at main 06571635."
+    },
+    "audit-1-10": {
+      "ask": null,
+      "note": "s/sales-findings: chart rescale is fixed (bars start at zero). The chart question is stale. It also needs your call (section 3).",
+      "order": 24,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: s/sales-findings chart rescale is fixed",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 10 of that section, at main 06571635."
+    },
+    "audit-1-2": {
+      "ask": null,
+      "note": "d064: the gap is closed. join.py falls back to a name match and queues NUMBER_UNREAD_NAME_MATCHED. Say only a printedTotal check is left (unmeasured).",
+      "order": 16,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: d064 number cross-check gap is closed",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 2 of that section, at main 06571635."
+    },
+    "audit-1-3": {
+      "ask": null,
+      "note": "d084 and s/demo (DEBT84 note): close condition met. Home loads 8.32 MB, under the 8.5 MiB budget. Retitle it. Keep slow-network time as an unmeasured note.",
+      "order": 17,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: d084 demo first-load budget is met",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 3 of that section, at main 06571635."
+    },
+    "audit-1-4": {
+      "ask": null,
+      "note": "s/my-slabs: header \"Nothing is built\" is wrong, because add, list, detail and remove exist. Mark the three D320 checks fixed.",
+      "order": 18,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: s/my-slabs header says nothing is built",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 4 of that section, at main 06571635."
+    },
+    "audit-1-5": {
+      "ask": null,
+      "note": "s/lean-server: \"Nothing is built\" is wrong (stock-first walk pane, image_url routes exist). Section 7 sizes are measured in s/home-assistant section 1.",
+      "order": 19,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: s/lean-server header says nothing is built",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 5 of that section, at main 06571635."
+    },
+    "audit-1-6": {
+      "ask": null,
+      "note": "s/stability: header says no product code and lanes follow. The lanes are built. s/box-map: drop the 390 side-by-side open item; the shelf pair is a column at every width.",
+      "order": 20,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: s/stability header says no product code (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 6 of that section, at main 06571635."
+    },
+    "audit-1-7": {
+      "ask": null,
+      "note": "s/capture-app: reason codes are 19 (6+13), not 15. s/multi-game: Riftbound has met real photos (box 1 and 3, 324 detected); also fix the comment in pipeline/games.py.",
+      "order": 21,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: s/capture-app reason codes are 19, not 15 (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 7 of that section, at main 06571635."
+    },
+    "audit-1-8": {
+      "ask": null,
+      "note": "s/motion-trigger: drop the RIG_CEILING_PER_HOUR cite; the symbol is gone. s/card-detail: the build checklist is built; mark it done.",
+      "order": 22,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: s/motion-trigger cites a gone symbol (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 8 of that section, at main 06571635."
+    },
+    "audit-1-9": {
+      "ask": null,
+      "note": "s/one-process: section 4 omits the idle hold; sections 5 and 10 say six device keys, now ten. s/demo: drop the stale ux/stock-images note; section 8 says seven refused paths, the table has eight.",
+      "order": 23,
+      "phase": "Audit: close the record",
+      "status": "todo",
+      "title": "Close the record: s/one-process omits the idle hold (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 1 (Close the record (20)), line 9 of that section, at main 06571635."
+    },
+    "audit-2-1": {
+      "ask": null,
+      "note": "Defects (32). Data: d087 write the Unhold receipt and store change in one transaction (M); d040 divider save lands past departed cards (S, join.divider_index); s/mechanization Rank 33 a copy can be offered twice, add a per-copy marker (M); d004 a tune-only T1 run overwrites the committed holdout score (S). Correction: mechanization Rank 33 is 'Declined by the owner (D59)' (docs/specs/mechanization-backlog.md); todo-audit-verify.md moves it to owner call.",
+      "order": 25,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d087 Unhold receipt and store change in one transaction (+3 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 1 of that section, at main 06571635. Corrected by docs/specs/todo-audit-verify.md."
+    },
+    "audit-2-10": {
+      "ask": null,
+      "note": "Guards: d031 path guard ignores code citations (S); d048 five items: clause count vs CLAUSES (S), reap UNKNOWN arm (S), mutate-guards covers 5 only (M), Vite dist path (S), 50 of 99 audit rows lack a red fixture (L); s/mechanization ranks 23, 24, 32, 36, 37, 38, 39 (S, S, M, S, S, M, S).",
+      "order": 34,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d031 path guard ignores code citations (+12 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 10 of that section, at main 06571635."
+    },
+    "audit-2-11": {
+      "ask": null,
+      "note": "Measure: d016 two parallel make check (S); d034 catalog number drift (S); d041 share for \"Make this the rule\" (S); d065 number-corner crop on every card (M); d071 set-hint A/B (S); d094 five-digit tile counts (S); s/stale-listings trends read time (S); s/multi-game crop bands for Riftbound and others (M); s/demo github-pages deploy policy (S); s/one-process app-build trigger (S) and make status stale time (S); s/home-assistant 4.45 GB photos (S); s/lean-server baseline week (S); s/mechanization surfaces never audited (L); s/sales-findings float cents (S).",
+      "order": 35,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d016 measure two parallel make check runs (+14 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 11 of that section, at main 06571635."
+    },
+    "audit-2-12": {
+      "ask": null,
+      "note": "Features (28). Screens: d039 public demo has no Shelf move or undo (M); d027 Fulfillment still loads the whole store (M); d059 release and undo for an unreadable submission claim (M); d068 with s/sales-plan \"What you asked\" on #/revenue and asked-price line on #/product (M, 3 items); s/stale-listings plausibility check on a typed price (M).",
+      "order": 36,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d039 public demo has no Shelf move or undo (+6 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 12 of that section, at main 06571635."
+    },
+    "audit-2-13": {
+      "ask": null,
+      "note": "Other: d069 archive bucket for listing day (M; same decision as the archive sweep in section 3); s/my-slabs bulk add from a grader file (M) and 12 of 18 ledger columns still dashes (L); s/sales-plan value unsold sealed stock (L); s/order-pipeline step 14 tell buyer (M, waits on step 13); d044 new Pokemon sets get no stock image (M); s/lean-server stock-first Inventory previews (M) and count-finder miss counter (S); s/logo compact lockup for the phone bar (M).",
+      "order": 37,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d069 archive bucket for listing day (+8 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 13 of that section, at main 06571635."
+    },
+    "audit-2-14": {
+      "ask": null,
+      "note": "s/dispenser (all S): remember the dispenser across loads; stop when dealt minus fires exceeds 3; add a 200-card cap.",
+      "order": 38,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: s/dispenser remember the dispenser across loads (+2 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 14 of that section, at main 06571635."
+    },
+    "audit-2-15": {
+      "ask": null,
+      "note": "s/mechanization (all S): rank 18 PW_ARGS refusal; 21 per-row empty floor; 22 make check reports every target; 25 advisory pin; 26 API-key read screen; 29 suite-lock hook; 30 quantity constant row; 34 sigil-check one-level helper (see d009 below); 40 eslint keydown rule.",
+      "order": 39,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: s/mechanization rank 18 PW_ARGS refusal (+8 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 15 of that section, at main 06571635."
+    },
+    "audit-2-16": {
+      "ask": null,
+      "note": "Docs (2): d025 no check can tell if a cited id is the right one; accepted gap, no fix known, so close it as accepted? s/identify-engine-pick \"Open for the owner\" says the held-out check is pending, but section 3 reports it (3,001 photos, 0 wrong); rewrite it. Same-name twins in the set: unknown.",
+      "order": 40,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d025 close as an accepted gap? (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 16 of that section, at main 06571635."
+    },
+    "audit-2-2": {
+      "ask": null,
+      "note": "Pricing bar: d095 typed price on an at-cap row is counted but not sent (S, Pricing.tsx); d089 zero runs or failed load is unstated and untested (S); d091 press label widens at landing (S); d090 bar grows when a send notice lands late (M).",
+      "order": 26,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d095 typed price on an at-cap row is not sent (+3 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 2 of that section, at main 06571635."
+    },
+    "audit-2-3": {
+      "ask": null,
+      "note": "Runs and slabs: d098 \"free read is not set up\" shows when all cards are answered (S, RunsComposer.tsx); d097 Card Ladder failure on Add hides its plain sentence (S, Slabs.tsx); d099 dry run decodes every photo at full size (M, cmd_identify.py); s/mechanization Rank 31 a terminal identify writes no running.pid (S).",
+      "order": 27,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d098 free-read notice shows when all cards are answered (+3 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 3 of that section, at main 06571635."
+    },
+    "audit-2-4": {
+      "ask": null,
+      "note": "Screens: s/sales-findings percent change has no base floor (S, Revenue.tsx); s/sales-findings partial-month mark is lost on the filter chip and table (S); d060 delete the IS_DEMO stopgap (S, Orders.tsx); d008 \"Unnamed Box\" still typed in Fulfillment (S); s/demo Home and Orders say \"no export\" until Shipping opens (S); s/graveyard Deleted boxes shelf is not in the URL (S, BoxBrowse.tsx).",
+      "order": 28,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: s/sales-findings percent change has no base floor (+5 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 4 of that section, at main 06571635."
+    },
+    "audit-2-5": {
+      "ask": null,
+      "note": "Kit homes (d086): one percent formatter (S); 61 bare toLocaleString calls (M); one disclosure primitive for about 10 details (M).",
+      "order": 29,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d086 one percent formatter (+2 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 5 of that section, at main 06571635."
+    },
+    "audit-2-6": {
+      "ask": null,
+      "note": "Server load: d011 heavy reads wait behind four writers (L, capture_server.py); s/lean-server /capture/sitting and /search still grow (M); s/efficiency price archive sweep rewrites unchanged rows (M); s/efficiency join folds every row under the store lock (M); s/efficiency --crop prices whole frames (M).",
+      "order": 30,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d011 heavy reads wait behind four writers (+4 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 6 of that section, at main 06571635."
+    },
+    "audit-2-7": {
+      "ask": null,
+      "note": "Tooling: d002 extensionless seams need map entries (S); d003 cmd_identify builds master.Card by hand (S); d004 read evidence sources from harness.run.TESTS (S); d004 partial audit-history replay exits 0 (S); d019 revert guard misses old, re-worded and shared-hunk reversals (M); d020 _live_pid has no argv check (S).",
+      "order": 31,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d002 extensionless seams need map entries (+5 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 7 of that section, at main 06571635."
+    },
+    "audit-2-8": {
+      "ask": null,
+      "note": "Test gaps and measurements (42; I fold measurements in here). Screens: d088 send bar height at 768 to 819 (S); d092 unit case for tile lead proper noun (S); d093 show Show Held and Price Them tests red (S); d023 flag post-click mutation in sale fixtures (M); d022 narrow n.contains (S, low: phone specs are off); s/sales-findings gap-month and order-dedup cases (S); d003 wire types on 41 spec files (M); s/demo read the real store twice to prove the mirror deterministic (M).",
+      "order": 32,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d088 send bar height at 768 to 819 (+7 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 8 of that section, at main 06571635."
+    },
+    "audit-2-9": {
+      "ask": null,
+      "note": "Server: d006 20-connection backlog leg (S); d006 start the server under a bare interpreter (S); d085 and s/efficiency read budget still on miss paths (M, read_budget.py); s/efficiency read_sidecar growth unchecked (S); s/efficiency loop-expensive check misses deep helpers (M).",
+      "order": 33,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "To do: d006 20-connection backlog leg (+5 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 2 (To do (104; no owner call; ranked by user impact, then size)), line 9 of that section, at main 06571635."
+    },
+    "audit-3-1": {
+      "ask": null,
+      "note": "d001: does \"a test imports it\" count as \"a test covers it\", and may governed_by be checked from the map side? d009 (also s/mechanization Rank 34): add a nominal type over slot and index (L, D92 rejected it), or keep the text-match ceiling?",
+      "order": 41,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: d001 does importing count as covering? (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 1 of that section, at main 06571635."
+    },
+    "audit-3-10": {
+      "ask": null,
+      "note": "Orders (s/order-pipeline, d026): make step 13 (track back, IMb encoder parked on claude/tcgtracking-in-house-a7cb43) live work? Build the T4 tcgtracking call with a money gate? Run the order \"detail\" call live (you only; .env is denied to agents)? Import one Pirate Ship CSV to see if it is accepted? What does the loser see when two devices pull one copy?",
+      "order": 50,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: s/order-pipeline make step 13 live work? (+4 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 10 of that section, at main 06571635."
+    },
+    "audit-3-11": {
+      "ask": null,
+      "note": "Money (s/sales-plan layers 2 and 3, s/sales-findings): pass the marketplace \"refunds\" field through, and add a refund state to the data model (L)? Show gap months in the strip? Export sales for a tax preparer? Capture cost basis, at what grain (L)?",
+      "order": 51,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: s/sales-plan pass marketplace refunds through? (+3 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 11 of that section, at main 06571635."
+    },
+    "audit-3-12": {
+      "ask": null,
+      "note": "s/my-slabs: build the daily sweep and launchd job? Build the buyer export through a check step? Measure call rate, token life, velocity, estimate lag (needs your Card Ladder login).",
+      "order": 52,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: s/my-slabs build the daily sweep? (+2 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 12 of that section, at main 06571635."
+    },
+    "audit-3-13": {
+      "ask": null,
+      "note": "s/identify-engine-pick: set pass marks for reader idle memory and capture p99? s/multi-game: photograph One Piece and misc cards to test them?",
+      "order": 53,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: s/identify-engine-pick set reader pass marks? (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 13 of that section, at main 06571635."
+    },
+    "audit-3-14": {
+      "ask": null,
+      "note": "Rig session (you at the rig): s/motion-trigger rescue photos, uniformity refusal, seven-step checklist, Gate C pipeline half, and whether to build Trigger.notice; s/capture-app number corner under raking light; s/one-process camera grant and 4K at the capture port.",
+      "order": 54,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: s/motion-trigger rescue photos at the rig (+6 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 14 of that section, at main 06571635."
+    },
+    "audit-3-15": {
+      "ask": null,
+      "note": "Real use: s/capture-app Fulfillment with a non-technical person, price bands on a mixed lot, which device the Fulfiller uses; s/one-process open localhost:8000 and run make lan-check; s/dispenser dock-app Bluetooth and the 10-card hardware check.",
+      "order": 55,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: s/capture-app Fulfillment with a non-technical person (+5 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 15 of that section, at main 06571635."
+    },
+    "audit-3-16": {
+      "ask": null,
+      "note": "s/stale-listings: measure real publish lag (now a 15-minute guess), run the markdown rule at scale, and decide what to show for cards with no price history?",
+      "order": 56,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: s/stale-listings measure real publish lag (+2 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 16 of that section, at main 06571635."
+    },
+    "audit-3-17": {
+      "ask": null,
+      "note": "Small rulings: s/motion name the screens for custom skeletons; s/box-map and D264 confirm a box emptied by merge may be deleted (code already allows it; then rewrite D83); s/card-detail keep the amber state at 3 days?",
+      "order": 57,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: s/motion name screens for custom skeletons (+2 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 17 of that section, at main 06571635."
+    },
+    "audit-3-2": {
+      "ask": null,
+      "note": "d003: send the operator's note to the model? It changes prompt_fingerprint and needs its own ruling (M). d033: add a way to reopen a wrongly answered queue entry (M)?",
+      "order": 42,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: d003 send the operator's note to the model? (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 2 of that section, at main 06571635."
+    },
+    "audit-3-3": {
+      "ask": null,
+      "note": "d043: raise n or count per-card calls so merge speed sees pure-Python loops? d011: measure parked-writer wait on your live store? Only you can; make status shows the slow-request lines.",
+      "order": 43,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: d043 let merge speed see Python loops? (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 3 of that section, at main 06571635."
+    },
+    "audit-3-4": {
+      "ask": null,
+      "note": "d058: land the Lane H record (ux/h-record, six palettes) on main? d062: move demo-assets (5,286 files, 238 MiB) to Git LFS? Check quota first; rewrite history?",
+      "order": 44,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: d058 land the Lane H record on main? (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 4 of that section, at main 06571635."
+    },
+    "audit-3-5": {
+      "ask": null,
+      "note": "d061 has eight items. 1 case-fold blank-number names. 2 read identifications once in do_pipeline_scope. 3 clear RunPanel when another run opens. 4 guard arrow keys for screen-reader browse mode. 5 review the 41 getattr/setattr card-field calls. 6 split capture_server.py (18,062 lines). 7 one hook per big screen. 8 add mypy. Which do you want? Items 1 to 4 are small.",
+      "order": 45,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: d061 case-fold blank-number names (+7 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 5 of that section, at main 06571635."
+    },
+    "audit-3-6": {
+      "ask": null,
+      "note": "d067 (also s/home-assistant R1): back up inventory/ and captures/ with Time Machine, rsync or Litestream (M)? d069: is the daily price refresh enough, or must it cover held cards outside open runs? d070: may realized sale prices ever feed a listing rule (L)?",
+      "order": 46,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: d067 back up inventory and captures how? (+2 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 6 of that section, at main 06571635."
+    },
+    "audit-3-7": {
+      "ask": null,
+      "note": "Archive sweep (d032, d069, s/sales-plan, s/sales-findings): schedule it? It needs one decision entry against D224.",
+      "order": 47,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: d032 schedule the archive sweep?",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 7 of that section, at main 06571635."
+    },
+    "audit-3-8": {
+      "ask": null,
+      "note": "Logo: d073 with s/logo, try a drop shadow on the dock icon? d074 with s/logo, sweep the four HELD mark parameters, or re-tag them? Both need your eye.",
+      "order": 48,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: d073 try a dock icon drop shadow? (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 8 of that section, at main 06571635."
+    },
+    "audit-3-9": {
+      "ask": null,
+      "note": "d082 with s/stability: pick one of three layouts so Fulfiller boxes stop sliding when owed cards land. d083: build only nearby rail tiles (you deferred it)?",
+      "order": 49,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Needs owner call: d082 pick a layout so Fulfiller boxes stop sliding (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 3 (Needs your call (63)), line 9 of that section, at main 06571635."
+    },
+    "audit-5-1": {
+      "ask": null,
+      "note": "d050 git and gh traps: advice only; Git is now 2.54.0, so whether the push 400 still happens is unmeasured.",
+      "order": 58,
+      "phase": "Audit: unclear",
+      "status": "todo",
+      "title": "Unclear: d050 git and gh traps",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 5 (Unclear (9)), line 1 of that section, at main 06571635."
+    },
+    "audit-5-2": {
+      "ask": null,
+      "note": "s/order-pipeline real order end to end: I cannot tell if you did it; the store is off limits.",
+      "order": 59,
+      "phase": "Audit: unclear",
+      "status": "todo",
+      "title": "Unclear: s/order-pipeline real order end to end",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 5 (Unclear (9)), line 2 of that section, at main 06571635."
+    },
+    "audit-5-3": {
+      "ask": null,
+      "note": "s/stability S16 receipt toast growth: did not reproduce; no test covers growth in place.",
+      "order": 60,
+      "phase": "Audit: unclear",
+      "status": "todo",
+      "title": "Unclear: s/stability S16 receipt toast growth",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 5 (Unclear (9)), line 3 of that section, at main 06571635."
+    },
+    "audit-5-4": {
+      "ask": null,
+      "note": "s/efficiency holdings range summary read once per range: scan cost not measured.",
+      "order": 61,
+      "phase": "Audit: unclear",
+      "status": "todo",
+      "title": "Unclear: s/efficiency holdings range summary scan cost",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 5 (Unclear (9)), line 4 of that section, at main 06571635."
+    },
+    "audit-5-5": {
+      "ask": null,
+      "note": "s/card-detail (3 items): copy-list height at 820, photo at 410, sheet 3 rows vs 5 stored. Each needs a render.",
+      "order": 62,
+      "phase": "Audit: unclear",
+      "status": "todo",
+      "title": "Unclear: s/card-detail copy-list height at 820 (+2 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 5 (Unclear (9)), line 5 of that section, at main 06571635."
+    },
+    "audit-5-6": {
+      "ask": null,
+      "note": "s/mechanization prose-only rules list: not re-read against code. s/sales-findings prior-window overlap of 1 to 3 days: never measured. Correction: todo-audit-verify.md measured the prior-window overlap as a real defect (Revenue.windowsOf, 1.9 to 2.9 days) and moves it to to-do; see step sales-window-overlap.",
+      "order": 63,
+      "phase": "Audit: unclear",
+      "status": "todo",
+      "title": "Unclear: s/mechanization prose-only rules list (+1 more)",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit.md, section 5 (Unclear (9)), line 6 of that section, at main 06571635."
+    },
+    "audit-owner-answers": {
+      "ask": null,
+      "note": "Draft PR #1034 on branch audit-owner-answers. Done 2026-12-02: PR 1034 merged (GitHub REST, 19:55 CST).",
+      "order": 3,
+      "phase": "In flight (open PRs)",
+      "status": "done",
+      "title": "Record owner rulings on audit items 186, 188, 189, 190",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1034 (branch audit-owner-answers), https://github.com/shivinate7/banchi/pull/1034."
+    },
+    "banchi-janitor-config": {
+      "ask": null,
+      "note": "Done: PR 1191 merged as b25e67340.",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "done",
+      "title": "Banchi frees idle worktrees through the janitor config",
+      "updatedAt": "2026-12-05T01:38:37-06:00",
+      "why": "Draft PR 1191 adds `.claude/janitor.json` so the shared sweep can free idle worktrees."
+    },
+    "banchi-ready-checks": {
+      "ask": null,
+      "note": "Done: PR 1155 merged as a5d7378d7; stamp.json on main declares the ready checks.",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "done",
+      "title": "Declare merge.readyChecks in banchi's .github/stamp.json",
+      "updatedAt": "2026-12-05T16:03:58-06:00",
+      "why": "Banchi's .github/stamp.json declares no merge.readyChecks (read by triage 2026-11-23 20:53 CST; reported by the Orders session). So `merge.py --ready` prints `unknown pre-ready: no merge.readyChecks declared` and runs no lint, and agents' cheap-lint reports read unknown. claude-settings declares 15 (.github/stamp.json)."
+    },
+    "block-signature-drift": {
+      "ask": null,
+      "note": "Ready PR #1030 on branch block-signature-drift. Done 2026-12-02: PR 1030 merged (GitHub REST, 19:55 CST).",
+      "order": 7,
+      "phase": "In flight (open PRs)",
+      "status": "done",
+      "title": "Match price-service refusals by the constants that raise them",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1030 (branch block-signature-drift), https://github.com/shivinate7/banchi/pull/1030."
+    },
+    "build-20": {
+      "ask": null,
+      "note": "Steps 13 and 14 of docs/specs/order-pipeline.md (also its heading 'T5 — tracking back. NOT BUILT'). Writing tracking back is the first act a buyer sees (D69, screen before transport).",
+      "order": 14,
+      "phase": "Build order (map OPEN)",
+      "status": "todo",
+      "title": "The shipped status and the tracking write-back",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/map.py OPEN, step n=20, at main 06571635."
+    },
+    "build-9": {
+      "ask": null,
+      "note": "Snapshot and SQLite index are built. The image mirror fill (make catalog-mirror) has never run; it is the owner's disk to spend (D15, vendored catalog).",
+      "order": 13,
+      "phase": "Build order (map OPEN)",
+      "status": "todo",
+      "title": "Vendor the pokemontcg.io catalog: snapshot, SQLite index, image mirror",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/map.py OPEN, step n=9, at main 06571635."
+    },
+    "bump-minimatch-alert-16": {
+      "ask": null,
+      "note": "Fix: raise minimatch to 11.0.1 or later in app/package-lock.json, and run the app's checks. It is a dev tool, so it reaches no running server. Not queued as a lane: ask the Orders session or a new lane to take it when free. Started 2026-12-02 20:10 CST by the coordinator: lane bump-minimatch-alert-16. Merged 2026-12-02 21:00 CST as PR 1154 (5769228b3).",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "done",
+      "title": "Bump minimatch in app/package-lock.json (Dependabot alert 16)",
+      "updatedAt": "2026-12-02T21:06:00-06:00",
+      "why": "GitHub Dependabot alert 16, medium, open since 2026-11-05: minimatch >= 7.0.0 and < 11.0.1 can be slowed by a crafted glob (denial of service). Read by triage 2026-11-23 17:23 CST: npm package in app/package-lock.json, scope development, patched in 11.0.1."
+    },
+    "c174-guard-skip-tree": {
+      "ask": null,
+      "note": "Ready PR #1003 on branch c174-guard-skip-tree. Dropped: PR 1003 closed unmerged as stale (636 commits behind main); its premise (Codex runs the clauses) no longer holds, D135 (no Codex setup). Branch stays; start a fresh lane if the guard overlap matters.",
+      "order": 10,
+      "phase": "In flight (open PRs)",
+      "status": "folded",
+      "title": "guard-shell: Claude Code skips the tree clause (c174)",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1003 (branch c174-guard-skip-tree), https://github.com/shivinate7/banchi/pull/1003."
+    },
+    "camera-and-dispenser-one-loop": {
+      "ask": null,
+      "note": "Both traces are read: 846 pushes in one sitting. The app stopped at the one CLEARED reply, which is no fault, and photographed the card on the stand twice. Four times in one stack the dispenser said END and still had cards. Two COMPLETE replies came with no card. A push that moves no card shakes the one on the stand, and the shake was saved as a new card. The fix: the dispenser tries again by itself, the camera has the last word on whether a card landed, one card is one photo, and Start works after a fault without a new Connect. The lane is camera-and-dispenser-one-loop. The camera itself runs in auto exposure and at 24 frames a second, against the setup in docs/specs/motion-trigger.md: only the owner can change that. The one doubled row that was left in the store is deleted, on his yes of 19:01 CST, 2026-12-27 (page item 320).",
+      "order": 3,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "The camera and the dispenser work as one loop",
+      "updatedAt": "2026-12-27T19:37:58-06:00",
+      "why": "Owner, 18:35 CST, 2026-12-27, with two traces of his capture rig: he wants changes to the rig so that faults are more of a non issue and it is less buggy. Owner, earlier: the logic of the camera and of the dispenser should be intertwined."
+    },
+    "capture-and-sale-slips": {
+      "ask": null,
+      "note": "Built: Capture drops an empty last section (PR #1230). Ruled and recorded by PR #1236 but no merged pull request found that builds them: the new-section pause and the expired section pick halt. Waiting page item 292 (a copy an order is still owed) is open. Findings: docs/notes/capture-and-sale-slips.md. The press that sells a card to its order is asked again as page item 316 (2026-12-27). Owner, 15:31 CST, 2026-12-27, page item 316, option b: Inventory keeps its one button, and an order is filled from the order.",
+      "order": 999,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Capture and mark-sold slips: five owner picks",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "A session found five places where a forgotten step in capture or mark sold leaves a wrong record: an empty section left behind, a missed new section, a card fed during an expired section pick, a sold copy an order still waits for, and a sold card still listed."
+    },
+    "capture-owed-list-last-points": {
+      "ask": null,
+      "note": "First: an empty last section starts one number too high after its newest card is removed. Its check comes back with the mend.",
+      "order": 62,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "The last points of the list of cards that Capture still asks for",
+      "updatedAt": "2026-12-27T20:33:28-06:00",
+      "why": "The judge and the critic of the Capture fix (pull request 1431) left them for a change of their own."
+    },
+    "capture-save-slowdown": {
+      "ask": null,
+      "note": "Done: PR 1161 merged as b71fad93f.",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "done",
+      "title": "Capture save is slow (the owner's gripe)",
+      "updatedAt": "2026-12-05T16:03:58-06:00",
+      "why": "The owner's capture-slowness gripe, relayed by the coordinator 2026-12-02 20:24 CST. The lane started 20:10 CST."
+    },
+    "capture-undo-identified-cards": {
+      "ask": null,
+      "note": "Waiting page item 277 asks the owner which bound capture undo uses for identified cards: the listing hold (the same bound as the mid-box delete), a time window, or keep the rule and pause matching during capture. The asking session waits for the answer. False premise: UNDOABLE_STATES in server/capture_server.py holds captured and identified since 548515bcf (Aug 23), with the listing hold as the bound (D010, ruling 2).",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "done-obsolete",
+      "title": "Capture undo stops at the first identified card",
+      "updatedAt": "2026-12-26T17:57:47-06:00",
+      "why": "A session reports that undoing a bad capture run of 20 cards stops partway once the ML has matched some of them, because UNDOABLE_STATES in server/capture_server.py holds only the captured state."
+    },
+    "card-state-read": {
+      "ask": null,
+      "note": "A card is 'read' after Haiku answers and before the join runs, between 'captured' and 'identified'.",
+      "order": 144,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "The card state 'read' is not built",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/specs/batch-script.md, 'Open, not built: the card state read', at main 06571635."
+    },
+    "cards-to-pull-laptop-phone": {
+      "ask": null,
+      "note": "The final drawing of Cards to Pull has a laptop and a phone form. Two records name an iPad width for it (docs/DESIGN.md and D117), and they change with it. Whether the app itself draws for an iPad is not proven. Every phone-width case is off today (debt 077, `PHONE_SPECS_ON` in app/tests/phoneSwitch.ts) while his family uses a phone, so the cases of this one screen come back with it.",
+      "order": 28,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Cards to Pull is drawn for a laptop and a phone",
+      "updatedAt": "2026-12-27T18:50:14-06:00",
+      "why": "Owner, 16:18 CST, 2026-12-27, on the picture page: his family opens Cards to Pull on a laptop or a phone, and he never uses it himself."
+    },
+    "ci-job-time-caps": {
+      "ask": null,
+      "note": "Asked by the Coordinator. Whether that removal covers Banchi is not stated. Done check green on main: #1302. The workflows hold no time cap since then.",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "done",
+      "title": "Decide whether Banchi drops its CI job time caps",
+      "updatedAt": "2026-12-26T17:57:47-06:00",
+      "why": "The CI jobs carry time caps, and the owner removed every cap in claude-settings."
+    },
+    "claude-md-cites-parent": {
+      "ask": null,
+      "note": "Draft PR #1036 on branch claude-md-cites-parent. Done 2026-12-02: PR 1036 merged (GitHub REST, 19:55 CST).",
+      "order": 1,
+      "phase": "In flight (open PRs)",
+      "status": "done",
+      "title": "CLAUDE.md: cut restated parent text to citations",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1036 (branch claude-md-cites-parent), https://github.com/shivinate7/banchi/pull/1036."
+    },
+    "cleanup-skips-live-agents": {
+      "ask": null,
+      "note": "Check: a worktree removal is refused while the agent that owns it has not reported done. Started 2026-12-02 20:10 CST by the coordinator: lane dev-tooling-fixes.",
+      "order": 999,
+      "phase": "Guards to build",
+      "status": "doing",
+      "title": "Worktree cleanup skips a worktree whose agent is still running",
+      "updatedAt": "2026-12-02T20:25:05-06:00",
+      "why": "Mistake: the Orders walk lane's cleanup loop removed a running test-author's worktree (nothing lost, the test restarted). Harm it stops: losing an agent's uncommitted work."
+    },
+    "completed-orders-stay-closed": {
+      "ask": null,
+      "note": "Measured on 2026-12-27 in the store: ten completed orders ask for 16 copies, and 22 shipped ones with 35 copies come back the same way. Page item 309 asks whether a completed order closes by itself. The press for shipped orders under Add Orders can never show, since a shipped order is not open; the one on Pricing works. Owner, 16:02 CST, 2026-12-27, page item 309, option a, with his note: an order closes by itself only when TCGplayer calls it completed, not when it is marked shipped, since Stand Down is his own press to use, decide and judge. This also ends his ruling of September 13 that a shipped or delivered order closes on that word. So the set of finished words becomes canceled and completed, a shipped order stays open until he stands it down or TCGplayer completes it, and Stand Down also takes a shipped order with a part marked sold. Measured on 2026-12-27: ten completed orders with 16 copies go, and 22 shipped ones with 35 copies come back to his list.",
+      "order": 19,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "A completed order closes by itself, a shipped one waits for him",
+      "updatedAt": "2026-12-27T19:37:58-06:00",
+      "why": "Banchi closes an order when TCGplayer calls it shipped, and opens it again when the word changes to Completed - Paid (store/orders.py TERMINAL_STATUSES leaves that word out). Stand Down then skips an order with a part marked sold (server/capture_server.py _reconcile_candidates)."
+    },
+    "copies-list-fixed-box": {
+      "ask": null,
+      "note": "No work: on 2026-12-19 the asking session took the pick after a refuter, keeping today's fixed box and changing nothing. The owner did not answer waiting page item 279 and can reopen it in chat.",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "done-obsolete",
+      "title": "Inventory copies list: keep the fixed-size box or let it grow",
+      "updatedAt": "2026-12-19T18:41:00-06:00",
+      "why": "A session reports that the copies list on Inventory sits in a fixed-size box, so not every copy shows at once, and letting it grow would make Mark sold move between cards."
+    },
+    "correct-when-others-cover-live": {
+      "ask": null,
+      "note": "At work. Then the third card of page item 325 is corrected (Yuumi to Xerath, Freed).",
+      "order": 34,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "A correction goes through when other copies cover the live ones",
+      "updatedAt": "2026-12-30T17:26:11-06:00",
+      "why": "Owner, 17:01 CST, 2026-12-30: the refused correction is a flaw to fix."
+    },
+    "debt-1": {
+      "ask": null,
+      "note": "Two audit rows prove that what is published is consistent. Neither can see a real thing that was never published. Action line: step audit-3-1.",
+      "order": 64,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT1: The reverse direction: two checks walk docs→code and never back",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/001-the-reverse-direction-two-checks-walk-docs-code.md (DEBT1), at main 06571635."
+    },
+    "debt-100": {
+      "ask": null,
+      "note": "Two printings of one card can share their art. The free image reader cannot tell them apart. A free reader of the printed collector number would. It is not built, and the owner shelved it. Same-art printings stay a human check in Review. Shelved: docs/specs/todo-audit.md section 4 lists it.",
+      "order": 124,
+      "phase": "Known gaps (shelved)",
+      "status": "todo",
+      "title": "DEBT100: the free number reader for same-art printings is shelved",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/100-same-art-reader-shelved.md (DEBT100), at main 06571635."
+    },
+    "debt-101": {
+      "ask": null,
+      "note": "A sent copy whose SKU is missing from the live export keeps `live` at 1 or more, and the correction refuses it every time. The refusal's way out does not clear it. This happens when the listing was deleted on TCGplayer and not zeroed.",
+      "order": 125,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT101: a sent copy whose SKU left the live export is refused every time",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/101-correction-sku-absent-from-export.md (DEBT101), at main 06571635."
+    },
+    "debt-102": {
+      "ask": null,
+      "note": "A send plans and writes its import file, then takes the store lock to stamp. A copy that sells or is retired in that gap is skipped by the stamp, but its row is already in the file. A send never counts a copy it did not send, so the store never counts that copy sent (D26 (retired is a terminal card state); D59 (live count is per SKU)).",
+      "order": 126,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT102: a send writes its import file outside the store lock",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/102-send-file-outside-lock.md (DEBT102), at main 06571635."
+    },
+    "debt-103": {
+      "ask": null,
+      "note": "The daily price job runs `archive sweep --write` after its refresh (D224). A second throttle or a host that refused from the first sku stops the sweep. It keeps every bucket it wrote (D222) and records a failed `archive` step. The job still ends 0, by the owner's default. `#/pricing` draws a step's sentence only when the whole refresh failed, so on the screen a stopped night looks like a finished one.",
+      "order": 127,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT103: A nightly sweep that stops still ends the job with exit 0",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/103-throttled-nightly-sweep.md (DEBT103), at main 06571635."
+    },
+    "debt-104": {
+      "ask": null,
+      "note": "`send_routes._unhold` and `send_routes._rehold` write the receipt's `unheld` inside the store write, before the commit. A failed commit puts the old `unheld` back (`send_routes._receipt_undone_on_failure`, under the store's lock). Three cases are not covered. The process dies between the receipt write and the commit. The put-back fails too, for instance on the same disk error (it writes a `log_note` line). Or a writer lands between the store's lock release and the put-back.",
+      "order": 128,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT104: a death between an Unhold's receipt write and its store commit leaves the mark…",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/104-unhold-death-gap.md (DEBT104), at main 06571635."
+    },
+    "debt-105": {
+      "ask": null,
+      "note": "The test `after Remove by a click that focuses Remove and a quick list read, focus lands on Add a Slab` in `tests/slabs.spec.ts` goes red on `design-check (10)` when focus does not land on Add a Slab after Remove, with the list read quickly and the list empty.",
+      "order": 129,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT105: focus does not land on Add a Slab after Remove on an empty list",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/105-add-a-slab-focus.md (DEBT105), at main 06571635."
+    },
+    "debt-106": {
+      "ask": null,
+      "note": "The install step in `design-check`, which installs the build tools and fonts, runs `apt-get` under two 60 s timeouts, and when both expire it exits 124 and fails the shard before any test runs.",
+      "order": 130,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT106: a package install in design-check can fail a shard on a mirror stall",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/106-apt-install-timeout.md (DEBT106), at main 06571635."
+    },
+    "debt-107": {
+      "ask": null,
+      "note": "The `audit-self-test` step of `ci-check (ci-check-guards-1)` went red on three main runs, with two browser-scope rows failing.",
+      "order": 131,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT107: the browser-scope self-test went red on main in three runs",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/107-browser-scope-self-test.md (DEBT107), at main 06571635."
+    },
+    "debt-108": {
+      "ask": null,
+      "note": "Two timing checks in `tests/capture-freeze.spec.ts` go red on `design-check (4)`, one by timing out and one by growth in blocked time per capture.",
+      "order": 132,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT108: two capture timing checks go red on design-check shard 4",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/108-capture-freeze-timing.md (DEBT108), at main 06571635."
+    },
+    "debt-109": {
+      "ask": null,
+      "note": "A `design-check` shard fails on the assertion right after `keyboard.press('Escape')` in `capture-claims.spec.ts`, `live-reconcile.spec.ts` or `markdown.spec.ts`, and it does so on the CI runner.",
+      "order": 133,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT109: the assertion after Escape goes red on the CI runner, and the cause is unread",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/109-escape-runner-red.md (DEBT109), at main 06571635."
+    },
+    "debt-11": {
+      "ask": null,
+      "note": "The capture server bounds concurrent requests and not threads, so a writer parked on the store lock still holds a request slot, and the heavy lock-free reads wait behind it. Action line: step audit-1-1, audit-2-6, audit-3-3.",
+      "order": 71,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT11: A writer parked on the store lock still holds a request slot, and the heavy…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/011-the-capture-server-bounds-concurrent-requests-not-threads.md (DEBT11), at main 06571635."
+    },
+    "debt-110": {
+      "ask": null,
+      "note": "`harness/tests/t7_box_map.py:check_merge_speed` can fail through its 10 s wall-clock backstop on a loaded machine, with no defect in the merge.",
+      "order": 134,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT110: the merge-speed guard's 10 s wall-clock backstop can fail on a loaded machine",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/110-merge-speed-backstop.md (DEBT110), at main 06571635."
+    },
+    "debt-111": {
+      "ask": null,
+      "note": "`tests/nav.spec.ts` (`ux-wave1: the palette input shows a focus indicator when focused`) goes red on `design-check (8)` when the focused palette input shows no outline and no box-shadow change.",
+      "order": 135,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT111: the palette input's focus check goes red on design-check shard 8",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/111-palette-focus-red.md (DEBT111), at main 06571635."
+    },
+    "debt-112": {
+      "ask": null,
+      "note": "The test `a screen that is left stops asking, and what it had open is aborted` in `tests/request-budget.spec.ts` goes red on `design-check (11)` when a `GET /pipeline/match/sweep` read, sent by the Capture screen, is still open or is sent after the screen is left.",
+      "order": 136,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT112: the Capture screen's sweep read is counted as still asking after the screen is…",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/112-request-budget-leave.md (DEBT112), at main 06571635."
+    },
+    "debt-113": {
+      "ask": null,
+      "note": "Three design-check tests went red once each on main, and their causes are unread.",
+      "order": 137,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT113: three design-check tests went red once on main, with no cause read",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/113-single-reds-on-main.md (DEBT113), at main 06571635."
+    },
+    "debt-114": {
+      "ask": null,
+      "note": "`scripts/waiting-export.py`'s `PATTERNS` let some buyer-address and secret shapes through to the public `docs/waiting/`. Found by review round 3 of the lane that built it, with inline probes.",
+      "order": 138,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT114: the waiting-page export scan misses some address and key shapes",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/114-waiting-scan-misses.md (DEBT114), at main 06571635."
+    },
+    "debt-115": {
+      "ask": null,
+      "note": "On `#/pricing`, the tick on a new copy under Needs You is keyed by SKU alone, so it survives a rule change or a refresh that moves the copy's price. `app/src/Pricing.tsx` keeps `ticks[row.sku]` and clears it only after a send. A live suggestion's tick is keyed to its figure (`tickKey`) and does not have this gap.",
+      "order": 139,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT115: a new copy's tick on the pricing list outlives a change to its price",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/115-new-copy-tick-keyed-by-sku.md (DEBT115), at main 06571635."
+    },
+    "debt-116": {
+      "ask": null,
+      "note": "The send's cap check skips every row the press marks `ticked: true`, whether it is a kept suggestion or a typed price. `server/send_routes.py` builds the ticked set in `_refuse_past_cap` from `payload[\"prices\"]` without reading `source`. The screen sets `ticked` only on a past-cap suggestion, so no press sends a ticked typed price today.",
+      "order": 140,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT116: the send skips the cap check for any row marked ticked, typed prices too",
+      "updatedAt": "2026-11-04T02:45:00Z",
+      "why": "Source: docs/debts/116-past-cap-tick-ignores-source.md (DEBT116), at main 06571635."
+    },
+    "debt-14": {
+      "ask": null,
+      "note": "A pooled card reaches the pricing table and the box walk, because `located: false` hides the position label on every owner screen and the photograph on none. Shelved: docs/specs/todo-audit.md section 4 lists it.",
+      "order": 72,
+      "phase": "Known gaps (shelved)",
+      "status": "todo",
+      "title": "DEBT14: A pooled card reaches the pricing table and the box walk, and `located`…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/014-a-pooled-card-reaches-the-pricing-table-and-the-box-walk.md (DEBT14), at main 06571635."
+    },
+    "debt-16": {
+      "ask": null,
+      "note": "`make design-check` runs behind a machine-wide lock and the rest of the load does not, and only the failure of two browser fleets at once was measured. Action line: step audit-2-11.",
+      "order": 73,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT16: The browser fleet is locked and the rest of the load is not, and only one of…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/016-the-browser-fleet-is-locked-and-the-rest-of-the-load-is.md (DEBT16), at main 06571635."
+    },
+    "debt-19": {
+      "ask": null,
+      "note": "`make revert-guard` refuses a file whose whole change restores what main had before a commit in main's last sixty (`scripts/revert-audit.py:WINDOW`). It is exact by object id and by `-U0` hunk (D133). Three shapes pass: Action line: step audit-2-7.",
+      "order": 74,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT19: The revert guard is exact, and three shapes of reversal walk past it",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/019-the-revert-guard-is-exact-and-three-shapes-of-reversal.md (DEBT19), at main 06571635."
+    },
+    "debt-2": {
+      "ask": null,
+      "note": "The file map cannot see an extensionless file, and a map entry proves a file is described, never that the description is true. Action line: step audit-2-7.",
+      "order": 65,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT2: The map's reach",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/002-the-maps-reach.md (DEBT2), at main 06571635."
+    },
+    "debt-20": {
+      "ask": null,
+      "note": "Two liveness checks read a process id, and a recycled id makes both of them report the wrong process as live. Action line: step audit-2-7.",
+      "order": 75,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT20: Two liveness oracles read a pid, and a recycled one lies to both",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/020-two-liveness-oracles-read-a-pid-and-a-recycled-one-lies.md (DEBT20), at main 06571635."
+    },
+    "debt-22": {
+      "ask": null,
+      "note": "`app/tests/phone.spec.ts` decides a probe landed on the control with `owns = t.contains(n) || n.contains(t) || chrome(n)`. The `n.contains(t)` clause (the probe landed on the control's own ancestor) lets a 22px tick answer at 46px through a padded wrapper, and it is load-bearing for the hit-area method (D117). So shrinking `.browse-boxchip` to 20px lands its corner probes on `.browse-mobilebar`, the sticky bar that contains it, and the suite stays green. Action line: step audit-2-8.",
+      "order": 76,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT22: A control shrunk inside its own sticky bar is invisible to the thumb-floor sweep",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/022-a-control-shrunk-inside-its-own-sticky-bar-is-invisible.md (DEBT22), at main 06571635."
+    },
+    "debt-23": {
+      "ask": null,
+      "note": "A case in `app/tests/inventory.spec.ts` that mutates its store on the line after a press races the browser. `click()` resolves on dispatch, and `Inventory.tsx:doSell` awaits the sale, adds the copy to `sold`, then bumps `reloads`. When the re-read is served first, the stub answers with the card still on hand. Nothing reads again, so the assertion retries a stable wrong answer until it times out. It failed on CI four runs in five and passed on a Mac every time. Action line: step audit-2-8.",
+      "order": 77,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT23: A sale fixture that moves after the press is only wrong sometimes, so no check…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/023-a-sale-fixture-that-moves-after-the-press-is-only-wrong.md (DEBT23), at main 06571635."
+    },
+    "debt-25": {
+      "ask": null,
+      "note": "`make docs-audit` proves every `DEBT<n>` and `D<n>` in the tree names a real entry (`debt ids`, `decision ids`) and that every debts heading parses (`debts headings`). It cannot prove the entry cited is the one the sentence means, because a wrong id resolves as well as a right one. Seven citations once named the capture-server entry for a record that lived in another. A row would have to decide what a sentence is about. The nearest proxy compared a quoted phrase against the entry cited. Over the 38 citations then in the tree, it gave one catch and three false alarms. The most-repeated distinctive phrase was spelled differently in the correct entry. A hand-kept (phrase, entry) list is a claim with an unread reader. Action line: step audit-2-16.",
+      "order": 78,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT25: A cited number still resolves when it is the wrong one, and no check can read…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/025-a-cited-section-number-still-resolves-when-it-is-the.md (DEBT25), at main 06571635."
+    },
+    "debt-26": {
+      "ask": null,
+      "note": "The Intelligent Mail barcode encoder is written and correct against the Postal Service's own worked examples, and it is parked on a branch because no screen reaches it. Action line: step audit-3-10.",
+      "order": 79,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT26: The Intelligent Mail barcode encoder is written, correct against the Postal…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/026-the-intelligent-mail-barcode-encoder-is-written-correct.md (DEBT26), at main 06571635."
+    },
+    "debt-27": {
+      "ask": null,
+      "note": "`Fulfillment.tsx` still calls `getInventory()` for its \"no order in hand\" fallback (D5, D6), which lists every sellable card across every box. There is no set of boxes or SKUs to scope the fetch to, and `POST /inventory/copies` (D192) takes a SKU set as its whole input. A column projection and paginated place decoration are named and not built. The `unscoped walk` guard watches `server/*.py` and `store/master.py`. A client `fetch` in `app/src` is outside it, so nothing fails a commit that leaves this as it is. Site 1, `Orders.tsx:indexStore`, closed with D192. Action line: step audit-2-12.",
+      "order": 80,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT27: `Fulfillment.tsx`'s store-wide `GET /inventory` browse is argued and left",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/027-two-get-inventory-call-sites-were-store-wide-site-1-is.md (DEBT27), at main 06571635."
+    },
+    "debt-3": {
+      "ask": null,
+      "note": "A capture-time claim crosses hops that nothing binds together. `CAPTURE_CLAIM_FIELDS` in `store/master.py` binds the server side (the record upsert, the `allocate_capture` pass-through, `sidecar_payload`, `PUT_FIELDS`), and T7's `check_capture_claim_chain` iterates it. Still unbound: Action line: step audit-2-7, audit-2-8, audit-3-2.",
+      "order": 66,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT3: The claim chain",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/003-the-claim-chain.md (DEBT3), at main 06571635."
+    },
+    "debt-30": {
+      "ask": null,
+      "note": "Two tests in `app/tests/inventory.spec.ts` are `test.skip`, found by title: `the copies list holds while a new answer moves the walk to another drawer` and `a press to another drawer dims`. Both use `expectCopiesHeld`, which samples every animation frame during a delayed box fetch and asserts no frame lost the copies panel's rows. The owner ruled the guard off. It stays off until the owner rules otherwise. Shelved: docs/specs/todo-audit.md section 4 lists it.",
+      "order": 81,
+      "phase": "Known gaps (shelved)",
+      "status": "todo",
+      "title": "DEBT30: The copies panel flash guard is shelved by owner ruling",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/030-the-copies-panel-flash-guard-is-shelved-on-the-owners-word.md (DEBT30), at main 06571635."
+    },
+    "debt-31": {
+      "ask": null,
+      "note": "`check_paths` (the `paths` row) is called only with markdown files. A decision cited by its filename in a code comment, as in `store/numbers.py` and `store/orders.py`, is never resolved, and a mistyped one is invisible. `decision ids in code` resolves a bare `D<n>` in `.py`, `.ts`, `.tsx`, `.css` and `.js`, and never reads the path around it. A dead path citation once shipped this way: a comment in `scripts/docs-audit.py` cited a decision file without its slug. Action line: step audit-2-10.",
+      "order": 82,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT31: The path guard never reads code, so a decision cited by path in a comment goes…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/031-twelve-decisions-are-cited-by-path-one-of-them-dead-and.md (DEBT31), at main 06571635."
+    },
+    "debt-32": {
+      "ask": null,
+      "note": "`banchi archive sweep` has no timer of its own (D224). The daily price job runs it, once per US Central day, in the first job run of that day, on the owner's word. launchd runs a job missed in sleep when the Mac wakes. A day the Mac stays off all day runs no sweep. The job also runs at login (`RunAtLoad`), so a Mac that was off at the job's hour sweeps when it is next on. D219 (the price archive never deletes) governs what a sweep stores. D222 (the host throttles this client) sets its pace. Action line: step audit-3-7.",
+      "order": 83,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT32: The archive sweep is scheduled, and only runs on a day the Mac is on",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/032-the-archive-sweep-stays-a-press-and-the-owner-intends.md (DEBT32), at main 06571635."
+    },
+    "debt-33": {
+      "ask": null,
+      "note": "`store/queues.py:Queue.upsert` refuses to re-queue a position that carries `cleared_by_human` (D167: an answer outlives the question that produced it) and has no exception for an answer later shown wrong. A card answered once is later contradicted by a live catalogue lookup or by its own SKU's other copies. It cannot reach a person through the standing queue again. When D239 counted the archive sweep's refusals against the real store, 16 entries were `cleared_by_human` (13 with an `answered` event, 3 for `no_catalog_row` with no logged event). The 13 answers were checked against their photos and the catalog, and were right. The sweep did not keep its refusal text, so the cause of those refusals is unknown. A later full sweep over the real store answered all 13 with no repair. The gap itself stands for a genuinely wrong answer: it cannot reach a person through the review queue. A SKU number contradiction has the same shape and no queue to land in. Action line: step audit-3-2.",
+      "order": 84,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT33: An answered queue entry can never resurface, even when it is wrong",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/033-an-answered-queue-entry-can-never-resurface-even-when-wrong.md (DEBT33), at main 06571635."
+    },
+    "debt-34": {
+      "ask": null,
+      "note": "`pipeline/pricehistory.py:CATALOG_TTL_SECONDS` is `float(\"inf\")` for categories and product lists. The groups list expires daily (`GROUPS_TTL_SECONDS`). A group or product miss refetches once per `Market` before refusing. So a new set or card reaches the store without a manual delete. A refetch that returns fewer results than the cache held is not stored. The owner ruled that the cards in a catalogue set do not change between pulls. Under that ruling, recently-modified products keep their original low product ids, and no new ids appear. Churn is a field edit to an existing record. `Market.prices` keeps its own `PRICE_TTL_SECONDS`, because a daily price must not become permanent. Unmeasured: whether the mirror ever corrects a collector number on an existing card, which is the one field `pipeline/join.py` reads off the catalogue. A diff of `by_number` keys between two snapshots of one group, a week apart, settles it at no request cost. Action line: step audit-2-11.",
+      "order": 85,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT34: Categories and products never expire, on a membership claim this store cannot…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/034-the-catalogue-cache-never-expires-on-a-membership-claim.md (DEBT34), at main 06571635."
+    },
+    "debt-39": {
+      "ask": null,
+      "note": "The public demo has a stub server (`app/src/demoServer.ts`) with no handler for the box map routes. The Shelf's confirm is `POST /boxes/sections/move-batch` (`moveSectionsBatch` in `app/src/BoxShelf.tsx`), and its undo is `POST /boxes/sections/undo`. The older `POST /boxes/<box>/sections/move` and `POST /boxes/<box>/cards/move` have no handler either. So a move pressed on the demo's Shelf is refused. Action line: step audit-2-12.",
+      "order": 86,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT39: the public demo refuses every box map move",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/039-the-public-demo-refuses-every-box-map-move.md (DEBT39), at main 06571635."
+    },
+    "debt-4": {
+      "ask": null,
+      "note": "Three checks of a gate's evidence go quiet without a finding: a renamed evidence source, a score file the glob does not match, and a partial history replay that exits 0. Action line: step audit-2-1, audit-2-7.",
+      "order": 67,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT4: Criteria and evidence: three ways a row goes quiet",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/004-criteria-and-evidence-four-ways-a-row-goes-quiet.md (DEBT4), at main 06571635."
+    },
+    "debt-41": {
+      "ask": null,
+      "note": "D277's Q9 says Pricing offers \"Make this the rule\" once, when most typed prices follow one pattern. It is not built. On a copy of the owner's store no single rule fit: the best, market plus $0.23, fits 16.9% of typed prices. Action line: step audit-2-11.",
+      "order": 87,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT41: Pricing never offers \"Make this the rule\"",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/041-pricing-never-offers-make-this-the-rule.md (DEBT41), at main 06571635."
+    },
+    "debt-43": {
+      "ask": null,
+      "note": "`harness/tests/t7_box_map.py:check_merge_speed` asserts a 500-into-500 box merge does linear work. It counts `sqlite3.Connection.set_progress_handler` ticks on the write's own connection against a `30 * moved` ceiling, with wall time only as a loose 10s backstop. A pure-Python `O(n^2)` loop over the merged cards adds no query and no row scan, so it does not move the tick count. Measured: at `n=2000`, four times the fixture, such a loop took 3.9s, under the backstop. The tick design is deliberate. It catches the defect it was built for, `move_card` recomputing `next_index` and `next_key` per card (SQL work, measured 17x), and was never meant to catch every quadratic regression. Action line: step audit-3-3.",
+      "order": 88,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT43: the merge-speed guard counts SQLite ticks only, and a pure-Python loop is…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/043-the-merge-speed-guard-cannot-see-python-work.md (DEBT43), at main 06571635."
+    },
+    "debt-44": {
+      "ask": null,
+      "note": "`pipeline/stockimages.py` resolves Pokemon stock images from the vendored `vendor/pokemon-tcg-data/` tree (D15): `sets/en.json` for the set id, then `cards/en/<id>.json` for `images.small`. It makes no network call. The live `api.pokemontcg.io` answered HTTP 500 and 502 to every query tried. That includes the one the stock-images research recorded working. Its own notice sets shutdown at 2027-03-01. The gap is that the vendored tree is refreshed by hand (`make catalog-refresh`). So a set released after the last refresh has no row and no stock image. It is a join miss, never a guess. Action line: step audit-2-13.",
+      "order": 89,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT44: pokemontcg.io is deprecated (ends 2027-03-01), and `pipeline/stockimages.py`…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/044-pokemontcg-io-is-deprecated-and-this-repo-does-not-call-it.md (DEBT44), at main 06571635."
+    },
+    "debt-48": {
+      "ask": null,
+      "note": "`docs-audit` mechanizes claims written in markdown, and four claims written in code stay open. Action line: step audit-2-10.",
+      "order": 90,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT48: code-side mechanization left open",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/048-code-side-mechanization-left-open.md (DEBT48), at main 06571635."
+    },
+    "debt-50": {
+      "ask": null,
+      "note": "The git and gh command-line tools have traps that sessions hit from this checkout, and each one is listed below. Action line: step audit-5-1.",
+      "order": 91,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT50: git and gh CLI traps hit from this checkout",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/050-git-and-gh-cli-traps.md (DEBT50), at main 06571635."
+    },
+    "debt-59": {
+      "ask": null,
+      "note": "A live send claim that will not parse is drawn and released by key on Pricing's send card. `send_routes.do_release_unreadable` releases it and `do_restore_unreadable` undoes that. Until then it blocks every press. Action line: step audit-2-12.",
+      "order": 92,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT59: an unreadable live submission claim has no way out on screen",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/059-unreadable-claim-no-remedy.md (DEBT59), at main 06571635."
+    },
+    "debt-6": {
+      "ask": null,
+      "note": "T7 never opens twenty connections against the capture server's accept backlog, and never starts the server under a bare interpreter. Action line: step audit-2-9.",
+      "order": 68,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT6: T7 leaves two capture-server facts unchecked",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/006-t7-leaves-two-capture-server-facts-unchecked.md (DEBT6), at main 06571635."
+    },
+    "debt-60": {
+      "ask": null,
+      "note": "Orders' landing view hides buyers with nothing on hand to pull, so \"Walk N\" ticks the pullable set (35 of 70 buyers, 39 orders on the committed mirror). The mirror's recording holds no walk plan for that set, and the demo refuses any unrecorded ticked set, so the walk drew \"Could not read where the copies are\". Stopgap: the demo build lands with the toggle off (`Orders.tsx`, `IS_DEMO`), so \"Walk N\" sends the recorded walk-all set. `scripts/demo-record.py:default_view_walkable_orders` now records the pullable set as well, but the committed mirror bundle is unchanged and still lacks that plan. Action line: step audit-2-4.",
+      "order": 93,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT60: the demo builds with Hide unpullable forced off",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/060-demo-walk-recording.md (DEBT60), at main 06571635."
+    },
+    "debt-61": {
+      "ask": null,
+      "note": "Build proposals carried over from earlier work are still open. Each open item was checked against the code and stays open. Item 6 has a plan and no build ruling. Action line: step audit-3-5.",
+      "order": 94,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT61: build proposals are still open",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/061-advances-carryover.md (DEBT61), at main 06571635."
+    },
+    "debt-62": {
+      "ask": null,
+      "note": "`demo-assets/` holds thousands of tracked files, about 180 MB in all. The weekly mirror moves the figure. The demo photos are most of the repo's bytes. Every clone, and every CI job that clones, downloads them. Action line: step audit-3-4.",
+      "order": 95,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT62: the demo photos are about 180 MB of plain git, and the owner left them there",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/062-demo-assets-lfs.md (DEBT62), at main 06571635."
+    },
+    "debt-63": {
+      "ask": null,
+      "note": "When Haiku scores below the floor on T1, nobody knows whether the task is hard or the prompt is weak. Hand-feed the same ~50 eval images to TCGplayer Scan & Identify and compare. It is manual (about 30 minutes) and needs no integration code. It tells whether to keep tuning the prompt or to move the bar (D2). Shelved: docs/specs/todo-audit.md section 4 lists it.",
+      "order": 96,
+      "phase": "Known gaps (shelved)",
+      "status": "todo",
+      "title": "DEBT63: T1 has never been compared with TCGplayer Scan & Identify",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/063-bench-scan-identify.md (DEBT63), at main 06571635."
+    },
+    "debt-64": {
+      "ask": null,
+      "note": "Two checks cross-check a read's number by name. `routing.NAME_DISPUTED` (D23) queues a read whose number lands on a real row with a different name. The `name?:` rung in `join` (D35) takes a number that lands on no row to the name: a name that resolves to one card is released to the ladder's own verdict and lists unless another reason queues it, and `routing.NUMBER_UNREAD_NAME_MATCHED` queues it only when `join.distinct_cards` of the found rows is above 1. What is left: the number's printed total is not checked. With a set hint, the catalog yields `(set) -> printedTotal` independently of the model, and that could check it. Unmeasured: how many wrong reads such a check would catch that the two name checks miss. Action line: step audit-1-2. The to-do audit says close it.",
+      "order": 97,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT64: the collector number's printed total is not cross-checked against the local…",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/debts/064-catalog-number-crosscheck.md (DEBT64), at main 06571635."
+    },
+    "debt-65": {
+      "ask": null,
+      "note": "`geometry/crop.py` upscales the collector number to at least 600px, but the batch script uses it only after a weak first read. T1 misses (`051/197` for `031/197`, `271/167` for `211/167`) are confident reads with the name right and the digits wrong, so no confidence threshold fires on them. Action line: step audit-2-11.",
+      "order": 98,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT65: the number-corner crop is sent only on a retry",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/065-number-corner-crop-always.md (DEBT65), at main 06571635."
+    },
+    "debt-66": {
+      "ask": null,
+      "note": "A perceptual-hash identification layer could cross-check the model's read (a v2 accuracy idea). Nothing starts on it without a decision entry that argues it. Shelved: docs/specs/todo-audit.md section 4 lists it.",
+      "order": 99,
+      "phase": "Known gaps (shelved)",
+      "status": "todo",
+      "title": "DEBT66: no perceptual-hash cross-check on identification",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/066-perceptual-hash-layer.md (DEBT66), at main 06571635."
+    },
+    "debt-67": {
+      "ask": null,
+      "note": "Capture photographs have one backup copy, and it exists only when the owner runs it by hand. This is a one-time backup, by the owner's ruling: `make backup` copies `photos/`, `captures/` and a SQLite snapshot of `inventory/store.sqlite` to the iCloud Drive folder `Banchi backup`. The launchd agent (`make backup-agent`, `--agent` in `scripts/backup-daily.py`) is kept in the code and is not installed. The second copy is still missing. A photograph cannot be re-shot: the card is back in a box. Losing the disk and iCloud together leaves the realign (D36) nothing to bind to and the re-shoot (D26) nothing to compare against. On the owner's Mac, `photos/` holds about 7.9 GB and `inventory/` about 757 MB. Time Machine has no destination. Action line: step audit-3-6.",
+      "order": 100,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT67: capture photographs exist in one place",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/067-photo-backup.md (DEBT67), at main 06571635."
+    },
+    "debt-68": {
+      "ask": null,
+      "note": "The owner wants a view of posted prices. `price_postings` (D243) records every posted price. The build waits on the gate: one SKU has a second posting, meaning `price_postings` rows exceed its distinct SKUs. Check with one query. Action line: step audit-2-12.",
+      "order": 101,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT68: the posted-price history has no screen",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/068-posted-price-view.md (DEBT68), at main 06571635."
+    },
+    "debt-69": {
+      "ask": null,
+      "note": "`scripts/price-refresh-daily.py` runs `pipeline_routes.do_prices_refresh` once a day (D104). It downloads the owner's own live listings, fetches the catalog export once per game, re-joins every open run and reads the sales history. That prices every copy held but not listed. `#/pricing` shows which listed items moved more than 10% since listing. One thing is not covered: \"since listing\" needs an archive bucket for the listing day. Only an archive sweep writes that bucket (the daily job sweeps it after the refresh, D224). So a listing the archive never read is counted as unchecked on the panel. Action line: step audit-2-13, audit-3-6, audit-3-7.",
+      "order": 102,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT69: the daily price read skips some runs, \"moved since listing\" needs an archive…",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/069-price-refresh-schedule.md (DEBT69), at main 06571635."
+    },
+    "debt-70": {
+      "ask": null,
+      "note": "`#/product` shows what this seller got for a product against the archived market on each sale date (`GET /pipeline/products/<sku>/realized`, `pipeline/realized.py`). It is a read-only diagnostic. Nothing prices, lists or re-prices from it. Action line: step audit-3-6.",
+      "order": 103,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT70: realized prices inform no listing rule",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/070-sales-export-price-series.md (DEBT70), at main 06571635."
+    },
+    "debt-71": {
+      "ask": null,
+      "note": "D2 says identification is better with a set hint. T1 can A/B it (`BANCHI_T1_SET_HINT=1`). Watch both directions: a hint that raises accuracy but also raises confidence on wrong answers converts review taps into silently mislisted cards. Action line: step audit-2-11.",
+      "order": 104,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT71: the value of the set hint is asserted, not measured",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/071-set-hint-worth.md (DEBT71), at main 06571635."
+    },
+    "debt-72": {
+      "ask": null,
+      "note": "No work starts on PKMNVAULT or anything Supabase or eBay without a decision entry that argues it. Manual eBay sales of code cards stay allowed on the shared foundation. Shelved: docs/specs/todo-audit.md section 4 lists it.",
+      "order": 105,
+      "phase": "Known gaps (shelved)",
+      "status": "todo",
+      "title": "DEBT72: PKMNVAULT, Supabase and eBay are unbuilt",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/072-vault-supabase-ebay.md (DEBT72), at main 06571635."
+    },
+    "debt-73": {
+      "ask": null,
+      "note": "Safari, Mail and Calculator carry a drop shadow out to 87.5% of the canvas. The Banchi icon carries none, so it sits slightly flatter on the dock's shelf. `docs/specs/logo.md` section 17 leaves the shadow out on purpose, because a shadow is a drawing decision and section 3 locks the drawing. Action line: step audit-3-8.",
+      "order": 106,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT73: the Mac dock icon has no drop shadow, and none was tried",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/073-dock-icon-drop-shadow-untried.md (DEBT73), at main 06571635."
+    },
+    "debt-74": {
+      "ask": null,
+      "note": "`docs/specs/logo.md` section 3 tags four parameters HELD: the chrome gradient colors, the turbulence base frequency, the turbulence octaves and the card base fill `#5A6E80`. They were chosen once and never put against an alternative. The card base fill was seen beside three alternatives on a light ground, and that sweep was about the ground, so it does not count. Action line: step audit-3-8.",
+      "order": 107,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT74: the mark's four HELD base parameters were never compared",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/074-logo-base-parameters-held-never-swept.md (DEBT74), at main 06571635."
+    },
+    "debt-76": {
+      "ask": null,
+      "note": "On a phone, a tap on a walk row opens the card in a sheet. The sheet draws `Orders.OrderPickPane`, the same pane the desk draws. That pane passes `detail` to `CardHero.CardPane`. `detail` holds the copy rows, and each row carries `OrdersWalkPane.RowAction`, so Mark sold is in the sheet. The gap this entry first recorded, a sheet with no Mark sold, is fixed in code. Action line: step audit-1-1. The to-do audit says close it.",
+      "order": 108,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT76: the walk's card sheet on a phone sells, and no running check proves it",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/debts/076-phone-walk-sheet-no-mark-sold.md (DEBT76), at main 06571635."
+    },
+    "debt-77": {
+      "ask": null,
+      "note": "By the owner's word, no spec that draws a page below 768px wide runs. That is all of `app/tests/phone.spec.ts`, the touch-screen block in `app/tests/gallery.spec.ts`, and every case or width in another spec that sizes the page below 768. `PHONE_SPECS_ON` in `app/tests/phoneSwitch.ts` is the one switch. No test is deleted. Shelved: docs/specs/todo-audit.md section 4 lists it.",
+      "order": 109,
+      "phase": "Known gaps (shelved)",
+      "status": "todo",
+      "title": "DEBT77: every phone-width spec is off",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/077-phone-specs-off.md (DEBT77), at main 06571635."
+    },
+    "debt-8": {
+      "ask": null,
+      "note": "Each item below is a known gap that a green run does not show, and no work is proposed on any of them. Action line: step audit-2-4.",
+      "order": 69,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT8: Recorded and correctly unfixed",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/008-recorded-and-correctly-unfixed.md (DEBT8), at main 06571635."
+    },
+    "debt-82": {
+      "ask": null,
+      "note": "With more than one owed card, the box list moves once when the orders read ends. The Pick list sits above the boxes, and its height is the number of owed cards times a card's own height. That number is known only when the walk plan lands. `Fulfillment` draws a frame in the list's shape, heading plus one card, so the boxes hold still when exactly one card is owed. Action line: step audit-3-9.",
+      "order": 110,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT82: The Fulfiller's boxes slide once when the Pick list lands",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/082-fulfiller-pick-list-slide.md (DEBT82), at main 06571635."
+    },
+    "debt-83": {
+      "ask": null,
+      "note": "With the full rail drawn (not dealing), each capture costs slightly more as the sitting grows. Every tile stays in the DOM, and the browser re-lays and re-paints the whole grid when a tile lands. `content-visibility: auto` skips none of them, because Chrome judges it against the page viewport and not the rail's scroller. Action line: step audit-3-9.",
+      "order": 111,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT83: Off-screen rail tiles still cost a little per capture",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/083-rail-offscreen-tiles.md (DEBT83), at main 06571635."
+    },
+    "debt-84": {
+      "ask": null,
+      "note": "The demo fetches each screen's recorded data when the screen asks (`docs/specs/demo.md`, \"Fetched per screen\"). Home's first load is 8.32 MB decoded, under `HOME_FIRST_LOAD_BUDGET_BYTES` (8.5 MiB) in `app/tests/demo-coverage.spec.ts`. Before the split, the `demoServer` chunk was 86 MB raw and Home's first load was 87.9 MB. Action line: step audit-1-3. The to-do audit says close it.",
+      "order": 112,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT84: The public demo's first screen sits just under its byte budget, and its time…",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/debts/084-demo-chunk-size.md (DEBT84), at main 06571635."
+    },
+    "debt-85": {
+      "ask": null,
+      "note": "`harness/tests/t7/read_budget.py` budgets about 15 routes against a fixture that never reaches their hit path. A per-card walk added to one of them stays green. Action line: step audit-2-9.",
+      "order": 113,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT85: The read-budget check proves some routes on their miss path only",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/085-read-budget-miss-paths.md (DEBT85), at main 06571635."
+    },
+    "debt-86": {
+      "ask": null,
+      "note": "A whole-repo sweep found capabilities with more than one implementation whose copies still agree. The hard rule \"one home per capability\" covers them. The server, pipeline and identify copies are closed. The app copies are next. Action line: step audit-2-5.",
+      "order": 114,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT86: Capabilities written twice that have not drifted yet",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/086-duplicate-homes.md (DEBT86), at main 06571635."
+    },
+    "debt-88": {
+      "ask": null,
+      "note": "The send bar's height below an 820 column is unmeasured. At about 700 wide, the tiles wrap to 2+1, so the sticky bar grows by one tile row. Its height is unmeasured. Action line: step audit-2-8.",
+      "order": 115,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT88: the sticky send bar's height below an 820 column is unmeasured",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/088-send-bar-height-below-820.md (DEBT88), at main 06571635."
+    },
+    "debt-89": {
+      "ask": null,
+      "note": "With zero runs, or a failed worklist load, the pending send bar draws and then disappears. `Pricing.tsx` renders the bar only while `barLoading || loaded.length > 0` holds. Once the load ends with nothing loaded, the bar leaves the layout. Action line: step audit-2-2.",
+      "order": 116,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT89: the send bar draws, then disappears, with zero runs or a failed load",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/089-send-bar-zero-runs-or-load-fail.md (DEBT89), at main 06571635."
+    },
+    "debt-9": {
+      "ask": null,
+      "note": "`make sigil-check` (D92) refuses a bare `#` composed from an expression naming `index`, and the word form `Card {…index}`. It reads source text. `const n = side.index` on one line and `#{n}` or `Card {n}` on the next is a violation it cannot see. So is indirection through a helper, a destructure or a prop rename. One shipped: `slotNumber` returned `String(target.index)` three functions away from the `#`. The bypass is `BANCHI_SIGIL=off`, or the per-line `sigil-ok: <why>`. Action line: step audit-2-15, audit-3-1.",
+      "order": 70,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT9: The sigil check matches text, so a renamed local walks past it",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/009-the-sigil-check-matches-text-so-a-renamed-local-walks.md (DEBT9), at main 06571635."
+    },
+    "debt-90": {
+      "ask": null,
+      "note": "A send notice can join the send bar after it first draws. The pending bar in `Pricing.tsx` draws no notice. `SendCard` and its first `GET /pipeline/sends` start only when the worklist lands. A notice stands for a day after a checked send (`STANDS_MS`), and for any open, short or unreadable receipt. Action line: step audit-2-2.",
+      "order": 117,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT90: a send notice joins the bar after the worklist lands",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/090-send-notice-lands-late.md (DEBT90), at main 06571635."
+    },
+    "debt-91": {
+      "ask": null,
+      "note": "The send press's label grows when the worklist lands. The pending bar's press reads \"Send to TCGplayer\". The loaded press reads \"Send All N SKUs to TCGplayer\", and it is longer with price changes or live moves. `.send-press` is `flex: 0 1 auto`. Action line: step audit-2-2.",
+      "order": 118,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT91: the send press widens when the worklist lands",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/091-send-press-label-widens.md (DEBT91), at main 06571635."
+    },
+    "debt-92": {
+      "ask": null,
+      "note": "The sentence check on a tile's lead fails a capital after the first word. `sentenceProblems` in `app/tests/copyRules.ts` grades `.bn-tile-lead` as a sentence. A proper noun later in the lead, such as \"Sent to Pokemon\", reads as a casing error. Action line: step audit-2-8.",
+      "order": 119,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT92: the tile lead check fails a proper noun after the first word",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/092-tile-lead-proper-noun.md (DEBT92), at main 06571635."
+    },
+    "debt-93": {
+      "ask": null,
+      "note": "The guards for the \"Show Held\" and \"Price Them\" presses have never gone red. Each press clears the other filters through `Pricing.tsx:showRows`. The guards are `pricing.spec.ts` tests `send tiles: Show Held after a search and a game facet clears both, and shows every held row` and `send tiles: Price Them after a search and a game facet clears both, and shows every unpriced row`. Action line: step audit-2-8.",
+      "order": 120,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT93: the Show Held and Price Them clears have never gone red",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/093-tile-presses-guard-unproven.md (DEBT93), at main 06571635."
+    },
+    "debt-94": {
+      "ask": null,
+      "note": "The send bar's tile rooms are sized for four wide digits. `Pricing.tsx:ROOM_COUNT` is `'8888'`, and each tile's room is written before any count is known. A count of five digits can wrap a note one line past its room. Action line: step audit-2-11.",
+      "order": 121,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT94: a five-digit count can wrap a tile note and grow the send bar",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/094-tile-room-four-digit-count.md (DEBT94), at main 06571635."
+    },
+    "debt-96": {
+      "ask": null,
+      "note": "The owner ruled that Fulfillment shows the catalog image first, with the owner's own photo one press away (lean-server spec, section 6, Q2 and Q6). `#/fulfillment` still shows the capture photo (`previewUrl`) first. Shelved: docs/specs/todo-audit.md section 4 lists it.",
+      "order": 122,
+      "phase": "Known gaps (shelved)",
+      "status": "todo",
+      "title": "DEBT96: Fulfillment still shows the owner's photo first",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/096-fulfill-stock-art.md (DEBT96), at main 06571635."
+    },
+    "debt-99": {
+      "ask": null,
+      "note": "The empty-slot check decodes each photograph that has no cached answer, at full size, before the quote is printed. `cli/cmd_identify.run` calls the check in `identify/match.py` (`empty_slot`) on each of them. The check runs before the dry-run quote can skip it, so a dry run pays for the whole pass. On 2,500 new cards the pass takes 100 to 300 s. Action line: step audit-2-3.",
+      "order": 123,
+      "phase": "Known gaps (debts)",
+      "status": "todo",
+      "title": "DEBT99: the empty-slot check decodes every uncached photo at full size",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/debts/099-empty-slot-check-decodes-all.md (DEBT99), at main 06571635."
+    },
+    "december-orders-marked": {
+      "ask": null,
+      "note": "Waiting page item 309 hands the act to the owner: only the owner knows which copies left. Counted in the store on 2026-12-26: 20 orders, 138 cards. Owner, 14:10 CST, 2026-12-27, page item 309: the inventory in Banchi is real, so the shipped orders are stood down and no card is marked sold. The two presses for it stand on the card. Counted at 14:17 CST: 48 orders that TCGplayer calls shipped still owe cards here, and 964 older ones that are completed and paid hold nothing recorded. Owner, 15:31 CST, 2026-12-27, page item 309: he says that he pressed Stand Down many times. Read in the store at 15:44 CST: it closed 997 orders, 130 of them on December 25, so the two presses on the card were not needed, and the count of 14:17 CST was wrong, because it took orders that were stood down as open. The fault behind it has its own step, completed-orders-stay-closed.",
+      "order": 22,
+      "phase": "Audit: needs owner call",
+      "status": "done",
+      "title": "The orders that already shipped are stood down in Banchi",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "Orders that TCGplayer shows as shipped still owe cards in Banchi, though the cards in the boxes are really there."
+    },
+    "demo-mirror-job-time-limit": {
+      "ask": null,
+      "note": "Fix: a wall-clock limit on the job that kills its workers and says so. The reporter's figures are unmeasured by triage; no launchd job for it was listed at 13:15 CST. Not started (2026-12-05): on this Mac no com.banchi demo-mirror launchd agent is loaded or installed, so the long run cannot recur until someone schedules it again.",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "todo",
+      "title": "The daily demo-mirror job has no time limit",
+      "updatedAt": "2026-12-05T16:08:30-06:00",
+      "why": "scripts/demo-mirror-daily.py (D295) has timeouts only on its gh and lsof calls, none on the job. Reported by Sim Manager 2026-11-23 13:14 CST: launchd started it at 04:30 CST and nine workers ran at about 51% CPU each for 5 h 54 min, with Mac load 69 to 80, holding Degen's lanes and a Duo lease."
+    },
+    "demo-mirror-refresh": {
+      "ask": null,
+      "note": "Ready PR #1029 on branch demo/mirror-refresh. PR 1029 closed unmerged; no closing comment records the reason (read 2026-12-02 19:55 CST). The daily job now runs from scripts/demo-mirror-daily.py.",
+      "order": 8,
+      "phase": "In flight (open PRs)",
+      "status": "blocked",
+      "title": "demo: mirror refresh",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1029 (branch demo/mirror-refresh), https://github.com/shivinate7/banchi/pull/1029."
+    },
+    "design-pass": {
+      "ask": null,
+      "note": "Review done: 687 findings compared with main, 315 still stand. Five drawings of the second round stand on the picture page (page item 310); his marks set the layout of pulling cards, Pricing and an open card. The design system text is joined from three drafts and is under review; its first step is at work, and its colors land as option a of page item 311 (the red words and the chosen row of the two dark looks with color), which stays open. The older questions 297 (reach) and 298 (first screen) are folded into item 310. Owner, 14:10 CST, 2026-12-27, page item 311, option a: the quieter chosen row, and the red a little lighter. The color step lands so. Owner, 16:28 CST, 2026-12-27, in chat, for page item 310: he answered the questions and the lines of taste on the picture page, and marked no drawing, because there is enough input to use before his time is needed. So the session chooses between the drawings by his answers and shows him one finished proposal for each job. His answers: Cards to Pull is used by his family on a laptop or a phone, and he pulls on Orders and Inventory himself; a press may move the page if it looks good; each icon is judged on its own, and a risky one gets a word; no AI yet; the denser view is dropped. Of twelve lines of taste he marked ten yes and two \"Not quite\", which is no refusal: that Orders finds a card exactly the way Inventory does, and that the row or card he acts on must be the biggest thing with summaries on one line. Owner, 19:01 CST, 2026-12-27, in chat: an estimate before a number is \"~\" and never the word about. He also lets this session carry what the design teaches into the front-end guidelines and the design-review skill of claude-settings (branch design-rules-from-banchi there).",
+      "order": 999,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Redesign the screens in one planned design pass",
+      "updatedAt": "2026-12-27T19:37:58-06:00",
+      "why": "Every screen moves onto one design system. The owner picks the look of three screens from drawings that he can press."
+    },
+    "details-under-row-screens": {
+      "ask": null,
+      "note": "Waiting page item 280 asks the owner whether to build the screens as mocked.",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Item details open under the pressed row: build the screens as mocked",
+      "updatedAt": "2026-12-19T18:48:00-06:00",
+      "why": "The owner ruled that item details open under the row instead of a side sheet. A session has drawn mockups for the slab screen and the pricing photo on branch details-under-row-mockups and waits for a yes before it builds."
+    },
+    "docs-glossary": {
+      "ask": null,
+      "note": "Draft PR #961 on branch docs/glossary. Parked, not dropped: PR 961 closed unmerged on 2026-11-08 per the owner (waiting-page item 385 a, 06:18 CST): \"Close both as parked, keep the branches\".",
+      "order": 11,
+      "phase": "In flight (open PRs)",
+      "status": "blocked",
+      "title": "docs: glossary, one word per meaning, with the code map",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #961 (branch docs/glossary), https://github.com/shivinate7/banchi/pull/961."
+    },
+    "empty-pathspec-search-check": {
+      "ask": null,
+      "note": "Candidate check: git grep with a path argument that matches no tracked file is refused or warned. Not built.",
+      "order": 999,
+      "phase": "Guards to build",
+      "status": "todo",
+      "title": "Refuse a code search whose folder argument matches nothing",
+      "updatedAt": "2026-12-21T17:10:35-06:00",
+      "why": "A search limited to folder names that do not exist under the current folder prints nothing, which reads as proof that the code is absent. A session published a wrong step note that way."
+    },
+    "every-line-has-a-time": {
+      "ask": null,
+      "note": "At work: the brief, then the build. One shared place to look: one command, one writer and a check on stray logs (owner, 17:33 CST, 2026-12-30). No privacy work: search words and names stay, only secrets stay out (owner, 17:37 CST).",
+      "order": 32,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "A light trace of use, so a fault he names can be traced",
+      "updatedAt": "2026-12-30T17:38:11-06:00",
+      "why": "Owner, 17:01 CST, 2026-12-30: add more debug logging across the app, and tell him if it cannot be light."
+    },
+    "excluded-names-only-missing-cards": {
+      "ask": null,
+      "note": "A false alarm: 194 cards were matched later and 14 rows are 7 empty slots counted twice. At work: count only cards on hand that no matched run holds, and open the run that holds them.",
+      "order": 29,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Pricing says Excluded only for cards that are missing",
+      "updatedAt": "2026-12-30T16:36:35-06:00",
+      "why": "Owner, 16:34 CST, 2026-12-30: he cannot see what the line about 208 cards in 5 readings flags."
+    },
+    "fault-says-stopped": {
+      "ask": null,
+      "note": "Taken by the Banchi Coordinator 2026-12-05. Merged as PR 1196 (10e000141).",
+      "order": 999,
+      "phase": "In flight (open PRs)",
+      "status": "done",
+      "title": "A fault halt says Captures stopped, the Resume button unchanged",
+      "updatedAt": "2026-12-05T23:00:47-06:00",
+      "why": "Page item 197, answer b (owner, 22:32 CST Dec 5). Lane fault-says-stopped (Coordinator's builder): the fault message reads 'Captures stopped'; the Resume button is unchanged."
+    },
+    "filed-message-after-write": {
+      "ask": null,
+      "note": "Folded into step page-told-before-write, which asks for the same check: a message that names a new page item passes only after that item exists on the page.",
+      "order": 999,
+      "phase": "Guards to build",
+      "status": "folded",
+      "title": "Hold a \"filed on the page\" message until the page write succeeds",
+      "updatedAt": "2026-12-26T18:24:13-06:00",
+      "why": "A session told a peer that its question was filed while the page write had been refused."
+    },
+    "fix-dry-run-decode": {
+      "ask": null,
+      "note": "Draft PR #944 on branch fix/dry-run-decode. Parked, not dropped: PR 944 closed unmerged on 2026-11-08 per the owner (waiting-page item 385 a, 06:18 CST): \"Close both as parked, keep the branches\".",
+      "order": 12,
+      "phase": "In flight (open PRs)",
+      "status": "blocked",
+      "title": "fix: the dry-run quote reads photos at half size",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #944 (branch fix/dry-run-decode), https://github.com/shivinate7/banchi/pull/944."
+    },
+    "glossary-full-rename": {
+      "ask": null,
+      "note": "Blocked on page item 314 (the words for run and box) and page item 315 (five screen words). Every other word of the draft list is settled: briefs/old-page-questions-reviewed.md, \"Work that the settled words leave\". Owner, 15:27 CST, 2026-12-27, page item 314: batch beats run, if it is plausible; answered that it is, and that box stays. Page item 315: export stays, Trimmed is approved, and he asks whether At Market and Taken Out are needed and whether Unexplained should say Unknown; answered on the card (Match Market stays, both screens say Removed, Not Confirmed). Owner, 16:02 CST, 2026-12-27, page item 314, option a: run becomes batch on every screen, and box stays. Page item 315, options a, c, d and e: At Market in place of Match Market, Trimmed, Removed on both screens for a card taken out by hand, and Not Confirmed in place of Unexplained. Product List was not picked: the word stays export. Every word is settled, so the rename can be built.",
+      "order": 999,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "One glossary, then a full rename of retired terms",
+      "updatedAt": "2026-12-27T16:33:08-06:00",
+      "why": "One glossary on main, then a full rename of retired terms across screens, docs, records, CLI and code. Owner picked the full rename on page item 94 (2026-12-05 18:28 CST, typed to the coordinator)."
+    },
+    "half-size-read": {
+      "ask": null,
+      "note": "Taken by the Banchi Coordinator 2026-12-05.",
+      "order": 999,
+      "phase": "In flight (open PRs)",
+      "status": "todo",
+      "title": "The dry-run quote reads photos at half size",
+      "updatedAt": "2026-12-05T22:36:19-06:00",
+      "why": "Page item 202, answer a (owner, 22:31 CST Dec 5): reopen the closed half-size read as fresh work. Lane half-size-read (Coordinator's builder) measures the empty-slot decode on today's main first, then rebuilds it if decoding dominates. Closes the known gap in docs/debts/099-empty-slot-check-decodes-all.md."
+    },
+    "holdings-line-rescale": {
+      "ask": null,
+      "note": "Revenue.holdingsSegments normalizes to the lowest and highest value. The bucket bars are fixed; the holdings line is not. Step audit-1-10 closes only the bars.",
+      "order": 142,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "The holdings line still rescales from low to high",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/specs/sales-findings.md section 1, 'The holdings line rescales itself'; docs/specs/todo-audit-verify.md Deviations, at main 06571635."
+    },
+    "home-sold-figure": {
+      "ask": null,
+      "note": "Asked on the page: count the orders for all time and open Sales on All time, or keep the number and call it marked sold. Page item 317. Owner, 15:31 CST, 2026-12-27, page item 317, option b: the number stays, and its label says marked sold.",
+      "order": 147,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Home's sold number agrees with the screen it opens",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "Home's sold number counts the cards marked sold in the boxes that stand (app/src/Home.tsx), and it opens Sales, which counts the copies in buyers' orders (app/src/Revenue.tsx)."
+    },
+    "hook-scripts-project-dir": {
+      "ask": null,
+      "note": "Reported by a claude-settings lane (seen 2026-12-20 and 2026-12-21). On main at 16a58bc1f, .claude/settings.json starts the shell guard, silent-write guard, opsec guard, worktree guard, decision context, typecheck and session teardown scripts by a relative path; only worktree-create uses CLAUDE_PROJECT_DIR. Likely fix: prefix each with \"$CLAUDE_PROJECT_DIR\"/. The failure itself was not reproduced here. Read on main at 3346de2ad: .claude/settings.json starts its scripts from CLAUDE_PROJECT_DIR. Done check green on main: 3346de2ad.",
+      "order": 999,
+      "phase": "Audit: to do",
+      "status": "done",
+      "title": "Start the repo's hook scripts from the project folder",
+      "updatedAt": "2026-12-26T17:57:47-06:00",
+      "why": "Checks on a command do not run when a session's current folder is not the repo root: the script is not found and the command goes ahead."
+    },
+    "icons-judged-one-by-one": {
+      "ask": null,
+      "note": "A list of every press that shows only an icon, each with a verdict and the word it gets. The session decides; he sees the list once it is applied. It ends the question whether Remove and Move stay bare icons (decision D288).",
+      "order": 27,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Each icon is judged on its own: icon, word, or both",
+      "updatedAt": "2026-12-27T16:33:08-06:00",
+      "why": "Owner, 16:20 CST, 2026-12-27, on the picture page: a word on the risky presses, and every icon reviewed by what it is, because some are universal and others are not. He likes the Mark Sold icon and the trash can."
+    },
+    "inventory-search-last-points": {
+      "ask": null,
+      "note": "First: Show Card on the last row of a long list scrolls the page, and a box row that says 1 match does not open.",
+      "order": 63,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "The last points of a search on Inventory",
+      "updatedAt": "2026-12-27T20:33:28-06:00",
+      "why": "The judge and the critic of the search fix left them for a change of their own."
+    },
+    "investment-buys-report": {
+      "ask": null,
+      "note": "The sales side comes from the TCGplayer export that Banchi already reads. The arrivals stand in the Mail Day backup, which D324 keeps out of Banchi, so that needs a yes on the page. Then a session finishes the report (pipeline/rosterholdings.py). Page item 319.",
+      "order": 145,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "The report on the investment buys counts what really arrived",
+      "updatedAt": "2026-12-27T15:05:47-06:00",
+      "why": "Decision D324: Banchi values the investment buys at its own prices. The report prints units received and units sold as unknown."
+    },
+    "job-stop-leaves-clean-tree": {
+      "ask": null,
+      "note": "The script that brings main in checks first that its clone is clean, and names the way out.",
+      "order": 61,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "A stopped landing job leaves no half merge behind",
+      "updatedAt": "2026-12-27T20:33:28-06:00",
+      "why": "20:14 CST, 2026-12-27: the lead stopped a job in the middle of a merge, and the next two tries failed on its half-written files."
+    },
+    "lane-tci-10-one-pin": {
+      "ask": null,
+      "note": "Draft PR #1032 on branch lane/tci-10-one-pin. Done 2026-12-02: PR 1032 merged (GitHub REST, 19:55 CST).",
+      "order": 5,
+      "phase": "In flight (open PRs)",
+      "status": "done",
+      "title": "Move claude-settings action pins to main da8d807 (tci-10)",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1032 (branch lane/tci-10-one-pin), https://github.com/shivinate7/banchi/pull/1032."
+    },
+    "lane-tci-8-new-reds": {
+      "ask": null,
+      "note": "Draft PR #1031 on branch lane/tci-8-new-reds. Done 2026-12-02: PR 1031 merged (GitHub REST, 19:55 CST).",
+      "order": 6,
+      "phase": "In flight (open PRs)",
+      "status": "done",
+      "title": "Debt records for three main reds after run 3148 (tci-8)",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1031 (branch lane/tci-8-new-reds), https://github.com/shivinate7/banchi/pull/1031."
+    },
+    "lane-worktree-add-lock": {
+      "ask": null,
+      "note": "Draft PR #1033 on branch lane/worktree-add-lock. Done 2026-12-02: PR 1033 merged (GitHub REST, 19:55 CST).",
+      "order": 4,
+      "phase": "In flight (open PRs)",
+      "status": "done",
+      "title": "Serialize worktree creation with a lock (fixes the run 3256 red)",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1033 (branch lane/worktree-add-lock), https://github.com/shivinate7/banchi/pull/1033."
+    },
+    "market-reads-latest": {
+      "ask": null,
+      "note": "branch lane/fix-market-latest Done 2026-12-02: its branch has 0 commits ahead of main (GitHub compare, 19:55 CST).",
+      "order": 999,
+      "phase": "Orders walk fixes",
+      "status": "done",
+      "title": "Card band Market reads the latest price",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Market showed the copy's own run snapshot, so one SKU drew different prices across orders."
+    },
+    "motion-may-look-good": {
+      "ask": null,
+      "note": "Rewrite D313 to his answer: what a press may move, how long a motion lasts, and what stays a fault (a late read that shoves the page, a control that slides from under the pointer). Then the checks that hold the old rule on a press, app/tests/stability.spec.ts and the cases of app/tests/inventory.spec.ts that it names.",
+      "order": 26,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "A press may move the page, if it looks good",
+      "updatedAt": "2026-12-27T16:33:08-06:00",
+      "why": "Owner, 16:18 CST, 2026-12-27, on the picture page: rows may slide, close up or reorder with a short motion. That ends the rule that nothing on screen moves unless the person moved it (decision D313), which he had called stale on December 22."
+    },
+    "native-mac-and-phone-app": {
+      "ask": null,
+      "note": "Waits on the owner: not today or soon. Nothing is built or studied for it.",
+      "order": 99,
+      "phase": "Later",
+      "status": "blocked",
+      "title": "A native Mac and iPhone app beside the web app",
+      "updatedAt": "2026-12-30T17:38:11-06:00",
+      "why": "Owner, 17:37 CST, 2026-12-30: a thought for some day, a Swift build beside the web app."
+    },
+    "no-side-panels": {
+      "ask": null,
+      "note": "Each of today's side panels gets another form. Drawings first, on the picture page, then one pull request for each panel. The design system text (its part on sheets) changes with it.",
+      "order": 24,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "No panel slides in from the side",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "Owner, 15:37 CST, 2026-12-27: the + on Orders opens a whole side shelf, which he really dislikes throughout the app. He said the same about card details on December 16."
+    },
+    "no-unasked-privacy-work": {
+      "ask": null,
+      "note": "The owner settles it with that session in its chat. The Banchi lead stays out of it and keeps only the page record.",
+      "order": 35,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "No privacy work that the owner did not ask for",
+      "updatedAt": "2026-12-30T18:13:16-06:00",
+      "why": "Owner, 17:43 CST, 2026-12-30: a session of its own takes out privacy concerns he never asked for, in banchi and claude-settings."
+    },
+    "o3-claude-md-rules": {
+      "ask": null,
+      "note": "Draft PR #1005 on branch o3-claude-md-rules. PR 1005 closed unmerged; no closing comment records the reason (read 2026-12-02 19:55 CST). Branch stays.",
+      "order": 9,
+      "phase": "In flight (open PRs)",
+      "status": "blocked",
+      "title": "Folder-only CLAUDE.md sections move to path-scoped rules",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1005 (branch o3-claude-md-rules), https://github.com/shivinate7/banchi/pull/1005."
+    },
+    "old-page-questions-reviewed": {
+      "ask": null,
+      "note": "120 questions older than 36 hours were judged and closed on 2026-12-27, and eight were asked afresh (page items 312 to 319). The list with a reason for each stands in briefs/old-page-questions-reviewed.md. Read against main at 206caa7b7. Done check green on main: 206caa7b7",
+      "order": 36,
+      "phase": "Audit: to do",
+      "status": "done",
+      "title": "The questions page holds only real questions, each true today",
+      "updatedAt": "2026-12-27T15:05:47-06:00",
+      "why": "The owner asked on 2026-12-27 at 14:11 CST for a full review of every question older than 36 hours: close all of them, and ask afresh what is still open."
+    },
+    "old-pull-requests-judged": {
+      "ask": null,
+      "note": "51 pull requests had been closed and never merged. All were closed rightly: 34 replaced, 13 dead ends, 4 merged inside another one. Each carries a pointer comment and its label. None was reopened. Draft #1210 is a feature and waits for the owner.",
+      "order": 32,
+      "phase": "Audit: close the record",
+      "status": "done",
+      "title": "Judge every old pull request: rightly closed, or still wanted",
+      "updatedAt": "2026-12-26T18:37:28-06:00",
+      "why": "The owner asked for it on 2026-12-26 at 14:48 CST: closed, open and draft pull requests up to the start of the review."
+    },
+    "old-sessions-taken-in": {
+      "ask": null,
+      "note": "22 chats read: 990 points, 69 of them missing from the list and filed since. 18 chats are archived. The last six followed on 2026-12-26 at 21:24 CST, once claude-settings had mended the guard that held them (claude-settings#5970). Four chats that hold a whole feature stay open. Votes that the owner may have left on two review pages of his other account were never read.",
+      "order": 31,
+      "phase": "Audit: close the record",
+      "status": "done",
+      "title": "Read the old local chats, take in what the list lacks, then archive each one that is covered",
+      "updatedAt": "2026-12-26T21:40:30-06:00",
+      "why": "The owner asked for it on 2026-12-26 at 14:38 CST: plumbing, bug and design points come in, whole features stay out."
+    },
+    "one-card-reprice-route": {
+      "ask": null,
+      "note": "Waiting page items 275 and 276 are answered; the records merged in PR #1224 and PR #1226. A search of main's server folder and app/src/server.ts found no one-card reprice route.",
+      "order": 999,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Reprice one listed card on the owner's yes, with a way back",
+      "updatedAt": "2026-12-21T17:09:39-06:00",
+      "why": "A session builds a one-card reprice route (docs/specs/pricing-suggest.md section 11, branch archive/worktree-elegant-noether-50270d). Both rulings are answered: a one-card undo is allowed, and the price cap is dropped for a one-card press."
+    },
+    "one-design-page": {
+      "ask": null,
+      "note": "Built: the page Banchi Design holds the five screens, and as tabs the small parts, the colors and the open work (artifacts/five-finished-screens on this branch, source/tabs.py). Questions stand on the questions page only. Left: the four old pages go on his word, and the Open Work tab takes new figures.",
+      "order": 27,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "One design page beside the questions page",
+      "updatedAt": "2026-12-30T16:36:35-06:00",
+      "why": "Owner, 16:30 CST, 2026-12-30: get the design pages into one or two pages at most."
+    },
+    "one-picture-of-open-work": {
+      "ask": null,
+      "note": "A private page of the review session shows what is on main, what is being finished, what stands in line, and eleven whole features set apart. It is brought up to date with each report until the review ends.",
+      "order": 34,
+      "phase": "Audit: close the record",
+      "status": "doing",
+      "title": "Keep one picture of all open work, with whole features set apart",
+      "updatedAt": "2026-12-26T18:37:28-06:00",
+      "why": "The owner asked on 2026-12-26 at 14:48 CST to see where the work really stands."
+    },
+    "opened-panels-seen-by-eye": {
+      "ask": null,
+      "note": "A review of every opened state on real data, at 1440 and 820, in the light and dark looks, with the design review skill. Its findings go to the step that builds each part.",
+      "order": 23,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Every opened panel, menu and message is looked at by eye",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "Owner, 15:37 CST, 2026-12-27: he thinks that no screen outside the main ones was ever reviewed by a model. The picture review of December 23 and 25 looked at each screen at rest only."
+    },
+    "orders-missing-buyers-default": {
+      "ask": null,
+      "note": "Asked by the missing-cards lane. Blocks nothing. D270 sets the current default. Owner, 14:10 CST, 2026-12-27, page item 296, option a: every open buyer shows when Orders opens, and Start Walk still ticks only buyers with something to pick. It rewrites the default of D270. The review session builds it.",
+      "order": 999,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Show buyers whose whole order is missing when Orders opens",
+      "updatedAt": "2026-12-27T14:19:13-06:00",
+      "why": "Orders hides buyers with no card on hand to pull, so a buyer whose whole order is missing does not show until the filter is turned off."
+    },
+    "orders-plumbing-fixes": {
+      "ask": null,
+      "note": "Fan out per owner ruling Q1 (19:44 CST Nov 22, process-only). Branches: lane/walkplan-owed-stops (bug 1); lane/orders-pull-status (bug 4); lane/orders-undo-plumbing (bugs 3, 5, 7, 8, 9; ruling Q2 = 2a: U undoes the newest standing sale after any click, home docs/specs/undo.md section 10); lane/walk-pane-tally-focus (bugs 2, 6). Done when every fix is merged and one re-run of the hunt on a read-only store copy passes. Feedback item fb-1942-2 points here. Merged: bug 1 (PR 1126, 781a80d8f) and bug 6 focus (PR 1127, 8eb2f2883); recorded by triage. Status 2026-11-24 10:20 CST (Orders session report): bugs 1-8 are on main: bug 1 PR 1126; bug 6 PR 1127 with PR 1132; bug 4 PR 1128; bug 7 PR 1129; bugs 2, 3, 5, 8 PR 1137. Bug 9 (low confidence: U during an in-flight sale) has no PR and no check. The hunt re-run on a store copy (04:38 CST Nov 24) found new issues, not the old nine; PR 1147 carries two of them. The step can close once bug 9 is checked or dropped. Closed 2026-11-24T15:36:26-06:00 on the Orders session's report: PR 1149 (e4ec30fb1) merged; bugs 1-9 are all on main. The hunt re-run on a store copy found new issues, not the old nine; they are tracked by their own lanes.",
+      "order": 999,
+      "phase": "Orders walk fixes",
+      "status": "done",
+      "title": "Orders plumbing fixes: the 9 plumbing-hunt findings",
+      "updatedAt": "2026-11-24T15:36:26-06:00",
+      "why": "The plumbing hunt on the Orders screen found 9 faults, worst first: the walk plan drops owed copies, sales refused after a return read, positions off by one after Undo, and more. Source: handoff 72b8b5ec, section Findings from the plumbing hunt."
+    },
+    "orders-says-less": {
+      "ask": null,
+      "note": "From his picture: one row says 9 buyers twice, an arrow out of a box stands for Cards to Pull, and Fold 1 Section has no use with one section. The words first, then the icons.",
+      "order": 25,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Orders says less, wraps well, and its icons read at once",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "Owner, 15:37 CST, 2026-12-27: the words, the wrapping and the icons, with the bar of Orders and all its presses as the example."
+    },
+    "page-link-outlook": {
+      "ask": null,
+      "note": "Branch page-link-outlook, builder in a worktree; opened as a PR, merge waits on the owner naming it. Merged as PR 1195 (4bf1a4100): registered link and writer name the Outlook page.",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "done",
+      "title": "The registered waiting page link and writer name the Outlook page",
+      "updatedAt": "2026-12-05T23:01:44-06:00",
+      "why": "Owner asked 22:30 CST Dec 5 (update it to be urs): .claude/layout-extras.json waiting-page and page-writer name the Outlook page and its writer session."
+    },
+    "page-picture-check-owed": {
+      "ask": null,
+      "note": "No owner input needed. The page writer reruns `export_page.py --check` at its next wake with low load, and before any republish of the page. Close this step when it prints checks pass.",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Rerun the waiting page's picture check once the machine is less loaded",
+      "updatedAt": "2026-12-19T21:46:00-06:00",
+      "why": "The waiting page's picture check ran out of time on 2026-12-19 at a load average near 40, leaving 25 items unchecked, so a mockup that draws wrong would not be noticed."
+    },
+    "page-told-before-write": {
+      "ask": null,
+      "note": "A guard idea for claude-settings: refuse a send_message that names a waiting page item until the page holds that item. Until then the writer sends the message in its own later call. It holds step filed-message-after-write too, which asked for the same check on 2026-12-23.",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Stop a session telling an asker a question is on the page before the write succeeded",
+      "updatedAt": "2026-12-26T18:24:13-06:00",
+      "why": "On 2026-12-19 the page writer sent an asking session the message that item 291 was on the page in the same batch of calls as the item write, and the write had been refused. It happened before with item 278."
+    },
+    "pages-up-on-the-new-account": {
+      "ask": null,
+      "note": "Four pages stand in git, ready to go up again: the questions page under `waiting/`, and three under `artifacts/`: `pick-a-direction`, `colors-you-can-read` and `banchi-work-picture`. Each of the three has a note beside it, `page/source/README.md`. On the new account the review session publishes all four, adds each new link to `.claude/layout-extras.json`, and gives the owner the links. All four are up on the account in use since 13:43 CST Dec 27, and the list of links holds them. Done check green on main: #1420",
+      "order": 35,
+      "phase": "Audit: close the record",
+      "status": "done",
+      "title": "Put banchi's private pages up again after the change of the Claude account",
+      "updatedAt": "2026-12-27T14:54:59-06:00",
+      "why": "The owner said on 2026-12-27 at 00:02 CST that he will probably change the account again, and that the pages do not carry over."
+    },
+    "paid-reader-banchi-ai": {
+      "ask": null,
+      "note": "For the Banchi Coordinator. Item 187's label may follow the same name, still open on the page. In the send-wording lane (branch send-fault-stopped) with item 205, Coordinator 23:36 CST Dec 5. Merged as PR 1202 (bd3869544): send faults say Sending stopped; the paid reader tooltip says Banchi AI. Done check green on main: #1202.",
+      "order": 999,
+      "phase": "In flight (open PRs)",
+      "status": "done",
+      "title": "The paid reader's tooltip says Banchi AI",
+      "updatedAt": "2026-12-06T01:03:01-06:00",
+      "why": "Page item 194 (owner, 23:19 CST Dec 5): the paid reader's tooltip says 'Banchi AI' and names no model (today 'Claude Haiku 4.5')."
+    },
+    "paid-reads-where-they-count": {
+      "ask": null,
+      "note": "The study is done (branch-free, on a copy of his data; it spent nothing). His time costs more than the paid reads: $0.17 since October 5. Most questions come from a set tie that the free reader had already answered, or from a promo twin. At work: free-pick-settles-its-set, an accepted free pick breaks a set tie with its own set (63 of 63 of his answers agree). Owner, 2026-12-28 00:22 CST, page item 323, option a, yes: the Mac may read the printed set and number before Review asks. At work: print-read-before-review, which rewrites D002. Owner, 2026-12-28 00:22 CST, page item 322, option a, yes: correct five wrongly stored cards. Four are corrected; the Mystic Poro waits until its live listing is down (page item 324). The study's critic refused one part, no paid read for a card with a promo twin: it would add about 20 questions to a run like tonight's. A promo twin is answered for many cards at once by Clarify (review-clarify-control). Run 2026-12-27-cards273-03 (262 paid reads, $0.05, 23 questions) is the test of what is built next.",
+      "order": 26,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "A paid read only where it changes the answer",
+      "updatedAt": "2026-12-28T00:26:56-06:00",
+      "why": "Owner, 19:42 CST, 2026-12-27: improve the Review queue by comparing what he pays a read for with what really needs one."
+    },
+    "pick-chip-order-total": {
+      "ask": null,
+      "note": "branch lane/fix-pick-chip Done 2026-12-02: its branch has 0 commits ahead of main (GitHub compare, 19:55 CST).",
+      "order": 999,
+      "phase": "Orders walk fixes",
+      "status": "done",
+      "title": "Pick chip states the order-wide count and how many are here",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "The chip read 'Pick 3 of 4' for a 4-copy order whose first stop held 3; the 4th copy was hidden."
+    },
+    "precommit-skips-records-branch": {
+      "ask": null,
+      "note": "Fix: add [ -d scripts/githooks ] to the opening if of the freshness block in scripts/githooks/pre-commit. Also sent to the claude-settings gripes tracker. Still true on origin/main 2026-11-23 13:15 CST: scripts/githooks/pre-commit:126 runs `cd scripts/githooks` with no -d test (read by triage and by Sim Manager). Started 2026-12-02 20:10 CST by the coordinator: lane dev-tooling-fixes.",
+      "order": 999,
+      "phase": "Guards to build",
+      "status": "doing",
+      "title": "Pre-commit hook freshness check skips a checkout with no scripts/githooks",
+      "updatedAt": "2026-12-02T20:24:48-06:00",
+      "why": "Every commit on the roadmap branch prints 'cd: scripts/githooks: No such file or directory'. The check then fails open, so nothing is blocked, but the false error teaches readers to skip hook output."
+    },
+    "presses-never-wait": {
+      "ask": null,
+      "note": "Every press and page load that waits is counted and timed on a copy of his data, then one lane for each screen on the shared write line (D329). Money, paid runs, sends and deletes go on waiting. The part shared by Banchi, degen and q_max is built in claude-settings by its own session.",
+      "order": 24,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "No press waits for the server",
+      "updatedAt": "2026-12-27T19:56:55-06:00",
+      "why": "Owner, 19:42 CST, 2026-12-27: assume success everywhere. The next thing shows at once, and the save runs behind it."
+    },
+    "price-moves-line": {
+      "ask": null,
+      "note": "Asked on the page. A yes takes the line and its Show press away; the words that say when the prices were read stay. Page item 318. Owner, 15:31 CST, 2026-12-27, page item 318, option a: the line and its Show press go; the words that say when the prices were read stay.",
+      "order": 146,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Pricing says a price move once",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "Pricing suggests a new price by its own rules (15% for a move of the market, pipeline/suggest.py), and a line above the list still counts every card that moved more than 10% (app/src/PriceMovers.tsx)."
+    },
+    "pricing-fast-at-any-size": {
+      "ask": null,
+      "note": "At work: measured on a sealed copy at that size, then the server and the screen are mended.",
+      "order": 30,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Pricing stays quick with thousands of cards to price",
+      "updatedAt": "2026-12-30T17:26:11-06:00",
+      "why": "Owner, 16:59 CST, 2026-12-30: with some 3,000 cards to price, right after he cleared all typed prices, the page was very laggy."
+    },
+    "pricing-gaps-note": {
+      "ask": null,
+      "note": "Waiting page item 278 asks the owner whether the lane may commit one note file of the gaps to the notes folder in a pull request. The gap figures are the lane's report, not read here. The review session took the three gaps in: the only identified cards with no SKU wait in Review, the oversold card stands on its list of questions, and the tree guard's list went to claude-settings.",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "done-obsolete",
+      "title": "Three pricing gaps found by the Riftbound pricing lane have no tracked home",
+      "updatedAt": "2026-12-26T17:57:47-06:00",
+      "why": "The Riftbound pricing lane's brief said commit nothing, so its three gaps sit only in its handoff: 195 held Riftbound cards with no SKU, Switcheroo at 14 copies live against 2 held, and the tree guard's _sanctioned_outside missing two folders."
+    },
+    "printing-ambiguity-review": {
+      "ask": null,
+      "note": "Done: PR 1167 merged as cf739c8cb.",
+      "order": 999,
+      "phase": "Review queue",
+      "status": "done",
+      "title": "Search asks which card when a query matches several",
+      "updatedAt": "2026-12-05T16:03:58-06:00",
+      "why": "Owner answer 2026-12-02 21:06 CST, relayed by the coordinator: typing \"rengar\" should ask whether to pick one card or show all. Replaces the earlier printing-doubt scope, whose premise the lane disproved."
+    },
+    "publish-route-ruling": {
+      "ask": null,
+      "note": "Draft PR #1035 on branch publish-route-ruling. Done 2026-12-02: PR 1035 merged (GitHub REST, 19:55 CST).",
+      "order": 2,
+      "phase": "In flight (open PRs)",
+      "status": "done",
+      "title": "Record owner ruling on audit item 185: delete the unused publish routes",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Source: open PR #1035 (branch publish-route-ruling), https://github.com/shivinate7/banchi/pull/1035."
+    },
+    "pulled-card-is-not-lost": {
+      "ask": null,
+      "note": "Branch pulled-card-is-not-lost keeps the card on the device. It departs from D027 (session state is device-local), so waiting page item 305 asks the owner. The other points of the lane do not wait. Owner, 14:10 CST, 2026-12-27, page item 305: he asks for the logic behind the rule. Answered on the card; his pick is still open. Owner, 15:31 CST, 2026-12-27, page item 305: he asks when a card is pulled and not marked sold. Answered on the card; his pick is still open. Owner, 16:02 CST, 2026-12-27, page item 305: he takes a closed page to mean that nothing was pulled, so pulled and sold always match. That is how main works, so the device remembers no card. The fix that kept the card in hand is not merged; its two small points about a canceled order and a deleted photo go on without it.",
+      "order": 20,
+      "phase": "Audit: needs owner call",
+      "status": "done-obsolete",
+      "title": "A card that was just pulled is still on screen after the page was closed",
+      "updatedAt": "2026-12-27T16:33:08-06:00",
+      "why": "A card pulled on Cards to Pull and not yet marked sold is forgotten when its page closes, so it lies outside its box and stays for sale."
+    },
+    "ready-checks-run-ste-lint": {
+      "ask": null,
+      "note": "Done: PR 1188 merged as 50444e016; stamp.json on main lists the records:STE lint ready check.",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "done",
+      "title": "The ready checks run the ste-lint prose check",
+      "updatedAt": "2026-12-05T18:13:41-06:00",
+      "why": "Banchi PR 1187: `merge --ready` passed, but CI's `records` job then went red on ste-lint, which cost one draft, push and CI cycle. Reported by the coordinator 2026-12-04 00:42 CST."
+    },
+    "review-answers-never-wait": {
+      "ask": null,
+      "note": "The first lane of presses-never-wait. It stands on review-clarify-control. The goal is under 50 ms from one card to the next, also when a save takes 800 ms.",
+      "order": 25,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Review takes the next answer while the last one saves",
+      "updatedAt": "2026-12-27T19:56:55-06:00",
+      "why": "Owner, 19:42 CST, 2026-12-27: after a pick, Review waits for the save before it takes the next one."
+    },
+    "review-asks-only-what-it-must": {
+      "ask": null,
+      "note": "At work: 1,080 past answers read by reason, each rule replayed on answers it was not made from.",
+      "order": 33,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Review asks only what it must, with the right card first",
+      "updatedAt": "2026-12-30T17:26:11-06:00",
+      "why": "Owner, 17:01 CST, 2026-12-30: use the log of what Review asked and what he answered to find its flaws, and fix them."
+    },
+    "review-clarify-control": {
+      "ask": null,
+      "note": "Waiting page item 293 asks the owner whether to build it. It departs from decision D29 (identical entries answer as a group) and changes the group-answer route in server/capture_server.py. Mockup: branch review-clarify-mockup, docs/design/review-assume.html. Facts last for one sitting. Nothing is built. Asked by the Review-queue lane. Owner, 14:10 CST, 2026-12-27, page item 293, option a: build Clarify, with the count-and-check step and undo. It relaxes D29. The review session builds it once the closed cards (pull request 1421) are on main.",
+      "order": 999,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Add a Clarify control on Review that answers many cards from one stated fact",
+      "updatedAt": "2026-12-27T14:19:13-06:00",
+      "why": "The Review queue holds 38 cards (13:40 CST Dec 20), 18 tied to promo sets with one non-promo option each. One stated fact such as \"Not Promo\" would decide them together, behind a count-and-check step with undo."
+    },
+    "review-rune-reread": {
+      "ask": null,
+      "note": "Waiting page item 294 asks the owner for a yes. The dry run priced it at $0.00 only because it skips cards the free reader answered, so the real cost is unmeasured and needs a measured figure first. Asked by the Review-queue lane. Nothing is run. Owner asked for this job once, on 2026-12-17: a session sets the cards from the code printed on each photo, free of cost, two readers for each. No question is left. Done at 15:18 CST on 2026-12-27: 19 cards set from the printed code (15 Radiance, 3 Vendetta, 1 Unleashed), two readers agreed on each, by the answer press of Review; each has its Undo there. 17 other cards still wait in Review. Done check green on main: 2f91bcc50",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "done",
+      "title": "Re-read the 19 four-set Showcase rune cards with the paid read",
+      "updatedAt": "2026-12-27T15:23:16-06:00",
+      "why": "The paid read now reports the printed set code (merged as swlshiv/banchi#1221), which would settle the 19 Showcase rune cards in Review that fit four sets. The paid read costs money."
+    },
+    "riftbound-sort-off-public-repo": {
+      "ask": null,
+      "note": "Waiting page item 274 asks the owner. If he picks delete: remove the file on the roadmap branch and drop the riftbound-card-sort export entry in .claude/layout-extras.json by pull request, since the copy step exports it each wake. History keeps the old file unless he rewrites the branch. Asked again on 2026-12-27 as page item 313, for both sorts. Owner, 15:31 CST, 2026-12-27, page item 313, option c: both sorts stay public. With it: every privacy rule here follows claude-settings decision public-paths-no-scrub, where only secrets are private. Nothing is taken off.",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "done",
+      "title": "The private Riftbound sort page sits on the public roadmap branch",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "The Riftbound session reports that artifacts/riftbound-card-sort/page/page.html (commit 5acec8277) matches the sort page that stays a private Artifact, and the repo is public."
+    },
+    "rig-faults-non-issue": {
+      "ask": null,
+      "note": "The trace of December 29 (747 pushes, 51 stops) is studied against main and against the branch camera-and-dispenser-one-loop. What that branch does not handle becomes its own lane after it lands.",
+      "order": 28,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "What the third motion trace shows about the rig",
+      "updatedAt": "2026-12-30T16:36:35-06:00",
+      "why": "Owner, 16:33 CST, 2026-12-30: a third motion trace, to see if there are further improvements."
+    },
+    "sales-chart-empty-weeks": {
+      "ask": null,
+      "note": "Asked on the waiting page as sales-chart-empty-weeks. The banchi lead says the code waits on branch sales-chart-empty-weeks; not found on origin when filed. Owner, 14:10 CST, 2026-12-27, page item 304: he asks to see each option drawn before he picks. Three drawings are being made (branch design-empty-weeks); a new question with the pictures follows. Asked again with the three drawings as page item 312 (2026-12-27). Owner, 15:31 CST, 2026-12-27, page item 312, option b: a week with no sale stays left out, as today. Nothing is built.",
+      "order": 144,
+      "phase": "Audit: needs owner call",
+      "status": "done",
+      "title": "the Sales chart draws empty periods at $0",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "Source: docs/specs/sales-plan.md, the owner's rulings on the month chart."
+    },
+    "sales-chart-ruling": {
+      "ask": null,
+      "note": "The standing ruling is to leave it. One review argued to delete it: it duplicates the list beneath and has no axis. The to-do audit says it needs a call but lists it in no section.",
+      "order": 143,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Revenue chart: delete, repair or leave alone",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/specs/sales-findings.md section 4, item 3, at main 06571635."
+    },
+    "sales-window-overlap": {
+      "ask": null,
+      "note": "Revenue.windowsOf with inPrevious overlaps by 1.9 days (3-month preset, May 31) and 2.9 days (6-month preset, Aug 31). Sales in the overlap count in both windows. docs/specs/sales-findings.md section 1 (last bullet) says the prior window is fixed and revenue.spec pins it; the verify measurement contradicts that.",
+      "order": 141,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Revenue's prior window overlaps the current one",
+      "updatedAt": "2026-11-04T03:00:00Z",
+      "why": "Source: docs/specs/todo-audit-verify.md, RESOLVED real defect (sales-findings prior window), at main 06571635."
+    },
+    "scheduled-orders-pull": {
+      "ask": null,
+      "note": "Asked by the price and orders refresh session. No build starts before the answer. Owner, 14:10 CST, 2026-12-27, page item 299, option a: the daily price job also pulls the orders. The sign-in that renews itself comes first, since the job stops when the sign-in has expired. The review session builds it.",
+      "order": 999,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Pull orders in the daily price job",
+      "updatedAt": "2026-12-27T14:19:13-06:00",
+      "why": "Orders reach Banchi only when Fetch is pressed on the Orders screen."
+    },
+    "screens-hold-at-size": {
+      "ask": null,
+      "note": "At work: one check with a large made-up store that counts work, never seconds. The rule for every repo goes to claude-settings from its brief.",
+      "order": 31,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "A check that each big list holds at a very large store",
+      "updatedAt": "2026-12-30T17:26:11-06:00",
+      "why": "Owner, 16:59 CST, 2026-12-30: something repo wide or in claude-settings has to keep good scaling habits."
+    },
+    "server-interaction-audit": {
+      "ask": null,
+      "note": "Parked. An Opus agent needs the owner's grant (rule roles-sonnet-is-the-ceiling); Sonnet finders and Opus refuters, measured on a store copy, never on :8000. The closed page item server-interaction-audit holds the options.",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "blocked",
+      "title": "Audit every client-to-server interaction for waste",
+      "updatedAt": "2026-12-02T20:24:48-06:00",
+      "why": "An Opus audit of every client-to-server interaction for plumbing, latency and efficiency (server.ts holds 51 reads, 86 writes, 9 non-mutating calls per the screen-freshness self-test). Parked: the owner said not now (2026-11-24 10:34 CST) and the session parked it until the claude-settings briefs exist. Filed 2026-12-02 on the owner's question 20:01 CST, 'is this still on the roadmap at least'."
+    },
+    "session-sign-in-button": {
+      "ask": null,
+      "note": "Owner: \"Build it\" (waiting page item 286; in the TCGplayer lane's chat, 2026-12-19 23:55 CST, relayed by that lane). PR #1228 is merged. Whether macOS lets the app's server read Chrome's folder was untested at filing.",
+      "order": 999,
+      "phase": "Audit: needs owner call",
+      "status": "done",
+      "title": "Refresh the TCGplayer sign-in from the app with a button",
+      "updatedAt": "2026-12-21T17:08:02-06:00",
+      "why": "Refreshing the TCGplayer sign-in took a typed command. The owner approved a button that uses the Chrome sign-in."
+    },
+    "shipped-order-panel-done": {
+      "ask": null,
+      "note": "branch lane/fix-shipped-panel Done 2026-12-02: its branch has 0 commits ahead of main (GitHub compare, 19:55 CST).",
+      "order": 999,
+      "phase": "Orders walk fixes",
+      "status": "done",
+      "title": "Order panel stays open while a shipped order still owes copies",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "After 1 of 4 sold, the panel read Done, 0 to pick, All 1 Sold: it read group.open, while the walk reads ownsAWalkableBody."
+    },
+    "sku-at-match-time": {
+      "ask": null,
+      "note": "Waiting page item 288, option A. PR #1222 is merged: a match now writes the TCGplayer ID. Cards matched before that change were not filled by it, and no merged pull request was found that fills them.",
+      "order": 999,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Write a card's TCGplayer ID when it is matched, so copies show together",
+      "updatedAt": "2026-12-21T17:09:39-06:00",
+      "why": "A card got its TCGplayer ID only when a listing file was built, so a matched but unsent copy showed as a separate row. A session counted 624 of 999 ID-less identified cards in matched runs with no listing file."
+    },
+    "small-gaps-line-up": {
+      "ask": null,
+      "note": "Fixes on today's screens; they do not wait for the new look.",
+      "order": 21,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "Gaps, counts and the Capture message sit right on today's screens",
+      "updatedAt": "2026-12-27T15:50:17-06:00",
+      "why": "Owner, 15:37 CST, 2026-12-27, with pictures: loose gaps on an order's card and on Capture, filter counts that do not line up, and a very large message when captures stop."
+    },
+    "stale-branches-archived": {
+      "ask": null,
+      "note": "88 stale branches are gone from origin. 74 of them stand under archive/, and 14 held nothing that main lacks. Four that hold the owner's private card sorts wait for waiting page item 274.",
+      "order": 33,
+      "phase": "Audit: close the record",
+      "status": "done",
+      "title": "Clear the stale branches along the way",
+      "updatedAt": "2026-12-26T18:37:28-06:00",
+      "why": "The owner asked for it on 2026-12-26 at 14:48 CST, beside the old pull requests."
+    },
+    "suggested-price-lifecycle": {
+      "ask": null,
+      "note": "Waiting page items 306 and 307 ask the owner. Found by the lane of pull request 1331. Owner, 14:10 CST, 2026-12-27, page item 306, option a: a suggested price that was sent stays until the last copy has sold, then the card follows the price rule again. Owner, 14:10 CST, 2026-12-27, page item 307, option a: a card whose price the owner typed starts without the tick when a new price is suggested. The review session builds both in one lane, after the open Pricing lanes.",
+      "order": 21,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "How long a suggested price stays, and how a typed price starts",
+      "updatedAt": "2026-12-27T14:19:13-06:00",
+      "why": "A suggested price that was sent stays the card's own price for good, and a card whose price was typed can come back as a ticked suggestion."
+    },
+    "three-cards-stored-as-one-under": {
+      "ask": null,
+      "note": "1/305 is Arena Bar, Origins 124/298 (stored Noxian Drummer 222/298). 6/251 is Xerath, Freed, Unleashed 026/219 (stored Yuumi, Magical Cat 056/219). 6/479 is Shadow Order Disciple, Vendetta 095/166 (stored Shadow Assassin 013/166). Each photo was read by eye. Waits on his yes, page item 325. Correct them through the app, as the five of item 322 were. Owner, 16:55 CST, 2026-12-30, page item 325, option a, yes, with a standing grant for such cards (pull request 1467). Two are corrected and read back at 17:17 CST; the third waits for correct-when-others-cover-live.",
+      "order": 30,
+      "phase": "Audit: to do",
+      "status": "todo",
+      "title": "Three cards are stored as the card under them",
+      "updatedAt": "2026-12-30T17:26:11-06:00",
+      "why": "The print reader compared the whole stock with its photos on 2026-12-30: three cards on hand name the card that lies under them."
+    },
+    "undo-sale-preshipped-order": {
+      "ask": null,
+      "note": "branch lane/fix-undo-preshipped Done 2026-12-02: its branch has 0 commits ahead of main (GitHub compare, 19:55 CST).",
+      "order": 999,
+      "phase": "Orders walk fixes",
+      "status": "done",
+      "title": "Undo a sale on an order that shipped before the sale",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "UN-7 refused undo whenever the order is terminal, even when it shipped before the sale."
+    },
+    "walk-head-sold-copy": {
+      "ask": null,
+      "note": "branch lane/fix-walk-head-sold Done 2026-12-02: its branch has 0 commits ahead of main (GitHub compare, 19:55 CST).",
+      "order": 999,
+      "phase": "Orders walk fixes",
+      "status": "done",
+      "title": "Walk head keeps the real card after its copy is sold",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "After a sale the head fell to syntheticCard (no photo, Foil, market): the copies read drops sold cards."
+    },
+    "walk-sales-queue": {
+      "ask": null,
+      "note": "branch lane/walk-sales-queue Done 2026-12-02: its branch has 0 commits ahead of main (GitHub compare, 19:55 CST).",
+      "order": 999,
+      "phase": "Orders walk fixes",
+      "status": "done",
+      "title": "Fast digit-key sales queue behind the scenes",
+      "updatedAt": "2026-12-02T19:50:40-06:00",
+      "why": "Each press waited for the last sale to save ('One sale at a time'); presses should land at once with serial background writes."
+    },
+    "wire-id-length": {
+      "ask": null,
+      "note": "The full 64 characters is built. cid[:12] is what prose and screens use. Nothing types either. Only the owner can rule.",
+      "order": 145,
+      "phase": "Audit: needs owner call",
+      "status": "todo",
+      "title": "Is the 64-character card id wanted on the wire?",
+      "updatedAt": "2026-11-04T02:55:00Z",
+      "why": "Source: docs/specs/stable-card-id.md, doubts table, item 4 (open), at main 06571635."
+    },
+    "worktree-lock-wait-too-short": {
+      "ask": null,
+      "note": "Fix: size the wait to a measured add time, or queue the adds. Related: docs/debts notes lines 44-46. Not measured by triage; the figures are the reporter's. Started 2026-12-02 20:10 CST by the coordinator: lane dev-tooling-fixes.",
+      "order": 999,
+      "phase": "Machine load",
+      "status": "doing",
+      "title": "Worktree create gives up before a loaded machine finishes the add",
+      "updatedAt": "2026-12-02T20:24:48-06:00",
+      "why": "scripts/worktree-create.sh gives up after BANCHI_WORKTREE_LOCK_WAIT (120 s default, line 65), but under load one `git worktree add` took about 2:40. Reported by Sim Manager 2026-11-23 13:14 CST: 7 of 16 designer spawns timed out in one session, 6 of about 20 in another. The earlier step lane-worktree-add-lock (PR 1033, Nov 4) added the lock and is stale at active."
+    }
+  },
+  "topics": {}
+}
