@@ -1731,6 +1731,10 @@ def check_price_now_answers_the_reading_too(checks: Checks) -> None:
             (both.get("market"), both.get("source"), both.get("reading")), ("0.50", "archive", "0.35"),
             "a newer archive price is the answer, and the saved reading comes back beside it",
         )
+        checks.equal(
+            both.get("reading_at"), read_at,
+            "and the saved reading keeps its own time, so a screen never gives it the archive's",
+        )
         alone = prices.get("7700002") or {}
         checks.equal(
             (alone.get("market"), "reading" in alone), ("0.50", False),
@@ -1934,7 +1938,55 @@ def check_archive_show_sku(checks: Checks) -> None:
                   "show --sku for an unknown SKU prints no other SKU's row", unknown)
 
 
+def check_run_table_dates_each_held_reading(checks: Checks) -> None:
+    """`GET /pipeline/runs/<name>/pricing` sends, beside each held market price, the second it was read."""
+    from harness.tests.t7.common import DUNSPARCE_SKU, seam_run
+    from store.readings import KIND_RUN, Reading, Source
+
+    checks.note("")
+    checks.note("RUN TABLE — every held market price carries its own reading time")
+    with isolated_home():
+        run, _ = seam_run(checks, [(3, 1, "Dunsparce", "120/159", "normal")])
+        read_at = 4_000_000_000  # later than the join's own reading, so this one is the one held
+        with Store().write() as snapshot:
+            snapshot.readings.replace_source(
+                KIND_RUN, "t7-run", {DUNSPARCE_SKU: Reading("7.31", read_at, "t7-run", KIND_RUN, "Card")},
+                Source(KIND_RUN, "t7-run", read_at, 1),
+            )
+        body = pipeline_routes.do_pipeline_pricing(run.directory.name)
+        checks.equal((body.get("held_market_readings") or {}).get(DUNSPARCE_SKU), "7.31", "scope: the table holds that reading")
+        checks.equal((body.get("held_market_read_at") or {}).get(DUNSPARCE_SKU), read_at, "and it says when it was read")
+
+
+def check_first_call_waits_out_a_retry_after(checks: Checks) -> None:
+    """A new `Market` waits out a host's `Retry-After` before its first call too: the next press is a
+    new `Market`, and the host asked to be left alone. With no `Retry-After` the first call waits for
+    nothing."""
+    from unittest import mock
+
+    checks.note("")
+    checks.note("RETRY-AFTER — the first call of a new Market waits as long as the host asked")
+    for asked, label in ((7.0, "the host asked for 7 s"), (0.0, "control: the host asked for nothing")):
+        order: list = []
+
+        def fetch(_url, order=order):
+            order.append("call")
+            return {"results": []}
+
+        with mock.patch.object(pricehistory.net, "retry_after", lambda _url, asked=asked: asked), \
+                mock.patch.object(pricehistory.net, "unanswered", lambda _url: False), \
+                mock.patch.object(pricehistory.time, "sleep", lambda s, order=order: order.append(float(s))):
+            pricehistory.Market(cache_dir=None, fetcher=fetch, courtesy_delay=0.25).get("http://host.invalid/a", "a", 60)
+        before = sum(one for one in order[:order.index("call")])
+        if asked:
+            checks.ok(before >= asked, f"{label}: the first call waits at least that long", repr(order))
+        else:
+            checks.ok(before <= 0.25, f"{label}: the first call waits no more than the courtesy gap", repr(order))
+
+
 CHECKS = (
+    check_run_table_dates_each_held_reading,
+    check_first_call_waits_out_a_retry_after,
     check_price_history,
     check_history_route,
     check_history_blocked_route,

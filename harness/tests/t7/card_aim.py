@@ -420,21 +420,27 @@ def check_aim_move_undo(checks: Checks) -> None:
         checks.equal(cid_at(3, 2), moved, "and the moved card is back at 3/2")
 
 
+def _refused_move(checks: Checks, home: Path, box: int, payload: dict, code: str, label: str) -> None:
+    """One refused Map card move: the code, and not one byte of the store moved."""
+    before = tree_digest(home)
+    refusal(checks, lambda: capture_server.do_move_range(box, payload), code, f"{label} answers {code}")
+    checks.ok(tree_digest(home) == before, f"{label} writes nothing")
+
+
 def check_aim_map_move(checks: Checks) -> None:
-    """POST /boxes/<box>/cards/move, the Map's card move, names every card it moves.
+    """`do_move_range`, the card move a move batch shares, names every card it moves.
 
     The Map's move carried an optional aim for the first and last card, so a move with none moved
     every card in the range. Now each card is named, and a move with no names refuses.
     """
     checks.note("")
-    checks.note("MAP CARD MOVE — POST /boxes/<box>/cards/move, every card named")
-    with _home_and_server() as (home, port):
+    checks.note("MAP CARD MOVE — every card named")
+    with isolated_home() as home:
         _capture(checks, 3, 3)
         capture_server.do_create_box({"box": 4})
-        _refused(
-            checks, home, port, "POST", "/boxes/3/cards/move",
-            {"indices": [1, 2], "to_box": 4},
-            (400, "cid_required"), "a Map move of 3/1 and 3/2 that names neither card",
+        _refused_move(
+            checks, home, 3, {"indices": [1, 2], "to_box": 4},
+            "cid_required", "a Map move of 3/1 and 3/2 that names neither card",
         )
 
 
@@ -704,26 +710,24 @@ def check_aim_claims(checks: Checks) -> None:
 
 
 def check_aim_map_before_card(checks: Checks) -> None:
-    """POST /boxes/<box>/cards/move, with the gap's card named by `{index, cid}`.
+    """`do_move_range`, with the gap's card named by `{index, cid}`.
 
     The card that moves is aimed first. The gap card is aimed second, once the move has passed its
     own range checks, so a stale gap cid refuses the whole move and writes nothing.
     """
     checks.note("")
-    checks.note("MAP BEFORE-CARD — POST /boxes/<box>/cards/move, the gap card aimed by its cid")
-    with _home_and_server() as (home, port):
+    checks.note("MAP BEFORE-CARD — the gap card aimed by its cid")
+    with isolated_home() as home:
         _capture(checks, 3, 1)
         _capture(checks, 4, 1)
         moved = cid_at(3, 1)
-        _refused(
-            checks, home, port, "POST", "/boxes/3/cards/move",
-            {"indices": [1], "to_box": 4, "cid": [moved], "before_card": {"index": 1, "cid": _stale()}},
-            (409, "card_changed"), "a Map move of 3/1 in front of 4/1 with another card's cid for the gap",
+        _refused_move(
+            checks, home, 3, {"indices": [1], "to_box": 4, "cid": [moved], "before_card": {"index": 1, "cid": _stale()}},
+            "card_changed", "a Map move of 3/1 in front of 4/1 with another card's cid for the gap",
         )
-        _refused(
-            checks, home, port, "POST", "/boxes/3/cards/move",
-            {"indices": [1], "to_box": 4, "cid": [moved], "before_card": {"index": 1}},
-            (400, "cid_required"), "a Map move of 3/1 in front of 4/1 with no cid for the gap",
+        _refused_move(
+            checks, home, 3, {"indices": [1], "to_box": 4, "cid": [moved], "before_card": {"index": 1}},
+            "cid_required", "a Map move of 3/1 in front of 4/1 with no cid for the gap",
         )
 
 

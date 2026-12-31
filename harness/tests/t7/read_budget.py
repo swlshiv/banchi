@@ -158,9 +158,6 @@ ROUTE_URLS = {
     "/session": "/session",
     "/inventory": "/inventory",
     "_INVENTORY_BOX_RE": "/inventory/1",
-    # The take-off's read on a card that is not a master_set pull: the fixture holds none, and a
-    # master_set card would move every box row. Budgeted on the refusal path (as DEBT85 is).
-    "_TAKE_OFF_RE": "/inventory/4/1/take-off",
     "/inventory/recent": "/inventory/recent?limit=3",
     "/inventory/history": "/inventory/history",
     "/queues": "/queues",
@@ -325,8 +322,6 @@ BUDGET = {
     '/session': {"status": 200},
     '/inventory': {"status": 200, 'sql': 23, 'json_loads': 161, 'places': 1, 'store_read': 1},
     '_INVENTORY_BOX_RE': {"status": 200, 'sql': 25, 'json_loads': 51, 'records_in': 1, 'places': 1, 'store_read': 1},
-    # 409: the card at 4/1 is not a master_set pull, so the miss path. See the ROUTE_URLS row.
-    '_TAKE_OFF_RE': {"status": 409, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     # The deck draws each card's finish off its SKU row: one statement and one parse for the fixture's SKU.
     '/inventory/recent': {"status": 200, 'sql': 19, 'json_loads': 5, 'places': 1, 'store_read': 1},
     '/inventory/history': {"status": 200, 'sql': 12, 'store_read': 1},

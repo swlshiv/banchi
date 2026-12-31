@@ -5528,6 +5528,32 @@ def check_mark_sold(checks: Checks) -> None:
 # ------------------------------------------------------ mark sold reverses the order ledger
 
 
+def check_sale_keeps_the_press_that_made_it(checks: Checks) -> None:
+    """A sale stores the id of the press that made it (`press_id`) and every card row sends it back, so a
+    screen whose reply was lost knows its own sale. No other sale carries it."""
+    checks.note("")
+    checks.note("MARK SOLD — the press id is stored with the sale and returned with the card")
+    with isolated_home():
+        capture_server.do_capture(capture_payload(9))
+
+        def row() -> dict:
+            return capture_server.do_inventory()["cards"]["9/1"]
+
+        def sell(label: str, **extra):
+            return answers(
+                checks, lambda: capture_server.do_mark_sold(9, 1, {"cid": cid_at(9, 1), **extra}), label
+            ) or {}
+
+        sold = sell("a sale that names its press is saved", press_id="press-one")
+        checks.equal((sold.get("card") or {}).get("press_id"), "press-one", "its answer sends the press id back with the card")
+        checks.equal(row().get("press_id"), "press-one", "and so does the next read of the inventory")
+        if row()["state"] == master.SOLD:
+            capture_server.do_mark_sold(9, 1, {"undo": True, "cid": cid_at(9, 1)})
+        checks.equal(row().get("press_id"), None, "a reversed sale leaves no press id on the card")
+        sell("control: a sale that names no press is saved, as before")
+        checks.equal((row()["state"], row().get("press_id")), (master.SOLD, None), "and it carries no earlier press id")
+
+
 def check_sale_undo_counts(checks: Checks) -> None:
     """Undoing a sale takes the SKU's `sold_here` back down, and the cap sees it.
 
@@ -7009,6 +7035,7 @@ def check_queue_refresh_command(checks: Checks) -> None:
             )
 
 CHECKS = (
+    check_sale_keeps_the_press_that_made_it,
     check_undo,
     check_remove_and_box_delete,
     check_graveyard,

@@ -2639,7 +2639,80 @@ def check_presets_use_the_store_floor(checks: Checks) -> None:
         )
 
 
+def check_step_note_counts_the_other_failures(checks: Checks) -> None:
+    """A step's one message names the first failure and how many others failed. One failure adds no count.
+
+    No failure text here holds a digit, so a digit in the message is the count."""
+    checks.note("")
+    checks.note("PRICES REFRESH — a step's message counts the failures it does not name")
+    names = ("alpha", "bravo", "charlie")
+
+    def message_of(step: str) -> str:
+        return str((((pricerefresh.read_status() or {}).get("steps") or {}).get(step) or {}).get("message") or "")
+
+    def judge(step: str, failing: int, said: str, first: str) -> None:
+        checks.ok(first in said, f"{step}, {failing} failed: the message names the first failure", said)
+        rest = said.replace(first, "")
+        if failing == 1:
+            checks.equal(said, first, f"{step}, one failure: the message is that failure and counts no other")
+        else:
+            checks.ok(
+                re.search(rf"\b{failing - 1}\b", rest) is not None,
+                f"{step}, {failing} failed: the message counts the {failing - 1} others",
+                said,
+            )
+
+    for failing in (1, 3):
+        with world(checks, extra_runs=2):
+            left = [f"{name} did not join" for name in names[:failing]]
+
+            def step(*_args, **_kwargs):
+                return {"ok": False, "console": left.pop(0)} if left else {"ok": True, "console": ""}
+
+            with mock.patch.object(pipeline_routes, "do_pipeline_step", step):
+                attempt(checks, "join: the refresh runs", lambda: pipeline_routes.do_prices_refresh(history=None))
+            judge("join", failing, message_of("join"), "alpha did not join")
+
+        with world(checks):
+            games_held = ("pokemon", "riftbound", "one_piece")[:failing]
+            left = [f"{name} catalog was refused" for name in names[:failing]]
+            with mock.patch.object(pipeline_routes, "_run_games", lambda _name: games_held), \
+                    mock.patch.object(pipeline_routes, "_game_catalog", lambda _group, _game: (None, left.pop(0))):
+                attempt(checks, "catalog: the refresh runs", lambda: pipeline_routes.do_prices_refresh(history=None))
+            judge("catalog", failing, message_of("catalog"), "alpha catalog was refused")
+
+
+def check_refresh_waits_for_a_missing_set_hint(checks: Checks) -> None:
+    """A game whose whole category is too wide (D170) and a card with no set hint: the catalog step waits on
+    that card. It is not a failed refresh, so the nightly job still reaches the sweep. A portal that turns
+    the request away is still a failed step."""
+    checks.note("")
+    checks.note("PRICES REFRESH — a missing set hint is a wait, a refused portal is a failure")
+    with world(checks, extra_runs=1) as w:
+        path = w.runs[1].directory / pipeline_routes.run_files.IDENTIFICATIONS
+        payload = json.loads(path.read_text())
+        for card in payload["cards"].values():
+            card["set_hint"] = None
+        path.write_text(json.dumps(payload))
+        answer = attempt(checks, "the refresh runs", lambda: pipeline_routes.do_prices_refresh(history=None)) or {}
+        catalog = (answer.get("steps") or {}).get("catalog") or {}
+        said = str(catalog.get("message") or "")
+        checks.ok("set" in said.lower(), "scope: the catalog step met the missing set hint and its note names it", said)
+        checks.equal(catalog.get("ok"), True, "the wait does not fail the catalog step")
+        checks.equal(answer.get("ok"), True, "and the refresh is good, so the daily job goes on to the sweep")
+
+    with world(checks) as w:
+        w.stub["mode"] = "waf"
+        answer = attempt(checks, "control: the refresh runs", lambda: pipeline_routes.do_prices_refresh(history=None)) or {}
+        checks.equal(
+            (((answer.get("steps") or {}).get("catalog") or {}).get("ok"), answer.get("ok")), (False, False),
+            "control: a portal that turns the request away still fails the step and the refresh",
+        )
+
+
 CHECKS = (
+    check_step_note_counts_the_other_failures,
+    check_refresh_waits_for_a_missing_set_hint,
     check_presets_use_the_store_floor,
     check_refresh_reaches_store_backed_runs,
     check_held_lock_is_a_recorded_skip,

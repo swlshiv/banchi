@@ -23,13 +23,16 @@ import inspect
 import json
 import os
 import sys
+import threading
+import time
 import types
 from pathlib import Path
 from unittest import mock
 
 from harness.tests import Checks
-from harness.tests.t7.common import capture_payload, isolated_home, quiet
+from harness.tests.t7.common import capture_payload, isolated_home, quiet, write_export
 from identify import match, sweep
+from pipeline import setnames
 from server import capture_server, pipeline_routes
 from store import files
 from store.session import Store
@@ -311,7 +314,54 @@ def check_auto_setup_round_three(checks: Checks) -> None:
         checks.equal(sweep.tried(), {"1/1": "cap-old"}, "a Prepare drops only the marks made while it ran; older ones survive")
 
 
+def check_server_start_reads_the_set_names(checks: Checks) -> None:
+    """The first capture with a set hint after a start does not read the catalog folder: the server reads
+    every export's set names at start, off the thread that answers, so it answers before the read ends."""
+    checks.note("")
+    checks.note("SERVER START — the set names of every catalog export are read in the background")
+    with isolated_home():
+        wanted = set()
+        for game, names in (("pokemon", ("a.csv", "b.csv")), ("riftbound", ("c.csv",))):
+            folder = files.inventory_dir() / files.EXPORTS_DIRNAME / game
+            folder.mkdir(parents=True, exist_ok=True)
+            for name in names:
+                write_export(folder / name)
+                wanted.add(f"{game}/{name}")
+        parsed: list = []
+        answering = threading.Event()
+        blocked: list = []
+        real = setnames._parse_set_names
+
+        def parse(path):
+            # The read is held until the server answers: a start that reads first would wait here.
+            if not answering.wait(10):
+                blocked.append(path.name)
+            found = real(path)
+            parsed.append(f"{path.parent.name}/{path.name}")
+            return found
+
+        httpd = types.SimpleNamespace(serve_forever=answering.set, server_close=lambda: None)
+        with mock.patch.object(setnames, "_SET_NAMES", None), mock.patch.object(setnames, "_parse_set_names", parse), \
+                mock.patch.object(capture_server, "_capture_server", lambda host, _port: (httpd, host)), \
+                mock.patch.object(capture_server.signal, "signal", lambda *_a: None), \
+                mock.patch.object(pipeline_routes, "warm_stock_images", lambda: None), \
+                mock.patch.object(pipeline_routes, "ensure_sweep", lambda: None), \
+                mock.patch.object(pipeline_routes, "ensure_stock_setup", lambda **_kw: None), \
+                mock.patch.object(pipeline_routes, "stock_setup_loop", lambda: None), quiet():
+            capture_server.serve()
+            deadline = time.monotonic() + 30
+            while set(parsed) < wanted and time.monotonic() < deadline:
+                time.sleep(0.02)
+            checks.equal(sorted(set(parsed)), sorted(wanted), "after a start, every export of every game has been read")
+            checks.equal(blocked, [], "and the server answered without waiting for the read")
+            before = len(parsed)
+            known = setnames.known_sets("pokemon")
+            checks.ok(bool(known), "scope: the game's set names are there", repr(known))
+            checks.equal(len(parsed) - before if before else None, 0, "so a later ask reads no file again")
+
+
 CHECKS = (
+    check_server_start_reads_the_set_names,
     check_auto_setup_start,
     check_auto_setup_new_set,
     check_auto_setup_retry_tried,
