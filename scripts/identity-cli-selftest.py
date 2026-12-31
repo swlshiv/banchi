@@ -84,6 +84,7 @@ from store import master  # noqa: E402
 from store.master import Card, Inventory  # noqa: E402
 from store.skus import Skus  # noqa: E402
 from server import capture_server  # noqa: E402
+from store import queues  # noqa: E402
 from store.session import Store  # noqa: E402
 
 PASS = 0
@@ -556,6 +557,9 @@ def _case_6_join_binds_without_emit() -> None:
         got = [(cards[master.position_key(BOX, i)].sku,
                 cards[master.position_key(BOX, i)].bound_by) for i in (1, 2)]
         ok(got == [(DUNSPARCE_SKU, "join")] * 2, "both copies carry the SKU after join alone", got)
+        states = [cards[master.position_key(BOX, i)].state for i in (1, 2)]
+        ok(states == [master.IDENTIFIED] * 2,
+           "a captured card the join gave a product is identified, so it has the Wrong Card press", states)
         listing = Store().read().inventory.listings.get(DUNSPARCE_SKU)
         ok(listing is None or listing.pushed == 0, "join counts nothing as sent", listing)
 
@@ -709,11 +713,13 @@ def _case_10_an_older_run_does_not_bind_over_a_newer_read() -> None:
 # -------------------------------------------------------------------------------- case 11
 
 
-def _join_with_a_delete_before_the_bind(delete_index: int) -> tuple:
+def _join_with_a_delete_before_the_bind(delete_index: int, *, unsure: bool = False, asked: bool = False) -> tuple:
     """Two matched cards in one box: index 1 is Dunsparce, index 2 is Billy & O'Nare. Between
     the join's `resolve.load` (its read of the store) and its write (its bind), the real
-    mid-box delete `server/capture_server.py` `do_remove_card` runs on `delete_index`. Returns
-    `(cards, join output, cids by index)`."""
+    mid-box delete `server/capture_server.py` `do_remove_card` runs on `delete_index`. `unsure`
+    reads index 1 with low confidence, so the join asks about it in Review. `asked` puts an open
+    question on index 2 before the join. Returns `(cards, join output, cids by index, review
+    entries by position)`."""
     with _isolated_home():
         _capture(2)
         cids = {
@@ -725,6 +731,14 @@ def _join_with_a_delete_before_the_bind(delete_index: int) -> tuple:
             "name": BILLY_NAME, "number": BILLY_NUMBER, "printed_total": "159",
             "confidence": "high", "finish": "normal",
         }
+        if unsure:
+            payload["cards"][master.position_key(BOX, 1)]["identification"]["confidence"] = "low"
+        if asked:
+            with Store().write() as writable:
+                writable.review.upsert(queues.QueueEntry(
+                    position=master.position_key(BOX, 2), box=BOX, index=2, label="index 2",
+                    read={"name": BILLY_NAME}, reason=routing.LOW_CONFIDENCE,
+                ))
         run = runs.create("identity-cli-mid-join-delete")
         run.write_identifications(payload)
         export_path = run.path("export.csv")
@@ -743,14 +757,15 @@ def _join_with_a_delete_before_the_bind(delete_index: int) -> tuple:
             output = _command("join", str(run.directory), "--export", str(export_path))
         finally:
             resolve.load = real_load
-        return Store().read().inventory.cards, output, cids
+        after = Store().read()
+        return after.inventory.cards, output, cids, dict(after.review.entries)
 
 
 def _case_11_a_mid_join_delete_does_not_hand_its_sku_to_the_card_behind() -> None:
     print("\n-- 11. a card deleted mid-box during a join does not hand its SKU to the card behind --")
     key_1 = master.position_key(BOX, 1)
 
-    cards, output, cids = _join_with_a_delete_before_the_bind(1)
+    cards, output, cids, _ = _join_with_a_delete_before_the_bind(1)
     # SCOPE FIRST: the delete ran, and the card that was at index 2 slid into index 1.
     slid = cards.get(key_1)
     ok(slid is not None and slid.cid == cids[2],
@@ -760,12 +775,42 @@ def _case_11_a_mid_join_delete_does_not_hand_its_sku_to_the_card_behind() -> Non
        None if slid is None else (slid.sku, slid.bound_by))
 
     # GREEN CONTROL: delete the top card, so nothing slides. The card that stays binds its own.
-    cards, output, cids = _join_with_a_delete_before_the_bind(2)
+    cards, output, cids, _ = _join_with_a_delete_before_the_bind(2)
     kept = cards.get(key_1)
     ok(kept is not None and kept.cid == cids[1]
        and kept.sku == DUNSPARCE_SKU and kept.bound_by == "join",
        "control: with nothing sliding, the card that stays binds its own SKU",
        None if kept is None else (kept.sku, kept.bound_by, output))
+
+
+# -------------------------------------------------------------------------------- case 12
+
+
+def _case_12_a_mid_join_delete_does_not_move_a_review_question() -> None:
+    print("\n-- 12. a card deleted mid-box during a join does not move its Review question --")
+    key_1, key_2 = master.position_key(BOX, 1), master.position_key(BOX, 2)
+
+    def read_name(entry) -> Optional[str]:
+        return None if entry is None else entry.read.get("name")
+
+    # GREEN CONTROL: the top card goes, so index 1 keeps its card and its own question.
+    _, output, _, review = _join_with_a_delete_before_the_bind(2, unsure=True)
+    ok(read_name(review.get(key_1)) == DUNSPARCE_NAME,
+       "control: with nothing sliding, the card is asked about with its own read", output)
+
+    cards, output, cids, review = _join_with_a_delete_before_the_bind(1, unsure=True)
+    slid = cards.get(key_1)
+    ok(slid is not None and slid.cid == cids[2],
+       "scope: the delete ran and the card behind it slid into the deleted index", output)
+    ok(read_name(review.get(key_1)) != DUNSPARCE_NAME,
+       "the card that slid is not asked about with the deleted card's read", read_name(review.get(key_1)))
+    ok(key_2 not in review or review[key_2].cleared_by_human,
+       "no question is left open on the place that now holds no card", read_name(review.get(key_2)))
+
+    cards, output, cids, review = _join_with_a_delete_before_the_bind(1, asked=True)
+    ok(read_name(review.get(key_1)) == BILLY_NAME and not review[key_1].cleared_by_human,
+       "the deleted card's match does not close the open question of the card that slid into its place",
+       (read_name(review.get(key_1)), output))
 
 
 # ------------------------------------------------------------------------------------- main
@@ -786,6 +831,7 @@ def main() -> int:
     _case_9_legacy_identity_keeps_its_match_through_a_bind()
     _case_10_an_older_run_does_not_bind_over_a_newer_read()
     _case_11_a_mid_join_delete_does_not_hand_its_sku_to_the_card_behind()
+    _case_12_a_mid_join_delete_does_not_move_a_review_question()
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
