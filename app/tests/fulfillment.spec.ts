@@ -3399,39 +3399,62 @@ test(`every position label is at least ${PLACE_FLOOR}px and set in tabular figur
 })
 
 /* The card view is two columns from 768, so the 32px-floor position label has only the narrow text column
- * there. A smaller gap and inset below 900 keep it from wrapping to three cramped lines. */
-for (const width of [768, 820]) {
+ * there. A smaller gap and inset below 900 keep it from wrapping to three cramped lines, and drop the dots. From 900
+ * the dots stand, and a long box name wraps the label between two parts.
+ *
+ * A dot counts by the ink it puts on the screen, never by its `::before` content: the dot of a part that starts a line
+ * is still there and is only clipped. So each dot is hidden in turn, and the picture of the panel must not change for a
+ * dot between two parts that stand on different lines. */
+for (const { width, box, section, card, dots } of [
+  { width: 768, box: 'WB1 R3', section: 1, card: 1, dots: false },
+  { width: 820, box: 'WB1 R3', section: 1, card: 1, dots: false },
+  { width: 960, box: 'BOX 2 ROW 4', section: 12, card: 137, dots: true },
+]) {
   test(`the position label does not wrap to three lines at ${width}px`, async ({ page }) => {
     await setViewport(page, { width, height: 1024 })
     /* Browsed from a box, in a box with a name of its own. */
     const states = await stubServer(page, [])
     await page.route(/\/inventory$/, async (route) => {
       const body = inventoryBody(states) as { version: number; cards: Record<string, Record<string, unknown>> }
-      const label = 'WB1 R3, Section 1, Card 1'
-      body.cards['3/7'] = { ...body.cards['3/7'], label, place: { ...ORDER_COPY_PLACE, label, box_name: 'WB1 R3', card: 1 } }
+      const label = `${box}, Section ${section}, Card ${card}`
+      body.cards['3/7'] = { ...body.cards['3/7'], label, place: { ...ORDER_COPY_PLACE, label, box_name: box, section, card } }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     })
     await page.goto(VIEW_ROUTE)
     await settleFonts(page)
     await openCard(page, 'Charizard ex')
     const place = view(page).locator('.fulfillment-place-large')
-    await expect(place).toContainText('WB1 R3')
+    await expect(place).toContainText(box)
     await settleLayout(page)
+    await settleAnimations(page)
     const drawn = await place.evaluate((node) => {
       const lineHeight = parseFloat(window.getComputedStyle(node).lineHeight)
-      const elems = [...node.querySelectorAll('.ff-place-elem')]
-      const words = elems.map((elem) => elem.querySelector('.ff-place-part')!.getBoundingClientRect())
-      /* A dot drawn between two parts that stand on different lines ends one line or starts the next. */
-      const strayDots = elems.filter((elem, at) => {
-        const dot = window.getComputedStyle(elem, '::before').content
-        if (at === 0 || dot === 'none' || dot === 'normal') return false
-        return Math.abs(words[at]!.top - words[at - 1]!.top) > lineHeight / 2
-      }).length
-      return { parts: elems.length, lines: Math.round(node.getBoundingClientRect().height / lineHeight), strayDots }
+      const words = [...node.querySelectorAll('.ff-place-part')].map((part) => [...part.getClientRects()])
+      /* Whether each part after the first starts on a later line than the one before it ends on. */
+      const starts = words.slice(1).map((rects, at) => rects[0]!.top - words[at]!.at(-1)!.top > lineHeight / 2)
+      return { parts: words.length, lines: Math.round(node.getBoundingClientRect().height / lineHeight), starts }
     })
     expect(drawn.parts, 'the label did not draw its three parts').toBe(3)
+
+    await page.addStyleTag({ content: '.ff-place-elem[data-dot-off]::before { visibility: hidden !important; }' })
+    const picture = () => view(page).locator('.ff-where').screenshot({ animations: 'disabled' })
+    const whole = await picture()
+    expect((await picture()).equals(whole), 'the panel does not hold still, so a picture cannot judge a dot').toBe(true)
+    const seen: boolean[] = []
+    for (let at = 1; at < drawn.parts; at += 1) {
+      const elem = place.locator('.ff-place-elem').nth(at)
+      await elem.evaluate((node) => node.setAttribute('data-dot-off', ''))
+      seen.push(!(await picture()).equals(whole))
+      await elem.evaluate((node) => node.removeAttribute('data-dot-off'))
+    }
+
+    if (dots) {
+      expect(drawn.starts, 'the long label no longer breaks, so no line start is judged').toContain(true)
+      expect(seen, 'no dot shows at all, so the picture judges nothing').toContain(true)
+    }
     expect.soft(drawn.lines, `position label line count at ${width}px`).toBeLessThanOrEqual(2)
-    expect.soft(drawn.strayDots, 'lines that start or end with a lone dot').toBe(0)
+    const stray = seen.filter((visible, at) => visible && drawn.starts[at]!).length
+    expect.soft(stray, 'visible dots that end a line or start one').toBe(0)
   })
 }
 
@@ -7059,8 +7082,9 @@ test('control: a card in hand that was sold elsewhere before the reload offers n
 
 /** A sale that got no answer: the store may or may not have written it. */
 const NO_ANSWER = fails('store_unavailable', SERVER_FAILED)
-/* The receipt and the card say this once, in words with no machine name for the server. */
-const NOT_CONFIRMED = /\bsale(?: of [^.]+?)? was not confirmed/i
+/* The receipt and the card say this once, in words with no machine name for the server. A receipt's heading is the short
+ * form, "Sale not confirmed."; the card, and a receipt's words about another card, say "... was not confirmed". */
+const NOT_CONFIRMED = /\bsale(?: of [^.]+?)? was not confirmed|\bsale not confirmed/i
 const saidAnywhere = (page: Page): Locator => view(page).locator('.ff-trouble, .ff-receipt', { hasText: NOT_CONFIRMED })
 
 test('a sale that fails after he pressed Pull on another copy is still said', async ({ page }) => {
