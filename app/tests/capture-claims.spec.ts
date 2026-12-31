@@ -2335,6 +2335,25 @@ test('the Trigger, the Rig and the clear press each say what they are', async ({
   expect.soft(fires, '"C fires" is not said exactly once').toBe(1)
 })
 
+/* A LOW STREAM IS SAID UNDER THE CAMERA'S NAME, so the name keeps the row's width and the row its height. */
+for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }] as const) {
+  test(`a low stream does not cut the camera name, and the Camera row keeps its height (${size.width})`, async ({ page }) => {
+    await installCanvasCamera(page)
+    await setViewport(page, size)
+    await open(page, { box: 3, bid: 23 }, GAMES, HAND_BOXES, { probe: false })
+    await connectCanvasCamera(page)
+    const rig = page.locator('.capture-rig-summary')
+    if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
+    const rows = page.getByRole('region', { name: 'Rig' }).locator('.capture-row')
+    const camera = rows.filter({ hasText: 'Canvas Cam Link' })
+    await expect(camera, 'scope: the stream is said to be low').toContainText(/too low/i)
+    const cut = await camera.locator('.capture-val-name').evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect.soft(cut, 'the camera name is cut').toBeLessThanOrEqual(0)
+    const height = async (row: typeof camera) => (await row.boundingBox())!.height
+    expect.soft(await height(camera), 'the Camera row grew past the Rotation row').toBeCloseTo(await height(rows.filter({ hasText: 'Rotation' })), 0)
+  })
+}
+
 /* BELOW 1280px CAPTURE'S TOASTS SHARE ONE CELL, AND A RECEIPT'S UNDO CAN RUN OUT OF TIME. Over a dialog it must
  * not stand behind a newer toast, so the press at its own center has to reach it. */
 test('below 1280px, over a Capture dialog, a receipt’s Undo is not behind a newer toast', async ({ page }) => {
