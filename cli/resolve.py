@@ -1439,16 +1439,23 @@ def unsent_counts(
     return pools
 
 
+#: The refusal of a run that records no export. `POST .../join` knows it by these words, and answers the screen's
+#: `NO_EXPORT_LINE` beside the command's own, which names a flag.
+NO_EXPORT_RECORDED = "this run has no export recorded"
+NO_EXPORT_LINE = "No price list is saved for this run. Press Fetch from TCGplayer."
+_NO_EXPORT_MESSAGE = (
+    f"{NO_EXPORT_RECORDED} — pass --export <filtered-export.csv> "
+    "(join records it in the manifest, so later commands do not need it again)"
+)
+
+
 def export_for(run: runs.Run, override: Optional[str]) -> Path:
     """The export this run joins against. `--export` sets it; the manifest remembers it."""
     if override:
         return Path(override)
     recorded = run.export_path
     if recorded is None:
-        raise runs.RunError(
-            "this run has no export recorded — pass --export <filtered-export.csv> "
-            "(join records it in the manifest, so later commands do not need it again)"
-        )
+        raise runs.RunError(_NO_EXPORT_MESSAGE)
     return recorded
 
 
@@ -1749,10 +1756,7 @@ def exports_for(
     else:
         recorded = run.exports_by_game
         if not recorded:
-            raise runs.RunError(
-                "this run has no export recorded — pass --export <filtered-export.csv> "
-                "(join records it in the manifest, so later commands do not need it again)"
-            )
+            raise runs.RunError(_NO_EXPORT_MESSAGE)
         paths = list(recorded.values())
     # One reading per distinct file: two games may share one file, and the same path
     # passed twice is one file, not two claimants.

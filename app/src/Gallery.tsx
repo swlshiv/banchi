@@ -12,6 +12,7 @@ import {
   Button, CheckTable, Chip, ConfirmSheet, EmptyState, FactFilter, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
   DidYouMean, EmptyFrame, FailureNotice, PageHeader, QueuedMark, QueuedNote, ServerSaid, ShipTo, Skeleton, SkeletonText, UnreadLine,
+  Switch, WrapInput,
   type ButtonSize, type ButtonVariant, type IconName, type PillTone,
 } from './kit'
 import { MARKS } from './kit/markPalettes'
@@ -1686,6 +1687,18 @@ export function Gallery() {
                   </label>
                 </div>
               </Spec>
+              <Spec label="switches" says="Two switches, one on and one off.">
+                <div className="kit-row kit-row-wrap">
+                  <Switch checked onChange={noop} aria-label="Claim the set" />
+                  <Switch checked={false} onChange={noop} aria-label="Claim the note" />
+                </div>
+              </Spec>
+              <Spec label="wrapping field" says="A one-value field that grows to show a long list whole.">
+                <label className="bn-field">
+                  <span className="bn-field-label">Section starts</span>
+                  <WrapInput className="bn-input-mono" value="1, 58, 115, 172, 229, 286, 343, 400, 457, 514, 571, 628, 685, 742, 799" onChange={noop} />
+                </label>
+              </Spec>
             </div>
           </Section>
 
@@ -1804,6 +1817,19 @@ export function Gallery() {
                 <Notice tone="ok" title="Reconciled">
                   405 SKUs read a live count for the first time.
                 </Notice>
+              </Spec>
+              <Spec label="a press's answer" says="What a press answered, on the ground of its pill's tone: ok, warn and danger.">
+                <div className="kit-stack">
+                  <div className="bn-result bn-result-ok kit-result">
+                    <Pill tone="ok" icon="check">Match finished</Pill>
+                  </div>
+                  <div className="bn-result bn-result-warn kit-result">
+                    <Pill tone="warn" icon="alert">Match not recorded</Pill>
+                  </div>
+                  <div className="bn-result bn-result-danger kit-result">
+                    <Pill tone="danger" icon="alert">Match refused</Pill>
+                  </div>
+                </div>
               </Spec>
             </div>
           </Section>

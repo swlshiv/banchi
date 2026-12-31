@@ -78,6 +78,11 @@ const PATHS = {
   flag: 'M5.8 21V4 M5.8 4h12l-2 4 2 4H5.8',
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
   columns: 'M4 4h16v16H4z M12 4v16',
+  /* A window with a narrow left column: the side panel a press folds away or brings back. Not a chevron, which reads
+     as Back. */
+  panelLeft: 'M4 5h16v14H4z M9 5v14 M5.5 8.5h2 M5.5 11.5h2',
+  /* Three sliders: the facts about a card that a person sets by hand. */
+  sliders: 'M4 7h10 M18 7h2 M16 5v4 M4 17h4 M12 17h8 M10 15v4',
   external: 'M13.6 4.4h6v6 M19.6 4.4l-9 9 M18.6 14.4v5H4.6V5.4h5',
   copy: 'M9 9h11v11H9z M5 15H4V4h11v1',
   circle: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
@@ -176,6 +181,8 @@ export const ICON_MEANINGS: Partial<Record<keyof typeof PATHS, string>> = {
   unlock: 'Release a held price',
   eye: 'Reveal what is hidden',
   chevronLeft: 'The previous item',
+  panelLeft: 'Collapse or expand a side panel',
+  sliders: 'Set the claims on cards',
   chevronRight: 'The next item, or open this row',
   chevronUp: 'Collapse',
   chevronDown: 'Expand',
