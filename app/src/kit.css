@@ -1886,12 +1886,18 @@ img.bn-crop[data-cropped='true'] {
 @media (max-width: 639px) {
   .bn-toasts { right: var(--bn-3); left: var(--bn-3); width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
-/* While a row at the window's right holds the press a message speaks of (`data-toasts-left` on it), the stack stands
-   at the left edge, between the phone's stack and the wide window. It keeps its usual width, so its words do not wrap
-   to a narrow column, and it ends short of that row. A folded box list leaves no room at the left, so the stack keeps
-   its corner there. An open dialog or sheet places the stack itself (`kit/toast.tsx` `standClear`). */
+/* While a row holds the press a message speaks of (`data-toasts-left` on it), between the phone's stack and the wide
+   window, the stack stands beside the nav rail, so it covers no press of the rail. It ends short of that row: the box
+   list beside the rail leaves this much room, and a folded list draws the row beside the card picture, which the stack
+   then stands over. An open dialog or sheet places the stack itself (`kit/toast.tsx` `standClear`). */
 @media (min-width: 640px) and (max-width: 1023px) {
-  body:has([data-toasts-left]):not(:has([role='dialog'], .browse-body[data-rail='collapsed'])) .bn-toasts { right: auto; left: var(--bn-2); }
+  body:has([data-toasts-left]):not(:has([role='dialog'])) .bn-toasts { right: auto; left: calc(var(--bn-rail-w) + var(--bn-1)); width: 340px; }
+}
+/* Under 768 the page's side space is narrower, and so is the room. A folded box list gives the row the whole pane
+   there, so the stack stands at the window's top, above the row, and a newer message goes under the older one. */
+@media (min-width: 640px) and (max-width: 767px) {
+  body:has([data-toasts-left]):not(:has([role='dialog'])) .bn-toasts { width: 328px; }
+  body:has([data-toasts-left]):has(.browse-body[data-rail='collapsed']):not(:has([role='dialog'])) .bn-toasts { top: var(--bn-3); bottom: auto; flex-direction: column; }
 }
 /* Where one cell hides less of a dialog than a column does (kit/toast.tsx `standClear`) the stack is one cell, the
    newest in front. The second toast stands a step higher than the first, and every later one two steps, so at most two

@@ -304,7 +304,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
       className="producthistory-chart"
       viewBox={`${-GUTTER_L} 0 ${w + GUTTER_L + gutterR} ${h + GUTTER_B}`}
       role="img"
-      aria-label={`${RANGE_LABEL[range.range] ?? range.range} market prices, with your sales marked`}
+      aria-label={`${rangeLabel(range)} market prices, with your sales marked`}
     >
       {/* THREE PRICE TICKS AND THREE DATE TICKS (B7), faint guides, in reserved gutters: the viewBox
           holds them from the first paint, so nothing moves on load (D313). */}
@@ -640,7 +640,7 @@ function HistoryBody({ sku, onSwitchSku, named, hasSales, saidAbove }: { readonl
             <RangeSection key={range.range} range={range} fills={withinHistory} live={payload.source === 'live'} newestDay={latestPriced(payload.ranges)?.to ?? null} reach={through} />
           ))}
           {/* ONE CAVEAT FOR EVERY CHART: a sale's bucket widens as it ages. */}
-          <p className="producthistory-note">The market groups older sales into longer periods, so a sale shows less exactly as it ages.</p>
+          <p className="producthistory-note">Older sales are grouped into longer periods.</p>
         </>
       ) : null}
 

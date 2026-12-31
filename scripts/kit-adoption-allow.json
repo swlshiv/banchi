@@ -2533,9 +2533,6 @@
     },
     "app/src/Inventory.css": {
       "R3-paint": [
-        ".inventory-confirm-boxname { color }",
-        ".inventory-confirm-boxname { font-size }",
-        ".inventory-confirm-boxname { font-weight }",
         ".inventory-confirm-photo { background }",
         ".inventory-confirm-photo { border-radius }",
         ".inventory-confirm-photo { box-shadow }",
@@ -3933,7 +3930,7 @@
         "UnreadLine"
       ],
       "R3-svg": [
-        "ProductChart svg {`${RANGE_LABEL[range.range] ?? range.range} market prices,"
+        "ProductChart svg {`${rangeLabel(range)} market prices, with your sales marked"
       ],
       "R3-table": [
         "HistoryBody table .bn-table",

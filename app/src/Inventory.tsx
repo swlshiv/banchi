@@ -2079,8 +2079,8 @@ function Action({
   )
 }
 
-/* THE COPY A DIALOG WRITES ON: its photograph beside its section and card number, its box's name and its ruler, so
- * the person sees which copy the press is for. Retire and Move both draw it. */
+/* THE COPY A DIALOG WRITES ON: its photograph beside its place (box, section and card) and its ruler, so the person
+ * sees which copy the press is for. Retire and Move both draw it. */
 function CopyCard({ copy, sections }: { readonly copy: SearchCopy; readonly sections?: readonly SectionDetail[] }) {
   const [broken, setBroken] = useState(false)
   const src = previewUrl(copy.place.box, copy.place.index, copy, null, 480)
@@ -2105,11 +2105,8 @@ function CopyCard({ copy, sections }: { readonly copy: SearchCopy; readonly sect
       )}
       <div className="inventory-retire-where">
         <div className="inventory-confirm-place">
-          {placeUnread(copy.place) ? 'Place unknown' : copy.place.label === null ? <span className="bn-mono">{copy.key}</span> : <PositionLabel label={copy.place.label} />}
+          {placeUnread(copy.place) ? 'Place unknown' : copy.place.label === null ? <span className="bn-mono">{copy.key}</span> : <PositionLabel label={copy.place.label} boxName={copy.place.box_name} />}
         </div>
-        {copy.place.box_name === null ? null : (
-          <span className="inventory-confirm-boxname" data-typed>{copy.place.box_name}</span>
-        )}
         {hasNoBar(copy.place) || isDeparted(copy.place) ? null : (
           <PositionBar place={copy.place} persona="owner" sections={sections} sectionDepth />
         )}
@@ -2189,7 +2186,6 @@ function MovePanel({
   return (
     <Overlay kind="dialog" label={`Move: ${copyPlaceName(copy)}`} onClose={onCancel} className="inventory-confirm">
       <div className="inv-dialog-head">
-        <span className="bn-eyebrow">Move</span>
         <h2 className="inv-dialog-title">Move This Copy</h2>
       </div>
       <div className="inv-dialog-body">

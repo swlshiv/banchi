@@ -521,7 +521,6 @@
         ".inventory-stuck > .bn-notice { z-index: 1 }"
       ],
       "weight": [
-        ".inventory-confirm-boxname { font-weight: 600 }",
         ".inventory-copies .card-locations-owner .card-locations-claim-id.is-buyer { font-weight: 600 }",
         ".inventory-receipt-said { font-weight: 600 }",
         ".inventory-retire-label { font-weight: 700 }"

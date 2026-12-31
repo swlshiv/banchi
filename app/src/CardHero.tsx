@@ -478,8 +478,9 @@ function HeroLead({ figures, market, marketUnread }: { readonly figures: HeroFig
       : 'bn-dot bn-dot-live bn-dot-still'
   const ago = relativeDateShort(listedAt)
   const over = cap === null ? 0 : live - cap
+  const metered = listing && cap !== null && cap > 0
   return (
-    <div className="browse-hero-lead">
+    <div className="browse-hero-lead" data-metered={metered ? '' : undefined}>
       <div className="browse-hero-fig browse-hero-fig-onhand">
         <span className="browse-hero-fig-label">
           <span className="bn-label">On Hand</span>
@@ -520,7 +521,7 @@ function HeroLead({ figures, market, marketUnread }: { readonly figures: HeroFig
             <span className="browse-hero-age">{read ? ago : 'not read'}</span>
           </span>
           <span className="browse-hero-fig-value">{read ? live : '—'}</span>
-          {cap === null || cap <= 0 ? null : (
+          {!metered ? null : (
             <Meter
               cells={cap}
               filled={live}
