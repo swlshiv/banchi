@@ -3810,7 +3810,7 @@ export function CaptureScreen() {
       } else if (openField === 'section') {
         const span = sectionsDetail[nth]
         if (span !== undefined) {
-          pickFromList(span.section === sectionsDetail.length ? null : (span.div ?? null))
+          pickSection(span.section === sectionsDetail.length ? null : (span.div ?? null))
           closeField()
         }
       } else if (openField === 'game') {
@@ -8522,7 +8522,7 @@ export function CaptureScreen() {
                       // The stop's answer is allowed while a photo is held: it re-aims that photo.
                       disabled={held && !sectionAsked}
                       onPick={() => {
-                        pickFromList(isLast ? null : (span.div ?? null))
+                        pickSection(isLast ? null : (span.div ?? null))
                         closeField()
                       }}
                     />
