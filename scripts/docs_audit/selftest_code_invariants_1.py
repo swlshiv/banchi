@@ -206,7 +206,8 @@ def run(ok) -> None:
                   gate_comment="", before_upload="", tree_body_extra="",
                   needs=_record_needs, job_if=_record_if,
                   pre_gate="", gate_id="gate",
-                  output_line='echo "record=${RECORD}" >> "$GITHUB_OUTPUT"', record_expr=None):
+                  output_line='echo "record=${RECORD}" >> "$GITHUB_OUTPUT"', record_expr=None,
+                  checkout_if=_gate_if, tree_if=_gate_if, drift_if=None):
         """A record job of the good shape, with one thing changed per argument."""
         gated = f"        {upload_if}\n" if upload_if else ""
         job_gate = f"    if: {job_if}\n" if job_if is not None else ""
@@ -228,13 +229,13 @@ def run(ok) -> None:
             f"          {output_line}\n"
             "\n"
             "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n"
-            "        if: steps.gate.outputs.record == 'true'\n"
+            f"        {checkout_if}\n"
             "        with:\n"
             "          persist-credentials: false\n"
             "\n"
             "      - name: Name the tree\n"
             "        id: tree\n"
-            "        if: steps.gate.outputs.record == 'true'\n"
+            f"        {tree_if}\n"
             "        run: |\n"
             "          tree=\"$(git rev-parse 'HEAD^{tree}')\"\n"
             "          echo \"tree=${tree}\" >> \"$GITHUB_OUTPUT\"\n"
@@ -248,6 +249,10 @@ def run(ok) -> None:
             + f"          name: {upload_name}\n"
             "          path: design-check-pass.txt\n"
             "          retention-days: 30\n"
+            + ("" if drift_if is None else
+               "\n      - name: Say when the shard times table is far off\n"
+               f"        {drift_if}\n"
+               "        run: python3 scripts/browser-scope.py shard-drift times/*/design-check.json\n")
         )
 
     _live_recorder = _yaml_job_block(_workflow, "design-check-passed") or ""
@@ -357,6 +362,30 @@ def run(ok) -> None:
             f"a record job that does not need `{_job}` is a finding that names it",
             str(_found),
         )
+
+    # THE ONE WIDER GATE. The checkout and the shard times warning write no record, so they may also
+    # run off a pull request. Every other step keeps the record answer alone.
+    _wide_if = "if: (steps.gate.outputs.record == 'true' || github.event_name != 'pull_request')"
+    _got = browser_gate_findings(_spliced(_recorder(checkout_if=_wide_if, drift_if=_wide_if)))
+    ok(
+        _got == [],
+        "the checkout and the shard times warning may also run off a pull request",
+        "\n".join(m for _, m in _got),
+    )
+    for _label, _text, _needle in (
+        ("the wider gate on the upload step is a finding that names the upload",
+         _recorder(upload_if=_wide_if), "upload step"),
+        ("the wider gate on the tree-naming step is a finding that names it",
+         _recorder(tree_if=_wide_if), "Name the tree"),
+        ("a tree-naming step that only prints the warning's command keeps the record gate",
+         _recorder(tree_if=_wide_if,
+                   tree_body_extra="          echo 'browser-scope.py shard-drift runs later'\n"), "Name the tree"),
+        ("a tree-naming step that only prints a checkout line keeps the record gate",
+         _recorder(tree_if=_wide_if,
+                   tree_body_extra="          echo 'uses: actions/checkout@v4'\n"), "Name the tree"),
+    ):
+        _found = _extra(_text)
+        ok(any(_needle in m for _, m in _found), _label, str(_found))
 
     _module = _sibling("browser-scope.py")
     ok(_module is not None, "scripts/browser-scope.py imports")
