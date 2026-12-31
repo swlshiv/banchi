@@ -1887,10 +1887,11 @@ img.bn-crop[data-cropped='true'] {
   .bn-toasts { right: var(--bn-3); left: var(--bn-3); width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
 /* While a row at the window's right holds the press a message speaks of (`data-toasts-left` on it), the stack stands
-   at the left, beside the rail, between the phone's stack and the wide window. An open dialog or sheet places the
-   stack itself (`kit/toast.tsx` `standClear`). */
+   at the left edge, between the phone's stack and the wide window. It keeps its usual width, so its words do not wrap
+   to a narrow column, and it ends short of that row. A folded box list leaves no room at the left, so the stack keeps
+   its corner there. An open dialog or sheet places the stack itself (`kit/toast.tsx` `standClear`). */
 @media (min-width: 640px) and (max-width: 1023px) {
-  body:has([data-toasts-left]):not(:has([role='dialog'])) .bn-toasts { right: auto; left: calc(var(--bn-rail-w) + var(--bn-4)); width: 250px; }
+  body:has([data-toasts-left]):not(:has([role='dialog'], .browse-body[data-rail='collapsed'])) .bn-toasts { right: auto; left: var(--bn-2); }
 }
 /* Where one cell hides less of a dialog than a column does (kit/toast.tsx `standClear`) the stack is one cell, the
    newest in front. The second toast stands a step higher than the first, and every later one two steps, so at most two

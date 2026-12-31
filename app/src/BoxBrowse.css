@@ -432,6 +432,16 @@
 .browse-row:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: -2px; }
 
 
+/* At a tablet's width a message stands over the box list's foot while a sold row offers Undo (`kit.css`). The list ends
+   above it then, so it lies over no row of the list, and every row is a scroll away. The room holds a message of three
+   lines. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  body:has([data-toasts-left]):has([data-toast]:not([data-leaving])):not(:has([role='dialog']))
+    .browse-body:not([data-rail='collapsed']) > .browse-map {
+    max-height: calc(100dvh - var(--browse-rail-rest, var(--bn-4)) - var(--bn-4) - var(--bn-10) - var(--bn-8));
+  }
+}
+
 /* ---- the pane ---- */
 .browse-side {
   display: flex;
@@ -532,6 +542,10 @@
 .browse-hero-lead { display: grid; grid-auto-flow: column; grid-auto-columns: auto; align-items: start; }
 .browse-hero-fig { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 112px; }
 .browse-hero-fig + .browse-hero-fig { border-left: 1px solid var(--bn-line); padding-left: var(--bn-5); margin-left: var(--bn-5); }
+/* Re-Sort hangs under On Hand, in the room the taller Live figure leaves, so it holds no width and no height. Its
+   left padding is drawn outside the column, so its icon stands on the label's edge. */
+.browse-hero-fig-onhand { position: relative; }
+.browse-hero-rerank { position: absolute; top: 100%; left: calc(-1 * var(--bn-3)); }
 .browse-hero-fig-label { display: flex; align-items: center; gap: var(--bn-2); min-height: var(--bn-4); }
 .browse-hero-fig-label .bn-dot { width: 6px; height: 6px; }
 .browse-hero-fig-value {
@@ -590,6 +604,8 @@
     margin-top: var(--bn-2);
   }
   .browse-hero-side { order: 3; }
+  /* A card with no listing draws On Hand alone, with nothing below it in the head: Re-Sort stands beside the count. */
+  .browse-hero-fig-onhand:only-child .browse-hero-rerank { top: auto; bottom: 0; left: var(--bn-10); }
   .browse-hero-fig { min-width: 0; }
   .browse-hero-fig + .browse-hero-fig { padding-left: var(--bn-3); margin-left: var(--bn-3); }
   .browse-hero-fig-live { width: auto; }

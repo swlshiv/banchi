@@ -379,7 +379,7 @@ export type HeroFigures = {
    *  already reads "On Hand", so the "Captured" chip, which counts sold copies too, is not drawn.
    *  Omitted, `group.copies` holds every copy and the chip reads "Captured" (Inventory). */
   readonly onHandOnly?: boolean
-  /** Re-sort button beside Actions. `say` is null while the order is current, which draws nothing.
+  /** Re-sort button under On Hand. `say` is null while the order is current, which draws nothing.
    *  Omitted on `#/orders`. */
   readonly rerank?: { readonly say: string | null; readonly onRerank: () => void }
 }
@@ -480,11 +480,27 @@ function HeroLead({ figures, market, marketUnread }: { readonly figures: HeroFig
   const over = cap === null ? 0 : live - cap
   return (
     <div className="browse-hero-lead">
-      <div className="browse-hero-fig">
+      <div className="browse-hero-fig browse-hero-fig-onhand">
         <span className="browse-hero-fig-label">
           <span className="bn-label">On Hand</span>
         </span>
         <span className="browse-hero-fig-value">{group.on_hand}</span>
+        {/* RE-SORT stands under On Hand, out of the flow: it takes no width from the card's name, and its arrival
+            moves nothing (D313). It says its word, since a bare ring reads as a reload. Shown only while the order
+            is stale; the staleness sentence is its tooltip and accessible name. */}
+        {figures.rerank?.say == null ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="refresh"
+            className="browse-hero-rerank"
+            title={figures.rerank.say}
+            aria-label={`${figures.rerank.say}. Re-Sort`}
+            onClick={figures.rerank.onRerank}
+          >
+            Re-Sort
+          </Button>
+        )}
       </div>
       {listing ? (
         <div
@@ -653,25 +669,6 @@ export function CardHeroHead({
       <div className="browse-hero-text">
         <div className="browse-hero-titlerow">
           <h2 className={name === null ? 'browse-hero-name is-unnamed' : 'browse-hero-name'}>{name ?? 'Not Identified Yet'}</h2>
-          {/* THE RE-SORT BUTTON sits beside Actions, as tall as it, so the row's height is the same with
-              it or without it (D313). It says its word, since a bare ring reads as a reload. Shown only
-              while the order is stale; the staleness sentence is its tooltip and accessible name. */}
-          {/* ITS ROOM IS KEPT WHILE IT IS ABSENT (D313): the same button stands there unseen, so the
-              name never wraps to a second line when a sale brings it. */}
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="refresh"
-            className={figures?.rerank?.say == null ? 'browse-hero-rerank-room' : 'browse-hero-rerank'}
-            style={{ flex: 'none', visibility: figures?.rerank?.say == null ? 'hidden' : undefined }}
-            aria-hidden={figures?.rerank?.say == null ? true : undefined}
-            tabIndex={figures?.rerank?.say == null ? -1 : undefined}
-            title={figures?.rerank?.say ?? undefined}
-            aria-label={figures?.rerank?.say == null ? undefined : `${figures.rerank.say}. Re-Sort`}
-            onClick={figures?.rerank?.onRerank}
-          >
-            Re-Sort
-          </Button>
           {actions}
         </div>
         {/* THE META LINE: number, set, game, then rarity and finish as outline pills on the SAME

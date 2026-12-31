@@ -58,14 +58,8 @@ import { useSearch, type SearchState } from './useSearch'
 import { money } from './money'
 import { dayDate, localDay, saleDate, utcDay } from './dates'
 import { PriceFactsBlock } from './PriceFacts'
+import { RANGE_LABEL } from './PriceHistory'
 import './ProductHistory.css'
-
-const RANGE_LABEL: Record<string, string> = {
-  month: 'Daily',
-  quarter: '3-Day',
-  semiannual: 'Weekly',
-  annual: 'Weekly',
-}
 
 /** The one word this screen shares with `Revenue.tsx` for "not a sale" — folded the same way. */
 function isCanceled(status: string | null): boolean {
@@ -407,11 +401,25 @@ export function bucketDays(range: ProductHistoryRange): number | null {
   return gaps.length === 0 ? null : Math.min(...gaps)
 }
 
+/** The days each of the two weekly ranges asks for. */
+const WINDOW_DAYS: Record<string, number> = { semiannual: 183, annual: 366 }
+
+/** A chart's heading. Two ranges are weekly, so theirs also say how far each one reaches: its own window, or the
+ *  months drawn where the saved history has grown past it. */
+function rangeLabel(range: ProductHistoryRange): string {
+  const label = RANGE_LABEL[range.range] ?? range.range
+  const own = WINDOW_DAYS[range.range]
+  if (own === undefined) return label
+  const held = range.from && range.to ? (Date.parse(range.to) - Date.parse(range.from)) / DAY_MS + (bucketDays(range) ?? 7) : 0
+  const months = Math.round((held > own * 1.1 ? held : own) / 30.4)
+  return `${label}, ${months === 12 ? '1 Year' : `${months} Months`}`
+}
+
 /** `newestDay` is the last day any range has a price for. An empty chart names it only where it is before this
  *  range's own period: a later one would say the period holds what the words say it does not. `reach` is the day
  *  the whole history reaches, so this range ends on no later day than the history's own pill names. */
 function RangeSection({ range, fills, live, newestDay, reach }: { range: ProductHistoryRange; fills: readonly Fill[]; live: boolean; newestDay: string | null; reach: string | null }) {
-  const label = RANGE_LABEL[range.range] ?? range.range
+  const label = rangeLabel(range)
   const width = bucketDays(range)
   const lastDay = newestDay !== null && range.from !== null && newestDay < range.from ? dayDate(newestDay) : null
   /* A range with no dated bucket draws no axis, so its own last bucket is read. */
