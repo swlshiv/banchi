@@ -553,6 +553,40 @@ test('in Manual a full disk is named on the halt banner, and the notice does not
   )
 })
 
+/** The reason of each stop the dealer logged, read from the file Save trace writes. */
+async function stopReasons(page: Page): Promise<string[]> {
+  await page.locator('.capture-tuning > summary').click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: /Save trace/ }).click()
+  const file = JSON.parse(readFileSync(await (await download).path(), 'utf8')) as {
+    dispenser: { entries: Array<{ event: string; detail?: string }> }
+  }
+  return file.dispenser.entries.filter((e) => e.event === 'stop').map((e) => e.detail ?? '')
+}
+
+for (const { name, reason, act } of [
+  {
+    name: 'leaving the tab',
+    reason: 'hidden',
+    act: (page: Page) =>
+      page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }),
+  },
+  { name: 'pausing motion', reason: 'motion-off', act: (page: Page) => control(page, 'Pause motion (Space)').click() },
+]) {
+  test(`${name} stops dealing, and the last write is STOP`, async ({ page }) => {
+    await ready(page, true, false, [[]]) // the START gets no answer, so the run is still dealing
+    await control(page, 'Start dispenser').click()
+    await expect(control(page, 'Stop dispenser')).toBeVisible()
+    await expect.poll(() => writes(page)).toEqual(['MOTOR:START'])
+    await act(page)
+    await expect.poll(() => writes(page)).toEqual(['MOTOR:START', 'MOTOR:STOP'])
+    expect(await stopReasons(page)).toEqual([reason])
+  })
+}
+
 test('R11: a camera halt keeps its banner and Resume', async ({ page }) => {
   await ready(page, true, true)
   await slowCapture(page, 100)
