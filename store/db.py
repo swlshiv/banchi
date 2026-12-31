@@ -312,7 +312,7 @@ _INDEXES = (
     ("cards", "set_name"),
     ("queues", "box"),
     ("events", "position"),
-    # `events_named`'s `WHERE event = ?` and `_on_hand_by_run`'s `cards.select(run=...)`:
+    # `events_named`'s `WHERE event IN (...)` and `_on_hand_by_run`'s `cards.select(run=...)`:
     # created at connect with `IF NOT EXISTS`, so an existing store gets them with no migration.
     ("events", "event"),
     ("cards", "run"),
@@ -2383,8 +2383,8 @@ def history(conn: sqlite3.Connection) -> List[dict]:
     return out
 
 
-def events_named(conn: sqlite3.Connection, event: str) -> List[dict]:
-    """Every event of one name, newest first. `history`'s narrower sibling (D134).
+def events_named(conn: sqlite3.Connection, *names: str) -> List[dict]:
+    """Every event of these names, newest first by the row's own id. `history`'s narrower sibling (D134).
 
     Inventory's Deleted boxes shelf wants only `buried` lines, not a full-table load and filter in Python —
     `history()` stays the reversal readers' full scan (`_state_before_sale` and its twin
@@ -2395,8 +2395,9 @@ def events_named(conn: sqlite3.Connection, event: str) -> List[dict]:
     one-bad-row refusal as `history()`, for the same reason.
     """
     out = []
+    marks = ",".join("?" * len(names))
     rows = conn.execute(
-        "SELECT id, payload FROM events WHERE event = ? ORDER BY id DESC", (event,)
+        f"SELECT id, payload FROM events WHERE event IN ({marks}) ORDER BY id DESC", names
     ).fetchall()
     for row_id, text in rows:
         try:

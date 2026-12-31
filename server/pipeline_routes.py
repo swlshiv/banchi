@@ -4709,14 +4709,27 @@ def _follow_positions(directory: Path, pricing: dict, snapshot: Optional[Snapsho
             entry["copies"] = len(kept)
 
 
-def _row_card(inventory: master.Inventory, key: str, record: dict) -> Optional[master.Card]:
+def _removals_since(removal_lines: Callable[[], List[dict]], written: float) -> List[dict]:
+    """The `removed` and `renumbered` lines stamped after `written`, a file's time, oldest first."""
+    return [
+        line for line in removal_lines()
+        if (stamp := clock.parse(line.get("at"))) is not None and stamp.timestamp() > written
+    ]
+
+
+def _row_card(inventory: master.Inventory, key: str, record: dict, since: List[dict]) -> Optional[master.Card]:
     """The card a run's row was read from, wherever it stands now, or None. A row that holds a `cid` names the
-    card by it. A row with none is read at its place, or where that card moved to, and the card there must still
-    hold the row's photograph."""
+    card by it. A row with none is read where the removals in `since` put its place (`store/queues.py`
+    `place_now`), or where that card moved to, and the card there must still hold the row's photograph. `since`
+    is the removal lines written after the run's answers were saved."""
     if record.get("cid"):
         found = inventory.cards.where(cid=record["cid"])
         return found[0] if found else None
     digest = record.get("photo_sha256")
+    if since and "/" in key:  # a row with no position is keyed by its file name
+        key = queues.place_now(since, key)
+        if key is None:
+            return None
     moved_to, broken = run_resolve.follow_moved(inventory, key, digest)
     card = None if broken else inventory.cards.get(moved_to or key)
     if card is None:
@@ -4791,11 +4804,7 @@ def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
         }
         went = [(at, stands.get(cid)) for at, cid in away]
     if unnamed:
-        written = table.stat().st_ctime
-        since = [
-            line for line in snapshot.removal_lines()
-            if (stamp := clock.parse(line.get("at"))) is not None and stamp.timestamp() > written
-        ]
+        since = _removals_since(snapshot.removal_lines, table.stat().st_ctime)
         went += [(at, now) for at, place in unnamed if (now := queues.place_now(since, place)) != place]
     if not went:
         return
@@ -4819,7 +4828,8 @@ def _follow_table_cards(pricing: dict, snapshot: Snapshot, table: Path) -> None:
 
 
 def _unreachable(
-    inventory: master.Inventory, review_count: int, root: Path, manifests: Optional[Dict[Path, dict]] = None
+    inventory: master.Inventory, review_count: int, root: Path, manifests: Optional[Dict[Path, dict]] = None,
+    removal_lines: Callable[[], List[dict]] = list,
 ) -> dict:
     """The copies NO worklist can offer, named rather than left out (`CLAUDE.md`: never
     silently drop a card). Each figure is a door to the screen that can move it.
@@ -4850,7 +4860,8 @@ def _unreachable(
     AN UNJOINED RUN COUNTS A CARD ONLY WHEN IT IS MISSING: the run read it, it is on hand now and no
     joined run read it (`_read_card_ids`). A card that two unjoined runs hold counts once, in the first.
     A run with none is not listed, and a listed one carries `match_problem`, why its last match stopped.
-    `manifests` is every run's manifest in name order, from a caller that has read them.
+    `manifests` is every run's manifest in name order, from a caller that has read them. `removal_lines` is
+    the store's (`store/session.py` `Snapshot`), for a row that names no card (`_row_card`).
     """
     if manifests is None:
         manifests = {
@@ -4864,10 +4875,15 @@ def _unreachable(
             continue
         cids: Set[str] = set()
         try:
-            for key, record in (run_files.open_run(entry).read_identifications().get("cards") or {}).items():
+            run = run_files.open_run(entry)
+            rows = run.read_identifications().get("cards") or {}
+            since: List[dict] = []
+            if any(_answered(record) and not record.get("cid") for record in rows.values()):
+                since = _removals_since(removal_lines, run.path(run_files.IDENTIFICATIONS).stat().st_mtime)
+            for key, record in rows.items():
                 if not _answered(record):
                     continue
-                card = _row_card(inventory, key, record)
+                card = _row_card(inventory, key, record, since)
                 if card is not None and master.is_on_hand(card):
                     cids.add(card.cid or key)
         except (run_files.RunError, OSError, ValueError, AttributeError):
@@ -5591,7 +5607,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     owed = [] if snapshot is None else snapshot.review.owed_entries(snapshot.inventory.cards)
     unreachable = (
-        _unreachable(snapshot.inventory, len(owed), root, manifests_by_entry)
+        _unreachable(snapshot.inventory, len(owed), root, manifests_by_entry, snapshot.removal_lines)
         if snapshot is not None
         else {"captured": 0, "in_review": 0, "unjoined": []}
     )
