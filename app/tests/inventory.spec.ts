@@ -10950,7 +10950,7 @@ test('a card at the back of the box gets one row, not a pretend between', async 
   await expect(front.locator('.nb-rest')).toHaveCount(0)
   /* Nothing toward the back: card 1 is at the far back, so this card sits behind its one
      neighbour and in front of nothing (UX-186). */
-  await expect(front).toHaveAttribute('aria-label', 'Next: Conscription (first in the box)')
+  await expect(front).toHaveAttribute('aria-label', 'First in the box. Next: Conscription')
 })
 
 test('a card at the front of the box draws FRONT last, after its one neighbour', async ({ page }) => {
