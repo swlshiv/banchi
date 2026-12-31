@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Selftest for `server/ports.py`'s `machine_dir` and `remove_old_agent`, and their env overrides.
+"""Selftest for `server/ports.py`'s `machine_dir`, `remove_old_agent` and `preview_port`.
 
 Protects: The move to the new machine dir loses no port claim or file, and an old launchd job file is deleted only after its job is stopped.
 
@@ -14,7 +14,10 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -257,6 +260,53 @@ class MachineHomeCase(unittest.TestCase):
             ports.remove_old_agent("com.banchi.demo-mirror-daily")
         self.assertFalse(plist.exists(), "plist must go when the service does not exist")
         self.assertEqual(err.getvalue(), "", "no failure line for a service that does not exist")
+
+
+class DemoPreviewPortCase(unittest.TestCase):
+    """Runs the real `demo-preview` recipe in a throwaway checkout, with a fake `npx`."""
+
+    def _served_port(self, linked: bool) -> str:
+        tmp = tempfile.TemporaryDirectory(prefix="banchi-preview-selftest-")
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name).resolve()
+        tree = base / "tree"
+        (tree / "server").mkdir(parents=True)
+        (tree / "app").mkdir()
+        shutil.copy(ROOT / "Makefile", tree / "Makefile")
+        shutil.copy(ROOT / "server" / "ports.py", tree / "server" / "ports.py")
+        (tree / "server" / "__init__.py").write_text("", encoding="utf-8")
+        if linked:
+            (tree / ".git").write_text("gitdir: /nowhere\n", encoding="utf-8")
+        else:
+            (tree / ".git").mkdir()
+
+        # A claimed slot, so the expected port is a literal and not the code's own answer.
+        registry = base / "slots.json"
+        registry.write_text(json.dumps({"slots": {str(tree): 7}}), encoding="utf-8")
+        npx = base / "bin" / "npx"
+        npx.parent.mkdir()
+        npx.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$NPX_ARGS"\n', encoding="utf-8")
+        npx.chmod(0o755)
+
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("DEMO_PORT", "DEMO_BASE", "MAKEFLAGS", "MFLAGS", "MAKELEVEL",
+                            "PYTHONPATH")}
+        env.update({"PATH": "%s%s%s" % (npx.parent, os.pathsep, env["PATH"]), "HOME": str(base),
+                    "NPX_ARGS": str(base / "npx.args"), ports.SLOT_REGISTRY_ENV: str(registry)})
+        # The two guards need installed app deps and the claim script; neither picks the port.
+        done = subprocess.run(["make", "demo-preview", "NPM_GUARD=", "PORT_CLAIM="],
+                              cwd=tree, env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, "demo-preview recipe failed: " + done.stderr)
+        args = (base / "npx.args").read_text(encoding="utf-8").splitlines()
+        return args[args.index("--port") + 1]
+
+    def test_demo_preview_serves_a_linked_checkouts_own_port(self):
+        self.assertEqual(self._served_port(linked=True), "4207",
+                         "demo-preview in a linked checkout did not use that checkout's port")
+
+    def test_demo_preview_keeps_4173_in_the_primary_checkout(self):
+        self.assertEqual(self._served_port(linked=False), "4173",
+                         "demo-preview in the primary checkout did not use 4173")
 
 
 def tearDownModule():
