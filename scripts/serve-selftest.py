@@ -387,8 +387,15 @@ def fetch(port: int, path: str, timeout: float = 5.0):
             return int(response.status), response.headers.get("Content-Type", ""), response.read()
     except urllib.error.HTTPError as refused:
         return int(refused.code), refused.headers.get("Content-Type", ""), refused.read()
-    except OSError:
-        return 0, "", b""
+    except OSError as exc:
+        # No answer at all: the type's place says whether it was a timeout.
+        reason = getattr(exc, "reason", exc)
+        return 0, "timed out" if isinstance(reason, TimeoutError) else f"no connection: {reason}", b""
+
+
+def said(code: int, why: str) -> str:
+    """One answer that was not 200, in words: the code, or why there was none."""
+    return f"answered {code}" if code else why
 
 
 def get(port: int, path: str, timeout: float = 5.0):
@@ -1690,6 +1697,162 @@ def check_a_failed_page_name_leaves_the_page_whole() -> None:
         )
 
 
+def unanswered(port: int, when: str) -> list:
+    """Ask for the page and its script, as a tab does. A line for each that did not get the app."""
+    lines = []
+    for path in ("/", "/assets/main-aaaa.js"):
+        code, why, _ = fetch(port, path)
+        if code != 200:
+            lines.append(f"{when}: GET {path} {said(code, why)}")
+    return lines
+
+
+def write_bundle(folder: Path, generation: str) -> None:
+    """The files of one build, marked with its generation."""
+    (folder / "assets").mkdir(parents=True, exist_ok=True)
+    (folder / "index.html").write_text(
+        f"<!doctype html><title>Banchi</title><!--{generation}-->", "utf-8"
+    )
+    (folder / "assets" / "main-aaaa.js").write_text(f"export const build = {generation}\n", "utf-8")
+
+
+def build_here(tree: Path, generation: str, *, fails: bool = False, meanwhile=None) -> None:
+    """Run `build_app` on `tree` in this process, so a case can reach into its swap.
+
+    Each build step is a stand-in that writes to the `--outDir` it is given. `fails` makes every
+    step fail, `npm ci` too. `meanwhile` runs while the step runs.
+    """
+
+    def step(argv, root, _label, cwd=None):
+        if meanwhile:
+            meanwhile()
+        if fails:
+            return (1, "error TS1005: ';' expected.")
+        write_bundle(root / "app" / argv[argv.index("--outDir") + 1], generation)
+        return (0, "")
+
+    with swapped(serve_module, _run_build_step=step), contextlib.redirect_stdout(io.StringIO()):
+        serve_module.build_app(tree)
+
+
+def check_a_swap_leaves_no_moment_without_the_app() -> None:
+    """The requests are made after each call that moves or removes a folder of `app/`, not raced for."""
+    print("\n  a request made while a new build is swapped in is answered with the app")
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = build_tree(Path(tmp))
+        port, app = PORTS[tree], tree / "app"
+        build_here(tree, "1")
+        serve(tree, "up", "--no-watch")
+        try:
+            check(wait_until(lambda: get(port, "/status")[0] == 200),
+                  "the capture server comes up on the first build")
+            during_build: list = []
+            during_swap: list = []
+
+            def watching(real):
+                def call(*args, **kwargs):
+                    result = real(*args, **kwargs)
+                    paths = [Path(a) for a in args[:2] if isinstance(a, (str, os.PathLike))]
+                    if any(path.parent == app for path in paths):
+                        step = f"after {real.__name__} of {' -> '.join(p.name for p in paths)}"
+                        during_swap.extend(unanswered(port, step))
+                    return result
+
+                return call
+
+            with swapped(os, replace=watching(os.replace), rename=watching(os.rename)), swapped(
+                shutil, rmtree=watching(shutil.rmtree)
+            ):
+                build_here(
+                    tree, "2",
+                    meanwhile=lambda: during_build.append(unanswered(port, "during the build")),
+                )
+            check(during_build == [[]],
+                  f"control: a request made while the build runs gets the app ({during_build})")
+            check(not during_swap,
+                  f"a request made in the middle of the swap gets the app ({during_swap})")
+            check(b"build = 2" in get(port, "/assets/main-aaaa.js")[1],
+                  "control: the new build is what is served after it")
+        finally:
+            serve(tree, "down", "--confirm")
+
+
+def check_a_failed_swap_keeps_the_last_bundle() -> None:
+    print("\n  a swap that fails leaves the last bundle served")
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = build_tree(Path(tmp))
+        port, app = PORTS[tree], tree / "app"
+        build_here(tree, "1")
+        serve(tree, "up", "--no-watch")
+        try:
+            check(wait_until(lambda: get(port, "/status")[0] == 200),
+                  "the capture server comes up on the first build")
+            refused: list = []
+
+            def refusing(real, when):
+                def call(src, dst, *args, **kwargs):
+                    if when(Path(src), Path(dst)):
+                        refused.append(Path(dst).name)
+                        raise OSError(5, "Input/output error")
+                    return real(src, dst, *args, **kwargs)
+
+                return call
+
+            def refused_when(when):
+                return swapped(os, replace=refusing(os.replace, when), rename=refusing(os.rename, when))
+
+            with refused_when(lambda src, _dst: src == app / "dist.next"):
+                build_here(tree, "2")
+            gone = unanswered(port, "after the failed swap")
+            check(not gone, f"the app is still served after the swap failed ({gone})")
+            # A swap that never renames `dist.next` cannot be refused here, and then it lands.
+            want = "build = 1" if refused else "build = 2"
+            served = get(port, "/assets/main-aaaa.js")[1].decode("utf-8", "replace")
+            check(want in served, f"and it serves the bundle that worked, `{want}` ({served!r})")
+
+            # Nothing can be moved to `app/dist` at all, so the last bundle cannot be put back now.
+            build_here(tree, "1")
+            with refused_when(lambda _src, dst: dst == app / "dist"):
+                build_here(tree, "3")
+            kept = [found for found in app.glob("**/assets/main-aaaa.js")
+                    if "build = 1" in found.read_text("utf-8")]
+            check(bool(kept),
+                  "when the last bundle cannot be put back either, it is not removed: a copy is "
+                  "still under app/")
+        finally:
+            serve(tree, "down", "--confirm")
+
+
+def check_only_the_previous_bundle_is_left() -> None:
+    """A supervisor killed in the middle of a swap leaves `app/dist.prev` and no `app/dist`."""
+    print("\n  a tree left with only app/dist.prev serves it again")
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = build_tree(Path(tmp))
+        port = PORTS[tree]
+        write_bundle(tree / "app" / "dist.prev", "1")
+        serve(tree, "up", env={"SELFTEST_BUILD": "fail"})
+        try:
+            check(wait_until(lambda: get(port, "/status")[0] == 200), "the capture server comes up")
+            check(wait_until(lambda: report(tree).get("app_build_verdict") == "fail"),
+                  "and the build at that start failed")
+            gone = unanswered(port, "after a start whose build failed")
+            check(not gone, f"the bundle that was left is served ({gone})")
+            served = get(port, "/assets/main-aaaa.js")[1].decode("utf-8", "replace")
+            check("build = 1" in served, f"and it is that bundle ({served!r})")
+        finally:
+            serve(tree, "down", "--confirm")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = build_tree(Path(tmp))
+        app = tree / "app"
+        write_bundle(app / "dist.prev", "1")
+        (app / "node_modules").rmdir()
+        build_here(tree, "2", fails=True)
+        left = app / "dist" / "assets" / "main-aaaa.js"
+        check(left.is_file() and "build = 1" in left.read_text("utf-8"),
+              "it is back as app/dist when `npm ci` fails too, and no build is even tried")
+
+
 def check_real_build() -> None:
     """The real `vite build`, served by the real `serve.py up` (one-process.md section 1.1). Gated.
 
@@ -1924,17 +2087,19 @@ def main() -> int:
             (tree / "app" / "generation").write_text("5\n", "utf-8")
             (tree / "app" / "src" / "App.tsx").write_text("// five\n", "utf-8")
             seen = set()
+            refused: list = []
             deadline = time.monotonic() + 12
             while time.monotonic() < deadline:
-                code, body = get(port, "/assets/main-aaaa.js")
+                code, why, body = fetch(port, "/assets/main-aaaa.js")
                 seen.add((code, b"5" in body))
+                if code != 200:
+                    refused.append(said(code, why))
                 if (200, True) in seen:
                     break
                 time.sleep(0.2)
             check(
-                all(code == 200 for code, _ in seen),
-                "every request during the build answered 200 — the swap is two renames, so "
-                "there is no window in which `dist/` is empty",
+                not refused,
+                f"every request during the build answered 200 (not 200: {refused})",
             )
             check((200, True) in seen, "and the new bundle lands when the build finishes")
             # THE LOOP ABOVE CAN EXIT ON THE STARTUP BUILD, not the edit's. That build reads
@@ -2363,6 +2528,14 @@ def main() -> int:
         )
 
     check_a_failed_page_name_leaves_the_page_whole()
+    for case in (
+        check_a_swap_leaves_no_moment_without_the_app,
+        check_a_failed_swap_keeps_the_last_bundle,
+        check_only_the_previous_bundle_is_left,
+    ):
+        error = run(case)
+        if error:
+            check(False, f"{case.__name__} did not finish{error}")
     check_real_build()
     print()
     if failures:
