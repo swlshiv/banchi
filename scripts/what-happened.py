@@ -28,7 +28,7 @@ TREE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TREE))
 
 from server import ports  # noqa: E402
-from store import clock, db, files, numbers, records  # noqa: E402
+from store import clock, db, files, numbers, queues, records  # noqa: E402
 
 CAP = 200
 #: How many files one entry names, for a record that is many files.
@@ -218,31 +218,30 @@ class Cards(NamedTuple):
     by_position: Dict[str, Tuple[str, Optional[datetime]]]  # its name, and when it was captured
     by_cid: Dict[str, str]
     by_sku: Dict[str, str]
-    renumbers: List[Tuple[datetime, str, int]]  # when, the box, the first place that took another card
+    removals: List[Tuple[datetime, dict]]  # each `removed` and `renumbered` line, oldest first
 
     def name(self, at: datetime, position: str, held: dict) -> str:
         """The event's own name, else its SKU's, else its card's by id. Only an event with none of
-        those is named by position, and not where another card has taken that place since."""
+        those is named by position: the card that stood there, followed through later removals."""
         if held.get("name"):
             return str(held["name"])
         if str(held.get("sku")) in self.by_sku:
             return self.by_sku[str(held["sku"])]
         if held.get("cid"):
             return self.by_cid.get(str(held["cid"]), "")
-        name, captured = self.by_position.get(position, ("", None))
-        if not name or (captured is not None and captured > at):
+        if not re.fullmatch(r"\d+/\d+", position):
             return ""
-        box, _, index = position.partition("/")
-        for moved_at, moved_box, first in self.renumbers:
-            # The line a shifted card gets at its new place is written after the shift.
-            after = moved_at > at if held.get("renumbered_from") else moved_at >= at
-            if after and moved_box == box and int(index) >= first:
-                return ""
-        return name
+        # The line a shifted card gets at its new place is written after the shift.
+        shifted = held.get("renumbered_from")
+        since = [line for moved, line in self.removals if moved > at or (moved == at and not shifted)]
+        name, captured = self.by_position.get(queues.place_now(since, position) or "", ("", None))
+        # A card captured after the event took a place that had been freed.
+        return "" if captured is not None and captured > at else name
 
 
 def read_cards(conn: sqlite3.Connection) -> Cards:
-    by_position, by_cid, renumbers = {}, {}, []
+    by_position: Dict[str, Tuple[str, Optional[datetime]]] = {}
+    by_cid: Dict[str, str] = {}
     for key, name, cid, captured in select(conn, "SELECT key, name, cid, captured_at FROM cards WHERE name != ''"):
         by_position[key] = (name, clock.parse(captured))
         if cid:
@@ -251,11 +250,12 @@ def read_cards(conn: sqlite3.Connection) -> Cards:
         sku: numbers.strip_name_suffix(name)
         for sku, name in select(conn, "SELECT key, product_name FROM skus WHERE product_name != ''")
     }
-    for at, payload in select(conn, "SELECT at, payload FROM events WHERE event = 'renumbered'"):
-        held, moment = json.loads(payload), clock.parse(at)
-        if moment is not None and "box" in held and "from" in held:
-            renumbers.append((moment, str(held["box"]), int(held["from"])))
-    return Cards(by_position, by_cid, by_sku, renumbers)
+    lines = db.events_named(conn, queues.REMOVED) + db.events_named(conn, queues.RENUMBERED)
+    removals = [
+        (moment, line) for line in queues.removals_in_order(lines)
+        if (moment := clock.parse(line.get("at"))) is not None
+    ]
+    return Cards(by_position, by_cid, by_sku, removals)
 
 
 def read_table(
@@ -318,7 +318,7 @@ def gather(main: Path, window: Window) -> Tuple[List[Entry], List[str]]:
     entries: List[Entry] = []
     notes: List[str] = []
     store = where["home"] / files.INVENTORY_DIRNAME / db.DB_NAME
-    conn, cards = None, Cards({}, {}, {}, [])
+    conn, cards = None, Cards({}, {}, {}, [])  # no store, or cards that could not be read
     if store.is_file():
         try:
             conn = db.open_read_only(store)
@@ -329,7 +329,7 @@ def gather(main: Path, window: Window) -> Tuple[List[Entry], List[str]]:
         if conn is not None:
             try:
                 cards = read_cards(conn)
-            except (sqlite3.Error, ValueError) as exc:
+            except (sqlite3.Error, ValueError, files.StoreError) as exc:
                 notes.append(f"cards: unknown, so an event may name no card ({type(exc).__name__}: {exc}).")
         for record in records.RECORDS:
             first = None
