@@ -7263,6 +7263,8 @@ test('a parked card, or a card whose two readings disagree, is never counted by 
     { ...ahri(12), reason: 'readers_disagree' },
     { ...ahri(13), reason: 'low_confidence', read: { ...ahri(13).read, matcher_pick: pick } },
     { ...found, candidates: found.candidates.map((row, at) => ({ ...row, found_by: at === 0 ? ('number' as const) : ('name' as const) })) },
+    /* A card with no listing: its rows are guesses. */
+    { ...ahri(15), reason: 'no_catalog_row' },
   ]
   /* `low_confidence` with no second reader's pick is an ordinary tie, and a fact does answer it. */
   const unsure: Entry = { ...ahri(9), reason: 'low_confidence' }
@@ -7281,4 +7283,44 @@ test('a parked card, or a card whose two readings disagree, is never counted by 
   await expect.poll(() => writes(sent).length).toBe(1)
   const answered = (writes(sent)[0]!.body as { answers: { index: number }[] }).answers.map((one) => one.index)
   expect(answered.sort((a, b) => a - b), 'the group holds a card that a fact must not answer').toEqual([1, 2, 3, 6, 9])
+})
+
+/* A card whose number has no listing, offered the cards it may be. */
+const guessed = (at: number, rows: number, read: Partial<Record<'name' | 'number', string | null>> = {}): Entry => {
+  const base = entry(at, 'no_catalog_row', '8.75', Array.from({ length: rows }, (_, n) => candidate(at * 3 + n * 3, '8.75')))
+  return { ...base, read: { ...base.read, ...read } as Entry['read'] }
+}
+
+test('a card with no listing that offers cards says they carry the name, and the search stays one press away', async ({ page }) => {
+  const sent = await open(page, [guessed(1, 2)])
+  const card = page.locator('.review-card')
+  const sentence = page.locator('.review-sentence')
+
+  await expect(page.locator('.review-candidate')).toHaveCount(2)
+  await expect.soft(sentence, 'the number that has no listing is not said').toContainText('014/132')
+  await expect.soft(sentence, 'it does not say that these cards carry the name').toContainText(/\bnames?\b/i)
+  await expect.soft(card, 'it says there is no listing above the cards it offers').not.toContainText(/no listing (on TCGplayer|for this card)/i)
+  await expect.soft(sentence, 'cards found by name are said to be found by the picture').not.toContainText(/picture|photo|image|looks? (like|alike)/i)
+  await expect(card.getByRole('button', { name: /Search/ }), 'the search is not named beside the cards').toBeVisible()
+  expect(sent.filter((one) => one.url.includes('/catalog?')), 'the search opened itself over offered cards').toEqual([])
+  await page.keyboard.press('l')
+  await expect.poll(() => sent.filter((one) => one.url.includes('/catalog?')).length, 'L does not open the search').toBe(1)
+})
+
+test('a card with no listing and no number read offers cards without saying there is no listing', async ({ page }) => {
+  await open(page, [guessed(1, 2, { number: null })])
+  await expect(page.locator('.review-candidate')).toHaveCount(2)
+  await expect(page.locator('.review-card'), 'it says there is no listing above the cards it offers').not.toContainText(/no listing (on TCGplayer|for this card)/i)
+})
+
+test('cards offered for a blank read name are not said to carry the name', async ({ page }) => {
+  await open(page, [guessed(1, 2, { name: null })])
+  await expect(page.locator('.review-candidate')).toHaveCount(2)
+  await expect(page.locator('.review-sentence')).not.toContainText(/(carry|carries|share|match(es)?|with) (the|this|that) name/i)
+})
+
+test('cards with no listing are never offered as a group, though each shows one card', async ({ page }) => {
+  await open(page, [guessed(1, 1), guessed(2, 1)])
+  await expect(page.locator('.review-candidate')).toHaveCount(1)
+  await expect(groupPress(page, 2), 'a guessed row made a group').toHaveCount(0)
 })
