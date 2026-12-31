@@ -705,7 +705,7 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
   }
   /* Rows the sales list holds while the detail is on the way, from the list row, which is there from the first paint:
      none for "no sales", else five (D313). Once loaded it draws what there is, so no empty row is left under it. */
-  const held = row.note === 'no sales' ? 0 : 5
+  const held = row.note === 'no sales' ? 0 : 2
   return (
     <div className="slabs-body">
       <p className="bn-facts slabs-facts">

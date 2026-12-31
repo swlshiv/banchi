@@ -102,7 +102,7 @@
 /* `OrderLink`'s `number`, never broken: whole where its column holds it, else cut at its start so that its end shows.
    The column narrows as far as the last part and the ellipsis: a mono face draws one `ch` a letter. */
 .bn-datalink.bn-datalink-tail { display: grid; grid-template-columns: minmax(calc((var(--bn-tail) + 1) * 1ch), max-content); align-content: center; width: fit-content; }
-.bn-datalink-tail > span { direction: rtl; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bn-datalink-tail > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- CardLine: the name, then set, number, finish, rarity ------------------------------------- */
 .bn-cardline { display: inline-flex; min-width: 0; max-width: 100%; }
