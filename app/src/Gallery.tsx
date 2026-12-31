@@ -301,6 +301,7 @@ const TEXT_ROLES: readonly { cls: string; name: string; sample: string }[] = [
   { cls: 'bn-mono', name: 'Mono, machine strings', sample: '2026-09-02-box3-01' },
   { cls: 'bn-tnum', name: 'Tabular figures, Inter', sample: '1,625 cards, 443 SKUs' },
   { cls: 'bn-muted', name: 'Muted, ink-3', sample: 'Metadata and captions' },
+  { cls: 'bn-clamp-2', name: 'Two lines at most', sample: 'Orianna, Mechanical Marvel of the Clockwork Court, Signature Showcase Printing' },
   { cls: 'bn-faint', name: 'Faint, the faintest a word goes: ink-3', sample: 'The lightest word' },
   { cls: 'bn-ink-2', name: 'Second ink, ink-2', sample: 'A quieter fact' },
   { cls: 'bn-fs-sm', name: 'Metadata size, 12px', sample: 'Box One and Box Two' },
@@ -551,6 +552,11 @@ function ScaffoldSpecimens() {
         </div>
         <div className="kit-row bn-pinbar bn-pinbar-foot">
           <Button variant="ghost">Show Fewer</Button>
+        </div>
+      </Spec>
+      <Spec name="changed" label="changed: queued and not saved yet" says="A ring on what a queued change touched." wide>
+        <div className="kit-row">
+          <div className="bn-panel bn-panel-pad bn-changed">Section 2, 40 Cards</div>
         </div>
       </Spec>
       <Spec name="page-undo" label="undo: the newest reversible write's own door" says="The undo press, at rest and while it is busy." wide>
@@ -1767,6 +1773,11 @@ export function Gallery() {
             lede="Nothing is picked until a person picks it. One Tab stop, arrow keys move and pick, and a box of one section carries no back or front tag."
           >
             <div className="kit-grid">
+              <Spec label="switch track" says="Off, on, and not able to change.">
+                <span aria-hidden="true" className="bn-switch" />
+                <span aria-hidden="true" className="bn-switch is-on" />
+                <span aria-hidden="true" className="bn-switch is-disabled" />
+              </Spec>
               <Spec label="section pick" says="Three sections, with none picked at rest.">
                 <SectionPickSpecimen />
               </Spec>

@@ -472,6 +472,8 @@ async function open(
     /* Land by a link that names the Open view (`?show=open`), which holds no buyer back: for a case about an open
        buyer whose orders all shipped, which the rest view does not list. */
     openByLink?: boolean
+    /* `POST /orders/close`'s answer, for a press over more than the default's one order. */
+    close?: unknown
   } = {},
 ): Promise<Wire[]> {
   const wire: Wire[] = []
@@ -698,7 +700,7 @@ async function open(
   for (const [pattern, answer] of [
     [/\/orders\/fill$/, { undone: false, order_key: '', sku: '', moved: 1, recorded: 1, by_hand: 1, outstanding: 0, reason: 'sealed' }],
     [/\/orders\/line-kind$/, { order_key: '', sku: '', kind: 'sealed' }],
-    [/\/orders\/close$/, { undone: false, orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0 }],
+    [/\/orders\/close$/, options.close ?? { undone: false, orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0 }],
   ] as const) {
     await page.route(pattern, async (route) => {
       wire.push({
@@ -988,6 +990,7 @@ test('a copy that left by the sale door can be recorded, and a line that will no
      close lines nobody answered for. */
   await stand.getByRole('button', { name: /isn.t shipping/i }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
+  await expect(page.locator('.bn-toast-receipt', { hasText: 'Closed Volcanion' }), 'the receipt of one closed line says its hold ended').toContainText('Its copies are no longer held for this order.')
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
     lines: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }],
     reason: 'not_shipping',
@@ -1076,6 +1079,8 @@ test('an order the marketplace already shipped is proposed for stand-down, and t
         { key: `TCGplayer:${OTHER_ORDER}`, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: `TCGplayer:${OTHER_ORDER}` })] },
       ],
     ),
+    /* Two orders stood down, as the server counts them: the receipt reads `moved`. */
+    close: { undone: false, orders: 2, moved: 2, lines: 2, reason: 'shipped_elsewhere', still_open: 0 },
   })
   await openStore(page)
 
@@ -1088,9 +1093,12 @@ test('an order the marketplace already shipped is proposed for stand-down, and t
   /* What sets this press apart from the by-date one below it: it also takes orders of which part is sold, at any date. */
   await expect.soft(prompt, 'the panel says what its press takes').toContainText('takes part-sold orders too, whatever their date')
   await expect(prompt, 'the panel does not name the completed order it should take').toContainText('Completed - Payment Pending')
+  await expect.soft(prompt, 'the panel says what the press will do').toContainText('Ends the hold on their copies.')
+  await expect.soft(prompt, 'a shipped order says when to use it').toContainText('Use this only if the cards are still in the box.')
 
   await prompt.getByRole('button', { name: /Stand Down/ }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
+  await expect.soft(page.locator('.bn-toast-receipt'), 'the receipt says what the press freed').toContainText('Their copies are no longer held for these orders.')
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
     orders: [
       { source: 'TCGplayer', number: ORDER_NUMBER },
@@ -4994,6 +5002,8 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
   await openStore(page)
 
   const panel = page.locator('.orders-reconcile')
+  await expect.soft(panel, 'the panel says what the press will do').toContainText('Ends the hold on their copies.')
+  await expect.soft(panel, 'and when the press is safe').toContainText(/only if the cards are still in the box/i)
   await panel.getByRole('button', { name: /Stand Down 2 Orders/ }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/reconcile-backlog').length).toBe(1)
@@ -5007,6 +5017,7 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
      back. */
   const receipt = page.locator('.bn-toast-receipt')
   await expect(receipt).toContainText('Stood down 2 orders')
+  await expect.soft(receipt, 'the receipt says what the press freed').toContainText('Their copies are no longer held for these orders.')
   await expect(receipt.locator('button.bn-toast-action')).toHaveText('Undo')
   await receipt.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
@@ -5474,6 +5485,8 @@ test('Stand down this order stands down only that order, with a receipt and an U
   const group = sheet.locator('.bn-set-group-danger')
   await expect(group).toContainText('Stand down this order')
   await expect(group).toContainText('Can be undone')
+  await expect(group, 'an open order that owes a copy says that the press ends its hold').toContainText('Ends the hold on its copies.')
+  await expect.soft(group, 'and when the press is safe').toContainText(/only if the card is still in the box/i)
   await group.getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
@@ -5486,12 +5499,28 @@ test('Stand down this order stands down only that order, with a receipt and an U
   const receipt = page.locator('.bn-toast-receipt')
   await expect(receipt).toContainText('Stood down 1 order')
   await expect(receipt).toContainText('Nothing was marked sold')
+  await expect(receipt, 'the receipt of an open order that owed a copy says what the press freed').toContainText('Its copies are no longer held for this order.')
   await receipt.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(2)
   expect(wire.filter((one) => one.path === '/orders/close')[1]?.body).toEqual({
     lines: [{ source: 'TCGplayer', number: SECOND_ORDER, sku: SKU }],
     undo: true,
   })
+})
+
+test('an open order with every copy pulled says nothing about copies held', async ({ page }) => {
+  const base = order()
+  const pulled = { ...base.progress[0]!, recorded: 1, outstanding: 0, copies: ['cap-pulled'] }
+  await open(page, { orders: payloadOf([order({ recorded: 1, progress: [pulled] })], []) })
+  await openManage(page)
+  const group = page.locator('.orders-manage-sheet .bn-set-group-danger')
+  await expect(group, 'precondition: the stand-down is offered').toContainText('Marks nothing sold')
+  await expect(group, 'the note ends no hold').not.toContainText('Ends the hold')
+  await expect(group, 'and warns of no card, since none is owed').not.toContainText('still in the box')
+  await group.getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
+  const receipt = page.locator('.bn-toast-receipt')
+  await expect(receipt).toContainText('Nothing was marked sold')
+  await expect(receipt, 'the receipt ends no hold').not.toContainText('no longer held')
 })
 
 /* UNDO IS EXACT. A line closed earlier is not the stand-down's to reopen: `reopen_line` reopens every
@@ -5534,6 +5563,40 @@ test('stand down plus Undo leaves a line closed earlier alone', async ({ page })
   await expect.poll(() => closes().length).toBe(3)
   expect(closes()[2]?.body, 'an order shipped elsewhere names only the line still owed').toEqual({ lines: [owed], reason: 'shipped_elsewhere' })
 })
+
+/* A shipped order stays open. A completed one is closed, so only the copies it owes draw the group, and it is reached
+ * through the Done filter. */
+for (const { status, closed, title } of [
+  { status: 'Shipped - In Transit', closed: false, title: 'a shipped order that still owes a copy takes Already Shipped under This Order, then Undo' },
+  { status: 'Completed - Paid', closed: true, title: 'a completed order that still owes a copy takes Already Shipped under This Order, then Undo' },
+]) {
+  test(title, async ({ page }) => {
+    const gone = order({ status, open: !closed, terminal: closed })
+    /* The rest view holds back a buyer whose open orders all shipped, so the open one is reached by a link. */
+    const wire = await open(page, { orders: payloadOf([gone], []), openByLink: !closed })
+    if (closed) await showDoneOnly(page)
+    await page.locator('.orders-index-row').first().click()
+    await openManage(page)
+    const sheet = page.locator('.orders-manage-sheet')
+    const closes = () => wire.filter((one) => one.path === '/orders/close')
+    const press = sheet.getByRole('button', { name: 'Stand down this order: already shipped' })
+    await expect(press, 'an order that went out and owes a copy takes Already Shipped').toBeVisible()
+    /* Read after the press is drawn, so an empty sheet cannot pass the count. Already Shipped stands alone, on the open order
+       too. */
+    await expect(sheet.getByRole('button', { name: 'Stand down this order: canceled or refunded' }), 'an order that went out is not canceled from here').toHaveCount(0)
+    await expect
+      .soft(sheet.locator('.bn-set-group-danger'), 'the note says what the press will do, and when to use it')
+      .toContainText('Ends the hold on its copies. Use this only if the card is still in the box.')
+    await press.click()
+    await expect.poll(() => closes().length).toBe(1)
+    await expect.soft(page.locator('.bn-toast-receipt'), 'the receipt says what the press freed').toContainText('Its copies are no longer held for this order.')
+    const owed = [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }]
+    expect(closes()[0]?.body).toEqual({ lines: owed, reason: 'shipped_elsewhere' })
+    await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+    await expect.poll(() => closes().length).toBe(2)
+    expect(closes()[1]?.body, 'Undo names the same line').toEqual({ lines: owed, undo: true })
+  })
+}
 
 test('standing down an order with nothing open says so plainly, with no write and no Undo', async ({ page }) => {
   const wire = await open(page, { orders: payloadOf([halfClosedOrder(true)], []) })

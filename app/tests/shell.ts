@@ -1517,3 +1517,21 @@ export async function expectWidePhoto(img: Locator, what: string) {
   await expect.poll(() => drawnWidth(img), { message: `${what}: drawn past 480 px` }).toBeGreaterThan(480)
   await expectWholePhoto(img, what)
 }
+
+/** A capture stop over a held photo that can be sent: `Retry saving` stands once in the words of the banner and its
+ *  notice, and it is the focused press, above `below`. */
+export async function expectRetrySavingFirst(stop: Locator, below: Locator): Promise<void> {
+  const retry = stop.getByRole('button', { name: 'Retry saving' })
+  await expect(stop.locator('.capture-unsaved'), 'scope: the stop holds the not-saved notice').toBeVisible()
+  await expect(below, 'scope: the other press is on screen').toBeVisible()
+  const said = await stop.evaluate((node) => {
+    const words = node.cloneNode(true) as HTMLElement
+    words.querySelectorAll('button, details').forEach((part) => part.remove())
+    return words.textContent?.match(/retry saving/gi)?.length ?? 0
+  })
+  expect.soft(said, '"Retry saving" does not stand once in the words').toBe(1)
+  await expect.soft(retry, 'the keyboard is not on Retry saving').toBeFocused()
+  // Both presses are read in one frame, so a scroll between two reads cannot move one of them.
+  const gap = await retry.evaluate((upper, lower) => lower!.getBoundingClientRect().top - upper.getBoundingClientRect().bottom, await below.elementHandle())
+  expect.soft(gap, 'Retry saving does not stand above the other press').toBeGreaterThanOrEqual(-1)
+}

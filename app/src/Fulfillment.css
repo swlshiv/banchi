@@ -223,11 +223,20 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
   align-items: center;
   column-gap: var(--bn-4);
-  margin-inline: calc(var(--ff-pad) * -1);
+  /* The band reaches both edges of the window, and its content keeps the column's width. */
+  margin-inline: calc(50% - 50vw);
   /* The bottom edge is where scrolled content tucks under the bar, so it holds the 12px target gap. */
-  padding: var(--bn-3) var(--ff-pad) var(--bn-5);
+  padding: var(--bn-3) calc(50vw - 50%) var(--bn-5);
   background: var(--bn-bg);
 }
+/* `100vw` counts a scroll bar's width, which must not scroll the page sideways. `clip` keeps the bar sticky. */
+.fulfillment { overflow-x: clip; }
+/* A scroll to one of these stops under the pinned bar, not behind it: its padding, label and 68px field. */
+.fulfillment { --ff-bar-h: calc(var(--bn-3) + var(--bn-fs-2xl) * 1.35 + var(--bn-3) + 68px + var(--bn-5)); }
+.ff-browse,
+.ff-box,
+.ff-row,
+.ff-done-row { scroll-margin-top: var(--ff-bar-h); }
 .ff-bar .ff-search { grid-column: 2; min-width: 0; }
 .ff-count-track { grid-column: 1; grid-row: 1; container-type: inline-size; min-width: 0; }
 /* The figure is sized from its track, so any number of digits fits and the bar's row height is the
@@ -440,7 +449,7 @@
 .ff-done-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--bn-1) var(--bn-4);
   padding: var(--bn-3) var(--bn-5);
   border-radius: 14px;
@@ -448,6 +457,7 @@
   box-shadow: var(--bn-shadow-1);
   animation: bn-page-in var(--bn-t-slow) var(--bn-ease-out) backwards;
 }
+.ff-done-what { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--bn-1) var(--bn-4); }
 .ff-done-name { font-weight: 700; }
 .ff-done-place { color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 /* D218: the server's own parts, kept apart by CSS. */
@@ -621,6 +631,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--bn-3);
+  /* The page's top inset: the kit's page gives this screen none of its own. */
+  padding-top: var(--ff-pad);
 }
 .ff-next { margin-left: auto; }
 .ff-card {
@@ -751,7 +763,6 @@
 .ff-where .ff-place { margin: var(--bn-1) 0; }
 .ff-where-boxname,
 .ff-where-between { color: var(--bn-ink-2); }
-.ff-where-boxname b { color: var(--bn-ink); font-weight: 700; }
 .ff-where-bar { margin: var(--bn-2) 0; }
 
 /* PositionBar, fulfiller skin, re-drawn in this register: a rounded track with the section he
@@ -797,6 +808,7 @@
 .ff-action { display: flex; flex-direction: column; gap: var(--bn-6); }
 /* A <button> shrink-wraps even as a flex container; the one fill is always full width here. */
 .ff .pull-confirm { width: 100%; }
+/* Words, not a box: a box here reads as a button. */
 .fulfillment-pulled,
 .ff-pulled {
   display: flex;
@@ -805,9 +817,6 @@
   gap: var(--bn-3);
   min-height: 64px;
   padding: var(--bn-3) var(--bn-5);
-  border-radius: 16px;
-  background: var(--bn-surface);
-  box-shadow: inset 0 0 0 2px var(--bn-line-strong);
   font-family: var(--bn-font-ui);
   font-size: var(--ff-fs-md);
   font-weight: 700;
@@ -902,24 +911,17 @@
 .ff-step:hover { transform: translateY(-1px); box-shadow: var(--bn-shadow-3); }
 .ff-step:active { transform: scale(0.985); }
 
-/* The card panel on a wide screen: photograph left, everything he reads in a column beside it.
-   The side is its own flex column so the button growing never moves the place above it.
-   THE LADDER'S OWN 900, NOT 768 AND NOT 820: at 768 the 380px photo column left only ~300px
-   for the place text, and the 32px-floor position label (docs/DESIGN.md) wrapped to three
-   lines — "Box 3 ·" / "Section 1 ·" / "Card 1" — because that floor cannot itself shrink to
-   fit. 820 was tried first and measured wrong: with a maximal label ("Box 9999 · Section 99
-   · Card 50000" — a 50,000-card target in one undeclared, one-section box,
-   D10) it STILL wraps to three lines at exactly 820px, which is one of the three widths
-   docs/DESIGN.md's own "Verifying a screen" section names — the two-column layout would have
-   been reintroducing the defect it was built to fix, at the width most likely to be looked
-   at. 900 is the ladder's existing "a two-column body becomes one" step, so no new width
-   joins the register (docs/DESIGN.md's `breakpoints` row), and it clears the maximal label
-   at two lines, never three: measured 819 (single column) at 1, 900 at 2, 1099 at 1. 768-899
-   stays the single mobile column below, where the place gets the page's full width. */
-@media (min-width: 900px) {
+/* The card panel from 768: photograph left, everything he reads in a column beside it, so the
+   place and Pull are in the window without a scroll. Stacked, the photograph alone is taller
+   than a laptop's window at 820. The side is its own flex column so the button growing never
+   moves the place above it.
+   THE PHOTO COLUMN IS 408px BELOW 1100, NOT 320: a refused crop answers the whole 9/16
+   photograph, which `contain` paints at 0.786 of the 63/88 frame, so a narrower column takes
+   its short edge under the 320px floor (docs/DESIGN.md). */
+@media (min-width: 768px) {
   .ff-card {
     display: grid;
-    grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 408px) minmax(0, 1fr);
     column-gap: var(--bn-7);
     align-items: start;
   }
@@ -932,6 +934,22 @@
     min-width: 0;
   }
   .ff-card-head, .ff-where, .ff-action { order: 0; }
+  /* The place wraps between its parts, never inside one. Each dot hangs in the gap before its part, so no line ends
+     with one, and a part that starts a line hangs its dot past the left edge, where it is cut. Only that edge cuts: a
+     box name wider than the column still shows whole. */
+  .ff-where .ff-place { display: flex; flex-wrap: wrap; column-gap: var(--bn-5); clip-path: inset(-1em -100vmax -1em 0); }
+  .ff-place > .ff-place-elem { position: relative; }
+  .ff-place > .ff-place-elem:not(:first-child)::before { position: absolute; right: 100%; width: var(--bn-5); margin: 0; text-align: center; }
+}
+/* Below 900 the text column cannot hold the place on one line. The box takes its own line and the section and card
+   share the next, apart by a gap wider than a space and no dot. Smaller insets make the room. */
+@media (min-width: 768px) and (max-width: 899px) {
+  .fulfillment[data-view='card'] { --ff-pad: var(--bn-3); }
+  .ff-card { column-gap: var(--bn-3); }
+  .ff-where { padding: var(--bn-4) var(--bn-2); }
+  .ff-where .ff-place { column-gap: var(--bn-4); }
+  .ff-place > .ff-place-elem:first-child { flex-basis: 100%; }
+  .ff-place > .ff-place-elem:not(:first-child)::before { content: none; }
 }
 @media (min-width: 1100px) {
   .ff-card { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); column-gap: var(--bn-8); }
@@ -1206,16 +1224,17 @@
   --ff-receipt-top: var(--bn-4);
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: 'icon text undo' 'icon clock clock';
+  /* The X stands in the words' own row, so the sheet keeps no empty strip for it and covers as little as it can. */
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'icon said undo x' 'icon what undo x' 'icon note undo x';
   align-items: center;
   column-gap: var(--bn-4);
-  row-gap: var(--bn-3);
+  row-gap: var(--bn-0-5);
   padding: var(--ff-receipt-top) var(--bn-5) var(--bn-4);
   animation: ff-receipt-in var(--bn-t-slow) var(--bn-ease-out) backwards;
 }
 /* The receipt rises into the sheet by its padding, not by a transform: a moved box adds to the sheet's scroll length, and
-   a scroll bar that always shows flashes for it. The X rises with it. */
+   a scroll bar that always shows flashes for it. */
 @keyframes ff-receipt-in {
   from {
     opacity: 0;
@@ -1223,19 +1242,12 @@
     padding-bottom: calc(var(--bn-4) - var(--bn-rise));
   }
 }
-@keyframes ff-receipt-x-in {
-  from { top: calc(var(--bn-2) + var(--bn-rise)); }
-}
 /* NO CLOCK (UN-5, finding #1): the fade a toast used to do is gone, so this is the one way
-   back. `Undo` already sits in the grid's own top-right corner, so this reserves a strip
-   ABOVE the triad rather than sharing its corner — a shared corner touched `Undo` closer
-   than the 12px gap floor every pair of controls on this screen keeps. */
-.ff-receipt { --ff-receipt-top: calc(var(--bn-4) + 44px + var(--bn-2)); }
+   back. It has its own column, a full gap from `Undo`. */
 .ff-receipt-dismiss {
-  animation: ff-receipt-x-in var(--bn-t-slow) var(--bn-ease-out) backwards;
-  position: absolute;
-  top: var(--bn-2);
-  right: var(--bn-2);
+  grid-area: x;
+  align-self: start;
+  margin: calc(-1 * var(--bn-2)) calc(-1 * var(--bn-2)) 0 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1259,7 +1271,17 @@
   color: var(--bn-ok);
 }
 .ff-receipt-icon[data-tone='note'] { background: var(--bn-surface-2); color: var(--bn-ink-2); }
-.ff-receipt-text { grid-area: text; display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
+/* Its lines are the receipt's own grid rows, so a narrow receipt can give the lines below the first its whole width. */
+.ff-receipt-text { display: contents; }
+.ff-receipt-said { grid-area: said; }
+.ff-receipt-what { grid-area: what; min-width: 0; }
+.ff-receipt-note { grid-area: note; min-width: 0; }
+/* THE ORDER NUMBER IS ONE PIECE, on a line of its own: he matches it to the packing slip character by character. */
+.ff-receipt .ff-receipt-order { display: block; white-space: nowrap; }
+.ff-receipt .ff-receipt-order::before { content: none; }
+/* Beside Undo the words are narrow, so the place takes a line of its own and breaks inside no part of it. */
+.ff-receipt:has(.ff-undo) .ff-receipt-place { display: block; }
+.ff-receipt:has(.ff-undo) .ff-receipt-place::before { content: none; }
 .ff-receipt-said {
   font-family: var(--bn-font-display);
   font-size: var(--ff-fs-md);
@@ -1269,8 +1291,8 @@
 }
 .ff-receipt-what { color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 .ff-receipt-name { color: var(--bn-ink); font-weight: 600; }
-/* D218: the name, the place and the order are sibling spans; the seam is CSS on each after the
-   first, drawn twice so an order line and a placeless line both read right. */
+/* D218: the name and the place are sibling spans; the seam is CSS between them. The order takes
+   its own line above, with no seam. */
 .ff-receipt-place::before,
 .ff-receipt-order::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
 /* D218: `.ff-receipt-place`'s OWN parts (the place label, split the same way `PlaceText`
@@ -1331,10 +1353,13 @@
 }
 @media (max-width: 559px) {
   .fulfillment-panel, .ff-receipt {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas: 'icon text' 'undo undo' 'clock clock';
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'icon said x' 'what what what' 'note note note' 'undo undo undo';
+    /* The queued words are wider than the first line's column here, so they start where the icon does. */
+    --ff-queued-left: calc(-44px - var(--bn-4));
   }
-  .ff-undo { width: 100%; }
+  .ff-receipt[data-queued] .ff-receipt-icon { visibility: hidden; }
+  .ff-undo { width: 100%; margin-top: var(--bn-2); }
 }
 
 /* An older receipt folds to a line: the card, Undo, and the seconds. The check and the
@@ -1376,7 +1401,8 @@
   align-items: center;
   justify-content: center;
   gap: var(--bn-4);
-  padding: var(--bn-5);
+  /* No inset at the sides: on a phone the big card is as wide as the window, wider than on the card view. */
+  padding: var(--bn-5) 0;
   background: var(--bn-ink);
   color: var(--bn-bg);
   cursor: zoom-out;
@@ -1384,12 +1410,14 @@
   animation: bn-fade var(--bn-t) var(--bn-ease-out) backwards;
 }
 .ff-zoom-img {
-  /* THE BOX IS THE PHOTOGRAPH'S OWN SHAPE FROM FIRST PAINT: the largest one that fits the screen
-   * under the hint, so the hint does not move when the bytes land. */
-  width: min(100%, calc((100vh - 120px) * 9 / 16));
-  width: min(100%, calc((100dvh - 120px) * 9 / 16));
-  height: auto;
-  aspect-ratio: auto 9 / 16;
+  /* THE HEIGHT IS SET FROM FIRST PAINT, what fits under the hint, so the hint does not move when
+   * the bytes land. The width follows the photograph's own shape, a card's until it lands. A window
+   * narrower than that card caps the height instead. */
+  height: min(calc(100vh - 120px), calc(100vw * 88 / 63));
+  height: min(calc(100dvh - 120px), calc(100vw * 88 / 63));
+  width: auto;
+  max-width: 100%;
+  aspect-ratio: auto 63 / 88;
   object-fit: contain;
   /* A pinch here enlarges the photograph, which is what he pinched for. */
   touch-action: pinch-zoom;
@@ -1471,8 +1499,9 @@
 .fulfillment .bn-queued-note { font-size: var(--ff-fs-base); line-height: 1.2; min-height: 44px; }
 .fulfillment .bn-queued-note svg { width: 20px; height: 20px; }
 /* Where the words sit: in room the screen already keeps, out of the flow, so the press moves nothing (D313). On a
-   receipt, in the strip above the Undo that the X already keeps, ending before the X. */
-.ff-receipt > .bn-queued-note { position: absolute; top: var(--bn-2); right: calc(var(--bn-2) + 44px + var(--bn-3)); }
+   receipt, over its first line, which keeps its room and is hidden while they stand. */
+.ff-receipt > .bn-queued-note { position: absolute; grid-area: said; top: 0; left: var(--ff-queued-left, 0px); min-height: 0; }
+.ff-receipt[data-queued] .ff-receipt-said { visibility: hidden; }
 /* A Pulled today row has no free room, so its words sit on the heading line. */
 .ff-done-head { position: relative; }
 .ff-done-head .bn-queued-note { position: absolute; right: 0; top: -6px; }
@@ -1486,7 +1515,7 @@
 
 /* A failed sale of another card, under the receipt that replaced it: the screen's refusal box, on its own row, so Undo
    stays beside the card it takes back. */
-.ff-receipt > .ff-receipt-also { grid-column: 1 / -1; max-width: none; }
+.ff-receipt > .ff-receipt-also { grid-column: 1 / -1; max-width: none; margin-top: var(--bn-2); }
 
 /* ---- The count in an owed card's heading: the figure ranked above the word -------------- */
 .ff .card-locations-wanted { font-variant-numeric: tabular-nums; }

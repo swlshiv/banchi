@@ -67,6 +67,7 @@ import type {
   CorpusAnswer,
   MergedSku,
   OrderRow,
+  OwingOrder,
   RosterRun,
   PricingCorpus,
   PricingClearable,
@@ -130,6 +131,10 @@ import {
   Page,
   Pill,
   Popover,
+  ButtonLink,
+  WayFact,
+  WayLink,
+  WayPress,
   ProductLink,
   ReloadButton,
   Retry,
@@ -148,6 +153,7 @@ import {
   matchQuery,
   didYouMean,
   openSheet,
+  sheetHref,
   useFacetParams,
   useSortParam,
   useUndoHotkey,
@@ -477,8 +483,15 @@ function underHeldHead(sku: PricingSku, head: string): boolean {
   return (sku.held_for_read_copies ?? 0) > 0 && sku.nothing_to_add === head
 }
 
-/** Why this run adds no row for this SKU, as a heading — or null for the ordinary row. */
-function groupOf(sku: PricingSku): string | null {
+/** Why this run adds no row for this SKU, as a heading — or null for the ordinary row. A listed card
+ *  keeps its listing's group, except where orders have bought every copy it could send: it asks for no
+ *  tick, holds more than TCGplayer shows live and can send none, so it stands under that reason. */
+function groupOf(sku: PricingSku, listing: LiveListing | undefined): string | null {
+  if (listing !== undefined) {
+    const allBought =
+      listing.group === 'at_rule' && sku.add_to_quantity === 0 && (sku.bought ?? 0) > 0 && (sku.on_hand ?? 0) > (sku.listing?.live ?? 0)
+    return allBought ? (sku.nothing_to_add ?? null) : null
+  }
   return sku.at_cap ? (sku.nothing_to_add ?? 'Nothing to add this run.') : null
 }
 
@@ -871,10 +884,24 @@ function byValue(a: PricingSku, b: PricingSku): number {
   return vb - va || a.name.localeCompare(b.name)
 }
 
-/** A ROW'S PLACE IS TAKEN ONCE, ON ARRIVAL (D313, D181): every row's group, live listings included, and the order of
- *  the new copies. A price typed on a row may give it a flag, and a saved floor may move the server's group; the row
- *  does not move for either. The next load files and ranks anew. */
-type Arrival = { key: string; group: ReadonlyMap<string, LiveGroup>; order: ReadonlyMap<string, number> }
+/** A row's figures at a load that drew it with copies bought, and whether that load filed it at its limit (`BoughtPart`). */
+type BoughtAtLoad = { readonly copies: number; readonly onHand: number; readonly capped: boolean }
+
+/** A ROW'S PLACE IS TAKEN ONCE, ON ARRIVAL (D313, D181): every row's group, live listings included, the reason
+ *  heading it stands under (`groupOf`), and the order of the new copies. A price typed on a row may give it a flag, a
+ *  saved floor may move the server's group, and an order may change what it can send; the row does not move for any
+ *  of them. The next load files and ranks anew. */
+type Arrival = {
+  key: string
+  group: ReadonlyMap<string, LiveGroup>
+  why: ReadonlyMap<string, string | null>
+  order: ReadonlyMap<string, number>
+  bought: ReadonlyMap<string, BoughtAtLoad>
+  /** Rows whose copies had all left the box: the default order draws them below the rest of their group. */
+  sunk: ReadonlySet<string>
+  /** Rows with a held card that a send had yet to put in Review. */
+  toQueue: ReadonlySet<string>
+}
 
 /** The group a row files in, on the server's word. A row that takes its listing's suggestion (`offer`) sits in the
  *  stricter of the two. */
@@ -917,16 +944,17 @@ function needsYouLede(
 function takeArrival(
   key: string,
   all: readonly PricingSku[],
-  listed: ReadonlyMap<string, unknown>,
+  listed: ReadonlyMap<string, LiveListing>,
   offerFor: (sku: string) => LiveListing | undefined,
 ): Arrival {
   const group = new Map(all.map((row) => [row.sku, filedGroup(row, offerFor(row.sku))]))
+  const why = new Map(all.map((row) => [row.sku, groupOf(row, listed.get(row.sku))]))
   const flagged: PricingSku[] = []
   const rest: PricingSku[] = []
   const closed: PricingSku[] = []
   for (const row of all) {
-    if (listed.has(row.sku)) continue
-    if (row.at_cap) closed.push(row)
+    if ((why.get(row.sku) ?? null) !== null) closed.push(row)
+    else if (listed.has(row.sku)) continue
     else if (serverGroup(row) === 'needs_you') flagged.push(row)
     else rest.push(row)
   }
@@ -935,7 +963,10 @@ function takeArrival(
   closed.sort(byValue)
   const order = new Map<string, number>()
   for (const row of [...flagged, ...rest, ...closed]) order.set(row.sku, order.size)
-  return { key, group, order }
+  const bought = new Map(all.flatMap((row) => ((row.bought ?? 0) > 0 ? [[row.sku, { copies: row.bought ?? 0, onHand: row.on_hand ?? 0, capped: row.at_cap }] as const] : [])))
+  const sunk = new Set(all.filter((row) => row.on_hand === 0).map((row) => row.sku))
+  const toQueue = new Set(all.filter((row) => row.held_to_queue === true).map((row) => row.sku))
+  return { key, group, why, order, bought, sunk, toQueue }
 }
 
 /* ------------------------------------------------------------------------ small parts */
@@ -1030,6 +1061,86 @@ function LiveCount({ live, soldHere, age }: { live: number; soldHere: number | u
     >
       {forSaleNow === 0 ? 'None' : forSaleNow} listed
     </span>
+  )
+}
+
+/** THE COPIES ORDERS HAVE BOUGHT AND THAT ARE STILL COUNTED HERE (D273), with the way to those
+ *  orders: pulling the card, recording it by hand or closing the line there is what clears them.
+ *  The server counts them and nothing is written from this screen. One order is a link to it; more
+ *  open a list over the rows, so no row moves.
+ *
+ *  A ROW LOADED AT ITS LIMIT KEEPS ITS HEADING AND ITS FIGURE UNTIL THE NEXT LOAD (D313), and the
+ *  server may add its copies at once. So where orders hold fewer copies than at the load (`atLoad`,
+ *  0 for any other row), the part says so and what to do, in the room the load drew. A pull lowers the
+ *  count too: where as many cards have left the box (`gone`), the part says only that none is left to pull.
+ *  Any other row's figures are read again in place, so once orders hold none of its copies the part says
+ *  nothing and keeps the room of the words it drew (`drawn`). */
+function BoughtPart({ name, bought, drawn, atLoad, gone, orders }: { name: string; bought: number; drawn: number; atLoad: number; gone: number; orders: readonly OwingOrder[] }) {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  const one = orders.length === 1 ? orders[0] : undefined
+  const way =
+    one !== undefined ? (
+      <WayLink href={sheetHref('order', { orderKey: one.key })} label={`Open the Order for ${name}`}>
+        Open the Order
+      </WayLink>
+    ) : orders.length === 0 ? (
+      <WayLink href="#/orders" label={`Open Orders for ${name}`}>
+        Open Orders
+      </WayLink>
+    ) : (
+      <>
+        <WayPress anchor={anchor} expanded={open} label={`Show ${orders.length} Orders for ${name}`} onPress={() => setOpen((on) => !on)}>
+          Show {orders.length} Orders
+        </WayPress>
+        <Popover open={open} onClose={close} anchor={anchor} label={`Orders for ${name}`} className="pricing-orderspop">
+          {/* The send card's list of orders (`.send-orders`): names wrap and the copies stand in one column. */}
+          <div className="send-orders">
+            <ul className="send-names">
+              {orders.map((order) => (
+                <li key={order.key}>
+                  <span className="send-name">
+                    <span data-typed>{order.buyer || `Order ${order.key.slice(order.key.indexOf(':') + 1)}`}</span>
+                  </span>
+                  <span className="send-figure">{order.copies === 1 ? '1 copy' : `${order.copies} copies`}</span>
+                  <ButtonLink href={sheetHref('order', { orderKey: order.key })}>Open Order</ButtonLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Popover>
+      </>
+    )
+  if (bought > 0 && bought >= atLoad) {
+    return (
+      <WayFact className="pricing-bought">
+        <span>{bought} bought, not pulled yet</span>
+        {way}
+      </WayFact>
+    )
+  }
+  return (
+    <WayFact className="pricing-bought">
+      {/* Unseen, and drawn by CSS: the load's words hold the room. */}
+      <span className="pricing-bought-was" aria-hidden="true" data-words={`${atLoad || drawn} bought, not pulled yet`} />
+      <span className="pricing-bought-was bn-way" aria-hidden="true" data-words="Open the Order" />
+      {atLoad === 0 ? null : (
+        <span className="pricing-bought-said">
+          {bought === 0 ? (
+            <>
+              <span>{gone >= atLoad ? 'None left to pull.' : 'No longer bought.'}</span>
+              <span>Press Reload.</span>
+            </>
+          ) : (
+            <>
+              <span>{bought} bought. Press Reload.</span>
+              {way}
+            </>
+          )}
+        </span>
+      )}
+    </WayFact>
   )
 }
 
@@ -1703,15 +1814,23 @@ export function Pricing() {
   const [arrival, setArrival] = useState<Arrival | null>(null)
   /** Each row's group as this load filed it. Undefined until this load's arrival is taken. */
   const groupAtLoad = arrival?.key === loadKey ? arrival.group : undefined
-  /** The same, for the re-read below, which looks after its answer is in: by then a newer load may have filed the rows. */
+  /** Each row's reason heading as this load filed it. */
+  const whyAtLoad = arrival?.key === loadKey ? arrival.why : undefined
+  /** The rows this load drew with a held card yet to go to Review. */
+  const toQueueAtLoad = arrival?.key === loadKey ? arrival.toQueue : undefined
+  /** The copies orders had bought at this load, for each row that had any. */
+  const boughtAtLoad = arrival?.key === loadKey ? arrival.bought : undefined
+  /** `groupAtLoad` again, for the re-read below, which looks after its answer is in: by then a newer load may have filed the rows. */
   const groupAtLoadNow = useRef(groupAtLoad)
   groupAtLoadNow.current = groupAtLoad
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
    *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and `rule_price` and
    *  each live listing's suggestion (a floor or a rule saved here moves them), laid on the rows held, and how many cards wait in
-   *  Review. It adds and drops no row (D313): each stays in the group and the order the load gave it (`Arrival`), and none gains or
-   *  loses its reason line. So a listing the load filed at the rule stays as it was until the next load, and one whose
+   *  Review. So are the copies on hand, bought and free to send, which a stand-down or a pull moves, its Undo from a toast included.
+   *  A row that loaded at its limit keeps adding none until the next load. It adds and drops no row (D313): each stays in the group,
+   *  under the reason heading and in the order the load gave it (`Arrival`), and none gains or loses its reason line.
+   *  So a listing the load filed at the rule stays as it was until the next load, and one whose
    *  suggestion is gone keeps its line with a sentence that says so. It leaves the answers, the undo stack and a
    *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
@@ -1753,6 +1872,18 @@ export function Pricing() {
     const heldMoved = (one: MergedSku) => one.listing !== null && heldNow.has(one.sku) && heldNow.get(one.sku) !== one.listing.held_copies
     /* A SEND PUTS A CARD HELD FOR A DISPUTED READ IN REVIEW, even one that is refused: the row's next step changes. */
     const freshBy = new Map(fresh.skus.map((one) => [one.sku, one]))
+    /* WHAT ORDERS MOVE. A tick press moves none of it, nor does it lie over a newer load, and a read opened by its
+       stamp draws none of it. */
+    const stockRead = figuresRead && !readView
+    const stockOf = (one: PricingSku) => [one.on_hand, one.add_to_quantity, one.bought, one.bought_orders]
+    const ordered = <Row extends PricingSku>(one: Row): Row => {
+      const now = stockRead ? freshBy.get(one.sku) : undefined
+      if (now === undefined) return one
+      const next = { ...one, on_hand: now.on_hand, add_to_quantity: one.at_cap ? one.add_to_quantity : now.add_to_quantity, bought: now.bought, bought_orders: now.bought_orders }
+      return JSON.stringify(stockOf(next)) === JSON.stringify(stockOf(one)) ? one : next
+    }
+    /* THE SEND CARD'S LINE OF SHIPPED ORDERS reads the sends' status, so it is read again with the rows. */
+    if (latestRows.current.some((one) => ordered(one) !== one)) void refreshLive()
     const queuedNow = (one: MergedSku) => one.held_to_queue === true && freshBy.get(one.sku)?.held_to_queue === false
     /* HOW MANY CARDS WAIT IN REVIEW, by batch and over every batch: the send above moves both, and so may another tab before a send
        that is refused. */
@@ -1772,20 +1903,21 @@ export function Pricing() {
       if (held === null) return held
       const live = held.live?.map(laid)
       const listings = live !== undefined && live.some((one, at) => one !== held.live?.[at])
-      const copies = held.skus.some((one) => heldMoved(one) || queuedNow(one))
       const byBatch = recounts && held.runs.some((one) => waits.has(one.run) && waits.get(one.run) !== one.in_review)
       const ofLoaded = recounts && fresh.in_review !== held.in_review
       const inAll = recounts && held.unreachable !== undefined && waitsInAll !== undefined && waitsInAll !== held.unreachable.in_review
-      if (!listings && !copies && !byBatch && !ofLoaded && !inAll) return held
       const relaid = (one: MergedSku): MergedSku => {
         const counted = heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one
         const next = freshBy.get(one.sku)
-        return queuedNow(one) ? { ...counted, held_to_queue: false, nothing_to_add: next?.nothing_to_add ?? null, held_for_read: next?.held_for_read ?? null, held_for_read_copies: next?.held_for_read_copies } : counted
+        return ordered(queuedNow(one) ? { ...counted, held_to_queue: false, nothing_to_add: next?.nothing_to_add ?? null, held_for_read: next?.held_for_read ?? null, held_for_read_copies: next?.held_for_read_copies } : counted)
       }
+      const skus = held.skus.map(relaid)
+      const copies = skus.some((one, at) => one !== held.skus[at])
+      if (!listings && !copies && !byBatch && !ofLoaded && !inAll) return held
       return {
         ...held,
         ...(listings ? { live } : {}),
-        ...(copies ? { skus: held.skus.map(relaid) } : {}),
+        ...(copies ? { skus } : {}),
         ...(byBatch ? { runs: held.runs.map((one) => (waits.has(one.run) ? { ...one, in_review: waits.get(one.run) } : one)) } : {}),
         ...(ofLoaded ? { in_review: fresh.in_review } : {}),
         ...(inAll && held.unreachable !== undefined ? { unreachable: { ...held.unreachable, in_review: waitsInAll } } : {}),
@@ -2585,6 +2717,9 @@ export function Pricing() {
     [offerPrice, shownOn, suggestionFor, source],
   )
   const oneList = listed.size > 0 || offeredAtLoad.size > 0 || offeredWhenBare.size > 0
+  /** THE TRACK BEFORE THE PRICE, decided by the load: what TCGplayer holds now stands in it, and on
+   *  a narrower page so do the copies orders have bought (`BoughtPart`). */
+  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0 || boughtAtLoad?.has(row.sku)))
   /** THE SEND COLUMN is drawn where any row can carry a tick: a live listing's suggestion, or a new copy that can wait for one. */
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
@@ -3214,7 +3349,8 @@ export function Pricing() {
       const share = shareOf(row, standing)
       if (share.needsPrice) continue
       const asked = askedFor(row)
-      if (asked !== undefined) byHand += 1
+      /* A row with no copy to send draws no Qty field, so it holds no typed quantity that can be seen. */
+      if (asked !== undefined && share.ready > 0) byHand += 1
       const going = asked === undefined ? share.ready : Math.min(asked, share.ready)
       if (going === 0) continue
       outCopies += going
@@ -3232,7 +3368,7 @@ export function Pricing() {
      press adds no copy of, already live, whose TYPED price is not the live one. The server
      applies `pipeline/sendguard.py:price_changes` against a fresh read; this only gives the
      press its words. */
-  const addsNoCopy = useCallback((row: PricingSku) => row.at_cap || askedFor(row) === 0, [askedFor])
+  const addsNoCopy = useCallback((row: PricingSku) => row.at_cap || row.add_to_quantity === 0 || askedFor(row) === 0, [askedFor])
   /** A kept suggestion on a run row, named to the server as one, so every check on a suggestion runs on it. */
   const keptChange = useCallback(
     (row: PricingSku, price: string, was: string | null): PriceChange => ({
@@ -3423,8 +3559,10 @@ export function Pricing() {
       return (ca - cb) * (sort.dir === 'asc' ? 1 : -1)
     }
     /* IN THE DEFAULT ORDER A ROW WHOSE COPIES HAVE ALL LEFT THE BOX SITS BELOW THE REST of its group
-       (spec 7b-29). A header sort ignores it; no `on_hand` figure means nothing sinks. */
-    const gone = (row: MergedSku) => (sort.key === 'arranged' && row.on_hand === 0 ? 1 : 0)
+       (spec 7b-29), AS THE LOAD FOUND IT: a re-read that finds the last copy pulled moves no row (D313, D181).
+       A header sort ignores it; no `on_hand` figure means nothing sinks. */
+    const sunk = (row: MergedSku) => (arrival?.key === loadKey ? arrival.sunk.has(row.sku) : row.on_hand === 0)
+    const gone = (row: MergedSku) => (sort.key === 'arranged' && sunk(row) ? 1 : 0)
     const sorted = [...shown].sort(
       (a, b) => gone(a) - gone(b) || (sort.key === 'arranged' ? 0 : by(a, b)) || place(a) - place(b),
     )
@@ -3434,9 +3572,15 @@ export function Pricing() {
     const kept: MergedSku[] = []
     const closed = new Map<string, MergedSku[]>()
     for (const row of sorted) {
-      /* A KEPT-OFF ROW IS UNDER NO "ANSWER IT IN REVIEW" HEADING: no answer there sends it. */
-      const keptForRead = keptAtLoad.has(row.sku) && (row.held_for_read_copies ?? 0) > 0
-      const why = listed.has(row.sku) || keptForRead ? null : groupOf(row)
+      /* A KEPT-OFF ROW IS UNDER NO "ANSWER IT IN REVIEW" HEADING: no answer there sends it. A row held for a disputed read takes its
+         heading as it stands, since a send changes its next step. So does a row under a heading whose held card a send has put in
+         Review, which may count no held copy: its line also says another thing. Any other keeps the heading of its load. */
+      const heldRead = (row.held_for_read_copies ?? 0) > 0
+      const queued = toQueueAtLoad?.has(row.sku) === true && row.held_to_queue === false && (whyAtLoad?.get(row.sku) ?? null) !== null
+      const why =
+        heldRead && keptAtLoad.has(row.sku) ? null
+        : !heldRead && !queued && whyAtLoad?.has(row.sku) ? (whyAtLoad.get(row.sku) ?? null)
+        : groupOf(row, listed.get(row.sku))
       if (why !== null) {
         const group = closed.get(why)
         if (group === undefined) closed.set(why, [row])
@@ -3464,7 +3608,7 @@ export function Pricing() {
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
     return groups
-  }, [arrival, rows, facetShape, facetPicks, facetOf, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad, sentAtLoad])
+  }, [arrival, loadKey, rows, facetShape, facetPicks, facetOf, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad, sentAtLoad, whyAtLoad, toQueueAtLoad])
 
   const order = useMemo(() => drawn.flatMap((group) => group.rows.map((row) => row.sku)), [drawn])
 
@@ -3960,7 +4104,8 @@ export function Pricing() {
       /* NO COPY GOES, so only a typed price or a ticked offer that moves the live copies does (`priceChanges`). */
       const now = liveOf(row)
       const price = offered ?? (typed ? restored : null)
-      const reprices = price !== null && (row.at_cap || asked === 0) && now.copies > 0 && (now.price === null || Number(price) !== Number(now.price))
+      const adds = !row.at_cap && row.add_to_quantity > 0 && asked !== 0
+      const reprices = price !== null && !adds && now.copies > 0 && (now.price === null || Number(price) !== Number(now.price))
       return reprices ? goes : stays
     },
     [readView, readStale, source, askingOf, listed, backed, tickedOf, canTick, freshTick, askedByHand, offeredAtLoad, offeredWhenBare, offerable],
@@ -5580,7 +5725,7 @@ export function Pricing() {
           {filtering && order.length === 0 ? (
             <EmptyState icon="search" title="Nothing matches" body="Loosen a filter." didYouMean={{ name: nearName, onPick: setQuery }} />
           ) : null}
-          <div className="pricing-list" ref={measureList} data-copies={source.copies ? 'some' : 'none'} data-range={rangeOn ? 'some' : undefined} data-now={oneList ? 'some' : undefined} data-send={sendOn ? 'some' : undefined} data-filtered={filtering ? 'true' : undefined}
+          <div className="pricing-list" ref={measureList} data-copies={source.copies ? 'some' : 'none'} data-range={rangeOn ? 'some' : undefined} data-now={nowTrack ? 'some' : undefined} data-send={sendOn ? 'some' : undefined} data-filtered={filtering ? 'true' : undefined}
             // Focus leaving the list closes the card. The card takes no focus in this mode, so the list is all there is to stay in.
             onBlur={(event) => {
               const to = event.relatedTarget as Element | null
@@ -5601,7 +5746,7 @@ export function Pricing() {
               ) : null}
               <span className="pricing-col-trend" role="columnheader">Trend</span>
               {source.copies ? <span className="pricing-col-qty" role="columnheader">Qty</span> : null}
-              {oneList ? <span className="pricing-now-ghost" aria-hidden="true" /> : null}
+              {nowTrack ? <span className="pricing-now-ghost" aria-hidden="true" /> : null}
               <SortHeader grid className="pricing-col-price" sortKey="asking" value={sort} onChange={setSort} rest={SORT_AT_REST}>{readView ? 'New price' : 'Price'}</SortHeader>
               {source.copies ? <span className="pricing-col-src" role="columnheader">From</span> : null}
               <span />
@@ -5654,14 +5799,16 @@ export function Pricing() {
                     fieldKey={offered ?? 'own'}
                     unsaved={unsaved}
                     from={unsaved !== null && from === 'You' ? null : from}
+                    hasLive={own !== undefined || liveBySku.has(sku.sku)}
                     behind={behindLine(sku)}
                     /* The held rows' own heading already says it, so a row filed under it does not: its copies line counts them.
                        A row with no copy held back (TCGplayer holds them all) says its own line under any heading. */
                     heldForRead={!readView && !underHeldHead(sku, group.head) ? (sku.held_for_read ?? null) : null}
                     heldUnderHead={!readView && underHeldHead(sku, group.head) ? (sku.held_for_read_copies ?? 0) : 0}
                     load={loadKey}
+                    boughtAtLoad={boughtAtLoad?.get(sku.sku)}
                     unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
-                    was={!oneList ? undefined : (() => {
+                    was={!nowTrack ? undefined : (() => {
                       const one = own ?? offer
                       if (one === undefined) return null
                       const value = shownOn(sku)
@@ -6085,10 +6232,12 @@ function PricingRow({
   fresh,
   unsaved,
   from,
+  hasLive,
   behind,
   heldForRead,
   heldUnderHead,
   load,
+  boughtAtLoad,
   unpriced,
   was,
   asking,
@@ -6153,6 +6302,8 @@ function PricingRow({
   unsaved: string | null
   /** Where the price in the field comes from (Rule, Floor, You, Suggested, Last Sent, Live, or No price yet), or null. */
   from: string | null
+  /** The card has a live listing, so "Now $x" can come to stand in its Now cell. */
+  hasLive: boolean
   /** The reason line of a row the load found with no price, drawn in place of its other reason, or null. */
   behind: { words: string; tone: 'warn' | 'quiet'; room: string } | null
   /** Why copies of this card stay behind (a disputed read, or no listing for them now), said in the reason line, or null. */
@@ -6161,10 +6312,12 @@ function PricingRow({
   heldUnderHead: number
   /** The load the row is drawn from: its reason line takes its size once per load. */
   load: string
+  /** Undefined unless orders had bought copies of this row at its load. */
+  boughtAtLoad: BoughtAtLoad | undefined
   /** What a rule pressed this visit left the row without, said under the field, or null. */
   unpriced: string | null
   /** The price TCGplayer holds now, drawn before the arrow when the field holds a different one. Undefined
-   *  where the list has no live listing, and so no track for it. */
+   *  where the list has no track for it. */
   was: string | null | undefined
   asking: string | null | undefined
   note: string | null
@@ -6232,14 +6385,18 @@ function PricingRow({
   /* THE TICK THAT LETS A SUGGESTION OR A NEW COPY THAT NEEDS THE OWNER GO, by its name. */
   const tick = listed?.tick ?? fresh?.tick ?? null
   /* THE QTY FIELD SHOWS ONLY WHERE IT CAN SAY SOMETHING (UX-084, TXT-08): more than one copy, or a
-     figure already typed. A single copy goes, or is held; there is no quantity to choose. */
-  const showQty = source.copies && !sku.at_cap && (sku.copies > 1 || asked !== '')
+     figure already typed. A single copy goes, or is held, and a row with no copy to send has nothing
+     to choose. A figure can fall under one already typed, so the field shows no more than can go. */
+  const showQty = source.copies && !sku.at_cap && sku.add_to_quantity > 0 && (sku.copies > 1 || asked !== '')
+  const shownAsked = asked !== '' && Number(asked) > sku.add_to_quantity ? String(sku.add_to_quantity) : asked
   /* ONE SENTENCE FOR "HOW MANY", NEVER TWO NUMBERS THAT DISAGREE (the owner's review,
      2026-09-26): the runs' own claim (`claimed_add`) never appears beside the copy count —
      it rode only the title, below — because "11 copies" next to "1 of 13 can go" read as a
      contradiction when the two are really different questions (what is on hand, and what a
      cap still lets go out). */
   const suggestedAtLoad = useAtLoad(load, listed?.suggested === true)
+  /* A LINE THE LOAD DREW STAYS (D313): a re-read that finds every copy gone says 0 in it, so the row keeps its height. */
+  const countedAtLoad = useAtLoad(load, (sku.on_hand ?? 0) > 0)
   const copiesLine =
     listed !== undefined && sku.in.length === 0
       ? null
@@ -6247,8 +6404,8 @@ function PricingRow({
       ? [sku.copies > 1 ? `${sku.copies} copies` : null, sku.over_cap ? `${sku.add_to_quantity} can be sent` : null]
           .filter((part): part is string => part !== null)
           .join(', ') || null
-      : sku.on_hand > 0
-        ? heldUnderHead > 0
+      : sku.on_hand > 0 || countedAtLoad
+        ? heldUnderHead > 0 && sku.on_hand > 0
           ? `${sku.on_hand} on hand, ${heldUnderHead} held back`
           : /* "0 can be sent" beside a Send tick would read as false, so a row drawn suggested that adds none leaves it
              out. It stays out after a re-read, so the line never grows longer under the rows below. */
@@ -6264,6 +6421,7 @@ function PricingRow({
       onPointerLeave={() => onHover(false)}
       data-answer={withheld ? 'held' : answered}
       data-cap={sku.at_cap ? 'full' : 'room'}
+      data-has-live={hasLive ? 'true' : undefined}
       data-listed={listed?.suggested ? 'true' : undefined}
       data-flag={flag?.kind}
       data-hold={holding ? 'open' : undefined}
@@ -6285,7 +6443,8 @@ function PricingRow({
       {/* A LIVE LISTING HAS NO PHOTOGRAPH OF OURS: its thumbnail is the stock photo alone, with no press. */}
       {!source.copies ? null : <PricingThumb at={first} name={sku.name} onOpen={onPhoto} imageUrl={sku.image_url ?? null} />}
 
-      <div className="pricing-id">
+      {/* `data-dimmed`: a row at its limit dims its facts, and a way out among them stays at full ink (`WayFact`). */}
+      <div className="pricing-id" data-dimmed={sku.at_cap ? 'true' : undefined}>
         {/* THE WHOLE NAME, for the column that cuts it with an ellipsis. */}
         <span className="pricing-name-line" title={displayName(sku.name, sku.row['Number'] ?? '')}>
           <ProductLink sku={sku.sku} name={sku.name} className="pricing-name">
@@ -6345,6 +6504,9 @@ function PricingRow({
           )}
           {sku.listing === null || (sku.listing.live ?? 0) === 0 ? null : (
             <LiveCount live={sku.listing.live} soldHere={sku.listing.sold_here} age={readAge} />
+          )}
+          {!source.copies || Math.max(sku.bought ?? 0, boughtAtLoad?.copies ?? 0) <= 0 ? null : (
+            <BoughtPart name={sku.name} bought={sku.bought ?? 0} drawn={boughtAtLoad?.copies ?? 0} atLoad={boughtAtLoad?.capped ? boughtAtLoad.copies : 0} gone={(boughtAtLoad?.onHand ?? 0) - (sku.on_hand ?? 0)} orders={sku.bought_orders ?? []} />
           )}
           {(sku.listing?.held_copies ?? 0) <= 0 ? null : (
             /* D273 R-S4: the copies the owner took down by hand are held, never missing. The caption is
@@ -6411,16 +6573,16 @@ function PricingRow({
               placeholder={String(sku.add_to_quantity)}
               aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
               title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It counts for one send or download.${liveOf(sku).copies > 0 ? ' A 0 can stay after it. Clear it to send copies again.' : ''}`}
-              value={asked}
+              value={shownAsked}
               onChange={(event) => {
                 const text = event.currentTarget.value
                 if (/^\d{0,3}$/.test(text)) onAsked(text)
               }}
-              onBlur={(event) => {
-                const value = Number.parseInt(event.currentTarget.value, 10)
+              onBlur={() => {
+                const value = Number.parseInt(asked, 10)
                 if (!Number.isFinite(value)) return
                 const kept = Math.min(value, sku.add_to_quantity)
-                if (String(kept) !== event.currentTarget.value) onAsked(String(kept))
+                if (String(kept) !== asked) onAsked(String(kept))
               }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') event.currentTarget.blur()

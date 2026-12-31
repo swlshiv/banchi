@@ -72,7 +72,7 @@ import hashlib
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import (
-    TYPE_CHECKING, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union,
+    TYPE_CHECKING, Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union,
 )
 
 # `Skus` (`store/skus.py`) IS A TYPE-CHECKING-ONLY IMPORT, NEVER A RUNTIME ONE.
@@ -552,7 +552,7 @@ def newer_stamp(a: Optional[str], b: Optional[str]) -> Optional[bool]:
     return left > right
 
 
-def _reading_holds(as_of: Optional[str], sold_at: Optional[str]) -> bool:
+def reading_holds(as_of: Optional[str], sold_at: Optional[str]) -> bool:
     """Does a reading taken at `as_of` already hold the sale made at `sold_at`? Only one that
     can be shown to be later. A sale with a date and no time may have followed any reading of
     that day (`clock.latest_moment`), so only a later day's reading holds it."""
@@ -1283,6 +1283,17 @@ class Listing:
     live: int = 0
     at: Optional[str] = None
     staged_at: Optional[str] = None
+    # WHEN THE OLDEST SEND STILL COUNTED IN THE CLAIM WENT OUT IN A FILE (`push`). None is a row
+    # with no send stamped. `claim_since` is what reads it.
+    pushed_at: Optional[str] = None
+    # [WHEN, COPIES, SEND STAMP, LIVE, WHEN READ] FOR EACH LATER SEND ON THAT CLAIM (`push`). The
+    # stamp is None for a file no send claimed. `cli/resolve.py` `_claim_out` and, for a claim with
+    # no `first_reading`, `store/orders.py` `Bought.taken_from` read it.
+    later_sends: List[List[Any]] = field(default_factory=list)
+    # [LIVE, WHEN READ] FOR THE FIRST SEND OF THE CLAIM (`push`): the copies TCGplayer showed live
+    # beside what that send added. WHEN READ is None for a reading the send itself took. None is a
+    # claim that recorded no reading.
+    first_reading: Optional[List[Any]] = None
     # WHEN THE `live` READING WAS TAKEN — not when this record was touched. The export
     # file's mtime for `join` and `reconcile --live` (a fetch's mtime is its fetch time, an
     # upload's is the file's own), and `now()` for a settled take-off, which this process read
@@ -1297,6 +1308,9 @@ class Listing:
     # whose `at` IS the settlement time. The two are told apart at the parse and nowhere
     # else: absent is legacy, null is unread.
     live_as_of: Optional[str] = None
+    # WHEN A NEWER READING LAST GAVE THE SAME FIGURE (`observe_live`). `live_as_of` stays the
+    # time the figure was taken. An order placed by this time is inside the figure too.
+    reread_at: Optional[str] = None
     # WHEN A RELEASE LAST LOWERED `live`, kept apart from the reading's time. No release lowers it
     # now (D34), and a stored row that one did lower keeps the stamp. An export older than it must
     # not put those copies back (`live_observed_at`), and it holds no sale, so `sale` never reads it.
@@ -1361,6 +1375,9 @@ class Listing:
     # counts them as out. The live check (`server/send_routes._live_check`) writes it; the
     # absent key of a row written before this field reads as zero.
     held_copies: int = 0
+    # WHEN THE FIRST OF THE HELD COPIES WAS HELD (`hold`). A send pressed after it recorded them as
+    # live, and added none of them (`unhold`).
+    held_since: Optional[str] = None
 
     @classmethod
     def from_record(cls, record: dict) -> "Listing":
@@ -1418,6 +1435,13 @@ class Listing:
             return self.released_at
         return self.live_as_of
 
+    @property
+    def last_read(self) -> Optional[str]:
+        """When TCGplayer was last read to hold `live`: the reading, or a newer one that agreed."""
+        if self.reread_at and (self.live_as_of is None or newer_stamp(self.reread_at, self.live_as_of) is True):
+            return self.reread_at
+        return self.live_as_of
+
     def live_reading(self, quantity: Optional[int], as_of: Optional[str]) -> int:
         """The `live` figure to believe, given an export's reading taken at `as_of`.
 
@@ -1458,21 +1482,26 @@ class Listing:
         `None` and all — and a `None` stamp is one nothing can be shown to predate, which is
         the conservative end of every comparison that reads it.
         """
-        if quantity is None:
-            return self.live_observed_at
-        verdict = newer_stamp(as_of, self.live_observed_at)
-        if verdict is None or verdict:
-            return as_of
-        return self.live_observed_at
+        if quantity is not None:
+            verdict = newer_stamp(as_of, self.live_observed_at)
+            if verdict is None or verdict:
+                return as_of
+        # A NEWER READING THAT AGREED dates the figure only while no claim stands. A claim counts its
+        # own orders forward (`cli/resolve.py` `_claim_out`).
+        observed, seen = self.live_observed_at, self.last_read
+        if seen and (observed is None or newer_stamp(seen, observed) is True):
+            return seen
+        return observed
 
     def observe_live(self, quantity: int, as_of: Optional[str]) -> str:
         """Offer the store a reading of `live` taken at `as_of`. Returns what happened.
 
         FOUR VERDICTS SINCE D115, and the fourth is the reason this method was restructured
         rather than extended. `UNCHANGED`: the reading equals the stored figure and clears no
-        counted sale — nothing to arbitrate, nothing touched, and the second pass stays a
-        no-op. `CLEARED`: the figure agreed but the file postdates sales counted against the
-        older reading, so those leave the counter and `live_as_of` advances. `KEPT`: the file
+        counted sale — nothing to arbitrate, only `reread_at` moves for a newer file, and the
+        second pass stays a no-op. `CLEARED`: the figure agreed but the file postdates sales
+        counted against the older reading, so those leave the counter and `live_as_of`
+        advances. `KEPT`: the file
         is older than the store's observation and is refused untouched, counter included.
         `ADOPTED`: `live` takes the reading, `live_as_of` takes THE FILE'S time, `at` takes
         now, and the counter keeps the sales the file does not hold.
@@ -1483,7 +1512,7 @@ class Listing:
         `newer_stamp` gives ties to the store — the same file read twice would report itself
         outranked. What it may no longer do is return before the COUNTER is arbitrated: an
         equal figure read after a sale is a real correction, and it is the one D115 exists to
-        make. Nothing is written when nothing moved, so the second pass computes from
+        make. A second pass over one file writes nothing, so it computes from
         identical state and answers identically.
 
         ASSIGNED DIRECTLY RATHER THAN THROUGH `set`, which stamps `live_as_of` with `now()`
@@ -1497,6 +1526,9 @@ class Listing:
         survivors = self._sales_after(as_of)
         if quantity == stored:
             if len(survivors) == max(0, int(self.sold_here)):
+                # A NEWER READING OF THE SAME FIGURE is still a later reading.
+                if as_of and (self.last_read is None or newer_stamp(as_of, self.last_read) is True):
+                    self.reread_at = as_of
                 return UNCHANGED
             # THE FILE HOLDS SOME COUNTED SALE, so it is the newer reading of this figure.
             self._keep_sales(survivors)
@@ -1508,6 +1540,7 @@ class Listing:
             return KEPT
         self.live = quantity
         self.live_as_of = as_of
+        self.reread_at = None
         self.released_at = None
         self._keep_sales(survivors)
         self.at = now()
@@ -1561,7 +1594,7 @@ class Listing:
 
     def _sales_after(self, as_of: Optional[str]) -> List[Optional[str]]:
         """The counted sales a reading taken at `as_of` does not hold."""
-        return [at for at in self._sale_times() if not _reading_holds(as_of, at)]
+        return [at for at in self._sale_times() if not reading_holds(as_of, at)]
 
     def _keep_sales(self, times: Sequence[Optional[str]]) -> None:
         """Count these sales and no other: the counter, the times and the newest of them."""
@@ -1578,7 +1611,7 @@ class Listing:
 
         `at` IS WHEN IT SOLD: the order's `placed_at`, or the press for a hand mark, which is
         also what a sale with no time takes. A READING NEWER THAN THE SALE ALREADY HOLDS IT
-        (`_reading_holds`), so it is not counted, and reversing it gives nothing back. Counting
+        (`reading_holds`), so it is not counted, and reversing it gives nothing back. Counting
         it too would take one copy off twice.
 
         IT TOUCHES NEITHER `live` NOR `live_as_of`, AND THAT IS THE ENTRY (D115). `live` is the
@@ -1595,12 +1628,12 @@ class Listing:
         times = self._sale_times()
         if not undone:
             sold_at = at or now()
-            if _reading_holds(self.live_as_of, sold_at):
+            if reading_holds(self.last_read, sold_at):
                 return self.sold_here
             times.append(sold_at)
         elif at in times:
             times.remove(at)
-        elif _reading_holds(self.live_as_of, at):
+        elif reading_holds(self.last_read, at):
             return self.sold_here
         elif times:
             # NO SALE OF THIS TIME IS ON RECORD (a row stored before the times were): the newest goes.
@@ -1699,6 +1732,137 @@ class Listing:
             self.staged_at = self.at
         return value
 
+    def push(self, copies: int, send: Optional[str] = None, live: Optional[int] = None) -> int:
+        """`copies` more go out in a file for TCGplayer, under the send claim `send` where one holds
+        them. `live` is the live figure the send was sized on, and None takes the stored reading. The
+        one writer of `pushed_at`: an undo that puts a claim back uses `bump`, which leaves the
+        stamps as they were.
+
+        ONLY A SEND THAT STARTS A CLAIM STAMPS IT. An order placed between two sends can have
+        bought a copy of the first, so a claim that already holds copies keeps its stamp, or its
+        lack of one, and the send is added to `later_sends`. Its live figure takes the held copies with
+        it: the claim still counts them, and an Unhold lowers the figure by them."""
+        starts = self.held == 0
+        value = self.bump(PUSHED, copies)
+        reading: List[Any] = [self.live, self.live_observed_at] if live is None else [max(0, int(live)), None]
+        if copies > 0 and starts:
+            self.pushed_at, self.first_reading, self.later_sends = self.at, reading, []
+        elif copies > 0:
+            seen, read = reading
+            self.later_sends = [*self.later_sends, [self.at, int(copies), send, seen + int(self.held_copies), read]]
+        return value
+
+    def land(self, copies: int) -> int:
+        """`copies` staged ones now read as live. They leave the claim, and the first reading takes
+        them, so what the claim and that reading hold together does not move."""
+        before = int(self.staged)
+        value = self.bump(STAGED, -copies)
+        if self.first_reading is not None:
+            self.first_reading = [self.first_reading[0] + before - value, self.first_reading[1]]
+        return value
+
+    def unpush(self, copies: int, send: Optional[str]) -> int:
+        """`copies` come back off `pushed`. A later send that is taken back gives up its own copies in
+        `later_sends`.
+
+        With no send, the copies left TCGplayer by no sale (a take-off). They are copies it holds
+        now, so they come off the newest sends (`_give_up_newest`): an older send's copy can have
+        sold already, and taking these off it would free nothing. A later send whose own copies left
+        that way, or by an Unhold, takes back the newest others instead."""
+        before = int(self.pushed)
+        value = self.bump(PUSHED, -copies)
+        if not send:
+            self._give_up_newest(before - value)
+        else:
+            left, kept, later = int(copies), [], False
+            for at, added, sent, *reading in self.later_sends:
+                gone = min(left, added) if sent == send else 0
+                left -= gone
+                later = later or sent == send
+                if sent != send or added > gone:
+                    kept.append([at, added - gone, sent, *reading])
+            self.later_sends = kept
+            if later:
+                self._give_up_newest(left)
+        return value
+
+    def _give_up_newest(self, copies: int, before: Optional[str] = None) -> None:
+        """Take `copies` off what the later sends added, newest first, and the rest off the first. A
+        send pressed after the one that gives a copy up recorded it as live, so its figure falls too.
+        With `before`, a send pressed after that time gives none up."""
+        left, rows = int(copies), []  # `rows` is newest first
+        for at, added, send, live, read in reversed(self.later_sends):
+            gone = 0 if before and newer_stamp(at, before) is True else max(0, min(left, added))
+            left -= gone
+            for newer in rows:
+                newer[3] -= gone
+            rows.append([at, added - gone, send, live, read])
+        self.later_sends = rows[::-1]
+        self._move_live_seen(-left)
+
+    def hold(self, copies: int) -> None:
+        """`copies` of this card are held as removed by hand (R-S4). `pushed` counts a held copy, so
+        a newly held one that only the first reading counted moves into `pushed`: a Take Back of the
+        copies sent then leaves it counted. What the claim and that reading hold together does not
+        move. With no claim left to hold them (a take-off emptied it), they start one beside what
+        is live."""
+        newly = max(0, int(copies) - int(self.held_copies))
+        released = max(0, int(self.held_copies) - int(copies))
+        if released:
+            # A SEND PRESSED WHILE THEY WERE HELD COUNTED THEM IN ITS LIVE FIGURE (`push`). No
+            # longer held, they leave that figure, so it does not put back a copy that left.
+            self.later_sends = [
+                [at, added, send, live - released if newer_stamp(at, self.held_since) is True else live, read]
+                for at, added, send, live, read in self.later_sends
+            ]
+        if newly and not self.held_copies:
+            self.held_since = now()
+        if newly and self.held == 0:
+            self.bump(PUSHED, newly)
+            self.pushed_at, self.first_reading, self.later_sends = self.at, [self.live, self.live_observed_at], []
+        elif newly and self.first_reading is not None:
+            moved = max(0, min(newly, int(self.first_reading[0])))
+            self.bump(PUSHED, moved)
+            self.first_reading = [self.first_reading[0] - moved, self.first_reading[1]]
+        self.held_copies = int(copies)
+
+    def unhold(self) -> int:
+        """The held copies leave the claim (R-S4). A send pressed while they were held added none of
+        them, so they come off what the claim held before it. Returns how many left `pushed`."""
+        before = int(self.pushed)
+        value = self.bump(PUSHED, -int(self.held_copies))
+        self._give_up_newest(before - value, self.held_since)
+        self.held_copies = 0
+        return before - value
+
+    def rehold(self, copies: int) -> None:
+        """The way back from an Unhold: `copies` return to `pushed`, on the newest send, and are held."""
+        self.bump(PUSHED, copies)
+        if self.later_sends:
+            at, added, sent, *reading = self.later_sends[-1]
+            self.later_sends = [*self.later_sends[:-1], [at, added + int(copies), sent, *reading]]
+        self.held_copies = int(self.held_copies) + int(copies)
+
+    def put_back(self, stage: str, copies: int) -> int:
+        """`copies` return to the claim: a release undone."""
+        value = self.bump(stage, copies)
+        self._move_live_seen(copies)
+        return value
+
+    def _move_live_seen(self, copies: int) -> None:
+        """Each live figure a later send recorded showed copies of the claim, so it moves with those
+        that leave or return by no sale. Never clamped, so a put-back is exact: a figure under 0
+        floors nothing."""
+        self.later_sends = [
+            [at, added, send, live + copies, read] for at, added, send, live, read in self.later_sends
+        ]
+
+    @property
+    def claim_since(self) -> Optional[str]:
+        """The earliest time an order can have bought a copy of the claim: `pushed_at`, or for a
+        claim with no stamp the first time the SKU was seen live. None is no such time."""
+        return self.pushed_at or self.first_seen_live
+
     def release(self, budget: int) -> Dict[str, int]:
         """Give up at most `budget` copies that are sent or staged. Returns what went.
 
@@ -1747,6 +1911,7 @@ class Listing:
             setattr(self, stage, count - take)
             gave[stage] = take
             remaining -= take
+        self._move_live_seen(-(gave.get(PUSHED, 0) + gave.get(STAGED, 0)))
         if int(self.staged or 0) <= 0:
             self.staged_at = None
         if gave:

@@ -719,7 +719,8 @@ lowest first, then the default order.
 - **Order.** A sort orders within each group. Rows that need the owner stay on top (D277). A row
   with no value for the column goes last in both directions.
 - **Left-box rows sit lower (7b-29).** A row whose copies have all left the box
-  (`on_hand` 0) sorts below the rows with a copy on hand. That applies in the default order, inside each group. The Live tab's `on_hand`
+  (`on_hand` 0) sorts below the rows with a copy on hand. That applies in the default order, inside each group,
+  by the count at the load: a later re-read moves no row (D181). The Live tab's `on_hand`
   is `Inventory.copies_on_hand`'s count. A header sort ignores this.
 - **One column at a time.** The sort lives in the URL and survives a reload (D285, filter sort and
   search live in the URL).

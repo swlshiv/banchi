@@ -24,6 +24,7 @@ from harness.tests.t7.common import (
     seam_run,
 )
 from harness.tests.t7.send_markdown import (
+    _ORDERED_BEFORE,
     _after_call,
     _age_checks,
     _age_receipt,
@@ -40,6 +41,7 @@ from harness.tests.t7.send_markdown import (
     _patched,
     _press_and_age,
     _pushed,
+    _pushed_at,
     send_portal,
     synced_home,
 )
@@ -94,6 +96,27 @@ def check_send_snapshot_open_order(checks: Checks) -> None:
             ("checked", 0),
             "AN OPEN ORDER HAS TAKEN THE COPY: it is sold, so nothing is missing and nothing "
             "goes back",
+        )
+    with _case(checks, "open order before the send, its card pulled after it"), send_portal() as portal, synced_home():
+        _open_order(ARTICUNO_SKU, 1, "O-BEFORE-SEND", _ORDERED_BEFORE)
+        stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 5)), {ARTICUNO_SKU: 0})
+        send_routes.do_live_check({})
+        checks.equal(
+            (_banner_send(stamp)["copies"], _banner_send(stamp)["takeable"]),
+            (3, 3),
+            "THE ORDER'S COPY WAS LEFT OUT OF THE SEND: all three sent copies can be taken back",
+        )
+        with Store().write() as snapshot:  # a pull is recorded against the card's capture id
+            snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-1"
+        capture_server.do_order_pull(
+            {
+                "source": "TCGplayer", "number": "O-BEFORE-SEND", "sku": ARTICUNO_SKU,
+                "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
+            }
+        )
+        checks.equal(
+            _banner_send(stamp)["takeable"], 3,
+            "A PULL FOR AN ORDER PLACED BEFORE THE SEND is no sale since it: the figure stands",
         )
     # TWO OF FIVE ARE ON AN OPEN ORDER, so Take Back returns fewer copies than the send carried.
     with _case(checks, "a partly returned send says how many came back"), send_portal() as portal, synced_home():
@@ -267,7 +290,7 @@ def check_send_snapshot_shared_sku(checks: Checks) -> None:
             checks, portal, [(3, 1, "Articuno", "161", None), (3, 2, "Articuno", "161", None)], {ARTICUNO_SKU: 0}
         )
         send_routes.do_live_check({})
-        _open_order(ARTICUNO_SKU, 1, "O-WAITING", _from_press(first, 1), "Shipped - In Transit")
+        _open_order(ARTICUNO_SKU, 1, "O-WAITING", _pushed_at(), "Shipped - In Transit")
 
         def named() -> tuple:
             sends = send_routes.do_sends()["sends"]

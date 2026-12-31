@@ -183,6 +183,7 @@ from store import Store, files, master, queues  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
+from store import orders as order_store  # noqa: E402
 from store.numbers import box_title  # noqa: E402
 from store import readings as store_readings  # noqa: E402
 from store.rows import Rows  # noqa: E402
@@ -1542,8 +1543,9 @@ def _list_here(game: str) -> bool:
 
 def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> list:
     """The rows of ONE band count, for its sheet (`docs/specs/identify-engine-pick.md`, 10.2): one `cards` select per 500 keys,
-    one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). The box name and
-    the slot only: no layout walk. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
+    one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). A row says its
+    place as Inventory does, by box name, section and card number (`cli/resolve.py` `box_views`, over the boxes of these rows only);
+    both numbers are None where none can be said. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
     serve, and None for a mark made before reasons were kept. A set-aside card carries the cause kept
     for it ("" where none was), whether it has a product, and its name where it has one. A not-filed card names its game, and
     says whether today's list of that game is here."""
@@ -1580,9 +1582,18 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
         if boxes else {}
     )
     lists = {game: _list_here(game) for *_, game in found.values()} if detail == "unadopted" else {}
+    # The box walk reads over the poll's own read-only connection, so the sheet's read opens no second store.
+    shelf = master.Inventory(
+        cards=Rows(master.Inventory.CARDS, source=store_db.source(conn, master.Inventory.CARDS.name), track=False),
+        boxes=Rows(master.Inventory.BOXES, source=store_db.source(conn, master.Inventory.BOXES.name), track=False),
+    )
+    views = run_resolve.box_views(shelf, boxes=boxes)
     rows = []
     for key, (box, idx, cid, hint, claim, game) in sorted(found.items(), key=lambda kv: (kv[1][0], kv[1][1])):
+        # A pooled card has no section or card number (D24). A card that has left keeps its section only.
+        at = views[box].at(box, idx) if box in views and join.is_located(game) else None
         row = {"key": key, "box": box, "box_name": names.get(box) or f"Box {box}", "index": idx, "cid": cid, "set_hint": hint,
+               "section": None if at is None else at.section, "card": None if at is None else at.card,
                "rarity_claim": json.loads(claim) if isinstance(claim, str) else None}
         if detail == "paid":
             if games_of.get(key) not in matchconst.SERVED_GAMES:
@@ -2657,7 +2668,7 @@ def _spawn(send: Send, captures) -> dict:
         raise PipelineRefusal(
             HTTPStatus.INTERNAL_SERVER_ERROR,
             "spawn_failed",
-            f"Could not start the identify run for {send.selection.sentence()} because {files.plain_cause(exc)}. Try again, and if it repeats, restart the app on the Mac.",
+            f"Could not start the identify run for {send.selection.sentence(_naming_inventory(send.selection))} because {files.plain_cause(exc)}. Try again, and if it repeats, restart the app on the Mac.",
         ) from None
     # WRITTEN ONCE THE CHILD IS HELD: an app run with no child and no batch reads as failed.
     run.set(started_by="app")
@@ -4193,6 +4204,8 @@ class UnsentLedger(NamedTuple):
     live_out: Dict[str, int]
     # sku -> copies still in a box store-wide (`Inventory.copies_on_hand`'s test), on screen or not.
     on_hand: Dict[str, int]
+    # sku -> what orders have bought of it (`cli/resolve.py:bought_copies`), as of `held_out`'s reading.
+    bought: Dict[str, "order_store.Bought"]
     # sku -> the joined runs' own copies a send holds back because their read disputes the listing
     # (`join.read_holds_back`). Every held copy of the SKU is out of `matched` and `stamped`, so never counted as ready.
     disputed: Dict[str, Set[str]]
@@ -4201,6 +4214,10 @@ class UnsentLedger(NamedTuple):
     # leaves in Review (`cli/resolve.py` `send_leaves`). Neither is in the SKU's pool under that table place.
     left: Dict[str, Set[str]]
     no_listing: Dict[str, Dict[str, str]]
+
+    def bought_count(self, sku: str) -> int:
+        answer = self.bought.get(sku)
+        return 0 if answer is None else answer.copies
 
     def own(self, sku: str, runs: Iterable[str]) -> List[str]:
         """These runs' own copies of one SKU that are still on hand, as keys in box order."""
@@ -4211,13 +4228,26 @@ class UnsentLedger(NamedTuple):
 
     def unsent(self, sku: str, runs: Iterable[str]) -> int:
         """The copies a press over these runs would add: their own copies, never more than the
-        copies on hand less `copies_out`. The pool is the copies carrying the SKU plus these
-        runs' own, which is what the press sees."""
+        copies on hand less `copies_out` and the copies orders have bought. The pool is the copies
+        carrying the SKU plus these runs' own, which is what the press sees."""
         mine = set(self.own(sku, runs))
         if not mine:
             return 0
         pool = self.stamped.get(sku, set()) | mine
-        return min(len(mine), sendguard.unsent(self.held_out.get(sku, 0), pool))
+        return min(len(mine), sendguard.unsent(self.held_out.get(sku, 0), pool, self.bought_count(sku)))
+
+    def held_for_orders(self, sku: str, runs: Iterable[str]) -> bool:
+        """Whether orders are why these runs can send no copy. Orders bought every copy on hand, or
+        every one that TCGplayer does not hold, in these runs or not; or these runs hold a copy that
+        TCGplayer's figure alone would leave room for."""
+        bought = self.bought_count(sku)
+        if not bought or self.unsent(sku, runs):
+            return False
+        on_hand = self.on_hand.get(sku, 0)
+        if 0 < on_hand <= bought or 0 < on_hand - self.held_out.get(sku, 0) <= bought:
+            return True
+        mine = set(self.own(sku, runs))
+        return bool(mine) and sendguard.unsent(self.held_out.get(sku, 0), self.stamped.get(sku, set()) | mine) > 0
 
 
 def _run_live_by_sku(
@@ -4347,6 +4377,7 @@ def _places_moved(inventory: master.Inventory, places: Iterable[str]) -> Dict[st
 def _unsent_ledger(
     inventory: master.Inventory,
     tables: Sequence[Tuple["run_files.Run", dict]],
+    order_ledger: "order_store.Ledger",
     down: Set[str],
     closed: Callable[[str], bool],
     leaves: Callable[[master.Card], Optional[str]],
@@ -4498,7 +4529,10 @@ def _unsent_ledger(
                 positions[sku][row.key] = None
                 per_run[row.run].setdefault(sku, set()).add(row.key)
 
-    held_out, live_out = run_resolve._copies_out(inventory, readings, by_sku=by_sku)
+    bought = run_resolve.bought_copies(
+        inventory, order_ledger, run_resolve.read_times(inventory, readings), skus=positions, by_sku=by_sku
+    )
+    held_out, live_out = run_resolve._copies_out(inventory, readings, by_sku=by_sku, bought=bought)
     # What the store says about each table key: its card's SKU and state. `carried` already holds
     # every SKU-bearing card, so the per-key `cards.get` is kept only for one it cannot describe
     # (no SKU, or no such card). A key with no card is left out.
@@ -4581,11 +4615,27 @@ def _unsent_ledger(
             disputed[sku] = held & drawn
     ledger = UnsentLedger(
         stamped=stamped, matched=matched, by_run={}, held_out=held_out, live_out=live_out,
-        on_hand=on_hand, disputed=disputed, left=left, no_listing=no_listing,
+        on_hand=on_hand, bought=bought, disputed=disputed, left=left, no_listing=no_listing,
     )
     for name, mine in matched.items():
         ledger.by_run[name] = sum(ledger.unsent(sku, [name]) for sku in mine)
     return ledger
+
+
+def _bought_for_row(
+    answer: Optional["order_store.Bought"], on_hand: int, name: Optional[str]
+) -> Tuple[int, List[dict]]:
+    """A worklist row's `bought` count and the orders that hold those copies, oldest first, never
+    more than are on hand. The order rows are the send card's `sold_unpulled_orders` shape."""
+    left = on_hand
+    holders: List[dict] = []
+    for order, copies in () if answer is None else answer.orders:
+        take = min(copies, left)
+        if take <= 0:
+            break
+        left -= take
+        holders.append({"key": order.key, "buyer": order.buyer, "names": [name], "copies": take})
+    return on_hand - left, holders
 
 
 class _Known(NamedTuple):
@@ -5176,7 +5226,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     ledger: Optional[UnsentLedger] = None
     if snapshot is not None and tables:
         ledger = _unsent_ledger(
-            snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader(),
+            snapshot.inventory, tables, snapshot.ledger, snapshot.stood_down(), snapshot.review.closed_reader(),
             run_resolve.send_leaves(snapshot),
         )
         for row in roster:
@@ -5321,7 +5371,8 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             sku
             for name in loaded_names
             for sku in ledger.matched.get(name, {})
-            if sku not in merged and ledger.unsent(sku, loaded_names)
+            if sku not in merged
+            and (ledger.unsent(sku, loaded_names) or ledger.held_for_orders(sku, loaded_names))
         }
         policy = book.policy_for()
         for sku, (export_row, game) in _catalog_rows(tables, orphans).items():
@@ -5463,7 +5514,10 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             covered = ledger.held_out.get(sku, 0) >= ledger.on_hand.get(sku, 0)
             hold = _read_hold(disputed_keys, snapshot, covered) if disputed_keys and snapshot is not None else None
             row["held_to_queue"] = hold is not None and hold.to_queue
-            nothing: Optional[str] = "every copy is already at TCGplayer or has left the box"
+            nothing: Optional[str] = (
+                sendguard.ALL_BOUGHT if ledger.held_for_orders(sku, loaded_names)
+                else "Every copy is already at TCGplayer or has left the box"
+            )
             unlisted_said = [
                 _no_listing_said(why, why_here[why])
                 for why in (WAITS_FOR_JOIN, WAITS_FOR_ANSWER, NO_CARD_LIST)
@@ -5483,6 +5537,9 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             # thing the count is 0. A row under no heading draws its whole line and keeps its count.
             more_than_heading = bool(unlisted_said) and row["nothing_to_add"] is not None
             row["held_for_read_copies"] = 0 if hold is None or covered or more_than_heading else len(disputed_keys)
+            row["bought"], row["bought_orders"] = _bought_for_row(
+                ledger.bought.get(sku), row["on_hand"], row.get("name")
+            )
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {
@@ -10343,7 +10400,7 @@ def do_price_facts(sku: str) -> dict:
         tables.append((run_files.open_run(directory), table))
     if tables:
         ledger = _unsent_ledger(
-            snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader(),
+            snapshot.inventory, tables, snapshot.ledger, snapshot.stood_down(), snapshot.review.closed_reader(),
             run_resolve.send_leaves(snapshot),
         )
     at = None if reading is None else int(reading.at)
