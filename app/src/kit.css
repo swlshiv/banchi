@@ -935,7 +935,7 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
 
 /* ---- switch (a checkbox with role="switch") --------------------------------- */
 /* Off, its edge and knob are the field edge, so it reads as clearly as a field beside it in every theme. */
-.bn-switch {
+.bn-switch-input {
   appearance: none;
   flex: none;
   position: relative;
@@ -947,7 +947,7 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   cursor: pointer;
   transition: background-color var(--bn-t-fast) var(--bn-ease), border-color var(--bn-t-fast) var(--bn-ease);
 }
-.bn-switch::before {
+.bn-switch-input::before {
   content: '';
   position: absolute;
   top: 1px;
@@ -958,14 +958,14 @@ button[data-bn-ruled-out]:disabled > :last-child { text-decoration: line-through
   background: var(--bn-field-edge);
   transition: transform var(--bn-t) var(--bn-ease-spring), background-color var(--bn-t-fast) var(--bn-ease);
 }
-.bn-switch:checked { background: var(--bn-accent); border-color: var(--bn-accent); }
-.bn-switch:checked::before { background: var(--bn-surface); box-shadow: var(--bn-shadow-1); transform: translateX(16px); }
+.bn-switch-input:checked { background: var(--bn-accent); border-color: var(--bn-accent); }
+.bn-switch-input:checked::before { background: var(--bn-surface); box-shadow: var(--bn-shadow-1); transform: translateX(16px); }
 /* The switch keeps its proportions and the thumb target grows around it, past 40px. */
-.bn-switch::after { content: ''; position: absolute; inset: calc(var(--bn-3) * -1) calc(var(--bn-1) * -1); }
+.bn-switch-input::after { content: ''; position: absolute; inset: calc(var(--bn-3) * -1) calc(var(--bn-1) * -1); }
 @media (max-width: 639px), (hover: none) and (pointer: coarse) {
-  .bn-switch { width: 44px; height: 26px; }
-  .bn-switch::before { width: 22px; height: 22px; }
-  .bn-switch:checked::before { transform: translateX(18px); }
+  .bn-switch-input { width: 44px; height: 26px; }
+  .bn-switch-input::before { width: 22px; height: 22px; }
+  .bn-switch-input:checked::before { transform: translateX(18px); }
 }
 
 /* A row of a list that opens nothing now: faded. A row that waits on a pick is not faded, so its words stay readable. */

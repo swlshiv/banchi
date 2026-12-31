@@ -367,7 +367,7 @@ export function CardPicker({
   )
 }
 
-/** An on/off switch: a checkbox with the switch role, painted by `.bn-switch` (kit.css). */
+/** An on/off switch: a checkbox with the switch role, painted by `.bn-switch-input` (kit.css). */
 export function Switch({
   checked,
   onChange,
@@ -380,7 +380,7 @@ export function Switch({
   return (
     <input
       {...rest}
-      className={['bn-switch', className].filter(Boolean).join(' ')}
+      className={['bn-switch-input', className].filter(Boolean).join(' ')}
       type="checkbox"
       role="switch"
       aria-checked={checked}
