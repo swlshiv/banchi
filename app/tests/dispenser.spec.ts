@@ -941,26 +941,44 @@ test('the saved dispenser log says for each push how far the picture moved and w
   expect.soft((landed ?? 0) > (shaken ?? 0) && (shaken ?? 0) > (still ?? 0), `movement: landed ${landed}, shake ${shaken}, none ${still}`).toBe(true)
 })
 
-/* ARMING WITH A CARD ON THE STAND makes that card the empty picture, so the screen says in the open to take a card
- * off, when a Start finds one there. */
-for (const stand of ['empty', 'a card'] as const) {
-  test(`Start with ${stand} on the stand ${stand === 'empty' ? 'does not ask' : 'asks'} to take the card off`, async ({ page }) => {
+/* A STAND THAT DIFFERS FROM THE ARMED BASELINE is said in the open at a Start. The baseline may itself hold a card,
+ * so the words claim none, and the line's own Re-baseline clears it. */
+const STANDS = {
+  empty: 'Start with empty on the stand does not ask to clear it',
+  laid: 'Start with a card on the stand asks to clear it',
+  taken: 'armed with a card on the stand, Start after it is taken off claims no card, and its Re-baseline clears the line',
+} as const
+for (const [stand, title] of Object.entries(STANDS)) {
+  test(title, async ({ page }) => {
     await ready(page, true, false, [[]])
     const wire = await slowCapture(page, 0)
     const start = control(page, 'Start dispenser')
     await expect(start).toBeEnabled({ timeout: 5_000 })
     await expect(hudCount(page, 'empty'), 'armed on the empty stand').toHaveText('empty 1')
-    if (stand === 'a card') {
+    if (stand !== 'empty') {
       await crossLens(page, CARD)
       await expect.poll(wire.posts, { message: 'the card laid by hand was not photographed' }).toBe(1)
     }
-    await start.click()
-    const asked = page.getByText(/take the card off the stand/i)
-    if (stand === 'a card') await expect(asked.first(), 'nothing says to take the card off').toBeVisible({ timeout: 5_000 })
-    else {
-      await expect(page.locator('.capture-dealer-said')).toHaveText(/^Dealing/)
-      await expect(asked).toHaveCount(0)
+    if (stand === 'taken') {
+      // the card lies there while the baseline is taken, as when motion is armed on it, and is then taken off
+      await page.locator('.capture-tuning > summary').click()
+      await page.locator('details.capture-tuning').getByRole('button', { name: /Re-baseline/ }).click()
+      await expect(hudCount(page, 'empty'), 'the card was not taken as the baseline').toHaveText('empty 2')
+      await crossLens(page)
+      await expect.poll(wire.posts, { message: 'the card was not taken off the stand' }).toBe(2)
     }
+    await start.click()
+    const warn = page.locator('.capture-stage-warn[role="alert"]').filter({ hasText: /the stand/i })
+    if (stand === 'empty') {
+      await expect(page.locator('.capture-dealer-said')).toHaveText(/^Dealing/)
+      await expect(warn).toHaveCount(0)
+      return
+    }
+    await expect(warn, 'nothing says the stand has changed').toBeVisible({ timeout: 5_000 })
+    await expect(warn).toContainText('Clear the stand, then press Re-baseline.')
+    await expect(warn, 'the line claims a card the stand may not hold').not.toContainText(/card/i)
+    await warn.getByRole('button', { name: 'Re-baseline' }).click()
+    await expect(warn, 'the line stayed after its own Re-baseline').toHaveCount(0)
   })
 }
 
