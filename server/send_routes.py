@@ -5297,7 +5297,8 @@ def _master_take_off(
     if size <= 0:
         if leaving is not None:
             entry = inventory.listings.get(sku)
-            if entry is not None and entry.live > on_hand:
+            # The correction's own test: a stay below zero asks no more of `live` than zero does.
+            if entry is not None and entry.live > max(on_hand, 0):
                 raise _uncounted(sku)
             return {"take_off": _room_take(TAKE_MATCHES, sku)}
         _, card = _master_card(box, index)
