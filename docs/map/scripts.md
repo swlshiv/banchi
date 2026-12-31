@@ -99,7 +99,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D16`, `D24`
 - `scripts/githooks/post-checkout` — Sets up a worktree that `git worktree add` just made, by calling `scripts/worktree-guard.sh`; it runs only when the previous HEAD is all zeros, and fails open.
   - Decisions: `D18`
-- `scripts/githooks/pre-commit` — The commit gate: fixtures read-only, every staged image decoded for a QR, no printed code-card layout, no symlink that leaves the repository, then the docs audit, whose exit code it maps.
+- `scripts/githooks/pre-commit` — The commit gate: fixtures read-only, every staged image decoded for a QR, no printed code-card layout, no symlink that leaves the repository, then the docs audit, whose exit code it maps. It also compares its armed copy against main and refuses when the copy is behind main and this tree matches main. Its bypass is `BANCHI_HOOKS=off`.
   - Debts: `002-the-maps-reach`, `008-recorded-and-correctly-unfixed`
   - Decisions: `D11`, `D14`, `D16`, `D18`, `D24`, `D47`, `D58`, `D70`, `D92`, `D303`, `D312`, `D141`, `D171`, `D178`, `D182`, `D304`
 - `scripts/githooks/pre-push` — Refuses any push whose remote ref is main, and runs `scripts/revert-audit.py branch` on a branch push so a stale copy of a file main has moved on is refused.

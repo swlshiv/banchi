@@ -1,16 +1,9 @@
 - capture-and-sale-slips: plan for catching or undoing forgotten steps and mis-presses in capture and mark sold. The picks below are not built. Read from code at `0463ec7de`. Nothing was run.
 
-## Already planned, and what it needs
-
-- Ask for a new section after more than 10 cards and a pause. It calls `doSection`. The line has its own reserved place (D313, nothing moves unless moved).
-
 ## Ideas, by harm over effort
 
 Each test fails on the code above.
 
-2. **Leaving the pull walk loses work with no warning.** On `#/fulfillment`, "Pull" writes nothing. A reload keeps the pulled card, but closing the tab drops it with no warning, and it stays on hand and listed. Fix: call `app/src/useLeaveWarning.ts` there. Departs from: nothing. Test: leave with a pulled card, expect the confirm.
-3. **Inventory offers no press that fills an order.** Its Wanted mark names who waits, but Mark Sold is a plain sale, so the order still owes the card. Fix, Inventory: add a "Send for order" press beside Mark Sold that calls `pullCopy`. Mark Sold stays a plain sale (D113, a line closes three ways; D212, every copy is fungible). Departs from: one sale press. Test: stub `/orders` with one owed SKU, expect the press.
-13. **An order canceled after the pull has no put-back list.** The card stays marked sold and in the person's hand or box. Fix, Orders: a "Put back" row on a canceled order with pulls, over `undoPull`. Test: cancel a pulled order, expect the row.
 14. **One Recent tile press deletes many cards.** The count on the tile is the designed guard (D10, `docs/DESIGN.md`). Fix without a dialog: the receipt from `undoNote` says which cards to shoot again. Departs from: "Undone" only. Test: undo three, expect the three named.
 15. **The box and claims carry into the next sitting.** Fix, Capture: reuse `restoreNote` and open the box field once at a new sitting. Departs from D142 (the setup outlives the browser), which restores silently. Test: an old sitting's setup, expect the note.
 
@@ -20,9 +13,3 @@ Each test fails on the code above.
 - Orders walk keys sell at once, and only the newest sale keeps Undo in its row.
 - On Inventory, Undo replaces Mark Sold in place, so a double tap reverses the sale (D57 names this).
 - Two devices into one box interleave positions with no warning. Not run.
-
-## Open picks
-
-- Idea 3: a second press, not counting every sale toward an order.
-
-The pause before the new-section line is 10 seconds, the owner's ruling. It applies after more than 10 cards in one section.

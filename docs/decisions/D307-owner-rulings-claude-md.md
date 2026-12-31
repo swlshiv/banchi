@@ -1,6 +1,6 @@
 # D307 — Owner rulings CLAUDE.md points to
 
-**Why this entry exists.** The owner asked for CLAUDE.md to be rewritten in place and cut to rules.
+**CLAUDE.md points here for the rulings it does not state.**
 A ruling's home is a decision entry. CLAUDE.md points at it. These rulings had no entry, so this one holds
 them. Each is the owner's, and each is settled until the owner reopens it.
 

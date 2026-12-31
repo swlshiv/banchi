@@ -1,0 +1,1 @@
+- gists-lead-with-who-ruled: These decision entries still open with who ruled, not the ruling: D035, D095, D134, D140, D196, D197, D212, D218, D220, D221, D240, D243, D259, D262, D264, D266, D279. A scan of each entry's first line, not a full read. More may open the same way.

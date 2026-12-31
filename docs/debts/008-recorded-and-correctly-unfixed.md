@@ -2,15 +2,13 @@
 
 **What.** Each item below is a known gap that a green run does not show, and no work is proposed on any of them.
 
-- **Supervisor drain window.** A request accepted but not yet inside `_dispatch` is uncounted by the drain (D138, `scripts/serve.py`). The window is microseconds. Closing it means reimplementing `handle_one_request`.
+- **Supervisor drain window.** A request accepted but not yet inside `_dispatch` is uncounted by the drain (D138, `scripts/serve.py`). The window covers the body read and the wait for a slot (up to 30 s). No handler has run in it, so nothing is half written. Closing it means reimplementing `handle_one_request`.
 - **No rollback after a bad restart.** `scripts/serve.py` refuses to restart into a file that does not `compile()`. An `ImportError` or module-scope `NameError` still kills the new child with the last-good process already gone. Containment is the fast-failure cap: after five quick deaths it stops respawning. A rollback needs the socket-passing design D138 rejects for v1.
 - **The swap gap.** Between the old child exiting and the new one binding, a request gets `ECONNREFUSED`. `app/src/server.ts` has no retry, so it surfaces as `unreachable`. Tens of milliseconds.
-- **The supervisor's build exit code on a type error is asserted by nothing.** `scripts/serve-selftest.py` `check_real_build` runs the real `vite build`, and no arm gives it a type error.
 - **A starved rig is not a slow one.** At 40 workers on 12 busy cores a context can fail to render and a press can drop, and no wait answers that. `make design-check` runs 7 workers and does not reach it.
 - **The `fixtures/` guard is one tool wide at write time.** `.claude/settings.json` denies `Write` and `Edit` under `fixtures/`, and Bash (`cp`, `sed -i`, a script) goes past it. The commit half holds: `scripts/githooks/pre-commit` refuses any staged change under `fixtures/`. The residue is a red `make harness` before any commit.
-- **`check dispatch` cannot see its own unwiring.** Delete its entry from `ROWS` and every other row stays green. Only `--self-test` catches it.
 - **`design tokens` locks values only for the hexes `docs/DESIGN.md` states.** Some tokens are an alpha of another token, an alias, a duration, an easing curve, a shadow or a height. Each is checked for existence in both directions and for value nowhere. Closing it needs a small CSS color engine that resolves `color-mix()` and `rgba()`.
-- **Two queue reads still see departed cards.** `cli/requeue.py` walks `Queue.open_entries`, so a retired, sold or moved card can be requeued. `Queue.__len__` counts open entries, not owed ones (UN-8, a departed card owes no answer), and has no caller today. Every count a screen or a run line shows goes through `Queue.owed_entries`.
+- **`Queue.__len__` counts departed cards.** It counts open entries, not owed ones (UN-8, a departed card owes no answer), and has no caller today. Every count a screen or a run line shows goes through `Queue.owed_entries`.
 - **A fresh Market skips the Retry-After gap on its first call.** Each press builds a new Market, and the gap is gated on `self.requests`. The next press can call a host that asked it to wait.
 - **A Sales photo ask in flight is not aborted when the board changes.** `server.ts`'s `getSkuPhotosSettled` stops its timer on unmount, but a call already sent finishes, and the next mount's asks wait behind it on the one shared line. The server's `photo_busy` 503 bounds the wait.
 - **The Sales photo retry timer is outside `usePoll`** (D207, all polling goes through usePoll). It is a plain timer with no hidden-tab pause, so a stuck SKU is asked once per 8 s until Sales closes. It was outside `usePoll` before this change too.
@@ -19,10 +17,10 @@
 - **The kit refusal toast shows the server's text as its body.** A Slabs Undo refused with `store_busy` or `store_unavailable` would show a pipeline noun or a file name in the body. Slabs follows the kit. Each screen that calls `refusalToast` with those codes has the same gap.
 
 - **Two screens mark their "Unnamed Box" fallback as a typed value.** `Fulfillment.tsx` and `BoxOps.tsx` put the fallback inside `data-typed`, so the copy-casing sweep never grades it. Slabs marks only the stored name (`Slabs.tsx` `NameText`), which is the pattern to copy.
-- **The Slabs sheet title's typed marker is unasserted.** `slabs.spec.ts` checks the marker on the Card button only. The sweep never opens a sheet, so a marker moved onto the sheet title's whole heading would pass.
+- **No check asserts the Slabs sheet title's typed marker.** `slabs.spec.ts` checks the marker on the Card button only. The sweep never opens a sheet, so a marker moved onto the sheet title's whole heading would pass.
 - **Two Slabs cases have no test.** One is a tip opened by hover and closed with Escape. The other is a refused-Undo toast over an open detail sheet.
 - **PR #906's "settled" count overclaims a card with no market data.** The summary helper in `cli/cmd_identify.py` (`_held_now`) counts a card with no open queue entry as settled, and a card with no market data can be one.
-- **A cap stop is final within one process only.** A hard kill, then a reattach, sends the 2048-token request once more. The cap also starts again on each fresh run.
+- **The cap starts again on each fresh run.** A retry count is saved in the run's manifest and restored on reattach (`cli/cmd_identify.py`).
 - **The hub-correction test cannot tell the raw-floor read apart.** In `harness/tests/t7/engine_pick.py` `check_matcher_hub_correction` the chosen card has r=0.
 - **An export file with a future mtime counts as a fresh export.**
 - **`store/readings.py:Readings.replace_source` can orphan a newer entry's source row.**
