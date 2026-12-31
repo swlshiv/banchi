@@ -822,7 +822,7 @@ def clipboard_without_ticket_refused() -> None:
     # A pair with a ticket beside a name that is no cookie name, or a value that is not printable ASCII.
     for label, part in (("a name with a space", "bad name=1"), ("a value with a control character", "SessB=a\x01b")):
         with fixture() as ctx:
-            code, _message = raised_code(lambda: ctx.tcg_session.parse_header(f"{TICKET}={TICKET_VALUE}; {part}"))
+            code, _message = raised_code(lambda part=part: ctx.tcg_session.parse_header(f"{TICKET}={TICKET_VALUE}; {part}"))
             ok(code == "clipboard_not_cookie", f"{label} is refused as no Cookie header", code)
 
 
