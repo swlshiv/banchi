@@ -2,6 +2,7 @@
 // Governs: D278, D227
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
+import { setViewport } from './phoneSwitch'
 import { marketVertices, priceScale, seedPopulatedPricing } from './routeFixtures'
 
 import type { OrderRow, OrdersPayload, ProductHistoryPayload, ProductHistoryRange, SearchGroup, SearchResult } from '../src/types'
@@ -171,8 +172,9 @@ test.describe('#/product — the per-product view', () => {
 
     // THE LEGEND NAMES BOTH MARKS — the one place this screen states the distinction in
     // words, beside the shapes.
-    await expect(view.getByText('Market bucket (aggregate', { exact: false })).toBeVisible()
-    await expect(view.getByText("Your sale (exact", { exact: false })).toBeVisible()
+    await expect(view.locator('.producthistory-legend'), 'the legend does not name the market line').toContainText(/market/i)
+    await expect(view.locator('.producthistory-legend'), 'the legend does not name your sale').toContainText(/your sale/i)
+    await expect(view.locator('.producthistory-legend'), 'the legend speaks of buckets').not.toContainText(/bucket|aggregate/i)
 
     // THE MARKET LINE IS BROKEN AT THE NULL BUCKET, never interpolated across it: two
     // buckets on either side of the gap, sharing no run, draw as two separate polylines
@@ -510,6 +512,41 @@ test.describe('#/product — the per-product view', () => {
         await expect(section, 'the section says the file holds no sale of this card').not.toContainText(/No sale of this/i)
         await expect(section, 'the sentence is the long one').not.toContainText(/there is no saved market|your sales are not/i)
       }
+    })
+  }
+
+  for (const width of [1440, 820]) {
+    test(`the history of one card says its name once, in plain words, with one caveat and no green date, at ${width}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      /* The two long ranges, so a sentence under each chart would stand twice. */
+      await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) => {
+        const payload = historyPayload()
+        const month = payload.ranges[0]!
+        return json(route, { ...payload, ranges: [{ ...month, range: 'quarter', width_days: 3 }, { ...month, range: 'semiannual', width_days: 7 }] })
+      })
+      await page.route(/\/pipeline\/price-facts/, (route) =>
+        json(route, {
+          sku: SKU, name: 'Vilemaw', at: null, through: '2026-12-22', prices: null, shelf: null, sales_read: true,
+          days: [['2026-11-29', 29, 29, '0.27', '0.10', '0.49']],
+          facts: { sold_30d: 29, sales_30d: 20, best_day: ['2026-11-29', 29] },
+        }),
+      )
+      await page.goto(`/${hash('gallery')}`)
+      await expect(page.locator('.bn-page').first()).toBeVisible()
+      await openSheetFor(page, SKU)
+      const sheet = page.locator('[role="dialog"]')
+      await expect(sheet.locator('.producthistory-range'), 'scope: both long ranges are drawn').toHaveCount(2)
+      await expect(sheet.locator('.producthistory-realized'), 'scope: the sales comparison has answered').toContainText('What You Got')
+
+      await expect.soft(sheet.getByText('Vilemaw', { exact: true }), 'the card’s name stands more than once').toHaveCount(1)
+      await expect.soft(sheet, 'a range is named by its machine word').not.toContainText(/quarter|semiannual/)
+      await expect.soft(sheet, 'the screen speaks of buckets as aggregates').not.toContainText(/market bucket|aggregate/i)
+      expect.soft(await sheet.locator('.producthistory-range p').count(), 'sentences repeated under the charts').toBeLessThanOrEqual(1)
+      await expect.soft(sheet, 'the best day is not "29 sold Nov 29"').toContainText('29 sold Nov 29')
+      await expect.soft(sheet, 'it tells him how to start the app').not.toContainText(/start banchi|orderwand/i)
+      const paint = (text: RegExp) =>
+        sheet.locator('.producthistory-product-meta .bn-pill').filter({ hasText: text }).evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor])
+      expect.soft(await paint(/saved history/i), 'the saved history’s date is painted as a good state').toEqual(await paint(/Twilight Masquerade/))
     })
   }
 

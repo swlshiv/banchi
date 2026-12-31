@@ -2,7 +2,7 @@
 // Governs: D77, D252
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest } from './shell'
+import { openDetails, sealEveryTest } from './shell'
 
 /* THE LISTING-CORRECTION CONTROL — D252, asserted where nothing else can
  * reach it. `app/src/CardHero.tsx:ListingCorrection` is the one control the owner's ruling
@@ -207,6 +207,7 @@ async function open(page: Page, card: Record<string, unknown> = CARD, more: () =
   await page.goto(VIEW_ROUTE)
   await settleFonts(page)
   await expect(page.locator('.browse-hero-name')).toHaveText('Thievul')
+  await openDetails(page)
 }
 
 sealEveryTest()
