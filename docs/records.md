@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 104e43f41811d69b3584c8993a6645fb25207b26
+Built from commit df32778db8abffad6540c588096f23ae4fc05ac9
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -314,7 +314,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `044-pokemontcg-io-is-deprecated-and-this-repo-does-not-call-it` | `pipeline/stockimages.py` resolves Pokemon stock images from the vendored `vendor/pokemon-tcg-data/` tree (D15): `sets/en.json` for the set id, then `cards/en/<id>.json` for `images.small`. | [`docs/debts/044-pokemontcg-io-is-deprecated-and-this-repo-does-not-call-it.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/044-pokemontcg-io-is-deprecated-and-this-repo-does-not-call-it.md) |
 | `050-git-and-gh-cli-traps` | `git` has traps that sessions hit from this checkout, and each one is listed below. | [`docs/debts/050-git-and-gh-cli-traps.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/050-git-and-gh-cli-traps.md) |
 | `059-unreadable-claim-no-remedy` | A live claim that will not parse blocks every press until a person releases it. | [`docs/debts/059-unreadable-claim-no-remedy.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/059-unreadable-claim-no-remedy.md) |
-| `060-demo-walk-recording` | Orders' landing view hides buyers with nothing on hand to pull, so "Walk N" ticks the pullable set (35 of 70 buyers, 39 orders on the committed mirror). | [`docs/debts/060-demo-walk-recording.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/060-demo-walk-recording.md) |
+| `060-demo-walk-recording` | On Orders, the app holds back at rest a buyer whose open orders are all shipped or completed, and Start Walk ticks only buyers with something on hand to pull. | [`docs/debts/060-demo-walk-recording.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/060-demo-walk-recording.md) |
 | `061-advances-carryover` | Build proposals carried over from earlier work are still open. | [`docs/debts/061-advances-carryover.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/061-advances-carryover.md) |
 | `062-demo-assets-lfs` | `demo-assets/` holds about 290 MB in 5,287 tracked files. | [`docs/debts/062-demo-assets-lfs.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/062-demo-assets-lfs.md) |
 | `063-bench-scan-identify` | When Haiku scores below the floor on T1, nobody knows whether the task is hard or the prompt is weak. | [`docs/debts/063-bench-scan-identify.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/063-bench-scan-identify.md) |
