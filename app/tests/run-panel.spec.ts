@@ -5596,8 +5596,7 @@ for (const press of [
 ]) {
   test(`with the server down, a ${press.name} ${press.what} is said ${press.said === 'once' ? 'once, beside the press' : 'beside the list banner'}`, async ({ page }) => {
     await page.clock.install()
-    /* Short, so the press can be reached only with the top of the list off the screen. */
-    await setViewport(page, { width: 1440, height: 400 })
+    await setViewport(page, { width: 1440, height: 900 })
     await open(page)
     await openRun(page)
     const server = await restartable(page)
@@ -5611,14 +5610,21 @@ for (const press of [
     await page.clock.fastForward(21_000)
     await expect(listBanner, 'the list says the outage').toBeVisible()
 
+    /* Room under the steps, as a long run has, so the press can stand at the top with the head of the list off the screen. */
+    await page.addStyleTag({ content: '.review-runs-sheet .bn-overlay-body > * { margin-bottom: 900px; }' })
     const button = page.getByRole('button', { name: press.name })
-    await button.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await button.evaluate((el) => {
+      ;(el as HTMLElement).style.scrollMarginTop = '24px'
+      el.scrollIntoView({ block: 'start' })
+    })
     await expect(listBanner, 'control: the list banner is scrolled out of view').not.toBeInViewport()
     const rowInList = () =>
       page.locator('.runs-master').evaluate((list) => list.querySelector('.run-row')!.getBoundingClientRect().top - list.getBoundingClientRect().top)
     const rowAt = await rowInList()
 
-    await button.click()
+    /* The pointer alone: a locator's click may scroll the sheet again before it presses. */
+    const at = (await button.boundingBox())!
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
     const inStep = page.locator(press.drawn)
     await expect(inStep, 'the step holds its refusal').toHaveCount(1)
     await expect(inStep, 'the press shows no answer beside it').toBeVisible()
