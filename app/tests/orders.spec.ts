@@ -467,6 +467,13 @@ async function open(
     pricing?: unknown | ((name: string) => unknown)
     /* Land with no query at all: the default view. */
     landing?: boolean
+    /* Land with the "Hide unpullable" toggle on (`?pullable=1`), for a case about what that toggle holds. */
+    hideUnpullable?: boolean
+    /* Land by a link that names the Open view (`?show=open`), which holds no buyer back: for a case about an open
+       buyer whose orders all shipped, which the rest view does not list. */
+    openByLink?: boolean
+    /* `POST /orders/close`'s answer, for a press over more than the default's one order. */
+    close?: unknown
   } = {},
 ): Promise<Wire[]> {
   const wire: Wire[] = []
@@ -693,7 +700,7 @@ async function open(
   for (const [pattern, answer] of [
     [/\/orders\/fill$/, { undone: false, order_key: '', sku: '', moved: 1, recorded: 1, by_hand: 1, outstanding: 0, reason: 'sealed' }],
     [/\/orders\/line-kind$/, { order_key: '', sku: '', kind: 'sealed' }],
-    [/\/orders\/close$/, { undone: false, orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0 }],
+    [/\/orders\/close$/, options.close ?? { undone: false, orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0 }],
   ] as const) {
     await page.route(pattern, async (route) => {
       wire.push({
@@ -768,9 +775,10 @@ async function open(
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [], facet_cells: [] }) })
   })
 
-  /* THE LANDING VIEW HIDES BUYERS WITH NOTHING ON HAND (2026-09-28). Every case but the one about
-     that view opens with it widened, so a fixture's buyer is never hidden by a default it is not about. */
-  await page.goto(options.landing === true ? VIEW_ROUTE : `${VIEW_ROUTE}?pullable=0`)
+  /* `landing` opens the bare route, the rest view. Every other case names "Hide unpullable" off, or on with
+     `hideUnpullable`, so a fixture's buyer is never hidden by a toggle the case is not about. */
+  const toggled = `${VIEW_ROUTE}?pullable=${options.hideUnpullable === true ? '1' : '0'}${options.openByLink === true ? '&show=open' : ''}`
+  await page.goto(options.landing === true ? VIEW_ROUTE : toggled)
   await expect(page.locator(VIEW)).toBeVisible()
   return wire
 }
@@ -1061,11 +1069,18 @@ test('an order the marketplace already shipped is proposed for stand-down, and t
      shipped, and because `resolve_all` walks oldest-first they were holding 31 physical copies
      away from the orders that still needed picking. */
   const shipped = order({ status: 'Shipped - In Transit' })
+  /* A completed word the server does not close by itself arrives open, and is gone all the same. */
+  const completed = order({ key: `TCGplayer:${OTHER_ORDER}`, number: OTHER_ORDER, status: 'Completed - Payment Pending' })
   const wire = await open(page, {
     orders: payloadOf(
-      [shipped],
-      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
+      [shipped, completed],
+      [
+        { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
+        { key: `TCGplayer:${OTHER_ORDER}`, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: `TCGplayer:${OTHER_ORDER}` })] },
+      ],
     ),
+    /* Two orders stood down, as the server counts them: the receipt reads `moved`. */
+    close: { undone: false, orders: 2, moved: 2, lines: 2, reason: 'shipped_elsewhere', still_open: 0 },
   })
   await openStore(page)
 
@@ -1077,14 +1092,20 @@ test('an order the marketplace already shipped is proposed for stand-down, and t
   await expect(prompt).toContainText('Shipped - In Transit')
   /* What sets this press apart from the by-date one below it: it also takes orders of which part is sold, at any date. */
   await expect.soft(prompt, 'the panel says what its press takes').toContainText('takes part-sold orders too, whatever their date')
-  await expect.soft(prompt, 'the panel says what the press will do').toContainText('Ends the hold on its copies.')
-  await expect.soft(prompt, 'a shipped order says when to use it').toContainText('Use this only if the card is still in the box.')
+  await expect(prompt, 'the panel does not name the completed order it should take').toContainText('Completed - Payment Pending')
+  await expect.soft(prompt, 'the panel says what the press will do').toContainText('Ends the hold on their copies.')
+  await expect.soft(prompt, 'a shipped order says when to use it').toContainText('Use this only if the cards are still in the box.')
+  /* One of the two is completed and not shipped, so the heading and the press say both words. */
+  await expect.soft(prompt, 'the heading calls a completed order shipped').toContainText('2 open orders are already shipped or completed')
 
-  await prompt.getByRole('button', { name: /Stand Down/ }).click()
+  await prompt.getByRole('button', { name: 'Stand Down 2 Shipped or Completed Orders' }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
-  await expect.soft(page.locator('.bn-toast-receipt'), 'the receipt says what the press freed').toContainText('Its copies are no longer held for this order.')
+  await expect.soft(page.locator('.bn-toast-receipt'), 'the receipt says what the press freed').toContainText('Their copies are no longer held for these orders.')
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
-    orders: [{ source: 'TCGplayer', number: ORDER_NUMBER }],
+    orders: [
+      { source: 'TCGplayer', number: ORDER_NUMBER },
+      { source: 'TCGplayer', number: OTHER_ORDER },
+    ],
     reason: 'shipped_elsewhere',
   })
 })
@@ -1168,6 +1189,7 @@ test('Check names what to look at, in cards', async ({ page }) => {
   const carol = page.locator('.orders-index-row', { hasText: 'Carol' })
   await carol.click()
   await expect(carol).not.toContainText('missing')
+  await expect(carol, 'a buyer with every owed copy flagged and none on hand does not read Flagged on the row').toContainText('1 Flagged')
   await expect(page.locator('.orders-panel')).toContainText('1 flagged')
 })
 
@@ -2306,6 +2328,7 @@ for (const readFails of [false, true]) {
         [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
       ),
       ...(readFails ? sellable() : {}),
+      openByLink: true,
     })
     await answerWhen(page, wire, /\/orders\/close$/, (body) => body?.undo !== true, SERVER_500_ANSWER)
     if (readFails) await sellOneFirst(page)
@@ -3160,7 +3183,8 @@ test('a pasted order the screen cannot read says whether the store already holds
   expect(ingests(), 'a paste with no readable order sends nothing').toBe(before)
 })
 
-/* A buyer with nothing on hand is hidden at rest. Standing the order down closes it, and the Undo reopens it: it is hidden again. */
+/* A buyer whose one open order shipped is held back at rest. Standing the order down closes it, and the Undo reopens it: the
+   buyer is held back again. */
 test('after Stand Down and its Undo the list counts the buyers it counted before', async ({ page }) => {
   test.slow() // each soft assert waits out its own timeout on a red run
   /* A shipped word the store does not count as finished: the server still answers it open, and the backlog press offers it. */
@@ -3193,7 +3217,7 @@ test('after Stand Down and its Undo the list counts the buyers it counted before
   const count = page.locator(`${VIEW} .bn-filtercount`)
   const buyers = page.locator('.orders-headline .bn-stat').filter({ hasText: 'buyers' }).locator('.bn-stat-value')
   await expect(buyers, 'control: two buyers are open').toHaveText('2')
-  await expect(rows, 'control: the buyer with nothing on hand is hidden').toHaveCount(1)
+  await expect(rows, 'control: the buyer whose order shipped is held back').toHaveCount(1)
   await expect(count).toContainText('1 of 2 buyers')
 
   await openStore(page)
@@ -3204,7 +3228,7 @@ test('after Stand Down and its Undo the list counts the buyers it counted before
   await page.locator('.bn-toast-receipt button.bn-toast-action').click()
   await expect(buyers, 'the reopened ledger is drawn').toHaveText('2')
 
-  await expect(rows, 'the reopened buyer is hidden again').toHaveCount(1)
+  await expect(rows, 'the reopened buyer is held back again').toHaveCount(1)
   await expect(count).toContainText('1 of 2 buyers')
 })
 
@@ -4594,7 +4618,11 @@ test('at 390, the walk rows are on the page, and a tick from the sheet widens th
  * PRESSED, IT NAMES THE UNDO (review finding 4): "Walk one buyer" read as a different
  * control, not this same toggle's own off state — fixed to "Stop walking all". */
 test('"Start Walk" ticks every row, and "Stop" clears them', async ({ page }) => {
-  await open(page, { orders: threeBuyerPayload() })
+  /* Start Walk ticks only buyers with something to pick, so all three have a card on hand. */
+  const inHand = (number: string, buyer: string) =>
+    seededOrder({ number, buyer, status: 'Ready to Ship', placedAt: '2026-08-20T00:00:00+00:00', reason: 'resolved' })
+  const three = [ALICE, inHand('B0002', 'Bob'), inHand('C0003', 'Carol')]
+  await open(page, { orders: payloadOf(three.map((one) => one.row), three.map((one) => one.resolved)) })
   // ux-w2 B17: the walk control is a verb-led button, with its buyer count as a caption.
   const all = page.getByRole('button', { name: /^start walk/i })
   await expect(all).toBeVisible()
@@ -5547,7 +5575,8 @@ for (const { status, closed, title } of [
 ]) {
   test(title, async ({ page }) => {
     const gone = order({ status, open: !closed, terminal: closed })
-    const wire = await open(page, { orders: payloadOf([gone], []) })
+    /* The rest view holds back a buyer whose open orders all shipped, so the open one is reached by a link. */
+    const wire = await open(page, { orders: payloadOf([gone], []), openByLink: !closed })
     if (closed) await showDoneOnly(page)
     await page.locator('.orders-index-row').first().click()
     await openManage(page)
@@ -7454,6 +7483,7 @@ test('a buyer whose open orders have all shipped reads Shipped in the buyer pane
         { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: key })] },
       ],
     ),
+    openByLink: true,
   })
   const pill = page.locator('.orders-panel-facts .bn-pill')
   const buyerRows = page.locator('.orders-index-row')
@@ -7554,8 +7584,9 @@ for (const { sold, figure, title } of [
           { key, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [gone] },
         ],
       ),
+      openByLink: true,
     })
-    await expect(page.locator('.orders-index-row'), 'control: both buyers are listed at rest').toHaveCount(2)
+    await expect(page.locator('.orders-index-row'), 'control: both buyers are listed by the link').toHaveCount(2)
 
     await toggleShow(page, /^Partly picked/)
     await toggleShow(page, /^Open/)
@@ -8261,43 +8292,44 @@ test('the Show facet takes several picks: a buyer passes on any, and the URL kee
   await expect(page.locator('.orders-index-row')).toHaveCount(2)
 })
 
-/* THE LANDING VIEW IS THE PULLABLES (owner's ruling, 2026-09-28, D270): a fresh landing lists only
- * buyers with a card on hand to pull, names the hide in the count line, opens the first of them,
- * ticks nobody, and one click widens it. A link that names its own view is not narrowed. */
-test('a fresh landing shows only pullable buyers, and one click widens it', async ({ page }) => {
-  /* Alice's line resolves (a copy is on hand); Bob's is short (none on hand). */
+/* EVERY OPEN BUYER SHOWS WHEN ORDERS OPENS (the owner, 14:10 CST December 27, 2026: "A: Show them by default", the
+ * option being "Every open buyer shows when Orders opens, and Start Walk still ticks only buyers with something to
+ * pick."). It changes his ruling of September 28. The first buyer opened is one who can be pulled. */
+test('a fresh landing lists every open buyer and opens one who can be pulled', async ({ page }) => {
+  /* Bob has waited longest and has nothing on hand. Alice holds one card on hand and is short of a second, so neither
+     buyer is Ready and only age would put one first. */
+  const bob = seededOrder({ number: 'B0002', buyer: 'Bob', status: 'Ready to Ship', placedAt: '2026-07-01T00:00:00+00:00', reason: 'short' })
   const alice = seededOrder({ number: 'A0001', buyer: 'Alice', status: 'Ready to Ship', placedAt: '2026-08-01T00:00:00+00:00', reason: 'resolved' })
-  const bob = seededOrder({ number: 'B0002', buyer: 'Bob', status: 'Ready to Ship', placedAt: '2026-08-15T00:00:00+00:00', reason: 'short' })
-  const both = payloadOf([alice.row, bob.row], [alice.resolved, { ...bob.resolved, outstanding: 2 }])
-  await open(page, { orders: both, landing: true })
-  await expect(page.locator('.orders-index-row')).toHaveCount(1)
-  await expect(page.locator('.orders-index-row')).toContainText('Alice')
-  await expect(page.locator('.orders-index-row')).toHaveAttribute('aria-current', 'true')
-  /* THE HIDDEN SET AND THE HEADLINE'S PICK COUNT COME FROM ONE ARITHMETIC (`pickOf`): Alice holds
-     the one pick, Bob's line is short, so the headline names both and the list is the picks' buyers. */
-  await expect(page.locator(`${VIEW} .bn-verdict .bn-stat-value`)).toHaveText(['2', '2', '1', '1'])
+  const more = seededOrder({ number: 'A0003', buyer: 'Alice', status: 'Ready to Ship', placedAt: '2026-08-02T00:00:00+00:00', reason: 'short' })
+  const all = payloadOf([bob.row, alice.row, more.row], [{ ...bob.resolved, outstanding: 1 }, alice.resolved, { ...more.resolved, outstanding: 1 }])
+  await open(page, { orders: all, landing: true })
+  const rows = page.locator('.orders-index-row')
+  await expect(rows.filter({ hasText: 'Alice' })).toHaveCount(1)
+  await expect(rows.filter({ hasText: 'Bob' }), 'the open buyer with no card on hand is not listed at rest').toHaveCount(1)
+  await expect(rows.filter({ hasText: 'Alice' }), 'the buyer opened at rest has nothing to pull').toHaveAttribute('aria-current', 'true')
+  /* The headline counts the list's own buyers, and its one pick is Alice's. */
+  await expect(page.locator(`${VIEW} .bn-verdict .bn-stat-value`)).toHaveText(['3', '2', '1', '2'])
   await expect(page.locator('.orders-index-tick input:checked')).toHaveCount(0)
-  await expect(page.locator(`${VIEW} .bn-filtercount`)).toContainText('1 of 2 buyers')
-  /* Hide unpullable is ON at rest, and the count line names a hide toggle only when it differs from rest. */
-  await expect(page.locator(`${VIEW} .bn-filtercount`)).not.toContainText('Hide unpullable')
-  /* The rest state is not a change: no badge on the Filters press. */
+  const count = page.locator(`${VIEW} .bn-filtercount`)
+  await expect(count).toContainText('2 of 2 buyers')
   await expect(page).not.toHaveURL(/pullable=/)
 
   await (await openFilters(page)).getByRole('button', { name: /^Hide unpullable/ }).click()
   await closeFilters(page)
-  await expect(page.locator('.orders-index-row')).toHaveCount(2)
-  await expect(page).toHaveURL(/pullable=0/)
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Alice')
+  await expect(page).toHaveURL(/pullable=1/)
   await page.reload()
-  await expect(page.locator('.orders-index-row')).toHaveCount(2)
+  await expect(rows).toHaveCount(1)
 
-  /* A link that names its own view is not narrowed by the default. */
+  /* A link that names its own view opens as before. */
   await page.goto(`${VIEW_ROUTE}?show=short`)
   await page.reload()
-  await expect(page.locator('.orders-index-row')).toContainText('Bob')
+  await expect(rows.filter({ hasText: 'Bob' })).toHaveCount(1)
 })
 
-/* A SALE MAY NOT RE-SHAPE THE LANDING LIST UNDER THE HAND (D181, D313). Both cases land with no
- * `?pullable=0`. The pull's answer leaves the buyer open with nothing on hand, so the buyer stops
+/* A SALE MAY NOT RE-SHAPE THE LIST UNDER THE HAND (D181, D313). Both cases land with "Hide unpullable"
+ * on, the toggle that could drop the row. The pull's answer leaves the buyer open with nothing on hand, so the buyer stops
  * being pullable; membership is frozen when the view was taken, so the row and the selection stay. */
 function nothingOnHandAfter(): OrdersPayload {
   const empty = line({ reason: 'no_copies_on_hand', outstanding: 1, on_hand: 0, picks: [], fulfilled: 0 })
@@ -8323,7 +8355,7 @@ test('landing view: a sale does not re-sort the list or drop the buyer whose las
       return { undone: false, order_key: `TCGplayer:${ORDER_NUMBER}`, sku: SKU, newly: 1, recorded: 1, outstanding: 0, places: [place()], sales: [] }
     },
     walkPlan: volcanionPlan(),
-    landing: true,
+    hideUnpullable: true,
   })
   await expect(page.locator('.orders-index-row')).toHaveCount(2)
   const before = await buyerNames(page)
@@ -8347,7 +8379,7 @@ test('landing view: the last sale leaves the buyer on screen', async ({ page }) 
       return { undone: false, order_key: `TCGplayer:${ORDER_NUMBER}`, sku: SKU, newly: 1, recorded: 1, outstanding: 0, places: [place()], sales: [] }
     },
     walkPlan: volcanionPlan(),
-    landing: true,
+    hideUnpullable: true,
   })
   /* WAIT ON THE RE-READ, NEVER A CLOCK: the assertions below mean nothing until the post-sale
      answer has been read and drawn (the headline then names the short line). */
@@ -9425,14 +9457,26 @@ test('a Mark Sold press in the card sheet during a re-plan sells nothing', async
  * THE DEFAULT VIEW IS A SET OF VISIBLE PICKS (owner's rulings, amending D270): "search should find
  * everything that my filters are set to", and the landing view must "feel apparent by going to
  * filters and seeing stuff preselected". No hidden base: at rest Show carries an "Open" pick and
- * Hide unpullable is on; clearing the picks lists open and done together; search narrows within
- * what the bar shows and nothing else.
+ * clearing the picks lists open and done together; search narrows within what the bar shows and
+ * nothing else.
+ *
+ * EVERY OPEN BUYER SHOWS AT REST (the owner, 14:10 CST December 27, 2026, "A: Show them by default"), so "Hide
+ * unpullable" is off at rest. A buyer whose open orders are all gone at TCGplayer (shipped or completed) is held back
+ * at rest, counted beside "N of M", and shown on one press. A status the rule does not know stays listed.
  *
  * FIXTURE. Alice: open, a card on hand. Bob: open, short (nothing on hand). Durran Wright: done,
- * "Shipped - In Transit".
+ * "Shipped - In Transit". `second` adds Cora, a second buyer with a card on hand. `gone` adds Erin (shipped, card on
+ * hand), Finn (delivered, none), Gail (a completed word the server leaves open), Hana (one shipped order and one Ready
+ * to Ship), Ivy (a word no rule knows) and Jules (Completed - Paid, which the server sends closed, still owing).
+ * `allGone` leaves no open buyer but two the rest view holds back, Erin and Finn, beside Durran Wright.
+ * `erin` adds Erin alone, so the rest view holds one buyer back and lists one with a card on hand. `refunded` adds
+ * Kit (Completed - Refunded) and Lou (Completed - Canceled), completed words the server leaves open. `longNames` adds
+ * two buyers with a card on hand and one long name between them, for a search that makes the count line long. `dee` adds
+ * Dee, who wants 2 copies of one card: `one` has 1 of them on hand, `sold` is the same buyer after that copy was sold.
+ * `owing` adds three done buyers whose completed order still owes a copy: Nia and Otto have it on hand, Pia does not.
  */
 const DURRAN_NUMBER = 'D0004'
-function restWorld(): OrdersPayload {
+function restWorld(add: { second?: boolean; gone?: boolean; allGone?: boolean; erin?: boolean; refunded?: boolean; longNames?: boolean; dee?: 'one' | 'sold'; owing?: boolean } = {}): OrdersPayload {
   const alice = seededOrder({ number: 'A0001', buyer: 'Alice', status: 'Ready to Ship', placedAt: '2026-08-01T00:00:00+00:00', reason: 'resolved' })
   const bob = seededOrder({ number: 'B0002', buyer: 'Bob', status: 'Ready to Ship', placedAt: '2026-08-15T00:00:00+00:00', reason: 'short' })
   const durran = order({
@@ -9445,8 +9489,77 @@ function restWorld(): OrdersPayload {
     placed_at: '2026-07-01T00:00:00+00:00',
     progress: [{ sku: SKU, wanted: 1, recorded: 1, outstanding: 0, over: 0, copies: [], at: null, by_hand: 0, reason: null, declared_kind: null, closed_at: null, closed_reason: null }],
   })
-  return payloadOf([alice.row, bob.row, durran], [alice.resolved, { ...bob.resolved, outstanding: 2 }])
+  const extra: ReturnType<typeof seededOrder>[] = []
+  const seed = (number: string, buyer: string, status: string, reason: ResolvedLine['reason'] = 'resolved') =>
+    extra.push(seededOrder({ number, buyer, status, placedAt: '2026-08-20T00:00:00+00:00', reason }))
+  /* A completed order the server sends closed, with its copy still owed. */
+  const closedOwing = (number: string, buyer: string, reason?: ResolvedLine['reason']) => {
+    seed(number, buyer, 'Completed - Paid', reason)
+    const one = extra.at(-1)!
+    one.row = { ...one.row, open: false, terminal: true }
+  }
+  if (add.second) seed('C0003', 'Cora', 'Ready to Ship')
+  if (add.gone) {
+    seed('E0005', 'Erin', 'Shipped - In Transit')
+    seed('F0006', 'Finn', 'Shipped - Delivered', 'no_copies_on_hand')
+    seed('G0007', 'Gail', 'Completed - Payment Pending')
+    seed('H0008', 'Hana', 'Shipped - In Transit')
+    seed('H0009', 'Hana', 'Ready to Ship')
+    seed('I0010', 'Ivy', 'Zorbo Pending')
+    closedOwing('J0011', 'Jules')
+  }
+  if (add.allGone) {
+    seed('E0005', 'Erin', 'Shipped - In Transit')
+    seed('F0006', 'Finn', 'Shipped - Delivered', 'no_copies_on_hand')
+  }
+  if (add.erin) seed('E0005', 'Erin', 'Shipped - In Transit')
+  if (add.longNames) {
+    seed('M0014', 'Maximiliana Alexandrina Featherstonehaugh', 'Ready to Ship')
+    seed('M0015', 'Maximiliana Alexandrina Featherstonehaugh Junior', 'Ready to Ship')
+  }
+  if (add.refunded) {
+    seed('K0012', 'Kit', 'Completed - Refunded')
+    seed('L0013', 'Lou', 'Completed - Canceled')
+  }
+  if (add.dee) {
+    seed('N0016', 'Dee', 'Ready to Ship', 'short')
+    const dee = extra.at(-1)!
+    const sold = add.dee === 'sold'
+    const was = dee.resolved.lines[0]!
+    const now: ResolvedLine = {
+      ...was,
+      reason: sold ? 'no_copies_on_hand' : 'short',
+      wanted: 2,
+      owed: sold ? 1 : 2,
+      fulfilled: sold ? 0 : 1,
+      outstanding: 1,
+      on_hand: sold ? 0 : 1,
+      sold: sold ? 1 : 0,
+      picks: sold ? [] : [pick({ capture_id: 'cap-N0016', card_name: 'Dee' })],
+      line: { ...was.line, quantity: 2 },
+    }
+    const recorded = sold ? 1 : 0
+    dee.resolved = { ...dee.resolved, lines: [now] }
+    dee.row = { ...dee.row, wanted: 2, recorded, lines: [now.line], progress: [{ ...dee.row.progress[0]!, wanted: 2, recorded, outstanding: 2 - recorded }] }
+  }
+  if (add.owing) {
+    closedOwing('P0017', 'Nia')
+    closedOwing('P0018', 'Otto')
+    closedOwing('P0019', 'Pia', 'no_copies_on_hand')
+  }
+  const owing = add.allGone ? [] : [alice, { row: bob.row, resolved: { ...bob.resolved, outstanding: 2 } }]
+  return payloadOf(
+    [...owing.map((one) => one.row), durran, ...extra.map((one) => one.row)],
+    [...owing.map((one) => one.resolved), ...extra.map((one) => one.resolved)],
+  )
 }
+/* The space a row's figure draws between its number and its word. A text assert cannot see a dropped space. */
+const figureGap = (row: Locator) =>
+  row.locator('.orders-index-figure b').evaluate((number) => {
+    const word = document.createRange()
+    word.selectNodeContents(number.parentElement!.lastChild!)
+    return word.getBoundingClientRect().left - number.getBoundingClientRect().right
+  })
 const restRows = (page: Page) => page.locator('.orders-index-row')
 const searchBox = (page: Page) => page.locator('.bn-filterbar-search .search-field-input')
 async function showOption(page: Page, name: RegExp): Promise<Locator> {
@@ -9462,33 +9575,37 @@ for (const width of [1440, 820]) {
   test.describe(`the default view is visible picks, at ${width}`, () => {
     test.use({ viewport: { width, height: 900 } })
 
-    test('at rest the bar shows Open picked and Hide unpullable on, and the Filters badge is zero', async ({ page }) => {
+    test('at rest the bar shows Open picked and Hide unpullable off, every open buyer is listed, and the Filters badge is zero', async ({ page }) => {
       await open(page, { orders: restWorld(), landing: true })
-      await expect(restRows(page)).toHaveCount(1)
-      await expect(restRows(page)).toContainText('Alice')
+      await expect(restRows(page).filter({ hasText: 'Alice' })).toHaveCount(1)
+      await expect(restRows(page).filter({ hasText: 'Bob' }), 'the open buyer with no card on hand is not listed at rest').toHaveCount(1)
+      await expect(restRows(page)).toHaveCount(2)
+      await expect(restRows(page).filter({ hasText: 'Bob' }), 'a buyer with nothing on hand does not say Short on the row').toContainText('Short')
+      await expect(restRows(page).filter({ hasText: 'Alice' })).not.toContainText(/short/i)
+      expect(await figureGap(restRows(page).filter({ hasText: 'Bob' })), 'the number runs into the word Short').toBeGreaterThan(1)
       await expect(page.locator(`${VIEW} .bn-filterbar-trigger .bn-icon-count`)).toHaveCount(0)
       await expect(await showOption(page, /^Open/)).toHaveAttribute('aria-selected', 'true')
       await expect(page.getByRole('listbox', { name: 'Show' }).getByRole('option', { name: /^Done/ })).toHaveAttribute('aria-selected', 'false')
       await page.keyboard.press('Escape')
-      await expect(page.locator('.bn-filterbar-sheet-body').getByRole('button', { name: /^Hide unpullable/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.bn-filterbar-sheet-body').getByRole('button', { name: /^Hide unpullable/ })).toHaveAttribute('aria-pressed', 'false')
       await closeFilters(page)
       /* Rest needs no query string, and a reload at rest stays at rest. */
       await expect(page).not.toHaveURL(/\?/)
       await page.reload()
-      await expect(restRows(page)).toHaveCount(1)
+      await expect(restRows(page)).toHaveCount(2)
       await expect(page).not.toHaveURL(/\?/)
     })
 
     test('clearing Open lists open and done together; Done alone lists done; Open plus Done lists both', async ({ page }) => {
       await open(page, { orders: restWorld(), landing: true })
       await toggleShow(page, /^Open/)
-      await expect(restRows(page)).toHaveCount(2)
+      await expect(restRows(page)).toHaveCount(3)
       await expect(restRows(page).filter({ hasText: 'Durran Wright' })).toHaveCount(1)
       await toggleShow(page, /^Done/)
       await expect(restRows(page)).toHaveCount(1)
       await expect(restRows(page)).toContainText('Durran Wright')
       await toggleShow(page, /^Open/)
-      await expect(restRows(page)).toHaveCount(2)
+      await expect(restRows(page)).toHaveCount(3)
       await expect(page).toHaveURL(/show=done/)
       await expect(page).toHaveURL(/show=open/)
     })
@@ -9507,14 +9624,174 @@ for (const width of [1440, 820]) {
       await expect(restRows(page)).toHaveCount(1)
     })
 
-    test('Hide unpullable off reveals the open buyer with no card on hand', async ({ page }) => {
+    /* TURNED ROUND (the owner, 14:10 CST December 27, 2026: "A: Show them by default"). */
+    test('the open buyer with no card on hand is listed at rest, and Hide unpullable on takes him off', async ({ page }) => {
       await open(page, { orders: restWorld(), landing: true })
-      await expect(restRows(page)).toHaveCount(1)
+      await expect(restRows(page).filter({ hasText: 'Alice' })).toHaveCount(1)
+      await expect(restRows(page).filter({ hasText: 'Bob' }), 'the open buyer with no card on hand is not listed at rest').toHaveCount(1)
+      await expect(restRows(page).filter({ hasText: 'Durran Wright' })).toHaveCount(0)
       await (await openFilters(page)).getByRole('button', { name: /^Hide unpullable/ }).click()
       await closeFilters(page)
+      await expect(restRows(page)).toHaveCount(1)
+      await expect(restRows(page)).toContainText('Alice')
+      await expect(page).toHaveURL(/pullable=1/)
+      await expect(page.locator(`${VIEW} .bn-filterbar-trigger .bn-icon-count`)).toHaveText('1')
+    })
+
+    test('Start Walk ticks only the buyers with something to pick', async ({ page }) => {
+      /* Dee has one of her two copies on hand. That one is sold on this screen before the claims below. */
+      let sold = false
+      await open(page, {
+        orders: () => restWorld({ second: true, dee: sold ? 'sold' : 'one' }),
+        landing: true,
+        walkPlan: walkPlanOf([
+          walkPlanStop({
+            takes: [
+              walkPlanTake({
+                sku: 'SKU-N0016',
+                wanted: 2,
+                for: [{ key: 'TCGplayer:N0016', number: 'N0016', buyer: 'Dee', owed: 2 }],
+                copies: [walkPlanCopy({ capture_id: 'cap-N0016' })],
+              }),
+            ],
+          }),
+        ]),
+        pull: () => {
+          sold = true
+          return { undone: false, order_key: 'TCGplayer:N0016', sku: 'SKU-N0016', newly: 1, recorded: 1, outstanding: 1, places: [place()], sales: [] }
+        },
+      })
+      const dee = restRows(page).filter({ hasText: 'Dee' })
+      const deeTicked = page.locator('.orders-index-item', { hasText: 'Dee' }).locator('input:checked')
+      const bar = page.locator(`${VIEW} .orders-filterbar`)
+      await expect(dee, 'control: the row is not short while a copy is on hand').not.toContainText(/short/i)
+      await bar.getByRole('button', { name: /^start walk/i }).click()
+      await expect(deeTicked, 'control: Start Walk ticks the buyer while she has a copy on hand').toHaveCount(1)
+      const sell = page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ })
+      await expect(sell).toHaveCount(1)
+      /* Each row as its buyer and its place on the page. */
+      const rowPlaces = () =>
+        restRows(page).evaluateAll((rows) =>
+          rows.map((row) => `${row.querySelector('.orders-index-number')!.textContent} at ${Math.round(row.getBoundingClientRect().top + window.scrollY)}`),
+        )
+      await settleMotion(page)
+      const stood = await rowPlaces()
+      await sell.click()
+      await expect(dee, 'the sale left the row with no word for nothing on hand').toContainText(/1\s*Short/)
+      await settleMotion(page)
+      expect.soft(await rowPlaces(), 'the sale moved a row').toEqual(stood)
+      await bar.getByRole('button', { name: /^stop\b/i }).click()
+      await expect(page.locator('.orders-index-tick input:checked')).toHaveCount(0)
+
+      await expect(restRows(page).filter({ hasText: 'Cora' })).toHaveCount(1)
+      await expect(restRows(page).filter({ hasText: 'Bob' }), 'the open buyer with no card on hand is not listed at rest').toHaveCount(1)
+      const bobTick = page.locator('.orders-index-item', { hasText: 'Bob' }).locator('.orders-index-tick input')
+      await expect(bobTick, 'the buyer with nothing on hand has no tick to press by hand').toHaveCount(1)
+      await bar.getByRole('button', { name: /^start walk/i }).click()
+      await expect(bar.getByRole('button', { name: /^stop\b/i })).toBeVisible()
+      await expect.soft(deeTicked, 'Start Walk ticked the buyer whose last copy on hand was sold').toHaveCount(0)
+      await expect(page.locator('.orders-index-item', { hasText: 'Bob' }).locator('input:checked'), 'Start Walk ticked a buyer with nothing to pick').toHaveCount(0)
+      await expect(page.locator('.orders-index-tick input:checked')).toHaveCount(2)
+      await expect(page.locator('.orders-walkall-caption')).toHaveText('2 buyers')
+
+      /* A tick made by hand stays in the walk that Start Walk takes. */
+      await bar.getByRole('button', { name: /^stop\b/i }).click()
+      await bobTick.check()
+      await bar.getByRole('button', { name: /^start walk/i }).click()
+      await expect(page.locator('.orders-index-tick input:checked')).toHaveCount(3)
+    })
+
+    test('a tick on a buyer with nothing on hand moves nothing in the filter bar, though it makes a walk of two', async ({ page }) => {
+      await open(page, { orders: restWorld(), landing: true })
       await expect(restRows(page)).toHaveCount(2)
-      await expect(restRows(page).filter({ hasText: 'Bob' })).toHaveCount(1)
-      await expect(restRows(page).filter({ hasText: 'Durran Wright' })).toHaveCount(0)
+      const bar = page.locator(`${VIEW} .orders-filterbar`)
+      const walk = bar.getByRole('button', { name: /^start walk/i })
+      await expect(walk, 'control: one buyer with something to pick offers no walk').toHaveCount(0)
+      /* Each part's box, as `x y width height`, under the part's name. The buyer rows are left out: they stand under the walk,
+         which takes the height of the buyers it walks, so any second tick moves them. */
+      const boxes = async () => {
+        await settleMotion(page)
+        const parts = {
+          'filter bar': bar,
+          'count line': bar.locator('.bn-filtercount'),
+          'search box': searchBox(page),
+        }
+        return Promise.all(
+          Object.entries(parts).map(async ([name, part]) => {
+            const box = (await part.boundingBox())!
+            return { name, at: [box.x, box.y, box.width, box.height].map(Math.round).join(' ') }
+          }),
+        )
+      }
+      await page.evaluate(() => document.fonts.ready)
+      const rest = await boxes()
+      await page.locator('.orders-index-item', { hasText: 'Bob' }).locator('.orders-index-tick input').check()
+      await expect(walk, 'control: the tick makes a walk of two').toBeVisible()
+      const moved = (await boxes()).flatMap((now, i) => (now.at === rest[i]!.at ? [] : [`${now.name} ${rest[i]!.at} -> ${now.at}`]))
+      expect(moved.join('; '), 'the tick moved a part of the filter bar').toBe('')
+    })
+
+    test('in the Done view Start Walk ticks only the done buyers with something to pick', async ({ page }) => {
+      await open(page, { orders: restWorld({ owing: true }), landing: true })
+      await toggleShow(page, /^Done/)
+      await toggleShow(page, /^Open/)
+      await expect(restRows(page)).toHaveCount(4)
+      const item = (buyer: string) => page.locator('.orders-index-item', { hasText: buyer })
+      await expect(item('Pia').locator('.orders-index-tick input'), 'control: the done buyer with nothing on hand has a tick to press by hand').toHaveCount(1)
+      await page.locator(`${VIEW} .orders-filterbar`).getByRole('button', { name: /^start walk/i }).click()
+      await expect(item('Nia').locator('input:checked')).toHaveCount(1)
+      await expect(item('Otto').locator('input:checked')).toHaveCount(1)
+      await expect(item('Pia').locator('input:checked'), 'Start Walk ticked a done buyer with nothing to pick').toHaveCount(0)
+    })
+
+    test('a buyer whose open orders are all gone at TCGplayer is held back at rest, counted, and shown on one press', async ({ page }) => {
+      await open(page, { orders: restWorld({ gone: true }), landing: true })
+      const row = (buyer: string) => restRows(page).filter({ hasText: buyer })
+      await expect(row('Alice')).toHaveCount(1)
+      for (const held of ['Erin', 'Finn', 'Gail']) {
+        await expect.soft(row(held), `${held}, whose open orders are all gone, stands in the list at rest`).toHaveCount(0)
+      }
+      for (const stays of ['Bob', 'Hana', 'Ivy']) {
+        await expect.soft(row(stays), `${stays}, with an order still to send, is not listed at rest`).toHaveCount(1)
+      }
+      await expect.soft(row('Jules')).toHaveCount(0)
+      const line = page.locator(`${VIEW} .bn-filtercount`)
+      await expect(line).toContainText('4 of 9 buyers')
+      await expect
+        .poll(async () => (await line.innerText()).replace('4 of 9 buyers', ''), { message: 'the count line does not say it holds 3 buyers back' })
+        .toMatch(/\b3\b/)
+      await expect(line).not.toContainText('Hide unpullable')
+      await expect(page.locator(`${VIEW} .bn-filterbar-trigger .bn-icon-count`)).toHaveCount(0)
+
+      await line.getByRole('button', { name: /show/i }).click()
+      for (const buyer of ['Erin', 'Finn', 'Gail', 'Alice', 'Bob', 'Hana', 'Ivy']) {
+        await expect(row(buyer), `${buyer} is not listed after the press`).toHaveCount(1)
+      }
+
+      /* The press that brings the short list back says so. Only shipped buyers moved the view, so no Clear is drawn. */
+      const hide = line.getByRole('button', { name: 'Hide Shipped' })
+      const clear = line.getByRole('button', { name: 'Clear' })
+      await expect.soft(hide, 'no press says that it takes the shipped buyers off again').toHaveCount(1)
+      await expect.soft(clear, 'Clear is drawn when only shipped buyers moved the view').toHaveCount(0)
+      /* A typed search moves the view too, and draws Clear. */
+      await searchBox(page).fill('erin')
+      await expect(clear).toHaveCount(1)
+      /* Clear takes the shipped buyers off with the search. */
+      await clear.click()
+      await expect(line).toContainText('4 of 9 buyers')
+      await expect(row('Erin'), 'Clear leaves a shipped buyer in the list').toHaveCount(0)
+      await line.getByRole('button', { name: 'Show Shipped' }).click()
+      await expect(row('Erin')).toHaveCount(1)
+      await hide.click()
+      await expect(line).toContainText('4 of 9 buyers')
+      await expect(row('Erin'), 'Hide Shipped leaves a shipped buyer in the list').toHaveCount(0)
+      await expect(line.getByRole('button', { name: 'Show Shipped' })).toHaveCount(1)
+
+      /* A link that names a held buyer opens as before. */
+      await page.goto(`${VIEW_ROUTE}?buyer=name%3Aerin`)
+      await page.reload()
+      await expect(page.locator('.orders-panel-name')).toHaveText('Erin')
+      await expect(row('Erin')).toHaveCount(1)
     })
 
     test('a link that names an order or a search opens wide enough to show it, read once at mount', async ({ page }) => {
@@ -9766,21 +10043,229 @@ test('a buyer with two orders draws no parcel name line on the panel, because on
   await expect(page.locator('.orders-panel .bn-shipto')).toHaveCount(0)
 })
 
-/* A SEARCH THAT MATCHES ONLY A HIDDEN BUYER. Bob has nothing on hand, so Hide unpullable hides him. */
-test('a search that matches only a hidden buyer says he is hidden and shows him on a press', async ({ page }) => {
-  await open(page, { orders: restWorld(), landing: true })
-  await expect(restRows(page)).toHaveCount(1)
+/* A SEARCH THAT MATCHES ONLY A HIDDEN BUYER. Erin's one open order shipped, so the rest view holds her back. */
+test('a search that matches only a held-back buyer says she is hidden and shows her on a press', async ({ page }) => {
+  await open(page, { orders: restWorld({ gone: true }), landing: true })
+  await expect(restRows(page).filter({ hasText: 'Alice' })).toHaveCount(1)
   const empty = page.locator('.orders-stage > .bn-panel')
   await searchBox(page).fill('zebedee')
   await expect(empty, 'control: a name nobody has still matches no buyer').toContainText('No buyer matches')
 
-  await searchBox(page).fill('bob')
-  await expect(restRows(page)).toHaveCount(0)
+  await searchBox(page).fill('erin')
+  await expect(restRows(page), 'a buyer whose open orders all shipped stands in the list at rest').toHaveCount(0)
   await expect(empty, 'the empty state says the buyer is hidden').toContainText(/hidden/i)
   await expect(empty).not.toContainText('No buyer matches')
+  /* No filter is set, so the words name the hold and the one press that shows her. */
+  await expect.soft(empty, 'the empty state does not say why she is held back').toContainText('TCGplayer calls their open orders shipped or completed')
+  await expect.soft(empty, 'the empty state blames a filter nobody set').not.toContainText('filters')
+  await expect.soft(page.getByRole('button', { name: 'Show Shipped' }), 'one press shows the held buyer').toHaveCount(1)
   await empty.getByRole('button', { name: /^show/i }).click()
   await expect(restRows(page)).toHaveCount(1)
-  await expect(restRows(page)).toContainText('Bob')
+  await expect(restRows(page)).toContainText('Erin')
+})
+
+/* Hana has one order that shipped and one still to send. Selling the second leaves her with none to send. */
+test('a sale that closes a buyer’s last order still to send leaves them listed until the next view', async ({ page }) => {
+  let sold = false
+  const world = (): OrdersPayload => {
+    const all = restWorld({ gone: true })
+    if (!sold) return all
+    const sent = all.orders.find((one) => one.number === 'H0009')!
+    Object.assign(sent, { open: false, recorded: 1, progress: sent.progress.map((one) => ({ ...one, recorded: 1, outstanding: 0 })) })
+    all.resolution.orders = all.resolution.orders.filter((one) => one.key !== sent.key)
+    return all
+  }
+  await open(page, {
+    orders: world,
+    landing: true,
+    walkPlan: walkPlanOf([
+      walkPlanStop({
+        takes: [walkPlanTake({ sku: 'SKU-H0009', for: [{ key: 'TCGplayer:H0009', number: 'H0009', buyer: 'Hana', owed: 1 }], copies: [walkPlanCopy({ capture_id: 'cap-H0009' })] })],
+      }),
+    ]),
+    pull: () => {
+      sold = true
+      return { undone: false, order_key: 'TCGplayer:H0009', sku: 'SKU-H0009', newly: 1, recorded: 1, outstanding: 0, places: [place()], sales: [] }
+    },
+  })
+  const hana = restRows(page).filter({ hasText: 'Hana' })
+  await expect(hana).toContainText('2 orders')
+  await hana.click()
+  await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
+  /* The sale has to be read back before the row can be judged: the panel's `sold` figure comes off the orders read. */
+  await expect(page.locator('.orders-panel-figures .bn-stat').nth(2).locator('.bn-stat-value')).toHaveText('1')
+  await expect(hana, 'the sale took the buyer off the list under the hand').toHaveCount(1)
+
+  /* A new view holds her back: the sale did close her last order to send. */
+  await page.goto(VIEW_ROUTE)
+  await page.reload()
+  await expect(restRows(page).filter({ hasText: 'Alice' })).toHaveCount(1)
+  await expect(hana).toHaveCount(0)
+})
+
+/* WHILE ROWS ARE LISTED, THE PRESS FOR THE HELD BUYERS IS ON THE COUNT LINE ALONE, so a column under 560px draws that
+ * line while it holds buyers back or has shown them, and leaves it out otherwise. The column is narrowed by hand: a phone
+ * window is skipped. */
+test('in a column under 560px the held-back buyers are still said, with the press that shows them', async ({ page }) => {
+  await open(page, { orders: restWorld({ gone: true }), landing: true })
+  await page.addStyleTag({ content: '.bn-page[data-bn-page] { max-width: 540px !important; }' })
+  const erin = restRows(page).filter({ hasText: 'Erin' })
+  const line = page.locator(`${VIEW} .bn-filtercount`)
+  await expect(line, 'a narrow column does not say that buyers are held back').toBeVisible()
+  await expect(line).toContainText('3 with orders shipped or completed')
+
+  await line.getByRole('button', { name: 'Show Shipped' }).click()
+  await expect(erin).toHaveCount(1)
+  await expect(line, 'a narrow column drops the line once it has shown the held buyers').toBeVisible()
+  await line.getByRole('button', { name: 'Hide Shipped' }).click()
+  await expect(erin).toHaveCount(0)
+  await expect(line).toContainText('3 with orders shipped or completed')
+
+  /* Done alone holds nobody back: the line leaves the narrow column as before. */
+  await toggleShow(page, /^Done/)
+  await toggleShow(page, /^Open/)
+  await expect(line, 'a narrow column draws the line while nothing is held back').toBeHidden()
+})
+
+test('when every open buyer is held back, the empty list names them, and Show Shipped lists them', async ({ page }) => {
+  await open(page, { orders: restWorld({ allGone: true }), landing: true })
+  await expect(restRows(page)).toHaveCount(0)
+  const empty = page.locator('.orders-stage > .bn-panel')
+  await expect(empty, 'the empty list does not name the buyers it holds back').toContainText('Orders for 2 buyers have shipped or completed')
+  await expect(empty, 'the empty list sends the person to a filter nobody set').not.toContainText('Clear the filters')
+  /* The empty state says it once: the count line above it does not say the held figure or draw a second press. */
+  const line = page.locator(`${VIEW} .bn-filtercount`)
+  await expect(line, 'control: the count line is drawn').toContainText('buyers')
+  await expect.soft(line, 'the count line says the held buyers a second time').not.toContainText('shipped')
+  await expect.soft(page.getByRole('button', { name: 'Show Shipped' }), 'two presses show the held buyers').toHaveCount(1)
+  await empty.getByRole('button', { name: 'Show Shipped' }).click()
+  await expect(restRows(page)).toHaveCount(2)
+  await expect(restRows(page).filter({ hasText: 'Erin' })).toHaveCount(1)
+  await expect(restRows(page).filter({ hasText: 'Finn' })).toHaveCount(1)
+})
+
+/* A count line that holds buyers back is too long to stand beside Start Walk at 820. With Erin alone held, one listed
+ * buyer has a card to pick, so Start Walk is not drawn until Show Shipped brings a second: the bar holds its room. That
+ * row runs under a thumb, the pointer of a window this wide. At both widths Hide Shipped stands where Show Shipped stood. */
+for (const { add, width, held, touch, walkAtRest, title } of [
+  { add: { gone: true }, width: 1440, held: 3, touch: false, walkAtRest: true, title: 'at 1440 with a held-back buyer no press changes the height of the bar, and Show Shipped keeps its place' },
+  { add: { gone: true }, width: 820, held: 3, touch: false, walkAtRest: true, title: 'at 820 with a held-back buyer the count line has its own row, and no press changes the height of the bar' },
+  { add: { erin: true }, width: 820, held: 1, touch: true, walkAtRest: false, title: 'at 820 under a thumb, Show Shipped brings Start Walk and the bar keeps its height' },
+]) {
+  test.describe(title, () => {
+    test.use({ hasTouch: touch })
+    test('the count line and every press', async ({ page }) => {
+      await setViewport(page, { width, height: 1000 })
+      await open(page, { orders: restWorld(add), landing: true })
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer is not the one this case names').toBe(touch)
+      const bar = page.locator(`${VIEW} .orders-filterbar`)
+      const line = bar.locator('.bn-filtercount')
+      const walk = bar.getByRole('button', { name: /^start walk/i })
+      const stop = bar.getByRole('button', { name: /^stop\b/i })
+      const show = line.getByRole('button', { name: 'Show Shipped' })
+      const hide = line.getByRole('button', { name: 'Hide Shipped' })
+      await expect(line).toContainText(`${held} with orders shipped or completed`)
+      await expect(walk).toHaveCount(walkAtRest ? 1 : 0)
+      await page.evaluate(() => document.fonts.ready)
+      await settleMotion(page)
+      const rest = (await bar.boundingBox())!.height
+      const unmoved = async (name: string) => {
+        await settleMotion(page)
+        expect.soft(Math.abs((await bar.boundingBox())!.height - rest), `${name} changes the height of the filter bar`).toBeLessThan(1)
+      }
+      /* The count line takes its own row under 1100 wide only. */
+      const ownRow = async () => {
+        if (width >= 1100) return
+        const [press, count] = await Promise.all([walk.boundingBox(), line.boundingBox()])
+        expect.soft(count!.y, 'the count line shares a row with Start Walk').toBeGreaterThanOrEqual(press!.y + press!.height - 1)
+      }
+      if (walkAtRest) await ownRow()
+
+      const was = (await show.boundingBox())!
+      await show.click()
+      await expect(hide).toBeVisible()
+      await expect(walk).toBeVisible()
+      await unmoved('Show Shipped')
+      const now = (await hide.boundingBox())!
+      expect
+        .soft(Math.max(Math.abs(now.x - was.x), Math.abs(now.y - was.y)), 'Hide Shipped does not stand where Show Shipped stood')
+        .toBeLessThan(1)
+      await ownRow()
+
+      await hide.click()
+      await expect(show).toBeVisible()
+      await expect(walk).toHaveCount(walkAtRest ? 1 : 0)
+      await unmoved('Hide Shipped')
+
+      if (!walkAtRest) await show.click()
+      await walk.click()
+      await expect(stop).toBeVisible()
+      await unmoved('Start Walk')
+      await stop.click()
+      await expect(walk).toBeVisible()
+      await unmoved('Stop')
+    })
+  })
+}
+
+/* At 1010 wide, under a thumb, two lines of the count line fit inside the bar and three do not. A typed search makes the
+ * line longer. With no buyer held it stands beside Start Walk. With buyers held it takes its own row. */
+for (const { add, query, title } of [
+  { add: { longNames: true }, query: 'Maximiliana Alexandrina Featherstonehaugh', title: 'with no buyer held back' },
+  { add: { gone: true }, query: 'a', title: 'with buyers held back' },
+]) {
+  test.describe(`a typed search keeps the height of the filter bar at 1010 wide, ${title}`, () => {
+    test.use({ hasTouch: true })
+    test('the bar is as tall with a search typed as without one', async ({ page }) => {
+      await setViewport(page, { width: 1010, height: 800 })
+      await open(page, { orders: restWorld(add), landing: true })
+      const bar = page.locator(`${VIEW} .orders-filterbar`)
+      const walk = bar.getByRole('button', { name: /^start walk/i })
+      await expect(walk).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      await settleMotion(page)
+      const rest = (await bar.boundingBox())!.height
+
+      /* The search finds two buyers with a card to pick, so Start Walk stays beside the longer line. */
+      await searchBox(page).fill(query)
+      await expect(bar.locator('.bn-filtercount')).toContainText(`“${query}”`)
+      await expect(walk).toBeVisible()
+      await settleMotion(page)
+      expect(Math.abs((await bar.boundingBox())!.height - rest), 'the typed search changes the height of the filter bar').toBeLessThan(1)
+    })
+  })
+}
+
+/* A refunded or canceled order did not ship, so its cards may still be in the box: it is not counted as shipped, and
+ * both stand-downs stay under This Order. */
+test('a completed order that was refunded or canceled is not counted as shipped, and keeps both stand-down presses', async ({ page }) => {
+  const wire = await open(page, { orders: restWorld({ gone: true, refunded: true }), landing: true })
+  for (const buyer of ['Kit', 'Lou']) {
+    await expect.soft(restRows(page).filter({ hasText: buyer }), `${buyer}, whose order was refunded or canceled, is held back as shipped`).toHaveCount(1)
+  }
+  await expect.soft(page.locator(`${VIEW} .bn-filtercount`), 'the held figure counts a refunded or canceled order').toContainText('3 with orders shipped or completed')
+
+  await openStore(page)
+  const prompt = page.locator('.orders-backlog')
+  await expect.soft(prompt, 'the backlog counts a refunded or canceled order').toContainText('4 open orders are already shipped or completed')
+  await prompt.getByRole('button', { name: /Stand Down/ }).click()
+  const closes = () => wire.filter((one) => one.path === '/orders/close')
+  await expect.poll(() => closes().length).toBe(1)
+  const sent = (closes()[0]!.body as { orders: { number: string }[] }).orders.map((one) => one.number)
+  expect.soft(sent.sort(), 'the backlog press stands down a refunded or canceled order as already shipped').toEqual(['E0005', 'F0006', 'G0007', 'H0008'])
+  await page.keyboard.press('Escape')
+  await expect(prompt).toBeHidden()
+
+  const sheet = page.locator('.orders-manage-sheet')
+  for (const buyer of ['Kit', 'Lou']) {
+    await restRows(page).filter({ hasText: buyer }).click()
+    await openManage(page)
+    await expect(sheet.getByRole('button', { name: 'Stand down this order: canceled or refunded' })).toHaveCount(1)
+    await expect(sheet.getByRole('button', { name: 'Stand down this order: already shipped' })).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+  }
 })
 
 /* A KEY PRESSED UNDER AN OPEN SHEET NEVER ACTS ON THE SCREEN BEHIND IT. The person cannot see what

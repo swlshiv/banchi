@@ -3146,7 +3146,7 @@
         "@container bn-page (max-width: 999px) .orders-hub.is-walking .bn-page-head { .bn-page-head }",
         "@container bn-page (min-width: 560px) .orders-filterbar .bn-filterbar-controls { .bn-filterbar-controls }",
         "@container bn-page (min-width: 560px) and (max-width: 659px) .orders-filterbar .bn-filtercount { .bn-filtercount }",
-        "@container bn-page (min-width: 560px) and (max-width: 859px) .orders-filterbar .bn-filterbar-lead { .bn-filterbar-lead }",
+        "@container bn-page (min-width: 560px) and (max-width: 999px) .orders-filterbar .bn-filterbar-lead { .bn-filterbar-lead }",
         "@container orders (min-width: 1000px) .orders-missing[data-place='pane'] .orders-missing-card:only-child .bn-cardline-name { .bn-cardline-name }",
         "@container orders (min-width: 1000px) .orders-missing[data-place='pane'] .orders-missing-card:only-child .bn-cardline-name { font-size }",
         "@container orders (min-width: 560px) .orders-walk-name { text-overflow }",

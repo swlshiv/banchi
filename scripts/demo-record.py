@@ -810,11 +810,11 @@ def default_view_walkable_orders(listed: Sequence[dict], resolution: Optional[di
     version) missed, measured on the real mirror as 305 orders recorded against the 97 the
     real press asked for (CI run 36322624741, 2026-09-27).
 
-    WITH `resolution` (`GET /orders`' own `resolution`), ONLY THE PULLABLE BUYERS, the screen's
-    landing since 2026-09-28 (`Orders.tsx`'s `groupPullable`: a buyer with an open order whose
+    WITH `resolution` (`GET /orders`' own `resolution`), ONLY THE PULLABLE BUYERS, the set Start
+    Walk ticks outside the demo (`Orders.tsx`'s `hasPick`: a buyer with an open order whose
     line still owes a copy that is on hand, `owed - outstanding > 0`). Without it, every buyer
-    with an open order, the view with Hide unpullable off. Measured on the committed mirror:
-    35 of 70 buyers, 39 orders, the set "Walk 35" sends (DEBT60)."""
+    with an open order, the set Start Walk ticks in the demo (DEBT60). It does not apply the app's hold on a buyer
+    whose open orders are all shipped or completed (DEBT60)."""
     lines_of = {
         str(one.get("key")): one.get("lines") or []
         for one in ((resolution or {}).get("orders") or [])

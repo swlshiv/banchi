@@ -59,7 +59,7 @@ DEBT41 Pricing never offers "Make this the rule"
 DEBT44 pokemontcg.io is deprecated (ends 2027-03-01), and `pipeline/stockimages.py` does not call it today
 DEBT50 git traps hit from this checkout
 DEBT59 the refusal for an unreadable claim does not say where to release it
-DEBT60 the demo builds with Hide unpullable forced off
+DEBT60 the demo holds nobody back and Start Walk ticks every open buyer
 DEBT61 build proposals are still open
 DEBT62 the demo photos are about 290 MB of plain git, and the owner left them there
 DEBT63 T1 has never been compared with TCGplayer Scan & Identify

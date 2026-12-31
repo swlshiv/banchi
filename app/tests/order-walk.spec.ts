@@ -510,7 +510,8 @@ function twoBuyersOpen(base: OrdersPayload = oneOpenOrder()): OrdersPayload {
 }
 
 test('ux-w2 B17: the walk control is a verb-led button with a buyer-count caption', async ({ page }) => {
-  await open(page, { orders: twoBuyersOpen() })
+  /* Start Walk takes only buyers with something to pick: nothing is left out of the boxes here. */
+  await open(page, { orders: twoBuyersOpen(oneOpenOrder(0)) })
   const control = page.getByRole('button', { name: /^start walk/i })
   await expect(control, 'the walk control is a button whose name starts with a verb').toBeVisible()
   const bar = page.locator('.orders-filterbar')
