@@ -9693,10 +9693,10 @@ def _sent_copy_listing(
     Writes nothing. Refuses `old_sku_still_live`, whose sentence ends on `then`.
 
     ONE PHYSICAL COPY IS NEVER LISTED UNDER TWO SKUS. So the act waits only where the copies left
-    for sale under the old SKU are fewer than `live`: the copies on hand that can back it, less
-    those `leaving`, less those open orders hold. `live` counts at its face value, whatever its
-    age, and so does each copy sent since what is live was last read
-    (`server/send_routes.unchecked_sent`). Where enough stay, a copy counts as sent only where its
+    for sale under the old SKU are fewer than may be live: the copies on hand that can back it, less
+    those `leaving`, less those open orders hold. What may be live (`server/send_routes.may_be_live`)
+    is the last reading, whatever its age, less the copies sold here since, and each copy sent and
+    not read since. Where enough stay, a copy counts as sent only where its
     SKU has fewer copies unsent than are `leaving` (D147): nothing says which copy went, so while
     enough are unsent the act takes those. `leaving` is more than one only for an act that moves
     several copies off one SKU. An unreadable count raises.
@@ -9717,8 +9717,7 @@ def _sent_copy_listing(
     if unsent and moving <= 0:
         return None
     stay = len(pool.keys) - moving - snapshot.ledger.open_quantity(card.sku)
-    unchecked, receipts = send_routes.unchecked_sent(str(card.sku), entry, snapshot.send_claims)
-    live = entry.live + unchecked
+    live, receipts = send_routes.may_be_live(str(card.sku), entry, snapshot.send_claims)
     take_down = min(live, live - stay)
     if take_down > 0:
         raise _still_live(snapshot, key, card, take_down, leaving, receipts, then=then)
@@ -9747,7 +9746,7 @@ def _still_live(
         said = (
             f"The listing of {join.said_place(snapshot.inventory, box, index)} was sent to TCGplayer, and what is "
             f"live has not been checked since. Every copy sent may be live, so too few copies would stay here to "
-            f"cover them. {send_routes.unchecked_send_says(unchecked, then)}"
+            f"cover them. {send_routes.unchecked_send_says(str(card.sku), unchecked, then)}"
         )
     elif send_routes._has_session():
         press = "1 Copy" if take_down == 1 else f"{take_down} Copies"
@@ -9760,6 +9759,7 @@ def _still_live(
             "take_offs": [
                 {
                     "box": box, "index": index, "cid": card.cid, "sku": card.sku, "name": card.name or "",
+                    "set_name": card.set_name, "number": card.number,
                     "leaving": leaving, "copies": take_down, "then": then,
                 }
             ]
@@ -10946,13 +10946,18 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
     A copy counts as sent only where its SKU has no copy unsent (D147): no record says which
     copy went. Then one copy of the least-committed stage is given up, `pushed` first and then
     `staged`, as a box losing a card gives one up. While a copy is unsent the correction takes
-    that one and releases nothing.
+    that one and releases nothing, and it can still wait: a live copy may need the card.
 
-    IT WAITS ONLY WHILE A LIVE COPY NEEDS THIS CARD (`old_sku_still_live`, 409): one physical
-    copy is never listed under two SKUs. Where the copies that stay under the old SKU, less
-    those open orders hold, are at least `live`, the correction goes through. Where they are
-    fewer, it waits, and the refusal says how many copies to take down. The refusal lives in
+    IT WAITS WHILE A COPY THAT MAY BE LIVE NEEDS THIS CARD (`old_sku_still_live`, 409): one
+    physical copy is never listed under two SKUs. It goes through where the copies that stay under
+    the old SKU, less those open orders hold, are at least what may be live
+    (`server/send_routes.may_be_live`). Where they are fewer, it waits, and the refusal says how
+    many copies to take down, or names the check that will say. The refusal lives in
     `_sent_copy_listing`, so the review answers wait too.
+
+    TWO LIMITS, where the store cannot know what is live. A downloaded file uploaded after its
+    second check puts copies live that nothing counts. A sale that no order shows yet, already off
+    `live` by a newer read, holds no card here.
 
     THE NEW SKU GETS NO LISTING WRITE. Choosing a catalog row is not pushing one — that stays
     `emit`'s job (D54) — so nothing here touches the new SKU's `pushed`/`staged`/`live`.

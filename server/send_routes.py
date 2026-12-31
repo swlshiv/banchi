@@ -3868,40 +3868,61 @@ def waiting_take_off_says(sku: str, then: str) -> Optional[str]:
     return f"{where} Open Pricing{after}, so Banchi can check TCGplayer. Once it has, {then}."
 
 
+def may_be_live(sku: str, listing, claims) -> Tuple[int, List[dict]]:
+    """The copies of `sku` that may be live now, which a correction must leave cards for, and the
+    receipts of the sends not read since. It is `live_estimate`, the last reading less the copies sold
+    here since (D115), so a sale counts once, and `unchecked_sent`."""
+    unchecked, records = unchecked_sent(sku, listing, claims)
+    return listing.live_estimate + unchecked, records
+
+
+def _store_read_of(sku: str) -> Optional[str]:
+    """When the last store-wide read read `sku`, or None. That read holds back a SKU published inside
+    the wait before it (`cmd_reprice.published_recently`), and so does not count it."""
+    stamp = pipeline_routes._live_read_at()
+    read = store_clock.parse(stamp)
+    if read is None or sku in cmd_reprice.published_recently(read):
+        return None
+    return stamp
+
+
 def unchecked_sent(sku: str, listing, claims) -> Tuple[int, List[dict]]:
     """The copies of `sku` sent from here that `listing.live` may not count yet, and their receipts.
 
-    A send raises `pushed` and never `live`. So every copy it carried may be live until the store has
-    read what is live past the send's wait (`_take_back_after`: a downloaded file waits twice), less
-    the copies a check already found, which `live` holds.
+    A send raises `pushed` and never `live`. So every copy it carried may be live until this SKU has
+    been read past the send's wait (`_take_back_after`: a downloaded file waits twice). A check that
+    held the SKU back kept the stored figure and names no reading of it, so the copies it credited
+    still count. The next store-wide read that reads the SKU counts them.
     """
     copies = 0
     records: List[dict] = []
+    store_read = _store_read_of(sku)
     for stamp, record in _receipts():
         if record.get("failure") or record.get("taken_back_at"):
             continue
         check, sent = record.get("check"), _copies_of(stamp, record, claims).get(sku, 0)
-        unfound = sent - (_credited(record, sku, sent) if check else 0)
+        checked = check is not None and sku in check.get("reading", (sku,))
+        # THE COPIES THE CHECK FOUND are in `live` only where that check read this SKU.
+        unfound = sent - (_credited(record, sku, sent) if checked else 0)
         if unfound <= 0:
             continue
-        due, seen = _take_back_after(record), [listing.live_as_of]
-        if check is None:
-            # No check has run for this send, so a read from the Runs screen is the one that counts it.
-            seen.append(pipeline_routes._live_read_at())
-        elif sku in check.get("reading", (sku,)):
-            # A check that kept the stored figure of a SKU (`published_recently`) names no reading of it.
-            seen.append(check.get("read_at") or record.get("checked_at"))
-        read = max(filter(None, map(store_clock.parse, seen)), default=None)
+        counted = (check.get("read_at") or record.get("checked_at")) if checked else store_read
+        read = max(filter(None, map(store_clock.parse, (listing.live_as_of, counted))), default=None)
+        due = _take_back_after(record)
         if read is None or (due is not None and read < due):
             copies += unfound
             records.append(record)
     return copies, records
 
 
-def unchecked_send_says(records: Sequence[dict], then: str) -> str:
+def unchecked_send_says(sku: str, records: Sequence[dict], then: str) -> str:
     """What a correction held by `unchecked_sent` says: the read that counts the copies, and when."""
     session = _has_session()
     moments = [_next_check(record) if session else _take_back_after(record) for record in records]
+    # A READ INSIDE THE SKU'S PUBLISH WAIT HOLDS IT BACK, so the read that counts comes after it.
+    published = store_clock.parse(cmd_reprice.published_recently().get(sku))
+    if published is not None:
+        moments.append(published + _lag())
     until = max(filter(None, moments), default=None)
     later = until is not None and until > store_clock.now()
     said = (
@@ -5246,9 +5267,8 @@ def do_master_take_off(box: int, index: int, payload: dict) -> dict:
     be corrected away. The size is then live less what stays: the copies on hand, less `leaving`,
     less those open orders hold. The button that pressed it named a listing (`sku`) and a number
     (`copies`): the press takes nothing off another listing, and never more copies than named.
-    At 0 or below it answers `matches` only where the store's `live`, with the copies sent and not
-    checked (`unchecked_sent`), now lets the correction through, and refuses `take_off_uncounted`
-    where it does not.
+    At 0 or below it answers `matches` only where what may be live (`may_be_live`) now lets the
+    correction through, and refuses `take_off_uncounted` where it does not.
     """
     card = Store().read().inventory.aimed_card(box, index, payload.get("cid"))
     leaving, copies = payload.get("leaving"), payload.get("copies")
@@ -5294,9 +5314,9 @@ def _offer_changed() -> PipelineRefusal:
 
 
 def _uncounted(sku: str) -> PipelineRefusal:
-    """The correction judges by the store's `live`, and the live read left it above what stays: the
-    listing was sent from here too recently for the read to count, or the read has no count for it.
-    Answering `matches` would send the person back to the same refusal and the same button."""
+    """The correction judges by what may be live (`may_be_live`), and the live read left that above
+    what stays: the listing was sent from here too recently for the read to count, or the read has
+    no count for it. Answering `matches` would send the person back to the same refusal and the same button."""
     sent = store_clock.parse(cmd_reprice.published_recently().get(sku))
     if sent is not None:
         said = (
@@ -5349,8 +5369,8 @@ def _master_take_off(
     if size <= 0:
         if leaving is not None:
             entry = inventory.listings.get(sku)
-            # The correction's own test: a stay below zero asks no more of `live` than zero does.
-            if entry is not None and entry.live + unchecked_sent(sku, entry, snapshot.send_claims)[0] > max(on_hand, 0):
+            # The correction's own test: a stay below zero asks no more of what may be live than zero does.
+            if entry is not None and may_be_live(sku, entry, snapshot.send_claims)[0] > max(on_hand, 0):
                 raise _uncounted(sku)
             return {"take_off": _room_take(TAKE_MATCHES, sku)}
         _, card = _master_card(box, index)

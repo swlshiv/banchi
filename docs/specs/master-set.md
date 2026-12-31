@@ -69,7 +69,9 @@ was sent. When a `master_set` retirement leaves the SKU live above what is on ha
 receipt offers "Take it off TCGplayer". The press is the owner's yes for that SKU. This bends
 D100 (never delete to lower a price), whose phantom ruling takes a live card off only on the
 owner's yes and builds no screen control for it. This section's bend covers the `master_set` reason only.
-D100 names the one other: D252's press before a correction.
+D100 names the one other (owner, 2026-12-30 22:42 CST, page item 327): a refused correction or Review answer
+may offer this press, on Inventory and Review, for one card and for a group (D252). The press shows only beside
+that refusal, names its number, reads TCGplayer first, and never takes more than it names.
 D54 (re-emit adds, never subtracts) is not touched: it governs what `emit` writes for copies not
 yet sent.
 

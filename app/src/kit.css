@@ -1939,6 +1939,9 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast-text > .bn-toast-action { margin-top: var(--bn-2); }
 /* "What the server said" in a toast: its press takes the toast's ink, and its words scroll inside their own box. */
 .bn-toast .bn-said { margin-top: var(--bn-2); color: inherit; }
+/* A card named in a toast (`CardLine`) reads in the toast's own ink, which is inverted in a light theme. */
+.bn-toast .bn-cardline-name,
+.bn-toast .bn-cardline-facts { color: inherit; }
 .bn-toast .bn-said > summary,
 .bn-toast .bn-said > summary:hover { color: inherit; }
 .bn-toast .bn-notice-said-body { max-height: min(30vh, var(--bn-toast-words, 30vh)); overflow-y: auto; }

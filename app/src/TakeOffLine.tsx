@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 
 import { clockTime } from './dates'
+import { CardLine } from './kit'
 import { count } from './kit/dataRules'
 import { holdToast, toastOnce, ToastLine, ToastPress } from './kit/toast'
 import { refresh as refreshLive } from './liveCheck'
-import { describeFailure, refusalToast } from './server'
+import { describeFailure, failureTone, refusalToast, screenLine, type Failure } from './server'
 import { pressRefusedSays, SignInPress, useSavedSince, useSignIn } from './SignIn'
 import { pressTakeOff, viewOf, type TakeOffView } from './takeOff'
 import type { CardAim, MasterTakeOff, TakeOffOffer } from './types'
@@ -18,13 +19,14 @@ import type { CardAim, MasterTakeOff, TakeOffOffer } from './types'
  * must come down (`offerTakeOff`). `room` chooses that press and its words. */
 
 /** A refusal that carries take-offs, as a toast with one press for each listing. False, and no
- *  toast, for any other failure. The refusal stays until it is closed, so its presses do too. */
-export function offerTakeOff(err: unknown, title: string): boolean {
+ *  toast, for any other failure. The refusal stays until it is closed, so its presses do too.
+ *  A `title` that speaks of a number takes it from the offers. */
+export function offerTakeOff(err: unknown, title: string | ((copies: number) => string)): boolean {
   const offers = (describeFailure(err).data as { take_offs?: TakeOffOffer[] } | undefined)?.take_offs
   if (offers === undefined) return false
   const toastId = { current: 0 }
   toastId.current = toastOnce({
-    ...refusalToast(err, title),
+    ...refusalToast(err, typeof title === 'string' ? title : title(offers.reduce((sum, offer) => sum + offer.copies, 0))),
     /* One toast for these listings: the same refusal again takes its place, so no second press piles up. */
     about: `take-off ${offers.map((offer) => offer.sku).join(' ')}`,
     extra: offers.map((offer) => (
@@ -70,8 +72,8 @@ export function TakeOffLine({
   const [checkAfter, setCheckAfter] = useState<string | null>(null)
   /* A correction's button that the server says no longer fits: it takes no second press. */
   const [changed, setChanged] = useState(false)
-  /* A correction's press where TCGplayer gave no current count: the server's sentence says why. */
-  const [uncounted, setUncounted] = useState<string | null>(null)
+  /* Why the last press was refused. A correction's press says it: nothing else on screen does. */
+  const [why, setWhy] = useState<Failure | null>(null)
   /* The copies TCGplayer lists above what is on hand: what the store reckoned at the pull. */
   const listed = Math.max(1, start.excess)
   const off = taken > 0 ? taken : listed
@@ -103,7 +105,7 @@ export function TakeOffLine({
     setTaken(outcome.taken)
     setCheckAfter(outcome.checkAfter)
     setChanged(outcome.failure?.code === 'take_off_changed' || outcome.failure?.code === 'take_off_not_needed')
-    setUncounted(outcome.failure?.code === 'take_off_uncounted' ? outcome.failure.message : null)
+    setWhy(outcome.failure)
     setBusy(false)
     holdToast(toastId.current, false)
     /* A correction waits on the live check. This read schedules it from any screen (`liveCheck.ts`). */
@@ -123,12 +125,15 @@ export function TakeOffLine({
 
   return (
     <ToastLine
-      current={changed ? 'changed' : uncounted !== null ? 'uncounted' : shown}
+      current={changed ? 'changed' : shown}
       states={{
         offer: {
-          text: correcting
-            ? `Banchi can take ${count(listed, 'copy', 'copies')}${name && ` of ${name}`} off TCGplayer for you.`
-            : `TCGplayer still lists ${count(listed, 'copy', 'copies')} you no longer hold. Leave it, and Pricing keeps it on a list.`,
+          /* Beside a refusal the button says the act, so the line says only which card it is. */
+          text: correcting ? (
+            <CardLine name={name || undefined} set={room.set_name} number={room.number} layout="inline" />
+          ) : (
+            `TCGplayer still lists ${count(listed, 'copy', 'copies')} you no longer hold. Leave it, and Pricing keeps it on a list.`
+          ),
           press: pressWith(correcting ? `Take ${listed} ${listed === 1 ? 'Copy' : 'Copies'} Off TCGplayer` : 'Take It Off TCGplayer'),
         },
         sent: {
@@ -136,15 +141,17 @@ export function TakeOffLine({
           icon: 'check',
           text: `TCGplayer accepted: ${count(off, 'copy', 'copies')} of ${name} ${off === 1 ? 'is' : 'are'} off. ${
             correcting
-              ? `Banchi checks TCGplayer${checkAfter === null ? '' : ` after ${clockTime(checkAfter)}`}, while the app is open or when you next open Pricing. ${again} after that.`
+              ? `Banchi checks TCGplayer${checkAfter === null ? '' : ` after ${clockTime(checkAfter)}`}, while the app is open or when you next open Pricing. ${again} after that and before your next send, which would list ${off === 1 ? 'it' : 'them'} again.`
               : `Undo lists ${off === 1 ? 'it' : 'them'} again at your next send.`
           }`,
         },
         failed: {
-          tone: 'danger',
+          tone: correcting && why !== null ? failureTone(why) : 'danger',
           icon: 'alert',
           text: correcting
-            ? 'Nothing came off TCGplayer.'
+            ? why === null
+              ? 'Nothing came off TCGplayer.'
+              : screenLine(why)
             : 'TCGplayer did not take it, so nothing went live. It waits on Pricing, and the card stays in your master set.',
           press: pressWith('Try again'),
         },
@@ -169,7 +176,6 @@ export function TakeOffLine({
             icon: 'alert' as const,
             text: `This listing has changed since this button was shown, so nothing was sent. ${again} to see what it needs now.`,
           },
-          uncounted: { tone: 'warn' as const, icon: 'alert' as const, text: uncounted, press: pressWith('Try again') },
         }),
         onway: { tone: 'info', icon: 'info', text: 'The take-off is on its way to TCGplayer. Pricing shows it until it is done.' },
         nosession: {

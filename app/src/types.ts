@@ -1302,11 +1302,14 @@ export type OwedTakeOff = MasterTakeOff & {
 export type HeldTakeOff = { sku: string; name: string; copies: number; set?: string; number?: string; condition?: string }
 
 /** One press in `data.take_offs` of an `old_sku_still_live` refusal on a signed-in Mac (D252): the
- *  card to press for, the listing it was refused on (`sku`), how many cards are to move off it
- *  (`leaving`), the most live copies the press takes down (`copies`), and the act that was refused. */
+ *  card to press for, its name, set and number, the listing it was refused on (`sku`), how many
+ *  cards are to move off it (`leaving`), the most live copies the press takes down (`copies`), and
+ *  the act that was refused. */
 export type TakeOffOffer = CardAim & {
   sku: string
   name: string
+  set_name: string | null
+  number: string | null
   leaving: number
   copies: number
   then: 'correct again' | 'answer again'
