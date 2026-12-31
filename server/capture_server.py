@@ -9737,13 +9737,16 @@ def _sent_copy_listing(
 
 
 class _StillLive(BadRequest):
-    """`old_sku_still_live`, with what it says of this listing kept apart from how the press works. A
-    group that waits on several listings says each listing's part and says how the press works once."""
+    """`old_sku_still_live`, with what it says of this listing kept apart from what it says of a waiting
+    take-off and of how the press works. A group that waits on several listings says each listing's
+    part, and says the other two once. `waiting` is the SKU whose take-off waits, and its sentence."""
 
-    def __init__(self, listing: str, how: str, notes: str, data: Optional[dict]) -> None:
-        super().__init__(HTTPStatus.CONFLICT, "old_sku_still_live", listing + how + notes, data=data)
+    def __init__(self, listing: str, how: str, notes: str, data: Optional[dict], waiting: Optional[Tuple[str, str]] = None) -> None:
+        after = "" if waiting is None else f" {waiting[1]}"
+        super().__init__(HTTPStatus.CONFLICT, "old_sku_still_live", listing + after + how + notes, data=data)
         self.listing = listing + notes
         self.how = how.strip()
+        self.waiting = None if waiting is None else waiting[0]
 
 
 def _still_live(
@@ -9764,16 +9767,15 @@ def _still_live(
         f"copies than would stay here once this card leaves."
     )
     how, notes, data = "", "", None
-    waiting = send_routes.waiting_take_off_says(card.sku, then)
-    if waiting is not None:
-        said += f" {waiting}"
-    elif unchecked:
+    waiting = send_routes.waiting_take_off_says([card.sku], then)
+    # A waiting take-off is said after the listing's own sentence, once for a whole group.
+    if waiting is None and unchecked:
         said = (
             f"The listing of {join.said_place(snapshot.inventory, box, index)} was sent to TCGplayer, and what is "
             f"live has not been checked since. Every copy sent may be live, so too few copies would stay here to "
             f"cover them. {send_routes.unchecked_send_says(str(card.sku), unchecked, then)}"
         )
-    elif send_routes._has_session():
+    elif waiting is None and send_routes._has_session():
         press = "1 Copy" if take_down == 1 else f"{take_down} Copies"
         minutes = int(send_routes._lag().total_seconds() // 60)
         said += f" Press Take {press} Off TCGplayer."
@@ -9792,7 +9794,7 @@ def _still_live(
                 }
             ]
         }
-    else:
+    elif waiting is None:
         said += (
             f" A new read of TCGplayer decides. On the Runs screen press Refresh, and in the sheet that "
             f"opens press Fetch your live listings, then Match the store. Then {then}. If it still waits, "
@@ -9812,7 +9814,7 @@ def _still_live(
             " A shipped order of this listing has no card marked pulled here, so its card does not count "
             "as staying. On Orders, pull each card that went out."
         )
-    return _StillLive(said, how, notes, data)
+    return _StillLive(said, how, notes, data, None if waiting is None else (str(card.sku), waiting))
 
 
 def _release_sent_copy(
@@ -11933,7 +11935,12 @@ def do_review_group_answer(payload: dict) -> dict:
                 )
             # A live copy is no stale screen: its sentence names its own next act, so it stands outside
             # the reload sentence and outside `stale`.
-            said.extend(exc.listing for exc in live.values())
+            # The listings that wait on a take-off stand together, and their take-offs are said once after them.
+            waits = [exc for exc in live.values() if exc.waiting is not None]
+            if waits:
+                said.extend(exc.listing for exc in waits)
+                said.append(send_routes.waiting_take_off_says([exc.waiting for exc in waits], "answer again") or "")
+            said.extend(exc.listing for exc in live.values() if exc.waiting is None)
             said.extend(dict.fromkeys(exc.how for exc in live.values() if exc.how))
             # One take-off for each listing that has one, so no sentence names a button that is not there.
             offers = [offer for exc in live.values() if exc.data for offer in exc.data["take_offs"]]

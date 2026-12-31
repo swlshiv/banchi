@@ -1426,7 +1426,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
         })
       })
       .catch((err: unknown) => {
-        if (!offerTakeOff(err, 'The card was not corrected')) toast({ ...refusalToast(err, 'The card was not corrected') })
+        if (offerTakeOff(describeFailure(err), 'The card was not corrected') === null) toast({ ...refusalToast(err, 'The card was not corrected') })
       })
       .finally(() => setBusy(false))
   }

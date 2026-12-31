@@ -3911,21 +3911,31 @@ def _outstanding_takes(receipts: Optional[Sequence[Tuple[str, dict]]] = None) ->
     return out
 
 
-def waiting_take_off_says(sku: str, then: str) -> Optional[str]:
-    """What a correction held by an outstanding take-off says: where that take-off is, and when and
-    where Banchi checks it. None where none is outstanding. No server job checks by itself
-    (`app/src/liveCheck.ts`), so the sentence names the visit that does."""
-    waiting = [record for stamp, record in _receipts() if sku in _outstanding_takes([(stamp, record)])]
+def waiting_take_off_says(skus: Sequence[str], then: str) -> Optional[str]:
+    """What a correction held by outstanding take-offs says: where each take-off is, and when and
+    where Banchi checks it. Several listings are said once. None where none is outstanding. No server
+    job checks by itself (`app/src/liveCheck.ts`), so the sentence names the visit that does."""
+    wanted = set(map(str, skus))
+    waiting = [record for stamp, record in _receipts() if wanted & set(_outstanding_takes([(stamp, record)]))]
     if not waiting:
         return None
     until = max(filter(None, map(_wait_until, waiting)), default=None)
     after = f" after {clock(until)}" if until is not None and until > store_clock.now() else ""
-    where = (
-        "A take-off of that listing is in a file you downloaded, and TCGplayer has not shown it yet. "
-        "Upload the file on TCGplayer if you have not."
-        if any(record.get("kind") == KIND_DOWNLOAD for record in waiting)
-        else "A take-off of that listing is already waiting for a TCGplayer check."
-    )
+    downloaded = any(record.get("kind") == KIND_DOWNLOAD for record in waiting)
+    if len(wanted) > 1:
+        where = (
+            "Take-offs of those listings are already waiting. Upload each file you downloaded on "
+            "TCGplayer if you have not."
+            if downloaded
+            else "Take-offs of those listings are already waiting for a TCGplayer check."
+        )
+    else:
+        where = (
+            "A take-off of that listing is in a file you downloaded, and TCGplayer has not shown it yet. "
+            "Upload the file on TCGplayer if you have not."
+            if downloaded
+            else "A take-off of that listing is already waiting for a TCGplayer check."
+        )
     return f"{where} Open Pricing{after}, so Banchi can check TCGplayer. Once it has, {then}."
 
 

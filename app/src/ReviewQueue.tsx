@@ -85,8 +85,8 @@ import {
   useScreenKeys,
   PHONE_WIDTH,
 } from './kit'
-import { toast } from './kit/toast'
-import { offerTakeOff } from './TakeOffLine'
+import { dismissToast, toast, toastStands } from './kit/toast'
+import { OfferedTakeOff, offerTakeOff, TakeOffSaid, takeOffsOf, useTakeOffAnswered } from './TakeOffLine'
 import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
 import { saveHolder, type Save, type SaveEvent, type Unsaved } from './reviewSaves'
 import { LogWell } from './RunsLog'
@@ -962,21 +962,20 @@ type Press = {
   readonly pressed: number
 }
 
+/* A REFUSAL THAT CARRIES TAKE-OFFS is drawn by Review's notice with their presses, and no toast stands over it
+   (D252). While Review is not up, one toast says why and holds the presses in the notice's place. `saveToasts` is the
+   toast of a save that no screen heard. `leftUp` is each notice that a visit left, with its toast. */
+const TAKE_OFF_TITLE = 'The answer was not saved'
+const saveToasts = new WeakMap<Press, number>()
+const leftUp: { readonly notice: Refusal; readonly toast: number }[] = []
+
 /* A screen that is not up is told in a toast that names the card, and the next visit says it again over the screen. */
 const saves = saveHolder<Press>(LINE, (press, outcome) => {
   const { failure } = press.refused(outcome, true).refusal
-  toast({ kind: 'refusal', tone: failureTone(failure), title: failure.message, body: press.receipt.label, keep: true })
+  const offered = offerTakeOff(failure, TAKE_OFF_TITLE)
+  if (offered !== null) saveToasts.set(press, offered)
+  else toast({ kind: 'refusal', tone: failureTone(failure), title: failure.message, body: press.receipt.label, keep: true })
 })
-
-/* A refusal that carries take-offs puts their presses up as it arrives, whichever screen is up (D252). The
-   refusal itself is said by Review's notice, or away from Review by the save's toast (`saves`). */
-function offeringTakeOff<Result>(send: Promise<Result>): Promise<Result> {
-  return send.catch((err: unknown) => {
-    /* A fresh read may take nothing off, so the title says only what happened. */
-    offerTakeOff(err, 'The answer was not saved', { saidBeside: true })
-    throw err
-  })
-}
 
 /** What a save that did not go through says. One with no answer may have written, so it never says that nothing was.
  *  `away` is for a person on another screen, where none of Review's presses is there to name. */
@@ -1655,6 +1654,9 @@ export function ReviewQueue() {
       }
     } else {
       const { refusal, back } = kept.refused(event, false)
+      /* This notice now draws the presses, so the toast that stood in for it goes. */
+      const stoodIn = saveToasts.get(kept)
+      if (stoodIn !== undefined) dismissToast(stoodIn)
       standing(null)
       if (counted) count(counts, -save.positions.length)
       /* A card the store has moved past is never put back. A group whose check still draws its cards shows them already. */
@@ -1678,7 +1680,8 @@ export function ReviewQueue() {
         const failure = unnamed ? { ...refusal.failure, message: `${kept.rows[0]?.entry.label}: ${refusal.failure.message}` } : refusal.failure
         /* Held until he dismisses it where a press could take it off unread, or where the card does not come back, so
            nothing else records it. A group whose check he has left is one he has pressed past. */
-        const sticky = !counted || !back || !mine || writesInLine(LINE) > 1
+        /* Its take-off presses stand nowhere else. */
+        const sticky = takeOffsOf(refusal.failure).length > 0 || !counted || !back || !mine || writesInLine(LINE) > 1
         setRefusal((prev) => joined(prev, { ...refusal, failure, sticky, answers }))
       }
     }
@@ -1690,6 +1693,27 @@ export function ReviewQueue() {
   })
   /* A layout effect, so no answer can land between the first draw and the first listen. */
   useLayoutEffect(() => saves.listen((save, event) => settleRef.current(save, event)), [])
+
+  /* A visit that is left hands each take-off notice to a toast, and the next visit takes back the ones still up. */
+  const takeOffNotices = useRef<readonly Refusal[]>([])
+  useLayoutEffect(() => {
+    takeOffNotices.current = [refusal, ...reasons.values()]
+      .flatMap((notice) => (notice === null ? [] : (notice.parts ?? [notice])))
+      .filter((part) => takeOffsOf(part.failure).length > 0)
+  }, [refusal, reasons])
+  useEffect(() => {
+    for (const left of leftUp.splice(0)) {
+      if (!toastStands(left.toast)) continue
+      dismissToast(left.toast)
+      setRefusal((prev) => joined(prev, left.notice))
+    }
+    return () => {
+      for (const { failure, at } of takeOffNotices.current) {
+        const stoodIn = offerTakeOff(failure, TAKE_OFF_TITLE)
+        if (stoodIn !== null) leftUp.push({ notice: { failure, at, sticky: true }, toast: stoodIn })
+      }
+    }
+  }, [])
 
   /* Close a card without answering it (D37 stand-down, D26 retirement). */
   const closeCard = useCallback(
@@ -1791,7 +1815,7 @@ export function ReviewQueue() {
         },
         [position],
         'answer',
-        () => offeringTakeOff(answerReview({ ...cardAim(row.entry), sku: candidate.sku, condition: candidate.condition, fromCatalog })),
+        () => answerReview({ ...cardAim(row.entry), sku: candidate.sku, condition: candidate.condition, fromCatalog }),
         'already_answered',
       )
     },
@@ -2104,11 +2128,9 @@ export function ReviewQueue() {
       [...positions],
       'answer',
       () =>
-        offeringTakeOff(
-          answerReviewGroup(
-            sent.map(({ row, listing }) => ({ ...cardAim(row.entry), sku: listing.sku, condition: listing.condition })),
-            offer.facts,
-          ),
+        answerReviewGroup(
+          sent.map(({ row, listing }) => ({ ...cardAim(row.entry), sku: listing.sku, condition: listing.condition })),
+          offer.facts,
         ),
       /* One refusal covers both a group already written and a card that never could be, so a lost one stays in doubt. */
       null,
@@ -2829,21 +2851,40 @@ function Tray({
 
 function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss?: () => void; disabled: boolean }) {
   const stale = refusal.stale ?? STALE_CODES.has(refusal.failure.code)
+  const answered = useTakeOffAnswered()
+  const parts = refusal.parts ?? [refusal]
+  /* One line for each listing, with the newest offer of it. */
+  const offers = [...new Map(parts.flatMap((part) => takeOffsOf(part.failure)).map((offer) => [offer.sku, offer])).values()]
+  const offersOf = (part: Refusal) => offers.filter((offer) => takeOffsOf(part.failure).some((own) => own.sku === offer.sku))
+  const said = (message: string) => {
+    const part = parts.find((held) => held.failure.message === message)
+    const own = part === undefined ? [] : offersOf(part)
+    return own.length === 0 ? message : <TakeOffSaid offers={own}>{message}</TakeOffSaid>
+  }
+  /* A sentence that a press took down stays with the server's words. */
+  const taken = parts.filter((part) => answered(offersOf(part))).map((part) => part.failure.message)
+  const detail =
+    taken.length === 0
+      ? refusal.failure.detail
+      : [...new Set([...taken, refusal.failure.detail])].map((words) => (words === undefined ? null : <div key={words}>{words}</div>))
   const title =
     refusal.lines === undefined ? (
-      refusal.failure.message
+      said(refusal.failure.message)
     ) : (
       <span className="review-refusal-lines">
         {refusal.lines.map((line, at) => (
           <Fragment key={at}>
             {at === 0 ? null : ' '}
-            <span>{line}</span>
+            <span>{said(line)}</span>
           </Fragment>
         ))}
       </span>
     )
   return (
-    <Notice tone={failureTone(refusal.failure)} title={title} detail={refusal.failure.detail} code={`${refusal.failure.code}${refusal.at === null ? '' : ` ${refusal.at}`}`} className="review-refusal review-note">
+    <Notice tone={failureTone(refusal.failure)} title={title} detail={detail} code={`${refusal.failure.code}${refusal.at === null ? '' : ` ${refusal.at}`}`} className="review-refusal review-note">
+      {offers.map((offer) => (
+        <OfferedTakeOff key={offer.sku} offer={offer} inNotice />
+      ))}
       <span className="review-refusal-actions">
         {/* ICON-MAP (review): words, not an icon — this is the notice's own recovery, the
             one primary action beside Dismiss. words="only-primary" (rule 4). */}
