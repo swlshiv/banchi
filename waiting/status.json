@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T03:55:25+00:00",
+    "builtAt": "2026-12-31T04:47:22+00:00",
     "landed": {},
     "live": {
       "read": "unknown (no --live file: the publisher writes it from the project threads and GitHub)",
@@ -11,12 +11,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "c4445abb2"
+        "read": "d68e09d0f"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "edf03c116"
+        "read": "cf7bc84d9"
       },
       {
         "home": null,
@@ -67,12 +67,12 @@
       "steps": null,
       "why": "unknown (no --live file: the publisher writes it from the project threads and GitHub)"
     },
-    "stepsTree": "8bc6a48b62746b9c9e168341ee2a7ce0405f3d91"
+    "stepsTree": "4b6bf43aebc8417b68c94dbf1dcc4509a1bed5cb"
   },
   "meta": {
     "page-built": {
-      "at": "2026-12-30T15:07:47-06:00",
-      "blob": "ef3f01c3dfe74322de923dce4609c91c7ae7af96"
+      "at": "2026-12-30T22:35:39-06:00",
+      "blob": "37c3fdc44fc8d7893c8bc26854a3e2d0c0408a3d"
     }
   },
   "steps": {
@@ -778,12 +778,12 @@
     },
     "correct-when-others-cover-live": {
       "ask": null,
-      "note": "At work. Then the third card of page item 325 is corrected (Yuumi to Xerath, Freed).",
+      "note": "The first build failed three review rounds; a fresh judge and a fresh refuter both called it better than main as a whole. The branch correct-last-points mends its last points and lands it. Owner, 22:42 CST, 2026-12-30, page item 327, option a, yes: a refused correction may offer the press that takes the extra copies off TCGplayer. Then the third card of page item 325 is corrected (Yuumi to Xerath, Freed).",
       "order": 34,
       "phase": "Audit: to do",
       "status": "doing",
       "title": "A correction goes through when other copies cover the live ones",
-      "updatedAt": "2026-12-30T17:26:11-06:00",
+      "updatedAt": "2026-12-30T22:43:19-06:00",
       "why": "Owner, 17:01 CST, 2026-12-30: the refused correction is a flaw to fix."
     },
     "debt-1": {
@@ -1825,6 +1825,16 @@
       "title": "A native Mac and iPhone app beside the web app",
       "updatedAt": "2026-12-30T17:38:11-06:00",
       "why": "Owner, 17:37 CST, 2026-12-30: a thought for some day, a Swift build beside the web app."
+    },
+    "new-build-leaves-no-gap": {
+      "ask": null,
+      "note": "At work. A failed second rename also removes the last build that worked.",
+      "order": 36,
+      "phase": "Audit: to do",
+      "status": "doing",
+      "title": "A new app build is swapped in with no moment without an app",
+      "updatedAt": "2026-12-30T22:43:19-06:00",
+      "why": "A merge queue run on 2026-12-30 went red on the case that holds this, and the code has a gap between its two renames."
     },
     "no-side-panels": {
       "ask": null,

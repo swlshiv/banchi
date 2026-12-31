@@ -1710,8 +1710,13 @@ body.sheet-open { overflow: hidden; }
 .afiles .apic { display: block; min-width: 44px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--chip); }
 .afiles .apic img { display: block; height: 96px; width: auto; max-width: 100%; min-width: 44px; object-fit: contain; }
 .afiles .afile { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 44px; max-width: 100%; overflow-wrap: anywhere; font-weight: 600; text-decoration: none; }
+button.afile { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--acc); text-align: start; cursor: pointer; }
 .afiles .afile > .an { text-decoration: underline; }
+span.afile > .an { color: var(--muted); }
+.afiles span.afile > .an { text-decoration: none; }
 .afiles .afile .fs { color: var(--muted); font-size: 14px; font-weight: 400; }
+button.afile[aria-busy="true"] { cursor: progress; }
+.afiles .afile[aria-busy="true"]::after { content: "Reading…"; color: var(--muted); font-size: 14px; font-weight: 400; }
 /* A folded line is one press, so its files are shown, not linked. The open card links them. */
 .frow .ffiles { grid-column: 2; grid-row: 3; display: flex; align-items: center; gap: 4px 8px; min-width: 0; overflow: hidden; font-size: 14px; color: var(--muted); }
 .frow .ffiles img { flex: none; width: 32px; height: 32px; border-radius: 6px; object-fit: cover; object-position: top; border: 1px solid var(--line); }
@@ -1844,7 +1849,7 @@ const HOST = (() => {
     }
   } catch (e) {} // a failed move leaves the rest for the next such visit
   try { localStorage.setItem(REPO_NAME, addr); } catch (e) {}
-  return { addr, byDefault: c.addr };
+  return { addr, byDefault: c.addr, fileMax: Number.isInteger(c.fileMax) && c.fileMax > 0 ? c.fileMax : 0 };
 })();
 const hostConfig = () => HOST;
 // The one origin that serves the hosted page. Its home is "hosted-origin" in lint/layout.json, and a page test keeps the two equal.
@@ -5257,6 +5262,86 @@ const fileType = (f) => TYPE_BY_EXT[fileExt(f).toLowerCase()] || String(f.type |
 const fileKind = (f) => (FILE_KINDS.find(([, t, n]) => t.test(f.type || "") || n.test(f.name || "")) || [""])[0];
 const fileSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 const fileUrl = (id) => "/_blob/" + encodeURIComponent(id);
+// The largest file this page can send: on the hosted page the Worker's number.
+const fileMax = () => (hostConfig() && hostConfig().fileMax) || FILE_MAX;
+/* The hosted page's files. A file's id is a commit of the mailbox repo, read from the Worker with the key and shown from one object URL per id.
+   An id of the claude.ai page's store has no file here. Only these types are given to an object URL as what they are: a script in an SVG or in
+   unknown bytes would run beside the device key, so those only download. */
+const HOST_FILE_ID = /^[0-9a-f]{40}$/;
+const PIC_TYPE = /^image\/(png|jpeg|gif|webp|avif|bmp|heic|heif)$/;
+const TAB_TYPE = /^(application\/pdf|video\/[a-z0-9.-]+)$/;
+const TEXT_TYPE = /^(text\/(csv|markdown|plain)|application\/json)$/;
+const fileReadable = (f) => !hostConfig() || HOST_FILE_ID.test(f.id || "");
+const fileIsPic = (f) => fileKind(f) === "image" && fileReadable(f) && (!hostConfig() || PIC_TYPE.test(f.type || ""));
+const fileAddr = (id) => "/file?addr=" + encodeURIComponent(hostConfig().addr) + (id ? "&id=" + id : "");
+const fileUrls = new Map(), fileReads = new Map();
+function readFileUrl(f) {
+  let got = fileReads.get(f.id);
+  if (!got) {
+    const type = PIC_TYPE.test(f.type) || TAB_TYPE.test(f.type) ? f.type : TEXT_TYPE.test(f.type) ? "text/plain;charset=utf-8" : "application/octet-stream";
+    got = keyFetch(fileAddr(f.id), { cache: "no-store" }).then(async (res) => {
+      if (!res.ok) throw new Error("file " + res.status);
+      const url = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type }));
+      fileUrls.set(f.id, url);
+      return url;
+    });
+    got.catch(() => fileReads.delete(f.id)); // a later draw or press reads it again
+    fileReads.set(f.id, got);
+  }
+  return got;
+}
+// Gives a picture its address. then(url) runs once it has one; fail() where the picture cannot be read or drawn.
+function showPicture(img, f, fail, then = () => {}) {
+  img.addEventListener("error", fail);
+  const set = (url) => { img.src = url; then(url); };
+  if (!hostConfig()) set(fileUrl(f.id));
+  else if (fileUrls.has(f.id)) set(fileUrls.get(f.id));
+  else readFileUrl(f).then(set, fail);
+}
+/* A press on a hosted file that is not a picture. A PDF, video or text file opens in a new tab: the window opens in the press itself, before the
+   read, or the browser blocks it. Any other file downloads, as does a video this browser cannot play. */
+const opensTab = (f) => TEXT_TYPE.test(f.type) || (TAB_TYPE.test(f.type) && (f.type === "application/pdf" || !!document.createElement("video").canPlayType(f.type)));
+// The files being read after a press. A redraw keeps their mark, and a second press does nothing.
+const fileBusy = new Set();
+function markBusy(id, on) {
+  if (on) fileBusy.add(id); else fileBusy.delete(id);
+  document.querySelectorAll('button.afile[data-file="' + id + '"]').forEach((b) => (on ? b.setAttribute("aria-busy", "true") : b.removeAttribute("aria-busy")));
+}
+async function openFile(f) {
+  if (fileBusy.has(f.id)) return;
+  const win = opensTab(f) ? window.open("", "_blank") : null;
+  if (win) {
+    win.opener = null;
+    // The same head and body style as the Worker's FRAME_PAGE. They stay when the line becomes "could not be read".
+    win.document.head.append(h("meta", { name: "viewport", content: "width=device-width, initial-scale=1" }), h("meta", { name: "color-scheme", content: "light dark" }));
+    win.document.body.style.cssText = "font:15px system-ui;padding:20px;overflow-wrap:anywhere";
+    win.document.body.textContent = "Reading " + f.name + "…";
+  }
+  markBusy(f.id, true);
+  try {
+    const url = await readFileUrl(f);
+    if (win) win.location.replace(url);
+    else h("a", { href: url, download: f.name }).click();
+  } catch (e) {
+    const said = f.name + " could not be read.";
+    if (win && !win.closed) win.document.body.textContent = said; else alert(said);
+  } finally { markBusy(f.id, false); }
+}
+// The hosted page's stand-in for the artifact's assets capability, with the same errors.
+const hostAssets = {
+  async upload(blob) {
+    const content = await new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = () => fail({ code: "unreadable" }); r.readAsDataURL(blob); });
+    let res, id;
+    try {
+      // The body of GitHub's blob create, which the Worker passes on unread.
+      res = await keyFetch(fileAddr(), { method: "POST", headers: { "content-type": "application/json" }, body: '{"content":"' + content + '","encoding":"base64"}' });
+      if (res.ok) ({ id } = await res.json());
+    } catch (e) { throw { code: "unavailable" }; }
+    if (!id) throw { code: res.status === 413 ? "too_large" : "unavailable" };
+    return { id };
+  },
+  async delete(id) { if (HOST_FILE_ID.test(id)) await keyFetch(fileAddr(id), { method: "DELETE" }); },
+};
 const taken = (fs) => (fs || []).filter((f) => f.st !== "type" && f.st !== "big");
 const unready = (f) => f.st === "up" || f.st === "fail";
 // The name of an ask with no words, for the record: its files' names.
@@ -5270,7 +5355,7 @@ const fileRecord = ({ id, name, type, size }) => ({ id, name, type, size });
 // What a reload keeps. A file not uploaded has no id, and after a load nothing to upload, so it reads as failed.
 const keptFiles = (fs) => taken(fs).map((f) => (f.st === "ok" ? fileRecord(f) : { name: f.name, type: f.type, size: f.size }));
 const loadFiles = (x) => (Array.isArray(x) ? x : []).filter((f) => f && typeof f.name === "string").map((f) => (typeof f.id === "string"
-  ? { ...fileRecord(f), k: fileKey(), st: "ok", url: fileUrl(f.id) }
+  ? { ...fileRecord(f), k: fileKey(), st: "ok", ...(hostConfig() ? {} : { url: fileUrl(f.id) }) }
   : { name: f.name, type: f.type, size: f.size, k: fileKey(), st: "fail", why: "the page was reloaded" }));
 const saveAskDraft = () => {
   try { const v = $("askText").value; if (v) localStorage.setItem(hereKey("waiting.askDraft"), v); else localStorage.removeItem(hereKey("waiting.askDraft")); } catch (e) {}
@@ -5533,8 +5618,8 @@ async function startUpload(f) {
 function addFiles(list, own) {
   const nu = [...list].map((x) => {
     const name = x.name || "Pasted image.png", f = { k: fileKey(), name, type: fileType({ name, type: x.type }), size: x.size, blob: x };
-    f.st = !fileKind(f) ? "type" : f.size > FILE_MAX ? "big" : "up";
-    if (fileKind(f) === "image" && f.st === "up") f.url = URL.createObjectURL(x);
+    f.st = !fileKind(f) ? "type" : f.size > fileMax() ? "big" : "up";
+    if (fileKind(f) === "image" && f.st === "up" && (!hostConfig() || PIC_TYPE.test(f.type))) f.url = URL.createObjectURL(x);
     return f;
   });
   if (!nu.length) return;
@@ -5542,13 +5627,17 @@ function addFiles(list, own) {
   nu.filter((f) => f.st === "up").forEach(startUpload); repaintFiles(); showFile(nu[nu.length - 1]);
 }
 const fileWhy = (f) => f.st === "type" ? "Not added. Use an image, PDF, video, CSV, Markdown, JSON or text file."
-  : f.st === "big" ? "Not added: " + fileSize(f.size) + ". The limit is " + fileSize(FILE_MAX) + "." : f.st === "fail" ? "Not uploaded: " + f.why + "." : "";
+  : f.st === "big" ? "Not added: " + fileSize(f.size) + ". The limit is " + fileSize(fileMax()) + "." : f.st === "fail" ? "Not uploaded: " + f.why + "." : "";
 // One file of an ask not sent. rm: whether it can be taken off here; a file that is not in always can.
 function fileItem(f, own, rm) {
-  const why = fileWhy(f), pic = f.url && fileKind(f) === "image" && f.st !== "type" && f.st !== "big";
+  // A hosted page's file kept across a reload has no address of its own: its picture is read back from the Worker.
+  const why = fileWhy(f), kept = !f.url && !!hostConfig() && f.st === "ok" && fileIsPic(f), pic = kept || (f.url && fileKind(f) === "image" && f.st !== "type" && f.st !== "big");
+  const words = () => h("span", { class: "fw" }, h("span", { class: "fn", title: f.name }, f.name), h("span", { class: "fs", role: why ? "alert" : null }, why || fileExt(f).toUpperCase() + ", " + fileSize(f.size)));
+  const img = pic ? h("img", { src: f.url || null, alt: why ? "" : f.name, title: f.name }) : null;
+  if (kept) showPicture(img, f, () => img.replaceWith(words()));
   return h("li", { class: "fi" + (f.st === "up" ? " up" : "") + (why ? " bad" : ""), "data-f": f.k },
-    pic ? h("img", { src: f.url, alt: why ? "" : f.name, title: f.name }) : null,
-    pic && !why ? null : h("span", { class: "fw" }, h("span", { class: "fn", title: f.name }, f.name), h("span", { class: "fs", role: why ? "alert" : null }, why || fileExt(f).toUpperCase() + ", " + fileSize(f.size))),
+    img,
+    pic && !why ? null : words(),
     f.st === "fail" && f.blob && assets ? h("button", { class: "btn alt", type: "button", "aria-label": "Try " + f.name + " again", onclick: () => startUpload(f) }, "Try again") : null,
     rm || why ? h("button", { class: "btn quiet fx", type: "button", "data-sk": own.k || null, "data-act": own.k ? "fx-" + f.k : null, "aria-label": (f.st === "type" || f.st === "big" ? "Clear the note about " : "Remove ") + f.name, onclick: () => dropFile(f, own) }, h("span", { "aria-hidden": "true" }, "\u2715")) : null,
     // The upload call reports no progress, so the bar is full width and still.
@@ -5623,18 +5712,25 @@ const askWords = (a) => { const fs = sentFiles(a); return fs.length && a.text ==
 const askName = (a) => askWords(a) || filesWords(sentFiles(a));
 function askFiles(a) {
   const files = sentFiles(a); if (!files.length) return null;
-  const link = (f) => h("a", { class: "afile", href: fileUrl(f.id), target: "_blank", rel: "noopener" }, h("span", { class: "an" }, f.name), h("span", { class: "fs" }, fileSize(f.size)), h("span", { class: "sr" }, ", opens in a new tab"));
+  const inside = (f, note) => [h("span", { class: "an" }, f.name), h("span", { class: "fs" }, fileSize(f.size)), note ? h("span", { class: "sr" }, note) : null];
+  const link = (f) => {
+    if (!hostConfig()) return h("a", { class: "afile", href: fileUrl(f.id), target: "_blank", rel: "noopener" }, inside(f, ", opens in a new tab"));
+    if (!fileReadable(f)) return h("span", { class: "afile" }, inside(f));
+    return h("button", { class: "afile", type: "button", "data-file": f.id, "aria-busy": fileBusy.has(f.id) ? "true" : null, onclick: () => openFile(f) }, inside(f, opensTab(f) ? ", opens in a new tab" : ", downloads"));
+  };
   return h("ul", { class: "afiles", "aria-label": "Files" }, files.map((f) => {
-    if (fileKind(f) !== "image") return h("li", {}, link(f));
-    const img = h("img", { src: fileUrl(f.id), alt: f.name }), li = h("li", {}, h("a", { class: "apic", href: fileUrl(f.id), target: "_blank", rel: "noopener", title: f.name }, img, h("span", { class: "sr" }, ", opens in a new tab")));
-    img.addEventListener("error", () => li.replaceChildren(link(f))); return li;
+    if (!fileIsPic(f)) return h("li", {}, link(f));
+    const img = h("img", { alt: f.name }), a = h("a", { class: "apic", target: "_blank", rel: "noopener", title: f.name }, img, h("span", { class: "sr" }, ", opens in a new tab")), li = h("li", {}, a);
+    showPicture(img, f, () => li.replaceChildren(link(f)), (url) => { a.href = url; });
+    return li;
   }));
 }
 // A folded line is one press, so its files are shown there, not linked. The open card links them.
 function foldFiles(a) {
   const fs = sentFiles(a); if (!fs.length) return null;
-  const pics = fs.filter((f) => fileKind(f) === "image"), rest = fs.filter((f) => fileKind(f) !== "image");
-  return h("span", { class: "ffiles" }, pics.slice(0, 3).map((f) => h("img", { src: fileUrl(f.id), alt: f.name })), rest.length || pics.length > 3 ? h("span", {}, [pics.length > 3 ? "+" + (pics.length - 3) : "", ...rest.map((f) => f.name)].filter(Boolean).join(", ")) : null);
+  const pics = fs.filter(fileIsPic), rest = fs.filter((f) => !fileIsPic(f));
+  return h("span", { class: "ffiles" }, pics.slice(0, 3).map((f) => { const img = h("img", { alt: f.name }); showPicture(img, f, () => img.replaceWith(h("span", {}, f.name))); return img; }),
+    rest.length || pics.length > 3 ? h("span", {}, [pics.length > 3 ? "+" + (pics.length - 3) : "", ...rest.map((f) => f.name)].filter(Boolean).join(", ")) : null);
 }
 // One ask not sent yet: idle, in edit, removed, in flight, saved, or not saved.
 function stackRow(r, i) {
@@ -7185,7 +7281,8 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
   try { db = host ? hostDb(host.addr) : await window.claude?.use?.("db"); } catch (e) { db = null; }
   if (!db) { state.db = false; state.loaded = true; render(); renderAsks(); return; }
   state.db = host ? db : gated(db); renderAskForm();
-  if (!host) Promise.resolve(window.claude?.use?.("assets")).then((a) => { if (a) mountAttach(a); }).catch(() => {});
+  if (host) { if (host.fileMax) mountAttach(hostAssets); }
+  else Promise.resolve(window.claude?.use?.("assets")).then((a) => { if (a) mountAttach(a); }).catch(() => {});
   try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
   // The age words move with time and with a failed read, which change no snapshot. Each read's end sets their text, and draws again only when

@@ -60,6 +60,61 @@
     }
   },
   "items": {
+    "correction-take-off-press": {
+      "added": "2026-12-30T22:35:43-06:00",
+      "alone": true,
+      "context": "Goal: a card stored as the wrong printing is put right in Banchi, and no card is ever listed twice.\nProblem (rule): you ruled that extra copies come off TCGplayer in a session and never by a screen, except after a master-set pull, so may a refused correction offer that press too?\nBased on (read): docs/decisions/D100-never-delete-to-lower-a-price.md:123 names one exception, the master-set pull, and only your word adds a second.\nBased on (notes): two fresh reviewers judged the built press, and both found that it lowers only the listing it names and never by more than it says.\nDeparts from: main \u2014 adds a press beside a refused correction on Inventory and Review that takes the extra copies off TCGplayer.\nWaiting on: the merge of the fix with its press; the review session mends its last points and acts on your answer.\nThe press shows only when fewer copies would stay than TCGplayer has live. When enough stay, the correction goes through with no press.\nIts size comes from a fresh read of TCGplayer at the press.\nThe Yuumi card needs no press: 38 on hand and 35 live.",
+      "holds": "The fix for wrongly stored cards (step correct-when-others-cover-live) cannot merge with this press until you answer.",
+      "home": "step correct-when-others-cover-live",
+      "kind": "decision",
+      "n": 327,
+      "options": [
+        {
+          "gain": "You put the card right in Banchi, with no walk through TCGplayer and three screens.",
+          "how": "The refusal names the number and offers one press that takes that many copies off, and you correct the card again after it lands.",
+          "id": "offer-the-press",
+          "key": "a",
+          "label": "Yes",
+          "lose": "One more press on a screen can lower a live listing, up to the number that it names.",
+          "source": "app/src/TakeOffLine.tsx:132"
+        },
+        {
+          "gain": "Listings come down only in a session, as you ruled.",
+          "how": "The refusal names the number, and a session takes the copies off when you ask.",
+          "id": "session-only",
+          "key": "b",
+          "label": "No",
+          "lose": "Such a card stays wrong until a session or you take the copies off by hand.",
+          "source": "docs/decisions/D100-never-delete-to-lower-a-price.md:123"
+        }
+      ],
+      "port": false,
+      "rank": 2,
+      "rankAt": "2026-12-31T04:35:43Z",
+      "rankWhy": "The fix for wrongly stored cards waits for it.",
+      "recommended": "a",
+      "ref": "lane correct-when-others-cover-live, a wrongly stored card is corrected while its old listing is live",
+      "repo": "swlshiv/banchi",
+      "short": "Take-off on a correction",
+      "shown": [
+        {
+          "id": "offer-the-press",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "session-only",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "stops": [
+        "step correct-when-others-cover-live"
+      ],
+      "title": "May a refused correction offer a press that takes the extra copies off TCGplayer?",
+      "why": "The press is yours each time, it names its number, and it reads TCGplayer first."
+    },
     "investment-count-arrivals": {
       "added": "2026-12-27T21:04:07Z",
       "alone": true,
