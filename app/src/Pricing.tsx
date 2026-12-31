@@ -2046,13 +2046,16 @@ export function Pricing() {
        says another tab or device changed the kept ticks (`moved`): the read lays theirs and takes their digest, and a
        read that fails leaves the old one, so the next press reads again. */
     let moved = false
-    const write = async () => {
-      const kept = await keepTicks(keep, drop, ticksSeen.current)
-      moved = kept.moved
-      if (!moved) ticksSeen.current = kept.revision
-      return kept.ticked
-    }
-    const turn = afterWrite(() => tickQueue.current.then(write), (failure) => (failure || moved || loadOut.current ? 'hold' : 'tick'))
+    const turn = afterWrite(
+      () =>
+        tickQueue.current.then(async () => {
+          const kept = await keepTicks(keep, drop, ticksSeen.current)
+          moved = kept.moved
+          if (!moved) ticksSeen.current = kept.revision
+          return kept.ticked
+        }),
+      (failure) => (failure || moved || loadOut.current ? 'hold' : 'tick'),
+    )
     tickQueue.current = turn.catch(() => {})
     void turn.then(layTicks).catch(failed).finally(() => setTicksPending((n) => n - 1))
   }, [layTicks])
