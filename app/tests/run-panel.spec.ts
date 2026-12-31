@@ -6425,7 +6425,7 @@ function secondLookRows(count: number) {
 }
 
 /** A joined run's counts with the join's own second-look figures. Omit `look` for a join that wrote none. */
-function joinedCounts(look?: { held: number; main: number; parked: number; out?: number }) {
+function joinedCounts(look?: { held: number; main: number; parked: number; out?: number; noPrice?: number }) {
   return {
     cards_in: 30,
     skus: 20,
@@ -6433,6 +6433,7 @@ function joinedCounts(look?: { held: number; main: number; parked: number; out?:
     queued_parked: 0,
     ...(look ? { second_look_held: look.held, second_look_main: look.main, second_look_parked: look.parked } : {}),
     ...(look?.out ? { paid_read_out: look.out } : {}),
+    ...(look?.noPrice ? { second_look_no_price: look.noPrice } : {}),
   }
 }
 
@@ -6506,6 +6507,23 @@ test('a joined free run settles what neither queue holds: second-look total less
   await expect(page.locator('.runs-detail-panel')).toContainText(
     'Matched 30 cards free. 6 cards got a second look from the paid read: 3 to review, 1 under the threshold, 1 settled, 1 with no answer yet.',
   )
+})
+
+test('a second-look card with no market price is not counted as settled', async ({ page }) => {
+  await open(page, {
+    detail: {
+      joined: true,
+      counts: joinedCounts({ held: 1, main: 0, parked: 0, noPrice: 1 }),
+      manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(3) },
+    },
+  })
+  await openFreeRun(page)
+  const panel = page.locator('.runs-detail-panel')
+  /* SCOPE FIRST: the receipt has landed, with the card in Review counted. */
+  await expect(panel).toContainText('1 to review')
+  await expect(panel, 'the card that needs a hand price is counted with the settled one').not.toContainText('2 settled')
+  await expect(panel).toContainText('1 settled')
+  await expect(panel.locator('span.bn-muted', { hasText: 'got a second look' }), 'the receipt says nothing of the card with no price').toContainText(/price/i)
 })
 
 for (const at of [
