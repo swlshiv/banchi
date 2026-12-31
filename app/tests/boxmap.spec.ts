@@ -319,6 +319,14 @@ for (const width of WIDTHS) {
     expect(row, 'out of view with the last box at the foot').toMatchObject({ cancel: true, confirm: true, count: true })
     expect(row.height, 'Cancel, Confirm and the count are not one row of at most 52 px').toBeLessThanOrEqual(52)
 
+    /* A press on a box, reached by the keyboard, scrolls to below the stuck bar and never under it. */
+    const reached = page.getByRole('region', { name: 'Shelf 4', exact: true }).getByRole('button').first()
+    await reached.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await afterPaint(page)
+    const stuck = (await page.locator('.shelf-mode-bar').boundingBox())!
+    expect((await reached.boundingBox())!.y - (stuck.y + stuck.height), 'a box press does not land below the stuck bar').toBeGreaterThanOrEqual(-0.5)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+
     /* A refused Confirm stands under the bar: brought into view it clears the bar, and the bar stays one row. */
     await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.fulfill({ status: 503, json: { error: { code: 'store_busy', message: BUSY } } }))
     await page.getByRole('button', { name: 'Confirm' }).click()
