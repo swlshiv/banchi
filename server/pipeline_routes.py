@@ -4501,8 +4501,9 @@ def _unsent_ledger(
     live_by_run = _run_live_by_sku([run for run, _table in tables])
     for (run, _table), live in zip(tables, live_by_run):
         mine = per_run.get(run.name) or {}
-        for sku, reading in live.items():
-            if sku not in mine:
+        for sku in mine:
+            reading = live.get(sku)
+            if reading is None:
                 continue
             held = readings.get(sku)
             if held is None or master.newer_stamp(reading.as_of, held.as_of):
