@@ -2,7 +2,7 @@
 
 **What.** Each item below is a known gap that a green run does not show, and no work is proposed on any of them.
 
-- **Supervisor drain window.** A request accepted but not yet inside `_dispatch` is uncounted by the drain (D138, `scripts/serve.py`). The window covers the body read and the wait for a slot (up to 30 s). No handler has run in it, so nothing is half written. Closing it means reimplementing `handle_one_request`.
+- **Supervisor drain window.** A request is uncounted by the drain until `_inflight_enter` counts it (`server/capture_server.py`, D138, `scripts/serve.py`). That window runs inside `_dispatch`: the body read ahead, then the wait for a slot (up to 30 s). No handler has run in it, so nothing is half written.
 - **No rollback after a bad restart.** `scripts/serve.py` refuses to restart into a file that does not `compile()`. An `ImportError` or module-scope `NameError` still kills the new child with the last-good process already gone. Containment is the fast-failure cap: after five quick deaths it stops respawning. A rollback needs the socket-passing design D138 rejects for v1.
 - **The swap gap.** Between the old child exiting and the new one binding, a request gets `ECONNREFUSED`. `app/src/server.ts` has no retry, so it surfaces as `unreachable`. Tens of milliseconds.
 - **A starved rig is not a slow one.** At 40 workers on 12 busy cores a context can fail to render and a press can drop, and no wait answers that. `make design-check` runs 7 workers and does not reach it.

@@ -2,7 +2,7 @@
 
 **What.** Build proposals carried over from earlier work are still open. Each open item was checked against the code and stays open. Item 6 has a plan and no build ruling.
 
-3. One limit is accepted for now and not fixed. The stand-in leaves out the line that holds a command's output, so the column holds its height only when the run that lands shows none. A switch to a run at Identify with output grows the column once when the answer lands.
+3. One limit is accepted for now and not fixed. On a switch, the panel drawn from the new run's list row leaves out the line that holds a command's output, so the column holds its height only when the run that lands shows none. A switch to a run at Identify with output grows the column once when the answer lands.
 6. Split plan for `server/capture_server.py` (planned at the owner's word; no code is built). Measured: 18088 lines, 270 top-level functions and classes, 57 `do_*` route functions, and `CaptureHandler` at about 1750 lines. The harness, app specs, scripts and other packages name `capture_server.<name>` 1630 times over 137 distinct names. Five route modules already split off the same way (`pipeline_routes`, `send_routes`, `shipping_routes`, `slabs_routes`, `codes_routes`). The rule they keep: `capture_server` imports them and they never import it.
 
    Seams, cheapest first, one lane and one PR each:

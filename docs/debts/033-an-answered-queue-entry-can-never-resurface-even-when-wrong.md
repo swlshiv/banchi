@@ -4,7 +4,7 @@
 
 **Outcome at risk.** A wrong answer stays wrong on a sold card, on a card with no SKU, or on a card whose old SKU is live, and the card cannot be archived through review. The app gets no third state.
 
-**Remedy 1: Inventory's Wrong card control.** `app/src/CardHero.tsx` `ListingCorrection` and `server/capture_server.py` `do_correct_answer` (D252) correct an identified card on hand, and close the card's open question. Limits: the card needs a SKU (`ListingCorrection`'s SKU check), it works on `#/inventory` only, and it is refused while the old SKU is live. A sold card still cannot be corrected.
+**Remedy 1: Inventory's Wrong card control.** `app/src/CardHero.tsx` `ListingCorrection` and `server/capture_server.py` `do_correct_answer` (D252) correct an identified card on hand, and close the card's open question. Limits: the card needs a SKU (`ListingCorrection`'s SKU check), it works on `#/inventory` only, and it is refused while the old SKU is live, unless an unsent copy of that SKU is left to take (`_sent_copy_listing`, D147). A sold card still cannot be corrected.
 
 **Remedy 2, for the rest: a back-end repair by an operator session** (Claude Code against the store), not a screen. A repair needs:
 
