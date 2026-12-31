@@ -1328,6 +1328,18 @@ def _never_runs(step: str) -> bool:
     return re.search(r"^ {8}if: false\s*$", step, re.M) is not None
 
 
+def _writes_no_record(step: str) -> bool:
+    """A step that may take the wider gate, read off its own keys: its `uses:` is the checkout, or a
+    command of its `run:` is the shard times warning. Text a step only prints does not count."""
+    if re.search(r"^(?: {8})?uses:\s*actions/checkout@", step, re.M):
+        return True
+    lines = step.split("\n")
+    return any(
+        command.startswith("python3 scripts/browser-scope.py shard-drift ")
+        for i, line in enumerate(lines) if (key := re.match(r"(?: {8})?run:\s*(.*)$", line))
+        for command in _run_body(lines, i, 8, key.group(1)))
+
+
 def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tuple[str, str]]:
     """The pass recorder read off its own steps: a gate first, every later step that can run gated on it."""
     out: List[Tuple[str, str]] = []
@@ -1390,9 +1402,7 @@ def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tupl
         # A step-level `if:` sits at the step's own key indent (8 spaces), never inside a block
         # scalar or a `with:` map, which are indented deeper.
         own = re.search(r"^ {8}if:\s*(.+?)\s*$", step, re.M)
-        reads_only = "upload-artifact" not in step and (
-            "uses: actions/checkout@" in step or "browser-scope.py shard-drift" in step)
-        allowed = (_RECORD_GATE_ANSWER, _RECORD_OR_OFF_PR) if reads_only else (_RECORD_GATE_ANSWER,)
+        allowed = (_RECORD_GATE_ANSWER, _RECORD_OR_OFF_PR) if _writes_no_record(step) else (_RECORD_GATE_ANSWER,)
         if own is None or own.group(1) not in allowed:
             kind = "upload step" if "upload-artifact" in step else "step"
             out.append((where, (
