@@ -541,6 +541,12 @@ test.describe('#/product — the per-product view', () => {
       await expect.soft(sheet.getByText('Vilemaw', { exact: true }), 'the card’s name stands more than once').toHaveCount(1)
       await expect.soft(sheet, 'a range is named by its machine word').not.toContainText(/quarter|semiannual|annual/)
       await expect.soft(sheet.locator('.producthistory-range h3'), 'two weekly charts are headed alike').toHaveText(['3-Day', 'Weekly, 6 Months', 'Weekly, 1 Year'])
+      /* A screen reader hears each chart's own name, so it carries the span its heading shows. */
+      const charts = sheet.locator('.producthistory-range svg.producthistory-chart')
+      await expect(charts, 'scope: each range draws a chart').toHaveCount(3)
+      expect
+        .soft(await charts.evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), 'two weekly charts are named alike')
+        .toEqual(['3-Day', 'Weekly, 6 Months', 'Weekly, 1 Year'].map((span) => `${span} market prices, with your sales marked`))
       await expect.soft(sheet, 'the screen speaks of buckets as aggregates').not.toContainText(/market bucket|aggregate/i)
       expect.soft(await sheet.locator('.producthistory-range p').count(), 'sentences repeated under the charts').toBeLessThanOrEqual(1)
       await expect.soft(sheet, 'the best day is not "29 sold Nov 29"').toContainText('29 sold Nov 29')
