@@ -3167,7 +3167,7 @@ for (const step of ['landed', 'kept'] as const) {
     })
     await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
     await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
-    await expect(page.getByText('Removed. It was the last card in its box')).toBeVisible()
+    await expect(page.getByText('Deleted. It was the last card in its box')).toBeVisible()
     await page.keyboard.press('u')
     await expect.poll(() => wire.closes.map((close) => close.div), { message: 'U aims at the key the divider had before the delete' }).toEqual(['11'])
     await expect(sectionRow(page)).toContainText('of 2')
@@ -3209,7 +3209,7 @@ for (const { name, picked, sent, also } of [
     })
     await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
     await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
-    await expect(page.getByText('Removed. It was the last card in its box')).toBeVisible()
+    await expect(page.getByText('Deleted. It was the last card in its box')).toBeVisible()
     await expect(capture).toBeEnabled()
     await capture.click()
     if (sent === null) {
