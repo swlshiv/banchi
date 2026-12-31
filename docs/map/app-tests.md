@@ -24,6 +24,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D313`, `D195`, `D197`
 - `app/tests/card-variants.spec.ts` — The name -> variant chooser drawn against the owner's own two real collisions (D213): two SKUs identical in name, number, rarity AND condition, `set_hint` null on both, differing only by `set`; and two SKUs identical but for `condition`.
   - Decisions: `D213`
+- `app/tests/codes.spec.ts` — What opens on `#/codes`: the presses that wait for a box, the box order, the lot and reserve sheets, the filter row, the one name for a code with no product, and the stacked cards.
 - `app/tests/cardFixtures.ts` — The inventory card and search-group builders, one home for the two inventory-search specs: `card()` is one `InventoryCard` row as `GET /inventory/<box>` sends it, `group()` one `SearchGroup` as `/search` sends it.
   - Decisions: `D213`
 - `app/tests/inventoryWire.ts` — The stubbed reads and the Rengar fixture for the specs that open `#/inventory`, with `openInventory` and `searchFor`.
