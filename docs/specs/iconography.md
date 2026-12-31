@@ -177,8 +177,9 @@ that owns the screen:**
 - `check` and `hand` as Mark sold: Inventory and Orders PickLine → sold. `check` on the
   irreversible "Stand down" (Orders, x2) → drop it.
 - `lock` as Hide: Codes, 3 places → eyeOff. `lock` now means only seal or hold.
-- `tag` and `wand` as manual edits: BoxOps Rename, Name sections and Set claims, and CardOps
-  Correct claims → pencil. `wand` stays for "let Banchi check again".
+- `tag` and `wand` as manual edits: CardOps Correct claims → pencil. `wand` stays for "let Banchi check again".
+- BoxOps rows draw one glyph each: Rename pencil, Section Names list, Claims sliders.
+- The Inventory box rail's collapse and expand press is `panelLeft`, not a chevron, which reads as Back.
 - `package` as Move to box (BoxOps) → moveTo.
 - `download` as a TCGplayer fetch: RunPanel, Markdown and LiveReconcile → refresh. `download`
   names a file saved to disk.

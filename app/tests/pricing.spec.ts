@@ -279,6 +279,9 @@ async function open(
       box_names?: string[]
       /** The batch's cards still waiting in Review, on the run list. Default: none. */
       queued?: number
+      /** The run's box is deleted, and `followed`: the run still finds its cards. */
+      box_former?: boolean
+      followed?: boolean
     }[]
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
@@ -868,12 +871,15 @@ async function open(
       created_at?: string | null
       boxes?: number
       box_names?: string[]
+      box_former?: boolean
+      followed?: boolean
     }) => ({
       run: row.run,
       path: `/tmp/runs/${row.run}`,
       box: row.box,
       box_name: row.box_name,
       ...(row.boxes === undefined ? {} : { boxes: row.boxes, box_names: row.box_names }),
+      ...(row.box_former === undefined ? {} : { box_former: row.box_former, followed: row.followed }),
       created_at: row.created_at ?? null,
       live: false,
       phase: options.emitted === true ? 'reconcile' : 'emit',
@@ -1328,7 +1334,10 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
     inReview: 3,
     runs: [
       { run: '2026-08-24-box2-01', box: 2, box_name: 'Pokemon bulk', skus: 148, created_at: '2026-08-24T18:00:00+00:00' },
-      { run: '2026-09-02-box6-01', box: 6, box_name: 'Riftbound rares', skus: 40, created_at: '2026-09-02T18:00:00+00:00' },
+      /* Its box is deleted and it still follows its cards, so it reads like any sent run. */
+      { run: '2026-09-02-box6-01', box: 6, box_name: 'Riftbound rares', skus: 40, created_at: '2026-09-02T18:00:00+00:00', box_former: true, followed: true },
+      /* The control: a deleted box whose run does not follow. */
+      { run: '2026-08-20-box9-01', box: 9, box_name: 'Old foils', skus: 3, created_at: '2026-08-20T18:00:00+00:00', box_former: true },
     ],
     unsent: { '2026-08-24-box2-01': 148 },
     /* THE OWNER'S OWN FOUR ROWS, 2026-09-12, AND THREE OF THEM ARE A FALSE ALARM. Two
@@ -1352,9 +1361,10 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
 
   await page.getByRole('button', { name: /^(All|\d+ runs?)$/ }).click()
   const chips = page.locator('.pricing-run')
-  await expect(chips).toHaveCount(2)
+  await expect(chips).toHaveCount(3)
   await expect(chips.nth(1).locator('.pricing-run-owes')).toHaveText('148 unsent')
-  await expect(chips.nth(0).locator('.pricing-run-owes')).toHaveText('All sent')
+  await expect(chips.nth(2).locator('.pricing-run-owes')).toHaveText('Box deleted')
+  await expect(chips.nth(0).locator('.pricing-run-owes'), 'a followed run reads Box deleted').toHaveText('All sent')
   await expect(page.locator('.pricing-runs-count')).toHaveText('Showing all 1 with work left')
 
   /* WHAT THE LIST CANNOT SEND IS NAMED ON THE DECK, each figure a door — AND THE FIGURE IS
@@ -1719,7 +1729,7 @@ const OWED_CARDS = 'Box 7, section 1, card 2; Box 7, section 1, card 5; and 3 mo
 /** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. A join the
  *  server answers prints three lines: the cause stands above the closing line. A join that works puts the named
  *  card in Review, so the worklist read after it holds one SKU of the two. -> the joins posted. */
-async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, next: Record<string, unknown> = {}, press: 'send' | 'file' = 'send') {
+async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'unrecorded' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, next: Record<string, unknown> = {}, press: 'send' | 'file' = 'send') {
   let joined = false
   const wire = await open(page, {
     send: () => ({ status: 409, code: 'join_first', data: { join: { ...JOIN_OWED, ...owed } } }),
@@ -1734,7 +1744,9 @@ async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[]
     const answer = joins[posted.length - 1]
     if (answer === 'lost') return route.abort()
     joined = answer === 'joined'
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: joined, console: 'Joining the batch.\nNo export is saved for Pokemon.\nNothing was written.\n', ...next }) })
+    /* 'unrecorded' is a join that ran and recorded nothing: `ok`, with the server's own `sentence`. */
+    const said = answer === 'unrecorded' ? { sentence: 'Cards were added while this matched.' } : {}
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: joined || answer === 'unrecorded', console: 'Joining the batch.\nNo export is saved for Pokemon.\nNothing was written.\n', ...said, ...next }) })
   })
   if (press === 'file') {
     await page.getByRole('button', { name: 'Download' }).click()
@@ -1943,18 +1955,25 @@ test('a send whose cards already wait in Review says so, and still offers the jo
   await expect(refusal.getByRole('button', { name: 'Join Again', exact: true })).toBeVisible()
 })
 
-test('a join the server turns down offers the batch itself', async ({ page }) => {
-  await openJoinOwed(page, ['refused'])
+for (const [how, answer] of [
+  ['turns down', 'refused'],
+  ['does not record', 'unrecorded'],
+] as const) {
+test(`a join the server ${how} offers the batch itself`, async ({ page }) => {
+  await openJoinOwed(page, [answer])
   const refusal = page.locator('.send-failure')
   const again = refusal.getByRole('button', { name: 'Join Again', exact: true })
   await expect(again, 'the send refusal offers the join').toBeVisible()
   await again.click()
   await expect(refusal.getByText(`Nothing was sent, and Banchi could not join the batch from Aug 30, 2026 for ${OWED_CARDS}.`, { exact: true })).toBeVisible()
+  /* A join that recorded nothing answers its own sentence, and it is read with nothing opened. */
+  if (answer === 'unrecorded') await expect(refusal.getByText('Cards were added while this matched.'), 'the join does not say why it was not recorded').toBeVisible()
   await refusal.getByText('What the server said', { exact: true }).click()
   await expect(refusal.getByText('No export is saved for Pokemon.', { exact: true }), 'what the server said holds the cause, above the closing line').toBeVisible()
   await expect(refusal.getByText('join_first'), 'and not the send refusal that came before it').toHaveCount(0)
   await expect(refusal.getByRole('link', { name: 'Open the Batch', exact: true })).toHaveAttribute('href', `#/runs?run=${RUN}`)
 })
+}
 
 test('a Send the server fails with a 5xx re-reads the prices worklist', async ({ page }) => {
   await open(page, { send: () => ({ status: 503, code: 'store_unavailable' }) })

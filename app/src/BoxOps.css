@@ -44,6 +44,8 @@
   font-variant-numeric: tabular-nums;
 }
 .boxops-identity-line .bn-pill { height: 20px; }
+/* The four figures stand on one row in the narrowest rail, also where the digits draw wider. */
+.boxops-identity-line > .boxops-stats { column-gap: var(--bn-2); }
 /* `fill unread` and `sealed at N` are not counts of what the box holds — the census figures
    beside them are — so they stay plain text rather than a `bn-stat`. */
 .boxops-identity-note { color: var(--bn-ink); font-weight: 600; }
@@ -129,15 +131,13 @@
 }
 .boxops-confirm-text { font-size: var(--bn-fs-md); color: var(--bn-ink-2); line-height: 1.5; }
 .boxops-confirm-text strong { color: var(--bn-ink); }
-.boxops-lines { display: flex; flex-direction: column; gap: var(--bn-2); }
-/* One SKU's line: what it gives up, and how old the figures it is quoting are. No row gap inside it, so a part that
- * wraps stays closer to its own line than to the next one. */
+.boxops-lines { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: var(--bn-2) var(--bn-3); }
+/* One SKU's line: what it gives up, and how old the figures it is quoting are. The ages stand in one column. */
 .boxops-line {
-  display: flex;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: baseline;
-  justify-content: space-between;
-  column-gap: var(--bn-3);
-  flex-wrap: wrap;
 }
 /* The state, then the facts in a column of their own that wraps beside it. */
 .boxops-line-text { display: flex; align-items: baseline; gap: var(--bn-2); min-width: 0; overflow-wrap: anywhere; }
@@ -171,7 +171,6 @@
 
 /* ---- the claims editor ---- */
 .boxops-claims { display: flex; flex-direction: column; gap: var(--bn-3); }
-.boxops-claim-scope { font-size: var(--bn-fs-base); font-weight: 600; color: var(--bn-ink); }
 .boxops-claim-row {
   display: flex;
   flex-direction: column;
@@ -185,7 +184,6 @@
 .boxops-claim-head { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-3); }
 .boxops-claim-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .boxops-claim-label { font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink); cursor: pointer; }
-.boxops-claim-says { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
 .boxops-claim-armed .boxops-claim-label { color: var(--bn-accent); }
 .boxops-claim-control { display: flex; min-width: 0; }
 .boxops-claim-control > .bn-input,
@@ -202,37 +200,6 @@
 .boxops-product { display: flex; align-items: center; gap: var(--bn-2); flex: 1 1 auto; min-width: 0; }
 .boxops-product > .bn-select { flex: 1 1 auto; min-width: 0; }
 .boxops-product > .bn-pill { flex: none; }
-
-/* the switch that arms a row */
-.boxops-check {
-  appearance: none;
-  flex: none;
-  width: 36px;
-  height: 20px;
-  border-radius: 999px;
-  background: var(--bn-line-strong);
-  position: relative;
-  cursor: pointer;
-  transition: background-color var(--bn-t-fast) var(--bn-ease);
-}
-.boxops-check::before {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--bn-surface);
-  box-shadow: var(--bn-shadow-1);
-  transition: transform var(--bn-t) var(--bn-ease-spring);
-}
-.boxops-check:checked { background: var(--bn-accent); }
-.boxops-check:checked::before { transform: translateX(16px); }
-/* The switch keeps its switch proportions and the THUMB TARGET grows around it: a 26px-tall
-   control is a mouse size, and the invisible pad takes the hit area past 40px without making
-   the toggle look like a button. */
-.boxops-check::after { content: ''; position: absolute; inset: -9px -4px; }
 
 /* the vocabulary chips */
 .boxops-chips { display: flex; flex-wrap: wrap; gap: var(--bn-1-5); }
@@ -261,14 +228,9 @@
 /* ---- the phone: thumb sizes ---- */
 @media (max-width: 639px), (hover: none) and (pointer: coarse) {
   .boxops-chip { height: 40px; padding: 0 var(--bn-4); }
-  .boxops-check { width: 44px; height: 26px; }
-  .boxops-check::before { width: 22px; height: 22px; }
-  .boxops-check:checked::before { transform: translateX(18px); }
 }
 
-/* D132 — the section-name editor: a lead sentence and one field per section. */
-.boxops-editor-lead { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); line-height: 1.5; }
-.boxops-editor-lead b { font-weight: 600; color: var(--bn-ink); }
+/* D132 — the section-name editor: one hint and one field per section. */
 .boxops-section-names { display: flex; flex-direction: column; gap: var(--bn-3); }
 
 
@@ -276,7 +238,7 @@
 .boxops-stale { width: min(428px, calc(100vw - 16px)); }
 .boxops-stale .bn-notice-action { flex: 1 0 100%; justify-content: flex-end; }
 
-/* A figure named in a toast is never split at its hyphen. */
-.boxops-figure-name { white-space: nowrap; }
+/* The reason a press is off keeps its line once the press is on, so nothing under it moves. */
+.boxops-why[data-spent='true'] { visibility: hidden; }
 /* A receipt that waits for a new read of its box: it holds its place and is not yet seen. */
 .boxops-unread { visibility: hidden; }

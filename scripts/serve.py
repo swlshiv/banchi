@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ctypes
 import hashlib
 import json
 import shutil
@@ -183,12 +184,19 @@ APP_SOURCE_FILES = (
     "app/package-lock.json",
 )
 
-# Where the build lands, and the two names the swap needs. NEVER BUILT IN PLACE: `vite build`
+# Where the build lands, and the two names beside it. NEVER BUILT IN PLACE: `vite build`
 # empties its output directory before it writes, so building into `dist/` would 404 every
-# asset for the second it takes and race any tab mid-load. Build beside it, then rename.
+# asset for the second it takes and race any tab mid-load. Build into `dist.next/`, then
+# exchange the two names in one step (`exchange_folders`), so `dist/` is never missing. No build
+# writes `dist.prev/`: it is a last bundle left set aside (`restore_previous_app`).
 DIST = "app/dist"
 DIST_NEXT = "app/dist.next"
 DIST_PREV = "app/dist.prev"
+
+# What `exchange_folders` passes: macOS `RENAME_SWAP` and Linux `RENAME_EXCHANGE` are both 2,
+# and Linux wants `AT_FDCWD` before each path.
+RENAME_EXCHANGE = 2
+AT_FDCWD = -100
 
 # The stamp a successful build leaves inside `dist/`, holding the newest source mtime it built
 # from. Inside rather than beside, so the atomic swap carries it: a stamp outside `dist/` would
@@ -829,21 +837,56 @@ def name_page(page: Path, stamp: int) -> None:
         beside.unlink(missing_ok=True)
 
 
+def exchange_folders(one: Path, other: Path) -> None:
+    """Give each of two folders the other's name in one step, so neither name is ever missing.
+
+    macOS `renamex_np`, Linux `renameat2`. Raises OSError, and moves nothing, where the file
+    system cannot do it.
+    """
+    libc = ctypes.CDLL(None, use_errno=True)
+    first, second = os.fsencode(one), os.fsencode(other)
+    if sys.platform == "darwin":
+        failed = libc.renamex_np(first, second, RENAME_EXCHANGE)
+    else:
+        failed = libc.renameat2(AT_FDCWD, first, AT_FDCWD, second, RENAME_EXCHANGE)
+    if failed:
+        number = ctypes.get_errno()
+        raise OSError(number, os.strerror(number), str(one), None, str(other))
+
+
+def restore_previous_app(root: Path = REPO_ROOT) -> None:
+    """Put `app/dist.prev/` back as `app/dist/` where there is no `app/dist/`.
+
+    A supervisor killed between moving the old bundle aside and moving the new one in leaves
+    that tree, and `dist.prev/` is then the only bundle that worked.
+    """
+    dist, prev = root / DIST, root / DIST_PREV
+    if dist.exists() or not (prev / "index.html").is_file():
+        return
+    try:
+        os.replace(prev, dist)
+    except OSError as exc:
+        log(f"{BUILD_PREFIX} could not put the last bundle back: {exc}")
+
+
 def build_app(root: Path = REPO_ROOT) -> bool:
     """Compile the app into `dist/`, atomically. True if `dist/` now holds a current build.
 
-    THE SWAP IS TWO RENAMES AND THAT IS THE WHOLE DESIGN. `vite build` empties its output
+    THE SWAP IS ONE STEP AND THAT IS THE WHOLE DESIGN. `vite build` empties its output
     directory before writing, so building into `dist/` directly would 404 every asset for the
     second the build takes — against a live rig, mid-capture. Building into `dist.next/` and
-    renaming means the old bundle answers every request until the instant the new one is
-    complete, and a request in flight holds an open descriptor through the rename and
-    finishes.
+    then exchanging the two names (`exchange_folders`) means every request finds a whole bundle
+    at `dist/`, the old one or the new one, and a swap that fails leaves the old one there. Not
+    a `dist` that is a link: `server/capture_server.py` `do_app_file` resolves the file and
+    the folder separately, and a link moved between the two would read as outside the app.
 
     A FAILED BUILD CHANGES NOTHING. `dist.next/` is removed and `dist/` is not touched, so the
     last bundle that compiled goes on serving — which is `_restart_for`'s parse pre-check
     applied to the other language, for its reason: auto-build guarantees this sees half-written
     code, and taking the app down for it would be worse than serving yesterday's.
     """
+    # Before anything that can return early: a failed install must still leave an app.
+    restore_previous_app(root)
     if npm_install_owed(root):
         log(f"{BUILD_PREFIX} package-lock.json moved — npm ci")
         mark_install_owed(NPM_OWED, root)
@@ -865,11 +908,12 @@ def build_app(root: Path = REPO_ROOT) -> bool:
 
     stamp = newest_source(root)
     nxt, prev = root / DIST_NEXT, root / DIST_PREV
-    for leftover in (nxt, prev):
-        # A previous build that was killed mid-swap. Removed before rather than after, so a
-        # supervisor that was SIGKILLed does not leave a directory that poisons every later
-        # build with `--outDir` refusing a non-empty target.
-        shutil.rmtree(leftover, ignore_errors=True)
+    # A previous build that was killed. Removed before rather than after, so a supervisor that
+    # was SIGKILLed does not leave a directory that poisons every later build with `--outDir`
+    # refusing a non-empty target. `dist.prev/` goes only while there is an app without it.
+    shutil.rmtree(nxt, ignore_errors=True)
+    if app_built(root):
+        shutil.rmtree(prev, ignore_errors=True)
 
     started = time.monotonic()
     code, first = _run_build_step(
@@ -887,14 +931,16 @@ def build_app(root: Path = REPO_ROOT) -> bool:
         (nxt / BUILD_STAMP).write_text(f"{stamp}\n", "utf-8")
     try:
         if (root / DIST).exists():
-            os.replace(root / DIST, prev)
-        os.replace(nxt, root / DIST)
+            exchange_folders(nxt, root / DIST)
+        else:
+            os.replace(nxt, root / DIST)
     except OSError as exc:
         log(f"{BUILD_PREFIX} could not swap the build in: {exc}")
         write_build_verdict("fail", f"swap failed: {exc}", root)
         return app_built(root)
     finally:
-        shutil.rmtree(prev, ignore_errors=True)
+        # The old bundle after an exchange, the refused new one after a failure.
+        shutil.rmtree(nxt, ignore_errors=True)
     # THE RECEIPT IS WRITTEN ON A SUCCESSFUL BUILD AND NOT AFTER THE INSTALL, because a build
     # that compiled is the only proof the installed tree actually works. It also adopts an
     # existing `node_modules` that predates this file, which is what keeps the first run after
@@ -1368,6 +1414,8 @@ class Supervisor:
         # After the refusal above, never before it: a refused start leaves a server that answers.
         clear_orphan(self.root)
         install_python_packages(self.root)
+        # With or without the watch: a bundle left set aside is served from the first request.
+        restore_previous_app(self.root)
         if self.watch and not app_built(self.root):
             log("no build to serve — building the app before opening the port")
             build_app(self.root)

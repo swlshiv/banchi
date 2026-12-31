@@ -265,7 +265,7 @@ export function pricingTileNote(runsToPrice: number, readyCopies: number | null,
 }
 
 /** THE RUN PICKER CHIP'S WORDS, off the run's codes (R4). Here so the matrix reads them. */
-export function runChip(run: Pick<PricingWorklist['roster'][number], 'owed' | 'unsent' | 'box_former'>): string {
+export function runChip(run: Pick<PricingWorklist['roster'][number], 'owed' | 'unsent' | 'box_former' | 'followed'>): string {
   const owe = owesOf(run.owed)
   /* A SENT RUN AND A NEVER-SENT ONE BOTH OWING A PRICE ARE TOLD APART (R6-8). */
   if (owe.priceCards > 0) {
@@ -275,7 +275,7 @@ export function runChip(run: Pick<PricingWorklist['roster'][number], 'owed' | 'u
   if (owe.unreadable) return 'Cannot be read'
   if (owe.neverSent) return 'Never sent'
   if ((run.unsent ?? 0) > 0) return `${run.unsent} unsent`
-  return run.box_former === true ? 'Box deleted' : 'All sent'
+  return run.box_former === true && run.followed !== true ? 'Box deleted' : 'All sent'
 }
 
 /** Runs that owe a PRICE, not only the send. ONE COUNT FOR HOME'S LINE AND HOME'S TILE, so the
