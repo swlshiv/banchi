@@ -1,0 +1,13 @@
+{
+  "id": "preview-port-test-dec31",
+  "title": "Test preview_port in server/ports.py",
+  "status": "todo",
+  "repo": "swlshiv/banchi",
+  "phase": "Guards to build",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "swlshiv/banchi#1502 changed it with no test. Done when a test names preview_port and passes.",
+  "source": "mail 74c82f8df767 from the CI lane, 2026-12-31",
+  "note": "",
+  "updatedAt": "2026-12-31T07:48:05-06:00"
+}
