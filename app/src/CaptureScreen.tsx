@@ -7930,7 +7930,7 @@ export function CaptureScreen() {
                 <p className="capture-refused">
                   <span className="bn-room" data-room={SAID_CLEAR_STAND}>
                     <span>
-                      {dealer.state === 'dealing' || dealer.waiting ? 'Stop the dispenser first.' : SAID_CLEAR_STAND}
+                      {SAID_CLEAR_STAND}{dealer.state === 'dealing' || dealer.waiting ? ' Stop the dispenser first.' : null}
                     </span>
                   </span>
                 </p>
