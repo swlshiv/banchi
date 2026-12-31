@@ -254,7 +254,7 @@ def write_line(write: Callable[[str], object], line: str) -> None:
     file) is counted and not raised, and the first one that works again says how many lines were lost.
     For a log only: a command whose output is its answer must raise."""
     try:
-        write(("\n" if _lost[0] else "") + line + "\n")  # a failed write may have left the start of a line
+        write(line + "\n")  # a failed write may have left the start of a line
     except (OSError, ValueError) as exc:  # ValueError: a closed file
         _lost[:] = _lost[0] + 1, str(exc)
         return
