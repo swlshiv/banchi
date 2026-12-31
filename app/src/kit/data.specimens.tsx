@@ -239,6 +239,9 @@ export function DataSpecimens() {
         </WayFact>
         <ButtonLink href="#/orders">Open Order</ButtonLink>
         <LineLink href="#/pricing">No usable TCGplayer sign-in is saved</LineLink>
+        <LineLink href="#/runs" tone="link">
+          3 cards not matched
+        </LineLink>
       </Specimen>
 
       <Specimen name="Pick one">
