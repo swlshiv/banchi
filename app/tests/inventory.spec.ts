@@ -17553,6 +17553,35 @@ test('box panels: a claim switch that is off is drawn as clearly as a field edge
   expect(read.knob, 'the off knob is fainter on its track than a field edge').toBeGreaterThanOrEqual(read.field - 0.05)
 })
 
+/** A claim switch as it is drawn: its own size, whether its knob stands inside the track, and how far the knob has moved. */
+const claimSwitchShape = (control: Locator) =>
+  control.evaluate((el: HTMLInputElement) => {
+    const knob = getComputedStyle(el, '::before')
+    const shift = knob.transform === 'none' ? 0 : new DOMMatrixReadOnly(knob.transform).m41
+    const left = parseFloat(knob.left) + shift
+    const top = parseFloat(knob.top)
+    const inside = left >= 0 && top >= 0 && left + parseFloat(knob.width) <= el.clientWidth && top + parseFloat(knob.height) <= el.clientHeight
+    return { drawn: knob.content !== 'none', width: el.offsetWidth, height: el.offsetHeight, inside, shift }
+  })
+
+test('box panels: a claim switch is 36 by 20 and its knob stays inside the track, off and on, at 1440', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page)
+  const sheet = await openPanel(page, /^Claims,/)
+  const control = sheet.locator('.boxops-claim-row', { hasText: /note/i }).getByRole('switch')
+  await expect(control, 'control: the switch is off').not.toBeChecked()
+  await settleAnimations(page)
+  const off = await claimSwitchShape(control)
+  expect(off.drawn, 'control: a knob is drawn').toBe(true)
+  expect.soft([off.width, off.height], 'the switch is not 36 by 20').toEqual([36, 20])
+  expect.soft(off.inside, 'the knob stands outside the track while off').toBe(true)
+  await control.check()
+  await settleAnimations(page)
+  const on = await claimSwitchShape(control)
+  expect(on.shift, 'control: the knob moved').toBeGreaterThan(0)
+  expect(on.inside, 'the knob stands outside the track while on').toBe(true)
+})
+
 test('box panels: Move says how many are on hand, and why its press is off', async ({ page }) => {
   await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
   const sheet = await openPanel(page, /^Move,/)
@@ -17665,5 +17694,27 @@ test.describe('box panels: at 820 wide with a touch pointer', () => {
     }
     const off = Math.abs((await middle('.card-locations-goto-icon')) - (await middle('.card-locations-identity-box')))
     expect(off, `the arrow stands ${off}px off the middle of the address's line`).toBeLessThanOrEqual(4)
+  })
+
+  test('a claim switch is 44 by 26, and a press 20px above or below its middle still lands on it', async ({ page }) => {
+    await setViewport(page, { width: 820, height: 900 })
+    await open(page)
+    expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), 'control: the pointer is a thumb').toBe(true)
+    const sheet = await openPanel(page, /^Claims,/)
+    const control = sheet.locator('.boxops-claim-row', { hasText: /note/i }).getByRole('switch')
+    await control.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await settleMotion(page)
+    await settleAnimations(page)
+    const shape = await claimSwitchShape(control)
+    expect.soft([shape.width, shape.height], 'the switch is not 44 by 26').toEqual([44, 26])
+    expect.soft(shape.inside, 'the knob stands outside the track').toBe(true)
+    /* Half of a pixel short of 20 each way, so a target exactly 40px tall passes. */
+    const lands = await control.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const x = box.left + box.width / 2
+      const y = box.top + box.height / 2
+      return [-19.5, 19.5].map((dy) => document.elementFromPoint(x, y + dy) === el)
+    })
+    expect(lands, 'the press target is under 40px tall: [above, below]').toEqual([true, true])
   })
 })
