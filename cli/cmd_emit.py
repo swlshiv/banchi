@@ -71,9 +71,10 @@ from __future__ import annotations
 from collections import Counter, OrderedDict
 from datetime import datetime
 from functools import partial
-from typing import Dict, List, Sequence, Tuple
+from types import SimpleNamespace
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
-from cli import cmd_prices, resolve, runs
+from cli import cmd_prices, cmd_session, resolve, runs
 from pipeline import corpus, decisions, games, join, merge, pricing, routing, sendguard, tcgcsv
 from pipeline import skus as skus_walk
 from pathlib import Path
@@ -190,7 +191,8 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     continue
                 card = snapshot.inventory.cards.get(key)
                 if card is not None and join.read_holds_back(
-                    card, card.sku == sku, partial(snapshot.review.closed, key), match.row
+                    card, card.sku == sku, partial(snapshot.review.closed, key), match.row,
+                    print_settled=key in match.print_keys,
                 ):
                     disputed_positions.append(
                         {
@@ -256,7 +258,10 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     if (card := snapshot.inventory.cards.get(key)) is not None
                     and (
                         leaves(card)
-                        or join.read_holds_back(card, card.sku == sku, partial(snapshot.review.closed, key), match.row)
+                        or join.read_holds_back(
+                            card, card.sku == sku, partial(snapshot.review.closed, key), match.row,
+                            print_settled=key in match.print_keys,
+                        )
                     )
                 }
             if keep:
@@ -447,17 +452,15 @@ _NO_CARD_LIST_SENTENCE = (
 )
 _ONE_HEADER_SENTENCE = (
     "The games on this list come in files with different columns, so they cannot go in one send. "
-    "Nothing was sent. Try one game at a time."
+    "Nothing was sent. Pick the batches of one game, then try again."
 )
 
 
-def _refuse_unheld(run_name, unheld, say) -> None:
-    places = []
-    for key in unheld[:5]:
-        box, index = key.split("/")
-        places.append(f"Box {box}, card {index}")
-    more = f" and {len(unheld) - 5} more" if len(unheld) > 5 else ""
-    named = f"({'; '.join(places)}{more})"
+def _refuse_unheld(run_name, unheld, inventory, say) -> None:
+    # A card the store does not hold has no section or card number to say, so its box's name stands once.
+    places = list(dict.fromkeys(join.said_place(inventory, *key.split("/")) for key in unheld))
+    more = f" and {len(places) - 5} more" if len(places) > 5 else ""
+    named = f"({'; '.join(places[:5])}{more})"
     say(f"REFUSING to write: Run {run_name} lists cards the store does not hold {named}, so nothing was sent. Nothing was written.")
     _screen_says(say, f"A batch on this list names cards the store does not hold {named}, so nothing was sent.", detail=f"Run {run_name}")
 
@@ -495,8 +498,8 @@ def unjoined_owed(run_dir, missing, snapshot) -> Tuple[str, dict]:
     more = f"; and {len(missing) - 5} more" if len(missing) > 5 else ""
     # An entry on a card that `_recorded` turns down is a claim's own question: it waits in Review already.
     waiting = all(key in snapshot.review.entries or key in snapshot.parked.entries for key in missing)
-    # A card that lost its listing to an emptied claim is matched by the join, not left in Review.
-    rematch = bool(resolve.emptied_waiting(snapshot) & set(missing))
+    # A card that lost its listing to a claim is matched by the join, not left in Review.
+    rematch = bool(resolve.claim_waiting(snapshot) & set(missing))
     if rematch and waiting:
         then = (
             "Each card named here waits in Review. Answer it there, or press Join Again on that run. "
@@ -1080,8 +1083,9 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
     for it is still left as `adds_copies`, as it was when the row went.
 
     `headers` is game -> the columns of each file the send's runs write. A price filed from the
-    live export's own row that has no file to ride in is LEFT OUT (`no_file`) and the rest goes:
-    one header serves every such card, so a column change at TCGplayer reaches all of them at once.
+    live export's own row that has no file to ride in is LEFT OUT and the rest goes: `no_file` where its
+    columns differ (one header serves every such card, so a column change at TCGplayer reaches all of
+    them at once), `no_game` where Banchi files no game for its Product Line.
     """
     if not getattr(args, "reprice_live", None):
         return [], [], []
@@ -1117,10 +1121,12 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
         going, told, guarded["live"], prices, floor, leave_live_moved=True
     )
     unfiled = {
-        change.sku for change in changes if change.row is not None and _no_file(change.row, headers or {}, no_run)
+        change.sku: why
+        for change in changes
+        if change.row is not None and (why := _no_file(change.row, headers or {}, no_run))
     }
     left = list(left) + [
-        sendguard.PriceNote(change.sku, change.name, sendguard.LEFT_NO_FILE, price=change.price, live=change.was)
+        sendguard.PriceNote(change.sku, change.name, unfiled[change.sku], price=change.price, live=change.was)
         for change in changes
         if change.sku in unfiled
     ]
@@ -1468,11 +1474,16 @@ def _zero_rows_single(resolved, priced, changes, args, say):
     return by_game, changes
 
 
+#: What writes a row in a send with no join at all, which a run has when every card of it is closed on
+#: Review or gone. Only the header is read, and it is the one a send of no run writes.
+_NO_JOIN = SimpleNamespace(catalog=SimpleNamespace(header=tcgcsv.CANONICAL_HEADER))
+
+
 def _orphan_join(resolved):
     """The join whose header and catalog write a price-only or take-off row for a game no run of the send
     holds. TCGplayer's import header is one for every game (`tcgcsv.CANONICAL_HEADER`), and
-    `_merged_targets` still compares headers, so any sent game's join will do."""
-    return next(iter(resolved.joins.values()))
+    `_merged_targets` still compares headers, so any sent game's join will do, and `_NO_JOIN` with none."""
+    return next(iter(resolved.joins.values()), _NO_JOIN)
 
 
 def _suggested_rows(changes) -> list:
@@ -1500,11 +1511,14 @@ def _odd_columns(row, game, headers) -> List[str]:
     return sorted(set(row) ^ set(target))
 
 
-def _no_file(row, headers, no_run) -> bool:
-    """Whether a price filed from the live export's own row has no file to ride in. A send of runs
-    files each row under its game, so a Product Line Banchi does not file has none."""
+def _no_file(row, headers, no_run) -> Optional[str]:
+    """Why a price filed from the live export's own row has no file to ride in, as its `sendguard` reason, or
+    None where it has one. A send of runs files each row under its game, so a Product Line Banchi does not
+    file has none."""
     game = games.game_for_product_line(row.get("Product Line"))
-    return (game is None and not no_run) or bool(_odd_columns(row, game, headers))
+    if game is None and not no_run:
+        return sendguard.LEFT_NO_GAME
+    return sendguard.LEFT_NO_FILE if _odd_columns(row, game, headers) else None
 
 
 def _would(match, typed) -> int:
@@ -1850,7 +1864,7 @@ def _prices_from_today(named, overrides, say, now=None) -> bool:
             [runs.open_run(path).name for path in named], overrides, lambda step, *_: say(f"refresh          {step}"), now
         )
     except pipeline_routes.PipelineRefusal as refusal:
-        say(str(refusal))
+        say(cmd_session.with_session_hint(str(refusal), refusal.code))
         return False
     if done.get("ran"):
         say(f"prices           refreshed before this send: export of {done.get('was') or 'an unknown day'}, now {done.get('export_day')}")
@@ -2050,6 +2064,7 @@ def run(args, say) -> int:
     _say_gone(resolved, say)
     store = Store()
     snapshot = store.read()
+    _say_left(resolved.claims_read, snapshot, say)
 
     # THE WITHHOLD, BEFORE `choice` IS SCOPED, BEFORE PRICING, BEFORE THE CSV, BEFORE THE
     # STORE LOOP BELOW (review finding, HIGH, on 1b5c90e5: see `_withhold_disputed`'s own
@@ -2064,7 +2079,7 @@ def run(args, say) -> int:
     _say_disputed(disputed_positions, book, say)
     unheld = _unheld_positions(resolved, snapshot)
     if unheld:
-        _refuse_unheld(run_dir.name, unheld, say)
+        _refuse_unheld(run_dir.name, unheld, snapshot.inventory, say)
         return 1
 
     # THE WITHHELD POSITIONS' QUEUE ENTRY IS WRITTEN HERE, IN ITS OWN TRANSACTION, BEFORE
@@ -2629,7 +2644,7 @@ def _stamp_single(
                 writable.inventory.bind_sku(
                     key,
                     match.sku,
-                    bound_by="join",
+                    bound_by=match.bind_act(key),
                     skus=writable.skus,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
@@ -2810,6 +2825,22 @@ def _resolve_one(run_dir, book, say, args):
         return None
 
 
+def _say_left(places, snapshot, say) -> None:
+    """Count the cards among `places` that the send leaves in Review, by what takes each up
+    (`cli/resolve.py` `send_leaves`)."""
+    from server import pipeline_routes
+
+    leaves = resolve.send_leaves(snapshot)
+    why = Counter(leaves(snapshot.inventory.cards.get(place)) for place in places)
+    for reason, words in (
+        (pipeline_routes.WAITS_FOR_JOIN, "waits for Join Again: {} card(s) not sent until it is pressed"),
+        (pipeline_routes.WAITS_FOR_ANSWER, "waits for an answer: {} card(s) not sent until answered on Review"),
+        (pipeline_routes.NO_CARD_LIST, "no card list: {} card(s) not sent"),
+    ):
+        if why[reason]:
+            say(words.format(why[reason]))
+
+
 def _say_unjoined(run_dirs, resolved_by_run, snapshot, say) -> None:
     """A send of several batches goes on without a card whose batch has to be joined again, where a send
     of one batch refuses (`unjoined_owed`). Each such card is named. The JSON line is what the send's
@@ -2943,6 +2974,7 @@ def _run_merged(args, say) -> int:
     # HIGH, on 1b5c90e5). NAMED `disputed_positions`, never `withheld` — `run`'s own
     # docstring above says why the word is reserved for D86's corpus-level SKU set.
     disputed_positions: List[dict] = []
+    read_places: Set[str] = set()  # each card once, however many runs hold it
     for run_dir in dirs:
         resolved = _resolve_one(run_dir, book, say, args)
         if resolved is None:
@@ -2952,8 +2984,9 @@ def _run_merged(args, say) -> int:
         disputed_positions.extend(_withhold_disputed(resolved, snapshot))
         unheld = _unheld_positions(resolved, snapshot)
         if unheld:
-            _refuse_unheld(run_dir.name, unheld, say)
+            _refuse_unheld(run_dir.name, unheld, snapshot.inventory, say)
             return 1
+        read_places.update(resolved.claims_read)
         resolved_by_run[run_dir.name] = resolved
         policies[run_dir.name] = book.policy_for(run_dir.name)
         matched |= set(resolved.matches)
@@ -2977,6 +3010,7 @@ def _run_merged(args, say) -> int:
     if disputed_positions:
         with store.write() as writable:
             _queue_withheld(writable, disputed_positions)
+    _say_left(read_places, snapshot, say)
     _say_unjoined(dirs, resolved_by_run, store.read(), say)
     # THE DOUBLE-SEND GUARD, OVER THE UNION OF EVERY LEG (`_apply_guard` says why the union).
     # Applied to the legs BEFORE `merge.plan`, which takes the tightest `asked` any leg names.
@@ -3199,7 +3233,7 @@ def _run_merged(args, say) -> int:
             catalogs[game] = game_join.catalog
     # A GAME NO RUN HOLDS (a kept suggestion's or a take-off's) is written with a sent game's header.
     for game in merge.games_in(rows):
-        catalogs.setdefault(game, next(iter(catalogs.values())))
+        catalogs.setdefault(game, next(iter(catalogs.values()), _NO_JOIN.catalog))
 
     say("")
     written = []
@@ -3367,7 +3401,7 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
                 writable.inventory.bind_sku(
                     key,
                     row.sku,
-                    bound_by="join",
+                    bound_by=row.match.bind_act(key),
                     skus=writable.skus,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,

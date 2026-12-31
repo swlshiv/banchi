@@ -1,6 +1,6 @@
 import { byteSize } from './kit/dataRules'
 import { titleCase } from './CardHero'
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { afterWrite } from './afterWrite'
 
 import type {
@@ -41,10 +41,12 @@ import {
   cardThatLeft,
   sectionGoneLine,
   gotNoAnswer,
+  noAnswerFailure,
   noAnswerToast,
   refusalToast,
   storeFaultSentence,
   unconfirmedWrite,
+  writeMark,
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
@@ -349,6 +351,8 @@ type BoxOpsProps = {
   onStale: (read: BoxRecord) => void
   /** Show It Again: hand the sheet the box as it is now. */
   onShowAgain: () => void
+  /** Why the newest read of the boxes failed, or null. A new failure is a new object. */
+  boxesFailure?: Failure | null
 }
 
 /** A refused Move's choices. The sheet closes so the card can be shown, and the next press of Move on that box starts
@@ -404,16 +408,24 @@ function ClosedTrouble({ open, trouble }: { open: boolean; trouble: Failure | nu
 
 /** What the writes sent from a box's sheet leave for that box: the one that is still out, and the receipt of one that
  *  landed. A sheet closed before the answer finds both on its next opening. A Move's receipt names the section picked at
- *  the press, because a later opening holds no pick. */
+ *  the press, because a later opening holds no pick. A later Undo can make it false, so it also holds the count of
+ *  writes when it landed (`mark`) and the box as read at the press (`from`). A Move's receipt that waited for an opening
+ *  is not shown until the box is read again: `unread` is the box as it stood when that read was asked. */
 type Written = {
   readonly out: Out | null
   readonly claimed: BoxClaimResult | null
-  readonly moved: { readonly result: MoveCardsResult; readonly section: SectionDetail | undefined } | null
+  readonly moved: {
+    readonly result: MoveCardsResult
+    readonly section: SectionDetail | undefined
+    readonly mark: number | null
+    readonly from: BoxRecord
+  } | null
+  readonly unread: BoxRecord | null
   readonly released: ListingReleaseResult | null
   readonly reclaimed: PhotoReclaimResult | null
 }
 
-const NOTHING_WRITTEN: Written = { out: null, claimed: null, moved: null, released: null, reclaimed: null }
+const NOTHING_WRITTEN: Written = { out: null, claimed: null, moved: null, unread: null, released: null, reclaimed: null }
 
 /* By box, outside the screen: the walk can leave the box, and the screen can be left, while a write is out. A box with a
  * write out sends no second one, whatever opens its sheet next. */
@@ -438,13 +450,23 @@ function watchWritten(watch: () => void): () => void {
   return () => void writtenWatchers.delete(watch)
 }
 
+/** Whether a waiting Move receipt is no longer true of the box. An Undo in this window is a write since the Move landed.
+ *  An Undo on another device shows only in the box: a read newer than the press counts fewer cards moved out than the
+ *  Move left there. The press's own read says nothing, because the re-read after the Move may not have landed. */
+function moveUndone({ mark, from, result }: NonNullable<Written['moved']>, box: BoxRecord): boolean {
+  return mark !== writeMark() || (box !== from && box.moved < from.moved + result.moved)
+}
+
 /** The refusals whose server sentence lists cards and their SKUs. A toast says this line in its place and holds the
  *  server's behind "What the server said". */
 const AWAY_LINES: Readonly<Record<string, string>> = {
-  /* Release records a claim that nothing here can check, so the line keeps its condition. */
+  /* A toast reads no release plan, so it names the move, which frees a box whatever holds it. */
   box_not_empty_of_commitments:
-    'Some of its cards are still listed. Delete it once the listings clear. If you have checked that TCGplayer holds none of them, open Release under Manage on that box.',
+    'Some of its cards are still listed. Move them to another box, or open Delete under Manage on that box to see what else frees it.',
 }
+
+/** The name of a figure on the sheet, which a narrow toast may not split at its hyphen. */
+const HELD_FIGURE = 'Listing-held'
 
 /** A write of this box that failed with no sheet left to say it on: a toast that names the box. */
 function sayFailedAway(
@@ -452,15 +474,32 @@ function sayFailedAway(
   err: unknown,
   thing = 'change to',
   next = 'Open Manage on that box to see what it holds.',
+  undone = 'changed',
 ): void {
   const name = boxTitle(record.name, record.box)
   if (gotNoAnswer(err)) {
-    toast(noAnswerToast(err, () => unconfirmedWrite(`${thing} ${name}`, next)))
+    const unanswered = noAnswerToast(err, () => unconfirmedWrite(`${thing} ${name}`, next))
+    const [before, after] = unanswered.body?.split(HELD_FIGURE) ?? []
+    toast(
+      after === undefined
+        ? unanswered
+        : {
+            ...unanswered,
+            body: undefined,
+            extra: (
+              <div className="bn-toast-body">
+                {before}
+                <span className="boxops-figure-name">{HELD_FIGURE}</span>
+                {after}
+              </div>
+            ),
+          },
+    )
     return
   }
   const said = describeFailure(err)
   const line = AWAY_LINES[said.code]
-  const refusal = refusalToast(err, `${name} was not changed`)
+  const refusal = refusalToast(err, `${name} was not ${undone}`)
   toast(
     line === undefined
       ? refusal
@@ -485,11 +524,36 @@ export function BoxOps({ open, ...props }: BoxOpsProps) {
   const held = heldAs(props.record)
   const written = useSyncExternalStore(watchWritten, () => writtenFor(held))
   /* A receipt lasts as long as the opening that draws it: an Undo or a later move can make it false after that. One that
-   * lands with no such opening waits for the next. */
-  useEffect(() => {
+   * lands with no such opening waits for the next. An Undo on another device shows only in a new read of the box, so a
+   * waiting Move's asks for one, and is dropped if that read shows the Move undone. A read that fails shows nothing new,
+   * so the receipt is shown as it stands. */
+  const drawn = useRef(props)
+  drawn.current = props
+  /* The failure that already stood when the waiting receipt asked for its read. */
+  const failedBefore = useRef(props.boxesFailure)
+  useLayoutEffect(() => {
     if (!open) return
-    return () => noteWritten(held, { claimed: null, moved: null, released: null, reclaimed: null })
+    const waiting = writtenFor(held).moved
+    if (waiting !== null) {
+      if (moveUndone(waiting, drawn.current.record)) noteWritten(held, { moved: null })
+      else {
+        noteWritten(held, { unread: drawn.current.record })
+        failedBefore.current = drawn.current.boxesFailure
+        drawn.current.onShowAgain()
+      }
+    }
+    return () => {
+      /* A Move's receipt that the sheet closed on before the read landed was never shown, so it goes on waiting. */
+      const { moved, unread } = writtenFor(held)
+      noteWritten(held, { claimed: null, moved: unread === null ? null : moved, unread: null, released: null, reclaimed: null })
+    }
   }, [open, held])
+  useLayoutEffect(() => {
+    const { moved, unread } = writtenFor(held)
+    const failed = Boolean(props.boxesFailure) && props.boxesFailure !== failedBefore.current
+    if (!open || unread === null || (props.record === unread && !failed)) return
+    noteWritten(held, { unread: null, moved: moved !== null && moveUndone(moved, props.record) ? null : moved })
+  }, [open, held, props.record, props.boxesFailure])
   /* Bound to this box, so an answer that lands after the walk moved on is still filed under the box it was sent for. */
   const note = (patch: Partial<Written>) => noteWritten(held, patch)
   return open ? <BoxSheet key={box} {...props} kept={kept} written={written} note={note} /> : null
@@ -516,7 +580,7 @@ function BoxSheet({
   const [editing, setEditing] = useState<Editing>(null)
   /* Every write `useSheetWrite` sends is sent from an open editor, so the editor names the row that is out. */
   const { busy, trouble, write } = useSheetWrite(undefined, [written.out !== null, (on) => note({ out: on ? editing : null })])
-  const { claimed, moved } = written
+  const { claimed, moved, unread } = written
   /* A PRESS FROM A SHEET ANOTHER DEVICE HAS PASSED (`box_changed`). Each whole-box write names the box by the
    * `content_digest` this sheet drew. Refused, the sheet stays as it was read, and the answer stands at the pressed
    * button (nothing on the sheet moves) until Show It Again. `now` is the box read after the refusal, for the count.
@@ -555,7 +619,8 @@ function BoxSheet({
         /* With its sheet gone the failure has nowhere to stand, and a sheet opened since is not its place. A Delete
            with no answer may have taken the box, so its sentence does not send the person to it. */
         if (!sheetStands()) {
-          if (press === 'delete') sayFailedAway(record, err, 'Delete of', 'If that box is still there, press Delete on it again.')
+          if (press === 'delete')
+            sayFailedAway(record, err, 'Delete of', 'Look in the list of boxes. If that box is still there, press Delete on it again.', 'deleted')
           else sayFailedAway(record, err)
         }
         throw err
@@ -802,7 +867,7 @@ function BoxSheet({
       onCardLeft?.(result.left, selection.length, record.name ?? UNNAMED_BOX)
     } else if (result !== null) {
       onMoved?.(result.cards.map((card) => ({ key: card.moved, cid: ticks?.get(card.index) ?? onScreen.get(card.index) ?? '' })))
-      note({ moved: { result, section: movedSection } })
+      note({ moved: { result, section: movedSection, mark: writeMark(), from: record } })
       setEditing(null)
     }
     /* A failure's own sentence is composed in the effect below, never read HERE: `trouble`
@@ -871,7 +936,7 @@ function BoxSheet({
   const startEdit = (which: Exclude<Editing, null>) => {
     setRefused(null)
     setProposed(null)
-    note({ claimed: null, moved: null, released: null, reclaimed: null })
+    note({ claimed: null, moved: null, unread: null, released: null, reclaimed: null })
     const held = which === 'move' ? kept.current.get(record.box) : undefined
     if (which === 'move') kept.current.delete(record.box)
     setTicks(held?.ticks ?? null)
@@ -1047,18 +1112,21 @@ function BoxSheet({
             {claimed === null ? null : <ClaimReceipt result={claimed} boxLabel={record.name ?? UNNAMED_BOX} cards={cards} />}
 
             {moved === null ? null : (
-              <Notice
-                tone="ok"
-                title={`Moved ${count(moved.result.moved, 'card', 'cards')} from ${record.name ?? UNNAMED_BOX} to ${boxName(boxes, moved.result.to_box)}${
-                  moved.section === undefined
-                    ? ''
-                    : `, Section ${moved.section.section}${moved.section.name ? ` (${moved.section.name})` : ''}`
-                }.`}
-              >
-                The {count(moved.result.moved, 'position', 'positions')} left behind
-                {moved.result.moved === 1 ? ' stays' : ' stay'} permanently empty — the same gap a sale
-                or a retirement leaves.
-              </Notice>
+              /* Laid out and unseen until the read lands, so nothing moves when it shows. */
+              <div className={unread === null ? undefined : 'boxops-unread'}>
+                <Notice
+                  tone="ok"
+                  title={`Moved ${count(moved.result.moved, 'card', 'cards')} from ${record.name ?? UNNAMED_BOX} to ${boxName(boxes, moved.result.to_box)}${
+                    moved.section === undefined
+                      ? ''
+                      : `, Section ${moved.section.section}${moved.section.name ? ` (${moved.section.name})` : ''}`
+                  }.`}
+                >
+                  The {count(moved.result.moved, 'position', 'positions')} left behind
+                  {moved.result.moved === 1 ? ' stays' : ' stay'} permanently empty — the same gap a sale
+                  or a retirement leaves.
+                </Notice>
+              </div>
             )}
 
             <SettingsTrouble failure={trouble} />
@@ -1860,12 +1928,23 @@ function boxName(boxes: readonly BoxRecord[], box: number): string {
   return found === undefined ? 'another box' : (found.name ?? UNNAMED_BOX)
 }
 
+/* A listing is held for its live copies, gives copies up, or needs nothing. The held ones are listed first, so the
+ * person who is told to take them off can find each one. */
+const rowRank = (row: BoxListingRow): number => (row.still_held ? 0 : Object.keys(row.releases).length > 0 ? 1 : 2)
+const heldFirst = (rows: readonly BoxListingRow[]): BoxListingRow[] => [...rows].sort((a, b) => rowRank(a) - rowRank(b))
+
+/** The longest of a line's state words. Every pill holds its width, so the SKUs line up. */
+const NEEDS_NOTHING = 'Needs Nothing'
+
 function ListingLine({
   row,
   at,
   boxes = [],
+  released = false,
 }: {
   row: BoxListingRow
+  /** The line is on a receipt, so what it gave up is done. */
+  released?: boolean
   at?: string | null
   /** The registry, to name the other boxes a SKU is also held in (S1: never the number). */
   boxes?: readonly BoxRecord[]
@@ -1874,32 +1953,62 @@ function ListingLine({
   const keeps = Object.entries(row.after)
   return (
     <p className="boxops-machine boxops-line">
-      <span className="boxops-line-text bn-facts">
-        <span>{row.sku}</span>{' '}
-        <span>{gives.length === 0 ? 'nothing' : gives.map(([k, n]) => `${n} ${k}`).join(' ')}</span>
-        {keeps.length === 0 ? null : (
-          <>
-            {' '}
-            <span>keeps {keeps.map(([k, n]) => `${n} ${k}`).join(' ')}</span>
-          </>
-        )}
-        {row.also_in_boxes.length === 0 ? null : (
-          <>
-            {' '}
-            <span>
-              also {row.also_in_boxes.map((o) => `${boxName(boxes, o.box)} (${o.copies})`).join(', ')}
-            </span>
-          </>
-        )}
+      <span className="boxops-line-text">
+        <Pill size="sm" roomFor={NEEDS_NOTHING} tone={row.still_held ? 'warn' : gives.length > 0 ? 'ok' : 'default'}>
+          {row.still_held ? 'Held' : gives.length === 0 ? NEEDS_NOTHING : released ? 'Released' : 'To Release'}
+        </Pill>{' '}
+        {/* The dot of a dotline ends its fact, so a line that wraps never starts with one. */}
+        <span className="bn-dotline boxops-line-facts">
+          <span>{row.sku}</span>
+          {gives.length === 0 ? null : (
+            <>
+              {' '}
+              <span>{gives.map(([k, n]) => `${n} ${stageWords(k)}`).join(', ')}</span>
+            </>
+          )}
+          {keeps.length === 0 ? null : (
+            <>
+              {' '}
+              <span>keeps {keeps.map(([k, n]) => `${n} ${stageWords(k)}`).join(', ')}</span>
+            </>
+          )}
+          {row.also_in_boxes.length === 0 ? null : (
+            <>
+              {' '}
+              <span>
+                also{' '}
+                {/* Each name stays whole with its count, so the line breaks between two names. */}
+                {row.also_in_boxes.map((o, i) => (
+                  <Fragment key={o.box}>
+                    {i === 0 ? null : ' '}
+                    <span className="boxops-also-name">
+                      {boxName(boxes, o.box)} ({o.copies}){i === row.also_in_boxes.length - 1 ? '' : ','}
+                    </span>
+                  </Fragment>
+                ))}
+              </span>
+            </>
+          )}
+        </span>
       </span>
-      <ReadingAge at={at} />
+      {/* A SKU held for its live copies is held by the figure its row was read from, so its age is that figure's. */}
+      <ReadingAge at={row.still_held ? row.live_observed_at : at} />
     </p>
   )
 }
 
+/* WHAT FREES A SKU HELD FOR ITS LIVE COPIES, said wherever one is named. A release lowers no live count (D34), so the
+ * count comes down at TCGplayer and is read again, or the cards leave the box. */
+const LIVE_WAY =
+  'Take them off at TCGplayer, then on Runs press Refresh to Check What Is Live, press Fetch your live listings and press Match the store, then press Release. Or move the cards to another box.'
+
+function heldForLive(n: number): string {
+  return `The ${n === 1 ? 'SKU' : count(n, 'SKU', 'SKUs')} marked Held below ${n === 1 ? 'has' : 'have'} more copies live at TCGplayer than other boxes hold, so ${n === 1 ? 'it gives' : 'they give'} up nothing.`
+}
+
 /* THE LISTING RELEASE — D34. Two steps and the first is free: opening the row fetches the plan,
  * and the button that asserts does not exist until that has answered. Draws nothing when there
- * is nothing to release. */
+ * is nothing to release, save the message of a release that failed. */
 /* A listing stage as the owner reads it, never the pipeline's word for it (D196). */
 function stageWords(stage: string): string {
   if (stage === 'pushed') return 'sent'
@@ -1960,46 +2069,60 @@ function ReleaseListings({
       setOpen(false)
       setPlan(null)
     } catch (err) {
-      if (stillOpen(pressedOn)) setTrouble(describeFailure(err))
-      /* A Release that was written leaves the box no Release row, so this names the sheet and a figure it always draws. */
-      else sayFailedAway(record, err, 'Release of', 'Open Manage on that box and check its Listing-held count.')
+      if (!stillOpen(pressedOn)) {
+        sayFailedAway(record, err, 'Release of', 'Open Manage on that box and check its Listing-held count.')
+        return
+      }
+      /* The box name is one word in the title, so it never breaks inside itself. */
+      const thing = `Release of ${boxTitle(record.name, record.box).replace(/ /g, '\u00a0')}`
+      const said = (next: string) => noAnswerFailure(err, () => unconfirmedWrite(thing, next))
+      /* A Release that was written leaves the box no Release row, so this names a figure the sheet always draws. */
+      setTrouble(said('Check Listing-held above to see what the store holds now.'))
+      if (!gotNoAnswer(err)) return
+      /* It may have been written, so the plan on screen is old: no row of it stands while the store is asked again. */
+      setPlan(null)
+      const read = await getBoxListings(box).catch(() => null)
+      if (read !== null) setPlan(read)
+      else setTrouble(said('Reload the page to see what the store holds now.'))
     } finally {
       note({ out: null })
     }
   }
+
+  /* A plan in which no SKU gives a copy up offers no press. */
+  const gives = plan?.listings.some((row) => Object.keys(row.releases).length > 0) === true
+  const freed = Object.values(plan?.releases ?? {}).reduce((sum, n) => sum + n, 0)
 
   if (receipt !== null) {
     const gave = Object.entries(receipt.given_up)
     return (
       <div className="boxops-receipt">
         <Notice
-          tone="ok"
+          tone={receipt.frees_box ? 'ok' : 'warn'}
           title={`Released ${count(receipt.released, 'SKU', 'SKUs')} in ${record.name ?? UNNAMED_BOX}${
             gave.length === 0 ? '.' : `, giving up ${gave.map(([stage, n]) => `${n} ${stageWords(stage)}`).join(', ')}.`
           }`}
         >
-          Nothing was deleted — these are counts, and staging again re-establishes them.
+          Nothing was deleted — these are counts, and sending the copies again brings them back.
           {receipt.frees_box ? null : (
             <>
               {' '}
-              <strong>{record.name ?? UNNAMED_BOX} is still held.</strong>{' '}
-              {count(receipt.still_held.length, 'SKU', 'SKUs')} kept copies this box could not
-              account for
-              {receipt.also_in_boxes.length === 0
-                ? ''
-                : `, and ${receipt.also_in_boxes.map((b) => boxName(boxes, b)).join(', ')} hold copies of them`}
-              , so the delete will go on refusing.
+              <strong>{record.name ?? UNNAMED_BOX} is still held.</strong> {heldForLive(receipt.still_held.length)}{' '}
+              {LIVE_WAY}
             </>
           )}
         </Notice>
-        {receipt.listings.map((row) => (
-          <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} />
-        ))}
+        <div className="boxops-lines">
+          {heldFirst(receipt.listings).map((row) => (
+            <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} released />
+          ))}
+        </div>
       </div>
     )
   }
 
-  if (record.listed === 0) return null
+  /* A release that was written and never answered takes this row away, and its message stays. */
+  if (record.listed === 0) return <ClosedTrouble open={false} trouble={trouble} />
 
   return (
     <>
@@ -2022,9 +2145,14 @@ function ReleaseListings({
           <p className="boxops-confirm-text">
             {count(record.listed, 'card', 'cards')} in {record.name ?? UNNAMED_BOX}{' '}
             {record.listed === 1 ? 'belongs' : 'belong'} to a SKU this store believes TCGplayer
-            holds. Release only if{' '}
-            <strong>you've checked TCGplayer and it holds none of them</strong> — nothing here
-            can verify that. Every figure below is last-written, not read now.
+            holds. A release takes back only counts sent or waiting to go live, never a live count.{' '}
+            {plan !== null && !gives ? null : (
+              <>
+                Release only if <strong>you've checked TCGplayer and it holds none of the copies given up below</strong>{' '}
+                — nothing here can verify that.{' '}
+              </>
+            )}
+            Every figure below is last-written, not read now.
           </p>
 
           {loading ? <p className="bn-field-hint">Reading what these SKUs are holding…</p> : null}
@@ -2033,25 +2161,19 @@ function ReleaseListings({
             <>
               <Notice tone={plan.frees_box ? 'info' : 'warn'}>
                 Each SKU gives up only what other boxes cannot cover.{' '}
-                {/* A SKU gives up more than this box holds only where a copy elsewhere is closed on Review. */}
-                {plan.listings.some((row) => Object.values(row.releases).reduce<number>((sum, n) => sum + (n ?? 0), 0) > row.copies_here)
-                  ? 'A copy closed on Review covers no listing. '
-                  : null}
-                {plan.frees_box ? (
-                  <>This releases {record.name ?? UNNAMED_BOX} completely.</>
-                ) : (
+                {plan.still_held.length > 0 ? (
                   <>
                     <strong>This will not free {record.name ?? UNNAMED_BOX}.</strong>{' '}
-                    {count(plan.still_held.length, 'SKU', 'SKUs')} will keep copies
-                    {plan.also_in_boxes.length === 0
-                      ? ''
-                      : ` also held by ${plan.also_in_boxes.map((b) => boxName(boxes, b)).join(', ')}`}
-                    .
+                    {heldForLive(plan.still_held.length)} {LIVE_WAY}
                   </>
+                ) : gives ? (
+                  <>This releases {record.name ?? UNNAMED_BOX} completely.</>
+                ) : (
+                  <>There is nothing to release.</>
                 )}
               </Notice>
               <div className="boxops-lines">
-                {plan.listings.map((row) => (
+                {heldFirst(plan.listings).map((row) => (
                   <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} />
                 ))}
               </div>
@@ -2071,7 +2193,7 @@ function ReleaseListings({
               Cancel
             </Button>
             {/* Absent, not disabled, until the free step has answered. */}
-            {plan === null || plan.skus === 0 ? null : (
+            {!gives ? null : (
               <Button
                 variant="danger-solid"
                 icon="flag"
@@ -2079,7 +2201,7 @@ function ReleaseListings({
                 disabled={out !== null && out !== 'release'}
                 onClick={() => void run()}
               >
-                TCGplayer holds none of these — release
+                Release {count(freed, 'copy', 'copies')} TCGplayer does not hold
               </Button>
             )}
           </div>
@@ -2135,14 +2257,18 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
       setPlan(null)
     } catch (err) {
       const failed = describeFailure(err)
-      /* The records are marked before the files go, so some may be deleted: count again, and never offer the old count. */
-      const left = gotNoAnswer(err) && stillOpen(pressedOn) ? await getBoxPhotos(box).catch(() => null) : null
+      /* The records are marked before the files go, so some may be deleted: count again, and never offer the old count.
+         Nothing left to reclaim means another device took them, so the count is old then too. */
+      const stale = gotNoAnswer(err) || failed.code === 'nothing_to_reclaim'
+      const left = stale && stillOpen(pressedOn) ? await getBoxPhotos(box).catch(() => null) : null
       if (!stillOpen(pressedOn)) {
         sayFailedAway(record, err, 'reclaim from', 'Some photographs may already be gone. Open Manage on that box and press Reclaim to count what is left.')
-      } else if (!gotNoAnswer(err)) setTrouble(failed)
-      else {
+      } else if (!gotNoAnswer(err)) {
+        if (stale) setPlan(left)
+        setTrouble(failed)
+      } else {
         setPlan(left)
-        const next = left === null ? 'Close this and open Reclaim to count what is left.' : 'What is left has been counted again.'
+        const next = left === null ? 'Close this sheet and open Reclaim to count what is left.' : 'What is left has been counted again.'
         setTrouble({
           ...failed,
           title: unconfirmedWrite('reclaim', '').title,
@@ -2158,14 +2284,19 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
   if (receipt !== null) {
     const kept = receipt.unreadable?.length ?? 0
     const since = receipt.left_sold_since
+    const none = receipt.reclaimed === 0
     return (
       <div className="boxops-receipt">
         <Notice
-          tone={kept > 0 || since > 0 ? 'warn' : 'ok'}
-          title={`Reclaimed ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`}
-          code={receipt.keys.join(', ')}
+          tone={none || kept > 0 || since > 0 ? 'warn' : 'ok'}
+          title={
+            none
+              ? `Nothing was deleted from ${record.name ?? UNNAMED_BOX}.`
+              : `Reclaimed ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`
+          }
+          code={none ? undefined : receipt.keys.join(', ')}
         >
-          Records stay sold; each keeps its photograph's digest. No undo.
+          {none ? '' : "Records stay sold; each keeps its photograph's digest. No undo."}
           {receipt.already_reclaimed > 0
             ? ` ${count(receipt.already_reclaimed, 'card', 'cards')} had been reclaimed before.`
             : ''}
@@ -2173,7 +2304,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
             ? ` ${count(kept, 'photograph', 'photographs')} could not be read, so ${kept === 1 ? 'it was' : 'they were'} kept.`
             : ''}
           {since > 0
-            ? ` ${count(since, 'photograph', 'photographs')} ${since === 1 ? 'was kept: its card' : 'were kept: their cards'} sold after the count. To delete ${since === 1 ? 'it' : 'them'} too, close this and open Reclaim again.`
+            ? ` ${count(since, 'photograph', 'photographs')} ${since === 1 ? 'was kept: its card' : 'were kept: their cards'} sold after the count. To delete ${since === 1 ? 'it' : 'them'} too, close this sheet and open Reclaim again.`
             : ''}
         </Notice>
       </div>
@@ -2181,6 +2312,10 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
   }
 
   if (record.sold === 0) return null
+
+  /* A press refused because nothing was left is answered by the count read again: that count says it once, and holds
+   * the server's words. */
+  const counted = plan?.reclaimable.cards === 0 && trouble?.code === 'nothing_to_reclaim' ? trouble : null
 
   return (
     <>
@@ -2201,15 +2336,27 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
-            Deletes the <strong>photographs</strong> counted below, of sold cards in {record.name ?? UNNAMED_BOX};
-            records stay.{' '}
-            <strong>No undo</strong> — a photograph can't be regenerated.
+            {plan?.reclaimable.cards === 0 ? (
+              <>Only the photographs of sold cards in {record.name ?? UNNAMED_BOX} can be deleted here; records stay.</>
+            ) : plan?.reclaimable.cards === 1 ? (
+              <>
+                Deletes the <strong>photograph</strong> counted below, of a sold card in {record.name ?? UNNAMED_BOX};
+                the record stays.{' '}
+                <strong>No undo</strong> — a photograph can't be regenerated.
+              </>
+            ) : (
+              <>
+                Deletes the <strong>photographs</strong> counted below, of sold cards in {record.name ?? UNNAMED_BOX};
+                records stay.{' '}
+                <strong>No undo</strong> — a photograph can't be regenerated.
+              </>
+            )}
           </p>
 
           {loading ? <p className="bn-field-hint">Counting what a reclaim would delete…</p> : null}
 
           {plan === null ? null : (
-            <Notice tone={plan.reclaimable.cards === 0 ? 'info' : 'warn'}>
+            <Notice tone={plan.reclaimable.cards === 0 ? 'info' : 'warn'} code={counted?.code} detail={counted?.message}>
               {plan.reclaimable.cards === 0 ? (
                 <>
                   Nothing to reclaim: no sold card in {record.name ?? UNNAMED_BOX} still has a photograph on disk
@@ -2234,7 +2381,7 @@ function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: 
             </Notice>
           )}
 
-          <SettingsTrouble failure={trouble} />
+          <SettingsTrouble failure={counted === null ? trouble : null} />
           <div className="boxops-actions">
             <Button
               variant="ghost"
@@ -2291,6 +2438,29 @@ function DeleteBox({
   const [trouble, setTrouble] = useState<Failure | null>(null)
   const { out } = written
 
+  /* What frees a held box is the release plan's to say, the arithmetic the delete's own refusal reads. It is read with
+   * the sheet, so the words stand before the press and nothing moves under it. */
+  const [plan, setPlan] = useState<BoxListingPlan | null>(null)
+  useEffect(() => {
+    if (record.listed === 0) return
+    let ignore = false
+    setPlan(null)
+    getBoxListings(record.box)
+      .then((answer) => {
+        if (!ignore) setPlan(answer)
+      })
+      /* Unread: the notice keeps to the move, which works whatever holds the box. */
+      .catch(() => undefined)
+    return () => {
+      ignore = true
+    }
+  }, [record.box, record.listed])
+  const way = plan === null || !Array.isArray(plan.still_held)
+    ? 'Move them to another box.'
+    : plan.still_held.length > 0
+      ? `Some are live at TCGplayer. ${LIVE_WAY}`
+      : 'Press Release above first, or move the cards to another box.'
+
   const run = async () => {
     if (out !== null) return
     note({ out: 'delete' })
@@ -2307,7 +2477,7 @@ function DeleteBox({
           record.sold + record.retired > 0
             ? ` ${count(record.sold + record.retired, 'sold or retired record', 'sold or retired records')} stay on the Deleted boxes shelf.`
             : ''
-        }${result.directory_removed ? '' : ' One photo folder stays: it holds a file the delete did not expect.'}${
+        }${result.directory_removed ? '' : ' One photo folder stays: it holds a photograph the delete did not expect.'}${
           result.stranded_runs.length > 0
             ? ` ${count(result.stranded_runs.length, 'reading', 'readings')} of cards moved out of it could not be re-linked, and those cards stay off the price list. Press Rebind on Runs.`
             : ''
@@ -2354,7 +2524,7 @@ function DeleteBox({
                     ? 'Nothing in this box has sold or been retired.'
                     : `${count(record.sold + record.retired, 'sold or retired record', 'sold or retired records')} will stay on the Deleted boxes shelf, without photographs.`
                 } No undo.`
-              : `Refused: ${count(record.listed, 'card', 'cards')} listed — release the hold first.${
+              : `Refused: ${count(record.listed, 'card', 'cards')} listed. ${way}${
                   record.sold + record.retired > 0
                     ? ` ${count(record.sold + record.retired, 'sold or retired record', 'sold or retired records')} will stay on the Deleted boxes shelf once it goes through.`
                     : ''

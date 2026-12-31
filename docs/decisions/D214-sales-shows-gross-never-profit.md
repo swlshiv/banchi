@@ -1,5 +1,8 @@
 # D214 — Sales shows gross, never profit
 
+Kind: build
+Plan: docs/decisions/D214-sales-shows-gross-never-profit.md#d214--sales-shows-gross-never-profit (web)
+
 **Ruling: `#/revenue`, labeled Sales, shows gross revenue only. It never shows profit, fees or cost.** The screen reads the order ledger that already exists. Nothing here is new data.
 
 **The problem.** TCGplayer's seller Orders page indexes orders, not line items. It cannot answer "how much have I made selling one named card". This store's order ledger already carries every line's `unit_price` (`OrderLine`, `store/orders.py`). Sales is one reshaping of that ledger. It shows a verdict sentence for the selected period, a month strip, and a product table that is searchable by name.
@@ -22,7 +25,7 @@ No cost basis exists anywhere in this repository. No fee, shipping or refund fig
 
 ### Canceled is dropped, silently
 
-**Ruling: an order the feed calls Canceled is not a sale.** It does not appear on this screen, and no footnote explains its absence. This is narrower than `store/orders.py:is_terminal_status`. Shipped and Completed orders are terminal too, and they are real revenue. So this screen compares exactly one word, `Canceled`, against the wire's `status` string. It folds case and edge whitespace first, as `is_terminal_status` does. It is not a second `TERMINAL_STATUSES` copy. It recognizes one word, not a vocabulary.
+**Ruling: an order the feed calls Canceled is not a sale.** It does not appear on this screen, and no footnote explains its absence. This is narrower than `store/orders.py:is_terminal_status`. Completed orders are terminal too, and they and shipped ones are real revenue. So this screen compares exactly one word, `Canceled`, against the wire's `status` string. It folds case and edge whitespace first, as `is_terminal_status` does. It is not a second `TERMINAL_STATUSES` copy. It recognizes one word, not a vocabulary.
 
 See also: D69 (a screen earns a route on its job, not its data source), D86, D103 and D105 (kinship of implementation is not kinship of job), and D193 (the ledger's buyer field is unread here. This screen never draws a name, an address or a payment detail).
 

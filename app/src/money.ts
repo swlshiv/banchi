@@ -54,6 +54,12 @@ export function roundsToNothing(value: number | null | undefined): boolean {
   return typeof value === 'number' && value > 0 && value < 0.005
 }
 
+/** True where a press that pays for `cards` is quoted at a figure that would draw as `$0.00`. The server
+ *  rounds its estimate to cents, so a quote of 0 over cards that go to be paid for is still money. */
+export function paysUnderACent(value: number | null | undefined, cards: number): boolean {
+  return cards > 0 && typeof value === 'number' && value < 0.005
+}
+
 /** A money string as a price FIELD holds it: two places, no `$`, no grouping — `349.9900` from a
  *  TCGplayer export becomes `349.99` (D221: every dollar figure is drawn to the cent). Null
  *  where the text is not money. The field draws its own `$`, and what the field shows is what a

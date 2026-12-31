@@ -1904,8 +1904,8 @@
     },
     "app/src/Codes.tsx": {
       "R3-a": [
-        "Codes a {`Open the Photograph at ${boxName(e.box, boxes)}, Slot ${e.",
-        "Codes a {`Open the Photograph at ${boxName(p.box, boxes)}, Slot ${p."
+        "Codes a {`Open the Photograph at ${e.place ?? boxName(e.box, boxes)}",
+        "Codes a {`Open the Photograph at ${p.place ?? boxName(p.box, boxes)}"
       ],
       "R3-button": [
         "Codes button .bn-tab",
@@ -4403,7 +4403,6 @@
         ".review-group-bar { background }",
         ".review-group-bar { border-radius }",
         ".review-group-bar { box-shadow }",
-        ".review-group-grid { background }",
         ".review-group-grid { border-radius }",
         ".review-group-grid { box-shadow }",
         ".review-group-listing { color }",
@@ -5318,7 +5317,6 @@
         "ShippedLine a .bn-btn.bn-btn-quiet.bn-btn-sm",
         "ShippedLine a .bn-btn.bn-btn-quiet.bn-btn-sm",
         "ShippedLine a .bn-btn.bn-btn-sm",
-        "WaitLine a .bn-btn.bn-btn-quiet.bn-btn-sm",
         "WaitLine a .bn-btn.bn-btn-sm"
       ],
       "R3-button": [
@@ -5599,7 +5597,6 @@
         ".claims-title { font-size }",
         ".claims-title { font-weight }",
         ".claims-who { color }",
-        ".claims-who { font-family }",
         ".claims-who { font-size }",
         "@media (max-width: 639px) .claims-act .bn-btn { .bn-btn }"
       ]

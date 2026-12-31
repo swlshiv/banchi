@@ -28,6 +28,7 @@ import {
   getGames,
   getMatchSweep,
   getStatus,
+  needsSignIn,
   newCaptureId,
   noAnswerToast,
   setMatchSweep,
@@ -50,8 +51,9 @@ import {
   PHOTO_ALREADY_STORED,
 } from './server'
 import { Dialog as Overlay } from './kit/overlay'
+import { SignInNotice, SignInPress, signInTitle, useSavedSince, useSignIn } from './SignIn'
 import { resolveSetHint } from './setHint'
-import { listingsStoppedSays } from './SignIn'
+import { isEditableTarget } from './keys'
 import type { HintVerdict, SetOption } from './setHint'
 import { manualTrigger } from './trigger'
 import { motionTrigger } from './motion'
@@ -594,7 +596,7 @@ function hintReason(code: string | null, message?: string | null): string {
   if (!code) return ''
   // The sign-in — the likeliest of these by far. Said as every screen says it, without its last stop.
   if (code === 'tcg_session_expired' || code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed')
-    return (listingsStoppedSays(code) ?? '').replace(/\.$/, '')
+    return signInTitle(code, 'the set list could not be read').replace(/\.$/, '')
   // The portal, or the way out to it. None of it is fixed at the lens, so none of it carries a
   // verb the operator cannot perform here: they say what is wrong and stop.
   if (code === 'tcg_blocked') return 'TCGplayer refused this client'
@@ -1990,10 +1992,15 @@ export function CaptureScreen() {
     if (halt === null) return
     const node = haltRef.current
     if (node === null) return
-    // A lost camera is reopened first, whatever else the banner holds.
-    const first = halt.where !== 'section' && halt.lost === true ? null : node.querySelector<HTMLButtonElement>('[data-first]:not(:disabled)')
-    const press = first ?? node.querySelector<HTMLButtonElement>('.capture-resume:not([data-none])')
-    press?.focus({ preventScroll: true })
+    /* A read of the box makes the stop anew, so this runs again for one stop. It never takes the keyboard
+     * from a field he is typing in, nor moves it once it is inside the stop. */
+    const held = document.activeElement
+    if (!isEditableTarget(held) && !node.contains(held)) {
+      // A lost camera is reopened first, whatever else the banner holds.
+      const first = halt.where !== 'section' && halt.lost === true ? null : node.querySelector<HTMLButtonElement>('[data-first]:not(:disabled)')
+      const press = first ?? node.querySelector<HTMLButtonElement>('.capture-resume:not([data-none])')
+      press?.focus({ preventScroll: true })
+    }
     node.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [halt])
   const [busy, setBusy] = useState(false)
@@ -2919,7 +2926,8 @@ export function CaptureScreen() {
    *  divider or an on-hand patch touches `boxRecords`. `resolvedFor` is the box this effect has
    *  already answered for, `null` counting as its own box needing no resolution. */
   const resolvedSectionFor = useRef<number | null | 'none'>('none')
-  useEffect(() => {
+  // A layout effect: no frame may show a box without its section, where S or a capture acts on the old box's pick.
+  useLayoutEffect(() => {
     if (box === null) {
       resolvedSectionFor.current = 'none'
       setRestoredFor(null)
@@ -3138,6 +3146,15 @@ export function CaptureScreen() {
    * verdict that says THIS SCREEN CANNOT TELL — so the loading window, a game with no sets
    * and an expired session all render as silence rather than as an accusation. */
   const hintVocabulary = game === null ? undefined : tcgSets[game]
+  /* A SET LIST THAT A SIGN-IN STOPPED DRAWS THE PRESS, and is asked for again once one is saved. */
+  const hintStopped = openField === 'set' && needsSignIn(hintVocabulary?.reason ?? '') ? (hintVocabulary ?? null) : null
+  const hintSignIn = useSignIn(hintStopped, hintStopped !== null)
+  const savedSince = useSavedSince()
+  const hintSaved = hintStopped !== null && savedSince(hintStopped)
+  useEffect(() => {
+    if (hintSignIn.phase.kind !== 'done' && !hintSaved) return
+    setTcgSets((held) => Object.fromEntries(Object.entries(held).filter(([, list]) => !needsSignIn(list.reason ?? ''))))
+  }, [hintSignIn.phase, hintSaved])
   const hintVerdict = useMemo<HintVerdict>(
     () => resolveSetHint(setHint, hintVocabulary?.sets ?? [], hintVocabulary?.aliases ?? {}),
     [setHint, hintVocabulary],
@@ -8832,9 +8849,16 @@ export function CaptureScreen() {
                     {hintReason(hintVocabulary.reason, hintVocabulary.message)}. The hint is
                     stored exactly as typed.
                   </p>
-                  <Button size="sm" icon="refresh" onClick={() => game !== null && loadSets(game, true)}>
-                    Ask again
-                  </Button>
+                  {needsSignIn(hintVocabulary.reason) ? (
+                    <>
+                      <SignInPress signIn={hintSignIn} />
+                      {hintSignIn.phase.kind === 'idle' ? null : <SignInNotice signIn={hintSignIn} compact={false} />}
+                    </>
+                  ) : (
+                    <Button size="sm" icon="refresh" onClick={() => game !== null && loadSets(game, true)}>
+                      Ask again
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <p className={hintAlert ? 'capture-opennote capture-note-alert' : 'capture-opennote'}>
