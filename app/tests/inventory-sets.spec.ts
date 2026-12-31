@@ -424,7 +424,8 @@ test.describe('the set view', () => {
 
     // THE DEFAULT IS THE FIRST SET THE SERVER SENT, AND ONLY ITS OWN CARDS DRAW.
     await expect(page.locator('.sets-header')).toContainText('Pokemon')
-    await expect(page.locator('.sets-header')).toContainText('ME01: Mega Evolution')
+    await expect(page.locator('.sets-picker')).toContainText('ME01: Mega Evolution')
+    await expect(page.locator('.sets-header'), 'the header repeats the set the picker names').not.toContainText('Mega Evolution')
     const tiles = page.locator('.sets-tile')
     await expect(tiles).toHaveCount(2)
     // ORDER, AS SENT — Charmander before Thievul, the array's own order.
@@ -439,7 +440,8 @@ test.describe('the set view', () => {
     // SWITCH TO THE SECOND SET.
     await pickSet(page, 'Origins')
     await expect(page.locator('.sets-header')).toContainText('Riftbound')
-    await expect(page.locator('.sets-header')).toContainText('Origins')
+    await expect(page.locator('.sets-picker')).toContainText('Origins')
+    await expect(page.locator('.sets-header'), 'the header repeats the set the picker names').not.toContainText('Origins')
     const originsTiles = page.locator('.sets-tile')
     await expect(originsTiles).toHaveCount(2)
     await expect(originsTiles.nth(0)).toContainText('Darius, Blade of Origin')
@@ -449,7 +451,7 @@ test.describe('the set view', () => {
 
     // A CARD WITH NO SET IS A CHOICE IN THE PICKER TOO, NEVER A SILENT DROP.
     await pickSet(page, 'No set on file')
-    await expect(page.locator('.sets-header')).toContainText('No set on file')
+    await expect(page.locator('.sets-picker')).toContainText('No set on file')
     await expect(page.locator('.sets-tile')).toHaveCount(1)
     await expect(page.locator('.sets-tile')).toContainText('Not Identified Yet')
   })
@@ -625,6 +627,18 @@ test.describe('the set view', () => {
       test(`each tile carries one mark in words: Last copy on one copy only, In master set when collected, and 0 copies on none, at ${width} in ${theme}`, async ({
         page,
       }) => {
+        // THE ORDERS ARE HELD: they are read apart from the sets, so Wanted can arrive after the tiles.
+        let release = (): void => {}
+        const held = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const owed = ordersBody([
+          { number: '90201', buyer: 'Older Buyer', lines: ['8937100', '8937200', '8937370'].map((sku) => ({ sku, outstanding: 1 })) },
+        ])
+        await page.route(/\/orders$/, async (route) => {
+          await held
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(owed) })
+        })
         await openSetsAt(page, MASTER_PAYLOAD, width, theme)
         const tile = (name: string) => page.locator('.sets-tile', { hasText: name })
 
@@ -639,11 +653,37 @@ test.describe('the set view', () => {
         await expect(tile('Ditto').locator('.sets-tile-mark')).toBeEmpty()
         await expect(page.locator('.sets-tile-mark', { hasText: 'Last copy' })).toHaveCount(1)
 
-        // THE MARK HAS ITS OWN LINE, THE SAME HEIGHT ON EVERY TILE: a tile with no mark keeps the empty line.
-        const heights = await page
-          .locator('.sets-tile-mark')
-          .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
-        expect(new Set(heights).size, `mark line heights ${heights.join(', ')}`).toBe(1)
+        // THE MARKS HAVE THEIR OWN ROOM, THE SAME HEIGHT ON EVERY TILE: a tile with no mark keeps it empty.
+        const sameRoom = async (when: string) => {
+          const heights = await page
+            .locator('.sets-tile-mark')
+            .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+          expect(new Set(heights).size, `mark heights ${when}: ${heights.join(', ')}`).toBe(1)
+        }
+        await sameRoom('before the orders')
+
+        // THE ORDERS ARRIVE LATE AND NO TILE MOVES: a tile with a mark takes Wanted too, into room already there.
+        const places = () =>
+          page.locator('.sets-tile').evaluateAll((els) =>
+            els.map((el) => {
+              const box = el.getBoundingClientRect()
+              return [box.x, box.y, box.width, box.height].map(Math.round).join(' ')
+            }),
+          )
+        await expect(page.locator('.sets-tile', { hasText: 'Wanted' }), 'control: the orders are still held').toHaveCount(0)
+        const before = await places()
+        release()
+        await expect(page.locator('.sets-tile', { hasText: 'Wanted' }), 'control: the late orders mark the owed tiles').toHaveCount(3)
+        await settleMotion(page)
+        expect(await places(), 'a tile moved or grew when the orders arrived (x y width height)').toEqual(before)
+        await sameRoom('after the orders')
+      })
+
+      test(`the set picker and the hide box are one width, at ${width} in ${theme}`, async ({ page }) => {
+        await openSetsAt(page, MASTER_PAYLOAD, width, theme)
+        const picker = (await page.locator('.sets-picker .bn-pick').boundingBox())!
+        const hide = (await page.locator('.sets-controls .bn-hidetoggle').boundingBox())!
+        expect(Math.abs(picker.width - hide.width), `the picker is ${picker.width} px and the hide box ${hide.width} px`).toBeLessThanOrEqual(1)
       })
 
       test(`when every card of a set is collected, one sentence holds the grid, and Show every card clears the filter, at ${width} in ${theme}`, async ({

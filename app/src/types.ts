@@ -2489,6 +2489,11 @@ export type PricingSku = {
   /** Copies still in a box (not sold, not departed). Absent when the store could not be read:
    *  the screen then states no on-hand figure and never invents one. */
   on_hand?: number
+  /** Copies on hand that orders have bought (an order whose cards have not gone out, or a gone-out one
+   *  with no pull), so none of them is offered, and those orders. Only the pricing worklist answers
+   *  them. */
+  bought?: number
+  bought_orders?: OwingOrder[]
   add_to_quantity: number
   backstock: number
   /** The export's `Total Quantity` cell for this SKU — what TCGplayer reports LIVE, and
@@ -2715,8 +2720,9 @@ export type RosterRun = RunSummary & {
 export type JoinOwed = { run: string; places: string[]; keys?: string[]; more: number; created_at: string | null; waiting?: boolean; rematch?: boolean }
 
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards
- *  under the cut-off a listed-only send held back, and cards TCGplayer already held every copy
- *  of, with their names. Rides a `needs_price` or `under_cut_off` refusal's `data.empty`. */
+ *  under the cut-off a listed-only send held back, cards TCGplayer already held every copy
+ *  of, and cards orders have bought, with their names. Rides a `needs_price`, `under_cut_off` or
+ *  `nothing_to_send` refusal's `data.empty`. */
 export type EmptySend = {
   needs_price: number
   under_cut_off: number
@@ -2727,6 +2733,9 @@ export type EmptySend = {
    *  (D7's capped-card clause). Optional so a fixture built before this field existed still
    *  types; `emptySendTitle` reads it as 0 when absent. */
   capped?: number
+  /** Cards that add no copy because orders bought the copies that could be sent. Absent when none. */
+  bought?: number
+  bought_names?: string[]
 }
 
 /** WHY A RUN OWES, AS A CODE. The same list as `server/pipeline_routes.py:OWE_CODES`, one
@@ -2749,7 +2758,9 @@ export type OwedReason = { code: OweCode; count: number | null }
 export type Unreachable = {
   captured: number
   in_review: number
-  unjoined: { run: string; cards: number }[]
+  /** `cards` counts the cards a run read that are on hand and that no joined run read, each card once. A run with
+   *  none is not listed. `match_problem` is why its last match stopped, sent only where one did. */
+  unjoined: { run: string; cards: number; match_problem?: RunMatchProblem }[]
   /** `cards` is how many of the run's cards this store still HOLDS — not how many it read.
    *  A run over a reallocated drawer withholding nothing and one withholding 99 sellable
    *  cards were the same sentence until this field existed. `null` means the server could
@@ -3281,7 +3292,8 @@ export type MatchSweep = {
 /** The counts the band's sheets open, and the `detail=` value that names each. */
 export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'unadopted' | 'aside'
 
-/** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`): the box name and the slot only, never a layout walk.
+/** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`). `section` and `card` are its place as Inventory
+ *  says it: null where there is none (a pooled card), and `card` null for a card that has left. `index` is the store key.
  *  `code` and `candidates` ride a paid row (null code: a mark made before reasons were kept); `name`, `set`, `number` and
  *  `accept` ride a matched row and an unadopted one, and `game` (its name on screen) and `game_id` an unadopted one;`cause` ("" where none was kept), `has_product` and the card's own
  *  `name`, `set` and `number` ride a set-aside one. */
@@ -3291,6 +3303,8 @@ export type MatchSweepCard = {
   box_name: string
   index: number
   cid: string
+  section?: number | null
+  card?: number | null
   set_hint?: string
   rarity_claim?: string[] | null
   code?: string | null
@@ -5090,7 +5104,11 @@ export type SetsReport = {
  *  live check past the wait. */
 export type SendState = 'sending' | 'unknown' | 'written' | 'waiting' | 'checked' | 'short' | 'failed' | 'taken_back'
 
-/** One card the double-send guard held back: TCGplayer already held `live` of `on_hand`. */
+/** One order that still owes copies: its store key, its buyer, the cards on it and how many copies. */
+export type OwingOrder = { key: string; buyer: string | null; names: string[]; copies: number }
+
+/** One card the double-send guard held back: TCGplayer already held `live` of `on_hand`, and orders
+ *  have bought `bought` of them (absent when none). */
 export type SendTrim = {
   sku: string
   name: string
@@ -5098,6 +5116,7 @@ export type SendTrim = {
   on_hand: number
   would: number
   goes: number
+  bought?: number
 }
 
 export type SendSummary = {
@@ -5202,7 +5221,7 @@ export type SendSummary = {
   /** Copies the check counts as sold because they sit in shipped orders with no pull recorded here,
    *  and those orders: `names` is the cards on each. Absent where none. */
   sold_unpulled?: number
-  sold_unpulled_orders?: { key: string; buyer: string | null; names: string[]; copies: number }[]
+  sold_unpulled_orders?: OwingOrder[]
   /** A missing copy waits on an order fetch, so none of it is offered back yet. */
   awaiting_order_read?: boolean
   /** When taking these back becomes possible, while a check past the wait has not run yet. */

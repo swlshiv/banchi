@@ -427,10 +427,72 @@ export function OrderLink({
 }
 
 /** A line of text that leads to a screen. It is underlined at rest and stays part of its line, so a line that is cut
- *  cuts it too. */
-export function LineLink({ href, children, className }: { readonly href: string; readonly children: ReactNode; readonly className?: string }) {
+ *  cuts it too. `tone="link"` is a link among a sentence's words: `base.css` draws it in the link color, underlined
+ *  under the pointer. */
+export function LineLink({
+  href,
+  children,
+  className,
+  tone,
+}: {
+  readonly href: string
+  readonly children: ReactNode
+  readonly className?: string
+  readonly tone?: 'link'
+}) {
+  const line = tone === 'link' ? [] : ['bn-datalink', 'bn-datalink-line']
   return (
-    <a className={['bn-datalink', 'bn-datalink-line', className].filter(Boolean).join(' ')} href={href}>
+    <a className={[...line, className].filter(Boolean).join(' ') || undefined} href={href}>
+      {children}
+    </a>
+  )
+}
+
+/* ============================================================================================
+ * WayFact, WayLink, WayPress and ButtonLink — a fact on a row, with the way to what clears it.
+ * ============================================================================================ */
+
+/** A small fact and its way out, on a row's own line. `className` lays it out. Inside a block a
+ *  screen has dimmed (`data-dimmed`), it stays at full ink and the block's other facts carry the dim. */
+export function WayFact({ className, children }: { readonly className?: string; readonly children: ReactNode }) {
+  return <span className={['bn-wayfact', className].filter(Boolean).join(' ')}>{children}</span>
+}
+
+/** The way out of a `WayFact` that goes to an address: the link's words and no box, so it adds no
+ *  height. Its press area reaches past the words. */
+export function WayLink({ href, label, children }: { readonly href: string; readonly label: string; readonly children: ReactNode }) {
+  return (
+    <a className="bn-way" href={href} aria-label={label}>
+      {children}
+    </a>
+  )
+}
+
+/** `WayLink`'s twin for a way that opens a list over the rows. */
+export function WayPress({
+  anchor,
+  expanded,
+  label,
+  onPress,
+  children,
+}: {
+  readonly anchor: RefObject<HTMLButtonElement | null>
+  readonly expanded: boolean
+  readonly label: string
+  readonly onPress: () => void
+  readonly children: ReactNode
+}) {
+  return (
+    <button ref={anchor} type="button" className="bn-way" aria-haspopup="dialog" aria-expanded={expanded} aria-label={label} onClick={onPress}>
+      {children}
+    </button>
+  )
+}
+
+/** A link that wears the kit's small button: a way to another place, in a list of them. */
+export function ButtonLink({ href, children }: { readonly href: string; readonly children: ReactNode }) {
+  return (
+    <a className="bn-btn bn-btn-sm" href={href}>
       {children}
     </a>
   )
