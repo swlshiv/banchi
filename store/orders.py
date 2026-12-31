@@ -615,7 +615,7 @@ def _seen_shipped(existing: Optional["OrderRecord"], incoming: "OrderRecord") ->
             return True
         if is_pre_ship_status(incoming.status):
             return False
-    return existing.seen_shipped
+    return False if is_canceled_status(incoming.status) else existing.seen_shipped
 
 
 def _parse_order(key: Any, record: Any) -> Optional[OrderRecord]:
