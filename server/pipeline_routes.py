@@ -179,7 +179,7 @@ from identify import match as matcher  # noqa: E402
 from identify import sidecar  # noqa: E402
 from identify import sweep  # noqa: E402
 from identify import matchconst  # noqa: E402
-from store import Store, files, master, photos, queues  # noqa: E402
+from store import Store, files, master, photos, queues, records  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
@@ -1834,7 +1834,7 @@ def _spawn_prepare():
     One at a time: under a lock it writes a running record BEFORE the spawn, so a second caller in the
     window before the child's first write is refused."""
     argv = [str(BANCHI), "match", "prepare"]
-    log_path = matcher.progress_path().with_suffix(".log")
+    log_path = matcher.progress_path().with_name(records.MATCH_PREPARE_LOG)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with _spawn_lock:
         if _prepare_pid() is not None:
@@ -1844,8 +1844,8 @@ def _spawn_prepare():
         record = {"state": "running", "phase": "model", "done": 0, "total": 0, "message": "Starting", "pid": os.getpid(), "at": time.time()}
         files.write_json(matcher.progress_path(), record)
         try:
-            with open(log_path, "ab", buffering=0) as log:
-                log.write(f"$ {' '.join(argv)}\n".encode("utf-8"))
+            with records.open_append(log_path) as log:
+                records.write_line(lambda line: log.write(line.encode("utf-8")), records.entry("$ " + " ".join(argv)))
                 child = subprocess.Popen(  # noqa: S603
                     argv,
                     cwd=str(REPO_ROOT),
@@ -2686,7 +2686,7 @@ def _spawn(send: Send, captures) -> dict:
 def _start_child(run_dir: Path, argv: List[str]) -> subprocess.Popen:
     """Start one detached child of this run, and hold its handle and its marker. Raises `OSError`."""
     console = run_dir / CONSOLE
-    with open(console, "ab", buffering=0) as log:
+    with records.open_append(console) as log:
         log.write(f"$ {' '.join(argv)}\n".encode("utf-8"))
         child = subprocess.Popen(  # noqa: S603
             argv,
@@ -7059,10 +7059,10 @@ def do_run_rescue(name: str, payload: dict) -> dict:
         argv.append("--write")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
 
-    log_dir = directory / "logs"
+    log_dir = directory / records.RESCUE_DIR
     log_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
-    log_path = log_dir / f"rescue-{stamp}.log"
+    log_path = log_dir / records.rescue_log(stamp)
     log_path.write_text(console, encoding="utf-8")
 
     parsed = _extract_rescue_report(console) or {
@@ -7096,7 +7096,7 @@ def do_run_rescue(name: str, payload: dict) -> dict:
 # ------------------------------------------------------------- the stale-listing markdown
 
 
-MARKDOWNS = "markdowns"
+MARKDOWNS = cmd_reprice.DIRNAME
 _STAMP = re.compile(r"^[0-9]{8}-[0-9]{6}$")
 
 

@@ -26,6 +26,7 @@ from .core import (
     exists,
     literals_from_module,
     markdown_files,
+    python_files,
     read,
     rel,
 )
@@ -811,6 +812,122 @@ def check_calendar_day(report: Report) -> None:
         findings,
         f"{len(paths)} Python files, every calendar day comes from store/clock.py or is named with a reason"
         if not findings else f"{len(findings)} calendar day finding(s)",
+        scanned=len(paths),
+    )
+
+
+#: The one home of the list of records, which may write what it lists.
+_LOG_HOME = "store/records.py"
+_LOG_ENDINGS = (".log", ".out")
+
+#: What appends to a file, or names one that ends as a log does, outside `_LOG_HOME` on purpose, and why:
+#: (file, the function or `<module>`). An entry that matches nothing fails.
+LOG_WRITES_ALLOWED: Dict[Tuple[str, str], str] = {
+    ("scripts/browser-scope.py", "write_output"): "GitHub's own file for a step's outputs",
+    ("scripts/browser-scope.py", "write_spec_output"): "GitHub's own files for a step's outputs and summary",
+    ("scripts/browser-scope.py", "main"): "GitHub's own file for a step's outputs",
+    ("scripts/demo-hold.py", "main"): "GitHub's own file for a step's outputs",
+    ("scripts/decision-context.py", "already_shown"): "what a session was already shown, read by its next call",
+    ("scripts/port-slots.py", "locked"): "a lock file, which holds no text",
+    ("scripts/guard-shell.py", "<module>"): "names a dev guard's log, which the list holds as `dev-guards`",
+    ("scripts/guard-shell.py", "log_hatches"): "a dev guard's log, which the list holds as `dev-guards`",
+    ("scripts/refusal_log.py", "<module>"): "names a dev guard's log, which the list holds as `dev-guards`",
+    ("scripts/refusal_log.py", "log"): "a dev guard's log, which the list holds as `dev-guards`",
+    ("scripts/sweep_scratch.py", "start"): "a scratch server's output, in a temporary folder made for one sweep",
+    ("scripts/docs_audit/code_invariants.py", "<module>"): "the two endings this row looks for",
+}
+_OPEN_MODE = re.compile(r"[rwxabt+U]+")
+
+
+def _log_writes(tree: ast.Module) -> List[Tuple[int, str, str]]:
+    """`(line, owning function, what)` for each place one module writes, or names, a log of its own.
+    A docstring names nothing."""
+    skipped = set()  # docstrings, and the parts of an f-string, which is judged by its tail
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            skipped.add(id(node.value))
+        elif isinstance(node, ast.JoinedStr):
+            skipped.update(id(part) for part in node.values)
+
+    def appends(node: ast.Call) -> bool:
+        modes = [word.value for word in node.keywords if word.arg == "mode"]
+        # `open(path, mode)` holds its mode second; `path.open(mode)` holds it first.
+        modes += node.args[:2] if isinstance(node.func, ast.Attribute) else node.args[1:2]
+        return any(
+            isinstance(mode, ast.Constant) and isinstance(mode.value, str)
+            and _OPEN_MODE.fullmatch(mode.value) and "a" in mode.value
+            for mode in modes
+        )
+
+    found: List[Tuple[int, str, str]] = []
+    stack: List[Tuple[ast.AST, str]] = [(tree, "")]
+    while stack:
+        node, owner = stack.pop()
+        for child in ast.iter_child_nodes(node):
+            inside = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else owner
+            stack.append((child, inside))
+        if isinstance(node, ast.Call) and _last_name(node.func) == "open" and appends(node):
+            found.append((node.lineno, owner, "opens a file to append to it"))
+            continue
+        if isinstance(node, ast.Attribute) and node.attr == "O_APPEND":
+            found.append((node.lineno, owner, "opens a file to append to it"))
+            continue
+        text = node.values[-1] if isinstance(node, ast.JoinedStr) and node.values else node
+        if (id(node) not in skipped and isinstance(text, ast.Constant) and isinstance(text.value, str)
+                and text.value.endswith(_LOG_ENDINGS)):
+            found.append((node.lineno, owner, "names a `.log` or `.out` file"))
+    return sorted(found)
+
+
+def check_one_log_list(report: Report) -> None:
+    """A log is named and written in `store/records.py`, whose `RECORDS` is the one list of records.
+
+    `scripts/what-happened.py` reads that list, so a log written anywhere else is one no session is told
+    of. Every Python file is read but the tests (`harness/` and the selftests), which write logs of their
+    own in throwaway folders. Two forms fail: a file opened to append, and a string or f-string that ends
+    `.log` or `.out`. The exemptions are a data ledger that the list's own module names (`LEDGERS`), and
+    `LOG_WRITES_ALLOWED`. An entry of either that matches nothing fails.
+
+    WHAT IT CANNOT SEE: a path built wholly from data and opened in `w` mode.
+    """
+    ledgers = set(literals_from_module(ROOT / _LOG_HOME).get("LEDGERS", ())) if exists(ROOT / _LOG_HOME) else set()
+    paths = [
+        path for path in python_files()
+        if not rel(path).startswith("harness/") and "selftest" not in path.name
+    ]
+    findings: List[Finding] = []
+    used: Set[Tuple[str, str]] = set()
+    for path in paths:
+        name = rel(path)
+        if name == _LOG_HOME:
+            continue
+        try:
+            tree = ast.parse(read(path), filename=name)
+        except SyntaxError as exc:
+            findings.append(Finding(f"{name}:{exc.lineno}", "does not parse, so its records are unread"))
+            continue
+        for lineno, owner, what in _log_writes(tree):
+            site = (name, owner or "<module>")
+            if site in LOG_WRITES_ALLOWED or (site in ledgers and what.startswith("opens")):
+                used.add(site)
+                continue
+            findings.append(Finding(
+                f"{name}:{lineno}",
+                f"`{site[1]}` {what}. The logs are the records in {_LOG_HOME}: take the name from it, and "
+                f"write through its helpers, or add the record there. What is no record is named with its "
+                f"reason in LOG_WRITES_ALLOWED (scripts/docs_audit/code_invariants.py).",
+            ))
+    for name, owner in sorted((ledgers | set(LOG_WRITES_ALLOWED)) - used):
+        if exists(ROOT / name):
+            findings.append(Finding(name, f"`{owner}` is let write outside the records of {_LOG_HOME}, and it "
+                                          f"writes nothing of the kind: delete the entry (`LEDGERS` there, or "
+                                          f"LOG_WRITES_ALLOWED)"))
+    report.add(
+        "one log list",
+        MECHANICAL,
+        findings,
+        f"{len(paths)} Python files, every log is named and written by {_LOG_HOME} or let by name"
+        if not findings else f"{len(findings)} log(s) outside {_LOG_HOME}",
         scanned=len(paths),
     )
 
