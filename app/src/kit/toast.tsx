@@ -652,7 +652,7 @@ function showFocus(stack: HTMLElement | null, panel: HTMLElement): void {
   if (stack?.dataset.over === undefined || body === null || focused === body || !(focused instanceof HTMLElement) || !body.contains(focused)) return
   const cover = stack.getBoundingClientRect()
   const box = focused.getBoundingClientRect()
-  if (!crosses(cover, box)) return
+  if (cover && box) return
   const fitsAbove = cover.top - GAP - box.height >= body.getBoundingClientRect().top
   body.scrollTop += fitsAbove ? box.bottom - cover.top + GAP : box.top - cover.bottom - GAP
 }
