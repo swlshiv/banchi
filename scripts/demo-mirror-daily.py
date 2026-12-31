@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Weekly demo refresh (D295, docs/specs/demo.md §13). Owner's Mac, main tree only.
+"""Weekly demo refresh (docs/specs/demo.md §13). Owner's Mac, main tree only.
 
 Cuts a throwaway worktree from fresh origin/main, runs `make demo-mirror` there, and
 publishes the result ONLY if `demo-assets/mirror/` changed and the diff touches nothing
@@ -296,7 +296,7 @@ def _run(dry, left):
             return "dry-run ok: would publish %d file(s), %s (mirror step %ds)" % (len(paths), stat, took)
         sh("git", "push", "-q", "origin", "HEAD:refs/heads/" + BRANCH, cwd=wt)
         url = sh("gh", "pr", "create", "--base", "main", "--head", BRANCH, "--title",
-                 "demo: mirror refresh", "--body", "Data-only. Auto-merges on green CI (D295).", cwd=wt)
+                 "demo: mirror refresh", "--body", "Data-only. Auto-merges on green CI.", cwd=wt)
         num = url.rsplit("/", 1)[-1]
         files = json.loads(sh("gh", "api", "--paginate", "--slurp", "repos/{owner}/{repo}/pulls/%s/files" % num, cwd=wt))
         fence_pr_files([f for page in files for f in page])

@@ -1,7 +1,7 @@
 // Protects: The floating price-history card opens by focus or by its door, sits above its row by default, covers neither the row nor the next price field, keeps focus where its mode says, holds its size while history loads, and draws the product chart with the owner's asking step line and the suggestion dot. Its name carries the full card name as a title. On `#/pricing` it opens above the focused row, follows that row when the list above changes, and stays open while focus is in the list. It reads a row's history and prices once, only for the row where focus rests, and tries a failed sales read again on the next open. A send ends its kept reads, so the next open reads again, and a read begun before the send is not served after it. With no room above a row it opens below, inside the list, ending 8px left of the price column and clear of the sidebar or rail, and opened above it never overlaps the Send bar. Its title names the row whose price field has focus. Esc closes it and leaves focus in the price field. Each `#/pricing` row, a kept-off one too, has a history door that opens the card for that row, takes focus and gives it back on Esc.
 // Governs: D313, D278, D227
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import { raiseReceipt, raiseRefusal, sealEveryTest } from './shell'
+import { covered, raiseReceipt, raiseRefusal, sealEveryTest, type Control } from './shell'
 import { setViewport } from './phoneSwitch'
 import { marketVertices, priceScale, productHistory } from './routeFixtures'
 import { markNow, readShifts, sumOf, watchShifts } from './layoutShift'
@@ -1481,6 +1481,62 @@ test('an asking price replaced before the chart does not stretch the price axis'
 /* ---- `#/pricing`: WHAT THE CARD SAYS ABOUT ITS RANGE AND ITS FAILED READS ----
  *
  * On `#/pricing`, so the card's reads are the mocked ones whatever the gallery specimen draws. */
+/* THE MESSAGES KEEP OFF THE CARD TOO. A refusal stays until dismissed, so it must not stand on Full History. */
+test('standing refusals leave Full History of the history card reachable', async ({ page }) => {
+  await page.clock.setFixedTime(ON)
+  /* A window where row 3's card stands where three refusals do. */
+  await setViewport(page, { width: 1440, height: 900 })
+  await seedPopulatedPricing(page, 8)
+  await page.route(HISTORY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadWithAsking()) }))
+  await page.goto(PRICING)
+  await listPrice(page, 3).click()
+  await cardLoaded(page)
+  const full = card(page).getByRole('button', { name: 'Full History', exact: true })
+  const reached = () =>
+    full.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return el.contains(hit) ? 'reached' : `covered by ${hit?.closest('.bn-toast') ? 'a message' : (hit?.className ?? 'nothing')}`
+    })
+  expect(await reached(), 'control: with no message, Full History is reached').toBe('reached')
+
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  await afterPaint(page)
+
+  const c = await boxOf(card(page))
+  const f = await boxOf(full)
+  const stack = await boxOf(page.locator('.bn-toasts'))
+  expect(await reached(), `Full History at ${JSON.stringify(f)}, card ${JSON.stringify(c)}, stack ${JSON.stringify(stack)}`).toBe('reached')
+})
+
+/* NOR ON THE PRICE FIELD THAT OPENED THE CARD, which he retypes in. A row low in the window has its card above it and
+ * its field where the messages stand, and a stack that knows only the card stays on that field. */
+for (const { width, height, top, said } of [
+  { width: 1440, height: 900, top: 700, said: undefined },
+  { width: 820, height: 1180, top: 780, said: 'The store refused this price, and the price it holds is unchanged. Retype it and press Enter to try again. '.repeat(2) },
+]) test(`standing refusals keep off the price field that opened the history card at ${width}x${height}`, async ({ page }) => {
+  await page.clock.setFixedTime(ON)
+  await setViewport(page, { width, height })
+  await seedPopulatedPricing(page, 16)
+  await page.route(HISTORY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadWithAsking()) }))
+  await page.goto(PRICING)
+  await expect(listRow(page, 3)).toBeVisible()
+  await settleMotion(page)
+  await listRow(page, 3).evaluate((el, t) => window.scrollBy({ top: el.getBoundingClientRect().top - t, behavior: 'instant' }), top)
+  await settleMotion(page)
+  await listPrice(page, 3).focus()
+  await cardLoaded(page)
+  await expect(card(page), 'scope: the card is above its row').toHaveAttribute('data-placement', 'above')
+
+  const field: Control[] = [['the price field', listPrice(page, 3)]]
+  expect(await covered(page, field), 'control: with no message, the field is clear').toEqual([])
+  for (const count of [1, 2, 3]) {
+    await raiseRefusal(page, said)
+    await afterPaint(page)
+    expect.soft(await covered(page, field), `messages cover the price field that opened the card, with ${count} standing`).toEqual([])
+  }
+})
+
 test.describe('#/pricing card words', () => {
   const refuse = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
   const SALES_UNREAD = /sales?[^.]{0,60}(could not|couldn.t|did not|not been)|(could not|couldn.t)[^.]{0,60}sales?/i

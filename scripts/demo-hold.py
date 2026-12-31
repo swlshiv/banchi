@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decide whether the demo workflow may publish (D295, the public demo is the scrubbed real store; docs/specs/demo.md §13).
+"""Decide whether the demo workflow may publish (docs/specs/demo.md §13).
 
     python3 scripts/demo-hold.py --chunk demo-assets/mirror/bundle/chunk-0.json
 

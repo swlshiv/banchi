@@ -51,7 +51,7 @@ harness/images
 # a worktree can put a symlink at this name rather than a real directory.
 # ignore-check: bare on purpose, see the note at the top of this file
 photos
-# The committed demo mirror's photographs (D295) are the one place a photos/ is tracked.
+# The committed demo mirror's photographs are the one place a photos/ is tracked.
 !demo-assets/mirror/photos/
 !demo-assets/mirror/photos/**
 
