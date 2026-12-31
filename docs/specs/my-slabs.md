@@ -282,10 +282,10 @@ These hold until a later route changes them.
 - **Detail sheet, today's form.** Its title is the row's label. Under it: the grader and grade, unless
   the title says them, and the day the slab joined the list. Worth shows the estimate and the ladder
   value, each with its confidence and source. Where the two are one value, it is drawn once and the
-  ladder value reads "Same as the estimate". A sale with no link shows no link. While the detail loads,
-  Sales at the grade holds five rows, and none for a slab that never sold. Once loaded it draws one row a
-  sale and no empty row. The two sections of unknown length come last (D313, nothing on screen moves
-  unless the person moved it). Esc closes the sheet, and focus goes back to the row's Card button.
+  ladder value reads "Same as the estimate". A sale with no link shows no link. While the detail loads, every
+  section holds its loaded shape, and the two sections of unknown length come last, so arrival
+  only grows downward (D313, nothing on screen moves unless the person moved it). Esc closes
+  the sheet, and focus goes back to the row's Card button.
 - **Add sheet.** A cert field, which has focus, and a grader list, both one width. Add stays off
   while the cert is empty, and a line says to type the cert number. While
   the read runs, Add is busy and a line says the read takes a while. A success closes the sheet
