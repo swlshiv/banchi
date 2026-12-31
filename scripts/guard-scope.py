@@ -110,7 +110,8 @@ ROSTER = (
     {"target": "match-selftest", "test": "scripts/match-selftest.py"},
     {"target": "browser-scope-selftest", "test": "scripts/browser-scope.py"},
     {"target": "browser-scope-shard-selftest", "test": "scripts/browser-scope-shard-selftest.py"},
-    {"target": "port-slots-selftest", "test": "scripts/port-slots.py"},
+    # `ports-machine-selftest.py`, which this recipe also runs, runs `make demo-preview`.
+    {"target": "port-slots-selftest", "test": "scripts/port-slots.py", "recipes": ("demo-preview",)},
     {"target": "tests-for-selftest", "test": "scripts/tests-for-selftest.py"},
     {"target": "worktree-create-selftest", "test": "scripts/worktree-create-selftest.sh"},
     {"target": "cloud-setup-selftest", "test": "scripts/cloud-setup-selftest.sh"},
