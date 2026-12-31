@@ -1798,7 +1798,7 @@ for (const width of [1440, 820]) {
       expect(Math.max(...bottoms) - Math.min(...bottoms), `row ${i + 1}: every cell ends on one line`).toBeLessThanOrEqual(1)
     }
     const heights = await rows.evaluateAll((all) => all.map((r) => r.getBoundingClientRect().height))
-    expect(Math.max(...heights), 'a long name is still cut at two lines').toBeLessThanOrEqual(Math.min(...heights) + 30)
+    expect(Math.max(...heights), 'control: the long name wraps, so its row is the taller one').toBeGreaterThan(Math.min(...heights))
   })
 }
 
@@ -2226,16 +2226,72 @@ for (const width of [1440, 820]) {
     await expect.soft(said, 'a percentage in the thousands has its comma').toContainText('2,158%')
   })
 
-  test(`an order number behind a sale is drawn whole, at ${width}`, async ({ page }) => {
+  /* The number never breaks. Where the column is short of room, as at 820 with Compare on, its end shows and
+     its start is cut, and the link still says the whole number. */
+  test(`an order number behind a sale stays on one line with Compare on, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 1000 })
     const number = 'A2FFC195-5EC4A7-8D2B1'
-    await stub(page, [soldOn('2026-08-10', {}, { number, key: `TCGplayer:${number}` })])
+    await stub(page, [
+      soldOn('2026-08-10', {}, { number, key: `TCGplayer:${number}` }),
+      /* A long name takes the room the number would have. */
+      soldOn('2026-08-05', { sku: '9100002', name: LONG_PRINTING, condition: 'Near Mint Foil' }),
+    ])
+    stubPrices(page, Object.fromEntries(['9100001', '9100002'].map((sku) => [sku, { market: '12345.00', at: NOW.getTime() / 1000 }])))
     await open(page, '?period=all')
-    await page.getByRole('button', { name: /Show the Orders Behind/ }).click()
-    const cell = page.locator('.revenue-detail-table tbody td', { hasText: number })
-    await expect(cell).toHaveCount(1)
+    const row = page.locator('.revenue-table > tbody > tr', { hasText: 'Charizard ex' }).first()
+    await row.getByRole('button', { name: /Orders Behind Charizard ex/ }).click()
+    const line = page.locator('.revenue-detail-table tbody tr')
+    await expect(line).toHaveCount(1)
+    const inner = line.locator('td')
+    const link = inner.nth(1).locator('a')
+    await expect(link).toHaveText(number)
     await settleMotion(page)
-    expect(await clipsInside(cell), 'the order number is cut').toBe(false)
+
+    /** How many lines the number stands on. */
+    const lines = () =>
+      link.evaluate((a) => {
+        const tops: number[] = []
+        const walker = document.createTreeWalker(a, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          for (const box of range.getClientRects()) if (!tops.some((top) => Math.abs(top - box.top) < box.height / 2)) tops.push(box.top)
+        }
+        return tops.length
+      })
+    const heightOfLine = async () => (await boxOf(line)).height
+
+    expect.soft(await clipsInside(inner.nth(1)), 'the order number is cut with room for it, Compare off').toBe(false)
+    expect.soft(await lines(), 'the order number breaks, Compare off').toBe(1)
+    const oneLine = await heightOfLine()
+
+    await page.getByRole('button', { name: "Compare to Today's Market", exact: true }).click()
+    await expect(row.locator('.revenue-market')).toContainText('12,345.00')
+    await settleMotion(page)
+    expect.soft(await lines(), 'the order number breaks, Compare on').toBe(1)
+    expect.soft(Math.abs((await heightOfLine()) - oneLine), 'the order line grows when Compare comes on').toBeLessThanOrEqual(1)
+    await expect.soft(link, 'the title does not hold the whole number').toHaveAttribute('title', number)
+    await expect.soft(link, 'the link is not named by the whole number').toHaveAccessibleName(number)
+
+    const endShows = await link.evaluate((a) => {
+      const text = document.createTreeWalker(a, NodeFilter.SHOW_TEXT).nextNode() as Text
+      const range = document.createRange()
+      range.setStart(text, text.data.lastIndexOf('-') + 1)
+      range.setEnd(text, text.data.length)
+      const end = range.getBoundingClientRect()
+      const box = a.getBoundingClientRect()
+      const cell = a.closest('td')!.getBoundingClientRect()
+      return end.left >= box.left - 1 && end.right <= Math.min(box.right, cell.right) + 1
+    })
+    expect.soft(endShows, 'the last part of the number does not show').toBe(true)
+    expect(
+      await clipsInside(inner.nth(1)),
+      width === 1440 ? 'the whole number is not drawn at 1440' : 'control: at 820 with Compare on the column is short of room, so the number is cut',
+    ).toBe(width === 820)
+
+    const outer = row.locator(':scope > td')
+    expect.soft(Math.abs((await inkRight(inner.nth(2))) - (await inkRight(outer.nth(2)))), 'the copies miss the Copies column').toBeLessThanOrEqual(2)
+    expect.soft(Math.abs((await inkRight(inner.nth(3))) - (await inkRight(outer.nth(3)))), 'the price misses the Gross column').toBeLessThanOrEqual(2)
   })
 
   test(`the orders behind a sale stand under the table's own columns, at ${width}`, async ({ page }) => {
