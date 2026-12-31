@@ -522,6 +522,9 @@ function ScaffoldSpecimens() {
           <Button variant="primary">Confirm</Button>
           <p className="bn-pinbar-line">Editing the layout.</p>
         </div>
+        <div className="kit-row bn-pinbar bn-pinbar-foot">
+          <Button variant="ghost">Show Fewer</Button>
+        </div>
       </Spec>
       <Spec name="changed" label="changed: queued and not saved yet" says="A ring on what a queued change touched." wide>
         <div className="kit-row">
