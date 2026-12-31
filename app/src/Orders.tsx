@@ -4360,7 +4360,7 @@ function PullStage({
   const restsAt = (picks: readonly ShowValue[]) =>
     !IS_DEMO && restAtMount && statuses.length === 0 && picks.length === 1 && picks[0] === 'open'
   const resting = restsAt(shows)
-  const waits = (group: BuyerGroup) => !openAllGone(group) || pins.waiting.has(group.key)
+  const waits = (group: BuyerGroup) => !openAllGone(group)
   const passesGone = (group: BuyerGroup, picks: readonly ShowValue[]) => showShipped || !restsAt(picks) || waits(group)
   /* A shortage two buyers share is neither buyer's own, so their pills stay as they are. "Partly picked" still lists
      them: Home counts their orders (`missingCopies`), and its press opens this list. */
