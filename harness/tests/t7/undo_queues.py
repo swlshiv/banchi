@@ -5182,7 +5182,9 @@ def _group_answer_by_facts(checks: Checks) -> None:
             ([member(15), member(16)], {}, "two cards with no listing and one guessed row each"),
         ):
             before = state()
-            got = _refusal_text(lambda: capture_server.do_review_group_answer({"answers": members, **body}))
+            got = _refusal_text(
+                lambda sent={"answers": members, **body}: capture_server.do_review_group_answer(sent)
+            )
             checks.ok(got is not None, f"{label}: the group is refused", "it was answered")
             checks.equal(state(), before, f"{label}: nothing is written")
         answers(
