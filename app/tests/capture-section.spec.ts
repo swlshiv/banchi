@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { afterPaint, settleMotion } from './motionSettled'
-import { connectCanvasCamera, linesSaying } from './canvasCamera'
+import { connectCanvasCamera, installCanvasCamera, linesSaying } from './canvasCamera'
 import { armMotion, CARD, GAP_LUMA, injectScene } from './dispenserRig'
 
 /* SUB-BOX CAPTURE, LANE B — the Capture screen's own section picker
@@ -258,25 +258,7 @@ async function open(
   let holdLimit = Infinity
   let six: 'undeclared' | 'empty-last' | null = options.six ?? null
 
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 360
-    const context = canvas.getContext('2d')
-    if (context !== null) {
-      context.fillStyle = 'rgb(180,180,180)'
-      context.fillRect(0, 0, 640, 360)
-    }
-    const stream = canvas.captureStream(30)
-    const media = navigator.mediaDevices as unknown as {
-      enumerateDevices: () => Promise<unknown[]>
-      getUserMedia: () => Promise<MediaStream>
-    }
-    media.enumerateDevices = async () => [
-      { deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' },
-    ]
-    media.getUserMedia = async () => stream
-  })
+  await installCanvasCamera(page)
 
   // THE FIRST FRAME GRAB, HELD ON REQUEST. `doCapture` awaits `camera.grabFrameJpeg()` before it
   // counts a save out, and the grab's first await is `createImageBitmap(video)` (useCamera.ts).
@@ -1537,25 +1519,7 @@ test('an older server with no sections_detail[].div still lets U reach the divid
   page,
 }) => {
   const wire = { closes: [] as { div: string | null }[] }
-  await page.addInitScript(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 360
-    const context = canvas.getContext('2d')
-    if (context !== null) {
-      context.fillStyle = 'rgb(180,180,180)'
-      context.fillRect(0, 0, 640, 360)
-    }
-    const stream = canvas.captureStream(30)
-    const media = navigator.mediaDevices as unknown as {
-      enumerateDevices: () => Promise<unknown[]>
-      getUserMedia: () => Promise<MediaStream>
-    }
-    media.enumerateDevices = async () => [
-      { deviceId: 'canvas', kind: 'videoinput', label: 'Canvas Cam Link', groupId: 'g' },
-    ]
-    media.getUserMedia = async () => stream
-  })
+  await installCanvasCamera(page)
   await page.route(/\/games$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GAMES) }),
   )
