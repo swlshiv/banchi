@@ -262,7 +262,7 @@ export function MixView() {
     measures.includes('weeks')
       ? 'Weeks of stock shows a dash where nothing sold in the last 14 days.'
       : measures.includes('pct')
-        ? 'Sold of captured counts every card captured, including cards not matched yet.'
+        ? 'Sold of Captured counts every card captured, including cards not matched yet.'
         : null
 
   return (

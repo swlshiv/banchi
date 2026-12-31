@@ -387,27 +387,41 @@ export function ProductLink({
 }
 
 /** An order's number that opens the order. `orderKey` is the STORE KEY (`source:number`), the
- *  one `#/orders` can resolve; a bare number resolves to nothing there. */
+ *  one `#/orders` can resolve; a bare number resolves to nothing there. `number`, in place of
+ *  `children`, is drawn so it never breaks: whole where its column holds it, else cut at its
+ *  start so that its end shows. The link's text and title hold the whole number either way. */
 export function OrderLink({
   orderKey,
+  number,
   children,
   className,
 }: {
   readonly orderKey: string
-  readonly children: ReactNode
+  readonly number?: string
+  readonly children?: ReactNode
   readonly className?: string
 }) {
+  /* Where the last part starts. A hyphen that ends the number starts no part. */
+  const last = number === undefined ? 0 : number.lastIndexOf('-', number.length - 2) + 1
   return (
     <a
-      className={['bn-datalink', className].filter(Boolean).join(' ')}
+      className={['bn-datalink', number === undefined ? '' : 'bn-datalink-tail bn-mono', className].filter(Boolean).join(' ')}
       href={sheetHref('order', { orderKey })}
+      title={number}
+      style={number === undefined ? undefined : ({ '--bn-tail': number.length - last } as CSSProperties)}
       onClick={(event) => {
         if (modified(event) || !hasSheet('order')) return
         event.preventDefault()
         openSheet('order', { orderKey })
       }}
     >
-      {children}
+      {number === undefined ? (
+        children
+      ) : (
+        <span>
+          <bdi dir="ltr">{number}</bdi>
+        </span>
+      )}
     </a>
   )
 }

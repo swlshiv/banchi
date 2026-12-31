@@ -380,8 +380,9 @@
 
 .revenue-table td,
 .revenue-table th { white-space: nowrap; }
-.revenue-table td:nth-child(2),
-.revenue-table th:nth-child(2) {
+/* The names wrap, and the orders behind a sale, a table inside this one, do not. */
+.revenue-table > tbody > tr > td:nth-child(2),
+.revenue-table > thead > tr > th:nth-child(2) {
   white-space: normal;
 }
 .revenue-table > tbody > tr { animation: bn-page-in var(--bn-t) var(--bn-ease-out) backwards; }
@@ -447,7 +448,7 @@
    edge and their price column is that column's width, so their Copies and price stand under the
    row's own. Only the money column has a set width, about what its own figures take: a wider one,
    or one on Copies, takes its room from the names. The minimum holds it where the orders are short
-   of room, so the order number wraps instead. */
+   of room, so the order number shows its last part instead. */
 .revenue-table > thead > tr > th:nth-child(4),
 .revenue-detail-table th:nth-child(4) { width: 104px; min-width: 104px; }
 .revenue-detail-row > td { padding-right: 0; }

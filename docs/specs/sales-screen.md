@@ -30,8 +30,9 @@ parsing, resolution or the ledger.
 3. **The product table.** One row per line's own `name`, with copies sold, gross and last-sold date.
    It is searchable by name and sortable by any column, with `aria-sort` on the active one and
    gross-descending as the default. Each row opens into the orders behind it: date, order number,
-   copies and unit price. The order number is whole and opens the order, and copies and price stand
-   under the table's own columns.
+   copies and unit price. The order number never breaks: it is whole where there is room, else it
+   shows its last part, with the whole number in its title and its link. It opens the order, and copies
+   and price stand under the table's own columns.
 
 Above the table, three tiles and the board under them name the top ten. A name there wraps and is
 never cut. Under Show All,
@@ -230,7 +231,7 @@ reload reads it back. A repeated key carries a multi-value, never a joined strin
   the `FilterChips` clear.
 - A fetch failure shows the screen's one error state with a retry.
 - A line under the table names the as-of date and the card count matched. For Weeks of stock or
-  Sold of captured it adds one sentence on the rule. No decision id, path or pipeline noun is
+  Sold of Captured it adds one sentence on the rule. No decision id, path or pipeline noun is
   shown (D196, no user-visible string may name a decision).
 
 ### Screens
@@ -263,7 +264,7 @@ Each is red before the build and green after. Server checks run on a synthetic s
 5. `soldRecent` is 1 at 13 days and 0 at 14 days before the as-of time.
 6. The read budget row exists, and `sql` is equal at S and 2S. Red: a per-card query makes it grow.
 7. The wire carries no photograph or buyer field. Red: an added `buyer` key fails the allowlist.
-8. `mixPivot`: Sold of captured counts unlisted cards in the divisor, over all time.
+8. `mixPivot`: Sold of Captured counts unlisted cards in the divisor, over all time.
 9. `mixPivot`: Weeks of stock is a dash for a group with no sale in 14 days, never `0` or infinity.
 10. `mixPivot`: a median over no prices is a dash.
 11. `mixPivot`: price band edges, at $0.99, $1, $4.99, $5, $19.99 and $20.

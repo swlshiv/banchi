@@ -682,7 +682,7 @@ function SkeletonRows({ n }: { readonly n: number }) {
   )
 }
 
-/** Fixed sections first, the two of unknown length last and drawn only once the detail is here, so arrival only grows downward (D313). */
+/** Fixed sections first, the two of unknown length last and drawn only once the detail is here (D313). */
 function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: SlabDetail | null }) {
   const loading = detail === null
   const newest: SlabSnapshot | null = detail === null ? row.snapshot : (detail.snapshots[detail.snapshots.length - 1] ?? row.snapshot)
@@ -703,8 +703,9 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
     const start = utcDay(Date.parse(newest.day) - days * 86_400_000)
     return detail.sales.filter((sale) => sale.date.slice(0, 10) > start).length.toLocaleString('en-US')
   }
-  /* Rows the sales list holds a place for, from the list row, which is there from the first paint: one for "no sales", else five (D313). */
-  const held = row.note === 'no sales' ? 1 : 5
+  /* Rows the sales list holds while the detail is on the way, from the list row, which is there from the first paint:
+     none for "no sales", else five (D313). Once loaded it draws what there is, so no empty row is left under it. */
+  const held = row.note === 'no sales' ? 0 : 5
   return (
     <div className="slabs-body">
       <p className="bn-facts slabs-facts">
@@ -755,7 +756,7 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
           <SkeletonRows n={held} />
         ) : (
           <Rows>
-            {/* A slab that never sold says so once, under Worth. Its row here stays held and empty. */}
+            {/* A slab that never sold says so once, under Worth. */}
             {sales.length === 0 && !noSales ? <li className="slabs-row slabs-no-sales">No sales at this grade.</li> : null}
             {sales.map((sale) => (
               <li key={sale.id} className="slabs-row slabs-sale">
@@ -772,9 +773,6 @@ function SlabBody({ row, detail }: { readonly row: SlabRow; readonly detail: Sla
                   </a>
                 ) : null}
               </li>
-            ))}
-            {Array.from({ length: Math.max(0, held - Math.max(noSales ? 0 : 1, sales.length)) }, (_, at) => (
-              <li key={`held-${at}`} className="slabs-row" aria-hidden="true" />
             ))}
           </Rows>
         )}

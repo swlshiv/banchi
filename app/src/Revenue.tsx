@@ -955,7 +955,7 @@ function SalesView() {
   )
 
   // THE THUMBNAIL PRESS, ON ARRIVAL, NOT GATED. Asks only about the SKUs this screen is
-  // about to draw (the board window, or every row under Show all; batched by `getSkuPhotos`), and never
+  // about to draw (the board window, or every row under Show All; batched by `getSkuPhotos`), and never
   // asks about a SKU twice.
   useEffect(() => {
     const askedSkus = asked.current
@@ -1521,7 +1521,7 @@ function SalesView() {
                       setBoardExpanded((e) => !e)
                     }}
                   >
-                    {boardExpanded ? 'Show fewer' : `Show all ${products.length}`}
+                    {boardExpanded ? 'Show Fewer' : `Show All ${products.length}`}
                   </Button>
                 </div>
               )}
@@ -1631,9 +1631,7 @@ function SalesView() {
                                     <tr key={`${s.order}-${li}`}>
                                       <td>{saleDate(s.at)}</td>
                                       <td>
-                                        <OrderLink orderKey={s.order}>
-                                          <span className="bn-mono">{s.orderNumber}</span>
-                                        </OrderLink>
+                                        <OrderLink orderKey={s.order} number={s.orderNumber} />
                                       </td>
                                       <td className="num">{s.quantity.toLocaleString()}</td>
                                       <td className="num">
