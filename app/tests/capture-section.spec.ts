@@ -3165,8 +3165,8 @@ for (const step of ['landed', 'kept'] as const) {
       wire.otherWindow(sectionsHolding([5, 5, 0]))
       return [{ from: '12', to: '11' }]
     })
-    await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-    await page.getByRole('button', { name: 'Remove this card' }).click()
+    await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
     await expect(page.getByText('Removed. It was the last card in its box')).toBeVisible()
     await page.keyboard.press('u')
     await expect.poll(() => wire.closes.map((close) => close.div), { message: 'U aims at the key the divider had before the delete' }).toEqual(['11'])
@@ -3207,8 +3207,8 @@ for (const { name, picked, sent, also } of [
       wire.otherWindow(also ? keyMoved(moved, '11', '12') : moved)
       return [{ from: '6', to: '5' }]
     })
-    await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-    await page.getByRole('button', { name: 'Remove this card' }).click()
+    await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
     await expect(page.getByText('Removed. It was the last card in its box')).toBeVisible()
     await expect(capture).toBeEnabled()
     await capture.click()
@@ -3243,8 +3243,8 @@ for (const how of ['U', 'Remove'] as const) {
     const held = wire.holdReads()
     if (how === 'U') await page.keyboard.press('u')
     else {
-      await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
-      await page.getByRole('button', { name: 'Remove this card' }).click()
+      await page.getByRole('button', { name: /^Delete (just )?this card/ }).first().click()
+      await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
     }
     await expect.poll(() => held.length, { message: 'scope: the box is read after the delete' }).toBeGreaterThan(0)
     await afterPaint(page)
