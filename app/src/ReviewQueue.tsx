@@ -1710,7 +1710,7 @@ export function ReviewQueue() {
     return () => {
       for (const { failure, at } of takeOffNotices.current) {
         const stoodIn = offerTakeOff(failure, TAKE_OFF_TITLE)
-        if (stoodIn !== null) leftUp.push({ notice: { failure, at, sticky: true }, toast: stoodIn })
+        if (stoodIn !== null) leftUp.push({ notice: { failure: { ...failure, data: structuredClone(failure.data) }, at, sticky: true }, toast: stoodIn })
       }
     }
   }, [])
