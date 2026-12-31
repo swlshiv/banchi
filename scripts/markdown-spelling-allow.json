@@ -27,45 +27,45 @@
         "travelled"
       ]
     },
-    "docs/debts/022-control-hidden-in-sticky-bar.md": {
+    "docs/debts/022-a-control-shrunk-inside-its-own-sticky-bar-is-invisible.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "centre"
       ]
     },
-    "docs/debts/033-answered-card-stays-closed.md": {
+    "docs/debts/033-an-answered-queue-entry-can-never-resurface-even-when-wrong.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "catalogue"
       ]
     },
-    "docs/debts/034-catalogue-cache-no-expiry.md": {
+    "docs/debts/034-the-catalogue-cache-never-expires-on-a-membership-claim.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "catalogue",
         "catalogue"
       ]
     },
-    "docs/decisions/*-free-preview-paid-press.md": {
+    "docs/decisions/*-sweep-preview-free-press-pays.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "judgement"
       ]
     },
-    "docs/decisions/*-four-stored-identity-checks.md": {
+    "docs/decisions/*-four-stored-data-identity-checks.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "catalogue"
       ]
     },
-    "docs/decisions/*-box-bid-is-hidden-identity.md": {
+    "docs/decisions/*-box-bid-is-a-hidden-identity.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "mislabelled",
         "relabelled"
       ]
     },
-    "docs/decisions/*-numbers-count-per-section.md": {
+    "docs/decisions/*-numbers-count-within-section.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "centre",
@@ -86,13 +86,13 @@
         "judgement"
       ]
     },
-    "docs/decisions/*-set-hint-width-per-game.md": {
+    "docs/decisions/*-a-set-hint-s-width-is-per-game.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "catalogue"
       ]
     },
-    "docs/decisions/*-join-trusts-resolved-number.md": {
+    "docs/decisions/*-join-trusts-resolved-numbers.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "catalogue"
@@ -105,13 +105,13 @@
         "recognises"
       ]
     },
-    "docs/decisions/*-name-tolerance-stays-0-80.md": {
+    "docs/decisions/*-name-tolerance-stays-at-0-80.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "catalogue"
       ]
     },
-    "docs/decisions/*-pokemon-run-names-sets.md": {
+    "docs/decisions/*-a-pokemon-run-names-its-sets.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "behaviours",
@@ -121,7 +121,7 @@
         "labelled"
       ]
     },
-    "docs/decisions/*-price-belongs-to-listing.md": {
+    "docs/decisions/*-a-price-belongs-to-a-listing.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "generalise",
@@ -129,7 +129,7 @@
         "licence"
       ]
     },
-    "docs/decisions/*-unread-rule-is-advice.md": {
+    "docs/decisions/*-rule-without-reader-is-advice.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "judgement",
@@ -138,13 +138,13 @@
         "mechanised"
       ]
     },
-    "docs/decisions/*-archive-takes-sold-sealed.md": {
+    "docs/decisions/*-archive-includes-sold-sealed.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "catalogues"
       ]
     },
-    "docs/decisions/*-unread-section-goes.md": {
+    "docs/decisions/*-a-section-needs-a-reader-or-goes.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "summarised"
@@ -156,7 +156,7 @@
         "neighbouring"
       ]
     },
-    "docs/decisions/*-early-catalog-check-unbuilt.md": {
+    "docs/decisions/*-early-catalogue-check-is-unbuilt.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "behaviour",
@@ -174,7 +174,7 @@
         "catalogue"
       ]
     },
-    "docs/decisions/*-archive-refusals-to-review.md": {
+    "docs/decisions/*-archive-refusals-go-to-review.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "catalogue",
@@ -195,20 +195,20 @@
         "labelled"
       ]
     },
-    "docs/decisions/*-guard-selftests-path-gated.md": {
+    "docs/decisions/*-guard-self-tests-are-path-gated.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "judgement"
       ]
     },
-    "docs/decisions/*-home-keeps-five-stages.md": {
+    "docs/decisions/*-home-keeps-shape-five-stages.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "labelled",
         "relabelled"
       ]
     },
-    "docs/decisions/*-money-uses-mono-face.md": {
+    "docs/decisions/*-money-always-uses-the-mono-face.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "colour",
@@ -216,7 +216,7 @@
         "colour"
       ]
     },
-    "docs/decisions/*-listing-needs-name-number.md": {
+    "docs/decisions/*-listing-needs-name-and-number.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "behaviour",
@@ -230,13 +230,13 @@
         "generalises"
       ]
     },
-    "docs/decisions/*-never-delete-to-cut-price.md": {
+    "docs/decisions/*-never-delete-to-lower-a-price.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "judgement"
       ]
     },
-    "docs/decisions/*-every-search-one-matcher.md": {
+    "docs/decisions/*-every-search-uses-one-matcher.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "behaviour",
@@ -244,7 +244,7 @@
         "neighbours"
       ]
     },
-    "docs/decisions/*-screens-use-page-scaffold.md": {
+    "docs/decisions/*-screens-inherit-page-scaffold.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "judgement"
@@ -257,7 +257,7 @@
         "relabelled"
       ]
     },
-    "docs/decisions/*-market-reading-is-a-table.md": {
+    "docs/decisions/*-the-market-reading-is-a-table.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "judgement"
@@ -272,20 +272,20 @@
         "judgement"
       ]
     },
-    "docs/decisions/*-staleness-only-filters.md": {
+    "docs/decisions/*-staleness-filters-it-never-gates.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "catalogue",
         "catalogue"
       ]
     },
-    "docs/decisions/*-three-checks-not-ceiling.md": {
+    "docs/decisions/*-three-checks-replace-ceiling.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "judgement"
       ]
     },
-    "docs/decisions/*-export-belongs-to-game.md": {
+    "docs/decisions/*-the-export-belongs-to-the-game.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "generalised"
@@ -333,7 +333,7 @@
         "relabelled"
       ]
     },
-    "docs/decisions/*-undo-list-holds-still.md": {
+    "docs/decisions/*-review-undo-list-holds-still.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "acknowledgement",
@@ -341,7 +341,7 @@
         "travelling"
       ]
     },
-    "docs/decisions/*-section-ruler-leads-box.md": {
+    "docs/decisions/*-the-section-ruler-leads-the-box.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "centred",
@@ -372,7 +372,7 @@
         "labelled"
       ]
     },
-    "docs/decisions/*-sqlite-is-store-of-record.md": {
+    "docs/decisions/*-sqlite-is-the-store-of-record.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "serialised"
@@ -386,7 +386,7 @@
         "honours"
       ]
     },
-    "docs/decisions/*-tab-bar-height-named-once.md": {
+    "docs/decisions/*-tab-bar-height-is-named-once.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "centre",
@@ -406,7 +406,7 @@
         "centre"
       ]
     },
-    "docs/decisions/*-undo-covers-whole-sitting.md": {
+    "docs/decisions/*-undo-covers-the-whole-sitting.md": {
       "lane": "docs-sweep",
       "SPELLING": [
         "unlabelled"

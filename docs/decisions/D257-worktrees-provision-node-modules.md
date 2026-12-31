@@ -65,4 +65,4 @@ and no install. `make venv` itself writes the stamp alone.
 one-line fix. A background install that is logged and announced is not a hidden one.
 
 Kind: build
-Plan: docs/decisions/D257-worktrees-get-node-modules.md#the-ruling (all)
+Plan: docs/decisions/D257-worktrees-provision-node-modules.md#the-ruling (all)

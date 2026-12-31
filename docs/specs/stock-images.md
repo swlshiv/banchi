@@ -32,7 +32,7 @@ fixed. This resolver exists to show fresh art on a screen the owner is looking a
 committed, and `make catalog-refresh` renews it. It is read with no network call: `sets/en.json` for
 the set id, and `cards/en/<id>.json` for each card's `images.small` URL. Both are keyed by
 `pipeline/join.py:normalize_set` and `number_index_key`, the fold the catalog join already uses.
-`docs/debts/044-pokemontcg-io-deprecated.md` records why the live
+`docs/debts/044-pokemontcg-io-is-deprecated-and-this-repo-does-not-call-it.md` records why the live
 API is not called: a live check answered HTTP 500 and 502 for a query that had measured full
 coverage.
 

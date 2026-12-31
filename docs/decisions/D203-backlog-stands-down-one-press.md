@@ -1,7 +1,7 @@
 # D203 — Backlog stands down by one previewed press
 
 Kind: build
-Plan: docs/decisions/D203-backlog-stands-down-at-once.md#d203--backlog-stands-down-by-one-previewed-press (web)
+Plan: docs/decisions/D203-backlog-stands-down-one-press.md#d203--backlog-stands-down-by-one-previewed-press (web)
 
 **Stale open orders are stood down by one explicit press, with the count in its label.** Never by a rule that runs on every fetch. Only a cancel and a completion close an order by themselves (D63), so a shipped order stays open until a person stands it down.
 
