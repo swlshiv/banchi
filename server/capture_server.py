@@ -10746,7 +10746,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
             key,
             withdrew=withdrawn,
             restored=previous,
-            reclaimed=released or None,
+            reclaimed=None,
             queues=", ".join(queue.name for queue in cleared),
         )
 
